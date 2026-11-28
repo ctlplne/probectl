@@ -32,6 +32,17 @@ type physicalBMPSelector struct {
 // routing generation. The served tenant-bound proof is a separate step.
 func TestFRRImportedBMPViewKeepsDistinctPhysicalSelectors(t *testing.T) {
 	lab := startRoutingLabNamed(t, "probectl-qa-beta-bmp-views-"+strconv.FormatInt(time.Now().UnixNano()%1e8, 36))
+	configureFRRImportedBMPView(t, lab)
+	peerUps, updates := captureFRRImportedBMPSelectors(t, lab)
+	defaultSelector, importedSelector := physicalImportedSelectors(lab)
+	if !peerUps[defaultSelector] || updates[defaultSelector] == 0 || updates[importedSelector] == 0 {
+		t.Fatalf("pinned FRR did not emit default Peer Up and two independent Loc-RIB route-monitoring selectors: peer_ups=%v route_monitoring=%v", peerUps, updates)
+	}
+	t.Logf("real-integration: one FRR BMP socket carried default %s and imported %s route-monitoring selectors; imported peer-up=%t", defaultSelector, importedSelector, peerUps[importedSelector])
+}
+
+func configureFRRImportedBMPView(t *testing.T, lab *routingLab) {
+	t.Helper()
 	const viewPrefix = "10.218.0.0/24"
 	lab.docker(t, "exec", lab.container("rtr-a"), "vtysh",
 		"-c", "configure terminal", "-c", "router bgp "+strconv.Itoa(rtrAASN)+" view beta-view",
@@ -51,22 +62,33 @@ func TestFRRImportedBMPViewKeepsDistinctPhysicalSelectors(t *testing.T) {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
+}
 
+func captureFRRImportedBMPSelectors(t *testing.T, lab *routingLab) (map[physicalBMPSelector]bool, map[physicalBMPSelector]int) {
+	t.Helper()
 	conn, err := net.DialTimeout("tcp", lab.bmpAddr(t, "rtr-a"), 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
 	deadline := time.Now().Add(30 * time.Second)
+	var completeAt time.Time
 	peerUps := map[physicalBMPSelector]bool{}
 	updates := map[physicalBMPSelector]int{}
 	for time.Now().Before(deadline) {
-		if err := conn.SetReadDeadline(deadline); err != nil {
+		readDeadline := deadline
+		if !completeAt.IsZero() && completeAt.Add(3*time.Second).Before(readDeadline) {
+			readDeadline = completeAt.Add(3 * time.Second)
+		}
+		if err := conn.SetReadDeadline(readDeadline); err != nil {
 			t.Fatal(err)
 		}
 		var common [6]byte
 		if _, err := io.ReadFull(conn, common[:]); err != nil {
 			if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
+				if !completeAt.IsZero() && !time.Now().Before(completeAt.Add(3*time.Second)) {
+					return peerUps, updates
+				}
 				break
 			}
 			t.Fatal("original FRR BMP socket closed before both selectors", err)
@@ -94,15 +116,24 @@ func TestFRRImportedBMPViewKeepsDistinctPhysicalSelectors(t *testing.T) {
 		} else {
 			updates[selector]++
 		}
-		defaultSelector := physicalBMPSelector{view: 3}
-		copy(defaultSelector.identifier[:], net.ParseIP(lab.ip["rtr-a"]).To4())
-		importedSelector := physicalBMPSelector{view: 3, identifier: [4]byte{192, 0, 2, 222}}
+		defaultSelector, importedSelector := physicalImportedSelectors(lab)
 		if peerUps[defaultSelector] && updates[defaultSelector] > 0 && updates[importedSelector] > 0 {
-			t.Logf("real-integration: one FRR BMP socket carried default %s and imported %s route-monitoring selectors; imported peer-up=%t", defaultSelector, importedSelector, peerUps[importedSelector])
-			return
+			if completeAt.IsZero() {
+				completeAt = time.Now()
+			}
+			if time.Since(completeAt) >= 3*time.Second {
+				return peerUps, updates
+			}
 		}
 	}
 	t.Fatalf("pinned FRR did not emit default Peer Up and two independent Loc-RIB route-monitoring selectors: peer_ups=%v route_monitoring=%v", peerUps, updates)
+	return nil, nil
+}
+
+func physicalImportedSelectors(lab *routingLab) (physicalBMPSelector, physicalBMPSelector) {
+	defaultSelector := physicalBMPSelector{view: 3}
+	copy(defaultSelector.identifier[:], net.ParseIP(lab.ip["rtr-a"]).To4())
+	return defaultSelector, physicalBMPSelector{view: 3, identifier: [4]byte{192, 0, 2, 222}}
 }
 
 func (s physicalBMPSelector) String() string {
