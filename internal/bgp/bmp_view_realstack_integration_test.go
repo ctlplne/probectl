@@ -27,8 +27,9 @@ type physicalBMPSelector struct {
 
 // The pinned FRR router exports a default Loc-RIB and an imported BGP view
 // on one original BMP socket. Read its actual wire bytes before a receiver or
-// model can invent selector diversity. The served tenant-bound proof is a
-// separate required step; this test proves only the independent source shape.
+// model can invent selector diversity. FRR can emit an imported view's Route
+// Monitoring without a corresponding Peer Up; that cannot authorize a new
+// routing generation. The served tenant-bound proof is a separate step.
 func TestFRRImportedBMPViewKeepsDistinctPhysicalSelectors(t *testing.T) {
 	lab := startRoutingLabNamed(t, "probectl-qa-beta-bmp-views-"+strconv.FormatInt(time.Now().UnixNano()%1e8, 36))
 	const viewPrefix = "10.218.0.0/24"
@@ -93,24 +94,15 @@ func TestFRRImportedBMPViewKeepsDistinctPhysicalSelectors(t *testing.T) {
 		} else {
 			updates[selector]++
 		}
-		if len(peerUps) >= 2 {
-			for selector := range peerUps {
-				if updates[selector] == 0 {
-					continue
-				}
-				for other := range peerUps {
-					if other != selector && updates[other] > 0 {
-						if selector.distinguisher == other.distinguisher && selector.identifier == other.identifier {
-							t.Fatal("imported and default FRR views reused one physical selector")
-						}
-						t.Logf("real-integration: one FRR BMP socket carried distinct Loc-RIB selectors %s and %s", selector, other)
-						return
-					}
-				}
-			}
+		defaultSelector := physicalBMPSelector{view: 3}
+		copy(defaultSelector.identifier[:], net.ParseIP(lab.ip["rtr-a"]).To4())
+		importedSelector := physicalBMPSelector{view: 3, identifier: [4]byte{192, 0, 2, 222}}
+		if peerUps[defaultSelector] && updates[defaultSelector] > 0 && updates[importedSelector] > 0 {
+			t.Logf("real-integration: one FRR BMP socket carried default %s and imported %s route-monitoring selectors; imported peer-up=%t", defaultSelector, importedSelector, peerUps[importedSelector])
+			return
 		}
 	}
-	t.Fatalf("pinned FRR did not emit two original Loc-RIB Peer Up and route-monitoring selectors: peer_ups=%v route_monitoring=%v", peerUps, updates)
+	t.Fatalf("pinned FRR did not emit default Peer Up and two independent Loc-RIB route-monitoring selectors: peer_ups=%v route_monitoring=%v", peerUps, updates)
 }
 
 func (s physicalBMPSelector) String() string {
