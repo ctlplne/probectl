@@ -487,6 +487,10 @@ func buildRoleRouterExporter(t *testing.T, lab *routingLab) string {
 }
 
 func startRoleRouterExporter(t *testing.T, lab *routingLab, image, destination string, link roleRouterLink, captureFilter ...string) string {
+	return startRoleRouterExporterOn(t, lab, image, destination, "rtr-a", link, captureFilter...)
+}
+
+func startRoleRouterExporterOn(t *testing.T, lab *routingLab, image, destination, router string, link roleRouterLink, captureFilter ...string) string {
 	t.Helper()
 	if link.index > 65535 {
 		t.Fatal("pinned softflowd1.1.0 cannot represent the observed kernel index; different real exporter required", link.index)
@@ -495,7 +499,7 @@ func startRoleRouterExporter(t *testing.T, lab *routingLab, image, destination s
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "--force", name).Run() })
 	// IPFIX has no uptime clock in its header. Ask the stock exporter for
 	// absolute observation times so consumers can verify the original interval.
-	args := []string{"create", "--name", name, "--network", "container:" + lab.container("rtr-a"), "--cap-add", "NET_RAW", image, "softflowd", "-d", "-N", "-i", strconv.FormatUint(uint64(link.index), 10) + ":" + link.iface, "-v", "10", "-A", "milli", "-B", "65536", "-n", destination, "-c", "/tmp/softflowd.ctl"}
+	args := []string{"create", "--name", name, "--network", "container:" + lab.container(router), "--cap-add", "NET_RAW", image, "softflowd", "-d", "-N", "-i", strconv.FormatUint(uint64(link.index), 10) + ":" + link.iface, "-v", "10", "-A", "milli", "-B", "65536", "-n", destination, "-c", "/tmp/softflowd.ctl"}
 	lab.docker(t, append(args, captureFilter...)...)
 	lab.docker(t, "start", name)
 	shipped.Await(t, "same-router "+link.name+" capture", 30*time.Second, func() bool {

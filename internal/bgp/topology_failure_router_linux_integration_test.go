@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/netip"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/entity"
+	"github.com/ctlplne/probectl/internal/flow"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/testsupport/shipped"
@@ -111,7 +113,8 @@ func TestFRRTopologyWhatIfMatchesIndependentFailoverCounters(t *testing.T) {
 			logFailureLabRouting(t, lab, st, links, lanes)
 		}
 	}()
-	prepareTransferStockCollectors(t, lab, st, links, routers[0].community, buildRoleRouterExporter(t, lab), &lanes)
+	exporterImage := buildRoleRouterExporter(t, lab)
+	prepareTransferStockCollectors(t, lab, st, links, routers[0].community, exporterImage, &lanes)
 	var devices [2][]string
 	for lane, original := range lanes {
 		devices[lane] = append(devices[lane], original.reg.deviceID)
@@ -133,6 +136,18 @@ func TestFRRTopologyWhatIfMatchesIndependentFailoverCounters(t *testing.T) {
 	for lane, registered := range lanes {
 		awaitFailureLabLinks(t, st, registered.reg, routers, devices[lane], devices[1-lane])
 	}
+	var peerFlows [2]edgeFlowRegistration
+	var peerCollectors [2]string
+	for i, lane := range lanes {
+		seed := edgeFlowRegistration{tenantID: lane.reg.tenantID, cookie: lane.reg.cookie,
+			contextID: lane.reg.contextID, deviceID: devices[i][1], operatorToken: lane.reg.operatorToken}
+		peerFlows[i] = registerEdgeFlowEvidence(t, st, routers[1].address, seed)
+		requireRoleSourceBinding(t, st, peerFlows[i], map[string]string{
+			"agent_id": peerFlows[i].agentID, "source_kind": "flow_exporter", "source_ref": routers[1].address,
+			"context_id": lane.reg.contextID, "anchor_entity_id": devices[i][1],
+		})
+		peerCollectors[i] = startShippedRouterFlow(t, st, lab, peerFlows[i], routers[1].address)
+	}
 	quietFailureLabHandoffs(t, lab, links, routers)
 	warmTransferStockExporters(t, lab, st, links[0], lanes)
 	for _, lane := range lanes {
@@ -141,6 +156,7 @@ func TestFRRTopologyWhatIfMatchesIndependentFailoverCounters(t *testing.T) {
 	packets := [2]int{transferStockPackets / 2, transferStockPackets}
 	var predictions [2]sdk.TopologyFailurePortLoad
 	for i := range lanes {
+		warmFailureLabPeerExporter(t, lab, st, exporterImage, peerFlows[i], peerCollectors[i], links[0], routers[1].ports[0], i)
 		predictions[i] = predictFailureLabTraffic(t, lab, st, links, routers, &lanes[i], packets[i])
 	}
 	for i, lane := range lanes {
@@ -156,6 +172,42 @@ func TestFRRTopologyWhatIfMatchesIndependentFailoverCounters(t *testing.T) {
 		measured, capacity := measureFailureLabSurvivor(t, lab, links[1], packets[lane], span)
 		assertFailureLabUtilization(t, prediction, measured, capacity)
 	}
+}
+
+// A complete link-failure projection must know whether traffic leaves either
+// endpoint. Give the reciprocal router its own issued, observed IPFIX source;
+// stop its exporter before the measured window so only the original test
+// workload contributes rows. The production completeness check stays intact.
+func warmFailureLabPeerExporter(t *testing.T, lab *routingLab, st *shipped.Stack, image string,
+	reg edgeFlowRegistration, destination string, original roleRouterLink, peer failureLabPort, lane int) {
+	t.Helper()
+	link := roleRouterLink{name: fmt.Sprintf("fx11-peer-%d", lane), peer: "rtr-a", routerIP: original.peerIP,
+		peerIP: original.routerIP, iface: peer.Name, index: peer.Index}
+	exporter := startRoleRouterExporterOn(t, lab, image, destination, "rtr-b", link, "ether src "+peer.MAC)
+	emitRoleRouterCapturedTraffic(t, lab, exporter, link, link.routerIP, link.peerIP, "1", false)
+	reader := store.NewInterfaceRoleInputs(st.ApplicationReadPool(t))
+	scope := entity.Scope{TenantID: reg.tenantID, ContextID: reg.contextID}
+	budget := entity.InterfaceRolePolicyBudget{MemoryBytes: 32 << 20, WorkUnits: 32 << 20}
+	shipped.Await(t, "reciprocal physical endpoint has current signed flow coverage", 30*time.Second, func() bool {
+		ctx := tenancy.WithTenant(t.Context(), tenancy.ID(reg.tenantID))
+		var found bool
+		err := tenancy.InTenantReadSnapshot(ctx, st.ApplicationReadPool(t), func(ctx context.Context, sc tenancy.Scope) error {
+			bindings, err := reader.FlowBindingsInScope(ctx, sc, scope, budget)
+			if err != nil {
+				return err
+			}
+			for _, binding := range bindings {
+				if binding.Scope == scope && binding.RouterID == reg.deviceID && binding.AgentID == reg.agentID &&
+					binding.Exporter == netip.MustParseAddr(lab.ip["rtr-b"]) && binding.Protocol == flow.ProtoIPFIX &&
+					binding.ValidUntil.After(time.Now()) {
+					found = true
+				}
+			}
+			return nil
+		})
+		return err == nil && found
+	})
+	lab.docker(t, "stop", "-t", "2", exporter)
 }
 
 func logFailureLabRouting(t *testing.T, lab *routingLab, st *shipped.Stack, links [2]roleRouterLink, lanes [2]transferStockLane) {
