@@ -239,24 +239,6 @@ func TestFRRRoutingTransferUsesStockEgressAndIndependentSignedCounters(t *testin
 	assertTransferStockKernelPath(t, lab, links[0])
 }
 
-func waitTransferStock(t *testing.T, within time.Duration, ready func() bool) bool {
-	t.Helper()
-	deadline := time.Now().Add(within)
-	for {
-		if ready() {
-			return true
-		}
-		if !time.Now().Before(deadline) {
-			return false
-		}
-		select {
-		case <-t.Context().Done():
-			return false
-		case <-time.After(250 * time.Millisecond):
-		}
-	}
-}
-
 type transferStockApproval struct {
 	id     string
 	review sdk.RoutingTransferReview

@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,8 +35,6 @@ type transferStockPoll struct {
 	capture   string
 	octets    [2]uint64
 }
-
-var transferStockSQLIdentity = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
 
 func awaitTransferStockPolls(t *testing.T, lanes [2]transferStockLane, links [2]roleRouterLink, from time.Time, earliest bool, phase string) [2]transferStockPoll {
 	t.Helper()
