@@ -22,6 +22,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -168,12 +169,10 @@ func (c *httpCanary) Run(ctx context.Context) (Result, error) {
 	}
 
 	var (
-		tm          phaseTimer
-		peerAddr    string
-		tlsState    *tls.ConnectionState
-		tlsVerified *bool
+		tm      phaseTimer
+		capture tlsCapture
 	)
-	trace := tm.clientTrace(start, &peerAddr)
+	trace := tm.clientTrace(start)
 
 	reqCtx, cancel := context.WithTimeout(httptrace.WithClientTrace(ctx, trace), c.timeout)
 	defer cancel()
@@ -203,8 +202,9 @@ func (c *httpCanary) Run(ctx context.Context) (Result, error) {
 			}
 		}
 		lastRequest = &destination
-		tlsState, tlsVerified, peerAddr = nil, nil, ""
-		transport := destination.transport(roots, &tlsState, &tlsVerified)
+		capture.clear()
+		tm.clearPeer()
+		transport := destination.transport(roots, &capture)
 		defer transport.CloseIdleConnections()
 		return transport.RoundTrip(request)
 	})}
@@ -214,6 +214,8 @@ func (c *httpCanary) Run(ctx context.Context) (Result, error) {
 
 	resp, err := client.Do(req)
 	tm.attachTiming(&res)
+	peerAddr := tm.peer()
+	tlsState, tlsVerified := capture.snapshot()
 	attachPeer(&res, peerAddr)
 	attachTLS(&res, tlsState, tlsVerified, start)
 
@@ -284,7 +286,34 @@ func (f httpProbeRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 	return f(request)
 }
 
-func (c *httpCanary) transport(roots *x509.CertPool, tlsState **tls.ConnectionState, tlsVerified **bool) *http.Transport {
+// A canceled RoundTrip can return while its TLS callback is finishing. Keep
+// both the certificate posture and its verification result in one snapshot.
+type tlsCapture struct {
+	mu       sync.Mutex
+	state    *tls.ConnectionState
+	verified *bool
+}
+
+func (c *tlsCapture) clear() {
+	c.mu.Lock()
+	c.state, c.verified = nil, nil
+	c.mu.Unlock()
+}
+
+func (c *tlsCapture) store(state tls.ConnectionState, valid bool) {
+	c.mu.Lock()
+	c.state = &state
+	c.verified = &valid
+	c.mu.Unlock()
+}
+
+func (c *tlsCapture) snapshot() (*tls.ConnectionState, *bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.state, c.verified
+}
+
+func (c *httpCanary) transport(roots *x509.CertPool, capture *tlsCapture) *http.Transport {
 	transport := &http.Transport{
 		DisableKeepAlives: true,
 		ForceAttemptHTTP2: true,
@@ -310,11 +339,8 @@ func (c *httpCanary) transport(roots *x509.CertPool, tlsState **tls.ConnectionSt
 			// and an invalid cert still fails the probe below.
 			InsecureSkipVerify: true,
 			VerifyConnection: func(cs tls.ConnectionState) error {
-				snapshot := cs
-				*tlsState = &snapshot
 				err := verifyPeer(cs, c.host, roots)
-				ok := err == nil
-				*tlsVerified = &ok
+				capture.store(cs, err == nil)
 				return err
 			},
 		}

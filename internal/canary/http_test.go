@@ -8,7 +8,6 @@ package canary
 
 import (
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"net/http"
@@ -105,9 +104,7 @@ func TestHTTPTransportIgnoresAmbientProxy(t *testing.T) {
 		t.Fatalf("NewHTTP: %v", err)
 	}
 	h := c.(*httpCanary)
-	var tlsState *tls.ConnectionState
-	var tlsVerified *bool
-	transport := h.transport(nil, &tlsState, &tlsVerified)
+	transport := h.transport(nil, &tlsCapture{})
 	if transport.Proxy != nil {
 		t.Fatal("HTTP canary transport must not honor ambient HTTP_PROXY/HTTPS_PROXY")
 	}
