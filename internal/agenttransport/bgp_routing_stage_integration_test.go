@@ -96,7 +96,15 @@ func proveRoutingStagingMTLS(t *testing.T, scenario string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	pool := setup(ctx, t)
+	// The revocation race holds a catalog-lock connection and one owned
+	// transaction while each concurrent mTLS write uses a fence connection
+	// and a tenant transaction. Keep the fixture pool large enough to test
+	// cross-tenant isolation instead of pool acquisition starvation.
+	var maxConns int32
+	if scenario == "concurrent-origin-revocation" {
+		maxConns = 8
+	}
+	pool := setupWithMaxConns(ctx, t, maxConns)
 	t.Cleanup(pool.Close)
 	testsupport.LockPostgresPublicCatalog(t, pool)
 	gate := fairness.NewGate(fairness.DefaultPolicy(), nil)

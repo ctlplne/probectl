@@ -47,8 +47,19 @@ func dsn() string {
 }
 
 func setup(ctx context.Context, t *testing.T) *pgxpool.Pool {
+	return setupWithMaxConns(ctx, t, 0)
+}
+
+func setupWithMaxConns(ctx context.Context, t *testing.T, maxConns int32) *pgxpool.Pool {
 	t.Helper()
-	pool, err := pgxpool.New(ctx, dsn())
+	config, err := pgxpool.ParseConfig(dsn())
+	if err != nil {
+		t.Fatalf("parse database configuration: %v", err)
+	}
+	if maxConns > 0 {
+		config.MaxConns = maxConns
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
