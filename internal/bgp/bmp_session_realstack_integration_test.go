@@ -41,7 +41,7 @@ func frrBMPSessionPath(reg edgeFlowRegistration, listener *bgpTenant, peer strin
 func TestFRRBMPSessionHistoryKeepsTransitionsAndTenantSignals(t *testing.T) {
 	lab := startRoutingLabNamed(t, "probectl-qa-beta-bmp-history-"+strconv.FormatInt(time.Now().UnixNano()%1e8, 36))
 	lab.docker(t, "exec", lab.container("rtr-a"), "vtysh", "-c", "configure terminal", "-c", "router bgp "+strconv.Itoa(rtrAASN),
-		"-c", "bmp targets probectl", "-c", "bmp stats interval 1000", "-c", "end")
+		"-c", "bmp targets probectl", "-c", "bmp monitor ipv4 unicast loc-rib", "-c", "bmp stats interval 1000", "-c", "end")
 	lab.awaitRoutes(t, "rtr-a", map[string]string{prefixA: path(edgeASN, originA)})
 	st := shipped.Start(t, shipped.Options{Name: "bmp-session-history", TenantBand: 4})
 	first := registerEdgeFlowEvidence(t, st, lab.ip["rtr-a"])
@@ -171,10 +171,21 @@ func TestFRRBMPSessionHistoryKeepsTransitionsAndTenantSignals(t *testing.T) {
 		if err != nil || losses != 2 || flaps != 1 || incidents != 1 {
 			t.Fatal("actual peer loss and flap did not correlate within the tenant", losses, flaps, incidents, err)
 		}
+		// The router emits Loc-RIB metadata on the same physical BMP socket,
+		// but neither tenant has published an operator routing binding. The
+		// optional routing stage must refuse it while raw Peer Up/Down, UPDATE
+		// and statistics continue into the served history above.
+		var routingViews int
+		err = tenancy.InTenantReadSnapshot(tenancy.WithTenant(t.Context(), tenancy.ID(reg.tenantID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+			return sc.Q.QueryRow(ctx, `SELECT count(*) FROM bgp_routing_views WHERE tenant_id=$1`, reg.tenantID).Scan(&routingViews)
+		})
+		if err != nil || routingViews != 0 {
+			t.Fatal("unbound optional routing evidence was stored despite live raw BMP collection", routingViews, err)
+		}
 		code, _ := st.Do(t, reg.cookie, http.MethodGet, frrBMPSessionPath(regs[1-lane], listeners[1-lane], peer), nil)
 		if code != http.StatusNotFound {
 			t.Fatal("one tenant selected the sibling router or listener", code)
 		}
 	}
-	t.Log("real-integration: original pinned FRR transitions, distinct issued mTLS source connections, RIB gauges, observed UPDATE windows, and exact two-loss/one-flap scoped incidents")
+	t.Log("real-integration: original pinned FRR transitions, distinct issued mTLS source connections, RIB gauges, observed UPDATE windows, unbound optional Loc-RIB refusal with continuing raw history, and exact two-loss/one-flap scoped incidents")
 }
