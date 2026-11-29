@@ -47,6 +47,69 @@ capabilities:
 	}
 }
 
+func TestRecordedIntegrationRunnerKeepsFullExecutionAndExit(t *testing.T) {
+	makefile, err := os.ReadFile("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := makeTargetRecipe(makefile, "test-integration")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if evidence, ok := integrationRecordedRootCommand(recipe); !ok || evidence.mode != "module-loop" || !evidence.configuredGo {
+		t.Fatal("current integration recorder does not preserve the full module-loop Go command")
+	}
+	for _, change := range []struct{ name, old, replacement string }{
+		{"narrow packages", "./...", "./internal/control"},
+		{"disable tests", "-tags=integration -count=1", "-tags=integration -count=0"},
+		{"mask failure", "fi ) || exit 1", "fi ) || true"},
+		{"disable recorder", `if [[ -n "$${PROBECTL_INTEGRATION_EVENT_DIR:-}" ]]`, "if false"},
+		{"echo recorder", `python3 "$$inventory_script" record`, `echo "$$inventory_script" record`},
+		{"bypass loop", "for d in $(GO_MODULE_DIRS); do", "exit 0; for d in $(GO_MODULE_DIRS); do"},
+		{"inject GOFLAGS", "label=main;", "GOFLAGS=-run=^$; label=main;"},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			mutated := strings.Replace(recipe, change.old, change.replacement, 1)
+			if mutated == recipe {
+				t.Fatal("mutation did not apply")
+			}
+			if _, ok := integrationRecordedRootCommand(mutated); ok {
+				t.Fatal("weakened integration command was accepted")
+			}
+		})
+	}
+	script, err := os.ReadFile("../../scripts/ci_integration_events.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "scripts", "ci_integration_events.py")
+	if err := os.WriteFile(path, script, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validator := &Validator{root: resolvedRoot}
+	if err := validator.validateIntegrationRecorder(); err != nil {
+		t.Fatal(err)
+	}
+	mutated := strings.Replace(string(script), "return status or 1", "return 0", 1)
+	if mutated == string(script) {
+		t.Fatal("recorder exit mutation did not apply")
+	}
+	if err := os.WriteFile(path, []byte(mutated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validator.validateIntegrationRecorder(); err == nil {
+		t.Fatal("recorder with masked Go exit was accepted")
+	}
+}
+
 func TestCapabilityValidationMatchesFullSelectedAndGlobalDiagnostics(t *testing.T) {
 	for _, tc := range []struct {
 		name string

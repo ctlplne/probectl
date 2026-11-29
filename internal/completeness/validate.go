@@ -1492,6 +1492,17 @@ func (v *Validator) validateIntegrationMakeTarget() error {
 		return fmt.Errorf("runner %q %w", relative, err)
 	}
 	rootCommand, ok := integrationRootCommand(recipe)
+	if strings.Contains(recipe, "PROBECTL_INTEGRATION_EVENT_DIR") {
+		// The JSON recorder is the command's parent process on CI. Its exact
+		// Go arguments and exit propagation must be proved instead of accepting
+		// the direct Go fallback in the unset-environment branch.
+		rootCommand, ok = integrationRecordedRootCommand(recipe)
+		if ok {
+			if err := v.validateIntegrationRecorder(); err != nil {
+				return err
+			}
+		}
+	}
 	if !ok {
 		return fmt.Errorf("runner %q target %q does not execute go test with the integration tag and ./... package scope", relative, target)
 	}
@@ -1590,6 +1601,43 @@ func makeDefinesTarget(line, target string) bool {
 type integrationRootEvidence struct {
 	mode         string
 	configuredGo bool
+}
+
+func integrationRecordedRootCommand(recipe string) (integrationRootEvidence, bool) {
+	normalized := strings.Join(strings.Fields(strings.ReplaceAll(recipe, "\\\n", " ")), " ")
+	const loop = `set -euo pipefail; inventory_script="$$PWD/scripts/ci_integration_events.py"; for d in $(GO_MODULE_DIRS); do`
+	const recorded = `if [[ -n "$${PROBECTL_INTEGRATION_EVENT_DIR:-}" ]]; then label=main; [[ "$$d" == "." ]] || label="$$d"; python3 "$$inventory_script" record --events "$$PROBECTL_INTEGRATION_EVENT_DIR/$$label.jsonl.gz" --summary "$$PROBECTL_INTEGRATION_EVENT_DIR/$$label-summary.json" -- $(GO) test -json -p=1 -tags=integration -count=1 -timeout 60m "$${options[@]}" ./...; else $(GO) test -p=1 -tags=integration -count=1 -timeout 60m "$${options[@]}" ./...; fi ) || exit 1; done'`
+	if !strings.Contains(normalized, loop) || !strings.Contains(normalized, recorded) ||
+		strings.Contains(normalized, "exit 0; for d in $(GO_MODULE_DIRS)") ||
+		strings.Contains(normalized, "GOFLAGS=") {
+		return integrationRootEvidence{}, false
+	}
+	return integrationRootEvidence{mode: "module-loop", configuredGo: true}, true
+}
+
+func (v *Validator) validateIntegrationRecorder() error {
+	const relative = "scripts/ci_integration_events.py"
+	path, err := v.resolveWithinRoot(relative)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read integration recorder %q: %w", relative, err)
+	}
+	for _, required := range []string{
+		`child = subprocess.Popen(`,
+		`command,`,
+		`status = child.wait()`,
+		`if status or summary["errors"]:`,
+		`return status or 1`,
+		`raise SystemExit(main())`,
+	} {
+		if !strings.Contains(string(data), required) {
+			return fmt.Errorf("integration recorder %q no longer propagates its Go test result", relative)
+		}
+	}
+	return nil
 }
 
 func integrationRootCommand(recipe string) (integrationRootEvidence, bool) {
