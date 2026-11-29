@@ -1873,6 +1873,10 @@ jobs:
           set -euo pipefail
           bash scripts/check_integration_coverage.sh SELFTEST
           bash scripts/check_integration_coverage.sh PROFILE "$RUNNER_TEMP/probectl-integration-coverage.out"
+          # Keep the exact checked profile beside the SHA-bound test inventory
+          # for a future same-source serial/shard comparison.
+          cp "$RUNNER_TEMP/probectl-integration-coverage.out" \
+            "$RUNNER_TEMP/probectl-integration-events/main-coverprofile.out"
       # Run the complete FX3/FX4 stack and stateful coverage before the
       # selected-view source proof, so a newer source conformance failure
       # does not prevent their independent recovery/served proofs running.

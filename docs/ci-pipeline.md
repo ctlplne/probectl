@@ -203,7 +203,9 @@ Verification you ran, not verification you described.
   serial `-p=1`, `-count=1`, integration tags and cross-package coverage. CI
   records Go JSON event metadata for every executed package, test root and
   subtest, checks for missing or duplicate completion, prints the slowest
-  packages and roots, and uploads an exact-SHA inventory artifact. The
+  packages and roots, and uploads an exact-SHA inventory artifact. After the
+  unchanged eight-package floor check passes, that artifact also contains the
+  checked broad-suite coverage profile for a same-SHA comparison. The
   recorder prints failing-test diagnostics without publishing successful
   verbose test logs, and fails the job when either Go tests or the inventory
   check fails. This is timing evidence for
