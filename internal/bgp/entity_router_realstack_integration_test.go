@@ -144,9 +144,12 @@ func registerEdgeFlowEvidence(t *testing.T, st *shipped.Stack, exporterIP string
 	default:
 		t.Fatal("one existing router tenant is required")
 	}
+	// A physical peer exporter in the same tenant is a separate collector.
+	// The registry rejects a second fresh enrollment of the same hostname.
+	collectorName := "fx2-edge-flow-" + strings.NewReplacer(".", "-", ":", "-").Replace(exporterIP)
 	mint := func(agentID string) string {
 		t.Helper()
-		body := map[string]any{"name": "fx2-edge-flow", "ttl_seconds": 600}
+		body := map[string]any{"name": collectorName, "ttl_seconds": 600}
 		if agentID != "" {
 			body["agent_id"] = agentID
 		}
@@ -173,7 +176,7 @@ func registerEdgeFlowEvidence(t *testing.T, st *shipped.Stack, exporterIP string
 		t.Helper()
 		code, raw := st.Do(t, cookie, http.MethodPost, "/v1/collectors/register",
 			map[string]string{"token": token, "plane": plane,
-				"hostname": "fx2-edge-flow", "csr_pem": csr})
+				"hostname": collectorName, "csr_pem": csr})
 		if code != http.StatusCreated {
 			t.Fatalf("register FX-2 %s collector: HTTP %d", plane, code)
 		}
