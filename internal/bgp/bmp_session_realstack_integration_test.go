@@ -171,28 +171,33 @@ func TestFRRBMPSessionHistoryKeepsTransitionsAndTenantSignals(t *testing.T) {
 		if err != nil || losses != 2 || flaps != 1 || incidents != 1 {
 			t.Fatal("actual peer loss and flap did not correlate within the tenant", losses, flaps, incidents, err)
 		}
-		// The authenticated source/context assignment admits the global
-		// Loc-RIB without an additional selector manifest. Its views must
-		// remain attached to this exact issued router and tenant; the raw
-		// session history above must continue independently.
-		var routingViews, wrongSource, siblingViews int
+		// The authenticated source/context assignment admits the original
+		// neighbor routing views without an additional selector manifest.
+		// FRR emits pre-policy peer views alongside its raw session history;
+		// every retained view must still belong to this issued source/tenant.
+		var routingViews, prePolicyViews, wrongSource, wrongKind, unexpectedSelection, siblingViews int
 		err = tenancy.InTenantReadSnapshot(tenancy.WithTenant(t.Context(), tenancy.ID(reg.tenantID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
-			if err := sc.Q.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE context_id IS DISTINCT FROM $2::uuid OR router_id IS DISTINCT FROM $3::uuid
+			if err := sc.Q.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE view_kind='adj_rib_in_pre_policy'),
+ count(*) FILTER (WHERE context_id IS DISTINCT FROM $2::uuid OR router_id IS DISTINCT FROM $3::uuid
  OR collector_agent_id IS DISTINCT FROM $4 OR source_ref IS DISTINCT FROM $5 OR source_kind IS DISTINCT FROM 'router_bmp'
- OR view_kind IS NULL OR view_kind NOT IN ('loc_rib','operator_loc_rib') OR routing_selection IS NOT NULL)
+ ),count(*) FILTER (WHERE view_kind IS NULL OR view_kind NOT IN ('adj_rib_in_pre_policy','loc_rib')),
+ count(*) FILTER (WHERE routing_selection IS NOT NULL)
  FROM bgp_routing_views WHERE tenant_id=$1`, reg.tenantID, reg.contextID, reg.deviceID,
-				listeners[lane].collectorID, listeners[lane].routerID).Scan(&routingViews, &wrongSource); err != nil {
+				listeners[lane].collectorID, listeners[lane].routerID).
+				Scan(&routingViews, &prePolicyViews, &wrongSource, &wrongKind, &unexpectedSelection); err != nil {
 				return err
 			}
 			return sc.Q.QueryRow(ctx, `SELECT count(*) FROM bgp_routing_views WHERE tenant_id=$1`, regs[1-lane].tenantID).Scan(&siblingViews)
 		})
-		if err != nil || routingViews == 0 || wrongSource != 0 || siblingViews != 0 {
-			t.Fatal("global Loc-RIB staging lost its issued source or tenant boundary", routingViews, wrongSource, siblingViews, err)
+		if err != nil || routingViews == 0 || prePolicyViews == 0 || wrongSource != 0 || wrongKind != 0 || unexpectedSelection != 0 || siblingViews != 0 {
+			t.Fatal("physical neighbor routing views lost their issued source or tenant boundary",
+				"views", routingViews, "pre-policy", prePolicyViews, "source", wrongSource, "kind", wrongKind,
+				"selection", unexpectedSelection, "sibling", siblingViews, err)
 		}
 		code, _ := st.Do(t, reg.cookie, http.MethodGet, frrBMPSessionPath(regs[1-lane], listeners[1-lane], peer), nil)
 		if code != http.StatusNotFound {
 			t.Fatal("one tenant selected the sibling router or listener", code)
 		}
 	}
-	t.Log("real-integration: original pinned FRR transitions, distinct issued mTLS source connections, RIB gauges, observed UPDATE windows, assigned global Loc-RIB with continuing raw history and storage-layer sibling refusal, and exact two-loss/one-flap scoped incidents")
+	t.Log("real-integration: original pinned FRR transitions, distinct issued mTLS source connections, RIB gauges, observed UPDATE windows, source-bound pre-policy routing views with continuing raw history and storage-layer sibling refusal, and exact two-loss/one-flap scoped incidents")
 }
