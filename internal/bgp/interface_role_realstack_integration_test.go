@@ -523,7 +523,10 @@ func emitRoleRouterCapturedTraffic(t *testing.T, lab *routingLab, exporter strin
 	if ipv6 {
 		args = append(args, "-6")
 	}
-	args = append(args, "-A", "-q", "-I", link.iface, "-c", "4096", "-s", "1200", "-W", "1", destination)
+	// A fixed send interval keeps the full 4096-packet capture bounded even
+	// when a reciprocal fixture peer delays or rate-limits echo replies.
+	// Adaptive ping (-A) can otherwise fall back to one packet per second.
+	args = append(args, "-i", "0.002", "-q", "-I", link.iface, "-c", "4096", "-s", "1200", "-W", "1", destination)
 	if out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 		t.Fatalf("real %s traffic: %v %.400s", link.name, err, out)
 	}
