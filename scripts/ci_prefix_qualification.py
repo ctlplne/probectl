@@ -18,10 +18,12 @@ import json
 import math
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 
 
 SHA = re.compile(r"[0-9a-f]{40}\Z")
+MAX_PROCESS_RECEIPT_BYTES = 8 * 1024 * 1024
 
 
 def validate_run(run, sha):
@@ -42,6 +44,8 @@ def validate_run(run, sha):
 
 
 def inventory(path):
+    if path.stat().st_size > MAX_PROCESS_RECEIPT_BYTES:
+        raise ValueError(f"{path}: prefix process receipt exceeds size bound")
     records = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         try:
@@ -119,6 +123,51 @@ def compare(baseline, candidate):
             f"extra={extra[:3]}"
         )
     return len(baseline), sum(row["wall_seconds"] for row in candidate)
+
+
+def compare_remote(sha, run_id, candidate, runner=subprocess.run):
+    """Download the green serial receipt only for the final data comparison."""
+    if not SHA.fullmatch(sha):
+        raise ValueError("qualification requires a full source SHA")
+    if not re.fullmatch(r"[0-9]+", run_id) or int(run_id) < 1:
+        raise ValueError("serial baseline requires a numeric run ID")
+    try:
+        response = runner(
+            ["gh", "api", f"repos/ctlplne/probectl/actions/runs/{run_id}"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        run = json.loads(response.stdout)
+        if not isinstance(run, dict):
+            raise ValueError("serial baseline metadata is not an object")
+        attempt = validate_run(run, sha)
+        with tempfile.TemporaryDirectory(
+            prefix="probectl-prefix-baseline-"
+        ) as directory:
+            runner(
+                [
+                    "gh",
+                    "run",
+                    "download",
+                    run_id,
+                    "--repo",
+                    "ctlplne/probectl",
+                    "--name",
+                    f"interface-prefix-timing-{sha}-{attempt}",
+                    "--dir",
+                    directory,
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            return compare(
+                inventory(Path(directory) / "process-timing.jsonl"),
+                inventory(candidate),
+            )
+    except subprocess.CalledProcessError as error:
+        raise ValueError("cannot read the exact serial baseline artifact") from error
 
 
 def selftest():
@@ -204,6 +253,41 @@ def selftest():
             else:
                 if not should_pass or len(parsed) != 2:
                     raise AssertionError("invalid prefix process record passed")
+        path.write_text("".join(json.dumps(row) + "\n" for row in baseline))
+        calls = []
+
+        def fake_gh(args, **kwargs):
+            assert kwargs == {"check": True, "capture_output": True, "text": True}
+            calls.append(args)
+            if args[1] == "api":
+                return subprocess.CompletedProcess(args, 0, json.dumps(run))
+            assert args[1:4] == ["run", "download", "42"]
+            assert args[args.index("--name") + 1] == f"interface-prefix-timing-{sha}-2"
+            output = Path(args[args.index("--dir") + 1]) / "process-timing.jsonl"
+            output.write_text(path.read_text())
+            return subprocess.CompletedProcess(args, 0, "")
+
+        assert compare_remote(sha, "42", path, fake_gh) == (2, 12.0)
+        assert len(calls) == 2
+
+        def fake_missing(args, **kwargs):
+            if args[1] == "api":
+                return subprocess.CompletedProcess(args, 0, json.dumps(run))
+            return subprocess.CompletedProcess(args, 0, "")
+
+        try:
+            compare_remote(sha, "42", path, fake_missing)
+        except FileNotFoundError:
+            pass
+        else:
+            raise AssertionError("missing serial artifact passed")
+        for bad_sha, bad_id in (("b" * 40, "42"), (sha, "0"), (sha, "42;whoami")):
+            try:
+                compare_remote(bad_sha, bad_id, path, fake_gh)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("wrong SHA or unsafe run ID passed")
     print("prefix qualification selftest: exact and planted refusals passed")
 
 
@@ -217,6 +301,10 @@ def main():
     trial = sub.add_parser("compare")
     trial.add_argument("--baseline", type=Path, required=True)
     trial.add_argument("--candidate", type=Path, required=True)
+    remote = sub.add_parser("compare-remote")
+    remote.add_argument("--sha", required=True)
+    remote.add_argument("--run-id", required=True)
+    remote.add_argument("--candidate", type=Path, required=True)
     args = parser.parse_args()
     try:
         if args.mode == "selftest":
@@ -224,9 +312,12 @@ def main():
         elif args.mode == "validate-run":
             print(validate_run(json.loads(args.run_json.read_text()), args.sha))
         else:
-            count, seconds = compare(
-                inventory(args.baseline), inventory(args.candidate)
-            )
+            if args.mode == "compare-remote":
+                count, seconds = compare_remote(args.sha, args.run_id, args.candidate)
+            else:
+                count, seconds = compare(
+                    inventory(args.baseline), inventory(args.candidate)
+                )
             print(
                 f"prefix process match: {count} processes; "
                 f"trial subprocess wall sum {seconds:.2f}s"

@@ -58,12 +58,8 @@ jobs:
           test "$current_main" = "$QUALIFICATION_SHA"
           python3 scripts/ci_prefix_qualification.py selftest
           gh api "repos/ctlplne/probectl/actions/runs/$BASELINE_RUN_ID" > "$RUNNER_TEMP/prefix-baseline-run.json"
-          attempt="$(python3 scripts/ci_prefix_qualification.py validate-run \
-            --sha "$QUALIFICATION_SHA" --run-json "$RUNNER_TEMP/prefix-baseline-run.json")"
-          gh run download "$BASELINE_RUN_ID" --repo ctlplne/probectl \
-            --name "interface-prefix-timing-${QUALIFICATION_SHA}-${attempt}" \
-            --dir "$RUNNER_TEMP/prefix-baseline"
-          test -s "$RUNNER_TEMP/prefix-baseline/process-timing.jsonl"
+          python3 scripts/ci_prefix_qualification.py validate-run \
+            --sha "$QUALIFICATION_SHA" --run-json "$RUNNER_TEMP/prefix-baseline-run.json"
       - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -170,12 +166,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           QUALIFICATION_SHA: ${{ inputs.qualification_sha }}
+          BASELINE_RUN_ID: ${{ inputs.baseline_run_id }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$QUALIFICATION_SHA"
           test "$(gh api repos/ctlplne/probectl/git/ref/heads/main --jq '.object.sha')" = "$QUALIFICATION_SHA"
-          python3 scripts/ci_prefix_qualification.py compare \
-            --baseline "$RUNNER_TEMP/prefix-baseline/process-timing.jsonl" \
+          # Fetch the serial artifact only after all builds and test commands.
+          # The trusted comparator parses JSON data and never executes it.
+          python3 scripts/ci_prefix_qualification.py compare-remote \
+            --sha "$QUALIFICATION_SHA" --run-id "$BASELINE_RUN_ID" \
             --candidate artifacts/interface-prefix-transport/process-timing.jsonl
       - name: Upload exact-SHA prefix trial timing
         if: always()
