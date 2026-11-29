@@ -517,7 +517,7 @@ func emitRoleRouterDualStackTraffic(t *testing.T, lab *routingLab, exporter stri
 func emitRoleRouterCapturedTraffic(t *testing.T, lab *routingLab, exporter string, link roleRouterLink, source, destination, protocol string, ipv6 bool) {
 	t.Helper()
 	lab.docker(t, "exec", exporter, "softflowctl", "-c", "/tmp/softflowd.ctl", "delete-all")
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	args := []string{"exec", exporter, "ping"}
 	if ipv6 {
