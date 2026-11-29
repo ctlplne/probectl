@@ -517,7 +517,10 @@ func emitRoleRouterDualStackTraffic(t *testing.T, lab *routingLab, exporter stri
 func emitRoleRouterCapturedTraffic(t *testing.T, lab *routingLab, exporter string, link roleRouterLink, source, destination, protocol string, ipv6 bool) {
 	t.Helper()
 	lab.docker(t, "exec", exporter, "softflowctl", "-c", "/tmp/softflowd.ctl", "delete-all")
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	// Full reciprocal captures can spend more than 45 seconds sending all
+	// 4,096 packets on a loaded hosted runner. Keep the original packet count,
+	// source, destination and exact capture checks, with a finite deadline.
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	args := []string{"exec", exporter, "ping"}
 	if ipv6 {
