@@ -98,8 +98,8 @@ function TestTagContents({
         <>
           <p>
             {isAnswer
-              ? 'Preview: current tags for cited test metrics, loaded separately after this answer. Its citations and confidence describe the original evidence.'
-              : 'Preview: current rules and annotations apply to older results. Probe data is unchanged.'}
+              ? 'Current tags for cited test metrics load separately after this answer. Its citations and confidence describe the original evidence.'
+              : 'Current rules and annotations apply to older results. Probe data is unchanged.'}
           </p>
           <dl className={styles.kv}>
             <dt>Tag revision</dt>

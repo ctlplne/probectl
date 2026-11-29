@@ -1,10 +1,13 @@
 # Tenant-defined tags (preview)
 
 Use tags for tenant-owned customer, site, role, circuit and contract metadata.
-The current extension is preview: its store, API, CLI, Admin and native MCP
-paths are implemented, but complete integrated real-sender, source, consumer
-and served-surface acceptance is still required. A registered test or a source
-fixture is not evidence of a live external account or a hardware sender.
+The store, API, CLI, Admin and native MCP paths are available in preview.
+Prior pushed checks covered production-auth traffic re-tagging, reviewed
+import from stock TLS NetBox, signed alert inputs, flow reports and tenant
+export/erasure with two tenants. Full current-main hosted integration,
+isolation and release-image acceptance remains owed. A local NetBox service
+does not establish access to a customer's external account, and an explicit
+prefix does not claim a physical route observation.
 
 ## Ownership and permissions
 
@@ -71,15 +74,30 @@ The CLI uses the same authenticated operations:
 
 ```text
 probectl tags list
+probectl tags create --body-file definition.json
+probectl tags rename <tag-id> --body-file definition.json
+probectl tags delete <tag-id>
 probectl tags rules-list <context-id> --query limit=200
+probectl tags rules-create <context-id> --body-file rule.json
+probectl tags rules-update <context-id> <rule-id> --body-file rule.json
+probectl tags rules-delete <context-id> <rule-id>
 probectl tags assignments-list <context-id> --query limit=200
+probectl tags assignments-create <context-id> --body-file assignment.json
+probectl tags assignments-update <context-id> <assignment-id> --body-file assignment.json
+probectl tags assignments-delete <context-id> <assignment-id>
+probectl tags resolve <context-id> --query target_kind=test --query target_id=<test-id>
+probectl tags tests --body-file tests.json
 probectl tags netbox-preview <context-id> --body-file preview.json
 probectl tags netbox-apply <context-id> --body-file confirmed-preview.json
 ```
 
 Follow returned continuation cursors for complete rule and assignment listings.
-Native MCP exposes the same typed operations and current tenant/source grants;
-MCP transport consent and credential ceilings still apply. A cursor or imported
+Native MCP exposes `tag_definition_list`, `tag_rule_list`,
+`tag_assignment_list`, `tag_subject_resolve`, and the user-only
+`tag_definition_write`, `tag_rule_write`, `tag_assignment_write`,
+`test_tag_context`, `tag_netbox_preview` and `tag_netbox_apply` tools. They
+retain current tenant/source grants. MCP transport consent and credential
+ceilings still apply. A cursor or imported
 preview is not a reusable authorization grant.
 
 ## Complete results and finite resource admission

@@ -457,7 +457,7 @@
       ],
       "name": "Tenant-defined tags",
       "status": "partial",
-      "evidence": "Preview: tenant-scoped definitions, rules, assignments and reviewed NetBox imports cover owned exporter/interface/prefix/device/agent/test subjects through internal/tags, internal/store/tag_definitions.go, internal/control/tag_definitions.go and internal/control/tag_import_apply.go. Current source/context grants also protect Explorer, saved-source reports, test alert metadata and cited-test RCA. Admin, REST, CLI and native MCP surfaces are wired. docs/tenant-tags.md records semantics and proof limits; complete integrated real-sender/current-authority/output acceptance remains required before promotion."
+      "evidence": "Preview: tenant-scoped definitions, rules, assignments and reviewed NetBox imports cover owned exporter/interface/prefix/device/agent/test subjects through internal/tags, internal/store/tag_definitions.go, internal/control/tag_definitions.go and internal/control/tag_import_apply.go. Paired PostgreSQL tests cover definition and rule REST mutations and native MCP metadata writes with tenant authority and atomic audit. Current source/context grants protect Explorer, saved-source reports, test alert metadata and cited-test RCA across Admin, REST, CLI and native MCP. Prior pushed runs passed the two-tenant REST/MCP import models, stock TLS NetBox served Admin, production-auth release-image re-tagging, signed TCP alert selection, NetFlow saved reports and tenant lifecycle export/erasure. Full current-main integration, isolation and release-image acceptance remains owed before binding complete evidence. A local NetBox does not prove access to a customer's CMDB or physical prefix router."
     }
   ],
   "planes": [

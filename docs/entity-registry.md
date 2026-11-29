@@ -39,8 +39,8 @@ and physical-silo checks enforce the same prefix-only storage rule.
 Effective prefix tags read this explicit range in the same tenant snapshot as
 the rules. A CIDR rule must contain the entire range. Conflicting current
 observations fail closed. This is operator metadata, with no claim that a
-live routing collector observed the prefix; live prefix and full tag-consumer
-proofs remain required before the tagging capability leaves preview.
+live routing collector observed the prefix. Shipped two-tenant tag-consumer
+proofs keep current source and context authority when resolving it.
 
 ## Complete observed interface prefixes (preview)
 

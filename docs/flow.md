@@ -1033,8 +1033,9 @@ has a 15-second deadline and a 4 MiB bound per source response.
 The response contains the checked source CI, field, value, provenance and
 owned target revision as decimal strings. Private address bags and address
 hashes are omitted. The read writes no assignment or canonical identity.
-Fixture transport tests are component evidence; the operation remains preview
-until its real-service release receipt passes.
+The stock TLS NetBox integration and served Admin proof exercise this reviewed
+operation with current tenant and source authority. A customer-managed NetBox
+account still needs its own mapping and credentials.
 
 In Admin, choose a routing context, tag and subject kind, then enter its exact
 ID or registered exporter pair. Only kinds covered by the current read grants
@@ -1063,8 +1064,8 @@ The CLI equivalent is `probectl tags netbox-apply CONTEXT --body-file apply.json
 Use `{"confirmed":true,"preview":PREVIEW_RESPONSE}` with the unchanged complete
 preview. Apply requires the same subject read grant plus all three tag/CMDB
 grants. Replaying an applied revision is refused; a fresh preview updates the
-same imported annotation without duplication. Both operations remain preview
-until their real NetBox release receipt passes.
+same imported annotation without duplication. Both operations use the current
+source and tenant checks exercised by the stock TLS NetBox and served Admin proof.
 
 ### Tag value and page budgets
 
@@ -1099,7 +1100,7 @@ suggestions to those earlier results. Probe values and stored labels are
 unchanged. A failed refresh clears the earlier disclosure. Long values remain
 fully available through the value disclosure control.
 
-`POST /v1/tags/tests/resolve` exposes the same preview read:
+`POST /v1/tags/tests/resolve` exposes the same current tag read:
 
 ```json
 {"test_ids":["11111111-1111-4111-8111-111111111111"]}

@@ -197,7 +197,16 @@ export const SURFACES: SurfaceDecl[] = [
       'openapi:/v1/entity-contexts/{context_id}/tag-imports/netbox/preview',
       'openapi:/v1/entity-contexts/{context_id}/tag-imports/netbox/apply',
     ],
-    liveReceipt: STATIC_NATIVE_RECEIPT,
+    liveReceipt: {
+      status: 'live-green',
+      evidence: [
+        'ci:.github/workflows/ci.yml:netbox-live',
+        'test:internal/control/tag_import_live_netbox_served_integration_test.go:TestStockNetBoxPreviewStaysTenantScopedInServedAdmin',
+        'ci:.github/workflows/ci.yml:e2e (release image, production auth, two tenants)',
+        'test:test/e2e/tag_admin_test.go:func proveReleaseTagAdmin',
+      ],
+      note: 'Prior pushed runs passed the stock TLS NetBox tenant-scoped Admin import review in Chromium and production-auth release-image tag Admin writes and reads with two tenant sessions. Full current-main F58 acceptance remains owed.',
+    },
   },
   // --- native screens (S8a shell) ---
   {

@@ -480,13 +480,13 @@ checks both audit receipts. The incident-room web test covers the operator
 create/reverse journey and keeps the actions behind `incident.write`.
 
 
-### Current test tag filters (preview)
+### Current test tag filters
 
 A threshold or baseline rule can select its current owned tests by tenant tag
 criteria. This read uses current annotations over retained series: changing a
 tag rule changes the next selection without relabeling the original metrics.
-The API/CLI/UI/native path is preview; the complete source receipt is still
-required.
+The shipped two-tenant signed TCP proof exercises current tag selection,
+re-tagging and sibling refusal through the alert evaluator.
 
 Use `GET`, `PUT` or `DELETE /v1/alerts/rules/{id}/tag-filter`. The CLI equivalents are
 `probectl --json alert tag-filter RULE_ID`, `alert tag-filter-set RULE_ID

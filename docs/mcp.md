@@ -605,8 +605,8 @@ same consent, redaction and call-audit gates apply on HTTP and stdio.
 CIDR rule sides include `src`, `dst`, `exporter`, `interface`, `device`, `agent`,
 `test` and `prefix`. Internal rule evaluation considers every admitted
 address; a prefix matches only a rule covering its entire range. Rule inputs
-do not supply those underlying facts. Complete live subject and flow association
-proof remains required before the full tagging capability leaves preview.
+do not supply those underlying facts. Shipped two-tenant subject and flow
+association proofs retain current source and context authority.
 
 For agent CIDR rules, the subject resolver uses complete sender-bound local IP
 snapshots from the optional existing site-evidence worker, with current
@@ -654,7 +654,10 @@ I/O runs in that transaction. Manual assignments retain precedence. The result
 contains assignment ID, context/tag/value, provenance and review time, without
 private facts or exporter identity. The configured audited service is required.
 
-These source operations remain preview until their real release receipt passes.
+The stock TLS NetBox and served Admin proof covers these reviewed source
+operations. A customer's external CMDB still requires its own authorized
+source mapping and credentials.
+
 The shared MCP consent, response redaction and admission/terminal audits apply
 on HTTP and stdio. See [reviewed import semantics](flow.md#fresh-netbox-tag-preview).
 
@@ -693,7 +696,7 @@ model input. The named native read preserves complete values within its
 whole-result budgets. Legacy explanation redaction remains in force.
 
 
-### Current alert test-tag criteria (preview)
+### Current alert test-tag criteria
 
 `alert_tag_filter_get` accepts `rule_id`. `alert_tag_filter_set` accepts `rule_id`
 and `input` with the complete API `target_kind: "test"` and nested root-tag
@@ -712,7 +715,8 @@ inputs, existing query admission, whole-result costs, egress consent/redaction
 and immutable call audit. Set/clear use the same domain transaction/audit as REST.
 The exact revision/time in a configuration response describe its binding;
 evaluation reads current metadata again. Test IDs nominate descriptive metadata,
-not sender attestation. The final release and telemetry receipt is still required.
+not sender attestation. The shipped signed TCP proof exercises current
+selection and sibling refusal through the alert evaluator.
 
 An authorized alert criteria GET also returns its current `editor` vocabulary
 and grammar limits from the same tenant read snapshot as the rule/configuration.
