@@ -75,18 +75,27 @@ func TestHostProbesIntoBuffer(t *testing.T) {
 
 func TestHostDoesNotPublishLocallyCanceledHTTPProbe(t *testing.T) {
 	reached := make(chan struct{})
+	timeoutReached := make(chan struct{}, 1)
+	timeoutRelease := make(chan struct{})
 	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/cancel":
 			close(reached)
 			<-r.Context().Done()
 		case "/timeout":
-			<-r.Context().Done()
+			// Keep the server from racing a default 200 response against the
+			// client's deadline after its request context is canceled.
+			select {
+			case timeoutReached <- struct{}{}:
+			default:
+			}
+			<-timeoutRelease
 		default:
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
 	}))
 	t.Cleanup(target.Close)
+	t.Cleanup(func() { close(timeoutRelease) })
 	certs := t.TempDir()
 	canary.SetCAFileDir(certs)
 	t.Cleanup(func() { canary.SetCAFileDir("") })
@@ -141,13 +150,18 @@ func TestHostDoesNotPublishLocallyCanceledHTTPProbe(t *testing.T) {
 
 	host.probe(t.Context(), newSchedule("/failure", 5*time.Second))
 	host.probe(t.Context(), newSchedule("/timeout", time.Second))
+	select {
+	case <-timeoutReached:
+	default:
+		t.Fatal("the deadline probe did not reach the verified TLS target")
+	}
 	frames, err := buf.peekAll()
 	if err != nil || len(frames) != 2 {
 		t.Fatalf("target failures must still be buffered: frames=%d error=%v", len(frames), err)
 	}
 	for i, frame := range frames {
 		var original resultEnvelope
-		if err := json.Unmarshal(frame, &original); err != nil || original.Result.Success ||
+		if err := json.Unmarshal(frame, &original); err != nil || original.Result.Success || original.Result.Error == "" ||
 			original.TenantID != host.tenantID || original.AgentID != host.agentID || original.ResultID == "" {
 			t.Fatalf("HTTP failure lost its result or owner: %+v error=%v", original, err)
 		}
