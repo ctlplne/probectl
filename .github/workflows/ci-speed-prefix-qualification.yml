@@ -43,7 +43,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
-          ref: ${{ inputs.qualification_sha }}
+          # The pre-check equates the input with this dispatch SHA. Checkout
+          # only the event's immutable commit so inputs never select code.
+          ref: ${{ github.sha }}
       - name: Bind the trial to current main and a fully green serial baseline
         env:
           GH_TOKEN: ${{ github.token }}
