@@ -52,6 +52,11 @@ chmod 0644 "${dir}/server.crt" "${dir}/ca.crt"
 chmod 0600 "${dir}/server.key" "${dir}/ca.key"
 
 secret="$(openssl rand -hex 24)"
+# GitHub prints GITHUB_ENV values in later step environment headers. Mask the
+# per-run client secret before Docker or any following step can mention it.
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  printf '::add-mask::%s\n' "$secret"
+fi
 hash='$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W'
 user() { # email username userID
   printf '  - email: %s\n    hash: "%s"\n    username: %s\n    userID: %s\n' "$1" "${hash}" "$2" "$3"
