@@ -104,8 +104,8 @@ function AlertTagContents({
     <>
       <Modal open title={`Current test tags: ${rule.name}`} onClose={onClose}>
         <p>
-          Rules and annotations select current owned tests over retained metrics. Tag edits
-          cover history on the next evaluation; metric labels and alert fingerprints stay unchanged.
+          Rules and annotations select current owned tests over retained metrics. Tag edits cover
+          history on the next evaluation; metric labels and alert fingerprints stay unchanged.
           Current owner grants are checked again on each evaluation. MFA is not delegated.
         </p>
         {!canRead ? (
