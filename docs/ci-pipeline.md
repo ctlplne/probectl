@@ -18,15 +18,20 @@ run. A newer push replaces the pending run while the executing run reaches its
 verdict. The workflow starts with only `contents: read` permission — it can
 read the repo but not write to it, so CI cannot push to `main`.
 
-The repo's other four workflows do **not** run on a normal push:
+The repository has eight workflows. `ci.yml` rolls its own jobs into
+`verify-all`; CodeQL and the independent security workflow also run on main
+pushes and must be checked separately for build acceptance.
 
-| Workflow            | Trigger                              | Purpose                                                                                                                                                                                                                                                                        |
-| ------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ci.yml`            | push to `main` + every PR            | the gate described here                                                                                                                                                                                                                                                        |
-| `release.yml`       | push of a `v*` tag                   | build/sign/publish a release — `require-green-ci` rejects untested/red commits and `completeness-release-gate` rejects any capability-ledger gap before images or binaries are built                                                                                            |
-| `nightly.yml`       | daily 03:17 UTC (+ manual)           | the slow stuff: `e2e` (black-box full stack against the real compose dependencies), `ingest-bench` (consumer hot-path benchmarks), and `scale-gate-m` (the M-profile SLO regression guard, `make scale-gate-m`, plus an M-tier full-stack run against real Kafka + Prometheus + ClickHouse) |
-| `security-scan.yml` | weekly, Mondays 05:17 UTC (+ manual) | scheduled dependency-CVE scans that upload evidence artifacts and gate — `govulncheck` fails on any _reachable_ Go vulnerability, `npm-audit` enforces Critical/no-unapproved-High policy, and `trivy-fs` fails on Critical/High findings — so a new CVE in an _unchanged_ repo still goes red |
-| `ci-speed-prefix-qualification.yml` | manual only | a nonrequired trial of the unchanged interface-prefix positives and planted omission controls on a separate, CI-equivalent hosted stack; it requires a fully green serial `ci.yml` run on the same current main SHA and compares every Go process outcome before any parallel gate is considered |
+| Workflow | Trigger | Purpose |
+| --- | --- | --- |
+| `ci.yml` | main push, PR, manual | Required full build and test gate described here. |
+| `codeql.yml` | main push, main PR, weekly, manual | Independent Go, JS/TS, Python and Actions analysis. |
+| `security-scan.yml` | main push, weekly, manual | Independent CodeQL coverage and dependency/CVE evidence. |
+| `endpoint-package-standins.yml` | matching main push or PR paths, manual | Native macOS and Windows endpoint package stand-ins. |
+| `nightly.yml` | daily 03:17 UTC, manual | Black-box E2E, ingest benchmark and M-profile scale gate. |
+| `release.yml` | `v*` tag push or manual tag dispatch | Release build, signing and publication after exact-SHA green CI. |
+| `routing-transfer.yml` | manual only | Stock routing-transfer qualification. |
+| `ci-speed-prefix-qualification.yml` | manual only | Nonrequired separate-stack prefix trial against a fully green serial run on the same current main SHA. |
 
 ## The shape: fan-out, then one umbrella
 
