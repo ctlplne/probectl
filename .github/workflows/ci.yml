@@ -1860,6 +1860,9 @@ jobs:
         run: |
           set -euo pipefail
           export PROBECTL_INTEGRATION_COVERPROFILE="$RUNNER_TEMP/probectl-integration-coverage.out"
+          export PROBECTL_INTEGRATION_EVENT_DIR="$RUNNER_TEMP/probectl-integration-events"
+          python3 scripts/ci_integration_events.py selftest
+          python3 scripts/ci_integration_inventory_compare.py selftest
           make test-integration
       - name: Integration-coverage floors for stateful security packages (TQ-09, supersedes U-057)
         # Measure the existing clean, required-service integration run. A
@@ -1882,6 +1885,22 @@ jobs:
           PROBECTL_FLOWSTORE_URL: "http://probectl:probectl@localhost:8123"
           PROBECTL_TEST_CLICKHOUSE_URL: "http://probectl:probectl@localhost:8123"
         run: python3 scripts/ci_interface_prefix_transport.py --integration
+      - name: Upload exact integration test inventory and timing
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: integration-inventory-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/probectl-integration-events/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload interface prefix process timing
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: interface-prefix-timing-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/interface-prefix-transport/process-timing.jsonl
+          if-no-files-found: error
+          retention-days: 90
 
   perf-smoke:
     needs: action-pins

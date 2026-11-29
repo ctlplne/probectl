@@ -189,14 +189,22 @@ test-integration: ## Run integration tests across modules (needs a database / de
 		PROBECTL_EBPFSTORE_URL="$(or $(PROBECTL_EBPFSTORE_URL),http://probectl:probectl@localhost:8123)" \
 		PROBECTL_TEST_CLICKHOUSE_URL="$(or $(PROBECTL_TEST_CLICKHOUSE_URL),http://probectl:probectl@localhost:8123)" \
 		PROBECTL_TEST_NATS="$(or $(PROBECTL_TEST_NATS),nats://localhost:4222)" \
-		./scripts/with_integration_stack_lock.sh test-integration bash -c 'set -euo pipefail; for d in $(GO_MODULE_DIRS); do \
+		./scripts/with_integration_stack_lock.sh test-integration bash -c 'set -euo pipefail; inventory_script="$$PWD/scripts/ci_integration_events.py"; for d in $(GO_MODULE_DIRS); do \
 		echo ">> integration tests ($$d)"; \
 		( cd "$$d" || exit 1; options=(); \
 		  if [[ "$$d" == "." && -n "$${PROBECTL_INTEGRATION_COVERPROFILE:-}" ]]; then \
 		    packages="$$(bash scripts/check_integration_coverage.sh PACKAGES)" || exit 1; \
 		    options=(-coverpkg "$$packages" -coverprofile "$$PROBECTL_INTEGRATION_COVERPROFILE"); \
 		  fi; \
-		  $(GO) test -p=1 -tags=integration -count=1 -timeout 60m "$${options[@]}" ./... ) || exit 1; \
+		  if [[ -n "$${PROBECTL_INTEGRATION_EVENT_DIR:-}" ]]; then \
+		    label=main; [[ "$$d" == "." ]] || label="$$d"; \
+		    python3 "$$inventory_script" record \
+		      --events "$$PROBECTL_INTEGRATION_EVENT_DIR/$$label.jsonl.gz" \
+		      --summary "$$PROBECTL_INTEGRATION_EVENT_DIR/$$label-summary.json" -- \
+		      $(GO) test -json -p=1 -tags=integration -count=1 -timeout 60m "$${options[@]}" ./...; \
+		  else \
+		    $(GO) test -p=1 -tags=integration -count=1 -timeout 60m "$${options[@]}" ./...; \
+		  fi ) || exit 1; \
 	done'
 
 .PHONY: test-integration-isolated

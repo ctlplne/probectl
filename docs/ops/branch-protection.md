@@ -80,8 +80,8 @@ notification job rather than a merge gate:
 
 If your organization's policy instead requires listing every job by name (some
 auditors prefer the explicit list), the **complete** set of top-level `ci.yml`
-jobs is below — 42 specialist jobs plus the `verify-all` umbrella, for
-43 top-level jobs in the workflow. Keep the list in sync with the workflow —
+jobs is below — 49 specialist jobs plus the `verify-all` umbrella, for
+50 top-level jobs in the workflow. Keep the list in sync with the workflow —
 **a job you forget to list is advisory again**, so prefer the `verify-all` plus
 `commitlint`/`dco` approach unless you have a reason not to.
 
@@ -117,6 +117,10 @@ jobs is below — 42 specialist jobs plus the `verify-all` umbrella, for
 | `first-data`             | `make first-data` on a fresh runner: evaluation stack up, canary enrolled, a result from the server-side test                                    |
 | `cross-tenant-isolation` | **permanent** RLS tenant-isolation gate — never remove (cross-tenant leakage is the highest-severity failure; see [isolation.md](../isolation.md)) |
 | `integration`            | real Kafka/Postgres/ClickHouse stack                                                                                                               |
+| `netbox-live`            | live NetBox connector proof over TLS                                                                                                               |
+| `nms-vendor-live`        | live NMS vendor connector proof                                                                                                                    |
+| `report-pdf`             | rendered PDF report verification                                                                                                                   |
+| `web-build`              | shipped web bundle build                                                                                                                           |
 | `perf-smoke`             | ingest-path performance floor                                                                                                                      |
 | `backup-drill`           | backup → restore drill survives (see [backup-restore.md](backup-restore.md))                                                                       |
 | `failover-drill`         | timed Postgres failover drill (see [dr.md](dr.md))                                                                                                 |

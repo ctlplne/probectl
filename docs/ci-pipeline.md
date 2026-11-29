@@ -29,9 +29,9 @@ The repo's other three workflows do **not** run on a normal push:
 
 ## The shape: fan-out, then one umbrella
 
-A push is like sending the change through a checkpoint with **42 specialist
-inspectors**, each examining one thing, all in parallel. A 43rd job —
-`verify-all` — is the supervisor: it `needs:` 39 of them, runs with
+A push is like sending the change through a checkpoint with **49 specialist
+inspectors**, each examining one thing. A 50th job —
+`verify-all` — is the supervisor: it `needs:` 46 of them, runs with
 `if: always()`, writes a receipt artifact, and **fails loudly listing any
 non-green gate**. It is the one status you actually watch: green `verify-all` =
 the whole pipeline passed.
@@ -190,14 +190,31 @@ Verification you ran, not verification you described.
   DDL).
 - **integration** — boots the control plane against real Postgres (TLS,
   `verify-full`) plus a remote-write Prometheus; migrations are idempotent,
-  `/readyz` passes, the result pipeline round-trips — and `internal/store` must
-  hold its 60% integration-coverage floor. It builds `web/` and embeds the real
+  `/readyz` passes, the result pipeline round-trips — and the eight exact
+  security-package integration-coverage floors in
+  `scripts/check_integration_coverage.sh` hold (including 60% for
+  `internal/store`). It builds `web/` and embeds the real
   bundle (as the release does) and installs browser-worker's pinned Chromium,
   because real-stack receipts render the live control plane's UI
   (`internal/testsupport.RenderUI`); the embedded placeholder or a missing
   browser fails the job rather than skipping a rendered leg. It also starts
   Dex, a real OIDC IdP, under a per-run test CA (`scripts/ci_dex.sh`), so the
-  SSO receipt signs people in through a real login.
+  SSO receipt signs people in through a real login. The broad suite keeps its
+  serial `-p=1`, `-count=1`, integration tags and cross-package coverage. CI
+  records Go JSON event metadata for every executed package, test root and
+  subtest, checks for missing or duplicate completion, prints the slowest
+  packages and roots, and uploads an exact-SHA inventory artifact. The
+  recorder prints failing-test diagnostics without publishing successful
+  verbose test logs, and fails the job when either Go tests or the inventory
+  check fails. This is timing evidence for
+  future same-SHA qualification; it does not split or cache execution. The
+  self-tested inventory comparator requires an exact source SHA, toolchain,
+  runner platform and matching package/root/subtest outcomes when candidate
+  shards are eventually qualified. It is not a substitute for coverage-profile
+  or planted-failure checks. The subsequent interface-prefix proof records
+  each Go process's wall time and
+  uploads a separate exact-SHA timing artifact, including the planted
+  omission runs; its positive and expected-failure classifiers are unchanged.
 - **perf-smoke** — a cheap, repeatable latency/throughput baseline; the first
   place a pooled-cardinality or RLS-cost regression would surface.
 - **backup-drill** — backup → wipe → restore actually runs; nonce-marked rows

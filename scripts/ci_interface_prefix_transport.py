@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 from ci_tag_consumer_proof import classify, report_regression_failed_on_assertion
 
@@ -555,6 +556,7 @@ def execute(package, roots, label, integration=False, overlay=None, child="", re
     if child:
         assert len(roots) == 1
         pattern += "/^" + child + "$"
+    started = time.monotonic()
     result = subprocess.run(
         args + ["-run", pattern, "./" + package],
         text=True,
@@ -564,6 +566,16 @@ def execute(package, roots, label, integration=False, overlay=None, child="", re
     )
     out = Path("artifacts/interface-prefix-transport")
     out.mkdir(parents=True, exist_ok=True)
+    with (out / "process-timing.jsonl").open("a", encoding="utf-8") as timing:
+        timing.write(json.dumps({
+            "label": label,
+            "package": package,
+            "integration": integration,
+            "overlay": overlay is not None or "-overlay" in os.environ.get("GOFLAGS", ""),
+            "wall_seconds": round(time.monotonic() - started, 3),
+            "exit_code": result.returncode,
+        }, sort_keys=True) + "\n")
+    print(f"prefix process time: {time.monotonic() - started:.2f}s {label}")
     (out / (label + ".jsonl")).write_text(result.stdout)
     (out / (label + ".stderr.txt")).write_text(result.stderr)
     print(result.stdout, end="")
