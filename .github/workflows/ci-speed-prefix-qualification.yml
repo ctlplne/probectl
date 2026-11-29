@@ -1,0 +1,185 @@
+name: ci-speed-prefix-qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      qualification_sha:
+        description: Exact current main SHA with a successful serial ci.yml run
+        required: true
+        type: string
+      baseline_run_id:
+        description: Successful full ci.yml run ID on that exact SHA
+        required: true
+        type: string
+
+# This is a manual, nonrequired isolation trial. It never substitutes for
+# ci.yml, verify-all, CodeQL or the independent security workflow.
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ci-speed-prefix-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: "1.26.11"
+  PROBECTL_PROM_URL: http://localhost:9090
+
+jobs:
+  prefix-independent-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Validate exact SHA and run ID before checkout
+        env:
+          QUALIFICATION_SHA: ${{ inputs.qualification_sha }}
+          BASELINE_RUN_ID: ${{ inputs.baseline_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$QUALIFICATION_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BASELINE_RUN_ID" =~ ^[0-9]+$ ]]
+          test "$GITHUB_SHA" = "$QUALIFICATION_SHA"
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.qualification_sha }}
+      - name: Bind the trial to current main and a fully green serial baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUALIFICATION_SHA: ${{ inputs.qualification_sha }}
+          BASELINE_RUN_ID: ${{ inputs.baseline_run_id }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$QUALIFICATION_SHA"
+          current_main="$(gh api repos/ctlplne/probectl/git/ref/heads/main --jq '.object.sha')"
+          test "$current_main" = "$QUALIFICATION_SHA"
+          python3 scripts/ci_prefix_qualification.py selftest
+          gh api "repos/ctlplne/probectl/actions/runs/$BASELINE_RUN_ID" > "$RUNNER_TEMP/prefix-baseline-run.json"
+          attempt="$(python3 scripts/ci_prefix_qualification.py validate-run \
+            --sha "$QUALIFICATION_SHA" --run-json "$RUNNER_TEMP/prefix-baseline-run.json")"
+          gh run download "$BASELINE_RUN_ID" --repo ctlplne/probectl \
+            --name "interface-prefix-timing-${QUALIFICATION_SHA}-${attempt}" \
+            --dir "$RUNNER_TEMP/prefix-baseline"
+          test -s "$RUNNER_TEMP/prefix-baseline/process-timing.jsonl"
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Start TLS Postgres with the serial job's verify-full test CA
+        run: ./scripts/ci_pg_tls.sh
+      - name: Start the serial job's pinned Prometheus receiver and admin API
+        run: |
+          set -euo pipefail
+          docker run -d --name prometheus -p 9090:9090 \
+            prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218 \
+            --config.file=/etc/prometheus/prometheus.yml \
+            --web.enable-remote-write-receiver --web.enable-admin-api
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:9090/-/ready >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "prometheus did not become ready" >&2
+          docker logs prometheus
+          exit 1
+      - name: Boot the serial job's Kafka, ClickHouse and NATS services
+        run: docker compose -f deploy/compose/dev.yml up -d --wait kafka clickhouse nats
+      - name: Install hash-locked analyzer dependencies
+        run: python3 -m pip install --require-hashes -r analyzer/requirements.lock
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "26.12.1"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            browser-worker/package-lock.json
+      - name: Build and embed the same rendered web UI
+        run: |
+          set -euo pipefail
+          npm --prefix web ci
+          npm --prefix web run build
+          cp -R web/dist/. internal/webui/dist/
+          test -d internal/webui/dist/assets
+      - name: Install the pinned Chromium with its OS dependencies
+        working-directory: browser-worker
+        env:
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.55.1-noble@sha256:2f29369043d81d6d69a815ceb80760f55e85f5020371ad06a4d996f18503ad1c
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          bash ../scripts/ci_apt_transport.sh
+          npx --no-install playwright install-deps chromium
+          export PLAYWRIGHT_BROWSERS_PATH="$(mktemp -d "$RUNNER_TEMP/probectl-browsers.XXXXXX")"
+          browser_container="$(docker create "$PLAYWRIGHT_IMAGE")"
+          trap 'docker rm "$browser_container" >/dev/null' EXIT
+          docker cp "$browser_container:/ms-playwright/." "$PLAYWRIGHT_BROWSERS_PATH/"
+          node --input-type=module -e 'import fs from "node:fs"; import { chromium } from "playwright"; fs.accessSync(chromium.executablePath(), fs.constants.X_OK); console.log("Verified pinned Chromium:", chromium.executablePath());'
+          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+      - name: Start the serial job's real TLS Dex identity provider
+        run: ./scripts/ci_dex.sh .ci-dex
+      - name: Install the serial job's PDF and router proof tools
+        run: |
+          bash scripts/ci_apt_transport.sh
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y poppler-utils iproute2
+      - name: Install the digest-checked stock OpenTelemetry Collector
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/probectl-stock-otel"
+          mkdir -p "$dir"
+          archive="$dir/otelcol_0.111.0_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 120 \
+            --output "$archive" \
+            https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.111.0/otelcol_0.111.0_linux_amd64.tar.gz
+          printf '%s  %s\n' '3c342115b33977ec07ccaf55fe44126f76e5db9f09ee9e72f1e0ff00e19370d0' "$archive" | sha256sum --check -
+          tar -xzf "$archive" -C "$dir" otelcol
+          "$dir/otelcol" --version
+      - name: Verify the independent stack's required TLS and service inputs
+        run: |
+          set -euo pipefail
+          case "$PROBECTL_DATABASE_URL" in
+            *'sslmode=verify-full'*'sslrootcert='*) ;;
+            *) echo 'independent PostgreSQL DSN lacks verify-full TLS' >&2; exit 1 ;;
+          esac
+          test -s .ci-pg-tls/ca.crt
+          test -s "$PROBECTL_TEST_DEX_CA_FILE"
+          test -d "$PLAYWRIGHT_BROWSERS_PATH"
+          curl --fail --silent --show-error --cacert "$PROBECTL_TEST_DEX_CA_FILE" \
+            "$PROBECTL_TEST_DEX_ISSUER/.well-known/openid-configuration" > /dev/null
+          curl --fail --silent --show-error http://localhost:9090/-/ready > /dev/null
+          curl --fail --silent --show-error http://probectl:probectl@localhost:8123/ping > /dev/null
+          python3 - <<'PY'
+          import socket
+          for port in (5432, 9092, 4222):
+              with socket.create_connection(("127.0.0.1", port), timeout=5):
+                  pass
+          print("required TLS certificates and service endpoints are present")
+          PY
+      - name: Run every unchanged prefix positive and planted omission control
+        env:
+          PROBECTL_TEST_REQUIRE_SERVICES: "1"
+          PROBECTL_TEST_KAFKA: "localhost:9092"
+          PROBECTL_FLOWSTORE_URL: "http://probectl:probectl@localhost:8123"
+          PROBECTL_TEST_CLICKHOUSE_URL: "http://probectl:probectl@localhost:8123"
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_interface_prefix_transport.py --selftest
+          python3 scripts/ci_interface_prefix_transport.py --integration
+      - name: Compare exact positive and expected-failure process outcomes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUALIFICATION_SHA: ${{ inputs.qualification_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$QUALIFICATION_SHA"
+          test "$(gh api repos/ctlplne/probectl/git/ref/heads/main --jq '.object.sha')" = "$QUALIFICATION_SHA"
+          python3 scripts/ci_prefix_qualification.py compare \
+            --baseline "$RUNNER_TEMP/prefix-baseline/process-timing.jsonl" \
+            --candidate artifacts/interface-prefix-transport/process-timing.jsonl
+      - name: Upload exact-SHA prefix trial timing
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: prefix-independent-trial-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/interface-prefix-transport/process-timing.jsonl
+          if-no-files-found: warn
+          retention-days: 90

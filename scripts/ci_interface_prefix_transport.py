@@ -568,8 +568,12 @@ def execute(package, roots, label, integration=False, overlay=None, child="", re
     out.mkdir(parents=True, exist_ok=True)
     with (out / "process-timing.jsonl").open("a", encoding="utf-8") as timing:
         timing.write(json.dumps({
+            "schema_version": 1,
             "label": label,
             "package": package,
+            "roots": list(roots),
+            "child": child,
+            "run_pattern": pattern,
             "integration": integration,
             "overlay": overlay is not None or "-overlay" in os.environ.get("GOFLAGS", ""),
             "wall_seconds": round(time.monotonic() - started, 3),

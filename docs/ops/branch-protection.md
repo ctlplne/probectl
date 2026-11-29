@@ -66,6 +66,13 @@ _skipped_ as failure is deliberate fail-closed behavior: a gate that quietly
 didn't run looks exactly like a gate that passed unless something forces the
 distinction.
 
+The manual `ci-speed-prefix-qualification.yml` trial is outside `ci.yml` and
+does not replace any required context. It can compare a separate prefix stack
+against a fully green serial run on the same SHA, but `verify-all` continues to
+gate the unchanged serial prefix proof. If that proof is later moved to a
+parallel job, add the new required job to `verify-all.needs` and recheck the
+actual configured required contexts before changing execution order.
+
 Three jobs intentionally run outside the `verify-all` umbrella because they are
 PR-only: they are skipped on direct pushes to `main`, and `verify-all` would
 correctly treat that skip as red. Require the two commit-policy gates explicitly

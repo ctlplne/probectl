@@ -12,13 +12,13 @@ when their named gates have rerun green on that commit.
 
 ## When it runs
 
-`ci.yml` triggers on **push to `main`** and on **every pull request**. A
-`concurrency` group keyed on the ref cancels any in-progress run when you push
-again, so a rapid second push abandons the first (no wasted runners). The
-workflow starts with only `contents: read` permission — it can read the repo but
-not write to it, so CI can never push to `main`.
+`ci.yml` triggers on **push to `main`** and on **every pull request**. On main,
+its concurrency rule keeps one executing full run and one replaceable pending
+run. A newer push replaces the pending run while the executing run reaches its
+verdict. The workflow starts with only `contents: read` permission — it can
+read the repo but not write to it, so CI cannot push to `main`.
 
-The repo's other three workflows do **not** run on a normal push:
+The repo's other four workflows do **not** run on a normal push:
 
 | Workflow            | Trigger                              | Purpose                                                                                                                                                                                                                                                                        |
 | ------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -26,6 +26,7 @@ The repo's other three workflows do **not** run on a normal push:
 | `release.yml`       | push of a `v*` tag                   | build/sign/publish a release — `require-green-ci` rejects untested/red commits and `completeness-release-gate` rejects any capability-ledger gap before images or binaries are built                                                                                            |
 | `nightly.yml`       | daily 03:17 UTC (+ manual)           | the slow stuff: `e2e` (black-box full stack against the real compose dependencies), `ingest-bench` (consumer hot-path benchmarks), and `scale-gate-m` (the M-profile SLO regression guard, `make scale-gate-m`, plus an M-tier full-stack run against real Kafka + Prometheus + ClickHouse) |
 | `security-scan.yml` | weekly, Mondays 05:17 UTC (+ manual) | scheduled dependency-CVE scans that upload evidence artifacts and gate — `govulncheck` fails on any _reachable_ Go vulnerability, `npm-audit` enforces Critical/no-unapproved-High policy, and `trivy-fs` fails on Critical/High findings — so a new CVE in an _unchanged_ repo still goes red |
+| `ci-speed-prefix-qualification.yml` | manual only | a nonrequired trial of the unchanged interface-prefix positives and planted omission controls on a separate, CI-equivalent hosted stack; it requires a fully green serial `ci.yml` run on the same current main SHA and compares every Go process outcome before any parallel gate is considered |
 
 ## The shape: fan-out, then one umbrella
 
@@ -214,9 +215,18 @@ Verification you ran, not verification you described.
   runner platform and matching package/root/subtest outcomes when candidate
   shards are eventually qualified. It is not a substitute for coverage-profile
   or planted-failure checks. The subsequent interface-prefix proof records
-  each Go process's wall time and
+  each Go process's exact requested roots, child selector, wall time and
   uploads a separate exact-SHA timing artifact, including the planted
   omission runs; its positive and expected-failure classifiers are unchanged.
+
+  `ci-speed-prefix-qualification.yml` is a manual, nonrequired trial. It accepts
+  only the current main SHA and a fully successful serial `ci.yml` run on that
+  SHA, boots the same required TLS and service stack on a separate hosted
+  runner, executes the unchanged prefix script, and compares each requested
+  root selector, positive process and planted-failure process with the serial
+  artifact. It consumes existing hosted runner time and does not make a
+  parallel prefix job a required gate. A later change to `verify-all` needs
+  measured same-SHA overlap, coverage and missing-service qualification first.
 - **perf-smoke** — a cheap, repeatable latency/throughput baseline; the first
   place a pooled-cardinality or RLS-cost regression would surface.
 - **backup-drill** — backup → wipe → restore actually runs; nonce-marked rows
