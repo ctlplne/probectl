@@ -52,6 +52,7 @@ func TestFRRImportedRouteWithoutPeerUpCannotBorrowDefaultCurrentAuthority(t *tes
 	code, body := st.Do(t, first.cookie, http.MethodPut, "/v1/entity-contexts/"+first.contextID+"/bgp-routing-bindings", map[string]any{
 		"collector_agent_id": listeners[0].collectorID,
 		"source_ref":         listeners[0].routerID,
+		"expected_epoch":     "",
 		"bindings": []store.BGPRoutingBinding{
 			{ContextID: first.contextID, RouterID: first.deviceID, Distinguisher: "0000000000000000", BGPIdentifier: lab.ip["rtr-a"], Families: []uint16{1}, SourceFormat: store.BGPRoutingSourceFRRLocRIBV1},
 			{ContextID: first.contextID, RouterID: first.deviceID, Distinguisher: "0000000000000000", BGPIdentifier: "192.0.2.222", Families: []uint16{1}, SourceFormat: store.BGPRoutingSourceFRRLocRIBV1},
