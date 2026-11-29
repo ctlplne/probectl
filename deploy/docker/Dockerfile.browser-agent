@@ -41,13 +41,25 @@ FROM mcr.microsoft.com/playwright:v1.55.1-noble@sha256:2f29369043d81d6d69a815ceb
 ARG GNUPG_VERSION=2.4.4-2ubuntu17.6
 ARG OPENSSL_VERSION=3.0.13-0ubuntu3.16
 ARG TIFF_VERSION=4.5.1+git230720-4ubuntu2.6
-RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update \
-    && apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --only-upgrade --no-install-recommends \
-      "dirmngr=${GNUPG_VERSION}" "gpg=${GNUPG_VERSION}" \
-      "gpg-agent=${GNUPG_VERSION}" "gpgconf=${GNUPG_VERSION}" "gpgv=${GNUPG_VERSION}" \
-      "libssl3t64=${OPENSSL_VERSION}" "openssl=${OPENSSL_VERSION}" "libtiff6=${TIFF_VERSION}" \
-    && rm -rf /var/lib/apt/lists/*
+# Retry the complete signed-index refresh when a runner loses the Ubuntu
+# archive connection. Each attempt remains bounded and the pinned upgrades
+# still fail closed if the archive or an exact version is unavailable.
+RUN set -eu; \
+    sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources; \
+    for attempt in 1 2 3; do \
+      if timeout --verbose --kill-after=15s 3m apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update; then break; fi; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      sleep "$((attempt * 3))"; \
+    done; \
+    for attempt in 1 2 3; do \
+      if timeout --verbose --kill-after=15s 3m apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --only-upgrade --no-install-recommends \
+        "dirmngr=${GNUPG_VERSION}" "gpg=${GNUPG_VERSION}" \
+        "gpg-agent=${GNUPG_VERSION}" "gpgconf=${GNUPG_VERSION}" "gpgv=${GNUPG_VERSION}" \
+        "libssl3t64=${OPENSSL_VERSION}" "openssl=${OPENSSL_VERSION}" "libtiff6=${TIFF_VERSION}"; then break; fi; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      sleep "$((attempt * 3))"; \
+    done; \
+    rm -rf /var/lib/apt/lists/*
 RUN rm -rf /usr/lib/node_modules/npm /usr/lib/node_modules/corepack /usr/lib/node_modules/yarn \
       /usr/bin/node /usr/bin/nodejs /usr/bin/npm /usr/bin/npx /usr/bin/corepack /usr/bin/yarn /usr/bin/yarnpkg
 COPY --from=node-toolchain /usr/local/ /usr/local/
