@@ -112,6 +112,9 @@ func TestFRRBMPSessionHistoryKeepsTransitionsAndTenantSignals(t *testing.T) {
 						continue
 					}
 					neighbor := item.Neighbor
+					if neighbor.Peer.View != "adj_rib_in_pre_policy" {
+						t.Fatal("original FRR raw session did not retain its pre-policy peer view", neighbor.Peer.View)
+					}
 					if item.CoverageGap || neighbor.FrameDigest == "" || neighbor.State == "down" && (neighbor.DownReason == nil || *neighbor.DownReason == 5) {
 						t.Fatal("original FRR reason, connection or coverage is invalid")
 					}
@@ -173,25 +176,26 @@ func TestFRRBMPSessionHistoryKeepsTransitionsAndTenantSignals(t *testing.T) {
 		}
 		// The authenticated source/context assignment admits the original
 		// neighbor routing views without an additional selector manifest.
-		// FRR emits pre-policy peer views alongside its raw session history;
-		// every retained view must still belong to this issued source/tenant.
-		var routingViews, prePolicyViews, wrongSource, wrongKind, unexpectedSelection, siblingViews int
+		// FRR's route-monitoring flags can produce pre- or post-policy
+		// inbound views. The raw session above proves its pre-policy history;
+		// every stored inbound view must belong to this issued source/tenant.
+		var routingViews, inboundViews, wrongSource, wrongKind, unexpectedSelection, siblingViews int
 		err = tenancy.InTenantReadSnapshot(tenancy.WithTenant(t.Context(), tenancy.ID(reg.tenantID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
-			if err := sc.Q.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE view_kind='adj_rib_in_pre_policy'),
+			if err := sc.Q.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE view_kind IN ('adj_rib_in_pre_policy','adj_rib_in_post_policy')),
  count(*) FILTER (WHERE context_id IS DISTINCT FROM $2::uuid OR router_id IS DISTINCT FROM $3::uuid
  OR collector_agent_id IS DISTINCT FROM $4 OR source_ref IS DISTINCT FROM $5 OR source_kind IS DISTINCT FROM 'router_bmp'
- ),count(*) FILTER (WHERE view_kind IS NULL OR view_kind NOT IN ('adj_rib_in_pre_policy','loc_rib')),
+ ),count(*) FILTER (WHERE view_kind IS NULL OR view_kind NOT IN ('adj_rib_in_pre_policy','adj_rib_in_post_policy','loc_rib')),
  count(*) FILTER (WHERE routing_selection IS NOT NULL)
  FROM bgp_routing_views WHERE tenant_id=$1`, reg.tenantID, reg.contextID, reg.deviceID,
 				listeners[lane].collectorID, listeners[lane].routerID).
-				Scan(&routingViews, &prePolicyViews, &wrongSource, &wrongKind, &unexpectedSelection); err != nil {
+				Scan(&routingViews, &inboundViews, &wrongSource, &wrongKind, &unexpectedSelection); err != nil {
 				return err
 			}
 			return sc.Q.QueryRow(ctx, `SELECT count(*) FROM bgp_routing_views WHERE tenant_id=$1`, regs[1-lane].tenantID).Scan(&siblingViews)
 		})
-		if err != nil || routingViews == 0 || prePolicyViews == 0 || wrongSource != 0 || wrongKind != 0 || unexpectedSelection != 0 || siblingViews != 0 {
+		if err != nil || routingViews == 0 || inboundViews == 0 || wrongSource != 0 || wrongKind != 0 || unexpectedSelection != 0 || siblingViews != 0 {
 			t.Fatal("physical neighbor routing views lost their issued source or tenant boundary",
-				"views", routingViews, "pre-policy", prePolicyViews, "source", wrongSource, "kind", wrongKind,
+				"views", routingViews, "inbound", inboundViews, "source", wrongSource, "kind", wrongKind,
 				"selection", unexpectedSelection, "sibling", siblingViews, err)
 		}
 		code, _ := st.Do(t, reg.cookie, http.MethodGet, frrBMPSessionPath(regs[1-lane], listeners[1-lane], peer), nil)
@@ -199,5 +203,5 @@ func TestFRRBMPSessionHistoryKeepsTransitionsAndTenantSignals(t *testing.T) {
 			t.Fatal("one tenant selected the sibling router or listener", code)
 		}
 	}
-	t.Log("real-integration: original pinned FRR transitions, distinct issued mTLS source connections, RIB gauges, observed UPDATE windows, source-bound pre-policy routing views with continuing raw history and storage-layer sibling refusal, and exact two-loss/one-flap scoped incidents")
+	t.Log("real-integration: original pinned FRR transitions, distinct issued mTLS source connections, RIB gauges, observed UPDATE windows, source-bound inbound routing views with continuing raw history and storage-layer sibling refusal, and exact two-loss/one-flap scoped incidents")
 }

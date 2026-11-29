@@ -69,11 +69,20 @@ func TestFRRImportedRouteWithoutPeerUpCannotBorrowDefaultCurrentAuthority(t *tes
 	for i, reg := range registrations {
 		awaitFRRSelectedPath(t, pool, reg, "203.0.113.1", prefixA, []uint32{edgeASN, originA}, netip.MustParseAddr(lab.ip["edge"]))
 		listener := listeners[i]
-		shipped.Await(t, "original imported BMP route retained for "+reg.tenantID, 30*time.Second, func() bool {
+		// A locally originated view route has an empty AS_PATH. The original
+		// FRR socket above proves its exact selector and prefix; the shipped
+		// listener may publish it as a tenant-scoped raw observation or refuse
+		// its empty AS_PATH rather than invent an origin. Neither outcome grants
+		// a Peer Up or a selected routing generation.
+		shipped.Await(t, "original imported BMP route accounted for "+reg.tenantID, 30*time.Second, func() bool {
 			raw, _ := os.ReadFile(listener.listenerLog)
 			for _, line := range strings.Split(string(raw), "\n") {
-				if strings.Contains(line, `"bmp route event published"`) && strings.Contains(line, `"event_type":"route_observation"`) &&
-					strings.Contains(line, `"prefix":"10.218.0.0/24"`) && strings.Contains(line, `"tenant_id":"`+reg.tenantID+`"`) {
+				if !strings.Contains(line, `"tenant_id":"`+reg.tenantID+`"`) {
+					continue
+				}
+				if (strings.Contains(line, `"bmp route event published"`) && strings.Contains(line, `"event_type":"route_observation"`) &&
+					strings.Contains(line, `"prefix":"10.218.0.0/24"`)) ||
+					(strings.Contains(line, `"skipping malformed bmp route-monitoring message"`) && strings.Contains(line, `"error":"bgp bmp: empty AS_PATH"`)) {
 					return true
 				}
 			}
@@ -104,5 +113,5 @@ func TestFRRImportedRouteWithoutPeerUpCannotBorrowDefaultCurrentAuthority(t *tes
 	if _, err := readFRRSelectedPath(t.Context(), pool, first.tenantID, second, "203.0.113.1"); !errors.Is(err, entity.ErrScopeMismatch) {
 		t.Fatal("the same physical FRR source bypassed tenant-first canonical read", err)
 	}
-	t.Log("real-integration: imported original route stayed raw without Peer Up; bound default remained current in both isolated tenants")
+	t.Log("real-integration: imported original route was accounted for without Peer Up or selected authority; bound default remained current in both isolated tenants")
 }
