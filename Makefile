@@ -196,6 +196,11 @@ test-integration: ## Run integration tests across modules (needs a database / de
 		    packages="$$(bash scripts/check_integration_coverage.sh PACKAGES)" || exit 1; \
 		    options=(-coverpkg "$$packages" -coverprofile "$$PROBECTL_INTEGRATION_COVERPROFILE"); \
 		  fi; \
+		  if [[ -n "$${PROBECTL_INTEGRATION_SKIP:-}" ]]; then \
+		    expected_skip="$$(python3 "$${inventory_script%/*}/ci_integration_proof_duplicates.py" skip-pattern)" || exit 1; \
+		    [[ "$$PROBECTL_INTEGRATION_SKIP" == "$$expected_skip" ]] || { echo "integration skip pattern is not the exact receipt inventory" >&2; exit 1; }; \
+		    options+=(-skip "$$PROBECTL_INTEGRATION_SKIP"); \
+		  fi; \
 		  if [[ -n "$${PROBECTL_INTEGRATION_EVENT_DIR:-}" ]]; then \
 		    label=main; [[ "$$d" == "." ]] || label="$$d"; \
 		    python3 "$$inventory_script" record \

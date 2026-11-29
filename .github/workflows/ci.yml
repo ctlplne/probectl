@@ -1593,9 +1593,13 @@ jobs:
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
         run: |
-          python3 scripts/ci_entity_subject_lifecycle.py --selftest
-          python3 scripts/ci_entity_subject_lifecycle.py
-          go test -v -p=1 -tags=integration -count=1 -timeout=5m -run '^(TestOriginalSourceSubjectExportErasurePreservesStructuralReferencesAndTenant|TestAlertQuerySubjectPostgresErasesConfigurationAndKeepsTenantBoundary|TestFlowQuerySubject.*|TestEntityEvidenceCannotRepublishBeforeErasureCutoff|TestEntityEvidenceSubjectErasureRejectsLateSenderReplay|TestConfiguredTestReferencesSurviveSubjectErasureWithoutHidingPersonalText|TestEntityEvidenceSubjectMetadataExportErasureAndIsolation)$' ./internal/tenantlife ./internal/store
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            python3 scripts/ci_entity_subject_lifecycle.py --selftest
+            python3 scripts/ci_entity_subject_lifecycle.py
+            go test -v -p=1 -tags=integration -count=1 -timeout=5m -run '^(TestOriginalSourceSubjectExportErasurePreservesStructuralReferencesAndTenant|TestAlertQuerySubjectPostgresErasesConfigurationAndKeepsTenantBoundary|TestFlowQuerySubject.*|TestEntityEvidenceCannotRepublishBeforeErasureCutoff|TestEntityEvidenceSubjectErasureRejectsLateSenderReplay|TestConfiguredTestReferencesSurviveSubjectErasureWithoutHidingPersonalText|TestEntityEvidenceSubjectMetadataExportErasureAndIsolation)$' ./internal/tenantlife ./internal/store
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/01-retained.log"
       - name: Permit unprivileged datagram ICMP (DPR-221 — the loopback probe tests need a socket)
         # DPR-221: TestICMPLoopback (both 127.0.0.1 and ::1) and TestRunLoopback
         # died on "icmp: open socket: socket: permission denied". Both deliberately
@@ -1618,13 +1622,17 @@ jobs:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
         run: |
           set -euo pipefail
-          result=0
-          go test -v -tags=integration -count=1 -timeout=5m -run '^(TestCounterWitnessRealMTLSBindsTwoTenantsBeforeRawPublication|TestICMPMeasurementRealMTLSKeepsCurrentDefinitionTenantAndReplay|TestConfiguredProbeOutcomeRealHTTPSMTLSKeepsTenantDefinitionHistoryAndReplay)$' ./internal/agenttransport || result=1
-          go test -v -tags=integration -count=1 -timeout=5m -run '^(TestDeviceCounter(WitnessUsesOriginalPollAndStableFirstCapture|ScopedReaderKeepsRotationAndTenantBoundary|BatchWitnessesKeepCompleteOriginalSetAndTenantBoundary)|TestEnsureSystemRolesSeedsAFreshTenantIdempotently|TestCapacityAgreementRoleMigrationKeepsPrivateSchemasAndExplicitDelegation|TestRoleGrantsBindParentTenantBeforeInsertUpdateAndPermissionRead)$' ./internal/store || result=1
-          go test -v -tags=integration -count=1 -timeout=5m -run '^TestCapacityAgreementsPostgresRealRevisionsIsolationRetirementAndAudit$' ./internal/flow || result=1
-          go test -v -tags=integration -count=1 -timeout=5m -run '^TestSiloRoleReferencesKeepTenantOnProvisionCatchupAndLegacyRefusal$' ./ee/silo || result=1
-          go test -v -tags=integration -count=1 -timeout=5m -run '^(TestCapacityAgreement(API|Native|Bill)|TestCapacity(CounterReader|Circuit|Forecast)|TestPathHealthRCAUsesCompleteCurrentOwnedSnapshot$)' ./internal/control ./internal/ai/mcp || result=1
-          exit "$result"
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            set -euo pipefail
+            result=0
+            go test -v -tags=integration -count=1 -timeout=5m -run '^(TestCounterWitnessRealMTLSBindsTwoTenantsBeforeRawPublication|TestICMPMeasurementRealMTLSKeepsCurrentDefinitionTenantAndReplay|TestConfiguredProbeOutcomeRealHTTPSMTLSKeepsTenantDefinitionHistoryAndReplay)$' ./internal/agenttransport || result=1
+            go test -v -tags=integration -count=1 -timeout=5m -run '^(TestDeviceCounter(WitnessUsesOriginalPollAndStableFirstCapture|ScopedReaderKeepsRotationAndTenantBoundary|BatchWitnessesKeepCompleteOriginalSetAndTenantBoundary)|TestEnsureSystemRolesSeedsAFreshTenantIdempotently|TestCapacityAgreementRoleMigrationKeepsPrivateSchemasAndExplicitDelegation|TestRoleGrantsBindParentTenantBeforeInsertUpdateAndPermissionRead)$' ./internal/store || result=1
+            go test -v -tags=integration -count=1 -timeout=5m -run '^TestCapacityAgreementsPostgresRealRevisionsIsolationRetirementAndAudit$' ./internal/flow || result=1
+            go test -v -tags=integration -count=1 -timeout=5m -run '^TestSiloRoleReferencesKeepTenantOnProvisionCatchupAndLegacyRefusal$' ./ee/silo || result=1
+            go test -v -tags=integration -count=1 -timeout=5m -run '^(TestCapacityAgreement(API|Native|Bill)|TestCapacity(CounterReader|Circuit|Forecast)|TestPathHealthRCAUsesCompleteCurrentOwnedSnapshot$)' ./internal/control ./internal/ai/mcp || result=1
+            exit "$result"
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/02-counter.log"
       - name: Start Prometheus with the remote-write receiver and the admin API
         # A service container cannot take the required --web.enable-remote-write-receiver
         # flag, so run it as a step instead. The admin API is the dev stack's
@@ -1718,7 +1726,12 @@ jobs:
           PROBECTL_TEST_KAFKA: "localhost:9092"
           PROBECTL_FLOWSTORE_URL: "http://probectl:probectl@localhost:8123"
           PROBECTL_TEST_CLICKHOUSE_URL: "http://probectl:probectl@localhost:8123"
-        run: python3 scripts/ci_interface_role_router.py
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            python3 scripts/ci_interface_role_router.py
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/03-router.log"
       - name: Upload same-router role receipts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -1734,15 +1747,23 @@ jobs:
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
         run: |
-          go test -race -p=1 -tags=integration -count=1 -timeout=8m -v \
-            -run='^(TestSharedPathTargetKeepsOneContextConcurrentWritersAndCleanup|TestSharedPathTargetsKeepSiloContextOnProvisionAndCatchup|TestIncidentImpactInputsKeepCompleteCitationsAndTenantScope|TestCapturedFlowOwnersKeepOriginalIdentityAcrossRefreshAndRefuseReassignment|TestIncidentImpactSourcesKeepCurrentDeviceInterfaceAndTenantAuthority|TestIncidentConfiguredTestsKeepExplicitCurrentTenantBindings|TestIncidentTestMeasurementsKeepOriginalClockCurrentAuthorityAndTenant|TestIncidentImpactServesCompleteCurrentSourcesAndTenantIsolation|TestProbeOutcomesKeepSiloTypedChecksAndTenantOnProvisionAndCatchup|TestIncidentImpactServesOriginalTestComparisonsAndCurrentTenantPermission|TestCanonicalOverrideBatchKeepsExactShapeTenantReversalAndMutationLock)$' \
-            ./internal/store ./internal/control ./ee/silo
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            go test -race -p=1 -tags=integration -count=1 -timeout=8m -v \
+              -run='^(TestSharedPathTargetKeepsOneContextConcurrentWritersAndCleanup|TestSharedPathTargetsKeepSiloContextOnProvisionAndCatchup|TestIncidentImpactInputsKeepCompleteCitationsAndTenantScope|TestCapturedFlowOwnersKeepOriginalIdentityAcrossRefreshAndRefuseReassignment|TestIncidentImpactSourcesKeepCurrentDeviceInterfaceAndTenantAuthority|TestIncidentConfiguredTestsKeepExplicitCurrentTenantBindings|TestIncidentTestMeasurementsKeepOriginalClockCurrentAuthorityAndTenant|TestIncidentImpactServesCompleteCurrentSourcesAndTenantIsolation|TestProbeOutcomesKeepSiloTypedChecksAndTenantOnProvisionAndCatchup|TestIncidentImpactServesOriginalTestComparisonsAndCurrentTenantPermission|TestCanonicalOverrideBatchKeepsExactShapeTenantReversalAndMutationLock)$' \
+              ./internal/store ./internal/control ./ee/silo
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/04-impact.log"
       - name: Complete dependency notification publication
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
         run: |
-          go test -race -p=1 -tags=integration -count=1 -timeout=14m -v \
-            -run='^TestDependencyRouterCompleteTwentyThousandDurableHolds$' ./internal/control
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            go test -race -p=1 -tags=integration -count=1 -timeout=14m -v \
+              -run='^TestDependencyRouterCompleteTwentyThousandDurableHolds$' ./internal/control
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/05-notification.log"
       - name: Physical dependency routing and tenant isolation
         # Independent physical evidence still runs after a publication failure.
         # The earlier failed step continues to fail this integration job.
@@ -1752,59 +1773,87 @@ jobs:
           PROBECTL_TEST_REQUIRE_DEPENDENCY_LAB: "1"
         run: |
           set -euo pipefail
-          test_binary="$(mktemp "$RUNNER_TEMP/probectl-dependency-lab.XXXXXX")"
-          physical_log="$(mktemp "$RUNNER_TEMP/probectl-dependency-lab-log.XXXXXX")"
-          trap 'rm -f "$test_binary" "$physical_log"' EXIT
-          go test -tags=integration -c -o "$test_binary" ./internal/control
-          sudo env "PATH=$PATH" "PROBECTL_DATABASE_URL=$PROBECTL_DATABASE_URL" \
-            PROBECTL_TEST_REQUIRE_SERVICES=1 PROBECTL_TEST_REQUIRE_DEPENDENCY_LAB=1 \
-            "$test_binary" -test.timeout=8m -test.v \
-            -test.run='^Test(DependencyRouterPhysicalFailureRecoveryAndTenantIsolation|IncidentVerdictRoutedHTTPSNamesOnlyItsProvider|IncidentVerdictLinuxLinkFailureKeepsTenantScope|IncidentVerdictPhysicalCarrierProbeLossKeepsTenantIsolation|IncidentVerdictPhysicalExternalNoRouteKeepsTenantIsolation)$' | tee "$physical_log"
-          grep -Eq '^--- PASS: TestDependencyRouterPhysicalFailureRecoveryAndTenantIsolation \(' "$physical_log"
-          grep -Eq '^--- PASS: TestIncidentVerdictRoutedHTTPSNamesOnlyItsProvider \(' "$physical_log"
-          grep -Eq '^--- PASS: TestIncidentVerdictLinuxLinkFailureKeepsTenantScope \(' "$physical_log"
-          grep -Eq '^--- PASS: TestIncidentVerdictPhysicalCarrierProbeLossKeepsTenantIsolation \(' "$physical_log"
-          grep -Eq '^--- PASS: TestIncidentVerdictPhysicalExternalNoRouteKeepsTenantIsolation \(' "$physical_log"
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            set -euo pipefail
+            test_binary="$(mktemp "$RUNNER_TEMP/probectl-dependency-lab.XXXXXX")"
+            physical_log="$(mktemp "$RUNNER_TEMP/probectl-dependency-lab-log.XXXXXX")"
+            trap 'rm -f "$test_binary" "$physical_log"' EXIT
+            go test -tags=integration -c -o "$test_binary" ./internal/control
+            sudo env "PATH=$PATH" "PROBECTL_DATABASE_URL=$PROBECTL_DATABASE_URL" \
+              PROBECTL_TEST_REQUIRE_SERVICES=1 PROBECTL_TEST_REQUIRE_DEPENDENCY_LAB=1 \
+              "$test_binary" -test.timeout=8m -test.v \
+              -test.run='^Test(DependencyRouterPhysicalFailureRecoveryAndTenantIsolation|IncidentVerdictRoutedHTTPSNamesOnlyItsProvider|IncidentVerdictLinuxLinkFailureKeepsTenantScope|IncidentVerdictPhysicalCarrierProbeLossKeepsTenantIsolation|IncidentVerdictPhysicalExternalNoRouteKeepsTenantIsolation)$' | tee "$physical_log"
+            grep -Eq '^--- PASS: TestDependencyRouterPhysicalFailureRecoveryAndTenantIsolation \(' "$physical_log"
+            grep -Eq '^--- PASS: TestIncidentVerdictRoutedHTTPSNamesOnlyItsProvider \(' "$physical_log"
+            grep -Eq '^--- PASS: TestIncidentVerdictLinuxLinkFailureKeepsTenantScope \(' "$physical_log"
+            grep -Eq '^--- PASS: TestIncidentVerdictPhysicalCarrierProbeLossKeepsTenantIsolation \(' "$physical_log"
+            grep -Eq '^--- PASS: TestIncidentVerdictPhysicalExternalNoRouteKeepsTenantIsolation \(' "$physical_log"
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/06-physical.log"
       - name: Current tag alert, native and report publication proof
         # Separate TLS DB preserves the full suite's clean initial state.
         # Every named root must execute and pass; skips/missing tests fail.
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
         run: |
-          python3 scripts/ci_tag_consumer_proof.py --selftest
-          python3 scripts/ci_tag_consumer_proof.py
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            python3 scripts/ci_tag_consumer_proof.py --selftest
+            python3 scripts/ci_tag_consumer_proof.py
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/07-tag-consumer.log"
       - name: Complete tag capacity and original quota refusals
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
         run: |
-          python3 scripts/ci_tag_cardinality_capacity.py --selftest
-          python3 scripts/ci_tag_cardinality_capacity.py
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            python3 scripts/ci_tag_cardinality_capacity.py --selftest
+            python3 scripts/ci_tag_cardinality_capacity.py
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/08-tag-capacity.log"
       - name: Interface role classifier scope and provenance proof
         run: |
-          python3 scripts/ci_interface_role_evidence.py --selftest
-          python3 scripts/ci_interface_role_evidence.py --classifier
-          python3 scripts/ci_interface_role_evidence.py --associations
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            python3 scripts/ci_interface_role_evidence.py --selftest
+            python3 scripts/ci_interface_role_evidence.py --classifier
+            python3 scripts/ci_interface_role_evidence.py --associations
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/09-role-evidence.log"
       - name: Report artifact storage isolation and old-reader refusal
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
         run: |
-          python3 scripts/ci_report_artifact_storage.py --selftest
-          python3 scripts/ci_report_artifact_storage.py
-          python3 scripts/ci_report_inbox.py --integration
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            python3 scripts/ci_report_artifact_storage.py --selftest
+            python3 scripts/ci_report_artifact_storage.py
+            python3 scripts/ci_report_inbox.py --integration
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/10-report-storage.log"
       - name: Targetless test metadata isolation and original refusal
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
         run: |
-          python3 scripts/ci_targetless_test_context.py --selftest
-          python3 scripts/ci_targetless_test_context.py
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            python3 scripts/ci_targetless_test_context.py --selftest
+            python3 scripts/ci_targetless_test_context.py
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/11-targetless.log"
       - name: Complete selected row ClickHouse and Postgres isolation
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
           PROBECTL_TEST_NATS: "nats://localhost:4222"
           PROBECTL_FLOWSTORE_URL: "http://probectl:probectl@localhost:8123"
         run: |
-          python3 scripts/ci_flow_row_capacity.py --selftest
-          python3 scripts/ci_flow_row_capacity.py --integration
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            python3 scripts/ci_flow_row_capacity.py --selftest
+            python3 scripts/ci_flow_row_capacity.py --integration
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/12-flow-row.log"
       - name: Upload selected row isolation receipts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -1831,14 +1880,24 @@ jobs:
           PROBECTL_TEST_KAFKA: "localhost:9092"
           PROBECTL_TEST_CLICKHOUSE_URL: "http://probectl:probectl@localhost:8123"
           PROBECTL_PROM_URL: "http://localhost:9090"
-        run: bash scripts/ci_openbao_receipt.sh
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            bash scripts/ci_openbao_receipt.sh
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/13-openbao.log"
       - name: Authenticated OpenSearch audit delivery receipt
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
           PROBECTL_TEST_KAFKA: "localhost:9092"
           PROBECTL_TEST_CLICKHOUSE_URL: "http://probectl:probectl@localhost:8123"
           PROBECTL_PROM_URL: "http://localhost:9090"
-        run: bash scripts/ci_opensearch_receipt.sh
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/probectl-proof-logs"
+          {
+            bash scripts/ci_opensearch_receipt.sh
+          } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/14-opensearch.log"
       - name: Integration tests (migrations + readiness + result pipeline + cross-plane e2e)
         # WIRE-005: require services so the mTLS/enroll wire-defense integration
         # tests (TestRejectsNonMTLS, TestAgentRegistersOverMTLS,
@@ -1863,7 +1922,20 @@ jobs:
           export PROBECTL_INTEGRATION_EVENT_DIR="$RUNNER_TEMP/probectl-integration-events"
           python3 scripts/ci_integration_events.py selftest
           python3 scripts/ci_integration_inventory_compare.py selftest
+          python3 scripts/ci_integration_proof_duplicates.py SELFTEST
+          python3 scripts/ci_integration_proof_duplicates.py check-proofs \
+            --logs "$RUNNER_TEMP/probectl-proof-logs" \
+            --output "$PROBECTL_INTEGRATION_EVENT_DIR/proof-summary.json"
+          rm -r "$RUNNER_TEMP/probectl-proof-logs"
+          skip_pattern="$(python3 scripts/ci_integration_proof_duplicates.py skip-pattern)"
+          export PROBECTL_INTEGRATION_SKIP="$skip_pattern"
           make test-integration
+          python3 scripts/ci_integration_proof_duplicates.py check-suite \
+            --summary "$PROBECTL_INTEGRATION_EVENT_DIR/main-summary.json" \
+            --proof "$PROBECTL_INTEGRATION_EVENT_DIR/proof-summary.json"
+          python3 scripts/ci_integration_proof_duplicates.py check-suite \
+            --summary "$PROBECTL_INTEGRATION_EVENT_DIR/test-summary.json" \
+            --proof "$PROBECTL_INTEGRATION_EVENT_DIR/proof-summary.json"
       - name: Integration-coverage floors for stateful security packages (TQ-09, supersedes U-057)
         # Measure the existing clean, required-service integration run. A
         # control-plane test can cover a branch in the store or transport,

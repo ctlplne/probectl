@@ -1606,8 +1606,16 @@ type integrationRootEvidence struct {
 func integrationRecordedRootCommand(recipe string) (integrationRootEvidence, bool) {
 	normalized := strings.Join(strings.Fields(strings.ReplaceAll(recipe, "\\\n", " ")), " ")
 	const loop = `set -euo pipefail; inventory_script="$$PWD/scripts/ci_integration_events.py"; for d in $(GO_MODULE_DIRS); do`
+	// A receipt root can leave the broad suite only through the manifest's
+	// anchored full-name pattern. Both the computed value and the option must
+	// be present; an arbitrary -skip would evade the original completeness net.
+	const receiptSkip = `if [[ -n "$${PROBECTL_INTEGRATION_SKIP:-}" ]]; then ` +
+		`expected_skip="$$(python3 "$${inventory_script%/*}/ci_integration_proof_duplicates.py" skip-pattern)" || exit 1; ` +
+		`[[ "$$PROBECTL_INTEGRATION_SKIP" == "$$expected_skip" ]] || { echo "integration skip pattern is not the exact receipt inventory" >&2; exit 1; }; ` +
+		`options+=(-skip "$$PROBECTL_INTEGRATION_SKIP"); fi;`
 	const recorded = `if [[ -n "$${PROBECTL_INTEGRATION_EVENT_DIR:-}" ]]; then label=main; [[ "$$d" == "." ]] || label="$$d"; python3 "$$inventory_script" record --events "$$PROBECTL_INTEGRATION_EVENT_DIR/$$label.jsonl.gz" --summary "$$PROBECTL_INTEGRATION_EVENT_DIR/$$label-summary.json" -- $(GO) test -json -p=1 -tags=integration -count=1 -timeout 60m "$${options[@]}" ./...; else $(GO) test -p=1 -tags=integration -count=1 -timeout 60m "$${options[@]}" ./...; fi ) || exit 1; done'`
-	if !strings.Contains(normalized, loop) || !strings.Contains(normalized, recorded) ||
+	if !strings.Contains(normalized, loop) || !strings.Contains(normalized, receiptSkip) ||
+		!strings.Contains(normalized, recorded) || strings.Count(normalized, `options+=(-skip `) != 1 ||
 		strings.Contains(normalized, "exit 0; for d in $(GO_MODULE_DIRS)") ||
 		strings.Contains(normalized, "GOFLAGS=") {
 		return integrationRootEvidence{}, false

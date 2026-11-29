@@ -1,0 +1,2198 @@
+{
+  "schema_version": 1,
+  "spdx": "BUSL-1.1",
+  "baseline": {
+    "sha": "548c4f6f7dcc0a76a627e783a87e41ce30d04a31",
+    "run_id": 46260389148,
+    "artifact": "integration-inventory-548c4f6f7dcc0a76a627e783a87e41ce30d04a31-1"
+  },
+  "steps": [
+    {
+      "id": "01-retained",
+      "name": "Retained entity evidence subject lifecycle isolation",
+      "packages": {
+        "github.com/ctlplne/probectl/internal/store": {
+          "TestEntityEvidenceCannotRepublishBeforeErasureCutoff": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/tenantlife": {
+          "TestAlertQuerySubjectPostgresErasesConfigurationAndKeepsTenantBoundary": [
+            1,
+            1,
+            0
+          ],
+          "TestConfiguredTestReferencesSurviveSubjectErasureWithoutHidingPersonalText": [
+            1,
+            1,
+            0
+          ],
+          "TestEntityEvidenceSubjectErasureRejectsLateSenderReplay": [
+            1,
+            1,
+            0
+          ],
+          "TestEntityEvidenceSubjectMetadataExportErasureAndIsolation": [
+            5,
+            2,
+            3
+          ],
+          "TestFlowQuerySubjectDecodedDocumentsAndNearMatches": [
+            1,
+            1,
+            0
+          ],
+          "TestFlowQuerySubjectExactOwnerCannotHideIncompleteDocument": [
+            1,
+            1,
+            0
+          ],
+          "TestFlowQuerySubjectPostgresDecodedExportErasureAndRollback": [
+            1,
+            1,
+            0
+          ],
+          "TestFlowQuerySubjectStructuralProjectionKeepsUnknownKeysAndExactNumbers": [
+            1,
+            1,
+            0
+          ],
+          "TestFlowQuerySubjectStructuralReferencesDoNotOwnSavedConfiguration": [
+            1,
+            1,
+            0
+          ],
+          "TestOriginalSourceSubjectExportErasurePreservesStructuralReferencesAndTenant": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "02-counter",
+      "name": "Exact counter sender and capacity agreement PostgreSQL proof",
+      "packages": {
+        "github.com/ctlplne/probectl/ee/silo": {
+          "TestSiloRoleReferencesKeepTenantOnProvisionCatchupAndLegacyRefusal": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/agenttransport": {
+          "TestConfiguredProbeOutcomeRealHTTPSMTLSKeepsTenantDefinitionHistoryAndReplay": [
+            1,
+            1,
+            0
+          ],
+          "TestCounterWitnessRealMTLSBindsTwoTenantsBeforeRawPublication": [
+            1,
+            1,
+            0
+          ],
+          "TestICMPMeasurementRealMTLSKeepsCurrentDefinitionTenantAndReplay": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/ai/mcp": {
+          "TestCapacityAgreementNativeArgumentsRefuseAuthorityHintsAndAmbiguousOperations": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementNativeToolsKeepExactTermsAndSeparateTenantFinancialGrants": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityForecastNativeSeparatesTelemetryFromFinancialPermission": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/control": {
+          "TestCapacityAgreementAPIKeepsCurrentFinancialAuthorityAndTenantStorage": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementAPIPageAdmissionAndErrorsPreserveExactInputs": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementAPIRejectsContradictoryTenantBeforeStorage": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementBillInputKeepsWideBoundsAndExactRecordedVersion": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementBillNativeCompleteMonthAndCurrentPairedAuthority": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementBillNativeCompleteMonthAndCurrentPairedAuthority/https/2025-11-25": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementBillNativeCompleteMonthAndCurrentPairedAuthority/https/2026-07-28": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementBillNativeCompleteMonthAndCurrentPairedAuthority/stdio/2025-11-25": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementBillNativeCompleteMonthAndCurrentPairedAuthority/stdio/2026-07-28": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementBillNativeKeepsCanonicalMembersAndFullFinancialRedaction": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementBillServesCompleteMonthAndCurrentTwoTenantAuthority": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementNativeMetadataKeepsServerIdentityAndFullPriceTextRedaction": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementNativeServiceRejectsContradictoryCredentialBeforeStorage": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementNativeTLSAndStdioKeepCurrentFinancialTenantAuthority": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementNativeTLSAndStdioKeepCurrentFinancialTenantAuthority/https/2025-11-25": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementNativeTLSAndStdioKeepCurrentFinancialTenantAuthority/https/2026-07-28": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementNativeTLSAndStdioKeepCurrentFinancialTenantAuthority/stdio/2025-11-25": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityAgreementNativeTLSAndStdioKeepCurrentFinancialTenantAuthority/stdio/2026-07-28": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityCircuitKeepsCompleteEffectiveMembersAndCurrentTenantAuthority": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityCounterReaderKeepsOriginalReceiptsAndCurrentTenantSourceAuthority": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityForecastInputKeepsExactWindowsThresholdAndIndependentBounds": [
+            1,
+            1,
+            0
+          ],
+          "TestCapacityForecastServesKnownGrowthWithoutFinancialAccessAndKeepsCurrentTenants": [
+            1,
+            1,
+            0
+          ],
+          "TestPathHealthRCAUsesCompleteCurrentOwnedSnapshot": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/flow": {
+          "TestCapacityAgreementsPostgresRealRevisionsIsolationRetirementAndAudit": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/store": {
+          "TestCapacityAgreementRoleMigrationKeepsPrivateSchemasAndExplicitDelegation": [
+            1,
+            1,
+            0
+          ],
+          "TestDeviceCounterBatchWitnessesKeepCompleteOriginalSetAndTenantBoundary": [
+            1,
+            1,
+            0
+          ],
+          "TestDeviceCounterScopedReaderKeepsRotationAndTenantBoundary": [
+            1,
+            1,
+            0
+          ],
+          "TestDeviceCounterWitnessUsesOriginalPollAndStableFirstCapture": [
+            1,
+            1,
+            0
+          ],
+          "TestEnsureSystemRolesSeedsAFreshTenantIdempotently": [
+            1,
+            1,
+            0
+          ],
+          "TestRoleGrantsBindParentTenantBeforeInsertUpdateAndPermissionRead": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "03-router",
+      "name": "Same-router FRR SNMP path health and captured IPFIX role proof",
+      "packages": {
+        "github.com/ctlplne/probectl/internal/bgp": {
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride": [
+            2,
+            1,
+            1
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/dark/paired/admin": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/dark/paired/flow": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/dark/primary/admin": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/dark/primary/flow": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/light/paired/admin": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/light/paired/flow": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/light/primary/admin": [
+            2,
+            1,
+            1
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/light/primary/flow": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/paired": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/paired/clients/2025-11-25": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/paired/clients/2026-07-28": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/paired/clients/2026-07-28/cli": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/paired/clients/2026-07-28/sdk": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/paired/dark": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/paired/light": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/primary": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/primary/clients/2025-11-25": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/primary/clients/2026-07-28": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/primary/clients/2026-07-28/cli": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/primary/clients/2026-07-28/sdk": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/primary/dark": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-change-effects/primary/light": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/paired": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/paired/clients/2025-11-25": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/paired/clients/2026-07-28": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/paired/clients/2026-07-28/cli": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/paired/clients/2026-07-28/sdk": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/paired/dark": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/paired/light": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/primary": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/primary/clients/2025-11-25": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/primary/clients/2026-07-28": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/primary/clients/2026-07-28/cli": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/primary/clients/2026-07-28/sdk": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/primary/dark": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/original-route-effects/primary/light": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/paired": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/paired/dark": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/paired/light": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/paired/stdio/2025-11-25": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/paired/stdio/2026-07-28": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/paired/stdio/2026-07-28/cli": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/paired/stdio/2026-07-28/sdk": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/primary": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/primary/dark": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/primary/light": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/primary/stdio/2025-11-25": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/primary/stdio/2026-07-28": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/primary/stdio/2026-07-28/cli": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/primary/stdio/2026-07-28/sdk": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/routed-path-health/restart": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/signed-directional-control": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/signed-directional-control/live-boundary-and-monitoring": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/signed-directional-control/live-boundary-and-monitoring/11.4.5": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/signed-directional-control/live-boundary-and-monitoring/SC.L2-3.13.1": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/signed-directional-control/live-boundary-and-monitoring/SI.L2-3.14.6": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/signed-directional-control/signed-carrier-sla-flow": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/signed-directional-control/signed-carrier-sla-flow/raw-lane-0": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/signed-directional-control/signed-carrier-sla-flow/raw-lane-1": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/stdio/2025-11-25": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride/stdio/2026-07-28": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "04-impact",
+      "name": "Incident impact source, export and tenant isolation",
+      "packages": {
+        "github.com/ctlplne/probectl/ee/silo": {
+          "TestProbeOutcomesKeepSiloTypedChecksAndTenantOnProvisionAndCatchup": [
+            1,
+            1,
+            0
+          ],
+          "TestSharedPathTargetsKeepSiloContextOnProvisionAndCatchup": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/control": {
+          "TestIncidentConfiguredTestsKeepExplicitCurrentTenantBindings": [
+            1,
+            1,
+            0
+          ],
+          "TestIncidentImpactServesCompleteCurrentSourcesAndTenantIsolation": [
+            1,
+            1,
+            0
+          ],
+          "TestIncidentImpactServesOriginalTestComparisonsAndCurrentTenantPermission": [
+            1,
+            1,
+            0
+          ],
+          "TestIncidentTestMeasurementsKeepOriginalClockCurrentAuthorityAndTenant": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/store": {
+          "TestCanonicalOverrideBatchKeepsExactShapeTenantReversalAndMutationLock": [
+            1,
+            1,
+            0
+          ],
+          "TestCapturedFlowOwnersKeepOriginalIdentityAcrossRefreshAndRefuseReassignment": [
+            1,
+            1,
+            0
+          ],
+          "TestIncidentImpactInputsKeepCompleteCitationsAndTenantScope": [
+            1,
+            1,
+            0
+          ],
+          "TestIncidentImpactSourcesKeepCurrentDeviceInterfaceAndTenantAuthority": [
+            1,
+            1,
+            0
+          ],
+          "TestSharedPathTargetKeepsOneContextConcurrentWritersAndCleanup": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "05-notification",
+      "name": "Complete dependency notification publication",
+      "packages": {
+        "github.com/ctlplne/probectl/internal/control": {
+          "TestDependencyRouterCompleteTwentyThousandDurableHolds": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "06-physical",
+      "name": "Physical dependency routing and tenant isolation",
+      "plain_package": "github.com/ctlplne/probectl/internal/control",
+      "packages": {
+        "github.com/ctlplne/probectl/internal/control": {
+          "TestDependencyRouterPhysicalFailureRecoveryAndTenantIsolation": [
+            1,
+            1,
+            0
+          ],
+          "TestIncidentVerdictLinuxLinkFailureKeepsTenantScope": [
+            1,
+            1,
+            0
+          ],
+          "TestIncidentVerdictPhysicalCarrierProbeLossKeepsTenantIsolation": [
+            1,
+            1,
+            0
+          ],
+          "TestIncidentVerdictPhysicalExternalNoRouteKeepsTenantIsolation": [
+            1,
+            1,
+            0
+          ],
+          "TestIncidentVerdictRoutedHTTPSNamesOnlyItsProvider": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "07-tag-consumer",
+      "name": "Current tag alert, native and report publication proof",
+      "packages": {
+        "github.com/ctlplne/probectl/internal/control": {
+          "TestAlertTagFiltersRecheckCurrentOwnedUserAndNeverRewriteSeries": [
+            1,
+            1,
+            0
+          ],
+          "TestCurrentAuthorizationBackgroundHasNoWriteOrMFAAuthority": [
+            1,
+            1,
+            0
+          ],
+          "TestCurrentAuthorizationIntersectsCredentialAndCurrentGrants": [
+            2,
+            1,
+            1
+          ],
+          "TestCurrentAuthorizationIntersectsCredentialAndCurrentGrants/both": [
+            1,
+            1,
+            0
+          ],
+          "TestCurrentAuthorizationIntersectsCredentialAndCurrentGrants/credential_ceiling": [
+            2,
+            1,
+            1
+          ],
+          "TestCurrentAuthorizationIntersectsCredentialAndCurrentGrants/current_revocation": [
+            1,
+            1,
+            0
+          ],
+          "TestCurrentAuthorizationKeepsScopedCredentialAndImmutableSnapshot": [
+            1,
+            1,
+            0
+          ],
+          "TestCurrentAuthorizationSnapshotCannotBorrowAnotherIdentityOrCache": [
+            1,
+            1,
+            0
+          ],
+          "TestCurrentAuthorizationUsesFreshAttributesAndActualMFA": [
+            1,
+            1,
+            0
+          ],
+          "TestCurrentUserAuthorityScopeUsesOneConnectionAndForcedTenant": [
+            1,
+            1,
+            0
+          ],
+          "TestDashboardReportRendererStagesOwnedCompleteInlineBodies": [
+            1,
+            1,
+            0
+          ],
+          "TestDashboardReportRendererStagesOwnedCompleteInlineBodies/csv": [
+            1,
+            1,
+            0
+          ],
+          "TestDashboardReportRendererStagesOwnedCompleteInlineBodies/pdf": [
+            1,
+            1,
+            0
+          ],
+          "TestDashboardReportRenderingReleasesTransactionAndRechecksPublication": [
+            2,
+            1,
+            1
+          ],
+          "TestDashboardReportRenderingReleasesTransactionAndRechecksPublication/audit-failed": [
+            1,
+            1,
+            0
+          ],
+          "TestDashboardReportRenderingReleasesTransactionAndRechecksPublication/canceled": [
+            1,
+            1,
+            0
+          ],
+          "TestDashboardReportRenderingReleasesTransactionAndRechecksPublication/changed-definition": [
+            1,
+            1,
+            0
+          ],
+          "TestDashboardReportRenderingReleasesTransactionAndRechecksPublication/changed-name": [
+            1,
+            1,
+            0
+          ],
+          "TestDashboardReportRenderingReleasesTransactionAndRechecksPublication/deleted": [
+            1,
+            1,
+            0
+          ],
+          "TestDashboardReportRenderingReleasesTransactionAndRechecksPublication/render-failed": [
+            1,
+            1,
+            0
+          ],
+          "TestDashboardReportRenderingReleasesTransactionAndRechecksPublication/success": [
+            2,
+            1,
+            1
+          ],
+          "TestDashboardReportRenderingReleasesTransactionAndRechecksPublication/withdraw-sharing": [
+            1,
+            1,
+            0
+          ],
+          "TestReportContextCaptureKeepsOnlyAuthorizedOwnedRequirements": [
+            1,
+            1,
+            0
+          ],
+          "TestReportContextCaptureKeepsOnlyAuthorizedOwnedRequirements/blue": [
+            1,
+            1,
+            0
+          ],
+          "TestReportContextCaptureKeepsOnlyAuthorizedOwnedRequirements/red": [
+            1,
+            1,
+            0
+          ],
+          "TestReportContextCaptureRefusesScopeCostAndCancellationAtomically": [
+            1,
+            1,
+            0
+          ],
+          "TestReportContextCaptureRefusesScopeCostAndCancellationAtomically/exhausted": [
+            1,
+            1,
+            0
+          ],
+          "TestReportContextCaptureRefusesScopeCostAndCancellationAtomically/foreign_after_own": [
+            1,
+            1,
+            0
+          ],
+          "TestReportContextCaptureRefusesScopeCostAndCancellationAtomically/large_resource": [
+            1,
+            1,
+            0
+          ],
+          "TestReportContextCaptureRefusesScopeCostAndCancellationAtomically/missing_context": [
+            1,
+            1,
+            0
+          ],
+          "TestReportContextCaptureRefusesScopeCostAndCancellationAtomically/principal": [
+            1,
+            1,
+            0
+          ],
+          "TestReportContextCaptureRefusesScopeCostAndCancellationAtomically/sink": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionPreservesCompleteSections": [
+            2,
+            1,
+            1
+          ],
+          "TestReportFlowProjectionPreservesCompleteSections/success": [
+            2,
+            1,
+            1
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/bad_filter_version": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/bad_point": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/bad_version": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/fake_legacy_clock": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/foreign": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/foreign_tag_receipt": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/incomplete_source": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/invalid_filter_identity": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/missing_clock": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/missing_filter_identity": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/missing_group": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/missing_id": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/missing_metric": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFlowProjectionScopesSourcesAndWholeBatchRefusal/missing_totals": [
+            1,
+            1,
+            0
+          ],
+          "TestReportLiveFlowCaptureUsesCurrentOwnedSourcesAndOneBatch": [
+            4,
+            1,
+            3
+          ],
+          "TestReportLiveFlowCaptureUsesCurrentOwnedSourcesAndOneBatch/success": [
+            4,
+            1,
+            3
+          ],
+          "TestReportLiveFlowCaptureUsesCurrentOwnedSourcesAndOneBatch/success/duplicate": [
+            4,
+            4,
+            0
+          ],
+          "TestReportLiveFlowCaptureUsesCurrentOwnedSourcesAndOneBatch/success/foreign": [
+            4,
+            4,
+            0
+          ],
+          "TestReportLiveFlowCaptureUsesCurrentOwnedSourcesAndOneBatch/success/inexact": [
+            4,
+            4,
+            0
+          ],
+          "TestReportLiveFlowCaptureUsesCurrentOwnedSourcesAndOneBatch/success/stale": [
+            4,
+            4,
+            0
+          ],
+          "TestReportStoredRequirementsPreserveExactIdentityWithoutRowsOrGrants": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsPreserveExactIdentityWithoutRowsOrGrants/11111111-1111-4111-8111-111111111111": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsPreserveExactIdentityWithoutRowsOrGrants/22222222-2222-4222-8222-222222222222": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/duplicate-period": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/foreign": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/foreign-context-resource": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/incomplete-context": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/missing-current": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/missing-grants": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/missing-inputs": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/missing-tag-revision": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/rounded-version": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/uncaptured-context": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/unknown-credential": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/version": [
+            1,
+            1,
+            0
+          ],
+          "TestReportStoredRequirementsRefuseIncompleteAmbiguousOrOverBudgetEnvelope/write-grant": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce": [
+            2,
+            1,
+            1
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/audit-failed": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/canceled": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/concurrent-workers": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/definition-change": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/deleted": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/foreign-capture": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/owner-change": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/pause": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/private-before-capture": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/render-failed": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/reschedule": [
+            1,
+            1,
+            0
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/success": [
+            2,
+            1,
+            1
+          ],
+          "TestScheduledDashboardReportsRecheckCapturedStateAndPublishOnce/withdraw-sharing": [
+            1,
+            1,
+            0
+          ],
+          "TestTagMCPMetadataMutationsUseRealTenantAuthorizationAndAtomicAudit": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/reporting": {
+          "TestReportBodyStageCopiesExactBytesAndSealsIntegrity": [
+            2,
+            1,
+            1
+          ],
+          "TestReportBodyStageCopiesExactBytesAndSealsIntegrity/blue": [
+            1,
+            1,
+            0
+          ],
+          "TestReportBodyStageCopiesExactBytesAndSealsIntegrity/red": [
+            2,
+            1,
+            1
+          ],
+          "TestReportBodyStageHashFailureNeverReturnsPartialDigest": [
+            1,
+            1,
+            0
+          ],
+          "TestReportBodyStageRefusesPartialOverBudgetAndCanceledOutput": [
+            1,
+            1,
+            0
+          ],
+          "TestReportBodyStageRefusesPartialOverBudgetAndCanceledOutput/after_seal": [
+            1,
+            1,
+            0
+          ],
+          "TestReportBodyStageRefusesPartialOverBudgetAndCanceledOutput/allocation_limit": [
+            1,
+            1,
+            0
+          ],
+          "TestReportBodyStageRefusesPartialOverBudgetAndCanceledOutput/before_seal": [
+            1,
+            1,
+            0
+          ],
+          "TestReportBodyStageRefusesPartialOverBudgetAndCanceledOutput/output_limit": [
+            1,
+            1,
+            0
+          ],
+          "TestReportBodyStageStreamsCompleteCSV": [
+            1,
+            1,
+            0
+          ],
+          "TestReportBodyStageStreamsCompletePDF": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVKeepsWholeUnicodeFormulaAndCRLFCells": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVLegacyBytesStayStable": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/bad_interval": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/duplicate_fields": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/extra_source": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/foreign_tenant": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/ignored_callback_failure": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/missing_clock": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/missing_source": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/numeric_": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/numeric_+1": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/numeric_.5": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/numeric_01": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/numeric_1.": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/numeric_1.2.3": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/numeric_1/2": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/numeric_1e3": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/numeric_=1": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/numeric_NaN": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/numeric_−1": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/replacement_clock": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/short_source": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVRefusesIncompleteForeignOrMalformedSources/wrong_schema": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVStreamsCompleteLineItemReachAndExactCells": [
+            2,
+            1,
+            1
+          ],
+          "TestReportCSVStreamsCompleteLineItemReachAndExactCells/success": [
+            2,
+            1,
+            1
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure/bytes": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure/canceled": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure/context_wrapper": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure/duplicate_table": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure/legacy_memory": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure/row_memory": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure/rows": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure/schema_memory": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure/short_write": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure/sink": [
+            1,
+            1,
+            0
+          ],
+          "TestReportCSVWholeOperationBudgetsCancellationAndFailure/source": [
+            1,
+            1,
+            0
+          ],
+          "TestReportFieldIdentitiesRetainCompleteSchemaAndCapture": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "08-tag-capacity",
+      "name": "Complete tag capacity and original quota refusals",
+      "packages": {
+        "github.com/ctlplne/probectl/internal/alert": {
+          "TestTagFilterAcceptsCompleteBindingsAboveFormerVocabularyCount": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/control": {
+          "TestTagCapacityPublicVocabularyKeepsEveryOwnedDefinition": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/store": {
+          "TestTagCardinalityUsesCompleteResourceAdmissionAndTenantIsolation": [
+            4,
+            1,
+            3
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/tags": {
+          "TestSnapshotRetainsMetadataAboveFormerCountCeilings": [
+            1,
+            1,
+            0
+          ],
+          "TestSnapshotRetainsMetadataAboveFormerCountCeilings/assignments": [
+            1,
+            1,
+            0
+          ],
+          "TestSnapshotRetainsMetadataAboveFormerCountCeilings/rules": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "09-role-evidence",
+      "name": "Interface role classifier scope and provenance proof",
+      "packages": {
+        "github.com/ctlplne/probectl/internal/control": {
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/backbone": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/conflict": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/customer": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/inactive-facts": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/inactive-source": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/inactive-source-override": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/ix": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/ix-ipv6": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/ordered-rule": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/outside-ix": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/override": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/private-rule": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/stale-facts": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/stale-override": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/stale-peer": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/transit": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/11111111-1111-4111-8111-111111111111/unknown-external": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/backbone": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/conflict": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/customer": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/inactive-facts": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/inactive-source": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/inactive-source-override": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/ix": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/ix-ipv6": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/ordered-rule": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/outside-ix": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/override": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/private-rule": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/stale-facts": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/stale-override": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/stale-peer": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/transit": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassificationKeepsOwnedEvidenceAndOverrides/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/unknown-external": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierKeepsCompleteStableProvenanceAndCancellation": [
+            2,
+            1,
+            1
+          ],
+          "TestInterfaceRoleClassifierKeepsCompleteStableProvenanceAndCancellation/success": [
+            2,
+            1,
+            1
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/blank-source": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/declaration-tenant": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/facts-tenant": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/invalid-address": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/invalid-clock": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/invalid-interface": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/invalid-source": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/overlap": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/override-role": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/override-tenant": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/padded-source": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/peer-interface": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/peer-tenant": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/policy-tenant": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/prefix-host-bits": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/rule-fact": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/rule-tenant": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/wildcard-prefix": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRoleClassifierRefusesForeignMalformedAndOverBudgetFacts/zero-as": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/default": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/inactive-binding": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/inactive-peer": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/inactive-prefix": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/incomplete": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/link-local": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/off-link": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/outside": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/overlap": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/stale-binding": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/stale-peer": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/stale-prefix": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/unknown-index": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationKeepsAmbiguousAndUnavailableEvidenceUnresolved/zoned": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationPreservesProvenanceBudgetsAndCancellation": [
+            2,
+            1,
+            1
+          ],
+          "TestInterfaceRolePeerAssociationPreservesProvenanceBudgetsAndCancellation/before": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationPreservesProvenanceBudgetsAndCancellation/during": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationPreservesProvenanceBudgetsAndCancellation/memory": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationPreservesProvenanceBudgetsAndCancellation/success": [
+            2,
+            1,
+            1
+          ],
+          "TestInterfaceRolePeerAssociationPreservesProvenanceBudgetsAndCancellation/work": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/binding-router": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/binding-tenant": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/clock": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/duplicate-entity": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/duplicate-index": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/duplicate-prefix": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/host-bits": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/invalid-interface": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/invalid-router": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/mapped-peer": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/mapped-prefix": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/missing-tenant": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/peer-router": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/peer-tenant": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/prefix-context": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/prefix-router": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/source": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/zero-asn": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationRefusesForeignAndMalformedSnapshots/zero-index": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationUsesOwnedRouterAndCompletePrefixes": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationUsesOwnedRouterAndCompletePrefixes/11111111-1111-4111-8111-111111111111/IPv4": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationUsesOwnedRouterAndCompletePrefixes/11111111-1111-4111-8111-111111111111/IPv6": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationUsesOwnedRouterAndCompletePrefixes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/IPv4": [
+            1,
+            1,
+            0
+          ],
+          "TestInterfaceRolePeerAssociationUsesOwnedRouterAndCompletePrefixes/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/IPv6": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "10-report-storage",
+      "name": "Report artifact storage isolation and old-reader refusal",
+      "packages": {
+        "github.com/ctlplne/probectl/ee/silo": {
+          "TestReportArtifactChunksSiloCatchUpKeepsLocalParentsAndImmutableBodies": [
+            2,
+            1,
+            1
+          ],
+          "TestReportArtifactChunksSiloCatchUpKeepsLocalParentsAndImmutableBodies/hybrid": [
+            1,
+            1,
+            0
+          ],
+          "TestReportArtifactChunksSiloCatchUpKeepsLocalParentsAndImmutableBodies/siloed": [
+            2,
+            1,
+            1
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/control": {
+          "TestReportConfiguredOutputRetainsRowsAboveFormerLimits": [
+            1,
+            1,
+            0
+          ],
+          "TestReportConfiguredOutputRetainsRowsAboveFormerLimits/csv": [
+            1,
+            1,
+            0
+          ],
+          "TestReportConfiguredOutputRetainsRowsAboveFormerLimits/pdf": [
+            1,
+            1,
+            0
+          ],
+          "TestReportInboxPagesKeepCompleteTenantHistoryAndHiddenSourcesPrivate": [
+            3,
+            1,
+            2
+          ],
+          "TestStaticReportsPublishReadAndScheduleCompleteMultilingualDocuments": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/store": {
+          "TestReportArtifactChunksStageCompleteBodiesAndRefuseCorruption": [
+            2,
+            1,
+            1
+          ],
+          "TestReportArtifactChunksStageCompleteBodiesAndRefuseCorruption/digest": [
+            2,
+            1,
+            1
+          ],
+          "TestReportArtifactChunksStageCompleteBodiesAndRefuseCorruption/extra": [
+            1,
+            1,
+            0
+          ],
+          "TestReportArtifactChunksStageCompleteBodiesAndRefuseCorruption/length": [
+            1,
+            1,
+            0
+          ],
+          "TestReportArtifactChunksStageCompleteBodiesAndRefuseCorruption/missing": [
+            1,
+            1,
+            0
+          ],
+          "TestReportArtifactChunksStageCompleteBodiesAndRefuseCorruption/ordinal": [
+            1,
+            1,
+            0
+          ],
+          "TestReportArtifactChunksStageCompleteBodiesAndRefuseCorruption/total": [
+            1,
+            1,
+            0
+          ],
+          "TestReportArtifactChunksTenantIsolationAndLegacyRefusal": [
+            2,
+            1,
+            1
+          ],
+          "TestReportArtifactChunksTenantIsolationAndLegacyRefusal/success": [
+            2,
+            1,
+            1
+          ],
+          "TestReportArtifactConfiguredCapacityBeyondFormerBodyCeiling": [
+            1,
+            1,
+            0
+          ],
+          "TestStaticDocumentChunksKeepCompleteBodiesAndRejectSourceDowngrade": [
+            2,
+            1,
+            1
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/tenantlife": {
+          "TestStaticDocumentChunksSubjectPortabilityErasureAndSiblingSurvival": [
+            2,
+            1,
+            1
+          ],
+          "TestSubjectErasureInvalidatesOpaqueReportChunksOnlyInTenant": [
+            3,
+            1,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "id": "11-targetless",
+      "name": "Targetless test metadata isolation and original refusal",
+      "packages": {
+        "github.com/ctlplne/probectl/internal/store": {
+          "TestTargetlessNoopTagContextIsolationKeepsPathAuthorityAbsent": [
+            2,
+            1,
+            1
+          ],
+          "TestTargetlessNoopTagContextIsolationKeepsPathAuthorityAbsent/success": [
+            2,
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "12-flow-row",
+      "name": "Complete selected row ClickHouse and Postgres isolation",
+      "packages": {
+        "github.com/ctlplne/probectl/internal/flow": {
+          "TestQueryLibrariesPostgresCompletePopulationKeepsRLSAndPositiveAdmission": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/store/flowsnapshot": {
+          "TestSnapshotsPostgresCompleteRowsPastFormerQuotaAndIdempotentRepair": [
+            1,
+            1,
+            0
+          ],
+          "TestSnapshotsPostgresManifestChargeRepairAndBoundedRead": [
+            1,
+            1,
+            0
+          ]
+        },
+        "github.com/ctlplne/probectl/internal/store/flowstore": {
+          "TestExplorerClickHouseCompleteRowsPastFormerQuotaKeepTenantTotals": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "13-openbao",
+      "name": "Vault-compatible keys across two tenant sessions",
+      "packages": {
+        "github.com/ctlplne/probectl/ee/tenantkeys": {
+          "TestShippedVaultCompatibleKeysRevokeAndRecoverWithinTenant": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "14-opensearch",
+      "name": "Authenticated OpenSearch audit delivery receipt",
+      "packages": {
+        "github.com/ctlplne/probectl/internal/siem": {
+          "TestShippedSIEMAuditReachesOpenSearchWithExactTenantIdentity": [
+            1,
+            1,
+            0
+          ]
+        }
+      }
+    }
+  ],
+  "action_columns": [
+    "run",
+    "pass",
+    "fail"
+  ]
+}

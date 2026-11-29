@@ -232,6 +232,18 @@ Verification you ran, not verification you described.
   artifact. It consumes existing hosted runner time and does not make a
   parallel prefix job a required gate. A later change to `verify-all` needs
   measured same-SHA overlap, coverage and missing-service qualification first.
+
+  The integration receipt steps also have an exact duplicate inventory in
+  `scripts/ci_integration_proof_duplicates.json`. The job checks each full
+  test/subtest identity and its positive and planted-failure event counts
+  before the broad suite starts. Only then does `make test-integration` use an
+  anchored `go test -skip` pattern for those receipt roots. The gate checks
+  that no excluded root ran again in the broad suite; its SHA-bound summary
+  accompanies the existing integration inventory. Raw step logs are removed
+  after classification and are never uploaded as artifacts. A source census
+  refuses a newly colliding root in another package, since Go's `-skip` flag
+  cannot select a package. The required services, coverage profile and floors
+  remain the same.
 - **perf-smoke** — a cheap, repeatable latency/throughput baseline; the first
   place a pooled-cardinality or RLS-cost regression would surface.
 - **backup-drill** — backup → wipe → restore actually runs; nonce-marked rows

@@ -67,6 +67,10 @@ func TestRecordedIntegrationRunnerKeepsFullExecutionAndExit(t *testing.T) {
 		{"echo recorder", `python3 "$$inventory_script" record`, `echo "$$inventory_script" record`},
 		{"bypass loop", "for d in $(GO_MODULE_DIRS); do", "exit 0; for d in $(GO_MODULE_DIRS); do"},
 		{"inject GOFLAGS", "label=main;", "GOFLAGS=-run=^$; label=main;"},
+		{"remove exact receipt pattern", `expected_skip="$$(python3 "$${inventory_script%/*}/ci_integration_proof_duplicates.py" skip-pattern)" || exit 1;`, `expected_skip=".*";`},
+		{"remove exact receipt comparison", `[[ "$$PROBECTL_INTEGRATION_SKIP" == "$$expected_skip" ]]`, `[[ -n "$$PROBECTL_INTEGRATION_SKIP" ]]`},
+		{"widen receipt skip", `options+=(-skip "$$PROBECTL_INTEGRATION_SKIP")`, `options+=(-skip ".*")`},
+		{"add second skip", `options+=(-skip "$$PROBECTL_INTEGRATION_SKIP")`, `options+=(-skip "$$PROBECTL_INTEGRATION_SKIP"); options+=(-skip ".*")`},
 	} {
 		t.Run(change.name, func(t *testing.T) {
 			mutated := strings.Replace(recipe, change.old, change.replacement, 1)
