@@ -98,7 +98,7 @@ function TestTagContents({
         <>
           <p>
             {isAnswer
-              ? 'Current tags for cited test metrics load separately after this answer. Its citations and confidence describe the original evidence.'
+              ? 'Current tags for cited test metrics are loaded separately after this answer. Its citations and confidence describe the original evidence.'
               : 'Current rules and annotations apply to older results. Probe data is unchanged.'}
           </p>
           <dl className={styles.kv}>
