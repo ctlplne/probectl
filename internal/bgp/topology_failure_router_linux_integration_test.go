@@ -181,7 +181,7 @@ func TestFRRTopologyWhatIfMatchesIndependentFailoverCounters(t *testing.T) {
 func warmFailureLabPeerExporter(t *testing.T, lab *routingLab, st *shipped.Stack, image string,
 	reg edgeFlowRegistration, destination string, original roleRouterLink, peer failureLabPort, lane int) {
 	t.Helper()
-	link := roleRouterLink{name: fmt.Sprintf("fx11-peer-%d", lane), peer: "rtr-a", routerIP: original.peerIP,
+	link := roleRouterLink{name: fmt.Sprintf("fx11-peer-%d", lane), peer: "rtr-a", routerName: "rtr-b", routerIP: original.peerIP,
 		peerIP: original.routerIP, iface: peer.Name, index: peer.Index}
 	exporter := startRoleRouterExporterOn(t, lab, image, destination, "rtr-b", link, "ether src "+peer.MAC)
 	emitRoleRouterCapturedTraffic(t, lab, exporter, link, link.routerIP, link.peerIP, "1", false)

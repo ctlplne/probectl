@@ -37,10 +37,10 @@ import (
 )
 
 type roleRouterLink struct {
-	name, peer, routerIP, peerIP, prefix, iface string
-	routerIP6, peerIP6, prefix6                 string
-	index                                       uint32
-	role                                        entity.InterfaceRole
+	name, peer, routerName, routerIP, peerIP, prefix, iface string
+	routerIP6, peerIP6, prefix6                             string
+	index                                                   uint32
+	role                                                    entity.InterfaceRole
 }
 
 type servedRouterRole struct {
@@ -441,7 +441,7 @@ func addRoleRouterLink(t *testing.T, lab *routingLab, name, peer string, family,
 		}
 		_ = exec.Command("docker", "network", "rm", network).Run()
 	})
-	link := roleRouterLink{name: name, peer: peer, routerIP: base + "11", peerIP: base + "12", prefix: base + "0/24", role: role, routerIP6: base6 + "11", peerIP6: base6 + "12", prefix6: prefix6}
+	link := roleRouterLink{name: name, peer: peer, routerName: "rtr-a", routerIP: base + "11", peerIP: base + "12", prefix: base + "0/24", role: role, routerIP6: base6 + "11", peerIP6: base6 + "12", prefix6: prefix6}
 	lab.docker(t, "network", "connect", "--ip", link.routerIP, "--ip6", link.routerIP6, network, lab.container("rtr-a"))
 	lab.docker(t, "network", "connect", "--ip", link.peerIP, "--ip6", link.peerIP6, network, lab.container(peer))
 	for _, side := range []struct {
@@ -527,10 +527,14 @@ func emitRoleRouterCapturedTraffic(t *testing.T, lab *routingLab, exporter strin
 	if ipv6 {
 		args = append(args, "-6")
 	} else {
-		// BusyBox -I with an interface binds the device but does not pin the
-		// IPv4 source. A multihomed peer can then send from another address.
-		// Pin the expected source; the exporter still captures this link.
-		selector = source
+		// Alpine BusyBox ping -I accepts an interface, not a source IP. Pin
+		// the route's IPv4 source in the owning FRR namespace, which the
+		// exporter shares, before binding ping to the measured interface.
+		if link.routerName == "" {
+			t.Fatal("captured traffic has no owning router")
+		}
+		lab.docker(t, "exec", lab.container(link.routerName), "ip", "route", "replace",
+			destination+"/32", "dev", link.iface, "src", source)
 	}
 	// A fixed send interval keeps the full 4096-packet capture bounded even
 	// when a reciprocal fixture peer delays or rate-limits echo replies.
