@@ -361,6 +361,12 @@ func awaitFailureLabPoll(t *testing.T, lane transferStockLane, links [2]roleRout
 				} else {
 					// Match the unchanged 40s maximum_poll_gap in failureLabWhatIf.
 					readFrom, readTo = poll.started.Add(-40*time.Second), poll.started
+					// The peer's previous poll must follow the warmed exporter
+					// packet. Otherwise that setup packet enters the physical
+					// delta without any demand in the requested traffic window.
+					if after.After(readFrom) {
+						readFrom = after
+					}
 				}
 			}
 			started, err := readFailureLabCounterPoll(lane.reg, router, devices[i], agents[i], readFrom, readTo, earliest)
