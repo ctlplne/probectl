@@ -70,6 +70,26 @@ func prepareFailureLabSNMP(t *testing.T, lab *routingLab, links []roleRouterLink
 	return routers
 }
 
+func quietFailureLabPeerSessions(t *testing.T, lab *routingLab, links [2]roleRouterLink) {
+	t.Helper()
+	// The stock route fixture disables keepalives only at rtr-a. The reverse
+	// BGP speakers must also stop periodic control packets on the physical
+	// links; their IPv4 sessions remain real and the later source proof checks
+	// them. The unused IPv6 sessions were already removed at rtr-a.
+	for i, link := range links {
+		asn := edgeASN
+		if i == 1 {
+			asn = rtrBASN
+		}
+		lab.docker(t, "exec", lab.container(link.peer), "vtysh", "-c", "configure terminal",
+			"-c", "router bgp "+strconv.Itoa(asn),
+			"-c", "neighbor "+link.routerIP+" timers 0 0",
+			"-c", "no neighbor "+link.routerIP6, "-c", "end")
+	}
+	lab.docker(t, "exec", lab.container("rtr-a"), "vtysh",
+		"-c", "clear bgp "+links[0].peerIP, "-c", "clear bgp "+links[1].peerIP)
+}
+
 func quietFailureLabHandoffs(t *testing.T, lab *routingLab, links [2]roleRouterLink, routers []failureLabRouter) {
 	t.Helper()
 	// Wait for the original IPv4 routes and signed adjacency before changing
@@ -107,6 +127,7 @@ func registerFailureLabPeer(t *testing.T, st *shipped.Stack, reg edgeFlowRegistr
 func TestFRRTopologyWhatIfMatchesIndependentFailoverCounters(t *testing.T) {
 	lab := startRoutingLabNamed(t, "probectl-qa-beta-fx11-"+strconv.FormatInt(time.Now().UnixNano()%1e8, 36))
 	links := configureTransferStockRoutes(t, lab)
+	quietFailureLabPeerSessions(t, lab, links)
 	routers := prepareFailureLabSNMP(t, lab, links[:])
 	readTransferStockInterfaces(t, lab, &links, routers[0].community)
 	lab.docker(t, "exec", "--user", "0", lab.container("rrc"), "ip", "route", "replace", transferStockAddress+"/32", "via", routers[0].address)
