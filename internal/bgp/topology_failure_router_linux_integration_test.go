@@ -310,9 +310,11 @@ func predictFailureLabTraffic(t *testing.T, lab *routingLab, st *shipped.Stack, 
 	return failureLabPrediction{}
 }
 
-// Choose one closed window bracketed by both directions of every physical
-// endpoint's original counter capture. The local outbound pair alone cannot
-// prove the reciprocal endpoints' capacity coverage.
+// Use the failed router's exact witnessed poll pair as the rate window. The
+// routers poll independently: intersecting their clocks shortens the flow
+// denominator while the failed egress still has its original poll denominator.
+// Require a full original capture at every endpoint bracketing that pair;
+// the shipped projection must still prove their complete coverage.
 func awaitFailureLabPoll(t *testing.T, lane transferStockLane, links [2]roleRouterLink,
 	routers []failureLabRouter, devices, agents []string, after time.Time, earliest bool) (transferStockPoll, time.Time) {
 	t.Helper()
@@ -320,7 +322,6 @@ func awaitFailureLabPoll(t *testing.T, lane transferStockLane, links [2]roleRout
 		t.Fatal("physical counter sources do not match the fixture routers")
 	}
 	var poll transferStockPoll
-	var boundary time.Time
 	shipped.Await(t, "current signed counter poll after the lab boundary", 40*time.Second, func() bool {
 		now := time.Now()
 		var err error
@@ -331,22 +332,30 @@ func awaitFailureLabPoll(t *testing.T, lane transferStockLane, links [2]roleRout
 		if poll.started.IsZero() {
 			return false
 		}
-		boundary = poll.started
 		for i, router := range routers {
-			started, err := readFailureLabCounterPoll(lane.reg, router, devices[i], agents[i], after, now, earliest)
+			readFrom, readTo := after, now
+			if i > 0 {
+				if earliest {
+					readFrom = poll.started // right bracket at or after the failed router
+				} else {
+					// Match the unchanged 40s maximum_poll_gap in failureLabWhatIf.
+					readFrom, readTo = poll.started.Add(-40*time.Second), poll.started
+				}
+			}
+			started, err := readFailureLabCounterPoll(lane.reg, router, devices[i], agents[i], readFrom, readTo, earliest)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if started.IsZero() {
 				return false
 			}
-			if earliest && started.Before(boundary) || !earliest && started.After(boundary) {
-				boundary = started
+			if i == 0 && !started.Equal(poll.started) {
+				return false // the selected local capture must have both directions
 			}
 		}
 		return true
 	})
-	return poll, boundary
+	return poll, poll.started
 }
 
 // Read only the tenant's exact agent, device, target and live kernel ports.
