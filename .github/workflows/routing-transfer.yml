@@ -2,6 +2,15 @@ name: routing-transfer
 
 on:
   workflow_dispatch:
+    inputs:
+      proof:
+        description: Select the existing routing transfer proof or a focused FX-11 diagnostic
+        required: true
+        type: choice
+        options:
+          - routing-transfer
+          - fx11-physical
+        default: routing-transfer
 
 permissions:
   contents: read
@@ -70,6 +79,7 @@ jobs:
           gid="$(id -g)"
           sudo sysctl -w "net.ipv4.ping_group_range=$gid $gid"
       - name: Run the stock routing-transfer test three times
+        if: inputs.proof != 'fx11-physical'
         run: |
           set -o pipefail
           root=TestFRRRoutingTransferUsesStockEgressAndIndependentSignedCounters
@@ -87,8 +97,20 @@ jobs:
               raise SystemExit(f"Expected three completed passes of {root}; observed {results}")
           PY
           exit "$result"
+      # Diagnostic only. The required ci.yml integration suite still executes
+      # this root and owns the inventory, coverage, prefix and verify-all gates.
+      - name: Diagnose exact FX-11 physical what-if root
+        if: inputs.proof == 'fx11-physical'
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_integration_events.py selftest
+          python3 scripts/ci_integration_events.py record \
+            --events "$RUNNER_TEMP/fx11-physical-events.jsonl.gz" \
+            --summary "$RUNNER_TEMP/fx11-physical-summary.json" -- \
+            go test -json -tags=integration -count=1 \
+              -run '^TestFRRTopologyWhatIfMatchesIndependentFailoverCounters$' ./internal/bgp
       - name: Upload owned routing lab diagnostics
-        if: failure()
+        if: failure() && inputs.proof != 'fx11-physical'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: routing-transfer-${{ github.run_attempt }}
