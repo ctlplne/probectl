@@ -16,6 +16,7 @@ so its failure can be located without downloading the full CI log.
 import argparse
 from collections import Counter, defaultdict
 from contextlib import redirect_stderr, redirect_stdout
+from fractions import Fraction
 import gzip
 import io
 import json
@@ -44,6 +45,13 @@ PREDICTION = re.compile(
 )
 PORT_DIRECTION = re.compile(r"\bDirection:(in|out)\b")
 PORT_STATUS = re.compile(r"\bStatus:([a-z_]+)\b")
+PROJECTION_BYTES = re.compile(
+    r"projected samples=\d{1,10}, bytes affected=([0-9/]{1,64}) "
+    r"rerouted=([0-9/]{1,64}) unrouted=([0-9/]{1,64}) "
+    r"unresolved=([0-9/]{1,64})"
+)
+MEASURED_BPS = re.compile(r"\bMeasuredBps:([0-9/]{1,64})(?=\s|})")
+REMOVED_BPS = re.compile(r"\bRemovedBps:([0-9/]{1,64})(?=\s|})")
 SAFE_PREDICTION_STATUS = {"projected", "partial", "unavailable"}
 SAFE_PREDICTION_REASON = {
     "traffic_or_capacity_coverage_incomplete",
@@ -63,6 +71,19 @@ SAFE_PORT_STATUS = {
 }
 
 
+def safe_fraction(value):
+    if not value or not re.fullmatch(r"[0-9]{1,64}(?:/[1-9][0-9]{0,63})?", value):
+        return None
+    return Fraction(value)
+
+
+def safe_amount_class(value):
+    amount = safe_fraction(value)
+    if amount is None:
+        return "other"
+    return "zero" if amount == 0 else "nonzero"
+
+
 def safe_fx11_failure_annotations(package, name, lines):
     """Only fixed labels, source sites and allowlisted result fields leave CI."""
     if package != FX11_PACKAGE or name != FX11_ROOT:
@@ -70,6 +91,8 @@ def safe_fx11_failure_annotations(package, name, lines):
     sites = set()
     prediction = None
     ports = Counter()
+    amounts = None
+    failed_egress = Counter()
     for line in lines:
         match = SITE.match(line)
         if match and match.group(1) in FX11_SITES:
@@ -84,6 +107,9 @@ def safe_fx11_failure_annotations(package, name, lines):
                 records,
                 unattributed,
             )
+        match = PROJECTION_BYTES.search(line)
+        if match:
+            amounts = tuple(safe_amount_class(value) for value in match.groups())
         if "projected port:" in line:
             direction, status = PORT_DIRECTION.search(line), PORT_STATUS.search(line)
             if direction and status:
@@ -95,6 +121,24 @@ def safe_fx11_failure_annotations(package, name, lines):
                         else "other",
                     )
                 ] += 1
+                if direction.group(1) == "out" and status.group(1) == "failed":
+                    measured_match = MEASURED_BPS.search(line)
+                    removed_match = REMOVED_BPS.search(line)
+                    measured = safe_fraction(
+                        measured_match.group(1) if measured_match else ""
+                    )
+                    removed = safe_fraction(
+                        removed_match.group(1) if removed_match else ""
+                    )
+                    if measured is None or removed is None:
+                        category = "missing"
+                    elif removed == 0:
+                        category = "no_demand"
+                    elif abs(measured - removed) * 20 <= measured:
+                        category = "matched"
+                    else:
+                        category = "mismatched"
+                    failed_egress[category] += 1
     messages = [
         "::error::FX-11 required physical what-if root failed; see allowlisted sites below"
     ]
@@ -111,6 +155,21 @@ def safe_fx11_failure_annotations(package, name, lines):
             for (direction, status), count in sorted(ports.items())
         )
         messages.append(f"::error::FX-11 port status counts {shape}")
+    if amounts:
+        messages.append(
+            "::error::FX-11 demand bytes "
+            + " ".join(
+                f"{label}={kind}"
+                for label, kind in zip(
+                    ("affected", "rerouted", "unrouted", "unresolved"), amounts
+                )
+            )
+        )
+    if failed_egress:
+        shape = ",".join(
+            f"{category}={count}" for category, count in sorted(failed_egress.items())
+        )
+        messages.append(f"::error::FX-11 failed egress counter reconciliation {shape}")
     for file, line in sorted(sites)[:16]:
         messages.append(
             f"::error file=internal/bgp/{file},line={line}::FX-11 failure output cited this source site"
@@ -280,14 +339,29 @@ def selftest():
             "projected port: {Direction:out Status:baseline_unavailable InterfaceId:"
             + planted_secret
             + "}",
+            "    topology_failure_router_linux_integration_test.go:286: "
+            "projected samples=1, bytes affected=100 rerouted=0 "
+            "unrouted=0 unresolved=100",
+            "    topology_failure_router_linux_integration_test.go:289: "
+            "projected port: {AddedBps:0 Direction:out InterfaceId:"
+            + planted_secret
+            + " MeasuredBps:100 RemovedBps:100 Status:failed}",
+            "    topology_failure_router_linux_integration_test.go:289: "
+            "projected port: {AddedBps:0 Direction:out InterfaceId:"
+            + planted_secret
+            + " MeasuredBps:50 RemovedBps:100 Status:failed}",
             "    foreign_integration_test.go:7: " + planted_secret,
         ],
     )
     assert any("line=287" in row for row in annotations)
     assert any("status=partial" in row for row in annotations)
     assert any("out:baseline_unavailable=1" in row for row in annotations)
+    assert any("unresolved=nonzero" in row for row in annotations)
+    assert any("matched=1,mismatched=1" in row for row in annotations)
     assert planted_secret not in "\n".join(annotations)
     assert not any("foreign" in row for row in annotations)
+    assert safe_fraction("1/0") is None
+    assert safe_fraction(planted_secret) is None
     assert not safe_fx11_failure_annotations(
         FX11_PACKAGE, "TestOther", [planted_secret]
     )
