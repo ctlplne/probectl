@@ -198,7 +198,7 @@ func warmFailureLabPeerExporter(t *testing.T, lab *routingLab, st *shipped.Stack
 			}
 			for _, binding := range bindings {
 				if binding.Scope == scope && binding.RouterID == reg.deviceID && binding.AgentID == reg.agentID &&
-					binding.Exporter == netip.MustParseAddr(lab.ip["rtr-b"]) && binding.Protocol == flow.ProtoIPFIX &&
+					binding.Exporter == netip.MustParseAddr(lab.ip[original.peer]) && binding.Protocol == flow.ProtoIPFIX &&
 					binding.ValidUntil.After(time.Now()) {
 					found = true
 				}
