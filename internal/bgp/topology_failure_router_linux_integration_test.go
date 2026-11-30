@@ -11,6 +11,7 @@ package bgp_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
@@ -22,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/device"
 	"github.com/ctlplne/probectl/internal/entity"
 	"github.com/ctlplne/probectl/internal/flow"
 	"github.com/ctlplne/probectl/internal/store"
@@ -41,6 +43,11 @@ type failureLabRouter struct {
 	name, address, community string
 	neighborRows             string
 	ports                    []failureLabPort
+}
+
+type failureLabPrediction struct {
+	load sdk.TopologyFailurePortLoad
+	span time.Duration
 }
 
 func prepareFailureLabSNMP(t *testing.T, lab *routingLab, links []roleRouterLink) []failureLabRouter {
@@ -115,15 +122,17 @@ func TestFRRTopologyWhatIfMatchesIndependentFailoverCounters(t *testing.T) {
 	}()
 	exporterImage := buildRoleRouterExporter(t, lab)
 	prepareTransferStockCollectors(t, lab, st, links, routers[0].community, exporterImage, &lanes)
-	var devices [2][]string
+	var devices, counterAgents [2][]string
 	for lane, original := range lanes {
 		devices[lane] = append(devices[lane], original.reg.deviceID)
+		counterAgents[lane] = append(counterAgents[lane], original.counters)
 		for _, router := range routers[1:] {
 			owned := registerFailureLabPeer(t, st, original.reg, router)
 			name := fmt.Sprintf("fx11-%d-%s", lane, router.name)
 			agent := startShippedEdgeSNMP(t, st, owned, name, router.address, router.community)
 			awaitEdgeSNMPEvidence(t, st, owned, agent, router.address)
 			devices[lane] = append(devices[lane], owned.deviceID)
+			counterAgents[lane] = append(counterAgents[lane], agent)
 		}
 	}
 	// Advertise the observed neighbors once both ends have current ownership
@@ -134,7 +143,7 @@ func TestFRRTopologyWhatIfMatchesIndependentFailoverCounters(t *testing.T) {
 		lab.docker(t, "restart", "-t", "2", lab.name+"-"+router.name+"-snmp")
 	}
 	for lane, registered := range lanes {
-		awaitFailureLabLinks(t, st, registered.reg, routers, devices[lane], devices[1-lane])
+		awaitFailureLabLinks(t, st, registered.reg, routers, devices[lane], counterAgents[lane], devices[1-lane])
 	}
 	var peerFlows [2]edgeFlowRegistration
 	var peerCollectors [2]string
@@ -154,10 +163,10 @@ func TestFRRTopologyWhatIfMatchesIndependentFailoverCounters(t *testing.T) {
 		lab.docker(t, "stop", "-t", "2", lane.exporter)
 	}
 	packets := [2]int{transferStockPackets / 2, transferStockPackets}
-	var predictions [2]sdk.TopologyFailurePortLoad
+	var predictions [2]failureLabPrediction
 	for i := range lanes {
 		warmFailureLabPeerExporter(t, lab, st, exporterImage, peerFlows[i], peerCollectors[i], links[0], routers[1].ports[0], i)
-		predictions[i] = predictFailureLabTraffic(t, lab, st, links, routers, &lanes[i], packets[i])
+		predictions[i] = predictFailureLabTraffic(t, lab, st, links, routers, devices[i], counterAgents[i], &lanes[i], packets[i])
 	}
 	for i, lane := range lanes {
 		assertFailureLabScope(t, st, lane, lanes[1-i], routers[0].address, routers[1].address)
@@ -168,9 +177,8 @@ func TestFRRTopologyWhatIfMatchesIndependentFailoverCounters(t *testing.T) {
 	lab.docker(t, "exec", router, "ip", "link", "set", "dev", links[0].iface, "down")
 	waitFailureLabPath(t, lab, links[1])
 	for lane, prediction := range predictions {
-		span := lanes[lane].after.started.Sub(lanes[lane].before.started)
-		measured, capacity := measureFailureLabSurvivor(t, lab, links[1], packets[lane], span)
-		assertFailureLabUtilization(t, prediction, measured, capacity)
+		measured, capacity := measureFailureLabSurvivor(t, lab, links[1], packets[lane], prediction.span)
+		assertFailureLabUtilization(t, prediction.load, measured, capacity)
 	}
 }
 
@@ -232,7 +240,7 @@ func logFailureLabRouting(t *testing.T, lab *routingLab, st *shipped.Stack, link
 }
 
 func predictFailureLabTraffic(t *testing.T, lab *routingLab, st *shipped.Stack, links [2]roleRouterLink,
-	routers []failureLabRouter, lane *transferStockLane, packetCount int) sdk.TopologyFailurePortLoad {
+	routers []failureLabRouter, devices, counterAgents []string, lane *transferStockLane, packetCount int) failureLabPrediction {
 	t.Helper()
 	installRoutingLabWorkload(t, lab, packetCount, transferStockPayload, "edge", "rrc")
 	lab.docker(t, "start", lane.exporter)
@@ -241,12 +249,16 @@ func predictFailureLabTraffic(t *testing.T, lab *routingLab, st *shipped.Stack, 
 		defer cancel()
 		return exec.CommandContext(ctx, "docker", "exec", lane.exporter, "softflowctl", "-c", "/tmp/softflowd.ctl", "delete-all").Run() == nil
 	})
-	lane.before = awaitFailureLabPoll(t, *lane, links, time.Now())
+	var windowFrom, windowTo time.Time
+	lane.before, windowFrom = awaitFailureLabPoll(t, *lane, links, routers, devices, counterAgents, time.Now(), false)
 	sendRoutingLabPayload(t, lab, "rrc", lab.ip["rrc"], func(counts []byte) { t.Logf("baseline receiver: %s", counts) })
 	if t.Failed() {
 		t.FailNow()
 	}
-	lane.after = awaitFailureLabPoll(t, *lane, links, time.Now())
+	lane.after, windowTo = awaitFailureLabPoll(t, *lane, links, routers, devices, counterAgents, time.Now(), true)
+	if !windowFrom.Before(windowTo) {
+		t.Fatalf("physical endpoint counter window is not ordered: %s to %s", windowFrom, windowTo)
+	}
 	verifyTransferStockPolls(t, st, lane)
 	bytes := packetCount * (transferStockPayload + 28)
 	if !routingLabCaptureComplete(t.Context(), lane.exporter, packetCount, bytes) {
@@ -257,12 +269,15 @@ func predictFailureLabTraffic(t *testing.T, lab *routingLab, st *shipped.Stack, 
 	})
 	lab.docker(t, "exec", lane.exporter, "softflowctl", "-c", "/tmp/softflowd.ctl", "expire-all")
 	input := failureLabWhatIf(*lane, *lane, routers[0].address, routers[1].address)
+	input["traffic_from"] = windowFrom.Format(time.RFC3339Nano)
+	input["traffic_to"] = windowTo.Format(time.RFC3339Nano)
 	var traffic sdk.TopologyFailureTraffic
 	var status int
 	defer func() {
 		if t.Failed() {
 			t.Logf("last topology prediction: HTTP %d, status=%s reason=%s records=%d unattributed=%d",
 				status, traffic.Status, traffic.Reason, traffic.FlowRecords, traffic.UnattributedRows)
+			t.Logf("complete physical endpoint window: %s to %s", windowFrom.Format(time.RFC3339Nano), windowTo.Format(time.RFC3339Nano))
 			t.Logf("source counter bracket: %s %v to %s %v, local interfaces: %v",
 				lane.before.started.Format(time.RFC3339Nano), lane.before.octets,
 				lane.after.started.Format(time.RFC3339Nano), lane.after.octets, lane.portIDs)
@@ -288,25 +303,152 @@ func predictFailureLabTraffic(t *testing.T, lab *routingLab, st *shipped.Stack, 
 	}
 	for _, port := range traffic.Projection.Ports {
 		if port.InterfaceId == lane.portIDs[1] && port.Direction == "out" && port.Current.AddedBps != "0" {
-			return port.Current
+			return failureLabPrediction{load: port.Current, span: windowTo.Sub(windowFrom)}
 		}
 	}
 	t.Fatalf("the prediction did not add load to the surviving egress %s", lane.portIDs[1])
-	return sdk.TopologyFailurePortLoad{}
+	return failureLabPrediction{}
 }
 
-func awaitFailureLabPoll(t *testing.T, lane transferStockLane, links [2]roleRouterLink, after time.Time) transferStockPoll {
+// Choose one closed window bracketed by both directions of every physical
+// endpoint's original counter capture. The local outbound pair alone cannot
+// prove the reciprocal endpoints' capacity coverage.
+func awaitFailureLabPoll(t *testing.T, lane transferStockLane, links [2]roleRouterLink,
+	routers []failureLabRouter, devices, agents []string, after time.Time, earliest bool) (transferStockPoll, time.Time) {
 	t.Helper()
+	if len(routers) == 0 || len(routers) != len(devices) || len(devices) != len(agents) {
+		t.Fatal("physical counter sources do not match the fixture routers")
+	}
 	var poll transferStockPoll
+	var boundary time.Time
 	shipped.Await(t, "current signed counter poll after the lab boundary", 40*time.Second, func() bool {
+		now := time.Now()
 		var err error
-		poll, err = readTransferStockPoll(lane, links, after, time.Now(), true)
+		poll, err = readTransferStockPoll(lane, links, after, now, earliest)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return !poll.started.IsZero()
+		if poll.started.IsZero() {
+			return false
+		}
+		boundary = poll.started
+		for i, router := range routers {
+			started, err := readFailureLabCounterPoll(lane.reg, router, devices[i], agents[i], after, now, earliest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if started.IsZero() {
+				return false
+			}
+			if earliest && started.Before(boundary) || !earliest && started.After(boundary) {
+				boundary = started
+			}
+		}
+		return true
 	})
-	return poll
+	return poll, boundary
+}
+
+// Read only the tenant's exact agent, device, target and live kernel ports.
+// A usable poll has one in and one out counter per selected interface in the
+// same original capture; partial or competing captures cannot define a window.
+func readFailureLabCounterPoll(reg edgeFlowRegistration, router failureLabRouter, deviceID, agentID string,
+	from, to time.Time, earliest bool) (time.Time, error) {
+	for _, value := range []string{reg.tenantID, reg.contextID, deviceID, agentID, router.address} {
+		if !transferStockSQLIdentity.MatchString(value) {
+			return time.Time{}, errors.New("counter fixture identity is not canonical")
+		}
+	}
+	if len(router.ports) == 0 {
+		return time.Time{}, errors.New("counter fixture has no physical ports")
+	}
+	indexes := make([]string, len(router.ports))
+	for i, port := range router.ports {
+		indexes[i] = strconv.FormatUint(uint64(port.Index), 10)
+	}
+	order := "DESC"
+	if earliest {
+		order = "ASC"
+	}
+	statement := fmt.Sprintf(`SELECT capture_key,
+ toString(poll_started_unix_nanos) AS started,
+ toString(poll_completed_unix_nanos) AS completed,
+ toString(if_index) AS interface_text, name
+ FROM probectl_device_counters FINAL
+ WHERE tenant_id='%s' AND context_id='%s' AND device_id='%s' AND agent_id='%s' AND source_ref='%s'
+ AND name IN ('%s','%s') AND if_index IN (%s)
+ AND counter_width=64 AND uptime_known=1 AND discontinuity_known=1
+ AND interface_speed_known=1 AND interface_speed_bps>0
+ AND poll_started_unix_nanos>=%d AND poll_completed_unix_nanos<=%d
+ ORDER BY poll_started_unix_nanos %s, capture_key, if_index, name LIMIT 256 FORMAT JSONEachRow`,
+		reg.tenantID, reg.contextID, deviceID, agentID, router.address,
+		device.MetricIfInOctets, device.MetricIfOutOctets, strings.Join(indexes, ","),
+		from.UnixNano(), to.UnixNano(), order)
+	body, err := shipped.CHQuery(shipped.CHURL(), statement)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read original physical counter history: %w", err)
+	}
+	type capture struct {
+		started, completed int64
+		seen               map[uint32]uint8
+	}
+	captures := map[string]*capture{}
+	for _, line := range strings.Split(strings.TrimSpace(body), "\n") {
+		if line == "" {
+			continue
+		}
+		var row struct {
+			Key       string `json:"capture_key"`
+			Started   string `json:"started"`
+			Completed string `json:"completed"`
+			Interface string `json:"interface_text"`
+			Name      string `json:"name"`
+		}
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			return time.Time{}, fmt.Errorf("decode physical counter row: %w", err)
+		}
+		started, e1 := strconv.ParseInt(row.Started, 10, 64)
+		completed, e2 := strconv.ParseInt(row.Completed, 10, 64)
+		index, e3 := strconv.ParseUint(row.Interface, 10, 32)
+		if e1 != nil || e2 != nil || e3 != nil || started <= 0 || completed < started || len(row.Key) != 64 {
+			return time.Time{}, errors.New("invalid original physical counter clock or capture")
+		}
+		var direction uint8
+		switch row.Name {
+		case device.MetricIfInOctets:
+			direction = 1
+		case device.MetricIfOutOctets:
+			direction = 2
+		default:
+			return time.Time{}, errors.New("counter read included a different metric")
+		}
+		found := false
+		for _, port := range router.ports {
+			found = found || port.Index == uint32(index)
+		}
+		if !found {
+			return time.Time{}, errors.New("counter read included a different physical interface")
+		}
+		entry := captures[row.Key]
+		if entry == nil {
+			entry = &capture{started: started, completed: completed, seen: map[uint32]uint8{}}
+			captures[row.Key] = entry
+		}
+		if entry.started != started || entry.completed != completed || entry.seen[uint32(index)]&direction != 0 {
+			return time.Time{}, errors.New("original physical counter capture is competing")
+		}
+		entry.seen[uint32(index)] |= direction
+		if len(entry.seen) == len(router.ports) {
+			complete := true
+			for _, port := range router.ports {
+				complete = complete && entry.seen[port.Index] == 3
+			}
+			if complete {
+				return time.Unix(0, started).UTC(), nil
+			}
+		}
+	}
+	return time.Time{}, nil
 }
 
 func failureLabWhatIf(source, window transferStockLane, local, peer string) map[string]any {
@@ -417,8 +559,12 @@ func assertFailureLabUtilization(t *testing.T, prediction sdk.TopologyFailurePor
 	}
 }
 
-func awaitFailureLabLinks(t *testing.T, st *shipped.Stack, reg edgeFlowRegistration, routers []failureLabRouter, own, sibling []string) {
+func awaitFailureLabLinks(t *testing.T, st *shipped.Stack, reg edgeFlowRegistration,
+	routers []failureLabRouter, own, agents, sibling []string) {
 	t.Helper()
+	if len(routers) != len(own) || len(own) != len(agents) {
+		t.Fatal("physical links do not match their owned counter sources")
+	}
 	pool := st.ApplicationReadPool(t)
 	registry := store.NewEntityRegistry(pool)
 	counters := store.NewDeviceCounterCaptures(pool)
@@ -450,6 +596,12 @@ func awaitFailureLabLinks(t *testing.T, st *shipped.Stack, reg edgeFlowRegistrat
 				}
 				if port.InterfaceID != link.FromEntityID || port.IfIndex != link.LocalIfIndex {
 					return fmt.Errorf("the physical receipt no longer matches its original interface")
+				}
+				for i, deviceID := range own {
+					if port.Source.DeviceID == deviceID &&
+						(port.Source.AgentID != agents[i] || port.Source.SourceRef != routers[i].address) {
+						return fmt.Errorf("the physical receipt selected a different signed counter source")
+					}
 				}
 				fromDevices[link.FromEntityID] = port.Source.DeviceID
 			}
