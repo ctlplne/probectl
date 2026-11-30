@@ -1272,7 +1272,7 @@ func (tn *rcaTenant) renderCitedTestTags(t *testing.T, st *shipped.Stack, other 
 		Steps: []testsupport.RenderStep{
 			{Click: "Ask", Expect: []string{"Built-in · local/air-gapped", "Show current test tags"}, Absent: []string{"customer-" + tn.mark}},
 			{Click: "Show current test tags", ExpectWithin: `section[aria-label="Current test tags"]`,
-				Expect: []string{"Preview: current tags for cited test metrics", "Tag revision", revision,
+				Expect: []string{"Current tags for cited test metrics are loaded separately after this answer", "Tag revision", revision,
 					"Test " + tn.testID, "rca_customer", "customer-" + tn.mark}},
 		},
 		Controls:      []testsupport.RenderControl{{Role: "cell", Name: "customer-" + tn.mark, Within: `section[aria-label="Current test tags"]`}},
