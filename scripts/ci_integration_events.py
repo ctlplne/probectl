@@ -9,14 +9,19 @@
 
 The JSONL artifact contains only Go event metadata, never test Output text.
 Failing-test output reaches the CI log for diagnosis; passing verbose logs do not.
+The FX-11 physical receipt also emits allowlisted, secret-free check annotations
+so its failure can be located without downloading the full CI log.
 """
 
 import argparse
 from collections import Counter, defaultdict
+from contextlib import redirect_stderr, redirect_stdout
 import gzip
+import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -25,6 +30,82 @@ import time
 
 FIELDS = ("Time", "Action", "Package", "Test", "Elapsed")
 TERMINAL = {"pass", "fail", "skip"}
+FX11_PACKAGE = "github.com/ctlplne/probectl/internal/bgp"
+FX11_ROOT = "TestFRRTopologyWhatIfMatchesIndependentFailoverCounters"
+FX11_SITES = {
+    "topology_failure_router_linux_integration_test.go",
+    "routing_transfer_stock_integration_test.go",
+    "routing_transfer_stock_witness_integration_test.go",
+}
+SITE = re.compile(r"^\s*(?:[^\s:]+/)?([a-z_]+_integration_test\.go):(\d{1,5}):")
+PREDICTION = re.compile(
+    r"last topology prediction: HTTP (\d{3}), status=([a-z_]+) "
+    r"reason=([a-z_]+) records=(\d{1,10}) unattributed=(\d{1,10})"
+)
+PORT_DIRECTION = re.compile(r"\bDirection:(in|out)\b")
+PORT_STATUS = re.compile(r"\bStatus:([a-z_]+)\b")
+SAFE_PREDICTION_STATUS = {"projected", "partial", "unavailable"}
+SAFE_PREDICTION_REASON = {
+    "traffic_or_capacity_coverage_incomplete",
+    "topology_traversal_incomplete",
+    "historical_route_eligibility_unavailable",
+}
+SAFE_PORT_STATUS = {"projected", "unavailable", "unresolved", "partial", "observed"}
+
+
+def safe_fx11_failure_annotations(package, name, lines):
+    """Only fixed labels, source sites and allowlisted result fields leave CI."""
+    if package != FX11_PACKAGE or name != FX11_ROOT:
+        return []
+    sites = set()
+    prediction = None
+    ports = Counter()
+    for line in lines:
+        match = SITE.match(line)
+        if match and match.group(1) in FX11_SITES:
+            sites.add((match.group(1), int(match.group(2))))
+        match = PREDICTION.search(line)
+        if match:
+            http, status, reason, records, unattributed = match.groups()
+            prediction = (
+                http,
+                status if status in SAFE_PREDICTION_STATUS else "other",
+                reason if reason in SAFE_PREDICTION_REASON else "other",
+                records,
+                unattributed,
+            )
+        if "projected port:" in line:
+            direction, status = PORT_DIRECTION.search(line), PORT_STATUS.search(line)
+            if direction and status:
+                ports[
+                    (
+                        direction.group(1),
+                        status.group(1)
+                        if status.group(1) in SAFE_PORT_STATUS
+                        else "other",
+                    )
+                ] += 1
+    messages = [
+        "::error::FX-11 required physical what-if root failed; see allowlisted sites below"
+    ]
+    if prediction:
+        http, status, reason, records, unattributed = prediction
+        messages.append(
+            "::error::FX-11 prediction "
+            f"HTTP={http} status={status} reason={reason} "
+            f"records={records} unattributed={unattributed}"
+        )
+    if ports:
+        shape = ",".join(
+            f"{direction}:{status}={count}"
+            for (direction, status), count in sorted(ports.items())
+        )
+        messages.append(f"::error::FX-11 port status counts {shape}")
+    for file, line in sorted(sites)[:16]:
+        messages.append(
+            f"::error file=internal/bgp/{file},line={line}::FX-11 failure output cited this source site"
+        )
+    return messages
 
 
 class Inventory:
@@ -116,6 +197,8 @@ def record(events_path, summary_path, command):
                     key = (event.get("Package"), event.get("Test"))
                     buffered = diagnostics.pop(key, [])
                     if event.get("Action") == "fail":
+                        for annotation in safe_fx11_failure_annotations(*key, buffered):
+                            print(annotation, file=sys.stderr, flush=True)
                         sys.stdout.write("".join(buffered))
                         sys.stdout.flush()
         finally:
@@ -173,6 +256,41 @@ def record(events_path, summary_path, command):
 
 
 def selftest():
+    planted_secret = "PLANTED_FAKE_SECRET_MUST_NOT_ESCAPE"
+    annotations = safe_fx11_failure_annotations(
+        FX11_PACKAGE,
+        FX11_ROOT,
+        [
+            "    topology_failure_router_linux_integration_test.go:287: "
+            + planted_secret,
+            "    topology_failure_router_linux_integration_test.go:281: "
+            "last topology prediction: HTTP 200, status=partial "
+            "reason=traffic_or_capacity_coverage_incomplete records=1 unattributed=0",
+            "    topology_failure_router_linux_integration_test.go:291: "
+            "projected port: {Direction:out Status:unavailable InterfaceId:"
+            + planted_secret
+            + "}",
+            "    foreign_integration_test.go:7: " + planted_secret,
+        ],
+    )
+    assert any("line=287" in row for row in annotations)
+    assert any("status=partial" in row for row in annotations)
+    assert any("out:unavailable=1" in row for row in annotations)
+    assert planted_secret not in "\n".join(annotations)
+    assert not any("foreign" in row for row in annotations)
+    assert not safe_fx11_failure_annotations(
+        FX11_PACKAGE, "TestOther", [planted_secret]
+    )
+    unknown = safe_fx11_failure_annotations(
+        FX11_PACKAGE,
+        FX11_ROOT,
+        [
+            "last topology prediction: HTTP 200, status=secret "
+            "reason=private_value records=1 unattributed=0"
+        ],
+    )
+    assert any("status=other reason=other" in row for row in unknown)
+    assert "private_value" not in "\n".join(unknown)
     good = [
         {"Package": "example.test/a", "Action": "start"},
         {"Package": "example.test/a", "Test": "TestOuter", "Action": "run"},
@@ -219,6 +337,42 @@ def selftest():
         failed = [sys.executable, "-c", child + "; raise SystemExit(7)"]
         assert record(root / "failed.jsonl.gz", root / "failed.json", failed) == 7
         assert json.loads((root / "failed.json").read_text())["command_exit_code"] == 7
+        fx11 = [
+            {"Package": FX11_PACKAGE, "Action": "start"},
+            {"Package": FX11_PACKAGE, "Test": FX11_ROOT, "Action": "run"},
+            {
+                "Package": FX11_PACKAGE,
+                "Test": FX11_ROOT,
+                "Action": "output",
+                "Output": "    topology_failure_router_linux_integration_test.go:287: "
+                + planted_secret,
+            },
+            {"Package": FX11_PACKAGE, "Test": FX11_ROOT, "Action": "fail"},
+            {"Package": FX11_PACKAGE, "Action": "fail"},
+        ]
+        fx11_child = (
+            "import json; rows = "
+            + repr(fx11)
+            + "; [print(json.dumps(row)) for row in rows]; raise SystemExit(1)"
+        )
+        safe, raw = io.StringIO(), io.StringIO()
+        with redirect_stderr(safe), redirect_stdout(raw):
+            assert (
+                record(
+                    root / "fx11.jsonl.gz",
+                    root / "fx11.json",
+                    [sys.executable, "-c", fx11_child],
+                )
+                == 1
+            )
+        assert (
+            "::error file=internal/bgp/topology_failure_router_linux_integration_test.go,line=287"
+            in safe.getvalue()
+        )
+        assert planted_secret not in safe.getvalue()
+        assert json.loads((root / "fx11.json").read_text())["tests"][0]["fail"] == 1
+        with gzip.open(root / "fx11.jsonl.gz", "rt", encoding="utf-8") as events:
+            assert planted_secret not in events.read()
     print(
         "integration inventory selftest: complete, missing and duplicate events checked"
     )
