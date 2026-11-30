@@ -249,7 +249,14 @@ func (h *Host) probe(ctx context.Context, s scheduled) {
 	probeStarted := time.Now()
 	res, err := c.Run(ctx)
 	probeCompleted := time.Now()
-	if res.CallerCanceled {
+	if res.CallerCanceled || (err == nil && res.Type == "http" && ctx.Err() != nil) {
+		// A response can win the transport race after the host has canceled
+		// the request. The caller's cancellation remains authoritative: do
+		// not publish that result as a service failure or a completed HTTP
+		// response.
+		res.CallerCanceled = true
+		res.Success = false
+		res.HTTP = nil
 		// Keep the configured test's canceled attempt for evidence without
 		// charging it as monitored service downtime.
 		h.enqueueProbeEvidence(ctx, s, res, probeStarted, probeCompleted)

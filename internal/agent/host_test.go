@@ -171,6 +171,51 @@ func TestHostDoesNotPublishLocallyCanceledHTTPProbe(t *testing.T) {
 	}
 }
 
+type responseAfterLocalCancel struct{ started chan struct{} }
+
+func (c responseAfterLocalCancel) Describe() canary.Spec { return canary.Spec{Type: "http"} }
+
+func (c responseAfterLocalCancel) Run(ctx context.Context) (canary.Result, error) {
+	close(c.started)
+	<-ctx.Done()
+	// Model a transport that returns a response while cancellation is racing
+	// its completion, without setting the probe's CallerCanceled marker.
+	return canary.Result{Type: "http", Success: true,
+		HTTP: &canary.HTTPMeasurement{StatusCode: http.StatusOK}}, nil
+}
+
+func TestHostCancellationWinsLateHTTPResponse(t *testing.T) {
+	buf, err := openBuffer(t.TempDir(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := &Host{buffer: buf, tenantID: "tenant-a", agentID: "agent-a",
+		log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	(&Agent{host: host, buffer: buf}).WithProbeEvidence(&blockedProbeEvidence{})
+	started := make(chan struct{})
+	schedule := scheduled{canary: responseAfterLocalCancel{started: started},
+		testID:         "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		definitionHash: strings.Repeat("a", 64), interval: time.Second}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { host.probe(ctx, schedule); close(done) }()
+	<-started
+	cancel()
+	<-done
+	if buf.Len() != 0 {
+		t.Fatal("late HTTP response after local cancellation entered the result buffer")
+	}
+	evidence := host.probeEvidence.take()
+	defer host.probeEvidence.release(evidence)
+	if len(evidence) != 1 || evidence[0].observation.Outcome == nil {
+		t.Fatalf("cancellation evidence = %#v, want one configured outcome", evidence)
+	}
+	outcome := evidence[0].observation.Outcome
+	if !outcome.Canceled || outcome.Success || outcome.HTTPResponse != nil {
+		t.Fatalf("late response became a completed probe outcome: %#v", outcome)
+	}
+}
+
 func TestProspectCollectionStopsLocalOfflineProbeSchedule(t *testing.T) {
 	buf, err := openBuffer(t.TempDir(), 200)
 	if err != nil {
