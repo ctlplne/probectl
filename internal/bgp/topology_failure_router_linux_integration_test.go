@@ -232,6 +232,22 @@ func logFailureLabRouting(t *testing.T, lab *routingLab, st *shipped.Stack, link
 				link.name, link.peerIP, roleRouterSessionEstablished(summary, link.peerIP))
 		}
 	}
+	rawRoute, routeErr := exec.CommandContext(ctx, "docker", "exec", lab.container("rtr-a"),
+		"ip", "-j", "route", "get", transferStockAddress).Output()
+	var selected []struct {
+		Gateway string `json:"gateway"`
+		Dev     string `json:"dev"`
+	}
+	status := "unavailable"
+	if routeErr == nil && json.Unmarshal(rawRoute, &selected) == nil && len(selected) == 1 {
+		status = "other"
+		for _, link := range links {
+			if selected[0].Gateway == link.peerIP && selected[0].Dev == link.iface {
+				status = link.name
+			}
+		}
+	}
+	t.Logf("fixture physical route status=%s", status)
 	pool := st.ApplicationReadPool(t)
 	for _, lane := range lanes {
 		logFRRRoutingState(t, pool, lane.reg)
@@ -242,32 +258,49 @@ func logFailureLabRouting(t *testing.T, lab *routingLab, st *shipped.Stack, link
 func predictFailureLabTraffic(t *testing.T, lab *routingLab, st *shipped.Stack, links [2]roleRouterLink,
 	routers []failureLabRouter, devices, counterAgents []string, lane *transferStockLane, packetCount int) failureLabPrediction {
 	t.Helper()
+	stage := "workload"
+	defer func() {
+		if t.Failed() {
+			t.Logf("fixture prediction stage=%s", stage)
+		}
+	}()
 	installRoutingLabWorkload(t, lab, packetCount, transferStockPayload, "edge", "rrc")
+	stage = "exporter_start"
 	lab.docker(t, "start", lane.exporter)
+	stage = "exporter_socket"
 	shipped.Await(t, "owned exporter control socket", 15*time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 		return exec.CommandContext(ctx, "docker", "exec", lane.exporter, "softflowctl", "-c", "/tmp/softflowd.ctl", "delete-all").Run() == nil
 	})
 	var windowFrom, windowTo time.Time
+	stage = "before_poll"
 	lane.before, windowFrom = awaitFailureLabPoll(t, *lane, links, routers, devices, counterAgents, time.Now(), false)
+	stage = "payload_send"
 	sendRoutingLabPayload(t, lab, "rrc", lab.ip["rrc"], func(counts []byte) { t.Logf("baseline receiver: %s", counts) })
 	if t.Failed() {
 		t.FailNow()
 	}
+	stage = "after_poll"
 	lane.after, windowTo = awaitFailureLabPoll(t, *lane, links, routers, devices, counterAgents, time.Now(), true)
+	stage = "window_order"
 	if !windowFrom.Before(windowTo) {
 		t.Fatalf("physical endpoint counter window is not ordered: %s to %s", windowFrom, windowTo)
 	}
+	stage = "counter_witness"
 	verifyTransferStockPolls(t, st, lane)
 	bytes := packetCount * (transferStockPayload + 28)
+	stage = "capture_flush"
 	if !routingLabCaptureComplete(t.Context(), lane.exporter, packetCount, bytes) {
 		drainTransferStockCapture(t, lab, links[0])
 	}
+	stage = "capture_complete"
 	shipped.Await(t, "stock IPFIX captured the exact baseline payload", 12*time.Second, func() bool {
 		return routingLabCaptureComplete(t.Context(), lane.exporter, packetCount, bytes)
 	})
+	stage = "capture_expire"
 	lab.docker(t, "exec", lane.exporter, "softflowctl", "-c", "/tmp/softflowd.ctl", "expire-all")
+	stage = "request_build"
 	input := failureLabWhatIf(*lane, *lane, routers[0].address, routers[1].address)
 	input["traffic_from"] = windowFrom.Format(time.RFC3339Nano)
 	input["traffic_to"] = windowTo.Format(time.RFC3339Nano)
@@ -291,11 +324,13 @@ func predictFailureLabTraffic(t *testing.T, lab *routingLab, st *shipped.Stack, 
 			logTransferStockFlowCaptures(t, st, *lane, links[0].index)
 		}
 	}()
+	stage = "prediction"
 	shipped.Await(t, "shipped what-if projects the closed signed traffic window", 40*time.Second, func() bool {
 		status, traffic = readFailureLabPrediction(t, st, lane.reg.cookie, input)
 		return status == http.StatusOK && traffic.Status == "projected" && traffic.Projection.Complete
 	})
 	lab.docker(t, "stop", "-t", "2", lane.exporter)
+	stage = "prediction_assertions"
 	wantBytes := strconv.Itoa(bytes)
 	if traffic.ContextId != lane.reg.contextID || traffic.UnattributedRows != 0 || traffic.FlowRecords == 0 ||
 		traffic.Projection.AffectedBytes != wantBytes || traffic.Projection.ReroutedBytes != wantBytes {

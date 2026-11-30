@@ -69,6 +69,50 @@ SAFE_PORT_STATUS = {
     "capacity_unavailable",
     "projected",
 }
+PAYLOAD_FAILURES = {
+    "start independent receiver:": "receiver_start",
+    "owned receiver did not start:": "receiver_ready",
+    "bounded owned payload did not send:": "sender",
+    "the upstream did not receive every fixed-size packet:": "delivery",
+    "owned receiver completed unsuccessfully:": "receiver_exit",
+}
+PRE_PREDICTION_FAILURES = {
+    "build the bounded local workload:": "workload_build",
+    "timed out after 15s waiting for owned exporter control socket": "exporter_socket",
+    "timed out after 40s waiting for current signed counter poll after the lab boundary": "counter_poll",
+    "physical endpoint counter window is not ordered:": "counter_window",
+    "physical counter has no matching tenant-authenticated witness": "counter_witness",
+    "flush the owned exporter capture buffer:": "capture_flush",
+    "timed out after 12s waiting for stock IPFIX captured the exact baseline payload": "capture_payload",
+    "read original physical counter history:": "counter_history",
+    "original physical counter capture is competing": "counter_competing",
+}
+FIXTURE_SESSION = re.compile(
+    r"fixture (source|candidate) peer \S+ established=(true|false)"
+)
+FIXTURE_ROUTE = re.compile(
+    r"fixture physical route status=(source|candidate|other|unavailable)"
+)
+FIXTURE_STAGE = re.compile(r"fixture prediction stage=([a-z_]+)")
+SAFE_FIXTURE_STAGES = {
+    "workload",
+    "exporter_start",
+    "exporter_socket",
+    "before_poll",
+    "payload_send",
+    "after_poll",
+    "window_order",
+    "counter_witness",
+    "capture_flush",
+    "capture_complete",
+    "capture_expire",
+    "request_build",
+    "prediction",
+    "prediction_assertions",
+}
+BASELINE_RECEIVER = re.compile(
+    r"baseline receiver: packets=(\d{1,10}) ipv4_udp_wire_bytes=(\d{1,10})"
+)
 
 
 def safe_fraction(value):
@@ -93,10 +137,38 @@ def safe_fx11_failure_annotations(package, name, lines):
     ports = Counter()
     amounts = None
     failed_egress = Counter()
+    payload_failures = set()
+    pre_prediction_failures = set()
+    fixture_sessions = {}
+    fixture_route = None
+    fixture_stage = None
+    receiver_counts = None
     for line in lines:
         match = SITE.match(line)
         if match and match.group(1) in FX11_SITES:
             sites.add((match.group(1), int(match.group(2))))
+        for phrase, category in PAYLOAD_FAILURES.items():
+            if phrase in line:
+                payload_failures.add(category)
+        for phrase, category in PRE_PREDICTION_FAILURES.items():
+            if phrase in line:
+                pre_prediction_failures.add(category)
+        match = FIXTURE_SESSION.search(line)
+        if match:
+            fixture_sessions[match.group(1)] = match.group(2)
+        match = FIXTURE_ROUTE.search(line)
+        if match:
+            fixture_route = match.group(1)
+        match = FIXTURE_STAGE.search(line)
+        if match:
+            fixture_stage = (
+                match.group(1) if match.group(1) in SAFE_FIXTURE_STAGES else "other"
+            )
+        match = BASELINE_RECEIVER.search(line)
+        if match:
+            receiver_counts = tuple(
+                "zero" if int(value) == 0 else "nonzero" for value in match.groups()
+            )
         match = PREDICTION.search(line)
         if match:
             http, status, reason, records, unattributed = match.groups()
@@ -172,6 +244,32 @@ def safe_fx11_failure_annotations(package, name, lines):
             f"{category}={count}" for category, count in sorted(failed_egress.items())
         )
         messages.append(f"::error::FX-11 failed egress counter reconciliation {shape}")
+    if payload_failures:
+        messages.append(
+            "::error::FX-11 payload failure stages "
+            + ",".join(sorted(payload_failures))
+        )
+    if pre_prediction_failures:
+        messages.append(
+            "::error::FX-11 pre-prediction failure stages "
+            + ",".join(sorted(pre_prediction_failures))
+        )
+    if fixture_sessions:
+        messages.append(
+            "::error::FX-11 fixture IPv4 sessions "
+            + ",".join(
+                f"{name}={status}" for name, status in sorted(fixture_sessions.items())
+            )
+        )
+    if fixture_route:
+        messages.append(f"::error::FX-11 fixture physical route {fixture_route}")
+    if fixture_stage:
+        messages.append(f"::error::FX-11 fixture prediction stage {fixture_stage}")
+    if receiver_counts:
+        messages.append(
+            "::error::FX-11 baseline receiver "
+            f"packets={receiver_counts[0]} bytes={receiver_counts[1]}"
+        )
     for file, line in sorted(sites)[:16]:
         messages.append(
             f"::error file=internal/bgp/{file},line={line}::FX-11 failure output cited this source site"
@@ -360,6 +458,18 @@ def selftest():
             "projected port: {AddedBps:0 Direction:out InterfaceId:"
             + planted_secret
             + " MeasuredBps:5 RemovedBps:0 Status:failed}",
+            "    topology_failure_router_linux_integration_test.go:254: "
+            "bounded owned payload did not send: " + planted_secret,
+            "    topology_failure_router_linux_integration_test.go:254: "
+            "the upstream did not receive every fixed-size packet: " + planted_secret,
+            "fixture source peer " + planted_secret + " established=false",
+            "fixture candidate peer " + planted_secret + " established=true",
+            "fixture physical route status=source " + planted_secret,
+            "fixture prediction stage=after_poll " + planted_secret,
+            "timed out after 40s waiting for current signed counter poll after the lab boundary "
+            + planted_secret,
+            "flush the owned exporter capture buffer: " + planted_secret,
+            "baseline receiver: packets=0 ipv4_udp_wire_bytes=0 " + planted_secret,
             "    foreign_integration_test.go:7: " + planted_secret,
         ],
     )
@@ -369,6 +479,27 @@ def selftest():
     assert any("unresolved=nonzero" in row for row in annotations)
     assert any("matched=1,mismatched=1" in row for row in annotations)
     assert any("no_demand_measured=1,no_demand_zero=1" in row for row in annotations)
+    assert any("payload failure stages delivery,sender" in row for row in annotations)
+    assert any("fixture physical route source" in row for row in annotations)
+    assert any("fixture prediction stage after_poll" in row for row in annotations)
+    unknown_stage = safe_fx11_failure_annotations(
+        FX11_PACKAGE,
+        FX11_ROOT,
+        ["fixture prediction stage=" + planted_secret.lower()],
+    )
+    assert any("fixture prediction stage other" in row for row in unknown_stage)
+    assert planted_secret.lower() not in "\n".join(unknown_stage)
+    assert any(
+        "pre-prediction failure stages capture_flush,counter_poll" in row
+        for row in annotations
+    )
+    assert any(
+        "fixture IPv4 sessions candidate=true,source=false" in row
+        for row in annotations
+    )
+    assert any(
+        "baseline receiver packets=zero bytes=zero" in row for row in annotations
+    )
     assert planted_secret not in "\n".join(annotations)
     assert not any("foreign" in row for row in annotations)
     assert safe_fraction("1/0") is None
