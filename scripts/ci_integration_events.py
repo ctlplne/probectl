@@ -133,7 +133,9 @@ def safe_fx11_failure_annotations(package, name, lines):
                     if measured is None or removed is None:
                         category = "missing"
                     elif removed == 0:
-                        category = "no_demand"
+                        category = (
+                            "no_demand_zero" if measured == 0 else "no_demand_measured"
+                        )
                     elif abs(measured - removed) * 20 <= measured:
                         category = "matched"
                     else:
@@ -350,6 +352,14 @@ def selftest():
             "projected port: {AddedBps:0 Direction:out InterfaceId:"
             + planted_secret
             + " MeasuredBps:50 RemovedBps:100 Status:failed}",
+            "    topology_failure_router_linux_integration_test.go:289: "
+            "projected port: {AddedBps:0 Direction:out InterfaceId:"
+            + planted_secret
+            + " MeasuredBps:0 RemovedBps:0 Status:failed}",
+            "    topology_failure_router_linux_integration_test.go:289: "
+            "projected port: {AddedBps:0 Direction:out InterfaceId:"
+            + planted_secret
+            + " MeasuredBps:5 RemovedBps:0 Status:failed}",
             "    foreign_integration_test.go:7: " + planted_secret,
         ],
     )
@@ -358,6 +368,7 @@ def selftest():
     assert any("out:baseline_unavailable=1" in row for row in annotations)
     assert any("unresolved=nonzero" in row for row in annotations)
     assert any("matched=1,mismatched=1" in row for row in annotations)
+    assert any("no_demand_measured=1,no_demand_zero=1" in row for row in annotations)
     assert planted_secret not in "\n".join(annotations)
     assert not any("foreign" in row for row in annotations)
     assert safe_fraction("1/0") is None
