@@ -1790,6 +1790,18 @@ jobs:
             grep -Eq '^--- PASS: TestIncidentVerdictPhysicalCarrierProbeLossKeepsTenantIsolation \(' "$physical_log"
             grep -Eq '^--- PASS: TestIncidentVerdictPhysicalExternalNoRouteKeepsTenantIsolation \(' "$physical_log"
           } 2>&1 | tee "$RUNNER_TEMP/probectl-proof-logs/06-physical.log"
+      - name: Report safe physical dependency proof result
+        # The original proof and all four PASS assertions stay in the step
+        # above. This reads its runner-local log and emits only allowlisted
+        # test identities and Go source sites, never the raw output.
+        if: ${{ always() && !cancelled() }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_physical_dependency_summary.py SELFTEST
+          python3 scripts/ci_physical_dependency_summary.py check \
+            --log "$RUNNER_TEMP/probectl-proof-logs/06-physical.log" \
+            --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
+            --attempt "$GITHUB_RUN_ATTEMPT"
       - name: Current tag alert, native and report publication proof
         # Separate TLS DB preserves the full suite's clean initial state.
         # Every named root must execute and pass; skips/missing tests fail.

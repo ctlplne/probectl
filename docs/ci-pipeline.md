@@ -240,7 +240,10 @@ Verification you ran, not verification you described.
   anchored `go test -skip` pattern for those receipt roots. The gate checks
   that no excluded root ran again in the broad suite; its SHA-bound summary
   accompanies the existing integration inventory. Raw step logs are removed
-  after classification and are never uploaded as artifacts. A source census
+  after classification and are never uploaded as artifacts. The physical
+  dependency proof also reports only exact test names and Go source locations
+  as check annotations when a root fails; its runner-local verbose output is
+  not uploaded. A source census
   refuses a newly colliding root in another package, since Go's `-skip` flag
   cannot select a package. The required services, coverage profile and floors
   remain the same.
