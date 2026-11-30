@@ -49,8 +49,18 @@ SAFE_PREDICTION_REASON = {
     "traffic_or_capacity_coverage_incomplete",
     "topology_traversal_incomplete",
     "historical_route_eligibility_unavailable",
+    "physical_link_unresolved",
+    "canonical_device_unresolved",
+    "physical_port_evidence_incomplete",
 }
-SAFE_PORT_STATUS = {"projected", "unavailable", "unresolved", "partial", "observed"}
+SAFE_PORT_STATUS = {
+    "failed",
+    "traffic_unresolved",
+    "baseline_unavailable",
+    "baseline_below_displaced",
+    "capacity_unavailable",
+    "projected",
+}
 
 
 def safe_fx11_failure_annotations(package, name, lines):
@@ -267,7 +277,7 @@ def selftest():
             "last topology prediction: HTTP 200, status=partial "
             "reason=traffic_or_capacity_coverage_incomplete records=1 unattributed=0",
             "    topology_failure_router_linux_integration_test.go:291: "
-            "projected port: {Direction:out Status:unavailable InterfaceId:"
+            "projected port: {Direction:out Status:baseline_unavailable InterfaceId:"
             + planted_secret
             + "}",
             "    foreign_integration_test.go:7: " + planted_secret,
@@ -275,22 +285,42 @@ def selftest():
     )
     assert any("line=287" in row for row in annotations)
     assert any("status=partial" in row for row in annotations)
-    assert any("out:unavailable=1" in row for row in annotations)
+    assert any("out:baseline_unavailable=1" in row for row in annotations)
     assert planted_secret not in "\n".join(annotations)
     assert not any("foreign" in row for row in annotations)
     assert not safe_fx11_failure_annotations(
         FX11_PACKAGE, "TestOther", [planted_secret]
     )
+    for status in SAFE_PORT_STATUS:
+        current = safe_fx11_failure_annotations(
+            FX11_PACKAGE,
+            FX11_ROOT,
+            [f"projected port: {{Direction:in Status:{status}}}"],
+        )
+        assert any(f"in:{status}=1" in row for row in current)
     unknown = safe_fx11_failure_annotations(
         FX11_PACKAGE,
         FX11_ROOT,
         [
             "last topology prediction: HTTP 200, status=secret "
-            "reason=private_value records=1 unattributed=0"
+            "reason=private_value records=1 unattributed=0",
+            "projected port: {Direction:out Status:private_value}",
         ],
     )
     assert any("status=other reason=other" in row for row in unknown)
+    assert any("out:other=1" in row for row in unknown)
     assert "private_value" not in "\n".join(unknown)
+    known_reason = safe_fx11_failure_annotations(
+        FX11_PACKAGE,
+        FX11_ROOT,
+        [
+            "last topology prediction: HTTP 200, status=partial "
+            "reason=physical_port_evidence_incomplete records=1 unattributed=0"
+        ],
+    )
+    assert any(
+        "reason=physical_port_evidence_incomplete" in row for row in known_reason
+    )
     good = [
         {"Package": "example.test/a", "Action": "start"},
         {"Package": "example.test/a", "Test": "TestOuter", "Action": "run"},
