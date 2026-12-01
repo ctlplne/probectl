@@ -9,6 +9,14 @@
 
 This checks execution, not coverage profiles or prefix planted failures. A
 split needs a qualified profile merger and the existing prefix controls too.
+
+``compare`` requires both sides to be green and identical. ``compare-execution``
+is the shadow check for a serial/shard split on one run: both inventories must
+be structurally complete (every package and test started and finished once,
+no recorder error), the package and top-level root sets must be identical,
+and every subtest name and result must match except beneath a root that
+failed on either side, whose subtree may legitimately stop early. Result
+differences on failed roots are reported, never hidden.
 """
 
 import argparse
@@ -29,10 +37,12 @@ def outcome(row):
     return next(key for key in TERMINAL if row.get(key) == 1)
 
 
-def validate(summary):
+def validate(summary, allow_failures=False):
     if summary.get("schema_version") != 1:
         raise ValueError("incompatible inventory schema")
-    if summary.get("command_exit_code") != 0 or summary.get("errors"):
+    if summary.get("errors"):
+        raise ValueError("incomplete test command inventory")
+    if summary.get("command_exit_code") != 0 and not allow_failures:
         raise ValueError("failed or incomplete test command")
     if any(not summary.get(key) for key in CONTEXT):
         raise ValueError("missing source, toolchain or runner context")
@@ -46,18 +56,20 @@ def validate(summary):
     for package, row in packages.items():
         if not package or row.get("start") != 1:
             raise ValueError(f"missing or repeated package start: {package}")
-        if sum(row.get(key, 0) for key in TERMINAL) != 1 or row.get("fail"):
-            raise ValueError(f"missing, repeated or failed package result: {package}")
+        if sum(row.get(key, 0) for key in TERMINAL) != 1:
+            raise ValueError(f"missing or repeated package result: {package}")
+        if row.get("fail") and not allow_failures:
+            raise ValueError(f"failed package result: {package}")
     for row in tests:
         key = (row.get("package"), row.get("name"))
         if not all(key) or key[0] not in packages or key in seen:
             raise ValueError(f"missing, foreign or repeated test identity: {key}")
         seen.add(key)
-        if outcome(row) == "fail":
+        if outcome(row) == "fail" and not allow_failures:
             raise ValueError(f"failed test: {key}")
     for package, row in packages.items():
         has_tests = any(key[0] == package for key in seen)
-        if has_tests and row.get("pass") != 1:
+        if has_tests and row.get("pass") != 1 and not allow_failures:
             raise ValueError(f"package result disagrees with executed tests: {package}")
     return {key: summary[key] for key in CONTEXT}, {
         (row["package"], row["name"]): outcome(row) for row in tests
@@ -129,6 +141,101 @@ def compare(baselines, candidates, expected_sha):
     return len(base_packages), len(base_tests)
 
 
+def root_of(name):
+    return name.split("/", 1)[0]
+
+
+def compare_execution(baselines, candidates, expected_sha):
+    """Same-run serial/shard execution equivalence; returns counts and drift."""
+    if not baselines or not candidates:
+        raise ValueError("baseline and candidate summaries are required")
+    if not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
+        raise ValueError("invalid expected source SHA")
+
+    def collect(summaries, side, allow_repeated_packages):
+        context = None
+        packages = Counter()
+        tests = {}
+        empty = {}
+        for summary in summaries:
+            got, rows = validate(summary, allow_failures=True)
+            if got["github_sha"] != expected_sha:
+                raise ValueError(f"{side} does not match expected source SHA")
+            if context is not None and got != context:
+                raise ValueError(f"{side} source/toolchain/runner context differs")
+            context = got
+            if not allow_repeated_packages and set(packages) & set(summary["packages"]):
+                raise ValueError(f"{side} repeats a package")
+            packages.update(summary["packages"].keys())
+            overlap = tests.keys() & rows.keys()
+            if overlap:
+                raise ValueError(f"{side} repeats a test/subtest: {sorted(overlap)[0]}")
+            tests.update(rows)
+            for package, row in summary["packages"].items():
+                if not any(key[0] == package for key in rows):
+                    empty[package] = "pass" if row.get("pass") else "skip"
+        return context, packages, tests, empty
+
+    base_context, base_packages, base_tests, base_empty = collect(
+        baselines, "baseline", False
+    )
+    if not base_tests:
+        raise ValueError("baseline executed no tests")
+    cand_context, cand_packages, cand_tests, cand_empty = collect(
+        candidates, "candidate", True
+    )
+    if cand_context != base_context:
+        raise ValueError("candidate source/toolchain/runner context differs")
+    if set(cand_packages) != set(base_packages):
+        raise ValueError(
+            f"package inventory differs: missing={sorted(set(base_packages) - set(cand_packages))}, "
+            f"extra={sorted(set(cand_packages) - set(base_packages))}"
+        )
+    for package, count in cand_packages.items():
+        if count > 1 and not any(key[0] == package for key in base_tests):
+            raise ValueError(f"candidate repeats a package with no tests: {package}")
+    if cand_empty != base_empty:
+        raise ValueError("empty-package pass/skip inventory differs")
+
+    def roots(tests):
+        return {(package, name) for package, name in tests if "/" not in name}
+
+    if roots(base_tests) != roots(cand_tests):
+        raise ValueError(
+            f"top-level root inventory differs: "
+            f"missing={sorted(roots(base_tests) - roots(cand_tests))[:8]}, "
+            f"extra={sorted(roots(cand_tests) - roots(base_tests))[:8]}"
+        )
+    failed = {
+        (package, root_of(name))
+        for tests in (base_tests, cand_tests)
+        for (package, name), result in tests.items()
+        if result == "fail"
+    }
+
+    def settled(tests):
+        return {
+            key: result
+            for key, result in tests.items()
+            if (key[0], root_of(key[1])) not in failed
+        }
+
+    if settled(base_tests) != settled(cand_tests):
+        b, c = settled(base_tests), settled(cand_tests)
+        raise ValueError(
+            f"test/subtest inventory differs outside failed roots: "
+            f"missing={sorted(b.keys() - c.keys())[:8]}, "
+            f"extra={sorted(c.keys() - b.keys())[:8]}, "
+            f"changed_result={sorted(k for k in b.keys() & c.keys() if b[k] != c[k])[:8]}"
+        )
+    drift = sorted(
+        f"{package} {root}: serial={base_tests.get((package, root))} "
+        f"shard={cand_tests.get((package, root))}"
+        for package, root in failed
+    )
+    return len(base_packages), len(base_tests), drift
+
+
 def selftest():
     context = {
         "github_sha": "a" * 40,
@@ -188,6 +295,40 @@ def selftest():
         pass
     else:
         raise AssertionError("wrong expected SHA passed")
+    failing = deepcopy(baseline)
+    failing["command_exit_code"] = 1
+    failing["packages"]["example/a"] = {"start": 1, "fail": 1}
+    failing["tests"][0].update({"pass": 0, "fail": 1})
+    del failing["tests"][1]
+    packages, tests, drift = compare_execution(
+        [failing], [first, second], context["github_sha"]
+    )
+    assert (packages, tests) == (2, 2) and drift == [
+        "example/a TestA: serial=fail shard=pass"
+    ], drift
+    assert (
+        compare_execution([baseline], [first, second], context["github_sha"])[2] == []
+    )
+    planted = []
+    for name in ("TestB",):
+        missing_root = deepcopy(second)
+        missing_root["tests"] = [r for r in missing_root["tests"] if r["name"] != name]
+        planted.append([first, missing_root])
+    skipped = deepcopy(second)
+    skipped["tests"][0].update({"pass": 0, "skip": 1})
+    planted.append([first, skipped])
+    crashed = deepcopy(second)
+    crashed["errors"] = ["missing or duplicate test completion: example/a/TestB"]
+    planted.append([first, crashed])
+    planted.append([first, dict(second, github_sha="b" * 40)])
+    planted.append([first, first, second])
+    for candidate in planted:
+        try:
+            compare_execution([failing], candidate, context["github_sha"])
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("execution comparison accepted a planted drift")
     print(
         "integration inventory comparison selftest: exact and planted refusals passed"
     )
@@ -201,9 +342,29 @@ def main():
     check.add_argument("--sha", required=True)
     check.add_argument("--baseline", nargs="+", type=Path, required=True)
     check.add_argument("--candidate", nargs="+", type=Path, required=True)
+    execution = sub.add_parser("compare-execution")
+    execution.add_argument("--sha", required=True)
+    execution.add_argument("--baseline", nargs="+", type=Path, required=True)
+    execution.add_argument("--candidate", nargs="+", type=Path, required=True)
     args = parser.parse_args()
     if args.mode == "selftest":
         selftest()
+        return 0
+    if args.mode == "compare-execution":
+        try:
+            packages, tests, drift = compare_execution(
+                [json.loads(path.read_text()) for path in args.baseline],
+                [json.loads(path.read_text()) for path in args.candidate],
+                args.sha,
+            )
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"integration execution comparison failed: {error}\n")
+        for line in drift:
+            print(f"::warning::failed-root result differs: {line}")
+        print(
+            f"integration execution match: {packages} packages, {tests} "
+            f"serial test/subtest names, {len(drift)} failed root(s) reported"
+        )
         return 0
     try:
         packages, tests = compare(

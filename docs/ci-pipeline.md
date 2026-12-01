@@ -268,6 +268,22 @@ Verification you ran, not verification you described.
   since Go's `-skip` flag cannot select a package. `verify-all` requires all
   three jobs. The services, profile instrumentation and eight floors are
   unchanged.
+- **integration-shard** (shadow) — the broad suite split into eight lanes by
+  `scripts/ci_integration_shards.py`: two complementary `internal/control`
+  lanes (`-run` and `-skip` of the same root pattern), `internal/flow`,
+  `internal/bgp`, `internal/device` with `internal/store/flowstore`,
+  `internal/canary` with `ee/silo`, `internal/alert` and
+  `internal/tenantlife`, every other main-module package, and the `test`
+  module. Each lane boots the same complete service stack as `integration`
+  and keeps `-p=1`, `-count=1`, the receipt skip set and the coverage
+  instrumentation. The planner re-enumerates packages on every run, so a new
+  package lands in the rest lane and a renamed named package fails the job.
+- **integration-shard-compare** (shadow) — downloads this run's serial and
+  lane inventories and requires same-run execution equivalence: identical
+  package and top-level root sets, and identical subtest names and results
+  everywhere except beneath a root that failed on either side. It then merges
+  the lane coverage profiles and enforces the eight floors on the merge. The
+  serial `integration` job stays until this comparison has qualified.
 - **perf-smoke** — a cheap, repeatable latency/throughput baseline; the first
   place a pooled-cardinality or RLS-cost regression would surface.
 - **backup-drill** — backup → wipe → restore actually runs; nonce-marked rows
