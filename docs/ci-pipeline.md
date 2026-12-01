@@ -35,9 +35,9 @@ pushes and must be checked separately for build acceptance.
 
 ## The shape: fan-out, then one umbrella
 
-A push is like sending the change through a checkpoint with **49 specialist
-inspectors**, each examining one thing. A 50th job —
-`verify-all` — is the supervisor: it `needs:` 46 of them, runs with
+A push is like sending the change through a checkpoint with **51 specialist
+inspectors**, each examining one thing. A 52nd job —
+`verify-all` — is the supervisor: it `needs:` 48 of them, runs with
 `if: always()`, writes a receipt artifact, and **fails loudly listing any
 non-green gate**. It is the one status you actually watch: green `verify-all` =
 the whole pipeline passed.
@@ -194,7 +194,7 @@ Verification you ran, not verification you described.
   `sslmode=verify-full` — the client checks the server's certificate _and_
   hostname, like production) _and_ a real ClickHouse (including its row-policy
   DDL).
-- **integration** — boots the control plane against real Postgres (TLS,
+- **integration** — independently boots the control plane against real Postgres (TLS,
   `verify-full`) plus a remote-write Prometheus; migrations are idempotent,
   `/readyz` passes, the result pipeline round-trips — and the eight exact
   security-package integration-coverage floors in
@@ -209,9 +209,9 @@ Verification you ran, not verification you described.
   serial `-p=1`, `-count=1`, integration tags and cross-package coverage. CI
   records Go JSON event metadata for every executed package, test root and
   subtest, checks for missing or duplicate completion, prints the slowest
-  packages and roots, and uploads an exact-SHA inventory artifact. After the
-  unchanged eight-package floor check passes, that artifact also contains the
-  checked broad-suite coverage profile for a same-SHA comparison. The
+  packages and roots, and uploads its SHA/attempt-bound broad metadata. After
+  the unchanged eight-package floor check passes, that metadata also contains
+  the checked broad-suite coverage profile for a same-SHA comparison. The
   recorder prints failing-test diagnostics without publishing successful
   verbose test logs, and fails the job when either Go tests or the inventory
   check fails. This is timing evidence for
@@ -233,20 +233,32 @@ Verification you ran, not verification you described.
   parallel prefix job a required gate. A later change to `verify-all` needs
   measured same-SHA overlap, coverage and missing-service qualification first.
 
-  The integration receipt steps also have an exact duplicate inventory in
-  `scripts/ci_integration_proof_duplicates.json`. The job checks each full
-  test/subtest identity and its positive and planted-failure event counts
-  before the broad suite starts. Only then does `make test-integration` use an
-  anchored `go test -skip` pattern for those receipt roots. The gate checks
-  that no excluded root ran again in the broad suite; its SHA-bound summary
-  accompanies the existing integration inventory. Raw step logs are removed
-  after classification and are never uploaded as artifacts. The physical
-  dependency proof also reports only exact test names and Go source locations
-  as check annotations when a root fails; its runner-local verbose output is
-  not uploaded. A source census
-  refuses a newly colliding root in another package, since Go's `-skip` flag
-  cannot select a package. The required services, coverage profile and floors
-  remain the same.
+  The receipt tests have an exact duplicate inventory in
+  `scripts/ci_integration_proof_duplicates.json`. The broad job uses the same
+  anchored `go test -skip` pattern for those roots while an independent job
+  executes their receipts. Both jobs must succeed before the shared inventory
+  is accepted.
+- **integration-proofs** — boots its own full CI-equivalent stack, including
+  verify-full TLS Postgres, Kafka, ClickHouse, NATS, Prometheus, Dex, the stock
+  Collector, rendered UI and pinned Chromium. It runs all fourteen original
+  receipt steps in their original order. The router and selected-row artifacts
+  keep their original names. Its classifier checks
+  each full test/subtest name and event count, then uploads metadata only;
+  ephemeral raw proof logs are removed after classification. The physical
+  dependency proof also reports only exact test names and Go source
+  locations as check annotations when a root fails; its runner-local
+  verbose output is not uploaded.
+- **integration-reconcile** — requires both execution jobs. It downloads only
+  artifacts from the same workflow run, SHA and attempt; verifies that the
+  complete proof summary and both broad module inventories agree on that
+  context; rejects a missing or repeated receipt test, planted failure,
+  broad test or package completion; and uploads the original
+  `integration-inventory-${sha}-${attempt}` artifact name. It stays red if
+  either execution job is skipped, fails or omits a required artifact. A
+  source census refuses a newly colliding skipped root in another package,
+  since Go's `-skip` flag cannot select a package. `verify-all` requires all
+  three jobs. The services, profile instrumentation and eight floors are
+  unchanged.
 - **perf-smoke** — a cheap, repeatable latency/throughput baseline; the first
   place a pooled-cardinality or RLS-cost regression would surface.
 - **backup-drill** — backup → wipe → restore actually runs; nonce-marked rows

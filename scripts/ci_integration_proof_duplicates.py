@@ -181,7 +181,7 @@ def load_logs(manifest, directory):
     return observed
 
 
-def check_suite(summary, proof_summary, wanted, roots):
+def check_suite(summary, proof_summary, wanted, roots, sha, run_id, attempt):
     if (
         summary.get("schema_version") != 1
         or summary.get("command_exit_code") != 0
@@ -190,10 +190,21 @@ def check_suite(summary, proof_summary, wanted, roots):
         raise ValueError("broad integration suite did not complete cleanly")
     if proof_summary.get("schema_version") != 1:
         raise ValueError("incompatible proof summary")
-    if not summary.get("github_sha") or summary["github_sha"] != proof_summary.get(
-        "github_sha"
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("invalid expected exact SHA")
+    for value, label in ((run_id, "run ID"), (attempt, "run attempt")):
+        if not re.fullmatch(r"[1-9][0-9]*", value):
+            raise ValueError(f"invalid expected {label}")
+    for field, expected_value in (
+        ("github_sha", sha),
+        ("github_run_id", run_id),
+        ("github_run_attempt", attempt),
     ):
-        raise ValueError("proof and suite have different or missing exact SHA")
+        if (
+            summary.get(field) != expected_value
+            or proof_summary.get(field) != expected_value
+        ):
+            raise ValueError(f"proof and suite do not bind the expected {field}")
     if proof_summary.get("proof_count") != len(proof_summary.get("tests", [])):
         raise ValueError("incomplete proof summary")
     proof_tests = {}
@@ -323,6 +334,8 @@ def selftest():
     proof_summary = {
         "schema_version": 1,
         "github_sha": "a" * 40,
+        "github_run_id": "101",
+        "github_run_attempt": "2",
         "proof_count": 2,
         "tests": [
             {
@@ -339,12 +352,14 @@ def selftest():
     suite = {
         "schema_version": 1,
         "github_sha": "a" * 40,
+        "github_run_id": "101",
+        "github_run_attempt": "2",
         "command_exit_code": 0,
         "errors": [],
         "packages": {package: {"start": 1, "pass": 1}},
         "tests": [{"package": package, "name": "TestOther", "run": 1, "pass": 1}],
     }
-    assert check_suite(suite, proof_summary, wanted, roots) == 1
+    assert check_suite(suite, proof_summary, wanted, roots, "a" * 40, "101", "2") == 1
     for bad_suite, bad_proof in (
         (
             {
@@ -361,13 +376,26 @@ def selftest():
         ),
     ):
         try:
-            check_suite(bad_suite, bad_proof, wanted, roots)
+            check_suite(bad_suite, bad_proof, wanted, roots, "a" * 40, "101", "2")
         except ValueError:
             pass
         else:
             raise AssertionError(
                 "duplicate, missing or wrong-SHA inventory was accepted"
             )
+    for bad_suite, bad_proof, sha, run_id, attempt in (
+        ({**suite, "github_run_id": "102"}, proof_summary, "a" * 40, "101", "2"),
+        (suite, {**proof_summary, "github_run_attempt": "1"}, "a" * 40, "101", "2"),
+        (suite, proof_summary, "b" * 40, "101", "2"),
+        (suite, proof_summary, "a" * 40, "102", "2"),
+        (suite, proof_summary, "a" * 40, "101", "3"),
+    ):
+        try:
+            check_suite(bad_suite, bad_proof, wanted, roots, sha, run_id, attempt)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("wrong SHA, run ID or attempt was accepted")
     with tempfile.TemporaryDirectory(prefix="probectl-proof-duplicates-") as directory:
         root = Path(directory)
         source = root / "internal/example/example_test.go"
@@ -398,6 +426,9 @@ def main():
     suite = sub.add_parser("check-suite")
     suite.add_argument("--summary", type=Path, required=True)
     suite.add_argument("--proof", type=Path, required=True)
+    suite.add_argument("--sha", required=True)
+    suite.add_argument("--run-id", required=True)
+    suite.add_argument("--attempt", required=True)
     args = parser.parse_args()
     try:
         if args.mode in ("selftest", "SELFTEST"):
@@ -414,6 +445,8 @@ def main():
                 summary = {
                     "schema_version": 1,
                     "github_sha": os.environ.get("GITHUB_SHA", ""),
+                    "github_run_id": os.environ.get("GITHUB_RUN_ID", ""),
+                    "github_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
                     "proof_count": len(observed),
                     "roots": len(roots),
                     "tests": [
@@ -430,6 +463,9 @@ def main():
                 }
                 if not re.fullmatch(r"[0-9a-f]{40}", summary["github_sha"]):
                     raise ValueError("missing exact GitHub SHA")
+                for field in ("github_run_id", "github_run_attempt"):
+                    if not re.fullmatch(r"[1-9][0-9]*", summary[field]):
+                        raise ValueError(f"missing exact {field}")
                 args.output.parent.mkdir(parents=True, exist_ok=True)
                 args.output.write_text(
                     json.dumps(summary, indent=2) + "\n", encoding="utf-8"
@@ -443,6 +479,9 @@ def main():
                     json.loads(args.proof.read_text(encoding="utf-8")),
                     wanted,
                     roots,
+                    args.sha,
+                    args.run_id,
+                    args.attempt,
                 )
                 print(f"broad suite has {count} distinct nonreceipt test/subtest names")
     except (OSError, ValueError) as error:
