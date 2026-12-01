@@ -100,7 +100,7 @@ jobs:
       - name: Install the pinned Chromium with its OS dependencies
         working-directory: browser-worker
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.55.1-noble@sha256:2f29369043d81d6d69a815ceb80760f55e85f5020371ad06a4d996f18503ad1c
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund

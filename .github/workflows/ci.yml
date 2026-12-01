@@ -537,7 +537,7 @@ jobs:
         if: always()
         working-directory: browser-worker
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.55.1-noble@sha256:2f29369043d81d6d69a815ceb80760f55e85f5020371ad06a4d996f18503ad1c
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
         # Match the existing integration workaround for ZIP extraction on Node26.
         run: |
           set -euo pipefail
@@ -674,7 +674,7 @@ jobs:
     # failure screenshot. The Go side (internal/browser) is covered by the unit job.
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    container: mcr.microsoft.com/playwright:v1.55.1-noble@sha256:2f29369043d81d6d69a815ceb80760f55e85f5020371ad06a4d996f18503ad1c
+    container: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     defaults:
       run:
         working-directory: browser-worker
@@ -1301,7 +1301,7 @@ jobs:
         # expected Chromium revision exists before any receipt can run.
         working-directory: browser-worker
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.55.1-noble@sha256:2f29369043d81d6d69a815ceb80760f55e85f5020371ad06a4d996f18503ad1c
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
@@ -1570,7 +1570,7 @@ jobs:
             browser-worker/package-lock.json
       - name: Prepare the shipped Admin console and pinned browser
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.55.1-noble@sha256:2f29369043d81d6d69a815ceb80760f55e85f5020371ad06a4d996f18503ad1c
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
         run: |
           set -euo pipefail
           npm --prefix web ci
@@ -1709,7 +1709,7 @@ jobs:
         # expected Chromium revision exists before any receipt can run.
         working-directory: browser-worker
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.55.1-noble@sha256:2f29369043d81d6d69a815ceb80760f55e85f5020371ad06a4d996f18503ad1c
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
@@ -1926,7 +1926,7 @@ jobs:
         # expected Chromium revision exists before any receipt can run.
         working-directory: browser-worker
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.55.1-noble@sha256:2f29369043d81d6d69a815ceb80760f55e85f5020371ad06a4d996f18503ad1c
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
@@ -2191,7 +2191,7 @@ jobs:
         # expected Chromium revision exists before any receipt can run.
         working-directory: browser-worker
         env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.55.1-noble@sha256:2f29369043d81d6d69a815ceb80760f55e85f5020371ad06a4d996f18503ad1c
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
@@ -2862,7 +2862,7 @@ jobs:
     # Keep every assertion and both themes, with room above the observed
     # 20-minute cutoff so a slow hosted runner can finish the gate.
     timeout-minutes: 35
-    container: mcr.microsoft.com/playwright:v1.55.1-noble@sha256:2f29369043d81d6d69a815ceb80760f55e85f5020371ad06a4d996f18503ad1c
+    container: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     defaults:
       run:
         working-directory: web

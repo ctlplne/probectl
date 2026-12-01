@@ -36,7 +36,7 @@ spec:
       securityContext:
         runAsNonRoot: true
         {{- if $.Values.assignNumericUIDs }}
-        # DPR-062: pwuser in the pinned Playwright base (v1.55.1-noble) is uid
+        # DPR-062: pwuser in the pinned Playwright base (v1.65.1-noble) is uid
         # 1001 — noble's default user takes 1000. Run as the image's own user so
         # HOME, the browser cache and the worker files line up. SUP-11: dropped
         # when assignNumericUIDs=false so an OpenShift SCC assigns the uid.

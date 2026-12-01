@@ -96,9 +96,8 @@ duty in `docs/opendata-aup.md`).
 | go | `google.golang.org/grpc` | v1.85.0 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `google.golang.org/protobuf` | v1.36.12 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `gopkg.in/yaml.v3` | v3.0.1 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
-| npm:browser-worker | `fsevents` | 2.3.2 | runtime | MIT | browser-worker/package-lock.json:node_modules/fsevents |
-| npm:browser-worker | `playwright` | 1.55.1 | runtime | Apache-2.0 | browser-worker/package-lock.json:node_modules/playwright |
-| npm:browser-worker | `playwright-core` | 1.55.1 | runtime | Apache-2.0 | browser-worker/package-lock.json:node_modules/playwright-core |
+| npm:browser-worker | `playwright` | 1.65.1 | runtime | Apache-2.0 | browser-worker/package-lock.json:node_modules/playwright |
+| npm:browser-worker | `playwright-core` | 1.65.1 | runtime | Apache-2.0 | browser-worker/package-lock.json:node_modules/playwright-core |
 | npm:web | `@tanstack/query-core` | 5.100.14 | runtime | MIT | web/package-lock.json:node_modules/@tanstack/query-core |
 | npm:web | `@tanstack/react-query` | 5.100.14 | runtime | MIT | web/package-lock.json:node_modules/@tanstack/react-query |
 | npm:web | `@types/prop-types` | 15.7.15 | runtime | MIT | web/package-lock.json:node_modules/@types/prop-types |
