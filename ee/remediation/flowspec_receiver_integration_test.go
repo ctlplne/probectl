@@ -32,7 +32,15 @@ func TestFlowSpecTemplateReachesPinnedFRRAndWithdraws(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	if output, err := exec.CommandContext(ctx, "docker", "image", "inspect", image).CombinedOutput(); err != nil {
-		testsupport.SkipOrFatal(t, "the pinned local FRRouting fixture is unavailable: %v %s", err, output)
+		if !testsupport.RequireServices() {
+			testsupport.SkipOrFatal(t, "the pinned local FRRouting fixture is unavailable: %v %s", err, output)
+		}
+		// The receiver creates its containers with --pull=never on an internal
+		// network, so a required run fetches the pinned digest first rather
+		// than depending on an earlier package or CI step having pulled it.
+		if output, err := exec.CommandContext(ctx, "docker", "pull", image).CombinedOutput(); err != nil {
+			t.Fatalf("pull the pinned FRRouting fixture: %v %s", err, output)
+		}
 	}
 	port := uint16(18443)
 	review := rem.FlowSpecReview{
