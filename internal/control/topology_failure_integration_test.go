@@ -24,6 +24,9 @@ import (
 	"testing"
 	"time"
 
+	gouuid "github.com/google/uuid"
+
+	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/cli"
 	"github.com/ctlplne/probectl/internal/crypto"
@@ -39,6 +42,29 @@ import (
 	"github.com/ctlplne/probectl/internal/topology"
 	"github.com/ctlplne/probectl/pkg/sdk"
 )
+
+func TestTopologyFailureForeignContextMatchesMissingContext(t *testing.T) {
+	f, _, actors, _ := newRoleFlowQueryFixture(t)
+	owner, sibling := f.tenants[0], f.tenants[1]
+	siblingOnly := gouuid.NewString()
+	f.in(sibling, func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `INSERT INTO entity_contexts(tenant_id,id,site_id,vrf_id,site_label,vrf_label) VALUES($1,$2,$3,$4,'foreign','private')`,
+			sibling, siblingOnly, gouuid.NewString(), gouuid.NewString())
+		return err
+	})
+	read := func(context.Context, tenancy.Scope, entity.ContextRecord, topologyFailureAuthorize) error {
+		t.Fatal("an absent or foreign routing context reached its source reader")
+		return nil
+	}
+	for _, contextID := range []string{siblingOnly, gouuid.NewString()} {
+		err := f.server.withTopologyFailureSnapshot(t.Context(), actors[owner], entity.Scope{TenantID: owner, ContextID: contextID},
+			flowstore.DefaultExplorerBudget(), read)
+		apiErr, ok := apierror.As(err)
+		if !ok || apiErr.Kind != apierror.KindNotFound {
+			t.Fatalf("foreign and absent routing contexts must both fail closed as not found: %v", err)
+		}
+	}
+}
 
 // The paired lanes share context, device, failed interface and exporter IDs.
 // Independent ClickHouse populations distinguish the tenants.

@@ -166,6 +166,11 @@ func (s *Server) withTopologyFailureAuthority(ctx context.Context, sc tenancy.Sc
 		return err
 	}
 	record, err := store.NewEntityRegistry(s.pool).GetEntityContextInScope(ctx, sc, scope.ContextID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// A context outside this tenant is indistinguishable from an absent
+		// one. Refuse both at the storage boundary before reading sources.
+		return apierror.NotFound("routing context not found")
+	}
 	if err != nil {
 		return err
 	}
