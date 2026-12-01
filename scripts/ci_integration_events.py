@@ -94,6 +94,13 @@ FIXTURE_ROUTE = re.compile(
     r"fixture physical route status=(source|candidate|other|unavailable)"
 )
 FIXTURE_STAGE = re.compile(r"fixture prediction stage=([a-z_]+)")
+SCOPE_FOREIGN = re.compile(
+    r"sibling routing context or failure interface was admitted: HTTP (\d{3})"
+)
+SCOPE_OWNER = re.compile(
+    r"sibling's private original flowed into an empty owner window: HTTP (\d{3}) "
+    r"context_match=(true|false) flow_records_zero=(true|false) rerouted_zero=(true|false)"
+)
 SAFE_FIXTURE_STAGES = {
     "workload",
     "exporter_start",
@@ -142,6 +149,7 @@ def safe_fx11_failure_annotations(package, name, lines):
     fixture_sessions = {}
     fixture_route = None
     fixture_stage = None
+    scope_result = None
     receiver_counts = None
     for line in lines:
         match = SITE.match(line)
@@ -163,6 +171,16 @@ def safe_fx11_failure_annotations(package, name, lines):
         if match:
             fixture_stage = (
                 match.group(1) if match.group(1) in SAFE_FIXTURE_STAGES else "other"
+            )
+        match = SCOPE_FOREIGN.search(line)
+        if match:
+            scope_result = f"foreign_admitted HTTP={match.group(1)}"
+        match = SCOPE_OWNER.search(line)
+        if match:
+            http, context_match, records_zero, rerouted_zero = match.groups()
+            scope_result = (
+                f"owner_window HTTP={http} context_match={context_match} "
+                f"records_zero={records_zero} rerouted_zero={rerouted_zero}"
             )
         match = BASELINE_RECEIVER.search(line)
         if match:
@@ -265,6 +283,8 @@ def safe_fx11_failure_annotations(package, name, lines):
         messages.append(f"::error::FX-11 fixture physical route {fixture_route}")
     if fixture_stage:
         messages.append(f"::error::FX-11 fixture prediction stage {fixture_stage}")
+    if scope_result:
+        messages.append(f"::error::FX-11 two-tenant scope {scope_result}")
     if receiver_counts:
         messages.append(
             "::error::FX-11 baseline receiver "
@@ -466,6 +486,9 @@ def selftest():
             "fixture candidate peer " + planted_secret + " established=true",
             "fixture physical route status=source " + planted_secret,
             "fixture prediction stage=after_poll " + planted_secret,
+            "sibling's private original flowed into an empty owner window: "
+            "HTTP 200 context_match=true flow_records_zero=false rerouted_zero=true "
+            + planted_secret,
             "timed out after 40s waiting for current signed counter poll after the lab boundary "
             + planted_secret,
             "flush the owned exporter capture buffer: " + planted_secret,
@@ -482,6 +505,23 @@ def selftest():
     assert any("payload failure stages delivery,sender" in row for row in annotations)
     assert any("fixture physical route source" in row for row in annotations)
     assert any("fixture prediction stage after_poll" in row for row in annotations)
+    assert any(
+        "two-tenant scope owner_window HTTP=200 context_match=true "
+        "records_zero=false rerouted_zero=true" in row
+        for row in annotations
+    )
+    foreign_scope = safe_fx11_failure_annotations(
+        FX11_PACKAGE,
+        FX11_ROOT,
+        [
+            "sibling routing context or failure interface was admitted: HTTP 200 "
+            + planted_secret
+        ],
+    )
+    assert any(
+        "two-tenant scope foreign_admitted HTTP=200" in row for row in foreign_scope
+    )
+    assert planted_secret not in "\n".join(foreign_scope)
     unknown_stage = safe_fx11_failure_annotations(
         FX11_PACKAGE,
         FX11_ROOT,

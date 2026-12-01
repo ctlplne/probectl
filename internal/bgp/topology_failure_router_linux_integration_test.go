@@ -530,7 +530,8 @@ func assertFailureLabScope(t *testing.T, st *shipped.Stack, own, sibling transfe
 	}
 	code, empty := readFailureLabPrediction(t, st, own.reg.cookie, failureLabWhatIf(own, sibling, local, peer))
 	if code != http.StatusOK || empty.ContextId != own.reg.contextID || empty.FlowRecords != 0 || empty.Projection.ReroutedBytes != "0" {
-		t.Fatalf("sibling's private original flowed into an empty owner window: HTTP %d %+v", code, empty)
+		t.Fatalf("sibling's private original flowed into an empty owner window: HTTP %d context_match=%t flow_records_zero=%t rerouted_zero=%t",
+			code, empty.ContextId == own.reg.contextID, empty.FlowRecords == 0, empty.Projection.ReroutedBytes == "0")
 	}
 }
 
