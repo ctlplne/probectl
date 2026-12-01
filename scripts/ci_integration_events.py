@@ -9,14 +9,16 @@
 
 The JSONL artifact contains only Go event metadata, never test Output text.
 Failing-test output reaches the CI log for diagnosis; passing verbose logs do not.
-The FX-11 physical receipt also emits allowlisted, secret-free check annotations
-so its failure can be located without downloading the full CI log.
+A failed source-declared root is annotated as soon as its Go event arrives,
+without emitting dynamic subtest names or output. The FX-11 physical receipt
+also emits allowlisted, secret-free detail annotations.
 """
 
 import argparse
 from collections import Counter, defaultdict
 from contextlib import redirect_stderr, redirect_stdout
 from fractions import Fraction
+from functools import lru_cache
 import gzip
 import io
 import json
@@ -31,6 +33,12 @@ import time
 
 FIELDS = ("Time", "Action", "Package", "Test", "Elapsed")
 TERMINAL = {"pass", "fail", "skip"}
+REPO = Path(__file__).resolve().parent.parent
+PACKAGE_IMPORT = "github.com/ctlplne/probectl"
+PACKAGE_SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*\Z")
+ROOT_NAME = r"(?:(?:Test|Fuzz|Benchmark)[A-Z][A-Za-z0-9_]*|Example[A-Za-z0-9_]*)"
+TEST_ROOT = re.compile(ROOT_NAME + r"\Z")
+TEST_DECLARATION = re.compile(r"^func\s+(" + ROOT_NAME + r")\s*\(", re.M)
 FX11_PACKAGE = "github.com/ctlplne/probectl/internal/bgp"
 FX11_ROOT = "TestFRRTopologyWhatIfMatchesIndependentFailoverCounters"
 FX11_SITES = {
@@ -122,6 +130,55 @@ BASELINE_RECEIVER = re.compile(
 )
 
 
+def source_package_dir(package):
+    """Resolve only import paths made of source-owned, workflow-safe segments."""
+    if not isinstance(package, str):
+        return None
+    if package == PACKAGE_IMPORT:
+        return REPO
+    if not package.startswith(PACKAGE_IMPORT + "/"):
+        return None
+    segments = package[len(PACKAGE_IMPORT) + 1 :].split("/")
+    if not all(PACKAGE_SEGMENT.fullmatch(segment) for segment in segments):
+        return None
+    directory = REPO.joinpath(*segments)
+    try:
+        resolved = directory.resolve(strict=True)
+    except OSError:
+        return None
+    return directory if resolved.is_relative_to(REPO) and directory.is_dir() else None
+
+
+@lru_cache(maxsize=256)
+def declared_test_roots(package):
+    directory = source_package_dir(package)
+    if directory is None:
+        return frozenset()
+    roots = set()
+    try:
+        for path in directory.glob("*_test.go"):
+            roots.update(TEST_DECLARATION.findall(path.read_text(encoding="utf-8")))
+    except OSError:
+        return frozenset()
+    return frozenset(roots)
+
+
+def safe_failure_annotation(package, name):
+    """Expose a declared root, never a dynamic subtest name or failure output."""
+    if not isinstance(name, str) or source_package_dir(package) is None:
+        return None
+    root = name.split("/", 1)[0]
+    if not TEST_ROOT.fullmatch(root) or root not in declared_test_roots(package):
+        return None
+    return f"::error::integration test root failed: {package}/{root}"
+
+
+def safe_package_failure_annotation(package):
+    if source_package_dir(package) is None:
+        return None
+    return f"::error::integration package failed: {package}"
+
+
 def safe_fraction(value):
     if not value or not re.fullmatch(r"[0-9]{1,64}(?:/[1-9][0-9]{0,63})?", value):
         return None
@@ -206,9 +263,11 @@ def safe_fx11_failure_annotations(package, name, lines):
                 ports[
                     (
                         direction.group(1),
-                        status.group(1)
-                        if status.group(1) in SAFE_PORT_STATUS
-                        else "other",
+                        (
+                            status.group(1)
+                            if status.group(1) in SAFE_PORT_STATUS
+                            else "other"
+                        ),
                     )
                 ] += 1
                 if direction.group(1) == "out" and status.group(1) == "failed":
@@ -353,6 +412,7 @@ def record(events_path, summary_path, command):
     inventory = Inventory()
     malformed = 0
     diagnostics = defaultdict(list)
+    reported_failures = set()
     started = time.monotonic()
     with gzip.open(events_path, "wt", encoding="utf-8") as sink:
         child = subprocess.Popen(
@@ -386,6 +446,14 @@ def record(events_path, summary_path, command):
                     key = (event.get("Package"), event.get("Test"))
                     buffered = diagnostics.pop(key, [])
                     if event.get("Action") == "fail":
+                        annotation = (
+                            safe_failure_annotation(*key)
+                            if key[1]
+                            else safe_package_failure_annotation(key[0])
+                        )
+                        if annotation and annotation not in reported_failures:
+                            print(annotation, file=sys.stderr, flush=True)
+                            reported_failures.add(annotation)
                         for annotation in safe_fx11_failure_annotations(*key, buffered):
                             print(annotation, file=sys.stderr, flush=True)
                         sys.stdout.write("".join(buffered))
@@ -446,6 +514,36 @@ def record(events_path, summary_path, command):
 
 def selftest():
     planted_secret = "PLANTED_FAKE_SECRET_MUST_NOT_ESCAPE"
+    root_annotation = safe_failure_annotation(
+        FX11_PACKAGE, FX11_ROOT + "/" + planted_secret
+    )
+    assert root_annotation == (
+        f"::error::integration test root failed: {FX11_PACKAGE}/{FX11_ROOT}"
+    )
+    assert planted_secret not in root_annotation
+    assert (
+        safe_failure_annotation(
+            PACKAGE_IMPORT + "/ee/provider", "FuzzProviderDecode/" + planted_secret
+        )
+        == f"::error::integration test root failed: {PACKAGE_IMPORT}/ee/provider/FuzzProviderDecode"
+    )
+    assert safe_failure_annotation([FX11_PACKAGE], FX11_ROOT) is None
+    assert safe_failure_annotation(FX11_PACKAGE, "Test" + planted_secret) is None
+    assert (
+        safe_failure_annotation(FX11_PACKAGE + "/" + planted_secret, FX11_ROOT) is None
+    )
+    assert (
+        safe_failure_annotation(
+            FX11_PACKAGE + "\n::warning::" + planted_secret, FX11_ROOT
+        )
+        is None
+    )
+    assert safe_package_failure_annotation(FX11_PACKAGE) == (
+        f"::error::integration package failed: {FX11_PACKAGE}"
+    )
+    assert (
+        safe_package_failure_annotation(FX11_PACKAGE + "/../" + planted_secret) is None
+    )
     annotations = safe_fx11_failure_annotations(
         FX11_PACKAGE,
         FX11_ROOT,
@@ -626,6 +724,8 @@ def selftest():
         fx11 = [
             {"Package": FX11_PACKAGE, "Action": "start"},
             {"Package": FX11_PACKAGE, "Test": FX11_ROOT, "Action": "run"},
+            {"Package": FX11_PACKAGE, "Test": FX11_ROOT + "/nested", "Action": "run"},
+            {"Package": FX11_PACKAGE, "Test": FX11_ROOT + "/nested", "Action": "fail"},
             {
                 "Package": FX11_PACKAGE,
                 "Test": FX11_ROOT,
@@ -655,6 +755,7 @@ def selftest():
             "::error file=internal/bgp/topology_failure_router_linux_integration_test.go,line=287"
             in safe.getvalue()
         )
+        assert safe.getvalue().count(root_annotation) == 1
         assert planted_secret not in safe.getvalue()
         assert json.loads((root / "fx11.json").read_text())["tests"][0]["fail"] == 1
         with gzip.open(root / "fx11.jsonl.gz", "rt", encoding="utf-8") as events:
