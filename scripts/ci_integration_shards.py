@@ -139,11 +139,39 @@ def workflow_lanes(text):
     return [lane.strip() for lane in match.group(1).split(",")]
 
 
+def filter_coverpkg(coverpkg, linked):
+    """Keep the coverage packages a lane's test builds link, in order.
+
+    go test warns on stderr, outside the JSON event stream, about a -coverpkg
+    entry that no tested package depends on, and that entry contributes no
+    counters to the lane. The lanes that do link it still instrument it, so the
+    merged profile is unchanged; a lane that links none of them is refused.
+    """
+    kept = [package for package in coverpkg.split(",") if package in linked]
+    if not kept:
+        raise ValueError("lane links none of the integration coverage packages")
+    return ",".join(kept)
+
+
+def lane_coverpkg(root, module, packages, coverpkg):
+    if module != "." or not coverpkg:
+        return coverpkg
+    out = subprocess.run(
+        ["go", "list", "-deps", "-test", "-tags=integration", *packages],
+        cwd=root / module,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return filter_coverpkg(coverpkg, set(out.split()))
+
+
 def lane_command(root, lane, receipt_skip, event_dir, coverpkg):
     module, packages, run, skip = plan(enumerate_packages(root))[lane]
     skips = [pattern for pattern in (skip, receipt_skip) if pattern]
     args = ["go", "test", "-json", "-p=1", "-tags=integration", "-count=1"]
     args += ["-timeout", "60m"]
+    coverpkg = lane_coverpkg(root, module, packages, coverpkg)
     if module == "." and coverpkg:
         args += ["-coverpkg", coverpkg]
         args += ["-coverprofile", str(event_dir / f"{lane}-coverprofile.out")]
@@ -254,6 +282,17 @@ def selftest():
     for path in (a, b, c, out):
         path.unlink(missing_ok=True)
     tmp.rmdir()
+    configured = f"{MODULE}/internal/store,{MODULE}/ee/silo,{MODULE}/internal/control"
+    linked = {f"{MODULE}/internal/control", f"{MODULE}/internal/store", "fmt"}
+    assert filter_coverpkg(configured, linked) == (
+        f"{MODULE}/internal/store,{MODULE}/internal/control"
+    )
+    try:
+        filter_coverpkg(configured, {"fmt"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a lane linking no coverage package was accepted")
     print("integration shard selftest: total partition and planted refusals passed")
 
 

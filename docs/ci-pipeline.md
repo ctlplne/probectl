@@ -276,7 +276,9 @@ Verification you ran, not verification you described.
   `internal/tenantlife`, every other main-module package, and the `test`
   module. Each lane boots the same complete service stack as `integration`
   and keeps `-p=1`, `-count=1`, the receipt skip set and the coverage
-  instrumentation. The planner re-enumerates packages on every run, so a new
+  instrumentation, limited to the configured coverage packages that lane's
+  test builds link (Go warns outside the JSON stream about the rest, and they
+  add no counters there). The planner re-enumerates packages on every run, so a new
   package lands in the rest lane and a renamed named package fails the job.
 - **integration-shard-compare** (shadow) — downloads this run's serial and
   lane inventories and requires same-run execution equivalence: identical
