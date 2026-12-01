@@ -62,6 +62,7 @@ UNSCOPED = (
     "image-scan",
     "e2e",
     "integration",
+    "integration-merge",
     "device-live",
     "ebpf-kernel-matrix",
     "nms-vendor-live",

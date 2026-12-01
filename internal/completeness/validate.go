@@ -1506,6 +1506,14 @@ func (v *Validator) validateIntegrationMakeTarget() error {
 	if !ok {
 		return fmt.Errorf("runner %q target %q does not execute go test with the integration tag and ./... package scope", relative, target)
 	}
+	if strings.Contains(recipe, "PROBECTL_INTEGRATION_LANE") && !rootCommand.lanes {
+		return fmt.Errorf("runner %q target %q has a lane branch outside its exact form", relative, target)
+	}
+	if rootCommand.lanes {
+		if err := v.validateIntegrationLanes(); err != nil {
+			return err
+		}
+	}
 	if rootCommand.mode == "module-loop" && !makeVariableIncludes(data, "GO_MODULE_DIRS", ".") {
 		return fmt.Errorf("runner %q target %q does not include the root module in GO_MODULE_DIRS", relative, target)
 	}
@@ -1601,10 +1609,28 @@ func makeDefinesTarget(line, target string) bool {
 type integrationRootEvidence struct {
 	mode         string
 	configuredGo bool
+	// lanes is true when the recipe also carries the exact CI lane branch.
+	// A lane runs one disjoint part of the same suite, so it is accepted only
+	// with the lane runner and required merge proofs in validateIntegrationLanes.
+	lanes bool
 }
+
+// integrationLaneBranch is the only accepted form of the CI lane branch in
+// `make test-integration`, after whitespace normalization.
+const integrationLaneBranch = `if [[ -n "$${PROBECTL_INTEGRATION_LANE:-}" ]]; then ` +
+	`python3 scripts/ci_integration_shards.py run --lane "$$PROBECTL_INTEGRATION_LANE" ` +
+	`--event-dir "$${PROBECTL_INTEGRATION_EVENT_DIR:?a lane records its inventory}"; exit $$?; fi; `
 
 func integrationRecordedRootCommand(recipe string) (integrationRootEvidence, bool) {
 	normalized := strings.Join(strings.Fields(strings.ReplaceAll(recipe, "\\\n", " ")), " ")
+	lanes := false
+	if strings.Count(normalized, integrationLaneBranch) == 1 {
+		normalized = strings.Replace(normalized, integrationLaneBranch, "", 1)
+		lanes = true
+	}
+	if strings.Contains(normalized, "PROBECTL_INTEGRATION_LANE") || strings.Contains(normalized, "ci_integration_shards.py") {
+		return integrationRootEvidence{}, false
+	}
 	const loop = `set -euo pipefail; inventory_script="$$PWD/scripts/ci_integration_events.py"; for d in $(GO_MODULE_DIRS); do`
 	// A receipt root can leave the broad suite only through the manifest's
 	// anchored full-name pattern. Both the computed value and the option must
@@ -1620,7 +1646,89 @@ func integrationRecordedRootCommand(recipe string) (integrationRootEvidence, boo
 		strings.Contains(normalized, "GOFLAGS=") {
 		return integrationRootEvidence{}, false
 	}
-	return integrationRootEvidence{mode: "module-loop", configuredGo: true}, true
+	return integrationRootEvidence{mode: "module-loop", configuredGo: true, lanes: lanes}, true
+}
+
+// validateIntegrationLanes proves a lane-split CI run still executes the whole
+// suite: the runner keeps the original Go arguments and a total partition, and
+// an unconditional, verify-all-required merge job checks the partition,
+// merges every lane inventory and enforces the coverage floors.
+func (v *Validator) validateIntegrationLanes() error {
+	const runner = "scripts/ci_integration_shards.py"
+	path, err := v.resolveWithinRoot(runner)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read integration lane runner %q: %w", runner, err)
+	}
+	for _, required := range []string{
+		`args = ["go", "test", "-json", "-p=1", "-tags=integration", "-count=1"]`,
+		`packages = sorted(main - set(named))`,
+		`raise ValueError(f"lane package no longer exists: {package}")`,
+		`raise ValueError(f"package split is not one run/skip complement: {package}")`,
+		`raise ValueError(f"lane plan drifted from the committed partition: {lane}")`,
+		`raise ValueError(f"lane executed a different package set: {lane}")`,
+		`"integration skip pattern is not the exact receipt inventory"`,
+		`return subprocess.run(command, cwd=root / module, env=env).returncode`,
+		`return 1 if bad else 0`,
+	} {
+		if !strings.Contains(string(data), required) {
+			return fmt.Errorf("integration lane runner %q no longer proves a complete, failing partition", runner)
+		}
+	}
+	const workflow = ".github/workflows/ci.yml"
+	for _, command := range [][]string{
+		{"python3", "scripts/ci_integration_shards.py", "check"},
+		{"python3", "scripts/ci_integration_shards.py", "merge-summaries"},
+		{"bash", "scripts/check_integration_coverage.sh", "PROFILE"},
+	} {
+		if err := v.validateWorkflowInvocation(workflow, "integration-merge", command); err != nil {
+			return err
+		}
+	}
+	workflowPath, err := v.resolveWithinRoot(workflow)
+	if err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		return fmt.Errorf("read runner %q: %w", workflow, err)
+	}
+	var jobs struct {
+		Jobs map[string]struct {
+			Needs    any `yaml:"needs"`
+			Strategy struct {
+				Matrix struct {
+					Lane []string `yaml:"lane"`
+				} `yaml:"matrix"`
+			} `yaml:"strategy"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &jobs); err != nil {
+		return fmt.Errorf("decode runner %q: %w", workflow, err)
+	}
+	if len(jobs.Jobs["integration"].Strategy.Matrix.Lane) == 0 {
+		return fmt.Errorf("runner %q job integration has no lane matrix for its lane branch", workflow)
+	}
+	required := map[string]bool{}
+	switch needs := jobs.Jobs["verify-all"].Needs.(type) {
+	case []any:
+		for _, need := range needs {
+			if name, ok := need.(string); ok {
+				required[name] = true
+			}
+		}
+	case string:
+		required[needs] = true
+	}
+	for _, job := range []string{"integration", "integration-merge"} {
+		if !required[job] {
+			return fmt.Errorf("runner %q verify-all does not require %s", workflow, job)
+		}
+	}
+	return nil
 }
 
 func (v *Validator) validateIntegrationRecorder() error {

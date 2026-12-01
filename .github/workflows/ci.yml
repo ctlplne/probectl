@@ -1606,11 +1606,19 @@ jobs:
 
   integration:
     needs: action-pins
-    name: integration
+    name: integration (${{ matrix.lane }})
+    # Lanes of the broad suite (scripts/ci_integration_shards.py), each on its
+    # own complete service stack. `make test-integration` runs one disjoint
+    # lane; integration-merge proves the lanes ran the committed total
+    # partition, merges their inventories and enforces the coverage floors.
     # Broad required-service suite, unchanged coverage floors and prefix proof.
     runs-on: ubuntu-latest
     # Inherit the original integration job timeout while the work is split.
-    timeout-minutes: 330
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [control-a, control-b, flow, bgp, device-flowstore, canary-silo, rest, test-module]
     # Postgres runs as a docker step so it serves TLS under a per-run test CA;
     # the client connects sslmode=verify-full like production (OPS-010).
     env:
@@ -1762,6 +1770,7 @@ jobs:
           PROBECTL_TEST_REQUIRE_STOCK_OTEL_COLLECTOR: "1"
           PROBECTL_TEST_SHIPPED_BROWSER_WORKER: ${{ github.workspace }}/browser-worker/worker.mjs
           PROBECTL_TEST_REQUIRE_SHIPPED_BROWSER_WORKER: "1"
+          PROBECTL_INTEGRATION_LANE: ${{ matrix.lane }}
         run: |
           set -euo pipefail
           export PROBECTL_INTEGRATION_COVERPROFILE="$RUNNER_TEMP/probectl-integration-coverage.out"
@@ -1769,26 +1778,13 @@ jobs:
           python3 scripts/ci_integration_events.py selftest
           python3 scripts/ci_integration_inventory_compare.py selftest
           python3 scripts/ci_integration_proof_duplicates.py SELFTEST
+          python3 scripts/ci_integration_shards.py SELFTEST
           skip_pattern="$(python3 scripts/ci_integration_proof_duplicates.py skip-pattern)"
           export PROBECTL_INTEGRATION_SKIP="$skip_pattern"
           make test-integration
-      - name: Integration-coverage floors for stateful security packages (TQ-09, supersedes U-057)
-        # Measure the existing clean, required-service integration run. A
-        # control-plane test can cover a branch in the store or transport,
-        # and each package retains its own floor. The suite runs once so
-        # seed-sensitive tests see their original database state.
-        run: |
-          set -euo pipefail
-          bash scripts/check_integration_coverage.sh SELFTEST
-          bash scripts/check_integration_coverage.sh PROFILE "$RUNNER_TEMP/probectl-integration-coverage.out"
-          # Keep the exact checked profile beside the SHA-bound test inventory
-          # for a future same-source serial/shard comparison.
-          cp "$RUNNER_TEMP/probectl-integration-coverage.out" \
-            "$RUNNER_TEMP/probectl-integration-events/main-coverprofile.out"
-      # Run the complete FX3/FX4 stack and stateful coverage before the
-      # selected-view source proof, so a newer source conformance failure
-      # does not prevent their independent recovery/served proofs running.
       - name: Authenticated interface prefix storage and lifecycle isolation
+        # One lane runs the separate prefix process proof and its timing.
+        if: ${{ matrix.lane == 'rest' }}
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
           # The final control builds and enrolls a shipped collector, using
@@ -1797,16 +1793,16 @@ jobs:
           PROBECTL_FLOWSTORE_URL: "http://probectl:probectl@localhost:8123"
           PROBECTL_TEST_CLICKHOUSE_URL: "http://probectl:probectl@localhost:8123"
         run: python3 scripts/ci_interface_prefix_transport.py --integration
-      - name: Upload exact integration test inventory and timing
+      - name: Upload exact lane inventory, plan and coverage
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: integration-broad-${{ github.sha }}-${{ github.run_attempt }}
+          name: integration-lane-${{ matrix.lane }}-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/probectl-integration-events/
           if-no-files-found: error
           retention-days: 90
       - name: Upload interface prefix process timing
-        if: always()
+        if: ${{ always() && matrix.lane == 'rest' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: interface-prefix-timing-${{ github.sha }}-${{ github.run_attempt }}
@@ -1815,189 +1811,13 @@ jobs:
           retention-days: 90
 
 
-  integration-shard:
-    needs: action-pins
-    if: ${{ needs.action-pins.outputs.scope == 'full' }}
-    name: integration-shard (${{ matrix.lane }})
-    # Shadow lanes of the broad suite (scripts/ci_integration_shards.py). Each
-    # lane boots the same complete service stack as `integration`, keeps -p=1,
-    # -count=1, the receipt skip set and the coverage instrumentation, and
-    # runs a disjoint part of the package/root inventory.
-    # integration-shard-compare proves same-run execution equivalence with the
-    # serial job before the serial job may be retired.
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        lane: [control-a, control-b, flow, bgp, device-flowstore, canary-silo, rest, test-module]
-    env:
-      PROBECTL_PROM_URL: http://localhost:9090
-      PROBECTL_TEST_REQUIRE_SERVICES: "1"
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-      - name: Start TLS Postgres (verify-full, test CA — OPS-010)
-        run: ./scripts/ci_pg_tls.sh
-      - name: Permit unprivileged datagram ICMP (DPR-221 — the loopback probe tests need a socket)
-        # DPR-221: TestICMPLoopback (both 127.0.0.1 and ::1) and TestRunLoopback
-        # died on "icmp: open socket: socket: permission denied". Both deliberately
-        # use the UNPRIVILEGED datagram path — NewICMP falls back from raw to
-        # SOCK_DGRAM, and the tracer asserts
-        # MeasurementFidelity.AcquisitionMode == "icmp_datagram" — so they need no
-        # capability, only a ping_group_range that includes the test process's
-        # group. ubuntu-latest ships "1 0", an empty range that admits nobody.
-        # Grant exactly the runner's own gid, not the whole 0..2147483647 span.
-        # The privileged raw lane stays where it belongs, in path-raw-live.
-        run: |
-          set -euo pipefail
-          gid="$(id -g)"
-          sudo sysctl -w "net.ipv4.ping_group_range=$gid $gid"
-          echo "ping_group_range=$(cat /proc/sys/net/ipv4/ping_group_range) for gid $gid"
-      - name: Start Prometheus with the remote-write receiver and the admin API
-        # A service container cannot take the required --web.enable-remote-write-receiver
-        # flag, so run it as a step instead. The admin API is the dev stack's
-        # too: tenant erasure deletes series through delete_series and verifies.
-        run: |
-          docker run -d --name prometheus -p 9090:9090 \
-            prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218 \
-            --config.file=/etc/prometheus/prometheus.yml \
-            --web.enable-remote-write-receiver \
-            --web.enable-admin-api
-          for i in $(seq 1 30); do
-            curl -fsS http://localhost:9090/-/ready >/dev/null 2>&1 && exit 0
-            sleep 1
-          done
-          echo "prometheus did not become ready" >&2; docker logs prometheus; exit 1
-      - name: Boot Kafka (cross-plane correlation e2e needs the real bus — EXC-GATE-05)
-        # The full-stack cross-plane correlation e2e (TestCrossPlaneCorrelationE2E)
-        # injects a multi-plane fault through real Kafka + real Postgres and asserts
-        # ONE tenant-scoped correlated incident (CONTRIBUTING.md standing gate #2). It
-        # FAILS (not skips) under PROBECTL_TEST_REQUIRE_SERVICES=1, so the broker
-        # must be up before make test-integration.
-        run: docker compose -f deploy/compose/dev.yml up -d --wait kafka
-      - name: Boot ClickHouse (CORRECT-003/004 dedup round-trips need a real CH)
-        # The flow + OTLP FINAL/dedup gates (TestFlowFinalDedupRealRoundTrip,
-        # TestOtelDedupRealRoundTrip) assert redelivery dedup against a REAL
-        # ClickHouse and FAIL (not skip) under PROBECTL_TEST_REQUIRE_SERVICES=1,
-        # so the store must be up and its URL exported before make test-integration.
-        run: docker compose -f deploy/compose/dev.yml up -d --wait clickhouse
-      - name: Boot NATS with JetStream (DPR-220 — the durable bus tests need a real server)
-        # DPR-220: `make test-integration` always exports
-        # PROBECTL_TEST_NATS=nats://localhost:4222, so internal/bus's four DPR-119
-        # durable-transport tests can never take their "server not configured"
-        # skip — with no server they spent 45s reaching a publish deadline and
-        # failed the job. The bus they cover (PROBECTL_BUS_MODE=nats, records on
-        # disk, consumer positions that survive a restart) is a shipped mode, so
-        # the fix is to supply the server, exactly as kafka and clickhouse are
-        # supplied above.
-        run: docker compose -f deploy/compose/dev.yml up -d --wait nats
-      - name: Install hash-locked BGP analyzer runtime dependency
-        run: python3 -m pip install --require-hashes -r analyzer/requirements.lock
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "26.12.1"
-          cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            browser-worker/package-lock.json
-      - name: Build and embed the web UI for the rendered-UI receipts (SUP-06/WEB-18)
-        # Real-stack receipts render the SPA the control plane serves at /ui in a
-        # real Chromium (internal/testsupport.RenderUI), so the integration build
-        # must embed the real bundle, overlaid exactly as the release workflow and
-        # the docker web stage do. RenderUI fails this lane on the ARCH-004
-        # placeholder rather than skipping a rendered receipt.
-        run: |
-          set -euo pipefail
-          npm --prefix web ci
-          npm --prefix web run build
-          cp -R web/dist/. internal/webui/dist/
-          test -d internal/webui/dist/assets
-      - name: Install the lockfile-pinned Playwright Chromium for the rendered-UI receipts
-        # Reuse the exact browser payload tested by browser-worker and a11y.
-        # Older Playwright ZIP extraction hangs on Node26 (upstream40724).
-        # Copy only browser files; execution keeps setup-node's Node26/npm11.
-        # The local CLI still installs OS dependencies and verifies that its
-        # expected Chromium revision exists before any receipt can run.
-        working-directory: browser-worker
-        env:
-          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-        run: |
-          set -euo pipefail
-          npm ci --no-audit --no-fund
-          bash ../scripts/ci_apt_transport.sh
-          npx --no-install playwright install-deps chromium
-          export PLAYWRIGHT_BROWSERS_PATH="$(mktemp -d "$RUNNER_TEMP/probectl-browsers.XXXXXX")"
-          browser_container="$(docker create "$PLAYWRIGHT_IMAGE")"
-          trap 'docker rm "$browser_container" >/dev/null' EXIT
-          docker cp "$browser_container:/ms-playwright/." "$PLAYWRIGHT_BROWSERS_PATH/"
-          node --input-type=module -e 'import fs from "node:fs"; import { chromium } from "playwright"; fs.accessSync(chromium.executablePath(), fs.constants.X_OK); console.log("Verified pinned Chromium:", chromium.executablePath());'
-          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
-      - name: Start Dex, a real OIDC IdP, under a per-run test CA (F22 SSO receipt)
-        # TestSSOWithARealIdPRealStack signs people in through a real IdP, not a
-        # fake: Dex, the self-hosted reference of docs/auth/self-hosted-idp.md,
-        # from the same digest-pinned image as the Dex demo stacks, bound to
-        # loopback. The script exports PROBECTL_TEST_DEX_* via $GITHUB_ENV.
-        run: ./scripts/ci_dex.sh .ci-dex
-      - name: Install independent PDF verifier and router lab tools
-        run: |
-          bash scripts/ci_apt_transport.sh
-          sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y poppler-utils iproute2
-      - name: Install the pinned stock OpenTelemetry Collector test fixture
-        run: |
-          set -euo pipefail
-          dir="$RUNNER_TEMP/probectl-stock-otel"
-          mkdir -p "$dir"
-          archive="$dir/otelcol_0.111.0_linux_amd64.tar.gz"
-          curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 120 \
-            --output "$archive" \
-            https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.111.0/otelcol_0.111.0_linux_amd64.tar.gz
-          # SHA-256 from the release's signed stock Collector checksum manifest.
-          printf '%s  %s\n' '3c342115b33977ec07ccaf55fe44126f76e5db9f09ee9e72f1e0ff00e19370d0' "$archive" | sha256sum --check -
-          tar -xzf "$archive" -C "$dir" otelcol
-          "$dir/otelcol" --version
-      - name: Integration shard lane (unchanged command, one disjoint lane)
-        env:
-          PROBECTL_TEST_REQUIRE_SERVICES: "1"
-          PROBECTL_TEST_KAFKA: "localhost:9092"
-          PROBECTL_TEST_NATS: "nats://localhost:4222"
-          PROBECTL_FLOWSTORE_URL: "http://probectl:probectl@localhost:8123"
-          PROBECTL_OTELSTORE_URL: "http://probectl:probectl@localhost:8123"
-          PROBECTL_TEST_STOCK_OTEL_COLLECTOR: ${{ runner.temp }}/probectl-stock-otel/otelcol
-          PROBECTL_TEST_REQUIRE_STOCK_OTEL_COLLECTOR: "1"
-          PROBECTL_TEST_SHIPPED_BROWSER_WORKER: ${{ github.workspace }}/browser-worker/worker.mjs
-          PROBECTL_TEST_REQUIRE_SHIPPED_BROWSER_WORKER: "1"
-          LANE: ${{ matrix.lane }}
-        run: |
-          set -euo pipefail
-          python3 scripts/ci_integration_shards.py SELFTEST
-          python3 scripts/ci_integration_events.py selftest
-          python3 scripts/ci_integration_proof_duplicates.py SELFTEST
-          skip_pattern="$(python3 scripts/ci_integration_proof_duplicates.py skip-pattern)"
-          export PROBECTL_INTEGRATION_SKIP="$skip_pattern"
-          python3 scripts/ci_integration_shards.py run --lane "$LANE" \
-            --event-dir "$RUNNER_TEMP/probectl-integration-shard"
-      - name: Upload exact shard inventory and coverage
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: integration-shard-${{ matrix.lane }}-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/probectl-integration-shard/
-          if-no-files-found: error
-          retention-days: 30
-
-  integration-shard-compare:
-    name: integration-shard-compare
-    needs:
-      - action-pins
-      - integration
-      - integration-shard
-    if: ${{ always() && !cancelled() && (needs.action-pins.outputs.scope == 'full') }}
+  integration-merge:
+    needs: integration
+    name: integration-merge
+    # Required and unconditional: a failed or skipped lane leaves this job
+    # skipped and verify-all red. It proves every lane ran the committed total
+    # partition of the same package enumeration, republishes the original
+    # inventory artifact and enforces the eight floors on merged coverage.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -2011,50 +1831,41 @@ jobs:
       - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
         with:
           go-version: ${{ env.GO_VERSION }}
-      - name: Download this run's serial and shard inventories
+      - name: Download every lane inventory from this run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          serial="$RUNNER_TEMP/probectl-serial"
-          shards="$RUNNER_TEMP/probectl-shards"
-          mkdir -p "$serial" "$shards"
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --name "integration-broad-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" --dir "$serial"
+          lanes="$RUNNER_TEMP/probectl-integration-lanes"
           for lane in control-a control-b flow bgp device-flowstore canary-silo rest test-module; do
             gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-              --name "integration-shard-${lane}-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" \
-              --dir "$shards/$lane"
+              --name "integration-lane-${lane}-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" \
+              --dir "$lanes/$lane"
           done
-      - name: Same-run execution equivalence and merged coverage floors
+      - name: Check the lane partition and merge lane inventories
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          serial="$RUNNER_TEMP/probectl-serial"
-          shards="$RUNNER_TEMP/probectl-shards"
           python3 scripts/ci_integration_shards.py SELFTEST
-          python3 scripts/ci_integration_inventory_compare.py selftest
           python3 scripts/ci_integration_shards.py check
-          main_lanes=(control-a control-b flow bgp device-flowstore canary-silo rest)
-          baseline=("$serial/main-summary.json")
-          candidates=()
-          profiles=()
-          for lane in "${main_lanes[@]}"; do
-            candidates+=("$shards/$lane/$lane-summary.json")
-            profiles+=("$shards/$lane/$lane-coverprofile.out")
-          done
-          if [ -s "$serial/test-summary.json" ]; then
-            baseline+=("$serial/test-summary.json")
-            candidates+=("$shards/test-module/test-module-summary.json")
-          else
-            echo "::warning::the serial job stopped before the test module; its lane is not compared on this run"
-          fi
-          python3 scripts/ci_integration_inventory_compare.py compare-execution \
-            --sha "$GITHUB_SHA" --baseline "${baseline[@]}" --candidate "${candidates[@]}"
-          python3 scripts/ci_integration_shards.py merge-coverage \
-            --out "$RUNNER_TEMP/probectl-shard-coverage.out" "${profiles[@]}"
+          python3 scripts/ci_integration_shards.py merge-summaries \
+            --lanes-root "$RUNNER_TEMP/probectl-integration-lanes" \
+            --out "$RUNNER_TEMP/probectl-integration-events"
+      - name: Integration-coverage floors for stateful security packages (TQ-09, supersedes U-057)
+        # The floors are measured on the merged profile of every main-module
+        # lane, each run with the same -coverpkg instrumentation.
+        run: |
+          set -euo pipefail
           bash scripts/check_integration_coverage.sh SELFTEST
-          bash scripts/check_integration_coverage.sh PROFILE "$RUNNER_TEMP/probectl-shard-coverage.out"
+          bash scripts/check_integration_coverage.sh PROFILE "$RUNNER_TEMP/probectl-integration-events/main-coverprofile.out"
+      - name: Upload exact integration test inventory and timing
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: integration-broad-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/probectl-integration-events/
+          if-no-files-found: error
+          retention-days: 90
 
   integration-proofs:
     needs: action-pins
@@ -2422,6 +2233,7 @@ jobs:
     needs:
       - action-pins
       - integration
+      - integration-merge
       - integration-proofs
     if: ${{ always() && !cancelled() && (needs.action-pins.outputs.scope == 'full') }}
     runs-on: ubuntu-latest
@@ -2460,6 +2272,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "${{ needs.integration.result }}" = success
+          test "${{ needs.integration-merge.result }}" = success
           test "${{ needs.integration-proofs.result }}" = success
           inventory="$RUNNER_TEMP/probectl-integration-reconciled"
           proof="$RUNNER_TEMP/probectl-integration-proof"
@@ -3304,8 +3117,7 @@ jobs:
       - integration
       - integration-proofs
       - integration-reconcile
-      - integration-shard
-      - integration-shard-compare
+      - integration-merge
       - netbox-live
       - nms-vendor-live
       - perf-smoke

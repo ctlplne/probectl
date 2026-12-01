@@ -24,7 +24,9 @@ under one checked mode header; Go's profile reader merges repeated blocks.
 """
 
 import argparse
+import json
 import os
+import shutil
 import re
 import subprocess
 import sys
@@ -128,14 +130,14 @@ def enumerate_packages(root):
     return found
 
 
-def workflow_lanes(text):
+def workflow_lanes(text, job="integration"):
     match = re.search(
-        r"^  integration-shard:\n(?:.*\n)*?        lane: \[([a-z0-9, -]+)\]$",
+        rf"^  {re.escape(job)}:\n(?:.*\n)*?        lane: \[([a-z0-9, -]+)\]$",
         text,
         re.M,
     )
     if not match:
-        raise ValueError("integration-shard matrix lane list not found")
+        raise ValueError(f"{job} matrix lane list not found")
     return [lane.strip() for lane in match.group(1).split(",")]
 
 
@@ -166,8 +168,8 @@ def lane_coverpkg(root, module, packages, coverpkg):
     return filter_coverpkg(coverpkg, set(out.split()))
 
 
-def lane_command(root, lane, receipt_skip, event_dir, coverpkg):
-    module, packages, run, skip = plan(enumerate_packages(root))[lane]
+def lane_command(root, lane, receipt_skip, event_dir, coverpkg, enumerated):
+    module, packages, run, skip = plan(enumerated)[lane]
     skips = [pattern for pattern in (skip, receipt_skip) if pattern]
     args = ["go", "test", "-json", "-p=1", "-tags=integration", "-count=1"]
     args += ["-timeout", "60m"]
@@ -212,6 +214,121 @@ def merge_coverage(profiles, out):
         raise ValueError("no coverage profiles")
     Path(out).write_text("\n".join([mode, *lines]) + "\n", encoding="utf-8")
     return len(lines)
+
+
+CONTEXT_FIELDS = (
+    "github_sha",
+    "github_run_id",
+    "github_run_attempt",
+    "go_version",
+    "runner_os",
+    "runner_arch",
+)
+
+
+def merged_package_row(rows):
+    """One package row from its lane rows: fail beats pass beats skip."""
+    row = {"start": 1}
+    if any(item.get("fail") for item in rows):
+        row["fail"] = 1
+    elif any(item.get("pass") for item in rows):
+        row["pass"] = 1
+    else:
+        row["skip"] = 1
+    row["elapsed_seconds"] = round(
+        sum(item.get("elapsed_seconds", 0) for item in rows), 3
+    )
+    return row
+
+
+def merge_summaries(records, summaries):
+    """Merge lane inventories into the serial artifact layout.
+
+    Returns {"main": summary, "test": summary}. Any drift from the committed
+    partition, a package set that differs from its lane's plan, a test that
+    ran in two lanes, an incomplete package, or differing run context is a
+    merge error, and the merged command exit code is the worst lane's.
+    """
+    if set(records) != set(LANES) or set(summaries) != set(LANES):
+        raise ValueError("every lane must supply its plan record and summary")
+    enumerations = {
+        json.dumps(r["enumerated"], sort_keys=True) for r in records.values()
+    }
+    if len(enumerations) != 1:
+        raise ValueError("lanes enumerated different package sets")
+    planned = plan(next(iter(records.values()))["enumerated"])
+    split = {
+        package
+        for package in {p for _, pkgs, _, _ in planned.values() for p in pkgs}
+        if sum(package in pkgs for _, pkgs, _, _ in planned.values()) > 1
+    }
+    context = None
+    for lane, (module, packages, run, skip) in planned.items():
+        record = records[lane]
+        if [
+            record.get("module"),
+            record.get("packages"),
+            record.get("run"),
+            record.get("skip"),
+        ] != [
+            module,
+            packages,
+            run,
+            skip,
+        ]:
+            raise ValueError(f"lane plan drifted from the committed partition: {lane}")
+        summary = summaries[lane]
+        if summary.get("schema_version") != 1:
+            raise ValueError(f"incompatible lane inventory: {lane}")
+        if set(summary.get("packages", {})) != set(packages):
+            raise ValueError(f"lane executed a different package set: {lane}")
+        got = {key: summary.get(key) for key in CONTEXT_FIELDS}
+        if not all(got.values()):
+            raise ValueError(f"lane is missing run context: {lane}")
+        if context is not None and got != context:
+            raise ValueError(f"lane run context differs: {lane}")
+        context = got
+    merged = {}
+    for module, label in ((".", "main"), ("test", "test")):
+        lanes = [lane for lane in LANES if LANES[lane]["module"] == module]
+        rows, tests, errors, seen = {}, [], [], set()
+        exit_code, wall = 0, 0.0
+        for lane in lanes:
+            summary = summaries[lane]
+            code = summary.get("command_exit_code")
+            exit_code = max(exit_code, 1 if not isinstance(code, int) else code)
+            wall = max(wall, summary.get("wall_seconds") or 0)
+            errors.extend(f"{lane}: {error}" for error in summary.get("errors", []))
+            for package, row in summary["packages"].items():
+                if (
+                    row.get("start") != 1
+                    or sum(row.get(k, 0) for k in ("pass", "fail", "skip")) != 1
+                ):
+                    errors.append(f"{lane}: incomplete package {package}")
+                rows.setdefault(package, []).append(row)
+            for row in summary.get("tests", []):
+                key = (row.get("package"), row.get("name"))
+                if key in seen:
+                    errors.append(f"test ran in two lanes: {key[0]}/{key[1]}")
+                seen.add(key)
+                tests.append(row)
+        for package, lane_rows in rows.items():
+            if len(lane_rows) > 1 and package not in split:
+                errors.append(f"package ran in more than one lane: {package}")
+        if errors and not exit_code:
+            exit_code = 1
+        merged[label] = {
+            "schema_version": 1,
+            "packages": {p: merged_package_row(r) for p, r in sorted(rows.items())},
+            "tests": sorted(tests, key=lambda row: (row["package"], row["name"])),
+            "errors": errors,
+            "command_exit_code": exit_code,
+            "wall_seconds": wall,
+            "event_file": "lanes",
+            "lanes": {lane: summaries[lane].get("wall_seconds") for lane in lanes},
+            **context,
+        }
+    return merged
 
 
 def selftest():
@@ -262,7 +379,7 @@ def selftest():
     ), "empty test lane accepted"
 
     workflow = (
-        "jobs:\n  integration-shard:\n    strategy:\n      matrix:\n"
+        "jobs:\n  integration:\n    strategy:\n      matrix:\n"
         f"        lane: [{', '.join(LANES)}]\n"
     )
     assert workflow_lanes(workflow) == list(LANES)
@@ -282,6 +399,64 @@ def selftest():
     for path in (a, b, c, out):
         path.unlink(missing_ok=True)
     tmp.rmdir()
+    ctx = {key: "x" for key in CONTEXT_FIELDS}
+    records, summaries = {}, {}
+    for lane, (module, packages, run, skip) in got.items():
+        records[lane] = {
+            "module": module,
+            "packages": packages,
+            "run": run,
+            "skip": skip,
+            "enumerated": enumerated,
+        }
+        summaries[lane] = {
+            "schema_version": 1,
+            "command_exit_code": 0,
+            "errors": [],
+            "wall_seconds": 1.0,
+            "packages": {
+                p: {"start": 1, "pass": 1, "elapsed_seconds": 1.0} for p in packages
+            },
+            "tests": [
+                {"package": p, "name": f"Test{lane}", "run": 1, "pass": 1}
+                for p in packages
+            ],
+            **ctx,
+        }
+    merged = merge_summaries(records, summaries)
+    assert not merged["main"]["errors"] and merged["main"]["command_exit_code"] == 0
+    assert merged["main"]["packages"][CONTROL] == {
+        "start": 1,
+        "pass": 1,
+        "elapsed_seconds": 2.0,
+    }
+    assert set(merged["main"]["packages"]) == set(enumerated["."])
+    assert set(merged["test"]["packages"]) == set(enumerated["test"])
+
+    def merge_refuses(edit):
+        r, s = json.loads(json.dumps(records)), json.loads(json.dumps(summaries))
+        edit(r, s)
+        try:
+            out = merge_summaries(r, s)
+        except ValueError:
+            return True
+        return any(m["errors"] or m["command_exit_code"] for m in out.values())
+
+    flow = f"{MODULE}/internal/flow"
+    for name, edit in (
+        ("drifted plan", lambda r, s: r["rest"]["packages"].append(flow)),
+        ("skipped package", lambda r, s: s["flow"]["packages"].pop(flow)),
+        (
+            "test in two lanes",
+            lambda r, s: s["bgp"]["tests"].append(dict(s["flow"]["tests"][0])),
+        ),
+        ("missing context", lambda r, s: s["rest"].pop("github_run_id")),
+        ("failed lane", lambda r, s: s["canary-silo"].update(command_exit_code=1)),
+        ("incomplete package", lambda r, s: s["flow"]["packages"][flow].pop("pass")),
+        ("other enumeration", lambda r, s: r["bgp"]["enumerated"]["test"].append("x")),
+        ("missing lane", lambda r, s: (r.pop("bgp"), s.pop("bgp"))),
+    ):
+        assert merge_refuses(edit), f"merge accepted {name}"
     configured = f"{MODULE}/internal/store,{MODULE}/ee/silo,{MODULE}/internal/control"
     linked = {f"{MODULE}/internal/control", f"{MODULE}/internal/store", "fmt"}
     assert filter_coverpkg(configured, linked) == (
@@ -296,6 +471,41 @@ def selftest():
     print("integration shard selftest: total partition and planted refusals passed")
 
 
+def merge_lanes(lanes_root, out):
+    """Write main/test summaries and merged coverage; nonzero on any gap."""
+    records, summaries = {}, {}
+    for lane in LANES:
+        lane_dir = lanes_root / lane
+        records[lane] = json.loads((lane_dir / f"{lane}-plan.json").read_text())
+        summaries[lane] = json.loads((lane_dir / f"{lane}-summary.json").read_text())
+    merged = merge_summaries(records, summaries)
+    out.mkdir(parents=True, exist_ok=True)
+    for label, summary in merged.items():
+        (out / f"{label}-summary.json").write_text(
+            json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    for lane in LANES:
+        shutil.copy2(lanes_root / lane / f"{lane}.jsonl.gz", out / f"{lane}.jsonl.gz")
+    profiles = [
+        lanes_root / lane / f"{lane}-coverprofile.out"
+        for lane in LANES
+        if LANES[lane]["module"] == "."
+    ]
+    blocks = merge_coverage(profiles, out / "main-coverprofile.out")
+    for label, summary in merged.items():
+        print(
+            f"{label}: {len(summary['packages'])} packages, {len(summary['tests'])} "
+            f"test/subtest names, exit {summary['command_exit_code']}, "
+            f"{len(summary['errors'])} error(s)"
+        )
+    print(f"merged coverage blocks: {blocks}")
+    bad = [s for s in merged.values() if s["command_exit_code"] or s["errors"]]
+    for summary in bad:
+        for error in summary["errors"][:20]:
+            print(f"::error::integration lane merge: {error}")
+    return 1 if bad else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -308,6 +518,9 @@ def main():
     merge = sub.add_parser("merge-coverage")
     merge.add_argument("--out", required=True)
     merge.add_argument("profiles", nargs="+")
+    summaries = sub.add_parser("merge-summaries")
+    summaries.add_argument("--lanes-root", required=True, type=Path)
+    summaries.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
 
@@ -327,8 +540,27 @@ def main():
     if args.command == "merge-coverage":
         print(f"merged coverage blocks: {merge_coverage(args.profiles, args.out)}")
         return 0
+    if args.command == "merge-summaries":
+        return merge_lanes(args.lanes_root, args.out)
     args.event_dir.mkdir(parents=True, exist_ok=True)
     receipt_skip = os.environ.get("PROBECTL_INTEGRATION_SKIP", "")
+    if receipt_skip:
+        expected = subprocess.run(
+            [
+                sys.executable,
+                "scripts/ci_integration_proof_duplicates.py",
+                "skip-pattern",
+            ],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        if receipt_skip != expected:
+            raise SystemExit(
+                "integration skip pattern is not the exact receipt inventory"
+            )
+    enumerated = enumerate_packages(root)
     coverpkg = ""
     if LANES[args.lane]["module"] == ".":
         coverpkg = subprocess.run(
@@ -341,7 +573,19 @@ def main():
         if not coverpkg:
             raise SystemExit("empty integration coverage package list")
     module, command = lane_command(
-        root, args.lane, receipt_skip, args.event_dir, coverpkg
+        root, args.lane, receipt_skip, args.event_dir, coverpkg, enumerated
+    )
+    _, packages, run_pattern, skip_pattern = plan(enumerated)[args.lane]
+    record = {
+        "lane": args.lane,
+        "module": module,
+        "packages": packages,
+        "run": run_pattern,
+        "skip": skip_pattern,
+        "enumerated": enumerated,
+    }
+    (args.event_dir / f"{args.lane}-plan.json").write_text(
+        json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     env = os.environ.copy()
     for key, value in STACK_DEFAULTS.items():

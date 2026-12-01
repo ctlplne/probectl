@@ -87,8 +87,8 @@ notification job rather than a merge gate:
 
 If your organization's policy instead requires listing every job by name (some
 auditors prefer the explicit list), the **complete** set of top-level `ci.yml`
-jobs is below — 53 specialist jobs plus the `verify-all` umbrella, for
-54 top-level jobs in the workflow. Keep the list in sync with the workflow —
+jobs is below — 52 specialist jobs plus the `verify-all` umbrella, for
+53 top-level jobs in the workflow. Keep the list in sync with the workflow —
 **a job you forget to list is advisory again**, so prefer the `verify-all` plus
 `commitlint`/`dco` approach unless you have a reason not to.
 
@@ -126,8 +126,7 @@ jobs is below — 53 specialist jobs plus the `verify-all` umbrella, for
 | `integration`            | real Kafka/Postgres/ClickHouse stack                                                                                                               |
 | `integration-proofs`     | fourteen exact receipt steps on an independent TLS and required-service stack                                                                     |
 | `integration-reconcile`  | exact-SHA/run/attempt union of broad and receipt inventories; missing or failed inputs refuse green                                               |
-| `integration-shard`      | shadow lanes of the broad suite, each on its own full stack; -p=1, skip set and coverage unchanged                                                 |
-| `integration-shard-compare`| same-run execution equivalence with the serial suite and the eight floors on the merged lane coverage                                              |
+| `integration-merge`      | every lane ran the committed total partition; merged inventory and the eight floors on merged coverage                                              |
 | `netbox-live`            | live NetBox connector proof over TLS                                                                                                               |
 | `nms-vendor-live`        | live NMS vendor connector proof                                                                                                                    |
 | `report-pdf`             | rendered PDF report verification                                                                                                                   |

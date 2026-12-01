@@ -59,6 +59,9 @@ func TestRecordedIntegrationRunnerKeepsFullExecutionAndExit(t *testing.T) {
 	if evidence, ok := integrationRecordedRootCommand(recipe); !ok || evidence.mode != "module-loop" || !evidence.configuredGo {
 		t.Fatal("current integration recorder does not preserve the full module-loop Go command")
 	}
+	if evidence, _ := integrationRecordedRootCommand(recipe); !evidence.lanes {
+		t.Fatal("current integration recipe lost its exact lane branch")
+	}
 	for _, change := range []struct{ name, old, replacement string }{
 		{"narrow packages", "./...", "./internal/control"},
 		{"disable tests", "-tags=integration -count=1", "-tags=integration -count=0"},
@@ -71,6 +74,9 @@ func TestRecordedIntegrationRunnerKeepsFullExecutionAndExit(t *testing.T) {
 		{"remove exact receipt comparison", `[[ "$$PROBECTL_INTEGRATION_SKIP" == "$$expected_skip" ]]`, `[[ -n "$$PROBECTL_INTEGRATION_SKIP" ]]`},
 		{"widen receipt skip", `options+=(-skip "$$PROBECTL_INTEGRATION_SKIP")`, `options+=(-skip ".*")`},
 		{"add second skip", `options+=(-skip "$$PROBECTL_INTEGRATION_SKIP")`, `options+=(-skip "$$PROBECTL_INTEGRATION_SKIP"); options+=(-skip ".*")`},
+		{"mask lane exit", "exit $$?; fi;", "exit 0; fi;"},
+		{"lane without inventory", `--event-dir "$${PROBECTL_INTEGRATION_EVENT_DIR:?a lane records its inventory}"`, "--event-dir /tmp"},
+		{"echo lane runner", "then python3 scripts/ci_integration_shards.py run", "then echo scripts/ci_integration_shards.py run"},
 	} {
 		t.Run(change.name, func(t *testing.T) {
 			mutated := strings.Replace(recipe, change.old, change.replacement, 1)
@@ -111,6 +117,74 @@ func TestRecordedIntegrationRunnerKeepsFullExecutionAndExit(t *testing.T) {
 	}
 	if err := validator.validateIntegrationRecorder(); err == nil {
 		t.Fatal("recorder with masked Go exit was accepted")
+	}
+}
+
+// TestIntegrationLanesRequireRunnerAndRequiredMerge pins the lane topology:
+// the lane runner keeps the original Go arguments and a total, failing
+// partition, and an unconditional merge job that verify-all requires checks
+// the partition, merges the inventories and enforces the coverage floors.
+func TestIntegrationLanesRequireRunnerAndRequiredMerge(t *testing.T) {
+	const (
+		runner   = "scripts/ci_integration_shards.py"
+		workflow = ".github/workflows/ci.yml"
+	)
+	originals := map[string][]byte{}
+	for _, rel := range []string{runner, workflow} {
+		data, err := os.ReadFile(filepath.Join("../..", rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		originals[rel] = data
+	}
+	root := t.TempDir()
+	write := func(rel string, data []byte) {
+		t.Helper()
+		path := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for rel, data := range originals {
+		write(rel, data)
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validator := &Validator{root: resolvedRoot}
+	if err := validator.validateIntegrationLanes(); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []struct{ name, file, old, replacement string }{
+		{"disable tests", runner, `"-count=1"]`, `"-count=0"]`},
+		{"narrow rest lane", runner, "packages = sorted(main - set(named))", "packages = []"},
+		{"mask merge failure", runner, "return 1 if bad else 0", "return 0"},
+		{"mask lane exit", runner, "return subprocess.run(command, cwd=root / module, env=env).returncode", "subprocess.run(command, cwd=root / module, env=env)\n    return 0"},
+		{"widen receipt skip", runner, `"integration skip pattern is not the exact receipt inventory"`, `"skip accepted"`},
+		{"conditional merge", workflow, "  integration-merge:\n    needs: integration\n", "  integration-merge:\n    needs: integration\n    if: false\n"},
+		{"merge not required", workflow, "      - integration-reconcile\n      - integration-merge\n", "      - integration-reconcile\n"},
+		{"no lane matrix", workflow, "        lane: [", "        lanes: ["},
+		{"merge without partition check", workflow, "python3 scripts/ci_integration_shards.py check\n", "python3 scripts/ci_integration_shards.py SELFTEST\n"},
+		{"floors skipped", workflow, `bash scripts/check_integration_coverage.sh PROFILE "$RUNNER_TEMP/probectl-integration-events/main-coverprofile.out"`, "echo floors skipped"},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			for rel, data := range originals {
+				write(rel, data)
+			}
+			original := string(originals[change.file])
+			mutated := strings.Replace(original, change.old, change.replacement, 1)
+			if mutated == original {
+				t.Fatal("mutation did not apply")
+			}
+			write(change.file, []byte(mutated))
+			if err := validator.validateIntegrationLanes(); err == nil {
+				t.Fatal("weakened integration lane topology was accepted")
+			}
+		})
 	}
 }
 

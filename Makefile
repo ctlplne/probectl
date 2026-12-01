@@ -189,7 +189,9 @@ test-integration: ## Run integration tests across modules (needs a database / de
 		PROBECTL_EBPFSTORE_URL="$(or $(PROBECTL_EBPFSTORE_URL),http://probectl:probectl@localhost:8123)" \
 		PROBECTL_TEST_CLICKHOUSE_URL="$(or $(PROBECTL_TEST_CLICKHOUSE_URL),http://probectl:probectl@localhost:8123)" \
 		PROBECTL_TEST_NATS="$(or $(PROBECTL_TEST_NATS),nats://localhost:4222)" \
-		./scripts/with_integration_stack_lock.sh test-integration bash -c 'set -euo pipefail; inventory_script="$$PWD/scripts/ci_integration_events.py"; for d in $(GO_MODULE_DIRS); do \
+		./scripts/with_integration_stack_lock.sh test-integration bash -c 'set -euo pipefail; inventory_script="$$PWD/scripts/ci_integration_events.py"; \
+		if [[ -n "$${PROBECTL_INTEGRATION_LANE:-}" ]]; then python3 scripts/ci_integration_shards.py run --lane "$$PROBECTL_INTEGRATION_LANE" --event-dir "$${PROBECTL_INTEGRATION_EVENT_DIR:?a lane records its inventory}"; exit $$?; fi; \
+		for d in $(GO_MODULE_DIRS); do \
 		echo ">> integration tests ($$d)"; \
 		( cd "$$d" || exit 1; options=(); \
 		  if [[ "$$d" == "." && -n "$${PROBECTL_INTEGRATION_COVERPROFILE:-}" ]]; then \

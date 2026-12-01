@@ -214,21 +214,19 @@ Verification you ran, not verification you described.
   (`internal/testsupport.RenderUI`); the embedded placeholder or a missing
   browser fails the job rather than skipping a rendered leg. It also starts
   Dex, a real OIDC IdP, under a per-run test CA (`scripts/ci_dex.sh`), so the
-  SSO receipt signs people in through a real login. The broad suite keeps its
-  serial `-p=1`, `-count=1`, integration tags and cross-package coverage. CI
-  records Go JSON event metadata for every executed package, test root and
-  subtest, checks for missing or duplicate completion, prints the slowest
-  packages and roots, and uploads its SHA/attempt-bound broad metadata. After
-  the unchanged eight-package floor check passes, that metadata also contains
-  the checked broad-suite coverage profile for a same-SHA comparison. The
-  recorder prints failing-test diagnostics without publishing successful
-  verbose test logs, and fails the job when either Go tests or the inventory
-  check fails. This is timing evidence for
-  future same-SHA qualification; it does not split or cache execution. The
-  self-tested inventory comparator requires an exact source SHA, toolchain,
-  runner platform and matching package/root/subtest outcomes when candidate
-  shards are eventually qualified. It is not a substitute for coverage-profile
-  or planted-failure checks. The subsequent interface-prefix proof records
+  SSO receipt signs people in through a real login. The broad suite runs as eight
+  matrix lanes planned by `scripts/ci_integration_shards.py`, each on its
+  own complete stack: two complementary `internal/control` lanes (`-run`
+  and `-skip` of one root pattern), `internal/flow`, `internal/bgp`,
+  `internal/device` with `internal/store/flowstore`, `internal/canary`
+  with `ee/silo`, `internal/alert` and `internal/tenantlife`, every other
+  main-module package, and the `test` module. Inside a lane, packages keep
+  `-p=1`, `-count=1`, integration tags, the receipt skip set and the
+  cross-package coverage instrumentation, limited to the configured
+  coverage packages that lane's test builds link. Each lane records its Go JSON
+  event metadata and the package plan it computed; the recorder prints
+  failing-test diagnostics without publishing successful verbose logs and
+  fails the lane when Go tests or the inventory check fail. The subsequent interface-prefix proof records
   each Go process's exact requested roots, child selector, wall time and
   uploads a separate exact-SHA timing artifact, including the planted
   omission runs; its positive and expected-failure classifiers are unchanged.
@@ -268,27 +266,15 @@ Verification you ran, not verification you described.
   since Go's `-skip` flag cannot select a package. `verify-all` requires all
   three jobs. The services, profile instrumentation and eight floors are
   unchanged.
-- **integration-shard** (shadow) — the broad suite split into eight lanes by
-  `scripts/ci_integration_shards.py`: two complementary `internal/control`
-  lanes (`-run` and `-skip` of the same root pattern), `internal/flow`,
-  `internal/bgp`, `internal/device` with `internal/store/flowstore`,
-  `internal/canary` with `ee/silo`, `internal/alert` and
-  `internal/tenantlife`, every other main-module package, and the `test`
-  module. Each lane boots the same complete service stack as `integration`
-  and keeps `-p=1`, `-count=1`, the receipt skip set and the coverage
-  instrumentation, limited to the configured coverage packages that lane's
-  test builds link (Go warns outside the JSON stream about the rest, and they
-  add no counters there). The planner re-enumerates packages on every run, so a new
-  package lands in the rest lane and a renamed named package fails the job.
-- **integration-shard-compare** (shadow) — downloads this run's serial and
-  lane inventories and requires same-run execution equivalence: identical
-  package and top-level root sets, and identical subtest names and results
-  everywhere except beneath a root that failed on either side. Subtest names
-  are compared as a multiset with runtime-generated tenant UUIDs and
-  nanosecond stamps masked, so a missing, extra or re-resulted subtest is
-  still refused. It then merges
-  the lane coverage profiles and enforces the eight floors on the merge. The
-  serial `integration` job stays until this comparison has qualified.
+- **integration-merge** — required and unconditional. It downloads every
+  lane's inventory from the same run, re-plans the lanes' common package
+  enumeration and refuses a lane that drifted from the committed
+  partition, executed a different package set, ran a test another lane
+  ran, or carries a different SHA, run, attempt or toolchain. It merges
+  the lanes into the original `integration-broad-${sha}-${attempt}`
+  layout and enforces the eight floors on the merged coverage profile.
+  The completeness gate accepts the lane branch of `make test-integration`
+  only in its exact form, with this job required by `verify-all`.
 - **perf-smoke** — a cheap, repeatable latency/throughput baseline; the first
   place a pooled-cardinality or RLS-cost regression would surface.
 - **backup-drill** — backup → wipe → restore actually runs; nonce-marked rows
