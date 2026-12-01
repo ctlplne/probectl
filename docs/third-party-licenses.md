@@ -495,7 +495,7 @@ duty in `docs/opendata-aup.md`).
 | npm:web | `which` | 2.0.2 | dev/build-only | ISC | web/package-lock.json:node_modules/which |
 | npm:web | `why-is-node-running` | 2.3.0 | dev/build-only | MIT | web/package-lock.json:node_modules/why-is-node-running |
 | npm:web | `word-wrap` | 1.2.5 | dev/build-only | MIT | web/package-lock.json:node_modules/word-wrap |
-| npm:web | `ws` | 8.22.0 | dev/build-only | MIT | web/package-lock.json:node_modules/ws |
+| npm:web | `ws` | 8.23.1 | dev/build-only | MIT | web/package-lock.json:node_modules/ws |
 | npm:web | `xml-name-validator` | 5.0.0 | dev/build-only | Apache-2.0 | web/package-lock.json:node_modules/xml-name-validator |
 | npm:web | `xmlchars` | 2.2.0 | dev/build-only | MIT | web/package-lock.json:node_modules/xmlchars |
 | npm:web | `yallist` | 3.1.1 | dev/build-only | ISC | web/package-lock.json:node_modules/yallist |

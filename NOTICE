@@ -487,7 +487,7 @@ docs/third-party-licenses.md.
 - npm:web which 2.0.2 (dev/build-only) - ISC
 - npm:web why-is-node-running 2.3.0 (dev/build-only) - MIT
 - npm:web word-wrap 1.2.5 (dev/build-only) - MIT
-- npm:web ws 8.22.0 (dev/build-only) - MIT
+- npm:web ws 8.23.1 (dev/build-only) - MIT
 - npm:web xml-name-validator 5.0.0 (dev/build-only) - Apache-2.0
 - npm:web xmlchars 2.2.0 (dev/build-only) - MIT
 - npm:web yallist 3.1.1 (dev/build-only) - ISC
