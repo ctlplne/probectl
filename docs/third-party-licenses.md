@@ -36,7 +36,7 @@ duty in `docs/opendata-aup.md`).
 | go | `github.com/cilium/ebpf` | v0.22.0 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/coreos/go-oidc/v3` | v3.18.0 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/fatih/color` | v1.16.0 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
-| go | `github.com/go-jose/go-jose/v4` | v4.1.6 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `github.com/go-jose/go-jose/v4` | v4.1.9 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/go-text/typesetting` | v0.3.5 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/golang/protobuf` | v1.5.4 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/google/go-cmp` | v0.7.0 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
@@ -58,8 +58,8 @@ duty in `docs/opendata-aup.md`).
 | go | `github.com/hashicorp/yamux` | v0.1.2 | runtime | MPL-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/jackc/pgpassfile` | v1.0.0 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/jackc/pgservicefile` | v0.0.0-20240606120523-5a60cdf6a761 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
-| go | `github.com/jackc/pgx/v5` | v5.9.2 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
-| go | `github.com/jackc/puddle/v2` | v2.2.2 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `github.com/jackc/pgx/v5` | v5.12.0 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `github.com/jackc/puddle/v2` | v2.2.3 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/klauspost/compress` | v1.20.2 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/mattn/go-colorable` | v0.1.13 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/mattn/go-isatty` | v0.0.20 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
@@ -86,15 +86,15 @@ duty in `docs/opendata-aup.md`).
 | go | `golang.org/x/image` | v0.47.0 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `golang.org/x/mod` | v0.41.0 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `golang.org/x/net` | v0.62.0 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
-| go | `golang.org/x/oauth2` | v0.36.0 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `golang.org/x/oauth2` | v0.38.0 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `golang.org/x/sync` | v0.24.0 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `golang.org/x/sys` | v0.49.0 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `golang.org/x/text` | v0.43.0 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `golang.org/x/tools` | v0.51.0 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
-| go | `google.golang.org/genproto/googleapis/api` | v0.0.0-20260526163538-3dc84a4a5aaa | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
-| go | `google.golang.org/genproto/googleapis/rpc` | v0.0.0-20260526163538-3dc84a4a5aaa | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
-| go | `google.golang.org/grpc` | v1.83.2 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
-| go | `google.golang.org/protobuf` | v1.36.11 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `google.golang.org/genproto/googleapis/api` | v0.0.0-20260817212433-ac3dfec99bb1 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `google.golang.org/genproto/googleapis/rpc` | v0.0.0-20260817212433-ac3dfec99bb1 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `google.golang.org/grpc` | v1.85.0 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `google.golang.org/protobuf` | v1.36.12 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `gopkg.in/yaml.v3` | v3.0.1 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | npm:browser-worker | `fsevents` | 2.3.2 | runtime | MIT | browser-worker/package-lock.json:node_modules/fsevents |
 | npm:browser-worker | `playwright` | 1.55.1 | runtime | Apache-2.0 | browser-worker/package-lock.json:node_modules/playwright |
