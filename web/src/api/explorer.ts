@@ -32,14 +32,7 @@ export function useExplorerFlowPlan() {
 }
 
 export type ExplorerSource =
-  | 'flow'
-  | 'changes'
-  | 'path'
-  | 'topology'
-  | 'endpoints'
-  | 'tls'
-  | 'cost'
-  | 'slo'
+  'flow' | 'changes' | 'path' | 'topology' | 'endpoints' | 'tls' | 'cost' | 'slo'
 export type ExplorerVisualization = 'table' | 'bar' | 'line' | 'timeline' | 'matrix' | 'topology'
 
 export interface ExplorerQuery {
@@ -154,24 +147,13 @@ export interface ExplorerComparisonRequest {
 }
 
 export type ExplorerDeltaState =
-  | 'comparable'
-  | 'zero_baseline'
-  | 'missing_current'
-  | 'missing_previous'
+  'comparable' | 'zero_baseline' | 'missing_current' | 'missing_previous'
 
 export interface ExplorerComparisonRow {
   group: Record<string, string>
   measure: string
   aggregation:
-    | 'sum'
-    | 'mean'
-    | 'exact_distinct'
-    | 'avg'
-    | 'p95'
-    | 'p99'
-    | 'max'
-    | 'total'
-    | 'bucket_total'
+    'sum' | 'mean' | 'exact_distinct' | 'avg' | 'p95' | 'p99' | 'max' | 'total' | 'bucket_total'
   other?: boolean
   current_value_str?: string
   previous_value_str?: string

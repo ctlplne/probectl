@@ -15,8 +15,7 @@ export interface ActiveTimeProxy {
 }
 
 export type JourneyOutcome =
-  | { status: 'complete'; evidence: string[] }
-  | { status: 'incomplete'; reason: string }
+  { status: 'complete'; evidence: string[] } | { status: 'incomplete'; reason: string }
 
 export interface JourneyMeasurement {
   journey: JourneyID

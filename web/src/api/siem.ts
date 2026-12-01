@@ -17,11 +17,7 @@ import { apiFetch } from './client'
  */
 
 export type SIEMReason =
-  | 'disabled'
-  | 'missing_endpoint'
-  | 'insecure_endpoint'
-  | 'invalid_format'
-  | 'configured'
+  'disabled' | 'missing_endpoint' | 'insecure_endpoint' | 'invalid_format' | 'configured'
 
 export type SIEMPreset = 'generic' | 'splunk' | 'sentinel' | 'elastic' | 'chronicle'
 

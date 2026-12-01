@@ -24,8 +24,7 @@ const columns: Column<TagResolutionItem>[] = [
 ]
 
 type State =
-  | { kind: 'idle' | 'loading' | 'error' }
-  | { kind: 'ready'; value: TestTagContextResolution }
+  { kind: 'idle' | 'loading' | 'error' } | { kind: 'ready'; value: TestTagContextResolution }
 
 export function TestResultTagContext({ results }: { results: LatestResult[] }) {
   const ids = results

@@ -244,11 +244,7 @@ export interface DeviceNeighborResponse {
 }
 
 export type DeviceCollectionOutcomeState =
-  | 'ok_with_rows'
-  | 'healthy_empty'
-  | 'unsupported'
-  | 'failed'
-  | 'never_observed'
+  'ok_with_rows' | 'healthy_empty' | 'unsupported' | 'failed' | 'never_observed'
 
 export interface DeviceCollectionOutcome {
   agent_id: string
@@ -341,10 +337,7 @@ export function useBgpEvents(limit = 50) {
 }
 
 export type DeviceSyslogPatternKind =
-  | 'other'
-  | 'link_down'
-  | 'bgp_neighbor_down'
-  | 'power_supply_fault'
+  'other' | 'link_down' | 'bgp_neighbor_down' | 'power_supply_fault'
 
 export interface DeviceSyslogPattern {
   id: string

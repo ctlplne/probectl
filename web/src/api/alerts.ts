@@ -374,13 +374,7 @@ export interface ActiveAlert {
 }
 
 export type AlertEvaluationState =
-  | 'no_data'
-  | 'warming'
-  | 'normal'
-  | 'pending'
-  | 'firing'
-  | 'steady'
-  | 'resolved'
+  'no_data' | 'warming' | 'normal' | 'pending' | 'firing' | 'steady' | 'resolved'
 
 export interface AlertEvaluationExpectation {
   kind: 'threshold' | 'baseline'

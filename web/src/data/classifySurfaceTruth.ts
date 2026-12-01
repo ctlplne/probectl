@@ -7,12 +7,7 @@
 import { ApiError } from '../api/client'
 
 export type HonestDataStateKind =
-  | 'ready-no-data'
-  | 'blocked'
-  | 'permission-denied'
-  | 'degraded'
-  | 'quiet'
-  | 'demo'
+  'ready-no-data' | 'blocked' | 'permission-denied' | 'degraded' | 'quiet' | 'demo'
 
 export interface SurfaceTruth {
   /** True only when the whole product is in the isolated demo workspace. */

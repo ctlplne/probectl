@@ -4266,8 +4266,7 @@ const ar: Record<MessageKey, string> = {
   'device.metrics.unavailable.description':
     'لا تملك مستوى التحكم هذا قاعدة سلاسل زمنية لقراءة عينات الأجهزة منها. لا يُستنتج أي شيء.',
   'device.metrics.empty.title': 'لا توجد قياسات أجهزة بعد',
-  'device.metrics.empty.description':
-    'تظهر العينات بعد أن يستطلع وكيل أجهزة مسجل أول هدف مكوَّن له.',
+  'device.metrics.empty.description': 'تظهر العينات بعد أن يستطلع وكيل أجهزة مسجل أول هدف مكوَّن له.',
   'device.traps.title': 'تنبيهات SNMP (Traps)',
   'device.traps.description':
     'التنبيهات التي وثّقها وكلاء الأجهزة (مجتمع SNMPv2c أو USM في SNMPv3)، الأحدث أولاً. يحصي الوكيل كل تنبيه مرفوض ولا يخزّنه أبداً.',

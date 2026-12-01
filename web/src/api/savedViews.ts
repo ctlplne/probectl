@@ -8,13 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from './client'
 
 export type SavedViewSurface =
-  | 'endpoints'
-  | 'targets'
-  | 'agents'
-  | 'incidents'
-  | 'alerts'
-  | 'topology'
-  | 'explorer'
+  'endpoints' | 'targets' | 'agents' | 'incidents' | 'alerts' | 'topology' | 'explorer'
 
 export interface SavedInventoryView {
   id: string

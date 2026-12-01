@@ -33,8 +33,7 @@ export interface ParsedPivotContext {
 }
 
 export type PivotReference =
-  | { kind: 'incident'; id: string }
-  | { kind: PivotSelection['kind']; id: string }
+  { kind: 'incident'; id: string } | { kind: PivotSelection['kind']; id: string }
 
 export interface ParsePivotContextOptions {
   now?: Date

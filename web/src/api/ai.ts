@@ -94,10 +94,7 @@ export function normalizeAnswer(answer: Answer | AnswerPayload): Answer {
 }
 
 export type ReasoningExecution =
-  | 'builtin_local'
-  | 'local_adapter'
-  | 'external_adapter'
-  | 'builtin_fallback'
+  'builtin_local' | 'local_adapter' | 'external_adapter' | 'builtin_fallback'
 
 export interface ReasoningProvenance {
   adapter: string

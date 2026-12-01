@@ -12,8 +12,7 @@ import { DateTime } from '../time/DateTime'
 import styles from './alerts.module.css'
 
 type State =
-  | { kind: 'idle' | 'loading' | 'error' }
-  | { kind: 'ready'; value: AlertQueryGroupInspection }
+  { kind: 'idle' | 'loading' | 'error' } | { kind: 'ready'; value: AlertQueryGroupInspection }
 export function AlertQueryGroupPanel({ alert }: { alert: ActiveAlert }) {
   const { tenant, user, permissions } = useAuth()
   const key = JSON.stringify([

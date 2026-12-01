@@ -598,14 +598,7 @@ function DetectionsCard() {
 }
 
 type FlagFilter =
-  | 'all'
-  | 'flagged'
-  | 'expiring'
-  | 'expired'
-  | 'weak'
-  | 'self_signed'
-  | 'ct'
-  | 'intel'
+  'all' | 'flagged' | 'expiring' | 'expired' | 'weak' | 'self_signed' | 'ct' | 'intel'
 
 function matchesFlag(p: TLSPosture, f: FlagFilter): boolean {
   const kinds = (p.findings ?? []).map((x) => x.kind)

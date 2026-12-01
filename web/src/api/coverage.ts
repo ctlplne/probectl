@@ -74,14 +74,7 @@ export interface CoverageMatrixResponse {
 export type CoverageDebtPlane = 'synthetic' | 'path' | 'flow' | 'routing' | 'device'
 export type CoverageDebtState = 'covered' | 'stale' | 'uncovered' | 'unknown'
 export type CoverageDebtEntityKind =
-  | 'site'
-  | 'agent'
-  | 'hop'
-  | 'host'
-  | 'service'
-  | 'prefix'
-  | 'as'
-  | 'device'
+  'site' | 'agent' | 'hop' | 'host' | 'service' | 'prefix' | 'as' | 'device'
 
 export interface CoverageDebtAction {
   kind: 'navigate'

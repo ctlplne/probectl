@@ -451,11 +451,10 @@ describe('frontend-coverage gate (S-FE6)', () => {
       'outside the GA completeness denominator',
     )
 
-    const bad: SurfaceDecl[] = SURFACES.map(
-      (s): SurfaceDecl =>
-        s.featureIds?.includes('F49')
-          ? { ...s, kind: 'native', route: '/marketplace', noneReason: undefined }
-          : s,
+    const bad: SurfaceDecl[] = SURFACES.map((s): SurfaceDecl =>
+      s.featureIds?.includes('F49')
+        ? { ...s, kind: 'native', route: '/marketplace', noneReason: undefined }
+        : s,
     )
     expect(futureFeatureViolations(REQUIRED_FEATURES, bad)).toContain(
       'F49 Plugin/detection marketplace: future feature must be none-by-design, got native',

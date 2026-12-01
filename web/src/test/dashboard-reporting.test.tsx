@@ -203,8 +203,7 @@ describe('tenant-safe dashboard reporting', () => {
       metrics: expect.objectContaining({ 'Relative scope': '6h', 'Active tests': '1' }),
     })
     const savedDefinition = saved?.body?.definition as
-      | { absolute_from?: string; absolute_to?: string }
-      | undefined
+      { absolute_from?: string; absolute_to?: string } | undefined
     expect(
       Date.parse(savedDefinition?.absolute_to ?? '') -
         Date.parse(savedDefinition?.absolute_from ?? ''),

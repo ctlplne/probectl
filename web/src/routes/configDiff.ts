@@ -250,7 +250,7 @@ function foldUnchangedContext(rows: readonly ConfigDiffRow[]): {
 
   const result: ConfigDiffRow[] = []
   let folded = false
-  for (let index = 0; index < rows.length; ) {
+  for (let index = 0; index < rows.length;) {
     if (keep[index]) {
       result.push(rows[index])
       index += 1
