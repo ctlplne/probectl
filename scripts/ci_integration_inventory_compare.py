@@ -14,9 +14,12 @@ split needs a qualified profile merger and the existing prefix controls too.
 is the shadow check for a serial/shard split on one run: both inventories must
 be structurally complete (every package and test started and finished once,
 no recorder error), the package and top-level root sets must be identical,
-and every subtest name and result must match except beneath a root that
+and every subtest must match by name and result except beneath a root that
 failed on either side, whose subtree may legitimately stop early. Result
-differences on failed roots are reported, never hidden.
+differences on failed roots are reported, never hidden. Some tests name
+subtests after the tenant UUIDs or nanosecond stamps they create, so subtest
+names are compared with those runtime IDs masked, as a multiset: a missing,
+extra or re-resulted subtest is still refused.
 """
 
 import argparse
@@ -29,6 +32,10 @@ import re
 
 CONTEXT = ("github_sha", "go_version", "runner_os", "runner_arch")
 TERMINAL = ("pass", "fail", "skip")
+RUNTIME_ID = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+    r"|(?<![0-9])[0-9]{16,}(?![0-9])"
+)
 
 
 def outcome(row):
@@ -220,13 +227,19 @@ def compare_execution(baselines, candidates, expected_sha):
             if (key[0], root_of(key[1])) not in failed
         }
 
-    if settled(base_tests) != settled(cand_tests):
-        b, c = settled(base_tests), settled(cand_tests)
+    def shapes(tests):
+        return Counter(
+            (package, RUNTIME_ID.sub("<id>", name), result)
+            for (package, name), result in settled(tests).items()
+        )
+
+    base_shapes, cand_shapes = shapes(base_tests), shapes(cand_tests)
+    if base_shapes != cand_shapes:
         raise ValueError(
-            f"test/subtest inventory differs outside failed roots: "
-            f"missing={sorted(b.keys() - c.keys())[:8]}, "
-            f"extra={sorted(c.keys() - b.keys())[:8]}, "
-            f"changed_result={sorted(k for k in b.keys() & c.keys() if b[k] != c[k])[:8]}"
+            "test/subtest inventory differs outside failed roots "
+            "(runtime IDs masked; entries are package, name, result): "
+            f"missing={sorted(base_shapes - cand_shapes)[:8]}, "
+            f"extra={sorted(cand_shapes - base_shapes)[:8]}"
         )
     drift = sorted(
         f"{package} {root}: serial={base_tests.get((package, root))} "
@@ -329,6 +342,38 @@ def selftest():
             pass
         else:
             raise AssertionError("execution comparison accepted a planted drift")
+    ided = sample(
+        {"example/a": True},
+        [
+            ("example/a", "TestC"),
+            ("example/a", "TestC/00000000-0000-4000-8000-000000000001/light"),
+            ("example/a", "TestC/00000000-0000-4000-8000-000000000002/light"),
+            ("example/a", "TestC/plan-1000000000000000001/dark"),
+        ],
+    )
+    reid = sample(
+        {"example/a": True},
+        [
+            ("example/a", "TestC"),
+            ("example/a", "TestC/00000000-0000-4000-8000-000000000003/light"),
+            ("example/a", "TestC/00000000-0000-4000-8000-000000000004/light"),
+            ("example/a", "TestC/plan-1000000000000000002/dark"),
+        ],
+    )
+    assert compare_execution([ided], [reid], context["github_sha"])[2] == []
+    one_gone = deepcopy(reid)
+    del one_gone["tests"][2]
+    flipped = deepcopy(reid)
+    flipped["tests"][3].update({"pass": 0, "skip": 1})
+    renamed = deepcopy(reid)
+    renamed["tests"][1]["name"] = "TestC/00000000-0000-4000-8000-000000000003/dark"
+    for candidate in (one_gone, flipped, renamed):
+        try:
+            compare_execution([ided], [candidate], context["github_sha"])
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("runtime-ID masking accepted a subtest drift")
     print(
         "integration inventory comparison selftest: exact and planted refusals passed"
     )

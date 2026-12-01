@@ -283,7 +283,10 @@ Verification you ran, not verification you described.
 - **integration-shard-compare** (shadow) — downloads this run's serial and
   lane inventories and requires same-run execution equivalence: identical
   package and top-level root sets, and identical subtest names and results
-  everywhere except beneath a root that failed on either side. It then merges
+  everywhere except beneath a root that failed on either side. Subtest names
+  are compared as a multiset with runtime-generated tenant UUIDs and
+  nanosecond stamps masked, so a missing, extra or re-resulted subtest is
+  still refused. It then merges
   the lane coverage profiles and enforces the eight floors on the merge. The
   serial `integration` job stays until this comparison has qualified.
 - **perf-smoke** — a cheap, repeatable latency/throughput baseline; the first
