@@ -18,6 +18,15 @@ run. A newer push replaces the pending run while the executing run reaches its
 verdict. The workflow starts with only `contents: read` permission — it can
 read the repo but not write to it, so CI cannot push to `main`.
 
+Dependabot pull requests are advisory: dependency updates land on `main`,
+where every job runs. `action-pins` classifies each run with
+`scripts/ci_change_scope.py`. A Dependabot pull request whose changed files
+all sit under `web/`, `browser-worker/` or `analyzer/` runs only that area's
+jobs plus `secret-scan`, `dependency-scan`, `packaging-smoke` and `sbom`.
+Every push, manual run, other author, mixed or unreadable change runs the
+full workflow. The same script checks that each job's `if:` matches its area
+map, so a job cannot silently drop out of the full run.
+
 The repository has eight workflows. `ci.yml` rolls its own jobs into
 `verify-all`; CodeQL and the independent security workflow also run on main
 pushes and must be checked separately for build acceptance.
@@ -312,7 +321,9 @@ validate`s via an example root that consumes it.
 
 - **verify-all** — depends on the gates above, writes `verify-all-summary.json`
   as a receipt, and goes red listing any gate that wasn't green. This is the
-  single signal of overall pipeline health.
+  single signal of overall pipeline health. Only for a scoped advisory
+  Dependabot pull request does it accept skipped jobs outside that area; the
+  always-on and area jobs must still succeed and no job may fail.
 
 ## What a green pipeline proves
 

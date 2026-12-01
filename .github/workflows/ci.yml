@@ -37,11 +37,27 @@ jobs:
     name: action-pins
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      # `full` on every push, manual qualification and non-Dependabot pull
+      # request; a Dependabot pull request confined to one dependency area
+      # runs only that area's jobs (scripts/ci_change_scope.py).
+      scope: ${{ steps.scope.outputs.scope }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+          # The pull-request merge commit's first parent is the base tip.
+          fetch-depth: 2
+      - name: Scope advisory Dependabot pull-request runs (full everywhere else)
+        id: scope
+        env:
+          CI_EVENT_NAME: ${{ github.event_name }}
+          CI_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          python3 scripts/ci_change_scope.py SELFTEST
+          python3 scripts/ci_change_scope.py check-workflow
+          python3 scripts/ci_change_scope.py classify
       - name: Bind full qualification to the exact dispatched main checkout
         env:
           QUALIFICATION_SHA: ${{ inputs.qualification_sha }}
@@ -94,6 +110,7 @@ jobs:
 
   no-devauth-in-release:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     # Sprint 3 (RED-001/SEC-001): the dev-auth bypass must be PHYSICALLY
     # absent from release binaries. Three checks: the tagged-only
     # implementation symbol is absent, the synthesized dev-principal literal
@@ -140,6 +157,7 @@ jobs:
 
   lint-go:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: lint-go
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -170,6 +188,7 @@ jobs:
 
   lint-python:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' || contains(fromJSON('["python"]'), needs.action-pins.outputs.scope) }}
     name: lint-python
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -189,6 +208,7 @@ jobs:
 
   editions-gate:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: editions-gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -244,6 +264,7 @@ jobs:
 
   fips-gate:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: fips-gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -260,6 +281,7 @@ jobs:
 
   test-go:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: test-go
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -406,6 +428,7 @@ jobs:
 
   path-raw-live:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: path-raw-live (CAP_NET_RAW)
     # COVER-016: the full traceroute path needs raw ICMP plus a multi-hop
     # fixture. The job creates Linux namespaces and fails if TestRunRawMultiHop
@@ -435,6 +458,7 @@ jobs:
   # the deterministic builtin model.
   rca-eval:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: rca-eval (BLOCKING — floors 0.85/0.85)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -474,6 +498,7 @@ jobs:
 
   report-pdf:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: report-pdf (offline Unicode and complete output)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -538,6 +563,7 @@ jobs:
 
   coverage:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: coverage
     # Per-package statement-coverage floor on the service-free logic / parser /
     # probe packages (scripts/check_coverage.sh). Stateful DB/transport packages
@@ -607,6 +633,7 @@ jobs:
 
   test-python:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' || contains(fromJSON('["python"]'), needs.action-pins.outputs.scope) }}
     name: test-python
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -639,6 +666,7 @@ jobs:
 
   browser-worker:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' || contains(fromJSON('["browser-worker"]'), needs.action-pins.outputs.scope) }}
     name: browser-worker
     # S36, F15: the Playwright browser-synthetic worker. Runs INSIDE the official
     # Playwright image (Chromium + deps preinstalled), so the smoke test exercises a
@@ -691,6 +719,7 @@ jobs:
 
   openapi-gate:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: openapi-gate
     # S19, F23: no undocumented routes ship at a GA milestone. Validates the spec
     # is OpenAPI 3.1 and that the registered /v1 routes exactly match the spec.
@@ -709,6 +738,7 @@ jobs:
 
   completeness-gate:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: completeness-gate
     # CL-001: every cataloged capability must carry validated evidence for
     # each wiring-spine cell, an explicit none-by-design reason, or an honest
@@ -738,6 +768,7 @@ jobs:
 
   delivery-audit-gate:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: delivery-audit-gate
     # CL-002: a signed receipt is promotable only with independent out-of-band
     # signer trust, exact clean source identity, real delivery evidence, and no
@@ -769,6 +800,7 @@ jobs:
 
   sdk-gate:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: sdk-gate
     # PRODUCT-007 / SCHEMA: generated public SDKs must stay byte-for-byte in
     # sync with the tenant-facing OpenAPI contract.
@@ -787,6 +819,7 @@ jobs:
 
   migration-gate:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: migration-gate
     # S34, F28: zero-downtime upgrades require additive (expand/contract) migrations
     # — release N's schema must work with N-1's code (rollback) and N's code. Rejects
@@ -806,6 +839,7 @@ jobs:
 
   helm-gate:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: helm-gate
     # S19 + S35, F29: the shipped Helm chart lints for every reference profile and
     # upholds the secure-by-default hardening invariants (non-root/read-only pod,
@@ -979,6 +1013,7 @@ jobs:
 
   kyverno-admission:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: kyverno-admission (RTO-12)
     # RTO-12: the agent chart's image-integrity ImageValidatingPolicy, proven on a REAL
     # cluster instead of by grep. kind (node image pinned by digest) + Kyverno
@@ -1017,6 +1052,7 @@ jobs:
 
   terraform-gate:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: terraform-gate
     # S35, F29: the probectl Terraform module is fmt-clean and validates (fmt +
     # `terraform validate` of the example root that consumes it).
@@ -1179,6 +1215,7 @@ jobs:
 
   ebpf-image-live:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     # EBPF-004: the SHIPPED probectl-ebpf-agent image must carry the LIVE
     # CO-RE loader, not the fixture replayer. Build the release Dockerfile
     # (deploy/docker/Dockerfile.ebpf — the same file release.yml publishes),
@@ -1289,6 +1326,7 @@ jobs:
 
   first-data:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: first-data (evaluation stack from a clean checkout)
     # G4(a): `make first-data` is the first command docs/getting-started.md
     # gives a new user, and no job ran it, so the evaluation stack sat broken
@@ -1324,6 +1362,7 @@ jobs:
 
   cross-tenant-isolation:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: cross-tenant-isolation
     # Permanent CI gate — docs/guardrails.md G7-1. From S2 this proves real
     # tenant isolation (RLS + tenancy choke point) against a Postgres service;
@@ -1479,6 +1518,7 @@ jobs:
 
   netbox-live:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: netbox-live (NetBox tenant mapping)
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -1777,6 +1817,7 @@ jobs:
 
   integration-proofs:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: integration-proofs
     # The fourteen unchanged receipt steps run on a separate full TLS stack.
     runs-on: ubuntu-latest
@@ -2138,9 +2179,10 @@ jobs:
   integration-reconcile:
     name: integration-reconcile
     needs:
+      - action-pins
       - integration
       - integration-proofs
-    if: ${{ always() && !cancelled() }}
+    if: ${{ always() && !cancelled() && (needs.action-pins.outputs.scope == 'full') }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     permissions:
@@ -2203,6 +2245,7 @@ jobs:
 
   perf-smoke:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: perf-smoke
     # S18a perf-foundation: a cheap, repeatable load baseline (a smoke, not a
     # soak). The ingest baseline needs no services; the pooled multi-tenant smoke
@@ -2225,6 +2268,7 @@ jobs:
 
   backup-drill:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: backup-drill
     # U-030: the backup → wipe → restore drill EXECUTES on every pass against
     # the dev compose Postgres + ClickHouse + filesystem object store:
@@ -2272,6 +2316,7 @@ jobs:
 
   failover-drill:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: failover-drill
     # U-053: the promote-the-standby failover (the documented multi-region
     # model) is TIMED on every pass: streaming replica, kill -9 the primary,
@@ -2320,6 +2365,7 @@ jobs:
 
   chaos-dependency-drill:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: chaos-dependency-drill
     # RESIL-004: dependency chaos must execute, not stay a release-matrix note.
     # This non-production drill fills the real agent buffer cap, kills a
@@ -2340,6 +2386,7 @@ jobs:
 
   load-smoke:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: load-smoke
     # U-005: the FULL-STACK load gate's S-tier smoke — synthetic agents through
     # real Kafka, the production consumers (retry/DLQ + cardinality caps), real
@@ -2364,6 +2411,7 @@ jobs:
 
   proto:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: proto
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -2422,6 +2470,7 @@ jobs:
 
   web-build:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' || contains(fromJSON('["web"]'), needs.action-pins.outputs.scope) }}
     name: web-build (typecheck, production bundle and control compile)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -2493,6 +2542,7 @@ jobs:
 
   web:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' || contains(fromJSON('["web"]'), needs.action-pins.outputs.scope) }}
     name: web
     # Audits, lint, coverage, jsdom axe and token checks remain independent.
     # web-build runs the existing typecheck/build/embed checks before images.
@@ -2560,6 +2610,7 @@ jobs:
 
   web-rendered-a11y:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' || contains(fromJSON('["web"]'), needs.action-pins.outputs.scope) }}
     name: web-rendered-a11y
     # X16: real-browser WCAG + J1-J6 interaction-performance gate. Runs in the
     # same digest-pinned Playwright image used by the browser worker so
@@ -2892,6 +2943,7 @@ jobs:
 
   compose-render:
     needs: action-pins
+    if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: compose-render (OPS-006)
     # OPS-006: the shipped docker-compose files must actually RENDER — a typo'd
     # YAML/interpolation in a compose recipe is a getting-started footgun that
@@ -3032,6 +3084,10 @@ jobs:
       - sbom
       - compose-render
     steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
       - name: Assert every verification gate is green
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
@@ -3039,7 +3095,23 @@ jobs:
           printf '%s' "$NEEDS_JSON" > verify-all-summary.json
           python3 - <<'PY'
           import json
+          import subprocess
+          import sys
           d = json.load(open("verify-all-summary.json"))
+          # Only action-pins can narrow the run, and only for an advisory
+          # Dependabot pull request; every other run requires every gate.
+          pins = d.get("action-pins", {})
+          scope = pins.get("outputs", {}).get("scope") or "full"
+          if pins.get("result") == "success" and scope != "full":
+              rc = subprocess.run(
+                  [sys.executable, "scripts/ci_change_scope.py", "verify",
+                   "--summary", "verify-all-summary.json"]
+              ).returncode
+              if rc:
+                  print("::error::verify-all is RED — scoped Dependabot gates failed")
+                  raise SystemExit(1)
+              print(f"verification gates: {len(d)}; advisory Dependabot scope {scope}")
+              raise SystemExit(0)
           bad = sorted(k for k, v in d.items() if v.get("result") != "success")
           print(f"verification gates: {len(d)}; failed/skipped: {bad or 'none'}")
           if bad:
