@@ -122,6 +122,9 @@ type verdictFRRPath struct {
 
 func startVerdictFRRPath(t *testing.T, externalOrigin bool) verdictFRRPath {
 	t.Helper()
+	// The lab's routers are created with --pull=never; fetch the pinned digest
+	// here so the proof does not depend on the BGP package having run first.
+	testsupport.EnsureFRRoutingImage(t)
 	local := verdictFRRConfig{asn: verdictFRRLocalASN, address: verdictFRRLocalIP,
 		peers: []verdictFRRNeighbor{{verdictFRRCarrierASN, verdictFRRCarrierIP, verdictFRRLocalIP}}, monitor: true, selectedRIB: externalOrigin}
 	carrier := verdictFRRConfig{asn: verdictFRRCarrierASN, address: verdictFRRCarrierIP,
