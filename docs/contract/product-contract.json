@@ -456,8 +456,8 @@
         "F58"
       ],
       "name": "Tenant-defined tags",
-      "status": "partial",
-      "evidence": "Preview: tenant-scoped definitions, rules, assignments and reviewed NetBox imports cover owned exporter/interface/prefix/device/agent/test subjects through internal/tags, internal/store/tag_definitions.go, internal/control/tag_definitions.go and internal/control/tag_import_apply.go. Paired PostgreSQL tests cover definition and rule REST mutations and native MCP metadata writes with tenant authority and atomic audit. Current source/context grants protect Explorer, saved-source reports, test alert metadata and cited-test RCA across Admin, REST, CLI and native MCP. Prior pushed runs passed the two-tenant REST/MCP import models, stock TLS NetBox served Admin, production-auth release-image re-tagging, signed TCP alert selection, NetFlow saved reports and tenant lifecycle export/erasure. Full current-main integration, isolation and release-image acceptance remains owed before binding complete evidence. A local NetBox does not prove access to a customer's CMDB or physical prefix router."
+      "status": "delivered",
+      "evidence": "Tenant-owned tags are available through Admin, REST, CLI and native MCP with current tenant, source and context grants. Shipped tests exercise definition and rule mutations, native metadata writes, current signed-alert selection, owned flow reports, cited RCA, device metadata, export and erasure, stock TLS NetBox Admin review, and release-image two-tenant tag operations. A local NetBox does not establish access to a customer CMDB or physical prefix router."
     }
   ],
   "planes": [

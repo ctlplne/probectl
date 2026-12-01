@@ -1,13 +1,12 @@
-# Tenant-defined tags (preview)
+# Tenant-defined tags
 
 Use tags for tenant-owned customer, site, role, circuit and contract metadata.
-The store, API, CLI, Admin and native MCP paths are available in preview.
-Prior pushed checks covered production-auth traffic re-tagging, reviewed
-import from stock TLS NetBox, signed alert inputs, flow reports and tenant
-export/erasure with two tenants. Full current-main hosted integration,
-isolation and release-image acceptance remains owed. A local NetBox service
-does not establish access to a customer's external account, and an explicit
-prefix does not claim a physical route observation.
+Set tags in Admin, through the REST API, with the CLI, or with native MCP.
+Current source and context grants protect Explorer, signed alert selection,
+owned flow reports and cited-test RCA. Shipped two-tenant tests cover reviewed
+stock TLS NetBox imports, traffic re-tagging, export and erasure. A local
+NetBox service does not establish access to a customer's external account,
+and an explicit prefix does not claim a physical route observation.
 
 ## Ownership and permissions
 

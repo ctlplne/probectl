@@ -367,7 +367,7 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
   {
     id: 'F58',
     name: 'Tenant-defined tags',
-    status: 'partial',
+    status: 'delivered',
     source: 'contract:features',
   },
 ]

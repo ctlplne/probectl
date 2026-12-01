@@ -205,7 +205,7 @@ export const SURFACES: SurfaceDecl[] = [
         'ci:.github/workflows/ci.yml:e2e (release image, production auth, two tenants)',
         'test:test/e2e/tag_admin_test.go:func proveReleaseTagAdmin',
       ],
-      note: 'Prior pushed runs passed the stock TLS NetBox tenant-scoped Admin import review in Chromium and production-auth release-image tag Admin writes and reads with two tenant sessions. Full current-main F58 acceptance remains owed.',
+      note: 'The stock TLS NetBox Admin review, shipped alert and report consumers, lifecycle erasure, and production-auth release-image tag operations passed with tenant-scoped receipts.',
     },
   },
   // --- native screens (S8a shell) ---

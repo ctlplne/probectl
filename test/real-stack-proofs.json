@@ -471,7 +471,8 @@
       "ref": "test:internal/tenantlife/realstack_integration_test.go#TestTenantExportAndErasureRealStack",
       "profile": "integration",
       "capabilities": [
-        "F55"
+        "F55",
+        "F58"
       ]
     },
     {
@@ -600,14 +601,16 @@
       "ref": "test:internal/device/realstack_integration_test.go#TestDeviceTelemetryRealStack",
       "profile": "integration",
       "capabilities": [
-        "F18"
+        "F18",
+        "F58"
       ]
     },
     {
       "ref": "test:internal/ai/realstack_integration_test.go#TestAIRootCauseRealStack",
       "profile": "integration",
       "capabilities": [
-        "F13"
+        "F13",
+        "F58"
       ]
     },
     {
@@ -631,7 +634,8 @@
       "ref": "test:test/e2e/e2e_test.go#TestE2E",
       "profile": "e2e",
       "capabilities": [
-        "F9"
+        "F9",
+        "F58"
       ]
     },
     {
@@ -826,6 +830,41 @@
       "profile": "integration",
       "capabilities": [
         "F18"
+      ]
+    },
+    {
+      "ref": "test:internal/control/tag_definitions_integration_test.go#TestTagDefinitionAPIEnforcesTenantAndPermission",
+      "profile": "integration",
+      "capabilities": [
+        "F58"
+      ]
+    },
+    {
+      "ref": "test:internal/control/tag_rules_integration_test.go#TestTagRuleAPIEnforcesTenantContextAndPermissions",
+      "profile": "integration",
+      "capabilities": [
+        "F58"
+      ]
+    },
+    {
+      "ref": "test:internal/control/mcp_tag_mutations_integration_test.go#TestTagMCPMetadataMutationsUseRealTenantAuthorizationAndAtomicAudit",
+      "profile": "integration",
+      "capabilities": [
+        "F58"
+      ]
+    },
+    {
+      "ref": "test:internal/alert/shipped_tag_selection_integration_test.go#TestShippedAlertTagFilterFollowsCurrentOwnedTests",
+      "profile": "integration",
+      "capabilities": [
+        "F58"
+      ]
+    },
+    {
+      "ref": "test:internal/flow/shipped_tag_report_integration_test.go#TestShippedTaggedFlowReportKeepsCurrentOwnedScope",
+      "profile": "integration",
+      "capabilities": [
+        "F58"
       ]
     }
   ]
