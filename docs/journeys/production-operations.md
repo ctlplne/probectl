@@ -21,6 +21,9 @@ observes — you are keeping the observer healthy while it observes.
 - You can read the API over HTTPS and hold admin rights (the support bundle and
   deep diagnostics are admin-only). The examples pass `--cacert ca.crt` so `curl`
   trusts a self-signed certificate; drop it against a publicly trusted one.
+  Load a tenant-scoped admin bearer token into `PROBECTL_API_TOKEN` and its
+  tenant UUID into `PROBECTL_TENANT` from your secret store before the commands
+  below. The protected diagnostics routes require `diagnostics.read`.
 - For the FIPS step you run the hardened-crypto build. FIPS (the Federal
   Information Processing Standards mode) is a build, not a runtime toggle — the
   binary you run is the gate.
@@ -35,8 +38,8 @@ observes — you are keeping the observer healthy while it observes.
    control-plane replicas one at a time. Liveness and readiness are separate on
    purpose: a draining replica stays alive while it stops taking new traffic.
    ```sh
-   curl https://control.example/healthz   # liveness: is the process alive?
-   curl https://control.example/readyz    # readiness: send it traffic now?
+   curl --cacert ca.crt https://control.example/healthz   # liveness
+   curl --cacert ca.crt https://control.example/readyz    # readiness
    ```
    You observe `/healthz` stay `200` during a graceful shutdown while `/readyz`
    flips to `503` (draining); the replacement serves only once `/readyz` returns
@@ -72,7 +75,10 @@ observes — you are keeping the observer healthy while it observes.
    power-on self-test before serving traffic and fail closed if it errors. Read the
    live posture.
    ```sh
-   curl --cacert ca.crt "https://control.example/v1/editions"
+   curl --fail --cacert ca.crt \
+     -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
+     -H "X-Probectl-Tenant: $PROBECTL_TENANT" \
+     "https://control.example/v1/editions"
    ```
    You observe a `fips` block with `build_tag`, `module_active`, `enforced`, and
    `self_test_passed`. `self_test_passed: true` means the self-test ran and the
@@ -89,7 +95,10 @@ observes — you are keeping the observer healthy while it observes.
    config keys, counts-only topology, and a final scrub of this deployment's actual
    secret values.
    ```sh
-   curl --cacert ca.crt "https://control.example/v1/diagnostics/bundle" -o probectl-support.tar.gz
+   curl --fail --cacert ca.crt \
+     -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
+     -H "X-Probectl-Tenant: $PROBECTL_TENANT" \
+     "https://control.example/v1/diagnostics/bundle" -o probectl-support.tar.gz
    ```
    You observe a gzipped archive of JSON files: database URLs have their passwords
    stripped, and the encryption key appears only as a boolean
