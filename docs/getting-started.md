@@ -162,9 +162,16 @@ docker compose --env-file deploy/compose/.env.eval -f deploy/compose/eval.yml \
   -tenant 00000000-0000-0000-0000-000000000001 -name laptop
 
 # 2. hand the token to the canary — it enrolls itself on boot, then probes:
-PROBECTL_JOIN_TOKEN=pjt_xxx docker compose --env-file deploy/compose/.env.eval \
+# Paste the token from step 1 at the hidden prompt; the literal secret stays
+# out of shell history. This evaluation overlay passes it to one container.
+printf 'Paste one-time join token, then press Enter: ' >&2
+read -rs PROBECTL_JOIN_TOKEN
+printf '\n'
+export PROBECTL_JOIN_TOKEN
+docker compose --env-file deploy/compose/.env.eval \
   -f deploy/compose/eval.yml -f deploy/compose/eval-synthetic.yml \
   --profile synthetic up --build -d --no-deps canary
+unset PROBECTL_JOIN_TOKEN
 
 # 3. read its synthetic results:
 docker compose --env-file deploy/compose/.env.eval -f deploy/compose/eval.yml \
@@ -463,7 +470,8 @@ PROBECTL_TLS_CERT_FILE=./certs/tls.crt \
 
 It prints a `pjt_…` token **once** (single-use, expires in ~1h) and — because we
 pointed it at the server cert — the server certificate **pin** for first contact.
-Copy the token.
+Keep the token private; pass it to the agent through standard input rather
+than putting it in shell history or the process command line.
 
 ### 2. Enroll the agent
 
@@ -477,10 +485,15 @@ same public bundle `agent-ca export` wrote, delivered to the agent side), and
 ```sh
 ./bin/probectl-agent enroll \
   --server https://localhost:8443 \
-  --token pjt_REPLACE_WITH_THE_TOKEN_YOU_MINTED \
+  --token-stdin \
+  --expected-tenant 00000000-0000-0000-0000-000000000001 \
   --dir ./identity \
   --ca-file ./certs/ca.crt
 ```
+
+Run the command on the agent host, paste the token at standard input, press
+Enter, then Ctrl-D. For automation, pipe the secret store's token output to
+`--token-stdin`; never embed the token in the command or a deployment plan.
 
 The `--ca-file ./certs/ca.crt` tells the agent how to trust the control plane's
 self-signed certificate on first contact; alternatively pass `--ca-pin

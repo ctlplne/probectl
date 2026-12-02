@@ -120,11 +120,13 @@ curl --cacert ./ca.crt \
 }
 ```
 
-The same call through the CLI — point it at your control plane and hand it the
-same credential. `--json` gives the raw object for scripts and CI jobs:
+The same call through the CLI — point it at your control plane and load the
+tenant-scoped bearer token from your secret store into `PROBECTL_API_TOKEN`.
+`--json` gives the raw object for scripts and CI jobs. Keep the token out of
+process arguments:
 
 ```sh
-probectl --url https://probectl.example.com --token "$TOKEN" --tenant "$TENANT_ID" --json \
+probectl --url https://probectl.example.com --tenant "$TENANT_ID" --json \
   result latest
 ```
 

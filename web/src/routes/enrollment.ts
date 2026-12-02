@@ -14,8 +14,9 @@ export function defaultControlPlaneURL(): string {
 }
 
 export function agentEnrollCommand(token: AgentEnrollToken, server: string): string {
+  const shellQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`
   const trust = token.server_cert_pin
-    ? ` --ca-pin ${token.server_cert_pin}`
+    ? ` --ca-pin ${shellQuote(token.server_cert_pin)}`
     : ' --ca-file /etc/probectl/control-plane-ca.crt'
-  return `probectl-agent enroll --server ${server} --token ${token.token} --dir /var/lib/probectl-agent/identity${trust}`
+  return `probectl-agent enroll --server ${shellQuote(server)} --token-stdin --expected-tenant ${shellQuote(token.tenant_id)} --dir /var/lib/probectl-agent/identity${trust}`
 }

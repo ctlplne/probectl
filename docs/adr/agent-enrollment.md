@@ -138,7 +138,8 @@ naturally.
 > `revoke-agent`.
 
 **Agent CLI:** `probectl-agent enroll --server https://control:8443
---token <jt> --dir /var/lib/probectl-agent/identity [--ca-pin <sha256>]`
+--token-stdin --expected-tenant <tenant-uuid>
+--dir /var/lib/probectl-agent/identity [--ca-pin <sha256>]`
 writes key/cert/bundle (0600) and exits; the runtime config points at those
 paths and rotates them automatically. `--ca-pin` (printed at token mint when
 the CLI can read the serving certificate) authenticates the SERVER on first

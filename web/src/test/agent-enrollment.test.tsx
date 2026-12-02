@@ -9,6 +9,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderApp } from './renderApp'
 import { assertNoDoublePrefix, defaultFetch, jsonResponse, pathOf } from './fetchStub'
+import { agentEnrollCommand } from '../routes/enrollment'
 
 function enrollmentFetch(capture: { body?: Record<string, unknown> }) {
   const base = defaultFetch()
@@ -34,7 +35,7 @@ function enrollmentFetch(capture: { body?: Record<string, unknown> }) {
 }
 
 describe('Admin agent enrollment journey (JOURNEY-002)', () => {
-  test('mints a tenant-scoped token and prints the exact enroll command with trust pin', async () => {
+  test('mints a tenant-scoped token and prints a secret-free enroll command with trust pin', async () => {
     const capture: { body?: Record<string, unknown> } = {}
     vi.stubGlobal('fetch', enrollmentFetch(capture))
     renderApp('/admin', { me: { permissions: ['agent.read', 'agent.write'] } })
@@ -55,14 +56,31 @@ describe('Admin agent enrollment journey (JOURNEY-002)', () => {
     expect(await screen.findByDisplayValue('pjt_testtoken')).toBeInTheDocument()
     const command = await screen.findByLabelText<HTMLInputElement>(/enrollment command/i)
     expect(command.value).toBe(
-      'probectl-agent enroll --server https://control.example:8443 --token pjt_testtoken --dir /var/lib/probectl-agent/identity --ca-pin 012345abcdef',
+      "probectl-agent enroll --server 'https://control.example:8443' --token-stdin --expected-tenant '00000000-0000-0000-0000-000000000001' --dir /var/lib/probectl-agent/identity --ca-pin '012345abcdef'",
     )
+    expect(command.value).not.toContain('pjt_testtoken')
+    expect(screen.getByText(/paste the token above into standard input/i)).toBeInTheDocument()
     expect(capture.body).toEqual({
       agent_id: 'edge-a',
       name: 'edge canary',
       ttl_seconds: 1800,
     })
     expect(capture.body).not.toHaveProperty('tenant_id')
+  })
+
+  test('shell-quotes an operator-supplied control URL in the copied command', () => {
+    const command = agentEnrollCommand(
+      {
+        token: 'pjt_secret',
+        id: 'enrtok_1',
+        tenant_id: '00000000-0000-0000-0000-000000000001',
+        expires_at: '2026-06-20T20:00:00Z',
+        server_cert_pin: '012345abcdef',
+      },
+      "https://control.example'; echo unsafe",
+    )
+    expect(command).toContain("--server 'https://control.example'\\''; echo unsafe'")
+    expect(command).not.toContain('pjt_secret')
   })
 
   test('WEB-22: the one-time join token clears on dismiss and reopening shows a fresh mint form', async () => {

@@ -1209,6 +1209,8 @@ const en = {
   'onboarding.agent.mint': 'Mint enrollment token',
   'onboarding.agent.token': 'Enrollment token',
   'onboarding.agent.command': 'Enrollment command',
+  'enrollment.stdinHint':
+    'Run the command on the agent host. Paste the token above into standard input, press Enter, then Ctrl-D. The copied command contains no token.',
   'onboarding.agent.copyCommand': 'Copy command',
   'onboarding.test.title': 'Create the first test',
   'onboarding.test.description':
@@ -3003,6 +3005,8 @@ const es: Record<MessageKey, string> = {
   'onboarding.agent.mint': 'Emitir token de enrolamiento',
   'onboarding.agent.token': 'Token de enrolamiento',
   'onboarding.agent.command': 'Comando de enrolamiento',
+  'enrollment.stdinHint':
+    'Ejecuta el comando en el host del agente. Pega el token anterior en la entrada estándar, pulsa Intro y luego Ctrl-D. El comando copiado no contiene el token.',
   'onboarding.agent.copyCommand': 'Copiar comando',
   'onboarding.test.title': 'Crear la primera prueba',
   'onboarding.test.description':
@@ -4741,6 +4745,8 @@ const ar: Record<MessageKey, string> = {
   'onboarding.agent.mint': 'إصدار رمز تسجيل',
   'onboarding.agent.token': 'رمز التسجيل',
   'onboarding.agent.command': 'أمر التسجيل',
+  'enrollment.stdinHint':
+    'شغّل الأمر على مضيف الوكيل. ألصق الرمز أعلاه في الإدخال القياسي، ثم اضغط Enter وبعدها Ctrl-D. الأمر المنسوخ لا يحتوي على الرمز.',
   'onboarding.agent.copyCommand': 'نسخ الأمر',
   'onboarding.test.title': 'إنشاء الاختبار الأول',
   'onboarding.test.description': 'ابدأ بهدف اصطناعي واحد ليملك المستأجر إشارة حية للفحص.',

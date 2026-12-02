@@ -548,6 +548,7 @@ export function OnboardingPage() {
               <div className={styles.receipt}>
                 <Field label={t('onboarding.agent.token')} value={agentToken.token} readOnly />
                 <Field label={t('onboarding.agent.command')} value={command} readOnly />
+                <p className={styles.fieldHint}>{t('enrollment.stdinHint')}</p>
                 <Button
                   variant="secondary"
                   onClick={() => void navigator.clipboard?.writeText(command)}

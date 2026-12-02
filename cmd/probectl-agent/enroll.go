@@ -21,8 +21,9 @@ import (
 
 // runEnroll is the first-contact bootstrap (Sprint 11):
 //
-//	probectl-agent enroll --server https://control:8443 --token pjt_... \
-//	    --dir /var/lib/probectl-agent/identity [--ca-pin <hex sha256>|--ca-file ca.crt]
+//	probectl-agent enroll --server https://control:8443 --token-stdin \
+//	    --expected-tenant <tenant-uuid> --dir /var/lib/probectl-agent/identity \
+//	    [--ca-pin <hex sha256>|--ca-file ca.crt]
 //
 // It generates the key locally (never leaves the host), redeems the one-time
 // token for a tenant-bound SVID, writes key/cert/bundle (0600), and prints the

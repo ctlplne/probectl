@@ -94,14 +94,16 @@ prints and you use `--ca-file` in step 2 instead.
 ```sh
 probectl-agent enroll \
   --server https://control.example:8443 \
-  --token pjt_... \
+  --token-stdin \
+  --expected-tenant <tenant-uuid> \
   --dir /var/lib/probectl-agent/identity \
   --ca-pin <hex sha256>        # for self-signed quickstarts; or --ca-file ca.crt
 ```
 
-For automation, pass the one-time token from the job's secret store through
-standard input with `--token-stdin`. This keeps it out of the agent command
-line. Use `--expected-tenant <tenant-uuid>` with the site's mapped tenant ID.
+For an interactive enrollment, paste the one-time token on standard input,
+press Enter, then Ctrl-D. For automation, pipe it from the job's secret store.
+This keeps it out of the agent command line. Use `--expected-tenant
+<tenant-uuid>` with the site's mapped tenant ID.
 The control plane checks that ID against the tenant resolved from the token
 before consuming the token. The agent checks the returned certificate's
 tenant before writing it. Both the control plane and agent must support this

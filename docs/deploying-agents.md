@@ -113,11 +113,17 @@ configured.
 ```sh
 probectl-agent enroll \
   --server https://<control-host>:8443 \
-  --token pjt_... \
+  --token-stdin \
+  --expected-tenant <tenant-uuid> \
   --dir /var/lib/probectl-agent/identity \
   --ca-pin <hex-sha256>          # for self-signed quickstarts
   # ...or, with a CA-issued control-plane cert:  --ca-file ca.crt
 ```
+
+Run the command on the agent host, paste the token on standard input, press
+Enter, then Ctrl-D. For unattended deployment, pipe the one-time token from
+a secret store to `--token-stdin`; do not place it in a shell command or log.
+The expected tenant check refuses a token minted for another customer.
 
 In the shipped container images the agent runs as the distroless non-root user,
 and only `/var/lib/probectl` and `/var/lib/probectl-agent` are pre-created for

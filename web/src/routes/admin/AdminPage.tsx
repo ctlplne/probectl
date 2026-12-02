@@ -354,6 +354,7 @@ function AgentEnrollDialog({ open, onClose }: { open: boolean; onClose: () => vo
           </p>
           <Field label={t('admin.agentDialog.token')} value={created.token} readOnly />
           <Field label={t('admin.agentDialog.command')} value={command} readOnly />
+          <p className={styles.editionsLede}>{t('enrollment.stdinHint')}</p>
           <p className={styles.editionsLede}>
             {created.server_cert_pin
               ? t('admin.agentDialog.pinHint')

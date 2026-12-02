@@ -10,7 +10,7 @@
 // plane.
 //
 //	probectl-agent -config /etc/probectl/agent.yml
-//	probectl-agent enroll --server https://control:8443 --token pjt_... --dir /var/lib/probectl-agent/identity
+//	probectl-agent enroll --server https://control:8443 --token-stdin --expected-tenant <tenant-uuid> --dir /var/lib/probectl-agent/identity
 //	probectl-agent rotate --server https://control:8443 --dir /var/lib/probectl-agent/identity
 //	probectl-agent version
 package main

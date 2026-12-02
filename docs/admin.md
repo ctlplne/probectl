@@ -275,12 +275,18 @@ receives its SVID, the issuing intermediate, and the trust bundle — all writte
 ```sh
 probectl-agent enroll \
   --server https://<control-host>:8443 \
-  --token pjt_... \
+  --token-stdin \
+  --expected-tenant <tenant-uuid> \
   --dir /var/lib/probectl-agent/identity \
   --ca-pin <hex-sha256>          # the pin printed at mint, for self-signed deployments
   # …or, for a CA-issued control-plane cert:
   # --ca-file ca.crt
 ```
+
+Run this on the agent host and paste the token on standard input, followed by
+Enter and Ctrl-D. For automation, pipe it from a secret store. The token stays
+out of shell history and the agent's process command line; the expected tenant
+check rejects a token for a different customer.
 
 You must give the agent exactly one way to trust the server: `--ca-pin` (the pin
 from step 1 — there is **no** trust-on-first-use fallback, so a mismatched pin

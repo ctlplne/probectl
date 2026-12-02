@@ -187,7 +187,10 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
 
     expect(await screen.findByDisplayValue('pjt_onboarding_agent')).toBeInTheDocument()
     expect(screen.getByLabelText<HTMLInputElement>(/enrollment command/i).value).toContain(
-      'probectl-agent enroll --server https://control.example --token pjt_onboarding_agent',
+      "probectl-agent enroll --server 'https://control.example' --token-stdin --expected-tenant '00000000-0000-0000-0000-000000000001'",
+    )
+    expect(screen.getByLabelText<HTMLInputElement>(/enrollment command/i).value).not.toContain(
+      'pjt_onboarding_agent',
     )
 
     const firstTest = cardByHeading(/create the first test/i)

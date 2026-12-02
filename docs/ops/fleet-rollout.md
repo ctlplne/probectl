@@ -174,10 +174,12 @@ all three in the review panel and when confirming a decision.
 Browser fleet and rollout requests include the tenant the operator is viewing
 in `X-Probectl-Tenant`. The server compares it with the authenticated tenant
 and refuses a mismatch or multiple header values. Scripts and API clients can
-send one optional assertion.
+send one optional assertion. Load the operator token from your secret store into
+`PROBECTL_API_TOKEN` before the commands below; do not pass it with `--token`,
+which would expose it in process arguments.
 
 ```sh
-probectl --url "$PROBECTL_URL" --token "$TOKEN" --tenant "$TENANT_ID" \
+probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
   rollout create --body '{
     "version": "v0.2.1",
     "digest": "sha256:<exact artifact digest>",
@@ -198,7 +200,7 @@ confirming its arrival starts. Apply that wave with your orchestrator,
 **by digest**:
 
 ```sh
-probectl --url "$PROBECTL_URL" --token "$TOKEN" --tenant "$TENANT_ID" \
+probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
   rollout advance "$ROLLOUT_ID"
 ```
 
@@ -237,7 +239,7 @@ the start of the role run. Provide `probectl_control_api_url`,
 Missing API credentials or a stale registry row fail the play closed.
 
 ```sh
-probectl --url "$PROBECTL_URL" --token "$TOKEN" --tenant "$TENANT_ID" \
+probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
   rollout verify "$ROLLOUT_ID"
 ```
 
@@ -256,7 +258,7 @@ When Verify reports the timeout, the controller has recorded the halt and its
 audit event. `GET /v1/rollouts/{id}` returns that saved state.
 
 ```sh
-probectl --url "$PROBECTL_URL" --token "$TOKEN" --tenant "$TENANT_ID" \
+probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
   rollout halt "$ROLLOUT_ID" --body '{"reason":"canary error budget burned"}'
 ```
 
@@ -268,7 +270,7 @@ applying state with a fresh window. That note is the audit trail of what went
 wrong mid-rollout.
 
 ```sh
-probectl --url "$PROBECTL_URL" --token "$TOKEN" --tenant "$TENANT_ID" \
+probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
   rollout resume "$ROLLOUT_ID" --body '{"reason":"node replaced and heartbeat healthy"}'
 ```
 
