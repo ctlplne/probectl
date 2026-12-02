@@ -362,11 +362,25 @@ airgap_dist="$tmp/airgap-dist"
 mkdir -p "$airgap_dist"
 printf 'chart bytes\n' > "$airgap_dist/probectl-0.0.0.tgz"
 airgap_log="$tmp/airgap.log"
-if PATH="$stub:/usr/bin:/bin" VERSION=0.0.0 OUT="$tmp/probectl-airgap-0.0.0" DIST="$airgap_dist" \
+airgap_home="$tmp/airgap-home"
+mkdir -p "$airgap_home/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets"
+printf '{"fixture":"trusted-root"}\n' > "$airgap_home/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json"
+if PATH="$stub:/usr/bin:/bin" HOME="$airgap_home" VERSION=0.0.0 OUT="$tmp/probectl-airgap-0.0.0" DIST="$airgap_dist" \
      bash "$AIRGAP" >"$airgap_log" 2>&1; then
   echo "airgap bundle SUCCEEDED without chart signature material (must fail closed)"; fail=1
 elif ! grep -q 'missing signature .*probectl-0.0.0.tgz.sig' "$airgap_log"; then
   echo "airgap bundle failed for the wrong reason; expected missing chart signature"; fail=1
+fi
+
+# The trust root itself is mandatory. Use a second isolated HOME so a cached
+# developer root cannot make this negative test pass accidentally.
+airgap_no_root_home="$tmp/airgap-no-root-home"
+mkdir -p "$airgap_no_root_home"
+if PATH="$stub:/usr/bin:/bin" HOME="$airgap_no_root_home" VERSION=0.0.0 OUT="$tmp/probectl-airgap-no-root" DIST="$airgap_dist" \
+     bash "$AIRGAP" >"$airgap_log" 2>&1; then
+  echo "airgap bundle SUCCEEDED without a TUF-verified Sigstore trust root"; fail=1
+elif ! grep -q 'TUF-verified Sigstore trusted root unavailable' "$airgap_log"; then
+  echo "airgap bundle failed for the wrong reason; expected missing trust root"; fail=1
 fi
 
 # (f) The full success path runs without Docker, Sigstore, a registry, or any
