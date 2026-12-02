@@ -1,8 +1,9 @@
 # probectl UX design principles
 
 These are executable product rules, not mood-board adjectives. They turn the competitive
-baseline in [`teardown.md`](./teardown.md) into review and CI criteria while preserving the
-security contract in [`docs/guardrails.md`](../guardrails.md).
+journey baseline in [`journey-baseline.json`](./journey-baseline.json) into
+review and CI criteria while preserving the security contract in
+[`docs/guardrails.md`](../guardrails.md).
 
 ## 1. Evidence before eloquence
 

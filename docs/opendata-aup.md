@@ -41,8 +41,9 @@ Two reasons, and they pull in different directions:
    not legal advice. `restricted` or `unknown` means **do not enable the source
    in a commercial/provider deployment until the operator has source-specific
    rights in writing**. Even a source that is safe for internal use can forbid
-   sharing its data with an MSP's customers. See the dated counsel worksheet in
-   [`legal/open-data-source-review-2026-08-09.md`](legal/open-data-source-review-2026-08-09.md).
+   sharing its data with an MSP's customers. The dated counsel worksheet is
+   not distributed in this public repository; obtain current source-specific
+   rights in writing before enabling resale.
 
 ## How sources behave (the three guardrails)
 

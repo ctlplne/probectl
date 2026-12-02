@@ -180,8 +180,9 @@ as unavailable in provider mode until written rights cover the exact use (see
 > descriptor marks it `restricted` for resale (`CommercialRestricted`). Verify
 > upstream terms before commercial redistribution.
 
-The dated source-by-source evidence and counsel questions live in
-[`legal/open-data-source-review-2026-08-09.md`](legal/open-data-source-review-2026-08-09.md).
+The dated source-by-source evidence and counsel questions are not distributed
+in this public repository. Obtain current
+source-specific rights in writing before enabling commercial redistribution.
 Two distinctions matter: Feodo and SSLBL explicitly permit commercial use under
 their dataset-specific CC0 terms; URLhaus's current community API says
 commercial use may require a paid API, so one generic “abuse.ch CC0” label would

@@ -490,6 +490,7 @@ lint-go: ## gofmt + vet + golangci-lint + crypto-import/editions/no-stringbuilt-
 	./scripts/check_repo_hygiene.sh SELFTEST && ./scripts/check_repo_hygiene.sh
 	./scripts/check_docs_claims.sh SELFTEST && ./scripts/check_docs_claims.sh
 	./scripts/check_contract_links.sh SELFTEST && ./scripts/check_contract_links.sh
+	python3 scripts/check_docs_local_links.py --selftest && python3 scripts/check_docs_local_links.py
 	./scripts/check_layout_map.sh SELFTEST && ./scripts/check_layout_map.sh
 	./scripts/check_package_docs.sh SELFTEST && ./scripts/check_package_docs.sh
 	./scripts/check_package_license.sh SELFTEST && ./scripts/check_package_license.sh
@@ -516,6 +517,7 @@ lint-python: ## Lint the Python analyzer (ruff + black --check).
 .PHONY: docs-claims-gate
 docs-claims-gate: ## Claim register + honest-claim properties, self-tested in both directions (docs/claims/register.json).
 	./scripts/check_docs_claims.sh SELFTEST && ./scripts/check_docs_claims.sh
+	python3 scripts/check_docs_local_links.py --selftest && python3 scripts/check_docs_local_links.py
 
 .PHONY: verify-all
 verify-all: ## Sprint 25 umbrella: build + lint + race tests + scans + eBPF compile, every output tee'd to receipts/ (executed verification, not static claims). Load+attach rides the ebpf-kernel-matrix CI job.

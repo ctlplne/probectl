@@ -116,7 +116,8 @@ Verification you ran, not verification you described.
   `none_by_design` cell, or an explicit not-done `gap` on a partial-evidence row).
   Gaps remain outside the reported spine-coverage count. Its planted negative self-test proves a missing cell
   turns the same production validator red, and CI retains deterministic HTML
-  and JSON ledgers. See [the capability completeness contract](quality/completeness.md).
+  and JSON ledgers. See the [capability registry](../capabilities.yaml) and
+  [release claim catalog](claims/release-catalog.json).
 - **delivery-audit-gate** — exercises the signed delivery-receipt policy,
   exact-source/trusted-signer promotion rules, repository-only auditor boundary,
   and a planted fixture-only negative. The Docker-backed human-path run remains
