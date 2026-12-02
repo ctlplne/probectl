@@ -86,7 +86,9 @@ provider plane page, deliberately not part of standing setup.
    You observe the effective limits and counters: `admitted_calls` and
    `admitted_units` climb with normal traffic, `shed_calls` and `shed_units` are
    non-zero only if ingest exceeded its rate. Fairness bounds *rates*, never
-   lifetime totals, and never drops telemetry. Powered by
+   lifetime totals. It **sheds over-rate telemetry** and accounts for every
+   shed unit; set rates and burst allowance for your real workload, then alert
+   on these counters. In-limit traffic is admitted. Powered by
    [tenancy and hard isolation](../features/tenancy.md).
 
 4. **Confirm product identity and deployment theme.** The standard console
