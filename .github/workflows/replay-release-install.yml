@@ -47,8 +47,9 @@ jobs:
           chmod +x "probectl_${RELEASE_TAG}_linux_amd64" "probectl-agent_${RELEASE_TAG}_linux_amd64"
           # Go's flag package prints help and returns exit 1 for this command.
           "./probectl-agent_${RELEASE_TAG}_linux_amd64" enroll --help >"$RUNNER_TEMP/agent-help.txt" 2>&1 || test "$?" -eq 1
-          grep -q -- '--token-stdin' "$RUNNER_TEMP/agent-help.txt"
-          grep -q -- '--expected-tenant' "$RUNNER_TEMP/agent-help.txt"
+          # Go flag help renders a single dash, though the parser accepts two.
+          grep -q -- '-token-stdin' "$RUNNER_TEMP/agent-help.txt"
+          grep -q -- '-expected-tenant' "$RUNNER_TEMP/agent-help.txt"
           cd "$GITHUB_WORKSPACE"
           git fetch --no-tags origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
           git archive "$RELEASE_TAG" deploy/ansible | tar -x -C "$RUNNER_TEMP/source"
