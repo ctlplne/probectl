@@ -118,6 +118,12 @@ func (c *ClickHouse) explorerQueryRows(ctx context.Context, target Target, lane 
 		}
 		return nil, fmt.Errorf("flow query store status %d (code %s)", response.StatusCode, code)
 	}
+	// ClickHouse does not track every small allocation against max_memory_usage.
+	// The response is resident before decoding, so reject it when it alone exceeds
+	// the remaining query memory budget, without exposing any partial rows.
+	if int64(len(raw)) > explorerBudgetFor(ctx).MemoryBytes {
+		return nil, ErrExplorerBudget
+	}
 	if err := chargeBatchResponse(ctx, tenant, response.Header, int64(len(raw))); err != nil {
 		return nil, err
 	}
