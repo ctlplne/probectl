@@ -76,6 +76,10 @@ record, agent, query, metric, event, and object.
 > in [`docs/scale-gate.md`](docs/scale-gate.md). Treat dev-run flows/sec figures
 > as smoke evidence, not production capacity claims.
 
+**Install for a customer:** use the signed v0.7.2 `probectl` CLI's
+[`install` workflow](docs/ops/install-front-door.md) after preparing the
+[TLS control plane](docs/install.md). It places branch probes in measured waves.
+
 **Try the evaluation stack** (Docker only, no Go toolchain on your host — the
 image builds from source on first run, and the viewer waits for control-plane
 readiness plus sample topology data; full walkthrough in the
@@ -308,6 +312,15 @@ the agents and collectors. So a control plane with **no producers attached
 collects nothing** — `/readyz` goes green and the dashboards stay empty. That's
 expected, not a bug. To see data you have to attach at least one producer.
 
+### Customer path — signed installer
+
+Prepare the [TLS control plane](docs/install.md), verify the signed v0.7.2
+`probectl` CLI, and use the [branch-probe installation
+workflow](docs/ops/install-front-door.md) to deploy one site or a staged fleet.
+The installer requires a fresh tenant-scoped heartbeat and successful HTTPS
+measurement before it advances a wave. Other sensors are separate choices in
+[Deploying agents](docs/deploying-agents.md).
+
 ### Fastest path to *first data* — the evaluation stack
 
 This brings up the control plane **plus** an eBPF agent in **fixture mode**
@@ -374,11 +387,14 @@ curl --cacert ./ca.crt https://localhost:8443/readyz
 ```
 
 Once `/readyz` is green, open the UI at `https://localhost:8443` — then (per the
-consumer/producer rule above) register an agent and run your first synthetic
-test, or ask the assistant a question. The API is HTTPS-only (no plaintext
+consumer/producer rule above) attach a producer before expecting measurements.
+The API is HTTPS-only (no plaintext
 port). Full guide, real certificates, SSO, and the Kubernetes/Helm path:
 **[`docs/install.md`](docs/install.md)**; day-2 operation (audit, roles, SSO):
 **[`docs/admin.md`](docs/admin.md)**.
+
+The manual enrollment steps in the getting-started guide remain an evaluation
+and troubleshooting reference.
 
 ## Build from source
 

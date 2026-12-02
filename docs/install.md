@@ -8,6 +8,12 @@ path, good for a single host or evaluation) and a Kubernetes Helm chart
 (production / multi-tenant — Helm is Kubernetes's package manager, and a chart
 is the installable package of manifests it deploys).
 
+After the control plane is ready, use the signed
+[`probectl install` customer workflow](ops/install-front-door.md) to place the
+first synthetic branch probes and verify their measurements. The manual agent
+steps later on this page are the advanced path for an operator who needs to
+inspect or repair enrollment directly.
+
 The rule that shapes both: probectl is **HTTPS-by-default**. Every shipped deploy
 serves the API over TLS (the encryption layer under `https://`), sends HSTS
 (the response header telling browsers to never retry this host over plain
@@ -25,10 +31,12 @@ operation (audit, roles, SSO), see [`admin.md`](admin.md).
 - A released image. Production Compose has no mutable image default. Set
   `PROBECTL_IMAGE` in `deploy/compose/.env` to a
   digest-pinned control-plane image such as
-  `ghcr.io/ctlplne/probectl-control:v0.7.0@sha256:<release-digest>` for
-  both `certgen` and `control`. If GHCR returns `401 Unauthorized`, log in first
-  with a token that has `read:packages`, or point `PROBECTL_IMAGE` at an
-  internally mirrored digest. A tag-only local/mirror ref is allowed only with
+  `ghcr.io/ctlplne/probectl-control:v0.7.2@sha256:<release-digest>` for
+  both `certgen` and `control`. Public core images should pull anonymously;
+  a `401 Unauthorized` on one is a package visibility or mirror problem to
+  investigate, not a reason to require every customer to log in. An intentionally
+  private mirror or partner-only package needs its own registry credentials.
+  A tag-only local/mirror ref is allowed only with
   `PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable`. Be aware of what the
   mutable tags point at today: probectl is pre-1.0, so
   `ghcr.io/ctlplne/probectl-*:latest` resolves to a **pre-release** build, and will
@@ -38,9 +46,7 @@ operation (audit, roles, SSO), see [`admin.md`](admin.md).
   failure stops with exact repair commands instead of halfway through first boot:
 
   ```sh
-  echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_USER" --password-stdin
-  # or:
-  PROBECTL_IMAGE='registry.internal/probectl-control:v0.7.0@sha256:<release-digest>'
+  PROBECTL_IMAGE='registry.internal/probectl-control:v0.7.2@sha256:<release-digest>'
   # or build from this checkout (it trusts the committed license public keys
   # under internal/license/trusted_keys/, so a vendor license file works —
   # docs/editions.md, "Trust anchor"):

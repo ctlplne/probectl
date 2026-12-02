@@ -8,10 +8,23 @@ through [Deploying agents](../deploying-agents.md) when their telemetry is
 needed. A synthetic-only control plane needs Postgres and the mTLS agent
 listener, not Kafka or ClickHouse.
 
-The installation command is in the next `probectl` CLI build. An existing
-v0.7.0 binary does not contain this command; build this checkout or use a later
-signed release that includes it. The release version **inside the plan** names
-the agent package to install. No new release tag is created by this workflow.
+This is the recommended customer path for branch probes. Download the signed
+`probectl` CLI for your Linux architecture from the
+[v0.7.2 release](https://github.com/ctlplne/probectl/releases/tag/v0.7.2),
+and follow [artifact verification](verify-artifacts.md#verify-copy-paste)
+before running it. After verification, place the binary on your path:
+
+```sh
+mkdir -p "$HOME/.local/bin"
+install -m 0755 "${BIN:?set BIN to the verified probectl download}" "$HOME/.local/bin/probectl"
+export PATH="$HOME/.local/bin:$PATH"
+probectl install help
+```
+
+The `version` in an intent names the **signed agent package** to deploy; it is
+independent of the installer CLI version. The example below pins both to
+v0.7.2, whose release includes this command and the agent packages. Older
+v0.7.0 CLI downloads do not contain `probectl install`.
 
 ## Prerequisites
 
@@ -23,13 +36,21 @@ the agent package to install. No new release tag is created by this workflow.
    `:8443`); `agent_address` is the separate mTLS result listener as
    `host:port` (often `:9443`, with no URL scheme). Both must present a
    certificate trusted by that CA.
-2. On the deployment controller, install `ansible-playbook` and the `probectl`
-   CLI containing `install`. Connect by SSH to Linux hosts with privilege
-   escalation. Debian/Ubuntu and RHEL-family x86-64/ARM64 hosts are supported.
+2. On a Linux/amd64 or Linux/arm64 deployment controller, install
+   `ansible-playbook` and the signed `probectl` CLI containing `install`. The
+   release publishes the CLI for those two Linux architectures. Connect by SSH
+   to Linux hosts with privilege escalation. Debian/Ubuntu and RHEL-family
+   x86-64/ARM64 hosts are supported.
+   Obtain the matching v0.7.2 Ansible role as well: use `deploy/ansible` from a
+   trusted v0.7.2 source checkout or `packaging/ansible` from the verified
+   signed v0.7.2 air-gap bundle. The CLI needs this role at plan time; the
+   binary does not embed it.
    Hosts need `cosign` on `PATH`; signed packages are verified on each host
    before installation. Online hosts also need HTTPS access to the exact
    GitHub release assets and Sigstore verification services. The air-gap path
    stages the bundle's package, signature, and certificate from the controller.
+   For `control.environment: kubernetes`, the controller also needs `cosign`,
+   `helm`, and `kubectl` on `PATH` and access to the selected Kubernetes context.
 3. Give the operator an API token with `agent.read`, `agent.write`, and
    `test.read` in the intended tenant.
    Set `PROBECTL_API_TOKEN` and `PROBECTL_TENANT` in the controller's private
@@ -44,11 +65,11 @@ Write an intent file, with no credentials:
 
 ```json
 {
-  "version": "0.7.0",
+  "version": "0.7.2",
   "tenant_id": "11111111-1111-4111-8111-111111111111",
   "control_url": "https://control.example:8443",
   "agent_address": "control.example:9443",
-  "control_ca_file": "/private/ca/control-ca.pem",
+  "control_ca_file": "./control-ca.pem",
   "mode": "online",
   "control": {"environment": "existing"},
   "sites": [
@@ -71,23 +92,38 @@ the agent allowlists that CA directory for its one HTTPS canary. Without the
 explicit private-target choice, the probe refuses private and link-local
 destinations. Neither option disables TLS verification.
 
-Then generate the version-pinned deployment. `--assets` points to the
-repository's Ansible directory. For a transferred air-gap bundle, use its
-`packaging/ansible` directory instead.
+Replace the example host, agent ID, target, and CA path with your site's real
+values. The CA file contains only the public trust certificate. Then generate
+the version-pinned deployment. For an online install, `--assets` points to
+`deploy/ansible` from a trusted checkout of the matching release tag. The CLI
+copies this role into the plan; it checks that the role exists but does not
+cryptographically verify an arbitrary `--assets` directory. For a verified
+signed bundle, use its `packaging/ansible` directory instead. Set `ASSETS` to
+the actual trusted directory before running the commands below. Run them in
+Bash; the silent token prompt uses Bash's `read -s`.
 
 ```sh
-probectl install plan --file intent.json --out deployment --assets deploy/ansible
-mkdir -m 700 /private/probectl-enroll-tokens
+ASSETS=/path/to/trusted/probectl-v0.7.2/deploy/ansible
+probectl install plan --file intent.json --out deployment --assets "$ASSETS"
+TOKEN_DIR="$HOME/.local/share/probectl/enroll-tokens"
+mkdir -p -m 700 "$TOKEN_DIR"
 export PROBECTL_TENANT=11111111-1111-4111-8111-111111111111
-export PROBECTL_API_TOKEN="$(read-the-operator-token-from-your-vault)"
-probectl install mint --dir deployment --wave 1 --token-dir /private/probectl-enroll-tokens
-probectl install apply --dir deployment --wave 1 --token-dir /private/probectl-enroll-tokens
+printf 'Paste tenant operator API token, then press Enter: ' >&2
+read -rs PROBECTL_API_TOKEN
+printf '\n'
+export PROBECTL_API_TOKEN
+probectl install mint --dir deployment --wave 1 --token-dir "$TOKEN_DIR"
+probectl install apply --dir deployment --wave 1 --token-dir "$TOKEN_DIR"
+probectl install verify --dir deployment --wave 1
 ```
 
 `mint` writes one single-use token per site to a mode-0600 file in the private
-directory. It does not print tokens. `apply` passes them to agent enrollment
-through standard input. The role confirms the SVID belongs to the expected
-tenant before redeeming it; it never puts the token on a process command line
+directory. It does not print tokens. For unattended automation, inject the API
+token from your secret manager into `PROBECTL_API_TOKEN` instead of using the
+interactive prompt. `apply` passes each join token to agent enrollment
+through standard input. The agent checks the token's tenant before redemption
+and the returned SVID's tenant before writing identity; it never puts the join
+token on a process command line
 or in an Ansible log. The rendered config uses `control_url` for automatic
 SVID rotation and `agent_address` for mTLS results. An existing identity is
 retained on a safe rerun. If a
@@ -97,7 +133,17 @@ For 100 sites, the plan creates a five-site canary, a twenty-site early wave,
 and the remaining seventy-five sites. Apply the next wave only after the
 previous wave passes both the fresh tenant-scoped registry heartbeat and the
 matching fresh HTTPS result. The CLI records a non-secret receipt for each
-verified wave and refuses to advance without it.
+verified wave and refuses to advance without it. `apply` performs this
+verification before it succeeds; `verify` rechecks the receipt. For a 100-site
+plan, continue only after wave 1 passes:
+
+```sh
+probectl install mint --dir deployment --wave 2 --token-dir "$TOKEN_DIR"
+probectl install apply --dir deployment --wave 2 --token-dir "$TOKEN_DIR"
+probectl install mint --dir deployment --wave 3 --token-dir "$TOKEN_DIR"
+probectl install apply --dir deployment --wave 3 --token-dir "$TOKEN_DIR"
+unset PROBECTL_API_TOKEN
+```
 
 ## Air-gap install
 
@@ -110,10 +156,15 @@ controller inside the isolated network. Set `mode` to `airgap` and
 selected architecture's `.deb` or `.rpm`, its standard Sigstore offline bundle,
 and the TUF-verified public trust root to each host. The role checks the
 identity, transparency proof, and package signature with `cosign --offline`
-before the package manager sees it. The already-published v0.7.0 archive lacks
-these new offline proof files; reassemble the bundle on the connected side
-from the signed release assets with the updated builder. Do not disable
-`probectl_verify_cosign` to force an install.
+before the package manager sees it. The v0.7.2 bundle includes these offline
+proof files. The older v0.7.0 bundle does not; do not use it for this path or
+disable `probectl_verify_cosign` to force an install.
+
+Air-gap site installation uses `control.environment: existing`: install the
+control plane from the verified bundled chart using the
+[offline Helm steps](air-gap.md#installing-air-gapped-side) first. The CLI's
+`control.environment: kubernetes` phase currently requires online signature
+verification and rejects an air-gap intent.
 
 ## Kubernetes control plane
 
@@ -126,7 +177,7 @@ Kubernetes Secrets for TLS, database credentials, and encryption keys:
 ```json
 "control": {
   "environment": "kubernetes",
-  "chart": "/release/probectl-0.7.0.tgz",
+  "chart": "/release/probectl-0.7.2.tgz",
   "values": "/private/probectl-values.yaml",
   "image_digest": "sha256:<64 lowercase hex characters>",
   "namespace": "probectl",

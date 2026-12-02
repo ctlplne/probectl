@@ -1,0 +1,57 @@
+name: replay-release-install
+
+# This manual receipt executes the downloaded, signed CLI on a Linux runner.
+# The role comes from the same release tag, while the replay oracle is on main.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to replay
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  released-installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@d58896d6a1865668819e1d91763c7751a165e159 # v3.9.2
+      - name: Verify and execute published CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd "$RUNNER_TEMP"
+          mkdir release source
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release \
+            --pattern "probectl_${RELEASE_TAG}_linux_amd64*" \
+            --pattern "probectl-agent_${RELEASE_TAG}_linux_amd64*" \
+            --pattern 'checksums.txt*'
+          cd release
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${RELEASE_TAG}"
+          for artifact in checksums.txt "probectl_${RELEASE_TAG}_linux_amd64" "probectl-agent_${RELEASE_TAG}_linux_amd64"; do
+            cosign verify-blob --certificate "${artifact}.pem" --signature "${artifact}.sig" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              --certificate-identity "$identity" "$artifact"
+          done
+          sha256sum --ignore-missing -c checksums.txt
+          chmod +x "probectl_${RELEASE_TAG}_linux_amd64" "probectl-agent_${RELEASE_TAG}_linux_amd64"
+          # Go's flag package prints help and returns exit 1 for this command.
+          "./probectl-agent_${RELEASE_TAG}_linux_amd64" enroll --help >"$RUNNER_TEMP/agent-help.txt" 2>&1 || test "$?" -eq 1
+          grep -q -- '--token-stdin' "$RUNNER_TEMP/agent-help.txt"
+          grep -q -- '--expected-tenant' "$RUNNER_TEMP/agent-help.txt"
+          cd "$GITHUB_WORKSPACE"
+          git fetch --no-tags origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          git archive "$RELEASE_TAG" deploy/ansible | tar -x -C "$RUNNER_TEMP/source"
+          bash scripts/replay_release_install.sh \
+            "$RUNNER_TEMP/release/probectl_${RELEASE_TAG}_linux_amd64" \
+            "$RUNNER_TEMP/source/deploy/ansible" "${RELEASE_TAG#v}"

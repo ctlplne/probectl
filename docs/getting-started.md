@@ -1,5 +1,12 @@
 # Getting started: from zero to first real data
 
+For a customer installation across branch sites, start with the signed
+[`probectl install` workflow](ops/install-front-door.md). It deploys the
+synthetic agent in verified waves and requires a fresh measurement before a
+wave passes. The evaluation stack and hand-run enrollment below are useful for
+learning and troubleshooting the data path; they are not prerequisites for
+that customer rollout.
+
 Most "install" guides stop the moment the control plane answers `/readyz`. That
 feels like success — but a control plane on its own **observes nothing**. This
 guide takes you the rest of the way: to **actual data on the screen**.

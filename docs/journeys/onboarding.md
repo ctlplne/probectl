@@ -8,10 +8,11 @@ to end.
 ## Who this is for
 
 A new operator or site-reliability engineer (SRE) standing up probectl for the
-first time. You have a Linux or macOS machine, Docker, and 15 minutes after the
-reference Compose stack is healthy. You have never
-run probectl before and you want to get from an empty install to **real data on
-the screen** without guessing.
+first time. The customer path below uses a Linux deployment controller with
+Ansible and reachable Linux site hosts. The manual evaluation path needs a
+Linux or macOS machine, Docker, and about 15 minutes after its reference Compose
+stack is healthy. Both paths prove that the platform received a **fresh real
+measurement**.
 
 You do not need to understand every plane yet. You need one mental model: the
 **control plane** is a *consumer* (it stores and serves data but observes nothing
@@ -20,7 +21,29 @@ ships what it sees). No producer attached means no data — that is expected, no
 bug. Unfamiliar terms (agent, canary, mutual Transport Layer Security, tenant) are
 defined in the [glossary](../glossary.md).
 
-## Before you start
+## Customer path: install the first branch probe
+
+1. Choose an existing TLS-enabled control plane from the
+   [production Compose or Kubernetes guide](../install.md), or let the installer
+   deploy the signed Kubernetes chart. For an existing control plane, enable
+   its mTLS agent listener and keep its public CA certificate. The Kubernetes
+   installer initializes that listener after the chart is installed. Create a
+   tenant-scoped operator token for enrollment and verification.
+2. Obtain and verify the signed `probectl` CLI, then follow the
+   [branch-probe installation workflow](../ops/install-front-door.md) with your
+   site, agent UUID, HTTPS target, and CA. The CLI plans a version-pinned
+   Ansible deployment, mints a one-use enrollment token into a private directory,
+   installs the agent, and verifies the result.
+3. Treat a wave as complete only after the CLI observes that agent's fresh
+   tenant-scoped heartbeat **and** a successful measurement of the named target.
+   Add flow, device, endpoint, or eBPF sensors separately when those planes are
+   needed; [Deploying agents](../deploying-agents.md) maps each one.
+
+The hand-run steps below teach the same producer-to-control-plane path on a
+local evaluation stack. They are an advanced troubleshooting and migration
+recipe for operators who need to perform enrollment themselves.
+
+## Before you start (local evaluation)
 
 - A machine with Docker and a shell. The full from-source setup needs Go 1.26+;
   the one-command evaluation stack needs only Docker.
@@ -37,7 +60,7 @@ defined in the [glossary](../glossary.md).
 Throughout, the control plane is reachable at `https://127.0.0.1:8443` and you
 trust its self-signed certificate by passing `--cacert ./certs/ca.crt` to `curl`.
 
-## The path
+## The manual evaluation path
 
 1. **Install and start the control plane.** Follow the shared setup in the
    [getting-started guide](../getting-started.md) to build the binaries, start the
