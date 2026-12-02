@@ -35,13 +35,15 @@ possible only with `PROBECTL_AIRGAP_VERIFY_COSIGN=0` plus
 `PROBECTL_AIRGAP_UNVERIFIED_ACK=allow-unverified-airgap-artifacts`; record that
 as an operator exception because those bytes can install privileged agents.
 
-Maintainers can reproduce the assembly from the tagged checkout. An empty
-checkout is not enough: first acquire the release inputs into `dist/`, then run
-the builder, which also pulls the tagged images from GHCR:
+Maintainers can reproduce the assembly from a checkout with the current bundle
+builder. An empty checkout is not enough: first acquire the signed release
+inputs into `dist/`, then run the builder, which also pulls the tagged images
+from GHCR. For v0.7.0 specifically, use a checkout containing the updated
+builder and Ansible role; the original tagged checkout predates their offline
+proof files:
 
 ```sh
 version="${version:?set to the release tag you are assembling the bundle for}"
-git checkout "v${version}"
 mkdir -p dist
 gh release download "v${version}" --repo ctlplne/probectl --dir dist
 docker login ghcr.io
@@ -66,7 +68,11 @@ The bundle contains:
 - `checksums.txt` (+ `.sig`/`.pem`) — the signed SHA-256 ledger; the builder
   refuses to write the kit unless it lists every bundled binary.
 - `packages/` — signed `.deb`/`.rpm` packages plus their `.sig` and `.pem`
-  files.
+  files, and a `.sigstore.json` bundle per package containing the verified
+  transparency-log proof for offline checks.
+- `trusted-root.json` — the TUF-verified public Sigstore trust root captured
+  on the connected side; the far side verifies each package bundle against it
+  without contacting Sigstore.
 - `packaging/` — the deb/rpm, systemd units, and Ansible role (OPS-004) for
   host installs.
 - `MANIFEST.txt` — image, chart, binary, and package digests so the far side can
@@ -128,8 +134,13 @@ The bundle contains:
    services and Secrets.
 4. **Install agents** from `packaging/` (deb/rpm via the Ansible role, or the
    binaries in `bin/`), then enroll them against the control plane. The Ansible
-   `airgap` method verifies the local package's `.sig` and `.pem` before the
-   package manager sees it; a missing or tampered signature fails the play.
+   `airgap` method verifies the local package's standard Sigstore bundle and
+   `trusted-root.json` **offline** before the package manager sees it; a
+   missing or tampered proof fails the play. The connected-side builder makes
+   these bundles even for a release that published only detached `.sig`/`.pem`
+   assets. Older already-published air-gap archives without offline bundles
+   need reassembly from signed release inputs using the updated builder before
+   this installer can consume them.
 
 Nothing in this procedure reaches the internet. Open-data/threat-intel feeds are
 optional and degrade gracefully when unreachable (guardrail 10), so an air-gapped

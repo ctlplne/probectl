@@ -261,7 +261,8 @@ func runEnrollToken(ctx context.Context, cfg *config.Config, db *store.DB, args 
 	}
 	fmt.Println()
 	fmt.Println("on the agent host:")
-	fmt.Println("  probectl-agent enroll --server https://<control-host>:8443 --token <token> --dir /var/lib/probectl-agent/identity")
+	fmt.Println("  probectl-agent enroll --server https://<control-host>:8443 --expected-tenant <tenant-uuid> --ca-file <trusted-control-ca.pem> --token-stdin --dir /var/lib/probectl-agent/identity")
+	fmt.Println("  Supply the one-use token on standard input from a private source; do not put it in a command argument.")
 	return nil
 }
 

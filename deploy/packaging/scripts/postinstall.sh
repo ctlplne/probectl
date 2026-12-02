@@ -43,8 +43,13 @@ fi
 
 if [ "$upgrade" -eq 0 ]; then
     echo "probectl agent installed. Next:"
-    echo "  1. enroll:  probectl-agent enroll --server https://<control-host>:8443 --token <token>"
-    echo "     (bus collectors: probectl-control register-collector ... on the control plane instead)"
+    if [ "$AGENT" = agent ]; then
+        echo "  1. Enroll through the probectl installation plan, or use probectl-agent enroll"
+        echo "     with --server https://<control-host>:8443 --expected-tenant <tenant-uuid>"
+        echo "     --ca-file <trusted-control-ca.pem> --token-stdin (pipe a one-use token privately)."
+    else
+        echo "  1. Register this collector with probectl-control register-collector on the control plane."
+    fi
     echo "  2. edit /etc/probectl/${AGENT}.yaml"
     echo "  3. systemctl enable --now probectl-${AGENT}"
 fi

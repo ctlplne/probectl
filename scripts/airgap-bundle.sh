@@ -72,6 +72,19 @@ copy_signed() {
   cp "$src" "$dest_dir/"
   [ -f "${src}.sig" ] && cp "${src}.sig" "$dest_dir/"
   [ -f "${src}.pem" ] && cp "${src}.pem" "$dest_dir/"
+  if [ "${VERIFY_COSIGN}" = "1" ]; then
+    # v0.7.0 publishes detached sig/pem but no offline Rekor proof. Synthesize
+    # the standard Sigstore bundle on the CONNECTED side, where Rekor is
+    # reachable. The far side verifies its inclusion proof without egress.
+    bundle="${dest_dir}/$(basename "$src").sigstore.json"
+    cosign bundle create --artifact "$src" --signature "${src}.sig" \
+      --certificate "${src}.pem" --out "$bundle" >/dev/null
+    cosign verify-blob --offline --new-bundle-format \
+      --trusted-root "$OUT/trusted-root.json" --bundle "$bundle" \
+      --certificate-oidc-issuer "${COSIGN_ISSUER}" \
+      --certificate-identity-regexp "${COSIGN_IDENTITY_REGEXP}" \
+      "$src" >/dev/null
+  fi
 }
 
 verify_image() {
@@ -111,6 +124,15 @@ done
 if [ ! -d "$DIST" ]; then
   echo "airgap: dist/ is required and must contain signed release artifacts" >&2
   exit 1
+fi
+if [ "${VERIFY_COSIGN}" = "1" ]; then
+  # Cosign v2.5.3 (release.yml's pinned installer) stores the TUF-verified
+  # Sigstore public trust root here. It does not support the later
+  # `trusted-root create --with-default-services` shortcut.
+  cosign initialize >/dev/null
+  trusted_root="${HOME}/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json"
+  [ -s "$trusted_root" ] || { echo "airgap: TUF-verified Sigstore trusted root unavailable" >&2; exit 1; }
+  cp "$trusted_root" "$OUT/trusted-root.json"
 fi
 
 # 3. Helm chart. The chart package is signed by release.yml, self-verified after
@@ -169,6 +191,7 @@ cp docs/third-party-licenses.md "$OUT/evidence/third-party-licenses.md"
 
 # 6. Signatures + the offline procedure.
 cp -r deploy/packaging "$OUT/packaging" 2>/dev/null || true
+cp -r deploy/ansible "$OUT/packaging/ansible"
 cp docs/ops/air-gap.md "$OUT/INSTALL.md"
 
 # 7. Manifest with digests so the far side can verify nothing was swapped.
@@ -187,6 +210,10 @@ cp docs/ops/air-gap.md "$OUT/INSTALL.md"
   (cd "$OUT/packages" && sha256sum * 2>/dev/null || true) | sed 's/^/  /'
   echo "evidence:"
   (cd "$OUT/evidence" && sha256sum NOTICE third-party-licenses.md 2>/dev/null || true) | sed 's/^/  /'
+  if [ -f "$OUT/trusted-root.json" ]; then
+    echo "sigstore trust root:"
+    (cd "$OUT" && sha256sum trusted-root.json) | sed 's/^/  /'
+  fi
 } > "$OUT/MANIFEST.txt"
 
 tar -czf "${OUT}.tar.gz" "$OUT"

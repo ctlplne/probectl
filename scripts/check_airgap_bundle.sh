@@ -56,7 +56,8 @@ mkdir -p \
   "$stub" \
   "$fixture/scripts" \
   "$fixture/docs/ops" \
-  "$fixture/deploy/packaging"
+  "$fixture/deploy/packaging" \
+  "$fixture/deploy/ansible/roles/probectl_agents/tasks"
 
 # The production builder regenerates and copies the committed attribution
 # inventory. This local fixture supplies a deterministic generator and content;
@@ -65,6 +66,7 @@ printf 'fixture notice\n' > "$fixture/NOTICE"
 printf '# Fixture third-party inventory\n' > "$fixture/docs/third-party-licenses.md"
 printf '# Fixture offline install\n' > "$fixture/docs/ops/air-gap.md"
 printf 'fixture packaging\n' > "$fixture/deploy/packaging/README"
+printf '%s\n' '---' > "$fixture/deploy/ansible/roles/probectl_agents/tasks/main.yml"
 printf '%s\n' \
   '#!/bin/sh' \
   'set -eu' \
@@ -73,12 +75,27 @@ printf '%s\n' \
   > "$fixture/scripts/gen_third_party.sh"
 chmod +x "$fixture/scripts/gen_third_party.sh"
 
-# cosign records every verification; it never reaches Sigstore.
-printf '%s\n' \
-  '#!/bin/sh' \
-  'set -eu' \
-  'printf "cosign %s\n" "$*" >> "${AIRGAP_TEST_LOG:?}"' \
-  > "$stub/cosign"
+# cosign records every verification and writes deterministic offline proof
+# fixtures; it never reaches Sigstore or the host's TUF cache.
+cat > "$stub/cosign" <<'SH'
+#!/bin/sh
+set -eu
+printf 'cosign %s\n' "$*" >> "${AIRGAP_TEST_LOG:?}"
+if [ "$1" = initialize ]; then
+  root="$HOME/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets"
+  mkdir -p "$root"
+  printf '{"fixture":"trusted-root"}\n' > "$root/trusted_root.json"
+fi
+if [ "$1" = bundle ] && [ "$2" = create ]; then
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --out ]; then
+      printf '{"fixture":"offline-bundle"}\n' > "$2"
+      break
+    fi
+    shift
+  done
+fi
+SH
 chmod +x "$stub/cosign"
 
 # docker simulates pulls, immutable digest resolution, and docker-save archives.
@@ -128,7 +145,9 @@ package_agents="agent ebpf-agent flow-agent device-agent endpoint"
 for arch in amd64 arm64; do
   for agent in $package_agents; do
     write_signed_fixture "$dist/probectl-${agent}_${version}_${arch}.deb"
-    write_signed_fixture "$dist/probectl-${agent}-${version}-1.${arch}.rpm"
+    rpm_arch="x86_64"
+    [ "$arch" = arm64 ] && rpm_arch="aarch64"
+    write_signed_fixture "$dist/probectl-${agent}-${version}-1.${rpm_arch}.rpm"
   done
 done
 
@@ -141,6 +160,7 @@ printf 'fixture certificate\n' > "$dist/checksums.txt.pem"
 (
   cd "$fixture"
   PATH="$stub:$PATH" \
+    HOME="$tmp/home" \
     AIRGAP_TEST_LOG="$log" \
     VERSION="$version" \
     DIST="$dist" \
@@ -161,14 +181,17 @@ test -s "$bundle/bin/terraform-provider-probectl_${tag}_linux_arm64"
 test -s "$bundle/bin/probectl_${tag}_linux_amd64"
 test -s "$bundle/bin/probectl-control_${tag}_linux_arm64"
 test -s "$bundle/packages/probectl-agent_${version}_amd64.deb"
-test -s "$bundle/packages/probectl-endpoint-${version}-1.arm64.rpm"
+test -s "$bundle/packages/probectl-agent_${version}_amd64.deb.sigstore.json"
+test -s "$bundle/packages/probectl-endpoint-${version}-1.aarch64.rpm"
+test -s "$bundle/trusted-root.json"
+test -s "$bundle/packaging/ansible/roles/probectl_agents/tasks/main.yml"
 test -s "$bundle/evidence/NOTICE"
 test -s "$bundle/evidence/third-party-licenses.md"
 test -s "$bundle/INSTALL.md"
 
 image_count="$(find "$bundle/images" -type f -name '*.tar' | wc -l | tr -d '[:space:]')"
-binary_count="$(find "$bundle/bin" -type f ! -name '*.sig' ! -name '*.pem' | wc -l | tr -d '[:space:]')"
-package_count="$(find "$bundle/packages" -type f ! -name '*.sig' ! -name '*.pem' | wc -l | tr -d '[:space:]')"
+binary_count="$(find "$bundle/bin" -type f ! -name '*.sig' ! -name '*.pem' ! -name '*.sigstore.json' | wc -l | tr -d '[:space:]')"
+package_count="$(find "$bundle/packages" -type f ! -name '*.sig' ! -name '*.pem' ! -name '*.sigstore.json' | wc -l | tr -d '[:space:]')"
 [ "$image_count" -eq 12 ] || { echo "airgap success fixture: image count $image_count != 12" >&2; exit 1; }
 [ "$binary_count" -eq 20 ] || { echo "airgap success fixture: binary count $binary_count != 20" >&2; exit 1; }
 [ "$package_count" -eq 20 ] || { echo "airgap success fixture: package count $package_count != 20" >&2; exit 1; }
@@ -176,8 +199,9 @@ package_count="$(find "$bundle/packages" -type f ! -name '*.sig' ! -name '*.pem'
 grep -q '^image archives:$' "$bundle/MANIFEST.txt"
 grep -q 'probectl-control.tar' "$bundle/MANIFEST.txt"
 grep -q "probectl_${tag}_linux_amd64" "$bundle/MANIFEST.txt"
-grep -q "probectl-endpoint-${version}-1.arm64.rpm" "$bundle/MANIFEST.txt"
+grep -q "probectl-endpoint-${version}-1.aarch64.rpm" "$bundle/MANIFEST.txt"
 grep -q 'cosign verify-blob' "$log"
+grep -q 'cosign verify-blob --offline --new-bundle-format' "$log"
 grep -q 'cosign verify --certificate-oidc-issuer' "$log"
 grep -q 'docker pull registry.invalid/probectl/probectl-control:9.9.9' "$log"
 grep -q 'docker pull registry.invalid/probectl/probectl-bmp-listener:9.9.9' "$log"
@@ -197,7 +221,7 @@ cp "$tmp/checksums.partial" "$dist/checksums.txt"
 rm -rf "$bundle" "$archive"
 if (
   cd "$fixture"
-  PATH="$stub:$PATH" AIRGAP_TEST_LOG="$log" VERSION="$version" DIST="$dist" \
+  PATH="$stub:$PATH" HOME="$tmp/home" AIRGAP_TEST_LOG="$log" VERSION="$version" DIST="$dist" \
     OUT="$bundle_name" IMAGE_PREFIX="registry.invalid/probectl" bash "$bundle_script"
 ) >"$tmp/partial.log" 2>&1; then
   echo "airgap gate: a checksums.txt missing terraform-provider-probectl still built a bundle" >&2

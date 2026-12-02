@@ -22,7 +22,7 @@ probectl_collector_agent_types:
   - endpoint
 probectl_collector_plane: ""          # ebpf|flow|device for the register-collector hint; defaults from the type
 probectl_version: ""                  # required: the release to install (e.g. 0.2.0)
-probectl_control_grpc_addr: ""        # required: https://control-host:8443
+probectl_control_grpc_addr: ""        # required mTLS listener: control-host:9443 (host:port, no URL scheme)
 probectl_control_api_url: ""          # required when registry heartbeat verification is enabled, e.g. https://control-host:8443
 probectl_control_api_token: ""        # vault-sourced bearer token with agent.read; never logged
 probectl_registry_agent_id: ""        # expected control-plane registry id for this host
@@ -38,18 +38,27 @@ probectl_install_method: airgap      # airgap | package_url | repo
 probectl_apt_repo: "deb [signed-by=/usr/share/keyrings/probectl.gpg] https://apt.probectl.example stable main"
 probectl_yum_repo_baseurl: "https://yum.probectl.example/stable"
 probectl_package_url: ""              # when install_method=package_url
+probectl_package_base_url: ""         # optional exact release asset directory; role appends the OS/arch package name
 probectl_airgap_dir: ""               # when install_method=airgap (path to the .deb/.rpm on the host)
+probectl_airgap_source_dir: ""        # optional controller-side bundle/packages directory to stage signed inputs
+probectl_cosign_trusted_root_source_file: "" # offline TUF-verified Sigstore trusted-root.json from the bundle
 
 # Enrollment: the token is pulled from the vault at run time, NEVER written into
 # the playbook or inventory. Set probectl_enroll_token via a vault lookup, e.g.
 #   probectl_enroll_token: "{{ lookup('community.hashi_vault.vault_kv2_get', 'probectl/enroll').secret.token }}"
 probectl_enroll_token: ""
+probectl_enroll_ca_file: ""        # trusted control-plane CA PEM on the agent host (required for canary enrollment)
+probectl_enroll_ca_source_file: "" # optional controller-side public CA PEM copied before enrollment
 probectl_verify_cosign: true          # SUPPLY-002: cosign-verify the package before install (package_url method; fail-closed)
 # The release workflow signs keyless; these pin WHO may have signed (the probectl
 # release workflow on a tag). Override only for a fork/private build pipeline.
 probectl_cosign_issuer: "https://token.actions.githubusercontent.com"
 probectl_cosign_identity_regexp: "^https://github.com/ctlplne/probectl/\\.github/workflows/release\\.yml@refs/tags/"
 probectl_state_dir: "/var/lib/probectl-{{ probectl_agent_type }}"
+probectl_canaries: []                 # optional per-site synthetic probes, emitted only for probectl-agent
+probectl_probe_ca_source_file: ""      # optional controller-side PUBLIC CA for a site's HTTPS target
+probectl_probe_ca_file: ""             # installed public target CA on the agent host
+probectl_probe_ca_dir: ""              # allowlisted directory for HTTP canary ca_file parameters
 
 # Bus collector identity. These are minted once by
 # `probectl-control register-collector` and must be present before install/start

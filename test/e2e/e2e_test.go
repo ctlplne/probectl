@@ -411,6 +411,9 @@ canaries:
 	t.Run("persisted-probe-metrics", func(t *testing.T) {
 		provePersistedProbeMetrics(t, work, canaryAgent, enrollBase, agentGRPCAddr, promPort, serverCA, secrets, cli, a, b)
 	})
+	t.Run("install-front-door-fresh-http-measurement", func(t *testing.T) {
+		proveInstallFrontDoorHTTP(t, root, work, canaryAgent, enrollBase, agentGRPCAddr, apiPort, serverCA, cli, a)
+	})
 
 	// Force a public-binary rotation, preserving the SPIFFE identity while the
 	// leaf fingerprint changes, then prove the rotated credential reconnects.

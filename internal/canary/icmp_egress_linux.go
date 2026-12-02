@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"net"
 	"net/netip"
 
 	"golang.org/x/net/bpf"
@@ -22,6 +23,28 @@ type linuxICMPEgressWitness struct {
 	egress     ICMPEgress
 	echoOffset int
 	localMAC   []byte
+}
+
+func lookupICMPEgressInterface(egress ICMPEgress) (*net.Interface, error) {
+	iface, err := net.InterfaceByName(egress.Interface)
+	if err != nil {
+		return nil, err
+	}
+	if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 ||
+		len(iface.HardwareAddr) != len(egress.PeerMAC) {
+		return nil, errors.New("icmp: egress witness requires an active Ethernet interface")
+	}
+	addresses, err := iface.Addrs()
+	if err != nil {
+		return nil, err
+	}
+	for _, address := range addresses {
+		prefix, err := netip.ParsePrefix(address.String())
+		if err == nil && prefix.Addr().Unmap() == egress.Source {
+			return iface, nil
+		}
+	}
+	return nil, errors.New("icmp: egress source is not assigned to the interface")
 }
 
 func openICMPEgressWitness(egress ICMPEgress, target netip.Addr, tokens []byte) (icmpEgressWitness, error) {

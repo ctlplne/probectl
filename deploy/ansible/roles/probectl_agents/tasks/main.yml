@@ -9,6 +9,7 @@
       - probectl_agent_type in probectl_supported_agent_types
       - probectl_version | length > 0
       - probectl_control_grpc_addr | length > 0
+      - probectl_install_method in ['airgap', 'package_url', 'repo']
       - not (probectl_verify_registry_heartbeat | bool) or probectl_control_api_url | length > 0
       - not (probectl_verify_registry_heartbeat | bool) or probectl_control_api_token | length > 0
       - not (probectl_verify_registry_heartbeat | bool) or probectl_registry_agent_id | length > 0
@@ -35,6 +36,15 @@
       probectl_bus_mode=kafka, and an explicit bus secret source before install.
       Run `probectl-control register-collector` first; do not start an
       untenant-scoped collector.
+
+- name: Assert canary enrollment scope and server trust
+  when: probectl_agent_type == 'agent'
+  ansible.builtin.assert:
+    that:
+      - probectl_tenant_id | length > 0
+      - probectl_enroll_ca_file | length > 0
+      - probectl_control_api_url | length > 0
+    fail_msg: "A canary agent requires its expected tenant UUID and a trusted control-plane CA file."
 
 - name: Assert flow collector config inputs
   when: probectl_agent_type == 'flow-agent'
@@ -78,6 +88,95 @@
       Managed endpoints require a tenant, agent name, and gRPC address.
       The packaged service keeps its identity under /var/lib/probectl-endpoint.
 
+- name: Stage the trusted control-plane CA before package installation
+  when:
+    - probectl_agent_type == 'agent'
+    - probectl_enroll_ca_source_file | length > 0
+  block:
+    - name: Ensure the agent config directory exists
+      ansible.builtin.file:
+        path: /etc/probectl
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+    - name: Install the public control-plane CA
+      ansible.builtin.copy:
+        src: "{{ probectl_enroll_ca_source_file }}"
+        dest: "{{ probectl_enroll_ca_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+- name: Check the trusted control-plane CA exists
+  when: probectl_agent_type == 'agent'
+  ansible.builtin.stat:
+    path: "{{ probectl_enroll_ca_file }}"
+  register: probectl_enroll_ca
+
+- name: Stage the public site-probe CA before network checks
+  when:
+    - probectl_agent_type == 'agent'
+    - probectl_probe_ca_source_file | length > 0
+  block:
+    - name: Create the allowlisted probe CA directory
+      ansible.builtin.file:
+        path: "{{ probectl_probe_ca_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+    - name: Install the public site-probe CA
+      ansible.builtin.copy:
+        src: "{{ probectl_probe_ca_source_file }}"
+        dest: "{{ probectl_probe_ca_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+- name: Require a trusted control-plane CA before first contact
+  when: probectl_agent_type == 'agent'
+  ansible.builtin.assert:
+    that:
+      - probectl_enroll_ca.stat.exists
+      - probectl_enroll_ca.stat.isreg
+    fail_msg: "The trusted control-plane CA is missing on the agent host."
+
+- name: Confirm the control plane is reachable with trusted HTTPS
+  when: probectl_agent_type == 'agent'
+  ansible.builtin.uri:
+    url: "{{ probectl_control_api_url | regex_replace('/+$', '') }}/readyz"
+    method: GET
+    validate_certs: true
+    ca_path: "{{ probectl_enroll_ca_file }}"
+    status_code: 200
+    timeout: 10
+  changed_when: false
+
+- name: Confirm the mTLS agent listener is reachable
+  when: probectl_agent_uses_mtls | bool
+  ansible.builtin.wait_for:
+    host: "{{ ('https://' ~ probectl_control_grpc_addr) | urlsplit('hostname') }}"
+    port: "{{ ('https://' ~ probectl_control_grpc_addr) | urlsplit('port') | int }}"
+    timeout: 15
+    state: started
+  changed_when: false
+
+- name: Confirm each configured HTTPS branch probe is reachable
+  when:
+    - probectl_agent_type == 'agent'
+    - item.type == 'http'
+  ansible.builtin.uri:
+    url: "{{ item.target }}"
+    method: GET
+    validate_certs: true
+    ca_path: "{{ probectl_probe_ca_file if probectl_probe_ca_file | length > 0 else omit }}"
+    status_code: [200, 201, 202, 203, 204, 205, 206, 301, 302, 303, 307, 308]
+    timeout: 10
+  loop: "{{ probectl_canaries }}"
+  changed_when: false
+  no_log: true
+
 - name: Guard the repo method against the placeholder repositories (SUP-08)
   # probectl ships no public package repo; the default apt/yum URLs are
   # …​.probectl.example placeholders. Fail closed rather than "succeed" while
@@ -113,19 +212,17 @@
     name: "probectl-{{ probectl_agent_type }}-{{ probectl_version }}"
     state: present
 
-# OPS-011: nfpm names the deb/rpm with Debian/RPM arch (amd64|arm64), but
-# ansible_architecture reports the kernel arch (x86_64|aarch64). Map it before
-# composing the filename, and fail closed on an arch we don't ship a package
-# for rather than constructing a path that will never exist.
+# OPS-011: nfpm uses Debian arches in .deb names and RPM arches in .rpm names.
+# Resolve each explicitly; the kernel arch alone cannot name both artifacts.
 - name: Resolve the package arch from ansible_architecture
-  when: probectl_install_method == 'airgap'
+  when: probectl_install_method in ['airgap', 'package_url']
   ansible.builtin.set_fact:
     probectl_pkg_arch: >-
       {{ {'x86_64': 'amd64', 'amd64': 'amd64',
           'aarch64': 'arm64', 'arm64': 'arm64'}[ansible_architecture] | default('') }}
 
 - name: Assert the host arch maps to a shipped package arch
-  when: probectl_install_method == 'airgap'
+  when: probectl_install_method in ['airgap', 'package_url']
   ansible.builtin.assert:
     that:
       - probectl_pkg_arch | length > 0
@@ -133,15 +230,57 @@
       No probectl package is shipped for ansible_architecture={{ ansible_architecture }}
       (shipped: x86_64->amd64, aarch64->arm64).
 
+- name: Resolve the exact released package filename
+  # Release assets are probectl-agent_0.7.0_amd64.deb and
+  # probectl-agent-0.7.0-1.x86_64.rpm (and their arm64/aarch64 variants).
+  when: probectl_install_method in ['airgap', 'package_url']
+  ansible.builtin.set_fact:
+    probectl_pkg_filename: >-
+      {{ ('probectl-' ~ probectl_agent_type ~ '-' ~ probectl_version ~ '-1.' ~ ('x86_64' if probectl_pkg_arch == 'amd64' else 'aarch64') ~ '.rpm') if ansible_os_family == 'RedHat' else ('probectl-' ~ probectl_agent_type ~ '_' ~ probectl_version ~ '_' ~ probectl_pkg_arch ~ '.deb') }}
+
 - name: Resolve the air-gap package path
-  # SUP-08: derive the package EXTENSION from the OS family. nfpm ships a .deb
-  # for Debian/Ubuntu and a .rpm for the RHEL family; hardcoding .deb made the
-  # air-gap path never exist on RHEL hosts (the install then failed on a missing
-  # file). The arch mapping above already handles amd64/arm64.
   when: probectl_install_method == 'airgap'
   ansible.builtin.set_fact:
-    probectl_airgap_pkg_path: >-
-      {{ probectl_airgap_dir }}/probectl-{{ probectl_agent_type }}_{{ probectl_version }}_{{ probectl_pkg_arch }}.{{ 'rpm' if ansible_os_family == 'RedHat' else 'deb' }}
+    probectl_airgap_pkg_path: "{{ probectl_airgap_dir }}/{{ probectl_pkg_filename }}"
+
+- name: Resolve the version-pinned release package URL
+  when:
+    - probectl_install_method == 'package_url'
+    - probectl_package_url | length == 0
+  ansible.builtin.set_fact:
+    probectl_package_url: "{{ probectl_package_base_url | regex_replace('/+$', '') }}/{{ probectl_pkg_filename }}"
+
+- name: Copy verified release inputs from the deployment controller
+  when:
+    - probectl_install_method == 'airgap'
+    - probectl_airgap_source_dir | length > 0
+  block:
+    - name: Create private local package staging directory
+      ansible.builtin.file:
+        path: "{{ probectl_airgap_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+    - name: Stage package and offline signature proof
+      ansible.builtin.copy:
+        src: "{{ probectl_airgap_source_dir }}/{{ probectl_pkg_filename }}{{ item }}"
+        dest: "{{ probectl_airgap_pkg_path }}{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: ["", ".sig", ".pem", ".sigstore.json"]
+
+- name: Stage the offline Sigstore trust root
+  when:
+    - probectl_install_method == 'airgap'
+    - probectl_cosign_trusted_root_source_file | length > 0
+  ansible.builtin.copy:
+    src: "{{ probectl_cosign_trusted_root_source_file }}"
+    dest: "{{ probectl_airgap_dir }}/trusted-root.json"
+    owner: root
+    group: root
+    mode: "0644"
 
 # SUPPLY-001: air-gap packages are local files, so apt/yum repository metadata
 # cannot protect this path. Verify the copied package's detached cosign
@@ -163,6 +302,8 @@
         - "{{ probectl_airgap_pkg_path }}"
         - "{{ probectl_airgap_pkg_path }}.sig"
         - "{{ probectl_airgap_pkg_path }}.pem"
+        - "{{ probectl_airgap_pkg_path }}.sigstore.json"
+        - "{{ probectl_airgap_dir }}/trusted-root.json"
       register: probectl_airgap_sig_files
 
     - name: Require package, signature, and certificate before install
@@ -171,7 +312,8 @@
           - probectl_airgap_sig_files.results | selectattr('stat.exists', 'equalto', false) | list | length == 0
         fail_msg: >-
           Air-gap install requires {{ probectl_airgap_pkg_path }},
-          {{ probectl_airgap_pkg_path }}.sig, and {{ probectl_airgap_pkg_path }}.pem.
+          {{ probectl_airgap_pkg_path }}.sig, {{ probectl_airgap_pkg_path }}.pem,
+          the offline Sigstore bundle, and trusted-root.json.
           Build the bundle with scripts/airgap-bundle.sh and do not install
           unsigned privileged agent packages.
 
@@ -180,10 +322,12 @@
         argv:
           - cosign
           - verify-blob
-          - --certificate
-          - "{{ probectl_airgap_pkg_path }}.pem"
-          - --signature
-          - "{{ probectl_airgap_pkg_path }}.sig"
+          - --offline
+          - --new-bundle-format
+          - --trusted-root
+          - "{{ probectl_airgap_dir }}/trusted-root.json"
+          - --bundle
+          - "{{ probectl_airgap_pkg_path }}.sigstore.json"
           - --certificate-oidc-issuer
           - "{{ probectl_cosign_issuer }}"
           - --certificate-identity-regexp
@@ -206,15 +350,17 @@
 - name: Install from a package URL
   when: probectl_install_method == 'package_url'
   block:
-    - name: Assert a package URL was given
+    - name: Assert a version-pinned HTTPS package URL was given
       ansible.builtin.assert:
-        that: probectl_package_url | length > 0
-        fail_msg: "probectl_install_method=package_url requires probectl_package_url"
+        that:
+          - probectl_package_url.startswith('https://')
+          - (probectl_package_url | urlsplit('path') | basename) == probectl_pkg_filename
+        fail_msg: "package_url requires an HTTPS URL with the exact version/OS/arch release filename"
 
     - name: Download the package
       ansible.builtin.get_url:
         url: "{{ probectl_package_url }}"
-        dest: "/tmp/probectl-{{ probectl_agent_type }}-{{ probectl_version }}.pkg"
+        dest: "/tmp/probectl-{{ probectl_agent_type }}-{{ probectl_version }}.{{ 'rpm' if ansible_os_family == 'RedHat' else 'deb' }}"
         mode: "0644"
       register: probectl_pkg
 
@@ -277,6 +423,26 @@
     path: "{{ probectl_state_dir }}/identity/cert.pem"
   register: probectl_identity
 
+- name: Keep the canary identity readable only by its service user
+  when: probectl_agent_type == 'agent'
+  ansible.builtin.file:
+    path: "{{ probectl_state_dir }}/identity"
+    state: directory
+    owner: probectl
+    group: probectl
+    mode: "0700"
+    recurse: true
+
+- name: Require a one-time enrollment token for a new canary identity
+  when:
+    - probectl_agent_type == 'agent'
+    - not probectl_identity.stat.exists
+  ansible.builtin.assert:
+    that:
+      - probectl_enroll_token | length > 0
+    fail_msg: "Mint a tenant-bound token for this new agent before deploying it."
+  no_log: true
+
 - name: Enroll the mTLS canary agent (one-time; token from vault, never persisted)
   when:
     - probectl_agent_type == 'agent'
@@ -284,11 +450,21 @@
     - not probectl_identity.stat.exists
     - probectl_enroll_token | length > 0
   ansible.builtin.command:
-    cmd: >-
-      /usr/bin/probectl-{{ probectl_agent_type }} enroll
-      --server {{ probectl_control_grpc_addr }}
-      --token {{ probectl_enroll_token }}
-      --dir {{ probectl_state_dir }}/identity
+    argv:
+      - /usr/bin/probectl-agent
+      - enroll
+      - --server
+      - "{{ probectl_control_api_url }}"
+      - --expected-tenant
+      - "{{ probectl_tenant_id }}"
+      - --token-stdin
+      - --dir
+      - "{{ probectl_state_dir }}/identity"
+      - --ca-file
+      - "{{ probectl_enroll_ca_file }}"
+    stdin: "{{ probectl_enroll_token }}"
+  become: true
+  become_user: probectl
   no_log: true   # the token must never reach the Ansible log
   notify: restart probectl agent
 
@@ -364,10 +540,12 @@
     method: GET
     headers:
       Authorization: "Bearer {{ probectl_control_api_token }}"
+      X-Probectl-Tenant: "{{ probectl_tenant_id }}"
       Accept: "application/json"
     return_content: true
     status_code: 200
     validate_certs: true
+    ca_path: "{{ probectl_enroll_ca_file if probectl_agent_type == 'agent' else omit }}"
   register: probectl_registry_agent
   changed_when: false
   no_log: true

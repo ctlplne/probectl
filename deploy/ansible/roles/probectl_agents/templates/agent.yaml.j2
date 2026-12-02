@@ -3,6 +3,8 @@
 apiVersion: probectl.io/agent/v1
 control_plane:
   grpc_addr: "{{ probectl_control_grpc_addr }}"
+identity:
+  server: "{{ probectl_control_api_url }}"
 {# SUP-08: these MUST match the filenames the agent actually writes at
    enrollment (internal/agent/identity.go: cert.pem / key.pem / server-ca.pem).
    The old agent.crt/agent.key/ca.crt names were never created, so the rendered
@@ -12,6 +14,8 @@ tls:
   cert_file: "{{ probectl_state_dir }}/identity/cert.pem"
   key_file: "{{ probectl_state_dir }}/identity/key.pem"
   ca_file: "{{ probectl_state_dir }}/identity/server-ca.pem"
+  canary_ca_dir: "{{ probectl_probe_ca_dir }}"
 agent:
   hostname: "{{ inventory_hostname }}"
   heartbeat_interval: 30s
+canaries: {{ probectl_canaries | to_json }}

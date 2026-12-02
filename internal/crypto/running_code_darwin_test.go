@@ -53,8 +53,8 @@ func TestRunningCodeIdentityRemainsBoundToTheLaunchedMachO(t *testing.T) {
 	directory := t.TempDir()
 	installed := filepath.Join(directory, "endpoint")
 	next := filepath.Join(directory, "next")
-	expected := signRunningCodeFixture(t, ctx, installed, "com.probectl.test.first", image)
-	replacement := signRunningCodeFixture(t, ctx, next, "com.probectl.test.second", image)
+	expected := signRunningCodeFixture(ctx, t, installed, "com.probectl.test.first", image)
+	replacement := signRunningCodeFixture(ctx, t, next, "com.probectl.test.second", image)
 	if expected == replacement {
 		t.Fatal("fixture signatures must identify different executables")
 	}
@@ -99,7 +99,7 @@ func TestRunningCodeIdentityRemainsBoundToTheLaunchedMachO(t *testing.T) {
 	}
 }
 
-func signRunningCodeFixture(t *testing.T, ctx context.Context, path, identifier string, image []byte) string {
+func signRunningCodeFixture(ctx context.Context, t *testing.T, path, identifier string, image []byte) string {
 	t.Helper()
 	if err := os.WriteFile(path, image, 0o700); err != nil {
 		t.Fatal(err)

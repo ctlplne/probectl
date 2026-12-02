@@ -60,6 +60,24 @@
    ]
   },
   {
+   "id": "CLM-INSTALL-AIR-GAP",
+   "kind": "capability",
+   "statement": "The branch installer uses the air-gap bundle's signed packages, offline Sigstore proofs, public trust root, and Ansible role without requiring agent egress.",
+   "pattern": "air-gap",
+   "surfaces": [
+    "docs/ops/install-front-door.md"
+   ],
+   "code": [
+    "internal/cli/install.go",
+    "deploy/ansible/roles/probectl_agents/tasks/main.yml",
+    "scripts/airgap-bundle.sh"
+   ],
+   "proof": [
+    "script:scripts/check_airgap_bundle.sh",
+    "script:scripts/check_cosign_wiring.sh"
+   ]
+  },
+  {
    "id": "CLM-BACKUP-TAMPER-EVIDENT",
    "kind": "capability",
    "statement": "The .pbk backup container is tamper-evident end to end: an authenticated trailer binds the exact chunk count and a DEK-keyed MAC chain over the header and every ordered chunk, so truncation, chunk reordering, or header substitution makes backup-open fail (not merely per-chunk encryption).",

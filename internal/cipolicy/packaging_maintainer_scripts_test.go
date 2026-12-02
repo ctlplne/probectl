@@ -217,6 +217,11 @@ func TestMaintainerScriptsBakeInTheAgent(t *testing.T) {
 			t.Errorf("%s.sh no longer bakes in ${AGENT}; packages would share one hard-coded unit (SUP-05)", name)
 		}
 	}
+	postinstall := readRepoFile(t, "deploy", "packaging", "scripts", "postinstall.sh")
+	if strings.Contains(postinstall, "--token <token>") || !strings.Contains(postinstall, "--token-stdin") ||
+		!strings.Contains(postinstall, "--expected-tenant") || !strings.Contains(postinstall, "--ca-file") {
+		t.Error("fresh-install guidance must keep enrollment tokens off process arguments and pin the tenant and server CA")
+	}
 	nfpm := readRepoFile(t, "deploy", "packaging", "nfpm.yaml")
 	for _, want := range []string{
 		"${PROBECTL_SCRIPTS}/preremove.sh",

@@ -1,5 +1,10 @@
 # Deploying agents & collectors
 
+For a guided, version-pinned first install across branch sites, start with the
+[customer installation CLI](ops/install-front-door.md). Its default path
+deploys only the synthetic `probectl-agent` and gates each stage on both a
+fresh heartbeat and an actual measurement.
+
 probectl's control plane never goes out and measures the network itself. It
 **consumes**. The measuring is done by a small family of **agents and
 collectors** that you deploy out where the truth lives — on probe hosts, next to

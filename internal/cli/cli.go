@@ -120,6 +120,8 @@ func RunWithStdin(args []string, getenv func(string) string, stdin io.Reader, st
 		return cmdAgent(cfg, rest[1:], stdout, stderr)
 	case "vantage":
 		return cmdVantage(rest[1:], stdin, stdout, stderr)
+	case "install":
+		return cmdInstall(cfg, rest[1:], stdout, stderr)
 	case "lifecycle":
 		return cmdLifecycle(cfg, rest[1:], stdout, stderr)
 	case "dashboard-report":

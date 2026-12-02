@@ -345,6 +345,11 @@ sizing profile (small / medium / large / multitenant / multi-region / strict).
 
 ## Deploy your first agent / see data
 
+For a version-pinned deployment to one or 100 branch sites, use the
+[customer installation CLI](ops/install-front-door.md). It installs only the
+synthetic agent by default and verifies both a fresh heartbeat and a real
+measurement before advancing each wave.
+
 Your control plane is up — but it is a **consumer**, and a consumer with nothing
 feeding it stores nothing. `/readyz` is green and every dashboard is empty,
 because the things that actually watch the network — synthetic probes, the eBPF

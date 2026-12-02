@@ -107,6 +107,16 @@ func TestAnsibleEnrollMatchesAgentCLIs(t *testing.T) {
 			t.Errorf("%s must be scoped, idempotent and private (OPS-004)", taskName)
 		}
 	}
+	_, canaryEnrollment, _ := strings.Cut(tasks, "- name: Enroll the mTLS canary agent")
+	canaryEnrollment, _, _ = strings.Cut(canaryEnrollment, "\n- name:")
+	if !strings.Contains(canaryEnrollment, `- "{{ probectl_control_api_url }}"`) ||
+		strings.Contains(canaryEnrollment, `- "{{ probectl_control_grpc_addr }}"`) ||
+		!strings.Contains(canaryEnrollment, "- --token-stdin") || !strings.Contains(canaryEnrollment, "become_user: probectl") {
+		t.Error("canary enrollment must use the trusted HTTPS API, a token on stdin, and the service user")
+	}
+	if !strings.Contains(tasks, "Keep the canary identity readable only by its service user") || !strings.Contains(tasks, "mode: \"0700\"") {
+		t.Error("Ansible must keep the canary identity private and owned by the service user")
+	}
 	// And the collectors must get the register-collector guidance instead.
 	if !strings.Contains(tasks, "register-collector") {
 		t.Error("the role must document `register-collector` for bus collectors (OPS-004)")
@@ -160,12 +170,43 @@ func TestAnsibleManagedEndpointUsesItsTenantAndControlTransport(t *testing.T) {
 	}
 }
 
+func TestAnsibleBranchAgentRendersOneRealHTTPSCanary(t *testing.T) {
+	clearAgentConfigEnv(t)
+	const root = "deploy/ansible/roles/probectl_agents/"
+	template := readArtifact(t, root+"templates/agent.yaml.j2")
+	rendered := renderAnsibleTemplate(t, template, map[string]string{
+		"probectl_control_grpc_addr":  "control.example:9443",
+		"probectl_control_api_url":    "https://control.example:8443",
+		"probectl_state_dir":          "/var/lib/probectl-agent",
+		"probectl_probe_ca_dir":       "/etc/probectl/canary-ca",
+		"inventory_hostname":          "branch-001",
+		"probectl_canaries | to_json": `[{"type":"http","target":"https://checkout.example/health","interval":"30s","timeout":"10s","params":{"allow_private_targets":"true","ca_file":"/etc/probectl/canary-ca/branch-001.pem"}}]`,
+	})
+	path := filepath.Join(t.TempDir(), "agent.yaml")
+	if err := os.WriteFile(path, []byte(rendered), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := agentcfg.Load(path)
+	if err != nil {
+		t.Fatalf("branch agent config rejected its generated HTTPS canary: %v", err)
+	}
+	if cfg.ControlPlane.GRPCAddr != "control.example:9443" || cfg.Identity.Server != "https://control.example:8443" ||
+		cfg.TLS.CanaryCADir != "/etc/probectl/canary-ca" || len(cfg.Canaries) != 1 || cfg.Canaries[0].Type != "http" ||
+		cfg.Canaries[0].Target != "https://checkout.example/health" || cfg.Canaries[0].Params["ca_file"] != "/etc/probectl/canary-ca/branch-001.pem" ||
+		cfg.Canaries[0].Params["allow_private_targets"] != "true" {
+		t.Fatalf("branch probe was not the only configured canary: %+v", cfg.Canaries)
+	}
+}
+
 func TestAnsibleRoleRendersTypedAgentConfigs(t *testing.T) {
 	clearAgentConfigEnv(t)
 	vars := map[string]string{
 		"inventory_hostname":                              "edge-1",
-		"probectl_control_grpc_addr":                      "https://control.example:8443",
+		"probectl_control_grpc_addr":                      "control.example:9443",
+		"probectl_control_api_url":                        "https://control.example:8443",
 		"probectl_state_dir":                              "/var/lib/probectl-agent",
+		"probectl_probe_ca_dir":                           "",
+		"probectl_canaries | to_json":                     `[]`,
 		"probectl_tenant_id":                              "tenant-a",
 		"probectl_agent_id":                               "collector-edge-1",
 		"probectl_bus_mode":                               "kafka",
