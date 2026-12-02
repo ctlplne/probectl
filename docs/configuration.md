@@ -1797,11 +1797,11 @@ terminal error output for support/debugging.
 
 For `probectl install`, `PROBECTL_TENANT` must equal the generated plan's
 tenant and `PROBECTL_API_TOKEN` must permit tenant-local agent token minting,
-agent reads, and result reads. `install apply` supplies
-`PROBECTL_ENROLL_TOKEN_DIR` only to its Ansible child process; this names an
-owner-only directory outside the deployment plan containing one mode-0600
-single-use enrollment token file per site. The tokens are read at execution
-time and passed to `probectl-agent enroll` on standard input. See
+agent reads, and result reads. `install apply` passes the owner-only token
+directory to its Ansible child process. This directory is outside the
+deployment plan and contains one mode-0600 single-use enrollment token file
+per site. The tokens are read at execution time and passed to
+`probectl-agent enroll` on standard input. See
 [Install a branch probe](ops/install-front-door.md).
 
 By default, a CLI request gives up after 15 seconds, except where the server itself runs
