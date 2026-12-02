@@ -161,11 +161,10 @@ schema is caught up, the reader login has a credential for its plane, and the
 reader scope on its per-tenant ClickHouse database is installed and proven.
 `PROBECTL_SILO_FAILURE_MODE` decides what a failure does:
 
-- `stop` (the alpha default; the `v0.7.0` beta tag flips the default to
-  `quarantine`, D-66): startup refuses for every tenant, naming each failing
-  tenant and the fix.
-- `quarantine`: only the failing tenant is quarantined; the control plane
-  starts for everyone else.
+- `stop` (explicit in v0.7.0, D-66): startup refuses for every tenant, naming
+  each failing tenant and the fix.
+- `quarantine` (the v0.7.0 default): only the failing tenant is quarantined;
+  the control plane starts for everyone else.
 
 A quarantined tenant is refused at the routing layer, not in handlers: the
 silo router returns no target for it (no Postgres schema, ClickHouse plane,

@@ -3298,10 +3298,9 @@ const (
 	SiloFailureQuarantine = "quarantine"
 )
 
-// DefaultSiloFailureMode is stop-everything while probectl is alpha (D-62).
-// The intended beta default is SiloFailureQuarantine: flipping it is this one
-// line (plus the documented default in docs/configuration.md).
-const DefaultSiloFailureMode = SiloFailureStop
+// DefaultSiloFailureMode quarantines only the affected tenant in the v0.7.0
+// beta (D-66). Operators can explicitly select SiloFailureStop.
+const DefaultSiloFailureMode = SiloFailureQuarantine
 
 // QuarantineOnSiloFailure reports whether an unprovable silo quarantines its
 // tenant instead of refusing startup.

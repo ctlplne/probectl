@@ -307,26 +307,25 @@ is withdrawn and startup is refused. The key is documented in
 [`configuration.md`](configuration.md); the mechanism in
 [`security/tenant-isolation.md`](security/tenant-isolation.md).
 
-### Unreleased: per-tenant quarantine instead of stop-everything (D-62)
+### 0.7.0: per-tenant quarantine by default (D-62, D-66)
 
 **Who this affects:** an install with the `siloed_isolation` license and at
-least one siloed or hybrid tenant. Nothing changes until you opt in.
+least one siloed or hybrid tenant. On upgrade, an unprovable tenant is
+quarantined by default; set `PROBECTL_SILO_FAILURE_MODE=stop` to retain the
+earlier all-tenant startup refusal.
 
 **What changed:** the startup preconditions of the notes above (residency
 plane configured, reader credential, reader-scope proof, Postgres silo
-catch-up) refuse startup for every tenant when one tenant fails them. That is
-still the default (`PROBECTL_SILO_FAILURE_MODE=stop`). Setting
-`PROBECTL_SILO_FAILURE_MODE=quarantine` makes a failure quarantine only the
-affected tenant: its reads and writes are refused with HTTP 503
+catch-up) previously refused startup for every tenant when one tenant failed
+them. The v0.7.0 default `PROBECTL_SILO_FAILURE_MODE=quarantine` quarantines
+only the affected tenant: its reads and writes are refused with HTTP 503
 `tenant_quarantined`, every other tenant starts and runs, the quarantine is
 audited, alerted (`ProbectlTenantQuarantined`) and listed in the provider
 console, and the tenant is released by itself once the check passes. Migration
 `0130_tenant_quarantine` adds the provider-domain table behind that list
-(expand-only; release N-1 never reads it). The intended beta default is
-`quarantine`; the switch is the one `DefaultSiloFailureMode` constant in
-`internal/config`.
+(expand-only; release N-1 never reads it).
 
-**Before opting in:**
+**Before upgrading:**
 
 1. Enable `metrics.prometheusRule` (or add the `ProbectlTenantQuarantined`
    rule to your own Prometheus): in quarantine mode a broken plane no longer

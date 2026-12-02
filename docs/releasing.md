@@ -131,10 +131,9 @@ for a tag cut off a side branch or by an admin who bypassed branch protection
 (branch protection guards the *merge*; this gate independently guards the
 *release* — two locks on two different doors, so picking one still leaves the
 other shut; see [`ops/branch-protection.md`](ops/branch-protection.md)).
-After that check, `completeness-release-gate` runs at the tagged SHA and refuses
-to build images or binaries while the capability ledger contains any declared
-not-done gap. Ordinary CI can retain an honest incomplete ledger; publishing
-requires 100% coverage.
+After that check, `completeness-release-gate` runs at the tagged SHA. A `v0.x`
+tag with acknowledged gaps can publish only as a pre-release that lists them;
+all other release tags require 100% coverage. An invalid ledger blocks every tag.
 Practically, that means: get the commit green on `main` first, *then* tag it.
 A release also needs a **license trust anchor**: at least one
 `internal/license/trusted_keys/*.pub` committed (or the

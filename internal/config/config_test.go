@@ -137,6 +137,19 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.SessionIdleTimeout != 30*time.Minute {
 		t.Errorf("SessionIdleTimeout = %v, want 30m", cfg.SessionIdleTimeout)
 	}
+	if cfg.SiloFailureMode != SiloFailureQuarantine || !cfg.QuarantineOnSiloFailure() {
+		t.Errorf("beta silo failure default = %q, want quarantine", cfg.SiloFailureMode)
+	}
+}
+
+func TestSiloFailureModeExplicitStopRemainsAvailable(t *testing.T) {
+	cfg, err := Load(envFunc(map[string]string{"PROBECTL_SILO_FAILURE_MODE": SiloFailureStop}))
+	if err != nil {
+		t.Fatalf("load explicit stop mode: %v", err)
+	}
+	if cfg.SiloFailureMode != SiloFailureStop || cfg.QuarantineOnSiloFailure() {
+		t.Errorf("explicit stop mode = %q (quarantine=%t), want stop without quarantine", cfg.SiloFailureMode, cfg.QuarantineOnSiloFailure())
+	}
 }
 
 func TestLoadRejectsMissingDatabaseURLByDefault(t *testing.T) {
