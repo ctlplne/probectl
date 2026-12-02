@@ -54,9 +54,10 @@ replaces it with a CA-issued cert.
 ```sh
 cp deploy/compose/.env.example deploy/compose/.env     # set POSTGRES_PASSWORD + envelope/session-HMAC keys
 # Set PROBECTL_IMAGE in .env to a digest-pinned release image, for example:
-# ghcr.io/ctlplne/probectl-control:v0.7.0@sha256:<release-digest>
-# If GHCR returns 401, run `docker login ghcr.io` with a token that has
-# read:packages, or point PROBECTL_IMAGE at an internal mirror. Tag-only local
+# ghcr.io/ctlplne/probectl-control:v0.7.2@sha256:<release-digest>
+# Public core images should pull anonymously. A 401 means package visibility or
+# mirror configuration needs repair; private mirrors need their own credentials.
+# Tag-only local
 # or mirror refs require PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable.
 # The preflights fail before Compose starts and print exact repair commands:
 # compose_env_preflight.sh checks the .env shapes (URL-safe POSTGRES_PASSWORD,

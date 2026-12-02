@@ -57,11 +57,13 @@ regress to an empty stamp.
 
 Pushing a `v*` tag runs `release.yml`, which publishes:
 
-- **Multi-arch container images** (`linux/amd64`, `linux/arm64`) for all nine
-  components — `probectl-control`, `probectl-agent`, `probectl-ebpf-agent`,
-  `probectl-endpoint`, `probectl-flow-agent`, `probectl-device-agent`,
-  `probectl-cloud-metrics`, `terraform-provider-probectl`, and `probectl` (the
-  CLI) — to
+- **Multi-arch container images** (`linux/amd64`, `linux/arm64`) for the 12
+  public components — `probectl-control`, `probectl-agent`,
+  `probectl-ebpf-agent`, `probectl-endpoint`, `probectl-flow-agent`,
+  `probectl-device-agent`, `probectl-cloud-metrics`,
+  `probectl-bmp-listener`, `probectl-bgp-analyzer`,
+  `probectl-browser-agent`, `terraform-provider-probectl`, and `probectl`
+  (the CLI) — to
   `ghcr.io/ctlplne/<component>`, tagged with the exact version, and with
   `latest` only for a full release (never a pre-release; step 5 below). Each image is **cosign-keyless signed by immutable digest** and
   carries **SLSA provenance and an SBOM** attestation (Buildx
@@ -79,8 +81,9 @@ Pushing a `v*` tag runs `release.yml`, which publishes:
   by the plain cross-compile loop: the release builder regenerates `vmlinux.h`,
   runs `internal/ebpf/gen_bpf.sh` + `gendigests`, builds with `-tags ebpf`, and
   fails before signing unless `go version -m` records the `ebpf` build tag.
-- A **source SBOM** in SPDX JSON (`probectl_<tag>_sbom.spdx.json`), generated over
-  the source tree and lockfiles and shipped as a signed release asset.
+- A **release-artifact SBOM** in SPDX JSON
+  (`probectl_<tag>_sbom.spdx.json`), generated over the binaries in `dist/`
+  that the release ships, and published as a signed release asset.
 - **Keyless cosign signatures** (`.sig` + `.pem`) over every binary, the checksum
   manifest, and the SBOM. **cosign** is the Sigstore signing tool, and
   **keyless** means no long-lived private key exists to steal or leak: the
@@ -155,11 +158,14 @@ tree is refused before any artifact is built.
    includes every gate (`cross-tenant-isolation`, `openapi-gate`, `migration-gate`,
    `helm-gate`, `perf-smoke`, and the rest; see
    [`development.md`](development.md) for the full job list).
-3. Tag and push:
+3. With your Git signing key configured, sign and verify the tag locally, then
+   push it:
 
    ```sh
-   git tag -a v0.1.0 -m "probectl v0.1.0"
-   git push origin v0.1.0
+   TAG="v$(cat VERSION)"  # after bumping and checking VERSION on this commit
+   git tag -s "$TAG" -m "probectl $TAG"
+   git tag -v "$TAG"
+   git push origin "$TAG"
    ```
 
 4. The `release` workflow builds and publishes the images, binaries, SBOMs, and
@@ -181,9 +187,11 @@ tree is refused before any artifact is built.
 
 ## Provenance & supply chain
 
-Every released artifact is **verifiable end to end**: images are cosign-signed
+The current workflow requires a **completed release run** to verify its
+artifacts end to end; historical releases have the exceptions listed in
+[`ops/verify-artifacts.md`](ops/verify-artifacts.md). Images are cosign-signed
 by digest and ship build provenance plus an SBOM attestation; binaries,
-checksums, and the source SBOM are cosign-signed (keyless / OIDC) and
+checksums, and the release-artifact SBOM are cosign-signed (keyless / OIDC) and
 self-verified inside the release job. The deb/rpm package job repeats the
 `go version -m` check for `probectl-ebpf-agent` before wrapping the binary, so a
 package cannot accidentally ship the fixture-only loader.

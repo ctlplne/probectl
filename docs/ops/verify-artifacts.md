@@ -44,6 +44,9 @@ against.
 | v0.6.0 … v0.6.4 | **not published** | not published | not published |
 | **v0.6.5** | published and **cosign-signed** — 99 assets: 33 artifacts, 33 `.sig`, 33 `.pem`. Flagged a **pre-release**, with its 58-gap count in the notes | pushed to `ghcr.io/ctlplne/charts/probectl:0.6.5`, **not signed by digest and not attached to the release** | published; carry buildx SLSA provenance + SBOM attestations, **not cosign-signed** (pushed before image signing was wired — see "Images"). Verify by digest; do not assume a cosign signature |
 | v0.6.6 | **not published** | not published | not published |
+| **v0.7.0** | published and cosign-signed; the release has 140 assets, including the air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
+| v0.7.1 | **not published** | not published | not published |
+| **v0.7.2** | published and cosign-signed; 140 assets, including the new `probectl install` CLI and air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 
 **v0.6.5 is a partial release, and the gaps are specific.** Its binaries,
 checksums and SBOM are signed and verifiable exactly as described below. Its
@@ -75,8 +78,8 @@ somewhere else, proceed anyway".
 
 ```sh
 # 0. Install cosign: https://docs.sigstore.dev/cosign/system_config/installation/
-TAG=v0.5.0   # a release that ships .sig/.pem — see the table above
-BIN=probectl-agent_${TAG}_linux_amd64
+TAG=v0.7.2   # use a completed release listed in the table above
+BIN=probectl_${TAG}_linux_amd64   # choose linux_arm64 on ARM64
 BASE=https://github.com/ctlplne/probectl/releases/download/${TAG}
 
 curl -fsSLO ${BASE}/${BIN} -O ${BASE}/${BIN}.sig -O ${BASE}/${BIN}.pem \
@@ -87,8 +90,7 @@ cosign verify-blob \
   --certificate ${BIN}.pem \
   --signature   ${BIN}.sig \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --certificate-identity-regexp \
-    "^https://github.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/" \
+  --certificate-identity "https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/${TAG}" \
   ${BIN}
 
 # 2. Same check for the manifest, then verify the binary's checksum against it.
@@ -96,8 +98,7 @@ cosign verify-blob \
   --certificate checksums.txt.pem \
   --signature   checksums.txt.sig \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --certificate-identity-regexp \
-    "^https://github.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/" \
+  --certificate-identity "https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/${TAG}" \
   checksums.txt
 sha256sum --ignore-missing -c checksums.txt
 ```
@@ -105,8 +106,8 @@ sha256sum --ignore-missing -c checksums.txt
 Both `cosign verify-blob` calls print `Verified OK`, and `sha256sum -c` prints
 `<artifact>: OK`. **Anything else: do not run the binary.**
 
-For `probectl-ebpf-agent`, also inspect the Go build metadata after signature and
-checksum verification:
+For `probectl-ebpf-agent`, set `BIN` to its verified download and also inspect
+the Go build metadata after signature and checksum verification:
 
 ```sh
 go version -m ${BIN} | grep -E 'build[[:space:]]+-tags=.*ebpf'
@@ -118,10 +119,11 @@ fixture-only build and must not be installed as the live host agent.
 
 ### What the identity pin actually proves
 
-The `--certificate-identity-regexp` says: Fulcio bound this signing certificate
-to the workflow `release.yml` in `ctlplne/probectl`, running for a
-`refs/tags/...` ref, authenticated by GitHub's OIDC issuer. A fork, a different
-workflow in the same repo, or a re-signed binary all fail that regexp match —
+The `--certificate-identity` flag says: Fulcio bound this signing certificate
+to the workflow `release.yml` in `ctlplne/probectl`, running for the **exact**
+`TAG` you selected, authenticated by GitHub's OIDC issuer. A fork, a different
+workflow in the same repo, another release tag, or a re-signed binary all fail
+that exact identity check —
 which is exactly the guarantee you want.
 
 ## License trust anchor
@@ -141,12 +143,12 @@ control plane is running (Admin → Editions in the UI).
 ## Helm chart
 
 The release also signs the packaged Helm chart as a blob and signs the pushed OCI
-chart artifact by immutable digest. No release has published a signed chart yet (see the table above), so set `TAG`
-to the first release whose assets include `probectl-<version>.tgz`. The recipe is
-then exactly the binary one:
+chart artifact by immutable digest. v0.7.0 published both forms with signatures.
+Check the table above before choosing a tag; the recipe uses the signed release
+asset:
 
 ```sh
-TAG="${TAG:?set this to a release whose assets include the chart package}"
+TAG=v0.7.2
 CHART=probectl-${TAG#v}.tgz
 BASE=https://github.com/ctlplne/probectl/releases/download/${TAG}
 
@@ -155,8 +157,7 @@ cosign verify-blob \
   --certificate ${CHART}.pem \
   --signature   ${CHART}.sig \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --certificate-identity-regexp \
-    "^https://github.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/" \
+  --certificate-identity "https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/${TAG}" \
   ${CHART}
 ```
 
@@ -167,8 +168,7 @@ curl -fsSLO ${BASE}/probectl-${TAG#v}.chart-digest.txt
 CHART_REF="$(cat probectl-${TAG#v}.chart-digest.txt)"
 cosign verify \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --certificate-identity-regexp \
-    "^https://github.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/" \
+  --certificate-identity "https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/${TAG}" \
   "${CHART_REF}"
 ```
 
@@ -178,11 +178,11 @@ uses the same signed chart package bytes and refuses to build when the `.sig` or
 
 ## SBOM
 
-Each release also publishes `probectl_<tag>_sbom.spdx.json` — an SPDX-JSON
-**software bill of materials** (an ingredients list for the software: every Go
-and npm dependency plus the source tree, so when the next library vulnerability
-is announced you grep the list instead of guessing what's inside), generated by
-syft at release time. It ships with its own `.sig` and `.pem` and verifies with
+Each signed release also publishes `probectl_<tag>_sbom.spdx.json` — an SPDX-JSON
+**software bill of materials** for the shipped binaries in `dist/`, generated by
+syft at release time. It is an ingredients list for those artifacts, rather than
+an inventory of every development dependency in the source checkout. It ships
+with its own `.sig` and `.pem` and verifies with
 the **same** `cosign verify-blob` invocation as any binary above. Feed it
 straight into your SCA / license tooling.
 
@@ -197,22 +197,18 @@ linked. The image SBOM attestations declare the same way. Third-party packages
 keep the licenses syft detected; probectl never edits them
 (`cmd/probectl-sbom-license`, `scripts/sbom_declare_licenses.sh`).
 
-The release workflow also signs container images by immutable digest, and every
-image it pushes is verified there before the release publishes. **No image in
-GHCR carries that signature yet** — the images that exist were pushed before
-image signing was added (see the table above), so `cosign verify` on them will
-not find a signature; they carry buildx SLSA provenance + SBOM attestations,
-which you inspect with `docker buildx imagetools inspect`. From the first
-release that publishes signed images, resolve the digest you will deploy and
+The release workflow signs container images by immutable digest and verifies
+them before the workflow succeeds. The v0.7.0 images carry those signatures;
+the earlier images in the table do not. Resolve the digest you will deploy and
 verify that exact reference:
 
 ```sh
-IMG=ghcr.io/ctlplne/probectl-ebpf-agent:${VERSION:?set this to the image version you are deploying}
+TAG=v0.7.2
+IMG=ghcr.io/ctlplne/probectl-ebpf-agent:${TAG#v}
 DIGEST="$(docker buildx imagetools inspect "$IMG" --format '{{.Manifest.Digest}}')"
 cosign verify \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --certificate-identity-regexp \
-    "^https://github.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/" \
+  --certificate-identity "https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/${TAG}" \
   "ghcr.io/ctlplne/probectl-ebpf-agent@${DIGEST}"
 ```
 
@@ -223,16 +219,13 @@ sbom: true`). Inspect them with `docker buildx imagetools inspect`.
 
 ## The release self-checks too
 
-After signing, the release workflow runs `cosign verify-blob` on its **own**
-artifacts, including the packaged Helm chart, and `cosign verify` on every
-pushed image and chart digest before publishing. A release whose artifacts do not
-verify simply does not publish — so from v0.5.0 onward, a published asset that
-ships a `.sig` is one the workflow already verified itself. That is a statement
-about the assets a signing release publishes, not about every release ever cut:
-the pre-v0.5.0 releases published nothing to verify. This is why the copy-paste
-block above can be trusted to work:
-it isn't parallel documentation that could drift from the release process; it
-*is* the release's own exit gate, run from your side.
+The release workflow runs `cosign verify-blob` on its **own** signed downloads,
+including the packaged Helm chart, and `cosign verify` on pushed image and chart
+digests. A later job can still fail after an earlier job uploaded an asset or
+pushed an image. Treat the **completed green workflow** and its anonymous-pull
+smoke as the release-level signal, then run the exact identity and checksum
+checks above on the artifacts you will deploy. A visible asset by itself does
+not prove the entire release completed.
 
 ## The installers verify for you (SUPPLY-002)
 

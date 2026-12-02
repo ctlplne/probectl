@@ -466,13 +466,10 @@ jobs:
           echo "$out"
           grep -Eq 'license trust anchors: [1-9][0-9]*' <<<"$out" \
             || { echo "::error::release probectl-control carries no license trust anchor — it would refuse every license file (DPR-001)"; exit 1; }
-      # U-068: publish the SBOM as a real release artifact (SPDX JSON via
-      # syft over the source tree + go.mod/lockfiles). It is written into
-      # dist/ BEFORE the signing loop below, so it ships signed and
-      # self-verified like every other artifact. The container images carry
-      # their own buildx-attested SBOMs (see the images job).
-      # SUP-18: the SBOM scans the SHIPPED ARTIFACTS (dist/) — the cross-compiled
-      # binaries actually released — not the whole source tree. `path: .` pulled
+      # U-068/SUP-18: publish an SPDX JSON SBOM of the SHIPPED ARTIFACTS
+      # (dist/) before the signing loop, so it ships signed and self-verified.
+      # The container images carry their own buildx-attested SBOMs.
+      # Scanning `path: .` instead pulled
       # in 499 web devDependencies, the test module and the analyzer dev lock,
       # none of which ship, so the published SBOM described the repo, not the
       # release. dist/ is fully populated by the build steps above, before this.

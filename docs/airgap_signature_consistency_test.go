@@ -26,7 +26,8 @@ import (
 func TestAirgapAndSignatureDocsAreConsistent(t *testing.T) {
 	verify := readOpsDoc(t, "ops/verify-artifacts.md")
 	verifyFlat := strings.Join(strings.Fields(verify), " ") // collapse line wraps
-	// The overclaim must be gone, and the conservative statement present.
+	// The old pre-signing claim must stay gone; released images now carry
+	// signatures, while older v0.6.5 images remain an explicit exception.
 	for _, banned := range []string{
 		"the first images ever signed",
 		"first this project has ever signed",
@@ -35,8 +36,10 @@ func TestAirgapAndSignatureDocsAreConsistent(t *testing.T) {
 			t.Errorf("INV-01/RTO-27: verify-artifacts.md still claims images are signed (%q) while its Images section says none are — reconcile to one statement", banned)
 		}
 	}
-	if !strings.Contains(verifyFlat, "No image in GHCR carries that signature yet") {
-		t.Error("INV-01/RTO-27: verify-artifacts.md lost the authoritative image-signature statement")
+	if strings.Contains(verifyFlat, "No image in GHCR carries that signature yet") ||
+		!strings.Contains(verifyFlat, "The v0.7.0 images carry those signatures") ||
+		!strings.Contains(verifyFlat, "| **v0.7.2** |") {
+		t.Error("INV-01/RTO-27: verify-artifacts.md must distinguish unsigned v0.6.5 images from signed v0.7.0/v0.7.2 images")
 	}
 
 	airgap := readOpsDoc(t, "ops/air-gap.md")
