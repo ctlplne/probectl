@@ -1,8 +1,9 @@
 # Journey J6 — Operate in production
 
 A monitoring platform is itself a service somebody has to keep alive at 3 a.m.
-This page walks the operational path end to end: rehearse an upgrade without
-an outage, roll a new agent version across the fleet a slice at a time, prove
+This page walks the operational path end to end: rehearse a rolling upgrade
+while measuring client-visible errors, roll a new agent version across the fleet
+a slice at a time, prove
 the hardened cryptographic mode is live, measure recovery from the loss of a
 whole region in a drill, hand a diagnostician a secret-free support bundle,
 and run a resilience self-test. Terms
@@ -49,7 +50,11 @@ observes — you are keeping the observer healthy while it observes.
    a new version ring by ring — a small **canary**
    cohort first, then **early**, then the **main** fleet — advancing one ring at a
    time while you watch health, so a regression hurts a few percent, not everyone.
-   Powered by [running probectl in production](../features/operations.md).
+   For synthetic branch probes, use the signed
+   [`probectl install` workflow](../ops/install-front-door.md) to plan and
+   verify each site wave. Use the [advanced fleet rollout](../ops/fleet-rollout.md)
+   for other agent families. Powered by
+   [running probectl in production](../features/operations.md).
 
 2. **Run a multi-region high-availability failover drill.** In the documented
    topology, deploy stateless probectl replicas across regions; durable state is a
@@ -137,9 +142,12 @@ observes — you are keeping the observer healthy while it observes.
    ```
    You observe the burn alert fire under the injected fault and clear after the
    heal. If a known fault does not make the alert fire, that is a failure of the
-   platform's core promise — which is exactly what the self-test catches. Feature
-   F47 remains `none-by-design` until a separately approved, human-gated, audited
-   operator workflow exists. Powered by [cost, reliability, chaos and carbon](../features/cost-slo-and-chaos.md).
+   platform's core promise — which is exactly what the self-test catches. The
+   product contract marks F47 **partial** for its local drill scope. Remotely
+   callable chaos through REST, the tenant CLI, or the UI remains
+   `none-by-design` until a separately approved, human-gated, audited operator
+   workflow exists. Powered by
+   [cost, reliability, chaos and carbon](../features/cost-slo-and-chaos.md).
 
 ## You're done when
 
