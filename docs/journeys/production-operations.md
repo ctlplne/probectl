@@ -1,10 +1,11 @@
 # Journey J6 — Operate in production
 
 A monitoring platform is itself a service somebody has to keep alive at 3 a.m.
-This page walks the operational path end to end: upgrade with no outage, roll a
-new agent version across the fleet a slice at a time, prove the hardened
-cryptographic mode is live, survive the loss of a whole region in a drill, hand a
-diagnostician a secret-free support bundle, and run a resilience self-test. Terms
+This page walks the operational path end to end: rehearse an upgrade without
+an outage, roll a new agent version across the fleet a slice at a time, prove
+the hardened cryptographic mode is live, measure recovery from the loss of a
+whole region in a drill, hand a diagnostician a secret-free support bundle,
+and run a resilience self-test. Terms
 of art (TLS, mTLS, FIPS, HA) are in the [glossary](../glossary.md).
 
 ## Who this is for
@@ -33,23 +34,25 @@ observes — you are keeping the observer healthy while it observes.
 
 ## The path
 
-1. **Upgrade with zero downtime and a staged fleet rollout.** Apply the additive
-   migrations first — they are safe for the still-running release — then replace
+1. **Rehearse a zero-downtime upgrade and a staged fleet rollout.** Apply the
+   additive migrations first — they are safe for the still-running release — then replace
    control-plane replicas one at a time. Liveness and readiness are separate on
    purpose: a draining replica stays alive while it stops taking new traffic.
    ```sh
    curl --cacert ca.crt https://control.example/healthz   # liveness
    curl --cacert ca.crt https://control.example/readyz    # readiness
    ```
-   You observe `/healthz` stay `200` during a graceful shutdown while `/readyz`
+   Verify that `/healthz` stays `200` during a graceful shutdown while `/readyz`
    flips to `503` (draining); the replacement serves only once `/readyz` returns
-   `200`. For agents, promote a new version ring by ring — a small **canary**
+   `200`. Measure the client-visible error rate during the rollout; the
+   documented sequence alone does not prove zero downtime. For agents, promote
+   a new version ring by ring — a small **canary**
    cohort first, then **early**, then the **main** fleet — advancing one ring at a
    time while you watch health, so a regression hurts a few percent, not everyone.
    Powered by [running probectl in production](../features/operations.md).
 
-2. **Run a multi-region high-availability failover drill.** probectl runs
-   active-active across regions for the stateless parts; durable state is a
+2. **Run a multi-region high-availability failover drill.** In the documented
+   topology, deploy stateless probectl replicas across regions; durable state is a
    single-writer database with streaming read replicas. The safety core is
    split-brain fencing — it refuses to write unless the target is provably the
    current primary. Trigger a failover and watch the readiness endpoint, which
@@ -63,11 +66,16 @@ observes — you are keeping the observer healthy while it observes.
    You observe `writes_usable: false` while the fence blocks writes. Check
    authenticated tenant reads and telemetry ingestion separately from readiness.
    Writes resume once the fence verifies that the writer endpoint reaches the
-   promoted primary. The durable state database
-   recovers in seconds, but the high-volume telemetry store does **not** replicate
+   promoted primary. A single-host TLS PostgreSQL and API rehearsal measured
+   its first accepted write 8.674 seconds after writer loss; this does **not**
+   establish a regional recovery time. Measure WAN, writer-endpoint repointing,
+   and fence release in your deployment
+   ([DR evidence](../ops/dr.md#served-api-recovery-rehearsal)).
+   The high-volume telemetry store does **not** replicate
    cross-region by default — its recovery point equals your off-region backup
    cadence unless you opt into telemetry-store replication. This is backup-cadence
-   recovery, not live replication; record both numbers. Powered by [running probectl in production](../features/operations.md).
+   recovery, not live replication; record both numbers. Powered by
+   [running probectl in production](../features/operations.md).
 
 3. **Confirm FIPS-mode crypto is active.** Every cryptographic operation flows
    through one internal choke point, which is what lets a FIPS 140-3 validated
@@ -136,7 +144,8 @@ observes — you are keeping the observer healthy while it observes.
 ## You're done when
 
 - You have rolled the control plane with `/readyz` flipping to `503` on the
-  draining replica and back to `200` on its replacement — no outage.
+  draining replica and back to `200` on its replacement, and measured no
+  client-visible outage.
 - A failover drill shows `writes_usable: false` during the flip and automatic
   write resumption after, with both recovery points recorded.
 - `GET /v1/editions` reports `self_test_passed: true` under `fips`.
