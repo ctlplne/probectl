@@ -13,16 +13,16 @@ not — its chart job failed, so the bundle was skipped).
 ## Acquiring the bundle (connected side)
 
 ```sh
-# Set this to a release whose assets include the air-gap tarball (see
+# Use a completed release whose assets include the air-gap tarball (see
 # docs/ops/verify-artifacts.md); it is not guaranteed on every tag.
-version="${version:?set to a release that published probectl-airgap-<version>.tar.gz}"
+version="${version:-0.7.2}"
 gh release download "v${version}" --repo ctlplne/probectl \
   --pattern "probectl-airgap-${version}.tar.gz*"
 cosign verify-blob \
   --certificate "probectl-airgap-${version}.tar.gz.pem" \
   --signature "probectl-airgap-${version}.tar.gz.sig" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  --certificate-identity-regexp '^https://github.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/' \
+  --certificate-identity "https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/v${version}" \
   "probectl-airgap-${version}.tar.gz"
 ```
 
@@ -46,7 +46,6 @@ proof files:
 version="${version:?set to the release tag you are assembling the bundle for}"
 mkdir -p dist
 gh release download "v${version}" --repo ctlplne/probectl --dir dist
-docker login ghcr.io
 DIST=dist make airgap-bundle VERSION="${version}"
 # → probectl-airgap-${version}.tar.gz
 ```
@@ -95,7 +94,7 @@ The bundle contains:
    ```
    helm install probectl charts/probectl-${version}.tgz \
      -f your-values.yaml \
-     --set image.repository=registry.internal/probectl \
+     --set image.repository=registry.internal/probectl-control \
      --set-string image.digest='sha256:<internal-mirror-digest>'
    ```
    Use the digest produced by the internal registry after the verified image is
