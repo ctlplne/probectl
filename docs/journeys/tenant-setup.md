@@ -69,9 +69,13 @@ provider plane page, deliberately not part of standing setup.
 
 3. **Set fairness quotas so no tenant starves others.** Read the tenant's effective
    fairness posture and live accounting, then tune the ingest and query bounds so
-   one noisy tenant cannot slow the shared pipeline:
+   one noisy tenant cannot slow the shared pipeline. Set `TENANT_ID` to the UUID
+   returned by the tenant-creation call in step 1:
 
    ```sh
+   printf 'Paste tenant UUID from step 1: ' >&2
+   read -r TENANT_ID
+   export TENANT_ID
    # Operator view across tenants, then set one tenant's tune.
    curl --cacert ./ca.crt -H "Authorization: Bearer $OPERATOR_TOKEN" \
      https://control.example/provider/v1/fairness
@@ -79,8 +83,8 @@ provider plane page, deliberately not part of standing setup.
    curl --cacert ./ca.crt -X PUT \
      -H "Authorization: Bearer $OPERATOR_TOKEN" \
      -H 'Content-Type: application/json' \
-     -d '{"ingest_rate_per_sec":5000,"query_budget":200}' \
-     https://control.example/provider/v1/tenants/{id}/fairness
+     -d '{"results_per_sec":5000,"queries_per_min":200}' \
+     "https://control.example/provider/v1/tenants/${TENANT_ID}/fairness"
    ```
 
    You observe the effective limits and counters: `admitted_calls` and
@@ -108,8 +112,9 @@ provider plane page, deliberately not part of standing setup.
    # Returns the plaintext bearer value ONCE — only its hash is stored, copy it now.
    curl --cacert ./ca.crt -X POST \
      -H "Authorization: Bearer $TENANT_ADMIN_TOKEN" \
+     -H 'Content-Type: application/json' \
      -d '{"name":"okta"}' \
-     https://probectl.example/v1/directory/scim-tokens
+     https://control.example/v1/directory/scim-tokens
    ```
 
    You observe a first-time user provisioned with **no roles** until a SCIM group
