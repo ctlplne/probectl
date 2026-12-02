@@ -63,6 +63,7 @@ UNSCOPED = (
     "e2e",
     "integration",
     "integration-merge",
+    "integration-prefix",
     "device-live",
     "ebpf-kernel-matrix",
     "nms-vendor-live",

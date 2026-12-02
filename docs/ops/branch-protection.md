@@ -67,11 +67,11 @@ didn't run looks exactly like a gate that passed unless something forces the
 distinction.
 
 The manual `ci-speed-prefix-qualification.yml` trial is outside `ci.yml` and
-does not replace any required context. It can compare a separate prefix stack
-against a fully green serial run on the same SHA, but `verify-all` continues to
-gate the unchanged serial prefix proof. If that proof is later moved to a
-parallel job, add the new required job to `verify-all.needs` and recheck the
-actual configured required contexts before changing execution order.
+does not replace any required context. It compares a separate prefix stack
+against a fully green `ci.yml` run on the same SHA. The prefix proof now runs
+in the parallel `integration-prefix` job, which `verify-all.needs` requires;
+recheck the actual configured required contexts before changing execution
+order again.
 
 Three jobs intentionally run outside the `verify-all` umbrella because they are
 PR-only: they are skipped on direct pushes to `main`, and `verify-all` would
@@ -127,6 +127,7 @@ jobs is below — 52 specialist jobs plus the `verify-all` umbrella, for
 | `integration-proofs`     | fourteen exact receipt steps on an independent TLS and required-service stack                                                                     |
 | `integration-reconcile`  | exact-SHA/run/attempt union of broad and receipt inventories; missing or failed inputs refuse green                                               |
 | `integration-merge`      | every lane ran the committed total partition; merged inventory and the eight floors on merged coverage                                              |
+| `integration-prefix`     | every interface-prefix positive and planted omission control on an independent TLS and required-service stack                                       |
 | `netbox-live`            | live NetBox connector proof over TLS                                                                                                               |
 | `nms-vendor-live`        | live NMS vendor connector proof                                                                                                                    |
 | `report-pdf`             | rendered PDF report verification                                                                                                                   |

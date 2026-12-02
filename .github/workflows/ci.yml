@@ -1611,7 +1611,8 @@ jobs:
     # own complete service stack. `make test-integration` runs one disjoint
     # lane; integration-merge proves the lanes ran the committed total
     # partition, merges their inventories and enforces the coverage floors.
-    # Broad required-service suite, unchanged coverage floors and prefix proof.
+    # Broad required-service suite and unchanged coverage floors; the prefix
+    # process proof runs beside the lanes in integration-prefix.
     runs-on: ubuntu-latest
     # Inherit the original integration job timeout while the work is split.
     timeout-minutes: 150
@@ -1782,31 +1783,12 @@ jobs:
           skip_pattern="$(python3 scripts/ci_integration_proof_duplicates.py skip-pattern)"
           export PROBECTL_INTEGRATION_SKIP="$skip_pattern"
           make test-integration
-      - name: Authenticated interface prefix storage and lifecycle isolation
-        # One lane runs the separate prefix process proof and its timing.
-        if: ${{ matrix.lane == 'rest' }}
-        env:
-          PROBECTL_TEST_REQUIRE_SERVICES: "1"
-          # The final control builds and enrolls a shipped collector, using
-          # the same services as the positive integration run above.
-          PROBECTL_TEST_KAFKA: "localhost:9092"
-          PROBECTL_FLOWSTORE_URL: "http://probectl:probectl@localhost:8123"
-          PROBECTL_TEST_CLICKHOUSE_URL: "http://probectl:probectl@localhost:8123"
-        run: python3 scripts/ci_interface_prefix_transport.py --integration
       - name: Upload exact lane inventory, plan and coverage
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: integration-lane-${{ matrix.lane }}-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/probectl-integration-events/
-          if-no-files-found: error
-          retention-days: 90
-      - name: Upload interface prefix process timing
-        if: ${{ always() && matrix.lane == 'rest' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: interface-prefix-timing-${{ github.sha }}-${{ github.run_attempt }}
-          path: artifacts/interface-prefix-transport/process-timing.jsonl
           if-no-files-found: error
           retention-days: 90
 
@@ -1864,6 +1846,134 @@ jobs:
         with:
           name: integration-broad-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/probectl-integration-events/
+          if-no-files-found: error
+          retention-days: 90
+
+  integration-prefix:
+    needs: action-pins
+    name: integration-prefix
+    # The interface-prefix process proof (every positive and planted omission
+    # control) on its own verify-full TLS and required-service stack, beside
+    # the integration lanes instead of after one of them. It is the stack of
+    # ci-speed-prefix-qualification.yml, whose same-SHA trial matched the
+    # in-lane run's process inventory and outcomes. It writes no coverage.
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PROBECTL_PROM_URL: http://localhost:9090
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Start TLS Postgres with the integration lanes' verify-full test CA
+        run: ./scripts/ci_pg_tls.sh
+      - name: Start the integration lanes' pinned Prometheus receiver and admin API
+        run: |
+          set -euo pipefail
+          docker run -d --name prometheus -p 9090:9090 \
+            prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218 \
+            --config.file=/etc/prometheus/prometheus.yml \
+            --web.enable-remote-write-receiver --web.enable-admin-api
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:9090/-/ready >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "prometheus did not become ready" >&2
+          docker logs prometheus
+          exit 1
+      - name: Boot the integration lanes' Kafka, ClickHouse and NATS services
+        run: docker compose -f deploy/compose/dev.yml up -d --wait kafka clickhouse nats
+      - name: Install hash-locked analyzer dependencies
+        run: python3 -m pip install --require-hashes -r analyzer/requirements.lock
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "26.12.1"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            browser-worker/package-lock.json
+      - name: Build and embed the same rendered web UI
+        run: |
+          set -euo pipefail
+          npm --prefix web ci
+          npm --prefix web run build
+          cp -R web/dist/. internal/webui/dist/
+          test -d internal/webui/dist/assets
+      - name: Install the pinned Chromium with its OS dependencies
+        working-directory: browser-worker
+        env:
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          bash ../scripts/ci_apt_transport.sh
+          npx --no-install playwright install-deps chromium
+          export PLAYWRIGHT_BROWSERS_PATH="$(mktemp -d "$RUNNER_TEMP/probectl-browsers.XXXXXX")"
+          browser_container="$(docker create "$PLAYWRIGHT_IMAGE")"
+          trap 'docker rm "$browser_container" >/dev/null' EXIT
+          docker cp "$browser_container:/ms-playwright/." "$PLAYWRIGHT_BROWSERS_PATH/"
+          node --input-type=module -e 'import fs from "node:fs"; import { chromium } from "playwright"; fs.accessSync(chromium.executablePath(), fs.constants.X_OK); console.log("Verified pinned Chromium:", chromium.executablePath());'
+          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+      - name: Start the integration lanes' real TLS Dex identity provider
+        run: ./scripts/ci_dex.sh .ci-dex
+      - name: Install the integration lanes' PDF and router proof tools
+        run: |
+          bash scripts/ci_apt_transport.sh
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y poppler-utils iproute2
+      - name: Install the digest-checked stock OpenTelemetry Collector
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/probectl-stock-otel"
+          mkdir -p "$dir"
+          archive="$dir/otelcol_0.111.0_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 120 \
+            --output "$archive" \
+            https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.111.0/otelcol_0.111.0_linux_amd64.tar.gz
+          printf '%s  %s\n' '3c342115b33977ec07ccaf55fe44126f76e5db9f09ee9e72f1e0ff00e19370d0' "$archive" | sha256sum --check -
+          tar -xzf "$archive" -C "$dir" otelcol
+          "$dir/otelcol" --version
+      - name: Verify the independent stack's required TLS and service inputs
+        run: |
+          set -euo pipefail
+          case "$PROBECTL_DATABASE_URL" in
+            *'sslmode=verify-full'*'sslrootcert='*) ;;
+            *) echo 'independent PostgreSQL DSN lacks verify-full TLS' >&2; exit 1 ;;
+          esac
+          test -s .ci-pg-tls/ca.crt
+          test -s "$PROBECTL_TEST_DEX_CA_FILE"
+          test -d "$PLAYWRIGHT_BROWSERS_PATH"
+          curl --fail --silent --show-error --cacert "$PROBECTL_TEST_DEX_CA_FILE" \
+            "$PROBECTL_TEST_DEX_ISSUER/.well-known/openid-configuration" > /dev/null
+          curl --fail --silent --show-error http://localhost:9090/-/ready > /dev/null
+          curl --fail --silent --show-error http://probectl:probectl@localhost:8123/ping > /dev/null
+          python3 - <<'PY'
+          import socket
+          for port in (5432, 9092, 4222):
+              with socket.create_connection(("127.0.0.1", port), timeout=5):
+                  pass
+          print("required TLS certificates and service endpoints are present")
+          PY
+      - name: Authenticated interface prefix storage and lifecycle isolation
+        env:
+          PROBECTL_TEST_REQUIRE_SERVICES: "1"
+          PROBECTL_TEST_KAFKA: "localhost:9092"
+          PROBECTL_FLOWSTORE_URL: "http://probectl:probectl@localhost:8123"
+          PROBECTL_TEST_CLICKHOUSE_URL: "http://probectl:probectl@localhost:8123"
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_interface_prefix_transport.py --selftest
+          python3 scripts/ci_interface_prefix_transport.py --integration
+      - name: Upload interface prefix process timing
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: interface-prefix-timing-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/interface-prefix-transport/process-timing.jsonl
           if-no-files-found: error
           retention-days: 90
 
@@ -3118,6 +3228,7 @@ jobs:
       - integration-proofs
       - integration-reconcile
       - integration-merge
+      - integration-prefix
       - netbox-live
       - nms-vendor-live
       - perf-smoke

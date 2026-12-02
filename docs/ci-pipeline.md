@@ -40,13 +40,13 @@ pushes and must be checked separately for build acceptance.
 | `nightly.yml` | daily 03:17 UTC, manual | Black-box E2E, ingest benchmark and M-profile scale gate. |
 | `release.yml` | `v*` tag push or manual tag dispatch | Release build, signing and publication after exact-SHA green CI. |
 | `routing-transfer.yml` | manual only | Stock routing-transfer qualification. |
-| `ci-speed-prefix-qualification.yml` | manual only | Nonrequired separate-stack prefix trial against a fully green serial run on the same current main SHA. |
+| `ci-speed-prefix-qualification.yml` | manual only | Nonrequired separate-stack prefix trial against a fully green `ci.yml` run on the same current main SHA. |
 
 ## The shape: fan-out, then one umbrella
 
-A push is like sending the change through a checkpoint with **51 specialist
-inspectors**, each examining one thing. A 52nd job —
-`verify-all` — is the supervisor: it `needs:` 48 of them, runs with
+A push is like sending the change through a checkpoint with **53 specialist
+inspectors**, each examining one thing. A 54th job —
+`verify-all` — is the supervisor: it `needs:` 50 of them, runs with
 `if: always()`, writes a receipt artifact, and **fails loudly listing any
 non-green gate**. It is the one status you actually watch: green `verify-all` =
 the whole pipeline passed.
@@ -226,25 +226,26 @@ Verification you ran, not verification you described.
   coverage packages that lane's test builds link. Each lane records its Go JSON
   event metadata and the package plan it computed; the recorder prints
   failing-test diagnostics without publishing successful verbose logs and
-  fails the lane when Go tests or the inventory check fail. The subsequent interface-prefix proof records
-  each Go process's exact requested roots, child selector, wall time and
-  uploads a separate exact-SHA timing artifact, including the planted
-  omission runs; its positive and expected-failure classifiers are unchanged.
-
-  `ci-speed-prefix-qualification.yml` is a manual, nonrequired trial. It accepts
-  only the current main SHA and a fully successful serial `ci.yml` run on that
-  SHA, boots the same required TLS and service stack on a separate hosted
-  runner, executes the unchanged prefix script, and compares each requested
-  root selector, positive process and planted-failure process with the serial
-  artifact. It consumes existing hosted runner time and does not make a
-  parallel prefix job a required gate. A later change to `verify-all` needs
-  measured same-SHA overlap, coverage and missing-service qualification first.
+  fails the lane when Go tests or the inventory check fail.
 
   The receipt tests have an exact duplicate inventory in
   `scripts/ci_integration_proof_duplicates.json`. The broad job uses the same
   anchored `go test -skip` pattern for those roots while an independent job
   executes their receipts. Both jobs must succeed before the shared inventory
   is accepted.
+- **integration-prefix** — required and unconditional. The interface-prefix
+  process proof runs every positive and planted omission control of
+  `scripts/ci_interface_prefix_transport.py` on its own verify-full TLS and
+  required-service stack, beside the lanes rather than after one of them. It
+  records each Go process's exact requested roots, child selector, wall time
+  and exit code and uploads the exact-SHA `interface-prefix-timing` artifact;
+  its positive and expected-failure classifiers are unchanged. It writes no
+  coverage profile, so the merged floors are unaffected. Before it left the
+  `rest` lane, where it added about 77 minutes after the lane's tests, the
+  manual `ci-speed-prefix-qualification.yml` trial ran its stack on a separate
+  runner against a fully green `ci.yml` run on the same main SHA and matched
+  each requested root selector, positive process and planted-failure
+  outcome. The trial stays available to requalify the stack.
 - **integration-proofs** — boots its own full CI-equivalent stack, including
   verify-full TLS Postgres, Kafka, ClickHouse, NATS, Prometheus, Dex, the stock
   Collector, rendered UI and pinned Chromium. It runs all fourteen original
