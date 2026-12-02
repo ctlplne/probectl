@@ -9,8 +9,9 @@ probectl's control plane never goes out and measures the network itself. It
 **consumes**. The measuring is done by a small family of **agents and
 collectors** that you deploy out where the truth lives — on probe hosts, next to
 your routers, on the switches' management network, inside the kernel of your
-servers, and on end-user laptops. Each one is a single static Go binary; each one
-sends what it sees back to the control plane; each one is bound to exactly one
+servers, and on end-user laptops. The host agents and Go collectors ship as
+individual static binaries; the BGP analyzer is a separate Python service.
+Each producer sends what it sees back to the control plane and is bound to one
 **tenant** so its data can never land in another tenant's view.
 
 This page is the index: **what producers exist, and how do I deploy each one?**
@@ -505,7 +506,7 @@ with your tooling.
     tls: {existingSecret: probectl-bus-tls}
     sasl: {mechanism: scram-sha-512, existingSecret: probectl-bus-sasl}
   image:
-    tag: "0.7.0@sha256:<digest>"
+    tag: "0.7.2@sha256:<digest>"
   EOF
   # 1. the image-integrity policy, alone; wait until Kyverno enforces it
   helm template probectl-agent deploy/helm/probectl-agent -n probectl -f agent-values.yaml \
@@ -615,7 +616,7 @@ give the chart the mirror's public key instead of the keyless identity:
 ```yaml
 image:
   repository: registry.corp.example:5443/mirror/probectl-ebpf-agent
-  tag: "0.7.0@sha256:<digest>"
+  tag: "0.7.2@sha256:<digest>"
 admission:
   imageIntegrity:
     publicKey: |            # or: --set-file admission.imageIntegrity.publicKey=mirror-cosign.pub
