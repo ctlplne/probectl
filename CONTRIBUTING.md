@@ -123,6 +123,9 @@ A change is complete only when **all** of these hold:
   `ON CONFLICT`) — and any new tenant-owned table carries `tenant_id` with its
   index/partition from the *first* migration.
 - Any **new config key** is documented in `docs/configuration.md`.
+- A **new docs page** that belongs in the published sidebar is added to
+  `docs/nav.json`. The docs site reads that file from `main`, so the sidebar
+  changes with the push; `go test ./docs/` rejects a route with no page behind it.
 - The feature is **self-observable** — it emits the logs and metrics that let an
   operator see it working (probectl observes probectl).
 - The **security guardrails below hold.**
