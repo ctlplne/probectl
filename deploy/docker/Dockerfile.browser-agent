@@ -39,8 +39,8 @@ FROM mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791c
 # the distro. Exact versions fail closed if the repository stops serving them.
 # CVE-2025-68973, CVE-2026-45447, CVE-2026-84782, CVE-2025-9900.
 ARG GNUPG_VERSION=2.4.4-2ubuntu17.6
-ARG OPENSSL_VERSION=3.0.13-0ubuntu3.16
-ARG TIFF_VERSION=4.5.1+git230720-4ubuntu2.6
+ARG OPENSSL_VERSION=3.0.13-0ubuntu3.18
+ARG TIFF_VERSION=4.5.1+git230720-4ubuntu2.7
 # Retry the complete signed-index refresh when a runner loses the Ubuntu
 # archive connection. Each attempt remains bounded and the pinned upgrades
 # still fail closed if the archive or an exact version is unavailable.
