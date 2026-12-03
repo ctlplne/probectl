@@ -208,8 +208,8 @@
         "F27"
       ],
       "name": "On-call & ITSM",
-      "status": "partial",
-      "evidence": "`internal/notify`, `docs/oncall-itsm.md`"
+      "status": "delivered",
+      "evidence": "`internal/notify`, `docs/oncall-itsm.md`. `TestShippedIncidentsPageAndTicketOnlyTheirTenantsProviders` runs the shipped control plane, CLI and console for two tenants against HTTPS provider endpoints on a non-loopback address under a private CA trusted through `PROBECTL_NOTIFY_CA_FILE`. Endpoints written from the public PagerDuty Events v2, Opsgenie Alert, ServiceNow Table and Jira REST v2 contracts hold one page and one ticket per incident after a failed first answer, close both on resolve, and receive nothing from the sibling tenant; each delivery is in the tenant audit stream. The vendors' hosted services are not exercised."
     },
     {
       "ids": [

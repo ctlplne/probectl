@@ -465,7 +465,6 @@ capabilities:
   - id: F27
     name: On-call and ITSM
     status: delivered
-    evidence_status: partial
     owner: integrations/MSP
     engine: {refs: ["file:internal/notify"]}
     binary: {refs: ["file:cmd/probectl-control/serve_runtime.go#control.BuildDispatcher("]}
@@ -475,7 +474,7 @@ capabilities:
     docs: {refs: ["file:docs/oncall-itsm.md#On-call + ITSM integration"]}
     config_keys: {refs: ["config:PROBECTL_NOTIFY_CONNECTORS"]}
     telemetry: {refs: ["file:internal/notify"]}
-    real_stack_proof: {gap: "The capture connector performs no external HTTP and proves only dispatcher idempotency; it is not a real on-call or ITSM delivery receipt."}
+    real_stack_proof: {refs: ["test:internal/notify/shipped_delivery_integration_test.go#TestShippedIncidentsPageAndTicketOnlyTheirTenantsProviders"]}
     migration: {refs: ["file:migrations/0051_webhook_deliveries.sql", "file:migrations/0090_notify_revision_reconcile.sql"]}
 
   - id: F28

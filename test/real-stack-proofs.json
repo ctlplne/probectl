@@ -873,6 +873,13 @@
       "capabilities": [
         "F28"
       ]
+    },
+    {
+      "ref": "test:internal/notify/shipped_delivery_integration_test.go#TestShippedIncidentsPageAndTicketOnlyTheirTenantsProviders",
+      "profile": "integration",
+      "capabilities": [
+        "F27"
+      ]
     }
   ]
 }

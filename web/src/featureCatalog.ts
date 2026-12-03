@@ -184,7 +184,7 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
   {
     id: 'F27',
     name: 'On-call and ITSM',
-    status: 'partial',
+    status: 'delivered',
     source: 'contract:features',
   },
   {
