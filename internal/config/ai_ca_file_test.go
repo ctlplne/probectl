@@ -110,3 +110,42 @@ func TestAlertCAFilesFailClosed(t *testing.T) {
 		t.Error("an SMTP CA bundle without PROBECTL_ALERT_SMTP_ADDR must be refused as a misconfiguration")
 	}
 }
+
+// TestNotifyCAFileFailsClosed pins the on-call/ITSM trust bundle: a valid
+// bundle loads beside a connector, a missing or certificate-less one refuses
+// startup, and a bundle with no connector to use it is a misconfiguration.
+func TestNotifyCAFileFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := crypto.GenerateCA("probectl-test-notify-ca", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := filepath.Join(dir, "notify-ca.pem")
+	if err := os.WriteFile(good, ca.CertPEM(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(dir, "empty.pem")
+	if err := os.WriteFile(empty, []byte("not a certificate\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const key = "PROBECTL_NOTIFY_CA_FILE"
+	connectors := "00000000-0000-4000-8000-000000000001|jira|https://jira.internal.example/rest/api/2/issue?project=OPS|svc:word"
+	env := func(caFile string) func(string) string {
+		return envFunc(map[string]string{"PROBECTL_NOTIFY_CONNECTORS": connectors, key: caFile})
+	}
+	for _, bad := range []string{filepath.Join(dir, "missing.pem"), empty} {
+		if _, err := Load(env(bad)); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s=%s must refuse startup naming the key, got %v", key, filepath.Base(bad), err)
+		}
+	}
+	cfg, err := Load(env(good))
+	if err != nil {
+		t.Fatalf("a valid connector CA bundle was refused: %v", err)
+	}
+	if cfg.NotifyCAFile != good {
+		t.Fatalf("NotifyCAFile = %q, want %q", cfg.NotifyCAFile, good)
+	}
+	if _, err := Load(envFunc(map[string]string{key: good})); err == nil || !strings.Contains(err.Error(), key) {
+		t.Errorf("a connector CA bundle without a connector must be refused, got %v", err)
+	}
+}

@@ -318,6 +318,17 @@ idempotency key so the replay coalesces. This provides durable final-state
 convergence; it is not a database-transactional, exactly-once event outbox and
 does not claim that every brief intermediate state is delivered.
 
+## Audit
+
+Each page or ticket the dispatcher opens, resolves or reopens adds a
+`notify.delivery` record to the tenant's audit stream in the same transaction
+as the stored link. The actor is `connector:<provider>`, the target is the
+incident id, and the data holds the connector, its status, the external
+reference and the incident revision. A ticket refresh for new evidence keeps the
+same status and adds no record. An operator test delivery is recorded as
+`notify.test_delivery` before the request is sent. Credentials and endpoint URLs
+are never written to the stream.
+
 ## Bidirectional sync + loop protection
 
 The tricky case: an on-call engineer closes the ServiceNow ticket. probectl
@@ -372,7 +383,11 @@ references and duplicate resolutions also return `202` with `resolved:false`.
 
 
 Outbound delivery uses the hardened, certificate-validating HTTP client (TLS is
-never disabled). Remote provider endpoints must be `https://`. Plain `http://`
+never disabled). For a self-hosted Jira, ServiceNow or PSA behind a private CA,
+set `PROBECTL_NOTIFY_CA_FILE` to a PEM bundle; connectors and
+`POST /v1/oncall/test` then validate against that bundle instead of the system
+roots. Without it a privately signed endpoint is refused before any request is
+sent. Remote provider endpoints must be `https://`. Plain `http://`
 is accepted only for loopback local dev/test doubles. Treat Slack and Teams
 webhook URLs as credentials when configuring the connector. Delivery failures
 report a request or transport error, or the HTTP method and status for a provider

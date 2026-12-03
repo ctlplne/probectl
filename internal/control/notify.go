@@ -12,12 +12,14 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/audit"
 	"github.com/ctlplne/probectl/internal/config"
+	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/httpbody"
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/notify"
@@ -54,11 +56,36 @@ func (p pgLinkStore) FindByRef(ctx context.Context, tenant, connector, ref strin
 	return out, err
 }
 
+// Upsert commits a confirmed connector state. A new page or ticket, a
+// resolution and a reopen commit together with their audit record, so each
+// lifecycle delivery the dispatcher mirrors outward is in the tenant's
+// tamper-evident stream (docs/guardrails.md G7-7). A revision-only ticket
+// refresh keeps the same state and adds no record.
 func (p pgLinkStore) Upsert(ctx context.Context, l notify.Link) error {
 	return tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(l.TenantID)), p.pool,
 		func(c context.Context, sc tenancy.Scope) error {
-			return (store.IncidentIntegrations{}).Upsert(c, sc, l)
+			links := store.IncidentIntegrations{}
+			before, err := links.Get(c, sc, l.IncidentID, l.Connector)
+			if err != nil {
+				return err
+			}
+			if err := links.Upsert(c, sc, l); err != nil {
+				return err
+			}
+			if before != nil && before.Status == l.Status && before.ExternalRef == l.ExternalRef {
+				return nil
+			}
+			return auditNotifyDelivery(c, sc, l)
 		})
+}
+
+// auditNotifyDelivery records one mirrored connector state in the caller's
+// transaction. The external reference is the provider's ticket id or page
+// dedup key; credentials and endpoints never enter the record.
+func auditNotifyDelivery(ctx context.Context, sc tenancy.Scope, l notify.Link) error {
+	return audit.TenantRecord(ctx, sc, "connector:"+l.Connector, "notify.delivery", l.IncidentID, map[string]any{
+		"connector": l.Connector, "status": l.Status, "external_ref": l.ExternalRef, "revision": l.Revision,
+	})
 }
 
 func (p pgLinkStore) ReserveOpen(ctx context.Context, tenant, incidentID, connector string) (bool, error) {
@@ -75,7 +102,10 @@ func (p pgLinkStore) ReserveOpen(ctx context.Context, tenant, incidentID, connec
 func (p pgLinkStore) CompleteOpen(ctx context.Context, l notify.Link) error {
 	return tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(l.TenantID)), p.pool,
 		func(c context.Context, sc tenancy.Scope) error {
-			return (store.IncidentIntegrations{}).CompleteOpen(c, sc, l)
+			if err := (store.IncidentIntegrations{}).CompleteOpen(c, sc, l); err != nil {
+				return err
+			}
+			return auditNotifyDelivery(c, sc, l)
 		})
 }
 
@@ -156,10 +186,17 @@ func BuildDispatcher(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) (
 	if cfg == nil || pool == nil || len(cfg.NotifyConnectors) == 0 {
 		return nil, false
 	}
+	client, err := notifyHTTPClient(cfg)
+	if err != nil {
+		// Fail closed: without the configured trust anchor no connector may fall
+		// back to different roots (docs/guardrails.md G7-12).
+		log.Error("notify: PROBECTL_NOTIFY_CA_FILE is unusable; on-call/ITSM delivery stays off", "error", err)
+		return nil, false
+	}
 	d := notify.NewDispatcher(pgLinkStore{pool: pool}, log)
 	n := 0
 	for _, nc := range cfg.NotifyConnectors {
-		c, err := notify.NewTenantConnector(nc.TenantID, nc.Provider, nc.Endpoint, nc.Secret, nil)
+		c, err := notify.NewTenantConnector(nc.TenantID, nc.Provider, nc.Endpoint, nc.Secret, client)
 		if err != nil {
 			log.Warn("notify: connector configuration is invalid; skipping", "provider", nc.Provider, "error", err)
 			continue
@@ -171,6 +208,24 @@ func BuildDispatcher(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) (
 		return nil, false
 	}
 	return d, true
+}
+
+// notifyConnectorTimeout matches the hardened default a connector uses when no
+// client is injected.
+const notifyConnectorTimeout = 15 * time.Second
+
+// notifyHTTPClient returns the connector HTTP client anchored on
+// PROBECTL_NOTIFY_CA_FILE, or nil (the hardened system-roots default) when no
+// bundle is configured. Certificate validation is never disabled.
+func notifyHTTPClient(cfg *config.Config) (notify.Doer, error) {
+	if cfg == nil || strings.TrimSpace(cfg.NotifyCAFile) == "" {
+		return nil, nil
+	}
+	client, err := crypto.HardenedHTTPClientWithCAFile(notifyConnectorTimeout, cfg.NotifyCAFile)
+	if err != nil {
+		return nil, err
+	}
+	return client, nil
 }
 
 // NotifyObserver returns an incident observer that pages on-call + opens tickets

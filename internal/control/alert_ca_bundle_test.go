@@ -166,3 +166,26 @@ func alertTestLeaf(t *testing.T, caFile string) *x509.Certificate {
 	}
 	return leaf
 }
+
+// TestNotifyConnectorsTrustOnlyTheConfiguredCABundle pins the connector trust
+// seam: no bundle keeps the hardened system-roots default, a bundle anchors the
+// client on it, and an unusable bundle turns delivery off rather than falling
+// back to other roots.
+func TestNotifyConnectorsTrustOnlyTheConfiguredCABundle(t *testing.T) {
+	if client, err := notifyHTTPClient(&config.Config{}); err != nil || client != nil {
+		t.Fatalf("no bundle must select the default client, got %v, %v", client, err)
+	}
+	caFile, _ := alertTestCA(t, "localhost")
+	client, err := notifyHTTPClient(&config.Config{NotifyCAFile: caFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := client.(*http.Client).Transport.(*http.Transport)
+	if transport.TLSClientConfig.RootCAs == nil || transport.TLSClientConfig.InsecureSkipVerify {
+		t.Fatal("the connector client is not anchored on the configured bundle")
+	}
+	missing := filepath.Join(t.TempDir(), "missing.pem")
+	if _, err := notifyHTTPClient(&config.Config{NotifyCAFile: missing}); err == nil {
+		t.Fatal("an unreadable bundle produced a client")
+	}
+}

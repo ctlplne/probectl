@@ -1040,6 +1040,12 @@ type Config struct {
 	// credentials carry no endpoint, so they mirror the change-webhook colon form.
 	NotifyConnectors []NotifyConnector
 	NotifyInbound    map[string]NotifyInbound
+	// NotifyCAFile is an optional PEM trust bundle that anchors certificate
+	// validation for every on-call/ITSM connector instead of the system roots:
+	// a self-hosted Jira, ServiceNow or PSA behind an enterprise CA, or a
+	// TLS-inspecting egress proxy. Validation is never disabled; an unreadable
+	// or certificate-less bundle refuses startup.
+	NotifyCAFile string
 	// PSA billing references are resolved at the MSP-only metering attach seam.
 	HaloBillingConfig     string
 	AutotaskBillingConfig string
@@ -1558,6 +1564,15 @@ func loadOpsEditionConfig(l *loader, cfg *Config) {
 	cfg.ChangeCorrelationWindow = l.dur("PROBECTL_CHANGE_CORRELATION_WINDOW", 24*time.Hour)
 	cfg.NotifyConnectors = l.notifyConnectors("PROBECTL_NOTIFY_CONNECTORS")
 	cfg.NotifyInbound = l.notifyInbound("PROBECTL_NOTIFY_INBOUND")
+	cfg.NotifyCAFile = l.str("PROBECTL_NOTIFY_CA_FILE", "")
+	if strings.TrimSpace(cfg.NotifyCAFile) != "" {
+		if len(cfg.NotifyConnectors) == 0 {
+			l.errf("PROBECTL_NOTIFY_CA_FILE is set but PROBECTL_NOTIFY_CONNECTORS is not — no connector would use the bundle, which is probably not what you meant")
+		}
+		if _, err := crypto.HardenedClientTLSConfigWithCAFile(cfg.NotifyCAFile); err != nil {
+			l.errf("PROBECTL_NOTIFY_CA_FILE must be a readable PEM bundle with at least one certificate: %v", err)
+		}
+	}
 	cfg.HaloBillingConfig = l.str("PROBECTL_HALO_PSA_BILLING_CONFIG", "")
 	cfg.AutotaskBillingConfig = l.str("PROBECTL_AUTOTASK_PSA_BILLING_CONFIG", "")
 	cfg.RMMInventoryConfig = l.str("PROBECTL_RMM_INVENTORY_CONFIG", "")
