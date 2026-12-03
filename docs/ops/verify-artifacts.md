@@ -48,6 +48,11 @@ against.
 | v0.7.1 | **not published** | not published | not published |
 | **v0.7.2** | published and cosign-signed; 140 assets, including the new `probectl install` CLI and air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 
+GitHub's **Latest** badge selects a full release, so it can show an older tag
+while v0.7.2 appears under **Pre-releases**. The GHCR `:latest` image tag is a
+separate mutable pointer. To install this beta, choose the explicit v0.7.2
+release and verify its signature and checksum below.
+
 **v0.6.5 is a partial release, and the gaps are specific.** Its binaries,
 checksums and SBOM are signed and verifiable exactly as described below. Its
 images are **not** cosign-signed — they were pushed before image signing was

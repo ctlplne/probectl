@@ -7,6 +7,18 @@ ROOT="${PROBECTL_REPO_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 COMPOSE_FILE="${PROBECTL_COMPOSE_FILE:-$ROOT/deploy/compose/probectl.yml}"
 ENV_FILE="${PROBECTL_COMPOSE_ENV_FILE:-$ROOT/deploy/compose/.env}"
 
+release_version_example() {
+  local version=""
+  if [ -f "$ROOT/VERSION" ]; then
+    version="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+  fi
+  if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf 'v%s' "$version"
+  else
+    printf '<release-version>'
+  fi
+}
+
 trim() {
   local value="$1"
   value="${value#"${value%%[![:space:]]*}"}"
@@ -100,7 +112,7 @@ compose preflight: PROBECTL_IMAGE must be digest-pinned for production Compose:
   $image
 
 Use an immutable ref such as:
-  ghcr.io/ctlplne/probectl-control:v0.4.0@sha256:<release-digest>
+  ghcr.io/ctlplne/probectl-control:$(release_version_example)@sha256:<release-digest>
 
 For a local or mirrored tag-only image, set:
   PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable
@@ -116,13 +128,18 @@ compose preflight: cannot pull or find the compose image:
 
 Pick one path, then rerun make compose-prod-up:
 
-1. Authenticate to GHCR for the pinned release image:
-   echo "\$GHCR_TOKEN" | docker login ghcr.io -u "\$GITHUB_USER" --password-stdin
+1. Public core images should pull anonymously. A 401 on a public core image
+   means package visibility or mirror configuration needs repair; also check
+   that the chosen tag and digest exist and the registry is reachable.
 
-2. Use a mirrored or internally published image:
-   PROBECTL_IMAGE=registry.internal/probectl-control:v0.4.0@sha256:<release-digest> make compose-prod-up
+2. For an intentionally private mirror or partner-only package, authenticate
+   to its registry with read credentials. A private GHCR package needs a token
+   with read:packages; then use docker login ghcr.io for that private package.
 
-3. Build the control-plane image locally from this checkout:
+3. Use a mirrored or internally published image:
+   PROBECTL_IMAGE=registry.internal/probectl-control:$(release_version_example)@sha256:<release-digest> make compose-prod-up
+
+4. Build the control-plane image locally from this checkout:
    docker build -f deploy/docker/Dockerfile --build-arg COMPONENT=probectl-control -t probectl-control:local .
    PROBECTL_IMAGE=probectl-control:local PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable make compose-prod-up
 EOF
@@ -133,7 +150,7 @@ run_preflight() {
   image="$(resolve_image)"
   if [ -z "$image" ]; then
     echo "compose preflight: set PROBECTL_IMAGE to a digest-pinned release image before running production Compose" >&2
-    echo "  example: PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:v0.4.0@sha256:<release-digest>" >&2
+    echo "  example: PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:$(release_version_example)@sha256:<release-digest>" >&2
     return 2
   fi
   validate_image_ref "$image"
@@ -163,6 +180,7 @@ run_selftest() {
   script="$0"
   docker_log="$tmp/docker.log"
   mkdir -p "$root/deploy/compose" "$tmp/bin"
+  echo 0.7.2 > "$root/VERSION"
   cat > "$root/deploy/compose/probectl.yml" <<'YAML'
 services:
   certgen:
@@ -229,7 +247,7 @@ ENV
     echo "SELFTEST FAILED: failed pull passed" >&2
     return 1
   fi
-  for want in "docker login ghcr.io" "PROBECTL_IMAGE=registry.internal/probectl-control:v0.4.0@sha256:<release-digest>" "docker build -f deploy/docker/Dockerfile"; do
+  for want in "Public core images should pull anonymously" "read:packages" "PROBECTL_IMAGE=registry.internal/probectl-control:v0.7.2@sha256:<release-digest>" "docker build -f deploy/docker/Dockerfile"; do
     if ! grep -Fq "$want" <<<"$output"; then
       echo "SELFTEST FAILED: missing failure help: $want" >&2
       return 1

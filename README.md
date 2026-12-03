@@ -79,6 +79,10 @@ record, agent, query, metric, event, and object.
 **Install for a customer:** use the signed v0.7.2 `probectl` CLI's
 [`install` workflow](docs/ops/install-front-door.md) after preparing the
 [TLS control plane](docs/install.md). It places branch probes in measured waves.
+GitHub may show an older release under its **Latest** badge because v0.7.2 is
+marked **Pre-release**. Use the explicit
+[v0.7.2 release](https://github.com/ctlplne/probectl/releases/tag/v0.7.2)
+for these binaries. GitHub's badge is separate from the GHCR `:latest` image tag.
 
 **Try the evaluation stack** (Docker only, no Go toolchain on your host — the
 image builds from source on first run, and the viewer waits for control-plane

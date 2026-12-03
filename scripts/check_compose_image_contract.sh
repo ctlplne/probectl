@@ -6,8 +6,8 @@
 # five things true:
 #   1. both services use the same digest-pinned image contract,
 #   2. install docs wire the hard preflight before compose up,
-#   3. install docs explain GHCR auth / PROBECTL_IMAGE override when anonymous
-#      pull is unavailable,
+#   3. install docs say public core images pull anonymously, diagnose a 401,
+#      and explain private-mirror credentials / PROBECTL_IMAGE override,
 #   4. an optional anonymous-pull smoke uses the exact compose image and a clean
 #      Docker credential directory,
 #   5. certgen invokes the distroless control binary directly, without /bin/sh.
@@ -93,16 +93,22 @@ run_checks() {
     || { echo "compose-image-contract: deploy/compose/dex-demo.yml header must state that Dex is recreated WITH control (DPR-025)" >&2; fail=1; }
   grep -Fq 'strands Dex' "$root/docs/install.md" \
     || { echo "compose-image-contract: docs/install.md must warn that 'up -d control' alone strands the demo Dex (DPR-025)" >&2; fail=1; }
-  grep -Fq 'docker login ghcr.io' "$root/docs/install.md" \
-    || err "docs/install.md must document GHCR registry authentication"
-  grep -Fq 'read:packages' "$root/docs/install.md" \
-    || err "docs/install.md must mention the GHCR read:packages scope for private packages"
+  grep -Fq 'Public core images should pull anonymously' "$root/docs/install.md" \
+    || err "docs/install.md must state that public core images pull anonymously"
+  grep -Fq '401 Unauthorized' "$root/docs/install.md" \
+    || err "docs/install.md must diagnose a 401 on a public core image"
+  grep -Fq 'private mirror or partner-only package needs its own registry credentials' "$root/docs/install.md" \
+    || err "docs/install.md must explain credentials for intentionally private packages"
   grep -Fq 'PROBECTL_IMAGE' "$root/docs/install.md" \
     || err "docs/install.md must document the PROBECTL_IMAGE mirror/local override"
   grep -Fq 'compose_image_preflight.sh' "$root/docs/install.md" \
     || err "docs/install.md must document the hard compose image preflight"
-  grep -Fq 'docker login ghcr.io' "$root/deploy/compose/README.md" \
-    || err "deploy/compose/README.md must document GHCR registry authentication"
+  grep -Fq 'Public core images should pull anonymously' "$root/deploy/compose/README.md" \
+    || err "deploy/compose/README.md must state that public core images pull anonymously"
+  grep -Fq 'A 401 means package visibility' "$root/deploy/compose/README.md" \
+    || err "deploy/compose/README.md must diagnose a 401 on a public core image"
+  grep -Fq 'private mirrors need their own credentials' "$root/deploy/compose/README.md" \
+    || err "deploy/compose/README.md must explain private-mirror credentials"
   grep -Fq 'compose_image_preflight.sh' "$root/deploy/compose/README.md" \
     || err "deploy/compose/README.md must document the hard compose image preflight"
   grep -Fq 'PROBECTL_IMAGE' "$root/deploy/compose/.env.example" \
@@ -235,8 +241,8 @@ services:
   control:
     image: ${PROBECTL_IMAGE:-ghcr.io/ctlplne/probectl-control:v0.4.0}
 YAML
-  echo '# missing registry-auth contract' > "$tmp/docs/install.md"
-  echo '# missing registry-auth contract' > "$tmp/deploy/compose/README.md"
+  echo '# missing public-image contract' > "$tmp/docs/install.md"
+  echo '# missing public-image contract' > "$tmp/deploy/compose/README.md"
   echo '# missing image override' > "$tmp/deploy/compose/.env.example"
   if run_checks "$tmp" 2>/dev/null; then
     echo "SELFTEST FAILED: bad fixture passed" >&2
@@ -304,7 +310,8 @@ YAML
   cat > "$tmp/docs/install.md" <<'MD'
 `docker compose ... up -d control` alone strands Dex (DPR-025).
 The shipped compose stack has no mutable image default.
-If GHCR returns 401, run `docker login ghcr.io` with read:packages.
+Public core images should pull anonymously. A 401 Unauthorized means package visibility needs repair.
+An intentionally private mirror or partner-only package needs its own registry credentials.
 Set `PROBECTL_IMAGE` to use a mirror.
 Run `bash scripts/compose_image_preflight.sh` before compose up.
 Set PROBECTL_TLS_DIR for a CA-issued certificate. Install a license with license.yml.
@@ -313,7 +320,8 @@ Run agent-ca init and agent-ca export, then enable agents.yml.
 MD
   echo '# example' > "$tmp/deploy/compose/control.env.example"
   cat > "$tmp/deploy/compose/README.md" <<'MD'
-Use `docker login ghcr.io` if the release package is not anonymous.
+Public core images should pull anonymously. A 401 means package visibility needs repair;
+private mirrors need their own credentials.
 Run `bash scripts/compose_image_preflight.sh` before compose up.
 MD
   cat > "$tmp/deploy/compose/.env.example" <<'ENV'
@@ -340,6 +348,17 @@ MAKE
       exit 1
     fi
   }
+
+  # The public-image contract is itself a gate, not just incidental wording in
+  # a fixture that also fails for unrelated Compose hardening omissions.
+  cp "$tmp/docs/install.md" "$tmp/docs/install.good"
+  sed '/Public core images should pull anonymously/d' "$tmp/docs/install.good" > "$tmp/docs/install.md"
+  expect_fixture_failure "missing-public-core-guidance"
+  mv "$tmp/docs/install.good" "$tmp/docs/install.md"
+  cp "$tmp/deploy/compose/README.md" "$tmp/deploy/compose/README.good"
+  sed '/private mirrors need their own credentials/d' "$tmp/deploy/compose/README.good" > "$tmp/deploy/compose/README.md"
+  expect_fixture_failure "missing-private-mirror-guidance"
+  mv "$tmp/deploy/compose/README.good" "$tmp/deploy/compose/README.md"
 
   cat > "$tmp/deploy/compose/probectl.yml" <<'YAML'
 services:
@@ -501,4 +520,4 @@ run_checks "."
 if [ "$fail" -ne 0 ]; then
   exit 1
 fi
-echo "compose-image-contract: OK (docs/auth/mirror contract matches the exact compose image)"
+  echo "compose-image-contract: OK (public-core/private-mirror guidance matches the exact compose image)"
