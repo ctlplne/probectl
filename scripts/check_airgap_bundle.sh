@@ -50,13 +50,16 @@ log="${tmp}/calls.log"
 version="9.9.9"
 tag="v${version}"
 bundle_name="probectl-airgap-${version}"
+deploy_name="probectl-deploy-${version}"
 
 mkdir -p \
   "$dist" \
   "$stub" \
   "$fixture/scripts" \
   "$fixture/docs/ops" \
-  "$fixture/deploy/packaging" \
+  "$fixture/deploy/packaging/bundle" \
+  "$fixture/deploy/terraform/modules/aws-vantage/tests" \
+  "$fixture/deploy/ansible/playbooks" \
   "$fixture/deploy/ansible/roles/probectl_agents/tasks"
 
 # The production builder regenerates and copies the committed attribution
@@ -67,6 +70,12 @@ printf '# Fixture third-party inventory\n' > "$fixture/docs/third-party-licenses
 printf '# Fixture offline install\n' > "$fixture/docs/ops/air-gap.md"
 printf 'fixture packaging\n' > "$fixture/deploy/packaging/README"
 printf '%s\n' '---' > "$fixture/deploy/ansible/roles/probectl_agents/tasks/main.yml"
+# The installer's own inputs: the real launcher, one playbook, one Terraform
+# module (with a tests/ directory that must NOT ship).
+cp "${repo_root}/deploy/packaging/bundle/probectl" "$fixture/deploy/packaging/bundle/probectl"
+printf '%s\n' '---' > "$fixture/deploy/ansible/playbooks/install.yml"
+printf '# fixture module\n' > "$fixture/deploy/terraform/modules/aws-vantage/main.tf"
+printf '# fixture test\n' > "$fixture/deploy/terraform/modules/aws-vantage/tests/x.tftest.hcl"
 printf '%s\n' \
   '#!/bin/sh' \
   'set -eu' \
@@ -97,6 +106,23 @@ if [ "$1" = bundle ] && [ "$2" = create ]; then
 fi
 SH
 chmod +x "$stub/cosign"
+
+# The sealing CLI is a stub here: fixture "binaries" are text, and the real
+# seal/verify logic is owned by the Go tests in internal/cli. This gate proves
+# the builder calls seal, then signs, then verifies, for both bundles.
+cat > "$stub/probectl-seal" <<'SH'
+#!/bin/sh
+set -eu
+printf 'probectl %s\n' "$*" >> "${AIRGAP_TEST_LOG:?}"
+if [ "$1 $2 $3" = "install bundle seal" ]; then
+  shift 3
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --dir ]; then printf '{"fixture":"ledger"}\n' > "$2/bundle.json"; fi
+    shift
+  done
+fi
+SH
+chmod +x "$stub/probectl-seal"
 
 # docker simulates pulls, immutable digest resolution, and docker-save archives.
 cat > "$stub/docker" <<'SH'
@@ -165,6 +191,8 @@ printf 'fixture certificate\n' > "$dist/checksums.txt.pem"
     VERSION="$version" \
     DIST="$dist" \
     OUT="$bundle_name" \
+    PROBECTL_BUNDLE_SIGN=1 \
+    PROBECTL_BUNDLE_CLI="$stub/probectl-seal" \
     IMAGE_PREFIX="registry.invalid/probectl" \
     bash "$bundle_script"
 )
@@ -188,6 +216,36 @@ test -s "$bundle/packaging/ansible/roles/probectl_agents/tasks/main.yml"
 test -s "$bundle/evidence/NOTICE"
 test -s "$bundle/evidence/third-party-licenses.md"
 test -s "$bundle/INSTALL.md"
+
+# The deployment bundle: the same verified inputs without the image archives,
+# with only the installer CLI in bin/, and with its own signed ledger.
+deploy="${fixture}/${deploy_name}"
+test -s "${deploy}.tar.gz"
+for b in "$bundle" "$deploy"; do
+  test -x "$b/probectl"
+  test -s "$b/bundle.json"
+  test -s "$b/bundle.json.sigstore.json"
+  test ! -e "$b/bundle.json.sig"
+  test -s "$b/terraform/modules/aws-vantage/main.tf"
+  test ! -e "$b/terraform/modules/aws-vantage/tests"
+  test -s "$b/packaging/ansible/playbooks/install.yml"
+  test -s "$b/trusted-root.json"
+  test -s "$b/IMAGE-VERIFICATION.txt"
+done
+test ! -e "$deploy/images"
+test ! -e "$deploy/MANIFEST.txt"
+test -s "$deploy/charts/probectl-${version}.tgz"
+test -s "$deploy/packages/probectl-agent_${version}_amd64.deb"
+test -s "$deploy/bin/probectl_${tag}_linux_amd64"
+test -s "$deploy/bin/probectl_${tag}_linux_arm64"
+other_bins="$(find "$deploy/bin" -type f ! -name "probectl_${tag}_linux_*" | wc -l | tr -d '[:space:]')"
+[ "$other_bins" -eq 0 ] || { echo "airgap gate: the deployment bundle must carry only the installer CLI in bin/" >&2; exit 1; }
+for kind in deploy airgap; do
+  grep -q "probectl install bundle seal --dir .* --version ${version} --kind ${kind}\$" "$log" || {
+    echo "airgap gate: the ${kind} bundle ledger was not sealed" >&2; exit 1; }
+done
+[ "$(grep -c 'cosign sign-blob --yes .*bundle.json' "$log")" -eq 2 ] || { echo "airgap gate: both bundle ledgers must be signed" >&2; exit 1; }
+[ "$(grep -c 'probectl install bundle verify --bundle ' "$log")" -eq 2 ] || { echo "airgap gate: both signed bundles must pass the installer's own verification" >&2; exit 1; }
 
 image_count="$(find "$bundle/images" -type f -name '*.tar' | wc -l | tr -d '[:space:]')"
 binary_count="$(find "$bundle/bin" -type f ! -name '*.sig' ! -name '*.pem' ! -name '*.sigstore.json' | wc -l | tr -d '[:space:]')"
@@ -222,6 +280,7 @@ rm -rf "$bundle" "$archive"
 if (
   cd "$fixture"
   PATH="$stub:$PATH" HOME="$tmp/home" AIRGAP_TEST_LOG="$log" VERSION="$version" DIST="$dist" \
+    PROBECTL_BUNDLE_CLI="$stub/probectl-seal" \
     OUT="$bundle_name" IMAGE_PREFIX="registry.invalid/probectl" bash "$bundle_script"
 ) >"$tmp/partial.log" 2>&1; then
   echo "airgap gate: a checksums.txt missing terraform-provider-probectl still built a bundle" >&2
@@ -230,4 +289,4 @@ fi
 grep -q 'does not list terraform-provider-probectl_' "$tmp/partial.log" || {
   echo "airgap gate: partial-ledger refusal did not name the missing binary" >&2; cat "$tmp/partial.log" >&2; exit 1; }
 
-echo "airgap success gate: OK (12 verified images, 20 signed binaries, 2 signed charts, 20 signed packages, complete signed checksum ledger, lists match the release)"
+echo "airgap success gate: OK (deployment + air-gap bundles sealed, signed and self-verified; 12 verified images, 20 signed binaries, 2 signed charts, 20 signed packages, complete signed checksum ledger, lists match the release)"

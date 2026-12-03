@@ -1797,12 +1797,14 @@ terminal error output for support/debugging.
 
 For `probectl install`, `PROBECTL_TENANT` must equal the generated plan's
 tenant and `PROBECTL_API_TOKEN` must permit tenant-local agent token minting,
-agent reads, and result reads. `install apply` passes the owner-only token
-directory to its Ansible child process. This directory is outside the
-deployment plan and contains one mode-0600 single-use enrollment token file
-per site. The tokens are read at execution time and passed to
-`probectl-agent enroll` on standard input. See
-[Install a branch probe](ops/install-front-door.md).
+agent reads, and reads of the telemetry it deploys. `install run` passes the
+owner-only token directory to its Ansible child process and strips every
+other `PROBECTL_*` variable from it. This directory is outside the deployment
+plan and contains one mode-0600 single-use enrollment token file per sensor.
+The tokens are read at execution time and passed to the sensor's `enroll` on
+standard input. `PROBECTL_INSTALL_BUNDLE` names the extracted deployment
+bundle; the bundle's `./probectl` launcher sets it, and `--bundle DIR`
+overrides it. See [Install probectl](ops/install-front-door.md).
 
 By default, a CLI request gives up after 15 seconds, except where the server itself runs
 longer and lifts its write timeout for the route: export and other downloads

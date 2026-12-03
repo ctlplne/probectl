@@ -1,0 +1,43 @@
+---
+# SPDX-License-Identifier: BUSL-1.1
+# Run by `probectl install`; see docs/ops/install-front-door.md. Each host
+# reports one small result file to the controller, so a failure is tied to its
+# host and its step. No credential is written to a result or a log.
+- name: Install one approved probectl wave
+  hosts: probectl_agents
+  become: true
+  serial: "{{ probectl_install_batch | default('25%') }}"
+  max_fail_percentage: "{{ probectl_install_max_failed_percent | default(20) }}"
+  tasks:
+    - name: Run this host and report the outcome
+      block:
+        - name: Check host prerequisites
+          ansible.builtin.include_tasks: tasks/prerequisites.yml
+        - name: Install, configure, enroll and start this sensor
+          ansible.builtin.include_role:
+            name: probectl_agents
+
+        - name: Report success to the controller
+          ansible.builtin.copy:
+            content: '{"ok": true}'
+            dest: "{{ probectl_install_results_dir }}/{{ inventory_hostname }}.json"
+            mode: "0600"
+          delegate_to: localhost
+          become: false
+      rescue:
+        - name: Report the failed step to the controller
+          ansible.builtin.copy:
+            content: >-
+              {{ {'ok': false,
+                  'task': ansible_failed_task.name | default('unknown step'),
+                  'msg': ((ansible_failed_result.results | default([]) | selectattr('failed', 'defined') | selectattr('failed') | map(attribute='msg') | select('string') | join('; '))
+                          or (ansible_failed_result.stderr | default('') | trim)
+                          or ansible_failed_result.msg | default('') | string | regex_replace('\\s+', ' '))[-500:]} | to_json }}
+            dest: "{{ probectl_install_results_dir }}/{{ inventory_hostname }}.json"
+            mode: "0600"
+          delegate_to: localhost
+          become: false
+
+        - name: Stop this host
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_task.name | default('failed') }}"

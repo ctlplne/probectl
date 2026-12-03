@@ -50,10 +50,10 @@ observes — you are keeping the observer healthy while it observes.
    a new version ring by ring — a small **canary**
    cohort first, then **early**, then the **main** fleet — advancing one ring at a
    time while you watch health, so a regression hurts a few percent, not everyone.
-   For synthetic branch probes, use the signed
-   [`probectl install` workflow](../ops/install-front-door.md) to plan and
-   verify each site wave. Use the [advanced fleet rollout](../ops/fleet-rollout.md)
-   for other agent families. Powered by
+   Use the [install front door](../ops/install-front-door.md) to plan,
+   approve and verify each site wave, for installs and upgrades alike. The
+   [advanced fleet rollout](../ops/fleet-rollout.md) is for fleet controllers
+   that drive their own cohorts. Powered by
    [running probectl in production](../features/operations.md).
 
 2. **Run a multi-region high-availability failover drill.** In the documented

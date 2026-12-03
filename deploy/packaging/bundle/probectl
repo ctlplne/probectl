@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-License-Identifier: BUSL-1.1
+#
+# Launcher for the probectl deployment bundle. It runs the bundled installer
+# CLI built for this controller's architecture and tells it where the bundle
+# is, so no command needs a bundle path:
+#
+#   ./probectl install plan --file intent.json --out deployment
+set -eu
+here="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+case "$(uname -s)/$(uname -m)" in
+  Linux/x86_64 | Linux/amd64) arch=amd64 ;;
+  Linux/aarch64 | Linux/arm64) arch=arm64 ;;
+  *)
+    echo "probectl: the installer CLI ships for Linux amd64 and arm64." >&2
+    echo "probectl: run it from a Linux deployment controller (a VM or container is fine)." >&2
+    exit 1
+    ;;
+esac
+bin=""
+for candidate in "$here"/bin/probectl_v*_linux_"$arch"; do
+  [ -f "$candidate" ] && bin="$candidate"
+done
+[ -n "$bin" ] || { echo "probectl: this bundle carries no installer CLI for linux/$arch" >&2; exit 1; }
+PROBECTL_INSTALL_BUNDLE="$here"
+export PROBECTL_INSTALL_BUNDLE
+exec "$bin" "$@"

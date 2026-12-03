@@ -19,11 +19,14 @@ import (
 )
 
 // proveInstallFrontDoorHTTP uses the same release-shaped TLS control plane,
-// tenant API token and mTLS data path as the rest of TestE2E. The installer
-// generates the plan and verifies a heartbeat plus a successful HTTPS result
-// that occurred after the wave began. Ansible host convergence is exercised
-// separately on the released packages, because this local runner has no
-// systemd-managed Linux host.
+// tenant API token and mTLS data path as the rest of TestE2E, and drives the
+// install front door the way an operator does: a sealed deployment bundle, a
+// plan, a named approval, then `install run`. The installer must refuse to
+// call the wave done until this tenant's registry shows a connection, at the
+// plan's version, and a successful HTTPS result that are both newer than the
+// run. Host convergence itself (packages, systemd) is exercised on released
+// packages in test/install-lab, because this runner has no systemd-managed
+// Linux host: here ansible-playbook is a stand-in that reports the host done.
 func proveInstallFrontDoorHTTP(t *testing.T, root, work, agentBinary, enrollBase, grpcAddr, apiPort, ca string,
 	mint func(...string) string, tenantAPI api) {
 	t.Helper()
@@ -67,13 +70,26 @@ canaries:
       ca_file: %q
 `, grpcAddr, enrollBase, filepath.Join(identity, "cert.pem"), filepath.Join(identity, "key.pem"), ca,
 		filepath.Dir(ca), site, filepath.Join(work, "install-buffer"), target, ca))
-	_, stop, exited := startProc(t, work, "install-agent", agentBinary, []string{"-config", config}, nil)
+	// The site agent is built at the version the plan pins, as a released
+	// package would be: the installer compares the two.
+	// (The control plane also refuses an agent outside its version skew, so
+	// the fixture uses this checkout's own version.)
+	versionFile, err := os.ReadFile(filepath.Join(root, "VERSION"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	planVersion := strings.TrimSpace(string(versionFile))
+	siteAgent := filepath.Join(work, "probectl-agent-"+planVersion)
+	runCmd(t, root, nil, "go", "build", "-ldflags", "-X github.com/ctlplne/probectl/internal/version.Version=v"+planVersion,
+		"-o", siteAgent, "./cmd/probectl-agent")
+	_, stop, exited := startProc(t, work, "install-agent", siteAgent, []string{"-config", config}, nil)
 	defer stop()
 
 	cliBinary := filepath.Join(work, "probectl-install-cli")
 	runCmd(t, root, nil, "go", "build", "-o", cliBinary, "./cmd/probectl")
+	bundle, tools := installFixtureBundle(t, root, work, cliBinary, planVersion)
 	intent := map[string]any{
-		"version": "0.7.0", "tenant_id": tenantA, "control_url": enrollBase,
+		"version": planVersion, "tenant_id": tenantA, "control_url": enrollBase,
 		"agent_address": grpcAddr, "control_ca_file": ca, "mode": "online",
 		"control": map[string]string{"environment": "existing"},
 		"sites": []map[string]any{{"name": site, "host": "127.0.0.1", "environment": "linux",
@@ -87,27 +103,82 @@ canaries:
 	if err := os.WriteFile(intentPath, intentData, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runCmd(t, root, nil, cliBinary, "install", "plan", "--file", intentPath, "--out", planDir,
-		"--assets", filepath.Join(root, "deploy", "ansible"))
-	receipt, err := json.Marshal(map[string]any{"wave": 1, "started": time.Now().UTC(), "verified": false})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(planDir, "wave-1.receipt.json"), receipt, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
-	defer cancel()
-	verify := exec.CommandContext(ctx, cliBinary, "install", "verify", "--dir", planDir, "--wave", "1")
-	verify.Env = append(os.Environ(), "PROBECTL_TENANT="+tenantA, "PROBECTL_API_TOKEN="+tenantAPI.token)
-	if out, err := verify.CombinedOutput(); err != nil {
-		if agentErr := exited(); agentErr != nil {
-			t.Fatalf("site agent exited before installer verification: %v", agentErr)
+	env := append(os.Environ(), "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PROBECTL_INSTALL_BUNDLE="+bundle, "PROBECTL_TENANT="+tenantA, "PROBECTL_API_TOKEN="+tenantAPI.token)
+	install := func(wantExit int, args ...string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, cliBinary, append([]string{"install"}, args...)...)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		got := 0
+		if err != nil {
+			exit, ok := err.(*exec.ExitError)
+			if !ok {
+				t.Fatalf("install %v: %v: %s", args, err, out)
+			}
+			got = exit.ExitCode()
 		}
-		t.Fatalf("installer did not observe a fresh tenant-owned heartbeat and real HTTPS result: %v: %s", err, out)
+		if got != wantExit {
+			if agentErr := exited(); agentErr != nil {
+				t.Fatalf("site agent exited during the install: %v", agentErr)
+			}
+			t.Fatalf("install %v exited %d, want %d: %s", args, got, wantExit, out)
+		}
+		return string(out)
+	}
+	tokens := filepath.Join(work, "install-tokens")
+	install(0, "plan", "--file", intentPath, "--out", planDir)
+	if out := install(3, "run", "--dir", planDir, "--token-dir", tokens); !strings.Contains(out, "waiting for approval of wave 1") {
+		t.Fatalf("an unapproved wave was not held for a human: %s", out)
+	}
+	install(0, "approve", "--dir", planDir, "--wave", "1", "--by", "e2e-operator", "--reason", "release-shaped proof")
+	if out := install(0, "run", "--dir", planDir, "--token-dir", tokens); !strings.Contains(out, "install wave 1: complete") {
+		t.Fatalf("installer did not observe a fresh tenant-owned connection and real HTTPS result: %s", out)
 	}
 	if _, found := resultsLatest(t, tenantAPI, agentID, "http", target); !found {
 		t.Fatal("installer reported success without a real successful HTTPS result")
 	}
-	t.Log("generated branch plan + stdin enrollment + private HTTPS probe + tenant-scoped CLI verify passed on the release-shaped stack")
+	t.Log("sealed bundle + plan + human approval + install run + tenant-scoped fresh evidence passed on the release-shaped stack")
+}
+
+// installFixtureBundle seals a deployment bundle from this checkout's role and
+// playbooks with the CLI's own sealer, and returns it with a directory of
+// stand-in tools. cosign is a stand-in because only the release workflow can
+// sign a ledger; signature and tamper refusal are owned by internal/cli tests
+// and by the release replay against the published bundle.
+func installFixtureBundle(t *testing.T, root, work, cliBinary, version string) (bundle, tools string) {
+	t.Helper()
+	bundle, tools = filepath.Join(work, "probectl-deploy-"+version), filepath.Join(work, "install-tools")
+	runCmd(t, root, nil, "mkdir", "-p", filepath.Join(bundle, "packaging"), filepath.Join(bundle, "packages"), tools)
+	runCmd(t, root, nil, "cp", "-R", filepath.Join(root, "deploy", "ansible"), filepath.Join(bundle, "packaging", "ansible"))
+	for _, name := range []string{"probectl-agent_" + version + "_amd64.deb", "probectl-agent_" + version + "_arm64.deb",
+		"probectl-agent-" + version + "-1.x86_64.rpm", "probectl-agent-" + version + "-1.aarch64.rpm"} {
+		writeFile(t, filepath.Join(bundle, "packages", name), "fixture package "+name)
+		writeFile(t, filepath.Join(bundle, "packages", name+".sigstore.json"), "fixture proof "+name)
+	}
+	writeFile(t, filepath.Join(bundle, "trusted-root.json"), "{}")
+	// Not a key or a real image: a placeholder digest in the ledger's format.
+	writeFile(t, filepath.Join(bundle, "IMAGE-VERIFICATION.txt"),
+		"probectl-control ghcr.io/ctlplne/probectl-control@sha256:"+strings.Repeat("ab", 32)+"\n")
+	runCmd(t, root, nil, cliBinary, "install", "bundle", "seal", "--dir", bundle, "--version", version, "--kind", "deploy")
+	writeFile(t, filepath.Join(bundle, "bundle.json.sigstore.json"), "{}")
+	writeFile(t, filepath.Join(tools, "cosign"), "#!/bin/sh\nexit 0\n")
+	// The stand-in reports every host of the wave converged, the way the real
+	// play does: one result file per host on the controller.
+	writeFile(t, filepath.Join(tools, "ansible-playbook"), `#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+inventory = json.load(open(args[args.index("-i") + 1]))
+results = json.loads(args[args.index("-e") + 1])["probectl_install_results_dir"]
+for name in inventory["all"]["children"]["probectl_agents"]["hosts"]:
+    json.dump({"ok": True}, open(os.path.join(results, name + ".json"), "w"))
+`)
+	for _, tool := range []string{"cosign", "ansible-playbook"} {
+		if err := os.Chmod(filepath.Join(tools, tool), 0o755); err != nil { // #nosec G302 -- test stand-in executables
+			t.Fatal(err)
+		}
+	}
+	return bundle, tools
 }

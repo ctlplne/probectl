@@ -1,5 +1,13 @@
 # Air-gapped install (OPS-003)
 
+> **Start with the [install front door](install-front-door.md#air-gap-install).**
+> Carry this bundle across, extract it, set `"mode": "airgap"`, and
+> `./probectl install` deploys the sensors from it with no route out: it
+> verifies the bundle's signed ledger offline and every file against it. This
+> page is the [advanced operation](../advanced-operations.md) underneath: how
+> the bundle is built and verified, and how to load images and install the
+> control plane offline by hand.
+
 probectl is built to run in networks with no internet egress (the sovereignty
 posture — telemetry never leaves the operator's network, and there is no
 phone-home). A release that completes the air-gap bundle job publishes one
@@ -15,7 +23,7 @@ not — its chart job failed, so the bundle was skipped).
 ```sh
 # Use a completed release whose assets include the air-gap tarball (see
 # docs/ops/verify-artifacts.md); it is not guaranteed on every tag.
-version="${version:-0.7.3}"
+version="${version:-0.7.4}"
 gh release download "v${version}" --repo ctlplne/probectl \
   --pattern "probectl-airgap-${version}.tar.gz*"
 cosign verify-blob \
@@ -51,6 +59,17 @@ DIST=dist make airgap-bundle VERSION="${version}"
 ```
 
 The bundle contains:
+
+- `probectl` — the launcher for the bundled installer CLI, and `bundle.json`
+  with `bundle.json.sigstore.json` — the signed ledger of every file in the
+  bundle (path, size and SHA-256) and of every image digest.
+  `./probectl install bundle verify` checks the signature offline and then
+  every file; `probectl install` repeats that before each step. The same
+  release also publishes `probectl-deploy-<version>.tar.gz`: this bundle
+  without `images/` and with only the installer CLI in `bin/`, for connected
+  installs.
+- `terraform/modules/` and `rmm/` — the cloud vantage modules and the RMM site
+  script the installer prepares kits from.
 
 - `images/` — every public component image of the release (the core-only
   edition; the partner-only `probectl-control-ee` image is not in the public

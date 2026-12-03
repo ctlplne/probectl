@@ -1,9 +1,13 @@
 # Deploying agents & collectors
 
-For a guided, version-pinned first install across branch sites, start with the
-[customer installation CLI](ops/install-front-door.md). Its default path
-deploys only the synthetic `probectl-agent` and gates each stage on both a
-fresh heartbeat and an actual measurement.
+> **Start with the [install front door](ops/install-front-door.md).** One
+> signed bundle and `probectl install` deploy the synthetic, flow, device,
+> eBPF and endpoint sensors on Linux hosts, the eBPF DaemonSet on Kubernetes,
+> and synthetic vantage points in cloud and RMM sites, and prove each one
+> connected and measured. This page is the manual procedure for each producer,
+> listed under [Advanced operations](advanced-operations.md): use it to
+> understand, inspect or repair a sensor, or for a platform the installer does
+> not cover yet.
 
 probectl's control plane never goes out and measures the network itself. It
 **consumes**. The measuring is done by a small family of **agents and
@@ -506,7 +510,7 @@ with your tooling.
     tls: {existingSecret: probectl-bus-tls}
     sasl: {mechanism: scram-sha-512, existingSecret: probectl-bus-sasl}
   image:
-    tag: "0.7.3@sha256:<digest>"
+    tag: "0.7.4@sha256:<digest>"
   EOF
   # 1. the image-integrity policy, alone; wait until Kyverno enforces it
   helm template probectl-agent deploy/helm/probectl-agent -n probectl -f agent-values.yaml \
@@ -616,7 +620,7 @@ give the chart the mirror's public key instead of the keyless identity:
 ```yaml
 image:
   repository: registry.corp.example:5443/mirror/probectl-ebpf-agent
-  tag: "0.7.3@sha256:<digest>"
+  tag: "0.7.4@sha256:<digest>"
 admission:
   imageIntegrity:
     publicKey: |            # or: --set-file admission.imageIntegrity.publicKey=mirror-cosign.pub

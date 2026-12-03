@@ -1,0 +1,81 @@
+---
+# SPDX-License-Identifier: BUSL-1.1
+# Read-only host checks for `probectl install`. Each failure names its fix.
+# Nothing here changes the host.
+- name: Require a supported Linux family, architecture and service manager
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family in ['Debian', 'RedHat']
+      - ansible_architecture in ['x86_64', 'amd64', 'aarch64', 'arm64']
+      - ansible_service_mgr == 'systemd'
+    fail_msg: >-
+      This host is {{ ansible_distribution | default('unknown') }} ({{ ansible_os_family | default('unknown') }}),
+      {{ ansible_architecture | default('unknown') }}, service manager {{ ansible_service_mgr | default('unknown') }}.
+      probectl sensor packages need a Debian- or RHEL-family host on x86-64 or ARM64 running systemd.
+
+- name: Read the privileged user id
+  ansible.builtin.command: id -u
+  register: probectl_preflight_uid
+  changed_when: false
+
+- name: Require privilege escalation
+  ansible.builtin.assert:
+    that: probectl_preflight_uid.stdout == '0'
+    fail_msg: "Ansible could not become root on this host. Give the SSH user passwordless sudo, or pass your become settings to Ansible."
+
+- name: Read free space for the package cache
+  ansible.builtin.command: df -Pk /var
+  register: probectl_preflight_df
+  changed_when: false
+
+- name: Require 300 MB free under /var
+  ansible.builtin.assert:
+    that: (probectl_preflight_df.stdout_lines[-1].split()[3] | int) >= 307200
+    fail_msg: "Less than 300 MB is free under /var. Free space for the package and the sensor's state directory."
+
+- name: Require a clock within five minutes of the controller
+  ansible.builtin.assert:
+    that: ((ansible_date_time.epoch | int) - (lookup('ansible.builtin.pipe', 'date +%s') | int)) | abs < 300
+    fail_msg: "This host's clock differs from the controller's by more than five minutes. Certificates will not validate; fix time sync (chrony or systemd-timesyncd)."
+
+- name: Require a route to the control plane and its listeners
+  ansible.builtin.wait_for:
+    host: "{{ item.rsplit(':', 1)[0] | regex_replace('^\\[|\\]$', '') }}"
+    port: "{{ item.rsplit(':', 1)[1] | int }}"
+    timeout: 8
+    msg: "This host cannot open a TCP connection to {{ item }}. Open the firewall or routing from the site to that address."
+  loop: "{{ probectl_preflight_tcp | default([]) }}"
+
+- name: Require cosign when host signature checks were chosen
+  when: probectl_preflight_host_cosign | default(false) | bool
+  ansible.builtin.command: cosign version
+  changed_when: false
+
+- name: Look for the staged bus credential drop-in
+  when: probectl_preflight_bus_dropin | default(false) | bool
+  ansible.builtin.find:
+    paths: "/etc/systemd/system/probectl-{{ probectl_agent_type }}.service.d"
+    patterns: "*.conf"
+  register: probectl_preflight_dropin
+
+- name: Require the bus credential drop-in for a bus collector
+  when: probectl_preflight_bus_dropin | default(false) | bool
+  ansible.builtin.assert:
+    that: probectl_preflight_dropin.matched | default(0) > 0
+    fail_msg: >-
+      No bus credential drop-in exists for probectl-{{ probectl_agent_type }}. Stage
+      /etc/systemd/system/probectl-{{ probectl_agent_type }}.service.d/bus.conf (root-owned, mode 0600)
+      from your secret store with the collector's bus TLS and SASL environment, or set
+      bus.credentials to "none" for an unauthenticated lab bus.
+
+- name: Look for kernel BTF
+  when: probectl_agent_type == 'ebpf-agent'
+  ansible.builtin.stat:
+    path: /sys/kernel/btf/vmlinux
+  register: probectl_preflight_btf
+
+- name: Require kernel BTF for the eBPF host agent
+  when: probectl_agent_type == 'ebpf-agent'
+  ansible.builtin.assert:
+    that: probectl_preflight_btf.stat.exists
+    fail_msg: "This kernel exposes no BTF at /sys/kernel/btf/vmlinux. The eBPF host agent needs a BTF-enabled kernel, 5.8 or newer."

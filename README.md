@@ -76,13 +76,17 @@ record, agent, query, metric, event, and object.
 > in [`docs/scale-gate.md`](docs/scale-gate.md). Treat dev-run flows/sec figures
 > as smoke evidence, not production capacity claims.
 
-**Install for a customer:** use the signed v0.7.3 `probectl` CLI's
-[`install` workflow](docs/ops/install-front-door.md) after preparing the
-[TLS control plane](docs/install.md). It places branch probes in measured waves.
-GitHub may show an older release under its **Latest** badge because v0.7.3 is
+**Install for a customer: [start here](docs/ops/install-front-door.md).** One
+signed deployment bundle and one command, `probectl install`, deploy the
+control plane and the sensors: you describe your environment, sites and
+telemetry, and it picks the artifacts and the Helm, Ansible, Terraform or RMM
+path, checks prerequisites, waits for a human to approve each rollout wave, and
+proves a fresh connection and a real measurement for every site. Manual
+procedures are under [Advanced operations](docs/advanced-operations.md).
+GitHub may show an older release under its **Latest** badge because v0.7.4 is
 marked **Pre-release**. Use the explicit
-[v0.7.3 release](https://github.com/ctlplne/probectl/releases/tag/v0.7.3)
-for these binaries. GitHub's badge is separate from the GHCR `:latest` image tag.
+[v0.7.4 release](https://github.com/ctlplne/probectl/releases/tag/v0.7.4)
+for the bundle. GitHub's badge is separate from the GHCR `:latest` image tag.
 
 **Try the evaluation stack** (Docker only, no Go toolchain on your host — the
 image builds from source on first run, and the viewer waits for control-plane
@@ -318,12 +322,13 @@ expected, not a bug. To see data you have to attach at least one producer.
 
 ### Customer path — signed installer
 
-Prepare the [TLS control plane](docs/install.md), verify the signed v0.7.3
-`probectl` CLI, and use the [branch-probe installation
-workflow](docs/ops/install-front-door.md) to deploy one site or a staged fleet.
-The installer requires a fresh tenant-scoped heartbeat and successful HTTPS
-measurement before it advances a wave. Other sensors are separate choices in
-[Deploying agents](docs/deploying-agents.md).
+Download and verify the signed v0.7.4 deployment bundle and follow the
+[install front door](docs/ops/install-front-door.md) to deploy one site or a
+staged fleet. The installer requires a fresh tenant-scoped connection and a
+real measurement from every site before a wave is done. Each telemetry type is
+a separate sensor with its own privileges; you choose them per site. Platforms
+the installer cannot deploy yet are listed there, with the manual procedure
+for each under [Advanced operations](docs/advanced-operations.md).
 
 ### Fastest path to *first data* — the evaluation stack
 

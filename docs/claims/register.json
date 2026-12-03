@@ -62,13 +62,15 @@
   {
    "id": "CLM-INSTALL-AIR-GAP",
    "kind": "capability",
-   "statement": "The branch installer uses the air-gap bundle's signed packages, offline Sigstore proofs, public trust root, and Ansible role without requiring agent egress.",
+   "statement": "The installer deploys from the air-gap bundle's signed file ledger, signed packages, offline Sigstore proofs, public trust root, and Ansible role without requiring agent egress.",
    "pattern": "air-gap",
    "surfaces": [
+    "docs/advanced-operations.md",
     "docs/ops/install-front-door.md"
    ],
    "code": [
     "internal/cli/install.go",
+    "internal/cli/install_bundle.go",
     "deploy/ansible/roles/probectl_agents/tasks/main.yml",
     "scripts/airgap-bundle.sh"
    ],

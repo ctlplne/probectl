@@ -1,11 +1,10 @@
 # Getting started: from zero to first real data
 
-For a customer installation across branch sites, start with the signed
-[`probectl install` workflow](ops/install-front-door.md). It deploys the
-synthetic agent in verified waves and requires a fresh measurement before a
-wave passes. The evaluation stack and hand-run enrollment below are useful for
-learning and troubleshooting the data path; they are not prerequisites for
-that customer rollout.
+> **Installing for real? Start with the [install front door](ops/install-front-door.md).**
+> One signed bundle and `probectl install` deploy the control plane and the
+> sensors and prove every site measured. The evaluation stack and hand-run
+> enrollment below are for learning and troubleshooting the data path; they
+> are not prerequisites for a customer install.
 
 Most "install" guides stop the moment the control plane answers `/readyz`. That
 feels like success — but a control plane on its own **observes nothing**. This

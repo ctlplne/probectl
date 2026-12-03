@@ -41,6 +41,7 @@ probectl_package_url: ""              # when install_method=package_url
 probectl_package_base_url: ""         # optional exact release asset directory; role appends the OS/arch package name
 probectl_airgap_dir: ""               # when install_method=airgap (path to the .deb/.rpm on the host)
 probectl_airgap_source_dir: ""        # optional controller-side bundle/packages directory to stage signed inputs
+probectl_package_digests: {}           # filename -> sha256 from the signed deployment bundle (set by probectl install)
 probectl_cosign_trusted_root_source_file: "" # offline TUF-verified Sigstore trusted-root.json from the bundle
 
 # Enrollment: the token is pulled from the vault at run time, NEVER written into

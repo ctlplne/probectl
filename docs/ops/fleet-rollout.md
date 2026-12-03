@@ -1,12 +1,11 @@
 # Staged fleet rollout
 
-For a customer rollout of synthetic branch probes, use the signed
-[`probectl install` workflow](install-front-door.md) first. Its site-inventory
-plan installs only `probectl-agent`, stages a small canary before larger waves,
-and verifies a fresh heartbeat and measurement for each site. The rollout
-model below is the advanced operator path for other agent families and fleet
-controllers; its registry-derived cohorts are separate from the install CLI's
-site-inventory waves.
+> **Start with the [install front door](install-front-door.md).** `probectl
+> install` rolls sensors out and upgrades them in human-approved waves, and
+> proves a fresh connection and measurement for each site. The model below is
+> an [advanced operation](../advanced-operations.md) for fleet controllers
+> that drive their own cohorts from the agent registry; those cohorts are
+> separate from the installer's site waves.
 
 ## What this is
 
@@ -139,7 +138,7 @@ artifact kinds verify differently:
   deploy and verify that digest before planning:
 
   ```sh
-  TAG=v0.7.3
+  TAG=v0.7.4
   IMG=ghcr.io/ctlplne/probectl-ebpf-agent:${TAG#v}
   DIGEST="$(docker buildx imagetools inspect "$IMG" --format '{{.Manifest.Digest}}')"
   cosign verify \

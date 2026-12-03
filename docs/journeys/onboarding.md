@@ -29,11 +29,11 @@ defined in the [glossary](../glossary.md).
    its mTLS agent listener and keep its public CA certificate. The Kubernetes
    installer initializes that listener after the chart is installed. Create a
    tenant-scoped operator token for enrollment and verification.
-2. Obtain and verify the signed `probectl` CLI, then follow the
-   [branch-probe installation workflow](../ops/install-front-door.md) with your
-   site, agent UUID, HTTPS target, and CA. The CLI plans a version-pinned
-   Ansible deployment, mints a one-use enrollment token into a private directory,
-   installs the agent, and verifies the result.
+2. Download and verify the signed deployment bundle, then follow the
+   [install front door](../ops/install-front-door.md) with your site, HTTPS
+   target, and CA. The installer plans a version-pinned deployment, checks the
+   prerequisites, mints a one-use enrollment token into a private directory
+   once you approve the wave, installs the agent, and verifies the result.
 3. Treat a wave as complete only after the CLI observes that agent's fresh
    tenant-scoped heartbeat **and** a successful measurement of the named target.
    Add flow, device, endpoint, or eBPF sensors separately when those planes are

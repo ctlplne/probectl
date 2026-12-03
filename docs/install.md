@@ -8,11 +8,14 @@ path, good for a single host or evaluation) and a Kubernetes Helm chart
 (production / multi-tenant — Helm is Kubernetes's package manager, and a chart
 is the installable package of manifests it deploys).
 
-After the control plane is ready, use the signed
-[`probectl install` customer workflow](ops/install-front-door.md) to place the
-first synthetic branch probes and verify their measurements. The manual agent
-steps later on this page are the advanced path for an operator who needs to
-inspect or repair enrollment directly.
+> **Start with the [install front door](ops/install-front-door.md).** One
+> signed bundle and `probectl install` deploy the Kubernetes control plane and
+> the sensors, and prove each site connected and measured. This page is the
+> manual procedure underneath it, listed under
+> [Advanced operations](advanced-operations.md): it explains what the chart
+> needs (which the installer's values file must also supply), covers the
+> Docker Compose host the installer does not deploy, and shows hand-run
+> enrollment for inspection and repair.
 
 The rule that shapes both: probectl is **HTTPS-by-default**. Every shipped deploy
 serves the API over TLS (the encryption layer under `https://`), sends HSTS
@@ -31,7 +34,7 @@ operation (audit, roles, SSO), see [`admin.md`](admin.md).
 - A released image. Production Compose has no mutable image default. Set
   `PROBECTL_IMAGE` in `deploy/compose/.env` to a
   digest-pinned control-plane image such as
-  `ghcr.io/ctlplne/probectl-control:v0.7.3@sha256:<release-digest>` for
+  `ghcr.io/ctlplne/probectl-control:v0.7.4@sha256:<release-digest>` for
   both `certgen` and `control`. Public core images should pull anonymously;
   a `401 Unauthorized` on one is a package visibility or mirror problem to
   investigate, not a reason to require every customer to log in. An intentionally
@@ -46,7 +49,7 @@ operation (audit, roles, SSO), see [`admin.md`](admin.md).
   failure stops with exact repair commands instead of halfway through first boot:
 
   ```sh
-  PROBECTL_IMAGE='registry.internal/probectl-control:v0.7.3@sha256:<release-digest>'
+  PROBECTL_IMAGE='registry.internal/probectl-control:v0.7.4@sha256:<release-digest>'
   # or build from this checkout (it trusts the committed license public keys
   # under internal/license/trusted_keys/, so a vendor license file works —
   # docs/editions.md, "Trust anchor"):
@@ -351,10 +354,10 @@ sizing profile (small / medium / large / multitenant / multi-region / strict).
 
 ## Deploy your first agent / see data
 
-For a version-pinned deployment to one or 100 branch sites, use the
-[customer installation CLI](ops/install-front-door.md). It installs only the
-synthetic agent by default and verifies both a fresh heartbeat and a real
-measurement before advancing each wave.
+To deploy sensors to one site or a hundred, use the
+[install front door](ops/install-front-door.md). It verifies both a fresh
+connection and a real measurement before a wave is done. The steps below are
+the hand-run equivalent.
 
 Your control plane is up — but it is a **consumer**, and a consumer with nothing
 feeding it stores nothing. `/readyz` is green and every dashboard is empty,

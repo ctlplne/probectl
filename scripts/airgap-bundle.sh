@@ -8,7 +8,15 @@
 # docs.
 # Makes the docs/architecture.md "air-gapped bundle" claim true.
 #
+# The same run also writes the DEPLOYMENT bundle (probectl-deploy-<version>):
+# the same tree without the image archives and without the binaries a customer
+# does not run by hand. It is the one download `probectl install` needs. Both
+# trees carry bundle.json, a digest ledger of every file, which the release
+# workflow signs (PROBECTL_BUNDLE_SIGN=1) and the installer verifies before it
+# uses anything.
+#
 #   VERSION=0.6.0 DIST=dist ./scripts/airgap-bundle.sh
+#   PROBECTL_BUNDLE_KINDS=deploy ...   # deployment bundle only: no image pulls
 set -euo pipefail
 
 VERSION="${VERSION:?set VERSION (e.g. 0.6.0)}"
@@ -16,6 +24,12 @@ VERSION_NO_V="${VERSION#v}"
 TAG="${TAG:-v${VERSION#v}}"
 IMAGE_PREFIX="${IMAGE_PREFIX:-ghcr.io/ctlplne}"
 OUT="${OUT:-probectl-airgap-${VERSION}}"
+DEPLOY_OUT="${DEPLOY_OUT:-probectl-deploy-${VERSION_NO_V}}"
+BUNDLE_KINDS="${PROBECTL_BUNDLE_KINDS:-airgap deploy}"
+BUNDLE_SIGN="${PROBECTL_BUNDLE_SIGN:-0}"
+case " ${BUNDLE_KINDS} " in *" airgap "*) WANT_AIRGAP=1 ;; *) WANT_AIRGAP=0 ;; esac
+case " ${BUNDLE_KINDS} " in *" deploy "*) WANT_DEPLOY=1 ;; *) WANT_DEPLOY=0 ;; esac
+[ "$WANT_AIRGAP" = 1 ] || [ "$WANT_DEPLOY" = 1 ] || { echo "airgap: PROBECTL_BUNDLE_KINDS must name airgap, deploy or both" >&2; exit 1; }
 DIST="${DIST:-dist}"
 COMPONENTS="probectl-control probectl-agent probectl-ebpf-agent probectl-endpoint probectl-flow-agent probectl-device-agent probectl-cloud-metrics probectl-bgp-analyzer probectl-browser-agent probectl-bmp-listener terraform-provider-probectl probectl"
 BINARY_COMPONENTS="probectl-control probectl-agent probectl-ebpf-agent probectl-endpoint probectl-flow-agent probectl-device-agent probectl-cloud-metrics terraform-provider-probectl probectl probectl-bmp-listener"
@@ -107,14 +121,21 @@ echo "airgap: bundling probectl ${VERSION} -> ${OUT}/" >&2
 for c in $COMPONENTS; do
   ref="${IMAGE_PREFIX}/${c}:${VERSION}"
   echo "  image: $ref" >&2
-  docker pull "$ref" >/dev/null
-  digest_ref="$(docker image inspect "$ref" --format '{{ index .RepoDigests 0 }}' 2>/dev/null || true)"
+  if [ "$WANT_AIRGAP" = 1 ]; then
+    docker pull "$ref" >/dev/null
+    digest_ref="$(docker image inspect "$ref" --format '{{ index .RepoDigests 0 }}' 2>/dev/null || true)"
+  else
+    # Deployment bundle only: it pins digests and carries no image bytes, so
+    # resolve the registry's immutable index digest without pulling layers.
+    digest_ref="${IMAGE_PREFIX}/${c}@$(docker buildx imagetools inspect "$ref" 2>/dev/null | awk '/^Digest:/ {print $2; exit}')"
+  fi
   case "$digest_ref" in
     *@sha256:*) ;;
     *) echo "airgap: ${ref} did not resolve to an immutable digest" >&2; exit 1 ;;
   esac
   verify_image "$digest_ref"
   printf '%s %s\n' "$c" "$digest_ref" >> "$OUT/IMAGE-VERIFICATION.txt"
+  [ "$WANT_AIRGAP" = 1 ] || continue
   docker save "$digest_ref" -o "$OUT/images/${c}.tar"
 done
 
@@ -216,5 +237,76 @@ cp docs/ops/air-gap.md "$OUT/INSTALL.md"
   fi
 } > "$OUT/MANIFEST.txt"
 
-tar -czf "${OUT}.tar.gz" "$OUT"
-echo "airgap: wrote ${OUT}.tar.gz" >&2
+# 8. The installer's own inputs: the Terraform modules for cloud vantage
+#    points, the RMM site script (commercial, MSP tier), and the launcher that
+#    runs the bundled CLI for this controller's architecture.
+mkdir -p "$OUT/terraform"
+cp -r deploy/terraform/modules "$OUT/terraform/modules"
+find "$OUT/terraform" -type d -name tests -prune -exec rm -rf {} +
+if [ -f ee/rmm/install-linux.sh ]; then
+  mkdir -p "$OUT/rmm"
+  cp ee/rmm/install-linux.sh "$OUT/rmm/install-linux.sh"
+fi
+cp deploy/packaging/bundle/probectl "$OUT/probectl"
+chmod 0755 "$OUT/probectl"
+for arch in $RELEASE_ARCHES; do
+  chmod 0755 "$OUT/bin/probectl_${TAG}_linux_${arch}"
+done
+
+# 9. Seal and (in the release workflow) sign the digest ledger, then prove the
+#    result with the installer's own verification before anything is archived.
+#    The sealing CLI is the release's own verified linux binary unless a caller
+#    names another build of the same source (the fixture gate does).
+if [ -n "${PROBECTL_BUNDLE_CLI:-}" ]; then
+  bundle_cli="${PROBECTL_BUNDLE_CLI}"
+else
+  case "$(uname -m)" in
+    x86_64|amd64) bundle_cli="$OUT/bin/probectl_${TAG}_linux_amd64" ;;
+    aarch64|arm64) bundle_cli="$OUT/bin/probectl_${TAG}_linux_arm64" ;;
+    *) echo "airgap: no bundled CLI for $(uname -m); set PROBECTL_BUNDLE_CLI" >&2; exit 1 ;;
+  esac
+fi
+
+seal_bundle() { # <dir> <kind>
+  dir="$1"
+  kind="$2"
+  $bundle_cli install bundle seal --dir "$dir" --version "$VERSION_NO_V" --kind "$kind"
+  if [ "$BUNDLE_SIGN" = "1" ]; then
+    [ "${VERIFY_COSIGN}" = "1" ] || { echo "airgap: refusing to sign a bundle built without verification" >&2; exit 1; }
+    # Sign keyless, then fold signature, certificate and transparency proof
+    # into one standard Sigstore bundle the far side verifies without egress.
+    cosign sign-blob --yes \
+      --output-signature "$dir/bundle.json.sig" \
+      --output-certificate "$dir/bundle.json.pem" \
+      "$dir/bundle.json" >/dev/null
+    cosign bundle create --artifact "$dir/bundle.json" --signature "$dir/bundle.json.sig" \
+      --certificate "$dir/bundle.json.pem" --out "$dir/bundle.json.sigstore.json" >/dev/null
+    rm -f "$dir/bundle.json.sig" "$dir/bundle.json.pem"
+    $bundle_cli install bundle verify --bundle "$dir" >&2
+  else
+    echo "airgap: ${dir}/bundle.json is UNSIGNED (PROBECTL_BUNDLE_SIGN!=1); probectl install will refuse it" >&2
+  fi
+}
+
+if [ "$WANT_DEPLOY" = 1 ]; then
+  rm -rf "$DEPLOY_OUT" && mkdir -p "$DEPLOY_OUT/bin"
+  for entry in "$OUT"/*; do
+    case "$(basename "$entry")" in
+      images|bin|MANIFEST.txt|bundle.json*) ;;
+      *) cp -r "$entry" "$DEPLOY_OUT/" ;;
+    esac
+  done
+  # Only the installer CLI travels in the deployment bundle. Sensors install
+  # from the signed packages; the control plane installs from the signed chart
+  # and the digest-pinned images recorded in IMAGE-VERIFICATION.txt.
+  cp "$OUT"/bin/probectl_"${TAG}"_linux_* "$DEPLOY_OUT/bin/"
+  seal_bundle "$DEPLOY_OUT" deploy
+  tar -czf "${DEPLOY_OUT}.tar.gz" -C "$(dirname "$DEPLOY_OUT")" "$(basename "$DEPLOY_OUT")"
+  echo "airgap: wrote ${DEPLOY_OUT}.tar.gz" >&2
+fi
+
+if [ "$WANT_AIRGAP" = 1 ]; then
+  seal_bundle "$OUT" airgap
+  tar -czf "${OUT}.tar.gz" -C "$(dirname "$OUT")" "$(basename "$OUT")"
+  echo "airgap: wrote ${OUT}.tar.gz" >&2
+fi

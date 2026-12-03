@@ -1,7 +1,9 @@
 name: replay-release-install
 
-# This manual receipt executes the downloaded, signed CLI on a Linux runner.
-# The role comes from the same release tag, while the replay oracle is on main.
+# This manual receipt downloads the published deployment bundle, verifies its
+# outer signature, and runs the bundle's OWN installer on a Linux runner. Only
+# the replay oracle comes from main; the installer, role and ledger are the
+# release's.
 on:
   workflow_dispatch:
     inputs:
@@ -31,28 +33,15 @@ jobs:
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           cd "$RUNNER_TEMP"
-          mkdir release source
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release \
-            --pattern "probectl_${RELEASE_TAG}_linux_amd64*" \
-            --pattern "probectl-agent_${RELEASE_TAG}_linux_amd64*" \
-            --pattern 'checksums.txt*'
+          version="${RELEASE_TAG#v}"
+          archive="probectl-deploy-${version}.tar.gz"
+          mkdir release
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release --pattern "${archive}*"
           cd release
           identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${RELEASE_TAG}"
-          for artifact in checksums.txt "probectl_${RELEASE_TAG}_linux_amd64" "probectl-agent_${RELEASE_TAG}_linux_amd64"; do
-            cosign verify-blob --certificate "${artifact}.pem" --signature "${artifact}.sig" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-              --certificate-identity "$identity" "$artifact"
-          done
-          sha256sum --ignore-missing -c checksums.txt
-          chmod +x "probectl_${RELEASE_TAG}_linux_amd64" "probectl-agent_${RELEASE_TAG}_linux_amd64"
-          # Go's flag package prints help and returns exit 1 for this command.
-          "./probectl-agent_${RELEASE_TAG}_linux_amd64" enroll --help >"$RUNNER_TEMP/agent-help.txt" 2>&1 || test "$?" -eq 1
-          # Go flag help renders a single dash, though the parser accepts two.
-          grep -q -- '-token-stdin' "$RUNNER_TEMP/agent-help.txt"
-          grep -q -- '-expected-tenant' "$RUNNER_TEMP/agent-help.txt"
+          cosign verify-blob --certificate "${archive}.pem" --signature "${archive}.sig" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "$identity" "$archive"
+          tar -xzf "$archive"
           cd "$GITHUB_WORKSPACE"
-          git fetch --no-tags origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
-          git archive "$RELEASE_TAG" deploy/ansible | tar -x -C "$RUNNER_TEMP/source"
-          bash scripts/replay_release_install.sh \
-            "$RUNNER_TEMP/release/probectl_${RELEASE_TAG}_linux_amd64" \
-            "$RUNNER_TEMP/source/deploy/ansible" "${RELEASE_TAG#v}"
+          bash scripts/replay_release_install.sh "$RUNNER_TEMP/release/probectl-deploy-${version}" "$version"

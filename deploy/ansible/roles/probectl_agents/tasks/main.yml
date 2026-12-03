@@ -282,6 +282,33 @@
     group: root
     mode: "0644"
 
+# The deployment bundle's signed ledger records every package's SHA-256. The
+# installer verifies that ledger's signature on the controller and passes the
+# expected digest here, so the bytes that reached this host are the bytes the
+# release signed. A package with no digest entry, or a different digest, fails
+# the play before the package manager sees it.
+- name: Verify the staged package against the signed bundle digest (fail-closed)
+  when:
+    - probectl_install_method == 'airgap'
+    - probectl_package_digests | length > 0
+  block:
+    - name: Read the staged package digest
+      ansible.builtin.stat:
+        path: "{{ probectl_airgap_pkg_path }}"
+        checksum_algorithm: sha256
+        get_checksum: true
+      register: probectl_staged_pkg
+
+    - name: Require the signed digest for this exact package
+      ansible.builtin.assert:
+        that:
+          - probectl_staged_pkg.stat.exists
+          - probectl_pkg_filename in probectl_package_digests
+          - probectl_staged_pkg.stat.checksum == probectl_package_digests[probectl_pkg_filename]
+        fail_msg: >-
+          {{ probectl_pkg_filename }} on this host does not match the digest in the
+          signed deployment bundle. Refusing to install it.
+
 # SUPPLY-001: air-gap packages are local files, so apt/yum repository metadata
 # cannot protect this path. Verify the copied package's detached cosign
 # signature/certificate BEFORE the package module sees it. Missing cosign,
@@ -335,11 +362,37 @@
           - "{{ probectl_airgap_pkg_path }}"
       changed_when: false
 
+# The staged file is installed by path with the host's own package tool. The
+# generic package module hands a path to apt as a package NAME, and the apt
+# module needs python3-apt, which it fetches from a mirror: on an air-gapped
+# host that fails, and on a connected one it installs something nobody asked
+# for. dpkg and rpm need nothing off-host; the packages declare no
+# dependencies. The file's digest (and, when chosen, its signature) was
+# verified above.
 - name: Install from the air-gap bundle
   when: probectl_install_method == 'airgap'
-  ansible.builtin.package:
-    name: "{{ probectl_airgap_pkg_path }}"
-    state: present
+  block:
+    - name: Read the installed package version
+      ansible.builtin.command:
+        argv: "{{ ['rpm', '-q', '--qf', '%{VERSION}', 'probectl-' ~ probectl_agent_type] if ansible_os_family == 'RedHat'
+                  else ['dpkg-query', '-W', '-f', '${Version}', 'probectl-' ~ probectl_agent_type] }}"
+      register: probectl_installed_version
+      changed_when: false
+      failed_when: false
+
+    - name: Install the staged package with the host package tool
+      when: probectl_installed_version.rc != 0 or probectl_installed_version.stdout != probectl_version
+      ansible.builtin.command:
+        argv: "{{ ['rpm', '--upgrade', '--oldpackage', probectl_airgap_pkg_path] if ansible_os_family == 'RedHat'
+                  else ['dpkg', '--install', probectl_airgap_pkg_path] }}"
+      changed_when: true
+      # Two sensors on one host install at the same time and the package
+      # database takes one writer; wait for the other to finish.
+      register: probectl_pkg_install
+      until: probectl_pkg_install.rc == 0
+      retries: 12
+      delay: 5
+      notify: restart probectl agent
 
 # SUPPLY-002: the package_url method downloads a release package directly and,
 # when probectl_verify_cosign is true, cryptographically verifies it with cosign

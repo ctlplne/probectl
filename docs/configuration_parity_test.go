@@ -26,6 +26,7 @@ var productionConfigGlobs = []string{
 	"../internal/agent/config.go",
 	"../internal/browsercanary/*.go",
 	"../internal/cli/cli.go",
+	"../internal/cli/install.go",
 	"../internal/config/*.go",
 	"../internal/device/config.go",
 	"../internal/device/creds.go",

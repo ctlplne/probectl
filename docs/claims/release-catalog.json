@@ -749,6 +749,12 @@
       "title": "The .pbk backup container is tamper-evident end to end: an authenticated trailer binds the exact chunk count and a DEK-keyed MAC chain over the header and every ordered chunk, so truncation, chunk reordering, or header substitution makes backup-open fail (not merely per-chunk encryption)."
     },
     {
+      "id": "CLM-INSTALL-AIR-GAP",
+      "kind": "governed-claim",
+      "owner": "release/docs",
+      "title": "The installer deploys from the air-gap bundle's signed file ledger, signed packages, offline Sigstore proofs, public trust root, and Ansible role without requiring agent egress."
+    },
+    {
       "id": "CLM-DURABLE-LIGHTWEIGHT-BUS",
       "kind": "governed-claim",
       "owner": "release/docs",

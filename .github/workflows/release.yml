@@ -849,28 +849,46 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
+          # One assembly makes both customer bundles from the same verified
+          # inputs: the deployment bundle (the install front door: CLI, chart,
+          # packages, role, cloud and RMM kits) and the air-gap bundle (the
+          # same, plus the image archives). PROBECTL_BUNDLE_SIGN=1 signs each
+          # bundle's file ledger, which `probectl install` verifies offline
+          # before it installs anything.
           VERSION="$version" \
             DIST=dist \
             OUT="probectl-airgap-${version}" \
+            DEPLOY_OUT="probectl-deploy-${version}" \
+            PROBECTL_BUNDLE_SIGN=1 \
             IMAGE_PREFIX="${IMAGE_PREFIX}" \
             PROBECTL_COSIGN_IDENTITY_REGEXP="^https://github.com/${GITHUB_REPOSITORY}/\\.github/workflows/release\\.yml@refs/tags/" \
             bash scripts/airgap-bundle.sh
           test -s "probectl-airgap-${version}.tar.gz"
-      - name: Sign and self-verify the outer archive
+          test -s "probectl-deploy-${version}.tar.gz"
+      - name: Sign and self-verify the outer archives
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          archive="probectl-airgap-${version}.tar.gz"
-          cosign sign-blob --yes \
-            --output-signature "${archive}.sig" \
-            --output-certificate "${archive}.pem" \
-            "$archive"
-          cosign verify-blob \
-            --certificate "${archive}.pem" \
-            --signature "${archive}.sig" \
-            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
-            "$archive"
+          for archive in "probectl-airgap-${version}.tar.gz" "probectl-deploy-${version}.tar.gz"; do
+            cosign sign-blob --yes \
+              --output-signature "${archive}.sig" \
+              --output-certificate "${archive}.pem" \
+              "$archive"
+            cosign verify-blob \
+              --certificate "${archive}.pem" \
+              --signature "${archive}.sig" \
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+              --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
+              "$archive"
+          done
+      - name: Prove the published deployment bundle opens with its own installer
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          proof="$(mktemp -d)"
+          tar -xzf "probectl-deploy-${version}.tar.gz" -C "$proof"
+          "$proof/probectl-deploy-${version}/probectl" install bundle verify
+          "$proof/probectl-deploy-${version}/probectl" install platforms
       - name: Attach the verified offline kit to the release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
@@ -878,3 +896,6 @@ jobs:
             probectl-airgap-*.tar.gz
             probectl-airgap-*.tar.gz.sig
             probectl-airgap-*.tar.gz.pem
+            probectl-deploy-*.tar.gz
+            probectl-deploy-*.tar.gz.sig
+            probectl-deploy-*.tar.gz.pem
