@@ -39,20 +39,28 @@ func BuildCMDB(cfg *config.Config, log *slog.Logger) *cmdb.Resolver {
 	if cfg.CMDBMemoryBytes != 0 {
 		policy.MemoryBytes = int64(cfg.CMDBMemoryBytes)
 	}
+	var provider cmdb.Provider
 	switch cfg.CMDBProvider {
 	case "":
 		return nil
 	case "servicenow":
 		log.Info("cmdb provider configured", "provider", "servicenow", "table", cfg.CMDBTable)
-		return cmdb.NewResolver(cmdb.NewServiceNow(cfg.CMDBURL, cfg.CMDBTable, cfg.CMDBSecret, cfg.ServiceNowCMDBTenant(), policy), cfg.CMDBCacheTTL)
+		provider = cmdb.NewServiceNow(cfg.CMDBURL, cfg.CMDBTable, cfg.CMDBSecret, cfg.ServiceNowCMDBTenant(), policy)
 	case "netbox":
 		log.Info("cmdb provider configured", "provider", "netbox")
-		return cmdb.NewResolver(cmdb.NewNetBox(cfg.CMDBURL, cfg.CMDBSecret, cfg.CMDBNetBoxTenantMap, policy), cfg.CMDBCacheTTL)
+		provider = cmdb.NewNetBox(cfg.CMDBURL, cfg.CMDBSecret, cfg.CMDBNetBoxTenantMap, policy)
 	default:
 		// config.Load validates the enum; this is a defensive default.
 		log.Error("unknown CMDB provider ignored", "provider", cfg.CMDBProvider)
 		return nil
 	}
+	// A private-CA bundle that cannot be loaded turns the feature off rather
+	// than falling back to the system roots (docs/guardrails.md G7-12).
+	if err := cmdb.TrustCAFile(provider, policy.Timeout, cfg.CMDBCAFile); err != nil {
+		log.Error("CMDB trust bundle unusable; CMDB correlation stays off", "error", err)
+		return nil
+	}
+	return cmdb.NewResolver(provider, cfg.CMDBCacheTTL)
 }
 
 // cmdbReady guards handlers behind provider configuration.

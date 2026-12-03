@@ -259,6 +259,26 @@ func TestGrafanaUpstreamTenantBoundaryForHostilePrometheusQueries(t *testing.T) 
 	if strings.Contains(rec.Body.String(), otherTenant) || strings.Contains(rec.Body.String(), "secret.example") {
 		t.Fatalf("upstream federation leaked hostile tenant data: %s", rec.Body.String())
 	}
+	if got := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(got, "attachment") {
+		t.Fatalf("federation is text the CLI prints only as an attachment; Content-Disposition = %q", got)
+	}
+
+	// Overlapping match[] selectors name a series once: a repeated sample line
+	// is invalid exposition.
+	overlap := url.Values{"match[]": {"probectl_result_rtt_ms", `{__name__=~"probectl_.*"}`}}
+	rec = do(srv, http.MethodGet, "/v1/prometheus/federate?"+overlap.Encode())
+	lines := strings.Split(strings.TrimSpace(rec.Body.String()), "\n")
+	if rec.Code != 200 || len(lines) == 0 || lines[0] == "" {
+		t.Fatalf("overlapping federation status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	seen := map[string]bool{}
+	for _, line := range lines {
+		ident, _, _ := strings.Cut(line, "} ")
+		if seen[ident] {
+			t.Fatalf("upstream federation repeated a series for overlapping selectors: %s", rec.Body.String())
+		}
+		seen[ident] = true
+	}
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/grafana/api/v1/query", strings.NewReader(url.Values{
 		"query": {"probectl_result_rtt_ms"},

@@ -77,7 +77,11 @@ probectl deployment, release artifact, or commercial license:
 1. Connections → Data sources → Add → Prometheus.
 2. URL: `https://<probectl>/v1/grafana`. Set the HTTP method to POST.
 3. Attach credentials for a probectl principal holding `metrics.read` (in dev
-   mode, none needed).
+   mode, none needed). The durable form is an **API token** (a long-lived
+   credential you mint once, like a key card) scoped to `metrics.read`, sent as
+   the custom header `Authorization: Bearer <token>`. If the control plane's
+   certificate comes from a private CA, paste that CA under "TLS/SSL Auth
+   Details → With CA Cert" — never turn certificate checking off.
 4. "Save & test" — probectl answers Grafana's `buildinfo` and `1+1` health
    probes.
 
@@ -112,8 +116,16 @@ scrape_configs:
     params:
       "match[]": ["{__name__=~\"probectl_.*\"}"]
     scheme: https
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/probectl-token # an API token with metrics.read
+    # tls_config: { ca_file: /etc/prometheus/probectl-ca.crt } # for a private CA
     static_configs: [{ targets: ["probectl.example.com"] }]
 ```
+
+The scrape holds **only the token's tenant**: a `tenant_id` matcher in `match[]`
+is replaced with the caller's own, and a series that satisfies several
+`match[]` selectors appears once.
 
 **Cardinality guard:** cardinality is the number of distinct series — every
 unique label combination is one more. A scrape matching more than the series cap
@@ -190,7 +202,14 @@ export PROBECTL_CMDB_SECRET='integration-user:password'   # env only, never logg
 export PROBECTL_CMDB_PROVIDER=netbox
 export PROBECTL_CMDB_URL=https://netbox.example.com
 export PROBECTL_CMDB_SECRET="$NETBOX_READ_TOKEN"           # env only, never logged
+export PROBECTL_CMDB_NETBOX_TENANT_MAP='{"<probectl tenant UUID>":"<NetBox tenant id>"}'
+# optional, for a NetBox behind a private CA: PROBECTL_CMDB_CA_FILE=/etc/probectl/netbox-ca.pem
 ```
+
+`PROBECTL_CMDB_CA_FILE` is a PEM (text-encoded certificate) bundle. When it is
+set, probectl trusts **only** that bundle for CMDB lookups — like telling the
+doorman exactly whose ID to accept — and it refuses to start if the file is
+unreadable. Certificate checking is never switched off.
 
 Surfaces:
 
@@ -236,3 +255,18 @@ client/resolver paths against `httptest` doubles (cache, stale-serve, negative
 cache, correlation), the cloud metric importer through the same remote-write
 decoder served by `/v1/prometheus/write`, and the Terraform provider's
 tenant-scoped CRUD/header behavior against `httptest` doubles.
+
+The real-stack proof is
+`TestShippedFederationDatasourceAndCMDBServeOnlyTheirTenant`
+(`internal/promapi`, run by `make test-integration`). It runs the shipped
+control plane and agents for two tenants and starts the other side of each
+integration itself, as stock software: one Prometheus per tenant scraping
+`/v1/prometheus/federate` over TLS with that tenant's API token; `promtool`
+(Prometheus's own command-line API client) querying `/v1/grafana`; and a
+NetBox behind HTTPS under a private CA trusted through `PROBECTL_CMDB_CA_FILE`.
+Each tenant's Prometheus, queries and CMDB lookups return only that tenant's
+series and NetBox records, even when they ask for the other tenant by name.
+No Grafana image is part of that run (see the
+[dependency policy](dependency-policy.md)); set `PROBECTL_TEST_GRAFANA_IMAGE` to
+an image you supply and the same test also provisions a datasource per tenant
+and queries through Grafana's own `/api/ds/query`.

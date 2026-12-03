@@ -2816,6 +2816,7 @@ is the payments edge proxy, owned by team X". It is off unless configured:
 | `PROBECTL_CMDB_MAX_RESPONSE_BYTES` | `4194304` | Positive cumulative CMDB response-byte admission; raise with the complete source workload |
 | `PROBECTL_CMDB_MEMORY_BYTES` | `536870912` | Positive conservative CMDB parser/result workspace admission (64 times source bytes plus record bookkeeping); an allowance, not a preallocation |
 | `PROBECTL_CMDB_NETBOX_TENANT_MAP` | (none) | Deployment-owned JSON object mapping probectl tenant UUIDs to distinct NetBox tenant ID strings; required for every tenant using NetBox correlation |
+| `PROBECTL_CMDB_CA_FILE` | (none) | PEM trust bundle that anchors validation of the CMDB's server certificate instead of the system roots — for a self-hosted NetBox or a ServiceNow endpoint behind an enterprise CA. It replaces the system roots for CMDB lookups only. Requires `PROBECTL_CMDB_PROVIDER`. Validated at startup: an unreadable or certificate-less bundle refuses to start. Certificate validation is never disabled |
 
 For NetBox, configure an explicit ownership mapping, for example
 `{"11111111-1111-4111-8111-111111111111":"7"}`. Each probectl tenant must map to

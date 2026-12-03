@@ -11432,6 +11432,14 @@
         "responses": {
           "200": {
             "description": "Prometheus text exposition format, tenant-scoped.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Attachment filename for the text exposition; scrapers ignore it."
+              }
+            },
             "content": {
               "text/plain": {
                 "schema": {

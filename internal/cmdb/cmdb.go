@@ -29,6 +29,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -86,6 +87,30 @@ func NewResolver(provider Provider, ttl time.Duration) *Resolver {
 		ttl = 10 * time.Minute
 	}
 	return &Resolver{provider: provider, ttl: ttl, cache: map[string]cacheEntry{}, epochs: map[string]uint64{}}
+}
+
+// TrustCAFile anchors the provider's server-certificate validation on an
+// operator-supplied PEM bundle instead of the system roots (a self-hosted
+// CMDB behind an enterprise CA). An empty path keeps the hardened default.
+// Validation is never disabled: an unusable bundle is an error, and the caller
+// must not serve lookups with the provider it could not anchor.
+func TrustCAFile(provider Provider, timeout time.Duration, caFile string) error {
+	if strings.TrimSpace(caFile) == "" {
+		return nil
+	}
+	client, err := crypto.HardenedHTTPClientWithCAFile(timeout, caFile)
+	if err != nil {
+		return err
+	}
+	switch p := provider.(type) {
+	case *NetBox:
+		p.client = client
+	case *ServiceNow:
+		p.client = client
+	default:
+		return errors.New("cmdb: provider has no outbound client to anchor")
+	}
+	return nil
 }
 
 // ProviderName names the wrapped provider (for API responses/logs).

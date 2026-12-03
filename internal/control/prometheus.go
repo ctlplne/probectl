@@ -383,23 +383,29 @@ func (s *Server) handlePromFederate(w http.ResponseWriter, r *http.Request) erro
 		return nil
 	}
 	now := time.Now()
+	// One exposition names a series once, however many match[] selectors it
+	// satisfies: a repeated sample line is invalid exposition, and a scraper
+	// drops or rejects it.
 	var out []promapi.ResultSeries
+	seen := map[string]bool{}
+	union := func(series []promapi.ResultSeries) {
+		for _, rs := range series {
+			k := rs.Metric + "\x00" + fmt.Sprint(rs.Labels)
+			if !seen[k] {
+				seen[k] = true
+				out = append(out, rs)
+			}
+		}
+	}
 	if snap, ok := s.tsdbWriter.(promSnapshotter); ok {
 		snapshot := snap.Snapshot()
-		seen := map[string]bool{}
 		for _, sel := range sels {
 			res, qerr := promapi.Instant(snapshot, sel, now, 0, 0)
 			if qerr != nil {
 				promapi.WriteError(w, http.StatusUnprocessableEntity, "execution", qerr.Error())
 				return nil
 			}
-			for _, rs := range res {
-				k := rs.Metric + "\x00" + fmt.Sprint(rs.Labels)
-				if !seen[k] {
-					seen[k] = true
-					out = append(out, rs)
-				}
-			}
+			union(res)
 		}
 	} else if s.promUpstream != nil {
 		for _, sel := range sels {
@@ -413,13 +419,18 @@ func (s *Server) handlePromFederate(w http.ResponseWriter, r *http.Request) erro
 				promapi.WriteError(w, http.StatusBadGateway, "upstream", derr.Error())
 				return nil
 			}
-			out = append(out, tenantFilteredSeries(series, tid)...)
+			union(tenantFilteredSeries(series, tid))
 		}
 	} else {
 		promapi.WriteError(w, http.StatusServiceUnavailable, "unavailable", "no local metrics store and no upstream TSDB")
 		return nil
 	}
 	w.Header().Set("Content-Type", promapi.FederationContentType)
+	// The exposition is text, not JSON: declaring it an attachment is what makes
+	// `probectl metric federate` print it as served. A scraping Prometheus
+	// ignores the header.
+	w.Header().Set("Content-Disposition", `attachment; filename="probectl-federate.prom"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	return promapi.WriteFederation(w, out)
 }

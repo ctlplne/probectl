@@ -28,7 +28,14 @@ datasources:
       httpMethod: POST
       timeInterval: 30s # match the canary/poll cadence
       # In dev (PROBECTL_AUTH_MODE=dev) requests carry the default tenant.
-      # In production, attach a session/credential via httpHeaderName1 below.
-      # httpHeaderName1: Cookie
+      # In production, attach a probectl API token scoped to metrics.read
+      # (POST /v1/api-tokens) as a bearer header,
+      # and trust the control plane's CA when it is a private one:
+      # httpHeaderName1: Authorization
+      # tlsAuthWithCACert: true
     # secureJsonData:
-    #   httpHeaderValue1: "probectl_session=<session for a metrics.read service account>"
+    #   httpHeaderValue1: "Bearer <API token with the metrics.read scope>"
+    #   tlsCACert: |
+    #     -----BEGIN CERTIFICATE-----
+    #     <the CA that signed the control plane's certificate>
+    #     -----END CERTIFICATE-----

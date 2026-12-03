@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ctlplne/probectl/internal/cmdb"
+	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -59,4 +60,19 @@ func validateCMDBEndpoint(raw string) error {
 		return errors.New("PROBECTL_CMDB_URL must not contain credentials, query parameters or fragments; use PROBECTL_CMDB_SECRET")
 	}
 	return nil
+}
+
+// validateCMDBCAFile refuses a trust bundle no provider would use, and one that
+// cannot anchor a certificate chain, before the control plane serves.
+func validateCMDBCAFile(l *loader, cfg *Config) {
+	const key = "PROBECTL_CMDB_CA_FILE"
+	if strings.TrimSpace(cfg.CMDBCAFile) == "" {
+		return
+	}
+	if cfg.CMDBProvider == "" {
+		l.errf("%s is set but PROBECTL_CMDB_PROVIDER is not — no CMDB lookup would use the bundle, which is probably not what you meant", key)
+	}
+	if _, err := crypto.HardenedClientTLSConfigWithCAFile(cfg.CMDBCAFile); err != nil {
+		l.errf("%s must be a readable PEM bundle with at least one certificate: %v", key, err)
+	}
 }

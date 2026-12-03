@@ -672,6 +672,11 @@ type Config struct {
 	CMDBMemoryBytes        int
 	CMDBNetBoxTenantMap    map[string]string
 	CMDBServiceNowTenantID string
+	// CMDBCAFile is an optional PEM trust bundle that anchors certificate
+	// validation of the CMDB instead of the system roots: a self-hosted NetBox
+	// or ServiceNow MID endpoint behind an enterprise CA. Validation is never
+	// disabled; an unreadable or certificate-less bundle refuses startup.
+	CMDBCAFile string
 
 	// OTLP receiver (S22): TLS-only, authenticated, tenant-scoped ingest of
 	// external OTLP. Enabled when an address + TLS cert/key are set. Static
@@ -1347,6 +1352,7 @@ func loadTelemetryStoreConfig(l *loader, cfg *Config, chScopeDefault bool) {
 	cfg.CMDBResponseBytes = l.intRange("PROBECTL_CMDB_MAX_RESPONSE_BYTES", 4<<20, 1, int(^uint(0)>>1))
 	cfg.CMDBMemoryBytes = l.intRange("PROBECTL_CMDB_MEMORY_BYTES", 512<<20, 1, int(^uint(0)>>1))
 	cfg.CMDBNetBoxTenantMap = l.netBoxTenantMap()
+	cfg.CMDBCAFile = l.str("PROBECTL_CMDB_CA_FILE", "")
 	cfg.AlertEvalInterval = l.dur("PROBECTL_ALERT_EVAL_INTERVAL", 30*time.Second)
 	cfg.AlertDependencyPublicationTimeout = l.dur("PROBECTL_ALERT_DEPENDENCY_PUBLICATION_TIMEOUT", 5*time.Minute)
 	if cfg.AlertDependencyPublicationTimeout <= 0 {
@@ -1977,6 +1983,7 @@ func validateExternalEndpoints(l *loader, cfg *Config) {
 			l.errf("%v", err)
 		}
 	}
+	validateCMDBCAFile(l, cfg)
 	if cfg.TrustctlURL != "" {
 		// WEB-14: the UI deep-links cert findings to this base for renewal; a
 		// plaintext base would send operators off-site over http. Enforce https

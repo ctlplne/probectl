@@ -11,8 +11,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +25,7 @@ import (
 
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/crypto"
+	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/testsupport"
 )
 
@@ -187,5 +191,38 @@ func TestNotifyConnectorsTrustOnlyTheConfiguredCABundle(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.pem")
 	if _, err := notifyHTTPClient(&config.Config{NotifyCAFile: missing}); err == nil {
 		t.Fatal("an unreadable bundle produced a client")
+	}
+}
+
+// TestCMDBTrustsOnlyTheConfiguredCABundle pins the CMDB trust seam: a NetBox
+// behind a private CA answers only when PROBECTL_CMDB_CA_FILE anchors it, and
+// an unusable bundle turns correlation off rather than falling back to other
+// roots.
+func TestCMDBTrustsOnlyTheConfiguredCABundle(t *testing.T) {
+	const tenant = "11111111-1111-4111-8111-111111111111"
+	caFile, serverTLS := alertTestCA(t, "127.0.0.1")
+	var served atomic.Int64
+	source := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		served.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"count":0,"next":null,"previous":null,"results":[]}`))
+	}))
+	source.TLS = serverTLS
+	source.StartTLS()
+	t.Cleanup(source.Close)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := func(bundle string) *config.Config {
+		return &config.Config{CMDBProvider: "netbox", CMDBURL: source.URL, CMDBSecret: "read-only-token",
+			CMDBNetBoxTenantMap: map[string]string{tenant: "7"}, CMDBCAFile: bundle}
+	}
+	ctx := tenancy.WithTenant(t.Context(), tenancy.ID(tenant))
+	if _, err := BuildCMDB(cfg(""), log).Lookup(ctx, "edge.example"); err == nil || served.Load() != 0 {
+		t.Fatalf("a private-CA CMDB was read without its bundle: %v after %d request(s)", err, served.Load())
+	}
+	if cis, err := BuildCMDB(cfg(caFile), log).Lookup(ctx, "edge.example"); err != nil || len(cis) != 0 || served.Load() == 0 {
+		t.Fatalf("the configured bundle did not anchor the CMDB read: %v after %d request(s)", err, served.Load())
+	}
+	if BuildCMDB(cfg(filepath.Join(t.TempDir(), "missing.pem")), log) != nil {
+		t.Fatal("an unreadable bundle still produced a CMDB resolver")
 	}
 }
