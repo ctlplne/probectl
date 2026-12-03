@@ -55,7 +55,8 @@ func TestGappedReleasesArePublishedAsPrereleases(t *testing.T) {
 	}
 
 	// A pre-release that moves `latest` is recommended to everyone who pulls
-	// without a tag, which is the opposite of what D-15 traded away.
+	// without a tag. Since the 2026-12-04 revision of D-15 a pre-release is a
+	// vX.Y.Z-suffix tag only; a gapped 0.x tag is an ordinary release.
 	//
 	// DPR-257: the assertion that used to live here checked only that the gated
 	// `type=raw,value=latest` entry was present, and it PASSED while v0.6.5
@@ -68,7 +69,7 @@ func TestGappedReleasesArePublishedAsPrereleases(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^\s*latest=false\s*$`).MatchString(images) {
 		t.Error("release.yml's images job does not pin `flavor: latest=false`, so metadata-action's " +
 			"default `latest=auto` adds `latest` for every semver tag push regardless of the tags " +
-			"list — a 0.x pre-release carrying acknowledged gaps becomes the default image pull " +
+			"list — a release candidate becomes the default image pull " +
 			"(D-15, DPR-257)")
 	}
 	for _, line := range strings.Split(images, "\n") {
@@ -98,7 +99,7 @@ func TestGappedReleasesArePublishedAsPrereleases(t *testing.T) {
 	binaries := jobBlock(t, release, "binaries")
 	if !strings.Contains(binaries, "prerelease: ${{ needs.completeness-release-gate.outputs.prerelease == 'true' }}") {
 		t.Error("the GitHub release is no longer flagged from the capability-ledger gate's prerelease output — " +
-			"a build carrying acknowledged gaps would publish as a full release (D-15)")
+			"a release candidate would publish as a full release and take GitHub's Latest (D-15)")
 	}
 	if !strings.Contains(binaries, "body_path:") {
 		t.Error("the GitHub release no longer carries a body_path, so the gap count never reaches the " +

@@ -48,11 +48,15 @@ against.
 | v0.7.1 | **not published** | not published | not published |
 | **v0.7.2** | published and cosign-signed; 140 assets, including the new `probectl install` CLI and air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 | **v0.7.3** | published and cosign-signed; 140 assets, including the `probectl install` CLI and air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
+| **v0.7.4** | published and cosign-signed; 143 assets, adding the signed deployment bundle `probectl-deploy-0.7.4.tar.gz` that the [install front door](install-front-door.md) starts from, beside the air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 
-GitHub's **Latest** badge selects a full release, so it can show an older tag
-while v0.7.3 appears under **Pre-releases**. The GHCR `:latest` image tag is a
-separate mutable pointer. To install this beta, choose the explicit v0.7.3
-release and verify its signature and checksum below.
+v0.6.5 through v0.7.4 were published under a rule that flagged any release with
+acknowledged capability gaps as a pre-release. That rule ended on 2026-12-04
+and v0.7.4 was then marked GitHub's **Latest**; the older four keep their
+pre-release flag. The GHCR `:latest` image tag is a separate mutable pointer:
+it still resolves to v0.6.5 and moves from the first release after v0.7.4. To
+install, choose the explicit v0.7.4 release and verify its signature and
+checksum below.
 
 **v0.6.5 is a partial release, and the gaps are specific.** Its binaries,
 checksums and SBOM are signed and verifiable exactly as described below. Its
@@ -71,11 +75,11 @@ further things this release does not carry:
   missing packaging file (DPR-259) and fail-fast canceled the remaining legs.
 - **No air-gap bundle.** It requires the chart job, so it was skipped.
 
-**`latest` moved to v0.6.5, and it should not have.** A pre-release is not meant
-to become the default pull; `docker/metadata-action` has two routes to that tag
-and only one of them was gated (DPR-257, fixed). If you pull
-`ghcr.io/ctlplne/probectl-*:latest` today you get a pre-release carrying 58
-acknowledged evidence gaps. Pin the digest, as the install docs already tell you to.
+**`latest` moved to v0.6.5 against the rule in force at the time.** A release
+flagged a pre-release was not meant to become the default pull;
+`docker/metadata-action` has two routes to that tag and only one of them was
+gated (DPR-257, fixed). If you pull `ghcr.io/ctlplne/probectl-*:latest` today
+you still get v0.6.5, which carries 58 acknowledged evidence gaps. Pin the digest, as the install docs already tell you to.
 
 Treat a missing `.sig` as **"this is not signed"**, never as "the signature is
 somewhere else, proceed anyway".

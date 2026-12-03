@@ -6,14 +6,22 @@
 # allowed to do with it:
 #
 #   ledger complete        -> full release   exit 0, prerelease=false
-#   gaps on a 0.x tag      -> PRE-RELEASE    exit 0, prerelease=true
+#   gaps on a 0.x tag      -> full release   exit 0, prerelease=false, gaps stated
 #   gaps on any other tag  -> refused        exit = the gate's own status
 #   any other gate failure -> refused always exit = the gate's own status
 #
-# A semver pre-release tag (vX.Y.Z-<suffix>: -rc.1, -beta.2) is a pre-release
-# whatever the ledger says (G1, INV-02): `prerelease` is what keeps an image off
-# `latest`, and a release candidate with a complete ledger must not become the
-# default pull either.
+# A semver pre-release tag (vX.Y.Z-<suffix>: -rc.1, -beta.2) is the ONLY kind
+# of pre-release (G1, INV-02): `prerelease` is what keeps an image off `latest`
+# and a GitHub release off "Latest", and a release candidate must not become
+# the default pull whatever the ledger says.
+#
+# Decision of 2026-12-04, revising D-15: a 0.x tag that carries acknowledged
+# gaps used to publish as a pre-release. Every release since v0.6.5 carried
+# gaps, so GitHub's "Latest" stayed on v0.5.0 for six months and the `latest`
+# image stayed on v0.6.5 while four newer releases shipped. A gapped 0.x tag is
+# now an ordinary release. What D-15 protected is kept: the gap count is still
+# an output, the release page still states it, and every blocking row is still
+# printed here.
 #
 # The oracle is untouched. This runs `make completeness-release-gate`, the same
 # command with the same verdict, prints every blocking row it named (DPR-251),
@@ -69,7 +77,7 @@ verdict() {
   esac
 
   emit "gaps=${gaps}"
-  if [ "$gaps" -gt 0 ] || [ "$suffixed" = true ]; then emit "prerelease=true"; else emit "prerelease=false"; fi
+  if [ "$suffixed" = true ]; then emit "prerelease=true"; else emit "prerelease=false"; fi
 
   if [ "$rc" -eq 0 ]; then
     if [ "$suffixed" = true ]; then
@@ -81,7 +89,11 @@ verdict() {
   fi
   case "$tag" in
     v0 | v0.*)
-      echo "::warning::${tag} publishes as a PRE-RELEASE: the capability ledger records ${gaps} acknowledged gap(s) (decision D-15). Every blocking row is listed above."
+      if [ "$suffixed" = true ]; then
+        echo "::warning::${tag} is a semver pre-release, so it publishes as a PRE-RELEASE; the capability ledger records ${gaps} acknowledged gap(s). Every blocking row is listed above."
+      else
+        echo "::warning::${tag} publishes a release that states ${gaps} acknowledged capability gap(s) on its page (decision D-15, revised 2026-12-04). Every blocking row is listed above."
+      fi
       return 0
       ;;
     *)
@@ -166,10 +178,10 @@ M
     echo "  ok  ${label}"
   }
 
-  case_run "0.x tag + gaps publishes a pre-release"      v0.6.4 gaps   0       "gaps=60 prerelease=true"
-  case_run "bare v0 tag + gaps publishes a pre-release"  v0     gaps   0       "gaps=60 prerelease=true"
-  case_run "1.0.0 + gaps is refused"                     v1.0.0 gaps   nonzero "gaps=60 prerelease=true"
-  case_run "2.3.1 + gaps is refused"                     v2.3.1 gaps   nonzero "gaps=60 prerelease=true"
+  case_run "0.x tag + gaps publishes a release with its gap count" v0.6.4 gaps 0 "gaps=60 prerelease=false"
+  case_run "bare v0 tag + gaps publishes a release with its gap count" v0 gaps 0 "gaps=60 prerelease=false"
+  case_run "1.0.0 + gaps is refused"                     v1.0.0 gaps   nonzero "gaps=60 prerelease=false"
+  case_run "2.3.1 + gaps is refused"                     v2.3.1 gaps   nonzero "gaps=60 prerelease=false"
   case_run "complete ledger is a full 0.x release"       v0.6.4 clean  0       "gaps=0 prerelease=false"
   case_run "complete ledger is a full 1.x release"       v1.0.0 clean  0       "gaps=0 prerelease=false"
   case_run "a non-gap gate failure refuses even on 0.x"  v0.6.4 broken nonzero ""
@@ -193,7 +205,7 @@ M
     echo "release_completeness_verdict SELFTEST: FAILED" >&2
     return 1
   fi
-  echo "release_completeness_verdict SELFTEST: OK (0.x gaps and every vX.Y.Z-suffix tag publish a pre-release; every other gapped tag and every non-gap failure is refused)"
+  echo "release_completeness_verdict SELFTEST: OK (a gapped 0.x tag publishes a release that states its gaps; only a vX.Y.Z-suffix tag is a pre-release; every other gapped tag and every non-gap failure is refused)"
 }
 
 if [ "${SELFTEST:-0}" = "1" ]; then

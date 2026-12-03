@@ -61,10 +61,10 @@ record, agent, query, metric, event, and object.
 > multi-region DR, and counsel-owned commercial paper are the parked proofs; they
 > are named there rather than implied to pass.
 >
-> **Container tags:** published releases are pre-1.0, so
-> `ghcr.io/ctlplne/probectl-*:latest` currently resolves to a **pre-release**.
-> Pin an explicit version tag or digest for anything you care about; `:latest`
-> will only track a stable release once there is one. Compose + Helm are
+> **Container tags:** `ghcr.io/ctlplne/probectl-*:latest` is a mutable pointer.
+> It still resolves to v0.6.5 and moves to the newest release from the first
+> release after v0.7.4. Pin an explicit version tag or digest for anything you
+> care about. Compose + Helm are
 > **HTTPS-by-default**. probectl is **source-available**: the core is
 > BUSL-1.1 and converts to MPL-2.0 four years after each release, `pkg/`,
 > `proto/` and `examples/` are MPL-2.0, and `ee/` remains commercially

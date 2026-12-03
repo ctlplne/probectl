@@ -165,10 +165,9 @@ just "wait for its own CI". The `require-green-ci` job instead **looks up** the
 
 - **completed + success** → the tag workflow checks the capability ledger.
   Tags at `v1.0.0` or later require 100% coverage, including when they carry
-  a prerelease suffix. A `v0.x` tag with acknowledged gaps can publish as a
-  prerelease, with the gap count in the release notes. With full coverage, a
-  prerelease suffix still marks the release as a prerelease. Prereleases leave
-  `latest` on the stable release. A ledger failure other than acknowledged
+  a prerelease suffix. A `v0.x` tag with acknowledged gaps publishes a release
+  with the gap count in its notes. A prerelease suffix marks the release as a
+  prerelease whatever the coverage. Prereleases leave `latest` where it was. A ledger failure other than acknowledged
   gaps stops publication for every tag. [Release verdict and its tests](../../scripts/release_completeness_verdict.sh)
 - **completed + failure or cancellation** → the release gate fails before it
   builds release artifacts.

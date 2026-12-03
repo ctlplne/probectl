@@ -65,7 +65,7 @@ Pushing a `v*` tag runs `release.yml`, which publishes:
   `probectl-browser-agent`, `terraform-provider-probectl`, and `probectl`
   (the CLI) — to
   `ghcr.io/ctlplne/<component>`, tagged with the exact version, and with
-  `latest` only for a full release (never a pre-release; step 5 below). Each image is **cosign-keyless signed by immutable digest** and
+  `latest` on every release except a semver pre-release tag such as `v1.0.0-rc.1` (step 5 below). Each image is **cosign-keyless signed by immutable digest** and
   carries **SLSA provenance and an SBOM** attestation (Buildx
   `provenance: true` + `sbom: true`), and each image digest also carries an SPDX SBOM as a cosign
   attestation under the same keyless identity, so `cosign verify-attestation --type spdxjson`
@@ -135,7 +135,7 @@ for a tag cut off a side branch or by an admin who bypassed branch protection
 *release* — two locks on two different doors, so picking one still leaves the
 other shut; see [`ops/branch-protection.md`](ops/branch-protection.md)).
 After that check, `completeness-release-gate` runs at the tagged SHA. A `v0.x`
-tag with acknowledged gaps can publish only as a pre-release that lists them;
+tag with acknowledged gaps publishes a release whose notes state the gap count;
 all other release tags require 100% coverage. An invalid ledger blocks every tag.
 Practically, that means: get the commit green on `main` first, *then* tag it.
 A release also needs a **license trust anchor**: at least one
@@ -172,18 +172,20 @@ tree is refused before any artifact is built.
    GitHub Release. Confirm the images and their attestations appear under the
    repository's Packages, and that the release assets include the `.sig`/`.pem`
    signatures.
-5. **A `v0.x` tag publishes a pre-release while the capability ledger still
-   records acknowledged gaps** (decision D-15). The `capability ledger 100%
-   complete` job prints every blocking row, the release is flagged a pre-release
-   on GitHub, and the notes carry the gap count. Such a release does **not** move
-   the `latest` image tag — only the immutable `{{version}}` tag is published, so
-   nothing silently recommends an incomplete build to a `docker pull` without a
-   tag. The first tag outside 0.x is refused until the ledger reaches 100%, and
-   any *other* failure of that gate — an invalid registry, a broken toolchain —
-   refuses every tag including 0.x. A semver pre-release tag (`v1.0.0-rc.1`,
-   `v0.7.0-beta.1`) is a pre-release even with a complete ledger, so a release
-   candidate never becomes `latest` either; the images job refuses to push if a
-   pre-release ever computes the `latest` tag. See `capabilities.yaml`.
+5. **A `v0.x` tag publishes an ordinary release while the capability ledger
+   still records acknowledged gaps, and says so** (decision D-15, revised
+   2026-12-04). The `capability ledger 100% complete` job prints every blocking
+   row and the release notes carry the gap count. The release is GitHub's
+   **Latest** and moves the `latest` image tag. Before the revision such a
+   release was flagged a pre-release: every release from v0.6.5 to v0.7.4 was
+   published that way, so **Latest** stayed on v0.5.0 and the `latest` image
+   stayed on v0.6.5 while newer releases shipped. The first tag outside 0.x is
+   refused until the ledger reaches 100%, and any *other* failure of that gate —
+   an invalid registry, a broken toolchain — refuses every tag including 0.x. A
+   semver pre-release tag (`v1.0.0-rc.1`, `v0.7.0-beta.1`) is the only kind of
+   pre-release: it is flagged one on GitHub and never becomes `latest`, even
+   with a complete ledger; the images job refuses to push if a pre-release ever
+   computes the `latest` tag. See `capabilities.yaml`.
 
 ## Provenance & supply chain
 

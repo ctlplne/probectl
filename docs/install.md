@@ -41,9 +41,9 @@ operation (audit, roles, SSO), see [`admin.md`](admin.md).
   private mirror or partner-only package needs its own registry credentials.
   A tag-only local/mirror ref is allowed only with
   `PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable`. Be aware of what the
-  mutable tags point at today: probectl is pre-1.0, so
-  `ghcr.io/ctlplne/probectl-*:latest` resolves to a **pre-release** build, and will
-  only track a stable release once one exists. That is why the digest pin above is
+  mutable tags point at today:
+  `ghcr.io/ctlplne/probectl-*:latest` still resolves to v0.6.5, and moves to the
+  newest release from the first release after v0.7.4. That is why the digest pin above is
   the default rather than a recommendation. The compose preflight
   below checks this before the stack starts, so a mutable or private registry
   failure stops with exact repair commands instead of halfway through first boot:

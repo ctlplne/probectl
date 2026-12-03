@@ -120,8 +120,9 @@ jobs:
   # tag — so v0.6.4 cleared all three entry gates and then published nothing,
   # while publish-chart, deb/rpm and the air-gap bundle went on rotting unrun.
   # The split: the gate ALWAYS runs and its full row-by-row refusal always lands
-  # in this log, a `v0.*` tag publishes a GitHub PRE-RELEASE that states the gap
-  # count, and any other tag is still refused outright. The oracle itself is
+  # in this log, a `v0.*` tag publishes a GitHub release that states the gap
+  # count (a full release since the 2026-12-04 revision; only a vX.Y.Z-suffix
+  # tag is a pre-release), and any other tag is still refused outright. The oracle itself is
   # untouched — `make completeness-release-gate` is the same command with the
   # same verdict, and 0.x is the only version range where that verdict does not
   # block. `gaps` and `prerelease` are read by the binaries job, so a release
@@ -278,15 +279,16 @@ jobs:
             org.opencontainers.image.licenses=${{ matrix.edition == 'ee' && 'BUSL-1.1 AND LicenseRef-Probectl-Commercial' || 'BUSL-1.1' }}
           tags: |
             type=semver,pattern={{version}}
-            # D-15: a pre-release must not become the image everyone pulls by
-            # default. `latest` moves only when the capability ledger is
-            # complete; a 0.x tag that ships acknowledged gaps still gets its
-            # immutable {{version}} tag, so `docs/install.md`'s digest pin works
-            # exactly as documented, and nothing silently recommends it.
+            # A pre-release must not become the image everyone pulls by
+            # default. `latest` moves on every release that is not a
+            # vX.Y.Z-suffix tag; since the 2026-12-04 revision of D-15 that
+            # includes a 0.x tag carrying acknowledged gaps, which states them
+            # on its release page. Every tag keeps its immutable {{version}}
+            # tag, so `docs/install.md`'s digest pin works as documented.
             type=raw,value=latest,enable=${{ needs.completeness-release-gate.outputs.prerelease != 'true' }}
       # G1/INV-02: the enable expression above is the gate; this step proves it
-      # held for THIS run before anything is pushed. A pre-release (a gapped
-      # 0.x tag or any vX.Y.Z-suffix tag) must never carry `latest`.
+      # held for THIS run before anything is pushed. A pre-release (any
+      # vX.Y.Z-suffix tag) must never carry `latest`.
       - name: Refuse latest on a pre-release
         if: needs.completeness-release-gate.outputs.prerelease == 'true'
         env:
@@ -522,10 +524,9 @@ jobs:
           done
           echo "all artifacts verify"
       # D-15: a release that ships with acknowledged capability gaps says so on
-      # its own page, in the notes, with the count -- and is flagged a
-      # pre-release so every downstream consumer that reads that flag (GitHub's
-      # "Latest release", gh release list, dependency tooling) sees it too. When
-      # the ledger is complete this block reduces to an ordinary release.
+      # its own page, in the notes, with the count. Only a vX.Y.Z-suffix tag is
+      # flagged a pre-release (2026-12-04 revision). When the ledger is complete
+      # this block reduces to an ordinary release.
       - name: Compose the completeness note
         id: notes
         env:
@@ -541,8 +542,12 @@ jobs:
           set -euo pipefail
           {
             if [ "${PRERELEASE}" = "true" ]; then
-              echo "> **Pre-release.** probectl's capability ledger records **${GAPS} acknowledged evidence gap(s)**"
-              echo "> at this tag, so this build is published as a pre-release under decision D-15."
+              echo "> **Pre-release.** This tag carries a semver pre-release suffix, so it is not the"
+              echo "> recommended build and does not move \`latest\`."
+              echo
+            fi
+            if [ "${GAPS:-0}" != "0" ]; then
+              echo "> probectl's capability ledger records **${GAPS} acknowledged evidence gap(s)** at this tag."
               echo "> Every gap is a declared not-done cell in \`capabilities.yaml\`, not an unknown: run"
               echo "> \`make completeness-release-gate\` on this tag for the row-by-row list, or read the"
               echo "> \`capability-completeness-ledger\` artifact on this run. Artifact signing and"
