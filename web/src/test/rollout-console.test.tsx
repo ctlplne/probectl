@@ -90,7 +90,10 @@ describe('Admin staged rollout control', () => {
       'linux/arm64': `sha256:${'b'.repeat(64)}`,
       'linux/amd64': `sha256:${'a'.repeat(64)}`,
     }
-    vi.stubGlobal('fetch', rolloutFetch({ ...applyingRollout, executables, excluded_collectors: 3 }))
+    vi.stubGlobal(
+      'fetch',
+      rolloutFetch({ ...applyingRollout, executables, excluded_collectors: 3 }),
+    )
     renderApp('/admin')
 
     await screen.findByRole('table', { name: 'Tenant staged rollouts' })

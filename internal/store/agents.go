@@ -692,22 +692,17 @@ func (Agents) ListPage(ctx context.Context, s tenancy.Scope, afterID string, lim
 	return out, rows.Err()
 }
 
-// HeartbeatBatchVersions marks a WINDOW of agents online in one statement
+// HeartbeatBatchExecutables marks a WINDOW of agents online in one statement
 // (Sprint 14, SCALE-012): the per-RPC UPDATE scaled linearly with fleet size;
 // the transport now coalesces heartbeats and flushes per tenant. Within-window
 // heartbeats collapse (same now()) — exactly the wanted semantics. It also
 // records the central test-set version each agent reported as verified and
 // applied (G9), so GET /v1/agents can say whether the agent runs the tenant's
-// current tests. ids and versions are parallel slices.
-func (Agents) HeartbeatBatchVersions(ctx context.Context, s tenancy.Scope, ids []string, versions []uint64) error {
-	return (Agents{}).HeartbeatBatchExecutables(ctx, s, ids, versions, make([]string, len(ids)))
-}
-
-// HeartbeatBatchExecutables is HeartbeatBatchVersions for beats that also
-// carry the agent's measured executable digest (parallel to ids; empty = the
-// agent reported none). A beat renews the measurement time only when it
-// carries the digest the agent registered with: a beat without one, or with a
-// different one, leaves the evidence to age instead of vouching for it.
+// current tests, and the agent's measured executable digest (empty = the agent
+// reported none). ids, versions and digests are parallel slices. A beat renews
+// the measurement time only when it carries the digest the agent registered
+// with: a beat without one, or with a different one, leaves the evidence to
+// age instead of vouching for it.
 func (Agents) HeartbeatBatchExecutables(ctx context.Context, s tenancy.Scope, ids []string, versions []uint64, digests []string) error {
 	if len(ids) == 0 {
 		return nil

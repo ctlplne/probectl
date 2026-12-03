@@ -248,7 +248,7 @@ func TestHeartbeatRecordsAppliedVersionPerTenant(t *testing.T) {
 	register(tb.ID, agentB)
 
 	inTenant(ctx, t, pool, ta.ID, func(ctx context.Context, s tenancy.Scope) error {
-		return (store.Agents{}).HeartbeatBatchVersions(ctx, s, []string{agentA, agentB}, []uint64{7, 7})
+		return (store.Agents{}).HeartbeatBatchExecutables(ctx, s, []string{agentA, agentB}, []uint64{7, 7}, []string{"", ""})
 	})
 	read := func(tenant, id string) int64 {
 		var v *int64
