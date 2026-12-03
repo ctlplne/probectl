@@ -834,3 +834,42 @@ func TestInstallPreflightNamesEachProblemAndChangesNothing(t *testing.T) {
 		t.Fatalf("clean preflight failed (%d): %s", code, text)
 	}
 }
+
+// A deferred site is out of the rollout, so its unused one-time enrollment
+// token must not stay on the controller. A failed site keeps its token: the
+// retry needs it.
+func TestInstallRemovesTokensOfVerifiedAndDeferredSensorsOnly(t *testing.T) {
+	dir, tokens := t.TempDir(), t.TempDir()
+	units := []installUnit{{Name: "verified-site"}, {Name: "deferred-site"}, {Name: "failed-site"}, {Name: "pending-site"}}
+	if err := os.WriteFile(filepath.Join(dir, "plan.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := loadInstallState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.unit("verified-site").Status = unitVerified
+	st.unit("deferred-site").Status = unitDeferred
+	st.unit("failed-site").Status = unitFailed
+	st.unit("pending-site").Status = unitPending
+	if err := st.save(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range units {
+		if err := os.WriteFile(filepath.Join(tokens, u.Name), []byte("one-time-placeholder"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	removeSettledInstallTokens(dir, tokens, units)
+
+	for name, kept := range map[string]bool{"verified-site": false, "deferred-site": false, "failed-site": true, "pending-site": true} {
+		_, err := os.Stat(filepath.Join(tokens, name))
+		if kept && err != nil {
+			t.Errorf("%s: the token a retry needs was removed: %v", name, err)
+		}
+		if !kept && !os.IsNotExist(err) {
+			t.Errorf("%s: its enrollment token is still on the controller (err=%v)", name, err)
+		}
+	}
+}

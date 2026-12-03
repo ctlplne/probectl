@@ -389,16 +389,26 @@ func applyInstallWave(cfg Config, f *installFlags, p installPlan, waves [][]inst
 		}
 	}
 	verdict := finishInstallWave(c, f.dir, p, wave, units, stdout)
-	// A verified sensor holds its own identity now; its one-time token is
-	// spent and has no reason to stay on the controller's disk.
-	if done, err := loadInstallState(f.dir); err == nil {
-		for _, u := range units {
-			if done.unit(u.Name).Status == unitVerified {
-				_ = os.Remove(filepath.Join(tokens, u.Name))
-			}
+	removeSettledInstallTokens(f.dir, tokens, units)
+	return verdict
+}
+
+// removeSettledInstallTokens deletes the one-time enrollment tokens that have
+// no further use on the controller's disk. A verified sensor holds its own
+// identity, so its token is spent. A deferred sensor is out of the rollout, so
+// its token would otherwise sit unused until it expired; `install token` mints
+// a fresh one if the site is brought back. A failed or pending sensor keeps
+// its token for the retry.
+func removeSettledInstallTokens(dir, tokens string, units []installUnit) {
+	st, err := loadInstallState(dir)
+	if err != nil {
+		return
+	}
+	for _, u := range units {
+		if s := st.unit(u.Name).Status; s == unitVerified || s == unitDeferred {
+			_ = os.Remove(filepath.Join(tokens, u.Name))
 		}
 	}
-	return verdict
 }
 
 // finishInstallWave verifies a wave and turns its state into one verdict.
