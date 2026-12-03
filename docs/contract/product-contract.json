@@ -216,8 +216,8 @@
         "F28"
       ],
       "name": "Zero-downtime lifecycle + fleet rollout",
-      "status": "partial",
-      "evidence": "migrations gate + rollout engine ✅ (`internal/agent/rollout.go`); CLI/API + native human-gated wave console ✅ (`probectl rollout`, `/v1/rollouts`, `web/src/routes/admin/RolloutCard.tsx`, `docs/ops/fleet-rollout.md`)"
+      "status": "delivered",
+      "evidence": "migrations gate + rollout engine (`internal/agent/rollout.go`); CLI/API + native human-gated wave console (`probectl rollout`, `/v1/rollouts`, `web/src/routes/admin/RolloutCard.tsx`, `docs/ops/fleet-rollout.md`). gRPC agents measure the SHA-256 of the executable they run and report it over mTLS (`internal/crypto/running_executable.go`, `migrations/0269_agent_running_executable.sql`); a wave completes only on the digest the operator expects for the agent's platform, observed after release. Rows that collector registration records as collectors (`migrations/0270_agent_collector_plane.sql`) are not members of such a rollout and are counted in its response; an unmeasured gRPC agent still holds the wave. `TestEndpointRolloutReachesOnlyItsEnrolledTenantDevice` runs the shipped control plane, CLI, console and agent for two tenants: a managed-endpoint installer reaches only its enrolled device, and a shipped agent rollout verifies only on a fresh matching measurement. The managed-endpoint running-code identity is declared by the test device; a signed macOS or Windows build measuring it is not exercised."
     },
     {
       "ids": [

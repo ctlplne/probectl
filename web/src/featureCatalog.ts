@@ -190,7 +190,7 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
   {
     id: 'F28',
     name: 'Zero-downtime lifecycle and fleet rollout',
-    status: 'partial',
+    status: 'delivered',
     source: 'contract:features',
   },
   { id: 'F29', name: 'IaC and GitOps', status: 'delivered', source: 'contract:features' },

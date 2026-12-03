@@ -481,7 +481,6 @@ capabilities:
   - id: F28
     name: Zero-downtime lifecycle and fleet rollout
     status: delivered
-    evidence_status: partial
     owner: SRE/data
     engine: {refs: ["file:internal/agent/rollout.go", "file:internal/lifecycle"]}
     binary: {refs: ["file:cmd/probectl-control/builders.go#func startHAAndTenantLifecycle"]}
@@ -491,8 +490,8 @@ capabilities:
     docs: {refs: ["file:docs/ops/fleet-rollout.md#Staged fleet rollout"]}
     config_keys: {refs: ["config:PROBECTL_AGENT_MIN_VERSION"]}
     telemetry: {refs: ["file:internal/control/v1.go"]}
-    real_stack_proof: {gap: "The current receipt calls the PostgreSQL rollout store directly; no controller-to-agent rollout or API, CLI, rendered UI, and two-tenant operator path is exercised."}
-    migration: {refs: ["file:migrations/0047_rollouts.sql"]}
+    real_stack_proof: {refs: ["test:internal/agent/shipped_rollout_integration_test.go#TestEndpointRolloutReachesOnlyItsEnrolledTenantDevice"]}
+    migration: {refs: ["file:migrations/0047_rollouts.sql", "file:migrations/0269_agent_running_executable.sql", "file:migrations/0270_agent_collector_plane.sql"]}
 
   - id: F29
     name: IaC and GitOps

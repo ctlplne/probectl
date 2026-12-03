@@ -866,6 +866,13 @@
       "capabilities": [
         "F58"
       ]
+    },
+    {
+      "ref": "test:internal/agent/shipped_rollout_integration_test.go#TestEndpointRolloutReachesOnlyItsEnrolledTenantDevice",
+      "profile": "integration",
+      "capabilities": [
+        "F28"
+      ]
     }
   ]
 }

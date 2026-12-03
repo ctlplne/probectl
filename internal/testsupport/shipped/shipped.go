@@ -603,6 +603,17 @@ buffer:
 		[]string{"PROBECTL_AGENT_METRICS_ADDR=127.0.0.1:0"})
 }
 
+// BuildAgentRelease builds the agent from this tree stamped with version, the
+// way a release build is, and returns the binary's path. A rollout receipt
+// deploys it over the unstamped development build the stack starts with
+// (assign the path to Agent before StartAgent).
+func (s *Stack) BuildAgentRelease(t *testing.T, version string) string {
+	t.Helper()
+	out := filepath.Join(s.Dir, "probectl-agent-"+version)
+	s.build(t, out, "./cmd/probectl-agent", "-X github.com/ctlplne/probectl/internal/version.Version="+version)
+	return out
+}
+
 // Binary builds another shipped binary from this tree, once per stack. The
 // collectors (probectl-flow-agent, probectl-ebpf-agent, probectl-endpoint)
 // are built only for the receipts that run them.
