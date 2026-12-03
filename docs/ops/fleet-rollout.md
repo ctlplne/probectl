@@ -139,7 +139,7 @@ artifact kinds verify differently:
   deploy and verify that digest before planning:
 
   ```sh
-  TAG=v0.7.2
+  TAG=v0.7.3
   IMG=ghcr.io/ctlplne/probectl-ebpf-agent:${TAG#v}
   DIGEST="$(docker buildx imagetools inspect "$IMG" --format '{{.Manifest.Digest}}')"
   cosign verify \

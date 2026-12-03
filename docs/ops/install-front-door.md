@@ -10,7 +10,7 @@ listener, not Kafka or ClickHouse.
 
 This is the recommended customer path for branch probes. Download the signed
 `probectl` CLI for your Linux architecture from the
-[v0.7.2 release](https://github.com/ctlplne/probectl/releases/tag/v0.7.2),
+[v0.7.3 release](https://github.com/ctlplne/probectl/releases/tag/v0.7.3),
 and follow [artifact verification](verify-artifacts.md#verify-copy-paste)
 before running it. After verification, place the binary on your path:
 
@@ -23,7 +23,7 @@ probectl install help
 
 The `version` in an intent names the **signed agent package** to deploy; it is
 independent of the installer CLI version. The example below pins both to
-v0.7.2, whose release includes this command and the agent packages. Older
+v0.7.3, whose release includes this command and the agent packages. Older
 v0.7.0 CLI downloads do not contain `probectl install`.
 
 ## Prerequisites
@@ -41,9 +41,9 @@ v0.7.0 CLI downloads do not contain `probectl install`.
    release publishes the CLI for those two Linux architectures. Connect by SSH
    to Linux hosts with privilege escalation. Debian/Ubuntu and RHEL-family
    x86-64/ARM64 hosts are supported.
-   Obtain the matching v0.7.2 Ansible role as well: use `deploy/ansible` from a
-   trusted v0.7.2 source checkout or `packaging/ansible` from the verified
-   signed v0.7.2 air-gap bundle. The CLI needs this role at plan time; the
+   Obtain the matching v0.7.3 Ansible role as well: use `deploy/ansible` from a
+   trusted v0.7.3 source checkout or `packaging/ansible` from the verified
+   signed v0.7.3 air-gap bundle. The CLI needs this role at plan time; the
    binary does not embed it.
    Hosts need `cosign` on `PATH`; signed packages are verified on each host
    before installation. Online hosts also need HTTPS access to the exact
@@ -65,7 +65,7 @@ Write an intent file, with no credentials:
 
 ```json
 {
-  "version": "0.7.2",
+  "version": "0.7.3",
   "tenant_id": "11111111-1111-4111-8111-111111111111",
   "control_url": "https://control.example:8443",
   "agent_address": "control.example:9443",
@@ -103,7 +103,7 @@ the actual trusted directory before running the commands below. Run them in
 Bash; the silent token prompt uses Bash's `read -s`.
 
 ```sh
-ASSETS=/path/to/trusted/probectl-v0.7.2/deploy/ansible
+ASSETS=/path/to/trusted/probectl-v0.7.3/deploy/ansible
 probectl install plan --file intent.json --out deployment --assets "$ASSETS"
 TOKEN_DIR="$HOME/.local/share/probectl/enroll-tokens"
 mkdir -p -m 700 "$TOKEN_DIR"
@@ -156,7 +156,7 @@ controller inside the isolated network. Set `mode` to `airgap` and
 selected architecture's `.deb` or `.rpm`, its standard Sigstore offline bundle,
 and the TUF-verified public trust root to each host. The role checks the
 identity, transparency proof, and package signature with `cosign --offline`
-before the package manager sees it. The v0.7.2 bundle includes these offline
+before the package manager sees it. The v0.7.3 bundle includes these offline
 proof files. The older v0.7.0 bundle does not; do not use it for this path or
 disable `probectl_verify_cosign` to force an install.
 
@@ -177,7 +177,7 @@ Kubernetes Secrets for TLS, database credentials, and encryption keys:
 ```json
 "control": {
   "environment": "kubernetes",
-  "chart": "/release/probectl-0.7.2.tgz",
+  "chart": "/release/probectl-0.7.3.tgz",
   "values": "/private/probectl-values.yaml",
   "image_digest": "sha256:<64 lowercase hex characters>",
   "namespace": "probectl",

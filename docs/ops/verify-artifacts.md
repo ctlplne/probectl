@@ -47,10 +47,11 @@ against.
 | **v0.7.0** | published and cosign-signed; the release has 140 assets, including the air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 | v0.7.1 | **not published** | not published | not published |
 | **v0.7.2** | published and cosign-signed; 140 assets, including the new `probectl install` CLI and air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
+| **v0.7.3** | published and cosign-signed; 140 assets, including the `probectl install` CLI and air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 
 GitHub's **Latest** badge selects a full release, so it can show an older tag
-while v0.7.2 appears under **Pre-releases**. The GHCR `:latest` image tag is a
-separate mutable pointer. To install this beta, choose the explicit v0.7.2
+while v0.7.3 appears under **Pre-releases**. The GHCR `:latest` image tag is a
+separate mutable pointer. To install this beta, choose the explicit v0.7.3
 release and verify its signature and checksum below.
 
 **v0.6.5 is a partial release, and the gaps are specific.** Its binaries,
@@ -83,7 +84,7 @@ somewhere else, proceed anyway".
 
 ```sh
 # 0. Install cosign: https://docs.sigstore.dev/cosign/system_config/installation/
-TAG=v0.7.2   # use a completed release listed in the table above
+TAG=v0.7.3   # use a completed release listed in the table above
 BIN=probectl_${TAG}_linux_amd64   # choose linux_arm64 on ARM64
 BASE=https://github.com/ctlplne/probectl/releases/download/${TAG}
 
@@ -153,7 +154,7 @@ Check the table above before choosing a tag; the recipe uses the signed release
 asset:
 
 ```sh
-TAG=v0.7.2
+TAG=v0.7.3
 CHART=probectl-${TAG#v}.tgz
 BASE=https://github.com/ctlplne/probectl/releases/download/${TAG}
 
@@ -208,7 +209,7 @@ the earlier images in the table do not. Resolve the digest you will deploy and
 verify that exact reference:
 
 ```sh
-TAG=v0.7.2
+TAG=v0.7.3
 IMG=ghcr.io/ctlplne/probectl-ebpf-agent:${TAG#v}
 DIGEST="$(docker buildx imagetools inspect "$IMG" --format '{{.Manifest.Digest}}')"
 cosign verify \

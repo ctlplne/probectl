@@ -4,9 +4,9 @@
 # Replay the documented first-plan and refusal paths with a published Linux CLI.
 set -euo pipefail
 
-bin="${1:?usage: replay_release_install.sh /path/to/probectl /path/to/deploy/ansible 0.7.2}"
-assets="${2:?usage: replay_release_install.sh /path/to/probectl /path/to/deploy/ansible 0.7.2}"
-version="${3:?usage: replay_release_install.sh /path/to/probectl /path/to/deploy/ansible 0.7.2}"
+bin="${1:?usage: replay_release_install.sh /path/to/probectl /path/to/deploy/ansible 0.7.3}"
+assets="${2:?usage: replay_release_install.sh /path/to/probectl /path/to/deploy/ansible 0.7.3}"
+version="${3:?usage: replay_release_install.sh /path/to/probectl /path/to/deploy/ansible 0.7.3}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/probectl-release-install.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT

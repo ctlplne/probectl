@@ -15,7 +15,7 @@ not — its chart job failed, so the bundle was skipped).
 ```sh
 # Use a completed release whose assets include the air-gap tarball (see
 # docs/ops/verify-artifacts.md); it is not guaranteed on every tag.
-version="${version:-0.7.2}"
+version="${version:-0.7.3}"
 gh release download "v${version}" --repo ctlplne/probectl \
   --pattern "probectl-airgap-${version}.tar.gz*"
 cosign verify-blob \

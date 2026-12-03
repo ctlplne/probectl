@@ -76,12 +76,12 @@ record, agent, query, metric, event, and object.
 > in [`docs/scale-gate.md`](docs/scale-gate.md). Treat dev-run flows/sec figures
 > as smoke evidence, not production capacity claims.
 
-**Install for a customer:** use the signed v0.7.2 `probectl` CLI's
+**Install for a customer:** use the signed v0.7.3 `probectl` CLI's
 [`install` workflow](docs/ops/install-front-door.md) after preparing the
 [TLS control plane](docs/install.md). It places branch probes in measured waves.
-GitHub may show an older release under its **Latest** badge because v0.7.2 is
+GitHub may show an older release under its **Latest** badge because v0.7.3 is
 marked **Pre-release**. Use the explicit
-[v0.7.2 release](https://github.com/ctlplne/probectl/releases/tag/v0.7.2)
+[v0.7.3 release](https://github.com/ctlplne/probectl/releases/tag/v0.7.3)
 for these binaries. GitHub's badge is separate from the GHCR `:latest` image tag.
 
 **Try the evaluation stack** (Docker only, no Go toolchain on your host — the
@@ -318,7 +318,7 @@ expected, not a bug. To see data you have to attach at least one producer.
 
 ### Customer path — signed installer
 
-Prepare the [TLS control plane](docs/install.md), verify the signed v0.7.2
+Prepare the [TLS control plane](docs/install.md), verify the signed v0.7.3
 `probectl` CLI, and use the [branch-probe installation
 workflow](docs/ops/install-front-door.md) to deploy one site or a staged fleet.
 The installer requires a fresh tenant-scoped heartbeat and successful HTTPS
