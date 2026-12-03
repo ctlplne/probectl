@@ -197,7 +197,7 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
   {
     id: 'F30',
     name: 'CMDB, Grafana, and Prometheus federation',
-    status: 'partial',
+    status: 'delivered',
     source: 'contract:features',
   },
   {

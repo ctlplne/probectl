@@ -232,8 +232,8 @@
         "F30"
       ],
       "name": "CMDB / metrics federation",
-      "status": "partial",
-      "evidence": "`internal/cmdb`, `internal/promapi`; Prometheus-compatible APIs support optional operator clients without a bundled dashboard runtime"
+      "status": "delivered",
+      "evidence": "`internal/cmdb`, `internal/promapi`; Prometheus-compatible APIs support optional operator clients without a bundled dashboard runtime. `TestShippedFederationDatasourceAndCMDBServeOnlyTheirTenant` runs the shipped control plane, agents and CLI for two tenants against stock software it starts itself: a Prometheus per tenant that scrapes `/v1/prometheus/federate` over TLS with the tenant's API token and holds only that tenant's measured series, `promtool` and Grafana's request sequence against `/v1/grafana`, and a NetBox behind HTTPS under a private CA trusted through `PROBECTL_CMDB_CA_FILE`, whose own device records `/v1/cmdb/lookup` returns per mapped NetBox tenant. Requests naming the sibling tenant return nothing of it, and each read is in the tenant audit stream. A Grafana runtime is exercised only when the operator supplies an image; ServiceNow is not exercised."
     },
     {
       "ids": [

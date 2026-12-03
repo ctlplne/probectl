@@ -880,6 +880,13 @@
       "capabilities": [
         "F27"
       ]
+    },
+    {
+      "ref": "test:internal/promapi/shipped_ecosystem_integration_test.go#TestShippedFederationDatasourceAndCMDBServeOnlyTheirTenant",
+      "profile": "integration",
+      "capabilities": [
+        "F30"
+      ]
     }
   ]
 }

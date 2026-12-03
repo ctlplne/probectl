@@ -510,7 +510,6 @@ capabilities:
   - id: F30
     name: CMDB, Grafana, and Prometheus federation
     status: delivered
-    evidence_status: partial
     owner: OTel/integrations
     engine: {refs: ["file:internal/cmdb", "file:internal/promapi"]}
     binary: {refs: ["file:cmd/probectl-control/serve_runtime.go#control.BuildCMDB("]}
@@ -520,7 +519,7 @@ capabilities:
     docs: {refs: ["file:docs/ecosystem-integrations.md#Ecosystem integrations"]}
     config_keys: {refs: ["config:PROBECTL_CMDB_PROVIDER", "config:PROBECTL_CMDB_URL", "config:PROBECTL_CMDB_SERVICENOW_TENANT_ID"]}
     telemetry: {refs: ["file:internal/control/prometheus.go"]}
-    real_stack_proof: {gap: "The existing Prometheus remote-write receipt covers only one slice; no real-stack proof currently covers CMDB lookup, Grafana querying, and Prometheus federation together."}
+    real_stack_proof: {refs: ["test:internal/promapi/shipped_ecosystem_integration_test.go#TestShippedFederationDatasourceAndCMDBServeOnlyTheirTenant"]}
     migration: {refs: ["file:migrations/0022_metrics_cmdb_permissions.sql"]}
 
   - id: F31
