@@ -1614,6 +1614,12 @@ const en = {
   'admin.rollout.endpoint.installer': 'Installer SHA-256',
   'admin.rollout.endpoint.platform': 'Endpoint platform',
   'admin.rollout.endpoint.executable': 'Expected running executable identity',
+  'admin.rollout.executables.digest': 'Expected agent executable SHA-256 ({platform})',
+  'admin.rollout.executables.collectors': 'Collectors left out',
+  'admin.rollout.executables.collectorsLeftOut':
+    '{count} registered collector rows are not members: they do not run the agent executable this rollout names.',
+  'admin.rollout.executables.gate':
+    'Every wave member must report {target} and measure itself running the executable expected for its platform, in an authenticated heartbeat recorded after wave release and within the last five minutes.',
   'admin.rollout.endpoint.gate':
     'Every wave member must report {target}, the expected platform, and the expected running executable identity in an authenticated heartbeat recorded after wave release and within the last five minutes.',
   'admin.rollout.endpoint.safety':
@@ -3413,6 +3419,12 @@ const es: Record<MessageKey, string> = {
   'admin.rollout.endpoint.installer': 'SHA-256 del instalador',
   'admin.rollout.endpoint.platform': 'Plataforma del dispositivo',
   'admin.rollout.endpoint.executable': 'Identidad esperada del ejecutable en ejecución',
+  'admin.rollout.executables.digest': 'SHA-256 esperado del ejecutable del agente ({platform})',
+  'admin.rollout.executables.collectors': 'Colectores excluidos',
+  'admin.rollout.executables.collectorsLeftOut':
+    '{count} filas de colectores registrados no son miembros: no ejecutan el ejecutable del agente que nombra este despliegue.',
+  'admin.rollout.executables.gate':
+    'Cada miembro de la ola debe informar {target} y medir que ejecuta el ejecutable esperado para su plataforma, en un latido autenticado posterior a la liberación de la ola y registrado en los últimos cinco minutos.',
   'admin.rollout.endpoint.gate':
     'Cada miembro de la ola debe informar {target}, la plataforma y la identidad esperada del ejecutable en un latido autenticado posterior a la liberación de la ola y registrado en los últimos cinco minutos.',
   'admin.rollout.endpoint.safety':
@@ -5141,6 +5153,12 @@ const ar: Record<MessageKey, string> = {
   'admin.rollout.endpoint.installer': 'بصمة SHA-256 لبرنامج التثبيت',
   'admin.rollout.endpoint.platform': 'منصة الجهاز',
   'admin.rollout.endpoint.executable': 'الهوية المتوقعة للملف التنفيذي قيد التشغيل',
+  'admin.rollout.executables.digest': 'بصمة SHA-256 المتوقعة للملف التنفيذي للوكيل ({platform})',
+  'admin.rollout.executables.collectors': 'المجمِّعات المستبعدة',
+  'admin.rollout.executables.collectorsLeftOut':
+    '{count} من صفوف المجمِّعات المسجلة ليست أعضاء: فهي لا تشغّل الملف التنفيذي للوكيل الذي يسميه هذا النشر.',
+  'admin.rollout.executables.gate':
+    'يجب أن يبلغ كل عضو في الموجة عن {target} وأن يقيس أنه يشغّل الملف التنفيذي المتوقع لمنصته، في نبضة موثقة بعد إتاحة الموجة وخلال الدقائق الخمس الأخيرة.',
   'admin.rollout.endpoint.gate':
     'يجب أن يبلغ كل جهاز في الموجة عن {target} والمنصة والهوية المتوقعة للملف التنفيذي في نبضة موثقة بعد إتاحة الموجة وخلال الدقائق الخمس الأخيرة.',
   'admin.rollout.endpoint.safety':

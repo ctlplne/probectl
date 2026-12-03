@@ -227,6 +227,10 @@ func (s *Server) WithMetrics(reg *metrics.Registry) *Server {
 		s.svc.a2aMeshReports = reg.LabeledCounter(
 			"probectl_a2a_mesh_reports_total", "Signed A2A mesh report frames by outcome.",
 			"outcome", []string{"accepted", "replay", "rejected", "retry"})
+		s.svc.executableMeasurements = reg.LabeledCounter(
+			"probectl_agent_executable_measurements_total",
+			"gRPC agent registrations by whether they carried a measured running-executable digest.",
+			"outcome", []string{"measured", "absent", "rejected"})
 	}
 	return s
 }

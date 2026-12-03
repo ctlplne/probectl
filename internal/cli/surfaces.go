@@ -43,6 +43,11 @@ type apiOp struct {
 	// --session-cookie-file (env PROBECTL_SESSION_COOKIE_FILE) and refuses to
 	// send the request without one.
 	SessionAuth bool
+	// BodyPairs names repeatable k=v flags that fill an object field of the
+	// JSON request body: flag name -> body field. `rollout create --executable
+	// linux/amd64=sha256:...` sets body.executables["linux/amd64"], so an
+	// operator pastes a checksum line's values instead of hand-editing JSON.
+	BodyPairs map[string]string
 }
 
 // auditColumns is the table shape of an audit event (tenant or provider stream).
@@ -577,8 +582,9 @@ var surfaceCommands = map[string]surfaceCommand{
 		"history": {Method: http.MethodGet, Path: "/v1/results/history", Description: "recent results inside the trailing window (oldest first)"},
 	}},
 	"rollout": {Name: "rollout", Summary: "fleet rollouts", Ops: map[string]apiOp{
-		"list":    {Method: http.MethodGet, Path: "/v1/rollouts"},
-		"create":  {Method: http.MethodPost, Path: "/v1/rollouts"},
+		"list": {Method: http.MethodGet, Path: "/v1/rollouts"},
+		"create": {Method: http.MethodPost, Path: "/v1/rollouts", BodyPairs: map[string]string{"executable": "executables"},
+			Description: "plan a staged rollout; --executable <os>/<arch>=sha256:<hex> (repeatable) records the agent binary digest the release's signed checksums list for each platform, which verification compares with what every agent measures itself running"},
 		"get":     {Method: http.MethodGet, Path: "/v1/rollouts/{id}", ArgName: "id"},
 		"advance": {Method: http.MethodPost, Path: "/v1/rollouts/{id}/advance", ArgName: "id"},
 		"halt":    {Method: http.MethodPost, Path: "/v1/rollouts/{id}/halt", ArgName: "id"},

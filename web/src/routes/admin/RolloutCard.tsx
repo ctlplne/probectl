@@ -84,6 +84,26 @@ function RolloutArtifactEvidence({ rollout }: { rollout: Rollout }) {
           <code dir="ltr">{rollout.digest}</code>
         </dd>
       </div>
+      {Object.entries(rollout.executables ?? {})
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([platform, digest]) => (
+          <div key={platform}>
+            <dt>{t('admin.rollout.executables.digest', { platform })}</dt>
+            <dd className={styles.rolloutDigest}>
+              <code dir="ltr">{digest}</code>
+            </dd>
+          </div>
+        ))}
+      {rollout.executables && (
+        <div>
+          <dt>{t('admin.rollout.executables.collectors')}</dt>
+          <dd>
+            {t('admin.rollout.executables.collectorsLeftOut', {
+              count: rollout.excluded_collectors ?? 0,
+            })}
+          </dd>
+        </div>
+      )}
       {rollout.endpoint && (
         <>
           <div>
@@ -343,7 +363,9 @@ export function RolloutCard({ available }: { available: boolean | undefined }) {
                       {t(
                         selected.endpoint
                           ? 'admin.rollout.endpoint.gate'
-                          : 'admin.rollout.gate.description',
+                          : selected.executables
+                            ? 'admin.rollout.executables.gate'
+                            : 'admin.rollout.gate.description',
                         { target: selected.target },
                       )}
                     </dd>

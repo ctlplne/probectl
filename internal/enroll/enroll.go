@@ -667,17 +667,7 @@ func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostn
 		if qerr := usage.AllowCreate(ctx, tenantID, usage.MeterAgents); qerr != nil {
 			return nil, fmt.Errorf("%w: %v", ErrQuotaExceeded, qerr)
 		}
-		svid, err := s.issue(
-			ctx,
-			tenantID,
-			agentID,
-			hostname,
-			"",
-			csrPEM,
-			"bmp",
-			[]string{"collector", "bmp"},
-			"",
-		)
+		svid, err := s.issueCollector(ctx, tenantID, agentID, hostname, csrPEM, "bmp")
 		if err != nil {
 			return nil, err
 		}
@@ -707,8 +697,10 @@ func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostn
 	}
 	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool,
 		func(ctx context.Context, sc tenancy.Scope) error {
-			_, e := (store.Agents{}).Register(ctx, sc, agentID, name, hostname, "", spiffe, caps)
-			return e
+			if _, e := (store.Agents{}).Register(ctx, sc, agentID, name, hostname, "", spiffe, caps); e != nil {
+				return e
+			}
+			return (store.Agents{}).MarkCollector(ctx, sc, agentID, plane)
 		})
 	if err != nil {
 		return nil, err
@@ -716,6 +708,24 @@ func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostn
 	s.log.Info("bus collector registered",
 		"tenant_id", tenantID, "agent_id", agentID, "plane", plane, "hostname", hostname)
 	return &CollectorIdentity{TenantID: tenantID, AgentID: agentID, Plane: plane}, nil
+}
+
+// issueCollector issues a collector-plane SVID and records the plane on the
+// registry row issue reserved. If the mark fails the registration fails, and
+// the unmarked row stays a rollout member (fail closed).
+func (s *Service) issueCollector(ctx context.Context, tenantID, agentID, hostname, csrPEM, plane string) (*Identity, error) {
+	svid, err := s.issue(ctx, tenantID, agentID, hostname, "", csrPEM, plane, []string{"collector", plane}, "")
+	if err != nil {
+		return nil, err
+	}
+	err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool,
+		func(ctx context.Context, sc tenancy.Scope) error {
+			return (store.Agents{}).MarkCollector(ctx, sc, agentID, plane)
+		})
+	if err != nil {
+		return nil, err
+	}
+	return svid, nil
 }
 
 // registerEBPFCollectorWithSVID registers an eBPF collector that also wants
@@ -729,7 +739,7 @@ func (s *Service) registerEBPFCollectorWithSVID(ctx context.Context, tenantID, a
 	if qerr := usage.AllowCreate(ctx, tenantID, usage.MeterAgents); qerr != nil {
 		return nil, fmt.Errorf("%w: %v", ErrQuotaExceeded, qerr)
 	}
-	svid, err := s.issue(ctx, tenantID, agentID, hostname, "", csrPEM, "ebpf", []string{"collector", "ebpf"}, "")
+	svid, err := s.issueCollector(ctx, tenantID, agentID, hostname, csrPEM, "ebpf")
 	if err != nil {
 		return nil, err
 	}

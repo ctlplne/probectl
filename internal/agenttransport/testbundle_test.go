@@ -144,8 +144,8 @@ func TestFetchTestBundleUsesCertificateTenant(t *testing.T) {
 		t.Fatalf("pending heartbeats = %v, want the one agent", recorded)
 	}
 	for _, v := range recorded {
-		if v != 5 {
-			t.Fatalf("recorded applied version = %d, want 5", v)
+		if v.testSetVersion != 5 {
+			t.Fatalf("recorded applied version = %d, want 5", v.testSetVersion)
 		}
 	}
 

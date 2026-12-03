@@ -82,13 +82,19 @@ func (A2ARole) EnumDescriptor() ([]byte, []int) {
 }
 
 type RegisterRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Hostname      string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
-	AgentVersion  string                 `protobuf:"bytes,2,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
-	Capabilities  []string               `protobuf:"bytes,3,rep,name=capabilities,proto3" json:"capabilities,omitempty"` // compiled-in canary plugin types
-	Labels        map[string]string      `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Hostname     string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	AgentVersion string                 `protobuf:"bytes,2,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
+	Capabilities []string               `protobuf:"bytes,3,rep,name=capabilities,proto3" json:"capabilities,omitempty"` // compiled-in canary plugin types
+	Labels       map[string]string      `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// The build target of this process, "<os>/<arch>" (e.g. "linux/amd64").
+	Platform string `protobuf:"bytes,5,opt,name=platform,proto3" json:"platform,omitempty"`
+	// "sha256:<64 hex>" of the executable this process is running, measured by
+	// the agent itself at start. Empty when it could not be measured. A staged
+	// rollout compares it with the digest the operator expects for the platform.
+	ExecutableDigest string `protobuf:"bytes,6,opt,name=executable_digest,json=executableDigest,proto3" json:"executable_digest,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *RegisterRequest) Reset() {
@@ -147,6 +153,20 @@ func (x *RegisterRequest) GetLabels() map[string]string {
 		return x.Labels
 	}
 	return nil
+}
+
+func (x *RegisterRequest) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *RegisterRequest) GetExecutableDigest() string {
+	if x != nil {
+		return x.ExecutableDigest
+	}
+	return ""
 }
 
 type RegisterResponse struct {
@@ -359,9 +379,12 @@ type HeartbeatRequest struct {
 	// The epoch the agent currently holds: the version of the central test set
 	// it has verified and applied (0 = none). Recorded per agent and compared
 	// with the tenant's current version.
-	ConfigEpoch   uint64 `protobuf:"varint,2,opt,name=config_epoch,json=configEpoch,proto3" json:"config_epoch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ConfigEpoch uint64 `protobuf:"varint,2,opt,name=config_epoch,json=configEpoch,proto3" json:"config_epoch,omitempty"`
+	// The executable digest this process registered with. A heartbeat carrying
+	// the registered value renews the time the control plane last observed it.
+	ExecutableDigest string `protobuf:"bytes,3,opt,name=executable_digest,json=executableDigest,proto3" json:"executable_digest,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *HeartbeatRequest) Reset() {
@@ -406,6 +429,13 @@ func (x *HeartbeatRequest) GetConfigEpoch() uint64 {
 		return x.ConfigEpoch
 	}
 	return 0
+}
+
+func (x *HeartbeatRequest) GetExecutableDigest() string {
+	if x != nil {
+		return x.ExecutableDigest
+	}
+	return ""
 }
 
 type HeartbeatResponse struct {
@@ -4682,12 +4712,14 @@ var File_probectl_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x1dprobectl/agent/v1/agent.proto\x12\x11probectl.agent.v1\x1a,probectl/agent/v1/kubernetes_inventory.proto\"\xf9\x01\n" +
+	"\x1dprobectl/agent/v1/agent.proto\x12\x11probectl.agent.v1\x1a,probectl/agent/v1/kubernetes_inventory.proto\"\xc2\x02\n" +
 	"\x0fRegisterRequest\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12#\n" +
 	"\ragent_version\x18\x02 \x01(\tR\fagentVersion\x12\"\n" +
 	"\fcapabilities\x18\x03 \x03(\tR\fcapabilities\x12F\n" +
-	"\x06labels\x18\x04 \x03(\v2..probectl.agent.v1.RegisterRequest.LabelsEntryR\x06labels\x1a9\n" +
+	"\x06labels\x18\x04 \x03(\v2..probectl.agent.v1.RegisterRequest.LabelsEntryR\x06labels\x12\x1a\n" +
+	"\bplatform\x18\x05 \x01(\tR\bplatform\x12+\n" +
+	"\x11executable_digest\x18\x06 \x01(\tR\x10executableDigest\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe5\x02\n" +
@@ -4708,10 +4740,11 @@ const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\":\n" +
 	"\x0eAttestResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"P\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"}\n" +
 	"\x10HeartbeatRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12!\n" +
-	"\fconfig_epoch\x18\x02 \x01(\x04R\vconfigEpoch\"t\n" +
+	"\fconfig_epoch\x18\x02 \x01(\x04R\vconfigEpoch\x12+\n" +
+	"\x11executable_digest\x18\x03 \x01(\tR\x10executableDigest\"t\n" +
 	"\x11HeartbeatResponse\x12!\n" +
 	"\fconfig_stale\x18\x01 \x01(\bR\vconfigStale\x12<\n" +
 	"\x1aheartbeat_interval_seconds\x18\x02 \x01(\rR\x18heartbeatIntervalSeconds\"6\n" +

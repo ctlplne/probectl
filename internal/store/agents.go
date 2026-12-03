@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -44,6 +45,35 @@ type Agent struct {
 	// over its mTLS channel (D-43); nil for agents that never reported one.
 	L7CapturePosture *L7CapturePosture        `json:"l7_capture_posture,omitempty"`
 	EndpointProcess  *EndpointProcessEvidence `json:"-"`
+	// RunningExecutable is the digest of the executable a gRPC agent measured
+	// itself running, with the time the control plane last observed it over
+	// the agent's mTLS channel; nil for agents that never reported one.
+	RunningExecutable *RunningExecutable `json:"-"`
+	// CollectorPlane is the plane collector registration recorded for this
+	// row ("flow", "bmp", ...); empty for a row that registered on the gRPC
+	// agent channel, which clears it. The control plane writes it, never the
+	// collector, so rollout membership can rest on it.
+	CollectorPlane string `json:"-"`
+}
+
+// RunningExecutable is an agent's self-measured executable. MeasuredAt is the
+// control plane's clock at the last authenticated registration or heartbeat
+// that carried Digest, so a stopped agent's evidence ages like its liveness.
+type RunningExecutable struct {
+	Platform   string    `json:"platform"`
+	Digest     string    `json:"digest"`
+	MeasuredAt time.Time `json:"measured_at"`
+}
+
+var (
+	executablePlatformRE = regexp.MustCompile(`^[a-z0-9]{1,16}/[a-z0-9]{1,16}$`)
+	executableDigestRE   = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
+
+// ValidRunningExecutable reports whether platform and digest are the bounded
+// "<os>/<arch>" and "sha256:<64 hex>" forms the registry stores.
+func ValidRunningExecutable(platform, digest string) bool {
+	return executablePlatformRE.MatchString(platform) && executableDigestRE.MatchString(digest)
 }
 
 type EndpointProcessEvidence struct {
@@ -172,7 +202,8 @@ type ProducerReadiness struct {
 
 const agentCols = `id::text, tenant_id::text, name, hostname, agent_version, status,
 	capabilities, labels, spiffe_id, registered_at, last_seen_at, created_at,
-	COALESCE(test_set_version, 0), l7_capture_posture, endpoint_process`
+	COALESCE(test_set_version, 0), l7_capture_posture, endpoint_process, running_executable,
+	COALESCE(collector_plane, '')`
 
 // AgentOnlineWindow is how long after its last heartbeat or verified batch an
 // agent still reads "online" (DPR-082). gRPC agents heartbeat every 30 s and a
@@ -203,11 +234,18 @@ func deriveStatus(stored string, lastSeen *time.Time, now time.Time) string {
 }
 
 func scanAgent(row interface{ Scan(...any) error }, a *Agent) error {
-	var caps, labels, posture, endpointProcess []byte
+	var caps, labels, posture, endpointProcess, executable []byte
 	var testSet int64
 	if err := row.Scan(&a.ID, &a.TenantID, &a.Name, &a.Hostname, &a.AgentVersion, &a.Status,
-		&caps, &labels, &a.SPIFFEID, &a.RegisteredAt, &a.LastSeenAt, &a.CreatedAt, &testSet, &posture, &endpointProcess); err != nil {
+		&caps, &labels, &a.SPIFFEID, &a.RegisteredAt, &a.LastSeenAt, &a.CreatedAt, &testSet, &posture, &endpointProcess, &executable, &a.CollectorPlane); err != nil {
 		return err
+	}
+	if len(executable) > 0 {
+		var measured RunningExecutable
+		if json.Unmarshal(executable, &measured) == nil && !measured.MeasuredAt.IsZero() &&
+			ValidRunningExecutable(measured.Platform, measured.Digest) {
+			a.RunningExecutable = &measured
+		}
 	}
 	if len(posture) > 0 {
 		var p L7CapturePosture
@@ -287,6 +325,20 @@ func (Agents) Reserve(ctx context.Context, s tenancy.Scope, id, name, hostname, 
 	return &a, nil
 }
 
+// MarkCollector records that collector registration created or renewed this
+// row for plane. Only the collector registration path calls it; a later
+// registration on the gRPC agent channel clears the mark again.
+func (Agents) MarkCollector(ctx context.Context, s tenancy.Scope, id, plane string) error {
+	tag, err := s.Q.Exec(ctx, `UPDATE agents SET collector_plane = $2 WHERE id = $1`, id, plane)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return apierror.NotFound("agent not found")
+	}
+	return nil
+}
+
 // Register upserts an agent identified by its certificate-derived id, marking
 // it online after an authenticated transport registration. It is idempotent —
 // an agent may re-register at any time. The id and tenant are authoritative
@@ -354,7 +406,7 @@ func (Agents) RegisterEndpointProcess(ctx context.Context, s tenancy.Scope, id, 
 		   name = EXCLUDED.name, hostname = EXCLUDED.hostname, agent_version = EXCLUDED.agent_version,
 		   status = 'online', capabilities = EXCLUDED.capabilities, labels = EXCLUDED.labels,
 		   spiffe_id = EXCLUDED.spiffe_id,
-		   last_seen_at = now(),
+		   last_seen_at = now(), collector_plane = NULL,
 		   endpoint_process = CASE
 		     WHEN agents.endpoint_process->>'run_id' = EXCLUDED.endpoint_process->>'run_id'
 		      AND agents.endpoint_process->>'platform' = EXCLUDED.endpoint_process->>'platform'
@@ -380,6 +432,22 @@ func (Agents) RegisterEndpointProcess(ctx context.Context, s tenancy.Scope, id, 
 		_, _ = s.Q.Exec(ctx, "RELEASE SAVEPOINT agent_register")
 	}
 	return &a, nil
+}
+
+// RecordRunningExecutable stores the executable a registering gRPC agent
+// measured itself running, stamped with the control plane's clock. A
+// registration without a well-formed measurement clears the previous one, so
+// evidence never outlives the process that produced it. Call it in the
+// registration's own tenant transaction.
+func (Agents) RecordRunningExecutable(ctx context.Context, s tenancy.Scope, id, platform, digest string) error {
+	if !ValidRunningExecutable(platform, digest) {
+		_, err := s.Q.Exec(ctx, `UPDATE agents SET running_executable = NULL WHERE id = $1 AND running_executable IS NOT NULL`, id)
+		return err
+	}
+	_, err := s.Q.Exec(ctx, `UPDATE agents
+	    SET running_executable = jsonb_build_object('platform', $2::text, 'digest', $3::text, 'measured_at', statement_timestamp())
+	  WHERE id = $1`, id, platform, digest)
+	return err
 }
 
 // ObserveEndpointProcess records a measurement only for the current process
@@ -632,19 +700,32 @@ func (Agents) ListPage(ctx context.Context, s tenancy.Scope, afterID string, lim
 // applied (G9), so GET /v1/agents can say whether the agent runs the tenant's
 // current tests. ids and versions are parallel slices.
 func (Agents) HeartbeatBatchVersions(ctx context.Context, s tenancy.Scope, ids []string, versions []uint64) error {
+	return (Agents{}).HeartbeatBatchExecutables(ctx, s, ids, versions, make([]string, len(ids)))
+}
+
+// HeartbeatBatchExecutables is HeartbeatBatchVersions for beats that also
+// carry the agent's measured executable digest (parallel to ids; empty = the
+// agent reported none). A beat renews the measurement time only when it
+// carries the digest the agent registered with: a beat without one, or with a
+// different one, leaves the evidence to age instead of vouching for it.
+func (Agents) HeartbeatBatchExecutables(ctx context.Context, s tenancy.Scope, ids []string, versions []uint64, digests []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	if len(ids) != len(versions) {
-		return apierror.Internal("heartbeat batch ids and versions differ in length")
+	if len(ids) != len(versions) || len(ids) != len(digests) {
+		return apierror.Internal("heartbeat batch ids, versions and digests differ in length")
 	}
 	vs := make([]int64, len(versions))
 	for i, v := range versions {
 		vs[i] = int64(v)
 	}
 	_, err := s.Q.Exec(ctx,
-		`UPDATE agents AS a SET status = 'online', last_seen_at = now(), test_set_version = v.ver
-		   FROM unnest($1::uuid[], $2::bigint[]) AS v(id, ver)
-		  WHERE a.id = v.id`, ids, vs)
+		`UPDATE agents AS a SET status = 'online', last_seen_at = now(), test_set_version = v.ver,
+		        running_executable = CASE
+		          WHEN v.digest <> '' AND a.running_executable->>'digest' = v.digest
+		          THEN a.running_executable || jsonb_build_object('measured_at', statement_timestamp())
+		          ELSE a.running_executable END
+		   FROM unnest($1::uuid[], $2::bigint[], $3::text[]) AS v(id, ver, digest)
+		  WHERE a.id = v.id`, ids, vs, digests)
 	return err
 }

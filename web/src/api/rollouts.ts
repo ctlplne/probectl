@@ -21,6 +21,10 @@ export interface Rollout {
   target: string
   digest: string
   endpoint?: { platform: string; executable_identity: string }
+  /** Expected SHA-256 of the agent executable per platform (`<os>/<arch>`). */
+  executables?: Record<string, string>
+  /** Registry rows left out of an executables rollout because they are collectors. */
+  excluded_collectors?: number
   halted: boolean
   halt_reason?: string
   done: boolean

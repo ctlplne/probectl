@@ -18441,7 +18441,7 @@
         "x-required-permission": "agent.write",
         "operationId": "createRollout",
         "summary": "Plan a staged rollout over the live fleet",
-        "description": "Record an exact artifact digest and the operator's cosign verify or cosign verify-blob method. The operator verifies the signature before creating the plan. For a managed endpoint rollout, supply the native platform and executable identity and stage the signed installer in this tenant's package storage. The control plane checks the staged bytes against the supplied digest before saving the plan. Only enrolled devices on the matching platform are eligible.",
+        "description": "Record an exact artifact digest and the operator's cosign verify or cosign verify-blob method. The operator verifies the signature before creating the plan. For a managed endpoint rollout, supply the native platform and executable identity and stage the signed installer in this tenant's package storage. The control plane checks the staged bytes against the supplied digest before saving the plan. Only enrolled devices on the matching platform are eligible. For a gRPC agent rollout, supply executables: the SHA-256 the release's signed checksums list for the agent binary of each platform in the fleet. Each agent measures the executable it runs and reports it over its mTLS channel, and verification compares that measurement with the digest expected for the agent's platform. Registry rows that collector registration recorded as bus collectors or BMP listeners do not run that binary: they are not members of a rollout that supplies executables, and the response counts them in excluded_collectors. A rollout planned without executables takes every registry row, has no measurement to compare and never completes verification. A rollout carries either endpoint or executables.",
         "tags": [
           "rollouts"
         ],
@@ -18464,6 +18464,13 @@
                   "verify_method": {"type": "string"},
                   "canary_percent": {"type": "integer"},
                   "early_percent": {"type": "integer"},
+                  "executables": {
+                    "type": "object",
+                    "description": "Expected SHA-256 of the agent executable per platform, keyed by <os>/<arch> such as linux/amd64, taken from the release's signed checksums. Verification completes a wave only when every member's measured running executable equals the digest for its platform.",
+                    "maxProperties": 16,
+                    "propertyNames": {"pattern": "^[a-z0-9]{1,16}/[a-z0-9]{1,16}$"},
+                    "additionalProperties": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"}
+                  },
                   "endpoint": {
                     "type": "object",
                     "additionalProperties": false,
@@ -18608,7 +18615,7 @@
         "x-required-permission": "agent.write",
         "operationId": "verifyRollout",
         "summary": "Verify the applying rollout wave from the live agent registry",
-        "description": "Require the target version, exact deployed digest and a fresh heartbeat after wave release. A timeout with unresolved agents records the halted wave and its audit event before returning an error.",
+        "description": "Require the target version, a fresh heartbeat after wave release, and proof of the running code: the measured executable digest expected for a gRPC agent's platform, or a managed endpoint's measured executable identity. A rollout planned without expected executable digests requires a deployed digest that no agent reports, so it stays unverified. A timeout with unresolved agents records the halted wave and its audit event before returning an error.",
         "tags": [
           "rollouts"
         ],

@@ -12,9 +12,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	pathpkg "path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,6 +61,9 @@ func printOperationUsage(w io.Writer, op apiOp) {
 	}
 	if op.BrandRevision && op.Method == http.MethodPut {
 		fmt.Fprint(w, " --revision N")
+	}
+	for _, name := range slices.Sorted(maps.Keys(op.BodyPairs)) {
+		fmt.Fprintf(w, " [--%s k=v]", name)
 	}
 	fmt.Fprintln(w)
 	if op.Description != "" {
@@ -226,6 +231,7 @@ func runRawOperationWithStdin(cfg Config, op apiOp, args []string, stdin io.Read
 	}
 	query := queryFlag{}
 	fs.Var(&query, "query", "query parameter k=v (repeatable)")
+	pairs := registerBodyPairs(fs, op)
 	var maxDownloadBytes int64 = 256 << 20
 	if op.VerifiedDownload {
 		fs.Int64Var(&maxDownloadBytes, "max-bytes", maxDownloadBytes, "maximum prepared CSV bytes; raise to match the operator's export budget")
@@ -304,6 +310,10 @@ func runRawOperationWithStdin(cfg Config, op apiOp, args []string, stdin io.Read
 			label = "--body-file"
 		}
 		fmt.Fprintln(stderr, "invalid "+label+": "+err.Error())
+		return 2
+	}
+	if body, err = mergeBodyPairs(body, op, pairs); err != nil {
+		fmt.Fprintln(stderr, err.Error())
 		return 2
 	}
 	if op.VerifiedDownload {
@@ -484,6 +494,49 @@ func withQuery(path string, params map[string]string) string {
 	}
 	u.RawQuery = q.Encode()
 	return u.String()
+}
+
+// registerBodyPairs adds op's k=v body flags to fs, keyed by flag name.
+func registerBodyPairs(fs *flag.FlagSet, op apiOp) map[string]*queryFlag {
+	pairs := map[string]*queryFlag{}
+	for name, field := range op.BodyPairs {
+		pairs[name] = &queryFlag{}
+		fs.Var(pairs[name], name, "k=v entry of the request body's "+field+" object (repeatable)")
+	}
+	return pairs
+}
+
+// mergeBodyPairs writes the k=v flags into their body object fields. A key
+// given twice, or one the body already sets, is refused rather than guessed.
+func mergeBodyPairs(body any, op apiOp, pairs map[string]*queryFlag) (any, error) {
+	for name, values := range pairs {
+		if len(*values) == 0 {
+			continue
+		}
+		object, ok := body.(map[string]any)
+		if !ok && body != nil {
+			return nil, fmt.Errorf("--%s needs a JSON object body", name)
+		}
+		if object == nil {
+			object = map[string]any{}
+		}
+		field, _ := object[op.BodyPairs[name]].(map[string]any)
+		if field == nil {
+			if object[op.BodyPairs[name]] != nil {
+				return nil, fmt.Errorf("--%s needs body field %q to be an object", name, op.BodyPairs[name])
+			}
+			field = map[string]any{}
+		}
+		for key, given := range *values {
+			if _, set := field[key]; set || len(given) != 1 {
+				return nil, fmt.Errorf("--%s %s is given more than once", name, key)
+			}
+			field[key] = given[0]
+		}
+		object[op.BodyPairs[name]] = field
+		body = object
+	}
+	return body, nil
 }
 
 // queryFlag preserves repeated keys. Flow exploration uses repeated

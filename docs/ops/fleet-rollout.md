@@ -165,8 +165,12 @@ Snapshot the fleet from the registry (`GET /v1/agents`) and plan. Waves render
 like `canary[3]=pending early[11]=pending main[46]=pending`. The wave
 membership — the exact agent ids in each wave — is the orchestrator's worklist.
 Planning excludes a current agent once the registry has both the target
-version and its exact deployed digest. A same-version rebuild with a different
-digest remains eligible for the rollout.
+version and a fresh measurement of the expected executable. A same-version
+rebuild with a different executable digest remains eligible for the rollout.
+A rollout that carries executable digests plans the gRPC agents on those
+platforms. Managed endpoint devices and agents measured on a platform the
+rollout carries no digest for are left out. An agent that has not reported a
+measurement yet stays in, so a fleet can move onto a measuring build.
 Agents whose last heartbeat is older than the heartbeat SLO at planning time —
 offline before the rollout, or never connected — are left out of the waves and
 listed under `skipped_offline` (they take the target on the next rollout once
@@ -193,8 +197,23 @@ probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
     "verify_method": "cosign verify-blob ...",
     "canary_percent": 5,
     "early_percent": 20
-}'
+}' \
+  --executable "linux/amd64=sha256:<agent binary digest for amd64>" \
+  --executable "linux/arm64=sha256:<agent binary digest for arm64>"
 ```
+
+Each `--executable <os>/<arch>=sha256:<hex>` records the SHA-256 of the agent
+**binary** for one platform. It fills the `executables` object of the request
+body, which you can also write directly. Take the value from the artifact you
+verified in step 0:
+
+- **VM binaries**: the binary's line in the release's signed `checksums.txt`.
+- **Container images**: hash the agent binary inside the digest-verified
+  image, for example `docker create` the image by digest, `docker cp` the
+  binary out and run `sha256sum` on it.
+
+`digest` stays the artifact your orchestrator deploys by (the image or package
+digest). `executables` is what verification compares.
 
 The command calls `POST /v1/rollouts`; use `--json` when a script needs the
 returned rollout id exactly.
@@ -228,12 +247,43 @@ probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
 ### 3. Verify from the registry — the agents are the evidence
 
 Every wave member needs the **target version** and a **fresh authenticated
-heartbeat** after wave release, seen within the last five minutes. Conventional
-rollouts verify the **exact deployed digest**. Managed endpoint rollouts verify
+heartbeat** after wave release, seen within the last five minutes. Agent
+rollouts verify the **measured executable digest**. Managed endpoint rollouts verify
 the platform and **running executable identity** measured on the enrolled device.
 The staged installer checksum identifies the package and is checked before the
 device accepts the file. Missing or mismatched evidence appears in the straggler
 list. An unverified wave halts when its verification window expires.
+
+The gRPC agent (`probectl-agent`) measures the SHA-256 of the executable it
+is running when it starts and sends it, with its platform, in every
+registration and heartbeat on its mTLS channel. The control plane stores the
+measurement on the agent's tenant-scoped registry row with the time it last
+observed it. Verify completes a wave only when each member is online on the
+target version and its measurement equals the `executables` digest for its
+platform, observed after the wave was released. A straggler is named with the
+reason: no measurement, a platform the rollout carries no digest for, another
+executable than expected, or a measurement that predates the release.
+
+The version string alone never completes a wave. A rollout created without
+`executables` has no measurement to compare. Its members stay stragglers that
+have `not reported the deployed artifact digest`, and the wave halts when its
+window expires. The control plane counts agent registrations with and without a
+measurement in `probectl_agent_executable_measurements_total`.
+
+A rollout with `executables` names the `probectl-agent` binary, so its
+members are the agents on the mTLS gRPC agent channel. Bus collectors (BGP,
+flow, device, eBPF, endpoint) and BMP listeners run other binaries and cannot
+report that measurement. When one registers through `POST
+/v1/collectors/register`, the control plane records its plane on the tenant's
+registry row; an executables rollout leaves those rows out and reports how many
+in `excluded_collectors`, which the console shows as "Collectors left out". A
+row loses the record only by registering on the gRPC agent channel. A collector
+registered before the release that added the record has none: it stays a member
+and holds the wave until it is registered again. A gRPC agent is never left out
+this way: one with no measurement, a stale one or a different executable holds
+the wave and is named. A rollout without `executables` takes every registry row
+as before. Collectors installed through the install front door are upgraded
+with `probectl install upgrade` (see [install-front-door.md](install-front-door.md)).
 
 The `probectl_agents` Ansible role checks liveness and version after install.
 Its local `systemctl is-active` check verifies service liveness. The role also
@@ -290,6 +340,7 @@ probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
 | Skew gate stays green | the plan refuses any target outside N/N-1 vs the control plane |
 | Deterministic waves | stable-hash cohorts, fixed at plan time, with sorted membership |
 | No overlap / no skipping | Advance refuses while a wave is still unverified |
+| Running code, not a label | a gRPC agent's wave completes on its measured executable digest, never the version string |
 | Halt-on-error | registry-verified — stragglers or dark agents past the window freeze the train |
 | Mid-rollout safety | N/N-1 means old and new agents coexist on the bus throughout |
 

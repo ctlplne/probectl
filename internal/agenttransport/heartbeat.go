@@ -29,9 +29,16 @@ type heartbeatBatcher struct {
 	window time.Duration
 
 	mu      sync.Mutex
-	pending map[string]map[string]uint64 // tenant -> agent id -> applied test-set version
+	pending map[string]map[string]heartbeat // tenant -> agent id -> latest beat
 
 	flushed func(n int) // test seam (optional)
+}
+
+// heartbeat is what one beat reports: the applied central test-set version
+// (G9) and the agent's measured executable digest ("" = none reported).
+type heartbeat struct {
+	testSetVersion uint64
+	executable     string
 }
 
 const defaultHeartbeatWindow = 2 * time.Second
@@ -40,20 +47,20 @@ func newHeartbeatBatcher(pool *pgxpool.Pool, log *slog.Logger, window time.Durat
 	if window <= 0 {
 		window = defaultHeartbeatWindow
 	}
-	return &heartbeatBatcher{pool: pool, log: log, window: window, pending: map[string]map[string]uint64{}}
+	return &heartbeatBatcher{pool: pool, log: log, window: window, pending: map[string]map[string]heartbeat{}}
 }
 
 // record buffers one heartbeat (cheap; the RPC path) with the central
 // test-set version the agent reported (G9). Within a window the latest beat
 // wins.
-func (h *heartbeatBatcher) record(tenantID, agentID string, testSetVersion uint64) {
+func (h *heartbeatBatcher) record(tenantID, agentID string, testSetVersion uint64, executable string) {
 	h.mu.Lock()
 	m := h.pending[tenantID]
 	if m == nil {
-		m = map[string]uint64{}
+		m = map[string]heartbeat{}
 		h.pending[tenantID] = m
 	}
-	m[agentID] = testSetVersion
+	m[agentID] = heartbeat{testSetVersion: testSetVersion, executable: executable}
 	h.mu.Unlock()
 }
 
@@ -77,20 +84,22 @@ func (h *heartbeatBatcher) run(ctx context.Context) {
 func (h *heartbeatBatcher) flush(ctx context.Context) {
 	h.mu.Lock()
 	batch := h.pending
-	h.pending = map[string]map[string]uint64{}
+	h.pending = map[string]map[string]heartbeat{}
 	h.mu.Unlock()
 
 	total := 0
 	for tenantID, agents := range batch {
 		ids := make([]string, 0, len(agents))
 		versions := make([]uint64, 0, len(agents))
-		for id, v := range agents {
+		executables := make([]string, 0, len(agents))
+		for id, beat := range agents {
 			ids = append(ids, id)
-			versions = append(versions, v)
+			versions = append(versions, beat.testSetVersion)
+			executables = append(executables, beat.executable)
 		}
 		err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), h.pool,
 			func(ctx context.Context, s tenancy.Scope) error {
-				return (store.Agents{}).HeartbeatBatchVersions(ctx, s, ids, versions)
+				return (store.Agents{}).HeartbeatBatchExecutables(ctx, s, ids, versions, executables)
 			})
 		if err != nil {
 			h.log.Warn("heartbeat batch flush failed (re-buffering)",
@@ -98,12 +107,12 @@ func (h *heartbeatBatcher) flush(ctx context.Context) {
 			h.mu.Lock()
 			m := h.pending[tenantID]
 			if m == nil {
-				m = map[string]uint64{}
+				m = map[string]heartbeat{}
 				h.pending[tenantID] = m
 			}
 			for i, id := range ids {
 				if _, newer := m[id]; !newer {
-					m[id] = versions[i]
+					m[id] = heartbeat{testSetVersion: versions[i], executable: executables[i]}
 				}
 			}
 			h.mu.Unlock()

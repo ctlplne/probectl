@@ -149,9 +149,19 @@ func TestFleetRCERoutesDoNotAcceptAgentExecutablePayload(t *testing.T) {
 		"canary_percent": true,
 		"early_percent":  true,
 		"endpoint":       true,
+		"executables":    true,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("rollout create JSON contract drifted:\ngot  %v\nwant %v", got, want)
+	}
+	// executables carries expected digests to compare, never code or a place
+	// to fetch code from: platform -> "sha256:<hex>", validated at plan time.
+	if field, _ := typ.FieldByName("Executables"); field.Type != reflect.TypeFor[map[string]string]() {
+		t.Fatalf("rollout executables must stay a platform-to-digest map, got %s", field.Type)
+	}
+	if err := (agent.VerifiedArtifact{Version: "v0.2.1", Digest: "sha256:" + strings.Repeat("a", 64), Method: "cosign verify",
+		VerifiedBy: "op", Executables: map[string]string{"linux/amd64": "https://example.test/agent"}}).Validate(); err == nil {
+		t.Fatal("a rollout executable entry that is not a sha256 digest was accepted")
 	}
 	wantEndpoint := []string{"platform", "executable_identity"}
 	endpoint := reflect.TypeFor[rolloutEndpointConfiguration]()

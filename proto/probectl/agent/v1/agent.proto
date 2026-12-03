@@ -76,6 +76,12 @@ message RegisterRequest {
   string agent_version = 2;
   repeated string capabilities = 3; // compiled-in canary plugin types
   map<string, string> labels = 4;
+  // The build target of this process, "<os>/<arch>" (e.g. "linux/amd64").
+  string platform = 5;
+  // "sha256:<64 hex>" of the executable this process is running, measured by
+  // the agent itself at start. Empty when it could not be measured. A staged
+  // rollout compares it with the digest the operator expects for the platform.
+  string executable_digest = 6;
 }
 
 message RegisterResponse {
@@ -105,6 +111,9 @@ message HeartbeatRequest {
   // it has verified and applied (0 = none). Recorded per agent and compared
   // with the tenant's current version.
   uint64 config_epoch = 2;
+  // The executable digest this process registered with. A heartbeat carrying
+  // the registered value renews the time the control plane last observed it.
+  string executable_digest = 3;
 }
 
 message HeartbeatResponse {

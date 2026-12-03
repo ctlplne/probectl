@@ -226,6 +226,7 @@ const runRawOperationWithStdinSpine = `{
 	}
 	query := queryFlag{}
 	fs.Var(&query, "query", "query parameter k=v (repeatable)")
+	pairs := registerBodyPairs(fs, op)
 	var maxDownloadBytes int64 = 256 << 20
 	if op.VerifiedDownload {
 		fs.Int64Var(&maxDownloadBytes, "max-bytes", maxDownloadBytes, "maximum prepared CSV bytes; raise to match the operator's export budget")
@@ -300,6 +301,10 @@ const runRawOperationWithStdinSpine = `{
 			label = "--body-file"
 		}
 		fmt.Fprintln(stderr, "invalid "+label+": "+err.Error())
+		return 2
+	}
+	if body, err = mergeBodyPairs(body, op, pairs); err != nil {
+		fmt.Fprintln(stderr, err.Error())
 		return 2
 	}
 	if op.VerifiedDownload {

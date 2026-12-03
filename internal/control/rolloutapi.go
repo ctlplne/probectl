@@ -104,6 +104,9 @@ type rolloutCreateRequest struct {
 	CanaryPercent int                           `json:"canary_percent,omitempty"`
 	EarlyPercent  int                           `json:"early_percent,omitempty"`
 	Endpoint      *rolloutEndpointConfiguration `json:"endpoint,omitempty"`
+	// Executables maps "<os>/<arch>" to the sha256 the release's signed
+	// checksums list for that platform's agent binary.
+	Executables map[string]string `json:"executables,omitempty"`
 }
 
 type rolloutEndpointConfiguration struct {
@@ -135,18 +138,21 @@ func (s *Server) rolloutFleet(ctx context.Context, sc tenancy.Scope) ([]agent.Fl
 			return nil, err
 		}
 		for _, a := range page {
-			// RTO-24: FleetAgent.Digest is the exact artifact digest the agent
-			// reports it is running, which Verify requires to equal the rollout's
-			// deployed digest before completing a wave. The registry does not yet
-			// carry an agent-reported deployed digest (reporting it end-to-end is a
-			// release-engineering follow-up: the build must inject the signed IMAGE
-			// digest — not the binary's own hash — so it matches the cosign-verified
-			// Target.Digest). Until then it stays empty, and Verify fails closed
-			// rather than completing on the self-reported version string alone
-			// (docs/guardrails.md G7-8).
-			fa := agent.FleetAgent{ID: a.ID, TenantID: a.TenantID, Version: a.AgentVersion}
+			// RTO-24: Verify never completes a wave on the self-reported version
+			// string alone (docs/guardrails.md G7-8). A gRPC agent's evidence is
+			// its own measurement of the executable it runs, reported with every
+			// registration and heartbeat and compared with the digest the rollout
+			// expects for the agent's platform. No agent reports the digest of the
+			// image or package it was deployed from, so FleetAgent.Digest stays
+			// empty: a rollout planned without expected executable digests has
+			// nothing to verify against and fails closed.
+			fa := agent.FleetAgent{ID: a.ID, TenantID: a.TenantID, Version: a.AgentVersion, CollectorPlane: a.CollectorPlane}
 			if a.LastSeenAt != nil {
 				fa.LastSeen = *a.LastSeenAt
+			}
+			if a.RunningExecutable != nil && a.EndpointProcess == nil && a.Status == "online" {
+				fa.Platform, fa.ExecutableDigest = a.RunningExecutable.Platform, a.RunningExecutable.Digest
+				fa.ExecutableMeasuredAt = a.RunningExecutable.MeasuredAt
 			}
 			if a.EndpointProcess != nil && a.Status != "revoked" {
 				fa.EndpointPlatform = a.EndpointProcess.Platform
@@ -198,7 +204,7 @@ func (s *Server) handleCreateRollout(w http.ResponseWriter, r *http.Request) err
 	}
 	artifact := agent.VerifiedArtifact{
 		Version: req.Version, Digest: req.Digest, Method: req.VerifyMethod,
-		VerifiedBy: auditActor(r),
+		VerifiedBy: auditActor(r), Executables: req.Executables,
 	}
 	if req.Endpoint != nil {
 		artifact.Endpoint = &agent.EndpointArtifact{
@@ -243,6 +249,9 @@ func (s *Server) handleCreateRollout(w http.ResponseWriter, r *http.Request) err
 		}
 		if req.Endpoint != nil {
 			auditData["endpoint"] = req.Endpoint
+		}
+		if len(req.Executables) > 0 {
+			auditData["executables"] = req.Executables
 		}
 		if err := s.recordAudit(ctx, sc, r, "rollout.create", id, auditData); err != nil {
 			return err
@@ -485,6 +494,12 @@ func rolloutView(id string, p *agent.RolloutPlan) map[string]any {
 		// DPR-099: the operator's worklist and the agents deliberately left out.
 		"stragglers":      p.Stragglers,
 		"skipped_offline": p.SkippedOffline,
+	}
+	if len(p.Target.Executables) > 0 {
+		view["executables"] = p.Target.Executables
+		// Rows the registry records as collectors are not members of a plan
+		// that names the agent executable; the count keeps that visible.
+		view["excluded_collectors"] = p.ExcludedCollectors
 	}
 	if p.Target.Endpoint != nil {
 		view["endpoint"] = rolloutEndpointConfiguration{

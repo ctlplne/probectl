@@ -172,6 +172,9 @@ type service struct {
 	a2aMesh               *a2a.MeshScheduler
 	a2aMeshSignal         func(context.Context, tenancy.Scope, incident.Signal) (func(), error)
 	a2aMeshReports        map[string]*metrics.Counter
+	// executableMeasurements counts gRPC agent registrations by whether they
+	// carried a measured running-executable digest.
+	executableMeasurements map[string]*metrics.Counter
 
 	// revocations is the SAME registry-driven mTLS deny-list the handshake
 	// consults (U-038). mTLS checks it once, at connect; CRY-01 re-checks it on
@@ -225,6 +228,14 @@ func (svc *service) Register(ctx context.Context, req *agentv1.RegisterRequest) 
 		return nil, status.Errorf(codes.FailedPrecondition,
 			"agent version %q incompatible with control plane %q: %s", req.GetAgentVersion(), svc.controlVersion, reason)
 	}
+	// A rollout compares this measurement with the operator's expected digest,
+	// so a malformed one is refused outright instead of being stored or dropped.
+	platform, executable := req.GetPlatform(), req.GetExecutableDigest()
+	if executable != "" && (process != nil || !store.ValidRunningExecutable(platform, executable)) {
+		svc.countExecutableMeasurement("rejected")
+		svc.log.Warn("rejecting malformed running-executable measurement", "tenant_id", id.TenantID, "agent", id.AgentID)
+		return nil, status.Error(codes.InvalidArgument, "platform must be <os>/<arch> and executable_digest sha256:<64 hex>")
+	}
 	name := req.GetHostname()
 	if name == "" {
 		name = id.AgentID
@@ -249,7 +260,10 @@ func (svc *service) Register(ctx context.Context, req *agentv1.RegisterRequest) 
 			a, e := svc.agents.RegisterEndpointProcess(ctx, s, id.AgentID, name, req.GetHostname(),
 				req.GetAgentVersion(), id.String(), req.GetCapabilities(), labels, process)
 			agent = a
-			return e
+			if e != nil {
+				return e
+			}
+			return svc.agents.RecordRunningExecutable(ctx, s, id.AgentID, platform, executable)
 		})
 	if quotaErr != nil {
 		svc.log.Warn("agent registration rejected at quota", "tenant", id.TenantID, "agent", id.AgentID, "error", quotaErr.Error())
@@ -259,7 +273,15 @@ func (svc *service) Register(ctx context.Context, req *agentv1.RegisterRequest) 
 		svc.log.Error("agent register failed", "tenant", id.TenantID, "agent", id.AgentID, "error", err.Error())
 		return nil, status.Error(codes.Internal, "register failed")
 	}
-	svc.log.Info("agent registered", "tenant", id.TenantID, "agent", id.AgentID, "hostname", req.GetHostname())
+	svc.log.Info("agent registered", "tenant", id.TenantID, "agent", id.AgentID, "hostname", req.GetHostname(),
+		"platform", platform, "executable_digest", executable)
+	if process == nil {
+		outcome := "measured"
+		if executable == "" {
+			outcome = "absent"
+		}
+		svc.countExecutableMeasurement(outcome)
+	}
 	serverCaps := copyServerCapabilities()
 	if svc.testBundles != nil {
 		serverCaps = append(serverCaps, fetchTestBundleCapability)
@@ -287,6 +309,22 @@ func (svc *service) Register(ctx context.Context, req *agentv1.RegisterRequest) 
 		AcceptedCapabilities:     acceptedCapabilities(req.GetCapabilities()),
 		ServerCapabilities:       serverCaps,
 	}, nil
+}
+
+// heartbeatExecutable returns the digest a heartbeat carries, or "" for a
+// value that is not a digest at all: such a beat still proves liveness and
+// renews no measurement.
+func heartbeatExecutable(req *agentv1.HeartbeatRequest) string {
+	if digest := req.GetExecutableDigest(); store.ValidRunningExecutable("linux/amd64", digest) {
+		return digest
+	}
+	return ""
+}
+
+func (svc *service) countExecutableMeasurement(outcome string) {
+	if counter := svc.executableMeasurements[outcome]; counter != nil {
+		counter.Inc()
+	}
 }
 
 func managedProcessFromContext(ctx context.Context, registration bool) (*wire.ManagedProcess, error) {
@@ -378,14 +416,15 @@ func (svc *service) Heartbeat(ctx context.Context, req *agentv1.HeartbeatRequest
 	case svc.hb != nil:
 		// SCALE-012: coalesced — one multi-row UPDATE per tenant per window
 		// instead of one UPDATE per heartbeat RPC.
-		svc.hb.record(id.TenantID, id.AgentID, applied)
+		svc.hb.record(id.TenantID, id.AgentID, applied, heartbeatExecutable(req))
 	default:
 		err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(id.TenantID)), svc.pool,
 			func(ctx context.Context, s tenancy.Scope) error {
 				if _, e := svc.agents.Heartbeat(ctx, s, id.AgentID); e != nil {
 					return e
 				}
-				return svc.agents.HeartbeatBatchVersions(ctx, s, []string{id.AgentID}, []uint64{applied})
+				return svc.agents.HeartbeatBatchExecutables(ctx, s, []string{id.AgentID}, []uint64{applied},
+					[]string{heartbeatExecutable(req)})
 			})
 		if err != nil {
 			return nil, status.Error(codes.Internal, "heartbeat failed")

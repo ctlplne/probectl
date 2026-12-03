@@ -30,10 +30,19 @@ package agent
 // version alone: the version is a label an old or tampered binary can still
 // carry, so version-only convergence is not proof the signed artifact landed
 // (RTO-24; docs/guardrails.md G7-8).
+//
+// A gRPC agent proves what it runs by measuring its own executable: it reports
+// the SHA-256 of the running image with every registration and heartbeat, and
+// a target that carries the expected executable digest per platform (from the
+// release's signed checksums) completes a wave only when each member's
+// measurement, observed after the wave was released, equals the digest
+// expected for its platform. A target without expected executable digests has
+// nothing to compare a measurement with and keeps failing closed.
 
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -62,15 +71,31 @@ type FleetAgent struct {
 
 	// Native endpoint evidence comes from the enrolled agent. It describes
 	// the executable in use rather than the enclosing installer package.
-	EndpointPlatform     string
-	ExecutableIdentity   string
+	EndpointPlatform   string
+	ExecutableIdentity string
+	// Platform and ExecutableDigest are a gRPC agent's own measurement of the
+	// executable it runs ("<os>/<arch>", "sha256:<hex>"); empty when the agent
+	// reported none. ExecutableMeasuredAt is when the control plane last
+	// observed the measurement (either kind) over the agent's mTLS channel.
+	Platform             string
+	ExecutableDigest     string
 	ExecutableMeasuredAt time.Time
+	// CollectorPlane is the plane the registry recorded when this row was
+	// registered as a bus collector or BMP listener; empty for a gRPC agent.
+	// A collector does not run the binary an executables rollout names.
+	CollectorPlane string
 }
 
 // digestRE is the only artifact digest shape a rollout accepts: the exact
 // image/binary digest the orchestrator deploys (DPR-099; a doubled prefix or
 // a truncated hash used to plan a rollout nobody could verify).
-var digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var (
+	digestRE   = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	platformRE = regexp.MustCompile(`^[a-z0-9]{1,16}/[a-z0-9]{1,16}$`)
+)
+
+// maxExecutablePlatforms bounds the per-platform digests one target carries.
+const maxExecutablePlatforms = 16
 
 // VerifiedArtifact records the signed artifact a rollout deploys and WHO
 // verified its signature HOW (C6 — cosign keyless; see
@@ -82,6 +107,27 @@ type VerifiedArtifact struct {
 	Method     string            // e.g. "cosign verify ghcr.io/...@sha256:... --certificate-identity-regexp ..."
 	VerifiedBy string            // operator identity (audit trail)
 	Endpoint   *EndpointArtifact `json:",omitempty"`
+	// Executables maps a platform ("linux/amd64") to the SHA-256 the release's
+	// signed checksums list for that platform's agent binary. With it, Verify
+	// compares each gRPC agent's measured executable instead of waiting for a
+	// deployed-artifact digest no agent reports.
+	Executables map[string]string `json:",omitempty"`
+}
+
+// measured reports whether Verify judges members by a measurement of the
+// code they run (a managed endpoint's identity or a gRPC agent's executable).
+func (a VerifiedArtifact) measured() bool { return a.Endpoint != nil || len(a.Executables) > 0 }
+
+func (a VerifiedArtifact) validExecutables() error {
+	if len(a.Executables) > maxExecutablePlatforms {
+		return fmt.Errorf("agent: rollout artifact carries more than %d executable platforms", maxExecutablePlatforms)
+	}
+	for platform, digest := range a.Executables {
+		if !platformRE.MatchString(platform) || !digestRE.MatchString(digest) {
+			return fmt.Errorf("agent: rollout executable digests map <os>/<arch> to sha256:<64 hex> (got %q)", platform)
+		}
+	}
+	return nil
 }
 
 // EndpointArtifact binds a native installer to its expected running image.
@@ -131,11 +177,67 @@ func (a VerifiedArtifact) Validate() error {
 		return fmt.Errorf("agent: native endpoint rollout requires a supported platform and its executable identity")
 	case a.Endpoint != nil && a.Endpoint.ExecutableIdentity == a.Digest:
 		return fmt.Errorf("agent: native endpoint installer and executable require distinct identities")
+	case a.Endpoint != nil && len(a.Executables) > 0:
+		return fmt.Errorf("agent: a rollout targets either a native endpoint installer or agent executables, not both")
 	}
-	return nil
+	return a.validExecutables()
+}
+
+// executableDigestMismatch judges a gRPC agent's own measurement against the
+// digest the operator expects for its platform. Every missing piece of
+// evidence is a named reason, never a pass.
+func (a VerifiedArtifact) executableDigestMismatch(agent FleetAgent) string {
+	want, targeted := a.Executables[agent.Platform]
+	switch {
+	case agent.Platform == "" || agent.ExecutableDigest == "":
+		return "has not reported a measured executable digest"
+	case !targeted:
+		return fmt.Sprintf("runs on %s, which this rollout carries no expected executable digest for", agent.Platform)
+	case agent.ExecutableDigest != want:
+		return fmt.Sprintf("runs executable %s, not the expected %s", agent.ExecutableDigest, want)
+	}
+	return ""
+}
+
+// targets reports whether a plan for this artifact includes the agent. A
+// native endpoint target takes only devices on its platform. A target with
+// executable digests leaves out managed endpoint devices, rows the registry
+// records as collectors, and agents measured on a platform it carries no
+// digest for; a gRPC agent that has reported no platform yet stays in, so it
+// holds the wave until it runs a measuring build.
+func (a VerifiedArtifact) targets(agent FleetAgent) bool {
+	switch {
+	case a.Endpoint != nil:
+		return agent.EndpointPlatform == a.Endpoint.Platform
+	case len(a.Executables) == 0:
+		return true
+	case agent.EndpointPlatform != "" || a.excludesCollector(agent):
+		return false
+	}
+	_, carried := a.Executables[agent.Platform]
+	return agent.Platform == "" || carried
+}
+
+// excludesCollector reports whether agent is left out of this plan because the
+// registry records it as a collector and the plan names an agent executable.
+func (a VerifiedArtifact) excludesCollector(agent FleetAgent) bool {
+	return len(a.Executables) > 0 && agent.CollectorPlane != ""
+}
+
+func (a VerifiedArtifact) excludedCollectors(fleet []FleetAgent) int {
+	n := 0
+	for _, agent := range fleet {
+		if agent.ID != "" && a.excludesCollector(agent) {
+			n++
+		}
+	}
+	return n
 }
 
 func (a VerifiedArtifact) executableMismatch(agent FleetAgent) string {
+	if len(a.Executables) > 0 {
+		return a.executableDigestMismatch(agent)
+	}
 	if a.Endpoint == nil {
 		if agent.Digest != a.Digest {
 			return digestStragglerReason(agent.Digest, a.Digest)
@@ -191,6 +293,9 @@ type RolloutPlan struct {
 	// wave awaiting the target artifact and a fresh heartbeat after release
 	// (DPR-099). This is the operator's worklist while the window runs.
 	Stragglers []string `json:"stragglers,omitempty"`
+	// ExcludedCollectors counts the registry rows left out at planning time
+	// because they are collectors and the target names an agent executable.
+	ExcludedCollectors int `json:"excluded_collectors,omitempty"`
 }
 
 const (
@@ -223,16 +328,17 @@ func PlanRolloutAt(fleet []FleetAgent, target VerifiedArtifact, split lifecycle.
 		endpoint := *target.Endpoint
 		target.Endpoint = &endpoint
 	}
+	target.Executables = maps.Clone(target.Executables)
 
 	byCohort := map[lifecycle.Cohort][]string{}
 	var skipped []string
 	pending := 0
 	for _, a := range fleet {
-		if a.ID == "" || (target.Endpoint != nil && a.EndpointPlatform != target.Endpoint.Platform) {
+		if a.ID == "" || !target.targets(a) {
 			continue
 		}
 		measured := a.ExecutableMeasuredAt
-		currentObservation := target.Endpoint == nil || (!measured.IsZero() &&
+		currentObservation := !target.measured() || (!measured.IsZero() &&
 			(now.IsZero() || (!measured.After(now) && now.Sub(measured) <= defaultHeartbeatSLO)))
 		if a.Version == target.Version && target.executableMismatch(a) == "" && currentObservation {
 			continue
@@ -253,7 +359,8 @@ func PlanRolloutAt(fleet []FleetAgent, target VerifiedArtifact, split lifecycle.
 		return nil, fmt.Errorf("agent: nothing to roll out — no live agents require the target artifact for %s", target.Version)
 	}
 
-	p := &RolloutPlan{Target: target, VerifyWindow: defaultVerifyWindow, HeartbeatSLO: defaultHeartbeatSLO, SkippedOffline: skipped}
+	p := &RolloutPlan{Target: target, VerifyWindow: defaultVerifyWindow, HeartbeatSLO: defaultHeartbeatSLO, SkippedOffline: skipped,
+		ExcludedCollectors: target.excludedCollectors(fleet)}
 	for _, c := range []lifecycle.Cohort{lifecycle.CohortCanary, lifecycle.CohortEarly, lifecycle.CohortMain} {
 		ids := byCohort[c]
 		if len(ids) == 0 {
@@ -363,7 +470,7 @@ func (p *RolloutPlan) Verify(fleet []FleetAgent, now time.Time) (complete bool, 
 	for _, id := range w.AgentIDs {
 		a, ok := byID[id]
 		observedAt := a.LastSeen
-		if p.Target.Endpoint != nil {
+		if p.Target.measured() {
 			observedAt = a.ExecutableMeasuredAt
 		}
 		switch mismatch := p.Target.executableMismatch(a); {
@@ -376,7 +483,7 @@ func (p *RolloutPlan) Verify(fleet []FleetAgent, now time.Time) (complete bool, 
 			// agent has NOT taken the signed digest the operator verified. Never
 			// complete on the version string alone (docs/guardrails.md G7-8).
 			stragglers = append(stragglers, fmt.Sprintf("%s (%s)", id, mismatch))
-		case p.Target.Endpoint != nil && observedAt.IsZero():
+		case p.Target.measured() && observedAt.IsZero():
 			stragglers = append(stragglers, id+" (awaiting a verified heartbeat)")
 		case now.Sub(observedAt) > p.HeartbeatSLO:
 			stragglers = append(stragglers, fmt.Sprintf("%s (no heartbeat for %s — dark after upgrade?)", id, now.Sub(observedAt).Round(time.Second)))

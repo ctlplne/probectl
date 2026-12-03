@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"runtime"
 	"slices"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -198,10 +200,12 @@ func (a *Agent) session(ctx context.Context, client *Client) error {
 	if syncEnabled && !slices.Contains(capabilities, testspec.InstantTestCapability) {
 		capabilities = append(slices.Clone(capabilities), testspec.InstantTestCapability)
 	}
+	executable := a.runningExecutable()
 	rctx, cancel := context.WithTimeout(ctx, registerTimeout)
 	resp, err := client.Register(rctx, &agentv1.RegisterRequest{
 		Hostname: a.cfg.Agent.Hostname, AgentVersion: version.Get().Version,
 		Capabilities: capabilities, Labels: a.cfg.Agent.Labels,
+		Platform: runtime.GOOS + "/" + runtime.GOARCH, ExecutableDigest: executable,
 	})
 	cancel()
 	if err != nil {
@@ -261,7 +265,7 @@ func (a *Agent) session(ctx context.Context, client *Client) error {
 			return nil
 		case <-ticker.C:
 			if applied := a.sync.appliedVersion(); time.Since(lastHB) >= hbInterval || applied != reported {
-				hb, err := client.Heartbeat(ctx, &agentv1.HeartbeatRequest{AgentId: a.agentID, ConfigEpoch: applied})
+				hb, err := client.Heartbeat(ctx, &agentv1.HeartbeatRequest{AgentId: a.agentID, ConfigEpoch: applied, ExecutableDigest: executable})
 				if err != nil {
 					return fmt.Errorf("heartbeat: %w", err)
 				}
@@ -276,6 +280,27 @@ func (a *Agent) session(ctx context.Context, client *Client) error {
 			}
 		}
 	}
+}
+
+// measuredExecutable digests the running executable once per process: the
+// image a process runs cannot change under it, so every session reports the
+// measurement taken at first use.
+var measuredExecutable = sync.OnceValues(crypto.RunningExecutableDigest)
+
+// runningExecutable returns the measured digest the agent reports with its
+// registration and heartbeats, or "" when the image could not be read. An
+// unmeasured agent still runs; it only cannot pass a rollout's executable
+// check, which fails closed on missing evidence.
+func (a *Agent) runningExecutable() string {
+	digest, err := measuredExecutable()
+	if err != nil {
+		a.log.Warn("running executable could not be measured; staged rollouts will not verify this agent",
+			"tenant_id", a.tenantID, "agent", a.agentID, "error", err.Error())
+		return ""
+	}
+	a.log.Info("measured running executable", "tenant_id", a.tenantID, "agent", a.agentID,
+		"platform", runtime.GOOS+"/"+runtime.GOARCH, "executable_digest", digest)
+	return digest
 }
 
 // testSyncProbeInterval is how often an agent without central tests looks for

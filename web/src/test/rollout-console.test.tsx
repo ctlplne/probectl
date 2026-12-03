@@ -85,6 +85,23 @@ function rolloutFetch(initial = applyingRollout) {
 }
 
 describe('Admin staged rollout control', () => {
+  test('shows the expected agent executable digests and their gate', async () => {
+    const executables = {
+      'linux/arm64': `sha256:${'b'.repeat(64)}`,
+      'linux/amd64': `sha256:${'a'.repeat(64)}`,
+    }
+    vi.stubGlobal('fetch', rolloutFetch({ ...applyingRollout, executables, excluded_collectors: 3 }))
+    renderApp('/admin')
+
+    await screen.findByRole('table', { name: 'Tenant staged rollouts' })
+    expect(screen.getByText('Expected agent executable SHA-256 (linux/amd64)')).toBeInTheDocument()
+    expect(screen.getByText(executables['linux/arm64'])).toBeInTheDocument()
+    expect(screen.getByText(/^3 registered collector rows are not members/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/measure itself running the executable expected for its platform/i),
+    ).toBeInTheDocument()
+  })
+
   test('shows native installer and process evidence before human verification', async () => {
     const user = userEvent.setup()
     const fetchMock = rolloutFetch({ ...applyingRollout, endpoint: macEndpoint })
