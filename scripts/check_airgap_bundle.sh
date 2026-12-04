@@ -130,6 +130,8 @@ cat > "$stub/docker" <<'SH'
 set -eu
 printf 'docker %s\n' "$*" >> "${AIRGAP_TEST_LOG:?}"
 if [ "${1:-}" = "pull" ]; then
+  # Real pulls report the digest the reference resolved to.
+  echo "Digest: ${AIRGAP_TEST_PULL_DIGEST:-sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"
   exit 0
 fi
 if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then
@@ -273,7 +275,7 @@ package_count="$(find "$bundle/packages" -type f ! -name '*.sig' ! -name '*.pem'
 
 grep -q '^image archives:$' "$bundle/MANIFEST.txt"
 grep -q 'probectl-control_linux_amd64.tar' "$bundle/MANIFEST.txt"
-grep -q 'docker pull --platform linux/amd64 registry.invalid/probectl/probectl-control:9.9.9@sha256:' "$log"
+grep -qx 'docker pull --platform linux/amd64 registry.invalid/probectl/probectl-control:9.9.9' "$log"
 grep -q 'docker save --platform linux/amd64 registry.invalid/probectl/probectl-control:9.9.9' "$log"
 grep -q "probectl_${tag}_linux_amd64" "$bundle/MANIFEST.txt"
 grep -q "probectl-endpoint-${version}-1.aarch64.rpm" "$bundle/MANIFEST.txt"
@@ -324,6 +326,21 @@ arm_images="$(find "${fixture}/${arm_name}/images" -type f -name '*_linux_arm64.
 [ "$arm_images" -eq 12 ] || { echo "airgap gate: arm64 bundle has $arm_images arm64 image archives, want 12" >&2; exit 1; }
 [ -z "$(find "${fixture}/${arm_name}/images" -type f ! -name '*_linux_arm64.tar')" ] || { echo "airgap gate: arm64 bundle holds a non-arm64 image archive" >&2; exit 1; }
 grep -q 'docker save --platform linux/arm64 registry.invalid/probectl/probectl-control:9.9.9' "$log"
+
+# Fail closed when the tag no longer resolves to the verified digest at save time.
+rm -rf "${fixture:?}/${arm_name}" "${fixture}/${arm_name}.tar.gz"
+if (
+  cd "$fixture"
+  PATH="$stub:$PATH" HOME="$tmp/home" AIRGAP_TEST_LOG="$log" VERSION="$version" DIST="$dist" \
+    PROBECTL_BUNDLE_CLI="$stub/probectl-seal" PROBECTL_BUNDLE_KINDS=airgap PROBECTL_AIRGAP_IMAGE_ARCH=arm64 \
+    AIRGAP_TEST_PULL_DIGEST=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
+    OUT="$arm_name" IMAGE_PREFIX="registry.invalid/probectl" bash "$bundle_script"
+) >"$tmp/moved.log" 2>&1; then
+  echo "airgap gate: a tag that moved after verification still built a bundle" >&2
+  exit 1
+fi
+grep -q "for linux/arm64 resolved to 'sha256:bbbb" "$tmp/moved.log" || {
+  echo "airgap gate: moved-tag refusal did not name the digest" >&2; cat "$tmp/moved.log" >&2; exit 1; }
 
 # Fail closed when a saved image archive is not the architecture its name claims.
 rm -rf "${fixture:?}/${arm_name}" "${fixture}/${arm_name}.tar.gz"

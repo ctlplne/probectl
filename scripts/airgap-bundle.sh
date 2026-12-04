@@ -109,38 +109,51 @@ copy_signed() {
 }
 
 verify_image() {
-  ref="$1"
+  # Its own variable: the caller's loop keeps the release tag in `ref`, and
+  # overwriting it with the digest handed the save step a digest where it
+  # needs the tag (the v0.7.5 air-gap job failed on exactly that).
+  local verify_ref="$1"
   [ "${VERIFY_COSIGN}" = "1" ] || return 0
   cosign verify \
     --certificate-oidc-issuer "${COSIGN_ISSUER}" \
     --certificate-identity-regexp "${COSIGN_IDENTITY_REGEXP}" \
-    "$ref" >/dev/null
+    "$verify_ref" >/dev/null
 }
 
 # image_archive_arch prints the architecture recorded in a saved image archive:
 # the config blob its manifest.json names. It reads the bytes on disk, so it
 # does not depend on what the local daemon believes it saved.
 image_archive_arch() {
-  archive="$1"
+  local archive="$1" config
   config="$(tar -xOf "$archive" manifest.json | tr -d '\n' | sed -n 's/.*"Config":"\([^"]*\)".*/\1/p')"
   [ -n "$config" ] || return 1
   tar -xOf "$archive" "$config" | tr -d '\n' | sed -n 's/.*"architecture":"\([^"]*\)".*/\1/p'
 }
 
 # save_platform_image writes images/<component>_linux_<arch>.tar holding that
-# one platform of the verified digest, tagged with the release reference so
-# `docker load` on the far side yields a named image. It fails closed when the
-# archive on disk is not the architecture its name claims.
+# one platform of the verified image. It pulls the release tag for that
+# platform and refuses unless that pull resolved the verified digest, then
+# saves it. Pulling by tag works on both Docker image stores: the classic
+# store (GitHub's runners) refuses a per-platform pull by digest once the tag
+# is present ("cannot overwrite digest") and refuses to re-tag a digest
+# reference. It fails closed when the archive on disk is not the architecture
+# its name claims.
 save_platform_image() {
-  component="$1"; verified="$2"; tagged="$3"; arch="$4"
+  local component="$1" verified="$2" tagged="$3" arch="$4" archive pulled got
+  case "$tagged" in
+    *@*) echo "airgap: save_platform_image needs the release tag, got the digest reference ${tagged}" >&2; exit 1 ;;
+  esac
   archive="$OUT/images/${component}_linux_${arch}.tar"
-  docker pull --platform "linux/${arch}" "$verified" >/dev/null
-  docker tag "$verified" "$tagged"
-  if docker save --help 2>/dev/null | grep -q -- '--platform'; then
-    docker save --platform "linux/${arch}" "$tagged" -o "$archive"
-  else
-    docker save "$tagged" -o "$archive"
+  # The pull reports the digest the tag resolved to. That line, not the local
+  # store's RepoDigests, is the check: the classic store attaches an index
+  # digest to only one local platform image.
+  pulled="$(docker pull --platform "linux/${arch}" "$tagged" | sed -n 's/^Digest: //p' | tail -1)"
+  if [ "${verified##*@}" != "$pulled" ]; then
+    echo "airgap: ${tagged} for linux/${arch} resolved to '${pulled:-nothing}', not the verified ${verified##*@}" >&2
+    exit 1
   fi
+  docker save --platform "linux/${arch}" "$tagged" -o "$archive" 2>/dev/null ||
+    docker save "$tagged" -o "$archive"
   got="$(image_archive_arch "$archive" || true)"
   if [ "$got" != "$arch" ]; then
     echo "airgap: ${archive} holds architecture '${got:-unknown}', expected ${arch}" >&2

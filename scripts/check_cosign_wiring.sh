@@ -312,6 +312,7 @@ cat > "$stub/docker" <<'SH'
 #!/bin/sh
 set -eu
 if [ "${1:-}" = "pull" ]; then
+  echo "Digest: sha256:0000000000000000000000000000000000000000000000000000000000000000"
   exit 0
 fi
 if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then
