@@ -192,6 +192,17 @@ Verification you ran, not verification you described.
   _live_ CO-RE loader (CO-RE = Compile Once – Run Everywhere: the BPF object is
   relocated at load time to fit the running kernel's struct layouts), built
   from `Dockerfile.ebpf` and asserting `-tags=ebpf` — not the fixture replayer.
+- **integration (`rest` lane): the shipped agent end to end** — the lane first
+  generates the BPF objects with the same pinned toolchain, then
+  `TestShippedLiveEBPFAgentReachesOnlyItsTenant` builds `probectl-ebpf-agent`
+  with `-tags ebpf`, grants the binary the unit's two capabilities (`CAP_BPF`,
+  `CAP_PERFMON`; it does not run as root) and runs it on the runner's own
+  kernel for two tenants in turn, each registered as an eBPF collector with
+  its own mTLS identity. Real TCP connections from a marked process must come
+  back from that tenant's ClickHouse database through the API, the CLI and the
+  rendered eBPF plane page, and never from the other tenant's. A third run
+  with an agent id the tenant never registered must be refused. The kernel
+  here is the hosted runner's (x86_64), not the LTS pair above.
 
 ### 5. Real-infrastructure suites — spin up actual Postgres / Kafka / ClickHouse
 

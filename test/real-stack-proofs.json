@@ -901,6 +901,13 @@
       "capabilities": [
         "F33"
       ]
+    },
+    {
+      "ref": "test:internal/ebpf/shipped_live_integration_test.go#TestShippedLiveEBPFAgentReachesOnlyItsTenant",
+      "profile": "integration",
+      "capabilities": [
+        "F11"
+      ]
     }
   ]
 }

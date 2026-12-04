@@ -207,7 +207,6 @@ capabilities:
   - id: F11
     name: eBPF host/L7 agent (L7 preview)
     status: delivered
-    evidence_status: partial
     owner: eBPF/quality
     engine: {refs: ["file:internal/ebpf"]}
     binary: {refs: ["file:cmd/probectl-ebpf-agent/main.go#func run"]}
@@ -217,7 +216,7 @@ capabilities:
     docs: {refs: ["file:docs/ebpf-agent.md#eBPF host agent"]}
     config_keys: {refs: ["config:PROBECTL_EBPF_CONFIG", "config:PROBECTL_EBPF_L7_CAPTURE"]}
     telemetry: {refs: ["file:internal/ebpf"]}
-    real_stack_proof: {gap: "The live-kernel smoke boots the component but does not prove the shipped eBPF agent through authenticated ingestion, real stores, tenant-scoped API, CLI, and rendered UI."}
+    real_stack_proof: {refs: ["test:internal/ebpf/shipped_live_integration_test.go#TestShippedLiveEBPFAgentReachesOnlyItsTenant"]}
     migration: *no_migration
 
   - id: F12

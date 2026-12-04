@@ -1740,6 +1740,26 @@ jobs:
         run: |
           bash scripts/ci_apt_transport.sh
           sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y poppler-utils iproute2
+      - name: Generate the BPF objects for the live eBPF agent receipt (F11, rest lane)
+        # internal/ebpf's shipped receipt builds probectl-ebpf-agent with
+        # -tags ebpf and runs it on THIS runner's kernel, so the lane that owns
+        # that package needs the generated objects and their digest manifest:
+        # the same pinned toolchain and the same three commands as
+        # ebpf-kernel-matrix. The receipt grants the built binary the unit's
+        # capabilities with setcap and fails, never skips, without these.
+        if: ${{ matrix.lane == 'rest' }}
+        run: |
+          set -euo pipefail
+          test -r /sys/kernel/btf/vmlinux
+          if ! command -v setcap >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 install -y libcap2-bin
+          fi
+          bash scripts/run-ebpf-toolchain.sh bash -c '
+            set -euo pipefail
+            bpftool btf dump file /sys/kernel/btf/vmlinux format c > internal/ebpf/bpf/vmlinux.h
+            (cd internal/ebpf && bash gen_bpf.sh all)
+            (cd internal/ebpf && go run ./gendigests .)
+          '
       - name: Install the pinned stock OpenTelemetry Collector test fixture
         run: |
           set -euo pipefail
