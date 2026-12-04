@@ -318,17 +318,35 @@ if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then
   printf '%s@sha256:0000000000000000000000000000000000000000000000000000000000000000\n' "$3"
   exit 0
 fi
+if [ "${1:-}" = "tag" ]; then
+  exit 0
+fi
+if [ "${1:-}" = "save" ] && [ "${2:-}" = "--help" ]; then
+  echo "      --platform string   Save only the given platform variant"
+  exit 0
+fi
 if [ "${1:-}" = "save" ]; then
+  # The bundle script checks the saved archive's architecture on disk, so the
+  # stand-in writes a real archive: manifest.json naming a config blob.
   out=""
+  arch="amd64"
   while [ "$#" -gt 0 ]; do
     if [ "$1" = "-o" ]; then
       shift
       out="$1"
+    elif [ "$1" = "--platform" ]; then
+      shift
+      arch="${1#linux/}"
     fi
     shift || true
   done
   [ -n "$out" ] || exit 2
-  : > "$out"
+  work="$(mktemp -d)"
+  mkdir -p "$work/blobs"
+  printf '{"architecture":"%s","os":"linux"}' "$arch" > "$work/blobs/config.json"
+  printf '[{"Config":"blobs/config.json","RepoTags":[],"Layers":[]}]' > "$work/manifest.json"
+  tar -cf "$out" -C "$work" manifest.json blobs/config.json
+  rm -rf "$work"
   exit 0
 fi
 exit 2

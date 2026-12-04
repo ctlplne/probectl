@@ -136,11 +136,28 @@ if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then
   printf '%s@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n' "$3"
   exit 0
 fi
+if [ "${1:-}" = "tag" ]; then
+  exit 0
+fi
+if [ "${1:-}" = "save" ] && [ "${2:-}" = "--help" ]; then
+  echo "      --platform string   Save only the given platform variant"
+  exit 0
+fi
 if [ "${1:-}" = "save" ]; then
-  ref="${2:?digest ref}"
-  shift 2
+  # A real archive shape: manifest.json naming a config blob that records the
+  # architecture, so the bundle script's on-disk architecture check is exercised.
+  [ "${2:-}" = "--platform" ] || exit 2
+  arch="${3#linux/}"
+  [ "${AIRGAP_TEST_SAVE_ARCH:-}" = "" ] || arch="$AIRGAP_TEST_SAVE_ARCH"
+  shift 4
   [ "${1:-}" = "-o" ] || exit 2
-  printf 'saved %s\n' "$ref" > "${2:?output path}"
+  out="${2:?output path}"
+  work="$(mktemp -d)"
+  mkdir -p "$work/blobs"
+  printf '{"architecture":"%s","os":"linux"}' "$arch" > "$work/blobs/config.json"
+  printf '[{"Config":"blobs/config.json","RepoTags":[],"Layers":[]}]' > "$work/manifest.json"
+  tar -cf "$out" -C "$work" manifest.json blobs/config.json
+  rm -rf "$work"
   exit 0
 fi
 exit 2
@@ -255,7 +272,9 @@ package_count="$(find "$bundle/packages" -type f ! -name '*.sig' ! -name '*.pem'
 [ "$package_count" -eq 20 ] || { echo "airgap success fixture: package count $package_count != 20" >&2; exit 1; }
 
 grep -q '^image archives:$' "$bundle/MANIFEST.txt"
-grep -q 'probectl-control.tar' "$bundle/MANIFEST.txt"
+grep -q 'probectl-control_linux_amd64.tar' "$bundle/MANIFEST.txt"
+grep -q 'docker pull --platform linux/amd64 registry.invalid/probectl/probectl-control:9.9.9@sha256:' "$log"
+grep -q 'docker save --platform linux/amd64 registry.invalid/probectl/probectl-control:9.9.9' "$log"
 grep -q "probectl_${tag}_linux_amd64" "$bundle/MANIFEST.txt"
 grep -q "probectl-endpoint-${version}-1.aarch64.rpm" "$bundle/MANIFEST.txt"
 grep -q 'cosign verify-blob' "$log"
@@ -274,6 +293,7 @@ grep -q "${bundle_name}/MANIFEST.txt" <<<"$archive_listing"
 
 # Fail closed when the signed ledger omits a bundled binary (the old probectl*
 # glob left terraform-provider-probectl out of checksums.txt).
+cp "$dist/checksums.txt" "$tmp/checksums.full"
 grep -v 'terraform-provider-probectl_' "$dist/checksums.txt" > "$tmp/checksums.partial"
 cp "$tmp/checksums.partial" "$dist/checksums.txt"
 rm -rf "$bundle" "$archive"
@@ -289,4 +309,35 @@ fi
 grep -q 'does not list terraform-provider-probectl_' "$tmp/partial.log" || {
   echo "airgap gate: partial-ledger refusal did not name the missing binary" >&2; cat "$tmp/partial.log" >&2; exit 1; }
 
-echo "airgap success gate: OK (deployment + air-gap bundles sealed, signed and self-verified; 12 verified images, 20 signed binaries, 2 signed charts, 20 signed packages, complete signed checksum ledger, lists match the release)"
+# The arm64 air-gap bundle: same inputs, arm64 image archives, its own name.
+# v0.7.4 shipped amd64 image bytes only, found after crossing the air gap.
+cp "$tmp/checksums.full" "$dist/checksums.txt"
+arm_name="${bundle_name}-arm64"
+(
+  cd "$fixture"
+  PATH="$stub:$PATH" HOME="$tmp/home" AIRGAP_TEST_LOG="$log" VERSION="$version" DIST="$dist" \
+    PROBECTL_BUNDLE_CLI="$stub/probectl-seal" PROBECTL_BUNDLE_KINDS=airgap PROBECTL_AIRGAP_IMAGE_ARCH=arm64 \
+    OUT="$arm_name" IMAGE_PREFIX="registry.invalid/probectl" bash "$bundle_script"
+) >"$tmp/arm64.log" 2>&1 || { echo "airgap gate: the arm64 air-gap bundle did not build" >&2; cat "$tmp/arm64.log" >&2; exit 1; }
+test -s "${fixture}/${arm_name}.tar.gz"
+arm_images="$(find "${fixture}/${arm_name}/images" -type f -name '*_linux_arm64.tar' | wc -l | tr -d '[:space:]')"
+[ "$arm_images" -eq 12 ] || { echo "airgap gate: arm64 bundle has $arm_images arm64 image archives, want 12" >&2; exit 1; }
+[ -z "$(find "${fixture}/${arm_name}/images" -type f ! -name '*_linux_arm64.tar')" ] || { echo "airgap gate: arm64 bundle holds a non-arm64 image archive" >&2; exit 1; }
+grep -q 'docker save --platform linux/arm64 registry.invalid/probectl/probectl-control:9.9.9' "$log"
+
+# Fail closed when a saved image archive is not the architecture its name claims.
+rm -rf "${fixture:?}/${arm_name}" "${fixture}/${arm_name}.tar.gz"
+if (
+  cd "$fixture"
+  PATH="$stub:$PATH" HOME="$tmp/home" AIRGAP_TEST_LOG="$log" VERSION="$version" DIST="$dist" \
+    PROBECTL_BUNDLE_CLI="$stub/probectl-seal" PROBECTL_BUNDLE_KINDS=airgap PROBECTL_AIRGAP_IMAGE_ARCH=arm64 \
+    AIRGAP_TEST_SAVE_ARCH=amd64 \
+    OUT="$arm_name" IMAGE_PREFIX="registry.invalid/probectl" bash "$bundle_script"
+) >"$tmp/wrongarch.log" 2>&1; then
+  echo "airgap gate: an arm64 image archive holding amd64 bytes still built a bundle" >&2
+  exit 1
+fi
+grep -q "_linux_arm64.tar holds architecture 'amd64', expected arm64" "$tmp/wrongarch.log" || {
+  echo "airgap gate: wrong-architecture refusal did not name the archive" >&2; cat "$tmp/wrongarch.log" >&2; exit 1; }
+
+echo "airgap success gate: OK (deployment + air-gap bundles sealed, signed and self-verified; 12 verified amd64 image archives and an arm64 bundle with 12 arm64 ones, 20 signed binaries, 2 signed charts, 20 signed packages, complete signed checksum ledger, lists match the release)"

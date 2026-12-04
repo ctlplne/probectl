@@ -20,7 +20,7 @@ listed in [Advanced operations](../advanced-operations.md). Start here first.
 | You are | Download | It contains |
 | --- | --- | --- |
 | Connected to the internet | `probectl-deploy-<version>.tar.gz` | The installer CLI, the Helm charts, every sensor package (deb and rpm, amd64 and arm64), the Ansible role and playbooks, the cloud Terraform modules, the RMM site script, the offline Sigstore proofs and trust root, and a signed ledger of all of it. A few hundred MB. |
-| Installing inside an isolated network | `probectl-airgap-<version>.tar.gz` | Everything above, plus the container image archives. Several GB. See [air-gap](#air-gap-install). |
+| Installing inside an isolated network | `probectl-airgap-<version>.tar.gz` | Everything above, plus the container image archives. Its image archives are amd64; for arm64 nodes download `probectl-airgap-<version>-arm64.tar.gz` (from v0.7.5), the same bundle with arm64 image archives. Several GB. See [air-gap](#air-gap-install). |
 
 Each archive has a `.sig` and a `.pem` beside it on the
 [release page](https://github.com/ctlplne/probectl/releases). Verify the

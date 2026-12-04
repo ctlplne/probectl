@@ -893,11 +893,28 @@ jobs:
             bash scripts/airgap-bundle.sh
           test -s "probectl-airgap-${version}.tar.gz"
           test -s "probectl-deploy-${version}.tar.gz"
+          # The same air-gap bundle with arm64 image archives, as its own asset:
+          # both architectures in one archive would pass the 2 GiB asset limit.
+          # Free the amd64 working tree and image layers first; the runner
+          # cannot hold both.
+          rm -rf "probectl-airgap-${version}"
+          docker image prune --all --force >/dev/null
+          VERSION="$version" \
+            DIST=dist \
+            OUT="probectl-airgap-${version}-arm64" \
+            PROBECTL_BUNDLE_KINDS=airgap \
+            PROBECTL_AIRGAP_IMAGE_ARCH=arm64 \
+            PROBECTL_BUNDLE_SIGN=1 \
+            IMAGE_PREFIX="${IMAGE_PREFIX}" \
+            PROBECTL_COSIGN_IDENTITY_REGEXP="^https://github.com/${GITHUB_REPOSITORY}/\\.github/workflows/release\\.yml@refs/tags/" \
+            bash scripts/airgap-bundle.sh
+          test -s "probectl-airgap-${version}-arm64.tar.gz"
+          rm -rf "probectl-airgap-${version}-arm64"
       - name: Sign and self-verify the outer archives
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          for archive in "probectl-airgap-${version}.tar.gz" "probectl-deploy-${version}.tar.gz"; do
+          for archive in "probectl-airgap-${version}.tar.gz" "probectl-airgap-${version}-arm64.tar.gz" "probectl-deploy-${version}.tar.gz"; do
             cosign sign-blob --yes \
               --output-signature "${archive}.sig" \
               --output-certificate "${archive}.pem" \

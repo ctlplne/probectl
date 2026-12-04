@@ -73,7 +73,13 @@ The bundle contains:
 
 - `images/` — every public component image of the release (the core-only
   edition; the partner-only `probectl-control-ee` image is not in the public
-  kit), `docker save`d from the cosign-verified immutable digest.
+  kit), `docker save`d from the cosign-verified immutable digest, one archive
+  per component named `<component>_linux_<arch>.tar`. A bundle holds one
+  architecture: `probectl-airgap-<version>.tar.gz` has amd64 images and
+  `probectl-airgap-<version>-arm64.tar.gz` (from v0.7.5) has arm64 images.
+  Everything else in the two bundles is the same. The builder checks each
+  archive on disk and refuses to publish one whose bytes are not the
+  architecture its name says.
 - `IMAGE-VERIFICATION.txt` — the component → digest ledger verified before the
   image tarballs were written.
 - `charts/` — both signed, packaged, versioned Helm charts (`probectl` and
@@ -105,6 +111,7 @@ The bundle contains:
    policy requires verification after transfer too.
 2. **Load the images** into your in-cluster registry (or each node's runtime):
    ```
+   # every archive in a bundle is the bundle's one architecture
    for t in images/*.tar; do docker load -i "$t"; done
    # then docker tag + push to your internal registry, and set image.repository
    ```

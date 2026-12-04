@@ -38,6 +38,13 @@ BINARY_COMPONENTS="probectl-control probectl-agent probectl-ebpf-agent probectl-
 # with build-release-binaries.sh, so a new component cannot be left out again.
 CHARTS="probectl probectl-agent"
 RELEASE_ARCHES="amd64 arm64"
+# The architecture of the image archives in an air-gap bundle (binaries and
+# packages always cover every release architecture).
+IMAGE_ARCH="${PROBECTL_AIRGAP_IMAGE_ARCH:-amd64}"
+case " $RELEASE_ARCHES " in
+  *" $IMAGE_ARCH "*) ;;
+  *) echo "airgap: PROBECTL_AIRGAP_IMAGE_ARCH must be one of: $RELEASE_ARCHES" >&2; exit 1 ;;
+esac
 EXPECTED_PACKAGE_COUNT=20 # 5 packaged agents × 2 architectures × deb+rpm.
 VERIFY_COSIGN="${PROBECTL_AIRGAP_VERIFY_COSIGN:-1}"
 UNVERIFIED_ACK_VALUE="allow-unverified-airgap-artifacts"
@@ -110,6 +117,37 @@ verify_image() {
     "$ref" >/dev/null
 }
 
+# image_archive_arch prints the architecture recorded in a saved image archive:
+# the config blob its manifest.json names. It reads the bytes on disk, so it
+# does not depend on what the local daemon believes it saved.
+image_archive_arch() {
+  archive="$1"
+  config="$(tar -xOf "$archive" manifest.json | tr -d '\n' | sed -n 's/.*"Config":"\([^"]*\)".*/\1/p')"
+  [ -n "$config" ] || return 1
+  tar -xOf "$archive" "$config" | tr -d '\n' | sed -n 's/.*"architecture":"\([^"]*\)".*/\1/p'
+}
+
+# save_platform_image writes images/<component>_linux_<arch>.tar holding that
+# one platform of the verified digest, tagged with the release reference so
+# `docker load` on the far side yields a named image. It fails closed when the
+# archive on disk is not the architecture its name claims.
+save_platform_image() {
+  component="$1"; verified="$2"; tagged="$3"; arch="$4"
+  archive="$OUT/images/${component}_linux_${arch}.tar"
+  docker pull --platform "linux/${arch}" "$verified" >/dev/null
+  docker tag "$verified" "$tagged"
+  if docker save --help 2>/dev/null | grep -q -- '--platform'; then
+    docker save --platform "linux/${arch}" "$tagged" -o "$archive"
+  else
+    docker save "$tagged" -o "$archive"
+  fi
+  got="$(image_archive_arch "$archive" || true)"
+  if [ "$got" != "$arch" ]; then
+    echo "airgap: ${archive} holds architecture '${got:-unknown}', expected ${arch}" >&2
+    exit 1
+  fi
+}
+
 rm -rf "$OUT" && mkdir -p "$OUT/images" "$OUT/charts" "$OUT/bin" "$OUT/packages" "$OUT/evidence"
 echo "airgap: bundling probectl ${VERSION} -> ${OUT}/" >&2
 
@@ -136,7 +174,12 @@ for c in $COMPONENTS; do
   verify_image "$digest_ref"
   printf '%s %s\n' "$c" "$digest_ref" >> "$OUT/IMAGE-VERIFICATION.txt"
   [ "$WANT_AIRGAP" = 1 ] || continue
-  docker save "$digest_ref" -o "$OUT/images/${c}.tar"
+  # An air-gap bundle carries the images of ONE architecture, named in each
+  # archive: the far side cannot pull what is missing, and a plain
+  # `docker save` keeps whatever platform the builder happens to hold. Both
+  # architectures in one bundle would pass the 2 GiB release-asset limit, so
+  # the release builds this bundle once per architecture.
+  save_platform_image "$c" "$digest_ref" "$ref" "$IMAGE_ARCH"
 done
 
 # 2. Release artifacts. The release jobs produce these into $DIST, each with
