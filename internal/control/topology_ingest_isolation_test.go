@@ -74,7 +74,13 @@ func TestEdgesOnlyEBPFBatchRejectedFailClosed(t *testing.T) {
 	if err := tc.handleEBPF(ctx, bus.Message{Value: rawLegit}); err != nil {
 		t.Fatalf("handleEBPF legit: %v", err)
 	}
-	if got, _ := edges.TopEdges(ctx, "real-tenant", ebpfstore.EdgeQuery{}); len(got) != 1 {
+	got, _ := edges.TopEdges(ctx, "real-tenant", ebpfstore.EdgeQuery{})
+	if len(got) != 1 {
 		t.Fatalf("legit flows+edges batch stored %d edges, want 1", len(got))
+	}
+	// The stored edge names the verified agent that observed it, not the
+	// workload at the edge's source.
+	if got[0].AgentID != "agent-1" || got[0].SrcWorkload != "a" {
+		t.Fatalf("stored edge agent=%q source=%q, want the observing agent agent-1 and source a", got[0].AgentID, got[0].SrcWorkload)
 	}
 }

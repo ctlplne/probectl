@@ -553,6 +553,13 @@ func (tc *TopologyConsumer) handleEBPFLane(ctx context.Context, msg bus.Message,
 		}
 	}
 	receivedAt := tc.receivedAt()
+	// Edges carry no agent of their own: the batch's flows name the one agent
+	// that observed them (rejectBatch refused a mixed batch above). An
+	// edges-only batch, accepted only without a registry, names none.
+	observer := ""
+	if len(ids) > 0 {
+		observer = ids[0].Agent
+	}
 	var durable []ebpfstore.Edge
 	graphs := map[string]topology.TenantStore{}
 	pending := map[string][]func(topology.TenantStore){}
@@ -576,7 +583,7 @@ func (tc *TopologyConsumer) handleEBPFLane(ctx context.Context, msg bus.Message,
 		})
 		if tc.ebpf != nil {
 			durable = append(durable, ebpfstore.Edge{
-				TenantID: e.GetTenantId(), AgentID: e.GetSource(),
+				TenantID: e.GetTenantId(), AgentID: observer,
 				WindowStart: firstSeen.Truncate(time.Minute),
 				SrcWorkload: e.GetSource(), DstWorkload: e.GetDestination(),
 				DstPort: uint16(e.GetDestinationPort()), L7Protocol: e.GetL7Protocol(),
