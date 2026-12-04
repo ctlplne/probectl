@@ -18,8 +18,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -44,6 +46,12 @@ func main() {
 		case "healthcheck":
 			if err := runHealthcheck(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, "probectl-ebpf-agent healthcheck:", err)
+				os.Exit(1)
+			}
+			return
+		case "bpf-manifest":
+			if err := runBPFManifest(os.Stdout); err != nil {
+				fmt.Fprintln(os.Stderr, "probectl-ebpf-agent bpf-manifest:", err)
 				os.Exit(1)
 			}
 			return
@@ -275,6 +283,38 @@ func runHealthcheck(args []string) error {
 		name = "ready"
 	}
 	return ebpf.CheckHealthState(*stateDir, name, *maxAge)
+}
+
+// runBPFManifest prints the digest manifest this binary was built with beside
+// the digest of each BPF object it links (U-014), as JSON, and fails when an
+// object does not match its manifest row or no object is linked at all. It
+// reads only what the build embedded: no kernel load, no config, no network.
+// The release integrity proof compares this output with objects regenerated
+// from the tagged source (scripts/release_ebpf_integrity.sh).
+func runBPFManifest(w io.Writer) error {
+	objects := ebpf.EmbeddedObjectIntegrity()
+	if len(objects) == 0 {
+		return fmt.Errorf("this build links no BPF object (it is not the -tags ebpf Linux build)")
+	}
+	if err := json.NewEncoder(w).Encode(struct {
+		Objects []ebpf.ObjectIntegrity `json:"objects"`
+	}{objects}); err != nil {
+		return err
+	}
+	linked := 0
+	for _, object := range objects {
+		if object.Embedded == "" {
+			continue
+		}
+		linked++
+		if object.Embedded != object.Manifest {
+			return fmt.Errorf("BPF object %q does not match its manifest row; the agent refuses to load it", object.Name)
+		}
+	}
+	if linked == 0 {
+		return fmt.Errorf("the manifest covers no BPF object this binary links")
+	}
+	return nil
 }
 
 // runInstallSeccompProfile is the chart's install-seccomp-profile

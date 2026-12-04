@@ -844,6 +844,14 @@ the compiler path. `deploy/docker/Dockerfile.ebpf` exposes a named
 versions. CI and release run BPF generation through
 `scripts/run-ebpf-toolchain.sh`, and downloadable releases include a signed
 `probectl_<version>_ebpf-toolchain.txt` receipt beside the binaries and SBOM.
+The receipt also records the build host's kernel BTF (`btf_kernel`,
+`btf_sha256`): `vmlinux.h` is dumped from it, so it is an input of the object
+bytes. `probectl-ebpf-agent bpf-manifest` prints the build-time digest manifest
+beside the digest of each object the binary links, without loading anything.
+Before a release is published, `scripts/release_ebpf_integrity.sh` proves the
+signed agent is verifiable, regenerates byte for byte from the tagged source,
+and loads on the runner's kernel with the object its manifest names (see
+[releasing.md](releasing.md)).
 
 **The shipped artifacts are live builds.** Fixture mode is dev/test-only. The
 shipped agent image is the live `-tags ebpf` build: `deploy/docker/Dockerfile.ebpf`

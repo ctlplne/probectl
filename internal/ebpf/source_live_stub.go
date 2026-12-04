@@ -18,3 +18,7 @@ import "errors"
 func newLiveSource(*Config) (Source, error) {
 	return nil, errors.New("ebpf: live source not compiled in (build -tags ebpf on Linux with clang, or set fixture_path)")
 }
+
+// EmbeddedObjectIntegrity is empty on a build without the eBPF loader: no BPF
+// object and no manifest are linked in.
+func EmbeddedObjectIntegrity() []ObjectIntegrity { return nil }

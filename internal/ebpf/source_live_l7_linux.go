@@ -93,6 +93,15 @@ type liveL7Source struct {
 // exited PIDs leave it). Test-tunable.
 var scopeRefreshInterval = 10 * time.Second
 
+// l7ObjectName is the manifest key of the TLS uprobe object this architecture
+// links: the object is per-arch (see the bpf2go directive), and so is its key.
+func l7ObjectName() string {
+	if runtime.GOARCH == "arm64" {
+		return "sslsniff_arm64"
+	}
+	return "sslsniff_x86"
+}
+
 func newLiveL7Source(cfg *Config, log *slog.Logger) (L7Source, error) {
 	if err := rlimit.RemoveMemlock(); err != nil {
 		return nil, fmt.Errorf("ebpf: remove memlock: %w", err)
@@ -123,10 +132,7 @@ func newLiveL7Source(cfg *Config, log *slog.Logger) (L7Source, error) {
 	// before the kernel ever sees it (self-consistency + generator freshness;
 	// artifact tampering is the cosign release signature's domain). The
 	// object (and so its manifest key) is per-arch — see the bpf2go directive.
-	objName := "sslsniff_x86"
-	if runtime.GOARCH == "arm64" {
-		objName = "sslsniff_arm64"
-	}
+	objName := l7ObjectName()
 	if err := verifyObjectDigest(objName, _SslsniffBytes, bpfObjectDigests[objName]); err != nil {
 		return nil, err
 	}
@@ -141,6 +147,7 @@ func newLiveL7Source(cfg *Config, log *slog.Logger) (L7Source, error) {
 	if err := spec.LoadAndAssign(&s.objs, nil); err != nil {
 		return nil, fmt.Errorf("ebpf: load sslsniff objects (need a BTF kernel + CAP_BPF): %w", err)
 	}
+	logLoadedObject(log, objName, _SslsniffBytes)
 
 	// Program the kernel-side policy BEFORE attaching: the capture window
 	// (EBPF-002 — the map's zero default is length-only, fail-closed) and

@@ -9,6 +9,8 @@ package ebpf
 import (
 	"encoding/hex"
 	"fmt"
+	"log/slog"
+	"sort"
 
 	"github.com/ctlplne/probectl/internal/crypto"
 )
@@ -63,4 +65,49 @@ func verifyObjectDigest(name string, obj []byte, wantHex string) error {
 			name, got, wantHex)}
 	}
 	return nil
+}
+
+// ObjectIntegrity is one row of the build-time manifest beside the digest of
+// the object bytes actually linked into this binary. Embedded is empty for a
+// manifest row whose object this architecture does not link (the per-arch TLS
+// object of the other architecture).
+type ObjectIntegrity struct {
+	Name     string `json:"name"`
+	Manifest string `json:"manifest_sha256"`
+	Embedded string `json:"embedded_sha256"`
+}
+
+// objectIntegrity joins a manifest with the linked objects, sorted by name. A
+// linked object the manifest does not cover is reported with an empty Manifest
+// so a reader sees the refusal the loader would make.
+func objectIntegrity(manifest map[string]string, linked map[string][]byte) []ObjectIntegrity {
+	names := make([]string, 0, len(manifest)+len(linked))
+	for name := range manifest {
+		names = append(names, name)
+	}
+	for name := range linked {
+		if _, ok := manifest[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	out := make([]ObjectIntegrity, 0, len(names))
+	for _, name := range names {
+		row := ObjectIntegrity{Name: name, Manifest: manifest[name]}
+		if obj, ok := linked[name]; ok {
+			row.Embedded = ObjectDigest(obj)
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+// loadedObjectLogMessage is the one line an agent writes for each BPF object it
+// hands to the kernel. The release integrity proof reads it
+// (scripts/release_ebpf_integrity.sh), so the text is part of that contract.
+const loadedObjectLogMessage = "ebpf BPF object matched the build manifest and was handed to the kernel"
+
+// logLoadedObject records which object bytes the kernel was given, by digest.
+func logLoadedObject(log *slog.Logger, name string, obj []byte) {
+	log.Info(loadedObjectLogMessage, "object", name, "sha256", ObjectDigest(obj))
 }

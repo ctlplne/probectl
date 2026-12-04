@@ -243,6 +243,10 @@ func New(cfg *Config, b bus.Bus, log *slog.Logger) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
+	if loaded, ok := src.(interface{ LoadedObject() (string, []byte) }); ok {
+		name, obj := loaded.LoadedObject()
+		logLoadedObject(log, name, obj)
+	}
 	logListenerSeed(log, src)
 
 	policy, rotator := openChannel(cfg, log)

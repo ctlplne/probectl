@@ -61,3 +61,27 @@ func TestObjectDigestShape(t *testing.T) {
 		t.Fatalf("digest shape: %q", d)
 	}
 }
+
+// The manifest report joins every manifest row with the object this binary
+// links: a row for the other architecture has no embedded digest, and a linked
+// object the manifest misses shows the empty row the loader refuses on.
+func TestObjectIntegrityJoinsManifestWithLinkedObjects(t *testing.T) {
+	flow, tls := []byte("flow object"), []byte("tls object")
+	got := objectIntegrity(
+		map[string]string{"l4flow": ObjectDigest(flow), "sslsniff_x86": "stale-row"},
+		map[string][]byte{"l4flow": flow, "sslsniff_arm64": tls},
+	)
+	want := []ObjectIntegrity{
+		{Name: "l4flow", Manifest: ObjectDigest(flow), Embedded: ObjectDigest(flow)},
+		{Name: "sslsniff_arm64", Manifest: "", Embedded: ObjectDigest(tls)},
+		{Name: "sslsniff_x86", Manifest: "stale-row", Embedded: ""},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("rows = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("row %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}

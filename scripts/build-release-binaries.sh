@@ -131,6 +131,19 @@ mkdir -p "$DIST_DIR"
 rm -f "$DIST_DIR/checksums.txt"
 if [ -f "$TOOLCHAIN_RECEIPT" ]; then
 	cp "$TOOLCHAIN_RECEIPT" "$DIST_DIR/probectl_${VERSION}_ebpf-toolchain.txt"
+	# The build host's kernel BTF is an input of the BPF objects: vmlinux.h is
+	# dumped from it, and another kernel's BTF yields other object bytes from
+	# the same source and compiler. Record it in the signed receipt so
+	# scripts/release_ebpf_integrity.sh can tell "stale generator" apart from
+	# "regenerated against another kernel".
+	case " $BINARIES " in
+	*" probectl-ebpf-agent "*)
+		if [ -s "$BTF_PATH" ]; then
+			printf 'btf_kernel=%s\nbtf_sha256=%s\n' "$(uname -r)" "$(sha256sum "$BTF_PATH" | cut -d' ' -f1)" \
+				>> "$DIST_DIR/probectl_${VERSION}_ebpf-toolchain.txt"
+		fi
+		;;
+	esac
 fi
 
 for arch in $ARCHES; do

@@ -113,6 +113,20 @@ func runIterator(prog *cebpf.Program) error {
 	return nil
 }
 
+// EmbeddedObjectIntegrity reports every row of the build-time digest manifest
+// beside the digest of the object this binary links (U-014). It reads only
+// what the build embedded; nothing is loaded.
+func EmbeddedObjectIntegrity() []ObjectIntegrity {
+	return objectIntegrity(bpfObjectDigests, map[string][]byte{
+		"l4flow":       _L4flowBytes,
+		l7ObjectName(): _SslsniffBytes,
+	})
+}
+
+// LoadedObject names the object this source handed to the kernel and the
+// bytes it came from, so the agent can log their digest.
+func (s *liveSource) LoadedObject() (string, []byte) { return "l4flow", _L4flowBytes }
+
 // ListenersSeeded reports whether pre-existing listeners are attributed: the
 // iterator ran AND was handed files to inspect.
 func (s *liveSource) ListenersSeeded() bool { return s.seed.Attributed() }

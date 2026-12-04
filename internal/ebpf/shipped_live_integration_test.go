@@ -358,6 +358,11 @@ health_state_dir: %q
 	if !bytes.Contains(agentLog, []byte(`"mode":"live"`)) || !bytes.Contains(agentLog, []byte(`"compiled":true`)) {
 		t.Fatalf("%s: the agent did not come up on the live kernel source:\n%s", label, agentLog)
 	}
+	// The release integrity proof reads this line (scripts/release_ebpf_integrity.sh):
+	// the digest of the object the agent handed to the kernel.
+	if !bytes.Contains(agentLog, []byte(`"msg":"ebpf BPF object matched the build manifest and was handed to the kernel","object":"l4flow","sha256":"`)) {
+		t.Fatalf("%s: the agent did not log the digest of the BPF object it loaded:\n%s", label, agentLog)
+	}
 }
 
 // sendLiveMarkedTraffic opens a loopback listener and has a process named
