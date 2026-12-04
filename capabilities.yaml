@@ -563,8 +563,7 @@ capabilities:
 
   - id: F33
     name: Multi-region / HA
-    status: partial
-    evidence_status: partial
+    status: delivered
     owner: flow/performance
     engine: {refs: ["file:internal/cluster"]}
     binary: {refs: ["file:cmd/probectl-control/builders.go#srv.WithCluster(clusterMgr)"]}
@@ -574,7 +573,7 @@ capabilities:
     docs: {refs: ["file:docs/ha.md#High availability"]}
     config_keys: {refs: ["config:PROBECTL_DATABASE_READ_URL"]}
     telemetry: {refs: ["file:internal/cluster"]}
-    real_stack_proof: {gap: "The test uses one PostgreSQL primary, cluster_promote, and a fake stale probe; it does not prove replica or region failover, readiness, and the operator-facing workflow."}
+    real_stack_proof: {refs: ["test:internal/cluster/shipped_failover_integration_test.go#TestShippedRegionFailoverPromotesReplicaAndFencesStalePrimary"]}
     migration: {refs: ["file:migrations/0032_cluster_state.sql", "file:migrations/0054_cluster_singleton_leases.sql"]}
 
   - id: F34

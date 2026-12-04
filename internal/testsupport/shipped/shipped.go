@@ -93,6 +93,7 @@ type Stack struct {
 	OTLPURL        string // the OTLP/HTTP listener
 	ObjectDir      string // the filesystem object store
 	AdminDSN       string // the privileged DSN of this stack's database
+	RuntimeDSN     string // the least-privilege serve login's DSN of that database
 	BootstrapToken string // PROBECTL_PROVIDER_BOOTSTRAP_TOKEN
 	Dex            Dex
 	Log            string // the control plane's log file
@@ -181,6 +182,7 @@ func Start(t *testing.T, o Options) *Stack {
 	// least-privilege one.
 	var runtimeDSN string
 	s.AdminDSN, runtimeDSN, s.serveRole = freshDatabase(t, "probectl_"+name)
+	s.RuntimeDSN = runtimeDSN
 
 	tlsDir := filepath.Join(s.Dir, "tls")
 	s.run(t, nil, s.Control, "gen-cert", tlsDir)
@@ -328,6 +330,39 @@ func (s *Stack) RestartControl(t *testing.T, label string, env map[string]string
 	s.Log = s.startWithCleanupOwner(t, s.owner, label, s.Control, []string{"serve"}, full)
 	s.awaitReady(t)
 	s.awaitConfiguredMCP(t, full)
+}
+
+// StartPeer serves a second control plane beside the first one, as another
+// region's replica of the same deployment: the same database, stores, keys and
+// license, its own listeners, and env added to (or overriding) the serve
+// environment. It returns the peer's base URL once its /healthz answers; the
+// caller decides what its /readyz must say. Sessions and API tokens minted on
+// either control plane are valid on both.
+func (s *Stack) StartPeer(t *testing.T, label string, env map[string]string) string {
+	t.Helper()
+	addr := freeAddr(t)
+	full := append(append([]string(nil), s.serveEnv...),
+		"PROBECTL_HTTP_ADDR="+addr,
+		"PROBECTL_AGENT_GRPC_ADDR="+freeAddr(t),
+		"PROBECTL_OTLP_HTTP_ADDR="+freeAddr(t))
+	for k, v := range env {
+		full = append(full, k+"="+v) // the last value of a key wins
+	}
+	s.startWithCleanupOwner(t, s.owner, label, s.Control, []string{"serve"}, full)
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "https://localhost:" + port
+	s.await(t, label+"'s /healthz", 90*time.Second, func() bool {
+		resp, err := s.client.Get(base + "/healthz")
+		if err != nil {
+			return false
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	})
+	return base
 }
 
 // ServeUntilExit stops the control plane and serves it again with env added,

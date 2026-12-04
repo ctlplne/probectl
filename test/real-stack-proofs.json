@@ -894,6 +894,13 @@
       "capabilities": [
         "F7"
       ]
+    },
+    {
+      "ref": "test:internal/cluster/shipped_failover_integration_test.go#TestShippedRegionFailoverPromotesReplicaAndFencesStalePrimary",
+      "profile": "integration",
+      "capabilities": [
+        "F33"
+      ]
     }
   ]
 }
