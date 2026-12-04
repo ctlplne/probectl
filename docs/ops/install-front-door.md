@@ -279,6 +279,40 @@ then enables the listener and checks `/readyz` through your CA, so
 offline custody. Running the step again, or upgrading, leaves a live sensor
 listener on and does not ask for the root key.
 
+### First run with a Kubernetes control plane
+
+Preflight checks each site's route to the control plane and the scope of your
+API token, and neither exists until the control plane is running. So the first
+run goes in this order (the plan prints it too):
+
+1. `./probectl install plan --file intent.json --out deployment`
+2. `./probectl install control --dir deployment` deploys the control plane.
+3. Create the first admin and an API token on it. The control image is
+   distroless (no shell and no `env`), so run the binary directly and keep
+   only the token line: the command also writes a JSON log line to the same
+   output.
+
+   ```sh
+   pod="$(kubectl -n probectl get pod -l app.kubernetes.io/component=control \
+     -o jsonpath='{.items[0].metadata.name}')"
+   kubectl -n probectl exec -c control "$pod" -- /usr/local/bin/app \
+     bootstrap-admin -tenant "$PROBECTL_TENANT" -email you@example.com
+   umask 077
+   kubectl -n probectl exec -c control "$pod" -- /usr/local/bin/app \
+     mcp-token -tenant "$PROBECTL_TENANT" -user "$USER_ID" -name installer \
+     | grep -v '^{' > "$HOME/.probectl-api-token"
+   export PROBECTL_API_TOKEN="$(cat "$HOME/.probectl-api-token")"
+   ```
+
+   `USER_ID` is the admin's user id; [Install](../install.md) and
+   [Getting started](../getting-started.md) show how to look it up.
+4. `./probectl install preflight --dir deployment`, then `approve` and `run`
+   as below.
+
+Running `install run` before step 3 also deploys the control plane, then
+stops with `PROBECTL_API_TOKEN is required`. That is expected: create the
+token and run it again.
+
 ## Cloud and RMM sites
 
 For `aws`, `azure` and `gcp` sites the installer prepares a Terraform root from
@@ -330,6 +364,18 @@ a cold one-site install, a 100-site rollout in waves of 5, 20 and 75 with dead,
 unroutable and misconfigured hosts, recovery and deferral, an upgrade that
 keeps identities, and an install on a network with no route out. The harness
 is in [`test/install-lab`](../../test/install-lab/README.md).
+
+With the published v0.7.4 bundles: 98 of 100 sites verified (the other two
+deliberately deferred: no route, and a failing target), each retry touching
+only the failed host; 10 sites upgraded into 0.7.4, including five that the
+installer had not deployed, with every certificate identity kept and no new
+enrollment token; a Kubernetes control plane deployed by the installer on a
+single-node kind cluster running the exact image digest in the signed ledger,
+with a site verified and a repeat run changing nothing; and an air-gap install
+whose bundle verified offline on a network with no route out. That last run
+was on arm64, and the v0.7.4 air-gap images are amd64 only, so its control
+plane ran from the bundle's arm64 binary instead. From v0.7.5 the release
+publishes an arm64 air-gap bundle as well.
 
 That harness uses containers as site hosts. It proves the installer, the
 packages, the role and the evidence gates. It is **not** a throughput, latency

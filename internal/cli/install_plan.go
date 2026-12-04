@@ -53,10 +53,14 @@ func installCmdPlan(_ Config, f *installFlags, stdout, stderr io.Writer) error {
 	if err := printInstallStatus(f.out, planned, installWaves(planned), stdout); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "then: probectl install preflight --dir %s\n", f.out)
+	// Preflight checks every site's route to the control plane and the API
+	// token's scope, so on a plan that deploys the control plane it can pass
+	// only once that control plane is up and its first token exists.
 	if planned.Control.Environment == "kubernetes" {
-		fmt.Fprintf(stdout, "this plan deploys the control plane first: probectl install control --dir %s (install run does it for you)\n", f.out)
+		fmt.Fprintf(stdout, "first: probectl install control --dir %s deploys the control plane\n", f.out)
+		fmt.Fprintf(stdout, "then: create the first admin and an API token on it (docs/ops/install-front-door.md, \"Deploy the control plane\")\n")
 	}
+	fmt.Fprintf(stdout, "before approving: probectl install preflight --dir %s\n", f.out)
 	return nil
 }
 
