@@ -10,10 +10,10 @@ description: >-
 type: application
 version: 0.2.0
 # SUP-20/OPS-001: track the app version the chart deploys (the control plane and
-# probectl chart are 0.7.4); a stale appVersion makes allowTagOnly default the
+# probectl chart are 0.7.5); a stale appVersion makes allowTagOnly default the
 # agent image tag to 0.1.0. The release workflow overrides this to the tag at
 # package time and asserts it matches, so the two charts can never drift.
-appVersion: "0.7.4"
+appVersion: "0.7.5"
 keywords:
   - observability
   - ebpf
