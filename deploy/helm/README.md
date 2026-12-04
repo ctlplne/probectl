@@ -81,6 +81,30 @@ kubectl -n probectl create secret generic probectl-migrations \
   --from-file=PROBECTL_DATABASE_URL=./migration-database-url
 ```
 
+The runtime login must be able to assume two roles that the migrations create:
+`probectl_app` (assumed per transaction, so row-level security applies) and
+`probectl_provider` (assumed, never inherited, for the provider plane, audit
+and enrollment). On a fresh database those roles do not exist until the first
+migration runs, and the control process refuses to boot without the grants. So
+create them first, with the same attributes the migrations use; the migrations
+then find them and leave them as they are. Run this once as the schema owner,
+with the runtime password in a psql variable rather than in the SQL text:
+
+```sh
+psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 \
+  -v app_password="$RUNTIME_DB_PASSWORD" <<'SQL'
+CREATE ROLE probectl_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE probectl_provider NOLOGIN NOSUPERUSER NOBYPASSRLS;
+CREATE ROLE probectl_runtime LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB
+  PASSWORD :'app_password';
+GRANT probectl_app TO probectl_runtime;
+GRANT probectl_provider TO probectl_runtime WITH INHERIT FALSE, SET TRUE;
+SQL
+```
+
+The compose deployment does the same in `deploy/compose/provision-app-login.sql`,
+after its migrations. Use `probectl_runtime` in the runtime DSN.
+
 Pre-create the namespace before this command. Only the `migrate` init container
 receives that Secret reference; the control process and other init containers
 retain the runtime DSN from `database.url` or `secrets.existingSecret`. Both DSNs

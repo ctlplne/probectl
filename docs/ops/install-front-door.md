@@ -257,7 +257,10 @@ none of them and never sees their contents:
 - **Postgres, with two logins**: a schema owner for migrations, and an
   ordinary runtime login with no superuser or policy-bypass rights. The
   control plane refuses to start on a superuser login; this is the most common
-  reason a first install rolls back;
+  reason a first install rolls back. The runtime login also needs two roles the
+  migrations would create, granted before the first start: the
+  [Helm guide](../../deploy/helm/README.md#install-single-tenant--sovereign)
+  gives the SQL to run once as the schema owner;
 - a **runtime Secret** with the envelope key, the session key and the runtime
   database URL, and a **migration Secret** with the schema owner's URL;
 - a route to both listeners from where sensors and this controller are: an
