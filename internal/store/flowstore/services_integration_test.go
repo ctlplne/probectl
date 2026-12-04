@@ -56,4 +56,22 @@ func TestClickHousePublishedServiceFieldsKeepRawRetainedTotalsAndTwoTenantPolicy
 			}
 		}
 	}
+	// Per-tenant retention: the first tenant's hourly row survives, without
+	// its capture-time labels or per-flow evidence; the sibling keeps both.
+	if err := store.DeleteTenantBefore(t.Context(), tenants[0], at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for lane, tenant := range tenants {
+		got, err := store.queryScoped(t.Context(), Target{}, tenant, "SELECT src_service,dst_service,dst_service_status,service_classified_at,service_evidence,toString(coverage_version) AS coverage FROM "+sharedFlowRollupsTable+" FINAL", nil)
+		if err != nil || len(got) != 1 {
+			t.Fatal("retention removed hourly history or changed the sibling", len(got), err)
+		}
+		labels := chToString(got[0]["src_service"]) + chToString(got[0]["dst_service"]) + chToString(got[0]["dst_service_status"]) + chToString(got[0]["service_classified_at"]) + chToString(got[0]["service_evidence"])
+		if lane == 0 && (labels != "" || chToString(got[0]["coverage"]) != "0") {
+			t.Fatal("expired service labels or evidence remained in the hourly table", got[0])
+		}
+		if lane == 1 && (chToString(got[0]["dst_service"]) != "Cloudflare" || chToString(got[0]["service_evidence"]) == "" || chToString(got[0]["coverage"]) != "1") {
+			t.Fatal("one tenant's retention changed the sibling's labels", got[0])
+		}
+	}
 }

@@ -115,8 +115,12 @@ Notes:
 
 ### Published service range input
 
-Published-range flow attribution is a preview while full real-flow and served
-qualification remains outstanding.
+Published-range flow attribution is proven end to end by an automated test on
+the real stack: a refresh from an operator-hosted mirror, import at restart,
+labelling of flows from shipped collectors in the raw and hourly tables, refresh
+on change, failed refreshes and expiry. That test serves documents written in
+each publisher's format. It does not contact the publishers, so their own
+endpoints and their downloaded originals are outside it.
 
 `PROBECTL_FLOW_ENRICH_SERVICE_FILE` imports complete original publisher JSON from
 an operator-supplied local cache. The current adapters accept `aws`, `google`
@@ -331,6 +335,49 @@ can be increased for the complete workload; nothing is truncated. No fetch is
 scheduled or enabled by default. Transfer the complete file offline when needed,
 then configure `PROBECTL_FLOW_ENRICH_SERVICE_FILE` and restart to import it.
 
+#### Refreshing from an operator-hosted mirror
+
+A host with no route to the publishers can refresh from a mirror you run
+yourself. Think of it as a company bookshelf: someone with internet access
+puts the latest copy of each publisher's list on an internal web server, and
+every other machine reads the list from that shelf instead of from the
+publisher.
+
+```sh
+probectl opendata fetch-ranges \
+  --publishers aws,google,cloudflare \
+  --mirror https://mirror.example.internal/ranges \
+  --ca-file /etc/probectl/mirror-ca.pem \
+  --output /operator/cache/service-ranges.json
+```
+
+- `--mirror` is an `https://` base URL. Each selected document is read from
+  `<base>/<publisher-id>` (`<base>/aws`, `<base>/azure_public`,
+  `<base>/zoom_meetings_ipv4`, and so on), using the individual IDs listed
+  above. A bundle name such as `zoom` expands to its individual IDs first. A
+  base that is not `https://`, or that carries credentials, a query or a
+  fragment, is refused before any request is made.
+- The mirror must serve the publisher's complete original document, unchanged.
+  The same validation runs on it as on a direct download, and the cache records
+  the digest of exactly those bytes.
+- `--ca-file` is a PEM bundle that anchors the mirror's certificate when it is
+  signed by a private CA. It replaces the system roots for this run and is only
+  accepted together with `--mirror`. Certificate validation is never turned
+  off: a mirror whose certificate does not verify fails the refresh.
+- Nothing is sent to the publishers in this mode. The Azure download page is
+  not consulted and no Microsoft 365 client GUID is needed or sent, because the
+  mirror already holds the documents.
+- `fetched_at` records when this command read the mirror, less any HTTP `Age`
+  the mirror reports. The command cannot see how old the mirror's copy is.
+  Keep the mirror current, or have it send `Age`, so
+  `PROBECTL_FLOW_ENRICH_SERVICE_MAX_AGE` still measures real staleness.
+- Failure handling is unchanged: an unreachable mirror, an error status, a
+  malformed document or an untrusted certificate leaves the previous cache and
+  its original clocks exactly as they were. There is still no scheduled fetch.
+
+The control plane itself never contacts the mirror or a publisher. It reads
+only the local cache named by `PROBECTL_FLOW_ENRICH_SERVICE_FILE`.
+
 Use an atomic file replacement and restart to load a complete replacement. The
 reader admits the whole input, duplicate-key validation, decoder workspace and
 index against `PROBECTL_FLOW_ENRICH_SERVICE_MEMORY_BYTES`; inadequate admission
@@ -395,8 +442,14 @@ Original traffic still follows the normal retry/dead-letter contract.
 
 These are shared public reference records. Existing tenant authentication and
 current `flow.read` authorization still apply; no tenant traffic, address or query
-is sent to a publisher. This initial offline reader does not yet add service
-dimensions to saved flow queries or claim complete SaaS application detection.
+is sent to a publisher. Saved flow views accept the service dimensions. Range
+attribution is not complete SaaS application detection.
+
+Service labels and their per-flow provenance follow the flow retention clock.
+When a tenant's `flow_retention_days` or the deployment's
+`PROBECTL_FLOW_RETENTION_DAYS` expires a flow, its hourly row keeps the original
+hourly subset and loses the labels and provenance along with the other
+capture-time fields.
 
 Threat-intel feeds are a **separate** source set (with their own, often
 non-commercial, terms) layered on top of this same framework — see

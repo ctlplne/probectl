@@ -199,3 +199,37 @@ func TestPublishedServiceRangeBulkFetchPreservesHTTPAge(t *testing.T) {
 		t.Fatal("HTTP cache hit renewed source freshness", status)
 	}
 }
+
+// A mirror is one https:// base the operator names: each selected original is
+// one GET beneath it, and nothing else is accepted as a base.
+func TestPublishedServiceRangeMirrorIsOneValidatedHTTPSBase(t *testing.T) {
+	for _, base := range []string{"", "http://mirror.example/ranges", "https://user:pass@mirror.example/ranges", "https://mirror.example/ranges?x=1", "https://mirror.example/ranges#f", "https:///ranges", "mirror.example/ranges"} {
+		if got, err := serviceRangeMirrorURL(base, "aws"); err == nil {
+			t.Fatalf("mirror base %q was accepted as %q", base, got)
+		}
+	}
+	for base, want := range map[string]string{"https://mirror.example/ranges": "https://mirror.example/ranges/aws", "https://mirror.example/ranges/": "https://mirror.example/ranges/aws", "https://mirror.example": "https://mirror.example/aws"} {
+		if got, err := serviceRangeMirrorURL(base, "aws"); err != nil || got != want {
+			t.Fatalf("mirror base %q resolved to %q (%v), want %q", base, got, err, want)
+		}
+	}
+	at := time.Now().UTC().Add(-time.Hour)
+	aws := fmt.Sprintf(`{"syncToken":"qa-aws-mirror","createDate":%q,"prefixes":[{"ip_prefix":"192.0.2.0/24","service":"S3","region":"us-east-1"}],"ipv6_prefixes":[]}`, at.Format("2006-01-02-15-04-05"))
+	var seen []string
+	client := serviceRangeDoerFunc(func(req *http.Request) (*http.Response, error) {
+		seen = append(seen, req.Method+" "+req.URL.String())
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(aws)), Request: req}, nil
+	})
+	path := filepath.Join(t.TempDir(), "cache.json")
+	options := ServiceRangeFetchOptions{MirrorBase: "https://mirror.example/ranges"}
+	if err := FetchServiceRangeCacheWithOptions(context.Background(), path, []string{"aws"}, 24*time.Hour, 1<<30, options, client); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 || seen[0] != "GET https://mirror.example/ranges/aws" {
+		t.Fatal("a mirrored refresh left the mirror", seen)
+	}
+	options.MirrorBase = "http://mirror.example/ranges"
+	if err := FetchServiceRangeCacheWithOptions(context.Background(), path, []string{"aws"}, 24*time.Hour, 1<<30, options, client); err == nil || len(seen) != 1 {
+		t.Fatal("a plaintext mirror was fetched", err, seen)
+	}
+}

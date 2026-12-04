@@ -28,9 +28,18 @@ var m365RangeInstances = map[string]string{
 // The client association is not a tenant ID or an authentication credential.
 type ServiceRangeFetchOptions struct {
 	Microsoft365ClientRequestID string
+	// MirrorBase is an operator-hosted https:// base that serves each selected
+	// publisher's complete original document at <base>/<publisher-id>. Empty
+	// means the canonical publisher endpoints.
+	MirrorBase string
 }
 
 func validateServiceRangeFetchOptions(publishers []string, options ServiceRangeFetchOptions) error {
+	if options.MirrorBase != "" {
+		// A mirror request carries no publisher client association.
+		_, err := serviceRangeMirrorURL(options.MirrorBase, "")
+		return err
+	}
 	for _, publisher := range publishers {
 		if _, microsoft365 := m365RangeInstances[publisher]; !microsoft365 {
 			continue

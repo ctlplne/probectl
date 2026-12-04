@@ -21,7 +21,7 @@ import (
 func cmdOpenData(cfg Config, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
 		printSurfaceUsage(stdout, surfaceCommands["opendata"])
-		fmt.Fprintln(stdout, "  fetch-ranges --publishers aws,google,google_cloud --output <local-cache> [--memory-bytes N] [--max-age 24h]")
+		fmt.Fprintln(stdout, "  fetch-ranges --publishers aws,google,google_cloud --output <local-cache> [--memory-bytes N] [--max-age 24h] [--mirror https://<host>/<path> [--ca-file <pem>]]")
 		return 0
 	}
 	if args[0] != "fetch-ranges" {
@@ -41,6 +41,8 @@ func cmdFetchServiceRanges(cfg Config, args []string, stdout, stderr io.Writer, 
 	memory := flags.Int64("memory-bytes", 256<<20, "positive raiseable complete download/decoder/index memory admission")
 	maxAge := flags.Duration("max-age", 24*time.Hour, "positive freshness profile used to validate the complete cache")
 	timeout := flags.Duration("timeout", time.Minute, "positive per-publisher TLS download budget")
+	mirror := flags.String("mirror", "", "operator-hosted https:// base serving each selected original at <base>/<publisher-id>, instead of the publishers' endpoints")
+	caFile := flags.String("ca-file", "", "PEM trust bundle that anchors the mirror's certificate; requires --mirror")
 	if wantsHelp(args) {
 		flags.SetOutput(stdout)
 		flags.PrintDefaults()
@@ -57,8 +59,19 @@ func cmdFetchServiceRanges(cfg Config, args []string, stdout, stderr io.Writer, 
 	for i := range selected {
 		selected[i] = strings.TrimSpace(selected[i])
 	}
-	options := opendata.ServiceRangeFetchOptions{Microsoft365ClientRequestID: *m365Client}
-	if err := fetch(context.Background(), *output, selected, *maxAge, *memory, options, crypto.HardenedHTTPClient(*timeout)); err != nil {
+	if *caFile != "" && *mirror == "" {
+		fmt.Fprintln(stderr, "fetch-ranges: --ca-file anchors an operator-hosted --mirror only; publisher endpoints use the system roots")
+		return 2
+	}
+	// Certificate validation is never disabled: the bundle replaces the trust
+	// anchors, and an unreadable or empty one fails closed.
+	client, err := crypto.HardenedHTTPClientWithCAFile(*timeout, *caFile)
+	if err != nil {
+		fmt.Fprintln(stderr, "fetch-ranges: --ca-file must be a readable PEM bundle with at least one certificate")
+		return 2
+	}
+	options := opendata.ServiceRangeFetchOptions{Microsoft365ClientRequestID: *m365Client, MirrorBase: *mirror}
+	if err := fetch(context.Background(), *output, selected, *maxAge, *memory, options, client); err != nil {
 		fmt.Fprintln(stderr, "fetch-ranges:", err)
 		return 1
 	}

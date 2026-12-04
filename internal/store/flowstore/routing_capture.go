@@ -52,6 +52,9 @@ var routingCaptureColumns = []struct{ name, typ string }{
 
 func retainedFlowColumns() []struct{ name, typ string } {
 	columns := append([]struct{ name, typ string }{}, fullRollupColumns...)
+	// Published service labels and their per-flow evidence are capture-time
+	// extras like the rest: they leave the hourly table on the same clock.
+	columns = append(columns, serviceColumns...)
 	return append(columns, routingCaptureColumns...)
 }
 

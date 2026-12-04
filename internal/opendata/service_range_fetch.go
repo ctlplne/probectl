@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -46,6 +47,18 @@ func serviceRangePublisherURL(publisher string) (string, error) {
 	default:
 		return "", errors.New("supported range publishers are aws, google, google_cloud, cloudflare, salesforce, azure, zoom, m365 and slack bundles or their documented individual IDs")
 	}
+}
+
+// serviceRangeMirrorURL resolves one publisher's document on an operator-hosted
+// mirror. Only an https:// base without credentials, query or fragment is
+// accepted: a mirror is still an outbound fetch, so it stays on validated TLS
+// (docs/guardrails.md G7-10, 12) and can carry no selector or secret.
+func serviceRangeMirrorURL(base, publisher string) (string, error) {
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return "", errors.New("a published range mirror must be an https:// base URL without credentials, query or fragment")
+	}
+	return strings.TrimRight(parsed.String(), "/") + "/" + publisher, nil
 }
 
 // FetchServiceRangeCacheWithOptions performs an explicitly requested BULK refresh. Requests
@@ -122,6 +135,19 @@ func encodeServiceRangeEnvelope(ctx context.Context, envelope serviceRangeEnvelo
 }
 
 func fetchServiceRangeInput(ctx context.Context, client Doer, publisher string, limit int64, options ServiceRangeFetchOptions) (serviceRangeInput, error) {
+	if options.MirrorBase != "" {
+		// The mirror holds the complete original itself: no Azure discovery
+		// page and no Microsoft365 client association are requested from it.
+		endpoint, err := serviceRangeMirrorURL(options.MirrorBase, publisher)
+		if err != nil {
+			return serviceRangeInput{}, err
+		}
+		raw, fetched, err := fetchServiceRangeBody(ctx, client, endpoint, serviceRangeAccept(publisher), limit)
+		if err != nil {
+			return serviceRangeInput{}, err
+		}
+		return serviceRangeInput{Publisher: publisher, FetchedAt: fetched, Complete: true, Data: raw}, nil
+	}
 	if cloud, ok := azureRangeClouds[publisher]; ok {
 		return fetchAzureServiceRangeInput(ctx, client, publisher, cloud, limit)
 	}
@@ -138,18 +164,22 @@ func fetchServiceRangeInput(ctx context.Context, client Doer, publisher string, 
 		query := url.Values{"ClientRequestId": []string{options.Microsoft365ClientRequestID}}
 		endpoint += "?" + query.Encode()
 	}
-	accept := "application/json"
-	if _, text := zoomRangePublishers[publisher]; text {
-		accept = "text/plain"
-	}
-	if publisher == "slack_huddles" {
-		accept = "text/html"
-	}
-	raw, fetched, err := fetchServiceRangeBody(ctx, client, endpoint, accept, limit)
+	raw, fetched, err := fetchServiceRangeBody(ctx, client, endpoint, serviceRangeAccept(publisher), limit)
 	if err != nil {
 		return serviceRangeInput{}, err
 	}
 	return serviceRangeInput{Publisher: publisher, FetchedAt: fetched, Complete: true, Data: raw}, nil
+}
+
+// serviceRangeAccept names the publisher's original document type.
+func serviceRangeAccept(publisher string) string {
+	if _, text := zoomRangePublishers[publisher]; text {
+		return "text/plain"
+	}
+	if publisher == "slack_huddles" {
+		return "text/html"
+	}
+	return "application/json"
 }
 
 // Both discovery and document responses obey the same body admission and

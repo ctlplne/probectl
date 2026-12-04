@@ -71,3 +71,30 @@ func TestM365BulkCommandKeepsMachineAssociationSeparateFromTenantAndOutput(t *te
 		t.Fatal("explicit Microsoft365 source configuration leaked private context", code)
 	}
 }
+
+// An operator-hosted mirror is named explicitly; its private trust bundle is
+// refused without one, so publisher endpoints always keep the system roots.
+func TestPublishedServiceRangeCommandNamesTheMirrorAndItsTrustBundle(t *testing.T) {
+	var output, stderr bytes.Buffer
+	calls, base := 0, "https://mirror.example/ranges"
+	fetch := func(_ context.Context, _ string, _ []string, _ time.Duration, _ int64, options opendata.ServiceRangeFetchOptions, _ opendata.Doer) error {
+		calls++
+		if options.MirrorBase != base {
+			t.Fatal("the mirror did not reach the fetch", options.MirrorBase)
+		}
+		return nil
+	}
+	args := []string{"--publishers", "aws", "--output", "/operator/cache.json", "--mirror", base}
+	if code := cmdFetchServiceRanges(Config{JSON: true}, args, &output, &stderr, fetch); code != 0 || calls != 1 {
+		t.Fatal("mirrored refresh failed", code, stderr.String())
+	}
+	stderr.Reset()
+	args = []string{"--publishers", "aws", "--output", "/operator/cache.json", "--ca-file", "/operator/ca.pem"}
+	if code := cmdFetchServiceRanges(Config{}, args, &output, &stderr, fetch); code != 2 || calls != 1 || !strings.Contains(stderr.String(), "--mirror") {
+		t.Fatal("a private trust bundle was accepted for publisher endpoints", code, calls, stderr.String())
+	}
+	args = []string{"--publishers", "aws", "--output", "/operator/cache.json", "--mirror", base, "--ca-file", "/operator/absent.pem"}
+	if code := cmdFetchServiceRanges(Config{}, args, &output, &stderr, fetch); code == 0 || calls != 1 {
+		t.Fatal("an unreadable trust bundle still fetched", code, calls)
+	}
+}

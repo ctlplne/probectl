@@ -104,6 +104,9 @@ func TestFlowRoutingCaptureCHWireRetainsCompleteReferencesAndExpiry(t *testing.T
 		"CREATE MATERIALIZED VIEW IF NOT EXISTS probectl_flow_rollups_hour_mv_v7",
 		"routing_captured_unix_nanos FROM probectl_flows",
 		"MODIFY COLUMN routing_captured_unix_nanos Int64 DEFAULT 0 TTL bucket + INTERVAL 17 DAY",
+		"MODIFY COLUMN dst_service LowCardinality(String) TTL bucket + INTERVAL 17 DAY",
+		"MODIFY COLUMN service_evidence String TTL bucket + INTERVAL 17 DAY",
+		"dst_service='',dst_service_region='',dst_service_provider='',dst_service_status='',service_classified_at='',service_evidence='',raw_flow_digest=''",
 		"raw_flow_digest='',routing_capture_key='',routing_captured_unix_nanos=0,coverage_version=0 WHERE tenant_id={tenant:String}",
 	} {
 		if !strings.Contains(joined, want) {

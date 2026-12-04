@@ -177,7 +177,15 @@ func (s *Server) recordFlowSpec(ctx context.Context, tenant string, plan flow.Qu
 		result, err = backend.ExplorePlan(ctx, query)
 	}
 	if err != nil {
-		return flowstore.PlanResult{}, flowExplorerStoreError(err)
+		mapped := flowExplorerStoreError(err)
+		// The caller only learns "temporarily unavailable"; the operator needs
+		// the store's reason. Refused coverage and budgets are the caller's
+		// own answer and are not logged.
+		var refusal *apierror.Error
+		if errors.As(mapped, &refusal) && apierror.Code(refusal.Code) == apierror.CodeUnavailable {
+			s.log.Warn("flow record query failed", "tenant_id", tenant, "error", err)
+		}
+		return flowstore.PlanResult{}, mapped
 	}
 	if err := s.checkFlowPlanProjections(ctx, tenant, plan, &result, authority); err != nil {
 		return flowstore.PlanResult{}, err
