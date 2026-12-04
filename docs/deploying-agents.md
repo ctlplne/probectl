@@ -724,7 +724,7 @@ the job to the intended Linux systemd site. Prepare the signed package
 repository and its verification key. Stage the control plane's verified CA
 bundle at `/etc/probectl-rmm/control-ca.pem`. Use a root-owned directory with
 mode `0755` and a root-owned CA file with mode `0644` so the packaged
-`probectl` account can read the bundle. The installer keeps its service
+`probectl-agent` account can read the bundle. The installer keeps its service
 configuration in the same root-owned directory, outside the package-managed
 `/etc/probectl` tree. Enrollment, connection and certificate renewal use
 the staged CA bundle. Use an agent and control plane that support tenant-bound

@@ -110,11 +110,11 @@ if [[ ! -x /usr/bin/probectl-agent ]]; then
         fail "install the signed probectl-agent package for this distribution"
     fi
 fi
-id probectl >/dev/null 2>&1 || fail "the agent package did not create the probectl account"
-runuser -u probectl -- test -r "$ca_file" || fail "the agent cannot read the staged CA bundle"
+id probectl-agent >/dev/null 2>&1 || fail "the agent package did not create the probectl-agent account"
+runuser -u probectl-agent -- test -r "$ca_file" || fail "the agent cannot read the staged CA bundle"
 
 if [[ ! -d "$state_dir" ]]; then
-    install -d -m 0750 -o probectl -g probectl "$state_dir"
+    install -d -m 0750 -o probectl-agent -g probectl-agent "$state_dir"
 fi
 if [[ ! -d "$unit_dir" ]]; then
     install -d -m 0755 "$unit_dir"
@@ -149,7 +149,7 @@ fi
 if [[ -e "$drop_in" ]] && ! cmp -s "$draft_unit" "$drop_in"; then
     fail "a different managed systemd override is present"
 fi
-chown root:probectl "$draft_config"
+chown root:probectl-agent "$draft_config"
 chmod 0640 "$draft_config"
 chmod 0644 "$draft_unit"
 # Write the ownership marker first so an interrupted successful enrollment is
@@ -160,7 +160,7 @@ chmod 0644 "$draft_unit"
 # With a current identity, enroll may exit before reading the pipe.
 if ! (
     set +o pipefail
-    printf '%s\n' "$join_secret" | runuser -u probectl -- /usr/bin/probectl-agent enroll \
+    printf '%s\n' "$join_secret" | runuser -u probectl-agent -- /usr/bin/probectl-agent enroll \
         --token-stdin --expected-tenant "$tenant" --if-needed \
         --server "$enroll_url" --ca-file "$ca_file" --dir "$identity"
 ); then

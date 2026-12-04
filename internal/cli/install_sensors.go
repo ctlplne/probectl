@@ -31,15 +31,15 @@ type installSensorSpec struct {
 }
 
 var installSensors = map[string]installSensorSpec{
-	"synthetic": {Program: "agent", MTLS: true, Privilege: "unprivileged service user",
+	"synthetic": {Program: "agent", MTLS: true, Privilege: "own account, no capabilities",
 		Evidence: "a successful HTTPS probe result from this agent for this site's target"},
-	"endpoint": {Program: "endpoint", Plane: "endpoint", MTLS: true, Privilege: "unprivileged service user",
+	"endpoint": {Program: "endpoint", Plane: "endpoint", MTLS: true, Privilege: "own account, CAP_NET_RAW only",
 		Evidence: "an endpoint session reported by this device"},
-	"flow": {Program: "flow-agent", Plane: "flow", Privilege: "unprivileged service user, UDP listeners",
+	"flow": {Program: "flow-agent", Plane: "flow", Privilege: "own account, no capabilities, UDP listeners",
 		Evidence: "valid flow records received from an exporter by this collector"},
-	"device": {Program: "device-agent", Plane: "device", Privilege: "unprivileged service user",
+	"device": {Program: "device-agent", Plane: "device", Privilege: "own account, no capabilities",
 		Evidence: "a successful device collection by this collector"},
-	"ebpf": {Program: "ebpf-agent", Plane: "ebpf", Privilege: "CAP_BPF and CAP_PERFMON only",
+	"ebpf": {Program: "ebpf-agent", Plane: "ebpf", Privilege: "own account, CAP_BPF and CAP_PERFMON only",
 		Evidence: "service edges observed by this host agent"},
 }
 

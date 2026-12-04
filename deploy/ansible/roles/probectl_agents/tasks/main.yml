@@ -460,8 +460,8 @@
   ansible.builtin.template:
     src: "{{ 'endpoint-managed.yaml.j2' if probectl_agent_type == 'endpoint' and probectl_agent_uses_mtls | bool else probectl_agent_type ~ '.yaml.j2' }}"
     dest: "/etc/probectl/{{ probectl_agent_type }}.yaml"
-    owner: probectl
-    group: probectl
+    owner: root
+    group: "{{ probectl_service_user }}"
     mode: "0640"
   notify: restart probectl agent
 
@@ -481,8 +481,8 @@
   ansible.builtin.file:
     path: "{{ probectl_state_dir }}/identity"
     state: directory
-    owner: probectl
-    group: probectl
+    owner: "{{ probectl_service_user }}"
+    group: "{{ probectl_service_user }}"
     mode: "0700"
     recurse: true
 
@@ -517,7 +517,7 @@
       - "{{ probectl_enroll_ca_file }}"
     stdin: "{{ probectl_enroll_token }}"
   become: true
-  become_user: probectl
+  become_user: "{{ probectl_service_user }}"
   no_log: true   # the token must never reach the Ansible log
   notify: restart probectl agent
 
@@ -539,13 +539,13 @@
       ansible.builtin.file:
         path: "{{ probectl_state_dir }}/identity"
         state: directory
-        owner: probectl
-        group: probectl
+        owner: "{{ probectl_service_user }}"
+        group: "{{ probectl_service_user }}"
         mode: "0700"
 
     - name: Redeem the managed endpoint enrollment token
       become: true
-      become_user: probectl
+      become_user: "{{ probectl_service_user }}"
       ansible.builtin.command:
         argv:
           - /usr/bin/probectl-endpoint

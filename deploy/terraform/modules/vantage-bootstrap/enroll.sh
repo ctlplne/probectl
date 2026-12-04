@@ -18,7 +18,7 @@ fail() {
 
 [[ $EUID == 0 && -d /run/systemd/system ]] || fail "run the managed enrollment on its Linux VM"
 if [[ $# == 1 && "$1" == --isolate-metadata ]]; then
-    agent_uid=$(id -u probectl)
+    agent_uid=$(id -u probectl-agent)
     [[ "$agent_uid" =~ ^[1-9][0-9]*$ ]] || fail "the canary must run as an unprivileged user"
     # Preserve DNS on clouds that host their resolver at the metadata address.
     nft -f - <<NFT
@@ -52,7 +52,7 @@ unit=probectl-agent.service
     ! -L "$identity" ]] || fail "the prepared image or managed configuration is incomplete"
 systemctl daemon-reload
 systemctl start probectl-vantage-metadata.service
-install -d -m 0750 -o probectl -g probectl "${identity%/*}"
+install -d -m 0750 -o probectl-agent -g probectl-agent "${identity%/*}"
 scratch=$(mktemp -d /run/probectl-vantage.XXXXXXXX)
 trap 'rm -rf -- "$scratch"' EXIT
 cloud_env=(env -i PATH=/usr/local/bin:/usr/bin:/bin)
@@ -81,7 +81,7 @@ read_token() {
     esac
 }
 
-enroll=(runuser -u probectl -- /usr/bin/probectl-agent enroll --if-needed --token-stdin
+enroll=(runuser -u probectl-agent -- /usr/bin/probectl-agent enroll --if-needed --token-stdin
     --server "$origin" --ca-file "$ca_file" --expected-tenant "$tenant" --hostname "$hostname" --dir "$identity")
 
 # A retried boot verifies existing enrollment before asking the cloud for a token.

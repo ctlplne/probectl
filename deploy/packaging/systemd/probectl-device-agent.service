@@ -12,8 +12,13 @@ Wants=network-online.target
 [Service]
 Type=simple
 # Run unprivileged: SNMP (UDP 161 egress) and gNMI (TCP) need no host privilege.
-User=probectl
-Group=probectl
+# Each sensor has its own service account, so one sensor cannot read another's
+# identity, state or config (the canary's mTLS key above all).
+User=probectl-device-agent
+Group=probectl-device-agent
+# No capabilities at all: an empty bounding set, not just none granted.
+CapabilityBoundingSet=
+AmbientCapabilities=
 ExecStart=/usr/bin/probectl-device-agent --config /etc/probectl/device-agent.yaml
 Restart=on-failure
 RestartSec=5s

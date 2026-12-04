@@ -12,11 +12,15 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Run unprivileged. The eBPF agent's unit overrides this with the exact
-# capabilities it needs (CAP_BPF/CAP_PERFMON) — the canary/flow/device agents
-# need none.
-User=probectl
-Group=probectl
+# Run unprivileged. Only the eBPF agent (CAP_BPF/CAP_PERFMON) and the endpoint
+# agent (CAP_NET_RAW) hold a capability; the canary/flow/device agents hold none.
+# Each sensor has its own service account, so one sensor cannot read another's
+# identity, state or config (the canary's mTLS key above all).
+User=probectl-agent
+Group=probectl-agent
+# No capabilities at all: an empty bounding set, not just none granted.
+CapabilityBoundingSet=
+AmbientCapabilities=
 ExecStart=/usr/bin/probectl-agent --config /etc/probectl/agent.yaml
 Restart=on-failure
 RestartSec=5s

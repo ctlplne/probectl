@@ -245,7 +245,7 @@ stamps both the tenant and device IDs from the client certificate.
 
 For packaged Linux deployments, the Ansible `probectl_agents` role uses the
 existing bus transport by default. Set `probectl_endpoint_transport: control`
-to enroll the service under its `probectl` account. Set
+to enroll the service under its own `probectl-endpoint` account. Set
 `probectl_endpoint_grpc_address` to the agent listener's host and port, and
 `probectl_control_grpc_addr` to the HTTPS enrollment origin. Supply the tenant
 ID, the local CA PEM path in `probectl_endpoint_enroll_ca_file`, and the

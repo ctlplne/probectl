@@ -20,12 +20,15 @@ set -e
 
 svc="probectl-${AGENT}"
 
-# RTO-22: the unit runs as User=probectl, so its /etc/probectl config must be
-# readable by that user. nfpm records the owner by name and some unpack paths
-# leave the conffile root-owned, so chown the config tree here — the probectl
-# user already exists (preinstall created it).
-if getent passwd probectl >/dev/null 2>&1; then
-    chown -R probectl:probectl /etc/probectl 2>/dev/null || true
+# RTO-22: the unit runs as User=probectl-${AGENT}, so its own config must be
+# readable by that account and by no other sensor. nfpm records the owner by
+# name and some unpack paths leave the conffile root-owned, so set it here (the
+# account already exists: preinstall created it). root owns the file, so the
+# sensor can read its config but not rewrite it. Only this package's own file
+# is touched; an upgrade from a release with one shared account moves it over.
+if getent group "probectl-${AGENT}" >/dev/null 2>&1 && [ -f "/etc/probectl/${AGENT}.yaml" ]; then
+    chown "root:probectl-${AGENT}" "/etc/probectl/${AGENT}.yaml" 2>/dev/null || true
+    chmod 0640 "/etc/probectl/${AGENT}.yaml" 2>/dev/null || true
 fi
 
 upgrade=0

@@ -10,8 +10,10 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=probectl
-Group=probectl
+# Each sensor has its own service account, so one sensor cannot read another's
+# identity, state or config (the canary's mTLS key above all).
+User=probectl-endpoint
+Group=probectl-endpoint
 ExecStart=/usr/bin/probectl-endpoint --config /etc/probectl/endpoint.yaml
 Restart=on-failure
 RestartSec=5s

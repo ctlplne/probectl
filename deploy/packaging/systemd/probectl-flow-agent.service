@@ -13,10 +13,16 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Run unprivileged. Flow listeners bind UDP ports (2055/4739/6343); if those are
-# privileged on the host, grant CAP_NET_BIND_SERVICE rather than running as root.
-User=probectl
-Group=probectl
+# Run unprivileged. Flow listeners bind UDP ports (2055/4739/6343); to listen on
+# a privileged port instead, grant CAP_NET_BIND_SERVICE in a drop-in (set both
+# CapabilityBoundingSet= and AmbientCapabilities= to it) rather than running as root.
+# Each sensor has its own service account, so one sensor cannot read another's
+# identity, state or config (the canary's mTLS key above all).
+User=probectl-flow-agent
+Group=probectl-flow-agent
+# No capabilities at all: an empty bounding set, not just none granted.
+CapabilityBoundingSet=
+AmbientCapabilities=
 ExecStart=/usr/bin/probectl-flow-agent --config /etc/probectl/flow-agent.yaml
 Restart=on-failure
 RestartSec=5s

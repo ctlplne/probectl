@@ -56,6 +56,9 @@ probectl_verify_cosign: true          # SUPPLY-002: cosign-verify the package be
 probectl_cosign_issuer: "https://token.actions.githubusercontent.com"
 probectl_cosign_identity_regexp: "^https://github.com/ctlplne/probectl/\\.github/workflows/release\\.yml@refs/tags/"
 probectl_state_dir: "/var/lib/probectl-{{ probectl_agent_type }}"
+# The service account the package creates for this sensor. Every sensor has its
+# own, so one cannot read another's identity, state or config. Not an override.
+probectl_service_user: "probectl-{{ probectl_agent_type }}"
 probectl_canaries: []                 # optional per-site synthetic probes, emitted only for probectl-agent
 probectl_probe_ca_source_file: ""      # optional controller-side PUBLIC CA for a site's HTTPS target
 probectl_probe_ca_file: ""             # installed public target CA on the agent host

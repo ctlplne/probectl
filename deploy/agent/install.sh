@@ -113,18 +113,18 @@ if [ ! -r /sys/kernel/btf/vmlinux ]; then
 fi
 
 # Dedicated non-root system user (the unit runs with ambient caps, no root).
-if ! id -u probectl-agent >/dev/null 2>&1; then
-  useradd --system --no-create-home --shell /usr/sbin/nologin probectl-agent
-  echo "created system user probectl-agent"
+if ! id -u probectl-ebpf-agent >/dev/null 2>&1; then
+  useradd --system --no-create-home --shell /usr/sbin/nologin probectl-ebpf-agent
+  echo "created system user probectl-ebpf-agent"
 fi
 
 install -m 0755 "${VERIFIED_SRC}" /usr/local/bin/probectl-ebpf-agent
 install -d -m 0755 /etc/probectl
-install -d -m 0750 -o probectl-agent -g probectl-agent /var/lib/probectl
+install -d -m 0750 -o probectl-ebpf-agent -g probectl-ebpf-agent /var/lib/probectl
 
 # Config: install the given file, or a fail-closed sample on first install.
 if [ -n "${2:-}" ]; then
-  install -m 0640 -g probectl-agent "$2" /etc/probectl/ebpf-agent.yaml
+  install -m 0640 -g probectl-ebpf-agent "$2" /etc/probectl/ebpf-agent.yaml
 elif [ ! -f /etc/probectl/ebpf-agent.yaml ]; then
   cat > /etc/probectl/ebpf-agent.yaml <<'EOF'
 # probectl eBPF agent — minimal config (docs/ebpf-agent.md, docs/configuration.md).
@@ -142,7 +142,7 @@ l7_ring_buffer_bytes: 16777216  # TLS/plaintext L7 chunk ring; separate from L4
 # Bus TLS via env in the unit: PROBECTL_EBPF_BUS_TLS_ENABLED=true,
 # PROBECTL_EBPF_BUS_TLS_CA_FILE=/etc/probectl/bus-ca.crt
 EOF
-  chgrp probectl-agent /etc/probectl/ebpf-agent.yaml
+  chgrp probectl-ebpf-agent /etc/probectl/ebpf-agent.yaml
   chmod 0640 /etc/probectl/ebpf-agent.yaml
   echo "wrote sample /etc/probectl/ebpf-agent.yaml — set tenant_id + brokers before starting"
 fi

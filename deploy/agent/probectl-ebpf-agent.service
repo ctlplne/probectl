@@ -24,8 +24,8 @@ Restart=on-failure
 RestartSec=5s
 
 # --- privilege: minimal capabilities, no root ---
-User=probectl-agent
-Group=probectl-agent
+User=probectl-ebpf-agent
+Group=probectl-ebpf-agent
 AmbientCapabilities=CAP_BPF CAP_PERFMON
 CapabilityBoundingSet=CAP_BPF CAP_PERFMON
 NoNewPrivileges=yes

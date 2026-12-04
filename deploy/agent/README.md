@@ -49,7 +49,7 @@ Install `probectl-ebpf-agent.service` (this directory): minimal **ambient**
 capabilities (granted directly to the non-root process at start — no setuid
 binary, no root parent), `NoNewPrivileges`, a `@system-service`-based syscall
 filter plus `bpf`/`perf_event_open` with mount/module/ptrace classes denied,
-and filesystem/namespace lockdown. Create the `probectl-agent` system user.
+and filesystem/namespace lockdown. Create the `probectl-ebpf-agent` system user (each sensor has its own account).
 
 `install.sh` verifies the binary's cosign keyless signature by default before it
 copies or enables anything. Put `<binary>.sig` and `<binary>.pem` next to the

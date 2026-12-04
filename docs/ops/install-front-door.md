@@ -57,19 +57,30 @@ Run `./probectl install platforms` for the live table. In this release:
 | Environment | Telemetry | Program | Path | Runs with |
 | --- | --- | --- | --- | --- |
 | Kubernetes | control plane | `probectl-control` | Helm (signed chart, digest-pinned image) | chart defaults |
-| Linux host | synthetic | `probectl-agent` | Ansible | unprivileged service user |
-| Linux host | flow | `probectl-flow-agent` | Ansible | unprivileged service user, UDP listeners |
-| Linux host | device | `probectl-device-agent` | Ansible | unprivileged service user |
-| Linux host | eBPF | `probectl-ebpf-agent` | Ansible | `CAP_BPF` and `CAP_PERFMON` only |
-| Linux host | endpoint | `probectl-endpoint` | Ansible | unprivileged service user |
-| Kubernetes | eBPF | `probectl-ebpf-agent` | Helm (DaemonSet chart) | `CAP_BPF` and `CAP_PERFMON` only |
-| AWS, Azure, GCP | synthetic | `probectl-agent` | Terraform kit (prepared for you; you run it) | unprivileged service user |
-| RMM (MSP tier) | synthetic | `probectl-agent` | RMM job kit (prepared for you; you run it) | unprivileged service user |
+| Linux host | synthetic | `probectl-agent` | Ansible | own account, no capabilities |
+| Linux host | flow | `probectl-flow-agent` | Ansible | own account, no capabilities, UDP listeners |
+| Linux host | device | `probectl-device-agent` | Ansible | own account, no capabilities |
+| Linux host | eBPF | `probectl-ebpf-agent` | Ansible | own account, `CAP_BPF` and `CAP_PERFMON` only |
+| Linux host | endpoint | `probectl-endpoint` | Ansible | own account, `CAP_NET_RAW` only |
+| Kubernetes | eBPF | `probectl-ebpf-agent` | Helm (DaemonSet chart) | own account, `CAP_BPF` and `CAP_PERFMON` only |
+| AWS, Azure, GCP | synthetic | `probectl-agent` | Terraform kit (prepared for you; you run it) | own account, no capabilities |
+| RMM (MSP tier) | synthetic | `probectl-agent` | RMM job kit (prepared for you; you run it) | own account, no capabilities |
 
 Each telemetry type is its **own program, with its own package, its own
-service and its own privileges**. Asking for `synthetic` and `flow` at one
-site installs two separate sensors. There is no combined agent and no sensor
-is given another sensor's privileges. No sensor updates itself.
+service, its own account and its own privileges**. Asking for `synthetic` and
+`flow` at one site installs two separate sensors. There is no combined agent
+and no sensor is given another sensor's privileges. No sensor updates itself.
+
+On a Linux host each package runs as its own system account named after it
+(`probectl-agent`, `probectl-flow-agent`, `probectl-device-agent`,
+`probectl-ebpf-agent`, `probectl-endpoint`). One sensor therefore cannot read
+another's identity, state or config: a flow collector parsing untrusted
+exports cannot reach the synthetic agent's mTLS key. Each config file is owned
+by root and readable only by its sensor's group. Sensors that need no
+capability have an empty capability bounding set. Releases up to v0.7.6
+ran every sensor as one shared `probectl` account; upgrading a package moves
+its config, state and identity to the new account, and the old account is left
+unused for you to remove.
 
 ### Not yet installable through this door
 
