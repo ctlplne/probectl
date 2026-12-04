@@ -74,8 +74,9 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
     name: 'Open-data enrichment',
     // Complete vendor originals include Azure, Zoom, Microsoft365 and scoped Slack
     // dependencies. The source inspector shows current clocks/candidates; captured
-    // flow dimensions retain one-count traffic. Full sender/lifecycle qualification is owed.
-    status: 'partial',
+    // flow dimensions retain one-count traffic. Proven with shipped collectors and
+    // a mirrored refresh; the publishers' own endpoints are outside that proof.
+    status: 'delivered',
     source: 'contract:features',
   },
   // Saved-query extension is preview; docs/alerting.md records its outstanding qualification.

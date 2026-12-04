@@ -126,10 +126,19 @@ capabilities:
     real_stack_proof: {refs: ["test:internal/bgp/realstack_integration_test.go#TestBGPMonitoringRealStack", "test:internal/bgp/bgp_routing_realstack_integration_test.go#TestFRRSelectedRIBReachesCurrentTenantStoreThroughAuthenticatedCollectors", "test:internal/bgp/bgp_routing_realstack_integration_test.go#TestFRRSelectedRIBJoinsShippedProtocolGoldenFields", "test:internal/bgp/peering_estimate_realstack_integration_test.go#TestFRRPeeringEstimateJoinsCurrentSourcesAndCombinedHandP95", "test:internal/bgp/bgp_routing_realstack_integration_test.go#TestFRRMonitoredASPathHistoryKeepsOriginalTenantSources", "test:internal/bgp/bmp_session_realstack_integration_test.go#TestFRRBMPSessionHistoryKeepsTransitionsAndTenantSignals", "test:internal/bgp/bgp_routing_realstack_integration_test.go#TestFRROwnedAnnouncementsRetainOriginalRPKIValidation"]}
     migration: {refs: ["file:migrations/0136_entity_registry.sql", "file:migrations/0244_bgp_as_path_history.sql", "file:migrations/0245_bmp_session_evidence.sql", "file:migrations/0246_bgp_rpki_observation.sql"]}
 
+  # F7's real-stack receipt refreshes nine publisher documents with the shipped
+  # CLI from an operator-hosted HTTPS mirror (non-loopback, private CA through
+  # --ca-file), imports the cache, and labels IPFIX from two tenants' shipped
+  # collectors through Kafka into the raw and hourly retained ClickHouse tables.
+  # It covers refresh on change, failed and unreachable refreshes, expiry, the
+  # geo database and the registry directory. The documents are authored in the
+  # publishers' formats, not downloaded originals. Not proven by this receipt:
+  # the publishers' own endpoints, the Team Cymru DNS and live PeeringDB
+  # lookups (neither has an operator-set origin), and the daily per-tenant
+  # retention sweep, which the store tests cover.
   - id: F7
     name: Open-data enrichment
     status: delivered
-    evidence_status: partial
     owner: product/path
     engine: {refs: ["file:internal/opendata"]}
     binary: {refs: ["file:cmd/probectl-control/serve_runtime.go#control.BuildEnrichment("]}
@@ -139,7 +148,7 @@ capabilities:
     docs: {refs: ["file:docs/features/open-data-and-outage.md#Open-data enrichment"]}
     config_keys: {refs: ["config:PROBECTL_FLOW_ENRICH_GEOIP_DB", "config:PROBECTL_FLOW_ENRICH_RIR_DIR", "config:PROBECTL_FLOW_ENRICH_SERVICE_FILE", "config:PROBECTL_FLOW_ENRICH_SERVICE_MAX_AGE", "config:PROBECTL_FLOW_ENRICH_SERVICE_MEMORY_BYTES"]}
     telemetry: {refs: ["file:internal/opendata"]}
-    real_stack_proof: {gap: "Paired PostgreSQL/HTTPS/Chromium proves the current source inspector; full real-sender, raw/retained ClickHouse and original connector/lifecycle qualification remain owed."}
+    real_stack_proof: {refs: ["test:internal/flow/opendata_enrichment_shipped_integration_test.go#TestShippedOpenDataEnrichmentFromMirrorToRetainedTenantFlows"]}
     migration: *no_migration
 
   # F8's real-stack receipt evaluates threshold rules on real probe results
