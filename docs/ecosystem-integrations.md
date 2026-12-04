@@ -266,7 +266,7 @@ integration itself, as stock software: one Prometheus per tenant scraping
 NetBox behind HTTPS under a private CA trusted through `PROBECTL_CMDB_CA_FILE`.
 Each tenant's Prometheus, queries and CMDB lookups return only that tenant's
 series and NetBox records, even when they ask for the other tenant by name.
-No Grafana image is part of that run (see the
-[dependency policy](dependency-policy.md)); set `PROBECTL_TEST_GRAFANA_IMAGE` to
-an image you supply and the same test also provisions a datasource per tenant
-and queries through Grafana's own `/api/ds/query`.
+The same test starts a stock Grafana, provisions a datasource per tenant and
+queries through Grafana's own `/api/ds/query`. Grafana runs there as a separate
+test container only (see the [dependency policy](dependency-policy.md)); set
+`PROBECTL_TEST_GRAFANA_IMAGE` to run that leg against an image you supply.

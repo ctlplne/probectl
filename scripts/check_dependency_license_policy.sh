@@ -45,9 +45,22 @@ runtime_ref_violations() {
   local scan_root="${1:?scan root}"
   rg -n -i \
     --glob '!check_dependency_license_policy.sh' \
+    --glob '!**/test/grafana/compose.yml' \
     'grafana/(grafana|grafana-enterprise)(:|@|[[:space:]"'\''])' \
     "$scan_root/.github" "$scan_root/deploy" "$scan_root/scripts" "$scan_root/Makefile" \
+    "$scan_root/test" \
     2>/dev/null || true
+}
+
+# The one approved Grafana reference (docs/dependency-policy.md, "Test
+# counterparties") lives in test/grafana/compose.yml and must be a digest pin:
+# a tag there could silently become a different program.
+test_pin_violations() {
+  local pin="${1:?scan root}/test/grafana/compose.yml"
+  [ -f "$pin" ] || return 0
+  rg -n -i 'grafana/(grafana|grafana-enterprise)' "$pin" 2>/dev/null \
+    | grep -Ev 'image:[[:space:]]*grafana/grafana@sha256:[0-9a-f]{64}[[:space:]]*$' \
+    | grep -Ev '^[0-9]+:[[:space:]]*#' || true
 }
 
 # Top level on purpose: runtime_ref_violations runs inside a pipeline, and an
@@ -78,7 +91,27 @@ if [ "${SELFTEST:-0}" = "1" ]; then
     echo "dependency-license-policy SELFTEST: Grafana runtime was not rejected" >&2
     exit 1
   }
-  echo "dependency-license-policy SELFTEST: OK (planted AGPL + Grafana runtime rejected)"
+  mkdir -p "$fixture/test/grafana" "$fixture/test/other"
+  : > "$fixture/deploy/compose.yml"
+  digest="$(printf '%064d' 0)"
+  printf '%s\n' 'services:' '  grafana:' "    image: grafana/grafana@sha256:$digest" \
+    > "$fixture/test/grafana/compose.yml"
+  [ -z "$(runtime_ref_violations "$fixture")$(test_pin_violations "$fixture")" ] || {
+    echo "dependency-license-policy SELFTEST: the approved digest-pinned test counterparty was rejected" >&2
+    exit 1
+  }
+  printf '%s\n' "    image: grafana/grafana@sha256:$digest" > "$fixture/test/other/compose.yml"
+  runtime_ref_violations "$fixture" | grep -q 'test/other' || {
+    echo "dependency-license-policy SELFTEST: a second Grafana reference under test/ was not rejected" >&2
+    exit 1
+  }
+  printf '%s\n' 'services:' '  grafana:' '    image: grafana/grafana:latest' \
+    > "$fixture/test/grafana/compose.yml"
+  test_pin_violations "$fixture" | grep -q 'latest' || {
+    echo "dependency-license-policy SELFTEST: a tag-pinned test counterparty was not rejected" >&2
+    exit 1
+  }
+  echo "dependency-license-policy SELFTEST: OK (planted AGPL + Grafana runtime rejected; only the digest-pinned test counterparty is allowed)"
   exit 0
 fi
 
@@ -95,8 +128,10 @@ if [ -n "$violations" ]; then
 fi
 
 # Grafana-compatible HTTP is first-party code. A Grafana runtime is not. Keep
-# container/image references out of every shipping or CI surface; optional
-# operator configuration examples under deploy/grafana remain valid.
+# container/image references out of every build, packaging, deployment and
+# workflow surface; optional operator configuration examples under
+# deploy/grafana remain valid. The single exception is the digest-pinned test
+# counterparty in test/grafana/compose.yml.
 runtime_ref="$(runtime_ref_violations "$root")"
 if [ -n "$runtime_ref" ]; then
   echo "dependency-license-policy: Grafana runtime/container reference is forbidden by the native-surface contract:" >&2
@@ -104,4 +139,11 @@ if [ -n "$runtime_ref" ]; then
   exit 1
 fi
 
-echo "dependency-license-policy: OK (no unapproved strong-copyleft runtime; no Grafana runtime)"
+test_pin="$(test_pin_violations "$root")"
+if [ -n "$test_pin" ]; then
+  echo "dependency-license-policy: test/grafana/compose.yml must name only a digest-pinned grafana/grafana image:" >&2
+  printf '%s\n' "$test_pin" >&2
+  exit 1
+fi
+
+echo "dependency-license-policy: OK (no unapproved strong-copyleft runtime; no Grafana runtime outside the pinned test counterparty)"

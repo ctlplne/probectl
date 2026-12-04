@@ -85,8 +85,9 @@ type observedLookup struct {
 //     though its scrape also asks for the sibling's by tenant_id;
 //   - promtool, the stock Prometheus API client, queries the datasource API at
 //     /v1/grafana with each tenant's credential, as does the request sequence
-//     Grafana's Prometheus datasource sends (and an operator-supplied Grafana
-//     through its own /api/ds/query when PROBECTL_TEST_GRAFANA_IMAGE names one);
+//     Grafana's Prometheus datasource sends, and a stock Grafana (the test
+//     counterparty pinned in test/grafana/compose.yml) through its own
+//     /api/ds/query;
 //   - a stock NetBox, fronted by HTTPS under a private CA trusted only through
 //     PROBECTL_CMDB_CA_FILE, answers /v1/cmdb/lookup with the record of the
 //     NetBox tenant the deployment maps each probectl tenant to.
@@ -591,15 +592,15 @@ func proveReadAudit(t *testing.T, stack *shipped.Stack, lane, sibling *ecosystem
 	}
 }
 
-// proveGrafana drives an operator-supplied Grafana when one is named: a
-// Prometheus datasource per tenant pointing at the control plane over TLS with
-// the stack's CA, queried through Grafana's own /api/ds/query.
+// proveGrafana drives a stock Grafana, the pinned test counterparty unless
+// PROBECTL_TEST_GRAFANA_IMAGE names another: a Prometheus datasource per tenant
+// pointing at the control plane over TLS with the stack's CA, queried through
+// Grafana's own /api/ds/query.
 func proveGrafana(t *testing.T, l *lab, stack *shipped.Stack, lanes [2]*ecosystemLane, target string) {
 	t.Helper()
 	image := os.Getenv(grafanaImageEnv)
 	if image == "" {
-		t.Logf("%s names no Grafana image: the datasource API is proven by promtool and Grafana's request sequence only", grafanaImageEnv)
-		return
+		image = pinnedImage(t, grafanaPinFile, "grafana/grafana")
 	}
 	caPEM, err := os.ReadFile(stack.CAFile)
 	if err != nil {

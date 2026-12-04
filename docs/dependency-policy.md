@@ -36,10 +36,24 @@ Grafana is the concrete boundary example: `/v1/grafana` is probectl's own
 tenant-safe Prometheus-compatible wire API, not a Grafana code dependency.
 Files under `deploy/grafana/` are optional configuration examples for operators
 who already chose that client. No Grafana image, plugin, runtime, or license is
-part of the probectl distribution or required for its UI/test definition of
-done. `scripts/check_dependency_license_policy.sh`, run by
-`make third-party-gate`, rejects a Grafana runtime reference and rejects
-strong-copyleft or unknown runtime licenses in the generated inventory.
+part of the probectl distribution or required to use its UI.
+`scripts/check_dependency_license_policy.sh`, run by `make third-party-gate`,
+rejects a Grafana runtime reference in build, packaging, deployment and
+workflow files and rejects strong-copyleft or unknown runtime licenses in the
+generated inventory.
+
+### Test counterparties
+
+One exception is approved by the product owner (2026-12-04): a stock Grafana
+may run in CI as a **test counterparty**, so the datasource API is proven
+against the real client. The terms are narrow and the gate enforces them:
+
+- It runs as a separate, disposable container that the test talks to over HTTP.
+  No Grafana code is imported, linked, vendored, copied or modified.
+- It is pinned by digest in exactly one file, `test/grafana/compose.yml`. Any
+  other Grafana image reference anywhere in the repository fails the gate.
+- It never enters a build, an image, a chart, Compose, Terraform, the
+  deployment bundle or the air-gap bundle, and no customer installs it.
 
 ## How everything is pinned
 

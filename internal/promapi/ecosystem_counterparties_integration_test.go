@@ -40,10 +40,10 @@ import (
 const (
 	netBoxPinFile     = "test/netbox/compose.yml"
 	prometheusPinFile = "deploy/compose/dev.yml"
-	// grafanaImageEnv names an operator-supplied Grafana image for the
-	// optional leg. docs/dependency-policy.md keeps every Grafana runtime
-	// reference out of the repository and out of its test definition of done,
-	// so no image is named here and CI does not run the leg.
+	// grafanaPinFile pins the Grafana test counterparty. docs/dependency-policy.md
+	// allows it as a separate container in tests only; grafanaImageEnv lets an
+	// operator name another image for the same leg.
+	grafanaPinFile  = "test/grafana/compose.yml"
 	grafanaImageEnv = "PROBECTL_TEST_GRAFANA_IMAGE"
 )
 

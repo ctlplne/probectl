@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: BUSL-1.1
+# Use of this source code is governed by the Business Source License 1.1
+# in the LICENSE file at the root of this repository; on its Change Date
+# each version converts to the Mozilla Public License 2.0.
+
+# Pin file for the Grafana test counterparty (docs/dependency-policy.md,
+# "Test counterparties"). The federation datasource proof starts this image as
+# a separate, disposable container and talks to it over HTTP only. It is never
+# built into, linked with, bundled in or deployed by probectl; no product
+# deployment consumes this file. Grafana 11.6.1.
+services:
+  grafana:
+    image: grafana/grafana@sha256:52c3e20686b860c6dc1f623811565773cf51eefa378817a4896dfc863c3c82c8
