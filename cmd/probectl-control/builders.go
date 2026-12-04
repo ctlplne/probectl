@@ -1601,14 +1601,10 @@ func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.
 	}
 }
 
-const (
-	agentRegistryHeartbeatFreshFor = 5 * time.Minute
-	agentRegistryGaugeCacheFor     = 10 * time.Second
-)
+const agentRegistryGaugeCacheFor = 10 * time.Second
 
 type agentRegistryGaugeSource struct {
 	pool     *pgxpool.Pool
-	freshFor time.Duration
 	cacheFor time.Duration
 
 	mu       sync.Mutex
@@ -1623,7 +1619,6 @@ func registerAgentRegistryGauges(m *metrics.Registry, pool *pgxpool.Pool) {
 	}
 	src := &agentRegistryGaugeSource{
 		pool:     pool,
-		freshFor: agentRegistryHeartbeatFreshFor,
 		cacheFor: agentRegistryGaugeCacheFor,
 	}
 	m.Gauge("probectl_agent_registry_expected",
@@ -1663,14 +1658,13 @@ func (s *agentRegistryGaugeSource) sample() (float64, float64) {
 	defer cancel()
 	var expected, fresh int64
 	err := tenancy.InProvider(ctx, s.pool, func(ctx context.Context, q tenancy.Querier) error {
+		// The provider role cannot read agent rows (migration 0088); it reads
+		// the aggregate-only view, whose agents_online already means "online
+		// with a heartbeat inside the five-minute window" (migration 0131).
 		return q.QueryRow(ctx, `
-			SELECT count(*)::bigint,
-			       count(*) FILTER (
-			         WHERE status = 'online'
-			           AND last_seen_at IS NOT NULL
-			           AND last_seen_at >= now() - ($1::double precision * interval '1 second')
-			       )::bigint
-			  FROM agents`, s.freshFor.Seconds()).Scan(&expected, &fresh)
+			SELECT coalesce(sum(agents_total), 0)::bigint,
+			       coalesce(sum(agents_online), 0)::bigint
+			  FROM provider_agent_fleet_counts`).Scan(&expected, &fresh)
 	})
 	if err != nil {
 		return s.expected, s.fresh
