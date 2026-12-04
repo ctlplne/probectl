@@ -3,13 +3,20 @@ name: replay-release-install
 # This manual receipt downloads the published deployment bundle, verifies its
 # outer signature, and runs the bundle's OWN installer on a Linux runner. Only
 # the replay oracle comes from main; the installer, role and ledger are the
-# release's.
+# release's. The airgap-lab job does the same with the amd64 air-gap bundle on
+# this x86 runner: control plane loaded from the bundle's image archive, a
+# rollout with injected failures, all on a network with no route out.
 on:
   workflow_dispatch:
     inputs:
       tag:
         description: Published release tag to replay
         required: true
+        type: string
+      airgap_sites:
+        description: Sites in the air-gapped rollout (3 to 60)
+        required: false
+        default: "20"
         type: string
 
 permissions:
@@ -45,3 +52,49 @@ jobs:
           tar -xzf "$archive"
           cd "$GITHUB_WORKSPACE"
           bash scripts/replay_release_install.sh "$RUNNER_TEMP/release/probectl-deploy-${version}" "$version"
+
+  airgap-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@d58896d6a1865668819e1d91763c7751a165e159 # v3.9.2
+      - name: Verify the published amd64 air-gap bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${RELEASE_TAG#v}"
+          archive="probectl-airgap-${version}.tar.gz"
+          mkdir -p "$RUNNER_TEMP/download" && cd "$RUNNER_TEMP/download"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "${archive}*"
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${RELEASE_TAG}"
+          cosign verify-blob --certificate "${archive}.pem" --signature "${archive}.sig" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "$identity" "$archive"
+          install -d -m 700 "$RUNNER_TEMP/lab"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/lab"
+          rm -f "$archive"
+      - name: Air-gapped rollout from the bundle
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          SITES: ${{ inputs.airgap_sites }}
+          PROBECTL_INSTALL_LAB_DIR: ${{ runner.temp }}/lab
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SITES" =~ ^[0-9]+$ ]] && [ "$SITES" -ge 3 ] && [ "$SITES" -le 60 ]
+          bash test/install-lab/lab.sh images
+          bash test/install-lab/airgap-rollout.sh "${RELEASE_TAG#v}" "$SITES"
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: airgap-lab-evidence
+          path: ${{ runner.temp }}/lab/evidence
+          if-no-files-found: warn

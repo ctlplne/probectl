@@ -83,6 +83,26 @@ mirror, Sigstore or GitHub. The control plane joins it under the same name.
 Run the same commands from `probectl-install-lab-airgap-controller` with
 `"mode": "airgap"`.
 
+To make the **whole** lab an air gap, control plane included, extract a
+cosign-verified air-gap bundle for this machine's architecture under
+`$PROBECTL_INSTALL_LAB_DIR` and run:
+
+```sh
+./airgap-rollout.sh 0.7.6 100
+```
+
+It loads the control plane from the bundle's own image archive (no registry),
+puts every container on one `--internal` network, and rolls out the sites in
+the installer's three waves with a host down in wave 1 and a masked service in
+wave 3, each fixed and retried. It fails unless the failures are named, each
+retry touches only the failed host, nothing can reach the outside, no file
+holds the API token, and the control plane's API proves every site with a
+fresh tenant-scoped connection and a successful measurement. Evidence lands in
+`$PROBECTL_INSTALL_LAB_DIR/evidence`. The manual `replay-release-install`
+workflow runs the same script with the amd64 bundle on an x86 runner. The two
+settings it uses, `PROBECTL_INSTALL_LAB_CONTROL_ARCHIVE` and
+`PROBECTL_INSTALL_LAB_AIRGAP=1`, also work with `lab.sh` directly.
+
 ## Clean up
 
 ```sh

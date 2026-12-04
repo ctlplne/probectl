@@ -14,6 +14,12 @@
 #   lab.sh airgap 3           start air-001..air-003 and a second controller on an
 #                             internal network with no route out; the control plane joins it
 #   lab.sh destroy            remove everything the lab created
+#
+# Two settings make the WHOLE lab an air gap, control plane included:
+#   PROBECTL_INSTALL_LAB_CONTROL_ARCHIVE=<extracted air-gap bundle>/images/probectl-control_linux_<arch>.tar
+#       load the control-plane image from that archive; no registry is asked
+#   PROBECTL_INSTALL_LAB_AIRGAP=1
+#       the lab network is --internal (no route out, no published ports)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,6 +27,8 @@ repo="$(cd "$here/../.." && pwd)"
 LAB="${PROBECTL_INSTALL_LAB_DIR:?set PROBECTL_INSTALL_LAB_DIR to a private scratch directory}"
 PROJECT="${PROBECTL_INSTALL_LAB_PROJECT:-probectl-install-lab}"
 NET="${PROJECT}_probectl"
+CONTROL_ARCHIVE="${PROBECTL_INSTALL_LAB_CONTROL_ARCHIVE:-}"
+AIRGAP="${PROBECTL_INSTALL_LAB_AIRGAP:-0}"
 TENANT="00000000-0000-0000-0000-000000000001"
 mkdir -p "$LAB" "$LAB/ssh"
 chmod 700 "$LAB"
@@ -40,14 +48,42 @@ write_overlay() { # <listener: on|off>
       echo "      PROBECTL_AGENT_TLS_KEY_FILE: /certs/tls.key"
       echo "      PROBECTL_AGENT_TLS_CA_FILE: /var/lib/probectl/agent-ca.crt"
     fi
-    echo "    ports: !override"
-    echo '      - "127.0.0.1:28443:8443"'
+    if [ "$AIRGAP" = 1 ]; then
+      echo "    pull_policy: never"
+      echo "    ports: !reset []"
+      echo "networks:"
+      echo "  probectl:"
+      echo "    internal: true"
+    else
+      echo "    ports: !override"
+      echo '      - "127.0.0.1:28443:8443"'
+    fi
   } > "$LAB/lab.yml"
 }
 
+# load_control_archive <version>: load the control-plane image from an air-gap
+# bundle's archive and print the reference it was loaded under. The archive was
+# checked against the bundle's signed ledger by `install bundle verify`; this
+# also refuses an image built for another architecture than this Docker host.
+load_control_archive() {
+  local version="$1" ref arch host
+  ref="$(docker load -i "$CONTROL_ARCHIVE" | sed -n 's/^Loaded image: //p' | tail -1)"
+  [ "$ref" = "ghcr.io/ctlplne/probectl-control:${version}" ] || {
+    echo "lab: ${CONTROL_ARCHIVE} loaded '${ref:-nothing}', not ghcr.io/ctlplne/probectl-control:${version}" >&2; exit 1; }
+  arch="$(docker image inspect "$ref" --format '{{.Architecture}}')"
+  host="$(docker info --format '{{.Architecture}}')"
+  case "$host" in x86_64) host=amd64 ;; aarch64) host=arm64 ;; esac
+  [ "$arch" = "$host" ] || { echo "lab: ${ref} is ${arch}; this Docker host is ${host}" >&2; exit 1; }
+  echo "$ref"
+}
+
 cmd_control() {
-  local version="${1:?version, e.g. 0.7.4}" digest
-  digest="$(docker buildx imagetools inspect "ghcr.io/ctlplne/probectl-control:${version}" --format '{{.Manifest.Digest}}')"
+  local version="${1:?version, e.g. 0.7.4}" image
+  if [ -n "$CONTROL_ARCHIVE" ]; then
+    image="$(load_control_archive "$version")"
+  else
+    image="ghcr.io/ctlplne/probectl-control:${version}@$(docker buildx imagetools inspect "ghcr.io/ctlplne/probectl-control:${version}" --format '{{.Manifest.Digest}}')"
+  fi
   if [ ! -f "$LAB/.env" ]; then
     umask 077
     {
@@ -60,7 +96,7 @@ cmd_control() {
     } > "$LAB/.env"
   fi
   grep -v '^PROBECTL_IMAGE=' "$LAB/.env" > "$LAB/.env.next"
-  echo "PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:${version}@${digest}" >> "$LAB/.env.next"
+  echo "PROBECTL_IMAGE=${image}" >> "$LAB/.env.next"
   mv "$LAB/.env.next" "$LAB/.env"
   if [ ! -f "$LAB/agent-ca.done" ]; then
     write_overlay off
@@ -154,5 +190,5 @@ cmd_destroy() {
 
 case "${1:-}" in
   control|images|sites|controller|airgap|destroy) c="$1"; shift; "cmd_$c" "$@" ;;
-  *) sed -n '3,18p' "${BASH_SOURCE[0]}"; exit 2 ;;
+  *) sed -n '3,23p' "${BASH_SOURCE[0]}"; exit 2 ;;
 esac
