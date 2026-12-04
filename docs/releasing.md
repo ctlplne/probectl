@@ -190,7 +190,12 @@ tree is refused before any artifact is built.
    ```
 
 4. The `release` workflow builds and publishes the images, binaries, SBOMs, and
-   GitHub Release. Confirm the images and their attestations appear under the
+   GitHub Release. **It does not wait for a human.** The publishing jobs run
+   under the `release` GitHub Environment, which accepts `v*` tags only and has
+   no required reviewer (decision of 2026-12-04), so pushing the tag is the
+   last manual step. A release is held back only by its own checks: green CI on
+   the exact commit, the completeness gate, the license trust anchor, and the
+   signature and eBPF integrity checks inside the publishing jobs. Confirm the images and their attestations appear under the
    repository's Packages, and that the release assets include the `.sig`/`.pem`
    signatures.
 5. **A `v0.x` tag publishes an ordinary release while the capability ledger

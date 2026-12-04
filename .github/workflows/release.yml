@@ -207,10 +207,12 @@ jobs:
       packages: write
       id-token: write
     name: images (${{ matrix.component }})
-    # SUP-03: the publishing jobs run under the `release` GitHub Environment so a
-    # release requires environment approval (a second human) even after a tag is
-    # pushed. The required-reviewers protection is configured on the Environment
-    # in repo settings (D-24); declaring it here is the in-repo half.
+    # SUP-03: the publishing jobs run under the `release` GitHub Environment,
+    # which accepts deployments from `v*` tags only. The Environment has no
+    # required reviewer (product-owner decision, 2026-12-04): a tag on a commit
+    # whose CI is green publishes without a human pause. What stands between a
+    # tag and publication is require-green-ci, the completeness gate, the tag
+    # ruleset and the checks inside each publishing job.
     environment: release
     needs: [require-green-ci, completeness-release-gate, components-match-makefile, license-trust-anchor]
     runs-on: ubuntu-latest
