@@ -166,7 +166,7 @@ verification.
 ```sh
 ./probectl install plan --file intent.json --out deployment
 ./probectl install preflight --dir deployment
-./probectl install approve --dir deployment --wave 1 --reason "canary sites"
+./probectl install approve --dir deployment --wave 1 --by "Your Name" --reason "canary sites"
 ./probectl install run --dir deployment --token-dir "$HOME/.local/share/probectl/enroll-tokens"
 ```
 
@@ -296,7 +296,7 @@ Download and verify the new bundle, then, from the new bundle:
 ```sh
 ./probectl install upgrade --from deployment --out deployment-next
 ./probectl install preflight --dir deployment-next
-./probectl install approve --dir deployment-next --wave 1 --reason "upgrade canary"
+./probectl install approve --dir deployment-next --wave 1 --by "Your Name" --reason "upgrade canary"
 ./probectl install run --dir deployment-next --token-dir "$HOME/.local/share/probectl/enroll-tokens"
 ```
 

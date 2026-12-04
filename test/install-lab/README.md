@@ -24,9 +24,15 @@ hardware proof.
 export PROBECTL_INSTALL_LAB_DIR="$HOME/probectl-install-lab"   # private scratch; holds lab secrets
 ./lab.sh images               # build the site and controller images
 ./lab.sh control 0.7.4        # published control plane + sensor listener, API on 127.0.0.1:28443
-./lab.sh sites 100            # site-001..site-100 (Debian; every 10th is Rocky)
+./lab.sh sites 20             # site-001..site-020 (Debian; every 10th is Rocky)
+./lab.sh sites 40             # then 60, 80, 100: existing sites are skipped
 ./lab.sh controller           # Linux deployment controller with the lab directory at /lab
 ```
+
+Start sites in batches of about 20 and wait for each batch to settle
+(`docker exec probectl-install-lab-site-020 systemctl is-system-running`)
+before the next. Starting 100 privileged systemd containers back to back on a
+busy machine has hung Docker Desktop's VM.
 
 `lab.sh control` writes the control plane's public CA to
 `$PROBECTL_INSTALL_LAB_DIR/control-ca.pem` and a tenant API token to
@@ -42,7 +48,7 @@ export PROBECTL_TENANT=00000000-0000-0000-0000-000000000001
 export PROBECTL_API_TOKEN="$(cat /lab/private/api-token)"
 ./probectl install plan --file /lab/intent.json --out /lab/deployment
 ./probectl install preflight --dir /lab/deployment
-./probectl install approve --dir /lab/deployment --wave 1 --reason "lab canary"
+./probectl install approve --dir /lab/deployment --wave 1 --by lab-operator --reason "lab canary"
 ./probectl install run --dir /lab/deployment --token-dir /root/enroll-tokens
 ```
 
