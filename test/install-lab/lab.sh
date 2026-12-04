@@ -123,6 +123,11 @@ cmd_control() {
   echo "lab: control plane ${version} is up; tenant ${TENANT}; CA at $LAB/control-ca.pem"
 }
 
+# ensure_key makes the lab's SSH key once: sites trust it and the controller uses it.
+ensure_key() {
+  [ -f "$LAB/ssh/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -f "$LAB/ssh/id_ed25519" -C probectl-install-lab
+}
+
 cmd_images() {
   docker build -q -t probectl-install-lab-site:debian --build-arg BASE=debian:bookworm -f "$here/site.Dockerfile" "$here"
   docker build -q -t probectl-install-lab-site:rocky --build-arg BASE=rockylinux:9 -f "$here/site.Dockerfile" "$here"
@@ -131,7 +136,7 @@ cmd_images() {
 
 cmd_sites() {
   local count="${1:?site count}" i name image
-  [ -f "$LAB/ssh/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -f "$LAB/ssh/id_ed25519" -C probectl-install-lab
+  ensure_key
   for i in $(seq 1 "$count"); do
     name="$(printf 'site-%03d' "$i")"
     docker inspect "${PROJECT}-${name}" >/dev/null 2>&1 && continue
@@ -147,6 +152,7 @@ cmd_sites() {
 }
 
 cmd_controller() {
+  ensure_key
   docker rm -f "${PROJECT}-controller" >/dev/null 2>&1 || true
   docker run -d --name "${PROJECT}-controller" --hostname controller --network "$NET" \
     --label "probectl.install.lab=${PROJECT}" -v "$LAB:/lab" probectl-install-lab-controller >/dev/null
@@ -160,6 +166,7 @@ cmd_controller() {
 # the control plane and the controller.
 cmd_airgap() {
   local count="${1:?site count}" i name image air="${PROJECT}_airgap"
+  ensure_key
   docker network inspect "$air" >/dev/null 2>&1 || docker network create --internal --label "probectl.install.lab=${PROJECT}" "$air" >/dev/null
   docker network connect --alias control "$air" "${PROJECT}-control-1" 2>/dev/null || true
   for i in $(seq 1 "$count"); do
