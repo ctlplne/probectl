@@ -11,6 +11,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -18,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ctlplne/probectl/internal/ai"
@@ -1165,8 +1168,8 @@ func (s *Server) clearOAuthCookie(w http.ResponseWriter, name string) {
 
 // principalFailure carries why the request's credential did not resolve to a
 // principal, so the route edge can tell a quarantined tenant (D-62) why it is
-// refused. Only that one cause is ever surfaced; every other failure stays a
-// plain 401 (no oracle on why a credential is bad).
+// refused. Only that cause and an unreachable database are ever surfaced;
+// every other failure stays a plain 401 (no oracle on why a credential is bad).
 type principalFailureKey struct{}
 
 type principalFailure struct{ err error }
@@ -1186,13 +1189,43 @@ func notePrincipalFailure(ctx context.Context, err error) {
 // 503 tenant_quarantined. A credential reaches the tenant's own (refused)
 // storage only after its pre-tenant hash lookup matched, so this tells
 // nothing to a caller without a real credential.
+//
+// A credential that could not be checked because the database was unreachable
+// (a lost writer, a connection the failover dropped) is a retryable 503, not a
+// 401: the session may be perfectly valid, and a 401 would send its holder to
+// sign in again against the same unreachable database. The cause is the
+// connection, never the credential, so a caller learns nothing about either.
 func unauthenticated(r *http.Request) error {
 	if h, ok := r.Context().Value(principalFailureKey{}).(*principalFailure); ok {
 		if qerr, quarantined := quarantineAPIError(h.err); quarantined {
 			return qerr
 		}
+		if credentialStoreUnreachable(h.err) {
+			return apierror.Unavailable("authentication is unavailable: the database is unreachable; retry shortly")
+		}
 	}
 	return apierror.Unauthorized("authentication required")
+}
+
+// credentialStoreUnreachable reports whether a credential failed to resolve
+// because no database session could carry the lookup: the connection was
+// refused, dropped or timed out, or the server was shutting down or starting.
+// Every other failure (an unknown, revoked or malformed credential, a refused
+// statement) stays a credential failure.
+func credentialStoreUnreachable(err error) bool {
+	if err == nil {
+		return false
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		// Class 08 is a connection exception; 57P01..57P03 are the server
+		// shutting down, crashing or not yet accepting connections.
+		return strings.HasPrefix(pgErr.Code, "08") || strings.HasPrefix(pgErr.Code, "57P")
+	}
+	var connectErr *pgconn.ConnectError
+	var netErr net.Error
+	return errors.As(err, &connectErr) || errors.As(err, &netErr) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // logResolveFailure logs a failed credential resolution. A quarantined

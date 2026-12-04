@@ -30,7 +30,9 @@ isolated — not for transient replication lag. Check `/readyz` across regions a
 the `probectl_cluster_replica_lag_seconds` metric. If the primary is already
 unreachable, the write fence returns a retryable `503` with code
 `writer_unavailable` on mutating API requests it fences. Authentication and
-tenant API reads use the writer endpoint and can fail during the outage.
+tenant API reads use the writer endpoint and can fail during the outage: a
+valid session or API token then gets a retryable `503` (code `unavailable`),
+not a `401`, so retry after the failover instead of signing in again.
 Measure telemetry availability for each configured ingest lane.
 
 ## 1. Confirm the standby is caught up (this sets your RPO)

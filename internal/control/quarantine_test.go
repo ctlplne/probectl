@@ -10,10 +10,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/auth"
@@ -95,6 +99,13 @@ func TestQuarantinedCredentialGetsTheQuarantineErrorNotA401(t *testing.T) {
 	}{
 		{fmt.Errorf("resolve api token: %w", qerr), string(apierror.CodeTenantQuarantined)},
 		{errors.New("token revoked"), string(apierror.CodeUnauthorized)},
+		// A refused statement is the credential's failure, not the database's.
+		{&pgconn.PgError{Code: "42501"}, string(apierror.CodeUnauthorized)},
+		// A credential that could not be checked at all is retryable, not a 401
+		// that would send a valid session to sign in again.
+		{fmt.Errorf("resolve session: %w", io.ErrUnexpectedEOF), string(apierror.CodeUnavailable)},
+		{&pgconn.PgError{Code: "57P03"}, string(apierror.CodeUnavailable)},
+		{&net.OpError{Op: "dial", Err: errors.New("connection refused")}, string(apierror.CodeUnavailable)},
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/v1/tests", nil)
 		r.Header.Set("Authorization", "Bearer pat_whatever")

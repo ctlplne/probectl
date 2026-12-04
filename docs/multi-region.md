@@ -180,7 +180,9 @@ your Postgres failover controller's detection + promotion times. probectl resume
 writes automatically once the endpoint resolves to the promoted primary. A
 mutating request re-probes synchronously. Status and the connection-level
 pool fence follow the periodic cycle. Authentication and tenant API queries
-recover when their writer connections reach a readable database.
+recover when their writer connections reach a readable database; until then
+a valid session or API token gets a retryable `503` (code `unavailable`),
+never a `401`.
 
 ## The RPO/RTO targets: locally rehearsed, regional proof still required
 
