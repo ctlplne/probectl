@@ -126,6 +126,9 @@ func (s *Server) resolveFlowSpec(ctx context.Context, tenant string, query ai.Ex
 	return plan, resolved.Versions, nil
 }
 
+// metricFlowPlanSnapshotRetries makes the re-read rate of flow answers visible.
+const metricFlowPlanSnapshotRetries = "probectl_flow_plan_snapshot_retries_total"
+
 func flowExplorerStoreError(err error) error {
 	if errors.Is(err, flowstore.ErrSnapshotInputs) {
 		return apierror.Validation("flow snapshot inputs are no longer available; run a fresh query").WithCode(string(apierror.CodeFlowQueryCoverage))
@@ -175,6 +178,12 @@ func (s *Server) recordFlowSpec(ctx context.Context, tenant string, plan flow.Qu
 		result, err = batch.ExplorePlan(query)
 	} else {
 		result, err = backend.ExplorePlan(ctx, query)
+	}
+	if retries := result.SnapshotRetries; s.metrics != nil && (retries > 0 || errors.Is(err, flowstore.ErrPlanSnapshot)) {
+		if errors.Is(err, flowstore.ErrPlanSnapshot) {
+			retries = flowstore.PlanSnapshotAttempts
+		}
+		s.metrics.Counter(metricFlowPlanSnapshotRetries, "Flow record answers read again because stored parts were merged away under them.").Add(uint64(retries))
 	}
 	if err != nil {
 		mapped := flowExplorerStoreError(err)

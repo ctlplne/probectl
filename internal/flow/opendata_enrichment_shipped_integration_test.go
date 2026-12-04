@@ -330,10 +330,7 @@ func (s *openDataSender) observe(t *testing.T, st *shipped.Stack, base uint16, w
 	base += s.offset
 	next, selected := base, ""
 	shipped.Await(t, s.lane.name+": "+what, 45*time.Second, func() bool {
-		result, ok := openDataQuery(t, st, s.lane, openDataPlan(s.at))
-		if !ok {
-			return false
-		}
+		result := openDataQuery(t, st, s.lane, openDataPlan(s.at))
 		for _, row := range result.Rows {
 			port, err := strconv.ParseUint(row.Group["src_port"], 10, 16)
 			if err != nil || row.Group["src_addr"] != s.source.String() || row.Group["dst_addr"] != s.destination.String() {
@@ -357,16 +354,12 @@ func (s *openDataSender) observe(t *testing.T, st *shipped.Stack, base uint16, w
 	return selected
 }
 
-// openDataQuery runs plan through the API as lane. The store refuses a read
-// whose group count changed underneath it, which a read overlapping an insert
-// can do; the API reports that as 503 "unavailable" and the caller retries. ok
-// is false for exactly that answer. Anything else unexpected fails the test.
-func openDataQuery(t *testing.T, st *shipped.Stack, lane *nativeLane, plan flow.QueryPlan) (flowstore.PlanResult, bool) {
+// openDataQuery runs plan through the API as lane. Observations keep arriving
+// while it is asked: every answer must still be a whole one, so anything but
+// 200, a refused read included, fails the test.
+func openDataQuery(t *testing.T, st *shipped.Stack, lane *nativeLane, plan flow.QueryPlan) flowstore.PlanResult {
 	t.Helper()
 	code, raw := st.Do(t, lane.cookie, http.MethodPost, "/v1/explorer/query", map[string]any{"source": "flow", "flow": plan})
-	if code == http.StatusServiceUnavailable && strings.Contains(string(raw), "flow record query is temporarily unavailable") {
-		return flowstore.PlanResult{}, false
-	}
 	var result struct {
 		Flow flowstore.PlanResult `json:"flow"`
 	}
@@ -376,32 +369,22 @@ func openDataQuery(t *testing.T, st *shipped.Stack, lane *nativeLane, plan flow.
 	if result.Flow.Source != plan.DataSeries || result.Flow.Coverage == nil || !result.Flow.Coverage.CompleteInputs {
 		t.Fatalf("%s: the %s series did not provide complete original rows", lane.name, plan.DataSeries)
 	}
-	return result.Flow, true
+	return result.Flow
 }
 
 // openDataRows runs one plan through the API and the shipped CLI as lane and
 // requires identical rows from both.
 func openDataRows(t *testing.T, st *shipped.Stack, lane *nativeLane, plan flow.QueryPlan) flowstore.PlanResult {
 	t.Helper()
-	var result flowstore.PlanResult
-	shipped.Await(t, lane.name+": a "+plan.DataSeries+" flow query through the API and the CLI", 20*time.Second, func() bool {
-		var ok bool
-		if result, ok = openDataQuery(t, st, lane, plan); !ok {
-			return false
-		}
-		stdout, stderr, code := st.CLI(map[string]string{"PROBECTL_API_TOKEN": lane.apiToken}, "explorer", "query",
-			"--body-file", st.SecretFile(t, map[string]any{"source": "flow", "flow": plan}))
-		if code != 0 && strings.Contains(stderr+stdout, "flow record query is temporarily unavailable") {
-			return false
-		}
-		var cli struct {
-			Flow flowstore.PlanResult `json:"flow"`
-		}
-		if code != 0 || json.Unmarshal([]byte(stdout), &cli) != nil || cli.Flow.Source != plan.DataSeries || !reflect.DeepEqual(cli.Flow.Rows, result.Rows) {
-			t.Fatalf("%s %s: the CLI returned different rows than the API (exit %d): %.300s", lane.name, plan.DataSeries, code, stderr)
-		}
-		return true
-	})
+	result := openDataQuery(t, st, lane, plan)
+	stdout, stderr, code := st.CLI(map[string]string{"PROBECTL_API_TOKEN": lane.apiToken}, "explorer", "query",
+		"--body-file", st.SecretFile(t, map[string]any{"source": "flow", "flow": plan}))
+	var cli struct {
+		Flow flowstore.PlanResult `json:"flow"`
+	}
+	if code != 0 || json.Unmarshal([]byte(stdout), &cli) != nil || cli.Flow.Source != plan.DataSeries || !reflect.DeepEqual(cli.Flow.Rows, result.Rows) {
+		t.Fatalf("%s %s: the CLI returned different rows than the API (exit %d): %.300s", lane.name, plan.DataSeries, code, stderr)
+	}
 	return result
 }
 
@@ -714,13 +697,9 @@ func TestShippedOpenDataEnrichmentFromMirrorToRetainedTenantFlows(t *testing.T) 
 				}
 			}
 			// A tenant named in a header is not the caller's tenant.
-			shipped.Await(t, lane.name+": a query that names the sibling tenant in a header", 20*time.Second, func() bool {
-				rows, ok := openDataRowsAs(t, st, lane, lanes[1-i].id, plan)
-				if ok && !reflect.DeepEqual(rows, result.Rows) {
-					t.Fatalf("%s %s: naming the sibling tenant in a header changed the answer", lane.name, series)
-				}
-				return ok
-			})
+			if rows := openDataRowsAs(t, st, lane, lanes[1-i].id, plan); !reflect.DeepEqual(rows, result.Rows) {
+				t.Fatalf("%s %s: naming the sibling tenant in a header changed the answer", lane.name, series)
+			}
 		}
 		// The same facts in ClickHouse itself, as the reader login under this
 		// tenant's row policy: both tables hold the labeled rows with their
@@ -823,8 +802,8 @@ func TestShippedOpenDataEnrichmentFromMirrorToRetainedTenantFlows(t *testing.T) 
 }
 
 // openDataRowsAs runs plan with lane's session while naming another tenant in
-// the tenant header. ok is false when the store asks for a retry.
-func openDataRowsAs(t *testing.T, st *shipped.Stack, lane *nativeLane, tenant string, plan flow.QueryPlan) ([]flowstore.PlanRow, bool) {
+// the tenant header.
+func openDataRowsAs(t *testing.T, st *shipped.Stack, lane *nativeLane, tenant string, plan flow.QueryPlan) []flowstore.PlanRow {
 	t.Helper()
 	body, err := json.Marshal(map[string]any{"source": "flow", "flow": plan})
 	if err != nil {
@@ -846,14 +825,11 @@ func openDataRowsAs(t *testing.T, st *shipped.Stack, lane *nativeLane, tenant st
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.StatusCode == http.StatusServiceUnavailable && strings.Contains(string(raw), "flow record query is temporarily unavailable") {
-		return nil, false
-	}
 	var result struct {
 		Flow flowstore.PlanResult `json:"flow"`
 	}
 	if response.StatusCode != http.StatusOK || json.Unmarshal(raw, &result) != nil {
 		t.Fatalf("%s: a query naming another tenant in a header answered %d", lane.name, response.StatusCode)
 	}
-	return result.Flow.Rows, true
+	return result.Flow.Rows
 }

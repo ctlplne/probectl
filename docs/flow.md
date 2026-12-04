@@ -455,6 +455,21 @@ replicas. Whole-window `totals` retain the selected statistical calculations;
 table queries return an empty `total_series`. The prepared group CSV exports
 whole-window totals, rather than a separate bucket-series CSV format.
 
+Every answer describes one moment of the stored flows. The selected rows,
+Other, the totals and the series are separate reads of the same tenant input,
+and ClickHouse offers no single snapshot across them. So each query first lists
+the stored parts that hold the tenant's window, and every read then skips any
+part inserted after that list. Flows that arrive while a query is being
+answered are therefore in none of its pieces, and all appear in the next
+answer. Background merges of the listed parts do not affect this. The one case
+the bound cannot separate is a merge that folds a newly arrived part into an
+older one while the statement is being planned. The statement reports that
+itself, and the query is read again, up to four times within its original time
+limit. `probectl_flow_plan_snapshot_retries_total` on the control plane's
+`/metrics` counts those repeated reads. A query whose input never held still
+is refused with `503` and logged with the store's reason. Each query costs two extra narrow reads of the tenant's window
+for the two lists, which count toward the same read budget.
+
 Table results use shared encrypted, creator-private snapshots. A page contains
 up to 5,000 selected groups. `flow_paging` identifies the snapshot, its expiry,
 selected-group count, offset and next cursor. Other/totals and chart/matrix

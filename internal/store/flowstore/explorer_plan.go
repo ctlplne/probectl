@@ -91,7 +91,10 @@ type PlanResult struct {
 	// OldestInput is private cache-validity metadata from the same scoped,
 	// filtered input, including groups represented by Other. Empty queries
 	// leave it zero; the requested From bound is not an input-retention clock.
-	OldestInput         time.Time                 `json:"-"`
+	OldestInput time.Time `json:"-"`
+	// SnapshotRetries counts the times this answer was read again because a
+	// stored part was merged away under it. It is operational, never stored.
+	SnapshotRetries     int                       `json:"-"`
 	Coverage            *PlanSourceCoverage       `json:"coverage,omitempty"`
 	Query               flow.QueryPlan            `json:"query"`
 	SavedFilterVersions map[string]int64          `json:"saved_filter_versions,omitempty"`

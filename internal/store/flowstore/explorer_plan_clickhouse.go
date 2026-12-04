@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"sort"
 	"strconv"
@@ -74,17 +75,8 @@ func (c *ClickHouse) ExplorePlan(ctx context.Context, query PlanQuery) (PlanResu
 	if err != nil {
 		return PlanResult{}, err
 	}
-	sql, params, err := planSQLWithCurrentMetadata(budget, plan, source.table, names, query.TenantID,
-		query.Tags, query.Roles, query.Routing, query.Kubernetes, query.SelectedGroups, query.SelectedColumns, query.SelectedChartGroups, query.SelectedMatrixRows)
-	if err != nil {
-		return PlanResult{}, err
-	}
-	params["tenant"] = query.TenantID
-	rows, err := c.explorerQueryRows(ctx, target, lane, query.TenantID, sql, params, external...)
-	if err != nil {
-		return PlanResult{}, err
-	}
-	result, err := decodePlanRows(plan, rows)
+	read := planSteadyRead{target: target, lane: lane, budget: budget, plan: plan, names: names, query: query, external: external}
+	result, err := c.planSteadyAnswer(ctx, read, source.table)
 	if err != nil {
 		return PlanResult{}, err
 	}
@@ -97,20 +89,12 @@ func (c *ClickHouse) ExplorePlan(ctx context.Context, query PlanQuery) (PlanResu
 			return PlanResult{}, err
 		}
 		if current.kind != source.kind {
-			sql, params, err := planSQLWithCurrentMetadata(budget, plan, current.table, names, query.TenantID,
-				query.Tags, query.Roles, query.Routing, query.Kubernetes, query.SelectedGroups, query.SelectedColumns, query.SelectedChartGroups, query.SelectedMatrixRows)
+			retries := result.SnapshotRetries
+			result, err = c.planSteadyAnswer(ctx, read, current.table)
 			if err != nil {
 				return PlanResult{}, err
 			}
-			params["tenant"] = query.TenantID
-			rows, err := c.explorerQueryRows(ctx, target, lane, query.TenantID, sql, params, external...)
-			if err != nil {
-				return PlanResult{}, err
-			}
-			result, err = decodePlanRows(plan, rows)
-			if err != nil {
-				return PlanResult{}, err
-			}
+			result.SnapshotRetries += retries
 			source = current
 		}
 	}
@@ -205,6 +189,190 @@ func (c *ClickHouse) ExplorePlan(ctx context.Context, query PlanQuery) (PlanResu
 	return result, nil
 }
 
+// ErrPlanSnapshot reports that later arrivals kept being merged into the
+// tenant's older stored parts under every read of an answer, so no whole
+// answer was assembled.
+var ErrPlanSnapshot = errors.New("flow input changed under every read of the answer")
+
+// errPlanInputMoved marks one read whose outputs did not all see the same
+// stored input. It is the only condition that reads an answer again.
+var errPlanInputMoved = errors.New("flow input changed while the answer was read")
+
+// PlanSnapshotAttempts bounds the reads of one answer.
+const PlanSnapshotAttempts = 4
+
+type planSteadyRead struct {
+	target   Target
+	lane     chclient.ReadLane
+	budget   ExplorerBudget
+	plan     flow.QueryPlan
+	names    map[string]map[uint32]string
+	query    PlanQuery
+	external []explorerExternalData
+}
+
+// planPart is one stored part: its partition and the insert blocks it spans.
+type planPart struct {
+	partition string
+	first     int64
+	last      int64
+}
+
+// planSteadyAnswer reads one answer from one moment of the tenant's input.
+// The stored parts are listed, every read in the statement is held under
+// their insert marks (planMarkedSQL), and the statement's own closing list
+// shows whether a later arrival was merged into an older part meanwhile. Only
+// that reads the answer again, a bounded number of times and within the
+// original deadline; every other failure is returned as it is.
+func (c *ClickHouse) planSteadyAnswer(ctx context.Context, read planSteadyRead, table string) (PlanResult, error) {
+	tenant := read.query.TenantID
+	for attempt := range PlanSnapshotAttempts {
+		listed, err := c.planInputs(ctx, read, table)
+		if err != nil {
+			return PlanResult{}, err
+		}
+		marks := planMarks(listed)
+		sql, params, err := planSQLForMarks(marks, read.budget, read.plan, table, read.names, tenant,
+			read.query.Tags, read.query.Roles, read.query.Routing, read.query.Kubernetes, read.query.SelectedGroups, read.query.SelectedColumns, read.query.SelectedChartGroups, read.query.SelectedMatrixRows)
+		if err != nil {
+			return PlanResult{}, err
+		}
+		params["tenant"] = tenant
+		rows, err := c.explorerQueryRows(ctx, read.target, read.lane, tenant, sql, params, read.external...)
+		if err != nil {
+			return PlanResult{}, err
+		}
+		result, err := decodeSteadyPlanRows(read.plan, rows, listed, marks)
+		if err == nil {
+			result.SnapshotRetries = attempt
+			return result, nil
+		}
+		if !errors.Is(err, errPlanInputMoved) {
+			return PlanResult{}, err
+		}
+		select {
+		case <-ctx.Done():
+			return PlanResult{}, ctx.Err()
+		case <-time.After(time.Duration(attempt+1) * 20 * time.Millisecond):
+		}
+	}
+	return PlanResult{}, ErrPlanSnapshot
+}
+
+// planInputs lists, through the tenant-bound reader, the stored parts that
+// hold the tenant's rows in the plan window.
+func (c *ClickHouse) planInputs(ctx context.Context, read planSteadyRead, table string) ([]planPart, error) {
+	if !explorerTablePattern.MatchString(table) {
+		return nil, errors.New("invalid flow query table")
+	}
+	settings, err := read.budget.settings()
+	if err != nil {
+		return nil, err
+	}
+	params := chParams{"tenant": read.query.TenantID, "from": read.plan.From.Format("2006-01-02 15:04:05.999999999"), "to": read.plan.To.Format("2006-01-02 15:04:05.999999999")}
+	rows, err := c.explorerQueryRows(ctx, read.target, read.lane, read.query.TenantID, planInputsListSQL(table, settings), params)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != 1 {
+		return nil, errors.New("invalid flow input list")
+	}
+	return decodePlanParts(rows[0]["g"])
+}
+
+// decodePlanParts reads "<partition> <partition>_<first>_<last>_<level>[_<mutation>]".
+// A name outside that shape is refused: its blocks cannot be placed.
+func decodePlanParts(raw any) ([]planPart, error) {
+	values, ok := raw.([]any)
+	if !ok || len(values) > planIntermediateLimit {
+		return nil, errors.New("invalid flow input list")
+	}
+	parts := make([]planPart, 0, len(values))
+	for _, value := range values {
+		partition, name, ok := strings.Cut(chToString(value), " ")
+		blocks, found := strings.CutPrefix(name, partition+"_")
+		fields := strings.Split(blocks, "_")
+		if !ok || !found || partition == "" || len(fields) < 3 || len(fields) > 4 {
+			return nil, errors.New("invalid flow input part")
+		}
+		first, err := strconv.ParseInt(fields[0], 10, 64)
+		if err != nil || first < 0 {
+			return nil, errors.New("invalid flow input part")
+		}
+		last, err := strconv.ParseInt(fields[1], 10, 64)
+		if err != nil || last < first {
+			return nil, errors.New("invalid flow input part")
+		}
+		parts = append(parts, planPart{partition: partition, first: first, last: last})
+	}
+	return parts, nil
+}
+
+// planMarks is the highest listed insert block of each partition.
+func planMarks(listed []planPart) map[string]int64 {
+	marks := make(map[string]int64, len(listed))
+	for _, part := range listed {
+		if mark, ok := marks[part.partition]; !ok || part.last > mark {
+			marks[part.partition] = part.last
+		}
+	}
+	return marks
+}
+
+// planInputsHeld reports whether the parts the statement could read are still
+// only the listed rows. A part that begins after its partition's mark was
+// skipped by every read. A part that begins under the mark was read: it must
+// end under it too, or a later arrival was merged in; and it must cover a
+// listed part, or its block was allocated before the list and stored after.
+func planInputsHeld(listed, closing []planPart, marks map[string]int64) bool {
+	for _, part := range closing {
+		mark, ok := marks[part.partition]
+		if !ok || part.first > mark {
+			continue
+		}
+		covers := false
+		for _, known := range listed {
+			if known.partition == part.partition && known.first >= part.first && known.last <= part.last {
+				covers = true
+				break
+			}
+		}
+		if part.last > mark || !covers {
+			return false
+		}
+	}
+	return true
+}
+
+// decodeSteadyPlanRows takes the closing input list off a response and decodes
+// the outputs before it only when the input they read was the listed one.
+func decodeSteadyPlanRows(plan flow.QueryPlan, input []map[string]any, listed []planPart, marks map[string]int64) (PlanResult, error) {
+	var closing []planPart
+	seen := false
+	outputs := make([]map[string]any, 0, len(input))
+	for _, raw := range input {
+		if chToString(raw["kind"]) != planInputsKind {
+			outputs = append(outputs, raw)
+			continue
+		}
+		if seen {
+			return PlanResult{}, errors.New("duplicate flow input list")
+		}
+		parts, err := decodePlanParts(raw["g"])
+		if err != nil {
+			return PlanResult{}, err
+		}
+		closing, seen = parts, true
+	}
+	if !seen {
+		return PlanResult{}, errors.New("missing flow input list")
+	}
+	if !planInputsHeld(listed, closing, marks) {
+		return PlanResult{}, errPlanInputMoved
+	}
+	return decodePlanRows(plan, outputs)
+}
+
 // Bind external metadata under the same tenant and cost envelope as the
 // records. The plan grammar cannot select raw joins or external table names.
 func planExternalProjections(ctx context.Context, query PlanQuery, plan flow.QueryPlan, available int64) ([]explorerExternalData, error) {
@@ -294,7 +462,7 @@ func decodePlanRows(plan flow.QueryPlan, input []map[string]any) (PlanResult, er
 				return PlanResult{}, ErrExplorerBudget
 			}
 			if result.TotalGroups != 0 && result.TotalGroups != int(count) {
-				return PlanResult{}, errors.New("inconsistent flow grouping count")
+				return PlanResult{}, fmt.Errorf("inconsistent flow grouping count: %w", errPlanInputMoved)
 			}
 			result.TotalGroups = int(count)
 			result.Rows = append(result.Rows, PlanRow{Group: g, Metrics: metrics})
@@ -351,8 +519,13 @@ func decodePlanRows(plan flow.QueryPlan, input []map[string]any) (PlanResult, er
 			return PlanResult{}, errors.New("invalid flow response kind")
 		}
 	}
-	if !countsSeen || (result.TotalGroups != 0 && result.TotalGroups != metadataCount) {
-		return PlanResult{}, errors.New("missing or inconsistent flow count metadata")
+	if !countsSeen {
+		return PlanResult{}, errors.New("missing flow count metadata")
+	}
+	// The insert marks already hold every read to the listed input; this older
+	// cross-check of two outputs stays as a second witness of the same condition.
+	if result.TotalGroups != 0 && result.TotalGroups != metadataCount {
+		return PlanResult{}, fmt.Errorf("inconsistent flow count metadata: %w", errPlanInputMoved)
 	}
 	result.TotalGroups = metadataCount
 	if result.TotalGroups == 0 && len(result.TotalSeries) != 0 {

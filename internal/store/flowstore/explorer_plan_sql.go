@@ -26,7 +26,7 @@ const planSQLGroup = "g,c,o,p"
 // Keep address normalization inside the tenant/time-bounded input. Named
 // computed columns preserve the full predicate reach without expanding one
 // formatter thousands of times or increasing ClickHouse parser limits.
-func planInputSQL(table, eventTime string, prefixSides ...string) string {
+func planInputSQL(table, eventTime string, marked bool, prefixSides ...string) string {
 	fields := make([]string, 0, 3)
 	for _, field := range flow.QueryFields() {
 		if field.Type != flow.QueryAddress {
@@ -39,7 +39,56 @@ func planInputSQL(table, eventTime string, prefixSides ...string) string {
 		family, number := prefixTagAddressSQL(prefixTagColumn(side))
 		fields = append(fields, family+" AS "+prefixTagFamilyColumn(side), number+" AS "+prefixTagPointColumn(side))
 	}
-	return "(SELECT *, " + strings.Join(fields, ",") + " FROM " + table + " FINAL WHERE tenant_id={tenant:String} AND " + eventTime + ">={from:DateTime64(9,'UTC')} AND " + eventTime + "<{to:DateTime64(9,'UTC')}) AS flow_input"
+	mark := ""
+	if marked {
+		mark = " AND " + planMarkedSQL
+	}
+	return "(SELECT *, " + strings.Join(fields, ",") + " FROM " + table + " FINAL WHERE tenant_id={tenant:String} AND " + eventTime + ">={from:DateTime64(9,'UTC')} AND " + eventTime + "<{to:DateTime64(9,'UTC')}" + mark + ") AS flow_input"
+}
+
+// planEventTimeSQL is the event clock of a flow source. Legacy hourly rows
+// carry only their bucket.
+func planEventTimeSQL(table string) string {
+	if strings.HasSuffix(table, sharedFlowRollupsTable) {
+		return "if(coverage_version=0,toDateTime64(bucket,3),ts)"
+	}
+	return "ts"
+}
+
+// One statement names its input once per output, and ClickHouse resolves the
+// stored parts separately each time, across the whole of its planning: rows
+// that land meanwhile are in one piece of the answer and absent from another.
+// No statement-wide snapshot exists to ask for, so the caller first lists the
+// parts holding the tenant's window and passes, per partition, the highest
+// insert block among them. Every read of the input then skips parts that begin
+// after that mark, which is every part inserted since. Merging the older
+// parts keeps their blocks under the mark, so background merges change
+// nothing. The mark narrows a read that is already tenant- and time-bound; it
+// never widens it.
+const (
+	planInputsKind  = "inputs"
+	planMarksParam  = "plan_marks"
+	planMarksSQL    = "JSONExtract({" + planMarksParam + ":String},'Map(String,Int64)')"
+	planMarkedSQL   = "mapContains(" + planMarksSQL + ",_partition_id) AND toInt64OrNull(splitByChar('_',substring(_part,length(_partition_id)+2))[1])<=" + planMarksSQL + "[_partition_id]"
+	planPartListSQL = "arraySort(groupUniqArray(concat(_partition_id,' ',_part)))"
+)
+
+func planInputsFromSQL(table string) string {
+	eventTime := planEventTimeSQL(table)
+	return " FROM " + table + " WHERE tenant_id={tenant:String} AND " + eventTime + ">={from:DateTime64(9,'UTC')} AND " + eventTime + "<{to:DateTime64(9,'UTC')}"
+}
+
+// planInputsListSQL lists the stored parts holding the tenant's window.
+func planInputsListSQL(table, settings string) string {
+	return "SELECT " + planPartListSQL + " AS g" + planInputsFromSQL(table) + " " + settings
+}
+
+// planInputsSQL is the statement's last output: the same list, as resolved
+// after every read before it. It lets the caller see the one interference the
+// mark cannot exclude, a merge that folded a later arrival into an older part
+// while the statement was being planned.
+func planInputsSQL(table, empty string, zeroMetrics []string) string {
+	return "SELECT '" + planInputsKind + "' AS kind," + planPartListSQL + " AS g," + empty + " AS c,toUInt8(0) AS o,toUInt8(0) AS p,toInt64(-1) AS bi,'0' AS duration,[" + strings.Join(zeroMetrics, ",") + "] AS metrics,toUInt64(0) AS total_groups,'' AS oldest_input" + planInputsFromSQL(table)
 }
 
 // No public value contributes SQL structure: dimensions/operators/metrics all
@@ -65,6 +114,15 @@ func planSQLWithRoleMetadata(budget ExplorerBudget, plan flow.QueryPlan, table s
 }
 
 func planSQLWithCurrentMetadata(budget ExplorerBudget, plan flow.QueryPlan, table string,
+	names map[string]map[uint32]string, tenantID string, tagData *TagQueryData, roleData *InterfaceRoleQueryData,
+	routing *routingQueryData, kubernetes *KubernetesQueryData, membership ...[][]string) (string, chParams, error) {
+	return planSQLForMarks(nil, budget, plan, table, names, tenantID, tagData, roleData, routing, kubernetes, membership...)
+}
+
+// planSQLForMarks builds the statement under one set of per-partition insert
+// marks (planMarkedSQL) and ends it with the input list. Nil marks leave the
+// input unmarked and unlisted: the statement shape before execution.
+func planSQLForMarks(marks map[string]int64, budget ExplorerBudget, plan flow.QueryPlan, table string,
 	names map[string]map[uint32]string, tenantID string, tagData *TagQueryData, roleData *InterfaceRoleQueryData,
 	routing *routingQueryData, kubernetes *KubernetesQueryData, membership ...[][]string) (string, chParams, error) {
 	settings, err := budget.settings()
@@ -100,6 +158,13 @@ func planSQLWithCurrentMetadata(budget ExplorerBudget, plan flow.QueryPlan, tabl
 	params["matrix_depth"] = strconv.Itoa(plan.MatrixDepth)
 
 	params["interfaces"] = planInterfaceNamesJSON(names)
+	if marks != nil {
+		encoded, err := json.Marshal(marks)
+		if err != nil {
+			return "", nil, err
+		}
+		params[planMarksParam] = string(encoded)
+	}
 	filtered, err := planFilteredCTE(plan, table, params, vocabulary, tagData != nil, nil, false, false)
 	if err != nil {
 		return "", nil, err
@@ -184,11 +249,11 @@ func planSQLWithCurrentMetadata(budget ExplorerBudget, plan flow.QueryPlan, tabl
 		}
 		return sql
 	}
-	outputs := []string{output("detail", "ranked", "rk<={detail_limit:UInt64}", "toInt64(-1)", "'0'", "ng")}
 	zeroMetrics := make([]string, len(plan.Metrics))
 	for i := range zeroMetrics {
 		zeroMetrics[i] = "'0'"
 	}
+	outputs := []string{output("detail", "ranked", "rk<={detail_limit:UInt64}", "toInt64(-1)", "'0'", "ng")}
 	outputs = append(outputs, "SELECT 'counts' AS kind,"+empty+" AS g,"+empty+" AS c,toUInt8(0) AS o,toUInt8(0) AS p,toInt64(-1) AS bi,'0' AS duration,["+strings.Join(zeroMetrics, ",")+"] AS metrics,toUInt64(uniqExact(filtered.__probectl_source_row)) AS total_groups,if(count()=0,'',toString(min(event_time),'UTC')) AS oldest_input FROM filtered")
 	input("other_input", empty, empty, "1", "0", "filtered.__probectl_source_row NOT IN (SELECT g FROM ranked WHERE rk<={detail_limit:UInt64})")
 	ctes = append(ctes, planStatsSQL("other", "other_input", plan)...)
@@ -273,6 +338,9 @@ func planSQLWithCurrentMetadata(budget ExplorerBudget, plan flow.QueryPlan, tabl
 		input("matrix_input", "if("+rowMember("filtered.__probectl_source_row")+",filtered.__probectl_source_row,"+empty+")", "if("+columnMember("filtered.__probectl_source_column")+",filtered.__probectl_source_column,"+empty+")", "NOT "+rowMember("filtered.__probectl_source_row"), "NOT "+columnMember("filtered.__probectl_source_column"), "")
 		ctes = append(ctes, planStatsSQL("matrix", "matrix_input", plan)...)
 		outputs = append(outputs, output("matrix", "matrix_stats", "", "toInt64(-1)", "'0'", "toUInt64(0)"))
+	}
+	if marks != nil {
+		outputs = append(outputs, planInputsSQL(table, empty, zeroMetrics))
 	}
 	// Throw on every cost limit: no silently truncated or approximate response.
 	sql := "WITH " + strings.Join(ctes, ",\n") + "\n" + strings.Join(outputs, "\nUNION ALL\n") + "\n" + settings
@@ -361,12 +429,10 @@ func planFilteredCTE(plan flow.QueryPlan, table string, params chParams, vocabul
 		}
 		return "[" + strings.Join(parts, ",") + "]"
 	}
-	eventTime := "ts"
-	if strings.HasSuffix(table, sharedFlowRollupsTable) {
-		eventTime = "if(coverage_version=0,toDateTime64(bucket,3),ts)"
-	}
+	eventTime := planEventTimeSQL(table)
 	sides := planTagPrefixSides(plan)
-	from := planInputSQL(table, eventTime, sides...)
+	_, marked := params[planMarksParam]
+	from := planInputSQL(table, eventTime, marked, sides...)
 	if useTags {
 		from += " ANY LEFT JOIN tag_lookup ON tag_lookup.lookup_tenant=tenant_id AND toIPv6OrNull(tag_lookup.lookup_exporter)=toIPv6OrNull(if(position(exporter,'%')=0,exporter,''))"
 		for _, side := range sides {
