@@ -76,7 +76,7 @@ The bundle contains:
   kit), `docker save`d from the cosign-verified immutable digest, one archive
   per component named `<component>_linux_<arch>.tar`. A bundle holds one
   architecture: `probectl-airgap-<version>.tar.gz` has amd64 images and
-  `probectl-airgap-<version>-arm64.tar.gz` (from v0.7.5) has arm64 images.
+  `probectl-airgap-<version>-arm64.tar.gz` (from v0.7.6) has arm64 images.
   Everything else in the two bundles is the same. The builder checks each
   archive on disk and refuses to publish one whose bytes are not the
   architecture its name says.

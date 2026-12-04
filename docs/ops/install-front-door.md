@@ -20,7 +20,7 @@ listed in [Advanced operations](../advanced-operations.md). Start here first.
 | You are | Download | It contains |
 | --- | --- | --- |
 | Connected to the internet | `probectl-deploy-<version>.tar.gz` | The installer CLI, the Helm charts, every sensor package (deb and rpm, amd64 and arm64), the Ansible role and playbooks, the cloud Terraform modules, the RMM site script, the offline Sigstore proofs and trust root, and a signed ledger of all of it. A few hundred MB. |
-| Installing inside an isolated network | `probectl-airgap-<version>.tar.gz` | Everything above, plus the container image archives. Its image archives are amd64; for arm64 nodes download `probectl-airgap-<version>-arm64.tar.gz` (from v0.7.5), the same bundle with arm64 image archives. Several GB. See [air-gap](#air-gap-install). |
+| Installing inside an isolated network | `probectl-airgap-<version>.tar.gz` | Everything above, plus the container image archives. Its image archives are amd64; for arm64 nodes download `probectl-airgap-<version>-arm64.tar.gz` (from v0.7.6), the same bundle with arm64 image archives. Several GB. See [air-gap](#air-gap-install). |
 
 Each archive has a `.sig` and a `.pem` beside it on the
 [release page](https://github.com/ctlplne/probectl/releases). Verify the
@@ -377,8 +377,15 @@ single-node kind cluster running the exact image digest in the signed ledger,
 with a site verified and a repeat run changing nothing; and an air-gap install
 whose bundle verified offline on a network with no route out. That last run
 was on arm64, and the v0.7.4 air-gap images are amd64 only, so its control
-plane ran from the bundle's arm64 binary instead. From v0.7.5 the release
-publishes an arm64 air-gap bundle as well.
+plane ran from the bundle's arm64 binary instead.
+
+With the published v0.7.6 arm64 air-gap bundle, the arm64 images ran
+themselves: the control-plane image was loaded only from the bundle's archive
+(the arm64 entry of the image index in the signed ledger), and the control
+plane, deployment controller and site sat on a network with no route out.
+The bundle verified offline, and the site was verified at 0.7.6 by a fresh
+tenant-scoped connection and a successful measurement. No file in the plan
+or its logs held the API token.
 
 That harness uses containers as site hosts. It proves the installer, the
 packages, the role and the evidence gates. It is **not** a throughput, latency
