@@ -38,7 +38,7 @@ pushes and must be checked separately for build acceptance.
 | `security-scan.yml` | main push, weekly, manual | Independent CodeQL coverage and dependency/CVE evidence. |
 | `endpoint-package-standins.yml` | matching main push or PR paths, manual | Native macOS and Windows endpoint package stand-ins. |
 | `nightly.yml` | daily 03:17 UTC, manual | Black-box E2E, ingest benchmark and M-profile scale gate. |
-| `release.yml` | `v*` tag push or manual tag dispatch | Release build, signing and publication after exact-SHA green CI. |
+| `release.yml` | `v*` tag push or manual tag dispatch | Release build, signing, the eBPF agent integrity proof (`scripts/release_ebpf_integrity.sh`) and publication after exact-SHA green CI. |
 | `routing-transfer.yml` | manual only | Stock routing-transfer qualification. |
 | `ci-speed-prefix-qualification.yml` | manual only | Nonrequired separate-stack prefix trial against a fully green `ci.yml` run on the same current main SHA. |
 

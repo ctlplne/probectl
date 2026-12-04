@@ -81,6 +81,27 @@ Pushing a `v*` tag runs `release.yml`, which publishes:
   by the plain cross-compile loop: the release builder regenerates `vmlinux.h`,
   runs `internal/ebpf/gen_bpf.sh` + `gendigests`, builds with `-tags ebpf`, and
   fails before signing unless `go version -m` records the `ebpf` build tag.
+  After signing and before the GitHub Release is created, the same job runs
+  `scripts/release_ebpf_integrity.sh dist`, which fails the release unless all
+  three of these hold for the eBPF agent it is about to publish:
+  1. **Signed.** Both binaries and the toolchain receipt pass the documented
+     `cosign verify-blob` check for `release.yml` on this exact tag.
+  2. **Fresh.** A clean `git archive` of the tagged commit, regenerated in the
+     pinned toolchain against the build runner's kernel BTF, yields byte for
+     byte the BPF objects embedded in each signed binary, and the digest
+     manifest the signed amd64 binary prints (`probectl-ebpf-agent
+     bpf-manifest`) is exactly those digests. The signed receipt records that
+     BTF (`btf_kernel`, `btf_sha256`), because another kernel's BTF yields other
+     object bytes from the same source.
+  3. **Loaded.** The signed amd64 binary, holding only the unit's
+     `CAP_BPF` + `CAP_PERFMON`, loads and attaches on the runner's kernel and
+     logs the digest of the object it handed to the kernel, which must be its
+     manifest's digest.
+
+  The arm64 binary is covered by 1 and 2 (its embedded objects are read from
+  the file, not by running it); it is not executed on the amd64 runner. Step 3
+  loads the flow object; the TLS object needs tenant consent and a control-plane
+  channel, so only its bytes and manifest row are proven (step 2).
 - A **release-artifact SBOM** in SPDX JSON
   (`probectl_<tag>_sbom.spdx.json`), generated over the binaries in `dist/`
   that the release ships, and published as a signed release asset.
@@ -194,7 +215,10 @@ artifacts end to end; historical releases have the exceptions listed in
 [`ops/verify-artifacts.md`](ops/verify-artifacts.md). Images are cosign-signed
 by digest and ship build provenance plus an SBOM attestation; binaries,
 checksums, and the release-artifact SBOM are cosign-signed (keyless / OIDC) and
-self-verified inside the release job. The deb/rpm package job repeats the
+self-verified inside the release job. The eBPF agent is additionally proven
+signed, fresh and loadable together before publication
+(`scripts/release_ebpf_integrity.sh`, described under "What a release
+publishes"). The deb/rpm package job repeats the
 `go version -m` check for `probectl-ebpf-agent` before wrapping the binary, so a
 package cannot accidentally ship the fixture-only loader.
 Dependency and image vulnerability scanning run in CI on every PR

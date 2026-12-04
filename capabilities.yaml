@@ -1169,7 +1169,6 @@ capabilities:
   - id: CLM-EBPF-INTEGRITY
     name: Embedded BPF object digests prove generator freshness and binary consistency; release signatures protect shipped artifacts.
     status: delivered
-    evidence_status: partial
     owner: release/docs
     ui_aliases: {F11: "The embedded-object integrity invariant is surfaced with eBPF agent posture rather than a duplicate claim-only screen."}
     engine: {refs: ["file:internal/ebpf/gendigests", "file:internal/ebpf"]}
@@ -1180,7 +1179,7 @@ capabilities:
     docs: {refs: ["file:docs/claims/register.json#CLM-EBPF-INTEGRITY"]}
     config_keys: {refs: ["config:PROBECTL_EBPF_CONFIG"]}
     telemetry: {refs: ["file:internal/ebpf"]}
-    real_stack_proof: {gap: "The live lockdown test loads and attaches programs but does not assert generator freshness, embedded-object digest consistency, and release-artifact signatures together."}
+    real_stack_proof: {refs: ["release:scripts/release_ebpf_integrity.sh"]}
     migration: *no_migration
 
   - id: CLM-INGEST-SCOPE

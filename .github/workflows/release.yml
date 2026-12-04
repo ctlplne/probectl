@@ -523,6 +523,27 @@ jobs:
             cosign verify-blob               --certificate "${f}.pem"               --signature "${f}.sig"               --certificate-oidc-issuer "https://token.actions.githubusercontent.com"               --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/"               "$f"
           done
           echo "all artifacts verify"
+      # CLM-EBPF-INTEGRITY: the eBPF agent this job just signed is proven, as
+      # one step and before anything is published, to be (a) verifiable with the
+      # documented `cosign verify-blob` invocation, (b) byte for byte what the
+      # tagged source regenerates in the pinned toolchain against this runner's
+      # kernel BTF, with a digest manifest that says exactly that, and (c)
+      # loadable: the signed amd64 binary loads and attaches on this runner's
+      # kernel holding only CAP_BPF + CAP_PERFMON, and hands the kernel the
+      # object its manifest names. A failure here stops the job before "Create
+      # GitHub release", so the release, its packages, the charts and the
+      # air-gap bundle (all of which need this job) are not published. The
+      # completeness gate credits the capability only while this step exists,
+      # is unconditional and blocking, and precedes publication.
+      - name: Prove the signed eBPF agent is fresh and loads (CLM-EBPF-INTEGRITY)
+        run: |
+          set -euo pipefail
+          test -r /sys/kernel/btf/vmlinux
+          if ! command -v setcap >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 install -y libcap2-bin
+          fi
+          bash scripts/release_ebpf_integrity.sh SELFTEST
+          bash scripts/release_ebpf_integrity.sh dist
       # D-15: a release that ships with acknowledged capability gaps says so on
       # its own page, in the notes, with the count. Only a vX.Y.Z-suffix tag is
       # flagged a pre-release (2026-12-04 revision). When the ledger is complete

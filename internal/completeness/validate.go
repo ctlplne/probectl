@@ -185,16 +185,20 @@ func (v *Validator) loadRealStackProofCatalog() error {
 	profiles := map[string]bool{}
 	for i, proof := range catalog.Proofs {
 		ref := strings.TrimSpace(proof.Ref)
-		if ref == "" || !strings.HasPrefix(ref, "test:") {
-			return fmt.Errorf("decode real-stack proof catalog: proof %d needs an exact test: ref", i)
+		releaseRef := strings.HasPrefix(ref, releaseProofPrefix)
+		if ref == "" || (!strings.HasPrefix(ref, "test:") && !releaseRef) {
+			return fmt.Errorf("decode real-stack proof catalog: proof %d needs an exact test: ref, or a release: script ref", i)
 		}
 		if _, duplicate := v.proofs[ref]; duplicate {
 			return fmt.Errorf("decode real-stack proof catalog: duplicate ref %q", ref)
 		}
 		switch proof.Profile {
-		case "integration", "e2e", "ebpf-kernel", "device-live", "nms-vendor-live":
+		case "integration", "e2e", "ebpf-kernel", "device-live", "nms-vendor-live", releaseProofProfile:
 		default:
 			return fmt.Errorf("decode real-stack proof catalog: ref %q has unsupported profile %q", ref, proof.Profile)
+		}
+		if releaseRef != (proof.Profile == releaseProofProfile) {
+			return fmt.Errorf("decode real-stack proof catalog: ref %q: the %s profile binds release: script refs and nothing else", ref, releaseProofProfile)
 		}
 		if len(proof.Capabilities) == 0 {
 			return fmt.Errorf("decode real-stack proof catalog: ref %q has no capability bindings", ref)
@@ -209,6 +213,15 @@ func (v *Validator) loadRealStackProofCatalog() error {
 				return fmt.Errorf("decode real-stack proof catalog: ref %q repeats capability %q", ref, id)
 			}
 			binding.capabilities[id] = true
+		}
+		if releaseRef {
+			// A release proof is a script the release workflow runs before it
+			// publishes, not a Go test: its runner check is per script.
+			if err := v.validateReleaseProof(strings.TrimPrefix(ref, releaseProofPrefix)); err != nil {
+				return fmt.Errorf("decode real-stack proof catalog: ref %q: %w", ref, err)
+			}
+			v.proofs[ref] = binding
+			continue
 		}
 		payload := strings.TrimPrefix(ref, "test:")
 		if err := v.validateGoTest(payload); err != nil {
@@ -796,7 +809,7 @@ func (v *Validator) validateRef(capability, cell, ref string, uiAliases map[stri
 		"docs":             {"file": true},
 		"config_keys":      {"config": true},
 		"telemetry":        {"file": true},
-		"real_stack_proof": {"test": true},
+		"real_stack_proof": {"test": true, "release": true},
 		"migration":        {"file": true},
 	}
 	if !allowed[cell][prefix] {
@@ -855,15 +868,27 @@ func (v *Validator) validateRef(capability, cell, ref string, uiAliases map[stri
 		if err := v.validateGoTest(payload); err != nil {
 			return fmt.Errorf("real-stack proof: %w", err)
 		}
-		binding, ok := v.proofs[ref]
-		if !ok {
-			return fmt.Errorf("real-stack proof %q is absent from %s", ref, RealStackProofCatalogPath)
+		return v.requireProofBinding(ref, capability)
+	case "release":
+		if err := v.validateReleaseProof(payload); err != nil {
+			return fmt.Errorf("real-stack proof: %w", err)
 		}
-		if !binding.capabilities[capability] {
-			return fmt.Errorf("real-stack proof %q is not bound to capability %s in %s", ref, capability, RealStackProofCatalogPath)
-		}
+		return v.requireProofBinding(ref, capability)
 	default:
 		return fmt.Errorf("unsupported evidence prefix %q", prefix)
+	}
+	return nil
+}
+
+// requireProofBinding holds a real_stack_proof ref to the proof catalog: the
+// ref must be cataloged and bound there to this capability.
+func (v *Validator) requireProofBinding(ref, capability string) error {
+	binding, ok := v.proofs[ref]
+	if !ok {
+		return fmt.Errorf("real-stack proof %q is absent from %s", ref, RealStackProofCatalogPath)
+	}
+	if !binding.capabilities[capability] {
+		return fmt.Errorf("real-stack proof %q is not bound to capability %s in %s", ref, capability, RealStackProofCatalogPath)
 	}
 	return nil
 }

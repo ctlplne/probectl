@@ -908,6 +908,13 @@
       "capabilities": [
         "F11"
       ]
+    },
+    {
+      "ref": "release:scripts/release_ebpf_integrity.sh",
+      "profile": "release",
+      "capabilities": [
+        "CLM-EBPF-INTEGRITY"
+      ]
     }
   ]
 }

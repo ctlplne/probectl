@@ -127,6 +127,31 @@ The release workflow performs the same check before signing the download and
 before wrapping it into deb/rpm packages; no match means the binary is the
 fixture-only build and must not be installed as the live host agent.
 
+From the first release after v0.7.4, the release workflow also proves three
+things about the eBPF agent together, after signing and before it publishes
+(`scripts/release_ebpf_integrity.sh`): the signatures verify with the commands
+above; the BPF objects embedded in each signed binary are byte for byte what
+the tagged source regenerates in the pinned toolchain; and the signed amd64
+binary loads on the build runner's kernel with only `CAP_BPF` + `CAP_PERFMON`,
+handing the kernel the object its manifest names. A release whose agent fails
+any of the three is not published. v0.7.4 and earlier were not checked this
+way.
+
+You can read the manifest of a verified download yourself. It prints each BPF
+object's build-time digest beside the digest of the bytes the binary links,
+loads nothing, and exits non-zero if they differ:
+
+```sh
+chmod +x ${BIN} && ./${BIN} bpf-manifest
+```
+
+Regenerating the objects yourself reproduces those digests only against the
+same kernel BTF the release was built with: the signed
+`probectl_${TAG}_ebpf-toolchain.txt` receipt records it as `btf_kernel` and
+`btf_sha256`, beside the pinned compiler versions. On another kernel the same
+source compiles to different object bytes, so a different digest there is not
+evidence of tampering; the signature is.
+
 ### What the identity pin actually proves
 
 The `--certificate-identity` flag says: Fulcio bound this signing certificate
