@@ -61,13 +61,16 @@ advance() { # <evidence-name>: install run that must finish its wave; exit 3 mea
     *) echo "airgap-rollout: ${name} failed (exit ${rc})" >&2; exit 1 ;;
   esac
 }
-settle() { # <site container>: wait until systemd in a site host is up
-  local i
-  for i in $(seq 1 30); do
-    case "$(docker exec "$1" systemctl is-system-running 2>/dev/null || true)" in running|degraded) return 0 ;; esac
+settle() { # <site container>: wait until systemd in a site host is up (a small runner boots 20 slowly)
+  local i state=""
+  for i in $(seq 1 60); do
+    state="$(docker exec "$1" systemctl is-system-running 2>/dev/null || true)"
+    case "$state" in running|degraded) return 0 ;; esac
     sleep 5
   done
-  echo "airgap-rollout: $1 never settled" >&2; exit 1
+  echo "airgap-rollout: $1 never settled (systemd: ${state:-no answer})" >&2
+  docker exec "$1" systemctl list-jobs --no-pager 2>&1 | tail -5 >&2 || true
+  exit 1
 }
 
 echo "== control plane from ${PROBECTL_INSTALL_LAB_CONTROL_ARCHIVE##*/}"
