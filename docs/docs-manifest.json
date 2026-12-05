@@ -143,7 +143,6 @@
     "docs/dependency-policy.md",
     "docs/development.md",
     "docs/ebpf-agent-build.md",
-    "docs/ebpf-agent.md",
     "docs/ebpf-l7-capture.md",
     "docs/ecosystem-integrations.md",
     "docs/editions.md",
