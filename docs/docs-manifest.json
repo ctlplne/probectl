@@ -116,7 +116,6 @@
     "docs/alerting.md",
     "docs/audit.md",
     "docs/auth/self-hosted-idp.md",
-    "docs/bgp-routing-bindings.md",
     "docs/build/ci-qualification.md",
     "docs/build/toolchain.md",
     "docs/buyer-memo.md",
