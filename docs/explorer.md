@@ -572,6 +572,15 @@ The exact sample inspector, keyboard readouts and CSV keep the original source
 values. Logarithmic fill boundaries at zero clip to the plot edge without
 changing those observations.
 
+`display.time_style=horizon` draws five folded bands in equal-height group
+lanes. `display.horizon_scale` is `shared` (the default) or `lane`: `shared`
+uses one amplitude across all visible groups, and `lane` uses a separate
+amplitude per group. The plot grows with the lane count so the labels stay
+readable. A zero value draws a baseline
+([`query_views.go`](../internal/flow/query_views.go),
+[`TimeSeries.tsx`](../web/src/components/TimeSeries.tsx),
+[`horizonGeometry.ts`](../web/src/lib/horizonGeometry.ts)).
+
 Percentage area uses a linear 0–100% axis. `display.percent_basis` selects
 `returned` (default: all returned chart groups, including Other) or `visible`
 (the groups currently shown). Hiding groups with the returned basis leaves
