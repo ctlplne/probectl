@@ -259,7 +259,8 @@
     "docs/ux/design-principles.md",
     "web/src/i18n/messages.ts",
     "docs/ebpf-l7-capture.md",
-    "docs/explorer.md"
+    "docs/explorer.md",
+    "docs/tenant-tags.md"
    ],
    "code": [
     "internal/pipeline/consumer.go",
@@ -570,7 +571,8 @@
     "docs/alerting.md",
     "docs/explorer.md",
     "docs/features/interface-roles.md",
-    "docs/data-retention.md"
+    "docs/data-retention.md",
+    "docs/tenant-tags.md"
    ],
    "code": [
     "internal/tenancy/writefence.go",

@@ -659,7 +659,7 @@ operations. A customer's external CMDB still requires its own authorized
 source mapping and credentials.
 
 The shared MCP consent, response redaction and admission/terminal audits apply
-on HTTP and stdio. See [reviewed import semantics](flow.md#fresh-netbox-tag-preview).
+on HTTP and stdio. See [reviewed import semantics](tenant-tags.md#fresh-netbox-tag-preview).
 
 Effective subject tags are available through `tag_subject_resolve` for a tenant
 user with `tags.read`, the subject's read grant and current context policy. The
@@ -667,7 +667,7 @@ input names `context_id`, `target_kind` and either `target_id` or the exact
 registered exporter pair. Fact and tenant hints are rejected. The response
 contains curated effective tags, exact decimal-string revision and snapshot
 time; it omits raw facts, source lineage and exporter identity. Existing egress
-redaction and query budgets still apply. See [tenant tag semantics](flow.md#tenant-tags-and-routing-contexts). Qualified `tag.device.<key>`, `tag.agent.<key>`, `tag.in_interface.<key>` and
+redaction and query budgets still apply. See [tenant tag semantics](tenant-tags.md#tenant-tags-and-routing-contexts). Qualified `tag.device.<key>`, `tag.agent.<key>`, `tag.in_interface.<key>` and
 `tag.out_interface.<key>` use the same flow query, schema, saved filter/view,
 page, comparison and CSV tools. Device/interface metadata additionally requires
 `metrics.read`; agent metadata requires `agent.read`. Interface indices need
