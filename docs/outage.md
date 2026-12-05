@@ -1,140 +1,428 @@
 # Collective internet-outage view
 
-**What this is.** The feature that answers "is it us, or is the internet broken?"
-When a test starts failing, the operator needs to know whether the fault is inside
-their network or out in some ISP / region they don't control. It's the
-porch-light check: before blaming your own wiring, you look down the street —
-your own lamps, plus the utility company's outage map. probectl answers the
-question by joining exactly those two things — the only two it can *honestly*
-know — and being explicit about the limits of both. It lives in
-`internal/outage`, surfaced at `GET /v1/outages`.
+> - **Kind:** Concept
+> - **What it is:** The model behind `GET /v1/outages`: how probectl joins public internet-outage feeds with your own failing tests to say whether a fault is yours or the internet's, and what it admits it cannot see.
+> - **Why it exists:** When a test fails, you need to know whether the fault is inside your network or in an ISP (internet service provider) or country you do not control. probectl owns no global probe fleet, so the only honest answer comes from your own vantage points plus public data, with the limits stated in every response.
+> - **Use it when:** You are turning the outage feeds on, reading the Internet outages page, tuning what counts as an outage, or checking what leaves the deployment and what stays per [tenant](glossary.md#tenant).
+> - **Read before:** [Open-data enrichment and the internet-outage view](features/open-data-and-outage.md), the overview that places this feature next to enrichment.
+> - **Read after:** [Open-data sources](opendata-sources.md) for the enrichment sources, [Open-data provenance and acceptable use](opendata-aup.md) for per-source terms, and [Configuration](configuration.md#collective-internet-outage-view) for every key.
 
-The two inputs:
+## The idea
 
-1. **Public outage signals** — IODA (Georgia Tech's public internet-outage
-   observatory) and the Cloudflare Radar outage annotations: the utility's
-   outage map. These are fetched **opt-in**, ingested **once** (shared across all
-   tenants, never tenant-owned data), and cached so a feed failure keeps the
-   last-good events instead of going blank.
-2. **Your own vantage points** — the places you already observe the internet
-   *from*: the synthetic-result stream your agents produce. When several
-   *distinct* targets inside one external scope (an ISP's ASN — an
-   **autonomous-system number**, the unit of internet routing, roughly "one
-   ISP or one large network" — or a country) start failing together, that is a
-   **vantage-detected outage**. When one of your failing tests sits inside the
-   scope of an *active external event*, that is a **correlation** ("your
-   checkout test is failing because AS64500 is melting").
+Think of a power cut on your street. Before you blame your own wiring, you
+look at the neighbours' windows and at the utility's outage map. The outage
+view does the same for the internet. It joins two things:
 
-The honesty contract — the thing that keeps this feature truthful:
+1. **Public outage signals.** Two public services publish internet outages:
+   IODA (Internet Outage Detection and Analysis, run by Georgia Tech) and
+   Cloudflare Radar. Both are optional and off until you enable them.
+2. **Your own vantage points.** A **vantage point** is a place you already
+   observe the internet from. Here that means the results your synthetic tests
+   produce. Each result names a target, and the target's [IP](glossary.md#ip) (Internet Protocol)
+   address belongs to an [ASN](glossary.md#asn) (autonomous system number, the
+   ID of one network such as an ISP) or a country. That ASN or country is the
+   **scope** of the observation.
 
-> **Coverage = your vantage points + public open data.** probectl does not operate
-> a global probe fleet and never pretends to. Every response carries coverage
-> notes; degraded modes (feeds off, enrichment off) are stated plainly, not papered
-> over.
+The two joins give two findings:
 
-That is why the API always returns `scope_resolution` and emits notes like "IP→ASN
-enrichment is off — vantage detection and impact correlation are unavailable": a
-view built on partial data must say so.
+- A **vantage-detected outage**: several different targets in one scope fail
+  together.
+- A **correlation**: one of your failing tests sits inside the scope of an
+  outage a public feed reports.
 
-## The outage-signal model (the contract)
+Both findings are [incident](glossary.md#incident) signals. They are
+situational awareness, not a pager and not an action. probectl does not act
+on them: the engine only returns signals ([`engine.go:110-141`](../internal/outage/engine.go)).
+Detection here is a signal and never blocks traffic. It does not act as an
+[IPS](glossary.md#ips) (intrusion prevention system).
 
-One normalized `Event` for every source:
+The honesty rule behind the view: **coverage is your vantage points plus public
+open data**. probectl does not operate a global probe fleet, and every response
+says so ([`outageapi.go:149-158`](../internal/control/outageapi.go)).
 
-| Field | Meaning |
-|---|---|
-| `source` | `ioda` \| `cloudflare_radar` \| `vantage` |
-| `scope` | the join key: `{kind: asn\|country\|region, code, name}` (e.g. `AS15169`, `BR`) |
-| `severity` / `confidence` | documented heuristics derived from source scores — not vendor-calibrated probabilities |
-| `start` / `end` | event window; empty `end` = ongoing |
-| `evidence_url` | deep link into IODA / the Radar outage center |
-
-External events are **shared** (public data). Everything derived from customer
-telemetry — vantage events, `affected_tests` — is **tenant-scoped** and computed
-per caller: tenant isolation is the outermost boundary (a project
-[non-negotiable](../CONTRIBUTING.md#non-negotiables)). The engine partitions all
-customer-derived state by tenant, and a tenant's `Snapshot` can reach nothing
-from any other tenant.
-
-## Detection + correlation semantics
-
-The thresholds are deliberately conservative — internet weather is *situational
-awareness*, not a pager. (All values live in `engine.go`.)
-
-- **Vantage detection** (per tenant, per scope, 15-minute window): fires when
-  **≥2 distinct** targets in the scope are failing (each ≥50% failure rate over
-  ≥2 samples) *and* those failing targets are ≥50% of the scope's observed
-  targets. The episode is **latched** — it fires once and holds, instead of
-  re-firing every evaluation window — clears on recovery (failing ratio drops
-  below 25%), and then re-arms. Note the clear bar (25%) sits well below the
-  fire bar (50%) on purpose: a scope hovering at the threshold would otherwise
-  flap on/off with every sample. One target failing alone is **never** an
-  outage — that case is what ordinary alerting is for.
-- **Correlation**: a failing result whose peer IP resolves into the scope of an
-  active external event raises `outage.external_correlated` — once per
-  `(tenant, event)`, carrying the affected test as evidence.
-
-Both are **signals** into the incident pipeline (plane `outage`, severity
-`warning`) — situational awareness, never a pager storm, and never an automated
-action: detection is a signal, not an IPS, so probectl never blocks traffic on
-the back of one.
-
-When both public feeds and scope resolution are disabled, the console reports
-**Outage detection not configured**, even if the local engine is running. An
-empty view in that state is unavailable coverage, not a quiet observed window.
-
-Scope resolution (peer IP → ASN / country) rides the open-data enricher, gated by
-`PROBECTL_FLOW_ENRICH_ASN`. Without it the external view still renders, and the
-response says plainly that vantage detection and correlation are off.
-
-## Feeds, AUP, sovereignty
-
-`PROBECTL_OUTAGE_FEEDS_ENABLED=false` by default: turning it on is what makes the
-outbound fetches, so the no-phone-home default holds. Fetches use a hardened,
-certificate-validating TLS client; fetched bodies are untrusted input with size
-caps; and a down or rate-limited feed keeps its last-good events rather than
-breaking the view — degraded means stale-and-labeled, never blank. Per-feed
-**AUP** (acceptable-use policy — the terms a data source attaches to reusing its
-data) and provenance are tracked and served, which matters for MSP resale:
-
-| Feed | License / terms | Commercial use |
-|---|---|---|
-| `ioda` | Georgia Tech Research Corporation reserves all rights to the API data. Attribution is “IODA, Georgia Institute of Technology.” [API data copyright notice](https://raw.githubusercontent.com/InetIntel/ioda-api/main/src/Response/Envelope.php) | Commercial permission unconfirmed |
-| `cloudflare_radar` | CC BY-NC 4.0 (attribution: "Cloudflare Radar"); API token required | **restricted** (non-commercial) |
+## How it works
 
 ```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
 flowchart LR
-  IODA[IODA v2 events] -->|opt-in, TLS, last-good| REF[outage.Refresher]
+  IODA[IODA events API] -->|opt-in, TLS, last-good kept| REF[Refresher]
   RADAR[Cloudflare Radar annotations] -->|opt-in, token| REF
-  REF --> ST[outage.Store<br/>SHARED external events]
+  MIRROR[operator mirror] -.->|replaces both| REF
+  REF --> ST[Store: shared external events]
   RES[synthetic results] --> OC[OutageConsumer]
-  EN[open-data enricher<br/>IP→ASN/country] --> OC
-  OC --> ENG[outage.Engine<br/>per-tenant vantage + correlation]
+  EN[open-data enricher: IP to ASN or country] --> OC
+  OC --> ENG[Engine: per-tenant vantage and correlation]
   ST --> ENG
-  ENG -->|tenant-scoped signals| INC[incidents]
-  ENG -->|Snapshot per caller| API[GET /v1/outages]
+  ENG -->|tenant-scoped signals| INC[incident pipeline]
+  ENG -->|Snapshot for the caller's tenant| API[GET /v1/outages]
   API --> UI[Internet outages page]
 ```
 
+The steps, in the order data moves:
+
+1. **Fetch public events (only if enabled).** At startup the [control plane](glossary.md#control-plane)
+   builds the feeds only when `PROBECTL_OUTAGE_FEEDS_ENABLED` is true
+   ([`outageapi.go:38-41`](../internal/control/outageapi.go)). It then starts one
+   refresher goroutine ([`serve_runtime.go:283-288`](../cmd/probectl-control/serve_runtime.go)).
+   The refresher fetches once at startup and again on every refresh tick
+   ([`refresher.go:103-114`](../internal/outage/refresher.go)). Nothing else
+   triggers a fetch: a browser or [API](glossary.md#api) (application programming interface) request never does. See
+   [What leaves your network](#what-leaves-your-network).
+2. **Keep them in one shared store.** The refresher writes each feed's events
+   into one `Store` for the whole process. It carries no tenant data
+   ([`outage.go:75-79`](../internal/outage/outage.go)). The store drops
+   malformed or mislabeled events and events older than the retention window
+   ([`outage.go:100-115`](../internal/outage/outage.go)).
+3. **Observe every synthetic result.** The `OutageConsumer` reads the network
+   results topic on the [message bus](glossary.md#message-bus) and also takes
+   results through a result sink ([`outageapi.go:191-193`](../internal/control/outageapi.go),
+   [`serve_runtime.go:837-842`](../cmd/probectl-control/serve_runtime.go)). It drops a
+   result with no tenant ([`outageapi.go:214-217`](../internal/control/outageapi.go)).
+4. **Resolve the peer IP to a scope.** The IP is the result's
+   `network.peer.address` attribute, or the host of its server address
+   ([`outageapi.go:218-221`](../internal/control/outageapi.go)). The enricher
+   returns the ASN if it knows one and the country otherwise
+   ([`outageapi.go:86-95`](../internal/control/outageapi.go)). With no resolver,
+   or an IP the resolver cannot place, the engine records nothing
+   ([`engine.go:110-118`](../internal/outage/engine.go)).
+5. **Score the scope.** The engine adds the result to that target's recent
+   outcomes and re-scores the scope it landed in ([`engine.go:120-141`](../internal/outage/engine.go)).
+   The rules are in [Detection and correlation](#detection-and-correlation).
+6. **Raise signals.** A fired finding becomes an `outage`-plane signal at
+   `warning` severity and goes to the incident correlator
+   ([`engine.go:233-250`](../internal/outage/engine.go),
+   [`outageapi.go:222-233`](../internal/control/outageapi.go)).
+7. **Serve the view.** `GET /v1/outages` asks the engine for a `Snapshot` of the
+   caller's tenant ([`outageapi.go:121-129`](../internal/control/outageapi.go)).
+
+All state is in memory. A control-plane restart empties the store until the
+first successful refresh, and empties every tenant's vantage state
+([`outage.go:79-84`](../internal/outage/outage.go), [`engine.go:61-76`](../internal/outage/engine.go)).
+
+## The outage event
+
+Every source produces one normalized `Event`
+([`outage.go:51-62`](../internal/outage/outage.go)). The API schema is
+[`internal/control/openapi.json`](../internal/control/openapi.json) (path `/v1/outages`).
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Stable ID: source, upstream ID and scope |
+| `source` | `ioda`, `cloudflare_radar` or `vantage` |
+| `scope` | The join key: `kind` is `asn`, `country`, `region` or `unknown`; `code` is for example `AS64500` or `BR`; `name` is optional |
+| `severity` | `info`, `warning` or `critical` |
+| `confidence` | A number from 0 to 1. A heuristic documented in code, not a vendor-calibrated probability ([`feeds.go:190-192`](../internal/outage/feeds.go)) |
+| `title`, `summary` | Human text |
+| `start`, `end` | The event window. An ongoing event has the zero `end`, `0001-01-01T00:00:00Z` (see [Product notes](#product-notes)) |
+| `evidence_url` | A link to the source's own page for the event |
+
+The scope's join key is `kind:code`, such as `asn:AS64500`
+([`outage.go:46-47`](../internal/outage/outage.go)). An event and an
+observation meet only when their keys are equal.
+
+External events carry `source` `ioda` or `cloudflare_radar`. A vantage event
+carries `source` `vantage`. The response wraps each event with `ongoing` and,
+for the calling tenant only, `affected_tests`: the tenant's targets in that
+scope that have failed in the last 15 minutes and whose last failure falls inside
+the event window plus 10 minutes of slack for feed lag; `failures` is the count
+over the 15-minute window, and only the last failure time is tested against the
+event window ([`engine.go:38-43`](../internal/outage/engine.go),
+[`engine.go:158-175`, `354-374`](../internal/outage/engine.go),
+[`outage.go:68-73`, `154-156`](../internal/outage/outage.go)).
+
+## Detection and correlation
+
+The thresholds are conservative on purpose. All of them are constants in
+[`engine.go:27-34`](../internal/outage/engine.go).
+
+| Rule | Value | Where |
+| --- | --- | --- |
+| Aggregation window | 15 minutes | `vantageWindow`, line 27 |
+| A target counts as failing | at least 2 samples in the window and at least 50% of them failed | [`engine.go:174`](../internal/outage/engine.go) |
+| Fire a vantage outage | at least 2 distinct failing targets in the scope, and failing targets are at least 50% of the scope's observed targets | lines 28-29, 217 |
+| Clear the episode | no failing target, or failing share below 25% | line 30, 208 |
+| Per-tenant target index | 1,024 targets; further new targets are ignored | line 31, 124 |
+| Samples kept per target | 64 | line 32, 151 |
+| Ended episodes kept per tenant | 32 | line 33, 212 |
+| Latched external [alerts](glossary.md#alert) per tenant | 4,096 | line 34, 268 |
+
+**Latching.** A vantage outage fires once. The engine remembers the live
+episode per scope and does not fire again until the episode clears
+([`engine.go:208-219`](../internal/outage/engine.go)). The clear bar (25%) sits well
+below the fire bar (50%), so a scope hovering near the threshold does not flap.
+After a clear, the scope re-arms.
+
+**No timer.** The engine re-scores a scope only when a new result lands in it.
+An episode clears on the next observation after recovery, not on a clock
+([`engine.go:135`](../internal/outage/engine.go)).
+
+**One target is never an outage.** A single failing target cannot reach
+`vantageMinTargets`, so ordinary alerting owns that case. Unit test
+`TestVantageDetectionFiresLatchedAndClears` proves fire, latch, clear and
+re-arm ([`engine_test.go:40-81`](../internal/outage/engine_test.go)).
+
+**Vantage signal.** Kind `outage.vantage_detected`, plane `outage`, severity
+`warning`, target equal to the scope code. Its confidence is the failing
+ratio, capped at 0.9 ([`engine.go:225-250`](../internal/outage/engine.go)).
+
+**Correlation.** A failing result whose scope has an active external event
+raises `outage.external_correlated`. The engine latches one signal per
+`(tenant, event)` and names the failing test in the signal's `target` and `summary`. The
+`outage.evidence` attribute is the feed event's evidence URL
+([`engine.go:259-298`](../internal/outage/engine.go)). When a tenant reaches
+4,096 latched alerts the engine first drops alerts whose events left the store,
+and stops alerting if it is still full ([`engine.go:268-272`](../internal/outage/engine.go)).
+`TestExternalCorrelationLatchedPerEvent` covers this
+([`engine_test.go:122-148`](../internal/outage/engine_test.go)).
+
+## The public feeds
+
+The control plane knows two built-in feeds
+([`feeds.go:48-49`](../internal/outage/feeds.go)). The source URLs are
+constants ([`feeds.go:39-41`](../internal/outage/feeds.go)).
+
+| Feed | Needs | How it maps to events |
+| --- | --- | --- |
+| `ioda` | nothing | Entity type `asn` becomes scope `asn`; `country` becomes `country`; `region`, `county` and `continent` become `region`. Severity: score 500 or more is `critical`, 50 or more is `warning`, below is `info`. Confidence is the score divided by 200, capped at 1 ([`feeds.go:160-239`](../internal/outage/feeds.go)) |
+| `cloudflare_radar` | an API token | Each annotation expands into one event per ASN and per country, at most 8 per annotation. Severity is `critical` for a `NATIONWIDE` outage and `warning` otherwise. Confidence is fixed at 0.9 ([`feeds.go:330-402`](../internal/outage/feeds.go)) |
+
+Without a token the Radar feed is omitted and the control plane logs that
+([`feeds.go:71-77`](../internal/outage/feeds.go), [`outageapi.go:45-47`](../internal/control/outageapi.go)).
+If no feed can be built, feeds stay off ([`outageapi.go:48-51`](../internal/control/outageapi.go)).
+
+### What leaves your network
+
+probectl never calls out by default. The outbound fetch exists only when you
+set `PROBECTL_OUTAGE_FEEDS_ENABLED`; the default is in
+[Configuration](configuration.md#collective-internet-outage-view)
+([`config.go:1505`](../internal/config/config.go),
+[`outageapi.go:33-41`](../internal/control/outageapi.go),
+`TestBuildOutageGating` in [`outageapi_test.go:47-68`](../internal/control/outageapi_test.go)).
+This is the registered no-phone-home claim; see [Guardrails](guardrails.md#g7-2--no-phone-home-ever).
+
+What a fetch sends:
+
+- **IODA:** a GET to the IODA events endpoint with `from` and `until` as Unix
+  seconds. No credential ([`feeds.go:127-134`](../internal/outage/feeds.go)).
+- **Radar:** a GET to the Radar annotations endpoint with a date range and
+  `limit=100`, and your token in an `Authorization: Bearer` header, never in
+  the URL ([`feeds.go:294-302`](../internal/outage/feeds.go)). The support
+  bundle redacts the token ([`support.go:99`](../cmd/probectl-control/support.go)).
+
+The feed requests carry no tenant data, test target or result: the request
+builders take only a time bound and the token
+([`feeds.go:127`, `294`](../internal/outage/feeds.go)).
+
+**Scope resolution is a separate egress.** The enricher that places a peer IP in
+an ASN is configured on its own. `PROBECTL_FLOW_ENRICH_ASN` registers the Team
+Cymru source, which sends a [DNS](glossary.md#dns) query for each failing peer IP through the system
+resolver ([`enrichment.go:84-86`](../internal/control/enrichment.go),
+[`cymru.go:51`, `91`, `133-134`](../internal/opendata/cymru.go)). It is off by
+default ([`config.go:1308`](../internal/config/config.go)). To resolve scope with
+no egress, use the file-based source `PROBECTL_FLOW_ENRICH_ASN_FILE`
+([`enrichment.go:76`](../internal/control/enrichment.go)) or a geo database;
+both read local files. The enrichment keys are in
+[Configuration](configuration.md#open-data-enrichment).
+
+**Offline mirror.** Set `PROBECTL_OUTAGE_MIRROR` to a local directory, a
+`file://` URL or an operator-hosted [HTTPS](glossary.md#tls) ([HTTP](glossary.md#http) over [TLS](glossary.md#tls)) base URL. Each feed then loads from
+`<base>/ioda` or `<base>/cloudflare_radar` instead of its public API
+([`feeds.go:54-75`](../internal/outage/feeds.go),
+[`mirror.go:52-58`](../internal/opendata/mirror.go)). A `file://` mirror reads the local
+disk and makes no network call; a request outside the mirror directory is
+refused ([`mirror.go:130-138`](../internal/opendata/mirror.go)). `TestFeedsLoadFromFileMirror`
+asserts zero outbound requests ([`feeds_test.go:163-186`](../internal/outage/feeds_test.go)).
+A mirror is how you load the feeds on a deployment that may not reach the internet.
+
+**Where the Radar token goes with a mirror.** With an HTTP or HTTPS mirror, probectl
+still sends the Radar token as an `Authorization: Bearer` header, now to the mirror
+host ([`feeds.go:71-75`, `302`](../internal/outage/feeds.go)). With `file://` the
+token is unused ([`mirror.go:93-96`](../internal/opendata/mirror.go)). The mirror
+setting accepts any URL scheme, including plain `http://`
+([`mirror.go:30-44`](../internal/opendata/mirror.go)), and an `http://` mirror
+sends the token unencrypted. Use an `https://` or `file://` mirror.
+
+### How fetched data is handled
+
+The open-data rule is in [Guardrails G7-10](guardrails.md#g7-10--open-data-and-threat-intelligence).
+The outage feeds meet it like this.
+
+| Property | What the code does |
+| --- | --- |
+| Shared, then scoped | One store holds the public events for every tenant. Per-tenant impact is computed from the store at read time, in the engine ([`outage.go:75-79`](../internal/outage/outage.go), [`engine.go:314-341`](../internal/outage/engine.go)) |
+| Read-only | Every request is a GET ([`feeds.go:131`, `298`](../internal/outage/feeds.go)) |
+| Transport Layer Security (TLS) validated | The default client is `crypto.HardenedHTTPClient` with a 20-second timeout; certificate validation is on ([`feeds.go:46`](../internal/outage/feeds.go), [`tls.go:131-137`](../internal/crypto/tls.go)). With a mirror configured, an HTTPS mirror uses the hardened client from `defaultIntelClient`, which has a 15-second timeout ([`mirror.go:64-72`](../internal/opendata/mirror.go), [`intelsource.go:81`](../internal/opendata/intelsource.go)) |
+| Untrusted content | Bodies are read through an 8 MiB limit. A malformed item is skipped without failing the batch. The store drops events with an empty ID, no start or a mismatched source ([`feeds.go:43`, `146-156`](../internal/outage/feeds.go), [`outage.go:104-106`](../internal/outage/outage.go)) |
+| Cached, degrades gracefully | A failed or rate-limited refresh (a non-200 status such as 429, [`feeds.go:140-142`](../internal/outage/feeds.go)) leaves the store untouched, so the last good events stay ([`refresher.go:76-80`](../internal/outage/refresher.go)). Without an enricher the external events still render, with `scope_resolution` false ([`engine.go:320-329`](../internal/outage/engine.go), [`outageapi.go:131-137`](../internal/control/outageapi.go)). The feed's health turns `failed` and carries the error ([`refresher.go:68-87`](../internal/outage/refresher.go)). `TestRefresherKeepsLastGoodAndReportsHealth` covers it ([`feeds_test.go:208-243`](../internal/outage/feeds_test.go)) |
+| Acceptable-use policy (AUP) and provenance | Each feed's descriptor carries its license, attribution, link and a commercial-use label. The refresher serves them in the `feeds` array ([`refresher.go:16-28`, `56-64`](../internal/outage/refresher.go)) |
+
+The commercial-use labels, which matter when an [MSP](glossary.md#msp) (managed service provider) resells
+the view:
+
+| Feed | License as recorded | Attribution | `commercial_use` |
+| --- | --- | --- | --- |
+| `ioda` | Georgia Tech Research Corporation data copyright notice, all rights reserved | IODA, Georgia Institute of Technology | `unknown` |
+| `cloudflare_radar` | CC BY-NC 4.0 (non-commercial) | Cloudflare Radar | `restricted` |
+
+Source: [`feeds.go:99-109`, `258-268`](../internal/outage/feeds.go). The recorded license and terms URLs are `https://raw.githubusercontent.com/InetIntel/ioda-api/main/src/Response/Envelope.php` for IODA ([`feeds.go:104`](../internal/outage/feeds.go)) and `https://radar.cloudflare.com/about` for Radar ([`feeds.go:263`](../internal/outage/feeds.go)). The labels are an
+engineering control, not legal advice. The code
+says the field records an engineering review of commercial-use terms and that
+all source terms apply to every use ([`source.go:40-42`](../internal/opendata/source.go)).
+For what `unknown` and `restricted` mean for a provider deployment, read
+[Open-data provenance and acceptable use](opendata-aup.md#why-provenance-matters).
+
+## What each tenant sees
+
+Tenant isolation is the outermost boundary ([CONTRIBUTING.md](../CONTRIBUTING.md#non-negotiables)).
+For this feature:
+
+- The shared store holds public data only ([`outage.go:75-79`](../internal/outage/outage.go)).
+- Everything derived from your results lives in a per-tenant state map keyed by
+  tenant ID: targets, live episodes, history, latched alerts
+  ([`engine.go:61-76`](../internal/outage/engine.go)).
+- `Snapshot(tenant)` reads only that tenant's state
+  ([`engine.go:314-341`](../internal/outage/engine.go)).
+- The handler takes the tenant from the authenticated principal, not from the
+  request ([`outageapi.go:121-124`](../internal/control/outageapi.go)).
+- The route needs the `metrics.read` permission, and the handler is audited as
+  a sensitive read ([`v1.go:177`](../internal/control/v1.go),
+  [`audit_policy.go:473`](../internal/control/audit_policy.go)). probectl checks the tenant before
+  permissions ([Glossary](glossary.md#tenant)), then applies
+  [RBAC](glossary.md#rbac-and-abac) (role-based access control).
+
+Two tests prove the isolation: `TestSnapshotAffectedTestsAndTenantIsolation`
+([`engine_test.go:150-187`](../internal/outage/engine_test.go)) and the API-level
+`TestOutagesEndpointCorrelatesAndIsolates`
+([`outageapi_test.go:89-143`](../internal/control/outageapi_test.go)).
+
+## The response
+
+`GET /v1/outages` returns this object ([`outageapi.go:131-143`](../internal/control/outageapi.go)).
+
+| Field | Meaning |
+| --- | --- |
+| `outage_running` | `false` when the engine is switched off. The body is then only this field ([`outageapi.go:125-128`](../internal/control/outageapi.go)) |
+| `feeds_enabled` | `true` when the feed refresher is attached |
+| `scope_resolution` | `false` when no enricher is attached, so vantage detection and correlation are off |
+| `events` | Shared external events, each with `ongoing` and the caller's `affected_tests` |
+| `vantage_events` | The caller's own detections: live first, then history, newest first ([`engine.go:334-340`](../internal/outage/engine.go)) |
+| `coverage_notes` | Plain-language limits, below |
+| `feeds` | Present only when feeds are enabled: name, `status` (`ok`, `failed`, `pending`), `last_success`, `last_error`, `events`, license, attribution, `commercial_use`, `url` ([`refresher.go:18-28`](../internal/outage/refresher.go)) |
+
+The command-line interface (CLI) equivalent is `probectl outage list`
+([`surfaces.go:502-504`](../internal/cli/surfaces.go)). The page in the console is
+**Internet outages** at `/outages` ([`messages.ts:870`](../web/src/i18n/messages.ts),
+[`surfaces.ts:768-773`](../web/src/surfaces.ts)).
+
+### Degraded modes
+
+The view states each degraded mode instead of showing an empty page that looks
+healthy.
+
+| State | `coverage_notes` adds | The console shows |
+| --- | --- | --- |
+| Feeds off | `external feeds are disabled (PROBECTL_OUTAGE_FEEDS_ENABLED) ...` | A hint that points at the opt-in key |
+| No enricher | `IP→ASN/geo enrichment is off (PROBECTL_FLOW_ENRICH_ASN) ...` | The coverage note, and the quiet empty state when events are empty |
+| Both off, and no events | both notes above | **Outage detection not configured**: an unavailable-coverage state, not a quiet window |
+| Engine off | none: the body is `{"outage_running": false}` | The unwired state |
+| A feed failed | none; the feed's `status` is `failed` | A degraded state, and the feed health table |
+
+Sources: [`outageapi.go:148-159`](../internal/control/outageapi.go),
+[`OutagesPage.tsx:40-125`](../web/src/routes/OutagesPage.tsx), and the test
+`empty source readiness` ([`outages.test.tsx:165-196`](../web/src/test/outages.test.tsx)).
+The note names `PROBECTL_FLOW_ENRICH_ASN` only, but any enrichment source builds
+the enricher ([`enrichment.go:31-34`](../internal/control/enrichment.go)); a source
+that yields no ASN or country still leaves the engine with nothing to join on.
+
 ## Configuration
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `PROBECTL_OUTAGE_ENABLED` | `true` | the local engine (vantage detection + correlation; no outbound calls) |
-| `PROBECTL_OUTAGE_FEEDS_ENABLED` | `false` | **opt-in** public feeds (outbound fetches) |
-| `PROBECTL_OUTAGE_FEEDS` | (all) | which feeds to load: `ioda`, `cloudflare_radar` |
-| `PROBECTL_OUTAGE_REFRESH` | `10m` | feed refresh cadence |
-| `PROBECTL_OUTAGE_RETENTION` | `48h` | event window kept / queried |
-| `PROBECTL_OUTAGE_MIRROR` | (none) | operator-managed mirror directory or HTTPS base, with each feed stored by name |
-| `PROBECTL_OUTAGE_RADAR_TOKEN` | (none) | Cloudflare API token (secret-ref resolvable); Radar is omitted without it |
+These keys control the view. Their types and defaults are in
+[Configuration](configuration.md#collective-internet-outage-view); this page does
+not repeat them.
 
-`GET /v1/outages` requires the `metrics.read` permission (it reads the synthetic /
-metrics plane).
+| Key | What it controls | Read at |
+| --- | --- | --- |
+| `PROBECTL_OUTAGE_ENABLED` | The local engine | [`config.go:1504`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_FEEDS_ENABLED` | The opt-in public feeds | [`config.go:1505`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_FEEDS` | Which feeds load | [`config.go:1506`](../internal/config/config.go), [`feeds.go:59-62`](../internal/outage/feeds.go) |
+| `PROBECTL_OUTAGE_REFRESH` | Refresh interval | [`config.go:1507`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_RETENTION` | Event retention | [`config.go:1508`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_MIRROR` | Feed mirror | [`config.go:1510`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_RADAR_TOKEN` | Radar token ([redacted in support bundles](../cmd/probectl-control/support.go)) | [`config.go:1509`](../internal/config/config.go) |
+| `PROBECTL_FLOW_ENRICH_ASN` and the other `PROBECTL_FLOW_ENRICH_*` sources | Scope resolution; see [Open-data enrichment](configuration.md#open-data-enrichment) | [`enrichment.go:31-34`](../internal/control/enrichment.go) |
 
-The shipped integration exercises the API, CLI and both console themes with
-two enrolled agents and an IODA-format fixture. Each tenant sees its own
-affected targets. The shared event remains visible after the mirror fails,
-and the feed state reports the failure.
+## Worked example: AS64500 goes dark
 
-Out of scope by design: owning a global probe / BGP fleet. The view leans on your
-vantages plus open data — and says so.
+This example follows the repository's own tests. It uses the reserved
+documentation ASN `AS64500` and two tenants. The numbers and targets are the
+test fixtures, not output from a live system.
+
+1. A public feed reports an ongoing outage in `AS64500` (the test builds it
+   with `extEvent`, [`engine_test.go:150-155`](../internal/outage/engine_test.go)).
+2. `tenant-a` has a test against `a.example:443`, and the resolver places the
+   target in `AS64500`. It fails three times. `tenant-b` has its own target in
+   the same ASN and fails three times too.
+3. The first failing result of each tenant raises one `outage.external_correlated`
+   signal, once per tenant and event ([`engine.go:264-274`](../internal/outage/engine.go);
+   the single-tenant case is [`engine_test.go:122-148`](../internal/outage/engine_test.go)).
+   Two targets from two tenants never count together, because the engine scores
+   each tenant's targets separately.
+4. `Snapshot("tenant-a")` returns the shared event with `affected_tests`
+   holding only `a.example:443`, 3 failures. `Snapshot("tenant-b")` holds only
+   `b.example:443` ([`engine_test.go:163-186`](../internal/outage/engine_test.go)).
+
+To check it yourself, run these. They are focused unit tests and need no
+network or database.
+
+```sh
+go test -count=1 -v ./internal/outage -run 'TestSnapshotAffectedTestsAndTenantIsolation|TestVantageDetectionFiresLatchedAndClears'
+go test -count=1 -v ./internal/control -run 'TestOutagesEndpointCorrelatesAndIsolates'
+```
+
+The recorded result at this commit:
+
+```text
+=== RUN   TestVantageDetectionFiresLatchedAndClears
+--- PASS: TestVantageDetectionFiresLatchedAndClears (0.00s)
+=== RUN   TestSnapshotAffectedTestsAndTenantIsolation
+--- PASS: TestSnapshotAffectedTestsAndTenantIsolation (0.00s)
+=== RUN   TestOutagesEndpointCorrelatesAndIsolates
+--- PASS: TestOutagesEndpointCorrelatesAndIsolates (0.00s)
+```
+
+For an end-to-end proof on the shipped stack, the integration test
+[`shipped_fused_integration_test.go`](../internal/outage/shipped_fused_integration_test.go)
+(build tag `integration`) starts a stack with an IODA-format fixture for
+`AS64496` in a mirror directory, two enrolled agents and a tenant, then breaks
+the mirror. It checks that each tenant sees its own affected targets, that the
+shared event stays visible, and that the feed state reports the failure through
+the CLI and both console themes. This page does not reproduce its output
+because the test does not run in the unit lane.
+
+## Failure modes
+
+| Symptom | Cause | What to do |
+| --- | --- | --- |
+| `outage_running` is `false` | `PROBECTL_OUTAGE_ENABLED` is off | Enable it. The console shows the unwired state |
+| `feeds_enabled` is `false` and `events` is empty | Feeds are off by default | Set `PROBECTL_OUTAGE_FEEDS_ENABLED`, after reading the license table above |
+| No Radar events | No token, so the feed is omitted. The log says `cloudflare_radar omitted` | Set `PROBECTL_OUTAGE_RADAR_TOKEN` |
+| A feed shows `failed` | The fetch errored, the [HTTP](glossary.md#http) (Hypertext Transfer Protocol) status was not 200, or the body did not decode | Read `last_error`. The last good events stay in the view |
+| `scope_resolution` is `false` | No enricher, so no result gets a scope | Enable an ASN or country source in [Open-data enrichment](configuration.md#open-data-enrichment) |
+| A vantage outage never fires | Fewer than two distinct failing targets in one scope, or fewer than two samples per target in 15 minutes | Expected. One failing target is a job for ordinary alerting |
+| A vantage outage stays open | The engine clears only when a new result lands in the scope | It clears on the next result after recovery |
+| Events vanish after a restart | The store and engine are in memory | They refill after the first successful refresh and new results |
+| A tenant with more than 1,024 targets sees new ones ignored | The per-tenant target index is bounded | Expected limit ([`engine.go:124-126`](../internal/outage/engine.go)) |
+
+## Product notes
+
+- **`end` of an ongoing event.** The `Event.End` field is a `time.Time` with
+  `omitempty`, which Go does not omit for a struct. The API therefore returns
+  `"end":"0001-01-01T00:00:00Z"` for an ongoing event instead of leaving it out
+  ([`outage.go:60`](../internal/outage/outage.go)). Read `ongoing`, not `end`, to
+  tell whether an event is live.
+- **Coverage note names one key.** See [Degraded modes](#degraded-modes).
+
+## Out of scope
+
+probectl does not own a global probe or [BGP](glossary.md#bgp) fleet, and the
+view never claims one. Detection here is a signal, not an inline IPS. For coverage of your own sites, see
+[Owned outside-in monitoring](outside-in.md).
