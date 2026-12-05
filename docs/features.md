@@ -66,7 +66,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | [Open-data enrichment and the internet-outage view](features/open-data-and-outage.md) | Overview of open-data enrichment and the internet-outage view. | F7, F19 delivered |
 | [Collective internet-outage view](outage.md) | The view that answers whether a fault is yours or the internet's. | F19 delivered |
 | [Owned outside-in monitoring](outside-in.md) | Testing a service from vantage points that act like users. | no contract row |
-| [Open-data sources: service ranges and local RPKI](opendata-sources.md) | The public data sources probectl reads: service ranges and local RPKI. | F7 delivered |
+| [Open-data sources](opendata-sources.md) | Each public data source probectl can read: what it fetches, what it sends and its default state. | F7 delivered |
 | [Interface role configuration](features/interface-roles.md) | Declaring provider roles on owned interfaces in Admin. | no contract row |
 | [Regional ISP subscriber usage](regional-isp-usage.md) | A per-subscriber usage report built from a [tenant](glossary.md#tenant) prefix tag and a saved Flow Explorer view. | no contract row |
 
