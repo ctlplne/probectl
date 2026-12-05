@@ -49,7 +49,8 @@
     "docs/pricing.md",
     "docs/security/agent-whitepaper.md",
     "docs/security/threat-model.md",
-    "docs/ux/design-principles.md"
+    "docs/ux/design-principles.md",
+    "docs/ops/image-admission.md"
    ],
    "code": [
     "internal/ai/model_builtin.go",
@@ -505,7 +506,8 @@
     "docs/topology.md",
     "docs/ux/design-principles.md",
     "docs/ux/keyboard-command-reference.md",
-    "web/src/i18n/messages.ts"
+    "web/src/i18n/messages.ts",
+    "docs/ops/image-admission.md"
    ],
    "code": [
     "internal/control/bmp_session_signals.go",

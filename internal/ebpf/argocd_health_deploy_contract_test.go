@@ -42,7 +42,7 @@ func TestArgoCDHealthChecksGateTheAgentPolicyWave(t *testing.T) {
 			t.Errorf("each of the two health checks must carry %q once (found %d)", rule, got)
 		}
 	}
-	for _, doc := range []string{"docs/deploying-agents.md", "deploy/gitops/README.md"} {
+	for _, doc := range []string{"docs/ops/image-admission.md", "deploy/gitops/README.md"} {
 		if !strings.Contains(readDeployContractFile(t, doc), "argocd-cm-kyverno-health.yaml") {
 			t.Errorf("%s does not point at the Argo CD Kyverno health checks (RTO-12)", doc)
 		}

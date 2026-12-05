@@ -609,7 +609,7 @@ named. The policy's `matchImageReferences` are derived from `image.repository`, 
 mirrored registry is verified too, and the install is two steps (policy, then
 agent) so the first pod is verified as well — what it enforces, why hooks are
 not used, mirror/air-gap keys and GitOps ordering:
-[`docs/deploying-agents.md` → Image-integrity admission](../../docs/deploying-agents.md#image-integrity-admission-kubernetes).
+[`docs/ops/image-admission.md` → Image-integrity admission](../../docs/ops/image-admission.md#image-integrity-admission-kubernetes).
 `scripts/kyverno_admission_smoke.sh` (CI job `kyverno-admission`) proves it on a
 real kind + Kyverno cluster. Disabling the verifier requires both
 `admission.imageIntegrity.enabled=false` and a non-empty

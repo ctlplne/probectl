@@ -173,6 +173,7 @@ func TestAgentLegacyCapabilityModeIsFenced(t *testing.T) {
 		"docs/adr/ebpf-design.md",
 		"docs/security/agent-whitepaper.md",
 		"docs/deploying-agents.md",
+		"docs/ops/image-admission.md",
 	} {
 		body := readDeployContractFile(t, rel)
 		for _, banned := range []string{

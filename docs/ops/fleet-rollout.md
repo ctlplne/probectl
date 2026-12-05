@@ -238,7 +238,7 @@ probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
   release-workflow cosign signature on that digest. A version bump leaves the
   policy unchanged; a wave that changes `image.repository` (a new mirror) or the
   attestor must re-apply the policy first — the chart refuses the upgrade until
-  it is live and Ready ([Image-integrity admission](../deploying-agents.md#image-integrity-admission-kubernetes)). Use
+  it is live and Ready ([Image-integrity admission](image-admission.md#image-integrity-admission-kubernetes)). Use
   `deploy/admission/probectl-agent-image-integrity.kyverno.yaml` only when your
   GitOps flow manages admission policy separately from the workload chart.
 - **VMs**: `sudo deploy/agent/install.sh ./probectl-ebpf-agent-<version>` on the

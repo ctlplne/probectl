@@ -129,4 +129,4 @@ kubectl -n argocd patch configmap argocd-cm --type merge \
 
 `make gitops-gate` checks that both checks exist and keep that rule, and its
 SELFTEST plants weakened copies to prove the check catches them. Details:
-[`docs/deploying-agents.md` → Image-integrity admission](../../docs/deploying-agents.md#image-integrity-admission-kubernetes).
+[`docs/ops/image-admission.md` → Image-integrity admission](../../docs/ops/image-admission.md#image-integrity-admission-kubernetes).

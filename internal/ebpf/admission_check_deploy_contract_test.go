@@ -21,7 +21,7 @@ import (
 func TestAgentAdmissionCheckCronJobIsObserveOnly(t *testing.T) {
 	tmpl := readDeployContractFile(t, "deploy/helm/probectl-agent/templates/admission-check-cronjob.yaml")
 	values := readDeployContractFile(t, "deploy/helm/probectl-agent/values.yaml")
-	doc := readDeployContractFile(t, "docs/deploying-agents.md")
+	doc := readDeployContractFile(t, "docs/ops/image-admission.md")
 
 	for _, want := range []string{
 		"{{- if and $policy.enabled $check.enabled }}",
@@ -62,7 +62,7 @@ func TestAgentAdmissionCheckCronJobIsObserveOnly(t *testing.T) {
 	}
 	for _, want := range []string{"admission-check", "kube_job_status_failed", "never repairs"} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/deploying-agents.md missing webhook-check documentation %q (RTO-12)", want)
+			t.Errorf("docs/ops/image-admission.md missing webhook-check documentation %q (RTO-12)", want)
 		}
 	}
 }

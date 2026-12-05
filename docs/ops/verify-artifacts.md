@@ -324,4 +324,4 @@ mirror's PEM public key (and `ignoreTlog: true` only for a signer with no
 transparency log). The standalone manifest is static: render it from the chart
 (`--show-only templates/image-integrity-policy.yaml`) for a mirror with a
 different path. Install order, GitOps and the Kyverno caveats:
-[Image-integrity admission](../deploying-agents.md#image-integrity-admission-kubernetes).
+[Image-integrity admission](image-admission.md#image-integrity-admission-kubernetes).

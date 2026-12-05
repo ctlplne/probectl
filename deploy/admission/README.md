@@ -34,4 +34,4 @@ the chart (`helm template ... --show-only templates/image-integrity-policy.yaml`
 or add the mirror's pattern — an unmatched image is not verified at all. Apply
 it and wait for `kubectl wait --for=jsonpath='{.status.conditionStatus.ready}'=true
 imagevalidatingpolicy/probectl-agent-image-integrity` before the agent DaemonSet exists:
-[Image-integrity admission](../../docs/deploying-agents.md#image-integrity-admission-kubernetes).
+[Image-integrity admission](../../docs/ops/image-admission.md#image-integrity-admission-kubernetes).
