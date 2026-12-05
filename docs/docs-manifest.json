@@ -191,7 +191,6 @@
     "docs/ops/dead-letter-replay.md",
     "docs/ops/dr.md",
     "docs/otel-mapping.md",
-    "docs/otlp.md",
     "docs/outage.md",
     "docs/outside-in.md",
     "docs/perf-baseline.md",

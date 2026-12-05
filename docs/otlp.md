@@ -1,149 +1,366 @@
 # OTLP exposure & OBI
 
+> - **Kind:** Reference
+> - **What it is:** The reference for probectl's [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) surface: the receiver that takes OTLP metrics, traces and logs over [gRPC](glossary.md#grpc) and [HTTP](glossary.md#http) (Hypertext Transfer Protocol), the optional exporter that forwards them to your own collector, and the limits and failure behaviour of both.
+> - **Why it exists:** An ingest surface accepts bytes from machines you do not control. You need to know, per listener, how a sender proves who it is, how the [tenant](glossary.md#tenant) is chosen, what is bounded, what happens to bad data, and where good data goes, before you open a port.
+> - **Use it when:** You point an OpenTelemetry Collector at probectl, review the receiver for a security sign-off, turn on OTLP export, or debug a push that was refused.
+> - **Read before:** [OTel mapping](otel-mapping.md), for how probectl's own signals map to OpenTelemetry attribute names (this page does not repeat that mapping), and [Threat model](security/threat-model.md), for the ingest guardrails this surface follows.
+> - **Read after:** [Configuration](configuration.md), for every key and default named below, and [eBPF agent](ebpf-agent.md), for the [OBI](glossary.md#obi) (OpenTelemetry [eBPF](glossary.md#ebpf) Instrumentation) side.
+
 ## What this is
 
-OTLP (the OpenTelemetry Protocol) is the standard wire format for shipping
-telemetry between systems. It carries three signal types: **metrics** (numeric
-measurements over time — counters, gauges), **traces** (the tree of timed
-**spans** — one span per operation — that a single request leaves behind as it
-crosses services), and **logs** (timestamped text records). Because probectl's
-internal signal schemas already follow OpenTelemetry conventions (see
-[`otel-mapping.md`](otel-mapping.md)), it can speak OTLP in both directions
-without a translation layer:
+OTLP (the OpenTelemetry Protocol) is the standard wire
+format for telemetry. It carries three signals: **metrics** (numbers over
+time), **traces** (the tree of timed **spans**, one per operation, that one
+request leaves behind) and **logs** (timestamped records). probectl's own
+signals already use OpenTelemetry naming, so it can
+speak OTLP in both directions:
 
-- a **receiver** (`internal/otel/otlp`) — a TLS-only, authenticated,
-  tenant-scoped endpoint that ingests all three OTLP signals, so a stock
-  OpenTelemetry Collector (the standard relay daemon most OTel pipelines
-  already run) or an OBI agent can push straight into probectl;
-- an **exporter** — emits probectl's own signals as OTLP metrics to an external
-  collector;
-- the **conversion** between probectl signals and OTLP `ResourceMetrics`, built
-  from the canonical mapping.
+- the **receiver** (`internal/otel/otlp`) takes pushes from a stock
+  OpenTelemetry Collector (OpenTelemetry's relay program, which receives, batches
+  and forwards telemetry) or an OBI agent;
+- the **exporter** forwards telemetry to a collector that you name;
+- the **conversion** turns a probectl probe result into OTLP metrics.
 
-The framing to hold onto: OTLP ingest exists for **correlation**, not as a
-product probectl is trying to be. probectl is OTel-native so it can *fit into*
-your existing telemetry pipeline — not so it can replace your APM or your log
-store (see "Deliberate bounds" below).
+OTLP ingest exists for correlation. probectl keeps enough of each span and log
+line to join evidence across planes. It is not an application performance
+monitoring (APM) product and not a log-analytics store.
 
-## Scope — what "OTel-native" means here, precisely
+## How it works
 
-- **Conventions.** OTel resource + network semantic conventions on every signal
-  in every plane ([`otel-mapping.md`](otel-mapping.md)); eBPF capture follows the
-  OBI model.
-- **OTLP ingest (all three signals).** gRPC (the HTTP/2-based RPC protocol)
-  `MetricsService` + `TraceService` +
-  `LogsService`, and HTTP `POST /v1/metrics` + `/v1/traces` + `/v1/logs` — each
-  authenticated, tenant-scoped server-side, and bounded. Ingested **metrics**
-  land in the TSDB (the time-series database); **traces + logs** land in the
-  otelstore (memory, or
-  ClickHouse with `(tenant_id, day)` partitioning + a retention TTL) and are
-  queryable, tenant-scoped, at `GET /v1/otlp/traces` and `GET /v1/otlp/logs`. A
-  standard OTel Collector exports straight to the receiver — there's a reference
-  config at `deploy/otel-collector/config.yaml`.
+Every push takes the same path. Each step is a separate check, and a failure at
+a step stops the push there.
 
-  The shipped integration suite sends traces and logs over verified HTTPS and
-  gRPC for two independent tenants, checks both readers after restart, and tests
-  ingest token revocation. A pinned stock Collector sends all three signals
-  through separately authenticated TLS receiver lanes. The test reads the
-  exact metric from Prometheus and the original span and log from ClickHouse
-  under each tenant's own access.
-- **OTLP export (all three signals).** When `PROBECTL_OTLP_EXPORT_ENDPOINT` is
-  configured, probectl forwards ingested **metrics, traces, and logs** to the
-  operator's upstream OTLP collector. For OTLP/HTTP, the configured metrics
-  endpoint's signal suffix is used to derive the sibling trace/log endpoints.
-  Because this is tenant telemetry leaving probectl, remote export is encrypted
-  by default and fails closed if a remote collector is configured without TLS.
-  This is the portability and no-lock-in path: operators decide when data leaves,
-  where it goes, and which upstream collector receives it. OTLP export is an
-  exit path under your control, not a vendor-hosted siphon or a paid hostage
-  feature.
-- **Deliberate bounds.** probectl ingests traces + logs for **correlation** —
-  bounded attributes, capped bodies, retention-limited, and redacted before
-  persistence. Span names, service/resource attributes, span/log attributes,
-  and log bodies pass through the governance redactor at ingest so common PII
-  and secrets (emails, user/account/session identifiers, IP addresses,
-  bearer/API/password/token values, and URL query/fragment data) do not land raw
-  in the memory or ClickHouse otelstore. Trace IDs and span IDs are retained as
-  correlation keys. It keeps the receipts, not the warehouse: enough of each
-  span and log line to join evidence across planes, never the full archive.
-  Metric TSDB conversion supports OTLP gauge, sum, and explicit-bucket
-  histogram points. OTLP summary, exponential-histogram, and unspecified metric
-  data are rejected as one invalid push before the sink/bus boundary: OTLP/gRPC
-  returns `InvalidArgument`, and OTLP/HTTP returns `400 Bad Request`, with an
-  `unsupported metric point type` error naming the kind. The authenticated
-  tenant boundary is checked first, so a cross-tenant push still fails as
-  `PermissionDenied` / `403 Forbidden`. Defensive consumer counters remain for
-  legacy queued data or an internal producer that bypasses the receiver:
-  `probectl_otlp_metrics_summary_skipped_total` and
-  `probectl_otlp_metrics_exponential_histogram_skipped_total`. This means an
-  unsupported kind is never acknowledged and then silently lost. It is **not**
-  an APM / distributed-tracing replacement and **not** a log-analytics store. probectl
-  claims three-signal OTLP ingest/export with exactly those bounds — and no
-  more.
+1. **Listener.** [`Server.Run`](../internal/otel/otlp/server.go) starts a gRPC
+   listener, an HTTP listener or both, depending on which addresses are set. Both
+   serve [TLS](glossary.md#tls) only (`server.go:67-69`, `receiver.go:238-240`).
+2. **Authenticate.** The sender's bearer token resolves to a tenant. On gRPC this
+   happens in a transport hook before the runtime reads or decompresses the
+   message (`receiver.go:256`, `auth.go:191`). On HTTP it happens before the body
+   is read (`receiver.go:314`).
+3. **Read the body, bounded.** On HTTP, the receiver reads at most 4 MiB, and a
+   gzip body is bounded again after decompression (`receiver.go:389-400`,
+   `receiver_gzip_test.go:62`). On gRPC, the server sets `grpc.MaxRecvMsgSize`
+   to the same size (`receiver.go:258`).
+4. **Check freshness**, only when the freshness key is set (see
+   [Freshness and replay protection](#freshness-and-replay-protection)). On HTTP
+   this runs before the protobuf (a binary message format) is decoded (`receiver.go:319-335`). On gRPC it
+   runs in the unary interceptor, after the runtime has decoded the message
+   (`auth.go:207-227`).
+5. **Decode and scope to the tenant.** The protobuf is decoded (on HTTP here,
+   on gRPC already done), then every resource is checked against the authenticated
+   tenant (`receiver.go:405-423`, `signals.go:166-200`).
+6. **Validate metric kinds.** Metrics of an unsupported kind reject the whole push
+   (`receiver.go:360-381`).
+7. **Publish.** The batch goes to the [message bus](glossary.md#message-bus). The
+   tenant is in the record key (`builders.go:1305-1317`).
+8. **Consume.** A consumer per signal re-checks the tenant against the bus key,
+   applies the per-tenant limits, redacts, and writes the store
+   (`pipeline/otlp.go:140-215`, `pipeline/otlpsignals.go:108-160`).
 
-## Receiver — inbound, TLS-only, authenticated, tenant-scoped
+The receiver replies after step 7, not after step 8. A `200` or gRPC `OK` means
+the bus accepted the batch. It does not mean the store write has happened.
 
-The receiver is an inbound ingestion surface, so it gets probectl's full
-ingestion-guardrail treatment (see
-[`security/threat-model.md`](security/threat-model.md)): TLS is required, every
-push is authenticated and tenant-scoped, the payload is untrusted, and anything
-missing makes it **fail closed**.
+## The two listeners
 
-- **Transports & signals.** Both OTLP/gRPC (`MetricsService`, `TraceService`,
-  `LogsService`) and OTLP/HTTP (`POST /v1/metrics`, `/v1/traces`, `/v1/logs`,
-  protobuf bodies) serve all three signals. They run on their own listeners,
-  separate from the `/v1` REST API — so these OTLP paths don't touch the REST
-  OpenAPI surface even though two of them happen to start with `/v1`.
-- **TLS.** The gRPC server refuses to start without a TLS config; the HTTP
-  handlers are served over an HTTPS listener. No plaintext OTLP, ever.
-- **Auth.** A **bearer token** — a secret string that grants access to whoever
-  carries it, hence the name — sent as `Authorization: Bearer <token>` maps
-  to a tenant. The preferred path is DB-backed tokens minted at
-  `/v1/otlp-tokens`: only the hash is stored, and `DELETE /v1/otlp-tokens/{id}`
-  revokes the token for the very next request. `PROBECTL_OTLP_TOKENS` still
-  exists as an optional legacy/bootstrap map, but it is not required to start
-  the receiver. Missing/invalid/revoked → gRPC `Unauthenticated` / HTTP `401`.
-  mTLS / SPIFFE (mutual TLS, where the client presents a certificate too;
-  SPIFFE is the workload-identity standard for those certs) is the stronger
-  channel identity option; the transport already requires TLS regardless.
-- **Freshness / replay protection.** For generic OTel collectors, TLS + bearer
-  auth + downstream idempotency remain compatible defaults. First-party
-  collectors can additionally enable `PROBECTL_OTLP_FRESHNESS_HMAC_KEY`, a
-  hex-encoded 32-byte HMAC key. When set, every OTLP/gRPC and OTLP/HTTP push
-  must include `X-Probectl-OTLP-Sent-At`, `X-Probectl-OTLP-Nonce`, and
-  `X-Probectl-OTLP-Signature: sha256=<hex>` (gRPC uses the same lowercase
-  metadata keys). The signature covers protocol, method/path, timestamp, nonce,
-  and payload hash. Stale timestamps, repeated nonces, missing headers, or bad
-  signatures fail closed. Nonces are limited to 128 bytes after surrounding
-  whitespace is removed; an oversized nonce is rejected before canonicalization
-  or replay-cache retention.
-- **Tenant scoping.** The authenticated tenant *is* the scope — the token works
-  like a hotel keycard: whatever floor a guest claims, the card only ever opens
-  their own. A resource that
-  names a **different** tenant is rejected (`PermissionDenied` / `403`); a
-  resource with **no** tenant is **stamped** with the authenticated one (the
-  `probectl.tenant.id` resource attribute). The same enforcement applies
-  identically to metrics, spans, and log records — a tenant can never push
-  another tenant's data.
-- **Untrusted input.** Bounded receive size (default 4 MiB), and the protobuf is
-  unmarshaled and validated before use.
-- **Sinks.** Ingested signals are tenant-tagged and published to per-signal bus
-  topics: `probectl.otlp.metrics`, `probectl.otlp.traces`, `probectl.otlp.logs`.
-  All three sinks are required — a receiver that silently dropped a signal would
-  be the exact failure shape this design rules out.
+| | OTLP/gRPC | OTLP/HTTP |
+| --- | --- | --- |
+| Address key | `PROBECTL_OTLP_GRPC_ADDR` | `PROBECTL_OTLP_HTTP_ADDR` |
+| Services or paths | `MetricsService`, `TraceService`, `LogsService` (`receiver.go:265-267`) | `POST /v1/metrics`, `/v1/traces`, `/v1/logs` (`server.go:112-114`) |
+| Body format | protobuf | protobuf, optionally gzip (`receiver.go:389-400`) |
+| Transport | TLS 1.3 minimum, from `crypto.ServerTLSConfig` (`builders.go:1138`, `crypto/tls.go:59-83`) | the same TLS configuration (`server.go:160`) |
+| Client certificate | not requested | not requested |
+| Sender authentication | `authorization: Bearer <token>` metadata (`auth.go:232-246`) | `Authorization: Bearer <token>` header (`receiver.go:314`) |
+| Tenant source | the token, never the payload | the token, never the payload |
+| Message size limit | 4 MiB (`receiver.go:43`, `:258`) | 4 MiB, before and after gzip (`receiver.go:389-400`) |
+| Connection limits | 256 concurrent streams, 5 min idle, 30 min age, 1 min age grace, client pings no faster than 30 s, 20 s setup deadline (`receiver.go:52-59`) | 10 s header, 30 s read, 30 s write, 60 s idle timeouts (`server.go:30-33`) |
+| Other methods | not applicable | anything but `POST` returns `405` (`receiver.go:310`) |
 
-Enable it on the control plane with `PROBECTL_OTLP_GRPC_ADDR` /
-`PROBECTL_OTLP_HTTP_ADDR`, plus `PROBECTL_OTLP_TLS_CERT_FILE` /
-`PROBECTL_OTLP_TLS_KEY_FILE` (see [`configuration.md`](configuration.md)). It is
-off by default and **fails config validation** if an address is set without TLS.
-Create DB-backed tokens through the API, or use `PROBECTL_OTLP_TOKENS` only as
-an explicit bootstrap/legacy source.
+The two listeners are separate from the `/v1` REST [API](glossary.md#api) (application programming interface). The OTLP paths that
+start with `/v1` are served by the OTLP listener, not by the REST API.
 
-### On Kubernetes (DPR-117)
+The receiver does not ask for a client certificate: `ServerTLSConfig` sets no
+client authentication (`crypto/tls.go:73-84`), and nothing under
+`internal/otel/otlp` sets `ClientAuth`. The sender proves itself with the bearer
+token alone. [mTLS](glossary.md#mtls) (mutual TLS) and
+[SPIFFE](glossary.md#spiffe) identity are what [sensors](glossary.md#sensor) use; they are not an
+option on this receiver.
 
-The chart owns the receiver; do not set the addresses by hand. Three things have
-to line up, and before DPR-117 the chart supplied none of them, so a collector
-following this page could not deliver a single span:
+The size limit and the connection limits are constants. No configuration key
+changes them (`builders.go:1161-1166` sets only the addresses and freshness).
+
+## How the tenant is chosen
+
+The token chooses the tenant. The payload cannot.
+
+1. A database-backed token resolves to its tenant through the stored token hash
+   (`store/otlptokens.go:82-115`, `auth_db.go:62-102`). A static token from
+   `PROBECTL_OTLP_TOKENS` resolves to the tenant named in the map
+   (`auth.go:70-78`).
+2. The receiver checks each resource's `probectl.tenant.id` attribute against that
+   tenant (`receiver.go:413-420`, `signals.go:166-200`):
+   - no attribute: the receiver adds one holding the authenticated tenant;
+   - an attribute equal to the authenticated tenant: accepted;
+   - an attribute naming another tenant, more than one such attribute, or one that
+     is not a string: the whole push is rejected (`signals.go:126-143`).
+3. The tenant is also the bus record key. Downstream, the consumers take the
+   tenant from that key or from the siloed tenant's own topic, and treat any
+   `probectl.tenant.id` in the payload as something to verify, never to believe:
+   a mismatch drops the batch and counts it, and the consumer then strips every
+   tenant attribute and re-stamps exactly one
+   (`pipeline/otlptenant.go:51-80`, `pipeline/otlp.go:165-175`).
+
+The resource attribute therefore never selects a tenant. At most it is a label
+that must agree with what the token already decided. A cross-tenant push is
+`PermissionDenied` on gRPC and `403` on HTTP, and the check runs before the
+metric-kind check, so a foreign tenant learns nothing about your limits
+(`point_types_test.go`, `TestMetricPointTypeRejectionIsProtocolVisibleAndTenantFirst`).
+
+## Authentication
+
+A bearer token is a secret string: whoever carries it is let in. Two sources
+exist.
+
+| | Database-backed token | Static token |
+| --- | --- | --- |
+| Created by | `POST /v1/otlp-tokens` (`v1.go:139`) | `PROBECTL_OTLP_TOKENS=token=tenant,...` |
+| Stored as | [SHA-256](glossary.md#sha-256) (Secure Hash Algorithm, 256-bit) hash only; the plaintext is shown once (`otlptokensapi.go:91-132`) | held as a hash in process memory (`auth.go:74`) |
+| Revoked by | `DELETE /v1/otlp-tokens/{id}` (`v1.go:140`); the next request fails | remove the entry and restart |
+| Expiry | none | none |
+| Strength rule | 256 random bits, generated by probectl | a strength floor on length and entropy, set out in [Configuration](configuration.md#otlp-receiver); a weak token stops startup (`config.go:1774-1802`). A random secret such as the output of `openssl rand -hex 32` clears it |
+
+Rotate without downtime in three steps: mint a new token, repoint each sender,
+then revoke the old one. Static tokens can overlap during a rotation too
+(`auth.go:80-93`). The receiver can run with zero static tokens, using only
+database-backed ones (`config.go:2333-2340`). The authenticator checks a database token against the
+database on every request, even when its in-process cache already knows the
+token, so revocation needs no restart (`auth_db.go:67-85`). Static tokens are
+compared in constant time over their hashes, with no early exit (`auth.go:133-162`).
+
+The creating and revoking routes need an ordinary API credential with the
+`metrics.write` permission, and the list route `metrics.read`
+(`v1.go:138-140`). Both are recorded in the audit stream
+(`audit_policy.go:415-417`).
+
+A failed authentication returns gRPC `Unauthenticated` or HTTP `401`
+(`auth.go:248-268`). One case differs. If the [control plane](glossary.md#control-plane) has quarantined the tenant (`tenancy.ErrTenantQuarantined`), the receiver answers gRPC `Unavailable` or HTTP `503` with
+`Retry-After: 30`, so a collector keeps its data and retries instead of
+discarding it (`auth.go:248-267`, `auth_quarantine_test.go`).
+
+A token sent without the `Bearer ` prefix is accepted as the token itself
+(`auth.go:244-246`).
+
+### Freshness and replay protection
+
+Generic collectors cannot sign requests, so freshness is off by default. A
+first-party sender can turn it on by setting `PROBECTL_OTLP_FRESHNESS_HMAC_KEY`
+(a hex-encoded key; its format is in [Configuration](configuration.md#otlp-receiver)) and, optionally, `PROBECTL_OTLP_FRESHNESS_WINDOW`
+(see [Configuration](configuration.md#otlp-receiver)). When the key is set,
+every push on both listeners must carry three values (`freshness.go:26-34`):
+
+| HTTP header | gRPC metadata key | Content |
+| --- | --- | --- |
+| `X-Probectl-OTLP-Sent-At` | `x-probectl-otlp-sent-at` | send time, RFC 3339 with nanoseconds |
+| `X-Probectl-OTLP-Nonce` | `x-probectl-otlp-nonce` | a nonce: a value the sender uses once, at most 128 bytes |
+| `X-Probectl-OTLP-Signature` | `x-probectl-otlp-signature` | `sha256=` and the hex HMAC (hash-based message authentication code) |
+
+The signature covers a version label, the protocol, the method or path, the
+timestamp, the nonce and the SHA-256 hash of the payload (`freshness.go:150-159`).
+The receiver refuses a push whose timestamp is outside the window in either
+direction, whose signature is wrong, or whose nonce it has already seen for that
+tenant. It remembers at most 4096 nonces per tenant inside the window, and
+refuses new nonces once that is full (`freshness.go:161-198`). The receiver trims whitespace around the nonce
+before it checks the 128-byte limit (`freshness.go:131-136`), and an oversized
+nonce is refused before it enters the cache (`freshness.go:135`). A replay is a captured valid request sent again; the nonce cache is what refuses it. A refusal is
+gRPC `Unauthenticated` or HTTP `401` (`receiver.go:325-328`, `auth.go:223-226`).
+
+## Limits
+
+| Limit | Value | Where | Configurable |
+| --- | --- | --- | --- |
+| Receive size per push | 4 MiB. On HTTP the limit applies again after gzip decompression. On gRPC the server sets `grpc.MaxRecvMsgSize` to 4 MiB | `receiver.go:43`, `:258`, `:389-400` | no |
+| Bus record size | `PROBECTL_BUS_MAX_MESSAGE_BYTES`; a larger batch gets a retryable `503` or `Unavailable` before publish | `receiver.go:129-143`, `builders.go:1149` | yes |
+| Request rate | the receiver has no per-request rate limit of its own; per-tenant [fairness](fairness.md) admission applies, as in the next rows | n/a | n/a |
+| Metric payload bytes | `PROBECTL_FAIRNESS_INGEST_BYTES_PER_SEC` meters each metrics push by size before decode; default in [Configuration](configuration.md) | `pipeline/otlp.go:142-153`, `fairness.go:177-178` | yes |
+| Per-tenant admission | `PROBECTL_FAIRNESS_OTLP_SERIES_PER_SEC`; excess spans, log records and series are shed after the receiver has answered | `pipeline/otlp.go:140-150`, `:179`, `otlpsignals.go:130` | yes |
+| Distinct metric series per tenant | `PROBECTL_INGEST_MAX_SERIES_PER_TENANT`; the built-in cap is in [Configuration](configuration.md). A new series over the cap is dropped and counted; known series keep flowing | `pipeline/otlp.go:112-120`, `:189`, `cardinality.go:34` | yes |
+| Stored attributes per span or log row | 12 | `pipeline/otlpsignals.go:40` | no |
+| Stored log body | 8 KiB, truncated | `pipeline/otlpsignals.go:43`, `:387-388` | no |
+| Labels per metric series | 12; further attributes are not added to the series | `pipeline/otlp.go:75`, `:459-477` | no |
+| Label count and value length per series identity | a series with more than 32 labels is dropped and counted; a label value over 256 characters is truncated | `pipeline/cardinality.go:42-55` | no |
+| Event time in the future | clamped to the receive time only when more than 5 minutes ahead; smaller skew passes through | `pipeline/clockskew.go:26`, `:40-52` | no |
+
+The table covers the limits the code sets for OTLP; the cardinality caps apply to metrics only. Spans and logs are bounded by the
+attribute and body limits and by the admission rate.
+
+## What happens to bad data
+
+| Condition | HTTP | gRPC |
+| --- | --- | --- |
+| Missing, unknown or revoked token | `401` | `Unauthenticated` |
+| Tenant is quarantined | `503` and `Retry-After: 30` | `Unavailable` |
+| Not `POST` | `405` | not applicable |
+| Body over 4 MiB, bad gzip, or unreadable | `400` | the gRPC runtime refuses an oversize message (library behaviour, not verified here) |
+| Protobuf does not decode | `400` | the gRPC runtime refuses the message (library behaviour, not verified here) |
+| Freshness check enabled and failed | `401` | `Unauthenticated` |
+| Resource names another tenant, or carries duplicate or non-string tenant attributes | `403` | `PermissionDenied` |
+| Metric of kind summary, exponential histogram or unspecified | `400`, `unsupported metric point type` | `InvalidArgument` |
+| Bus did not accept the batch (oversize, shed, transport down) | `503` | `Unavailable` |
+| Any other sink error | `500` | `Internal` |
+
+Sources: `receiver.go:149-178`, `:296-352`, `:360-381`; `signals.go:166-236`;
+`auth.go:248-268`. An unauthenticated sender never reaches decoding, because
+authentication runs first on both transports. Nothing the receiver rejects is
+stored, and nothing is acknowledged and then dropped: the unsupported-kind
+rejection exists so that a collector gets an error instead of a success followed
+by a silent loss. Two defensive counters remain for data that bypassed the
+receiver: `probectl_otlp_metrics_summary_skipped_total` and
+`probectl_otlp_metrics_exponential_histogram_skipped_total`
+(`pipeline/otlp.go:93-96`).
+
+After the receiver answers, three more things can happen to a batch:
+
+- **Malformed on the bus.** A consumer that cannot decode a record logs a warning,
+  counts it and drops it (`pipeline/otlpsignals.go:110-114`).
+- **Tenant mismatch.** The consumer drops the batch and counts it
+  (`pipeline/otlpsignals.go:116-125`).
+- **Store write fails.** The consumer retries three times with jittered backoff,
+  then publishes the original bytes to the signal's dead-letter topic (a holding topic for batches that could not be stored), counts it,
+  and logs at error level. If that publish also fails, the batch is lost, and the
+  error log and the `probectl_otlp_<signal>_dropped_total` counter say so
+  (`pipeline/otlpdlq.go:44-120`).
+
+## Where the data goes
+
+| Signal | Bus topic | Dead-letter topic | Store | Read it back |
+| --- | --- | --- | --- | --- |
+| Metrics | `probectl.otlp.metrics` | `probectl.deadletter.otlp.metrics` | the time-series database (TSDB) | `GET /v1/grafana/api/v1/query` |
+| Traces | `probectl.otlp.traces` | `probectl.deadletter.otlp.traces` | the trace-and-log store | `GET /v1/otlp/traces` |
+| Logs | `probectl.otlp.logs` | `probectl.deadletter.otlp.logs` | the trace-and-log store | `GET /v1/otlp/logs` |
+
+Topic names are in `internal/bus/bus.go:37-43` and `:114-116`. A [siloed tenant](isolation.md)
+has its own namespaced copy of each main topic: the receiver publishes to it
+(`bus.go:307-319`, `publishOTLPBus` at `builders.go:1305-1317`). The OTLP dead-letter
+topics are not namespaced. A siloed tenant's OTLP dead letters go to the fixed
+shared dead-letter topic named in the table (`pipeline/otlpdlq.go:45-49`, `:105`),
+unlike other planes that derive the topic with `bus.DeadLetterTopicFor`
+(`bus.go:451`). A dead-letter topic holds the original bytes of a batch whose store write
+failed, so an operator can replay them. All three sinks are required to start
+the receiver (`server.go:73`), so no signal is silently unwired.
+
+Traces and logs live in a separate trace-and-log store, either in memory or in
+[ClickHouse](glossary.md#clickhouse) (`PROBECTL_OTELSTORE_MODE`). In ClickHouse the
+tables are partitioned by `(tenant_id, day)` and expire through a delete time-to-live
+set by `PROBECTL_OTEL_RETENTION_DAYS` (`store/otelstore/clickhouse.go:106-111`, `:134-135`, `:363`). The readback routes need an ordinary
+API credential with `metrics.read` in the same tenant (`v1.go:136-137`). An OTLP
+ingest token cannot authenticate them.
+
+Before a span or log reaches the trace-and-log store, the span name, the service and
+resource attributes, the span and log attributes, and the log body go through
+the governance redactor (`pipeline/otlpsignals.go:176`, `:386`, `:420-425`). The redactor
+masks secrets, URL query data, email addresses and [IP](glossary.md#ip) (Internet Protocol) addresses found in text, and
+masks identifying values by attribute key, such as `enduser.id`
+(`govern/redact.go:179-215`, `:252-262`). Trace and span IDs are kept
+as correlation keys.
+
+A stored metric's name is `probectl_otlp_` followed by the incoming name, with
+each character outside ASCII letters, digits and underscore replaced by `_`
+(`pipeline/otlp.go:300`, `pipeline/convert.go:69-78`). `process.memory` becomes
+`probectl_otlp_process_memory`, and the prefix is added even when the incoming
+name already starts with `probectl_`. Gauge, sum and explicit-bucket histogram
+points are converted; explicit-bucket histograms use `_bucket`, `_sum` and
+`_count` suffixes.
+
+OTLP delivery is at-least-once, so a redelivered batch must not become a
+duplicate. The span and log tables are ClickHouse `ReplacingMergeTree` tables.
+Rows collapse on the full sort key. For spans that key is
+`(tenant_id, start, service, trace_id, span_id)`. Logs carry no unique ID, so the
+store computes a `dedup_id` hash over the tenant, timestamp, severity, service,
+body, trace, span and the canonical attributes
+(`store/otelstore/clickhouse.go:127-144`, `:524-548`). Reads use `FINAL`, so a
+redelivered row appears once even before a background merge. The schema moved to
+these tables as version 2 of the store's migrations; rows that predate it carry
+an empty `dedup_id` (`clickhouse.go:84-85`, `:151-166`).
+
+## A worked example: a Collector pushes to probectl
+
+This example follows one tenant, `example-tenant`, whose Collector pushes to
+`probectl.example:4318`. Reading the page top to bottom, you do the following.
+
+1. **Turn the receiver on.** Set `PROBECTL_OTLP_HTTP_ADDR=:4318`, plus
+   `PROBECTL_OTLP_TLS_CERT_FILE` and `PROBECTL_OTLP_TLS_KEY_FILE`. The receiver
+   is off by default. An address without the TLS pair fails config validation
+   (`config.go:2000-2002`, `config.go:2337-2340`).
+2. **Mint a token** as an operator of that tenant. The response holds the
+   plaintext token once.
+
+   ```sh
+   curl --fail --silent --show-error --cacert "$CA_FILE" \
+     -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
+     -d '{"name":"collector-1"}' "$CONTROL_URL/v1/otlp-tokens"
+   ```
+
+   `CONTROL_URL` is the control plane's HTTPS origin, not the OTLP address.
+   `API_TOKEN` is an ordinary API credential with `metrics.write`. This command
+   needs a running control plane with a database, so this page shows no output
+   for it. The handler is in
+   [`otlptokensapi.go`](../internal/control/otlptokensapi.go).
+3. **Configure the Collector** with the reference file
+   [`deploy/otel-collector/config.yaml`](../deploy/otel-collector/config.yaml). It
+   uses the ordinary `otlphttp` exporter, a `Bearer` header from
+   `PROBECTL_OTLP_TOKEN`, and your [CA](glossary.md#ca) (certificate authority) file. It sets three pipelines, one per
+   signal. No probectl-specific Collector component exists.
+4. **Query the data back** with the ordinary API credential, not the ingest token:
+
+   ```sh
+   curl --fail --silent --show-error --cacert "$CA_FILE" \
+     -H "Authorization: Bearer $API_TOKEN" --get \
+     --data-urlencode 'query=probectl_otlp_process_memory' \
+     "$CONTROL_URL/v1/grafana/api/v1/query"
+   ```
+
+   The query is forced to the authenticated tenant. An instant query shows only
+   samples inside the TSDB's lookback window, so an empty result may mean the
+   sample is older. Use the `time` parameter, or `/v1/grafana/api/v1/query_range`
+   with `start`, `end` and `step`. Traces and logs use `GET /v1/otlp/traces` and
+   `GET /v1/otlp/logs`; both accept `trace_id` and `service`.
+
+The repository proves this path without a live stack in these tests. An excerpt
+of a real run of the receiver round-trip, the freshness checks and the [Helm](glossary.md#helm) check at this
+commit (the `PASS` and `ok` lines only; `go test -v` also prints `=== RUN` lines):
+
+```text
+$ go test ./internal/otel/otlp -run 'TestRoundTripGRPC|TestRoundTripHTTP|Freshness' -v
+--- PASS: TestRoundTripHTTP (0.00s)
+--- PASS: TestRoundTripGRPC (0.00s)
+--- PASS: TestFreshnessVerifierHTTPRejectsMissingReplayStaleAndTamperedEnvelopes (0.00s)
+--- PASS: TestFreshnessVerifierGRPCUsesMethodBodyAndNonce (0.00s)
+--- PASS: TestFreshnessNonceByteBoundHTTPAndGRPC (0.00s)
+--- PASS: TestFreshnessOversizedNonceDoesNotEnterReplayCache (0.00s)
+ok  	github.com/ctlplne/probectl/internal/otel/otlp
+
+$ go test ./cmd/probectl-control -run 'OTLP' -v
+--- PASS: TestTheChartCanExposeTheOTLPReceiver (1.06s)
+    --- PASS: TestTheChartCanExposeTheOTLPReceiver/no_TLS (0.09s)
+    --- PASS: TestTheChartCanExposeTheOTLPReceiver/no_sources (0.11s)
+    --- PASS: TestTheChartCanExposeTheOTLPReceiver/no_ports (0.13s)
+--- PASS: TestOTLPSubsystemsWireAllThreeSignals (0.00s)
+```
+
+The shipped integration suite goes further. It sends traces and logs over
+verified HTTPS and gRPC for two tenants, restarts, and checks both readers and
+token revocation
+([`shipped_wire_integration_test.go`](../internal/otel/otlp/shipped_wire_integration_test.go)).
+A pinned stock Collector sends all three signals through separately
+authenticated receiver lanes, and the test reads the metric from Prometheus and
+the span and log from ClickHouse under each tenant's own access
+([`stock_collector_integration_test.go`](../internal/otel/otlp/stock_collector_integration_test.go)).
+Those tests need the real stack and were not run for this page.
+
+## On Kubernetes
+
+The Helm chart owns the receiver. Do not set the addresses by hand. Enable it
+and name the collectors that may reach it:
 
 ```sh
 helm upgrade probectl deploy/helm/probectl --reuse-values \
@@ -151,156 +368,123 @@ helm upgrade probectl deploy/helm/probectl --reuse-values \
   --set 'control.otlp.ingressFrom[0].podSelector.matchLabels.app=otel-collector'
 ```
 
-* the receiver's addresses and TLS material (it reuses the control listener's
-  certificate, so `control.tls.enabled` is required — there is no plaintext
-  ingest);
-* a Service of its own, `<release>-otlp`, with `otlp-http` (4318) and
-  `otlp-grpc` (4317). The API Service is never widened;
-* a NetworkPolicy rule. The control pod is default-deny, so the collectors that
-  may reach the ingest surface are named in `control.otlp.ingressFrom` —
-  the same shape as `networkPolicy.ingressFrom`, and enabling the receiver with
-  no sources is refused rather than silently dropping traffic.
+When `control.otlp.enabled` is true, the chart does four things
+(`templates/_helpers.tpl:137-147`, `configmap.yaml:216-233`, `service.yaml:58-85`,
+`networkpolicy.yaml:76-93`):
 
-The per-tenant bearer token is still the authentication; the policy is the
-network boundary around it.
+- It sets the receiver's addresses and the TLS file paths. The port numbers and
+  the `0` that disables one listener are in
+  [`values.yaml`](../deploy/helm/probectl/values.yaml) (`control.otlp`). It reuses the control
+  listener's certificate, so `control.tls.enabled` is required. Without it the
+  chart refuses to render.
+- It adds a Service of its own, named `<fullname>-otlp`, with ports named
+  `otlp-http` and `otlp-grpc`. The API Service is not widened.
+- It adds container ports for the receiver.
+- When `networkPolicy.enabled` is true, it adds an ingress rule that allows only
+  the sources in `control.otlp.ingressFrom`. If that list is empty, the chart
+  refuses to render rather than silently drop traffic. The control pod is
+  default-deny, so this rule is the network boundary; the token stays the
+  authentication (`networkpolicy.yaml:15`, `:77-81`).
 
-One sharp edge, worth knowing before a collector tells you about it: the
-receiver's Service has a name of its own, so the certificate it serves must
-carry that name. Reusing the control listener's certificate (the default) means
-adding `<release>-otlp.<namespace>.svc` and
-`<release>-otlp.<namespace>.svc.cluster.local` to its SANs. If that certificate
-cannot carry them, give the receiver its own with
-`control.otlp.tls.existingSecret`. A collector that dials a certificate without
-the name fails verification and retries forever, which is correct and looks
-exactly like a broken endpoint:
+The Helm test `TestTheChartCanExposeTheOTLPReceiver` renders each of these
+cases ([`helm_otlp_receiver_test.go`](../cmd/probectl-control/helm_otlp_receiver_test.go)).
 
-```
-tls: failed to verify certificate: x509: certificate is valid for
-probectl.probectl.svc.cluster.local, not probectl-otlp.probectl.svc.cluster.local
-```
+One failure is common. The receiver has its own Service name, so its certificate
+must carry that name. With the default release name `probectl`, the names are
+`probectl-otlp.<namespace>.svc` and `probectl-otlp.<namespace>.svc.cluster.local`.
+Add them to the certificate's subject alternative names (SANs), or give the
+receiver its own certificate with `control.otlp.tls.existingSecret`. A collector
+that dials a certificate without the name fails verification and retries. That
+is the correct behaviour, and it looks like a broken endpoint.
 
-## Token rotation & revocation
+## Export
 
-Bearer tokens map to tenants. DB-backed OTLP tokens are the normal operational
-path: an authenticated operator creates one with `POST /v1/otlp-tokens`, gets
-the plaintext once, and future authentication checks the stored hash through the
-database. The receiver can start in DB-only mode with **zero** static
-`PROBECTL_OTLP_TOKENS`.
+OTLP export forwards telemetry to a collector you operate.
 
-**Rotate** without downtime by creating a new DB token, repointing each OTLP
-sender, then revoking the old token. The authenticator checks DB-issued tokens
-against the DB on every request, even after the in-process cache knows them, so
-revocation is hot: no config change and no restart.
+**What it does.** When enabled, the control plane re-exports every ingested OTLP batch of
+metrics, traces, and logs, and also each probe result as the OTLP metrics
+`probectl.probe.success`, `probectl.probe.duration` and `probectl.metric.<name>`
+(`builders.go:1194-1245`, `otel/otlp/convert.go:33-45`, `:86`,
+`pipeline/resultexport.go:129`). Of probectl's own records, export covers probe
+results only.
 
-`PROBECTL_OTLP_TOKENS=token=tenant,...` remains available for legacy/bootstrap
-deployments. Those static tokens are checked in constant time over a SHA-256
-hash and can overlap during rotation, but because they live in process config
-they are revoked by removing the entry and restarting. Because they never
-expire, each static token must clear a strength floor at config load — at least
-32 characters of a real random secret (e.g. `openssl rand -hex 32`); a short or
-low-entropy token fails validation and the process refuses to start (AUTHZ-27,
-fail closed). The Helm chart goes further and refuses to render a secret-bearing
-`control.extraEnv` key (one whose name matches token/password/secret/key) at
-all, since `control.extraEnv` lands in a plaintext ConfigMap — inject tokens
-through `secrets.existingSecret` instead. Prefer DB-backed tokens for production
-operations.
+**Where it can send.** Only to an endpoint you configure. There is no default
+destination.
 
-## Exporter — outbound
+| Mode | Key | Allowed when |
+| --- | --- | --- |
+| Shared | `PROBECTL_OTLP_EXPORT_ENDPOINT` | `PROBECTL_DEPLOYMENT_PROFILE` is `single` (see [Configuration](configuration.md)) |
+| Per tenant | `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` | any profile; it is the only mode allowed under `multi-tenant` and `regulated`, where export stays optional |
 
-`otlp.NewGRPCExporter` / `otlp.NewHTTPExporter` send OTLP
-`ExportMetricsServiceRequest`, `ExportTraceServiceRequest`, and
-`ExportLogsServiceRequest` batches to an external collector over TLS with a
-bearer token. The gRPC exporter refuses to dial a remote target without TLS
-(unless an explicit loopback/dev-only `Insecure` is set). On the wire, exported
-probectl metrics carry dotted `probectl.*` names (e.g.
-`probectl.probe.success`, `probectl.flow.bytes`) — distinct from the underscore
-Prometheus names the TSDB uses internally. Exported traces and logs are the
-already tenant-stamped OTLP batches accepted by the receiver; they are forwarded
-to the operator's own trace/log backend, not expanded into an unbounded
-probectl store.
+The two modes are mutually exclusive, and the shared endpoint is refused outside
+the `single` profile because it would send every tenant's data to one collector
+(`config.go:2050-2052`). The protocol, token and insecure keys are in
+[Configuration](configuration.md#otlp-export).
 
-## OBI (OpenTelemetry eBPF Instrumentation)
+**Is it on by default?** No. Export runs only when one of those two keys is
+set (`config.go:2364-2369`). It also runs only when the receiver is enabled,
+because the export consumers are started inside the same function as the receiver
+and that function returns first when the receiver is off
+(`builders.go:1135-1137`).
 
-**eBPF** lets a program observe the kernel's network and library activity from
-inside the kernel, without touching application code; **OBI** is
-OpenTelemetry's instrumentation agent built on it, emitting standard OTLP.
-probectl's own eBPF flow/L7 signals already follow the OTel network conventions
-(`source.*` / `destination.*` / `network.*` / `http.*` / `rpc.*`), so **OBI's
-OTLP output is ingested by the receiver without a translation shim** — probectl
-integrates OBI rather than forking it, and the eBPF signals probectl exports are
-likewise OBI-shaped.
+**How it is gated.** Config validation refuses a remote endpoint without
+encryption: remote export is encrypted by default and fails closed if a remote
+collector is configured without TLS. For HTTP, the endpoint must be `https://`.
+For gRPC, the insecure flag is refused. Plaintext is allowed only for a loopback
+collector (`config.go:2063-2081`). When the client is built, a second check
+refuses the insecure flag for a non-loopback endpoint; that check does not look at
+an `http://` URL (`cmd/probectl-control/otlpexport.go:55-57`). The gRPC exporter needs a TLS
+config unless `Insecure` is set (`exporter.go:51-56`). OTLP export is not license-gated;
+`internal/license` has no gate for it.
+The outbound connection uses the hardened client policy with certificate checks
+always on and the system trust store (`cmd/probectl-control/otlpexport.go:63-69`). The exporter is
+metrics, traces and logs over gRPC or HTTP; for HTTP it derives the trace and log
+URLs from the metrics URL by swapping the `/v1/<signal>` suffix
+(`exporter.go:138-149`).
 
-## Round-trip & conformance
+**What happens on the way out.**
 
-Two checks pin this layer in CI:
+- The consumer re-checks the tenant against the bus key, as the storage
+  consumers do (`pipeline/otlpexport.go:108-113`).
+- It applies the same redaction that storage applies
+  (`pipeline/otlpexportredact.go`).
+- A tenant with no configured endpoint is dropped and counted, never sent to
+  another tenant's collector (`pipeline/otlpexport.go:114-119`,
+  `pipeline/otlpexportrouter.go:28-35`, `:60`).
+- A failed send is returned to the bus, so the batch is redelivered. Export has
+  no dead-letter topic (`pipeline/otlpexport.go:123-127`).
+- At startup the control plane writes one provider-audit entry,
+  `otlp.export.configure`, with the mode, endpoints and TLS posture, and never the
+  token (`builders.go:1208`, `:1280-1303`).
 
-- `internal/otel/otlp` round-trips a probectl signal through exporter → receiver
-  → sink over **both** gRPC and HTTP (`TestRoundTripGRPC` / `TestRoundTripHTTP`),
-  asserting the canonical resource attributes survive and the tenant is
-  enforced. The full three-signal ingest path is exercised by
-  `TestOTLPThreeSignalRoundTrip` (`internal/pipeline`).
-- `internal/otel.TestAllSignalMappingsConform` holds **every** signal mapping —
-  result, eBPF flow, L7, device/cloud flow, device telemetry, BGP, path — to the
-  OTel / `probectl.*` naming discipline.
+You decide when data goes out, where it goes and which collector receives it.
 
-## Deploying behind an OTel Collector
+## Token and secret handling
 
-probectl's receiver speaks the standard OTLP wire protocol on the standard
-paths, so a stock **opentelemetry-collector** exports to it with the ordinary
-`otlphttp` exporter — no probectl-specific Collector component:
+Do not put tokens in `control.extraEnv` in Helm values. That key lands in a plain
+ConfigMap, and the chart refuses to render a key whose name looks like a token,
+password, secret or key. Inject tokens through `secrets.existingSecret`.
 
-1. Enable the receiver (`PROBECTL_OTLP_HTTP_ADDR=:4318` + the TLS pair), then
-   mint a tenant token with `POST /v1/otlp-tokens`. Use
-   `PROBECTL_OTLP_TOKENS=tok=tenant-id` only for explicit bootstrap/legacy
-   deployments.
-2. Run the Collector with the reference config
-   [`deploy/otel-collector/config.yaml`](../deploy/otel-collector/config.yaml):
-   apps export to the Collector as usual; it batches and forwards
-   metrics + traces + logs to probectl over TLS with the bearer token.
-3. Query them back through the control-plane HTTPS API, using an ordinary
-   API credential with `metrics.read` in the same tenant. An OTLP ingest token
-   cannot authenticate these reads. Traces use `GET /v1/otlp/traces`; logs use
-   `GET /v1/otlp/logs`. Both accept `trace_id` and `service` filters.
+## OBI
 
-For metric readback, use `GET /v1/grafana/api/v1/query`. The stored gauge/sum
-name is `probectl_otlp_` followed by the incoming name, with each character
-outside ASCII letters, digits and underscores replaced by `_`. For example,
-`process.memory` becomes `probectl_otlp_process_memory`. The prefix is added
-even when the incoming name already starts with `probectl_`. Explicit-bucket
-histograms use the same normalized base with `_bucket`, `_sum` and `_count`
-suffixes. This conversion is implemented in `internal/pipeline/otlp.go` and
-`internal/pipeline/convert.go` and exercised by `TestOTLPPushIsConsumedAndQueryable`.
+[OBI](glossary.md#obi) emits standard OTLP, so the receiver accepts it like any
+other OTLP sender *(unverified here: the package comment in
+[`doc.go`](../internal/otel/otlp/doc.go) says so, and no test sends real OBI
+output)*. The eBPF agent's own signals are on [eBPF agent](ebpf-agent.md).
 
-```sh
-# CONTROL_URL is the control-plane HTTPS origin, not the OTLP receiver origin.
-# API_TOKEN is an ordinary tenant API token with metrics.read, not an ingest token.
-curl --fail --silent --show-error --cacert "$CA_FILE" \
-  -H "Authorization: Bearer $API_TOKEN" --get \
-  --data-urlencode 'query=probectl_otlp_process_memory' \
-  "$CONTROL_URL/v1/grafana/api/v1/query"
-```
+## Checks that pin this layer
 
-The query is forced to the authenticated tenant. If it returns an empty result,
-check the stored name and query time before resending: an instant query only
-shows samples inside the TSDB's lookback window. Use the API's `time` parameter
-for a known sample time, or `/v1/grafana/api/v1/query_range` with `start`, `end`
-and `step` for historical samples.
-
-The token determines the tenant: probectl verifies or stamps `probectl.tenant.id`
-server-side, so a mislabeled resource is rejected — never misfiled. The
-three-signal round-trip is pinned in CI (`TestOTLPThreeSignalRoundTrip` in
-`internal/pipeline`).
-
-## Exactly-once-effective storage (dedup)
-
-OTLP delivery is at-least-once: the receiver→bus→consumer→store path can
-redeliver a span/log batch on retry. To stop a redelivery becoming a permanent
-duplicate, the span and log tables are `ReplacingMergeTree`s (CORRECT-004):
-spans collapse on their natural `(trace_id, span_id)` key; logs — which carry no
-native unique id — collapse on a deterministic `dedup_id` hashed over the
-record's distinguishing fields (ts, severity, service, trace/span, body). Reads
-(`GET /v1/otlp/traces`, `GET /v1/otlp/logs`) use `FINAL`, so a redelivered span
-or log is returned exactly once even before background merges run. The schema
-ships as a versioned `chmigrate` migration (otelstore v2); pre-existing rows
-carry over (logs get an empty `dedup_id`, since they predate dedup).
-Future-dated event times are clamped on ingest (CORRECT-006).
+- `TestRoundTripGRPC` and `TestRoundTripHTTP` (`internal/otel/otlp`) send a
+  probectl signal through exporter, receiver and sink over both transports, and
+  assert that the resource attributes survive and the tenant is enforced.
+- `TestOTLPThreeSignalRoundTrip` (`internal/pipeline`) exercises the three-signal
+  path.
+- `TestOTLPPushIsConsumedAndQueryable` (`internal/pipeline`) covers the metric
+  name rule above.
+- `TestOTLPIngestCrossTenantInjection` (`internal/otel/otlp`) covers the tenant
+  checks, and `TestGRPCServerClosesIdleConnection` and
+  `TestOTLPHTTPServerClosesSlowAndIdleClients` cover the connection limits.
+- `TestAllSignalMappingsConform` (`internal/otel`) holds the result, flow, layer-7,
+  [BGP](glossary.md#bgp) (Border Gateway Protocol), path, device and
+  [NetFlow](glossary.md#netflow) mappings to the OpenTelemetry naming rules
+  (`internal/otel/conformance_test.go:96-136`); see [OTel mapping](otel-mapping.md).
