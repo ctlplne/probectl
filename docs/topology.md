@@ -1,52 +1,55 @@
 # Topology graph
 
-## What this is
+> - **Kind:** Reference
+> - **What it is:** The live, versioned model of how a [tenant](glossary.md#tenant)'s paths, services, routes and devices connect, the [API](glossary.md#api) that reads it, and the what-if simulation that predicts what breaks when one element fails.
+> - **Why it exists:** Each [telemetry plane](glossary.md#telemetry-plane) sees one slice of the network. One shared graph lets a single failure be followed across planes, so an [incident](glossary.md#incident) explanation can say which hop failed, which paths it broke and which services and service-level objectives depend on them.
+> - **Use it when:** You need the node and edge kinds, the routes and their permissions, the rules of the what-if simulation, or the reasons a graph looks incomplete.
+> - **Read before:** [Topology and change](features/topology-and-change.md), the overview that says what the feature is for.
+> - **Read after:** [Cloud inventory](cloud-inventory.md), to add cloud accounts to the graph, and [Change intelligence](change-intel.md), to join changes to what the graph shows.
 
-A network has a *shape*: agents reach targets through a chain of router hops,
-services call other services, autonomous systems originate prefixes (an
-**autonomous system** is one independently-operated network, like an ISP; a
-**prefix** is the block of IP addresses it announces to the world), devices
-carry interfaces. `internal/topology` is probectl's live model of that shape — a
-**tenant-scoped**, **versioned (time-traveling)** graph (a graph is just
-nodes — the things — and edges — who touches whom) that stitches together
-the signals the other planes already produce:
+## What the graph is
 
-- **path** discoveries (traceroute) → vantage → hop → hop → host adjacency
-  (today the vantage is always the control plane, which the graph records as
-  the agent node `agent:control`: path discovery runs on the control-plane
-  host, not on agents);
-- the **eBPF service map** (eBPF watches connections from inside the kernel) →
-  service → service call edges;
-- **BGP routing** events → autonomous-system → prefix origin edges;
-- **device telemetry** → device nodes (and device → hop links where the
-  telemetry exposes interface IPs);
-- **LLDP/CDP neighbor snapshots** → direct device/port `physical` edges.
+A network has a shape. Agents reach targets through a chain of router hops, services call other services, autonomous systems originate prefixes, and devices carry interfaces. An **autonomous system** is one independently operated network, such as an Internet service provider. A **prefix** is the block of [IP](glossary.md#ip) (Internet Protocol) addresses that network announces to the world.
 
-It is the substrate two things sit on top of: the AI semantic-query / root-cause
-layer traverses it to explain *why* an incident happened, and the Topology page
-in the UI renders it. Because it is one shared graph, a single failure can be
-reasoned about across planes — "this hop went down, which broke these paths,
-which back these services, which back these SLOs."
+`internal/topology` holds that shape as a graph: nodes are the things, and edges say which things touch each other. The graph is **tenant-scoped** and **versioned**: you can read it as it is now or as it was at a past moment. Five sources feed it.
+
+| Source | What it adds | Stream or entry point |
+| --- | --- | --- |
+| Path discovery (traceroute, which lists each router a packet crosses) | vantage, hop, hop and host adjacency | saved when a path discovery is stored ([`paths.go:237`](../internal/control/paths.go)) |
+| [eBPF](glossary.md#ebpf) service map | service-to-service call edges | `probectl.ebpf.flows` |
+| [BGP](glossary.md#bgp) routing events | autonomous system to prefix origin edges | `probectl.bgp.events` |
+| Device telemetry | device nodes, and device-to-hop links when interface addresses are known | `probectl.device.metrics` |
+| LLDP/CDP neighbor snapshots (Link Layer Discovery Protocol, Cisco Discovery Protocol) | direct device and port `physical` edges | `probectl.device.neighbors` |
+
+Path discovery runs on the control-plane host, not on agents. The graph therefore records the vantage as one agent node, `agent:control` ([`paths.go:237`](../internal/control/paths.go) passes the vantage `"control"`).
+
+Two consumers sit on top of the graph. The AI query and root-cause analysis ([RCA](glossary.md#rca)) layer traverses it to explain why an incident happened. The **Topology** page in the web UI draws it.
 
 ## Model
 
-A node and an edge each have a **kind** and a **stable id**, so the same router
-or service observed by two different planes folds into one vertex — the id
-derives from the identity itself (a passport number, not a visitor badge), so
-every sighting lands on the same vertex.
+A node and an edge each have a **kind** and a **stable id**. The id derives from the identity itself, like a passport number rather than a visitor badge, so the same router or service seen by two planes lands on one vertex ([`builder.go:84-90`](../internal/topology/builder.go)).
 
-- **Nodes** (`NodeKind`): `agent`, `hop` (a traceroute responder / L3 hop),
-  `host` (a path target), `service` (an eBPF workload), `prefix` (a BGP prefix),
-  `as` (an autonomous system), `device` (a managed network device). Ids are
-  derived from the identity, so they're stable across observations:
-  `agent:<id>`, `hop:<ip>`, `host:<ip>`, `service:<workload>`, `prefix:<cidr>`,
-  `as:<asn>`, `device:<address>`.
-- **Edges** (`EdgeKind`): `path` (hop → hop adjacency), `flow` (service →
-  service), `routing` (as → prefix), `device` (device → the hop it carries, via
-  an interface IP), `physical` (a directly observed LLDP/CDP local-port →
-  remote-port adjacency). An edge's canonical id is `from|kind|to`. Edge attributes
-  follow OTel conventions where they exist — a `flow` edge carries
-  `destination.port`, `network.transport`, and `network.protocol.name`.
+| Node kind | Meaning | Id format |
+| --- | --- | --- |
+| `agent` | a probing vantage | `agent:<id>` |
+| `hop` | a traceroute responder, a layer 3 (network layer) router hop | `hop:<ip>` |
+| `host` | a path target | `host:<ip>` |
+| `service` | an eBPF workload | `service:<workload>` |
+| `prefix` | a BGP prefix | `prefix:<cidr>` |
+| `as` | an autonomous system | `as:<asn>` |
+| `device` | a managed network device | `device:<address>` |
+
+The seven kinds are the `NodeKind` constants in [`model.go:15-21`](../internal/topology/model.go). Cloud inventory adds four more node kinds, `cloud_network`, `cloud_subnet`, `cloud_gateway` and `cloud_peering` ([`cloud_inventory.go:32-35`](../internal/topology/cloud_inventory.go)); [Cloud inventory](cloud-inventory.md) covers them.
+
+| Edge kind | Meaning |
+| --- | --- |
+| `path` | hop to hop adjacency |
+| `flow` | service to service |
+| `routing` | autonomous system to prefix |
+| `device` | device to the hop it carries, through an interface address |
+| `physical` | a directly observed LLDP/CDP local-port to remote-port adjacency |
+
+The five kinds are the `EdgeKind` constants in [`model.go:28-32`](../internal/topology/model.go). An edge id is `from|kind|to` ([`model.go:66-68`](../internal/topology/model.go)). A `flow` edge carries OpenTelemetry-style attributes where they exist: `destination.port`, `network.transport` and `network.protocol.name` ([`builder.go:138-144`](../internal/topology/builder.go)).
 
 ## Cloud inventory
 
@@ -54,20 +57,11 @@ Moved to [Cloud inventory](cloud-inventory.md#cloud-inventory).
 
 ## Versioning / temporal (designed in, not bolted on)
 
-Every node and edge carries a **validity interval** `[FirstSeen, LastSeen]`.
-Re-observing an element extends its interval and merges its attributes, so the
-graph remembers *when* each thing existed. It is a ledger of sightings, not a
-photo that gets repainted — and replaying the ledger to any moment is exactly
-what root-cause
-analysis needs (the graph as it was at the incident moment, not as it is now).
+Every node and edge carries a **validity interval**, `[FirstSeen, LastSeen]`. Seeing an element again extends its interval and merges its attributes. The graph is a ledger of sightings, not a photo that gets repainted. You can replay the ledger to any moment with `SnapshotAt` or `?at=`. The incident RCA does not do this today: it sets only a start and end time and leaves the topology instant empty, which means the latest graph ([`incidentevidence.go:75`](../internal/control/incidentevidence.go), [`query.go:24`](../internal/ai/query.go), [`planner.go:235-241`](../internal/ai/planner.go)).
 
-- `ForTenant(tenant).SnapshotAt(t)` returns the graph **as it was at time `t`**.
+- `ForTenant(tenant).SnapshotAt(t)` returns the graph as it was at time `t`.
 - `ForTenant(tenant).Latest()` returns the full current graph.
-- Retention is store-owned: `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS` prunes
-  stale topology nodes and edges from `Latest()`, historical `SnapshotAt`,
-  `Neighbors`, and `Traverse`, and records `lifecycle.retention_sweep` receipts
-  when labels are deleted. A tighter tenant `flow_retention_days` shortens the
-  derived-cache window.
+- The [control plane](glossary.md#control-plane) prunes by age. `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS` removes stale topology nodes and edges from `Latest()`, from historical `SnapshotAt`, from `Neighbors` and from `Traverse`, and records `lifecycle.retention_sweep` receipts when labels are deleted. A tighter tenant `flow_retention_days` shortens that window. The key and its default live in [Configuration](configuration.md).
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
@@ -85,260 +79,159 @@ flowchart LR
 
 ## Query API (the contract everything else consumes)
 
-The `Store` interface (`internal/topology/store.go`) is tenant-bound: callers
-first ask for `ForTenant(tenant)` and receive a `TenantStore`. That handle has
-no tenant-string arguments, so a later read/write cannot accidentally swap in a
-different tenant. Tenant isolation is probectl's outermost boundary (see
-[`security/tenant-isolation.md`](security/tenant-isolation.md)); the topology
-store enforces it below the API/AI/RBAC layer.
+The `Store` interface ([`store.go:26-28`](../internal/topology/store.go)) is tenant-bound. A caller first asks for `ForTenant(tenant)` and receives a `TenantStore` ([`store.go:33-48`](../internal/topology/store.go)). That handle takes no tenant argument on any method, so a later read or write cannot swap in a different tenant.
 
-- `SnapshotAt(t)` / `Latest()` — the bound tenant's graph, or its state at `t`.
-- `Neighbors(nodeID, t)` — a node's adjacency (the nodes touching it) at `t`.
-- `Traverse(from, to, t)` — the shortest directed path between two nodes (the
-  traversal RCA — root-cause analysis — walks).
-- `Observe{Path,ServiceEdge,Routing,Device,PhysicalAdjacency}(…, at)` — fold one
-  plane's telemetry into the bound tenant's graph.
-- `IdentityConflicts()` — return the bound tenant's bounded cross-source
-  disagreement records. The handle accepts no tenant argument, so a caller
-  cannot query a second tenant after binding.
+Tenant isolation is probectl's outermost boundary ([Tenant isolation](security/tenant-isolation.md)). For the topology graph the enforcement sits in the store, below the API, AI and role-based access control ([RBAC](glossary.md#rbac-and-abac)) layers:
 
-Invalid or empty tenant scopes fail closed. Reading a never-seen tenant returns
-an empty snapshot without creating a graph.
+- `ForTenant` rejects an empty tenant (`ErrNoTenant`) and an id that has surrounding whitespace, a NUL, `/` or `\`, or is `.` or `..` ([`store.go:75-83`](../internal/topology/store.go)). Invalid or empty tenant scopes fail closed: the caller gets an error and no graph.
+- Each tenant has its own `Graph`, held in a map keyed by tenant ([`store.go:149`](../internal/topology/store.go), [`store.go:197-206`](../internal/topology/store.go)). The graph is in memory, so this map, not a database policy, is the boundary. The default `IndexedStore` uses the same per-tenant map ([`indexed.go:26`](../internal/topology/indexed.go), [`indexed.go:75-83`](../internal/topology/indexed.go)). The control plane wraps the store in `WithTenantWriteFence` ([`serve_runtime.go:259`](../cmd/probectl-control/serve_runtime.go), [`write_fence.go:63-73`](../internal/topology/write_fence.go)).
+- Reading a tenant that has never been seen returns an empty snapshot and does not create a graph ([`store.go:319-333`](../internal/topology/store.go)).
+- [`TestMemoryStoreTenantIsolation`](../internal/topology/store_test.go) and `TestTenantStoreBoundary` in the same file test the boundary. The tests cover the ids `""`, `" "`, `"../tenant-b"`, `"tenant/b"` and `"tenant\x00b"`. The rules for `.`, `..`, a backslash and a padded id come from the code alone.
 
-For Kubernetes context, select **Show Kubernetes inventory** in Topology
-or add `include_kubernetes=true&context_id=<uuid>` to `GET /v1/topology`.
-Use `at` for a historical instant or omit it to see the latest completed
-observation for each authorized source. Node details report the namespace,
-original object UID and observation time. Controller and Service backend edges
-show relationships observed in Kubernetes inventory.
+| Method | What it does |
+| --- | --- |
+| `SnapshotAt(t)` / `Latest()` | the bound tenant's graph, at `t` or now |
+| `Neighbors(nodeID, t)` | the nodes touching one node at `t` |
+| `Traverse(from, to, t)` | the shortest directed path between two nodes, which RCA walks |
+| `Observe{Path,ServiceEdge,Routing,Device,PhysicalAdjacency}(…, at)` | folds one plane's telemetry into the bound tenant's graph |
+| `IdentityConflicts()` | the bound tenant's bounded cross-source disagreement records |
 
-`MemoryStore` is the simple in-memory implementation. The `From{Path,
-ServiceEdge,BGPEvent}` adapters (`internal/topology/adapters.go`) map the real
-signal types into the builder inputs, so a bus consumer can feed the graph
-straight from live telemetry. The indexed engine below and any external
-graph-database adapter implement this *same* tenant-bound interface — callers
-never change.
+`MemoryStore` is the simple in-memory implementation. The `From{Path,ServiceEdge,BGPEvent}` adapters ([`adapters.go`](../internal/topology/adapters.go)) map real signal types into the builder inputs. The indexed engine below implements the same tenant-bound interface, so callers do not change.
+
+### Kubernetes context
+
+In the Topology page, select **Show [Kubernetes](glossary.md#kubernetes) inventory**. Over the API, add `include_kubernetes=true&context_id=<uuid>` to `GET /v1/topology`. The handler answers `400` if `include_kubernetes` is not `true` or `false`, or if it is `true` without `context_id` ([`topologyapi.go:93-99`](../internal/control/topologyapi.go)). Use `at` for a historical instant, or omit it for the latest completed observation of each authorized source. Node details report the namespace, the original object UID and the observation time. Controller and Service backend edges show relationships seen in Kubernetes inventory.
 
 ## All planes feed the live graph
 
-`TopologyConsumer` (`internal/control/topologyapi.go`) folds the streams the
-control plane already receives into the graph: eBPF service edges
-(`probectl.ebpf.flows`), BGP routing events (`probectl.bgp.events`), and device
-telemetry (`probectl.device.metrics`). Path discoveries fold in at save time.
-Every batch's claimed tenant is verified against the agent registry; unscoped or
-unverifiable records are dropped (guardrail 1).
+`TopologyConsumer` ([`topologyapi.go`](../internal/control/topologyapi.go)) folds the streams the control plane already receives into the graph. It subscribes to `probectl.ebpf.flows`, `probectl.bgp.events`, `probectl.device.metrics`, `probectl.device.neighbors` and `probectl.device.collection-outcomes` ([`topologyapi.go:487-501`](../internal/control/topologyapi.go)). Path discoveries fold in when they are saved. The graph is a view held in memory, with one consumer group per replica, so each replica builds the whole graph ([`topologyapi.go:482-485`](../internal/control/topologyapi.go)).
 
-Bounded LLDP/CDP snapshots arrive separately on
-`probectl.device.neighbors`. The consumer verifies the tenant-namespaced lane,
-agent registry, and every normalized row, persists the current snapshot before
-acknowledging it, then reconciles only the emitting agent + local device's
-directly observed `physical` edges in the tenant-bound graph. A successful
-empty or partial snapshot removes omitted source-owned edges from the live
-graph without touching another source or tenant; historical snapshots retain
-the earlier observation. An incomplete poll emits no replacement snapshot, so
-previous evidence remains visible until it ages stale rather than disappearing
-as a false empty. Missing neighbor evidence leaves the live edge absent.
+Every batch's claimed tenant is checked against the agent registry whenever a tenant binding is set. `rejectBatch` skips the check only when there is no binding and the lane is not strict ([`topologyapi.go:467-470`](../internal/control/topologyapi.go)), and the serve runtime always sets the binding ([`serve_runtime.go:477`](../cmd/probectl-control/serve_runtime.go)). The consumer rejects a batch whose tenant cannot be verified and counts records without a tenant as unscoped ([`topologyapi.go:467-476`](../internal/control/topologyapi.go), [`topologyapi.go:636-645`](../internal/control/topologyapi.go)). `TestEdgesOnlyEBPFBatchRejectedFailClosed` ([`topology_ingest_isolation_test.go:37`](../internal/control/topology_ingest_isolation_test.go)) covers one injection case. This is guardrail 1 in [Guardrails](guardrails.md).
 
-Device → hop linkage depends on the telemetry exposing interface IPs. When it
-does (`ObserveDevice` with `InterfaceIPs`), the device node links to the hops it
-carries: SNMP collection reads them from `ipAddrTable`, so a polled device links
-to a `hop:<ip>` for each IPv4 address it holds (loopback included). When it does
-not — which is the case for gNMI device telemetry today — the device node still
-exists, but **without** links, and that gap is **reported** as a coverage note
-(below), never silently treated as "complete."
+### LLDP and CDP neighbor snapshots
 
-A neighbor known only from LLDP/CDP leaves the live graph together with its
-last adjacency: when a device stops reporting it (the uplink moved to another
-switch), `Latest()` drops both the edge and the neighbor's node, while
-`SnapshotAt` still shows them at the times they were observed. A node with any
-other evidence (a managed device, the local end of another snapshot) stays.
+Bounded LLDP/CDP snapshots arrive on `probectl.device.neighbors`. The consumer verifies the tenant-namespaced lane, the agent registry and every normalized row. It saves the current snapshot before it acknowledges the message. It then replaces only the `physical` edges that the emitting agent and local device observed, in the tenant-bound graph.
 
-Before a device observation updates the graph's visible label, the graph also
-retains its normalized source claim. Distinct management-address, device-name,
-interface-address, interface-name, or interface-index values become stable
-read-only conflict records instead of disappearing behind last-writer-wins.
-These records are a replayable derived view, not a new system of record: bus
-replay rebuilds them after restart, the per-tenant graph caps their memory, the
-derived-identity retention sweep prunes their evidence, and tenant erasure
-drops them with the graph. They never pick a winner or mutate topology.
+- A successful empty or partial snapshot removes the edges it omits from the live graph. It touches no other source and no other tenant. `SnapshotAt` still shows the earlier observation. An edge that two sources share stays current until its last owner removes it ([`physical_snapshot.go:17-20`](../internal/topology/physical_snapshot.go)).
+- An incomplete poll emits no replacement snapshot. The previous evidence stays visible until it ages stale, so a failed poll never looks like an empty network.
+- A name or management address alone never creates a physical edge. LLDP/CDP port evidence is required.
+- A neighbor known only from LLDP/CDP leaves the live graph with its last adjacency. When a device stops reporting it, `Latest()` drops the edge and the neighbor's node, while `SnapshotAt` still shows both ([`physical_snapshot_test.go:156-167`](../internal/topology/physical_snapshot_test.go)). A node with other evidence, such as a managed device or the local end of another snapshot, stays.
+
+### Device to hop links
+
+A device node links to the hops it carries only when its telemetry exposes interface addresses. [SNMP](glossary.md#snmp) (Simple Network Management Protocol) collection reads them from the IP-MIB `ipAddressIfIndex` table (RFC 4293), which covers IPv4 and IPv6 and zone-scoped addresses. It falls back to the legacy IPv4 `ipAddrTable` when the device lacks that table ([`snmp.go:296-321`](../internal/device/snmp.go), [`snmp_interface_addresses.go:24-26`](../internal/device/snmp_interface_addresses.go), [`snmp_interface_addresses.go:193-212`](../internal/device/snmp_interface_addresses.go)). Every non-empty address becomes a `hop:<ip>` linked to the device ([`builder.go:168-173`](../internal/topology/builder.go)). Telemetry without interface addresses, such as [gNMI](glossary.md#gnmi) telemetry, still creates the device node but no links. The consumer says so in its code ([`topologyapi.go:689-691`](../internal/control/topologyapi.go)), and the what-if result reports the gap as a coverage note. The graph never treats a device without links as complete.
+
+### Identity conflicts
+
+Before a device observation changes a node's visible label, the graph keeps the normalized source claim. When management-address, device-name, interface-address, interface-name or interface-index values disagree, the graph keeps a read-only conflict record. Last-writer-wins would hide it. The records are a replayable derived view, not a system of record. Replay from the bus rebuilds them after a restart. The graph caps their memory ([`identity.go:18-21`](../internal/topology/identity.go)), the retention sweep prunes their evidence, and tenant erasure drops them with the graph. They never pick a winner and never change the topology.
 
 ## What-if / impact simulation
 
-`Simulate` answers: *"if node or link X fails, what breaks?"* — a fire drill
-run on the floor plan, never the building. It runs on a
-snapshot of the versioned graph (a zero time = the live graph), removes the
-failed element, and recomputes reachability. Fail any node (`hop:…`, `service:…`,
-`as:…`, `prefix:…`, `device:…`, `agent:…`) or any edge (`from|kind|to`) and you
-get:
+`Simulate` answers one question: if node or link X fails, what breaks? It is a fire drill run on the floor plan, never the building. It takes a snapshot of the versioned graph (a zero time means the live graph), removes the failed element and recomputes reachability ([`whatif.go:182-216`](../internal/topology/whatif.go)). You can fail any node (`hop:…`, `service:…`, `as:…`, `prefix:…`, `device:…`, `agent:…`) or any edge (`from|kind|to`). The result lists:
 
-- **broken** agent→target paths — routes with no surviving alternative;
-- **rerouted** paths — with the surviving route returned alongside the original;
-- **impacted services** — the transitive callers of a failed service/host:
-  walk the call arrows *backward* and collect everyone that depends on it,
-  directly or through intermediaries
-  (reverse reachability over `flow` edges);
-- **impacted prefixes** — prefixes a failed AS originated (a failed prefix is its
-  own impact);
-- **disconnected** nodes — reachable from some agent before, from none after;
-- **SLO impact** — via the `SLOSource` seam (when the SLO engine is wired;
-  absent = an explicit coverage note, never a silent empty).
+| Result field | Meaning |
+| --- | --- |
+| `broken_paths` | agent-to-target routes with no surviving alternative |
+| `rerouted_paths` | routes with a surviving alternative, returned beside the original |
+| `impacted_tests` | the path tests behind those routes, by agent and target |
+| `impacted_services` | the transitive callers of a failed service or host: walk the call arrows backward and collect everyone that depends on it, directly or through intermediaries (reverse reachability over `flow` edges) |
+| `impacted_prefixes` | prefixes a failed autonomous system originated; a failed prefix is its own impact |
+| `disconnected` | nodes reachable from some agent before and from none after |
+| `impacted_slos` | [SLOs](glossary.md#slo) affected, through the `SLOSource` seam when the [SLO](glossary.md#slo) engine is wired |
+| `coverage` | what the graph held when the simulation ran |
+| `confidence` | how many of five evidence sources have data: path, flow, routing, device or physical edges, and a wired SLO source. Each source adds 20 points ([`whatif.go:368-393`](../internal/topology/whatif.go)) |
 
-Three honesty rules matter. First, an **unknown target is an error**, never an
-empty "no impact" — a typo in a simulation must not look like a clean result.
-Second, simulation accuracy depends on graph completeness, so every result
-carries a **coverage block** — per-plane edge counts, including physical edges,
-plus notes for missing
-planes ("no flow-plane (eBPF) edges — service impact may be incomplete"). Read
-it like the station count printed on a weather forecast: trust the prediction
-in proportion to how many stations reported. The
-simulation is strictly **read-only**: it runs on a copy and never mutates the
-graph. Acting on a prediction is a separate, human-gated capability (see
-[`remediation.md`](remediation.md)) — probectl predicts, a human decides.
-Third, a name or management address alone never creates a physical edge:
-LLDP/CDP port evidence is required.
+The fields are the `Impact` struct in [`whatif.go:93-109`](../internal/topology/whatif.go).
+
+Four rules keep the result honest.
+
+1. **An unknown target is an error.** It is never an empty "no impact", so a typo cannot look like a clean result. The API answers `404` ([`whatif.go:213`](../internal/topology/whatif.go), [`topologyapi.go:350-352`](../internal/control/topologyapi.go)).
+2. **Every result carries a coverage block.** It holds per-plane edge counts, physical edges included, and notes for missing planes. One note reads "no flow-plane (eBPF) edges — service impact may be incomplete". When the SLO engine is absent, the result adds a note that SLO impact is missing and only paths and services are covered ([`whatif.go:345-348`](../internal/topology/whatif.go)). Read the block like the station count on a weather forecast: trust the prediction in proportion to how many stations reported.
+3. **The simulation is bounded.** The served routes run under an explicit budget. When the budget runs out, the traversal stops and the result is marked partial, with a note that the impact is a lower bound ([`whatif.go:189-190`](../internal/topology/whatif.go), [`whatif.go:331-337`](../internal/topology/whatif.go), [`topologyapi.go:346-350`](../internal/control/topologyapi.go), [`topologyapi.go:936-945`](../internal/control/topologyapi.go)).
+4. **The simulation is observe-only and read-only.** It runs on a copy and never changes the graph. Acting on a prediction is a separate, human-gated capability ([Remediation](remediation.md)). probectl predicts and a person decides.
 
 ## Visualization
 
-`ToViz(snapshot)` projects a snapshot to a layout-agnostic `Viz` shape — just
-nodes (`id`, `kind`, `label`) and edges (`from`, `to`, `kind`, `label`). The UI
-computes positions client-side, so the server stays layout-agnostic.
+`ToViz(snapshot)` projects a snapshot to a layout-agnostic `Viz` shape: nodes (`id`, `kind`, `label`) and edges (`from`, `to`, `kind`, `label`) ([`viz.go:14-53`](../internal/topology/viz.go)). The UI computes positions in the browser, so the server stays layout-agnostic.
 
 ## Engine: in-memory vs indexed
 
-`IndexedStore` implements the same `Store` contract as `MemoryStore`, but backs
-it with forward/reverse adjacency indexes, so `Neighbors` and `Traverse` are
-proportional to a node's degree (how many edges touch it) instead of the whole
-edge set — the behavior
-large graphs need. The engine is selected by `PROBECTL_TOPOLOGY_ENGINE`
-(`indexed`, the default | `memory`); the switch is transparent behind the query
-API. A scale test exercises both correctness and interactivity at roughly 30k
-nodes. An external graph-database adapter can implement the same interface when
-a deployment outgrows a single process.
+`IndexedStore` implements the same `Store` contract as `MemoryStore` but adds forward and reverse adjacency indexes. `Neighbors` and `Traverse` then cost in proportion to a node's degree (how many edges touch it), not to the whole edge set, which is the behavior large graphs need. `PROBECTL_TOPOLOGY_ENGINE` selects the engine; the control plane uses `memory` only when the key is exactly `memory` ([`serve_runtime.go:252`](../cmd/probectl-control/serve_runtime.go)). The key, its values and its default live in [Configuration](configuration.md). The switch is invisible behind the query API. A scale test builds a graph of at least 30,000 nodes and 30,000 edges ([`indexed_test.go:117`](../internal/topology/indexed_test.go)). A dedicated graph engine is not built; [`doc.go:17`](../internal/topology/doc.go) only mentions one as a possible future migration.
 
 ## API + surface
 
-- `GET /v1/topology[?at=RFC3339]` — the caller's tenant graph (live, or as it was
-  at `?at=`), in the layout-agnostic node/edge shape plus the coverage block.
-  Permission: `topology.read`. (When topology isn't wired on a deployment, the
-  endpoint returns `topology_running: false` with empty node/edge lists.)
-- `GET /v1/topology?context_id=<routing-context-uuid>` adds a **current** FX-2
-  canonical annotation to valid device/hop/host address nodes. Stable graph IDs
-  and historical `?at` snapshots remain unchanged. Each checked node says
-  `resolved`, `conflict` or `unresolved`; only a unique match has a canonical
-  entity ID. The response gives the lookup time and marks truncation after
-  640 distinct addresses, so an unchecked tail is never mistaken for
-  unresolved identity. This opt-in read also requires `entities.read` and every
-  returned source plane's read permission; a denied source refuses the full
-  projection. The Topology page has an explicit routing-context selector.
-  The entity registry also retains evidence-backed LLDP/CDP physical links
-  for audit. Those rows are observed history, not an extra live graph feed;
-  the current topology continues to use its bounded neighbor snapshots. A
-  neighbor evidence row's `current` flag confirms its local source mapping and
-  SVID, not that the remote cable still exists or resolves uniquely now.
-- `POST /v1/topology/whatif {target, at?}` — the simulated impact for failing one
-  node or edge. Permission: `topology.read`. The response names affected path
-  tests by their observed agent and target, reports broken/rerouted routes,
-  services, prefixes, disconnected nodes, known SLO impact, explicit coverage
-  gaps, and a coverage-derived confidence score. That score says how many
-  evidence seams are wired; it is not a probability. An unknown target is a
-  `404`.
-- `GET /v1/topology/whatif/export?target=...&at=...` — reruns the same
-  tenant-scoped, read-only calculation and downloads its JSON result. The route
-  is RBAC-gated and recorded as an export in the tenant audit trail.
-- The **Topology** page renders the layered graph (columns by kind, capped for
-  legibility on dense graphs with an honest "showing N of M"), node drill-down,
-  one version clock, and an explicit added/removed/changed node-and-edge diff.
-  The version-clock input uses UTC, independently of the browser timezone.
-  Scrubbing the clock preserves the selected entity. Incident evidence can pivot
-  into the selected entity and open the what-if overlay in two interactions
-  while preserving the incident, evidence, time range, filters, and return path.
-  The overlay is labeled **observe-only dry-run** and shows affected tests,
-  services, the authorized linked incident, routes, known SLOs, confidence, and
-  gaps before offering the audited JSON export.
-- `GET /v1/device/identity-conflicts` — bounded conflict/provenance rows and
-  exact affected-correlation pivots. Permission: `topology.read`; every
-  successful read is tenant-audited. The same review-only card is present in
-  the Topology and Device workflows. `topology_running:false`, truncation, and
-  clean/filtered-empty states are distinct.
-- `GET /v1/device/neighbors` — bounded current/stale LLDP/CDP rows with direct
-  device/port provenance, freshness, and confidence. Permission:
-  `topology.read`; reads are tenant-audited. The same data appears in
-  **Planes → Device** and `probectl device neighbors`.
-- `GET /v1/device/collection-outcomes` — bounded current receipt per configured
-  target/protocol, distinguishing rows, successful empty, unsupported, failed,
-  and never observed. Permission: `topology.read`; reads are tenant-audited.
-  The receipt is stored independently, so a failed attempt never clears
-  last-known-good physical edges. The same contract appears in Device, Admin,
-  generated SDKs, and `probectl device outcomes`.
+All routes need the permission shown. Every route is tenant-scoped: the tenant comes from the authenticated principal ([`auth.go:618-624`](../internal/control/auth.go)), never from the request. An invalid tenant scope returns `403` on `GET /v1/topology` ([`topologyapi.go:80-83`](../internal/control/topologyapi.go)). The what-if handler maps any simulation error, an invalid scope included, to `404` ([`topologyapi.go:346-352`](../internal/control/topologyapi.go)). The device inventory read returns `200` with `topology_running:false` instead ([`deviceapi.go:147-153`](../internal/control/deviceapi.go)).
+
+| Route | Permission | What it returns |
+| --- | --- | --- |
+| `GET /v1/topology[?at=RFC3339]` | `topology.read` | the caller's tenant graph, live or as it was at `at`, in the layout-agnostic shape, plus the coverage block. When the graph is off on a deployment it returns `topology_running: false` with empty node and edge lists ([`topologyapi.go:67-72`](../internal/control/topologyapi.go)). |
+| `POST /v1/topology/whatif {target, at?}` | `topology.read` | the simulated impact of failing one node or edge. The response names affected path tests by agent and target, and lists broken and rerouted routes, services, prefixes, disconnected nodes, known SLO impact, coverage gaps and a coverage-derived confidence score. The score counts how many of five evidence sources have data. It is not a probability. |
+| `GET /v1/topology/whatif/export?target=…&at=…` | `topology.read` | reruns the same tenant-scoped, read-only calculation and downloads its JSON. The route is recorded as an export in the tenant audit trail ([`audit_policy.go:528`](../internal/control/audit_policy.go)). |
+| `GET /v1/device/identity-conflicts` | `topology.read` | bounded conflict and provenance rows with exact affected-correlation pivots. Every successful read is tenant-audited. The same review-only card is in the Topology and Device workflows. `topology_running:false`, truncation, and clean or filtered-empty states are distinct. |
+| `GET /v1/device/neighbors` | `topology.read` | bounded current and stale LLDP/CDP rows with direct device and port provenance, freshness and confidence. Reads are tenant-audited. The data also appears in **Planes → Device** and in `probectl device neighbors`. |
+| `GET /v1/device/collection-outcomes` | `topology.read` | the bounded current receipt per configured target and protocol: rows, successful empty, unsupported, failed or never observed. Reads are tenant-audited. The receipt is stored independently, so a failed attempt never clears the last-known-good physical edges. The same contract appears in Device, Admin, the generated SDKs and `probectl device outcomes`. |
+
+The routes are registered in [`v1.go:168`](../internal/control/v1.go), [`v1.go:207-208`](../internal/control/v1.go) and [`v1.go:292-294`](../internal/control/v1.go). The audit facet of each is in [`audit_policy.go`](../internal/control/audit_policy.go) (lines 384-386, 466 and 527-528). The CLI commands are `probectl topology show` and `probectl topology whatif` ([`surfaces.go:634-637`](../internal/cli/surfaces.go)).
+
+### Canonical entity annotation
+
+`GET /v1/topology?context_id=<routing-context-uuid>` adds a **current** annotation from the [entity registry](entity-registry.md) to valid device, hop and host address nodes. Stable graph ids and historical `at` snapshots stay unchanged. Each checked node reports `resolved`, `conflict` or `unresolved`, and only a unique match carries a canonical entity id. The response gives the lookup time and marks truncation after 640 distinct addresses ([`topologyapi.go:187`](../internal/control/topologyapi.go)), so an unchecked tail is never read as unresolved identity. This opt-in read also needs `entities.read` and the read permission of every source plane it returns. A denied source refuses the whole projection. The Topology page has an explicit [routing context](glossary.md#routing-context) selector. How the registry retains LLDP/CDP links for audit is covered in [Entity registry](entity-registry.md).
+
+### The Topology page
+
+The page renders the layered graph, with columns by kind, capped for legibility on dense graphs and honest about it ("showing N of M"). It offers node drill-down, one version clock, and an explicit added, removed and changed diff of nodes and edges. The version-clock input uses UTC (Coordinated Universal Time), whatever the browser timezone. Scrubbing the clock keeps the selected entity. Incident evidence can pivot into the selected entity and open the what-if overlay in two interactions, keeping the incident, evidence, time range, filters and return path. The overlay is labeled **observe-only dry-run**. It shows affected tests, services, the authorized linked incident, routes, known SLOs, confidence and gaps before it offers the audited JSON export.
 
 ## Traffic-aware failure preview
 
-Select a physical link or a device in **Topology → Traffic what-if**. Choose its
-owned routing context and an ended observation window. The simulation compares
-the offered load before and after the hypothetical failure for each direction
-of each observed interface. It uses original flow intervals and sampling,
-verified SNMP counter intervals and link speeds, and currently witnessed BGP
-routes. Parallel physical links require the exact failed interface. The query
-requires `topology.read`, `flow.read`, `entities.read`, `metrics.read`, and
-`events.read` in the selected context.
+The traffic preview adds load to the graph simulation: how much traffic moves, and whether the surviving links can carry it.
 
-For a reroute projection, enable the router's BMP post-policy inbound unicast
-view alongside its selected Loc-RIB. The collector needs complete current
-observations for the global peers in that router's owned base context. A router
-whose current binding or neighbor observations do not identify those views
-reports the affected traffic as unresolved.
+In **Topology → Traffic what-if**, select a physical link or a device. Choose its owned routing context and an ended observation window. The simulation compares offered load before and after the hypothetical failure for each direction of each observed interface. It uses the original flow intervals and sampling, verified SNMP counter intervals and link speeds, and currently witnessed BGP routes. Parallel physical links require the exact failed interface. The query needs `topology.read`, `flow.read`, `entities.read`, `metrics.read` and `events.read` in the selected context ([`topology_failure_sources.go:185`](../internal/control/topology_failure_sources.go)).
 
-The POST `/v1/topology/whatif` accepts `target`, `context_id`, `traffic_from`,
-`traffic_to`, and `maximum_poll_gap`. Use RFC 3339 timestamps and a positive
-duration such as `90s` for the gap. The optional `failure_interface_id` selects
-a parallel link. The optional `runout_until` sets a future forecast horizon.
-Use the live graph for a traffic projection. For a historical `at`, the graph
-remains available and the traffic result reports missing historical route
-eligibility. A target-only request keeps the graph simulation.
+For a reroute projection, enable the router's [BMP](glossary.md#bmp) (BGP Monitoring Protocol) post-policy inbound unicast view (the routes a peer sent, after the router applied its inbound policy) alongside its selected Loc-RIB (the router's local table of best routes). The collector needs complete current observations of the global peers in that router's owned base context. A router whose current binding or neighbor observations do not identify those views reports the affected traffic as unresolved.
 
-Save the same JSON request to `simulation.json` for the CLI. The Topology panel
-offers an audited JSON download using the GET `/v1/topology/whatif/export`
-with those fields as query parameters. Both generated SDKs expose the export
-parameters and the traffic response schema.
+`POST /v1/topology/whatif` accepts these fields ([`whatif.go:80-90`](../internal/topology/whatif.go)):
+
+| Field | Meaning |
+| --- | --- |
+| `target` | the node or edge to fail |
+| `at` | a historical instant; omit for the live graph |
+| `context_id` | the routing context |
+| `traffic_from`, `traffic_to` | the observation window, as RFC 3339 timestamps (the Internet date-time format; for example `2026-12-06T10:00:00Z`) |
+| `maximum_poll_gap` | a positive duration such as `90s` |
+| `failure_interface_id` | selects one parallel link |
+| `runout_until` | a future forecast horizon |
+
+Use the live graph for a traffic projection. For a historical `at`, the graph stays available and the traffic result reports missing historical route eligibility. A target-only request keeps the graph simulation. Save the request as `simulation.json` and run it from the CLI:
 
 ```sh
 probectl topology whatif --body-file simulation.json
 ```
 
-Rerouted, unrouted, and unresolved bytes are exact estimates from the retained
-flow population. The model applies route transfers to concurrent directional
-counter measurements before calculating the peak. Covered flow rates must be
-within five percent of the independent egress counter rate on a failed link
-to support a complete projection. Rates and utilization are
-exact decimal integers or fractions. Offered load can exceed the link speed.
-Missing, conflicting, or unverified observations can leave a load or peak
-unavailable. Runout also needs stable capacity and two complete weeks of
-five-minute projected samples. The calculation is read-only.
+The Topology panel offers an audited JSON download through `GET /v1/topology/whatif/export` with the same fields as query parameters. Both generated SDKs (software development kits) expose the export parameters and the traffic response schema.
+
+Reading the result:
+
+- Rerouted, unrouted and unresolved bytes are exact estimates from the retained flow population. The model applies route transfers to concurrent directional counter measurements before it calculates the peak.
+- Covered flow rates must be within five percent of the independent egress counter rate on a failed link to support a complete projection. The code checks `|measured − removed| × 20 ≤ measured` on each failed outgoing port ([`failure_traffic.go:171-176`](../internal/flow/failure_traffic.go)).
+- Rates and utilization are exact decimal integers or fractions. Offered load can exceed the link speed.
+- Missing, conflicting or unverified observations can leave a load or peak unavailable.
+- A runout forecast needs stable capacity and two complete weeks of five-minute projected samples ([`capacity_forecast.go:18`](../internal/flow/capacity_forecast.go) and the comment at line 53).
+- The calculation is read-only.
 
 ## Real-stack receipt
 
-`TestTopologyGraphRealStack` (`internal/topology/realstack_integration_test.go`,
-the F40 receipt in CI's integration lane) builds two tenants' graphs on the
-shipped control plane from real inputs that all sit on 127.0.0.1, so a lost
-tenant scope shows: each tenant's shipped device agent polls its own net-snmp
-device (device node, `device` edges to its loopback and eth0 hops, a `physical`
-LLDP edge to its neighbor), each traces 127.0.0.1 from the control plane
-(`agent:control → hop → host`), and each tenant's shipped BGP analyzer sidecar
-publishes its own origin event (`as → prefix`). It requires each graph to be
-exactly the tenant's nodes and directed edges on `GET /v1/topology`,
-`probectl topology show` and the rendered Topology page; what-if on the shared
-hop and on the origin AS to list only the tenant's own downstream nodes and
-path test (the other tenant's elements are a 404); the BGP incident's prefix
-and origin to be nodes of the tenant's graph, and RCA to walk from the address
-to the tenant's device, neighbor and originating AS; and a moved LLDP neighbor
-to update the live graph while `?at=` keeps the earlier adjacency. eBPF service
-edges are not an input of this receipt (ING-24: inbound flow direction is
-reversed); NetFlow/IPFIX records are not a topology input.
+`TestTopologyGraphRealStack` ([`realstack_integration_test.go`](../internal/topology/realstack_integration_test.go), the F40 receipt in the integration lane of CI) builds two tenants' graphs on the shipped control plane. Every input sits on 127.0.0.1, so a lost tenant scope shows. Each tenant has:
+
+- a shipped device agent that polls its own net-snmp device, giving a device node, `device` edges to its loopback and eth0 hops, and a `physical` LLDP edge to its neighbor;
+- a trace of 127.0.0.1 from the control plane (`agent:control → hop → host`);
+- a shipped BGP analyzer sidecar that publishes its own origin event (`as → prefix`).
+
+The test requires each graph to hold exactly that tenant's nodes and directed edges on `GET /v1/topology`, `probectl topology show` and the rendered Topology page. It requires what-if on the shared hop and on the origin autonomous system to list only that tenant's downstream nodes and path test; the other tenant's elements answer `404`. It requires the BGP incident's prefix and origin to be nodes of the tenant's graph, and RCA to walk from the address to the tenant's device, neighbor and originating AS. It requires a moved LLDP neighbor to update the live graph while `?at=` keeps the earlier adjacency.
+
+eBPF service edges are not an input of this receipt (ING-24: inbound flow direction is reversed). [NetFlow](glossary.md#netflow) and IPFIX records are not a topology input.
 
 ## Out of scope (by design)
 
-Acting on what-if predictions or preventing the simulated failure (those are
-separate, human-gated remediation capabilities); dependency mapping beyond the signals the planes actually emit
-(probectl links what it observes, and reports the gaps where it can't). The
-AI/RBAC-aware query layer sits *on top of* this graph, enforcing tenant first,
-then RBAC — the topology store itself is the tenant-scoped foundation.
+- Acting on what-if predictions, or preventing the simulated failure. Those are separate, human-gated remediation capabilities.
+- Dependency mapping beyond the signals the planes emit. probectl links what it observes and reports the gaps where it cannot.
+- Tenant-then-RBAC query scoping for AI. That layer sits on top of this graph; the topology store is the tenant-scoped foundation.
