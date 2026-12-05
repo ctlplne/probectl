@@ -1,577 +1,588 @@
 # Canonical entity registry (FX-2)
 
+> - **Kind:** Reference
+> - **What it is:** The reference for the canonical entity registry: one tenant-owned ID for a device, interface, address, prefix, service, site or customer, kept beside the source identifiers and observation times that support it.
+> - **Why it exists:** Each telemetry source names the same thing differently, and private addresses repeat across [VRFs](glossary.md#vrf) and [tenants](glossary.md#tenant). The registry joins them only where an authenticated sender and an operator assignment both agree, and leaves everything else unresolved.
+> - **Use it when:** You set up a [routing context](glossary.md#routing-context), assign a collector to it, read a canonical identity, or need the exact rules for what counts as current evidence.
+> - **Read before:** [Glossary](glossary.md), for tenant, routing context and VRF, and [Deploying agents](deploying-agents.md), for how a collector enrolls.
+> - **Read after:** [Tenant-defined tags](tenant-tags.md), for the tags that attach to entities, and [Interface roles](features/interface-roles.md), for roles built on interface evidence.
+
 The registry gives a device, interface, address, prefix, service, site or
 customer one tenant-owned ID within one routing context. It keeps the original
 source identifiers and observation times beside that ID. A missing, stale or
 conflicting observation stays unresolved; the registry never guesses a merge.
 
+## How it works
+
+A **routing context** is one site plus one VRF (virtual routing and
+forwarding table) in one tenant. The same private address can exist in two
+contexts, so every entity, evidence row and link carries its context.
+
+Five steps take an address from raw telemetry to a canonical ID:
+
+| Step | Who acts | What happens inside | What you can read afterwards |
+| --- | --- | --- | --- |
+| 1. Create a context | Operator | `POST /v1/entity-contexts` derives the site and VRF IDs and mints the context ID ([`v1.go:98`](../internal/control/v1.go)). | `GET /v1/entity-contexts` ([`v1.go:99`](../internal/control/v1.go)). |
+| 2. Create an anchor | Operator | `POST /v1/entities` creates an operator-managed entity, such as a device ([`v1.go:91`](../internal/control/v1.go)). | `GET /v1/entities` and `GET /v1/entities/{id}` ([`v1.go:90`](../internal/control/v1.go)). |
+| 3. Assign a source | Operator | `PUT /v1/entity-source-contexts` binds one registered collector's source reference to the context and, for a device target, to its anchor ([`v1.go:119`](../internal/control/v1.go)). | The assignment, and its tenant audit record. |
+| 4. Send evidence | Collector | The collector calls `SubmitEntityEvidence` on the agent [mTLS](glossary.md#mtls) listener with an evidence-only certificate ([`agent.proto:67`](../proto/probectl/agent/v1/agent.proto)). The packet names no tenant, context or entity; the certificate and the assignment select them. | `GET /v1/entities/{id}/evidence` ([`v1.go:94`](../internal/control/v1.go)). |
+| 5. Resolve | Reader | `GET /v1/entities/resolve` looks an alias up in one context ([`v1.go:93`](../internal/control/v1.go)). A unique current match returns its ID; no match or several matches stay unresolved. | The ID, or an explicit `unresolved` or `conflict` state. |
+
+Reads need the `entities.read` permission. Writes need `agent.write`
+([`v1.go:90-99`](../internal/control/v1.go)).
+
+### Tenant isolation proof
+
+Every statement below about storage isolation points at the code that
+enforces it.
+
+| Statement | Where the repository enforces it |
+| --- | --- |
+| The seven core registry tables (`entity_contexts`, `entity_path_test_contexts`, `entity_agent_contexts`, `entity_source_contexts`, `entities`, `entity_evidence`, `entity_links`) force [row-level security](glossary.md#rls) on `tenant_id`. | [`0136_entity_registry.sql:261-274`](../migrations/0136_entity_registry.sql) enables and forces it and creates the `tenant_isolation` policy. |
+| Children reference their parent by `(tenant_id, context_id, ...)`, so a row cannot point into another tenant or context. | [`0136_entity_registry.sql:122-124`](../migrations/0136_entity_registry.sql) and `:188-190`, `:241-245`. |
+| The [BMP](glossary.md#bmp) session table and the fault receipt table force the same policy. | [`0245_bmp_session_evidence.sql:49-54`](../migrations/0245_bmp_session_evidence.sql), [`0140_entity_fault_receipts.sql:27-32`](../migrations/0140_entity_fault_receipts.sql). |
+| A path destination binding keeps one context per tenant and destination. | [`0200_path_target_context_membership.sql:73,93-98,119`](../migrations/0200_path_target_context_membership.sql): the `entity_path_targets` primary key and unique key, the forced policy and the compound per-test foreign key. |
+| The managed-silo repair plan forces row-level security and recreates the tenant policy on each tenant-owned table. | [`planner.go:601`](../ee/silo/planner.go). |
+| Only a prefix can hold `network_prefix`. | [`0164_entity_network_prefix.sql:11-17`](../migrations/0164_entity_network_prefix.sql), repeated for managed silos in [`entity_network_plan.go:14-22`](../ee/silo/entity_network_plan.go). |
+
+## A worked example
+
+The example follows tenant `example` and one site. It creates the context
+`West DC` / `Customer A`, a prefix `192.0.2.0/24`, and then reads it back.
+The commands call the REST (representational state transfer) routes in the table above through the CLI (command-line interface)
+([`surfaces.go:228-262`](../internal/cli/surfaces.go)). Replace the upper-case
+IDs with the IDs the previous command returns.
+
+```sh
+probectl --json entities contexts-create --body '{"site_label":"West DC","vrf_label":"Customer A"}'
+probectl --json entities create --body '{"context_id":"CONTEXT_ID","kind":"prefix","label":"West DC customer range"}'
+probectl --json entities network-set PREFIX_ID --body '{"context_id":"CONTEXT_ID","network_prefix":"192.0.2.0/24"}'
+probectl --json entities get PREFIX_ID --query context_id=CONTEXT_ID
+```
+
+These commands change a live [control plane](glossary.md#control-plane), so this page shows no sample
+output for them. The CLI prints its own usage offline; this is the real output
+of `go run ./cmd/probectl entities network-set -h` at this commit:
+
+```text
+usage: PUT /v1/entities/{id}/network-prefix [--query k=v] [--body JSON | --body-file <0600-file|->]
+set or clear an explicit prefix network without changing its ID; body with context_id and network_prefix (empty clears)
+```
+
+The next sections give the detail: [prefix metadata](#explicit-prefix-network-metadata-preview),
+[contexts and sources](#set-up-a-routing-context), [sender-bound
+evidence](#sender-bound-evidence), [reading results](#read-the-result) and
+[incident grouping](#incident-identity-and-human-overrides).
+
 ## Explicit prefix network metadata (preview)
 
-A canonical `prefix` can carry an optional `network_prefix` CIDR. Set it
-explicitly when creating the entity, or edit **Admin → Canonical entity
-registry → Inspect prefix → Network range**. The server masks host bits and
-returns the canonical IPv4 or IPv6 range. A display label never supplies a
-range; old entities remain unset until an operator supplies one.
+A canonical `prefix` entity can carry an optional `network_prefix`, a
+[CIDR](glossary.md#prefix) (classless inter-domain routing) range. You set it when you create the entity
+(`POST /v1/entities`), or later in **Admin → Canonical entity registry** with
+the prefix's Network range field
+([`EntityRegistryCard.tsx:361`](../web/src/routes/admin/EntityRegistryCard.tsx)).
+A display label never supplies a range, and an entity with no range stays
+unset ([`network_prefix.go:11`](../internal/entity/network_prefix.go),
+[`0164_entity_network_prefix.sql:5-9`](../migrations/0164_entity_network_prefix.sql)).
 
-`POST /v1/entities` accepts `network_prefix` only on a prefix. To change an
-existing prefix, use `PUT /v1/entities/{id}/network-prefix` with required
-`context_id` and `network_prefix`. An explicit empty string clears it; omitted,
-null, malformed or overlong fields are refused. This preserves the ID and its
-tag assignments. Overlapping ranges do not merge entities or create source
-identity aliases. Other entity kinds cannot store a network range.
+### What happens on `PUT /v1/entities/{id}/network-prefix`
 
-The equivalent CLI is:
+1. The handler reads a body of at most 8 KiB with `context_id` and
+   `network_prefix`. It refuses a missing or `null` `network_prefix`; an empty
+   string is the way to clear it
+   ([`entityapi_admin.go:99-108`](../internal/control/entityapi_admin.go)).
+2. It checks `agent.write` against the routing context
+   ([`entityapi_admin.go:109`](../internal/control/entityapi_admin.go),
+   [`v1.go:92`](../internal/control/v1.go)).
+3. `NormalizeNetworkPrefix` refuses a value over 128 bytes, treats a blank
+   value as a clear for any kind, refuses a non-blank value on a non-prefix
+   kind, and masks the host bits, so `192.0.2.7/24` becomes `192.0.2.0/24`
+   ([`network_prefix.go:13-27`](../internal/entity/network_prefix.go),
+   [`resolve.go:119-124`](../internal/entity/resolve.go)).
+4. One tenant transaction updates the row, which keeps its ID and tag
+   assignments, and appends the audit record `entity.network_prefix.updated`.
+   The record holds the context ID and whether a range is configured, never the
+   range itself ([`entity_network_prefix.go:36-41`](../internal/store/entity_network_prefix.go),
+   [`entityapi_admin.go:113-120`](../internal/control/entityapi_admin.go)).
+5. The database accepts a range only on a `prefix` entity. The check is `NOT VALID`, so
+   it tests new and updated rows only, not rows that existed before
+   ([`0164_entity_network_prefix.sql:11-17`](../migrations/0164_entity_network_prefix.sql)).
+   Managed silos get the same constraint
+   ([`entity_network_plan.go:14-22`](../ee/silo/entity_network_plan.go)).
+
+The same operation from the CLI:
 
 ```sh
 probectl --json entities network-set PREFIX_ID --body '{"context_id":"CONTEXT_ID","network_prefix":"192.0.2.0/24"}'
 probectl --json entities network-set PREFIX_ID --body '{"context_id":"CONTEXT_ID","network_prefix":""}'
 ```
 
-The user-only MCP tool `entity_network_prefix_set` takes `id`, `context_id`
-and required `network_prefix`, with the same empty-string clear. Creates use
-`entity_create` with the optional field. Writes require `agent.write` and
-current context authorization; the tenant transaction atomically updates the
-row and audit. The update audit records the context and whether a range is
-configured, without the raw CIDR. Reads through entity GET/list and MCP
-GET/list require `entities.read` and current context authorization. Pooled RLS
-and physical-silo checks enforce the same prefix-only storage rule.
+The [MCP](glossary.md#mcp) (Model Context Protocol) tool `entity_network_prefix_set` takes `context_id`,
+`id` and a required `network_prefix` of at most 128 characters. It needs
+`agent.write` and a signed-in user, and an empty string clears the range
+([`entity_tools.go:225-228`](../internal/ai/mcp/entity_tools.go)). Creates use
+`entity_create` ([`entity_tools.go:254`](../internal/ai/mcp/entity_tools.go)).
+Reads through `GET /v1/entities` and the `entity_list` and `entity_get` tools
+need `entities.read`
+([`v1.go:90,97`](../internal/control/v1.go),
+[`entity_tools.go:256-259`](../internal/ai/mcp/entity_tools.go)).
 
-Effective prefix tags read this explicit range in the same tenant snapshot as
-the rules. A CIDR rule must contain the entire range. Conflicting current
-observations fail closed. This is operator metadata, with no claim that a
-live routing collector observed the prefix. Shipped two-tenant tag-consumer
-proofs keep current source and context authority when resolving it.
+Tag rules read this range in the same tenant snapshot as the rules. The range
+is operator metadata and does not claim a routing collector observed it. If an
+observed prefix differs from the explicit one, the tag read refuses the
+subject as ambiguous
+([`tag_prefix_metadata.go:15-29`](../internal/store/tag_prefix_metadata.go)).
+Two conflicting current observations fail closed. Tag rule semantics live in
+[Tenant-defined tags](tenant-tags.md#explicit-prefix-network-metadata).
 
 ## Complete observed interface prefixes (preview)
 
-The authenticated evidence protocol also accepts optional complete RFC4293
-interface-prefix snapshots on the configured device's address observation.
-Each row retains its positive ifIndex, canonical IPv4/IPv6 network and on-link
-flag. An absent snapshot means unavailable or legacy metadata; an empty,
-duplicate, malformed or incomplete table cannot clear an earlier complete set.
-Source, tenant, routing context and canonical device still come from the live
-certificate and operator assignment. Prefixes and ifIndexes confer none of
-that authority. A retry must preserve the normalized complete set and original
-observation time, including whether the snapshot was absent.
+The evidence RPC (remote procedure call) accepts an optional complete list of interface prefixes on the
+configured device's address observation. Each row holds a positive `ifIndex`
+(the [SNMP](glossary.md#snmp) number for an interface), a masked IPv4 or IPv6 network and an
+`on_link` flag ([`snmp_interface_prefixes.go:20-54`](../internal/entity/snmp_interface_prefixes.go)).
 
-The complete request must fit the existing 1 MiB evidence envelope. Its JSONB
-storage representation may expand within an 8 MiB physical bound; receivers
-refuse an oversized complete request rather than truncate rows. Steady-state prefix polling and current role-source loading support the
-[role explanation preview](features/interface-roles.md). Explorer role dimensions
-and complete real-router acceptance remain unfinished.
+| Case | What the receiver does | Evidence |
+| --- | --- | --- |
+| The field is absent | Treats it as unavailable or legacy metadata. | [`snmp_interface_prefixes.go:32-34`](../internal/entity/snmp_interface_prefixes.go) |
+| The list is empty | Refuses it. An empty walk cannot clear an earlier set. | [`snmp_interface_prefixes.go:35-37`](../internal/entity/snmp_interface_prefixes.go) |
+| A row has `ifIndex` 0 or above 2147483647, is unmasked, or is a duplicate | Refuses the whole set. | [`snmp_interface_prefixes.go:46-48,64-67`](../internal/entity/snmp_interface_prefixes.go) |
+| A request that carries a snapshot is over 1 MiB | Refuses it. Nothing is truncated. | [`entity_evidence.go:117-126`](../internal/agenttransport/entity_evidence.go) |
+| The stored JSONB (binary JSON in [PostgreSQL](glossary.md#postgres)) document is over 8 MiB | The database refuses it. | [`0174_snmp_interface_prefix_snapshot.sql:15`](../migrations/0174_snmp_interface_prefix_snapshot.sql) |
+
+An `ifIndex` or a prefix never selects a tenant, routing context or canonical
+interface. The certificate and the operator's assignment do
+([`snmp_interface_prefixes.go:19-21`](../internal/entity/snmp_interface_prefixes.go)).
+
+The [role explanation preview](features/interface-roles.md) reads this
+snapshot, its IX (internet exchange) prefix input and Explorer flow role
+dimensions
+([`interface_role_explanation_api.go:45-46`](../internal/control/interface_role_explanation_api.go),
+[`explorer_flow_roles.go:95`](../internal/control/explorer_flow_roles.go)).
+Complete real-router qualification remains unfinished
+([`product-contract.json:140`](contract/product-contract.json); see the
+[status section](features/interface-roles.md#status)).
 
 ## Original physical BMP session observations (preview)
 
-The existing restricted evidence mTLS channel retains complete global physical
-Peer Up and Peer Down frames, their digest and receipt time, and the exact
-verified router SVID serial. The receiver derives address, full 32-bit ASN,
-flags, down reason, available FSM event and notification code/subcode from the
-original bytes. A separate typed-retention count distinguishes durable session
-metadata from a generic identity acknowledgment. An exclusive request envelope makes older
-receivers refuse the operation before writing generic identities. Retries preserve the original
-UUID, document and observation clock.
+The evidence channel can carry the original [BMP](glossary.md#bmp) ([BGP](glossary.md#bgp) Monitoring Protocol) Peer Up and
+Peer Down frames for a physical neighbor. The record holds the raw frame, its
+[SHA-256](glossary.md#sha-256) (Secure Hash Algorithm, 256-bit) digest, the peer address, the 32-bit [ASN](glossary.md#asn) (autonomous system number), flags and,
+for a down event, the reason, an optional finite-state-machine event and an
+optional notification code and subcode
+([`bmp_peer_session.go:20-76`](../internal/entity/bmp_peer_session.go)).
 
-Every actual transition bypasses stable identity refresh suppression. Down
-observations do not publish fresh address or peer-up identity. Reason 5 means
-monitoring withdrawn; Loc-RIB lifecycle stays on its separate routing path.
-Missing frames, source reset and collector loss do not prove carrier failure.
-Current canonical source, sender/router certificates and tenant/context storage
-checks remain necessary. Pooled and private schemas retain the same document
-checks, tenant RLS, export and deletion lifecycle. Carrier attribution still
-requires hand-off ownership and corroborating measurements.
+| Rule | Evidence |
+| --- | --- |
+| The digest must equal the hash of the raw frame. | [`bmp_peer_session.go:42-44`](../internal/entity/bmp_peer_session.go) |
+| An `up` record carries no reason fields. | [`bmp_peer_session.go:45-50`](../internal/entity/bmp_peer_session.go) |
+| A down reason is 1 to 6. State `monitoring_withdrawn` is reason 5 and no other. | [`bmp_peer_session.go:51-56`](../internal/entity/bmp_peer_session.go) |
+| A notification code and subcode (at most 255) appear exactly for reasons 1 and 3. | [`bmp_peer_session.go:57-63`](../internal/entity/bmp_peer_session.go) |
+| An FSM (finite state machine) event (1 to 65535) appears only with reason 2. | [`bmp_peer_session.go:64-66`](../internal/entity/bmp_peer_session.go) |
+| The alias must be `<peer address>/as<ASN>` on a `bmp_peer` source. | [`bmp_peer_session.go:78`](../internal/entity/bmp_peer_session.go) |
+| The stored document is validated in the database too. | [`0206_bmp_peer_session.sql:9-30`](../migrations/0206_bmp_peer_session.sql) |
+
+The type's own comment says session loss alone never attributes a carrier
+failure ([`bmp_peer_session.go:18-20`](../internal/entity/bmp_peer_session.go)).
+The document lives in `entity_evidence`, which forces tenant isolation
+(see the [proof table](#tenant-isolation-proof)). See [BGP](bgp.md) for the
+listener that produces the frames.
 
 ## Set up a routing context
 
-In **Admin → Canonical entity registry**, create a context with a site name and
-VRF name, such as `West DC` and `Customer A`. The server derives stable site
-and VRF IDs for that tenant and mints an opaque context ID. Reusing a site
-name with another VRF keeps the site ID; another tenant receives different
-IDs even with the same names and private IPs. A duplicate named pair is
-refused so the operator can select the existing context. The names are for
-display and setup; no packet or collector may use a name to select a context.
+A routing context is one site name plus one VRF name. Create it in **Admin →
+Canonical entity registry** or with `entities contexts-create`.
 
-Create or choose a canonical device in the context, then bind a **registered**
-collector's configured source reference to that context and, for a device
-target, its device anchor. The assignment requires `agent.write` and shares a
-transaction with the tenant audit record. One evidence sender identity belongs
-to one context. A collector serving another VRF needs another registered
-identity. Rebinding or revoking a source stops its former current joins while
-leaving evidence history visible. An unchanged repeated assignment keeps its
-current evidence; changing or reactivating a binding starts a new authority
-interval. Earlier observations stay historical, and a fresh sender-bound
-observation is needed before current identity resolves again.
+1. The control plane checks the labels (1 to 128 bytes, no control characters)
+   and derives the site ID and VRF ID from a hash of the tenant ID, the kind
+   and the label. The same site name in the same tenant always gives the same
+   site ID. Another tenant with the same names gets different IDs
+   ([`entityregistry_admin.go:43-62`](../internal/store/entityregistry_admin.go)).
+2. It mints a fresh random context ID and inserts the row. The database refuses
+   a second row with the same site and VRF label pair
+   ([`entityregistry_admin.go:106-130`](../internal/store/entityregistry_admin.go),
+   [`0136_entity_registry.sql:17-18`](../migrations/0136_entity_registry.sql)).
+3. It checks `agent.write` against the derived labels before it writes, then
+   appends the audit record `entity.context.created` in the same transaction
+   ([`entityapi_admin.go:40-58`](../internal/control/entityapi_admin.go)).
 
-An operator can bind a path test to a context separately. The current path
-identity view requires both `test.read` and `entities.read`. It resolves hop
-addresses against **current** evidence in that context and labels the result
-as current; it does not rewrite saved traces or historical rounds.
-Only a discovery that **started** strictly after the operator's test/context
-assignment can appear in this current view. The control plane captures that
-start time from PostgreSQL, the same clock that dates assignments, before the
-trace begins. A short test-row lock orders this capture against a concurrent
-context assignment, and a delayed ClickHouse batch keeps that original time.
-Earlier rounds lack a proven routing context and return `awaiting_trace` with
-no current responders. ClickHouse's millisecond precision also leaves a same-millisecond
-round in that state. A fresh trace makes the view available. REST, CLI, MCP and
-the Path page share this boundary; raw path history stays raw.
-The REST path identity response declares `coverage`: `no_bound_context`,
-`no_post_binding_trace`, or `registered_sources_only`. An empty current join
-therefore never claims that unregistered devices or silent collectors do not
-exist. Entity, evidence, link and context pages are bounded registry records;
-an empty page describes the registry, not complete network coverage.
-Path rounds written before the PostgreSQL-clock marker shipped retain their raw
-history but cannot pass the current join, even if an old control-plane clock
-dated one after an assignment. New discovery rows carry that server-owned
-marker through pooled and siloed ClickHouse path tables.
-Path rounds are keyed by tenant and normalized destination. Multiple tests may
-bind the same destination when they share its one canonical context. A
-FORCE-RLS target anchor and compound per-test foreign key enforce that invariant
-in storage, including concurrent writes and managed silos. A test in another
-context cannot borrow the shared trace. Each test keeps its own assignment
-clock, and still requires a discovery that began after that binding. Removing
-the last binding also removes its unused target anchor.
+The names are for display. No packet or collector selects a context by name.
 
-Changing a test's target clears its old context binding in the test-update
-transaction. The operator assigns a context for the new destination.
+Next, create or choose a canonical device in the context. Then bind a
+**registered** collector's source reference to the context with
+`entities sources-assign`
+([`entityapi_admin.go:129-158`](../internal/control/entityapi_admin.go)).
+Inside the transaction `AssignEntitySource`:
 
-The same explicit test-context binding supports a valid `noop` test with no
-target, so its name rules and manual tags can resolve in the owned context.
-It creates only general test metadata context. It creates no path destination
-binding or discovery authority, and removes any earlier path binding for that
-test. Multiple targetless noop tests do not claim a shared empty destination.
-Tenant ownership, `agent.write`, context policy and atomic audit still apply.
+- refuses an agent that is not registered or whose identity is revoked, and an
+  anchor of the wrong kind (a device for most sources, a site for `agent_site`);
+- refuses an anchor on a `public_bgp` source, and a `dns_resolver` source
+  without one ([`entityregistry_admin.go:182-186`](../internal/store/entityregistry_admin.go));
+- pins the agent to one context. A second context for the same agent returns a
+  scope mismatch, so a collector serving another VRF needs another registered
+  identity;
+- inserts the source row. Re-sending an unchanged assignment keeps its
+  timestamp. Changing the anchor or reactivating an expired binding starts a
+  new interval
+  ([`entityregistry_admin.go:173-275`](../internal/store/entityregistry_admin.go)).
+
+The handler appends `entity.source.assigned` to the tenant audit in the same
+transaction ([`entityapi_admin.go:143-152`](../internal/control/entityapi_admin.go)).
+The source kinds are `device_target`, `flow_exporter`, `path_agent`,
+`bmp_peer`, `public_bgp`, `dns_resolver` and `agent_site`
+([`source.go:23-29`](../internal/entity/source.go)).
+
+### Bind a path test
+
+`entities path-context-assign` (`PUT /v1/tests/{id}/entity-context`) binds a
+test to a context ([`v1.go:122`](../internal/control/v1.go)). The current
+identity view `GET /v1/tests/{id}/path/entities` then works as follows:
+
+| Situation | Response | Evidence |
+| --- | --- | --- |
+| The test has no binding. | `status: unbound`, `coverage: no_bound_context`. | [`pathentities.go:79-85`](../internal/control/pathentities.go) |
+| No round was discovered after the binding. | `status: awaiting_trace`, `coverage: no_post_binding_trace`. | [`pathentities.go:102-108`](../internal/control/pathentities.go) |
+| A later round exists. | `status: current`, `coverage: registered_sources_only`. | [`pathentities.go:154-158`](../internal/control/pathentities.go) |
+
+`registered_sources_only` means an empty result says nothing about devices that
+are not registered. The view checks `entities.read` globally and again against
+the bound context ([`pathentities.go:68-98`](../internal/control/pathentities.go)).
+The route itself needs `test.read` ([`v1.go:123`](../internal/control/v1.go)).
+With `include_health=true` the handler checks `test.read`, `entities.read` and
+`metrics.read` ([`path_health.go:275`](../internal/control/path_health.go)).
+
+A round counts only if its discovery time is trusted and its start is strictly
+later than the binding time
+([`pathentities.go:36-51`](../internal/control/pathentities.go)).
+The control plane reads its start time from [PostgreSQL](glossary.md#postgres)'s `clock_timestamp()`,
+the same clock family that dates the assignment, before it runs the trace
+([`paths.go:184-189`](../internal/control/paths.go), completion at `212-218`). Earlier rounds keep their
+raw history and never join current identity.
+
+One context per destination holds in storage: `entity_path_targets` is keyed by
+tenant and destination, and each per-test binding has a compound foreign key to
+it ([`0200_path_target_context_membership.sql:73,119`](../migrations/0200_path_target_context_membership.sql)).
+A test in another context cannot borrow the shared trace.
+
+Three more path-binding rules:
+
+- Discovery takes a row lock on the test before it starts, so a concurrent
+  retarget cannot slip through
+  ([`paths.go:186`](../internal/control/paths.go)).
+- Editing a test's target releases its old binding in the same transaction
+  ([`0136_entity_registry.sql:44-60`](../migrations/0136_entity_registry.sql)).
+- A `noop` test with no target gets a metadata context only, with no path
+  destination binding
+  ([`entityapi_admin.go:160-161`](../internal/control/entityapi_admin.go),
+  [`entityregistry_path.go:32,57`](../internal/store/entityregistry_path.go),
+  test file `entityregistry_noop_test_context_integration_test.go`).
 
 ## Sender-bound evidence
 
 Raw device, flow, BMP and agent telemetry keeps its existing transport.
-Canonical claims use the restricted `SubmitEntityEvidence` RPC on the existing
-agent mTLS listener. Its additional `plane=entity` certificate is issued with
-an operator-minted, one-use token pinned to the existing registered agent ID
-and a collector-owned CSR. The request has no tenant, context or entity ID:
-the verified certificate and current operator assignment select them. Agent,
-BMP-router and eBPF certificates cannot call this RPC. A BMP claim also pins
-the verified router certificate serial; a revoked router certificate makes
-its evidence historical.
-An observation is canonical evidence only when its timestamp falls within
-the sender certificate's issuance window and, for BMP, the router
-certificate's window too. A queued or future-dated frame outside either
-window remains raw telemetry and produces no canonical join.
-The receiver admits only aliases from the authenticated source family:
-SNMP device/interface/neighbor for device sources, exporter/address for flow,
-peer/address for BMP, hop/address for path agents and site for synthetic
-agents. A cross-family alias is rejected before the tenant transaction.
-Public routing collectors use `public_bgp` assignments through the same
-tenant-owned source API, with no `anchor_entity_id`. Their source reference
-identifies the operator-configured feed, format and collector. This assignment
-does not authorize any entity alias, router identity or complete RIB claim.
-Routing authority additionally requires the exact current entity-purpose
-collector credential, current context assignment and an observation born after
-both assignments and credential issuance. Revocation, expiry, withdrawal and
-rebinding invalidate retained authority. Existing physical tenant silos receive
-the same source-family and anchor/selector shape constraints on catch-up.
-Flow address and exporter aliases must name the exact configured exporter;
-the protocol/domain in an exporter alias must match its provenance.
-BMP peer provenance must name the verified router source and the peer alias's
-ASN. Synthetic site evidence can name only its own registered agent's site
-label source.
-That site observation can carry a complete local-address snapshot for agent
-CIDR tags. It adds no address identity aliases. Legacy/unavailable metadata is
-distinct from a complete empty clear; replay cannot change either presence or
-values on an existing observation UUID. The latest site epoch remains a cutoff
-after expiration or revocation, preventing an older address set from becoming
-current again. Same-epoch contradictory current sets fail closed. The field is
-source-family and host-address checked in pooled and physical-silo storage and
-does not appear in public raw-evidence projections. Current ordinary agent
-identity and the complete evidence sender/source/context predicate remain
-required before tags can use the private address facts.
+Canonical claims use a separate RPC, `SubmitEntityEvidence`, on the agent
+[gRPC](glossary.md#grpc) mutual [TLS](glossary.md#tls) listener ([`agent.proto:67`](../proto/probectl/agent/v1/agent.proto)).
+
+**Credential.** A collector gets an extra `plane=entity` certificate from an
+operator-minted one-time token pinned to an existing registered agent ID. The
+collector generates its own key and sends a [CSR](glossary.md#csr) (certificate signing request); the server
+never sees the private key
+([`enrollapi.go:225-262,302`](../internal/control/enrollapi.go),
+[`spiffe.go:57`](../internal/crypto/spiffe.go)). The server refuses a token that
+is not pinned to an existing agent
+([`enrollapi.go:258-259`](../internal/control/enrollapi.go)). The RPC
+authenticates the issued evidence certificate before it reads the request
+([`entity_evidence.go:50-53`](../internal/agenttransport/entity_evidence.go)),
+and the protocol file says an entity-plane credential can call only this RPC
+([`agent.proto:7`](../proto/probectl/agent/v1/agent.proto)).
+
+**Request.** The request names no tenant, context or entity. The verified
+certificate and the current operator assignment select them. Each request carries exactly one operation: observations plus faults, or one of
+several typed operations such as flow routing
+([`entity_envelope.go:13-25`](../internal/agenttransport/entity_envelope.go)). An observation-and-fault batch holds 1 to
+64 items combined
+([`entity_evidence.go:117-118`](../internal/agenttransport/entity_evidence.go)).
+Each tenant has its own record and byte admission budgets
+([`entity_evidence.go:30-36,132`](../internal/agenttransport/entity_evidence.go)).
+The client gives each call a finite deadline; see
+[Configuration](configuration.md#probectl-agent).
+
+**Time checks.** An observation is canonical only if its time is inside the
+sender certificate's validity (and, for BMP, the router certificate's). The
+store compares `observed_at` with the certificate's issue and expiry
+([`entityregistry_write.go:72-116,178-192`](../internal/store/entityregistry_write.go)).
+Independently, the entity package refuses an observation more than five minutes
+in the future or seven days old
+([`observation.go:137-139`](../internal/entity/observation.go)).
+
+**Alias families.** The receiver accepts only aliases that fit the
+authenticated source kind:
+
+| Source kind | Aliases accepted | Evidence |
+| --- | --- | --- |
+| `device_target` | address, prefix, SNMP device, SNMP interface, physical neighbor | [`observation.go:189-193`](../internal/entity/observation.go) |
+| `flow_exporter` | address, flow exporter | [`observation.go:194-195,214-216`](../internal/entity/observation.go) |
+| `bmp_peer` | BMP validation rules | [`observation.go:196-197`](../internal/entity/observation.go) |
+| `path_agent` | address, path hop, configured test (with an outcome) | [`observation.go:198-204`](../internal/entity/observation.go) |
+| `agent_site` | the agent's own site label | [`observation.go:205-210`](../internal/entity/observation.go) |
+
+Any other pairing returns `ErrInvalidClaim`
+([`observation.go:211`](../internal/entity/observation.go)). A `public_bgp`
+assignment has no anchor and authorizes no entity alias
+([`entityregistry_admin.go:182-186`](../internal/store/entityregistry_admin.go),
+[`entityregistry_write.go:247-251`](../internal/store/entityregistry_write.go)).
+
+More rules on the evidence path:
+
+- Agent, [eBPF](glossary.md#ebpf) and BMP-router certificates cannot call this RPC; only the
+  entity-plane certificate can
+  ([`peer.go:98-101`](../internal/agenttransport/peer.go)).
+- A flow address alias must name the exact configured exporter
+  ([`observation.go:214-227`](../internal/entity/observation.go)).
+- A BMP claim pins the verified router certificate serial. A revoked router
+  certificate makes its evidence historical
+  ([`entityregistry_write.go:180-195,466`](../internal/store/entityregistry_write.go)).
+- Rebinding or revoking a source stops its current joins and keeps the evidence
+  history ([`entityregistry_write.go:97-101`](../internal/store/entityregistry_write.go)).
+  The current-evidence query checks assignment and expiry times and revoked
+  identities ([`entityregistry_current.go:48-90`](../internal/store/entityregistry_current.go)).
+- An unanchored flow or BMP source resolves to a device only when unique,
+  current, same-context SNMP evidence supports it. The row stores that
+  evidence as `support_evidence_id`
+  ([`entity_evidence.go:38-42`](../internal/agenttransport/entity_evidence.go),
+  [`0136_entity_registry.sql:190-191`](../migrations/0136_entity_registry.sql),
+  [`entityregistry_write.go:247-262,453`](../internal/store/entityregistry_write.go)).
+
+**Agent addresses.** A site observation can carry the agent's complete local
+address list, at most 1 MiB, for agent CIDR tags. An absent list differs from a complete empty one, which clears
+([`agent_addresses.go:20-25,48-49`](../internal/entity/agent_addresses.go)). The list skips unspecified
+and multicast addresses
+([`agent_addresses.go:16-60`](../internal/entity/agent_addresses.go),
+[`entity_site.go:32-56`](../internal/agent/entity_site.go)). The tag read takes
+only the latest site epoch's currently authorized rows. Same-epoch contradictory current sets fail closed
+([`tag_agent_addresses.go:19-68`](../internal/store/tag_agent_addresses.go)).
 
 ### ICMP collector facts (preview)
 
-Version 2 additionally retains one terminal network-error outcome per original
-probe index: actual responder, ICMP type/code, receipt clock, whole-packet digest
-and an explicit conflict flag. The collector requires the current run's random
-challenge in the quoted original echo request and verifies the outer checksum;
-short quotes, unrelated probes and unwritten sequences remain unavailable. Full
-probe indices survive the 16-bit wire sequence wrap. Different terminal outcomes
-remain conflicting, never a selected winner. A network error is packet provenance,
-not ASN ownership or router-down authority. Existing tenant/source assignments,
-current test definition, certificate checks, immutable retries and typed retention
-receipts still apply. The finite transport admission supports the complete
-configured population; it never keeps an outcome prefix. Subject export/erasure
-matches these responder addresses exactly through the same tenant-scoped lifecycle.
+A `path_agent` source can attach typed [ICMP](glossary.md#icmp) (Internet Control Message Protocol) measurement
+metadata to its address observation. Its source reference is the enabled test's
+UUID (universally unique identifier), and the digest is a 64-hex-character definition hash
+([`icmp_measurement.go:52-65`](../internal/entity/icmp_measurement.go)).
 
-A `path_agent` source can retain typed ICMP measurement metadata on its address
-observation. Its configured reference is the current enabled test UUID. The
-receiver checks the exact executable-definition digest, packet population and
-explicit test/context binding under the same tenant transaction as the issued
-sender certificate and operator-owned canonical device anchor. Both collection
-clocks must follow the current credential and assignments; literal targets must
-match the observed destination. The actual responder set preserves IPv6 anycast
-replies from a different unicast address.
+The counts must nest: `requested` at least `attempted`, at least
+`transmitted`, at least `replies`; `send_errors` equals `attempted` minus
+`transmitted`; responders are unique, unicast, in the target's address family
+and no more than `replies`; the completion time equals the observation time
+([`icmp_measurement.go:66-90`](../internal/entity/icmp_measurement.go)).
+The record also keeps `read_complete`, `canceled` and `io_failed`.
 
-The metadata records requested, attempted, transmitted and received packets,
-local send errors, reply-window completion, cancellation and local IO failure.
-Incomplete IO remains unknown health. Ordinary result metrics cannot provide
-this evidence. A typed retention receipt is required: a legacy server's generic
-address acknowledgment cannot certify that it retained the measurement. Exact
-UUID retries preserve every normalized field and original clock.
+Versions 1 to 4 exist
+([`icmp_measurement.go:18-21,42`](../internal/entity/icmp_measurement.go)):
 
-The optional agent `evidence` configuration enables background delivery. Current
-observations are coalesced per test definition; the existing `buffer.max_records`
-and positive `buffer.max_bytes` values bound pending plus in-flight memory. A
-records-only disk setting uses the normal 256 MiB memory budget. Exhaustion
-refuses a whole observation, logs usage and increments the existing error metric;
-probes and ordinary buffered results continue. Retry never replaces newer
-unknown/healthy data with an older failure. No additional retained agent queue
-or listener is created.
+| Version | Adds | Evidence |
+| --- | --- | --- |
+| 1 | The counts and responders above. | [`icmp_measurement.go:66-75`](../internal/entity/icmp_measurement.go) |
+| 2 | Network errors: per probe sequence, the responder, ICMP type and code, receipt time, a 32-byte packet digest and a `conflicting` flag. Type 3 for IPv4 and type 1 for IPv6 only. | [`icmp_network_error.go:23-31,54-56`](../internal/entity/icmp_network_error.go) |
+| 3 | Round-trip times in nanoseconds, one per reply, and the execution time. | [`icmp_measurement.go:76-84,103-123`](../internal/entity/icmp_measurement.go) |
+| 4 | An egress witness. It requires `requested` of at most 32, every requested probe transmitted, a complete read, and no cancellation or IO failure. | [`icmp_egress.go:32-46`](../internal/entity/icmp_egress.go) |
 
-The original metadata uses the existing evidence lifecycle and tenant boundary.
-Subject export/erasure matches responder IPs exactly, including IPv6, and keeps
-nearby addresses and the other tenant intact. Observations before the existing
-erasure cutoff cannot recreate deleted evidence. Dependency notification
-routing remains a preview and still needs complete current graph/incident proof.
-
-The internal current-health reader selects the newest measurement for one exact
-agent/test in an explicit tenant/context. It reads the live test definition,
-canonical anchor, both context assignments, issued sender and erasure cutoff in
-one database snapshot. A newer incomplete sample replaces older health, and
-conflicting equal-clock samples remain unknown. Only a complete transmitted
-batch with a completed reply window and no local IO failure can establish
-reachability or total echo loss. Stale, unadmitted, disabled, rebound or revoked
-sources remain unknown; a source snapshot alone never authorizes a hold.
-
-The configured-target SNMP address observation may also carry bounded raw
-`sysName` and `sysDescr` metadata. These fields never select identity or context.
-Raw system-name presence distinguishes a legacy omission from an explicit
-empty clear, and UUID replay compares that presence as well as the exact bytes.
-Identity aliases retain their existing normalization. Current tag reads keep
-the raw name separate and reject a contradictory same-poll identity alias.
-An SNMP interface address is stored on its ifIndex entity when that entity
-exists, preserving its own detail provenance. Address resolution projects the
-interface's parent device for cross-plane joins; a device target IP that also
-appears on one of its interfaces remains one canonical device candidate.
-An unanchored flow exporter or BMP peer may resolve to a device only when one
-independent, current SNMP device/interface address observation in the same
-tenant and routing context names that device. Its evidence row stores the exact
-SNMP support evidence ID. Current reads recheck that row's source assignment,
-sender certificate, expiry and address uniqueness; a later conflict or rebind
-retires the inferred join while preserving its original observation. An
-explicit operator anchor uses its own assignment and has no inferred support.
-An idempotent replay keeps the original support row even if a delayed SNMP
-observation is now the preferred support for a new claim. The replay cannot
-rewrite historical provenance or create a second evidence row.
+A network error is packet provenance. The code comment says it is never an
+ASN, tenant or identity grant
+([`icmp_network_error.go:20-22`](../internal/entity/icmp_network_error.go)).
+The optional agent `evidence` section, its queue bounds and the delivery
+deadline are documented in
+[Configuration](configuration.md#probectl-agent) (see the ICMP and
+configured-test notes there).
 
 ### Configured-test outcomes (preview)
 
-The same evidence-only mTLS RPC accepts an optional non-ICMP outcome from a
-registered agent's explicitly assigned `path_agent` test source. A
-`configured_test_id` alias names the exact canonical test UUID. The receiver
-checks the enabled executable definition, general test/context assignment,
-current source anchor, issued sender and erasure cutoff in one tenant
-transaction. An HTTP test needs no path-trace binding. Retargeting or removing
-the general assignment withdraws authority; an address or a bus result cannot
-create it.
+The same RPC accepts a non-ICMP outcome from a `path_agent` source. The alias
+`configured_test_id` is the test UUID, and the source reference must equal it
+([`probe_outcome.go:56-62`](../internal/entity/probe_outcome.go)).
 
-Version 1 outcomes contain only their version, exact definition digest,
-canary type, original runtime start/completion, success and cancellation. Raw
-errors, response bodies, targets and secret-bearing parameters are excluded.
-Each execution keeps its own observation UUID; a later success cannot replace
-an earlier failure in the delivery queue. Pending and in-flight outcomes share
-the existing finite record/byte admission. Delivery retries require an explicit
-typed retention count, and the same UUID cannot rewrite the stored body.
-Legacy generic acknowledgments do not acknowledge typed metadata.
+| Field | Rule | Evidence |
+| --- | --- | --- |
+| `version` | 1 or 2. Any other value is refused. | [`probe_outcome.go:74-96`](../internal/entity/probe_outcome.go) |
+| `definition_hash` | 64 hex characters. | [`probe_outcome.go:65`](../internal/entity/probe_outcome.go) |
+| `canary_type` | Lower-case letters, digits, `_` and `-`, at most 128 bytes, never `icmp`. | [`probe_outcome.go:65-73`](../internal/entity/probe_outcome.go) |
+| times | Completion is not before start and equals the observation time. | [`probe_outcome.go:98`](../internal/entity/probe_outcome.go) |
+| `http_response` | Version 2 only, `http` [canary](glossary.md#canary) only: status 100 to 999, `tls_verified`, `same_origin`. | [`probe_outcome.go:30-35,81-87`](../internal/entity/probe_outcome.go) |
 
-Version 2 HTTP outcomes also retain the primary response's numeric status,
-verified TLS flag and whether its final origin equals the configured origin.
-Nonstandard status values accepted by the HTTP transport are preserved.
-Posture-only TLS handshakes create no primary response fact. These fields come
-from the collector's actual request, never result attributes or ordinary bus
-JSON. Wrong versions, unknown fields and malformed values fail closed. Version
-1 bodies remain byte-compatible and readable. These are original observations,
-not a verdict about a provider or fault location. Upgrade the control plane
-before agents that emit version 2: an older receiver refuses new typed evidence
-without acknowledging or downgrading it.
+Raw errors, response bodies, targets and secret-bearing parameters are not in
+the document ([`probe_outcome.go:19-21`](../internal/entity/probe_outcome.go)).
+Wrong versions, unknown fields and malformed values fail closed
+([`probe_outcome_wire_test.go`](../internal/agenttransport/probe_outcome_wire_test.go),
+test `TestProbeOutcomeWireRefusesUnknownMetadataFields`). The type's comment
+says an outcome is never proof of packet loss or an upstream cause.
 
-This is observed application-test evidence, not packet-loss measurement, an
-upstream cause or a rolling SLO-budget verdict. Cancellation is unavailable
-health. Historical reads retain original clocks and recheck the current
-definition and source rather than making older observations current. Storage
-and lifecycle use the existing pooled/silo tenant boundary and evidence
-retention. Structural test UUIDs are excluded from personal-text erasure
-matching; actual personal labels and responder IPs retain their normal privacy
-semantics.
-The same rule holds after source rebind or expiry: an exact UUID replay only
-acknowledges the historical row, while any changed collector field is rejected.
-Physical LLDP/CDP evidence requires a current, independently observed remote
-device in the same tenant and context. Deleting that remote device cascades
-the physical link but keeps the local signed observation as historical
-evidence. Its neighbor alias then stops resolving and its detail row shows
-`current=false`; an exact UUID retry acknowledges the old row without
-reattaching it to a replacement device using the same address.
-The storage index permits only one physical edge for each signed observation
-within its tenant and context.
-The current read also rechecks the remote SNMP source assignment, signed
-evidence freshness and uniqueness. If the remote proof expires or a second
-device claims the same management address, the physical alias and local
-observation become historical until unique support is restored.
-The control plane exposes `probectl_entity_evidence_batches_total` with fixed
-`accepted`, `partial`, `unresolved`, and `rejected` outcomes, plus
-`probectl_entity_evidence_observations_total` with fixed `accepted` and
-`unresolved` outcomes. These counters have no tenant, source address, agent,
-or canonical entity labels. A rejected batch records no accepted observation.
+### SNMP identity evidence (preview)
 
-Place each evidence certificate at `cert.pem`, its private key at `key.pem`,
-and the control-plane server trust at `server-ca.pem` in a dedicated identity
-directory. Configure the HTTPS rotation URL as well as the evidence listener
-address. The collector renews the certificate at two thirds of its lifetime;
-a renewal failure leaves raw telemetry running and canonical joins expire.
-After an atomic renewal, the sender replaces its long-lived gRPC connection
-so the next evidence RPC presents the new SVID. It immediately restates the
-current observed identity even if the unchanged snapshot was recently accepted.
-If reconnect fails, later optional submissions retry it while raw telemetry
-continues. A changed tenant, agent or certificate plane is refused.
-The optional evidence channel has its own per-tenant fairness bucket, bounded
-batch size and five-second client deadline.
-Failed SNMP polls can submit a `device.poll_failed` observation on this same
-RPC. The fault carries a bounded UUID, configured source and observed IP, but
-no tenant, agent, context or entity authority. The live evidence SVID and
-current source assignment select those. Device and flow fault targets must
-equal their configured IP source. A FORCE-RLS receipt records one observation
-per tenant, sender and UUID in the incident correlation transaction, including
-after incident resolution; conflicting UUID reuse is rejected. A failure of
-this optional channel leaves the original device collection outcome intact.
-The correlation transaction locks and rechecks the exact source and agent
-assignments at both fault time and ingest time. A live certificate cannot
-submit a fault for a removed or expired configured source.
-The flow collector also turns its existing `no_recent_packets` quality state
-into `flow.exporter_silent` only for an explicitly configured exporter that
-has previously sent packets. All protocol windows for that exporter must be
-stale; one live protocol suppresses the fault. A one-batch evidence queue and
-64-fault RPC batches keep the quality/bus path independent of the mTLS call.
-A dropped invalid protocol window also suppresses that exporter's optional
-silence fault for the tick, since not all observed protocols are known stale.
-The worker checks whether a packet arrived after the queued stale window
-before submitting; a dropped recovery batch cannot make that old window a
-current silence fault. If bounded quality-window eviction removed a later
-recovery packet, the queued window is incomplete and the optional fault is
-suppressed until a later complete stale window.
-A pending UUID is retried after a lost response; a sustained outage refreshes
-at most once per five minutes, and a recovered exporter resets that throttle.
-The device adapter uses the same five-minute refresh and stable pending UUID
-rule. A successful SNMP poll clears its outage throttle. Rotation restates an
-unacknowledged fault at the new certificate's time, because the new SVID
-cannot attest an event from before its issuance.
-Agent counters distinguish accepted and failed fault submissions without
-tenant, source or target metric labels. The fault adapter and receipt are a
-draft until their Go, PostgreSQL, mTLS and real-stack proofs pass.
+After a successful [SNMP](glossary.md#snmp) (Simple Network Management Protocol) poll and raw metric publish, the
+device collector sends the configured target address, `sysName`, each
+interface's `ifIndex`, `ifName`, `ifDescr` and interface addresses, in batches
+of at most 64 ([`entity_client.go:127`](../internal/agent/entity_client.go),
+[`entity_evidence.go:213`](../internal/device/entity_evidence.go)).
+`sysName` is at most 1024 bytes, valid UTF-8 with no control characters
+([`observation.go:173-178`](../internal/entity/observation.go)). `sysDescr` has the same 1024-byte bound
+([`observation.go:162-179`](../internal/entity/observation.go)). Neither
+`sysName` nor `sysDescr` selects identity or context. An empty `sysName` is an
+explicit clear, not an omission
+([`observation.go:172-173`](../internal/entity/observation.go)).
+
+An interface can also carry its IF-MIB operational state (1 to 7) and
+administrative state (1 to 3), each optional
+([`0205_snmp_interface_state.sql:20-26`](../migrations/0205_snmp_interface_state.sql)).
+These facts come from the sender-authenticated channel, not an ordinary bus
+metric.
+
+LLDP (Link Layer Discovery Protocol) and CDP (Cisco Discovery Protocol) neighbor claims from the same poll use the same channel. A
+`physical` link joins two entities through compound `(tenant_id, context_id, ...)`
+foreign keys, so both ends sit in the same tenant and context
+([`0136_entity_registry.sql:230-245`](../migrations/0136_entity_registry.sql)).
+The database allows one physical link per signed observation
+([`0136_entity_registry.sql:256-258`](../migrations/0136_entity_registry.sql)),
+and deleting an entity cascades to its links
+([`0136_entity_registry.sql:241-245`](../migrations/0136_entity_registry.sql)).
+
+### When the collector resends
+
+The snapshot cadence (12 hours, 1 hour, next poll) and the 24-hour server window
+are in [Canonical entity evidence](#canonical-entity-evidence-fx-2). The other timers are:
+
+| Case | Interval | Evidence |
+| --- | --- | --- |
+| Sustained fault | At most once per 5 minutes | [`entity_evidence.go:32,143`](../internal/device/entity_evidence.go), [`flow/entity_evidence.go:35,225`](../internal/flow/entity_evidence.go) |
+| Pending fault older than 6 days | The next failure gets a fresh fault UUID, so a continuing outage is a new event | [`entity_evidence.go:33,147-151`](../internal/device/entity_evidence.go), [`flow/entity_evidence.go:229`](../internal/flow/entity_evidence.go) |
+
+The certificate renews at two thirds of its lifetime
+([`identity.go:620`](../internal/agent/identity.go)). A renewal failure leaves
+raw telemetry running and the canonical joins expire.
+
+### Faults
+
+A failed SNMP poll can submit `device.poll_failed`. The flow collector can
+submit `flow.exporter_silent` when every protocol window for a configured
+exporter is stale with reason `no_recent_packets`
+([`fault.go:21-22`](../internal/entity/fault.go),
+[`flow/entity_evidence.go:150-168`](../internal/flow/entity_evidence.go)). A
+fault carries a UUID, a configured source and an observed [IP](glossary.md#ip), but no tenant,
+agent, context or entity. The live certificate and the assignment select
+those.
+
+The receiver records one receipt per tenant, agent and UUID, with forced
+row-level security
+([`0140_entity_fault_receipts.sql:9-30`](../migrations/0140_entity_fault_receipts.sql)).
+See [Flow](flow.md) for exporter configuration. The agent counts faults in
+`probectl_agent_entity_faults_accepted_total` and `_errors_total`
+([`metrics.go:136-137`](../internal/agent/metrics/metrics.go)).
+
+### Metrics
+
+The control plane exposes `probectl_entity_evidence_batches_total` with
+outcomes `accepted`, `partial`, `unresolved` and `rejected`, and
+`probectl_entity_evidence_observations_total` with `accepted` and
+`unresolved`. They have no tenant, address, agent or entity labels
+([`server.go:219-227`](../internal/agenttransport/server.go)). The agent
+counters are `probectl_agent_entity_evidence_accepted_total`, `_unresolved_total`,
+`_errors_total` and `_queue_drops_total`
+([`metrics.go:132-135`](../internal/agent/metrics/metrics.go)).
 
 ## Read the result
 
-Admin pages entity records, evidence and typed links; source-specific
-permissions apply before provenance is returned. Path, Topology, Explorer and
-incident views offer current identity pivots only in an explicit context.
-REST and MCP recheck `entities.read` against the resolved routing context even
-for empty pages and unresolved addresses; context-bound writes recheck
-`agent.write`. Those decisions use tenant-scoped stored `context_id`, `site_id`,
-`vrf_id` and site/VRF labels, never request-supplied policy attributes.
-Context creation checks the proposed labels before writing. A context-specific
-ABAC denial therefore applies across entity reads and assignments. Context
-enumeration checks every returned item before releasing the page.
-An inferred flow/BMP candidate also needs the device-plane read permission
-because its canonical match depends on SNMP evidence; the source-plane
-permission alone cannot reveal the supporting ID or the inferred identity.
-Explorer resolves one selected observed IP at a time rather than querying
-every result row. A conflict shows candidate evidence and truncation, and a
-historical or frozen result remains unchanged. All authoritative tables use
-tenant-first FORCE RLS and tenant/context compound keys, including in silos.
+Admin lists entity records, evidence and typed links. REST and MCP check
+`entities.read` against the resolved routing context, and writes check
+`agent.write` ([`v1.go:90-99,119-122`](../internal/control/v1.go),
+[`entityapi_admin.go:109,140`](../internal/control/entityapi_admin.go)).
+`GET /v1/topology?context_id=...` adds a current annotation; see
+[Topology](topology.md). Interface roles are in
+[Interface roles](features/interface-roles.md), and the flow exporter binding
+is in [Flow](flow.md). Authoritative storage isolation is in the
+[proof table](#tenant-isolation-proof) above; that table, not this section,
+lists which tables it covers.
 
 ## Incident identity and human overrides
 
-The current incident-room pivot reads registry identity on demand without
-rewriting the original signal or its cited timestamp. The correlator's
-canonical rule requires an authenticated evidence-plane sender, a current
-operator source assignment, and a current address observation from that exact
-sender and certificate serial. It persists the verified tenant/context/entity
-tuple beside each incident and signal. A different raw target can join the
-same entity; a reused private IP in another VRF or tenant cannot. An
-evidence row observed after the fault cannot retroactively make that fault
-canonical, even if the same sender later reports the address. The exact
-sender SVID and operator assignment must also cover the fault time. An
-unassigned, ambiguous, stale or unavailable identity lookup stays ungrouped
-and never falls back to raw private-IP matching. Contextless legacy signals
-keep the existing time/target/prefix rule, including the G4a demonstration.
+The correlator stores a verified tenant, context and entity triple beside each
+[incident](glossary.md#incident) and each signal. A null context marks a legacy signal. A context with
+a null entity is a deletion tombstone that never returns to raw private-address
+correlation
+([`0137_incident_entity_identity.sql:6-45`](../migrations/0137_incident_entity_identity.sql)).
+The same columns exist on the ungroup overrides, so an override for one VRF
+cannot match another VRF with the same raw address
+([`0137_incident_entity_identity.sql:19-22`](../migrations/0137_incident_entity_identity.sql),
+[`0138_incident_override_identity_index.sql`](../migrations/0138_incident_override_identity_index.sql)).
+The pivot is a read-time view and never rewrites a historical signal.
 
-An operator's **ungroup** instruction follows the same verified tuple.
-An override for one VRF cannot detach or annotate an incident in another VRF
-with the same raw address. Deleting a canonical entity preserves the original
-incident timeline and its context tombstone; a tombstoned override does not
-match a new, unrelated device. These correlation rules remain a draft until
-the fault adapter's real sender proof and full FX-2 gate are completed; the
-current pivot is a read-time view, not a historical rewrite.
-
-The incident-impact API accepts `include_tests: true` to compare these original
-observations with the same window one week earlier. This additionally requires
-current `test.read` at the tenant, context and exact test resources. Tests with
-no retained observations stay unavailable; local IO errors and cancellation
-stay unknown. Every returned observation cites its retained evidence UUID and
-body/header digest. The final publication snapshot rechecks those original
-selectors and current permissions without running the historical query again.
-The incident room, SDK, CLI JSON input, MCP and signed export share this optional
-selection. Matching current SLO definitions cite failed original inputs using
-the producer's exact selector semantics; they do not infer rolling budget state.
-Customer classification uses current effective test tags only for original
-failures or complete measured echo loss, and cites the matching SLO failed
-inputs. It requires current tag disclosure for each exact affected test and
-rechecks that metadata before returning; configuration alone is never a hit.
+The incident-impact option `include_tests` is documented in
+[Incident evidence](incident-evidence.md).
 
 ## Original polled hop health (preview)
 
-`GET /v1/tests/{id}/path/entities?include_health=true` adds the six original
-in/out octet, error and discard counters to each uniquely resolved, currently
-polled interface. The test's assigned routing context selects the canonical
-interface and its exact current device-agent source. An IP match alone never
-selects a device's other port. Unresolved, conflicting and unpolled hops carry
-explicit availability; they do not receive invented zero values.
-
-The default health window is the last 15 minutes. An explicitly selected Path
-interval is shared by the health drawer and its explanation; the query cache
-includes the tenant, test and exact interval. `health_from` and
-`health_to` accept RFC3339 timestamps, and `health_poll_gap` accepts a positive
-Go duration (default `5m`). Windows have no fixed age/row cap; the existing
-per-tenant fairness, memory, complete-response and execution admission applies.
-A refusal never returns shortened history. Original source validity and
-current user, credential, context, lifecycle and evidence grants are rechecked
-before publication. Health additionally requires `metrics.read`.
+`GET /v1/tests/{id}/path/entities?include_health=true` adds original counter
+history to each resolved, polled interface. It needs `test.read`,
+`entities.read` and `metrics.read`
+([`path_health.go:275`](../internal/control/path_health.go)).
 
 ```sh
 probectl --json entities path-resolve TEST_ID --query include_health=true
 probectl --json entities path-resolve TEST_ID --query include_health=true --query health_max_bps=10000000000
 ```
 
-Every observed direction retains the two original capture keys/digests, poll
-clocks, exact decimal counter words, counter width and independently observed
-interface speed. A rational rate uses the interval between original poll starts;
-it is a mean over those polls, with polling latency still present. Matching
-uptime and discontinuity clocks are required. Missing/stale/overlapping polls,
-changed width or a restart keep the original observations with an explicit
-unavailable rate. A modular delta alone is only a minimum, even if its counter
-word rose: complete hidden wraps are possible. No maximum is inferred from a
-current interface speed or a financial agreement.
+The counters are in and out octets, errors and discards, plus inbound-only FCS
+(frame check sequence) and alignment errors
+([`path_health_projection.go:46-51`](../internal/control/path_health_projection.go)).
 
-`health_max_bps` is an optional, operator-supplied physical upper bound in
-bits/second, applied to each selected interface. An octet delta is exact under
-that explicit bound only when no extra complete wrap fits; contradictory deltas
-are unavailable. Error/discard rates remain minima because there is no packet
-upper-bound assumption. Utilisation is an exact rational percentage of the
-polled speed, explicitly conditional on that speed having remained constant
-between the two polls. An absent, zero or changed speed does not yield a
-percentage. Raw words remain strings, including integers above JavaScript's
-exact-number range.
+| Query parameter | Meaning | Default | Evidence |
+| --- | --- | --- | --- |
+| `health_from`, `health_to` | RFC 3339 window bounds. The window must end after it starts and not after now. | Last 15 minutes | [`path_health.go:80-117`](../internal/control/path_health.go) |
+| `health_poll_gap` | Positive Go duration. | `5m` | [`path_health.go:82,97-106`](../internal/control/path_health.go) |
+| `health_max_bps` | Positive integer upper bound on bits per second. | Unset | [`path_health.go:107-117`](../internal/control/path_health.go) |
 
-`config_coverage=unavailable_no_context_bound_archive` means the archive reader
-is unavailable. `no_bound_archive_in_window` means it found no archive for the
-exact current source in the selected window. This preview never attaches
-configurations by matching global device names or addresses.
-`path_interface_health` exposes the same admitted reader over native MCP
-with full source-text redaction and exact original numeric/receipt metadata.
-Operator-bound configuration references share that exact current source and
-assignment. `health.config_changes` retains every original archive in the
-admitted interval, including an original predecessor outside it; it never
-truncates to a fixed row count. `config_coverage` distinguishes a missing archive
-from an operator-bound archive. References attest the operator association,
-not device collection, and contain no configuration content. An erased or
-changed reference refuses publication rather than substituting a same-name or
-same-hash record. See [device archives](device-telemetry.md#syslog-and-config-archive).
+A counter delta is only a minimum unless `health_max_bps` rules out a hidden
+wrap
+([`path_health_projection.go:58-61,148`](../internal/control/path_health_projection.go)).
+Each counter keeps its capture keys, raw values and digests as strings, its poll
+times as timestamps and its width as a number
+([`path_health_projection.go:20-40`](../internal/control/path_health_projection.go)).
+Configuration coverage is `unavailable_no_context_bound_archive` when the
+archive reader is unavailable `no_bound_archive_in_window` when it found
+none, and `operator_bound_archives` when operator-bound archives exist ([`path_health.go:137`](../internal/control/path_health.go),
+[`path_health_configs.go:41-43`](../internal/control/path_health_configs.go)). See
+[device archives](device-telemetry.md#syslog-and-config-archive).
 
-`POST /v1/ai/ask` with `subject.path_test_id=TEST_ID` and the Path screen's
-explanation action use only this owned path's complete original health document.
-The optional `health_*` subject fields have the same meaning as the reader's
-query parameters; `range` overrides the health window. Every admitted responder,
-including unresolved ones, is in `evidence.fields.path_health`; evidence IDs
-ground the explanation and original capture keys identify the polls. Current
-grants/source identity and the exact credential are checked again before model
-dispatch and publication. These explanations are live/stateless, and do not
-populate the optional answer-artifact store. Empty, stale and foreign path IDs
-refuse rather than widening to unrelated data. The native counterpart is
-`path_interface_health_explain`. The Path inspector exposes the complete cited
-snapshot, which can differ from a historical trace round selected in the graph.
+The MCP tools `path_interface_health` and `path_interface_health_explain`
+expose the same reader
+([`path_health.go:82`](../internal/ai/mcp/path_health.go); see
+[MCP](mcp.md)). `POST /v1/ai/ask` with `subject.path_test_id` explains the
+same document; see [AI RCA](ai-rca.md).
 
 ```sh
 probectl --json ai ask --body '{"question":"Explain original path interface observations without assuming causation","subject":{"path_test_id":"00000000-0000-4000-8000-000000000001"}}'
 ```
 
-Context-bound recent configuration references, physical
-traceroute/SNMP validation and the complete served-surface proof remain required
-before this feature leaves preview.
-
 ## Canonical entity evidence (FX-2)
 
-The optional `evidence` config uses a second, evidence-only `/entity/` SVID on
-the existing agent gRPC/mTLS listener. Mint a one-time enrollment token pinned
-to the device collector's registered `agent_id`, issue that SVID with a CSR
-generated and held on the collector host, and configure its certificate, key,
-control-plane CA and listener address. The certificate's tenant and agent must
-match the collector's config. A missing or partial evidence credential refuses
-the evidence channel; no private key is sent to the server.
+This section owns the SNMP identity snapshot cadence. A collector sends an
+unchanged identity snapshot at most once every 12 hours after an all-resolved
+response, and the server treats evidence as current for 24 hours from the
+observation ([`entity_evidence.go:30,200`](../internal/device/entity_evidence.go),
+[`entityregistry_write.go:29,465`](../internal/store/entityregistry_write.go)).
+A changed interface, address or neighbor goes out on the next poll. A transport
+failure retries on the next poll. If every claim is unresolved, the same
+snapshot retries on the next poll. A partly accepted snapshot retries after one
+hour ([`entity_evidence.go:195-210`](../internal/device/entity_evidence.go)).
 
-After a successful SNMP poll and raw metric publish, the collector sends the
-configured target address, sysName, each interface's full uint32 ifIndex,
-ifName and ifDescr, and interface addresses in batches of at most 64. It
-keeps the target address as the configured source reference and the original
-SNMP field as provenance. A uniquely mapped interface is a separate entity
-under the operator-anchored device, joined by a `contains` link backed by the
-original poll evidence. The same ifIndex in another tenant, VRF or device
-never selects that interface.
-The same interface claim retains the original optional IF-MIB operational
-state (1–7) and administrative state (1–3). Each unavailable column stays
-absent. A state change or loss of availability bypasses the ordinary identity
-refresh; unchanged state does not add a row on every poll. These facts are
-retained on the sender-authenticated evidence plane, rather than inferred
-from an ordinary bus metric. A down operational state with an administratively
-disabled interface does not establish an unplanned fault.
-Upgrade the control plane before the device agents: the client requires a
-typed state-retention acknowledgment and refuses a legacy generic identity
-acknowledgment. Raw metrics continue on their existing lane when evidence is
-unavailable. This adds source facts; fault-domain verdict qualification remains
-separate.
-An observed interface IP is kept on that interface's evidence page when its
-ifIndex entity exists. Current address resolution projects the parent device
-for flow, BMP and path joins, so the configured target and one of its interface
-IPs cannot create a false two-entity conflict. Reanchoring a source leaves an
-old ifIndex IP unresolved instead of moving it to the newly anchored device.
-The collector validates each complete claim before batching it. A malformed
-SNMP label or description is skipped for canonical evidence without rejecting
-the valid claims from that poll or changing the raw metric outcome.
-An unchanged identity snapshot is sent at most once per 12 hours after an
-all-resolved RPC response; a changed interface, address or neighbor is sent
-on the next poll. The server's current-evidence window lasts 24 hours from
-the observation, so routine refresh precedes expiry without adding one
-durable row per minute of stable polling. A transport failure retries on the
-next poll. If every claim is unresolved, the same stable snapshot retries on
-the next poll. A partly accepted snapshot retries after one hour, rather than
-rewriting its accepted aliases every minute;
-changed identity evidence still sends on the next poll.
+To enable it, issue the device collector an evidence certificate (see
+[Sender-bound evidence](#sender-bound-evidence)), then set its `evidence`
+section ([Configuration](configuration.md#probectl-agent)). The certificate's
+tenant and agent must match the collector's config. A missing or partial
+credential refuses the evidence channel, and no private key is sent to the
+server. If the channel fails, raw metrics continue on the bus and the canonical
+joins stay unresolved. The agent stats `entity_evidence_accepted`,
+`entity_evidence_unresolved` and `entity_evidence_errors` and the matching
+`probectl_agent_entity_evidence_*_total` counters report the outcome without
+address labels ([`metrics.go:132-135`](../internal/agent/metrics/metrics.go)).
 
-When the same successful poll also publishes LLDP/CDP neighbor snapshots, the
-collector may send each bounded neighbor claim over the same restricted mTLS
-channel. The registry keeps the original protocol, local/remote port IDs,
-chassis ID, remote name and management address. It makes a `physical` link
-from the mapped local interface to the remote device only when current SNMP
-evidence resolves that remote address (or, without an address, its sysName) to
-exactly one device in the same tenant and routing context. Missing local
-ifIndex, missing remote identity, duplicate addresses/names, stale source
-assignments and revoked evidence leave the neighbor raw and unlinked. A
-`physical` link is a historical evidence-backed sighting; its timestamp is
-not a claim that the cable remains live after a source or certificate expires.
-
-The server uses
-its current operator-owned source/context and canonical anchor to decide
-whether a claim can join an entity. The packet cannot choose tenant, routing
-context or entity. Missing/revoked mappings and an unavailable evidence RPC
-leave canonical joins unresolved; the original bus metrics continue to flow.
-`entity_evidence_accepted`, `entity_evidence_unresolved` and
-`entity_evidence_errors` in the agent stats, plus the corresponding
-`probectl_agent_entity_evidence_*_total` counters on `/metrics`, show this
-channel's outcome without putting addresses or entity IDs in metric labels.
-
-Exact archived comparison links read their two original IDs with repeated `id` query parameters on `GET /v1/device/configs`, independently of newest-page position. Both records must still exist in the authenticated tenant, retain already-redacted content and pass current source/context authorization. Missing, erased or foreign originals refuse the entire selection; a same-hash substitute is never used. CLI callers can repeat `--query id=<original>`; both SDKs expose the same selection.
+`GET /v1/device/configs` accepts repeated `id` query parameters to compare two
+archived configurations; see
+[device archives](device-telemetry.md#syslog-and-config-archive).
