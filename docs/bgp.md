@@ -174,47 +174,7 @@ remains distinct from the timestamp of the complete RIB snapshot.
 
 ## Routing source staging (preview)
 
-The existing `AgentService.SubmitEntityEvidence` mTLS RPC accepts an exclusive
-`routing_peer_up` observation containing the complete original BMP Peer Up
-message, a retry UUID, the operator-configured source reference, router SVID
-serial and collector observation time. It accepts no tenant, context or
-canonical router identifier from the payload. The current evidence SVID and
-operator assignment select these under tenant storage isolation; ordinary
-agent and BMP credentials cannot call this RPC.
-
-A `staged` or `replayed` receipt contains private per-family generation handles.
-It does **not** publish routes, complete a dump, renew a replayed lease or make
-flow attribution available. Malformed metadata and replacement-admission failure
-invalidate the current owned source before reporting refusal. An old UUID
-cannot revive a retired generation or reset a newer one. Both supported unicast
-families stage atomically. This preview stages only the global Loc-RIB
-(distinguisher zero). A non-global VRF requires an explicit operator source
-selector; its payload distinguisher or name cannot choose a canonical context.
-That binding and full multi-VRF support remain unfinished. Raw OPENs and ordered information fields remain
-intact, with an original-frame digest binding exact retries.
-
-Staging uses positive operation admission (128 MiB memory/work accounting,
-1 GiB retained state per tenant and a one-minute initial lease), the existing
-tenant evidence byte/rate buckets and a bounded server deadline. These are
-resource profiles, not route-count limits or measured allocations. Production
-routing UPDATE intake, source configuration, completion/heartbeat transport and
-flow joins remain unfinished; no source is promoted from staging alone.
-Malformed OPEN capabilities remain unavailable, including the empty ADD-PATH
-advertisement observed in current FRR sources. Bytes are not repaired or
-substituted to manufacture a valid source view.
-
-For the explicit FRR Loc-RIB serializer profile, use a source containing the
-[upstream BMP AS-path reporting fix](https://github.com/FRRouting/frr/commit/231e91a7b04384187dc4d355207ae8e4b03b7324),
-included in FRR 10.7.1. Older FRR sources can prepend the local AS while encoding
-BMP updates, so their reported path differs from the router's stored selected
-path. Do not select a source profile as proof of that equivalence until the
-source's BMP output has been checked against its own routing table. probectl
-preserves reported segments; it does not remove an ASN or guess whether a
-prepend was legitimate. The real-source fixture uses digest-pinned FRR 10.7.1
-and independently checks the configured router table and the original expected
-paths. This fixture update alone does not qualify the unfinished flow join.
-
-Read [BMP session history](bgp-session-history.md) for authenticated peer transitions, reported RIB gauges and observe-only loss and flap findings.
+Moved to [Routing source staging (preview)](bgp-routing-bindings.md#routing-source-staging-preview).
 
 ## BGP / routing intelligence
 
