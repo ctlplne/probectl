@@ -405,6 +405,11 @@ from the bundle's archive, waves of 5, 20 and 75, a host down in wave 1 and a
 masked service in wave 3, each named, fixed and retried alone. The control
 plane's API proved all 100 sites at 0.7.6.
 
+The amd64 air-gap bundle ran the same way on an x86 GitHub runner (the
+manual `replay-release-install` workflow): its linux/amd64 control-plane
+image loaded from the bundle's archive, 20 sites in three waves with the same
+two failures, nothing reachable outside, and all 20 proven at 0.7.6.
+
 That harness uses containers as site hosts. It proves the installer, the
 packages, the role and the evidence gates. It is **not** a throughput, latency
 or hardware performance proof; the reference-hardware gate is separate in
