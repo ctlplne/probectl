@@ -1,399 +1,160 @@
 # Alerting and incidents
 
-## What it is
+> - **Kind:** Concept
+> - **What it is:** The overview of two features that tell you something is wrong and group the evidence: alerting (rules that watch metrics and notify a human) and the [incident](../glossary.md#incident) timeline (one tenant-scoped incident that collects related signals from every plane).
+> - **Why it exists:** One bad sample should not page anyone at 3 a.m., and one fault should not page five times. Debounced rules cut the noise, and the correlator folds related signals into one incident with evidence attached.
+> - **Use it when:** You want to know what these features do, how an [alert](../glossary.md#alert) becomes part of an incident, what the incident room can and cannot show, and which page holds the detail.
+> - **Read before:** [Glossary](../glossary.md), for any term below you do not know, and [Telemetry planes](telemetry-planes.md), for the five sources of evidence.
+> - **Read after:** [Alerting](../alerting.md) for rules, silences and receipts, [Incident evidence](../incident-evidence.md) for the incident timeline and signed exports, and [On-call and ITSM](../oncall-itsm.md) for paging, chat and tickets.
 
-A smoke detector does two jobs that feel like one: it *watches* for smoke, and
-it *sounds* when it finds some. probectl splits those jobs and adds a third that
-matters most when a real fire starts — it tells you the **kitchen, the hallway,
-and the bedroom alarms all went off because of the same fire**, instead of
-making you run between three beeping boxes.
+## The two capabilities
 
-So this page covers two connected things:
+| Capability | The question it answers | Status | Code | Detail |
+| --- | --- | --- | --- | --- |
+| Alerting (F8, the capability id in the [product contract](../contract/product-contract.json)) | "Is a value over a line, or odd for itself, and who has been told?" | delivered | [`internal/alert`](../../internal/alert) | [Alerting](../alerting.md) |
+| Dashboards and incident timeline (F9) | "Which signals from which planes belong to one fault?" | delivered | [`internal/incident`](../../internal/incident) | [Incident evidence](../incident-evidence.md), [Dashboards and reporting](../dashboard-reporting.md) |
 
-- **Alerting** — durable rules that watch your metrics and notify a human when a
-  value crosses a line or drifts from its own normal. A rule can be *silenced*
-  (hushed for a while) or *acknowledged* (claimed by an owner), and those
-  operator actions survive a restart of the platform.
-- **Dashboards and the incident room** — instead of a flood of disconnected
-  alerts, probectl groups related signals from every observability plane
-  (synthetic tests, routing, flow, device telemetry, host/kernel data) into a
-  single, [tenant](../glossary.md)-scoped **incident** that carries
-  cross-plane evidence. One fault becomes one incident, not five pages.
+"Delivered" is the status the product contract gives F8 and F9. The contract marks several extensions of both as preview and lists what is still unqualified. This page labels every preview it mentions.
 
-A *plane* here means one source of network truth — synthetic probing, Border
-Gateway Protocol ([BGP](../glossary.md)) routing, flow analytics, device
-telemetry, or host/Layer-7 data from the extended Berkeley Packet Filter
-([eBPF](../glossary.md)). A *tenant* is one isolated customer or organization in
-a deployment — the outermost boundary every record and query is scoped by.
+Other pages cover the neighbours of these two features:
 
-## Why it exists
+| Page | What it adds |
+| --- | --- |
+| [On-call and ITSM](../oncall-itsm.md) (IT service management) | Incident-level paging, chat and ticket connectors. |
+| [AI root-cause analysis](../ai-rca.md) | The cited [RCA](../glossary.md#rca) (root-cause analysis) that the incident room runs. |
+| [Change intelligence](../change-intel.md) | The change timeline the incident reads. See [Topology and change](topology-and-change.md). |
+| [SIEM export](../siem.md) | Forwarding the audit log and threat signals to a security tool. |
+| [Remediation](../remediation.md) | Proposing a fix. Probectl proposes and a human decides; the code has no executor ([`remediation.go`](../../ee/remediation/remediation.go) lines 9-12). |
 
-Two failures plague network operations. The first is the **noisy sample**: one
-bad measurement pages a human at 3 a.m. for a blip that healed itself. The
-second, worse, is the **alert storm**: a single underlying fault — say a routing
-change — trips a dozen detectors at once, and the on-call engineer wastes the
-first twenty minutes of an outage just figuring out that the twelve alerts are
-*one* problem.
+## How the pieces connect
 
-probectl answers the first with debounce and learned baselines (a rule must hold
-for several evaluations before it fires). It answers the second with
-**cross-plane correlation**: the control plane continuously folds related
-signals into one incident, so the human reads a single story with evidence
-attached, not a wall of red.
-
-The incident list combines Find, Status, and Severity filters. Editing one
-keeps the others selected, and spaces remain intact while typing a multiword
-search. Rapid keyboard edits retain every character without requiring pauses
-between keys. The URL retains the selected filters for revisiting the view.
-
-## How it works
-
-probectl deliberately keeps **rules** (what you configured) separate from
-**what is firing right now** (a live computation), because they have different
-lifecycles. Rules are operator intent and must survive restarts, so they are
-stored durably. "What is firing" is recomputed from the latest measurements on
-every evaluation pass, so the screen can never show a stale "firing" badge — the
-displayed state is always the engine's current truth, never a guess made in your
-browser.
-
-A rule is one of three kinds:
-
-- a **threshold** rule — a value crosses a fixed line (for example, packet loss
-  above 2%);
-- a **baseline** rule — a value deviates from its own learned normal, which
-  catches "this is weird for *this* metric" without you hand-picking a number; or
-- a **trap** rule — a device sent a matching authenticated SNMP trap (for
-  example linkDown on ifIndex 3), resolved by a clear trap (linkUp) or when a
-  hold time runs out with no newer match. See
-  [`docs/alerting.md`](../alerting.md#trap-rules). For incident correlation, a
-  trap alert uses its `device` address when no `server_address` label exists.
-  Firing and clear signals belong to the **Device telemetry** plane. The signal
-  retains the alert's tenant; identical device addresses in different tenants
-  do not identify the same incident.
-
-Each rule adds a debounce window (the condition must hold for N consecutive
-evaluations before firing), a renotify cadence (how often a still-firing alert
-repeats its notification), a severity, and delivery channels. The default
-evaluation interval is 30 seconds.
-
-The evaluator keeps a native, deterministic **state timeline** so the operator
-can see why one series moved from normal to pending to firing and back to
-resolved. Threshold receipts show the observed value and trip line; baseline
-receipts show warmup progress and the learned lower/upper band. The ledger is
-not a log platform: it stores only state transitions (plus bounded baseline
-warmup steps), expires after seven days, caps each series at 64 rows and each
-rule at 256, and returns at most 100 rows. PostgreSQL forced RLS plus an explicit
-tenant predicate protect every write, prune, read, and rule deletion. Receipts
-omit the ambient tenant ID and expose no SQL or physical query plan.
-
-Two operator actions on a firing alert, and they are deliberately different:
-
-- **Silence** is the smoke alarm's hush button. The detector keeps detecting and
-  the alert stays visibly firing — it just stops *notifying* (and stops feeding
-  the incident timeline) until a deadline you set. When the underlying condition
-  resolves, the silence clears and you still get the recovery notification.
-- **Acknowledge** is signing the station logbook. It records *who owns* this
-  alert and changes nothing about evaluation or delivery.
-
-A new firing episode never inherits the previous episode's silence or
-acknowledgment: when a series resolves, its operator state is wiped so the next
-episode starts clean. And because a silence or acknowledgment is human input
-that can't be re-derived from any data stream, **both survive a control-plane
-restart** — losing them would re-page someone who had deliberately quieted an
-alert. A restored silence is re-applied the first time that same alert fires
-again, and an already-expired silence is skipped. Planned maintenance windows
-are durable for the same reason: a restart must not unexpectedly page during an
-approved change window.
-
-**One evaluator, every replica (DPR-067).** The evaluator runs on exactly one
-control replica (the `alert-evaluator` cluster singleton) so a rule is
-evaluated and notified once. Its active set and heartbeat are published to
-Postgres after every pass, and every replica serves `/v1/alerts/active`, the
-workflow receipt, acknowledgments, silences and maintenance windows from that
-shared state — an operator action taken on any replica is persisted and
-reaches the evaluator on its next pass (at most one evaluation interval
-later). `evaluator_running` is the heartbeat's freshness, not "is the
-evaluator in this process".
-
-Delivery honesty, stated plainly: the **webhook** channel is the fully wired
-path — an HTTPS POST whose body is signed so the receiver can verify it came
-from your probectl. Incident-level paging, chat, and ticketing connectors
-(for example PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira) ride the
-*incident* pipeline rather than individual alert rules.
-
-When something does break, related signals across planes land in **one
-incident**. Its incident room is one workbench: the summary, one absolute clock,
-five evidence groups, ranked changes, affected entities, a plane inspector, and
-human-gated next actions stay together. If a synthetic probe to a service starts
-failing *and* that service is a node in the host/kernel service map, those two
-facts attach to the same incident as cross-plane evidence — the probe failure
-and the affected service edge — instead of arriving as two unrelated alerts.
-
-The **Find likely cause** action runs the tenant- and RBAC-scoped RCA inside the
-same room. It needs no typed question and does not navigate to another page. Its
-citations and the evidence tables share the same URL-safe selection contract:
-selecting a clock marker, exact plane row, or citation selects that same source
-row in the inspector. The URL carries only bounded investigation context; it
-never carries a tenant identifier because the authenticated server session owns
-tenant scope.
-
-**Explain this view** requires `ai.query`. Viewers without that permission can
-read authorized incident evidence, but the explanation action is disabled and
-shows the required permission. Existing authorized snapshots remain readable.
-
-After a cited answer exists, **Copy cited share link** creates one fixed,
-redacted evidence snapshot. The snapshot preserves the absolute time window,
-filters, selected source row, exact citations, and the reasoning-provenance
-receipt; its URL contains only a random `share_...` artifact ID. It is not a
-public bearer link. Every replay requires an authenticated session with
-`incident.read`, then reads through the caller tenant's forced Postgres RLS
-scope. Missing, expired, revoked, and other-tenant IDs all return the same
-not-found result, so the ID cannot be used to discover another tenant's data.
-Creation also requires `ai.query`, runs a fresh authoritative RCA, strips
-tenant fields and secrets, applies the configured privacy redaction before
-persistence, and records `incident.share_create` in
-the tamper-evident audit log; successful replay records
-`incident.share_read`. A snapshot expires after seven days or sooner when the
-tenant's `object_retention_days` policy is tighter. Live resolve/remediation
-actions are disabled when viewing the fixed snapshot.
-
-Resolving or reopening a live incident requires `incident.write`. Read-only
-viewers see disabled Resolve/Reopen controls and the required permission;
-the API independently enforces that permission for every status change.
-
-Journal citations omit `occurred_at` when the source has no observation time
-(for example, a topology node). The entry's creation time records when the
-operator wrote the checkpoint; it is not a substitute observation timestamp.
-
-The live room also contains a native **investigation journal**. Think of it as
-a tenant-owned lab notebook attached to one incident:
-
-- a **human note** is bounded plain text for a hypothesis, observation, or
-  conclusion;
-- a **cited checkpoint** is the same inert text plus one exact evidence ID from
-  a live redacted share artifact.
-
-`GET /v1/incidents/<id>/journal` lists at most 200 live entries oldest-first.
-`POST /v1/incidents/<id>/journal` appends one entry and needs
-`incident.write`. The server first resolves the incident from the authenticated
-tenant. For a checkpoint it then re-authorizes the share in that same forced-RLS
-scope, verifies that the share belongs to this incident, and resolves the exact
-evidence ID. Missing, expired, revoked, wrong-incident, and other-tenant
-references all produce the same not-found result. The read path repeats that
-authorization: if a formerly valid source later expires or is revoked, the
-human note remains but the evidence details become explicitly `unavailable`.
-
-Journal text has `format: plain_text`. It is never passed to a model, parsed as
-markup, exposed as a tool call, executed as a runbook, or connected to the
-remediation service. Appends record `incident.journal_append` in the immutable
-tenant audit chain. Entries expire after 90 days by default or sooner when the
-tenant's `object_retention_days` policy is tighter; expired entries are
-unreadable and opportunistically pruned. Tenant erasure cascades the table, and
-subject export/erasure includes matching note/author content.
-
-The room is deliberately honest about coverage. All five plane groups remain
-visible even when a producer returned no evidence, and an empty group says
-**coverage gap**, never “zero” or “healthy.” An incident detail read returns at
-most 500 signals. `signal_count` remains the total, while
-`signals_truncated: true` and `signals_limit` explicitly say the evidence list
-was bounded. Candidate changes use the separately tenant-authorized
-`/v1/incidents/<id>/changes` read and report unavailable or empty data as another
-coverage gap.
-
-**The timeline is idempotent (DPR-078).** Every signal carries a content
-fingerprint (tenant, plane, kind, target, prefix, occurrence time, text and
-evidence attributes — never the correlator's own annotations). The bus delivers
-at least once and the BGP analyzer re-runs, so the same event arrives again as a
-matter of course; a duplicate inside the same incident is a no-op — one row, one
-count, no change to severity or last-seen — while an event that differs in when
-it occurred or in its evidence is its own signal. Before this the lab's first
-routing incident held 20,389 signals of which 18,020 were byte-identical copies.
-
-## Use it
-
-**Original path-error alerts (preview).** From a resolved interface's Path
-health details, choose **Create alert for this error counter**. Alerts also
-offers **Create path-error alert** and per-rule **Path-error source** controls.
-Select the owned test, canonical interface and original error/discard category;
-the server checks the complete current path and source before saving. The
-existing alert delivery editor sets channels, debounce and re-notification.
-An untrained, missing, stale, reset or unauthorized source holds the episode;
-it never supplies a healthy zero. Check evaluator status and deployment source
-authentication policy before relying on delivery.
-
-REST uses `POST /v1/alerts` with `path_health_source`, then
-`GET|PUT|DELETE /v1/alerts/rules/{id}/path-health-source`. CLI equivalents are
-`probectl alert path-health-source`, `path-health-source-set` and
-`path-health-source-clear`, with the rule ID; creation uses `alert create` with
-the same JSON body. Native tools are `alert_path_health_create`,
-`alert_path_health_get`, `alert_path_health_set` and `alert_path_health_clear`.
-Read and save require current test, entity and metric read grants as well as
-the corresponding alert permission; native calls additionally require
-`ai.query`. Explicit clearing only needs `alert.write` and disables the rule.
-Full physical-sender, native/served, lifecycle and exact-main qualification
-remain open.
-
-Alert rules and active alerts are managed through the versioned REST API under
-`/v1/alerts`, and incidents under `/v1/incidents`. Reading alert state needs the
-`alert.read` permission; silencing or acknowledging needs `alert.write`. Both
-operator actions are tenant-scoped (an unknown tenant fails closed and returns
-nothing for another tenant) and written to the tamper-evident audit log.
-
-List what is firing for your tenant, then hush one noisy series for two hours:
-
-```sh
-# What is firing right now (your tenant only).
-curl --cacert ./ca.crt -H "Authorization: Bearer $TOKEN" \
-  https://probectl.example.com/v1/alerts/active
-
-# Observe: each firing series carries an opaque "fingerprint" — its (rule,
-# label-set) identity — plus its severity and operator state. The response also
-# carries "evaluator_running": true|false, which distinguishes "quiet, nothing
-# firing" from "the evaluator is not running here" — an empty list never lies
-# about which it is.
+```text
+rules (Postgres) ─┐
+metrics store ────┼─► evaluator ─► alert ──► webhook / email
+SNMP traps ───────┘   (one per          │
+                       tenant)          └─► signal ─┐
+BGP events (bus) ─────────────────────────► signal ─┼─► correlator ─► incident + timeline ─► incident room
+other planes ─────────────────────────────► signal ─┘                        │
+                                                                             ├─► RCA (cited)
+                                                                             ├─► changes ranking
+                                                                             └─► connectors, SIEM
 ```
 
-```json
-{
-  "evaluator_running": true,
-  "items": [
-    {
-      "fingerprint": "a1b2c3d4",
-      "rule": "http-loss-edge",
-      "severity": "warning",
-      "labels": { "canary_type": "http", "server_address": "shop.example.com", "test_id": "018f2d5e-7b3a-7aa2-8b8a-9c21b0c6d991" },
-      "state": "firing",
-      "silenced_until": null,
-      "acknowledged_by": null
-    }
-  ]
-}
-```
+An [alert](../glossary.md#alert) is one firing series of a rule. Each change to firing or resolved goes to the correlator as a signal ([`engine.go`](../../internal/alert/engine.go) lines 231-234 and 336-337; [`incidents.go`](../../internal/control/incidents.go) line 369). A signal is a generic envelope with a plane, a kind and a target or prefix ([`incident.go`](../../internal/incident/incident.go) line 80). Alerts and other plane detectors (threat, device syslog, path change, DDoS source and more) feed the correlator, for example [`threatintel.go`](../../internal/control/threatintel.go) line 164 and [`path_changes.go`](../../internal/control/path_changes.go) line 220. [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) describes the timeline.
+
+## Alerting
+
+A rule is one of three kinds ([`rule.go`](../../internal/alert/rule.go) lines 28-37):
+
+- **threshold**: a value crosses a fixed line.
+- **baseline**: a value deviates from its own learned normal.
+- **trap**: a device sent a matching authenticated [SNMP](../glossary.md#snmp) trap.
+
+Each rule also carries a debounce count (`for_n`, the number of consecutive evaluations that must breach before it fires), a renotify cadence, a severity and delivery channels ([`rule.go`](../../internal/alert/rule.go) lines 143-145). The evaluator runs every `PROBECTL_ALERT_EVAL_INTERVAL`, whose default is in [Configuration](../configuration.md). The evaluator reads metrics from a time-series database (TSDB), a store of timestamped metric samples. When a deployment has neither an in-process TSDB nor a Prometheus/VictoriaMetrics instant-query backend, the evaluation loop is skipped ([`alerteval.go`](../../internal/control/alerteval.go) lines 276-279). In that case, or when the leader heartbeat is stale, the [API](../glossary.md#api) (application programming interface) says `evaluator_running: false` instead of showing an empty list that looks healthy ([`alertsshared.go`](../../internal/control/alertsshared.go) lines 271-282; [Alerting](../alerting.md#active-alert-api)).
+
+Rules are stored in [Postgres](../glossary.md#postgres). What is firing is recomputed on every pass, so the screen shows the engine's current state and never a guess made in the browser. The evaluator runs on exactly one control-plane replica, registered as the `alert-evaluator` singleton ([`serve_runtime.go`](../../cmd/probectl-control/serve_runtime.go) line 644), so a rule is evaluated and notified once. Every replica serves the shared state ([Alerting](../alerting.md)).
+
+Two operator actions differ on purpose:
+
+- **Silence** stops both notifications and the incident signal for a series until a deadline, while the series stays listed as firing ([`active.go`](../../internal/alert/active.go) lines 20-22; [`engine.go`](../../internal/alert/engine.go) lines 736-741). [Alerting](../alerting.md#semantics-the-operator-contract) holds the limits and renotify behaviour.
+- **Acknowledge** records who owns the alert. It changes nothing about evaluation or delivery ([`active.go`](../../internal/alert/active.go) line 23).
+
+Operator state persists across a control-plane restart. [Alerting](../alerting.md#semantics-the-operator-contract) explains how.
+
+Rules have two delivery channels: a signed webhook ([HTTPS](../glossary.md#tls), [HTTP](../glossary.md#http) over [TLS](../glossary.md#tls)) and email over a Simple Mail Transfer Protocol (SMTP) session secured with Transport Layer Security ([TLS](../glossary.md#tls)). With no SMTP address configured, a rule's email notification is skipped with a logged warning ([`alerteval.go`](../../internal/control/alerteval.go) line 246; [`notifier.go`](../../internal/alert/notifier.go) lines 49-52). [Alerting](../alerting.md) holds the signature and TLS details. Other built-in but unserved edges stay in the [limitations table](../limitations.md#built-not-yet-served-edges). Paging, chat and ticketing connectors (PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira) belong to the incident, not to a rule ([On-call and ITSM](../oncall-itsm.md#connectors)).
+
+The preview extensions of alerting have their own sections in [Alerting](../alerting.md): [trap rules](../alerting.md#trap-rules), [seasonal baselines](../alerting.md#seasonal-baselines-preview), [saved Explorer query alerts](../alerting.md#saved-explorer-query-alerts-preview) and [notification dependency configuration](../alerting.md#notification-dependency-configuration-preview).
+
+### Path-error alerts (preview)
+
+A path-error alert fires when an original interface error or discard counter climbs on a current owned path. You bind a rule to one owned test, one canonical interface and one counter category. An untrained, missing, stale, reset or unauthorized source holds the episode and never counts as a healthy zero. The routes are `POST /v1/alerts` with a `path_health_source` field, and `GET|PUT|DELETE /v1/alerts/rules/{id}/path-health-source` ([`v1.go`](../../internal/control/v1.go) lines 330-332; [`alerts.go`](../../internal/control/alerts.go) line 69). The command-line interface (CLI) verbs are `probectl alert path-health-source`, `path-health-source-set` and `path-health-source-clear` ([`surfaces.go`](../../internal/cli/surfaces.go) lines 157-159). The native tools are `alert_path_health_create`, `_get`, `_set` and `_clear` ([`alert_path_health.go`](../../internal/ai/mcp/alert_path_health.go) line 82). Physical-sender, native, lifecycle and exact-main qualification remain open.
+
+## Incidents
+
+The correlator ([`correlate.go`](../../internal/incident/correlate.go) lines 14-32) puts a signal into an open incident of the same [tenant](../glossary.md#tenant) when two tests both pass:
+
+1. The signal is close in time to the incident's activity. `PROBECTL_INCIDENT_WINDOW` sets the window, and [Configuration](../configuration.md) holds the default.
+2. The signal shares a target or prefix with the incident: the same target, an address inside the other's prefix, or overlapping prefixes ([Incident evidence](../incident-evidence.md#incident-timeline-and-correlation)).
+
+No match opens a new [incident](../glossary.md#incident). An incident's severity is the highest severity among its signals. An incident is `open` or `resolved` ([`incident.go`](../../internal/incident/incident.go) lines 75-78). A lookup that could not resolve a device identity never falls back to a reused private address ([`correlate.go`](../../internal/incident/correlate.go) lines 26-31).
+
+The bus delivers events at least once, and the [BGP](../glossary.md#bgp) analyzer re-runs. So every signal carries a content fingerprint, and a duplicate in the same incident changes nothing ([`correlator.go`](../../internal/incident/correlator.go) lines 576-582).
+
+### The incident room
+
+The web **Incidents** view opens one workbench for an incident. It groups evidence into five plane groups (synthetic and path, BGP and routing, flow, device telemetry, and [eBPF](../glossary.md#ebpf) host and Layer 7 ([L7](../glossary.md#l4-and-l7))), plus an "other correlated evidence" group and a changes lane ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 77 and 237-239; [`messages.ts`](../../web/src/i18n/messages.ts) lines 1390-1395). A group that produced no evidence is named a coverage gap, never "zero" or "healthy" ([`incidents.test.tsx`](../../web/src/test/incidents.test.tsx) line 100). [BGP](../glossary.md#bgp) is Border Gateway Protocol routing, and eBPF is the extended Berkeley Packet Filter.
+
+One incident read is bounded, and `signal_count`, `signals_truncated` and `signals_limit` say when the evidence list was cut ([Incident evidence](../incident-evidence.md)). Compare them before you conclude that coverage is whole.
+
+The room's **Explain this view** action asks the AI for a cited explanation of what you are looking at ([`ExplainView.tsx`](../../web/src/routes/ExplainView.tsx) lines 82-115; [`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 537). It calls the AI ask route and needs the `ai.query` permission ([`v1.go`](../../internal/control/v1.go) line 214). The server-built question from the incident's target or prefix belongs to the evidence export and share creation ([`incidentevidence.go`](../../internal/control/incidentevidence.go) lines 71-75; [`incidentshare.go`](../../internal/control/incidentshare.go) line 112). [AI root-cause analysis](../ai-rca.md) describes the pipeline and its citations.
+
+### What the RCA reads
+
+The incident RCA and the incident's change list are two different readers of two stores, so they can disagree.
+
+- **Topology.** The RCA reads the current topology graph, not the graph at incident time. Its question sets no `At` instant ([`incidentevidence.go`](../../internal/control/incidentevidence.go) line 75; [`query.go`](../../internal/ai/query.go) line 24). A past incident can therefore show a graph that has since changed. [Topology graph](../topology.md) explains the versioned graph.
+- **Changes, in the RCA.** The RCA's changes source keeps a change only when it matches the incident subject, a yes/no test (`change.Relevant`, [`change.go`](../../internal/control/change.go) line 425). With no subject at all, every recent change is context.
+- **Changes, in the API.** `GET /v1/incidents/{id}/changes` returns a scored ranking, not a yes/no filter (`CandidatesForIdentity`, [`change.go`](../../internal/control/change.go) line 199). [Change intelligence](../change-intel.md) explains the scoring.
+
+Change events are evidence for correlation and RCA. The change ingest route never starts automatic remediation ([`openapi.json`](../../internal/control/openapi.json) line 1294). Path-change detection is separate: it does raise incident signals ([`path_changes.go`](../../internal/control/path_changes.go) line 220).
+
+### Journal and shared snapshots
+
+The room holds two tenant-scoped records that no other page describes in full:
+
+- **Investigation journal.** A human note, or a checkpoint that cites one exact evidence item of a live share. `GET /v1/incidents/{id}/journal` needs `incident.read` and `POST` needs `incident.write` ([`v1.go`](../../internal/control/v1.go) lines 72-73). The text is inert plain text: a model never reads it and nothing executes it ([AI root-cause analysis](../ai-rca.md)).
+- **Cited share.** `POST /v1/incidents/{id}/shares` makes one fixed, redacted evidence snapshot, and `GET /v1/incident-shares/{id}` replays it for an authenticated user ([`v1.go`](../../internal/control/v1.go) lines 74 and 79). It is not a public link.
+
+Limits, audit events and expiry of both records are in [Data retention](../data-retention.md) and [AI root-cause analysis](../ai-rca.md). These two records are planned to move into [Incident evidence](../incident-evidence.md).
+
+## What stays a signal
+
+Detection is a signal, never an [IPS](../glossary.md#ips) (intrusion prevention system). Threat findings join incidents as confidence-scored signals, and [SIEM export](../siem.md) (security information and event management) forwards them with the audit log when you set `PROBECTL_SIEM_ENABLED` ([Configuration](../configuration.md)). Remediation is human-gated, and the remediation code has no executor ([`remediation.go`](../../ee/remediation/remediation.go) lines 9-12; [Remediation](../remediation.md)). Journal text can describe a runbook and cannot run one.
+
+## Routes
+
+| What you do | Route | Permission | Home |
+| --- | --- | --- | --- |
+| List firing alerts with operator state | `GET /v1/alerts/active` | `alert.read` | [Alerting](../alerting.md#active-alert-api) |
+| Read state transitions of one rule | `GET /v1/alerts/{id}/evaluations` | `alert.read` | [Alerting](../alerting.md#evaluation-receipts-why-the-alert-changed-state) |
+| Silence or acknowledge a firing series | `POST /v1/alerts/active/silence`, `POST /v1/alerts/active/ack` | `alert.write` | [Alerting](../alerting.md#active-alert-api) |
+| Read the workflow receipt of one alert | `GET /v1/alerts/active/{fingerprint}/workflow` | `alert.read` | [Alerting](../alerting.md#active-alert-api) |
+| Manage maintenance windows | `/v1/alerts/maintenance*` | `alert.read`, `alert.write` | [Alerting](../alerting.md#active-alert-api) |
+| Create, edit or delete rules | `/v1/alerts` | `alert.read`, `alert.write` | [Alerting](../alerting.md) |
+| List incidents, read one | `GET /v1/incidents`, `GET /v1/incidents/{id}` | `incident.read` | [Incident evidence](../incident-evidence.md) |
+| Resolve or reopen an incident | `PATCH /v1/incidents/{id}` | `incident.write` | [Incident evidence](../incident-evidence.md) |
+| Rank candidate changes | `GET /v1/incidents/{id}/changes` | `incident.read` | [Change intelligence](../change-intel.md) |
+| Read or append the journal | `GET`, `POST /v1/incidents/{id}/journal` | `incident.read`, `incident.write` | [Incident evidence](../incident-evidence.md) (planned home; kept here for now) |
+| Create or replay a cited share | `POST /v1/incidents/{id}/shares`, `GET /v1/incident-shares/{id}` | `incident.read` (and `ai.query` to create) | [Incident evidence](../incident-evidence.md) (planned home; kept here for now) |
+
+Routes and permissions come from [`v1.go`](../../internal/control/v1.go) lines 66-80 and 309-341. The CLI mirrors them as `probectl alert ...` and `probectl incident ...` ([Configuration](../configuration.md)).
+
+## A first incident drill
+
+These commands read an incident and add one note. The page shows no sample output: the repository has no recorded response for them, so run them on your own deployment and read the fields named above.
 
 ```sh
-# Silence that series for 120 minutes (0 clears a silence; max is 7 days).
-curl --cacert ./ca.crt -H "Authorization: Bearer $TOKEN" \
-  -X POST https://probectl.example.com/v1/alerts/active/silence \
-  -d '{"fingerprint":"a1b2c3d4","duration_minutes":120,"reason":"database rollout"}'
-
-# Observe: the response is the engine's UPDATED view — the same series now shows
-# a "silenced_until" timestamp and stays in the list, badged as silenced. It
-# keeps evaluating; it just stops notifying until the deadline.
-
-# Read the closed-loop receipt. Supplying incident_id asks the server to
-# authorize that incident inside the same tenant before joining its persisted
-# on-call/ticket receipts; a missing or other-tenant ID returns not found.
-curl --cacert ./ca.crt -H "Authorization: Bearer $TOKEN" \
-  'https://probectl.example.com/v1/alerts/active/a1b2c3d4/workflow?incident_id=<id>'
-```
-
-```sh
-# List correlated incidents, then drill into one to see its cross-plane evidence.
-curl --cacert ./ca.crt -H "Authorization: Bearer $TOKEN" \
-  https://probectl.example.com/v1/incidents
-curl --cacert ./ca.crt -H "Authorization: Bearer $TOKEN" \
-  https://probectl.example.com/v1/incidents/<id>
-
-# Observe: one incident object whose bounded evidence list spans planes — e.g. a
-# failing synthetic probe AND the affected service edge. Compare signal_count
-# with signals_truncated/signals_limit before concluding that coverage is whole.
-
-# Read candidate changes ranked by topology proximity and recency.
-curl --cacert ./ca.crt -H "Authorization: Bearer $TOKEN" \
-  https://probectl.example.com/v1/incidents/<id>/changes
-
-# Keep a human hypothesis in the local incident journal.
+probectl incident list
+probectl incident get <id>
+probectl incident changes <id>
 probectl incident journal-append <id> \
   --body '{"kind":"note","body":"Route policy change is the leading hypothesis."}'
-
-# After creating a cited share, pin one exact evidence item as a checkpoint.
-probectl incident journal-append <id> \
-  --body '{"kind":"checkpoint","body":"Origin change preceded impact.","citation":{"share_id":"share_...","evidence_id":"E..."}}'
-
-# Read the bounded oldest-first notebook, including citation availability.
 probectl --json incident journal <id>
 ```
 
-In the web interface, the **Alerts** page shows the active-alert table over
-durable rules and maintenance windows. One detail workbench carries the operator
-from the exact native evaluation timeline through acknowledge, bounded silence,
-immutable actor/reason/start/expiry receipts, on-call or ticket delivery status,
-and the linked incident/postmortem context. Missing persistence, stale history,
-an empty ledger, and truncation are explicit states rather than a false “no
-problem.” A state change does not close the workbench merely because the table
-is filtered to `firing`; an expired silence visibly returns to firing. The
-**Incidents** view then opens the unified five-plane room. A firing incident is
-auto-selected, and one **Find likely cause** interaction renders cited RCA
-inline.
+- `incident get` returns the bounded evidence list. Check `signals_truncated` before you trust it as complete.
+- `incident changes` returns the scored ranking from the changes route above.
+- `journal-append` writes the note and records the audit event. `journal` reads it back oldest first.
 
-## Pitfalls & limits
+The verbs come from [`incident.go`](../../internal/cli/incident.go) line 59 and [`surfaces.go`](../../internal/cli/surfaces.go) lines 424-425.
 
-- **Silence is not acknowledge.** Silence stops the noise but the alarm light
-  stays on; acknowledge claims ownership but the alarm keeps notifying. Reach for
-  the right one — silencing to "claim" an alert means it goes quiet on the next
-  person too.
-- **A silence expires.** It is a snooze with a deadline (capped at 7 days), not a
-  permanent dismissal. If the condition is still true when the silence lapses,
-  notifications resume — by design.
-- **`evaluator_running: false` is information, not a bug.** If a deployment has
-  neither an in-process TSDB nor a Prometheus/VictoriaMetrics instant-query
-  backend wired, the evaluation loop is skipped and this flag tells you so
-  honestly, rather than showing a falsely empty "all clear".
-- **Email-channel honesty.** Both rule-level channels deliver: webhooks
-  (HMAC-signed HTTPS POST) and email through the `PROBECTL_ALERT_SMTP_*`
-  endpoint, where TLS is mandatory — a server that will not secure the session
-  is refused rather than mailed in plaintext. On a deployment with no SMTP
-  address configured, a rule's email notification is skipped with a logged
-  warning rather than failing silently in a confusing way; other genuinely
-  unserved edges stay in the
-  [limitations table](../limitations.md#built-not-yet-served-edges).
-- **Correlation needs more than one plane reporting.** A single-plane deployment
-  still alerts perfectly, but "one incident with cross-plane evidence" only pays
-  off once you have producers feeding more than one plane. The room names each
-  missing plane as a coverage gap so absence is never presented as health.
-- **Incident evidence reads are bounded.** The detail endpoint returns at most
-  500 signals. Check `signals_truncated` and `signal_count`; use a refined or
-  exported investigation before drawing a conclusion from a truncated set.
-- **A checkpoint is not permanent authority.** Its human text remains through
-  journal retention, but source evidence is shown only while the cited share is
-  live and still authorized. `citation.state: unavailable` is an explicit
-  fail-closed state, not a healthy zero.
-- **Journal text is inert.** It can describe a runbook, but it cannot execute
-  one. Network changes still require the separate human-gated remediation
-  proposal and approval path.
+## Limits
 
-## Reference
-
-| Capability | Surface | Permission |
-|---|---|---|
-| List firing alerts (with operator state) | `GET /v1/alerts/active` | `alert.read` |
-| Read bounded threshold/baseline state transitions | `GET /v1/alerts/<rule-id>/evaluations` / `probectl alert evaluations <rule-id>` | `alert.read` |
-| Read alert operation, incident, and delivery receipts | `GET /v1/alerts/active/<fingerprint>/workflow` | `alert.read` |
-| Silence a firing series | `POST /v1/alerts/active/silence` | `alert.write` |
-| Acknowledge a firing series | `POST /v1/alerts/active/ack` | `alert.write` |
-| Manage planned maintenance windows | `/v1/alerts/maintenance*` | `alert.read` / `alert.write` |
-| Create / edit / delete rules | `/v1/alerts` | `alert.read` / `alert.write` |
-| List correlated incidents | `GET /v1/incidents` | `incident.read` |
-| One incident's bounded cross-plane evidence | `GET /v1/incidents/<id>` | `incident.read` |
-| Ranked candidate changes | `GET /v1/incidents/<id>/changes` | `incident.read` |
-| List the bounded investigation journal | `GET /v1/incidents/<id>/journal` | `incident.read` |
-| Append an inert note or cited checkpoint | `POST /v1/incidents/<id>/journal` | `incident.write` |
-| Create a redacted cited snapshot | `POST /v1/incidents/<id>/shares` | `incident.read` + `ai.query` |
-| Replay an authenticated snapshot | `GET /v1/incident-shares/<share-id>` | `incident.read` |
-
-Properties you can rely on: the displayed firing state is always the engine's
-current truth (never computed in the browser); its explanation timeline is
-server-authored, tenant-scoped, and bounded; silences and acknowledgments
-persist across a restart and never leak from one firing episode into the next;
-maintenance windows are reusable, durable, tenant-scoped planned suppressors
-with preview and audit on change; every silence and acknowledgment is
-tenant-scoped, reasoned, and audited; and one underlying fault surfaces as one
-tenant-scoped incident with evidence drawn from every plane that observed it.
-
-## See also
-
-Getting started (bringing up producers so the planes have data); the security
-and threat page (how confidence-scored detections become incident signals); the
-glossary for any term above.
+- **Correlation pays off with more than one plane reporting.** A single-plane deployment still alerts. The room names each missing plane as a coverage gap.
+- **The RCA reads the current graph.** Do not read an old incident's topology evidence as a snapshot of that day.
+- **A silence expires.** What happens after it lapses is in [Alerting](../alerting.md#semantics-the-operator-contract).
+- **`evaluator_running: false` is information.** It means nothing is evaluating on this deployment, not that nothing is wrong.
+- **A checkpoint is not permanent authority.** Its text stays through journal retention. Its source evidence shows only while the cited share is live and still authorized, and `citation.state: unavailable` is an explicit fail closed state ([`incidentjournal.go`](../../internal/control/incidentjournal.go)).
+- **Everything is tenant-scoped.** [Tenant isolation](../isolation.md) explains how that is enforced, and operator actions are written to the tamper-evident [audit log](../audit.md).
 
 **Covers:** F8, F9
