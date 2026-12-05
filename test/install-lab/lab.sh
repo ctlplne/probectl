@@ -128,6 +128,14 @@ ensure_key() {
   [ -f "$LAB/ssh/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -f "$LAB/ssh/id_ed25519" -C probectl-install-lab
 }
 
+# trust_key writes the lab key into a site host as root-owned authorized_keys.
+# A bind mount would keep the Docker host user's ownership on Linux, and sshd
+# refuses an authorized_keys file that root does not own.
+trust_key() {
+  docker exec -i "$1" sh -c 'install -d -m 700 /root/.ssh && cat > /root/.ssh/authorized_keys &&
+    chown root:root /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys' < "$LAB/ssh/id_ed25519.pub"
+}
+
 cmd_images() {
   docker build -q -t probectl-install-lab-site:debian --build-arg BASE=debian:bookworm -f "$here/site.Dockerfile" "$here"
   docker build -q -t probectl-install-lab-site:rocky --build-arg BASE=rockylinux:9 -f "$here/site.Dockerfile" "$here"
@@ -145,8 +153,8 @@ cmd_sites() {
     docker run -d --name "${PROJECT}-${name}" --hostname "$name" --network "$NET" --network-alias "$name" \
       --label "probectl.install.lab=${PROJECT}" --privileged --cgroupns=private \
       --tmpfs /run --tmpfs /run/lock --tmpfs /tmp \
-      -v "$LAB/ssh/id_ed25519.pub:/root/.ssh/authorized_keys:ro" \
       --memory 192m "$image" >/dev/null
+    trust_key "${PROJECT}-${name}"
   done
   echo "lab: ${count} site hosts are running on ${NET}"
 }
@@ -177,8 +185,8 @@ cmd_airgap() {
     docker run -d --name "${PROJECT}-${name}" --hostname "$name" --network "$air" --network-alias "$name" \
       --label "probectl.install.lab=${PROJECT}" --privileged --cgroupns=private \
       --tmpfs /run --tmpfs /run/lock --tmpfs /tmp \
-      -v "$LAB/ssh/id_ed25519.pub:/root/.ssh/authorized_keys:ro" \
       --memory 192m "$image" >/dev/null
+    trust_key "${PROJECT}-${name}"
   done
   docker inspect "${PROJECT}-airgap-controller" >/dev/null 2>&1 || docker run -d --name "${PROJECT}-airgap-controller" \
     --hostname airgap-controller --network "$air" \
