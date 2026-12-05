@@ -1,191 +1,430 @@
 # IaC, GitOps & Helm hardening
 
-## What this is
+> - **Kind:** How-to
+> - **What it is:** The steps to keep a probectl deployment, and the resources inside it, in version-controlled files: a [Terraform](glossary.md#terraform) module, Argo CD and Flux manifests (two tools that reconcile a cluster from Git), and a Terraform provider for the [control plane](glossary.md#control-plane)'s [API](glossary.md#api) (application programming interface).
+> - **Why it exists:** A deployment that lives in reviewed files can be rebuilt, audited and rolled back. This page shows which file owns which layer, so two tools never fight over one object.
+> - **Use it when:** You run probectl on [Kubernetes](glossary.md#kubernetes) and want installs, upgrades and tests described in Git rather than typed by hand.
+> - **Read before:** [Install probectl: start here](ops/install-front-door.md) — the installer that deploys the control plane for you, if you prefer a guided path.
+> - **Read after:** [Deploying agents](deploying-agents.md) — a running control plane shows no data until [sensors](glossary.md#sensor) report to it.
 
-**Infrastructure as code** (IaC) means your deployment is a reviewed, versioned
-file instead of a sequence of console clicks; **GitOps** runs that idea on a
-loop — a controller inside the cluster watches a Git repository and continually
-**reconciles** the cluster to match the file. Like a thermostat: you set the
-temperature in Git, the controller keeps nudging the room until it matches, and
-a hand-edit on the live cluster is an opened window the controller quietly
-closes again. probectl ships that whole stack, **declarative** (you state the
-desired end state; the tooling works out the steps) and secure-by-default: a
-hardened Helm chart, Terraform modules that wrap it, and ArgoCD/Flux manifests
-so that a `git push` is the only deploy action you take. Everything is
-HTTPS-by-default and **refuses to run with default credentials**.
+## How it works
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
-flowchart LR
-  subgraph Git
-    V[values overlay\nsmall/medium/large/multitenant]
-  end
-  V --> TF[Terraform module] --> H[Helm chart]
-  V --> GO[ArgoCD / Flux] --> H
-  H --> K[Kubernetes:\nDeployment · Service · Ingress(HTTPS)\nNetworkPolicy · PDB · HPA]
-```
+Infrastructure as code (IaC) means a deployment is a file you review, not a
+sequence of commands you remember. GitOps goes one step further: a controller
+inside the cluster watches a Git repository and keeps the cluster equal to it.
+Git holds the setting, the controller keeps the room at that temperature, and
+a hand edit on the live cluster is undone at the next reconcile.
 
-## Three ways in (one chart)
+probectl ships four pieces. All of them wrap one [Helm](glossary.md#helm)
+chart, so a setting means the same thing whichever door you use.
 
-| Path | Use it when | Where |
-| ---- | ----------- | ----- |
-| **Helm** | manual / scripted installs | `deploy/helm/probectl` |
-| **Terraform** | infra-as-code alongside the cluster + DB | `deploy/terraform/` |
-| **Terraform resources** | reviewed API resource changes after install | `terraform-provider-probectl` or `deploy/terraform/modules/probectl-resources` |
-| **GitOps** (ArgoCD/Flux) | continuous reconcile from Git | `deploy/gitops/` |
+| Piece | What it manages | Where it lives |
+| --- | --- | --- |
+| Helm chart | The control plane's Kubernetes objects | [`deploy/helm/probectl`](../deploy/helm/probectl/values.yaml) |
+| Terraform module `probectl` | A Secret for the sensitive settings plus one Helm release | [`deploy/terraform/modules/probectl`](../deploy/terraform/modules/probectl/main.tf) |
+| Argo CD and Flux manifests | A continuously reconciled Helm release | [`deploy/gitops/`](../deploy/gitops/README.md) |
+| Terraform provider and `probectl-resources` module | Resources inside a running control plane: tests, [alert](glossary.md#alert) routes, provider [tenants](glossary.md#tenant) | [`internal/terraformprovider`](../internal/terraformprovider/provider.go), [`deploy/terraform/modules/probectl-resources`](../deploy/terraform/modules/probectl-resources/README.md) |
 
-All deployment paths deploy the **same** hardened chart — Terraform and GitOps
-just wrap it. After deployment, the native `terraform-provider-probectl` manages
-served `/v1` and `/provider/v1` resources directly; the
-`modules/probectl-resources` module is the no-plugin fallback that shells out to
-the checked-in `probectl api` command.
+The first three decide **what runs**. The last decides **what is configured
+inside it**. The split matters because the second layer talks to the control
+plane's API, which exists only after the first layer has finished.
 
-## Hardened Helm chart
+The chart's values are the configuration. A ConfigMap is a Kubernetes object that holds non-secret settings, and a Secret holds sensitive ones. The `control.*`, `oidc.*` and
+`database.url` values, plus `control.extraEnv`, become `PROBECTL_*`
+environment variables through the chart's ConfigMap. [Configuration](configuration.md)
+lists every key and default. The chart's security defaults, sizing profiles
+and gates live in the [chart README](../deploy/helm/README.md#reference-values);
+this page does not repeat them.
 
-`values.schema.json` types every key (Helm validates input against it on
-install/upgrade). Three Kubernetes objects in the table deserve a one-line
-introduction: a **NetworkPolicy** is the pod's firewall (which traffic may come
-in, where traffic may go out); a **PodDisruptionBudget** (PDB) is the floor on
-how many replicas voluntary maintenance — a node drain, an upgrade — may take
-down at once; a **HorizontalPodAutoscaler** (HPA) adds and removes replicas to
-follow load. The secure defaults below are enforced by the CI hardening gate
-(`make helm-gate`), which renders the chart and greps for each invariant — a
-regression here fails the build:
+Pick one owner for the control plane's Helm release. Terraform and Argo CD can
+both install it, but not at once. [Hand over from Terraform to Argo CD](#hand-over-from-terraform-to-argo-cd)
+says how to switch.
 
-| Control | Default |
-| ------- | ------- |
-| Pod identity | non-root (`runAsNonRoot: true`), uid pinned to **65532**, `fsGroup` set |
-| Container | `readOnlyRootFilesystem`, `allowPrivilegeEscalation: false`, capabilities **drop ALL**, seccomp `RuntimeDefault` |
-| Service account | token automount **off** (`automountServiceAccountToken: false`) — no Kubernetes API access |
-| Ingress | HTTPS-only, **HSTS**, HTTP→HTTPS redirect, ClusterIP service (no plaintext API) |
-| Credentials | render **fails** without an envelope key or session-HMAC key (no default creds); secrets supplied via `existingSecret` |
-| Probes | readiness `/readyz` (flips to 503 while draining, for zero-downtime rollouts), liveness `/healthz` |
-| Network | `NetworkPolicy` is **on by default** in every profile; API ingress is restricted to the ingress-controller namespace by default (see the note below) |
-| Disruption | `PodDisruptionBudget` (medium / large / multitenant) for zero-downtime upgrades |
-| Scale | `HorizontalPodAutoscaler` (large profile; it then owns the replica count instead of the Deployment) |
+## What you need first
 
-**About the default NetworkPolicy.** It is on in every profile. API ingress is
-already limited to the named ingress-controller namespace, so ordinary
-in-cluster pods cannot bypass the TLS ingress and talk to the plaintext API
-listener. Adjust `networkPolicy.ingressFrom` to your ingress controller's
-labels. The remaining deliberate hole is egress: empty `egressTo` allows all
-non-DNS egress until you name your datastore, bus, IdP, and feed destinations.
-`values-large.yaml` ships the filled-in reference egress shape; copy that
-pattern and narrow the CIDRs. The hardening gate checks the default ingress
-selector and the strict profile's fully narrowed egress policy.
+Whichever tool you pick, these must exist before the first apply. The tools
+create none of them except where a row says so.
 
-### Reference sizing
+| Item | Why | Created by |
+| --- | --- | --- |
+| A [Postgres](glossary.md#postgres) database with a [TLS](glossary.md#tls) (Transport Layer Security) connection string, called a DSN (data source name) | The module and the manifests only pass the string on | You. See [Install](install.md) and the [Helm install guide](../deploy/helm/README.md#install-single-tenant--sovereign) for the two logins it needs |
+| A 32-byte envelope key and a 32-byte session key | The chart fails to render without both unless `secrets.existingSecret` is set ([`secret.yaml`](../deploy/helm/probectl/templates/secret.yaml)) | You: `openssl rand -base64 32` and `openssl rand -hex 32` (the module's variable descriptions give these commands) |
+| A signed image digest, `sha256:` plus 64 lowercase hex characters | The chart requires an immutable control image | You, from the signed release or your approved mirror ([Verify release artifacts](ops/verify-artifacts.md)) |
+| A TLS Secret named `probectl-tls` | The ingress and the control listener reuse it | You |
+| A backend trust Secret named `probectl-backend-ca` holding `tls.crt`, `tls.key` and `ca.crt` | The ingress controller (the [HTTP](glossary.md#http) entry point into the cluster), ingress-nginx, uses it to authenticate to the control listener and to verify the listener's certificate. It is not the public ingress Secret | You. Terraform and the manifests only reference it |
+| The ingress controller's pod [CIDR](glossary.md#prefix) (classless inter-domain routing) range | The chart fails to render with the ingress on and no `control.trustedProxies` ([`configmap.yaml`](../deploy/helm/probectl/templates/configmap.yaml)), so the login throttle trusts the forwarded client address | You supply it. The module takes it as `trusted_proxies` |
 
-The size overlays differ only in runtime sizing — every one of them gets the same
-HTTPS-by-default, hardened-pod, NetworkPolicy-on posture above.
+## One running example
 
-| Profile | File | Replicas | PDB | HPA | NetworkPolicy |
-| ------- | ---- | -------- | --- | --- | ------------- |
-| small | `values-small.yaml` | 1 | – | – | on (holes open; close them) |
-| medium | `values-medium.yaml` | 3 | minAvailable 2 | – | on (holes open; close them) |
-| large | `values-large.yaml` | 4 → HPA 4–12 | minAvailable 3 | on | on (filled allow-lists) |
-| multitenant | `values-multitenant.yaml` | 3 + anti-affinity | minAvailable 2 | – | on (holes open; close them) |
+The example deploys a small probectl at `probectl.example.com` in the
+namespace `probectl`, then adds one synthetic test. Every value below comes
+from the example root's own
+[`terraform.tfvars.example`](../deploy/terraform/examples/kubernetes/terraform.tfvars.example).
+Terraform and OpenTofu both read these files.
 
-Two more overlays ship for specialized profiles: `values-strict.yaml` (the
-regulated/hardened profile the gate renders) and `values-multiregion.yaml`
-(active-active HA — see [multi-region.md](multi-region.md)).
-
-The selected two-region reference is executable configuration, not prose:
-[`deploy/terraform/examples/two-region`](../deploy/terraform/examples/two-region)
-instantiates the module against two Kubernetes providers, while
-[`applicationset-multiregion.yaml`](../deploy/gitops/argocd/applicationset-multiregion.yaml)
-declares the same two releases for continuing ArgoCD reconciliation. PostgreSQL
-writer and local-read DSNs remain Secret-only. Synchronous metadata replication,
-RPO `0`, and RTO `<=60s` are the acceptance thresholds; ClickHouse and object
-recovery remain distinct backup/replication measurements and never inherit the
-metadata number by implication.
+### Step 1: deploy the control plane with Terraform
 
 ```bash
-helm install probectl deploy/helm/probectl -f deploy/helm/probectl/values-medium.yaml \
-  --set ingress.host=probectl.example.com --set ingress.tlsSecretName=probectl-tls \
-  --set control.tls.existingSecret=probectl-tls \
-  --set-string image.digest='sha256:<release-digest>' \
-  --set secrets.envelopeKey="$(openssl rand -base64 32)"
+cd deploy/terraform/examples/kubernetes
+cp terraform.tfvars.example terraform.tfvars
 ```
 
-**Private PKI.** `control.trustBundle.existingConfigMap` names a ConfigMap holding
-the operator's CA bundle; the chart mounts it read-only into both containers and
-sets `SSL_CERT_FILE`, so an IdP, SIEM, CMDB or `sslmode=verify-full` database
-behind an enterprise CA verifies without any skip-verify switch (DPR-026). See
-the [chart README](../deploy/helm/README.md#private-ca-for-the-identity-provider-database-siem-or-cmdb).
+Edit `terraform.tfvars`. Do not commit it: it holds the database string and
+both keys. The root calls the module like this
+([`main.tf`](../deploy/terraform/examples/kubernetes/main.tf)):
 
-## Config-as-code
+```hcl
+module "probectl" {
+  source = "../../modules/probectl"
 
-The declarative config **is** the Helm values: `control.*`, `oidc.*`,
-`database.url`, and `control.extraEnv` map to `PROBECTL_*` environment variables
-via the chart's ConfigMap; the size overlays are the reference config. Commit
-your overlay, point Terraform or Argo/Flux at it, and the cluster converges to it.
+  chart              = "../../../helm/probectl"
+  namespace          = "probectl"
+  size               = var.size
+  ingress_host       = var.ingress_host
+  ingress_tls_secret = var.ingress_tls_secret
+  trusted_proxies    = var.trusted_proxies
+  image_digest       = var.image_digest
 
-## Terraform
+  database_url     = var.database_url
+  envelope_key     = var.envelope_key
+  session_hmac_key = var.session_hmac_key
+}
+```
 
-`deploy/terraform/modules/probectl` deploys the chart **plus** a Kubernetes
-Secret for the sensitive config — so credentials never land in the ConfigMap or
-release values. It requires `image_digest`; the deprecated `image_tag` input is
-accepted only in `<version>@sha256:<digest>` form and discards the mutable tag.
-Pre-create the module's `ingress_backend_tls_trust_secret` with the complete
-ingress-nginx proxy-ssl Secret contract: `tls.crt`, `tls.key`, and the control
-listener issuer in `ca.crt`. The module enables ingress-nginx certificate and
-name verification and derives the expected name from `ingress_host` unless
-overridden. This is ingress-nginx's outbound identity/trust Secret, not the
-public ingress or control-listener TLS Secret.
-It's cloud-agnostic: point the providers at any kubeconfig. The
-module interface (inputs / outputs / secret handling) is documented in
-[deploy/terraform/README.md](../deploy/terraform/README.md). The native
-`terraform-provider-probectl` then manages tests, alert routes, Provider/MSP
-tenants, and advanced API resources against the self-hosted control plane. Its
-read-only data sources look up or page through tenants, tests, and agents, so
-modules can compose with existing probectl objects without importing them as
-managed resources. Tenant and agent/test reads remain tenant-scoped; provider
-tenant inventory uses the separate operator privilege domain. `make
-terraform-gate` runs `terraform fmt -check` and `terraform validate` against the
-single-region and two-region roots; provider data-source
-examples live in `deploy/terraform/examples/provider-data-sources`.
+Then run:
 
-## GitOps
+```bash
+terraform init
+terraform apply
+```
 
-`deploy/gitops/` has an ArgoCD `Application` (`argocd/application.yaml`), a
-two-region ArgoCD `ApplicationSet`
-(`argocd/applicationset-multiregion.yaml`), and a Flux `OCIRepository` +
-`HelmRelease` (`flux/`) that pin and cosign-verify the signed OCI chart. All reference
-`secrets.existingSecret` rather than inlining credentials — Git history is
-forever, so a secret must never enter it. Manage that Secret
-with **Sealed Secrets** or the **External Secrets Operator** (both keep only an
-encrypted or referenced form in Git; a cluster-side controller materializes the
-real value). The examples also reference a `probectl-backend-ca` Secret; manage
-its `tls.crt`, `tls.key`, and `ca.crt` through the same controller so
-ingress-nginx can authenticate and verify the HTTPS control listener. Replace
-each manifest's invalid `image.digest` placeholder with the
-signed release or approved-mirror digest before syncing; leaving it unchanged
-fails Helm validation. ArgoCD `automated`
-sync (`prune` deletes resources removed from Git; `selfHeal` re-applies the
-desired state over hand-edits) and Flux's install/upgrade `remediation.retries`
-together give a self-correcting, auto-rolling-back deployment. See
-[deploy/gitops/README.md](../deploy/gitops/README.md). `make gitops-gate`
-structurally validates the manifests (every doc has an `apiVersion` + `kind`).
+**What happens inside.** The module does three things, in this order
+([`main.tf`](../deploy/terraform/modules/probectl/main.tf)):
 
-## CI gates
+1. It creates the namespace when `create_namespace` is true.
+2. It writes a Kubernetes Secret named `<release_name>-secrets` with
+   `PROBECTL_ENVELOPE_KEY`, `PROBECTL_SESSION_HMAC_KEY` and
+   `PROBECTL_DATABASE_URL`, plus the optional read-replica string and [OIDC](glossary.md#sso) (OpenID Connect)
+   client secret.
+3. It installs the chart with `secrets.existingSecret` pointing at that
+   Secret, waits for the rollout, and rolls back on failure when `atomic` is
+   true.
 
-- `helm-gate` — lints every profile, asserts the hardening invariants above, and
-  validates the GitOps manifests and the compose config. (This is the CI job
-  name to require in [branch protection](ops/branch-protection.md); `make
-  gitops-gate` runs inside it.)
-- `terraform-gate` — `terraform fmt -check` + `validate` of the module through
-  both deployment roots.
-- `gitops-gate` — a `make` target: the ArgoCD/Flux manifests are well-formed
-  (`apiVersion` + `kind`).
+No credential reaches the ConfigMap or the release values. A precondition
+stops the apply when no image digest is set.
 
-## Scope
+**What you should see.** The plan shows `kubernetes_namespace`,
+`kubernetes_secret` and `helm_release` resources. After the apply, the module
+outputs `release_status`, `chart_version`, `app_version`, `namespace`,
+`release_name` and `secret_name`. The example root prints `namespace`,
+`release` and `app_version`. A successful apply means Kubernetes accepted and
+rolled out the release. It does not mean probectl has data.
 
-This stack includes single-cluster and exact two-region IaC/GitOps roots over a
-secure-by-default chart. Active-active **multi-region topology and DR** is documented separately
-([multi-region.md](multi-region.md), [ops/dr.md](ops/dr.md),
-[runbooks/region-failover.md](runbooks/region-failover.md)) and is an Enterprise
-entitlement (the validated failover runbooks and support, not the fence itself).
-The **FIPS build** is likewise the Enterprise-distributed artifact; the
-STIG/CIS-style hardening checklist itself is public — see
-[hardening.md](hardening.md).
+Terraform records the sensitive inputs in its state file even though it
+redacts them from the output. Protect the state backend as you would the
+secrets themselves.
+
+### Step 2 (alternative): deploy with Argo CD or Flux
+
+Use this instead of Step 1 when a controller should own the release. Create
+the `probectl-secrets` Secret first, through Sealed Secrets or the External
+Secrets Operator, so no plaintext credential enters Git. The manifests only
+name the Secret. For Argo CD:
+
+```bash
+kubectl apply -f deploy/gitops/argocd/application.yaml
+```
+
+For Flux:
+
+```bash
+kubectl apply -f deploy/gitops/flux/ocirepository.yaml
+kubectl apply -f deploy/gitops/flux/helmrelease.yaml
+```
+
+Before you apply, replace the values the manifests mark as placeholders. The
+digest placeholder is deliberately invalid, so an unedited manifest fails Helm
+validation.
+
+| Edit | Argo CD (`application.yaml`) | Flux (`helmrelease.yaml`) |
+| --- | --- | --- |
+| Image digest | parameter `image.digest` | `values.image.digest` |
+| Ingress host and TLS Secret | parameters `ingress.host`, `ingress.tlsSecretName` | `values.ingress.host`, `values.ingress.tlsSecretName` |
+| Backend trust Secret and name | parameters `ingress.backendTLS.trustSecret`, `ingress.backendTLS.serverName` | `values.ingress.backendTLS.*` |
+| Trusted proxy CIDR | parameter `control.trustedProxies[0]` | `values.control.trustedProxies` |
+| Credentials Secret | parameter `secrets.existingSecret` | `values.secrets.existingSecret` |
+| Sizing profile | `valueFiles` (`values-medium.yaml` as shipped) | `values` (the manifest sets three replicas and a budget of two; copy a full profile to use another) |
+
+**What happens inside.** Both manifests pull the signed chart from
+`oci://ghcr.io/ctlplne/charts/probectl`, pinned to version `0.6.6` as shipped. The chart in this repository is version `0.7.7` ([`Chart.yaml`](../deploy/helm/probectl/Chart.yaml)), so the manifests pin an older chart; set the version you mean to deploy.
+Flux verifies the chart's keyless [cosign](glossary.md#sigstore) signature
+against this repository's tagged release workflow before it reconciles
+([`ocirepository.yaml`](../deploy/gitops/flux/ocirepository.yaml)). Argo CD has
+no inline chart verification, so the Application's comment tells you to
+enforce the signature in the cluster, or run the manual `cosign verify` from
+[Verify release artifacts](ops/verify-artifacts.md).
+
+Argo CD's `automated` sync deletes cluster objects whose manifests left Git
+(`prune`) and re-applies Git over hand edits (`selfHeal`). Flux's `install` and
+`upgrade` blocks each retry three times and then remediate
+([`helmrelease.yaml`](../deploy/gitops/flux/helmrelease.yaml)).
+
+For two regions, `argocd/applicationset-multiregion.yaml` is an `ApplicationSet`
+with one list entry per region (`us-east` and `us-west`), each rendered with
+`values-multiregion.yaml` and the region-specific host and Secret names.
+[Multi-region](multi-region.md) owns the topology and its recovery targets.
+The Terraform equivalent is
+[`deploy/terraform/examples/two-region`](../deploy/terraform/examples/two-region/main.tf),
+which instantiates the module twice with two provider aliases.
+
+**What you should see.** Check the application in Argo CD, or the `OCIRepository` and `HelmRelease` in Flux, with that controller's own tools. Neither controller runs in this repository, so this page records no controller output.
+
+### Step 3: manage resources inside the running control plane
+
+Once the control plane answers on `https://probectl.example.com`, you can put
+tests and alert routes in Terraform too. Two paths exist. They call the same
+served `/v1` API.
+
+**The native provider.** `terraform-provider-probectl` is a Go binary built
+from [`cmd/terraform-provider-probectl`](../cmd/terraform-provider-probectl/main.go).
+It talks only to the `api_url` you give it.
+
+The `source` and `version` below are the ones the repository's own example
+uses ([`provider-data-sources`](../deploy/terraform/examples/provider-data-sources/main.tf)).
+Nothing in the repository shows the provider published to a registry
+*(unverified)*. The repository builds the binary from `cmd/terraform-provider-probectl`,
+and the [Terraform README](../deploy/terraform/README.md#native-probectl-provider)
+describes installing it from a filesystem mirror or a development override.
+
+```hcl
+terraform {
+  required_providers {
+    probectl = {
+      source  = "ctlplne/probectl"
+      version = "~> 0.1"
+    }
+  }
+}
+
+provider "probectl" {
+  api_url = "https://probectl.example.com"
+  tenant  = var.tenant_id
+  token   = var.probectl_token
+}
+
+resource "probectl_test" "edge_dns" {
+  name             = "edge dns"
+  type             = "dns"
+  target           = "1.1.1.1"
+  interval_seconds = 30
+  timeout_seconds  = 3
+  enabled          = true
+  params = {
+    qtype = "A"
+  }
+}
+```
+
+Run `terraform init` and `terraform apply` as before. Each resource is a call
+to the API: `probectl_test` posts to `/v1/tests`, and reads, updates and
+deletes by id ([`provider.go`](../internal/terraformprovider/provider.go)).
+The provider checks that `api_url` is `https`; plain `http` is accepted only
+for a loopback host. It sends `Authorization: Bearer <token>` when a token is
+set, and sends the `X-Probectl-Tenant` header on every path except those under
+`/provider/`, which belong to a separate privilege domain. A missing or
+malformed `ca_file` stops the provider during configuration.
+
+**The no-plugin module.** `deploy/terraform/modules/probectl-resources` drives
+the `probectl api` command from Terraform's built-in `terraform_data`. Use it
+where you cannot install a provider, such as a restricted continuous-integration (CI) runner. For each
+entry it runs:
+
+```bash
+probectl --url "$PROBECTL_API_URL" --tenant "$PROBECTL_TENANT" --token "$PROBECTL_API_TOKEN" \
+  api POST /v1/tests --body "$PROBECTL_BODY"
+```
+
+**Warning.** The module passes the token as a `--token` command-line
+argument, so other users on the machine can read it from the process list. The
+CLI also reads `PROBECTL_API_TOKEN` from the environment
+([`cli.go`](../internal/cli/cli.go)), which avoids that. This is a defect in the
+module, listed in the ledger; do not run it on a shared host.
+
+It stores the new object's id under `.probectl-state/` next to the module. On
+`terraform destroy` it reads that id and runs `api DELETE <path>/<id>`. A
+destroy-time provisioner cannot read variables, so export
+`PROBECTL_API_TOKEN` in the shell that runs `destroy`, or the delete cannot
+authenticate. Keep the `.probectl-state/` directory with the Terraform state.
+A resource whose create response has no `id` is skipped on destroy.
+
+**What you should see.** `probectl test list` should show the new test. This page records no live output for that step: the repository has no recorded run against a control plane.
+
+### Step 4: check the manifests offline
+
+The GitOps gate needs no cluster. It parses every file under `deploy/gitops`,
+requires an `apiVersion` and `kind` in each document, and checks the Kyverno (a Kubernetes policy engine)
+health rules. For the multi-region `ApplicationSet` it also requires
+`values-multiregion.yaml` ([`gitopscheck.go`](../scripts/gitopscheck.go)), and it
+rejects a file that contains `postgres://`, `PROBECTL_DATABASE_URL`,
+`PROBECTL_DATABASE_READ_URL`, `ENVELOPE_KEY` or `SESSION_HMAC_KEY`. Run it from the repository root. This is the real output at this
+commit:
+
+```bash
+bash scripts/check_gitops_manifests.sh
+```
+
+```text
+gitops gate: OK (5 document(s) across 5 file(s))
+```
+
+## Reference
+
+### Terraform module `probectl`: inputs
+
+Source: [`variables.tf`](../deploy/terraform/modules/probectl/variables.tf).
+Requires Terraform at least 1.5, `hashicorp/helm` `~> 2.12` and
+`hashicorp/kubernetes` `~> 2.25` ([`versions.tf`](../deploy/terraform/modules/probectl/versions.tf)).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `ingress_host` | none, required | External host name for the HTTPS ingress |
+| `database_url` | none, required, sensitive | Postgres writer string |
+| `database_read_url` | `""` | Optional region-local read-replica string, sent only through the Secret |
+| `envelope_key` | none, required, sensitive | Base64 32-byte key-encryption key |
+| `session_hmac_key` | none, required, sensitive | Hex 32-byte session key |
+| `image_digest` | `""` | `sha256:` plus 64 lowercase hex; the apply stops when it and `image_tag` are both empty |
+| `image_tag` | `""` | Deprecated. Accepts only `<version>@sha256:<digest>` and passes on only the digest |
+| `image_repository` | `""` | Approved-mirror repository override |
+| `size` | `medium` | One of `""`, `small`, `medium`, `large`, `multiregion`. Reads `values-<size>.yaml` from `chart`, so `chart` must be a local path when `size` is set |
+| `chart` | `../../helm/probectl` | Local path or repository reference |
+| `chart_version` | `""` | Version pin for a repository or OCI chart |
+| `release_name` | `probectl` | Helm release name |
+| `namespace`, `create_namespace` | `probectl`, `true` | Target namespace and whether the module creates it |
+| `ingress_tls_secret` | `probectl-tls` | TLS Secret for the ingress and the control listener |
+| `ingress_backend_tls_trust_secret` | `probectl-backend-ca` | Pre-created Secret with `tls.crt`, `tls.key` and `ca.crt` |
+| `ingress_backend_tls_server_name` | `""` | Expected certificate name; empty uses `ingress_host` |
+| `trusted_proxies` | `[]` | CIDRs for `control.trustedProxies`; the chart needs it when the ingress is on |
+| `oidc_issuer`, `oidc_client_id`, `oidc_client_secret`, `oidc_redirect_url` | `""` | Single sign-on settings. The secret goes to the Secret, the rest to chart values |
+| `values_files` | `[]` | Extra values files applied after the size file |
+| `set_values` | `{}` | Extra Helm `--set` overrides, applied last |
+| `atomic` | `true` | Roll back on a failed install or upgrade |
+
+### Terraform module `probectl`: outputs
+
+`namespace`, `release_name`, `release_status`, `chart_version`, `app_version`
+and `secret_name` ([`outputs.tf`](../deploy/terraform/modules/probectl/outputs.tf)).
+
+### Terraform provider `probectl`
+
+Provider arguments ([`provider.go`](../internal/terraformprovider/provider.go)):
+
+| Argument | Environment variable | Meaning |
+| --- | --- | --- |
+| `api_url` | `PROBECTL_API_URL` | The schema marks it optional, but configuration fails unless you set it, in the block or in the variable ([`validateAPIURL`](../internal/terraformprovider/provider.go)). Base URL of your control plane |
+| `tenant` | `PROBECTL_TENANT` | Tenant for tenant-scoped resources |
+| `token` | `PROBECTL_API_TOKEN` | Bearer token, marked sensitive |
+| `ca_file` | `PROBECTL_CA_FILE` | PEM bundle that replaces system roots. Empty uses the system store |
+
+Resources and the routes they call:
+
+| Resource | Route | Notes |
+| --- | --- | --- |
+| `probectl_test` | `/v1/tests` | `name` and `type` required; `interval_seconds` defaults to 60, `timeout_seconds` to 3, `enabled` to true |
+| `probectl_alert_route` | `/v1/alerts` | `type` defaults to `threshold`; a `type = "trap"` rule takes one `trap` block. See [Alerting](alerting.md#trap-rules) |
+| `probectl_provider_tenant` | `/provider/v1/tenants` | `slug` and `name` required; changing `slug` forces a new tenant; destroy runs the offboard action. The route is in `ee/provider`, which the control plane attaches only when the license has `license.FeatureProviderPlane` ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go)), so it needs the [MSP](glossary.md#msp) edition ([Editions](editions.md)) |
+| `probectl_api_resource` | any path | `method` and `path` required; `body` is a JSON string, `id_attribute` defaults to `id` |
+
+Read-only data sources come in pairs: `probectl_test` and `probectl_tests`,
+`probectl_agent` and `probectl_agents`, `probectl_tenant` and
+`probectl_tenants`. The tenant pair reads lifecycle metadata from the provider
+plane and never sends the tenant header. A complete example with an aliased
+provider for the operator token is in
+[`examples/provider-data-sources`](../deploy/terraform/examples/provider-data-sources/main.tf).
+
+### Terraform module `probectl-resources`: inputs
+
+Source: [`variables.tf`](../deploy/terraform/modules/probectl-resources/variables.tf).
+Required: `api_url`, `tenant`, `tests`. Optional: `token` (sensitive, default
+`""`), `alert_routes`, `slos`, `integrations`, `provider_tenants`,
+`resources` (all default `{}`). Outputs: `resource_keys` and `resource_count`.
+
+| Input | Request it sends |
+| --- | --- |
+| `tests` | `POST /v1/tests` |
+| `alert_routes` | `POST /v1/alerts` |
+| `slos` | `POST /v1/slos` unless the entry sets `path`. The server serves only `GET /v1/slos` ([`openapi.json`](../internal/control/openapi.json)), so a default `slos` entry fails; [SLOs](glossary.md#slo) (service level objectives) load from files, as the [cost and SLO journey](journeys/cost-and-slo-governance.md) describes. Use `resources` with an explicit `method` and `path` for any route that does accept writes |
+| `integrations` | `POST /v1/alerts/test-channel` unless the entry sets `method` and `path` |
+| `provider_tenants` | `POST /provider/v1/tenants` |
+| `resources` | The `method`, `path` and `body` you give |
+
+### `probectl` command lines used here
+
+`probectl api <method> <path>` calls any JSON path on the served API. Pass a
+body with `--body JSON` and query parameters with `--query k=v`. The global
+flags are `--url`, `--token`, `--tenant` and `--ca-file`, each with a matching
+`PROBECTL_API_URL`, `PROBECTL_API_TOKEN`, `PROBECTL_TENANT` and
+`PROBECTL_CA_FILE` variable (`go run ./cmd/probectl help` prints them). Run
+without a method and path, the command prints `api: expected <method> <path>`
+and exits with status 2.
+
+`probectl vantage deploy --dir <terraform-root> [--apply]` plans, or with
+`--apply` applies, a tenant-owned cloud sensor. It looks for `terraform` on
+`PATH`, then `tofu`, runs `init`, then `plan` or `apply`
+([`vantage.go`](../internal/cli/vantage.go)). The roots are
+`deploy/terraform/examples/vantage-aws`, `vantage-azure` and `vantage-gcp`;
+the [Terraform README](../deploy/terraform/README.md#tenant-owned-cloud-vantages)
+explains their inputs.
+
+### Shipped GitOps files
+
+| File | Kind | Purpose |
+| --- | --- | --- |
+| `argocd/application.yaml` | `Application` | One release, `values-medium.yaml`, automated sync with `prune` and `selfHeal`, `CreateNamespace` and `ServerSideApply` on |
+| `argocd/applicationset-multiregion.yaml` | `ApplicationSet` | One application per region, list generator |
+| `argocd/argocd-cm-kyverno-health.yaml` | `argocd-cm` patch | Health checks so Argo CD waits for the agent chart's Kyverno policies. See [Image admission](ops/image-admission.md#image-integrity-admission-kubernetes) |
+| `flux/ocirepository.yaml` | `OCIRepository` | Signed chart source, cosign identity check |
+| `flux/helmrelease.yaml` | `HelmRelease` | The release, with install and upgrade remediation |
+
+## Hand over from Terraform to Argo CD
+
+Terraform is the clean bootstrap path. Argo CD is the continuing drift
+controller. If both manage the same Helm release, each will undo the other.
+After the first install, import or remove the Terraform `helm_release`
+ownership, then let Argo CD adopt the release. The [Terraform README](../deploy/terraform/README.md#two-region-reference)
+records the same rule.
+
+## When it fails
+
+| You see | Cause | Fix |
+| --- | --- | --- |
+| `Set image_digest to the signed sha256 release digest` | `image_digest` and `image_tag` are both empty | Set `image_digest` ([`main.tf`](../deploy/terraform/modules/probectl/main.tf)) |
+| `image_digest must be empty or sha256 followed by exactly 64 lowercase hexadecimal characters` | The value has the wrong shape, for example the manifest placeholder | Use the real digest ([`variables.tf`](../deploy/terraform/modules/probectl/variables.tf)) |
+| Helm refuses to render, naming `control.trustedProxies` | The ingress is on and no proxy CIDR is set | Set `trusted_proxies`, or the manifest value |
+| `api_url must be https; http is allowed only for loopback` | The provider's `api_url` is plain `http` on a non-loopback host | Serve the API over TLS ([`provider.go`](../internal/terraformprovider/provider.go)) |
+| `terraform destroy` leaves a resource behind | The `probectl-resources` module had no `PROBECTL_API_TOKEN` in the environment, or the create response held no `id` | Export the token and keep `.probectl-state/` |
+| Argo CD or Flux reverts your `kubectl edit` | That is the reconcile loop doing its job | Change the file in Git |
+
+## What the CI gates check
+
+| Gate | What it runs | Source |
+| --- | --- | --- |
+| `make terraform-gate` | `terraform fmt -recursive -check`, `terraform validate` on the single-region and two-region roots, and `terraform test` on the four `vantage-*` modules | [`Makefile`](../Makefile) |
+| `make gitops-gate` | `scripts/check_gitops_manifests.sh`, run once with `SELFTEST` (plants weakened Kyverno checks and expects each to be caught) and once for real | [`Makefile`](../Makefile) |
+| `make helm-gate` | Chart hardening assertions and lint for every profile, plus the install-doc render checks. See the [chart README](../deploy/helm/README.md#reference-values) | [`Makefile`](../Makefile) |
+
+The CI job that runs the Helm checks is `helm-gate`; `make gitops-gate` runs
+inside it, and that is the name to require in
+[branch protection](ops/branch-protection.md). Two checks tie this page to the
+deploy files. [`check_helm_hardening.sh`](../scripts/check_helm_hardening.sh)
+requires the complete ingress-nginx proxy-ssl Secret shape, `tls.crt`,
+`tls.key` and `ca.crt`, in the deploy files and on this page.
+[`gitopscheck.go`](../scripts/gitopscheck.go) rejects a GitOps file that holds
+a secret-bearing field, so every manifest names a Secret instead.
+
+## Related pages
+
+- [Install probectl: start here](ops/install-front-door.md) deploys the control plane through a signed bundle and a staged plan.
+- [Install](install.md) covers Compose and Helm by hand.
+- [Deploying agents](deploying-agents.md) says which sensor produces which data.
+- [Multi-region](multi-region.md), [Disaster recovery](ops/dr.md) and [Region failover](runbooks/region-failover.md) cover the two-region topology.
+- [Hardening](hardening.md) is the public hardening checklist.
