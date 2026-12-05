@@ -127,7 +127,6 @@
     "docs/compliance/control-evidence.md",
     "docs/configuration.md",
     "docs/data-retention.md",
-    "docs/ddos-mitigation.md",
     "docs/dependency-policy.md",
     "docs/development.md",
     "docs/ebpf-agent-build.md",

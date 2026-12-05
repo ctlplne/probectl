@@ -334,6 +334,9 @@ Routing proposals are available only on an ingress receipt, to a user who holds
 156; [`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) lines 304 and 734). The
 facts about previews, review expiry and FlowSpec profiles live in
 [DDoS mitigation evidence](ddos-mitigation.md#file-and-approve-a-routing-review).
+A routing proposal needs a receipt from a rule with a 1, 2 or 5 minute window.
+A receipt from a 5 or 10 second rule is refused with `409`
+([DDoS mitigation evidence](ddos-mitigation.md#limits-and-failure-modes)).
 The editor offers three proposal methods: RTBH, which pairs a destination
 prefix with a BGP community; FlowSpec, which matches a protocol and ports and
 proposes a discard action; and a local diversion preview
