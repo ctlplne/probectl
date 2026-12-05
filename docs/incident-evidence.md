@@ -355,3 +355,44 @@ unsupported evidence. A co-located model can select the other supported facts.
 Deployments without a reachable co-located model use
 the builtin model. The draft has no delivery operation. The operator controls any
 later sharing or submission.
+
+## Incident timeline and correlation
+
+`internal/incident` is the cross-plane triage home: related signals from any plane
+group into a single **Incident** with a coherent, time-ordered **timeline**.
+
+```mermaid
+%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
+flowchart LR
+    AL["alert engine<br/>(fired/resolved)"] -->|signalFromAlert| COR["Correlator<br/>time + target/prefix proximity"]
+    BG["probectl.bgp.events<br/>(bus consumer)"] -->|signalFromBGPEvent| COR
+    FUT["future planes<br/>threat / change / cost / SLO"] -.->|map to Signal| COR
+    COR -->|append + aggregate| INC["Incident + timeline<br/>(incidents · incident_signals, RLS)"]
+    INC --> API["/v1/incidents<br/>list · timeline · resolve"]
+    API --> UI["web: unified timeline"]
+```
+
+**Extensible by construction.** A `Signal` is a generic envelope — a free-form
+`plane` and `kind`, a `target`/`prefix` for correlation, and an arbitrary
+`attributes` map. A new plane contributes simply by mapping its native event onto
+a Signal (`signalFromAlert`, `signalFromBGPEvent`); neither the `incident` package
+nor the schema changes, because `incident_signals.attributes` is a `jsonb` column.
+The control plane already feeds the **network** plane (alert firings, via an engine
+sink) and the **BGP** plane (a `probectl.bgp.events` bus consumer).
+
+**The core move — correlation grouping.** `Correlator.Ingest` places a signal into
+an open incident when it is both *close in time* (within `PROBECTL_INCIDENT_WINDOW`
+of the incident's activity) and *related in target* — the same target, an IP
+inside the other's prefix (in either direction), or overlapping prefixes. This
+cross-plane join is the payoff of the whole design: a network loss alert for
+`192.0.2.10` and a BGP possible-hijack for `192.0.2.0/24` land in **one** incident
+because the IP is inside the prefix, so an operator sees a single correlated story
+instead of two disconnected alerts. No match opens a new incident. An incident's
+severity is the max of its signals, and `AppendSignal` updates
+last-seen/severity/count atomically inside the tenant transaction.
+
+**Tenancy and scope.** Incidents are tenant-owned (RLS); the correlator fails
+closed on a signal with no tenant and only ever groups a tenant's own signals.
+This is the *foundation* the higher planes build on — AI root-cause analysis, and
+the change and threat overlays, all attach as additional signal planes onto this
+same incident model.
