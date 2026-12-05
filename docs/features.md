@@ -138,7 +138,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | [Tenant isolation models](isolation.md) | Pooled, siloed and hybrid tenant isolation. | F52 delivered |
 | [Tenant fairness / noisy-neighbor isolation](fairness.md) | Limits that keep one tenant from starving others. | F57 delivered |
 | [Editions & licensing](editions.md) | How the commercial boundary is enforced: one repository, no edition branches, a license file and a directory fence. | no contract row |
-| [The provider / MSP plane](features/commercial-plane.md) | Overview of the provider plane, metering, branding, export and per-tenant keys. | F51, F53, F54, F55, F56 delivered |
+| [The provider / MSP plane](features/commercial-plane.md) | Overview of the [provider plane](glossary.md#provider-plane), metering, branding, export and per-tenant keys. | F51, F53, F54, F55, F56 delivered |
 | [Provider / management plane](provider-plane.md) | The operator surface a [MSP](glossary.md#msp) (managed service provider) uses across its tenants. | F51 delivered |
 | [Provider console: MSP operator workflows](provider-console.md) | The provider console at /provider. | F51 delivered |
 | [MSP customer branding](white-label.md) | MSP customer branding with fixed attribution. | F54 delivered |

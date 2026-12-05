@@ -127,6 +127,24 @@ provider console and per-customer branding, and usage metering
 ([`license.go`](../internal/license/license.go)). [Editions](editions.md) and
 [Provider plane](provider-plane.md) explain the MSP model.
 
+### provider plane
+<!-- terms: provider plane -->
+The provider plane is the part of probectl that an MSP's own staff use to run
+many tenants: creating and suspending tenants, watching fleet health across
+them, and branding. Its operators are a separate kind of account from tenant
+users, and its database role holds no grant on tenant telemetry
+([`ee/provider/provider.go:10-24`](../ee/provider/provider.go)). It is part of
+the MSP tier ([`license.go`](../internal/license/license.go)).
+[Provider plane](provider-plane.md) describes it.
+
+### break-glass
+<!-- terms: break-glass -->
+A break-glass grant is the one way a provider operator can read one tenant's
+data. It is explicit, it expires (`expires_at`), the tenant consents to it,
+and every access through it is written to the provider audit stream before
+data is returned ([`ee/provider/provider.go:22-24`](../ee/provider/provider.go),
+[`0004_provider.sql:27`](../migrations/0004_provider.sql)).
+
 ## Installing and deploying
 
 ### Kubernetes
