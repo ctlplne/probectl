@@ -37,7 +37,7 @@ Known reach limit (deliberate, documented): inside a file already sanctioned
 for a claim family, a new line reusing that family's phrasing rides the
 existing binding. New files and new claim families are always caught; new
 lines in sanctioned files are covered by the same code+proof binding the
-file was reviewed under. docs/claims/README.md states this.
+file was reviewed under. docs/claims/register-guide.md states this.
 
 Exit 0 clean; exit 1 with one line per violation, prefixed by the error
 class above so the shell selftest can assert exact failure shapes.

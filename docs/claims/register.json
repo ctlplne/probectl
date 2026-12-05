@@ -1,6 +1,6 @@
 {
  "version": 1,
- "purpose": "Machine-readable claim register: every capability claim in a governed surface binds to the code path that implements it and the gate/test that proves it. Enforced by scripts/claims_register_check.py, driven from scripts/check_docs_claims.sh. See docs/claims/README.md.",
+ "purpose": "Machine-readable claim register: every capability claim in a governed surface binds to the code path that implements it and the gate/test that proves it. Enforced by scripts/claims_register_check.py, driven from scripts/check_docs_claims.sh. See docs/claims/register-guide.md.",
  "governed": [
   "README.md",
   "SECURITY.md",
