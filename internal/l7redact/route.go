@@ -28,7 +28,7 @@ const (
 //
 // What it cannot see: an identifier that is shaped like a word (a username such
 // as /users/alice). Routes of that shape need the application to template them
-// itself; the metadata mode documents the limit (docs/ebpf-agent.md).
+// itself; the metadata mode documents the limit (docs/ebpf-l7-capture.md).
 //
 // It returns the templated route and the strips it made.
 func TemplateRoute(path string) (string, Strip) {

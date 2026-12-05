@@ -445,7 +445,7 @@ func TestAgentHelmHealthDefaultsUseExecProbes(t *testing.T) {
 }
 
 func TestAgentDocsMentionNonStandardSecretHeaderRedaction(t *testing.T) {
-	doc := readDeployContractFile(t, "docs/ebpf-agent.md")
+	doc := readDeployContractFile(t, "docs/ebpf-l7-capture.md")
 	for _, want := range []string{
 		"X-API-Key",
 		"X-Amz-Security-Token",
@@ -457,7 +457,7 @@ func TestAgentDocsMentionNonStandardSecretHeaderRedaction(t *testing.T) {
 		"TestRedactPayloadHashAllHeaderValues",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/ebpf-agent.md missing non-standard secret header redaction detail %q (EBPF-003)", want)
+			t.Errorf("docs/ebpf-l7-capture.md missing non-standard secret header redaction detail %q (EBPF-003)", want)
 		}
 	}
 }

@@ -114,7 +114,7 @@ var (
 	// protocol/metadata signal); only the value bytes after the ':' are
 	// zeroed, preserving line framing so detection and Content-Length
 	// accounting stay parseable. Operators who need header SECRECY (not just
-	// body secrecy) pick the "length" mode — see docs/ebpf-agent.md.
+	// body secrecy) pick the "length" mode — see docs/ebpf-l7-capture.md.
 	sensitiveHeadersExact = [][]byte{
 		[]byte("authorization"),
 		[]byte("proxy-authorization"),

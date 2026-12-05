@@ -257,7 +257,8 @@
     "docs/ux/cross-plane-context.md",
     "docs/ux/demo-mode.md",
     "docs/ux/design-principles.md",
-    "web/src/i18n/messages.ts"
+    "web/src/i18n/messages.ts",
+    "docs/ebpf-l7-capture.md"
    ],
    "code": [
     "internal/pipeline/consumer.go",
@@ -604,7 +605,6 @@
     "docs/compliance.md",
     "docs/compliance/control-evidence.md",
     "docs/configuration.md",
-    "docs/ebpf-agent.md",
     "docs/features/ai-assistant.md",
     "docs/features/alerting-and-incidents.md",
     "docs/features/commercial-plane.md",
@@ -623,7 +623,8 @@
     "docs/runbooks/tenant-offboarding.md",
     "docs/scim-abac.md",
     "docs/security/threat-model.md",
-    "docs/siem.md"
+    "docs/siem.md",
+    "docs/ebpf-l7-capture.md"
    ],
    "code": [
     "internal/audit/audit.go",
