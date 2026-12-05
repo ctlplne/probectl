@@ -117,7 +117,6 @@
     "docs/ai-quickstart.md",
     "docs/ai-rca.md",
     "docs/alerting.md",
-    "docs/architecture.md",
     "docs/audit.md",
     "docs/auth/self-hosted-idp.md",
     "docs/bgp-as-path-history.md",
@@ -160,7 +159,6 @@
     "docs/evidence-receipts.md",
     "docs/explorer.md",
     "docs/fairness.md",
-    "docs/features.md",
     "docs/features/active-testing.md",
     "docs/features/ai-assistant.md",
     "docs/features/alerting-and-incidents.md",
@@ -183,8 +181,6 @@
     "docs/flow-routing-and-peering.md",
     "docs/flow.md",
     "docs/frontend-coverage.md",
-    "docs/getting-started-from-source.md",
-    "docs/getting-started.md",
     "docs/governance.md",
     "docs/guardrails.md",
     "docs/ha.md",
@@ -201,7 +197,6 @@
     "docs/journeys/tenant-setup.md",
     "docs/journeys/threat-response.md",
     "docs/lifecycle.md",
-    "docs/limitations.md",
     "docs/mcp.md",
     "docs/metering.md",
     "docs/multi-region.md",
@@ -262,7 +257,6 @@
     "docs/ux/design-principles.md",
     "docs/verdict-coverage.md",
     "docs/voice.md",
-    "docs/white-label.md",
-    "README.md"
+    "docs/white-label.md"
   ]
 }

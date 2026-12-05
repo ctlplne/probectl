@@ -30,6 +30,14 @@ state transfer) API over HTTP under `/v1` that the web user interface, the
 carries an API token that says which user, and so which tenant, is asking.
 [The OpenAPI document](../internal/control/openapi.json) lists every route.
 
+### gRPC
+<!-- terms: gRPC -->
+gRPC is a remote-procedure-call framework: one program calls a named method
+on another over the network, with the request and reply defined in a schema.
+probectl sensors use it to talk to the control plane over mTLS. The methods
+are in [`agent.proto`](../proto/probectl/agent/v1/agent.proto), and the Go
+library is `google.golang.org/grpc` ([`go.mod`](../go.mod)).
+
 ### SSH
 <!-- terms: SSH -->
 SSH (Secure Shell) is the encrypted protocol used to log in to and run

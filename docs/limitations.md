@@ -1,103 +1,109 @@
-# Limitations & deliberate non-goals — what probectl does *not* do, on purpose
+# Limitations and deliberate non-goals
 
-## What it is
-
-This page is the honest list of things probectl deliberately does **not** do, and
-things that are built but not yet wired into the running server. It exists because the
-fastest way to lose a careful reader's trust is to imply a capability you don't ship.
-The headline non-goal documented here is the **plugin / detection marketplace** (F49):
-a hosted catalog where third parties publish and sell detections and plugins.
-
-Treat this page as the counterpart to every feature page: those tell you what works;
-this one draws the edges so you always know which side of the line you're on.
-
-## Why it exists
-
-A monitoring tool is only as useful as it is trustworthy, and trust is asymmetric — one
-overstatement that a reader tests and disproves taints the pages that were accurate.
-Regulated buyers in particular read the limitations page *first*. Stating non-goals
-plainly also prevents wasted effort: you won't architect around a feature that was never
-coming, and you won't file a bug for behavior that is working as designed.
+> - **Kind:** Reference
+> - **What it is:** The one list of what probectl does not do on purpose, what exists in the code but is not served by a running product, and which proofs are parked or provisional.
+> - **Why it exists:** An evaluator or operator must see the edges before relying on a capability. Every limit below names the code, test or contract entry that proves it, so you can check it instead of trusting this page.
+> - **Use it when:** You are about to depend on a capability, plan a rollout, or answer a buyer's question about what probectl does not cover.
+> - **Read before:** [Features](features.md), the index of what probectl does.
+> - **Read after:** [Buyer memo](buyer-memo.md), which turns these limits into a pilot checklist.
 
 ## How it works
 
-probectl sorts every capability into one of three honest states, and this page is where
-the third state lives:
+probectl puts every capability in one of four states. This page is the home of the last three.
 
-1. **Served live** — wired into the running control plane and agents today. Documented
-   on its feature page.
-2. **Built, not yet served** — present as library code but not exposed in the running
-   server. Its feature page says so explicitly and links here.
-3. **Deliberate non-goal** — intentionally out of scope. Listed below with the reason.
+| State | Meaning | Where it is recorded |
+|---|---|---|
+| Served | A running [control plane](glossary.md#control-plane) or agent exposes it. | Its feature page and [the OpenAPI spec](../internal/control/openapi.json). |
+| Built, not yet served | Code exists, but no running product surface reaches it. | [The table below](#built-not-yet-served-edges). |
+| Deliberate non-goal | Out of scope by decision. | [Standing non-goals](#standing-non-goals). |
+| Parked or provisional | The proof needs hardware or review this project does not have. | [Parked and provisional proofs](#parked-and-provisional-proofs). |
 
-The **plugin/detection marketplace (F49)** is firmly in state 3 for general
-availability. probectl supports detections and integrations as first-class, in-tree
-capabilities; what it does *not* offer is a hosted, third-party marketplace for buying
-and distributing them. That is a deliberate future bet, not a shipped feature, and the
-product's surface map declares it "none-by-design" so the gap is explicit rather than
-accidental.
+Two machine-readable records keep the page honest. The
+[product contract](contract/product-contract.json) lists the parked proofs, each named by an id such as `E2`, and gives
+every feature a number. It marks feature F49, the plugin/detection marketplace, as `future`. [`capabilities.yaml`](../capabilities.yaml) marks every F49
+surface `none_by_design`. The docs gate `scripts/check_docs_claims.sh` fails the build
+when this page loses the table below (`DOCS-S15`) or any of the non-goals named in
+[Standing non-goals](#standing-non-goals) (`DOCS-S08`).
+
+When this page and a feature page disagree, trust the running server and the code, and
+report the drift.
 
 ## Built, not yet served edges
 
-These are the honest state-2 edges: code or interfaces exist, but the running
-product does not yet serve the capability as an operator-ready surface. Feature
-pages can mention the local caveat, but they must link back here so there is one
-canonical list to check before a rollout.
+These rows are the state-two edges. They concern the chaos injector's [API](glossary.md#api), [eBPF](glossary.md#ebpf) capture and [TLS](glossary.md#tls) posture. Feature pages may state a local caveat, but they
+link here, so this table is the one list to check before a rollout.
 
 | Edge | What exists | What is not served yet | Live-safe behavior |
 |---|---|---|---|
-| Chaos injector API/control-plane surface | `internal/chaos.UDPProxy` and the dependency-chaos drill exercise controlled local faults. | No REST, UI, MCP, or agent control-plane action can trigger chaos against a live network. | Chaos stays an explicit local/test harness; production control-plane surfaces cannot mutate the network. |
-| Go `crypto/tls` eBPF handshake metadata | The eBPF TLS posture lane is wired, tenant-verified, and accepts privacy-minimized metadata; C-library sources without metadata remain explicit `encrypted_unknown`. | Go's in-runtime TLS implementation is not captured as a supported observed-metadata source. | HTTPS synthetics remain available; unknown/sidecar/unsupported states stay visible and are never guessed. |
-| Live C-library uprobe entries in the TLS posture inventory | The uprobe lane proves plaintext was encrypted and emits `encrypted_unknown`, tenant-verified, with no certificate conclusion guessed. | Those records carry **no destination**: the uprobe sees an `SSL_write` buffer, not the socket's peer, and 5-tuple correlation is not built yet (`internal/ebpf/l7chunk.go`). The posture inventory is keyed on target, so a live uprobe record has no row to occupy and does not appear in `GET /v1/tls/posture`. | The records are counted under `no_destination` and summarized in the log at most every ten minutes, saying explicitly that the agent is not at fault; a batch is no longer discarded because one such record is in it (DPR-196). Observed eBPF postures still land from any source that supplies a destination — the recorded fixture path is the deterministic example. |
-| Raw eBPF call/flow history | The eBPF agent publishes tenant-tagged records and durable derived service-edge aggregates feed topology, segmentation, TLS posture, and NDR. | Raw call-by-call/queryable history is deliberately not retained. | Product surfaces state the absence; [the approved ADR](adr/ebpf-raw-history.md) requires validated user evidence and separately estimated privacy/tenancy/storage work before reversal. |
+| Chaos injector API/control-plane surface | `internal/chaos.UDPProxy` and the dependency-chaos drill (`cmd/probectl-chaos-dependency-drill`, `make chaos-dependency-drill`) exercise controlled local faults. | No REST, UI, [MCP](glossary.md#mcp), or agent control-plane action can trigger chaos against a live network. Nothing outside the drill command imports `internal/chaos`. | Chaos stays an explicit local/test harness; production control-plane surfaces cannot mutate the network. See [Network chaos](chaos.md). |
+| Go `crypto/tls` eBPF handshake metadata | The eBPF TLS posture lane is wired, tenant-verified, and accepts privacy-minimized metadata; C-library sources without metadata remain explicit `encrypted_unknown`. | Go's in-runtime TLS implementation is not captured as a supported observed-metadata source. The uprobes (kernel hooks placed on a function in a user-space library) attach to libssl, and Go does not use it (`internal/ebpf/bpf/sslsniff.bpf.c`, [eBPF agent](ebpf-agent.md)). | HTTPS synthetics remain available; unknown/sidecar/unsupported states stay visible and are never guessed. |
+| Live C-library uprobe entries in the TLS posture inventory | The uprobe lane proves plaintext was encrypted and emits `encrypted_unknown`, tenant-verified, with no certificate conclusion guessed. | Those records carry **no destination**: the uprobe sees an `SSL_write` buffer, not the socket's peer, and 5-tuple correlation (matching the source and destination address and port plus the protocol) is not built yet (`internal/ebpf/l7chunk.go`). The posture inventory is keyed on target, so a live uprobe record has no row to occupy and does not appear in `GET /v1/tls/posture`. | The records are counted under `no_destination` and summarized in the log at most every ten minutes (`internal/control/ebpftls.go`), saying explicitly that the agent is not at fault; a batch is no longer discarded because one such record is in it. Observed eBPF postures still land from any source that supplies a destination; the recorded fixture path is the deterministic example. |
+| Raw eBPF call/flow history | The eBPF agent publishes tenant-tagged records. Durable derived service-edge aggregates (`internal/store/ebpfstore`) feed topology, segmentation, TLS posture, and [NDR](glossary.md#ndr). | Raw call-by-call/queryable history is deliberately not retained. The store interface has aggregate `Insert`, `TopEdges` and `DeleteTenant` only. | Product surfaces state the absence; [the approved architecture decision record](adr/ebpf-raw-history.md) requires validated user evidence and separately estimated privacy/tenancy/storage work before reversal. |
 
-Other standing non-goals (probectl is a network-observability platform, not these):
+## Standing non-goals
 
-- **An inline IPS or firewall.** Detections are signals you tune and export; probectl
-  never sits in the traffic path or blocks packets (see [ndr.md](ndr.md), [bgp.md](bgp.md)).
-- **A SIEM or log-analytics platform.** It exports to your SIEM rather than replacing it
-  (see [siem.md](siem.md)).
-- **Autonomous remediation.** Any action layer is observe-only and human-gated by
-  default (see [remediation.md](remediation.md)).
-- **A vendor-hosted public SaaS.** probectl is self-hosted; the multi-tenant capability
-  exists for partners/MSPs to run themselves (see [provider-plane.md](provider-plane.md)).
+probectl is a network-observability platform. It is none of the following, and no
+setting turns it into one. An [IPS](glossary.md#ips) (intrusion prevention system) blocks traffic inline; a [SIEM](glossary.md#siem) is a security event store.
 
-## Use it
+- **An inline IPS/firewall.** A detection is a confidence-scored signal you tune and
+  export. probectl never sits in the traffic path or blocks packets. See
+  [NDR-lite](ndr.md) and [BGP](bgp.md).
+- **A SIEM or log-analytics platform.** It exports to your SIEM instead of replacing
+  it. See [SIEM export](siem.md).
+- **No autonomous remediation.** The action layer is observe-only and human-gated. See
+  [Guarded remediation](remediation.md).
+- **A vendor-hosted public SaaS.** probectl is self-hosted. Multi-tenancy exists so
+  partners and [MSPs](glossary.md#msp) can run it for their customers. See
+  [Provider plane](provider-plane.md).
+- **A plugin/detection marketplace (F49).** There is no hosted catalog where third
+  parties publish or sell detections and plugins. The contract keeps F49 at status
+  `future`, and `TestF49MarketplaceStaysOutsideGA` in
+  [`contract_test.go`](contract_test.go) fails if it is promoted. `capabilities.yaml`
+  declares every F49 surface `none_by_design`, and `DOCS-S08` fails if a
+  `/v1/marketplace` or `/v1/plugins` route appears in `internal/control`. You author
+  detections in-tree instead. See [Detection-as-code](ndr.md#detection-as-code).
 
-Before you rely on a capability, confirm which state it's in — the editions surface
-reports what your license enables:
+"Non-goal" does not mean "coming soon". F49 is the one declared future bet. Do not
+plan a rollout around it or around an IPS mode.
+
+## Parked and provisional proofs
+
+A parked proof is one this project cannot run with the hardware or review it has. A
+provisional number is a target that no recorded run has validated yet.
+
+| Item | State | Where it is declared |
+|---|---|---|
+| Proofs E2, E3 and E4 | Parked. The contract reason for each: "needs hardware this project does not have; results are developer-machine smoke, not a regression gate". | `parked_external_proofs` in [the product contract](contract/product-contract.json), asserted by `TestParkedExternalProofsStayDeclared`. |
+| Proof `L4` | Parked. The contract reason: "needs external legal review; a draft commercial paper is not legal approval". [`ee/LICENSE`](../ee/LICENSE) is marked `DRAFT-FOR-COUNSEL — NOT FINAL COMMERCIAL TERMS`. | The same contract entry, and line 3 of `ee/LICENSE`. |
+| L, XL and XXL scale [SLOs](glossary.md#slo) | Provisional. They are targets until a run on `PERF-REF-CLUSTER-L`, `-XL` or `-XXL` is recorded. | [Scale gate](scale-gate.md#the-numeric-slos-are-provisional--not-yet-validated-at-full-scale). |
+| Regional disaster recovery | Locally rehearsed only. A regional claim needs a two-region receipt that measures WAN, [DNS](glossary.md#dns)/proxy re-pointing, fence release and a non-author run. | [Multi-region](multi-region.md#the-rporto-targets-locally-rehearsed-regional-proof-still-required). |
+| Live-kernel eBPF overhead | The reference-host row is `_pending_`. | [Agent overhead](agent-overhead.md). |
+
+The contract states why each of E2, E3 and E4 is parked, not what each one measures.
+This page does not guess.
+
+## Check a capability before you rely on it
+
+The editions endpoint reports what your license enables, not whether a capability is
+served. Use it to answer "is this licensed here?":
 
 ```sh
 curl --cacert ./ca.crt -H "Authorization: Bearer $TOKEN" \
   https://probectl.example.com/v1/editions
 ```
 
-The Admin → Editions view shows the same thing in the UI; the surface map declares each
-capability's state. For the marketplace specifically, there is no marketplace command and
-no registry endpoint to point at — a community detection bundle is simply not loadable.
-Detections are authored in-tree instead; see the NDR-lite page ("Detection-as-code") for
-how. That absence is by design, not a misconfiguration.
+The call needs the `diagnostics.read` permission
+([`openapi.json`](../internal/control/openapi.json), operation `getEditions`). Admin →
+Editions shows the same data in the web UI. For "is it served?", check the
+[table above](#built-not-yet-served-edges) and the feature page.
 
-## Pitfalls & limits
+There is no marketplace command and no registry endpoint. A community detection bundle
+cannot be loaded, and that is by design, not a misconfiguration.
 
-- **"Non-goal" does not mean "coming soon."** Don't plan a rollout around a marketplace
-  or an IPS mode; if priorities change, the feature page will say so.
-- **"Built, not yet served" is not "served."** If a feature page flags library-only
-  status, confirm it appears in the table above before you depend on it in production.
-- **This page can lag reality.** If a feature page and this page disagree, the feature
-  page (and the running server) win — please report the drift.
+## Restated elsewhere
 
-## Reference
-
-- Deliberate GA non-goals: plugin/detection marketplace (F49); inline IPS/firewall;
-  SIEM/log-analytics platform; autonomous remediation; vendor-hosted public SaaS.
-- Authoring detections without a marketplace: [ndr.md](ndr.md) ("Detection-as-code").
-- Capability states and licensing: Admin → Editions.
-
-## See also
-
-[NDR-lite](ndr.md) · [Guarded remediation](remediation.md) ·
-[Provider plane](provider-plane.md) · [glossary](glossary.md) (IPS, SIEM, NDR)
-
-**Covers:** F47, F49, and the built-not-yet-served eBPF
-TLS posture, raw flow retention, and browser artifact backend edges.
+[The buyer memo](buyer-memo.md) restates several limits for a pilot decision. This
+page is the home for the built-not-yet-served table and the non-goals, because
+`check_docs_claims.sh` and `buyer_memo_test.go` both require the memo to link here. The
+home of each other limit is the page named in the table above (scale, regional
+recovery, eBPF overhead) or the contract (parked proofs).
