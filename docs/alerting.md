@@ -785,3 +785,56 @@ using an exact `fingerprint`; its structured canonical references remain usable
 while free text retains the normal egress redaction policy. An active series
 without current dependency configuration returns an explicit `ordinary`
 explanation without source details, including after configuration is cleared.
+
+## Alerting engine
+
+`internal/alert` evaluates **threshold** and **baseline (anomaly)** rules over the
+time-series the result pipeline writes, and delivers firing/resolved
+notifications to **webhook** and **email** channels. Rules are tenant-owned and
+CRUD'd via `/v1/alerts`.
+
+```mermaid
+%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
+flowchart LR
+    TSDB["TSDB<br/>probectl_probe_* series"] --> SRC["MetricSource<br/>(tenant-scoped, latest per series)"]
+    RULES["/v1/alerts<br/>rule store (RLS)"] --> EVAL["Evaluator<br/>tick every PROBECTL_ALERT_EVAL_INTERVAL"]
+    SRC --> ENG["Engine<br/>threshold | baseline · ForN debounce · dedupe/renotify"]
+    EVAL --> ENG
+    ENG -->|firing / resolved| NOTIF["Notifier<br/>fan-out, degrade per channel"]
+    NOTIF -->|"POST signed payload<br/>(HMAC-SHA256)"| WH["webhook"]
+    NOTIF -->|SMTP| EM["email"]
+```
+
+**Two rule types.** A *threshold* rule fires when an aggregated value crosses a
+bound (`gt`/`lt`/…). A *baseline* (anomaly) rule fires when a value deviates from
+its recent rolling mean by more than N standard deviations — and it **warms up on
+cold start**, refusing to fire until the window is full, so a fresh deployment
+does not alarm on its first few samples. Evaluation is **per series** (per label
+set), so a single rule independently covers many targets.
+
+**Storm avoidance.** State advances `ok → pending → firing`: a `for_n`
+**debounce** requires N consecutive breaches before firing (so one blip pages
+nobody), and while firing the engine
+**dedupes** — it notifies once, then re-notifies only every `renotify_seconds`,
+and emits a single `resolved` notification on recovery. This is what keeps a
+flapping target from generating a thousand pages.
+
+**Channels and delivery.** The `Notifier` fans an alert out to a rule's channels
+and **degrades per channel** — one failing or misconfigured channel never blocks
+the others. The **webhook** channel POSTs a stable JSON payload
+(`probectl.alert.v1`) over TLS and, when a secret is set, signs the body with
+**HMAC-SHA256** (an **HMAC** is a keyed hash — only a holder of the shared
+secret can produce it; via `internal/crypto`) in an `X-Probectl-Signature` header, so
+the receiver can verify the sender. The **email** channel sends via SMTP behind an
+injectable sender. Webhook secrets are **redacted (`***`) from API responses**.
+
+**Wiring and current limits.** The control plane runs an
+`AlertEvaluatorSupervisor` that ticks every `PROBECTL_ALERT_EVAL_INTERVAL`,
+syncs the active tenant set, and keeps one evaluator engine per active tenant
+with a bounded worker pool. Each engine loads its tenant's enabled rules through
+the RLS choke point and queries the TSDB *scoped to that tenant* (so it can never
+read another tenant's metrics). Lightweight mode queries the in-process TSDB;
+remote-write mode queries the Prometheus/VictoriaMetrics instant-query backend
+with a forced `tenant_id` matcher. The loop disables itself gracefully only when
+no supported metric query backend is wired. Alerts are signals — probectl
+notifies, it does not act on the network.
