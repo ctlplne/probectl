@@ -25,7 +25,7 @@
 # Then render the agent chart with
 #   admission.imageIntegrity.readinessGate=external
 #   admission.imageIntegrity.externalOrdering="Argo CD sync-wave -1 + ImageValidatingPolicy health check"
-# (docs/deploying-agents.md "Image-integrity admission" → GitOps).
+# (docs/ops/image-admission.md "Image-integrity admission" → GitOps).
 apiVersion: v1
 kind: ConfigMap
 metadata:

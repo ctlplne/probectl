@@ -60,7 +60,7 @@ AFTER the DaemonSet and never waits for Kyverno to load a policy, so a one-step
 install admits the first agent pods before the verifier exists. On a real
 install/upgrade against a cluster serving policies.kyverno.io/v1, require the
 exact policy this release renders to be live and Ready first
-(docs/deploying-agents.md "Image-integrity admission", step 1). `helm template`
+(docs/ops/image-admission.md "Image-integrity admission", step 1). `helm template`
 and client dry-runs do not advertise the API, so offline rendering is
 unaffected.
 */ -}}

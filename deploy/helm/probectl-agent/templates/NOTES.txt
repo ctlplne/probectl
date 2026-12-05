@@ -28,7 +28,7 @@ Image integrity (RTO-12): ImageValidatingPolicy {{ .Values.admission.imageIntegr
   --server-side --force-conflicts --field-manager=helm -f -) and wait for Ready
   (kubectl wait --for=jsonpath='{.status.conditionStatus.ready}'=true
   imagevalidatingpolicy/{{ .Values.admission.imageIntegrity.policyName }});
-  docs/deploying-agents.md "Image-integrity admission".
+  docs/ops/image-admission.md "Image-integrity admission".
 {{- end }}
 
 Check rollout:   kubectl rollout status ds/{{ include "probectl-agent.fullname" . }}

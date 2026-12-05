@@ -31,7 +31,7 @@ image:
 # Install order (RTO-12): the policy must be live and Ready BEFORE the
 # DaemonSet's first pod is admitted, so a chart install is two steps — apply
 # this release's policy, wait for Kyverno to report it Ready, then install. See
-# docs/deploying-agents.md "Image-integrity admission". Helm hooks are NOT used:
+# docs/ops/image-admission.md "Image-integrity admission". Helm hooks are NOT used:
 # Helm re-creates a hook object on every upgrade (delete, then create), which
 # opens a window with no enforcing policy, and it never waits for a hook
 # policy to become Ready.
