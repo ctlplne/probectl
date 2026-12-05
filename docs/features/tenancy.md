@@ -254,18 +254,17 @@ sessions, mandatory multi-factor sign-in and their own audit stream
 ([`provider.go:14-16`](../../ee/provider/provider.go)).
 
 **Operators get no implicit read of tenant telemetry.** Every provider query runs
-as the `probectl_provider` Postgres role. It has no read on `tests`, `results`, `incidents` or any other telemetry table; its
-only telemetry-table grant is `SELECT` on `agents`, through an explicit fleet
-policy ([`provider.go:17-20`](../../ee/provider/provider.go),
-[`0024_provider_plane.sql:60-68`](../../migrations/0024_provider_plane.sql)). It
-holds separate management grants on non-telemetry tables: `audit_events`
-(`SELECT, DELETE`, for lifecycle erasure,
-[`0029_lifecycle_grants.sql:20`](../../migrations/0029_lifecycle_grants.sql)),
-`usage_records` and `tenant_quotas`
-([`0026_metering.sql:68`](../../migrations/0026_metering.sql)), `tenant_keys`
-([`0030_tenant_keys.sql:59`](../../migrations/0030_tenant_keys.sql)) and
-`tenant_governance`
-([`0033_governance.sql:43`](../../migrations/0033_governance.sql)).
+as the `probectl_provider` Postgres role. It has no read on `tests`, `results`,
+`incidents` or any other telemetry table. Its row-level read on `agents` was
+revoked; it sees the fleet only through two aggregate views of counts and
+versions
+([`0088_provider_agent_fleet_aggregate_only.sql:43-48`](../../migrations/0088_provider_agent_fleet_aggregate_only.sql)).
+Its direct read and delete on tenant `audit_events` were revoked too; audit
+retention and erasure run through definer functions that take the tenant ID
+([`0109_audit_retention_definer_least_priv.sql:372`](../../migrations/0109_audit_retention_definer_least_priv.sql)).
+It keeps management grants on non-telemetry tables such as `usage_records`,
+`tenant_quotas`, `tenant_keys` and `tenant_governance`. The full table of
+grants is on the [provider plane](../provider-plane.md#the-database-role-holds-no-grant-on-telemetry) page.
 `TestProviderRoleCannotReadTelemetry` proves the role is denied
 ([`pgstore_integration_test.go:1025`](../../ee/provider/pgstore_integration_test.go)).
 

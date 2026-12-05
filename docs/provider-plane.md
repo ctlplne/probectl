@@ -1,212 +1,607 @@
 # Provider / management plane
 
-This is the operator surface an **MSP** (a managed service provider — an
-organization that self-hosts probectl once and resells it to many customer
-tenants) or an internal platform team uses to run a
-*multi-tenant* probectl: provisioning and suspending tenants, watching
-fleet-wide health across all of them, and — under tight controls — reaching into
-a single tenant's telemetry. It lives in **`ee/provider`** and activates only when
-the license grants `provider_plane`. Without that license, `/provider/*` returns a
-plain 404: the feature is *hidden*, not locked behind an upsell wall.
+> - **Kind:** Concept
+> - **What it is:** How the [provider plane](glossary.md#provider-plane) works: the operator accounts, sessions, [API](glossary.md#api) and database role that let an [MSP](glossary.md#msp)'s staff provision, suspend and offboard [tenants](glossary.md#tenant), watch fleet counts across them, and reach one [tenant](glossary.md#tenant)'s data only through a tenant-approved [break-glass](glossary.md#break-glass) grant.
+> - **Why it exists:** A hosted multi-tenant service needs staff who can run tenants without being able to read them. This page shows where probectl splits those two powers and which guard sits where, so a reviewer can check each one.
+> - **Use it when:** You are onboarding operators, provisioning tenants, answering a security review, or requesting, approving or revoking break-glass access.
+> - **Read before:** [Editions](editions.md), for the license tiers and states this page refers to, and [Tenancy overview](features/tenancy.md), for what a tenant is.
+> - **Read after:** [Provider console](provider-console.md), for the browser walk-through, and [Tenant isolation models](isolation.md), for how pooled, siloed and hybrid tenants are separated.
 
-The single most important thing to understand: **a provider operator is a
-different kind of user from a tenant user, in a different security domain, and
-running a tenant gives an operator zero ability to read that tenant's data.**
-The operator is the landlord: the master key opens the boiler room and the
-breaker panel, never the tenants' filing cabinets. Everything below enforces
-that line.
+## What the provider plane is
+
+The provider plane is the operator surface an MSP (managed service provider:
+a company that runs probectl once and hosts many customers as tenants) uses
+to run a multi-tenant deployment. Its code is in [`ee/provider`](../ee/provider/provider.go).
+
+The plane exists only when the license grants it. The feature-to-tier table
+lists `provider_plane` and `metering` under the MSP tier only
+([`license.go`](../internal/license/license.go), lines 112-123), and the
+[control plane](glossary.md#control-plane) builds the provider handler only inside
+`if lic.Has(license.FeatureProviderPlane)`
+([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), line 267). Without it,
+every `/provider/` path answers a plain `404`, the same as any unknown path
+([`server.go`](../internal/control/server.go), lines 783-794). The feature is
+hidden, not locked. [Editions](editions.md) is the home for tiers and license
+states.
+
+One idea runs through the whole page: **a provider operator is a different
+kind of user from a tenant user, and running a tenant gives an operator no
+ability to read that tenant's data.** Think of a building manager. The master
+key opens the boiler room and the breaker panel. It does not open the tenants'
+filing cabinets. Every section below enforces that line.
+
+Three isolation models appear on this page. A **pooled** tenant shares tables
+with other tenants and is separated by [RLS](glossary.md#rls). A **siloed**
+tenant (a silo) has its own schema or database. A **hybrid** tenant mixes the
+two. [Tenant isolation models](isolation.md) is the home for the mechanics.
+
+### What a request passes through
+
+1. The control plane routes `/provider/` to the provider handler
+   ([`server.go`](../internal/control/server.go)).
+2. The handler reads the operator's session token from the
+   `probectl_provider_session` cookie or an `Authorization: Bearer` header, looks it
+   up in [Postgres](glossary.md#postgres), and refuses the request unless the operator's status is
+   `active` and the role fits the route
+   ([`handler.go`](../ee/provider/handler.go), `asOperator`;
+   [`sessions.go`](../ee/provider/sessions.go)).
+3. The provider store runs every database call through `tenancy.InProvider`,
+   a transaction that first executes `SET LOCAL ROLE probectl_provider`
+   ([`tenancy.go`](../internal/tenancy/tenancy.go), `BeginProvider`;
+   [`pgstore.go`](../ee/provider/pgstore.go), `in`). Three paths use another
+   identity, each on purpose:
+   - The role seeder that gives a new tenant its system roles, the tenant-side
+     break-glass revoke audit append, and the consent authorization load run in
+     the tenant's own scope through `tenancy.InTenant`, which executes `SET
+     LOCAL ROLE probectl_app` with that tenant's ID
+     ([`provider.go`](../ee/provider/provider.go), lines 155-160, 269-274 and
+     `coreTenantAuth`, line 317;
+     [`tenancy.go`](../internal/tenancy/tenancy.go), line 170).
+   - The break-glass read does not touch the database role at all: it reads the
+     control plane's in-memory results model after the audit record commits.
+   - Siloed-tenant Postgres DDL runs as the migration login, not as either role
+     ([`isolation.go`](../internal/tenancy/isolation.go), line 157;
+     [`ee_attach.go`](../cmd/probectl-control/ee_attach.go),
+     `newSiloProvisioner`).
+4. A mutation and its provider audit event commit together or not at all
+   ([`store.go`](../ee/provider/store.go), `WithAuditedMutation`).
+5. The database, not the Go code, decides what each role may touch (next
+   section).
 
 ## The privilege model
 
-Provider operators are not tenant users. They are a distinct **privilege
-domain** — a self-contained authentication world with its own accounts,
-sessions, and audit, whose credentials mean nothing in the tenant world (and
-vice versa) — with their own everything:
+Provider operators are a separate **privilege domain**: a self-contained
+authentication world with its own accounts, sessions and audit, whose
+credentials mean nothing in the tenant world and the reverse.
 
-- **Their own accounts** (`provider_operators`), **their own sessions** (a
-  separate cookie, `probectl_provider_session`; `SameSite=Strict`, meaning the
-  browser refuses to attach it to any navigation that starts on another site, so
-  a malicious page cannot ride an operator's session; a 4-hour absolute TTL
-  plus the default-on `PROBECTL_SESSION_IDLE_TIMEOUT` inactivity wall).
-  Sessions persist in Postgres as keyed token hashes, so replicas sharing the
-  session HMAC key honor the same session after a restart. Logout, expiry, or
-  disabling the operator ends access across replicas. Operators also have
-  **their own tamper-evident audit chain** (`provider_audit_events`).
-- **Multi-factor auth is mandatory** — there is no password-only login. Every
-  sign-in is email + password (hashed with PBKDF2-HMAC-SHA256, per NIST SP
-  800-132 — a deliberately *slow*, salted password hash, so a stolen database of
-  hashes resists brute force) **plus** a TOTP code (RFC 6238, the standard
-  authenticator-app
-  6-digit code). TOTP secrets are envelope-sealed at rest — encrypted under the
-  deployment's envelope key rather than stored readable — which is exactly why
-  the provider plane refuses to even start without `PROBECTL_ENVELOPE_KEY`.
-- **Separation of duties** — the principle that no single account both grants a
-  power and wields it. Two roles: `admin` manages operators; `operator` runs
-  tenant lifecycle and break-glass. An admin holds both. Disabling an operator
-  revokes their live sessions immediately, not at the next TTL (**TTL** —
-  time-to-live, the lifespan after which a session or grant self-expires).
-- **No implicit read access to tenant telemetry — and this is enforced in the
-  database, not just in handler code.** Every provider query runs as the
-  `probectl_provider` Postgres role (via `tenancy.InProvider`). That role's only
-  telemetry-adjacent grant is `SELECT` on `agents`, through an explicit
-  `provider_fleet_read` policy (so the fleet view works). It has *no grant at
-  all* on `tests`, `results`, or any other tenant table — so even a buggy or
-  malicious handler physically cannot read tenant telemetry. The integration test
-  `TestProviderRoleCannotReadTelemetry` proves the role is denied.
+| What | Provider operators | Source |
+| --- | --- | --- |
+| Accounts | the `provider_operators` table, not tenant users | [`0004_provider.sql`](../migrations/0004_provider.sql) |
+| Session cookie | `probectl_provider_session`, `HttpOnly`, `SameSite=Strict`, path `/provider` | [`sessions.go`](../ee/provider/sessions.go), lines 33, 204-209 |
+| Session lifetime | 4 hours absolute, plus the inactivity window from `PROBECTL_SESSION_IDLE_TIMEOUT` | [`sessions.go`](../ee/provider/sessions.go), line 35; [`provider.go`](../ee/provider/provider.go), line 179 |
+| Session storage | Postgres table `provider_sessions`, keyed token hash only, so every replica (one running copy of the control plane) honors the same session | [`pgstore.go`](../ee/provider/pgstore.go), `PutSession` |
+| Audit | their own stream, `provider_audit_events`, a [tamper-evident](audit.md) chain | [`provider.go`](../ee/provider/provider.go), `providerAudit` |
+
+`SameSite=Strict` means the browser refuses to attach the cookie to any
+navigation that starts on another site, so a malicious page cannot ride an
+operator's session. A logout, an expiry, or disabling the operator ends the
+session on every replica, because each lookup re-reads the operator row
+([`handler.go`](../ee/provider/handler.go), `handleOperatorStatus`). A
+successful login first revokes the token the caller presented, then issues a new
+one ([`handler.go`](../ee/provider/handler.go), `handleLogin`).
+
+**Multi-factor authentication (MFA) is mandatory.** A sign-in needs the email,
+the password and a time-based one-time password ([TOTP](glossary.md#totp), the six-digit code an
+authenticator app shows; RFC 6238). There is no password-only path
+([`service.go`](../ee/provider/service.go), `Login`). The password is hashed
+with PBKDF2 (Password-Based Key Derivation Function 2, a deliberately slow, salted password hash) over HMAC-SHA-256 (HMAC: hash-based message authentication code, a keyed hash) with
+600,000 iterations and a 16-byte salt
+([`password.go`](../internal/crypto/password.go), lines 33-37). The TOTP
+secret is sealed under the deployment's [envelope key](glossary.md#envelope-encryption) before it is stored
+([`service.go`](../ee/provider/service.go), `EnrollStart`). That is why the
+plane refuses to build without `PROBECTL_ENVELOPE_KEY`
+([`provider.go`](../ee/provider/provider.go), lines 111-112).
+
+**Two roles split the duties.** An `admin` manages operators and the sensitive
+writes; an `operator` can do everything else. The check passes an `admin` for any
+role requirement ([`handler.go`](../ee/provider/handler.go), `asOperator`). The
+[route table](#api) shows which role each route needs. Disabling an operator
+revokes their live sessions at once, not at the next expiry
+([`handler.go`](../ee/provider/handler.go), `handleOperatorStatus`).
+
+### The database role holds no grant on telemetry
+
+Operators have no implicit read access to tenant telemetry, and the database
+enforces that. Every provider query runs as the `probectl_provider` role: a
+`NOLOGIN`, `NOSUPERUSER`, `NOBYPASSRLS` role that the control plane's login can
+assume but never inherits ([`0024_provider_plane.sql`](../migrations/0024_provider_plane.sql),
+lines 52-58; [`tenancy.go`](../internal/tenancy/tenancy.go), `BeginProvider`).
+`NOBYPASSRLS` means the role stays subject to [RLS](glossary.md#rls) policies.
+
+The grants below are the state after every migration at this commit. Older
+migration comments say otherwise, so read the table, not the comments.
+
+| Tables | What the role may do | Migration |
+| --- | --- | --- |
+| `agents` | **Nothing.** The `SELECT` grant and the `provider_fleet_read` policy were removed. | [`0088`](../migrations/0088_provider_agent_fleet_aggregate_only.sql), lines 47-48 |
+| Views `provider_agent_fleet_counts`, `provider_agent_fleet_versions` | `SELECT`. They return per-tenant counts and a version histogram, never agent rows. | `0088`, lines 43-44; [`0131`](../migrations/0131_provider_fleet_heartbeat_freshness.sql) |
+| `audit_events` (tenant audit rows) | **Nothing.** [`0029`](../migrations/0029_lifecycle_grants.sql) added `SELECT, DELETE`, [`0045`](../migrations/0045_audit_provider_least_privilege.sql) narrowed it, and [`0109`](../migrations/0109_audit_retention_definer_least_priv.sql) (line 372) revoked both. Retention and erasure now run through `SECURITY DEFINER` functions that take the tenant ID as an argument. | `0109` |
+| `tests`, `results`, other telemetry tables | **No grant.** | `0024`, lines 60-68 |
+| `tenants` | `SELECT`, `INSERT`, `UPDATE` | `0024`, line 66 |
+| `provider_operators`, `break_glass_grants` | `SELECT`, `INSERT`, `UPDATE`; `break_glass_grants` also `DELETE` | `0024`, line 67; `0029`, line 15 |
+| `provider_audit_events` | `SELECT`, `INSERT`, `DELETE` | `0024`, line 68; [`0124`](../migrations/0124_provider_audit_prune_grant.sql) |
+| `provider_sessions` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` | [`0112`](../migrations/0112_tenant_app_role_provider_domain_fence.sql), line 61 |
+| `tenant_provisioning`, `tenant_quarantine` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on `tenant_quarantine`; `SELECT`, `INSERT`, `DELETE` plus `UPDATE` (0089) on `tenant_provisioning` | [`0071`](../migrations/0071_tenant_provisioning.sql), [`0089`](../migrations/0089_tenant_provisioning_ledger.sql), [`0130`](../migrations/0130_tenant_quarantine.sql) |
+| `usage_records`, `tenant_quotas` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` | [`0026`](../migrations/0026_metering.sql), line 68; [`0119`](../migrations/0119_usage_flush_batch_idempotency.sql) |
+| `tenant_keys`, `tenant_governance`, `tenant_fairness`, `tenant_retention`, `tenant_branding`, `provider_branding` | full read and write across tenants: these are per-tenant settings, not telemetry. `tenant_keys` holds each tenant's wrapped key or its bring-your-own-key ([BYOK](glossary.md#byok)) reference, and the erase engine destroys keys through it | [`0030`](../migrations/0030_tenant_keys.sql), [`0033`](../migrations/0033_governance.sql), [`0031`](../migrations/0031_fairness.sql), [`0028`](../migrations/0028_tenant_lifecycle.sql), [`0027`](../migrations/0027_branding.sql) |
+| `usage_flush_batches` | `SELECT`, `INSERT`, `DELETE` | [`0119`](../migrations/0119_usage_flush_batch_idempotency.sql), line 32 |
+| `credential_locators` | `SELECT`, `DELETE`, with a `FOR ALL ... USING (true)` provider policy. It holds opaque per-tenant locators (credential kind, ID, token hash, tenant) that let a bearer hash find its tenant before a tenant transaction exists. The provider needs it so tenant erasure can remove a tenant's locators. | [`0073`](../migrations/0073_silo_pretenant_credential_locators.sql), lines 85-88, 101-103 |
+| `agent_identity_revocations` | `SELECT`, `DELETE`, same policy shape. It holds the deployment-wide certificate deny-list (tenant, agent, [SPIFFE](glossary.md#spiffe) ID, serial, expiry). The provider needs it for the same erasure reason. | `0073`, lines 99-103 |
+| `cluster_state`, `cluster_singleton_leases` | `SELECT`, `UPDATE` | [`0032`](../migrations/0032_cluster_state.sql), [`0122`](../migrations/0122_cluster_singleton_lease_provider_grant.sql) |
+
+The audit-chain bookkeeping tables carry these final grants. Two terms
+recur in them. The **IR key** is a tenant's incident-response RSA public key,
+and the **IR sidecar** is the encrypted attribution record sealed under it
+([Audit](audit.md#encrypted-incident-response-attribution)). **WORM**
+(write once, read many) is the append-only audit export directory set by
+`PROBECTL_AUDIT_WORM_DIR`.
+
+| Tables | What the role may do | Migration |
+| --- | --- | --- |
+| `audit_stream_heads` | `SELECT` only: 0075 granted `SELECT, INSERT, UPDATE`, and 0109 revoked `INSERT, UPDATE` | [`0075`](../migrations/0075_audit_stream_heads.sql), line 330; `0109`, line 373 |
+| `provider_audit_stream_head` | `SELECT`, `INSERT`, `UPDATE` | `0075`, line 335 |
+| `audit_subject_erasures` | `SELECT`, `INSERT`, `DELETE` | [`0077`](../migrations/0077_audit_subject_erasures.sql), line 50 |
+| `ir_attribution_records`, `ir_key_shred_records`, `ir_post_shred_attempt_records` (the encrypted attribution sidecar and key-shred ledgers that [Audit](audit.md#encrypted-incident-response-attribution) describes) | `SELECT`, `INSERT` | [`0079`](../migrations/0079_ir_attribution_sidecar.sql), line 150; [`0082`](../migrations/0082_ir_key_shred_ledger.sql), line 195; [`0084`](../migrations/0084_ir_post_shred_attempts.sql), lines 145-146 |
+| `ir_attribution_heads`, `ir_key_shred_heads`, `ir_post_shred_attempt_heads` | `SELECT`, `INSERT`, `UPDATE` | `0079`, lines 153-154; `0082`, line 198; `0084`, lines 149-150 |
+| `ir_attribution_worm_coverage` | `SELECT`, `INSERT` | [`0080`](../migrations/0080_ir_attribution_worm_coverage.sql), lines 69-70 |
+| `ir_attribution_worm_coverage_head` | `SELECT`, `UPDATE` | `0080`, lines 74-75 |
+
+A siloed tenant's schema mirrors this: the provider holds no grant on its
+`audit_events`, and `SELECT, INSERT, DELETE` on `audit_subject_erasures` and
+`SELECT, INSERT` on `ir_attribution_records`
+([`planner.go`](../ee/silo/planner.go), lines 484-512).
+
+The role may also `EXECUTE` these functions, which run with their owner's
+rights, take the tenant or target as an argument, and enforce their own
+invariants:
+
+| Function | What it does | Migration |
+| --- | --- | --- |
+| `provider_revoke_agent_enroll_token(uuid)` | cancels one unused agent [enrollment token](glossary.md#enrollment-token) | [`0070`](../migrations/0070_strict_pretenant_auth_rls.sql), line 195 |
+| `provider_list_revoked_agent_identities()` | lists revoked agent certificates (serial, SPIFFE ID, still live) | `0070`, line 209; redefined at `0073`, lines 501-502 |
+| `cluster_promote(text, text)` | raises the writer epoch after a regional failover | [`0032`](../migrations/0032_cluster_state.sql), line 51 |
+| `probectl_tenant_audit_schema`, `probectl_advance_tenant_audit_prune_anchor`, `probectl_prune_tenant_audit_prefix`, `probectl_erase_tenant_audit`, `probectl_count_tenant_audit_rows` | resolve a tenant's audit schema, move the prune anchor forward only, delete only an exported prefix, erase a whole stream only while the erasure fence is on, and count rows | [`0109`](../migrations/0109_audit_retention_definer_least_priv.sql), lines 62, 146, 254, 332, 366 |
+| `probectl_advance_tenant_audit_head` (eight-argument form) | advances a tenant's audit head forward only | [`0110`](../migrations/0110_audit_stream_head_signature.sql), lines 86-90 |
+| `probectl_tenant_audit_writes_allowed`, `probectl_enforce_tenant_audit_write_fence`, `probectl_enforce_tenant_write_fence` | the lifecycle write fences that refuse tenant writes during erasure | [`0083`](../migrations/0083_tenant_audit_write_fence.sql), lines 83 and 144; [`0086`](../migrations/0086_tenant_postgres_write_fence.sql), line 54 |
+
+I re-read every `GRANT` and `REVOKE` that names `probectl_provider` across
+`migrations/`, including the multi-line statements, and each table or
+function appears above or is revoked; the per-silo recipes are in
+`ee/silo/planner.go`.
+
+The integration test `TestProviderRoleCannotReadTelemetry` proves the denial:
+reads of `results`, `tests` and `agents` fail for the role, and the two fleet
+views still work
+([`pgstore_integration_test.go`](../ee/provider/pgstore_integration_test.go),
+line 1025). It needs a real Postgres and was not run for this page; read it.
 
 ## Bootstrap → enrollment → login
 
-How the very first operator comes into existence on a fresh deployment, and how
-every operator after that enrolls:
+This section covers how the first operator comes into existence on a fresh
+deployment and how every later operator enrolls.
 
-1. **Bootstrap the first admin.** Set `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` on the
-   deployment, then `POST /provider/v1/auth/bootstrap` with that token to create
-   the first admin. It is single-use — the moment *any* operator exists, the
-   bootstrap path goes inert, so the token cannot be replayed. The database
-   serializes the zero-operator check, first insert, and mandatory
-   `provider.bootstrap` audit append in one provider-scoped transaction.
-   Concurrent attempts and later retries lose with the same `409 conflict`;
-   they create neither an operator nor a success audit.
-2. **Enroll.** Creating an operator (whether via bootstrap or by an existing
-   admin) returns a **one-time enrollment token** — only its hash is stored, and
-   it is redeemable for **24 hours** (`enroll_token_expires_in` in the create
-   response). It used to have no expiry at all, so an invitation nobody redeemed
-   stayed a live credential for this privilege domain in whatever email or
-   ticket carried it (DPR-178). An expired token is refused exactly like an
-   invented one; mint a new one by re-creating the operator. The operator
-   exchanges it in two steps: `enroll/start` binds the authenticator (the TOTP
-   secret travels exactly once, over TLS, and is sealed at rest), and
-   `enroll/complete` verifies the first TOTP code, sets the password (minimum 12
-   characters), and activates the account.
-3. **Log in** with email + password + TOTP. Failures are deliberately *uniform* —
-   nothing distinguishes a wrong password from a wrong code from an unknown email,
-   so an attacker can't probe which part they got right. The session that comes
-   back is **persisted in Postgres** (`provider_sessions`, keyed token hash only,
-   4-hour lifetime, idle timeout), so every control replica behind the ingress
-   honors it and a logout, an idle expiry, or disabling the operator ends it on
-   all replicas at once (DPR-033).
+1. **Bootstrap the first admin.** Set `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` on
+   the control plane, then `POST /provider/v1/auth/bootstrap` with that token.
+   The control plane refuses to start if the token is set but weak: it needs at
+   least 32 bytes and about 128 bits of entropy
+   ([`config.go`](../internal/config/config.go), lines 1744-1773).
+   [Configuration](configuration.md#provider--management-plane-ee) lists the key but does not
+   state this strength rule; it is stated only here.
+   - The route is throttled per source address before the token is checked, and
+     only failed attempts count; a throttled attempt gets `429 rate_limited`
+     ([`handler.go`](../ee/provider/handler.go), `handleBootstrap`).
+   - Bootstrap works only while the operator roster is empty. A database
+     advisory lock serializes the empty-roster check, the first insert and the
+     mandatory `provider.bootstrap` audit event in one transaction
+     ([`pgstore.go`](../ee/provider/pgstore.go), `BootstrapOperator`).
+   - Two concurrent attempts that both saw an empty roster: one wins, the
+     other gets `409 conflict` and creates nothing.
+   - Any attempt after an operator exists gets `403 forbidden`, whether the
+     token is right or wrong. The identical answer means the response cannot
+     confirm the token ([`service.go`](../ee/provider/service.go), `Bootstrap`;
+     test `TestBootstrapClosedResponseIsUniform`).
+   - On an expired license (read-only state) bootstrap answers `403
+     license_read_only` and creates no operator
+     (`TestBootstrapBlockedWhenReadOnly`).
+2. **Enroll.** Bootstrap, or an existing admin creating an operator
+   (`POST /provider/v1/operators`), returns a **one-time enrollment token**.
+   Only its hash is stored, and it works for **24 hours**
+   ([`pgstore.go`](../ee/provider/pgstore.go), `OperatorEnrollTTL`). The
+   response carries `enroll_token_expires_in` and `enroll_token_expires_at`
+   ([`handler.go`](../ee/provider/handler.go), `enrollTokenResponse`). An expired
+   token is refused exactly like an invented one. The operator then redeems it
+   in two calls:
+   - `enroll/start` generates the TOTP secret, seals it, and returns it once over
+     [TLS](glossary.md#tls) for the authenticator app.
+   - `enroll/complete` checks the first TOTP code, sets the password (at least 12
+     characters) and activates the account
+     ([`service.go`](../ee/provider/service.go), `EnrollComplete`).
+3. **Log in** with email, password and TOTP. Every credential failure
+   returns the same `403 forbidden`, so an attacker cannot tell a wrong
+   password from a wrong code or an unknown email. Login attempts are
+   throttled per source address and per account before authentication; a
+   throttled attempt gets `429 rate_limited` with a `Retry-After` header, and
+   a locked dimension refuses even a correct password. If the credentials are
+   good but the `provider.login` audit append fails, login returns an internal
+   error and issues no session
+   ([`service.go`](../ee/provider/service.go), `Login`). The lockout is recorded on the provider audit stream
+   ([`handler.go`](../ee/provider/handler.go), `handleLogin`;
+   [`service.go`](../ee/provider/service.go), `RecordLoginLockout`). Behind an
+   ingress (the reverse proxy or load balancer in front of the control plane), set `PROBECTL_TRUSTED_PROXIES` so the limiter keys on the real
+   client address; see [Configuration](configuration.md).
 
-The same flow has named CLI paths: `probectl provider bootstrap`,
-`enroll-start`, `enroll-complete`, and `login`. These four requests contain
-credentials, so the CLI deliberately refuses inline `--body`. Supply the one
-JSON object through stdin (`--body-file -`) or a real, non-symlinked mode-`0600`
-file (`--body-file /owner-only/path.json`). The login response includes the
-provider bearer token used by later `probectl provider ...`, `tenant ...`, and
-`billing ...` commands; inject it with `PROBECTL_API_TOKEN`, not the global
-`--token` argument, so it does not enter the process list or shell history.
-`logout`, `provisioning`, `abandon-provision` and `quarantine` are named commands too.
+An operator whose token expired has no self-service way back: the roster has no
+re-issue route, and creating the same email again returns `409 conflict`
+because `provider_operators.email` is unique
+([`0004_provider.sql`](../migrations/0004_provider.sql), line 11).
+
+### The command line
+
+The command-line interface (CLI) has a named command for each step: `probectl provider bootstrap`,
+`enroll-start`, `enroll-complete` and `login`, plus `logout`, `provisioning`,
+`abandon-provision` and `quarantine`
+([`surfaces.go`](../internal/cli/surfaces.go), lines 516-548). The first four
+carry credentials, so the CLI refuses inline `--body`. Pass the one JSON (JavaScript Object Notation) object
+on standard input (`--body-file -`) or from a real, non-symlinked file with mode
+`0600` ([`generic.go`](../internal/cli/generic.go), lines 264-272;
+[`audit.go`](../internal/cli/audit.go), `readOwnerOnlyCLIFile`). The
+output below came from running the built CLI:
+
+```sh
+probectl provider bootstrap --body '{"token":"x"}'
+# credential-bearing request refuses --body; use --body-file <0600-file|->    (exit 2)
+probectl provider bootstrap
+# credential-bearing request requires --body-file <0600-file|->               (exit 2)
+```
+
+The login response includes a provider bearer token for later `probectl
+provider ...` commands. Put it in the `PROBECTL_API_TOKEN` environment
+variable, not in `--token`, so it stays out of the process list and shell
+history ([`cli.go`](../internal/cli/cli.go), line 91).
+
+## Worked example: onboard `example-co`
+
+This example follows one MSP, `msp.example.com`, from an empty deployment to a
+tenant named `example-co` and one break-glass grant. The commands are real;
+the server responses are not pasted, because the steps need a licensed control
+plane and a database that this page's author did not run. Each step names the
+code that decides the response.
+
+```sh
+export PROBECTL_API_URL=https://control.msp.example.com
+
+# 1. First admin. The token comes from the deployment, never from the command line.
+printf '{"token":"%s","email":"root@msp.example.com","name":"Root"}' \
+  "$PROBECTL_PROVIDER_BOOTSTRAP_TOKEN" | probectl provider bootstrap --body-file -
+```
+
+The reply is `201` with the operator and an enrollment token that expires in
+24 hours ([`handler.go`](../ee/provider/handler.go), `enrollTokenResponse`;
+`TestOperatorEnrollmentResponseMatchesTheDocumentedSchema`). Save the token in
+`PROBECTL_ENROLL_TOKEN` without printing it.
+
+```sh
+# 2. Bind an authenticator, then activate the account.
+printf '{"token":"%s"}' "$PROBECTL_ENROLL_TOKEN" | probectl provider enroll-start --body-file -
+printf '{"token":"%s","password":"%s","totp":"%s"}' \
+  "$PROBECTL_ENROLL_TOKEN" "$PROBECTL_OPERATOR_PASSWORD" "$PROBECTL_TOTP_CODE" \
+  | probectl provider enroll-complete --body-file -
+
+# 3. Log in; put the token field of the reply in PROBECTL_API_TOKEN.
+printf '{"email":"root@msp.example.com","password":"%s","totp":"%s"}' \
+  "$PROBECTL_OPERATOR_PASSWORD" "$PROBECTL_TOTP_CODE" | probectl provider login --body-file -
+
+# 4. Provision the tenant (pooled is the default model).
+probectl provider create-tenant --body '{"slug":"example-co","name":"Example Co"}'
+```
+
+Step 4 creates the tenant, seeds its `admin`, `editor` and `viewer` roles, and
+writes `provider.tenant_provision` on the provider stream
+([`service.go`](../ee/provider/service.go), `Provision`). The rest of the
+example continues in [Break-glass](#break-glass-the-only-path-to-tenant-telemetry).
 
 ## Tenant lifecycle
 
-These are the actions an operator takes on tenants. Every one of them is recorded
-on the provider audit stream with the acting operator's identity. The deployment's license lifecycle lands on the same stream as `license.loaded` and `license.state_changed` (actor `system`).
+Every action below is recorded on the provider audit stream with the acting
+operator's identity. The deployment's license lifecycle lands on the same stream
+as `license.loaded` and `license.state_changed`, with actor `system`
+([`licenseaudit.go`](../internal/control/licenseaudit.go);
+[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), line 420).
 
-| Action | Effect |
-|---|---|
-| Provision | Creates the tenant (slug + name). Pooled tenants publish atomically. A siloed/hybrid tenant first appears in the provider inventory as **`provisioning`**, outside the routable tenant registry, while its isolated stores are created. A failed attempt stays non-routable and does not consume the tenant band; posting the same slug, name, model, and residency resumes the same tenant ID. Only the atomic `active` publication consumes the license's **tenant band**, and that final transition rechecks the band under a database lock. Provisioning past the band fails loudly with `tenant_band_exhausted`; a suspended tenant still occupies a slot and an offboarded one does not. On a deployment running the **degraded single-tenant profile** (`PROBECTL_DEPLOYMENT_PROFILE=single` with ClickHouse row-policies and the bus strict-lane off), provisioning a **second** tenant is refused at creation time with `409 single_profile_tenant_cap` — the same one-tenant ceiling the boot-time posture self-check enforces, applied at runtime so a tenant created after boot can no longer slip past it and crash-loop the next restart; set `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` (or `regulated`), or enable every `PROBECTL_*STORE_TENANT_SCOPING` plane plus `PROBECTL_INGEST_STRICT_TENANT_LANES=true`, before adding another tenant. A siloed tenant's Postgres schema is created by the migration login, so a control plane without `PROBECTL_MIGRATE_DATABASE_URL` refuses siloed provisioning with `409 silo_ddl_login_required`, naming that setting. Attempt, failure category, and completion are separately recorded on the provider audit stream. |
-| Configure | Rename the tenant. |
-| (on publication) | Every tenant is published **with its system roles** — `admin` (every permission), `editor` (reads plus test/alert/incident writes) and `viewer` (reads) — so the first administrator can be granted immediately with `probectl-control bootstrap-admin -tenant <uuid> -email …` or through SCIM group mapping (DPR-035). Seeding is idempotent and `bootstrap-admin` repeats it, so tenants created before this rule are healed on their first grant. |
-| (after publication) | Install the tenant's IR public key (`probectl audit ir-keygen <uuid>` offline, then `probectl-control ir-key-install <uuid>` on the control plane) so break-glass into it can be requested; until then a request is refused with `409 ir_key_unavailable` (DPR-036, [`audit.md`](audit.md)). |
-| Suspend | The tenant's **users are rejected at the API** (`tenant_suspended`, via the core lifecycle gate in `requirePermission`). Data, agents, and ingestion are left untouched — suspend is a reversible billing/lifecycle state, never destruction. Only an `active` tenant can be suspended. |
-| Resume | Reactivates a suspended tenant — only a `suspended` one. Each control-plane replica re-reads a suspended tenant's status within its 15-second status cache, so the tenant's users are let back in everywhere without a restart; a failed status read keeps them refused rather than guessing "active". |
-| Offboard | Marks the tenant `offboarding`: API access stops and the band slot frees. Offboarding **never silently destroys data** — the actual data export and verifiable deletion is a separate compliance flow (deliberately core/free). It is one-way: an `offboarding` tenant can be neither resumed nor suspended, and a transition the tenant's current state does not allow answers `409 conflict`. |
-| (quarantine, D-62) | With `PROBECTL_SILO_FAILURE_MODE=quarantine`, a replica that cannot prove a siloed or hybrid tenant's isolation targets at startup quarantines that tenant instead of refusing to start: the tenant's users get `503 tenant_quarantined` and every other tenant runs. `GET /provider/v1/tenants/quarantine` (CLI `probectl provider quarantine`, the console's **Quarantined tenants** card) lists each (tenant, replica) quarantine with the failed check, plane, the operator-side cause and fix, and when the replica last re-checked it (`stale` after three recheck intervals). The replica releases the tenant itself once the check passes; enter and release are on the provider audit stream (`tenant.quarantine_entered` / `tenant.quarantine_released`) and the tenant's own chain. Erasing a quarantined tenant answers `409 tenant_quarantined`. See [`isolation.md`](isolation.md). |
+| Action | What happens |
+| --- | --- |
+| Provision | Creates the tenant from a slug (lowercase letters, digits and hyphens, 2 to 63 characters, starting with a letter or digit) and a name. Pooled tenants publish in one transaction. A siloed or hybrid tenant first appears in the inventory as `provisioning`, outside the routable tenant registry, while its stores are created ([`pgstore.go`](../ee/provider/pgstore.go), `CreateTenantProvision`). |
+| Configure | Renames the tenant (`PATCH /provider/v1/tenants/{id}`). |
+| On publication | Every tenant gets its system roles: `admin` (full access), `editor` (read everything; manage tests, [alerts](glossary.md#alert) and [incidents](glossary.md#incident)) and `viewer` (read-only). The first administrator can then be granted with `probectl-control bootstrap-admin -tenant <uuid> -email …` or through [SCIM](glossary.md#scim) (System for Cross-domain Identity Management) group mapping ([`rbac.go`](../internal/store/rbac.go), `EnsureSystemRoles`). |
+| After publication | Install the tenant's incident-response (IR) public key (the wrapping key that [Audit](audit.md) describes) before any break-glass request: see [Audit](audit.md). Until then a request answers `409 ir_key_unavailable`. |
+| Suspend | An `active` tenant becomes `suspended`. Its users get `403 tenant_suspended` at the API. Data, agents and ingestion stay untouched. |
+| Resume | Only a `suspended` tenant. Each replica re-reads the status after at most 15 seconds, so users return everywhere without a restart. |
+| Offboard | An `active` or `suspended` tenant becomes `offboarding`: its users get `403 tenant_offboarded` and its licensed band slot frees. Offboarding does not delete data. Deletion is the separate [erase flow](#erase). The move is one-way. |
 
-A tenant, operator or grant id in a path that is not a well-formed UUID is the
-caller's mistake: it answers `400 bad_request` ("malformed identifier"), never an
-internal error.
+Transitions the tenant's state does not allow answer `409 conflict`
+([`store.go`](../ee/provider/store.go), `tenantTransitionConflict`). A tenant,
+operator or grant ID that is not a well-formed UUID (universally unique identifier) answers `400 bad_request`,
+never an internal error ([`pgstore.go`](../ee/provider/pgstore.go), `mapPGErr`).
 
-Provisioning failure audit data is deliberately bounded and phase-aware:
-`silo_provision_failed` means an isolated datastore leg failed before registry
-publication; `registry_publish_failed` means the final atomic publication failed.
-Cancellation, deadline, and tenant-band failures use `canceled`,
-`deadline_exceeded`, and `tenant_band_exhausted`. Raw backend error text is never
-copied into the provider audit stream.
+How the API enforces suspension: the tenant API checks the tenant's status on
+every request, after resolving the principal. It caches each status for 15
+seconds. The cache never relaxes a known suspension on a read error, and with
+nothing cached a read error answers `503` rather than assuming `active`. A
+status of `offboarding` or `deleted` is cached for good
+([`tenantstatus.go`](../internal/control/tenantstatus.go)). When offboarding
+races a cached `active` status, a database fence still refuses the write and
+the API answers `403 tenant_offboarded`
+([`errors.go`](../internal/control/errors.go), lines 93-101;
+[`0083`](../migrations/0083_tenant_audit_write_fence.sql)).
+
+### The tenant band and the deployment profile
+
+Provisioning past the licensed tenant band answers `403
+tenant_band_exhausted`. A suspended tenant still holds a slot and an
+offboarded one does not
+([`pgstore.go`](../ee/provider/pgstore.go), `enforceTenantBand`). The check runs
+before provisioning, and the final `active` publication rechecks it under a
+database lock. A failed siloed attempt never consumes the band.
+
+On the degraded single-tenant profile (`PROBECTL_DEPLOYMENT_PROFILE=single`
+without every `*_TENANT_SCOPING` plane and strict tenant bus lanes), a second
+tenant answers `409 single_profile_tenant_cap`
+([`service.go`](../ee/provider/service.go),
+`assertDeploymentProfileAllowsAnotherTenant`). The error names both ways out.
+[Configuration](configuration.md) documents the keys.
+
+### Siloed and hybrid tenants
+
+Only the provider plane's provisioning code writes a tenant's isolation model:
+`isolation_model` is set in the three `INSERT` statements at
+[`pgstore.go`](../ee/provider/pgstore.go) lines 388, 416 and 455, and the core
+tenant store inserts only a slug and a name, so it always gets the default
+`pooled` ([`tenants.go`](../internal/store/tenants.go), line 41). A siloed or
+hybrid tenant can therefore be created only here, with `isolation_model` and an
+optional `residency` in the request body. It needs the `siloed_isolation`
+license feature ([`service.go`](../ee/provider/service.go), lines 586-589) and
+a configured migration login, or the plane answers `409 silo_ddl_login_required`
+and names `PROBECTL_MIGRATE_DATABASE_URL`
+([`isolation.go`](../internal/tenancy/isolation.go), line 157). How each model
+separates the stores is in [Tenant isolation models](isolation.md).
+
+A siloed attempt that fails stays non-routable. Posting the same slug, name,
+model and residency again resumes the same tenant ID. The failure is recorded
+with a bounded category: `silo_provision_failed`, `registry_publish_failed`,
+`canceled`, `deadline_exceeded`, `tenant_band_exhausted`,
+`silo_ddl_login_required` or the default `provision_failed`. Raw backend text is never copied to the audit stream
+([`service.go`](../ee/provider/service.go), `tenantProvisionFailureCategory`).
+An operator sees stranded attempts with `probectl provider provisioning` and
+removes one with `abandon-provision` (admin only), which tears down the silo
+first and then removes the staging row. One elected replica also sweeps attempts
+older than a configured age, a bounded number per run
+([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), the
+`provider-provision-reaper` singleton). [Configuration](configuration.md)
+lists the three `PROBECTL_PROVISION_REAP_*` keys.
+
+### Quarantined tenants
+
+With `PROBECTL_SILO_FAILURE_MODE=quarantine`, a replica that cannot prove a
+siloed or hybrid tenant's isolation targets at startup quarantines that tenant
+instead of refusing to start. The tenant's users get `503 tenant_quarantined`
+and every other tenant runs. `GET /provider/v1/tenants/quarantine` (CLI
+`probectl provider quarantine`) lists each tenant and replica with the failed
+check, plane, cause and fix, and when the replica last re-checked it; a row is
+`stale` after three recheck intervals
+([`provider.go`](../ee/provider/provider.go), `WithQuarantineStaleAfter`). The
+replica releases the tenant itself when the check passes. Entering and release
+land on the provider stream and the tenant's own chain
+([`quarantine.go`](../ee/silo/quarantine.go), lines 52-53).
+
+On the provider side, a quarantined tenant is refused `409 tenant_quarantined` for:
+
+- a break-glass request
+  ([`service.go`](../ee/provider/service.go), line 926);
+- a break-glass read
+  ([`service.go`](../ee/provider/service.go), line 1295);
+- erasure
+  ([`tenantlife.go`](../internal/tenantlife/tenantlife.go), line 487).
+
+[Tenant isolation models](isolation.md) explains the supervisor.
+
+### Erase
+
+`POST /provider/v1/tenants/{id}/erase` (admin only) runs the core lifecycle
+engine. The body must carry `confirm` equal to the tenant slug, because
+erasure is irreversible. It refuses a tenant still `provisioning`, records the
+erasure on the provider stream, and returns the engine's attestation
+([`erase.go`](../ee/provider/erase.go)). [Tenant lifecycle](lifecycle.md) is the
+home for the engine and its attestation.
+
+### Fleet counts
+
+`GET /provider/v1/fleet` returns per-tenant aggregates read from the two fleet
+views, never raw agent records. **Online** counts agents whose stored status is
+online *and* whose last heartbeat is within five minutes. **Stale** counts agents
+still marked online whose last heartbeat is older. An agent with no heartbeat
+timestamp counts toward the total only
+([`0131`](../migrations/0131_provider_fleet_heartbeat_freshness.sql)).
 
 ## Break-glass: the only path to tenant telemetry
 
-Since operators have no standing access to tenant data, "break-glass" is the one,
-narrow, heavily-controlled way in. The name is the fire-alarm cover: access
-exists for genuine emergencies, but using it means visibly shattering the glass
-— it cannot be done quietly, and everyone can see it was done. A grant is
-**explicit, time-bounded,
-tenant-consented, operator-bound, and audited on every single access**:
+Operators have no standing access to tenant data, so break-glass is the one
+narrow, controlled way in. The name is the fire-alarm cover: access exists for
+a genuine emergency, but using it visibly breaks the glass. The package comment
+states the rule: the only path to tenant telemetry is an explicit, time-bounded,
+tenant-consented grant, and every access is written to the provider audit
+stream before data is returned ([`provider.go`](../ee/provider/provider.go),
+lines 21-23).
 
-1. **An operator requests access** to a tenant: a reason (required) and a TTL
-   (capped by `PROBECTL_PROVIDER_BREAKGLASS_MAX_TTL_MINUTES`, default 4 hours).
-   The grant starts in state `pending`. The tenant's IR public key must
-   already be in the keyring (`probectl audit ir-keygen` then
-   `probectl-control ir-key-install`, see [`audit.md`](audit.md)); otherwise
-   the request is refused with `409 ir_key_unavailable`, the response says
-   exactly which file and commands are missing, and nothing is recorded.
-2. **The tenant decides — not the operator.** A tenant admin (holding the
-   `directory.write` permission) approves or denies it in the tenant app under
-   **Admin → Break-glass requests** (operator, reason, scope, state, requested
-   and expiry times, audited reads, Approve/Deny; the card is absent on
-   deployments without a provider plane) or via the consent endpoints
-   (`GET /provider/v1/consent` lists the tenant's pending requests and active
-   grants, each with its state) or the CLI (`probectl provider consent`,
-   `decide-consent <id> --body '{"decision":"approve"}'`, `revoke-consent <id>`)
-   — always authenticated by the **tenant** session, not an operator session or
-   a bearer token. The CLI reads that session cookie from an owner-only file
-   (`--session-cookie-file`, env `PROBECTL_SESSION_COOKIE_FILE`) and refuses to
-   run without one. The consent
-   check resolves the tenant first, then requires that RBAC permission, then
-   applies the tenant's ABAC deny policies to the user's current subject
-   attributes. A policy/attribute-store failure denies the decision rather than
-   treating it as an empty policy set. A tenant can only ever see and decide its
-   *own* grants. This is the consent that makes the whole mechanism legitimate.
-   **Separation of duties (AUD-13):** an approval is refused (`403
-   separation_of_duties`) when the verified tenant identity deciding the grant
-   is itself a provider operator — the requesting operator, or any other — so an
-   operator who also holds a tenant-admin account can never approve their own
-   access.
-3. **Only an `active` grant unlocks the read** — meaning consented, unexpired, and
-   unrevoked — and only for the operator who requested it. The surface today is
-   the latest-results read model (`GET /provider/v1/breakglass/{id}/results`).
-4. **Every access writes a provider audit record *before* the data is returned** —
-   an access that cannot be audited is simply not allowed to happen. Revocation,
-   denial, or expiry ends access immediately, and the grant's `use_count` shows
-   exactly how many audited reads it carried. An operator holds at most one
-   usable grant per tenant; once a grant has expired, a new request can be
-   approved (the expired grant stays on record as expired).
-5. **The tenant can revoke what it consented to (AUD-13).** An approved grant
-   stays on the tenant's **Break-glass requests** card, marked active, with a
-   **Revoke** action for as long as it is usable. `POST
-   /provider/v1/consent/{id}/revoke`, authenticated by the **tenant** session
-   (the same `directory.write` tenant admin), ends an active or pending grant
-   for that tenant. It is recorded on **both** the provider break-glass stream
-   and the tenant's own tamper-evident audit chain, and fails closed if the
-   tenant side cannot be recorded. Operators keep their own revoke route (`POST
-   /provider/v1/breakglass/{id}/revoke`); neither side can silently keep an
-   access the other has ended.
+A grant has a `scope`. The database allows `read` or `write`
+([`0004_provider.sql`](../migrations/0004_provider.sql), line 24), but the
+service always creates `read` ([`service.go`](../ee/provider/service.go), line
+935). The table also requires `expires_at > granted_at`
+([`0004_provider.sql`](../migrations/0004_provider.sql), line 30).
+
+### The five steps
+
+1. **An operator requests access** (`POST /provider/v1/breakglass`) with a
+   reason and a lifetime in minutes (`ttl_minutes`). A blank reason or a
+   lifetime above `PROBECTL_PROVIDER_BREAKGLASS_MAX_TTL_MINUTES` answers
+   `400 bad_request`. The grant starts `pending`. The tenant's IR public key
+   must already be in the keyring ([Audit](audit.md) has the two commands);
+   otherwise the request answers `409 ir_key_unavailable`, names the missing file
+   and commands, and records nothing
+   ([`service.go`](../ee/provider/service.go), `tenantIRKeyError`).
+2. **The tenant decides, not the operator.** A tenant user with the
+   `directory.write` permission approves or denies the request ([`handler.go`](../ee/provider/handler.go),
+   line 51):
+   - in the tenant app under **Admin → Break-glass requests**, which shows the
+     operator, reason, scope, state, request and expiry times, the count of
+     audited reads, and Approve, Deny and Revoke buttons; the card is absent
+     when the deployment has no provider plane
+     ([`ConsentCard.tsx`](../ee/web/provider/ConsentCard.tsx));
+   - through `GET /provider/v1/consent`, `POST /provider/v1/consent/{id}` with
+     `{"decision":"approve"}` or `"deny"`, and `POST /provider/v1/consent/{id}/revoke`;
+   - through the CLI commands `probectl provider consent`, `decide-consent <id>`
+     and `revoke-consent <id>`. They authenticate with the **tenant session
+     cookie**, read from an owner-only file named by `--session-cookie-file` or
+     `PROBECTL_SESSION_COOKIE_FILE`, and refuse to run without one
+     ([`audit.go`](../internal/cli/audit.go), `loadSessionCookie`).
+
+   The consent check resolves the tenant from the session first, then requires
+   the permission, then applies the tenant's [ABAC](glossary.md#rbac-and-abac) (attribute-based access
+   control) deny policies to the user's current attributes. A failure to load
+   policies or attributes denies the decision
+   ([`handler.go`](../ee/provider/handler.go), `asTenantAdmin`). A tenant sees
+   and decides only its own grants: asking about another tenant's grant answers
+   `403`, which never confirms the grant exists
+   ([`service.go`](../ee/provider/service.go), `Consent`).
+   **Separation of duties:** approval is refused with `403 separation_of_duties`
+   when the tenant identity deciding the grant is any provider operator, the
+   requester or another, so an operator who also holds a tenant-admin account
+   cannot approve their own access.
+3. **Only an `active` grant unlocks the read**, and only for the operator who
+   requested it (`GET /provider/v1/breakglass/{id}/results`). The surface is the
+   control plane's in-memory latest-results model for that tenant
+   ([`service.go`](../ee/provider/service.go), `BreakGlassResults`;
+   [`resultview.go`](../internal/control/resultview.go), line 59).
+4. **Every access is recorded before the data returns.** The grant check, the
+   `use_count` increment and the audit event share one transaction, so an
+   access that cannot be recorded does not happen, and a revoke racing a read
+   either wins first or follows a fully recorded access. Revocation, denial or
+   expiry ends access immediately, and `use_count` shows how many audited reads
+   the grant carried.
+5. **The tenant can revoke what it approved.** An approved grant stays on the
+   **Break-glass requests** card with a **Revoke** button while it is usable.
+   Revoking records the event on both the provider break-glass stream and the
+   tenant's own audit chain, and the response carries an error if the tenant-side
+   record could not be written, though the revoke has already taken effect
+   ([`service.go`](../ee/provider/service.go), `TenantRevoke`). Operators keep
+   their own `POST /provider/v1/breakglass/{id}/revoke`.
+
+An operator holds at most one live consented grant per tenant. Once a grant has
+expired, the next approval supersedes it
+([`0123`](../migrations/0123_break_glass_supersede_expired.sql)).
+
+### Grant states
+
+| State | Meaning |
+| --- | --- |
+| `pending` | requested, not yet decided, not expired |
+| `active` | consented, not revoked, not expired: the only state that unlocks a read |
+| `denied` | the tenant refused |
+| `revoked` | the tenant or an operator ended it |
+| `expired` | `expires_at` passed |
+
+State is derived at read time with this precedence: revoked, denied, expired,
+pending, active ([`store.go`](../ee/provider/store.go), lines 115-127), so a
+list can never show an expired grant as active.
+
+### What you see when a step is refused
+
+| Response | Cause |
+| --- | --- |
+| `409 ir_key_unavailable` | the tenant's IR public key is not installed |
+| `403 separation_of_duties` | a provider operator tried to approve |
+| `403 breakglass_not_active` | the read needs a consented, unexpired, unrevoked grant |
+| `403 forbidden` | the caller is not the grant's operator, or the grant belongs to another tenant |
+| `400 bad_request` | a second approve or deny on a grant that is no longer pending ("grant is X, not pending") |
+| `409 breakglass_decided` | a decision that lost a race, or a revoke of a grant that already ended ([`pgstore.go`](../ee/provider/pgstore.go), lines 803-805) |
+| `409 tenant_quarantined` | the tenant's isolation could not be proven |
+| `503 tenant_audit_unavailable` | this deployment has no tenant audit writer attached, so a tenant-side revoke is refused |
+
+([`handler.go`](../ee/provider/handler.go), `writeErr`.)
+
+Continuing the worked example, with `$TENANT_ID` set to the ID that step 4
+returned:
+
+```sh
+probectl provider request-breakglass \
+  --body '{"tenant_id":"'"$TENANT_ID"'","reason":"example-co outage, ticket 1042","ttl_minutes":60}'
+# The tenant admin approves in Admin -> Break-glass requests, or with a
+# tenant session cookie file (not the operator session):
+# probectl provider decide-consent <grant-id> --session-cookie-file "$PROBECTL_SESSION_COOKIE_FILE" \
+#   --body '{"decision":"approve"}'
+probectl provider breakglass-results <grant-id>
+probectl provider revoke-breakglass <grant-id>
+```
+
+The first command returns the `pending` grant. After approval,
+`breakglass-results` returns the tenant's latest results and raises `use_count`
+by one. Without the installed IR key, the first command answers `409
+ir_key_unavailable`.
 
 ## License degrade
 
 The provider plane follows the same expiry ladder as the rest of the editions
-system (see [`editions.md`](editions.md)). In short: `active` → full function;
-`grace` (within 30 days past expiry) → full function, with the console bannering
-the deadline; `read_only` (past grace) → **GETs keep working, but every mutation
-returns `license_read_only`** (no new tenants, operators, or grants). Running
-telemetry is never touched — expired is not the same as broken observability.
+system. [Editions](editions.md) is the home for the states: `active` and
+`grace` keep full function, and `read_only` (past the 30-day grace) refuses
+commercial writes. In `read_only` the provider handler refuses these with
+`403 license_read_only`: bootstrap, creating or disabling operators,
+provisioning, renaming, suspend, resume, offboard, break-glass requests, erase, quota,
+fairness, governance and brand writes, and report requests
+([`service.go`](../ee/provider/service.go), `writable`). Reads keep working, as
+do logins, abandoning a stranded provision, tenant approvals, denials and
+revokes of break-glass grants, and reads on an already active grant.
+Running telemetry is never touched. The console shows the grace state
+([`ProviderConsole.tsx`](../ee/web/provider/ProviderConsole.tsx), line 333).
 
 ## MSP consumption and export
 
-The MSP tier uses the existing local usage meters (`agents`, `tests`,
-`results_ingested`, `ingest_bytes`, `flow_events`, and `ai_calls`) as its
-consumption basis. The path is deliberately one-way and operator-driven:
+The MSP tier counts usage with the local usage meters. [Metering](metering.md)
+is the home for the meters, their semantics and the export columns. The path is
+one-way and operator-driven:
 
-1. tenant-scoped streams update meters inside this self-hosted deployment;
-2. an authenticated provider operator requests
-   `GET /provider/v1/usage/export?format=csv|jsonl`;
-3. the operator sends that file through the commercial process agreed with
-   probectl and may independently map the same data into its own customer
-   pricing.
+1. tenant-scoped streams update meters inside the deployment;
+2. an authenticated operator requests
+   `GET /provider/v1/usage/export?format=csv` or `format=jsonl`;
+3. the operator decides what to do with that file: probectl never fetches it,
+   and nothing is sent automatically. If the operator chooses to send it
+   anywhere, the operator does so; the operator may also map the same data into
+   its own customer pricing.
 
-There is no background uploader, billing beacon, vendor callback, or implicit
-telemetry read. If the operator does not run an export, nothing leaves the
-deployment. See [`metering.md`](metering.md) for meter semantics and the stable
-export columns.
+The export is written to the provider audit stream before it is served, and the
+route refuses to answer if that record cannot be written. The file carries a
+detached Ed25519 (a public-key signature scheme) signature in response headers, and the route refuses to answer
+if no signing key is configured
+([`handler.go`](../ee/provider/handler.go), `auditedRead`;
+[`metering.go`](../ee/provider/metering.go), `handleUsageExport`). The export handler only writes the response to the
+requesting operator ([`metering.go`](../ee/provider/metering.go),
+`handleUsageExport`), so if the operator does not run an export, the meters stay in the
+deployment. One optional path is separate: if
+`PROBECTL_HALO_PSA_BILLING_CONFIG` or `PROBECTL_AUTOTASK_PSA_BILLING_CONFIG` is
+set (each must be a deployment secret reference, or the control plane refuses to
+start; [`ee_attach.go`](../cmd/probectl-control/ee_attach.go), lines 168-170), a background worker (`psa-billing-sync`, started at
+[`ee_attach.go`](../cmd/probectl-control/ee_attach.go), lines 157-193) sends
+device and agent counts to the MSP's own PSA (professional services automation)
+system every 15 minutes. It sends nothing to probectl and none of the meters;
+[Metering](metering.md#psa-billing-sync) owns the details.
 
 ## The console
 
@@ -218,41 +613,79 @@ Moved to [Engineering eval smoke](development.md#engineering-eval-smoke).
 
 ## API
 
-The provider API is `/provider/v1/*`, documented in `ee/provider/openapi.json`.
-`GET /provider/v1/audit` (admin) pages the provider audit stream —
-`?after=<seq>` oldest-first, or `?order=desc&before=<seq>` newest-first, with
-`actor`/`action`/`target` substring filters and `limit` up to the audit export
-page maximum; the CLI equivalent is `probectl provider audit`. The spec is
-with a route-vs-spec parity self-test (`TestProviderOpenAPIMatchesRoutes`) that
-mirrors the core OpenAPI gate — so the spec can't drift from the handlers. Core
-mounts the whole surface as an **opaque `http.Handler`** via
-`Server.WithProviderPlane`, handed in from the `attachEE` seam
-(`cmd/probectl-control/ee_attach.go`, `//go:build !probectl_core`). Core never
-imports the provider package directly; it only ever sees an `http.Handler` —
-Go's standard "thing that answers HTTP requests" interface, so core forwards
-requests without knowing any provider types exist — which
-is what keeps the "core never imports `ee/`" rule intact.
+The provider API is `/provider/v1/*`, documented in
+[`openapi.json`](../ee/provider/openapi.json). The test
+`TestProviderOpenAPIMatchesRoutes` fails when the spec and the route table
+drift. Core mounts the whole surface as an opaque `http.Handler` through
+`Server.WithProviderPlane`, handed in from the `attachEE` seam in
+[`ee_attach.go`](../cmd/probectl-control/ee_attach.go) (build tag
+`!probectl_core`). Core never imports the provider package, which keeps the
+rule that core never imports `ee/`.
+
+### Route reference
+
+A role of "any" means any active operator. "Admin" means `admin` only.
+
+| Route group | Role | Notes |
+| --- | --- | --- |
+| `POST auth/bootstrap`, `auth/enroll/start`, `auth/enroll/complete`, `auth/login`, `auth/logout` | none (public, token or credential gated) | the closed set in [`handler.go`](../ee/provider/handler.go), `providerPublicAuthPatterns` |
+| `GET me`, `GET license` | any | |
+| `GET`, `POST operators`, `POST operators/{id}/status` | admin | |
+| `GET`, `POST tenants`, `PATCH`, suspend, resume, offboard | any | `GET tenants` is an audited read |
+| `GET fleet`, `GET tenants/quarantine` | any | audited reads |
+| `GET tenants/provisioning` | any | optional `older_than` duration |
+| `POST tenants/provisioning/{id}/abandon` | admin | |
+| `GET`, `PUT tenants/{id}/brand` | admin | |
+| `POST tenants/{id}/erase` | admin | |
+| `breakglass` list, request, revoke, results | any | |
+| `consent` list, decide, revoke | a tenant session with `directory.write` | not an operator route |
+| `GET fairness`; `PUT tenants/{id}/fairness` | any; admin | [Fairness](fairness.md) |
+| `GET`, `PUT tenants/{id}/governance` | any; admin | [Governance](governance.md) |
+| `GET usage`, `GET usage/export`, `GET`, `PUT tenants/{id}/quotas` | any; `PUT` admin | [Metering](metering.md) |
+| monthly, compliance and DDoS (distributed denial of service) report requests, prospect report | operator | [Provider console](provider-console.md) |
+| `GET audit` | admin | see below |
+
+Paths are in [`handler.go`](../ee/provider/handler.go) lines 167-230.
+
+`GET /provider/v1/audit` pages the provider audit stream: `?after=<seq>`
+oldest first, or `?order=desc&before=<seq>` newest first, with `actor`,
+`action` and `target` case-insensitive substring filters. `limit` defaults to 50
+and is capped at 1,000 ([`handler.go`](../ee/provider/handler.go),
+`handleListAudit`; [`export.go`](../internal/audit/export.go), line 36). The CLI
+form is `probectl provider audit`. Reads of the tenant list, fleet and
+quarantine view are themselves recorded on the stream. A failed record is logged
+and does not block a plain read; it does block the usage export
+([`handler.go`](../ee/provider/handler.go), `auditedRead`).
 
 ## Configuration
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` | (none) | single-use first-admin bootstrap |
-| `PROBECTL_PROVIDER_BREAKGLASS_MAX_TTL_MINUTES` | `240` | break-glass TTL cap (5–1440) |
-| `PROBECTL_TRUSTED_PROXIES` | (none) | ingress/load-balancer CIDRs whose `X-Forwarded-For` the operator login limiter keys on; otherwise every operator behind the ingress shares one lockout key (DPR-039, see [configuration.md](configuration.md)) |
-| `PROBECTL_ENVELOPE_KEY` | (none) | **required** for the provider plane (TOTP secrets are sealed at rest) |
+### Key reference
 
-Plus an MSP-tier license (`PROBECTL_LICENSE_FILE`) granting
-`provider_plane` — see [`editions.md`](editions.md).
+[Configuration](configuration.md) is the home for every key and default. The
+provider plane reads these:
 
-Fleet **Online** counts require both stored online status and a heartbeat within
-the last five minutes. **Stale (>5m)** counts agents still marked online whose
-last heartbeat is older. An agent with no heartbeat timestamp contributes to the
-total but neither freshness count; registration alone never establishes online
-health. These remain per-tenant aggregates, not access to raw agent records.
+| Key | What it does here |
+| --- | --- |
+| `PROBECTL_ENVELOPE_KEY` | required: seals operator TOTP secrets |
+| `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` | single-use first-admin bootstrap |
+| `PROBECTL_PROVIDER_BREAKGLASS_MAX_TTL_MINUTES` | caps a break-glass lifetime |
+| `PROBECTL_IR_PUBLIC_KEY_DIR` | required to start the plane: the tenant IR public keys |
+| `PROBECTL_AUDIT_WORM_DIR` | required to start the plane: signed audit export |
+| `PROBECTL_SESSION_IDLE_TIMEOUT`, `PROBECTL_SESSION_HMAC_KEY` | operator inactivity window; keyed session hashing |
+| `PROBECTL_TRUSTED_PROXIES` | which proxies' client address the login limiter trusts |
+| `PROBECTL_MIGRATE_DATABASE_URL` | needed to create siloed tenants |
+| `PROBECTL_DEPLOYMENT_PROFILE` | the single-tenant ceiling |
+| `PROBECTL_SILO_FAILURE_MODE`, `PROBECTL_SILO_QUARANTINE_RECHECK_INTERVAL` | quarantine behaviour |
+| `PROBECTL_PROVISION_REAP_INTERVAL`, `_AFTER`, `_MAX` | the stranded-provisioning sweep |
 
-When offboarding races an existing API session’s cached lifecycle state, the durable database fence still refuses the request. A lifecycle-fenced audit or data write returns HTTP 403 `tenant_offboarded`, matching the early lifecycle gate; the request is not served and its audit is not deferred as a database failover event.
-
+The plane also needs an MSP-tier license (`PROBECTL_LICENSE_FILE`); see
+[Editions](editions.md). If a hard requirement is missing, startup returns an
+error that names the setting: the plane needs a database pool, the license
+manager, the IR sidecar and `PROBECTL_ENVELOPE_KEY`
+([`provider.go`](../ee/provider/provider.go), lines 102-113), the IR public
+keyring ([`ir_investigator.go`](../cmd/probectl-control/ir_investigator.go),
+line 42) and the signed audit export
+([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), lines 604-609).
 
 ## Tenant-consented monthly and compliance reports
 
