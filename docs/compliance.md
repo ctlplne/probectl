@@ -1,56 +1,70 @@
 # Compliance / segmentation validation
 
-## What this is
+> - **Kind:** Concept
+> - **What it is:** The segmentation validator and the signed evidence it produces. You declare which network zones must not talk to each other, probectl compares that declaration with the traffic it observed, and it exports signed documents an auditor can verify offline.
+> - **Why it exists:** A firewall configuration says what traffic should be blocked. An auditor asks what the network did. probectl answers from observed flow and [eBPF](glossary.md#ebpf) records, and it states what it could not see, so a quiet path is never reported as a blocked one.
+> - **Use it when:** You declare segmentation policy, read the verdicts, hand an auditor the signed evidence or the auditor bundle, or schedule Cybersecurity Maturity Model Certification (CMMC) and Payment Card Industry Data Security Standard (PCI DSS) evidence reports. The two `Scheduled ... evidence` sections are the page's how-to steps.
+> - **Read before:** [Tenant isolation models](isolation.md), for the [tenant](glossary.md#tenant) boundary that every verdict on this page sits inside, and [Audit log](audit.md), for the audit chain that one bundle section re-verifies.
+> - **Read after:** [Control evidence map](compliance/control-evidence.md), for the System and Organization Controls 2 (SOC 2) and International Organization for Standardization (ISO) 27001 control-to-code map, and [FIPS evidence (record)](compliance/fips-evidence.md), for the dated record of the cryptographic module.
 
-**Segmentation** is the practice of splitting a network into zones that must
-not talk to each other — the firewalled walls auditors ask about. A firewall
-config says what traffic is *supposed* to be blocked. This feature
-checks what your network is *actually* doing — and tells an auditor the
-difference, honestly.
+## What the validator proves, and what it does not
 
-probectl proves segmentation the only way an observability tool truthfully can:
-the operator **declares** the intended segmentation (PCI cardholder zones,
-zero-trust intents), and probectl validates those declarations against
-**observed** traffic — the eBPF and flow records the platform already collects
-(eBPF sees connections from inside each host's kernel; flow records are the
-per-conversation summaries network devices export).
-It flags violations with the actual flow evidence and exports **audit-grade**
-PCI/NIST/zero-trust evidence.
+**Segmentation** splits a network into zones that must not talk to each other.
+The classic example is a card-payment zone that corporate laptops must never
+reach. A firewall configuration states the intent. This feature checks the
+result.
 
-It lives in `internal/compliance/` (the policy model in `policy.go`, the
-validator in `validator.go`, the evidence export in `evidence.go`) and is wired
-into the control plane in `internal/control/complianceapi.go`.
+You **declare** the intended segmentation. probectl validates the declaration
+against **observed** traffic: the eBPF records that each
+host's kernel reports, and the flow records that network devices export (see
+[NetFlow](glossary.md#netflow)). It flags violations with the flow evidence that
+shows them, and it exports signed evidence.
 
-### The honesty contract you must understand first
+The code is in [`internal/compliance/`](../internal/compliance/doc.go). The
+policy model is `policy.go`, the validator is `validator.go`, the evidence
+export is `evidence.go`, and the auditor bundle is `auditor.go`. The control
+plane wires it in [`internal/control/complianceapi.go`](../internal/control/complianceapi.go).
 
-> **Observed ≠ intended.** A zone pair with *no observed traffic* is **not**
-> proven blocked — it might just be quiet. probectl therefore **never emits the
-> word "compliant"**; the strongest claim it will make is *"no violations
-> observed, with the stated coverage."* And probectl **validates, never
-> enforces** — it does not block anything, ever (one of probectl's
-> [non-negotiables](../CONTRIBUTING.md#non-negotiables)).
+### The honesty contract
 
-This is the whole philosophy. Think of security cameras: a camera that watched
-a door all week and saw nobody force it is evidence; a door no camera covers is
-*nothing* — not evidence the door held. An auditor who is told "compliant"
-when probectl merely *didn't see* any traffic has been misled. So the engine is
-built to distinguish "we watched and it was clean" from "we never saw anything
-here," and to say so out loud.
+> **Observed is not intended.** A zone pair with no observed traffic is not
+> proven blocked. It may be quiet. probectl therefore never reports a verdict
+> named `compliant`. The strongest statement it makes is "no violations
+> observed, with the stated coverage". probectl validates and never enforces:
+> it does not block anything. See the
+> [non-negotiables](../CONTRIBUTING.md#non-negotiables).
 
-## Declaring policy
+Picture security cameras. A camera that watched a door all week and saw nobody
+force it is evidence. A door that no camera covers is nothing: it is not
+evidence that the door held. The validator separates "we watched and it was
+clean" from "we saw nothing here", and it says so in every response.
 
-Policy YAML is supported only in single-tenant deployments. The directory is
-deployment-wide: multi-tenant and regulated profiles refuse a configured
-`PROBECTL_COMPLIANCE_POLICY_DIR` at startup. Keep it unset in those profiles;
-an empty policy list is not evidence of compliant segmentation.
+The test [`TestCoverageGapReporting`](../internal/compliance/compliance_test.go)
+asserts that no `"compliant"` value appears in the verdicts or the coverage.
 
-Policies are YAML files in `PROBECTL_COMPLIANCE_POLICY_DIR`. They are validated
-**strictly** (unknown YAML fields are rejected via `KnownFields(true)`, so a
-typo like `birdirectional` is an error, not a silently ignored rule), and a
-malformed file **fails startup** — a boundary the operator believes is being
-validated must actually be validated, not silently skipped (`LoadDir` in
-`policy.go`). Each policy file is limited to 1 MiB and an oversized file also
-fails startup before YAML decoding.
+## How it works
+
+| Step | What happens inside | Where |
+| --- | --- | --- |
+| 1. Declare | You write policy YAML files in the directory named by `PROBECTL_COMPLIANCE_POLICY_DIR`. The [control plane](glossary.md#control-plane) parses each file strictly at startup. | [`policy.go`](../internal/compliance/policy.go) `LoadDir`, `ParsePolicy` |
+| 2. Consume | The control plane subscribes to the flow and eBPF lanes of the [message bus](glossary.md#message-bus). It verifies each batch's claimed tenant against the registry and the lane, drops a batch that fails, and skips any record with no tenant ID. | [`complianceapi.go:244-354`](../internal/control/complianceapi.go) |
+| 3. Observe | For each record, the engine resolves the source and destination address to zones. It counts the record against every rule that covers that zone pair, and it counts a violation when the destination port is in the rule's scope. | [`validator.go:172-269`](../internal/compliance/validator.go) |
+| 4. Signal | A violation raises one `compliance.segmentation_violation` signal per rule per re-alert window, into the [incident](glossary.md#incident) pipeline and the [SIEM](glossary.md#siem) (security information and event management) forwarder. | [`validator.go:238-265`](../internal/compliance/validator.go), [`complianceapi.go:356-387`](../internal/control/complianceapi.go) |
+| 5. Report | `GET /v1/compliance` returns the per-rule verdicts and the coverage. `GET /v1/compliance/evidence` returns the signed evidence. | [`complianceapi.go:90-145`](../internal/control/complianceapi.go) |
+
+All validator state is per tenant (`tenantState` in
+[`validator.go:129`](../internal/compliance/validator.go)). The state lives in
+the memory of the control-plane process and nowhere else. After a restart every
+rule reads `not_observed` until the consumer sees traffic again, and the
+counts, samples and coverage start from zero. The decision record [volatile stores](adr/volatile-stores.md) describes how
+other in-memory views handle a restart. It does not list this validator. The
+shared re-alert gate is the one persisted piece. Its mechanics are in
+[Security and threat](features/security-and-threat.md#segmentation-validation).
+
+## One running example
+
+The example uses the policy below and one tenant, `tenant-a`. The policy is the fixture `pciPolicy` in
+[`compliance_test.go`](../internal/compliance/compliance_test.go).
 
 ```yaml
 name: pci-segmentation
@@ -71,299 +85,563 @@ rules:
       pci-dss: "Req 1.3 — network segmentation of the CDE"
       nist-800-207: "ZT tenet 3 — per-session least-privilege access"
   - id: dmz-to-cde-db
+    description: DMZ may never reach CDE database ports.
     from: dmz
     to: cde
-    ports: [5432, 3306]          # scope the prohibition to database ports
+    ports: [5432, 3306]
     frameworks:
       pci-dss: "Req 1.3.6 — no untrusted access to CHD storage"
 ```
 
-The pieces:
+The block below is **illustrative**. It shows the shapes the engine produces
+when it applies the policy to the four observations in the table, with
+`tenant-a`. It is not captured output. The committed tests
+[`TestValidationVerdicts`](../internal/compliance/compliance_test.go),
+[`TestSegmentationReAlertAfterQuietWindow`](../internal/compliance/compliance_test.go)
+and [`TestCoverageGapReporting`](../internal/compliance/compliance_test.go)
+assert the same behaviour on the same fixture.
 
-- **Zones** are named address spaces (CIDR sets — a CIDR like `10.10.0.0/16`
-  names a whole block of addresses). When probectl sees a flow, it
-  resolves each endpoint to the **longest-prefix-matching** zone (`zoneOf`), so
-  a more specific `/24` wins over a broader `/16` — the most precise
-  description of an address is the one that counts.
-- **Rules are forbidden intents** — "traffic from zone A to zone B should not
-  happen." A rule is directional by default; set `bidirectional: true` to
-  forbid both directions, or `ports: [...]` to scope the prohibition to specific
-  destination ports (empty = all ports).
-- **`frameworks`** maps each rule onto audit language — PCI DSS (the card
-  industry's security standard; the **CDE** is the cardholder data
-  environment it ring-fences), NIST SP 800-207 zero-trust (the "never trust by
-  network position" architecture), or any custom framework tag. That mapping
-  rides into every result
-  and every evidence record, so the export speaks the auditor's vocabulary.
+| Time (UTC) | Plane | Source | Destination | Port |
+| --- | --- | --- | --- | --- |
+| 2026-06-04 12:00 | flow | 10.20.1.5 | 10.10.2.9 | 443 |
+| 2026-06-04 13:00 | flow | 10.20.1.6 | 10.10.2.9 | 443 |
+| 2026-06-05 13:00 | flow | 10.20.1.6 | 10.10.2.9 | 443 |
+| 2026-06-04 12:00 | eBPF | 192.0.2.7 | 10.10.2.9 | 443 |
+
+The signal for the first observation has this title and summary format
+([`validator.go:249-251`](../internal/compliance/validator.go)), plane
+`compliance` and severity `critical`:
+
+```text
+Segmentation violation: corp → cde (corp-to-cde)
+policy pci-segmentation rule corp-to-cde: observed flow traffic 10.20.1.5 → 10.10.2.9 (port 443, all ports), declared forbidden
+```
+
+The verdicts and the coverage block follow from the rules in this page. The
+coverage keys appear in the order of the `Coverage` struct
+([`validator.go:81-90`](../internal/compliance/validator.go)).
+
+| Rule | Verdict | Violations | Observed pairs |
+| --- | --- | --- | --- |
+| `corp-to-cde` | `violation` | 3 | 3 |
+| `dmz-to-cde-db` | `observed_clean` | 0 | 1 |
+
+```json
+{
+  "flow_observed": true,
+  "ebpf_observed": true,
+  "observations": 4,
+  "zones_seen": 3,
+  "zones_total": 3,
+  "first_sample": "2026-06-04T12:00:00Z",
+  "last_sample": "2026-06-05T13:00:00Z",
+  "notes": [
+    "verdicts cover OBSERVED traffic only; absence of traffic is not proof of blocking"
+  ]
+}
+```
+
+Applying the rules:
+
+- The first observation raises a critical signal at once.
+- The second, one hour later, raises none. It fell inside the 24-hour window, but the rule counted it.
+- The third, 25 hours after the signal, raises a second signal. The window had passed.
+- `corp-to-cde` shows `violation` with three violations. The `dmz-to-cde-db` rule shows `observed_clean`: the eBPF record from the DMZ to the card zone used port 443, and the rule forbids only ports 3306 and 5432.
+- The coverage block lists the planes seen and reports 3 of 3 zones seen, so only the closing caveat appears.
+
+## Declaring policy
+
+The policy directory is deployment-wide. The control plane builds the validator
+in [`BuildCompliance`](../internal/control/complianceapi.go).
+
+- **Single profile.** The directory loads, and its zones and rules apply to
+  every tenant the deployment holds.
+- **`multi-tenant` and `regulated` profiles.** The control plane refuses to
+  start when `PROBECTL_COMPLIANCE_POLICY_DIR` is set
+  ([`complianceapi.go:56-59`](../internal/control/complianceapi.go)). The
+  directory has no tenant binding; [Tenant isolation models](isolation.md)
+  explains the profiles. Leave the key unset in these profiles. The validator then runs
+  with no policy for any tenant, so `GET /v1/compliance` returns no verdicts and
+  a coverage note, `no tenant-bound segmentation policy is configured`. An empty
+  verdict list is not evidence of compliant segmentation. In these profiles use
+  the scheduled flow evidence reports below, which carry their own policy.
+- **`PROBECTL_COMPLIANCE_ENABLED` off.** `BuildCompliance` returns no engine.
+  `GET /v1/compliance` answers `compliance_running: false`.
+
+[`TestBuildComplianceRefusesUntenantedPolicyDirInMultiTenant`](../internal/control/complianceapi_test.go)
+covers the first two cases and
+[`TestBuildComplianceDisabledAndFailClosed`](../internal/control/complianceapi_test.go)
+covers the disabled case. The keys are listed under [Configuration](#configuration).
+
+### The file rules
+
+The loader reads every `*.yaml` and `*.yml` file directly in the directory. It
+does not descend into subdirectories. A file may hold several YAML documents
+separated by `---`. A rule violation stops startup, so a boundary you believe is
+validated is never skipped silently.
+
+| Rule | What the loader does |
+| --- | --- |
+| Unknown field | Refused (`KnownFields(true)`). A typo such as `birdirectional` is an error. |
+| File size | At most 1 MiB. A larger file stops startup before the YAML decodes. |
+| Policy | Needs a `name`, at least one rule, and exactly one YAML document per `---` section. Policy names must be unique across files. |
+| Zone | Needs a `name` and at least one entry in `cidrs`. Zone names must be unique in a policy. Every entry must parse as a [CIDR](glossary.md#prefix) (Classless Inter-Domain Routing) prefix. |
+| Rule | Needs a unique `id`. `from` and `to` must name declared zones and must differ. |
+| Missing directory | An unreadable directory stops startup. An empty `PROBECTL_COMPLIANCE_POLICY_DIR` loads nothing. |
+
+The pieces of a policy:
+
+- **Zones** are named address spaces: sets of CIDR prefixes. A prefix such as
+  `10.10.0.0/16` names a block of addresses. The engine resolves an address to
+  the zone with the longest matching prefix (`zoneOf`), so a `/24` wins over a
+  `/16`.
+- **Rules are forbidden intents.** A rule says traffic from zone A to zone B
+  must not happen. It is directional. Set `bidirectional: true` to forbid both
+  directions. Set `ports` to limit the prohibition to destination ports. An
+  empty `ports` list means all ports.
+- **`frameworks`** maps a rule to audit language, such as a PCI DSS
+  requirement or a National Institute of Standards and Technology (NIST)
+  SP 800-207 zero-trust tenet. The value is free text that you write. The text
+  travels into every result and every evidence record. probectl does not check
+  it against any standard.
+
+The engine only compares conversations whose two endpoints fall in two
+different declared zones. A conversation inside one zone, or with an endpoint in
+no zone, counts for nothing.
 
 ## Verdict semantics
 
-For each rule, the validator produces one of three verdicts (`Results` in
-`validator.go`):
+For each rule the validator returns one verdict
+([`Results`](../internal/compliance/validator.go)).
 
 | Verdict | Meaning |
-|---|---|
-| `violation` | forbidden traffic **was** observed (counted, timestamped, with bounded flow samples as evidence) |
-| `observed_clean` | traffic between the zones **was** observed, and none of it matched the forbidden scope |
-| `not_observed` | **no** traffic between the zones was observed — **not proof of isolation** |
+| --- | --- |
+| `violation` | Forbidden traffic was observed. The result carries the count, the first and last time, and the first 20 flow samples. |
+| `observed_clean` | Traffic between the two zones was observed in the rule's direction, and none of it matched the forbidden scope. |
+| `not_observed` | No traffic between the zones was observed. This is not proof of isolation. |
 
-The distinction between `observed_clean` and `not_observed` is the honesty
-contract in action. `observed_clean` means "we were watching that path and saw
-only allowed traffic." `not_observed` means "we have no visibility into that
-path" — which is emphatically *not* the same as "that path is blocked." A
-binary pass/fail would have to lump one of these in with the other, and either
-lump misleads.
+The difference between `observed_clean` and `not_observed` is the honesty
+contract at work. `observed_clean` says the path was watched and carried only
+allowed traffic. `not_observed` says nothing was seen, which is a different
+statement from "blocked". A pass or fail answer would merge the two.
 
-A `violation` raises a `compliance.segmentation_violation` signal (plane
-`compliance`, severity `critical`) into the incident pipeline and the SIEM —
-**at most once per rule per re-alert window** (the `lastAlert` latch in
-`ruleState`), so a persistent breach doesn't spam a fresh alert on every packet.
-The latch re-arms on a **bounded quiet-period** (`reArmInterval`, 24h, driven by
-observed-traffic time): the first violation signals immediately, recurrences
-inside the window are suppressed, and a violation observed after the window
-re-arms the latch and signals again — so a breach that returns days later is not
-silently swallowed. (The engine is in-RAM — see
-[`docs/adr/volatile-stores.md`](adr/volatile-stores.md) — so a validator restart
-also re-arms it; the time-based re-arm means a restart is no longer *required*
-for a recurrence to re-signal.) The violation *count* and samples keep
-accumulating either way.
+A `violation` raises a signal with plane `compliance`, kind
+`compliance.segmentation_violation` and severity `critical`
+([`validator.go:244-264`](../internal/compliance/validator.go)).
+
+### The re-alert window
+
+A persistent breach must not raise a new [alert](glossary.md#alert) for every packet. The engine
+latches each rule: the first violation signals, further violations inside the
+window do not, and the first violation at least 24 hours after the last signal
+signals again (`reArmInterval`,
+[`validator.go:105`](../internal/compliance/validator.go)). The clock is the
+observed traffic's own time, not the wall clock. The violation count and the
+samples keep growing either way.
+[`TestSegmentationReAlertAfterQuietWindow`](../internal/compliance/compliance_test.go)
+covers it.
+
+The control plane adds a second gate, shared by all replicas, so one violation
+becomes one incident and one SIEM event. It exists only when a database is
+present. With no database, each replica exports its violations locally
+([`complianceapi.go:189-192,358`](../internal/control/complianceapi.go)). The
+gate's window is a calendar bucket: the observation time truncated to the
+window length in UTC, not a sliding window
+([`complianceapi.go:221-229`](../internal/control/complianceapi.go)).
+`PROBECTL_COMPLIANCE_REALERT` sets its length. If the gate's database call
+fails, the replica exports the violation anyway: a duplicate incident is the
+lesser harm ([`complianceapi.go:362-365`](../internal/control/complianceapi.go)).
+The gate's mechanics are in
+[Security and threat](features/security-and-threat.md#segmentation-validation).
+
+Both gates apply. The engine's 24-hour latch is a constant. Setting
+`PROBECTL_COMPLIANCE_REALERT` below 24 hours therefore does not make the signal
+repeat sooner.
 
 ## Coverage: never claim beyond what was observed
 
-Every API response and every evidence export carries a **coverage block**
-(`CoverageFor` in `validator.go`) describing exactly what was watched — the
-map of where the cameras actually pointed:
+Every response and every evidence export carries a **coverage block**
+(`coverageLocked` in
+[`validator.go:342-378`](../internal/compliance/validator.go)). It is the map of
+where the cameras pointed.
 
-- which planes actually reported (`flow_observed`, `ebpf_observed`),
-- the observation count and time range,
-- how many declared zones actually had observed endpoints
-  (`zones_seen` / `zones_total`),
-- and explicit caveats baked in as notes — e.g. *"quiet zones are NOT proven
-  isolated"* and *"absence of traffic is not proof of blocking."*
+| Field | Meaning |
+| --- | --- |
+| `flow_observed`, `ebpf_observed` | Whether the engine saw any flow records, and any eBPF records, for this tenant. |
+| `observations` | How many records the engine counted for the tenant. |
+| `first_sample`, `last_sample` | The earliest and latest observation time. |
+| `zones_seen`, `zones_total` | Declared zones that had at least one observed endpoint, against all declared zones. |
+| `notes` | Plain-language caveats. |
 
-So an auditor reading the output sees, in the document itself, the boundary
-between what probectl confirmed and what it simply couldn't see.
+The notes are generated, not optional. The engine adds a note when no policy is
+bound to the tenant, when no flow records were seen, when no eBPF records were
+seen, and when `zones_seen` is below `zones_total` (`quiet zones are NOT proven
+isolated`). It always adds the closing note, `verdicts cover OBSERVED traffic
+only; absence of traffic is not proof of blocking`.
+
+The coverage covers the engine's lifetime in this process. It is not a window
+you choose, and a restart clears it. An auditor who reads the output sees what
+probectl confirmed and what it could not see.
 
 ## Audit-grade evidence
 
-`GET /v1/compliance/evidence` (RBAC `audit.read`) exports a **signed** evidence
-document (envelope `probectl-compliance-evidence-signed/v1`). Inside the envelope
-is a `probectl-compliance-evidence/v1` document: timestamped, per-rule records
-with their framework mappings and violation samples, **hash-chained** — each
-record's hash covers its own canonical content **plus the previous record's
-hash** (`recordHash` in `evidence.go`) — ending with the final chain head. The
-coverage caveats are embedded *inside* the document, so they cannot be quietly
-dropped.
+`GET /v1/compliance/evidence` needs the `audit.read` permission and returns a
+signed document in the envelope `probectl-compliance-evidence-signed/v1`. Inside
+is a `probectl-compliance-evidence/v1` document with the tenant, the policy
+names, the coverage block and one record per rule. Each record holds a sequence
+number, the rule's result with its framework mappings and samples, the previous
+record's hash and its own hash.
 
-Why *sign* it, and not rely on the chain alone? Because the chain is
-self-recomputable. Picture a notebook where every page is stamped with a seal
-derived from the previous page's seal: it catches a page torn out with nothing
-put back, but an editor who rewrites a page can also recompute every later seal,
-and the chain reads as intact again. So the hash chain **alone is not
-tamper-evident** against an editor who recomputes it (finding AI-04). The
-tamper-evidence comes from the **signature**: the control plane seals the exact
-exported bytes with the deployment's Ed25519 evidence-signing key
-(`SignEvidence`) — the same key the auditor bundle and incident-evidence exports
-use. Edit any field, recompute the whole chain, and `VerifySignedEvidence` still
-rejects the document, because the detached signature no longer covers the bytes
-(the regression test flips a violation count, re-chains it, and watches the
-signature fail). A deployment with **no** evidence signing key is **refused**
-(HTTP 409) rather than served an unsigned document that nothing vouches for.
+The records form a hash-chained list. A record's hash is the
+[SHA-256](glossary.md#sha-256) of its canonical JSON, which includes the
+previous record's hash. The first record chains to the fixed word `genesis`. The
+last record's hash is the `chain_head`. The hashing goes through the `crypto`
+provider in [`internal/crypto`](../internal/crypto/crypto.go), never a raw
+primitive ([`evidence.go:109-119`](../internal/compliance/evidence.go)).
 
-The hashing goes through the internal crypto provider (`crypto.Default.Hash`),
-never a raw primitive — the same FIPS-swappable abstraction the rest of probectl
-uses (all crypto routes through `internal/crypto`).
+### Why the signature, not the chain, is the protection
+
+The chain alone is not tamper-evident, because anyone can recompute it. Picture
+a notebook where each page carries a seal derived from the previous page's seal.
+The seals catch a torn-out page. A forger who rewrites a page can recompute
+every later seal, and the notebook reads as intact. The chain holds no secret.
+
+The signature closes that gap. The control plane signs the exact exported bytes
+with the deployment's Ed25519 evidence-signing key (`SignEvidence`). Ed25519 is a public-key signature scheme: the holder of the private key signs bytes, and anyone with the public key can check the signature. The same
+key signs the auditor bundle and the incident-evidence exports. A forger who
+edits a field and recomputes the chain still fails `VerifySignedEvidence`,
+because the detached signature no longer covers the edited bytes.
+[`TestSignedEvidenceRejectsEditedAndRechainedDocument`](../internal/compliance/evidence_signing_test.go)
+flips a violation count, rechains the document and shows the verification fails.
+
+A deployment without an evidence signing key gets [HTTP](glossary.md#http) 409 and no document
+([`complianceapi.go:125-131`](../internal/control/complianceapi.go)). Set
+`PROBECTL_EVIDENCE_SIGNING_KEY` or `PROBECTL_EVIDENCE_SIGNING_KEY_FILE`; see
+[Configuration](#configuration). The route is audited as an export
+([`audit_policy.go:160`](../internal/control/audit_policy.go)).
+
+### What the signature does not prove
+
+The signed envelope carries the public key it was signed with. A checker that
+trusts that key proves the document is internally consistent, and it does not
+prove who signed it. An attacker can sign a forged document with their own key.
+Obtain the signer fingerprint from the operator through a separate trusted
+channel. The verifier's source cites [guardrail G7-7](guardrails.md#g7-7--audit-everything)
+for this rule ([`auditorbundle.go:34-37`](../internal/cli/auditorbundle.go)).
+
+There is also a gap in tooling. `probectl verify-bundle` accepts only the
+auditor bundle and the control evidence package
+([`auditor.go:337`](../internal/compliance/auditor.go), in `VerifyEvidenceBundle`, lines 326-338). It does not accept
+the standalone evidence envelope. The only verifier for that envelope is the Go
+function `VerifySignedEvidence`, which no command calls. To verify offline with
+a command, fetch the auditor bundle: it carries the same evidence as its
+`segmentation-evidence` attachment.
 
 ## The auditor bundle: one signed document instead of seven downloads
 
-`GET /v1/compliance/auditor-bundle` (RBAC `audit.read`, format
-`probectl-auditor-bundle/v1`) is the evidence above **plus six more sections**,
-signed as a single Ed25519-signed document:
+`GET /v1/compliance/auditor-bundle` needs `audit.read` and returns one signed
+document in the format `probectl-auditor-bundle/v1`. It holds seven sections.
+The bundle is signed with the same Ed25519 key, and the route is audited as an
+export. A deployment without the signing key gets HTTP 409
+([`auditorapi.go:41-46`](../internal/control/auditorapi.go)).
 
-| Section | What it is |
-| ------- | ---------- |
-| `isolation-posture` | the boot-time tenant-isolation assertion, **re-run at export time** |
-| `segmentation-evidence` | the hash-chained document described above |
-| `audit-chain-verification` | the tenant's retained audit records verified from the retention anchor to the durable head, with the checked sequence span |
-| `retention-receipts` | the retention policy and the status reported against it |
-| `deletion-proofs` | the tenant's verifiable-deletion receipts, subjects as salted hashes only |
-| `build-provenance` | the version, commit and which release artifact carries the SBOM — reported **failed** when the binary was built from a modified tree or carries no usable commit, because then it identifies no published artifact |
-| `crypto-self-test` | the cryptographic module's self-test status, read live |
+| Section | Statuses it can take | What it carries |
+| --- | --- | --- |
+| `isolation-posture` | `verified`, `failed`, `unavailable` | The result of `AssertIsolationPosture`, run again at export time against the database, with the four properties it checks. This assertion covers the deployment, not one tenant. See [Tenant isolation models](isolation.md). |
+| `segmentation-evidence` | `failed`, `observed`, `unavailable` | The hash-chained evidence document above, with the tenant field cleared. Never `verified`. |
+| `audit-chain-verification` | `verified`, `failed`, `unavailable` | The tenant's audit chain, checked again at export time, with `head_sequence`, `pruned_through` and `retained_events`. See [Audit log](audit.md). |
+| `retention-receipts` | `verified`, `unavailable` | The tenant's retention policy values, isolation model and residency. It does not carry the results of any prune. |
+| `deletion-proofs` | `verified`, `unavailable` | The tenant's subject-erasure receipts: up to 1,000, newest first, each a hashed subject and a time. The hash is a tenant-scoped SHA-256 with a fixed domain prefix and no secret key. |
+| `build-provenance` | `verified`, `failed` | The version, the commit and the name of the release artifact that holds the software bill of materials (SBOM). |
+| `crypto-self-test` | `verified`, `failed` | The cryptographic module status the process recorded. |
 
-The segmentation section uses `failed` when observed traffic violates a rule,
-`observed` when the attachment contains measured traffic and its per-rule
-coverage, and `unavailable` when declared zone pairs have no observations. The
-signed manifest binds the segmentation attachment to the tenant scope digest.
+What each status means in this bundle:
 
-The audit-chain section includes `head_sequence`, `pruned_through`, and
-`retained_events` for a verified stream. The check covers the retained chain and
-its configured WORM anchor. Empty streams and streams with no locally retained
-events are `unavailable` with a reason. The route records the export itself
-before collecting the bundle, so its audit event can be in the checked range.
+- **`verified`** means the section was gathered and the control it evidences
+  passed.
+- **`failed`** means it was gathered and the control did not pass. The section
+  is present with its evidence.
+- **`observed`** means measurement evidence, bounded by the recorded coverage.
+- **`unavailable`** means it could not be gathered. A reason is required.
 
-Three properties are the point of the format:
+How each section reaches its status:
 
-- **Every section is gathered live.** The isolation assertion is re-run and the
-  audit chain re-verified when you ask, because an auditor's question is whether
-  the control holds *now*, not whether it held when something last wrote it down.
-- **A section that could not be gathered is present and marked `unavailable`
-  with its reason**, and a control that **failed** is present *with its
-  evidence*. An auditor must never have to notice an absence: a missing section
-  reads as a passing one, which is the dishonesty this format exists to prevent.
-  The same caveats are listed inside the signed bytes, so no tooling can drop
-  them.
-- **It verifies offline.** Obtain the signer fingerprint from the operator
-  through a separate trusted channel. The verifier checks the signature,
-  attachment digests and presence of every section locally.
+- **Segmentation.** `failed` when any rule's verdict is `violation`.
+  `unavailable` when no rule reached `observed_clean`. Otherwise `observed`
+  ([`auditorapi.go:116-140`](../internal/control/auditorapi.go)). The signed
+  manifest binds the attachment to the tenant by digest.
+- **Audit chain.** `unavailable` when the tenant has no audit events, or when
+  only a retention anchor remains and no events are available locally. The
+  check covers the retained chain from the retention anchor to the durable head
+  (see [What verification checks](audit.md#what-verification-checks)).
+  Pruned events lie outside it. The export route writes its own audit event
+  before the handler runs, so that event can be inside the checked range
+  ([`audit_policy.go:119-149`](../internal/control/audit_policy.go)).
+- **Retention.** `verified` means the policy was read, not that pruning ran.
+  See [Data retention](data-retention.md) for what each retention clock does.
+- **Deletion.** `unavailable` with the reason that no erasure has been
+  requested, because no deletion exists to prove. A subject appears only as a
+  tenant-scoped SHA-256 hash with a fixed domain prefix and no secret key
+  ([`privacy.go:135-141`](../internal/audit/privacy.go)). See [the offboarding runbook](runbooks/tenant-offboarding.md).
+- **Provenance.** `failed` when the binary was built from a modified tree
+  (commit ends in `-dirty`) or carries no usable commit, because that commit
+  identifies no published source. The bundle names the SBOM artifact, and the
+  running process does not generate it
+  ([`auditorapi.go:230-264`](../internal/control/auditorapi.go)).
+- **Cryptographic self-test.** `failed` only when the Go [FIPS](glossary.md#fips) module is active
+  and its power-on self-test has not passed. The section reads the status the
+  process holds. It does not run the self-test again. In a build where the FIPS
+  module is not active the section is still `verified`, and the `module_active`
+  field in its content says `false`. Read that field. See
+  [Hardening and FIPS 140-3 guide](hardening.md#power-on-self-test-post).
+
+Two properties are stated in the route's source
+([`auditorapi.go:9-18`](../internal/control/auditorapi.go)):
+
+- **Gathered live.** The isolation assertion runs again and the audit chain is
+  checked again when you ask. An auditor's question is whether the control holds
+  now.
+- **Gaps are visible.** A section that could not be gathered is present and
+  marked `unavailable` with its reason. A control that failed is present with
+  its evidence. A missing section would read as a passing one. The caveats sit
+  inside the signed bytes, and a builder that forgets a section gets an
+  `unavailable` entry ([`TestAuditorBundleAccountsForEverySectionEvenIfTheCallerForgets`](../internal/compliance/auditor_test.go)).
+
+A third property, offline verification, comes from the builder and the command.
+`probectl verify-bundle` talks to nothing. It checks the signature, the
+fingerprint against the embedded key, every attachment digest and the presence
+of all seven sections
+([`auditor.go:326-380`](../internal/compliance/auditor.go),
+[`auditorbundle.go:9-15`](../internal/cli/auditorbundle.go)).
 
 ```sh
 probectl verify-bundle --expected-fingerprint 'sha256:<operator-published-fingerprint>' \
   probectl-auditor-bundle.json
 ```
 
-The bundle is tenant-scoped: the tenant is bound by digest and its identifier is
-never serialized, no configured secret appears in it, and the signing key's
-public half travels with the document while the private half never does. A
-deployment with no evidence signing key is **refused** rather than served an
-unsigned bundle.
+Without `--expected-fingerprint` the command prints `INTEGRITY-ONLY`, says the
+signer is not authenticated, and exits with status 3. With a matching
+fingerprint it prints `VERIFIED` and exits 0. `VERIFIED` means the signer is
+authenticated and the bytes are intact. It does not mean every section passed:
+a bundle with `failed` sections still prints `VERIFIED`, so read the section
+lines it prints
+([`auditorbundle.go:95-99,109-116`](../internal/cli/auditorbundle.go)). A mismatch or a failed check
+prints `NOT VERIFIED` and exits 1
+([`auditorbundle.go:62-126`](../internal/cli/auditorbundle.go)).
+
+The bundle binds the tenant by digest in the manifest, and no configured secret
+or private key travels in it
+([`TestAuditorBundleCarriesNoConfiguredSecret`](../internal/control/auditorapi_test.go)).
+That test runs on a server with no database, so it does not cover sections that
+read the database. The `retention-receipts` attachment does include a
+`tenant_id` field when it is gathered
+([`tenantlife.go:1349-1364`](../internal/tenantlife/tenantlife.go)). Do not
+assume the tenant identifier is absent from a bundle that has live sections.
 
 ### Scheduled CMMC audit evidence
 
-In **Dashboards → Saved views and report delivery**, select **Build CMMC
-audit evidence (AU.L2-3.3.1)** and save the view. Choose **Generate** for an
-immediate report or **Schedule delivery** for a daily, weekly, or monthly run.
-The corresponding dashboard definition sets `compliance_control` to
-`AU.L2-3.3.1`. Report generation and receipt access require `metrics.read`
-and `audit.read`. Saving the definition or schedule also requires
-`metrics.write`. The scheduler checks the current owner's grants at delivery.
+The Cybersecurity Maturity Model Certification (CMMC) Level 2 audit control
+`AU.L2-3.3.1` has a scheduled evidence report. In **Dashboards → Saved views and
+report delivery**, select **Build CMMC audit evidence (AU.L2-3.3.1)** and save
+the view. Choose **Generate** for an immediate report or **Schedule delivery**
+for a daily, weekly or monthly run. The saved dashboard definition sets
+`compliance_control` to `AU.L2-3.3.1`.
 
-The signed package records the audit collection time, tenant scope digest,
-CMMC Level 2 assessment guide version, and the retained audit sequence bounds.
-Its status reports the outcome of the probectl stream check. The assessor
-uses that evidence alongside the required assessments to determine compliance.
+The permissions come from several places.
 
-Extract the attached `compliance-control-*.json` from a PDF. For CSV,
-base64-decode the `signed_package_base64_chunk` cells and concatenate them in
-ascending `ordinal` order. Verify the resulting JSON with
-`probectl verify-bundle --expected-fingerprint` and the separately published
-operator fingerprint. The same dashboard definition, schedule and report
-inbox are available through REST, `probectl dashboard` and `dashboard-report`,
-and the native report tools.
+- Saving a definition or a schedule, and generating a report
+  (`POST /v1/dashboard-reports`), need `metrics.write`
+  ([`v1.go:263-274`](../internal/control/v1.go)).
+- Listing and downloading report artifacts need `metrics.read`.
+- The control re-checks the caller's current `audit.read` grant when it collects
+  the evidence
+  ([`compliance_control_report.go:98-111`](../internal/control/compliance_control_report.go)).
+- The scheduler loads the schedule owner's current grants at each delivery and
+  requires `metrics.read` and `audit.read`
+  ([`dashboard_report_source_scheduler.go:28-36,51-62`](../internal/control/dashboard_report_source_scheduler.go)).
+
+The signed package records the collection time, the tenant scope digest, the
+CMMC assessment guide version (`2.13`) and the retained audit sequence bounds.
+Its status reports the result of probectl's check of the audit stream. The
+caveat inside the package says the assessor uses this evidence alongside the
+required assessments to determine compliance
+([`control_evidence.go:115-118`](../internal/compliance/control_evidence.go)).
+
+To check a package, extract the attached `compliance-control-*.json` from the
+Portable Document Format (PDF) report. For a comma-separated values (CSV) file, base64-decode the `signed_package_base64_chunk` cells and join
+them in ascending `ordinal` order. Verify the JSON with
+`probectl verify-bundle --expected-fingerprint` and the operator's separately
+published fingerprint. The same dashboard definition, schedule and report inbox
+exist in the Representational State Transfer (REST) [API](glossary.md#api), in `probectl dashboard` and `dashboard-report`, and in
+the native report tools. See [Dashboards and tenant report delivery](dashboard-reporting.md).
 
 ### Scheduled boundary and network monitoring evidence
 
-Select **Build flow control evidence** under **Dashboards → Saved views and
-report delivery**. Choose one control and enter the canonical device or
-interface IDs with their routing context IDs. Set an observation lookback such
-as `24h`. Supply segmentation policy YAML for boundary evidence. Its
-documented zones and rules define what the report measures.
+Select **Build flow control evidence** in the same card. Choose one control and
+enter the canonical device or interface IDs with their [routing context](glossary.md#routing-context) IDs. Set
+an observation lookback such as `24h`. For boundary evidence, supply segmentation
+policy YAML. This policy belongs to the report, not to
+`PROBECTL_COMPLIANCE_POLICY_DIR`, so it works in every deployment profile.
 
 | Control | Evidence collected |
 | --- | --- |
 | CMMC Level 2 `SC.L2-3.13.1` | Traffic evaluated against declared boundary rules |
-| CMMC Level 2 `SI.L2-3.14.6` | Network monitoring coverage from selected flow sources |
+| CMMC Level 2 `SI.L2-3.14.6` | Network monitoring coverage from the selected flow sources |
 | PCI DSS v4.0.1 `11.4.5` | Supporting flow evidence for declared segmentation rules |
 | PCI DSS v4.0.1 `1.3.1` | Measured inbound violations for the selected cardholder-data zone |
 | PCI DSS v4.0.1 `1.3.2` | Measured outbound violations for the selected cardholder-data zone |
 
-For 1.3.1 and 1.3.2, bind the exact cardholder-data zone declared in the
-selected policy. The report signs the requested direction and the rules
-evaluated in that direction. The assessor separately reviews network security
-control configurations.
+Source: [`control_evidence.go:18-27`](../internal/compliance/control_evidence.go).
+The control `AU.L2-3.3.1` is the audit control above. The two directional PCI
+controls need the exact cardholder-data zone from the policy. The report keeps
+only the rules that enter that zone (`1.3.1`) or leave it (`1.3.2`), and it flips
+a bidirectional rule into the selected direction
+([`cde_direction.go:32-56`](../internal/compliance/cde_direction.go)).
 
-Each run records its exact observation window. The report counts retained
-flows and identifies how many were backed by still-verifiable original
-source receipts. An attested flow supports a measured result for its zone
-pair. Quiet zone pairs and unavailable originals leave coverage gaps.
-A finding shows traffic that violated a declared rule. The assessor uses
-this evidence alongside required procedures such as PCI DSS segmentation
-penetration testing.
+Each run records its exact observation window, a past interval
+that ends no later than the collection time. The report counts the retained flows
+and how many were backed by original source receipts that are still verifiable
+(`attested`). Only attested flows feed the verdicts. The status follows these
+rules ([`compliance_flow_projection.go:36-88`](../internal/control/compliance_flow_projection.go)):
 
-Tenant scheduling, PDF/CSV extraction and independent offline verification use
-the same process as the audit report above. Flow packs require current
-`audit.read`, `flow.read` and `entities.read` for the selected measurement
-points in addition to report access. Availability of prior receipts also
-depends on their retained source evidence. Portable manifests export slots
-for destination measurement points and policy. Bind each slot explicitly
-using the web import form, `probectl dashboard import --compliance-bindings-file`,
-REST or the native report tools.
+| Condition | Status |
+| --- | --- |
+| Raw flow retention cannot cover the whole window | `unavailable` |
+| No retained flow has a current original-source receipt | `unavailable` |
+| A boundary control and an attested flow broke a declared rule | `failed` |
+| A boundary control and the attested flows touched none of the declared zone pairs | `unavailable` |
+| Otherwise | `observed` |
+
+Quiet zone pairs and unavailable originals leave coverage gaps. A finding shows
+traffic that broke a declared rule.
+
+Scheduling, PDF or CSV extraction and offline verification work as for the audit
+report. Flow reports need current `audit.read`, `flow.read` and `entities.read`
+for the selected measurement points, on top of report access
+([`compliance_flow_sources.go:81-88`](../internal/control/compliance_flow_sources.go)).
+Prior receipts are available only while their retained source evidence is.
+A portable dashboard manifest exports slots for the destination measurement
+points and policy. Bind each slot explicitly in the web import form, with
+`probectl dashboard import --compliance-bindings-file`, in REST, or in the
+native report tools.
 
 ### MSP provider operations
 
-In an MSP deployment, a tenant owner can authorize provider-triggered runs
-on a compliance evidence schedule. The provider operator chooses
-**Compliance evidence** as the report family and queues the active tenants
-they select. Each tenant independently authorizes its schedule and checks
-its current source permissions before generating evidence. The console shows
-only operational counts. Report files remain in each tenant inbox. Operators
-can retry the same request ID or check its progress without creating new work.
+In an [MSP](glossary.md#msp) deployment, a tenant owner can authorize
+provider-triggered runs of a compliance evidence schedule. The consent, the
+counts the provider sees and the retry rules are in
+[Provider console](provider-console.md#tenant-consented-monthly-and-compliance-reports).
 
-### Framework mappings are an interpretation
+## Frameworks: what is mapped and what is not claimed
 
-Each section declares which **requirement area** it speaks to under NIS2, DORA
-and GAIA-X — access control and segmentation, cryptography policy, incident
-records, retention and disposal, supply-chain and third-party risk, data
-sovereignty, portability and erasure. They are stated as requirement *themes*,
-not article numbers, and the bundle says so in its own signed text: an article
-citation is a legal interpretation, and probectl is not in a position to assert
-one on your behalf. Supply your own reference — from counsel, or from your
-auditor's workpapers — and the bundle carries it alongside the area.
+The repository maps controls to frameworks in the places below. Each one states
+evidence and never a certificate.
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
-flowchart LR
-  FL[flow stream] --> CC[ComplianceConsumer]
-  EB[eBPF flows] --> CC
-  POL[policy YAML<br/>PROBECTL_COMPLIANCE_POLICY_DIR] -->|strict load| E[compliance.Engine<br/>per-tenant verdicts]
-  CC --> E
-  E -->|verdicts + coverage| API[GET /v1/compliance]
-  E -->|hash-chained export| EV[GET /v1/compliance/evidence]
-  E -->|"violation (signals)"| INC[incidents + SIEM]
-  API --> UI[Compliance page]
-```
+| Framework | What the repository contains | Where |
+| --- | --- | --- |
+| PCI DSS, NIST SP 800-207 and any custom tag | Free-text tags you write on each segmentation rule. They travel into the results and evidence. probectl does not validate them. | `frameworks` in the policy ([`policy.go:52-54`](../internal/compliance/policy.go)) |
+| CMMC Level 2 and PCI DSS v4.0.1 | Six named controls with signed evidence packages. They are listed above. | [`control_evidence.go:18-27`](../internal/compliance/control_evidence.go) |
+| Network and Information Security 2 (NIS2, EU Directive 2022/2555), Digital Operational Resilience Act (DORA, EU Regulation 2022/2554) and GAIA-X | Twelve requirement-area mappings from the seven bundle sections. They state themes, not article numbers. No mapping ships a reference. | [`auditor_frameworks.go:25-95`](../internal/compliance/auditor_frameworks.go), [`TestFrameworkMappingsShipNoInventedCitations`](../internal/compliance/auditor_test.go) |
+| SOC 2 and ISO 27001 | An engineering map from control to code and test, and no report or certificate. | [Control evidence map](compliance/control-evidence.md) |
+| FIPS 140-3 | A dated record of the validated module that probectl builds against. | [FIPS evidence (record)](compliance/fips-evidence.md), [Hardening](hardening.md#1-fips-140-3-mode) |
 
-All validator state is **per tenant** (`tenantState` in `validator.go`), and
-the consumer drops any flow without a `tenant_id` (tenant isolation is the
-outermost boundary — see
-[`security/tenant-isolation.md`](security/tenant-isolation.md)). The
-`GET /v1/compliance` endpoint (RBAC `threat.read`) also returns a
-`compliance_running` flag so a caller can tell whether the validator is
-actually wired — "no verdicts" from a running validator and "no verdicts"
-because nothing is watching must never look the same.
+The NIS2, DORA and GAIA-X mappings are an interpretation. An article citation
+is a legal interpretation, and probectl does not assert one for you. The bundle
+says so in its own signed caveat: the mappings are "not a legal opinion". Take
+the reference from counsel or from your auditor's workpapers.
 
-## Configuration
+The caveat also calls the mappings "operator-editable". The served route does
+not offer that: `handleAuditorBundle` passes no framework list, so every bundle
+carries the default mappings
+([`auditorapi.go:57-63`](../internal/control/auditorapi.go)). The Go builder
+accepts a list (`AuditorInput.Frameworks`), and the control evidence package
+carries an empty one ([`control_evidence.go:114`](../internal/compliance/control_evidence.go)).
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `PROBECTL_COMPLIANCE_ENABLED` | `true` | the validator + consumers (local-only) |
-| `PROBECTL_COMPLIANCE_POLICY_DIR` | (none) | segmentation policy YAML directory; each file is limited to 1 MiB (empty = zero policies, honestly reported) |
+The repository holds no SOC 2 report, no ISO 27001 certificate, no Federal Risk
+and Authorization Management Program (FedRAMP) authorization and no Health
+Insurance Portability and Accountability Act (HIPAA) attestation. No other file
+in the repository mentions HIPAA. The only other FedRAMP mention
+lists it as out of scope in [Multi-region](multi-region.md#out-of-scope).
 
 ## Out of scope by design
 
-- **Enforcement / blocking** — this is validation only; probectl never sits
-  inline.
-- **Config-based *intended* segmentation analysis** — probectl judges *observed*
-  traffic. Statically analyzing firewall configs to predict what *would* be
-  blocked is a different product.
-- **Certification claims** — probectl generates *evidence* (verdicts, coverage,
-  the hash-chained export). It does not and cannot make you "PCI certified" or
-  "SOC 2 compliant"; only your assessor can. Treat the export as input to an
-  audit, not the audit's conclusion.
+- **Enforcement or blocking.** probectl validates and never sits inline.
+- **Analysis of intended segmentation from configuration.** probectl judges
+  observed traffic. Predicting what firewall configuration would block is a
+  different product.
+- **Certification claims.** probectl produces evidence: verdicts, coverage and
+  signed exports. It does not make you PCI certified or SOC 2 compliant. Only
+  your assessor can. Use the exports as input to an audit and not as its
+  conclusion.
 
-## Related compliance rights (separate features)
+## Related compliance rights
 
-Two adjacent obligations auditors ask about are **core (deliberately free)**
-features that live elsewhere, not in this validator:
+Three obligations that auditors ask about are core features that live elsewhere.
 
-- **Per-tenant data export** — `GET /v1/lifecycle/export` (permission
-  `lifecycle.export`; add `?redact=true` for a PII-masked bundle, see
-  [`governance.md`](governance.md)).
-- **Data-subject export and erasure** — `POST
-  /v1/lifecycle/subjects/export` and `POST /v1/lifecycle/subjects/erase`
-  handle one person or identifier inside the caller's tenant. The receipt stores
-  a tenant-scoped subject hash, never a global subject index.
-- **Verifiable deletion / offboarding** — cross-store erasure with a
+- **Per-tenant data export.** `GET /v1/lifecycle/export` needs
+  `lifecycle.export`. Add `?redact=true` for a masked bundle; see
+  [Advanced data governance](governance.md#redacted-export).
+- **Data-subject export and erasure.** `POST /v1/lifecycle/subjects/export` and
+  `POST /v1/lifecycle/subjects/erase` handle one person or identifier inside the
+  caller's tenant. The receipt stores a tenant-scoped subject hash, never a
+  global subject index.
+- **Verifiable deletion and offboarding.** Erasure across stores, with a
   recomputable attestation.
 
-Both are walked end-to-end in
-[`runbooks/tenant-offboarding.md`](runbooks/tenant-offboarding.md).
+The [tenant offboarding runbook](runbooks/tenant-offboarding.md) walks all three
+end to end.
+
+## Reference
+
+### API and command line
+
+| What | Route | Permission | Command |
+| --- | --- | --- | --- |
+| Verdicts and coverage | `GET /v1/compliance` | `threat.read` | `probectl compliance summary` |
+| Signed segmentation evidence | `GET /v1/compliance/evidence` | `audit.read` | `probectl compliance evidence` |
+| Signed auditor bundle | `GET /v1/compliance/auditor-bundle` | `audit.read` | `probectl compliance auditor-bundle` |
+| Offline verification | none | none | `probectl verify-bundle` |
+
+Sources: [`v1.go:171-175`](../internal/control/v1.go),
+[`surfaces.go:322-330`](../internal/cli/surfaces.go). The **Compliance** page of
+the web console at `/compliance` offers both downloads. `GET /v1/compliance`
+also returns `compliance_running`, so a caller can tell "no verdicts from a
+running validator" from "no verdicts because nothing is watching". When the
+validator is off, `GET /v1/compliance/evidence` answers 200 with
+`compliance_running: false` and no document, and the bundle marks its
+`segmentation-evidence` section `unavailable`
+([`complianceapi.go:121-124`](../internal/control/complianceapi.go),
+[`auditorapi.go:117-119`](../internal/control/auditorapi.go)).
+
+### Configuration
+
+Each key's default and detail are in [Configuration](configuration.md).
+
+- `PROBECTL_COMPLIANCE_ENABLED` and `PROBECTL_COMPLIANCE_POLICY_DIR`:
+  [Compliance / segmentation validation](configuration.md#compliance--segmentation-validation).
+- `PROBECTL_COMPLIANCE_REALERT`: the shared gate's window length, in
+  [Control plane](configuration.md#control-plane-probectl-control).
+- `PROBECTL_EVIDENCE_SIGNING_KEY` and `PROBECTL_EVIDENCE_SIGNING_KEY_FILE`: the
+  Ed25519 key that signs every export on this page, in
+  [Control plane](configuration.md#control-plane-probectl-control).
+
+### Limits and failure modes
+
+| You see | Cause | What to do |
+| --- | --- | --- |
+| Control plane exits at startup naming `PROBECTL_COMPLIANCE_POLICY_DIR` | A malformed policy file, or the key is set in a `multi-tenant` or `regulated` profile | Fix the file, or unset the key |
+| `GET /v1/compliance` returns `items: []` | No policy for this tenant, or the validator is off | Read `compliance_running` and the coverage notes |
+| Every rule is `not_observed` after a restart | State is in memory | Wait for traffic, or read the incidents for earlier violations |
+| HTTP 409 on the evidence or bundle route | No evidence signing key | Configure the key |
+| A bundle section is `unavailable` | The reason string says why | Treat it as not verified |
+| `INTEGRITY-ONLY` and exit 3 from `verify-bundle` | No `--expected-fingerprint` | Pass the fingerprint the operator published |
+
+Other limits:
+
+- A violation count is a count of flow records, not of distinct hosts or
+  sessions.
+- Verdicts reflect the observation planes the tenant has. If no [sensor](glossary.md#sensor)
+  reports flow or eBPF records for a path, the path reads `not_observed`.
+- The validator reads destination ports only. It does not inspect payloads.
+- A deletion receipt holds a hash with no secret key. Someone who can guess a
+  subject, such as an email address, can confirm it by hashing candidates.

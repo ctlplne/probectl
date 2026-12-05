@@ -1,225 +1,636 @@
-# Audit log — a tamper-evident record of who did what
+# Audit log
 
-## What it is
+> - **Kind:** Concept
+> - **What it is:** The record of who did what in probectl. Each [tenant](glossary.md#tenant) has its own stream of entries, and provider and [break-glass](glossary.md#break-glass) actions go to a separate stream. Every entry commits to the one before it with a hash, so an edited or missing entry shows up when you verify the chain.
+> - **Why it exists:** After an [incident](glossary.md#incident), or when an auditor asks a year later, "what changed, and who changed it?" needs an answer you can check instead of one you must trust. A log that an administrator can edit without trace answers nothing.
+> - **Use it when:** You read or verify the audit trail, install the keys for encrypted break-glass attribution, check that the signed copy of the provider stream is current, or explain to an auditor what the chain proves and what it does not.
+> - **Read before:** [Tenant isolation](isolation.md), for why one tenant can never read another tenant's stream.
+> - **Read after:** The reference tables are at the end of this page, under [Reference](#reference). Then [SIEM integration](siem.md), to forward the tenant stream to your security tooling, and [Data retention](data-retention.md), to set how long entries stay in the database.
 
-The audit log is probectl's permanent, ordered record of every action that changes
-configuration or touches data: who did it, to what, from where, and when. Think of it
-as the building's CCTV plus a signed visitor book — not to slow anyone down, but so
-that afterward you can prove exactly what happened and be confident no one quietly
-edited the tape.
+## What the audit log is
 
-A term you'll see: **WORM** (write-once, read-many) — storage that accepts a record
-once and then physically refuses to let anyone overwrite or delete it before its
-retention period is up.
+The audit log is an append-only list of entries. An entry says that an
+**actor** (a person, an agent or the system) performed an **action** on a
+**target** at a time, and carries a free-form `data` object with details such
+as the client address and the outcome.
 
-## Why it exists
+Think of a visitor book where every line repeats a fingerprint of the line
+above it. You can add a line at the end. You cannot change a line in the middle
+without every fingerprint after it stopping to match. That fingerprint is a
+[SHA-256](glossary.md#sha-256) hash, and a list of entries linked this way is a
+**hash chain**.
 
-When something goes wrong — a misconfiguration, a suspicious access, an auditor's
-question a year later — "what actually changed, and who changed it?" must have a
-trustworthy answer. A log you can edit answers nothing, because the first thing a
-careless or malicious actor does is fix the log. Regulated teams also have to *prove*
-to a third party that the record is complete and unaltered. The audit log exists to
-make that proof cheap and routine.
+probectl keeps two chains:
+
+| | Tenant stream | Provider stream |
+| --- | --- | --- |
+| Holds | Actions inside one tenant: configuration changes, sensitive reads, exports, logins | Actions by [MSP](glossary.md#msp) (managed service provider) operators, break-glass access, retention receipts, and enrollment rejections that no tenant could be named for |
+| Table | `audit_events` | `provider_audit_events` |
+| Chains per deployment | One per tenant | One |
+| Hash is bound to | The tenant ID | The fixed word `provider` |
+| Read through | `GET /v1/audit` with the `audit.read` permission | `GET /provider/v1/audit`, for a provider admin |
+| Forwarded to a [SIEM](glossary.md#siem) (security information and event management) system | Yes ([SIEM integration](siem.md)) | No ([SIEM integration](siem.md#what-is-forwarded)) |
+| Signed copy outside the database | None. The signed head is a column of `audit_stream_heads` inside [Postgres](glossary.md#postgres); only the signing key sits outside it | Signed segments in the WORM directory |
+
+Source: the hash binding is `chainEventHash` and `providerStream` in
+[`audit.go`](../internal/audit/audit.go); the provider read route is in
+[`ee/provider/handler.go`](../ee/provider/handler.go) line 208.
+
+The provider stream is a separate privilege domain. How operators sign in, what
+the provider database role may touch and how a break-glass grant works are in
+[Provider plane](provider-plane.md#break-glass-the-only-path-to-tenant-telemetry).
+A tenant never sees the provider stream, and reading it never appends to it.
+Provider and break-glass operations are separately audited from tenant
+activity, so privileged actions can be reviewed on their own.
 
 ## How it works
 
-The model: every meaningful action writes one entry, entries are chained so any later
-edit is detectable, and sensitive actions are kept in their own stream.
+### One entry, one hash
 
-1. **Capture.** Each config change and data-access action emits a structured entry —
-   actor, action, target, tenant, a free-form `data` map, a sequence number, and
-   a hash chain (with a `created_at` timestamp) — there is no dedicated `result`
-   field.
-2. **Make it tamper-evident.** Entries are hash-chained: each record commits to the one
-   before it, so removing or altering any entry breaks the chain and is detectable. On
-   supported backends the chain is written to WORM storage so it physically cannot be
-   rewritten.
-3. **Separate the sensitive streams.** Operator/provider actions and any audited
-   "break-glass" emergency access go to a **separate** audit stream from ordinary
-   tenant activity, so privileged actions are reviewable on their own and never blend
-   into the noise.
-4. **Scope it to the tenant.** Like everything in probectl, an audit query returns only
-   the calling tenant's entries — you can never read another tenant's history.
+When probectl appends an entry, it builds a header from seven fields, adds the
+exact bytes of the entry's `data` object, and hashes the result:
 
-What probectl guarantees you:
+```text
+<stream key> \n <seq> \n <actor> \n <action> \n <target> \n <created_at in microseconds> \n <previous hash> \n <data bytes>
+```
 
-- **The record is complete and ordered.** Actions are recorded as they happen; you
-  review history, you don't reconstruct it.
-- **Tampering is detectable (and, on WORM, prevented).** A changed or missing entry
-  breaks the verifiable chain.
-- **It's exportable, not a silo.** Entries stream to your SIEM for long-term search and
-  correlation — probectl is the source of truth, not a replacement for your security
-  tooling.
+- The **stream key** is the tenant ID, or `provider`. A record moved to another
+  chain no longer verifies.
+- **`seq`** counts entries in that chain from 1.
+- **`created_at`** is stamped by the [control plane](glossary.md#control-plane) and is part of the hash, so
+  back-dating a stored row breaks the chain.
+- The **previous hash** is empty for the first entry.
+- The `data` bytes are stored once, in the `data_canonical` column, and those
+  exact bytes are hashed again when you verify. A newline or backslash inside
+  a field is escaped, so two different field tuples can never produce the same
+  header.
+
+Hashing goes through [`internal/crypto`](../internal/crypto/crypto.go), the only place probectl calls cryptographic primitives, which
+computes SHA-256 in the default build. The append runs inside the transaction
+of the action it records, under a per-tenant lock, so the entry and the action
+commit together or not at all, and two writers cannot both claim the same
+`seq`.
+
+Here is a two-entry chain computed by the same function the control plane
+uses (`CanonicalEventHash`), then recomputed with the `shasum` tool. Only the
+first 16 hex digits of each hash are shown.
+
+```sh
+T=11111111-1111-4111-8111-111111111111
+h1=$(printf '%s\n%d\n%s\n%s\n%s\n%d\n%s\n%s' "$T" 1 alice@example.com test.create t-1 \
+  1700000000000000 "" '{"outcome":"success"}' | shasum -a 256 | cut -d' ' -f1)
+h2=$(printf '%s\n%d\n%s\n%s\n%s\n%d\n%s\n%s' "$T" 2 bob@example.com test.delete t-1 \
+  1700000060000000 "$h1" '{"outcome":"success"}' | shasum -a 256 | cut -d' ' -f1)
+echo "seq 1  $(echo "$h1" | cut -c1-16)"
+echo "seq 2  $(echo "$h2" | cut -c1-16)"
+```
+
+```text
+seq 1  1ef44e50a2befe9f
+seq 2  dd114a065ea50c14
+```
+
+The control plane's own function returned the same two hashes for these
+inputs. When the actor of entry 2 is changed to `mallory@example.com`, its hash
+becomes `325024873e0ca939`, so entry 2 no longer matches the hash that
+entry 3 would have stored as its previous hash. That mismatch is what
+verification reports.
+
+### What verification checks
+
+`GET /v1/audit/verify` walks the chain from its start, which is the first row
+after the **prune anchor** (the `seq` and hash of the last row that retention
+removed; see
+[Retention and the chain](#retention-and-the-chain)), and stops at the first problem. It checks, in order:
+
+1. `seq` has no gap.
+2. Each entry's stored previous hash equals the stored hash of the entry
+   before it.
+3. Each entry's hash equals the hash recomputed from its fields and data bytes.
+4. The last entry is the **durable head**: the highest `seq` and hash the
+   database recorded as appended. A deleted tail fails here, because the walk
+   ends before that head.
+5. When head anchoring is on, the head carries a valid signature (next
+   section).
+
+The result is [HTTP](glossary.md#http) (Hypertext Transfer Protocol) 200 with a body that names the first broken link. A broken
+chain is data about the log, not a failed request:
+
+| Field | Meaning |
+| --- | --- |
+| `ok` | `true` when every check passed |
+| `detail` | Present when `ok` is `false`: `audit chain broken at seq N: ...` with `sequence gap`, `prev_hash mismatch (record inserted, deleted, or reordered)` or `hash mismatch (record tampered)`, or a message that the chain ended before the durable head |
+
+Verification does not append an entry, so a console that polls it does not
+grow the chain it checks.
+
+A tenant chain is verified when someone calls the verify endpoint, when a
+full-tenant export is built, when a compliance control report collects its
+audit-chain evidence, when an auditor bundle is built, and before every
+retention prune. The retention runner is scheduled (hourly), so with retention
+on, the chain is verified on a timer as a side effect of pruning; the schedule
+and the retention clock are in
+[Data retention](data-retention.md#tenant-retention-policy). With retention
+off, nothing else verifies on a timer. The provider chain is re-verified every
+cycle by the signed-copy job in
+[The signed copy of the provider stream](#the-signed-copy-of-the-provider-stream).
+
+### Head anchoring: what a database writer cannot forge
+
+A hash is not a secret. Anyone who can write to the database tables could
+rewrite an entry, recompute every later hash, and update the stored head to
+match. The chain check alone would then pass.
+
+To close that gap, the control plane signs the head of each tenant chain, the
+tuple (tenant ID, head `seq`, head hash), with the same **Ed25519** key (a public-key signature scheme; the control plane holds the private half) that signs
+the WORM segments. The private key stays in the control plane. The database
+function that advances the head (a `SECURITY DEFINER` function: it runs with its owner's rights, not the caller's) stores signature bytes the control plane
+computed, and it cannot produce one. A writer who rewrites rows and the head
+cannot forge the signature, so verification fails and names the head position.
+
+Two limits apply:
+
+- **It is on only when `PROBECTL_AUDIT_WORM_DIR` is set.** The key and the
+  anchor are configured in the same step that builds the WORM exporter. Without
+  that directory, verification is hash-only, and the forgery above passes. The
+  `multi-tenant` and `regulated` deployment profiles refuse to start without
+  the directory ([`config.go`](../internal/config/config.go) lines 1830-1846; the key check is 1840-1842 and the SIEM check 1843-1845).
+- **A signature proves a head was issued, not that it is the newest.** The
+  signed tuple includes `seq`, but `seq` is a counter that the signature cannot
+  compare with anything newer. An attacker with database access who restores an
+  older signed head together with its matching rows would verify clean. A
+  [SIEM](glossary.md#siem) cursor that is above the restored head catches this:
+  both appends and verification refuse a cursor that is above the **durable
+  head** (the highest `seq` and hash the database has recorded as appended).
+  Forward the tenant stream if you need that cover.
+
+When anchoring is on and a head has no signature, verification fails and says
+so. The cause is either tampering or a head written before the signature
+column existed, which the next append re-signs.
+
+### The signed copy of the provider stream
+
+The provider stream has no database cursor for an outside party to compare
+against, so it is anchored by signed segments in object storage. When
+`PROBECTL_AUDIT_WORM_DIR` is set, a background job exports the stream in pages
+of up to 1,000 events, signs each segment with Ed25519, and re-verifies the
+whole signed chain and the retained database rows every cycle. The interval is
+`PROBECTL_AUDIT_WORM_INTERVAL`; both keys are in
+[Configuration](configuration.md). Each cycle moves at most eight pages, so a
+long backlog drains over several cycles.
+
+**WORM** (write once, read many) storage accepts a record once and refuses to
+overwrite or delete it until a retention period ends. probectl writes ordinary
+files into the directory. The directory is WORM only if you mount a volume or
+bucket with object lock there. Without that lock, a user who owns the directory
+can still delete segments, and the next verification cycle reports the gap
+instead of preventing it.
+
+Every exported event is **minimized**. The copy keeps the sequence number,
+action, timestamp, previous hash and hash, and replaces the actor, and the target when it is not empty,
+with `[worm-redacted]` and the data with a marker. Operator identities and
+break-glass details therefore never sit in the signed files. The hashes still
+link the events, so a segment can be checked against the database chain.
+
+Only the provider stream is exported this way. The tenant streams are not
+written to the WORM directory.
 
 ### When the WORM volume cannot be written
 
-The audit row reaches the database as the action happens; the WORM export is a
-**separate, asynchronous copy**, written by a runner that catches up once at
-startup and then on its interval (`PROBECTL_AUDIT_WORM_INTERVAL`, default 1h).
-That split is deliberate, and it means a full or read-only WORM volume does
-**not** stop the product: requests keep being served, audited mutations keep
-succeeding, and nothing is lost, because the chain of record is the database.
+The audit entry reaches the database as the action happens. The WORM export is
+a separate, asynchronous copy that runs once at startup and then on its
+interval. A full or read-only volume therefore does not stop the product:
+requests keep being served, audited actions keep succeeding, and the database
+chain stays complete. The signed copy falls behind, and you need to know when.
 
-It does mean the tamper-evident copy falls behind, and you should know when.
-`GET /v1/diagnostics` (admin) and the support bundle carry an **`audit_worm`**
-check for exactly that (DPR-200):
+`GET /v1/diagnostics` (the `diagnostics.read` permission) carries an
+`audit_worm` check whenever the WORM directory is set. The support bundle
+includes the same check in its `health.json`:
 
-| State | What it means |
-|---|---|
-| `ok` | the last export cycle succeeded, and the check names when |
-| `ok`, "catching up" | source events exist beyond the exported watermark and the export is writing — not a fault |
-| `degraded`, export failing | a cycle could not write a segment; **free space and permissions on that volume** are the usual cause |
-| `degraded`, verification failing | exported segments no longer verify against the chain. This is what a purge or tampering looks like from here — preserve the volume rather than restarting |
+| State | Meaning |
+| --- | --- |
+| `ok` | The last export cycle succeeded; the detail names when. |
+| `ok`, "catching up" | Events exist beyond the exported position and the export is writing. This is not a fault. |
+| `degraded`, export failing | A cycle could not write a segment. Free space and permissions on that volume are the usual cause. |
+| `degraded`, verification failing | The exported segments no longer verify against the chain. A purge or tampering looks like this. Preserve the volume instead of restarting. |
 
-It is deliberately **not** on `/readyz`: a stalled export costs no served
-request, so failing readiness over it would take a healthy replica out of the
-load balancer for something to schedule rather than something to page on. That is
-the same line `docs/verdict-coverage.md` draws everywhere else.
+The check is deliberately not part of `/readyz`. A stalled export costs no
+served request, so failing readiness would take a healthy replica out of a load
+balancer for a problem to schedule, not to page on
+(the readiness rules in [the verdicts page](verdict-coverage.md) draw the same line).
 
-One related behavior worth knowing before you move a WORM volume: if the volume
-a replica is given cannot account for the segments the audit chain references,
-that replica **refuses to admit traffic at all** rather than serving with an
-unverifiable audit trail, and says which segment it could not read. Seed a
-replacement volume from the old one before you switch to it.
+At startup, with the directory set, the control plane reads the whole signed
+chain before it serves anything. It fails closed and exits, naming the segment
+or position, when a segment is unreadable or its signature is invalid, when
+the signed head is behind the database's prune anchor or above its head, or
+when the hash at the signed head differs from the database's. An empty volume
+behind a pruned database is refused too. If you move the WORM volume after the
+database has pruned any rows, seed the new volume from the old one first.
 
-### Encrypted incident-response attribution
+## What gets recorded
 
-Provider break-glass evidence deliberately keeps the signed WORM copy
-minimized: operator identity, tenant, grant, consent, outcome, and reason are
-still stripped from that ordinary immutable projection. The real break-glass
-transaction now also writes one append-only encrypted IR sidecar record. That
-record is local-only, envelope-sealed under the operator's own per-tenant public
-wrapping key, hash-chained, and signed. Seal or sidecar failure rolls the
-break-glass mutation and provider audit event back together.
+### Entry fields
 
-This is a deliberate accountability-versus-minimization choice inside the
-sovereign boundary: privileged identity is private by encryption rather than
-private by amnesia. The steady-state runtime has only a public wrapping key and
-cannot unseal the record; ordinary audit reads cannot reveal it. No vendor,
-third party, other tenant, network service, or phone-home path holds or resolves
-the key. The keyring is operator-owned local storage, so sealing remains
-deterministic in an air gap. When an investigation is authorized, the operator
-mounts an owner-only directory containing envelope-encrypted private-key
-artifacts and supplies its distinct local unlock KEK through the
-`internal/crypto` key-provider seam. Plaintext private keys are never stored by
-probectl. For each bounded open, the temporary PEM buffer is zeroized and the
-parsed key capability is immediately discarded afterward; Go cannot guarantee
-in-place erasure of every parsed big-integer heap copy.
+| Field | Meaning |
+| --- | --- |
+| `seq` | Position in the chain, from 1 |
+| `actor` | The email, then the user ID, of the signed-in principal; `unknown` when the principal has neither; `system` when there is no principal; an `agent:<id>` or `system:<name>` identity for automated writers |
+| `action` | A dotted name such as `test.create`, `auth.login` or `access.read.explorer.query` |
+| `target` | The affected object's ID, or the route for route-level events |
+| `data` | Details. Events written for requests carry `ip` (trusted-proxy aware), `user_agent` (a SHA-256 digest, never the raw header), `request_id` and `outcome` |
+| `prev_hash`, `hash` | The chain links |
+| `created_at` | The control plane's timestamp |
 
-Ordinary full-tenant and subject lifecycle exports cannot read, unseal, or
-export this sidecar. They carry one fixed, non-disclosing policy note and omit
-the sidecar table entirely; only the audited investigator path below can reveal
-attribution.
+There is no separate `result` field. The outcome is `data.outcome`. Entries
+written after a successful action carry `success`. Entries written before the
+handler runs carry `authorized`, which means the caller passed authentication
+and permission checks and the action was allowed to proceed.
 
-Investigation-only separation of duty is enforced at
-`POST /v1/audit/ir/{event_ref}/reveal`: authenticated tenant scope first,
-mandatory MFA, the dedicated `ir.investigate` permission, and tenant ABAC.
-Migration 0081 registers that permission but deliberately grants it to no
-admin/editor/viewer role. It seeds the exact `ir-investigator` SCIM group for
-existing tenants and auto-grants only `ir.investigate` when that exact group is
-created for a later tenant. The tenant's IdP/SCIM administrator adds the
-investigator members; no hand-written SQL is required.
-Missing and other-tenant references have the same response. Every authorization
-check runs before any unseal or permanent IR receipt. Admitted attempts are
-rate-bounded; reveal intent, failed open, and successful open receipts commit to
-the separate provider/break-glass stream. The successful receipt commits before
-decrypted bytes are returned, and responses are marked `Cache-Control:
-no-store`.
+### Which actions are recorded
 
-Migration 0079 is the append-time inner envelope; migration 0080 completes its
-retention-surviving WORM binding. After each signed WORM segment is durably
-read back and verified with the WORM key, probectl outer-seals each protected
-stage with AAD containing the tenant, provider sequence, and hash of those exact
-segment bytes. The global companion omits the tenant identifier; it carries
-only the event sequence, randomized envelope material, and signed opaque
-commitments, so it does not restore the tenant linkage stripped from WORM. A
-separately signed companion manifest and continuous coverage head are then
-verified before retention may use the lower of the WORM and IR watermarks.
-Missing stages, companions, coverage rows, signatures, or chain links fail
-closed; the runtime never fabricates historical proof. The encrypted stage and
-companion are not pruned with the plaintext provider rows, so an authorized
-investigation can still reconstruct attribution after a legitimate prune.
+Every tenant [API](glossary.md#api) (application programming interface) route is classified when the server is built, and a test
+refuses a route that has no audit path
+(`TestAuditPolicyMatrixCoversRequiredRoutes`). The classes are:
 
-Migration 0082 adds the separate, signed IR key-destruction ledger used by
-verifiable tenant deletion. Before deleting any tenant store, the lifecycle
-engine verifies the complete sidecar chain and WORM coverage, inventories every
-historical tenant IR key artifact, and atomically records a provider intent plus
-signed plan. That plan immediately freezes new sidecar writes and reveals. Only
-after every ordinary store succeeds does the explicitly mounted destruction
-capability remove the exact tenant public key and encrypted private artifacts,
-verify their absence, and atomically append the completion event and signed
-tombstone. Failure is separately audited with a bounded class; another tenant's
-key and ledger remain usable. The encrypted sidecar and WORM proof survive as
-unreadable accountability evidence, and a restored key file is still rejected
-by the tombstone.
+| Class | Example | Action name when probectl writes the route-level event |
+| --- | --- | --- |
+| Mutation | any state-changing route that has no event of its own | `access.mutate.<route>` |
+| Sensitive read | `POST /v1/ai/ask`, `POST /v1/explorer/query` | `access.read.<route>` |
+| Export | `GET /v1/lifecycle/export`, `GET /v1/compliance/evidence` | `access.export.<route>` |
+| Operational action | remediation and rollout routes | `access.operate.<route>` |
 
-Local overwrite and unlink are best-effort filesystem hygiene, not a claim that
-flash media, snapshots, external escrow, or operator backups were physically
-zeroized. The operator must destroy those copies or the corresponding external
-KMS handle under its own policy. The product's signed tombstone prevents a
-restored local artifact from reactivating attribution through probectl.
+Many handlers write their own named event instead, such as `test.create` or
+`rbac.bind`, in the same transaction as the change. Three routes are exempt:
+`GET /v1/audit`, `GET /v1/audit/verify` and `GET /v1/me`, so reading the log
+does not grow it. A deliberate download is the exception. A request with
+`export=true` appends one `audit.export` entry that holds the count and the
+filters.
 
-After that signed crypto-shred tombstone exists, an authenticated reveal remains
-denied without touching the encrypted sidecar or resolving any tenant IR key.
-Instead, probectl atomically appends a fixed
-`provider.breakglass_ir_reveal_denied_post_shred` event and a separately signed,
-provider-global attempt tombstone. That tombstone keeps only the provider-domain
-operator, attempt time, target deleted tenant, fixed `audit.ir.reveal` surface,
-and `denied-post-shred` outcome. It intentionally keeps no requested IR event,
-grant, consent, reason, sidecar material, wrapped key, key location, or other
-tenant attribution. This preserves accountability for who attempted access
-without weakening crypto-shred: the destroyed tenant key is never recreated or
-opened. The provider event and signed tombstone commit together, and startup
-verification detects an altered or removed record.
+If the audit write fails, the request fails with it. The route-level event is
+written before the handler runs, so an action whose audit cannot be recorded
+does not happen. An `audit.export` that cannot be recorded returns no data.
 
-Rejected agent and collector enrollment attempts use the fixed
-`security.enrollment_rejected` action. If a tenant was resolved from an
-authenticated caller, consumed tenant-bound token, or deployment-verified
-certificate, the event goes to that tenant's chain. Otherwise it goes to the
-deployment/provider chain; probectl never guesses a tenant from an unverified
-token, CSR, certificate, or proof. The event contains only the bounded
-`failure_class`, `surface`, and `outcome: denied` fields. Aggregate, label-free
-`probectl_enrollment_failures_<class>_total` counters expose the same fixed
-classes at `/metrics`; neither surface records credential material or tenant
-identifiers as metric labels.
+Four limits matter to an auditor:
 
-## Use it
+- **A sensitive read can be recorded late.** If the database is a read-only
+  standby during a failover, a sensitive read is served after its entry joins a
+  queue of up to 10,000 events held in the memory of that replica. The queue
+  drains every five seconds once writes work again, and each replayed entry
+  carries `deferred_at`. A full queue refuses the read. Mutations, exports and
+  operational actions always wait for a writable database and answer
+  `503 writer_unavailable`. A replica that stops with a non-empty queue loses
+  those entries.
+- **Some entries are best effort.** `auth.login_failed`,
+  `security.enrollment_rejected`, `agent.enrolled` and `agent.identity.rotated`
+  record something that has already happened or been refused. If their append
+  fails, probectl logs a warning and carries on. `auth.login_failed` is also
+  skipped when no tenant can be resolved for the attempt.
+- **An entry says a request was authorized, not that it finished.** The
+  route-level event is written before the handler runs and carries
+  `outcome: authorized`. An action that then fails still has its entry.
+- **The log records, it does not prevent.** Stopping a bad action is the job of
+  access control ([SCIM and ABAC](scim-abac.md)), not the audit trail.
 
-Read the audit trail for a tenant (results are already tenant-scoped); page with a
-sequence cursor:
+### Rejected enrollments
+
+A rejected agent or collector enrollment writes `security.enrollment_rejected`
+with a bounded `failure_class`, a `surface` and `outcome: denied`. It never
+holds the token, [CSR](glossary.md#csr) (certificate signing request), certificate or proof. The
+class is one of `invalid_token`, `invalid_csr`, `invalid_collector_plane`,
+`invalid_rotation_identity`, `invalid_rotation_proof`, `revoked_identity` or
+`unknown`.
+
+If the control plane resolved a tenant from an authenticated caller, a consumed
+tenant-bound token or a deployment-verified certificate, the entry goes to that
+tenant's chain. Otherwise it goes to the provider chain. probectl never infers a
+tenant from an unverified token, CSR or certificate. An unauthenticated caller
+can therefore add entries to the provider chain. The agent enrollment and
+rotation routes count failed attempts against a per-address limiter, which
+answers `429` to a repeating caller, but each rejected request that gets past
+the limiter still appends one entry.
+
+The same classes are counted as `probectl_enrollment_failures_<class>_total`
+at `/metrics`. The counters have no labels, so no credential or tenant appears
+in a metric name or value.
+
+### Erased subjects
+
+Erasing a person for privacy does not edit old entries. It appends a
+`privacy.subject_erase` entry, and every read, export and SIEM page then
+replaces that person's identifiers with `[erased-subject]`. Because
+`seq`, `prev_hash` and `hash` are not changed, the chain still verifies. How
+subject erasure is requested is in
+[Tenant offboarding](runbooks/tenant-offboarding.md); where it sits in the
+retention rules is in [Data retention](data-retention.md).
+
+## Who can read and change the audit rows
+
+| Question | Answer | Evidence |
+| --- | --- | --- |
+| Who can read a tenant's stream through the API? | A principal with `audit.read`, one of the [RBAC](glossary.md#rbac-and-abac) permissions. The system roles `viewer` and `editor` hold it, because they hold every permission ending in `.read` except `diagnostics.read`, `fairness.read` and `flow.agreements.read`. `admin` holds it too. | [`rbac.go`](../internal/store/rbac.go) lines 476-491 (viewer and editor seeds), 500-503; [`0094`](../migrations/0094_system_roles_every_tenant.sql) |
+| Who can reveal break-glass attribution? | Only a principal with `ir.investigate` and a multi-factor session. Migration 0081 grants it to the system role `ir-investigator` in every existing tenant; migration 0103 removed it from `admin`, `editor` and `viewer`, so `ir-investigator` is the only system role that holds it. | [Reveal](#reveal-an-attribution) |
+| Can the application role change or delete an entry? | No. It holds `SELECT` and `INSERT` on `audit_events`. Row policies `audit_select` and `audit_insert` allow reads and inserts for the current tenant only, and no `UPDATE` or `DELETE` policy exists. | [`0007`](../migrations/0007_app_role.sql) line 30; [`0005`](../migrations/0005_audit.sql) lines 40-47 |
+| What else gates an insert? | A restrictive insert policy, `tenant_audit_write_eligibility`, and a trigger, `tenant_audit_write_fence`, that fires even where triggers are disabled for a session (`ENABLE ALWAYS`). | [`0083`](../migrations/0083_tenant_audit_write_fence.sql) lines 146-174; [`0075`](../migrations/0075_audit_stream_heads.sql) lines 89-92; [`0045`](../migrations/0045_audit_provider_least_privilege.sql) lines 34-35 |
+| Can the provider database role read or change a tenant's entries? | No. It holds no grant on `audit_events`, in the shared schema or in any silo schema (the separate schema a siloed tenant gets in place of the shared one). It holds `SELECT` on `audit_stream_heads` and nothing else there. Two older provider policies, `provider_audit_erase` (`FOR DELETE`) and `provider_audit_verify` (`SELECT`), still exist but do nothing, because those migrations revoked the grants they relied on. | [`0109`](../migrations/0109_audit_retention_definer_least_priv.sql) lines 372-374, 394 |
+| How do retention and erasure delete rows, then? | Through `SECURITY DEFINER` functions owned by the migration role and granted `EXECUTE` to the application and provider roles. | [`0109`](../migrations/0109_audit_retention_definer_least_priv.sql) lines 158-333 |
+| Can the provider role change its own stream? | It holds `SELECT`, `INSERT` and `DELETE` on `provider_audit_events`, with no row policy or trigger on it. The signed WORM copy is the safeguard. | [`0024`](../migrations/0024_provider_plane.sql) line 68; [`0124`](../migrations/0124_provider_audit_prune_grant.sql) line 13 |
+
+The general provider grant model is in
+[Provider plane](provider-plane.md#the-database-role-holds-no-grant-on-telemetry);
+this table keeps only the audit tables. The grants above are the state after
+the last migration that touches these tables. Older migration comments and the
+header of `0014` say otherwise.
+
+The `audit.read` permission lets a reader see every actor email and client
+address in the tenant. Account for that when you assign the `viewer` and
+`editor` roles.
+
+## Read and verify the log
+
+### With the API
+
+Read a tenant's trail. Entries come oldest first, in pages, with a `next`
+cursor:
 
 ```sh
-curl --cacert ./ca.crt -H "Authorization: Bearer $TOKEN" \
+curl --cacert ./ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
   "https://probectl.example.com/v1/audit?limit=100"
 ```
 
-The in-product route is `/audit`: it pages by sequence cursor, filters by actor,
-action, and target, verifies the tenant hash chain, and downloads the filtered
-JSON page. Each deliberate download sends `export=true` and records one
-tenant-scoped `audit.export` receipt with the exported count and filters. Ordinary
-list reads and chain verification do not append events. The CLI can request the
-same audited page with `probectl audit list --query export=true`. For exact
-`test.create`, `test.update`, `test.delete`, and
-`incident.resolve` actions, the Target cell also offers a same-app **Open**
-pivot. The original immutable target stays visible. Tests open the exact
-Targets inventory state; resolved incidents open the existing incident room.
-The destination performs its ordinary tenant and RBAC checks, and a deleted
-object produces that route's honest unavailable state.
+| Query parameter | Meaning |
+| --- | --- |
+| `after` | Return entries with `seq` greater than this cursor. Pass the previous page's `next`. |
+| `limit` | Page size, 100 by default and 1,000 at most |
+| `actor`, `action`, `target` | Case-insensitive "contains" filters, 256 characters at most |
+| `export=true` | Records one `audit.export` entry for this download |
 
-The allowlist is deliberately exact. Unknown actions, lookalike names, erased
-subjects, journal/share record IDs, authentication/security targets, and
-provider-stream targets remain inert text. The audit page does not prefetch the
-object, infer a route from arbitrary strings, or turn a link into authority to
-read or change anything.
+The response is `{"items": [...], "next": <seq>}`. Each item has `seq`,
+`actor`, `action`, `target`, `data`, `prev_hash`, `hash` and `created_at`
+([OpenAPI schema `AuditEvent`](../internal/control/openapi.json)). Verify the
+chain with `GET /v1/audit/verify`, which answers `{"ok": true}` or
+`{"ok": false, "detail": "..."}`.
 
-The provider stream has its own read surface for MSP admins:
-`GET /provider/v1/audit` / `probectl provider audit` and the provider console's
-Activity card (see [provider-plane.md](provider-plane.md#api)); a tenant never
-sees it, and reading it never appends to it.
+### In the console
 
-The CLI equivalents are `probectl audit list` (page through the same canonical
-`action` and `target` evidence), `probectl audit verify` (check the hash chain),
-and the separation-of-duty reveal path:
+The `/audit` page lists entries, pages by sequence cursor, filters by actor,
+action and target, and has a **Verify chain** button. Its download link sends
+`export=true`, so each deliberate download is audited.
+
+For the exact actions `test.create`, `test.update`, `test.delete` and
+`incident.resolve`, the Target cell also offers an **Open** link: the first
+three go to the Targets inventory filtered to that test, and `incident.resolve`
+goes to the incident room. Every other target stays plain text. That covers
+unknown actions, lookalike action names, erased (`[erased-subject]`) and
+minimized (`[worm-redacted]`) targets, empty or space-padded targets, and
+authentication, security and provider-stream targets, so the page never guesses a
+route from an arbitrary string. The link is an in-page route change, so the
+page does not prefetch the destination, and the destination page runs its own
+tenant and permission checks.
+
+### With the command line
+
+```text
+$ probectl audit help
+audit — audit log and verification
+
+Subcommands:
+  list               GET /v1/audit
+  reveal <event_ref> POST /v1/audit/ir/{event_ref}/reveal
+  verify             GET /v1/audit/verify
+
+Flags: --query k=v (repeatable), --body JSON, global --json
+  ir-keygen <tenant-id>         mint a tenant's IR wrapping-key pair offline (public half for the break-glass keyring)
+  seal-private-key <tenant-id>  create one offline encrypted IR private-key artifact
+```
+
+`probectl audit list --query export=true` requests the same audited page as the
+download link. The provider stream has its own read surface for provider
+admins: `probectl provider audit` and the console's Activity card, described in
+[Provider plane](provider-plane.md#api).
+
+## Retention and the chain
+
+Retention removes old rows without breaking verification. The pieces that
+matter to the chain are these. Keys and defaults are in [Configuration](configuration.md); the retention
+clock, `audit_retention_days` and the inventory of what is kept where are in
+[Data retention](data-retention.md).
+
+- A small row per chain, `audit_stream_heads` for tenants and
+  `provider_audit_stream_head` for the provider, keeps the highest `seq` and
+  hash ever appended and the last pruned `seq` and hash. Retention does not
+  delete it.
+- Pruning deletes only a contiguous prefix of rows that are both older than the
+  window and already covered by a durable export position: the tenant's SIEM
+  cursor, or for the provider stream the verified WORM watermark.
+- That export rule is enforced by the Go retention runner, which passes the
+  cursor in. The database function itself,
+  `probectl_prune_tenant_audit_prefix`, trusts the tenant, watermark and cutoff
+  its caller supplies: it does not check them against the session's tenant or
+  the stored export cursor, and both the application and provider roles may call
+  it ([`0109`](../migrations/0109_audit_retention_definer_least_priv.sql) lines
+  158-256). A session holding either role can therefore delete an older prefix
+  of any tenant's chain. The function only deletes rows: it does not move the
+  prune anchor or write the receipt, which the runner does in separate calls, so
+  a direct call leaves the chain starting above the anchor, which the next
+  verification should report *(not covered by a test)*.
+- The prefix delete, the prune-anchor move and an append-only
+  `audit.retention_prune` receipt (counts and cursors, no deleted payload)
+  commit in one database transaction. The tenant chain is verified before the
+  delete.
+- The verifier then starts at the prune anchor and checks the kept rows as
+  usual. A deletion beyond the anchor still shows as a gap or a missing tail.
+- `/readyz` returns an `audit_retention` object to an authenticated caller, and
+  the `probectl_audit_retention_*` gauges report whether rows are aging out.
+  The status comes from configuration, not from an export position: `armed`
+  when the SIEM is enabled with an endpoint and the WORM directory is set,
+  `partial` when only one of the two is, `blocked` when neither is, and
+  `disabled` when retention is off.
+- The SIEM and WORM exporters refuse to run if their cursor is behind the
+  prune anchor or above the durable head, instead of exporting a gap.
+
+Retention never prunes rows that are not yet exported. A **tenant erase** is
+different: it deletes the whole tenant audit stream, exported or not, through
+`probectl_erase_tenant_audit` ([`0109`](../migrations/0109_audit_retention_definer_least_priv.sql)
+lines 264-335). Export what you need before you erase; the erase mechanics are
+in [Data retention](data-retention.md#audit-entries-and-the-erase-boundary).
+
+The `single` deployment profile keeps audit rows indefinitely by default. The
+`multi-tenant` and `regulated` profiles use a finite window and refuse to
+start unless the WORM directory, the signing key and a SIEM endpoint are set
+([`config.go`](../internal/config/config.go) lines 1830-1846; the key check is 1840-1842 and the SIEM check 1843-1845). WORM retention
+cannot be shortened after the fact, so size it deliberately.
+
+### Upgrade recovery for a provider stream pruned before migration 0075
+
+Migration 0075 added the durable head rows. A tenant suffix that an older
+binary pruned can be reconstructed exactly, because each retained row carries
+its predecessor's hash. If an older binary removed an entire tenant suffix, the
+surviving SIEM cursor makes the loss detectable, and new appends refuse to
+proceed until the anchor is restored.
+
+The provider stream has no database cursor, so a full provider prune before
+0075 cannot be rebuilt from SQL alone. With WORM configured, startup verifies
+the whole signed chain first. If the database table is completely empty, it
+restores the signed chain's last sequence and hash as the prune anchor and
+appends one `audit.retention_anchor_recovered` receipt. If retained database
+rows disagree with the WORM chain, or the WORM chain moved backward, startup
+fails without changing the database. Without the original WORM files, restore
+the audit tables from backup, or restore `provider_audit_stream_head` under
+your audited maintenance procedure. The `envelope-rewrap` command runs the same
+check before it changes ciphertext. Never invent a genesis row or rewind the
+WORM cursor.
+
+## Encrypted incident-response attribution
+
+Break-glass access is the one case where a provider operator reads tenant
+telemetry, with the tenant's consent. The provider stream records it, but the
+signed WORM copy of that stream is minimized, so it holds no operator
+identity. An investigator still needs to know who did what. The **incident
+response (IR) sidecar** solves this: a second, encrypted record of the
+attribution that only an authorized investigator can open.
+
+The design trades minimization for accountability inside your own boundary.
+Privileged identity is private because it is encrypted, not because it was
+discarded.
+
+### What the sidecar holds and how it is sealed
+
+For each protected break-glass event (an action that begins with
+`provider.breakglass_`), the break-glass transaction also writes one sidecar
+record. The record holds the operator, tenant, grant, surface, consent, outcome
+and reason. It is:
+
+- **Sealed** with [envelope encryption](glossary.md#envelope-encryption) under
+  the tenant's RSA-3072 public wrapping key. The keyring is the local directory
+  `PROBECTL_IR_PUBLIC_KEY_DIR`, one `<tenant-uuid>.pem` per tenant.
+- **Hash-chained and signed** with the WORM Ed25519 key, in a per-tenant
+  chain, with a signed head that makes removal visible.
+- **Written in the same transaction** as the mutation and the provider entry.
+  If sealing or the sidecar insert fails, all three roll back.
+- **Unopenable by the running control plane.** It holds only the public key.
+  The private half is never loaded in routine operation.
+
+The provider append path refuses a `provider.breakglass_*` action that has no
+attribution, so a protected event cannot reach the chain without its sidecar.
+No part of the keyring, the sealing or the reveal path has a phone-home step.
+Each reads or writes local files and the database, and the key directory is
+operator-owned local storage, so the scheme works with no outside network.
+
+If a tenant has no public key in the keyring, a break-glass request answers
+`409 ir_key_unavailable`. Tenant provisioning does not create the key, because
+the control plane must never hold the private half.
+
+### Install the keys
+
+Do these steps on an operator machine, not on the control plane. They need the
+tenant's UUID and an owner-only directory for the private half.
+
+1. **Mint the pair offline.** `ir-keygen` writes the public key, in **PEM** (a text
+   encoding of a key), as `<tenant-uuid>.pem` (a **UUID** is the tenant's
+   128-bit identifier) in `--public-key-dir` and the private key to
+   `--private-key-file` with mode `0600`. It refuses to overwrite either file.
+   Neither path may be a symlink, and the directory of the private file must be
+   absolute and owner-only.
+
+   ```sh
+   probectl audit ir-keygen "$TENANT_ID" \
+     --public-key-dir /operator/ir/public \
+     --private-key-file /operator/escrow/tenant-ir-private.pem
+   ```
+
+   ```text
+   public=/operator/ir/public/<tenant-uuid>.pem private=/operator/escrow/tenant-ir-private.pem key_id=rsa-oaep-sha256:<digest>
+   next: install the public key on the control plane with `probectl-control ir-key-install <tenant-uuid> < /operator/ir/public/<tenant-uuid>.pem`, then seal the private key offline with `probectl audit seal-private-key <tenant-uuid> --private-key-file /operator/escrow/tenant-ir-private.pem ...` (docs/audit.md)
+   ```
+
+   The `next:` line goes to standard error, so redirecting standard output
+   leaves it on the terminal. The public key file is written with mode `0644`,
+   because it is public. The output above is the real shape of the command's two lines, with the
+   paths, tenant ID and key digest abbreviated. The public key it wrote is
+   **RSA** (a public-key encryption scheme) with a 3072-bit modulus.
+
+2. **Install the public half in the control plane's keyring.** The image has no
+   shell, so the PEM travels over standard input:
+
+   ```sh
+   # Helm
+   kubectl -n probectl exec -i deploy/probectl -- /usr/local/bin/app ir-key-install "$TENANT_ID" \
+     < "/operator/ir/public/$TENANT_ID.pem"
+   # Compose
+   docker compose exec -T control /usr/local/bin/app ir-key-install "$TENANT_ID" \
+     < "/operator/ir/public/$TENANT_ID.pem"
+   ```
+
+   `deploy/probectl` and the `probectl` namespace are the defaults for a [Helm](glossary.md#helm)
+   release named `probectl` in the `probectl` namespace; use your release name
+   and namespace otherwise.
+
+   `ir-key-install` validates the PEM as the runtime sealer would, writes it
+   atomically into the keyring every replica shares, and refuses to replace an
+   existing key unless you pass `-replace` for a rotation. It prints
+   `path=... key_id=... tenant=...`. Keep the old private artifact after a
+   rotation so earlier records stay revealable.
+
+3. **Seal the private half for storage.** This step needs no network and no
+   control plane. Both input files must be real files with mode `0600`, and the
+   output directory must be absolute and owner-only.
+
+   ```sh
+   probectl audit seal-private-key "$TENANT_ID" \
+     --private-key-file /operator/escrow/tenant-ir-private.pem \
+     --unlock-key-file /operator/escrow/ir-artifact-kek.b64 \
+     --unlock-key-id operator-ir-unlock-v1 \
+     --output-dir /operator/ir/private
+   ```
+
+   The unlock file holds a base64-encoded 32-byte key (a
+   [KEK](glossary.md#envelope-encryption)) that you generate and keep
+   separately. The command writes `<tenant-uuid>.<sha256-of-key-id>.pem.enc`,
+   refuses to overwrite an existing version, and prints
+   `path=... key_id=...`. Mount that directory on the control plane only for an
+   authorized investigation. The configuration keys that point at it
+   (`PROBECTL_IR_PRIVATE_KEY_DIR`, `PROBECTL_IR_UNLOCK_KEY_ID`,
+   `PROBECTL_IR_UNLOCK_KEY`) are in [Configuration](configuration.md).
+
+Delete the plaintext private key file once the sealed artifact is stored, and
+store the unlock key somewhere other than the artifact directory.
+
+### Reveal an attribution
+
+Reveal is a separation-of-duty path: `POST /v1/audit/ir/{event_ref}/reveal`.
+`event_ref` is the 64-character lowercase hex hash of the protected provider
+event. The body is `{"reason": "..."}`, from 1 to 512 bytes. Checks run in this
+order. A refusal at steps 1 to 4 is itself recorded in the provider stream,
+with a fixed reason class and no request body:
+
+1. The tenant is resolved from the signed-in principal, never from the request.
+   An offboarded tenant takes the [post-shred path](#after-the-key-is-destroyed).
+2. The session must carry **multi-factor authentication (MFA)**. An ordinary API
+   token cannot, and is rejected.
+3. The principal needs the `ir.investigate` permission. Migration 0081 creates
+   it and a dedicated `ir-investigator` role for existing tenants. A role with
+   that exact slug gets the permission when it is later created, for example by
+   a [SCIM](glossary.md#scim) group of that name, and your identity provider
+   adds the members. Migration 0103 removed an over-grant, so after the last
+   migration no `admin`, `editor` or `viewer` system role holds it.
+4. The tenant's [ABAC](glossary.md#rbac-and-abac) policies must allow it.
+5. A per-tenant rate limit applies (three attempts a minute). Over the limit,
+   the answer is `429` with a `Retry-After` of 20 seconds, and that refusal is
+   **not** recorded. A second limiter caps repeated denials from one actor at
+   steps 1 to 4 the same way: once it trips, further denials answer `429` and are
+   not recorded.
+
+A missing event and another tenant's event give the same `404`, so the route is
+no oracle for which events exist. Before the key is touched, an `intent`
+receipt commits to the provider stream. A failed open commits an `open_failed`
+receipt. A successful open commits its receipt **before** any decrypted byte is
+returned, and the response carries `Cache-Control: no-store`. If a receipt
+cannot be written, the call answers `503` and reveals nothing. `503` also
+means the private key is unavailable or could not open the record. `404` also
+means no investigator is wired into this control plane.
+
+From the command line, the reveal needs an MFA-bearing session cookie in an
+owner-only file, because a bearer token cannot carry MFA:
 
 ```sh
 printf '%s\n' 'investigate privileged abuse case IR-42' |
@@ -227,132 +638,151 @@ printf '%s\n' 'investigate privileged abuse case IR-42' |
     --session-cookie-file /operator/private/probectl-session.cookie
 ```
 
-Reveal requires an MFA-bearing OIDC session; ordinary bearer/API tokens cannot
-claim MFA and are rejected. Store the `probectl_session` cookie value in the
-mode-`0600` file (or set `PROBECTL_SESSION_COOKIE_FILE` to its path). The CLI
-uses the cookie instead of any configured bearer token.
+Store the `probectl_session` cookie value in a mode-`0600` file, or point
+`PROBECTL_SESSION_COOKIE_FILE` at it. When a session cookie is set, the CLI
+sends it and does not send any configured bearer token. For a non-interactive run, pass
+`--reason-file /operator/private/case-reason.txt`. The CLI accepts only a real
+`0600` file there and has no flag that takes the reason as a value, so the
+reason never appears in process arguments.
 
-For a non-interactive investigation, pass
-`--reason-file /operator/private/case-reason.txt`; the CLI accepts only a real,
-mode-`0600` file. The reason is never accepted as a command-line
-value, so it does not appear in process arguments. A terminal never needs
-UI-specific links to preserve evidence parity.
+The response is the decrypted record: `operator`, `tenant_id`, `grant`,
+`surface`, `consent`, `outcome`, `reason`, `event_ref` and `ts`. Reveal is
+unavailable while `PROBECTL_IR_PRIVATE_KEY_DIR` is not mounted.
 
-Mint a tenant's IR wrapping-key pair offline and install its public half in
-the control plane's keyring (`PROBECTL_IR_PUBLIC_KEY_DIR/<tenant-uuid>.pem`).
-A break-glass request for that tenant is refused with `409 ir_key_unavailable`
-until this is done, and tenant provisioning deliberately does not do it for
-you: the key is operator-owned, and the control plane never holds the private
-half.
+Ordinary full-tenant and subject exports cannot read or export the sidecar.
+They carry one fixed note that says ordinary exports never include encrypted
+attribution, and they omit the sidecar table.
 
-```sh
-probectl audit ir-keygen "$TENANT_ID" \
-  --public-key-dir /operator/ir/public \
-  --private-key-file /operator/escrow/tenant-ir-private.pem
-# Helm (the image has no shell, so the PEM travels over stdin, not kubectl cp):
-kubectl -n probectl exec -i deploy/probectl -- /usr/local/bin/app ir-key-install "$TENANT_ID" \
-  < "/operator/ir/public/$TENANT_ID.pem"
-# Compose:
-docker compose exec -T control /usr/local/bin/app ir-key-install "$TENANT_ID" \
-  < "/operator/ir/public/$TENANT_ID.pem"
-```
+When probectl opens a private key, it zeroes the plaintext PEM buffer after
+parsing. Go gives no way to erase every copy of a parsed key from the heap, so
+treat zeroing as defense in depth, not a guarantee of erasure.
 
-`ir-keygen` writes the public key as `<tenant-uuid>.pem` (world-readable public
-material) and the private key owner-only, and refuses to overwrite either.
-`ir-key-install` validates the PEM exactly as the runtime sealer would, writes
-it atomically into the keyring every replica shares, and refuses to replace an
-existing key unless `-replace` (rotation) is passed; both print the key ID so
-the public half, the sealed private artifact, and later reveals can be matched.
+### Binding the sidecar to the signed WORM copy
 
-Provision the encrypted investigation artifact locally, without calling the
-control plane or any network service:
+Migration 0079 creates the sidecar at append time. Migration 0080 binds it to
+the signed WORM segments, so provider retention cannot discard evidence the
+sidecar still needs:
 
-```sh
-probectl audit seal-private-key "$TENANT_ID" \
-  --private-key-file /operator/escrow/tenant-ir-private.pem \
-  --unlock-key-file /operator/escrow/ir-artifact-kek.b64 \
-  --unlock-key-id operator-ir-unlock-v1 \
-  --output-dir /operator/ir/private
-```
+1. After a WORM segment is written, read back and verified, each protected
+   stage is sealed again (an outer envelope) with associated data that holds
+   the tenant, the provider sequence and the hash of that exact segment.
+2. The resulting companion object is stored beside the segment. It leaves out
+   the tenant ID, so repeated break-glass events cannot be linked by tenant
+   from the global files. It holds the event sequence, randomized envelope
+   material and signed commitments.
+3. A separately signed companion manifest and a continuous coverage head record
+   how far the companions reach.
+4. Retention may prune provider rows only up to the lower of the WORM watermark
+   and the sidecar coverage. A missing stage, companion, coverage row,
+   signature or chain link blocks it, and the runtime does not recreate
+   history it never recorded.
+5. The encrypted stages and companions are not pruned with the plaintext
+   provider rows, so a legitimate prune does not remove the ability to
+   reconstruct attribution.
 
-Both input files must be real mode-`0600` files and the output directory must
-be absolute and owner-only. The command refuses to overwrite a version, writes
-only the envelope-encrypted
-`<tenant>.<sha256-of-key-id>.pem.enc` artifact, and prints its non-secret path
-and key ID. Keep old versions after rotation.
+### Destroying the key when a tenant is deleted
 
-Expected result — entries oldest-first (ascending by sequence), wrapped with a
-`next` cursor:
+Migration 0082 adds a separate signed ledger for key destruction during
+verifiable tenant deletion. In order:
 
-```json
-{"items":[{"created_at":"2026-06-22T14:03:11Z","actor":"alice@example.com","action":"config.update","target":"alert.rule/api-latency","data":{},"seq":42,"hash":"…"}],"next":43}
-```
+1. Before any tenant store is deleted, the lifecycle engine verifies the full
+   sidecar chain and the WORM coverage, lists every historical IR key artifact,
+   and in one transaction records a provider intent event and a signed plan.
+   The plan immediately freezes new sidecar writes and reveals for that tenant.
+2. Only after every ordinary store is deleted does the mounted destruction
+   capability remove that tenant's public key and encrypted private artifacts,
+   verify they are gone, and append a completion event and a signed tombstone
+   in one transaction.
+3. A failure is recorded in the provider stream with a bounded class. Another
+   tenant's key and ledger stay usable.
+4. The encrypted sidecar and the WORM proof remain, as unreadable
+   accountability evidence. A key file restored from a backup is still rejected
+   by the tombstone.
 
-If the integrity check ever fails, the verifier reports the first broken link rather
-than silently continuing — that's the signal to investigate.
+Local overwrite and unlink are best effort. They do not zero flash media,
+snapshots, external escrow or operator backups. You must destroy those copies,
+or the matching external **KMS** (key management service) handle, under your own policy. The tombstone
+prevents probectl from using a restored artifact, not your copies from existing.
 
-## Pitfalls & limits
+### After the key is destroyed
 
-- **It records, it does not prevent.** The audit log proves what happened; stopping a
-  bad action is the job of access control (see [scim-abac.md](scim-abac.md)), not the log.
-- **Retention is a setting with consequences.** The `single` profile defaults
-  to keep-forever; `multi-tenant` and `regulated` default to a finite `8760h`
-  deployment maximum and fail closed without WORM/SIEM export-watermark
-  configuration. A tenant's `audit_retention_days` may tighten that maximum;
-  `NULL` inherits it, and a finite override still works when a single
-  deployment keeps provider rows forever. The hourly pruner removes only old
-  rows already covered by durable WORM/SIEM watermarks. Provider/break-glass
-  rows always use the deployment window; tenant prune receipts record the
-  tenant's actual effective window. A small, non-prunable
-  per-stream metadata row preserves the highest-ever sequence/hash and the
-  last-pruned sequence/hash, so even a full local prune cannot reset the chain
-  behind an export cursor. Prefix deletion, prune-anchor advance, and the
-  append-only prune receipt commit in one database transaction. The verifier
-  starts at that declared retention anchor but still rejects gaps, altered
-  hashes, or a missing retained tail; SIEM/WORM exporters likewise fail loudly
-  if their cursor is behind the prune anchor or above the durable head.
-  `/readyz.audit_retention` and the `probectl_audit_retention_*` metrics show
-  whether raw in-DB rows are actually aging out. WORM retention can't be
-  shortened after the fact, so size it deliberately (see
-  [data-retention.md](data-retention.md)).
-- **Upgrade recovery for a prefix pruned before migration 0075.** A retained
-  suffix carries its predecessor hash, so 0075 reconstructs partial-prune
-  anchors exactly. If an older binary already removed an entire tenant suffix,
-  the surviving SIEM cursor makes the loss detectable and new appends fail
-  closed until that anchor is restored. The provider stream has no local
-  database cursor—the cursor and hash live in signed WORM objects—so a
-  pre-0075 *full* provider prune cannot be reconstructed by SQL alone. When
-  WORM is configured, startup verifies the complete signed WORM chain before
-  admitting provider writes. If SQL is completely empty, it restores the
-  terminal WORM sequence/hash as the prune anchor and atomically appends an
-  `audit.retention_anchor_recovered` receipt; retained SQL disagreement,
-  tampering, or a WORM rewind fails startup without changing SQL. Without the
-  original configured WORM evidence, restore the audit tables from backup or
-  restore `provider_audit_stream_head` under the audited maintenance procedure.
-  The mutating `envelope-rewrap` command runs the same admission gate before it
-  changes ciphertext, so a one-shot CLI cannot bypass recovery. Never fabricate
-  genesis or rewind the WORM cursor.
-- **It is not your SIEM.** For long-term search, alerting, and cross-system correlation,
-  export to your SIEM ([siem.md](siem.md)); the in-product view is for recent,
-  tenant-scoped review.
+After the signed tombstone exists, a reveal for that tenant is denied without
+touching the sidecar or resolving any key. probectl appends one
+`provider.breakglass_ir_reveal_denied_post_shred` event and a separately signed
+provider-wide tombstone in one transaction. The tombstone keeps only the
+provider operator, the attempt time, the deleted tenant, the fixed surface
+`audit.ir.reveal` and the outcome `denied-post-shred`. It keeps no requested
+event, grant, consent, reason, sidecar bytes, wrapped key or key location. That
+records who tried, without reopening the destroyed key. At startup, probectl
+verifies both new ledgers and refuses to start if a record was altered or
+removed.
 
 ## Reference
 
-- Entry categories: configuration changes, data-access actions, auth events; a separate
-  stream for provider/operator and break-glass actions.
-- Properties: append-only, hash-chained (tamper-evident), optional WORM backing,
-  tenant-scoped reads.
-- Export: streamed to your SIEM ([siem.md](siem.md)); retention configured per
-  [data-retention.md](data-retention.md).
-  identifies its exact verified source commit and records
-  machine-readable gate results, coverage, real-store isolation/integration,
-  recovery transcripts, vulnerability reports, image identity, and SBOM. It
-  deliberately excludes reference-hardware scale/overhead, representative
-  multi-region DR, and counsel-owned commercial legal work.
+### Routes
+
+| Route | Permission | Purpose |
+| --- | --- | --- |
+| `GET /v1/audit` | `audit.read` | Page through the tenant stream |
+| `GET /v1/audit/verify` | `audit.read` | Verify the tenant chain |
+| `POST /v1/audit/ir/{event_ref}/reveal` | `ir.investigate`, MFA, ABAC | Open one encrypted attribution |
+| `GET /provider/v1/audit` | provider admin | Page through the provider stream |
+| `GET /v1/diagnostics` | `diagnostics.read` | Includes the `audit_worm` check |
+
+### Command line
+
+| Command | Where it runs | Purpose |
+| --- | --- | --- |
+| `probectl audit list`, `verify`, `reveal` | Any machine that reaches the API | Read, verify and reveal |
+| `probectl audit ir-keygen`, `seal-private-key` | An operator machine; no network | Mint and seal the IR keys |
+| `probectl-control ir-key-install` | Inside the control plane image | Install the public key |
+| `probectl provider audit` | Any machine that reaches the provider API | Read the provider stream |
+
+### Configuration keys
+
+Defaults and full descriptions are in [Configuration](configuration.md). The
+keys this page uses are `PROBECTL_AUDIT_WORM_DIR`, `PROBECTL_AUDIT_WORM_INTERVAL`,
+`PROBECTL_AUDIT_RETENTION`, `PROBECTL_AUDIT_RETENTION_MIN`,
+`PROBECTL_WORM_SIGNING_KEY`, `PROBECTL_WORM_SIGNING_KEY_FILE`,
+`PROBECTL_IR_PUBLIC_KEY_DIR`, `PROBECTL_IR_PRIVATE_KEY_DIR`,
+`PROBECTL_IR_UNLOCK_KEY_ID`, `PROBECTL_IR_UNLOCK_KEY` and
+`PROBECTL_SESSION_COOKIE_FILE`. The retention window and clock are in
+[Data retention](data-retention.md).
+
+### Actions this page names
+
+| Action | Written when |
+| --- | --- |
+| `audit.export` | A download sent `export=true` |
+| `audit.retention_prune` | Retention removed a prefix |
+| `audit.retention_anchor_recovered` | Startup restored a provider anchor from the signed chain |
+| `privacy.subject_erase` | A subject was erased |
+| `auth.login`, `auth.logout`, `auth.login_failed` | Sign-in, sign-out and a rejected sign-in |
+| `security.enrollment_rejected` | An enrollment was refused |
+| `agent.enrolled`, `agent.identity.rotated` | An agent received or renewed its identity |
+| `lifecycle.ir_key_destroy_intent`, `_completed`, `_failed` | Key destruction steps |
+| `provider.breakglass_ir_reveal_denied_post_shred` | A reveal was tried after key destruction |
+
+### When the audit log misleads or fails
+
+| Symptom | Cause | What to do |
+| --- | --- | --- |
+| `GET /v1/audit/verify` returns `ok: false` with `hash mismatch` | A row's fields or data changed after it was written | Preserve the database and the WORM volume. Compare the row at that `seq` with your SIEM copy. |
+| `ok: false` with `chain ended at seq N before durable head` | Rows at the tail were deleted | Same. A deleted tail is caught only by the durable head, so do not reset it. |
+| `ok: false` with `head anchor missing` or `head anchor invalid` | The head was rewritten, stripped of its signature, or written before signing existed | Treat as tampering until you have ruled out a legacy head. One further append re-signs a legacy head. |
+| Verification passes after a database restore | The restore replaced the rows and a matching older signed head | Compare the head `seq` with your SIEM's latest `audit.seq`. A signed head does not prove it is the newest. |
+| `audit_worm` is `degraded`, export failing | WORM volume full, read-only or unreachable | Free space or fix permissions. Requests keep working. |
+| `audit_worm` is `degraded`, verification failing | Exported segments no longer match the chain | Preserve the volume. Do not restart to clear it. |
+| The control plane exits at startup naming a WORM segment | The signed chain cannot be read or does not match the database | Restore the volume from the old one. Do not delete segments to get past it. |
+| A break-glass request answers `409 ir_key_unavailable` | No public key for that tenant in the keyring | Install it with `ir-key-install`. |
+| Reveal answers `403` | Not an MFA session, no `ir.investigate`, or an ABAC policy denies it | Sign in through the identity provider and check the investigator group. |
+| Reveal answers `503` | A receipt could not be written, or the private key is unavailable or failed to open the record | Check the provider stream, the database and `PROBECTL_IR_PRIVATE_KEY_DIR`. Nothing was revealed. |
+| `/audit` lists fewer rows than before | Retention pruned old rows after export | Check `/readyz` `audit_retention` and your SIEM for the older rows. |
 
 ## See also
 
-[SIEM integration](siem.md) · [SCIM / ABAC](scim-abac.md) ·
-[Advanced governance](governance.md) · [glossary](glossary.md) (SIEM, tenant)
+[SIEM integration](siem.md) · [Provider plane](provider-plane.md) ·
+[SCIM and ABAC](scim-abac.md) · [Data retention](data-retention.md) ·
+[Advanced governance](governance.md) · [Glossary](glossary.md)
 
 **Covers:** F23

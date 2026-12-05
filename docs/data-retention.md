@@ -1,156 +1,450 @@
-# Data Retention Matrix
+# Data retention
 
-**What this is.** One privacy map for the data probectl keeps: what kind of data
-it is, why it exists, where it lives, and what clock deletes it. ELI5: every data
-set is a labeled box. The label says what is inside, why we are allowed to keep
-it, which shelf it sits on, and which timer removes it.
+> - **Kind:** Reference
+> - **What it is:** The map of every data set probectl keeps for a [tenant](glossary.md#tenant): where it lives, which clock deletes it, and what a tenant erase or a subject erase removes.
+> - **Why it exists:** Retention is not one setting. Each store owns its own clock, and some data has no clock at all. A privacy or security reviewer needs one page that says which clock applies to which data and where no clock exists.
+> - **Use it when:** You answer "how long does probectl keep this?", set a tenant's retention policy, plan an offboarding, or answer a data-subject request.
+> - **Read before:** [Tenant isolation models](isolation.md), for how each store keeps tenants apart.
+> - **Read after:** [Tenant offboarding runbook](runbooks/tenant-offboarding.md), for the export, erase and attest steps, and [Audit log](audit.md), for how audit rows are pruned.
 
-This page is a governance/control map, not a new retention engine. Today,
-retention is still enforced by the owning stores and lifecycle paths:
-ClickHouse TTLs plus ClickHouse hourly rollups, the in-memory TSDB window,
-derived identity-cache pruning, audit pruning after durable export, AI-answer
-pruning on write, and tenant/subject erasure. The audit-retention runner wakes
-hourly in every profile. The `single` deployment profile defaults to `0`
-(provider rows keep forever), while a finite tenant `audit_retention_days`
-override can still tighten its own local rows. `multi-tenant` and `regulated`
-default to a finite `8760h` (365-day) deployment maximum and require WORM/SIEM
-watermark configuration before startup.
-`/v1/lifecycle/retention` lets a tenant set stricter per-plane clocks for
-flow, OTLP, eBPF, path, audit, persisted AI answers, object artifacts, and
-derived identity caches; `NULL` means the deployment default remains in force.
-Where a backing store cannot safely delete one tenant's older rows locally
-(for example a remote aggregate TSDB or object store lifecycle), the sweeper
-emits an honest delegated/not-capable receipt instead of pretending it pruned.
+## The idea
 
-The machine-checkable data inventory lives in `internal/govern.DataInventory()`.
-The privacy gate fails if a row lacks owner, data classes, retention,
-processors, export behavior, tenant deletion semantics, or subject deletion
-semantics. Current inventory IDs: `audit-evidence`, `ai-artifacts`,
-`backups-snapshots`, `capacity-agreements`, `device-counter-history`, `device-endpoint-state`, `ebpf-telemetry`,
-`flow-telemetry`, `identity-rbac-scim`, `object-artifacts`,
-`otlp-traces-logs`, `path-topology`, `probe-results`, `shared-open-data`,
-`siem-cursors`.
+Think of each data set as a labelled box on a shelf. The label says what is
+inside, which shelf it sits on, and which timer removes it. probectl has no
+single retention engine that walks every shelf. Each store owns its own timer,
+and a small number of lifecycle jobs add tenant-specific timers on top.
 
-## Enforcement Model
+The machine-checked data inventory has 15 entries. This page names each one by
+its identifier: `probe-results`, `flow-telemetry`, `ebpf-telemetry`,
+`path-topology`, `otlp-traces-logs`, `device-counter-history`,
+`device-endpoint-state`, `capacity-agreements`, `identity-rbac-scim`,
+`audit-evidence`, `ai-artifacts`, `object-artifacts`, `shared-open-data`,
+`siem-cursors` and `backups-snapshots`
+([`internal/govern/inventory.go`](../internal/govern/inventory.go)). The inventory is an
+unexported list in `internal/govern`. Its only exported accessor is
+`RequiredDataInventoryIDs()`, and a privacy-gate test refuses an entry that
+lacks an owner, data classes, retention, processors, export behavior, tenant
+deletion semantics or subject deletion semantics
+(`TestDataInventoryPrivacyGate`).
 
-- **Tenant first, then purpose.** Every retained row, object key, metric, and
-  export cursor is tenant-scoped before RBAC or governance policy is considered.
-  If the tenant cannot be proven, the read/delete path returns nothing.
-- **Age retention is store-owned.** High-volume ClickHouse stores use delete
-  TTLs for raw rows and hourly rollup tables for lower-resolution history; the
-  in-memory TSDB uses an arrival-time window; audit logs prune only after
-  WORM/SIEM export proves the evidence survived elsewhere.
-- **Lifecycle deletion is wider than age retention.** Tenant erase and subject
-  erase are the privacy "big brooms": they remove or project data across live
-  stores even when a store has no age TTL.
-- **Policy and proof commit together.** A tenant retention-policy update and
-  its explicit `lifecycle.retention_set` audit event use the same
-  tenant-scoped PostgreSQL transaction. If either write fails, neither becomes
-  visible.
-- **Engine-owned prunes are audit-gated.** Before the lifecycle engine deletes
-  session detail, flow/OTLP/eBPF/path rows, persisted AI answers, endpoint
-  history, or derived topology/endpoint cache entries, a bounded provider-audit
-  intent must commit. Its non-secret `attempt_id` pairs it with an
-  `enforced`/`failed` count-only terminal receipt. Failed intent means no prune;
-  failed terminal append is returned to the scheduler instead of being hidden
-  in a warning.
-- **Delegated clocks are receipts, not triggers.** The tenant `objects` clock
-  describes external object lifecycle, so the lifecycle engine emits one
-  `delegated` receipt and does not claim an intent or deletion it did not
-  invoke. Audit is different: its dedicated hourly runner resolves the
-  tenant's effective bounded window and emits `audit.retention_prune` only
-  when a SIEM-watermarked prefix is actually removed.
-- **Copies keep their own clock.** Backups, WORM exports, and customer SIEM
-  destinations are not live stores. probectl records the configured backup
-  window and export cursor, but the destination system owns its own retention.
-- **No object-store age TTL is enforced by FSStore.** The filesystem object
-  store keeps objects until tenant erase/subject erase, explicit prefix delete,
-  or the operator's bucket/filesystem lifecycle policy removes them.
+## The five clocks
 
-## Data-Class And Purpose Matrix
+Five mechanisms delete data. A data set can sit under more than one.
 
-| Data set | Default class | Purpose | Primary home | Retention and deletion clock |
-|---|---|---|---|---|
-| Synthetic/canary probe results, including **DNS answers** | `pii` for IPs/targets; `internal` for labels; result attributes may carry tenant data | Network and SLO troubleshooting: "did this tenant's path resolve and respond?" | TSDB series, result views, and bus payloads under `tenant_id` | Lightweight mode uses `PROBECTL_TSDB_MEMORY_RETENTION` (`0` means the built-in 1h window). Remote Prometheus/VictoriaMetrics retention is configured in that TSDB. Tenant erase deletes in-memory series or calls the Prometheus admin delete-series path when enabled; otherwise the attestation records the manual step. Subject export/erase covers in-memory metric names and labels via `tsdb_metrics`; remote TSDB subject workflows are recorded as aggregate-backend/manual delete-series or retention age-out. DNS answers live inside result attributes, so they follow the probe-result clock. |
-| Flow telemetry | `pii` for source/destination IPs; `confidential` for ports/protocols/ASN enrichment | Traffic accounting, segmentation evidence, incident context, and cost attribution | ClickHouse `probectl_flows` plus hourly `probectl_flow_rollups_hour`, or in-memory flow store | `PROBECTL_FLOW_RETENTION_DAYS` defaults to 90 days and applies a ClickHouse delete TTL to raw rows; `0` is an explicit keep-forever opt-out. Hourly rollups are tenant-partitioned and backfillable. Migration v5 stores the raw row's subject-match identity values in `subject_keys`, so new rollups remain verifiably subject-erasable after raw rows age out; it also replaces still-backfillable pre-v5 rollups without deleting older rollup-only history. Version6 adds exact retained inputs whose extra columns and coverage marker inherit that same deployment clock; per-tenant `flow_retention_days` clears those extras before raw deletion, preserving the original hourly subset. The extras include the published service labels and their per-flow evidence captured at ingest. Portability separately includes raw and retained JSONL members, including coverage, and subject erasure verifies both stores. |
-| eBPF host/L7 flow telemetry | `pii` for peer IPs and process/user-adjacent labels; `confidential` for service edges | Host/service dependency mapping, L7 observability, and NDR-lite signals | ClickHouse eBPF tables or in-memory eBPF store | `PROBECTL_EBPF_RETENTION_DAYS` defaults to 30 days and applies eBPF ClickHouse TTLs; `0` disables that age TTL. Tenant erase removes the tenant's live eBPF rows. Subject lifecycle removes/export matches from backends with subject-capable workload-label filtering and otherwise records the aggregate age-out clock. |
-| Path/traceroute evidence, **Topology labels**, and device identity-conflict claims | `pii` for hop/management/interface IPs; `internal` or `confidential` for hostnames, device/interface labels, sites, source agents, and topology annotations | Change-aware topology, path RCA, blast-radius reasoning, and review of conflicting attribution | ClickHouse path tables plus hourly path hop/link rollups and tenant-partitioned `internal/topology` memory/index stores | `PROBECTL_PATH_RETENTION_DAYS` defaults to 90 days for raw path/traceroute ClickHouse TTLs. Hourly hop/link rollups keep lower-resolution tenant-scoped history while raw path rows age out. The topology memory/index store is a replayable derived identity cache: `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS` defaults to 90 days and prunes stale nodes, edges, and normalized identity-conflict claims from query/export surfaces, with `lifecycle.retention_sweep` receipts for deleted evidence. Conflict storage is capped per tenant and contains normalized provenance only—never raw telemetry or credentials. Tenant erasure drops the entire tenant graph and every conflict claim. Subject lifecycle filters/removes matching topology labels and connected edges in subject-capable graph stores; device nodes are counted separately in the receipt. A tighter tenant `flow_retention_days` also tightens this derived-cache clock. |
-| Kubernetes inventory evidence | `pii` for IP addresses and `internal` or `confidential` for cluster, namespace, Pod, Service and workload identities | Event-time ownership in Flow Explorer and topology | Tenant-scoped Postgres inventory tables with forced RLS | The derived identity retention policy ages out complete expired generations. Source revocation withdraws read authority and clears unpublished staging. Tenant erase cascades through all inventory tables. Subject export and erasure match original identities and addresses. |
-| OTLP traces and logs | `pii` or `restricted` when attributes/bodies contain user IDs, IPs, emails, tokens, or request data | Application/host correlation with network incidents | ClickHouse OTLP store or memory store | `PROBECTL_OTEL_RETENTION_DAYS` defaults to 30 days for ClickHouse trace/log TTLs; `0` disables that TTL. Attribute/body caps and redaction reduce blast radius, but tenant/subject erase is the privacy deletion path for matching OTLP data. |
-| Capacity agreements (`capacity-agreements`) | `pii` for operator-entered free text; `confidential` for recorded financial terms | Preserve exact billing calendars, commits and rates independently of telemetry and inventory retirement | FORCE-RLS Postgres `flow_capacity_agreements`, `flow_capacity_agreement_revisions` and `flow_capacity_agreement_refs`, with composite tenant-owned target foreign keys | Configuration persists until explicit agreement, subject or tenant deletion. Inventory retirement removes only normalized references and preserves recorded terms; revision rows are immutable to the application role. Tenant portability includes the full recorded history. Subject export/erasure matches governed revision text; erasing the current revision removes its agreement, while erasing an older matching revision preserves unrelated current terms. Editor identities live in the audited configuration stream rather than duplicated financial rows. |
-| Exact device counter history (`device-counter-history`) | `pii` for source addresses; `confidential` for device, interface and sender identities | Exact counter deltas, capacity analysis and billing calculations without integer rounding | Tenant-partitioned ClickHouse `probectl_device_counters` and `probectl_device_counter_polls`; tenant-bound memory store in lightweight mode; FORCE-RLS PostgreSQL capture witnesses | Uses the tenant flow-retention policy or the deployment flow default (90 days); an explicit zero retains indefinitely. Only complete polls become readable. Tenant and stable-alias subject exports stream `device_counters.jsonl` with exact decimal strings. Tenant/subject deletion verifies both points and completion markers under the source lifecycle barrier. Retention removes old evidence while preserving hash-only capture tombstones against replay. |
-| Device telemetry, LLDP/CDP neighbor evidence, SNMP trap records, endpoint/DEM metrics, and SNMP/gNMI attributes | `pii` for management/interface IPs and endpoint-user identifiers; `confidential` for hostnames, physical adjacency, inventory, and config posture | Device health, physical-link correlation, endpoint experience, and operational inventory | TSDB, forced-RLS `device_neighbor_evidence` and `device_traps`, device/endpoint stores, topology device nodes, and tenant-scoped API views | Metric samples follow the TSDB retention clock (`PROBECTL_TSDB_MEMORY_RETENTION` in memory mode or the remote TSDB's policy). LLDP/CDP rows are current-snapshot evidence: each source snapshot replaces its prior rows, storage is capped at 256 rows/device and 16,384 rows/tenant, reads at 500, and evidence older than 24h is pruned on write. Tenant deletion cascades all neighbor rows. SNMP trap rows (one per authenticated trap, deduplicated on the agent fingerprint) are pruned on write after 30 days and past 10,000 rows per tenant (newest kept); reads cap at 500; stored varbinds cap at 64 per trap and 512 bytes per value. Tenant deletion cascades all trap rows, and subject erasure deletes trap rows whose sender, device or varbind values match the subject. Endpoint latest-view labels are a derived identity cache pruned by `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS` with `lifecycle.retention_sweep` receipts. Subject lifecycle removes/exports matching endpoint labels and topology device nodes where supported; aggregate copies report their retention basis. The device agent's correlation cache prunes stale sysName/interface labels with `PROBECTL_DEVICE_CORRELATION_RETENTION` (default 90 days, `0` disables). Durable inventory/config rows are lifecycle-managed and erased with the tenant or data subject. |
-| **User directory attributes**, RBAC, SCIM, sessions, and tenant membership | `pii` for names/emails; `restricted` for credentials/tokens; `confidential` for roles and groups | Authentication, authorization, provisioning, and audit attribution | Postgres tenant tables with RLS and envelope-sealed secrets where applicable; the global pre-tenant locator contains only credential kind/row UUID/hash/tenant/inactive timestamps, never identity or session PII | Kept while the identity/tenant is active. User deprovision, subject erase, and tenant erase are the deletion paths, including deletion of locator/revocation metadata. Tokens/secrets are stored as hashes or sealed values; no age TTL exists for directory rows unless the owning subsystem adds one. |
-| **Audit entries**, provider audit, break-glass records, and WORM segments | `confidential` to `restricted` because they prove who touched what | Non-repudiation, compliance evidence, incident response, and break-glass accountability | Postgres audit chains, tenant-routed `audit_subject_erasures` hash projections, plus optional signed WORM object segments | `PROBECTL_AUDIT_RETENTION` defaults to `0` (provider keep forever) in the `single` profile and to `8760h` (365 days) in `multi-tenant` / `regulated`. A finite tenant `audit_retention_days` value tightens its own window; positive deployment windows are hard maxima and longer tenant values are rejected. Production-like profiles fail closed unless `PROBECTL_AUDIT_WORM_DIR`, a stable WORM signing key, and SIEM export are configured. Tenant rows prune only below the durable `siem_delivery` cursor; provider rows always use the deployment window and prune only below the signed WORM segment watermark. The pruner deletes only a contiguous eligible prefix and emits an `audit.retention_prune` receipt with the effective window. Before an exported `privacy.subject_erase` marker can leave that prefix, its tenant-scoped one-way hash is atomically captured in the append-only projection table; this lets later eligible rows progress while reads/exports stay redacted. Un-exported evidence is never deleted. `/readyz.audit_retention` and `/metrics` expose the deployment-level provider posture. |
-| **AI prompts and answers**, feedback, citations, and model/config hashes | `pii` or `restricted` when evidence contains tenant telemetry, operator text, or secrets | RCA reproducibility, dispute resolution, and answer quality feedback | Optional privacy-minimized Postgres answer artifacts and feedback rows; remote model side only when explicitly enabled | `PROBECTL_AI_PERSIST_ANSWERS=false` means answers are not persisted by default. When enabled, the stored answer and `ai.ask` audit question are tokenized before they enter Postgres; `PROBECTL_AI_ANSWER_RETENTION` defaults to `2160h` (90 days) and is pruned opportunistically on write. Tenant/subject erase removes matching persisted answers. Remote model retention is outside probectl and is allowed only through the remote-AI egress gates. |
-| **Shared incident evidence snapshots** | `confidential` after mandatory tenant/secret stripping plus the configured privacy redaction (PII and IP masking are default-on) | Reproduce a cited incident-room investigation for another authorized tenant user | Postgres `incident_share_artifacts` with forced RLS and explicit `tenant_id` predicates | Each snapshot has a mandatory expiry: seven days by default, shortened by a tighter tenant `object_retention_days` value. Expired/revoked rows are unreadable and are pruned opportunistically on creation; tenant erase removes all rows by tenant cascade. Every successful create/read is audited. |
-| **Incident investigation journal** | `confidential`; bounded human-authored plain text plus IDs/details from an already-redacted cited share | Preserve local hypotheses, checkpoints, and conclusions through an incident | Postgres `incident_journal_entries` with forced RLS, explicit `tenant_id` predicates, and a composite tenant+incident foreign key | Entries expire after 90 days by default, shortened by a tighter tenant `object_retention_days` value. Reads return at most 200 live rows. Checkpoint sources are re-authorized on append and read; expired/revoked/missing/foreign references expose no evidence details. Expired rows are pruned opportunistically, tenant erase cascades them, and subject export/erasure covers matching body/author data. Appends and reads are audited. |
-| **Incident correlation overrides** | `confidential`; operator identity, reason text, and network target/prefix | Preserve an explicit human decision to split falsely grouped incident evidence until reversal | Postgres `incident_correlation_overrides` with forced RLS and composite tenant-bound foreign keys | Retained with the incident unless explicitly reversed or deleted by lifecycle. Tenant erase cascades all rows. Subject export/erasure count-verifies deletion when the subject matches creator/reverser identity, target/prefix, or reason text; the immutable tenant audit chain keeps a hash-projected receipt without retaining the erased subject literal. |
-| **Saved dashboards, report schedules, and PDF/CSV report artifacts** | `confidential`; exact values may include tenant topology/traffic posture, while owner/generator fields may be `pii` | Repeatable tenant evidence snapshots and operator-requested local report delivery | Postgres `dashboard_views`, `dashboard_report_schedules`, and capped `dashboard_report_artifacts`, all with forced RLS and composite tenant foreign keys | Kept until the saved dashboard or tenant is deleted; tenant deletion cascades through all three tables. Core currently exposes no artifact age-TTL or single-artifact delete route, so operators must include these tables in their PostgreSQL retention policy instead of assuming the tenant `object_retention_days` clock applies. Artifact download and every create/delivery action are audited. |
-| **Object artifacts**: support bundles, lifecycle exports, test bundles, browser artifacts, backup/WORM files | Usually `confidential`; may be `restricted` when logs, configs, screenshots, or audit evidence are included | Portability, support, test distribution, backup/restore, and immutable audit export | Object store: filesystem, S3, or MinIO under tenant prefixes/buckets | No object-store age TTL is enforced by FSStore. Tenant erase deletes the tenant prefix through the objectstore `DeletePrefix` path. Backup files follow `PROBECTL_BACKUP_RETENTION_DAYS` and `PROBECTL_BACKUP_RETENTION_NOTE` in the deletion attestation, plus the operator's bucket/object-lock lifecycle policy. |
-| Open-data and threat-intel shared feeds | `public` or source-license-governed shared data | Enrichment: ASN/RPKI/peering, outage context, CT/threat-intel matches | Shared feed caches and threat/opendata stores | These are ingested once, read-only, and scoped when joined to tenant data. They are not tenant telemetry. Retention/cache TTL is source-specific and must honor source AUP/provenance; source outages degrade gracefully. |
-| **SIEM-exported copies** and SIEM cursors | Exported events are `confidential`; redaction removes known secrets/PII keys before forwarding | Customer SOC correlation and long-term security evidence | Customer SIEM plus probectl's per-tenant delivery cursor | SIEM retention is owned by the destination SIEM. probectl keeps only the cursor needed to resume delivery without dropping events; audit retention may prune local events only after durable WORM/SIEM export. |
-| Backups and snapshots | Same class as the source data, usually `restricted` | Disaster recovery and regulated rollback | Operator backup system, sealed backups, database/object-store snapshots | Live-store erasure does not instantly purge historical backups. `PROBECTL_BACKUP_RETENTION_DAYS` records a concrete backup-erasure deadline in the tenant-erasure attestation; `PROBECTL_BACKUP_RETENTION_NOTE` records the operator's human-readable backup policy. |
+| Clock | What starts it | What deletes the data | Examples |
+| --- | --- | --- | --- |
+| Store TTL | The [control plane](glossary.md#control-plane) runs `ALTER TABLE ... MODIFY TTL ... DELETE` on each [ClickHouse](glossary.md#clickhouse) raw table at boot, when the configured days are above zero | ClickHouse, in the background | Flow rows, [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) rows, [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) protocol) spans and logs, path rows, endpoint events |
+| Write-time prune | A write to the same table | The code that wrote the new row | AI answers, [incident](glossary.md#incident) share snapshots, incident journal entries, LLDP and CDP (Link Layer Discovery Protocol and Cisco Discovery Protocol: the messages a switch sends to announce itself to the devices it is cabled to) neighbors, [SNMP](glossary.md#snmp) (Simple Network Management Protocol) traps, the in-memory metric buffer |
+| Daily lifecycle sweep | A 24-hour timer on one cluster leader | The lifecycle engine | Per-tenant flow, OTLP, eBPF, path and AI-answer tightening, derived identity-cache pruning, session detail, device counters |
+| Hourly audit runner | A one-hour timer on one cluster leader | The audit retention runner | Exported audit rows. [Audit log](audit.md) owns the mechanics |
+| Erase | An operator or tenant admin request | The lifecycle engine | A whole tenant, or the rows that name one subject |
 
-## Config Clocks
+A TTL (time to live) is a per-table rule that tells the database to delete a row once it is older than a set age.
 
-| Clock | Default | Scope | What it controls |
-|---|---|---|---|
-| `PROBECTL_TSDB_MEMORY_RETENTION` | `0` = built-in 1h | Deployment | In-memory TSDB sample window. |
-| `PROBECTL_FLOW_RETENTION_DAYS` | `90` | Deployment, with tenant override via `flow_retention_days` | ClickHouse raw-flow delete TTL; hourly flow rollups remain until lifecycle deletion. |
-| `PROBECTL_EBPF_RETENTION_DAYS` | `30` | Deployment | ClickHouse eBPF delete TTL. |
-| `PROBECTL_PATH_RETENTION_DAYS` | `90` | Deployment | ClickHouse raw path/traceroute delete TTL; hourly path rollups remain until lifecycle deletion. |
-| `PROBECTL_OTEL_RETENTION_DAYS` | `30` | Deployment | ClickHouse OTLP trace/log delete TTL. |
-| `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS` | `90` | Deployment, tightened by tenant `flow_retention_days` | Topology and endpoint latest-view identity labels derived from source stores; deletion emits `lifecycle.retention_sweep` receipts. |
-| `PROBECTL_DEVICE_CORRELATION_RETENTION` | `2160h` | Device agent | In-agent SNMP/gNMI correlation cache for sysName/interface labels; `0` disables agent-local age pruning. |
-| `PROBECTL_AUDIT_RETENTION` | `0` in `single`; `8760h` in `multi-tenant` / `regulated` | Deployment maximum, tightened by tenant `audit_retention_days` | Provider rows use this window; `0` keeps them forever. Tenant `NULL` inherits it and a finite tenant value can tighten even a keep-forever single deployment. Tenant rows require the SIEM cursor, provider rows require the WORM watermark, and actual prune receipts carry the effective window. Production-like profiles reject `0` and missing WORM/SIEM watermarks. |
-| `PROBECTL_AI_PERSIST_ANSWERS` | `false` | Deployment | Whether AI answers are stored at all. |
-| `PROBECTL_AI_ANSWER_RETENTION` | `2160h` | Deployment | Age window for persisted AI answers when persistence is enabled. |
-| `PROBECTL_BACKUP_RETENTION_DAYS` | `0` = note-only | Deployment/operator policy | Backup-erasure deadline recorded in deletion attestations. |
-| `PROBECTL_BACKUP_RETENTION_NOTE` | Generic fallback | Deployment/operator policy | Human-readable backup retention statement in deletion attestations. |
+Evidence: the TTL statements are in
+[`flowstore/clickhouse.go`](../internal/store/flowstore/clickhouse.go) (lines
+475-480), [`ebpfstore/clickhouse.go`](../internal/store/ebpfstore/clickhouse.go)
+(lines 247-251), [`otelstore/clickhouse.go`](../internal/store/otelstore/clickhouse.go)
+(lines 360-368, 405-410), [`pathstore/clickhouse.go`](../internal/store/pathstore/clickhouse.go)
+(lines 415-422) and [`endpointstore/clickhouse.go`](../internal/store/endpointstore/clickhouse.go)
+(lines 233-243). The timers are registered in
+[`builders.go`](../cmd/probectl-control/builders.go) (lines 1386-1391 for the
+daily sweep and 1415-1432 for the audit runner). The
+audit-retention runner wakes hourly in every deployment profile: the same code
+registers it whatever the profile.
 
-## Practical Reading
+Raw ClickHouse tables are partitioned by `tenant_id` and day, for example
+`PARTITION BY (tenant_id, toYYYYMMDD(ts))` for flows
+([`flowstore/clickhouse.go`](../internal/store/flowstore/clickhouse.go) line
+45). A configured value of zero days makes the boot step skip the `ALTER TABLE`: it applies no TTL, and it does not remove a TTL already on the table. Rows then stay until an erase, except where the tenant sweep deletes them (for flows, a tenant `flow_retention_days`). The one removal is the flow rollup's column TTLs, which zero days drops ([`explorer_rollup.go`](../internal/store/flowstore/explorer_rollup.go) lines 206-218).
 
-- If an auditor asks "how long do flow rows live?", start at the flow row and
-  check `PROBECTL_FLOW_RETENTION_DAYS`, then check whether the tenant has a
-  tighter `flow_retention_days` override.
-- If they ask about topology or endpoint labels, check
-  `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS`; a tenant's tighter
-  `flow_retention_days` shortens that derived-cache window too.
-- If they ask about a person, use subject export/erase. Age TTLs are coarse
-  timers; subject lifecycle is the tenant-scoped privacy control. Its manifest
-  lists every privacy-relevant plane with exported/deleted counts, projected
-  audit status, not-deployed status, `covered_by_parent` for RUM labels covered
-  by `tsdb_metrics`, `retained_encrypted_evidence` for the provider-only IR
-  sidecar that ordinary subject reads cannot access, or `not_capable` plus the
-  age-out/delete-series basis for aggregate backends that cannot safely delete
-  one subject locally. A subject erasure receipt is `complete:true` only when
-  every deployed plane was erased, count-verified clean, or explicitly
-  preserved as separately encrypted evidence; any deployed `not_capable` plane
-  keeps it `complete:false` while the report is still hashed and written to
-  provider audit.
-- Saved Explorer filters and views use decoded text/JSON matching for subject
-  lifecycle. Exact owner identities include tenant-local directory aliases;
-  regex-escaped addresses and equivalent IPv6 spellings are recognized without
-  matching a neighboring address or an unrelated configuration row ID. Erasure
-  verifies counts inside the audited tenant transaction. A document resource
-  refusal rolls back its configuration deletions and leaves the receipt
-  incomplete; paging does not impose a total configuration count limit.
-- If they ask about backups or SIEM, give the probectl attestation/cursor plus
-  the operator's SIEM or backup policy. probectl cannot truthfully promise the
-  destination deleted its copy.
+`/v1/lifecycle/retention` lets a tenant set stricter per-plane clocks than the
+deployment's, with one exception and several stores that cannot enforce the
+tighter value. [Tenant retention policy](#tenant-retention-policy) lists both.
 
-### Portability download failures
+## How the daily sweep works
 
-Tenant and subject exports set download headers only when archive bytes begin.
-A failure before output returns an ordinary API error. A failure after output
-starts closes the HTTP/1 response or resets its HTTP/2 stream. Clients must
-require clean transport completion and discard an interrupted download, even
-if a gzip member decodes successfully: a later audit or authorization check
-can still refuse the export. Retry with current authority after the underlying
-failure is resolved. This streaming behavior adds no history-size cap.
+The sweep is `SweepRetention` in
+[`tenantlife.go`](../internal/tenantlife/tenantlife.go) (line 1590).
 
-Subject portability refuses an unreadable tenant governance policy before
-archive output or telemetry-source reads. A missing optional policy is allowed;
-a configured policy that fails to load cannot silently become an unredacted
-export. Known forced redaction and explicitly requested redaction still apply.
+1. **Pick the tenants.** The engine reads every tenant's policy row as the
+   provider role. It takes only tenants with status `active` or `suspended`
+   whose audit write fence is not set, so a tenant that is offboarding is not
+   swept (lines 1599-1606).
+2. **Run each store's prune.** For one tenant the engine runs, in order:
+   session detail, the flow query result cache, raw flows, device counters,
+   OTLP, eBPF, path, AI answers, `a2a_mesh_results` rows, instant-test runs, the
+   `objects` receipt, and the derived identity caches (lines 1636-1649).
+3. **Write an intent receipt first.** For every prune that deletes through
+   the engine, the engine appends a `lifecycle.retention_sweep` event with
+   status `intent` and a random `attempt_id` to the provider audit stream.
+   If that append fails, the prune does not run (`runRetentionPrune`, lines
+   1920-1959; test `TestRetentionAuditIntentFailurePreventsEveryPrune`).
+4. **Prune, then write the terminal receipt.** The terminal event carries the
+   same `attempt_id` and status `enforced` with a deleted count, or `failed`
+   with `deleted_count_known: false`. A failed terminal append is returned as
+   an error (test `TestRetentionAuditFailureAfterEverySuccessfulPruneIsReturned`).
+5. **Carry on.** The sweep joins the per-tenant errors, logs a warning, and
+   still tries the remaining tenants (lines 1634-1655, 2031-2033; test
+   `TestRetentionAuditIntentFailureIsolatesLaterTenantPrunes`).
+
+Every receipt carries the actor `probectl-retention` and the fields `store`,
+`cutoff`, `source` and `status`. It adds `retention_days` when a day count
+applies, and `deleted` when a count is known. `enforced` carries the real
+count, and `delegated`, `not_deployed` and `not_capable` carry `deleted: 0`
+(lines 1961-1971, 1990-1994). Terminal
+receipts use a context that survives cancellation and a five-second append
+budget (lines 73, 2005-2012).
+
+The statuses you can see on a `lifecycle.retention_sweep` event:
+
+| Status | Meaning |
+| --- | --- |
+| `intent` | The engine committed to a prune and has not finished. Pairs with a terminal receipt by `attempt_id`. |
+| `enforced` | The prune ran. `deleted` holds the count. |
+| `failed` | The store returned an error. The sweep also returns it. |
+| `delegated` | The clock belongs to another system. The engine records the policy and deletes nothing. Only the tenant `objects` clock does this (`receiptDelegatedRetention`, lines 1855-1862). |
+| `not_deployed` | The plane does not exist in this deployment. |
+| `not_capable` | The plane is deployed, but its store has no per-tenant delete hook. The sweep writes an honest delegated/not-capable receipt instead of claiming a prune. |
+
+A `delegated`, `not_deployed` or `not_capable` receipt has no `attempt_id` and
+no `intent` event, because the engine did not invoke a delete
+(`recordRetentionAttempt`, line 1961; test
+`TestRetentionDelegatedObjectReceiptDoesNotClaimInProcessPruneIntent`).
+
+The sweep runs once a day, so a changed tenant policy takes effect at the next
+sweep, not at the moment of the change. Raw-row TTLs set by the deployment keep
+running independently.
+
+## Tenant retention policy
+
+A tenant admin reads and sets the policy with `GET` and `PUT`
+`/v1/lifecycle/retention`. Both need the `lifecycle.erase` permission
+([`v1.go`](../internal/control/v1.go) lines 184-185). The command-line interface has the same two
+calls:
+
+```sh
+probectl lifecycle retention
+probectl lifecycle set-retention --body '{"flow_retention_days":14,"otel_retention_days":7,"ebpf_retention_days":7}'
+```
+
+The CLI maps each subcommand to one route. `-h` on a subcommand prints its
+real usage line and exits 0:
+
+```text
+$ probectl lifecycle retention -h
+usage: GET /v1/lifecycle/retention [--query k=v] [--body JSON | --body-file <0600-file|->]
+$ probectl lifecycle set-retention -h
+usage: PUT /v1/lifecycle/retention [--query k=v] [--body JSON | --body-file <0600-file|->]
+```
+
+The body above is the request that
+`TestLifecycleRetentionGetAndPutReturnLifecycleStatus` sends. That test asserts
+that the response holds the new `flow_retention_days` and `otel_retention_days`
+and an `isolation_model` of `pooled`, and that the audit event is
+`lifecycle.retention_set`.
+
+### The eight clocks
+
+| Field | Clock it sets | Enforced by | On a ClickHouse deployment |
+| --- | --- | --- | --- |
+| `flow_retention_days` | Raw flows and device counter history. Also caps the derived identity-cache clock | The daily sweep (`DeleteTenantBefore`, `DeleteCountersBefore`) | Enforced |
+| `otel_retention_days` | OTLP spans and logs | The daily sweep, where the store has a per-tenant prune hook | `not_capable` receipt. The store TTL still applies |
+| `ebpf_retention_days` | eBPF aggregates | The same | `not_capable` receipt. The store TTL still applies |
+| `path_retention_days` | Raw path rows | No path store has the hook | `not_capable` receipt for every path store. The store TTL still applies |
+| `audit_retention_days` | Local audit rows | The hourly audit runner | Enforced after export. See [Audit retention](#audit-entries-and-the-erase-boundary) |
+| `ai_answer_retention_days` | Persisted AI answers | The daily sweep | Enforced |
+| `object_retention_days` | Object store content | The object store's own lifecycle | `delegated` receipt. Also shortens the expiry of new incident share snapshots and journal entries |
+| `derived_identity_retention_days` | Topology, cloud topology, [Kubernetes](glossary.md#kubernetes) inventory and endpoint caches, and endpoint events | The daily sweep | Enforced |
+
+The in-memory OTLP and eBPF stores implement the per-tenant prune hook. The
+ClickHouse stores do not: `PruneTenantBefore` exists on the OTLP and eBPF
+memory stores and on the endpoint stores, and on no ClickHouse OTLP, eBPF or
+path store
+([`otelstore/memory.go`](../internal/store/otelstore/memory.go) line 278,
+[`ebpfstore/subject.go`](../internal/store/ebpfstore/subject.go) line 69,
+[`tenantlife.go`](../internal/tenantlife/tenantlife.go) lines 1770-1830). In a
+ClickHouse deployment the [API](glossary.md#api) (application programming interface) accepts a tenant `otel_retention_days`,
+`ebpf_retention_days` or `path_retention_days`, audits it, and then records
+`not_capable` on every sweep. Only the deployment-wide TTL deletes that data.
+
+### Rules the API enforces
+
+- Every day count must be at least 1
+  ([`lifecycleapi.go`](../internal/control/lifecycleapi.go) lines 271-288).
+- A field you omit, or send as `null`, keeps its stored value. The API cannot
+  reset a clock to the deployment default (lines 212-224; test
+  `TestLifecycleRetentionPutMergesOmittedFields`).
+- A tenant `audit_retention_days` below 30 is refused in the `multi-tenant`
+  and `regulated` profiles, whatever the configured floor (lines 196-202,
+  255-266; test `TestLifecycleRetentionPutRejectsBelowAuditFloor`). A value
+  below `PROBECTL_AUDIT_RETENTION_MIN` is refused with a 400 (lines 205-209).
+- An `audit_retention_days` above a positive `PROBECTL_AUDIT_RETENTION`
+  maximum is refused with a 422 before the policy or its audit event is
+  written (lines 242-244; test
+  `TestTenantAuditRetentionBoundReturnsClientValidationError`).
+- The policy write and its `lifecycle.retention_set` audit event commit in
+  the same tenant-scoped [Postgres](glossary.md#postgres) transaction. If the
+  audit append fails, the policy is not stored
+  ([`tenantlife.go`](../internal/tenantlife/tenantlife.go) lines 1422-1478;
+  test `TestLifecycleRetentionPolicyAuditFailureReturnsStableError`).
+
+The tenant value tightens the deployment value for every field except
+`derived_identity_retention_days`. For that field the engine takes the tenant
+value in place of the deployment value, then applies the smaller of that and
+`flow_retention_days` (`derivedIdentityDays`, lines 1710-1722). A tenant can
+therefore set a derived-cache window longer than the deployment clock.
+
+## Where each data set lives
+
+The tables below give, for each data set, its home, its clock, and what a
+tenant erase and a subject erase do. Configuration keys are named here and
+documented, with their defaults, in [Configuration](configuration.md). The
+keys are listed in [Configuration keys](#configuration-keys).
+
+### Telemetry
+
+| Data set | Home | Clock | Tenant erase and subject erase |
+| --- | --- | --- | --- |
+| `probe-results`: synthetic probe results, including **[DNS](glossary.md#dns) answers** (DNS is the Domain Name System) | A time-series database (TSDB), which stores metric series: in memory in lightweight mode, or a remote Prometheus-compatible store (Prometheus is an open-source metrics database with its own [HTTP](glossary.md#http) API) | In memory: `PROBECTL_TSDB_MEMORY_RETENTION`, counted from arrival time. A zero or unset value falls back to a built-in window ([`memory.go`](../internal/store/tsdb/memory.go) lines 22-26, 63-72). A remote store keeps its own retention. DNS answers live in the result attributes (`probectl.dns.answer`, [`dns.go`](../internal/canary/dns.go) line 190), so they follow the same clock | Tenant erase deletes in-memory series, or calls the Prometheus admin delete when its admin API is enabled. When it is disabled, the attestation records a `MANUAL STEP REQUIRED` note (`tenantlife.go` lines 576-594). Subject export and erase match metric names and labels in memory (`tsdb_metrics`). A remote store reports `not_capable` (`subject.go` lines 884, 1137) |
+| `flow-telemetry`: [NetFlow](glossary.md#netflow) and similar flow rows | ClickHouse `probectl_flows` and hourly `probectl_flow_rollups_hour`, or an in-memory store | `PROBECTL_FLOW_RETENTION_DAYS` is a TTL on the raw `ts` column ([`flowstore/clickhouse.go`](../internal/store/flowstore/clickhouse.go) lines 475-480). Flow query result-cache snapshots and their objects are separate: the daily sweep expires them, up to 1,000 per tenant per pass (`sweepFlowSnapshotRetention`, [`tenantlife.go`](../internal/tenantlife/tenantlife.go) lines 1749-1766). The rollup table has no table TTL. The exact retained input columns on the rollup carry a column TTL of the same days, counted from `bucket`, and the hourly subset stays ([`explorer_rollup.go`](../internal/store/flowstore/explorer_rollup.go) lines 200-233) | The daily sweep with a tenant `flow_retention_days` deletes raw rows older than the cutoff and clears the retained input columns on older rollup rows (lines 235-253 of the same file; [`clickhouse.go`](../internal/store/flowstore/clickhouse.go) lines 1249-1269). Rollups carry a `subject_keys` column (migration step 5, `clickhouse.go` lines 419-430), so subject erase reaches rollup rows after the raw rows age out. That migration replaces only the rollup rows whose raw source still exists and keeps history that has already aged out (migration 5, lines 419-427). The retained input columns include the published service labels and their per-flow evidence, so they leave the rollup on the same clock ([`routing_capture.go`](../internal/store/flowstore/routing_capture.go) lines 53-59). Tenant erase removes raw rows, rollups and any retained `_pre_dedup` copy, and drops a siloed tenant's database (lines 1119-1167) |
+| `ebpf-telemetry`: eBPF host and [L7](glossary.md#l4-and-l7) (application-layer) edges | ClickHouse `probectl_ebpf_edges`, or an in-memory store | `PROBECTL_EBPF_RETENTION_DAYS`, a TTL on `window_start` ([`ebpfstore/clickhouse.go`](../internal/store/ebpfstore/clickhouse.go) lines 247-251). Zero applies no TTL | Tenant erase deletes the tenant's rows and counts what remains (`tenantlife.go` lines 638-655). Subject lifecycle filters workload labels where the backend can and otherwise reports `not_capable` (`subject.go` lines 942, 1174) |
+| `path-topology`: path and traceroute evidence, **Topology labels** | ClickHouse `probectl_path_hops2` and `probectl_path_links2` with hourly rollup tables, plus in-memory topology graphs | `PROBECTL_PATH_RETENTION_DAYS`, a TTL on `ts` for the two raw tables. The hourly rollup tables have no TTL ([`pathstore/clickhouse.go`](../internal/store/pathstore/clickhouse.go) lines 66-95, 410-422). Topology nodes and edges are a derived cache: `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS` drives derived identity-cache pruning, and a tenant `flow_retention_days` can shorten it ([`topology/store.go`](../internal/topology/store.go) lines 183-194) | Tenant erase drops the tenant's whole topology graph and deletes path rows and rollups, or drops a siloed tenant's database (`pathstore/clickhouse.go` lines 696-725). Subject erase removes matching topology labels and connected edges where the store supports it, and reports `not_capable` for a topology backend without the hook (`subject.go` lines 915, 1157) |
+| `otlp-traces-logs`: OTLP spans and logs | ClickHouse OTLP tables, or an in-memory store | `PROBECTL_OTEL_RETENTION_DAYS`, a TTL on `start` for spans and `ts` for logs ([`otelstore/clickhouse.go`](../internal/store/otelstore/clickhouse.go) lines 360-368, 405-410) | Tenant erase and subject erase are the deletion paths for matching data. Both count what remains (`tenantlife.go` lines 621-636) |
+| `device-counter-history`: exact device counter polls | ClickHouse `probectl_device_counters` and `probectl_device_counter_polls`, or a tenant-bound memory store, with FORCE-RLS ([RLS](glossary.md#rls)) Postgres capture witnesses | No ClickHouse TTL. The daily sweep deletes polls older than the cutoff, and the cutoff uses the tenant's `flow_retention_days` or, without one, the deployment flow days. Zero days deletes nothing ([`device_counters.go`](../internal/tenantlife/device_counters.go) lines 62-100). The sweep also deletes the older `device_counter_capture_sources` rows. The hash-only `device_counter_captures` rows stay, so a late poll cannot rebind old bytes ([`0189_device_counter_captures.sql`](../migrations/0189_device_counter_captures.sql) lines 30-37) | Tenant erase and subject erase delete polls and completion markers and verify the count (`device_counters.go` lines 28-60, 106-125) |
+| `device-endpoint-state`: device telemetry, LLDP/CDP neighbors, SNMP traps, endpoint and [DEM](glossary.md#dem) (digital experience monitoring) history | Metric series, FORCE-RLS Postgres `device_neighbor_evidence` and `device_traps`, endpoint ClickHouse or memory stores | Neighbors: each snapshot replaces its rows, evidence older than 24 hours is pruned on write, storage is capped at 256 rows per device and 16,384 per tenant, and one read returns at most 500 ([`neighbors.go`](../internal/device/neighbors.go) lines 29-34; [`deviceneighbors.go`](../internal/store/deviceneighbors.go) lines 90-110). Traps: pruned on write after 30 days and beyond 10,000 per tenant, newest kept; a trap stores at most 64 varbinds of 512 bytes; a trap whose tenant, agent and fingerprint are already stored is a redelivery and inserts nothing; one read returns at most 500 ([`trapstore.go`(../internal/device/trapstore.go) lines 29-45; [`devicetraps.go`](../internal/store/devicetraps.go) lines 44-76, 98-117). Raw endpoint events: `PROBECTL_ENDPOINT_RETENTION_DAYS`, a TTL on `observed_at` ([`endpointstore/clickhouse.go`](../internal/store/endpointstore/clickhouse.go) line 240). Endpoint latest-view labels: the derived identity clock. The device agent's own correlation cache: `PROBECTL_DEVICE_CORRELATION_RETENTION`, where zero turns pruning off ([`runtime.go`](../internal/device/runtime.go) lines 440-444) | Tenant erase cascades the Postgres rows and deletes endpoint events (`tenantlife.go` lines 519-533). Subject erase deletes trap rows whose sender, device or varbind values match, and removes matching endpoint labels where the backend can; otherwise it reports `not_capable` (`subject.go` lines 964, 1185) |
+
+### Tenant records in Postgres
+
+These are Postgres tables keyed by `tenant_id`
+([Tenant isolation models](isolation.md) has the isolation mechanics). Tenant erase deletes every tenant-owned table, so each row below also
+falls to a tenant erase (`tenantOwnedTables`, `tenantlife.go` lines 403-428).
+The one exception is encrypted incident-response evidence: those tables stay,
+and destroying the evidence key makes them unreadable (`tenantlife.go` lines
+1014-1017, 1120-1122; [runbook](runbooks/tenant-offboarding.md#3-erase-irreversible-verifiable)).
+
+| Data set | Clock | Subject erase |
+| --- | --- | --- |
+| `identity-rbac-scim`: **User directory attributes**, roles, [SCIM](glossary.md#scim) (System for Cross-domain Identity Management), sessions, membership | No age clock for directory rows. The daily sweep deletes expired session detail at once and replaced-session detail after the replay horizon, which is `PROBECTL_SESSION_TTL` ([`sessions.go`](../internal/store/sessions.go) lines 265-310). The hash-only `credential_locators` rows stay until a tenant erase: they are provider-owned rows that the erase deletes at the end ([`tables.go`](../internal/tenancy/tables.go) line 62) | Deletes user rows whose id, email, user name or external id matches (`subject.go` lines 573-576) |
+| `capacity-agreements`: recorded circuit terms and revisions, in FORCE-RLS tables ([`0191_capacity_agreements.sql`](../migrations/0191_capacity_agreements.sql) line 96) | None. Rows stay until the agreement, the subject or the tenant is deleted. Retiring an inventory item deletes only the normalized references ([`0191_capacity_agreements.sql`](../migrations/0191_capacity_agreements.sql) lines 74-88). The application role holds no `UPDATE` grant on revision rows, and `probectl_provider` has no grant on these tables ([`0191`](../migrations/0191_capacity_agreements.sql) lines 105-109; the one `UPDATE` grant, on line 109, is for the agreement header table, not the revisions) | Erases matching revision text. Erasing the current matching revision removes its agreement; erasing an older one keeps unrelated current terms ([`internal/govern/inventory.go`](../internal/govern/inventory.go) lines 35-46) |
+| `ai-artifacts`: **AI prompts and answers** | `PROBECTL_AI_PERSIST_ANSWERS` decides whether answers are stored at all. When it is on, the stored answer is redacted by the AI redaction policy first, then saved, and the same transaction deletes this tenant's answers older than `PROBECTL_AI_ANSWER_RETENTION` ([`control/ai.go`](../internal/control/ai.go) lines 489-515). A tenant `ai_answer_retention_days` adds a daily sweep. **Feedback rows in `ai_feedback` have no age clock**: the prune touches only `ai_answers` ([`aianswers.go`](../internal/store/aianswers.go) lines 63-80) | Deletes answers whose question, root cause or payload matches, and feedback whose user, question or comment matches (`subject.go` lines 193-200). Remote model retention is outside probectl |
+| Incident share snapshots | Seven days, or the tenant's `object_retention_days` when that is shorter. The expiry is fixed when the snapshot is written. Expired and revoked rows are pruned when the next snapshot is created ([`incidentshare.go`](../internal/control/incidentshare.go) lines 30, 163, 212-224; [`incidentshares.go`](../internal/store/incidentshares.go) lines 69-80). If the policy cannot be read, creation fails closed | Deletes rows whose `created_by` or payload matches (`subject.go` lines 502-506) |
+| Incident investigation journal | 90 days, or the tenant's `object_retention_days` when shorter, fixed at append. Pruned on the next append ([`incidentjournal.go`](../internal/control/incidentjournal.go) lines 28, 151, 266-282; [`incidentjournals.go`](../internal/store/incidentjournals.go) lines 103-113). [Incident evidence](incident-evidence.md) describes the records | Deletes rows whose `created_by` or body matches (`subject.go` lines 497-501) |
+| Incident correlation overrides | None. The table has no age prune in the lifecycle engine | Deletes rows whose creator, reverser, target, prefix or reason text matches (`subject.go` lines 491-496) |
+| Dashboards, report schedules and report artifacts | None. The routes only list, create, update and download: no route deletes a dashboard, schedule or artifact, and nothing prunes them by age ([`v1.go`](../internal/control/v1.go) lines 262-276). The tenant `object_retention_days` clock does not apply. Operators who need an age limit must apply their own Postgres policy | Deletes rows whose owner, generator or dashboard definition matches (`subject.go` lines 265-280) |
+| Kubernetes inventory evidence | The derived identity clock deletes whole generations whose validity window ended before the cutoff, and uploads that were never finished ([`kubernetes_inventory_retention.go`](../internal/store/kubernetes_inventory_retention.go) lines 18-51) | Matches original identities and addresses |
+
+### Audit entries and the erase boundary
+
+`audit-evidence` covers the tenant audit stream, the provider audit stream,
+[break-glass](glossary.md#break-glass) records and signed WORM segments (WORM is write once, read many: a store that refuses changes after a write).
+[Audit log](audit.md) owns how rows are chained, exported and pruned. This
+section covers only the retention clock, the least-privilege grants and what an
+erase does.
+
+- **The clock.** The hourly runner prunes a prefix of exported rows older than
+  the effective window. `PROBECTL_AUDIT_RETENTION` is the deployment window,
+  and a tenant `audit_retention_days` can tighten it. A positive deployment
+  window is a hard maximum, and a longer tenant value is refused. The runner
+  raises a tenant window that is shorter than `PROBECTL_AUDIT_RETENTION_MIN`
+  up to it (`retention.go` lines 297-306), and a `NULL` tenant value inherits
+  the deployment window
+  ([`builders.go`](../cmd/probectl-control/builders.go) lines 1415-1432;
+  [`tenantlife.go`](../internal/tenantlife/tenantlife.go) lines 1386-1420).
+  An actual prune appends an `audit.retention_prune` receipt
+  ([`retention.go`](../internal/audit/retention.go) lines 54, 400).
+- **Provider rows use a verified watermark.** The runner prunes the provider
+  stream only up to the signed WORM watermark. When encrypted incident-response
+  attribution is attached, the watermark is the lower of the WORM sequence and
+  the independently signed companion-coverage sequence, and a coverage
+  sequence above the WORM sequence is an error
+  ([`worm.go`](../internal/audit/worm.go) lines 701-736). Once the coverage
+  schema is installed, the prune is refused without a verified coverage proof
+  and refused when the watermark exceeds the coverage head
+  ([`retention.go`](../internal/audit/retention.go) lines 484-556).
+- **Production profiles fail closed.** The `multi-tenant` and `regulated`
+  profiles refuse to start without a finite audit retention, an audit WORM
+  directory, a WORM signing key and a [SIEM](glossary.md#siem) (security
+  information and event management) endpoint
+  ([`config.go`](../internal/config/config.go) lines 1832-1848). A `single`
+  deployment starts without them.
+- **What you can watch.** `/readyz` carries an `audit_retention` field
+  ([`handlers.go`](../internal/control/handlers.go) line 82), and the control
+  plane exports `probectl_audit_retention_window_seconds` and
+  `probectl_audit_retention_raw_rows_aging_out`
+  ([`audit_retention_health.go`](../internal/control/audit_retention_health.go)
+  lines 59-67).
+- **No direct provider grant.** `probectl_provider` holds no `SELECT` or
+  `DELETE` on a tenant `audit_events` table, so retention and erasure go
+  through `SECURITY DEFINER` functions
+  ([`0109`](../migrations/0109_audit_retention_definer_least_priv.sql) lines
+  372 and 394). [Provider plane](provider-plane.md#the-database-role-holds-no-grant-on-telemetry)
+  and [Audit log](audit.md#retention-and-the-chain) own the grant state and the
+  function mechanics.
+- **Limit: the prune function trusts its caller.**
+  `probectl_prune_tenant_audit_prefix` bounds its delete only by the watermark
+  and cutoff it is handed (`seq <= p_watermark AND created_at < p_cutoff`). The
+  proof that those rows were exported rests on the Go retention runner, not on
+  the function. The function does not compare `p_tenant` with the session's
+  tenant, and `EXECUTE` is granted to both `probectl_app` and
+  `probectl_provider`
+  ([`0109`](../migrations/0109_audit_retention_definer_least_priv.sql) lines
+  158-262). It also only deletes rows: the runner moves the prune anchor and
+  writes the receipt in separate calls. [Audit log](audit.md#retention-and-the-chain)
+  states the same limit.
+- **A subject erase never rewrites audit rows.** It appends a
+  `privacy.subject_erase` marker and records its tenant-scoped hash in
+  `audit_subject_erasures`
+  ([`0077_audit_subject_erasures.sql`](../migrations/0077_audit_subject_erasures.sql)).
+  The hash is captured before an exported marker can leave the pruned prefix,
+  so later reads and exports still project the subject as erased. The
+  [offboarding runbook](runbooks/tenant-offboarding.md#1a-subject-export--erasure-data-subject-request)
+  describes the projection.
+- **A tenant erase deletes the tenant's whole audit stream.**
+  `probectl_erase_tenant_audit` removes `audit_events` and
+  `audit_subject_erasures` for the tenant, whether or not the rows were
+  exported (`tenantlife.go` lines 1103-1115). Export the audit stream to your
+  SIEM before you erase. What stays is the provider audit stream, which holds
+  the attestation and its [SHA-256](glossary.md#sha-256) digest, and provider-global integrity
+  metadata that carries no audit payload: the audit stream head and the
+  incident-response key-shred records
+  ([`tables.go`](../internal/tenancy/tables.go) lines 44-57;
+  [runbook](runbooks/tenant-offboarding.md#3-erase-irreversible-verifiable)).
+
+### Copies outside the live stores
+
+| Data set | Clock |
+| --- | --- |
+| `object-artifacts`: **Object artifacts**: support bundles, lifecycle exports, browser artifacts, backup and WORM files | No object-store age TTL is enforced by FSStore. None of the filesystem, S3 or memory object stores in `internal/objectstore` has an expiry. Content stays until a tenant erase deletes the tenant prefix (`DeletePrefix`, [`objectstore.go`](../internal/objectstore/objectstore.go) lines 65-80, 242-247), an explicit prefix delete, or the operator's bucket lifecycle policy. A tenant `object_retention_days` records a `delegated` receipt and deletes nothing |
+| `shared-open-data`: open-data and threat-intel feeds | These shared caches are ingested once, read-only, and scoped when joined to tenant data. They are not tenant telemetry. Their cache lifetime is source-specific. A tenant erase keeps the shared cache and deletes the tenant's derived rows ([`internal/govern/inventory.go`](../internal/govern/inventory.go) lines 258-272) |
+| `siem-cursors`: **SIEM-exported copies** and delivery cursors | SIEM retention is owned by the destination SIEM. probectl keeps the per-tenant delivery cursor it needs to resume. Audit rows are pruned locally only below that cursor (tenant) or below the signed WORM watermark, lowered to the encrypted-IR coverage watermark where that is attached (provider), as [Audit log](audit.md) explains |
+| `backups-snapshots`: database and object-store backups | Live-store erasure does not purge historical backups. `PROBECTL_BACKUP_RETENTION_DAYS` records a backup-erasure deadline in the erase attestation (`backup_erasure_deadline` is `finished_at` plus `backup_retention_days`; both are fields of the attestation), and `PROBECTL_BACKUP_RETENTION_NOTE` records the operator's own policy statement (`finishAttestation`, [`tenantlife.go`](../internal/tenantlife/tenantlife.go) lines 444-460, 1279-1297). probectl cannot say that a destination deleted its own copy |
+
+Bus records are a transport buffer, not a store. A tenant erase does not
+rewrite them, and they age out with the broker's own retention. The
+[offboarding runbook](runbooks/tenant-offboarding.md#5-after) covers it.
+
+## What a tenant erase removes
+
+`POST /v1/lifecycle/erase` runs `Erase` ([`lifecycleapi.go`](../internal/control/lifecycleapi.go)
+lines 293-326; permission `lifecycle.erase`). The request body must carry the
+tenant's slug in `confirm`; the match ignores case (line 314). The runbook has
+the full procedure: [Erase](runbooks/tenant-offboarding.md#3-erase-irreversible-verifiable).
+
+What happens inside, in the order of `tenantlife.go`:
+
+1. **Refuse a quarantined tenant** before anything is touched (line 487).
+2. **Clear the stores one by one** and verify each: flows and rollups, device
+   counters, endpoint events, object-store prefixes, metric series, path rows,
+   topology, OTLP, eBPF, then Postgres including the tenant audit stream
+   (lines 501-670).
+3. **Destroy the tenant's live keys** when a per-tenant keyring is installed.
+   [Cryptographic offboarding](byok.md#cryptographic-offboarding) explains
+   what that does and does not reach (line 673).
+4. **Finalize in one transaction**, only when every store reported success.
+   The transaction counts the remaining audit rows, deletes the provider-owned
+   tenant rows, marks the tenant `deleted`, and appends the attestation to the
+   provider audit stream (`finalizeSuccessfulErasure`, line 1126).
+
+The provider-owned rows deleted at step 4 are `break_glass_grants`,
+`usage_records`, `tenant_quotas`, `tenant_branding`, `tenant_retention`,
+`tenant_keys`, `tenant_fairness`, `tenant_governance`, `credential_locators`
+and `agent_identity_revocations`
+([`tables.go`](../internal/tenancy/tables.go) lines 27-38, 62-63;
+`eraseProviderRowsTx`, `tenantlife.go` line 1238). A completed erase therefore
+removes `tenant_keys`, `usage_records` and the tenant's retention policy
+along with the telemetry. Break-glass grants are deleted too.
+
+You see an attestation with one entry per store (`store`, `deleted`,
+`verified_zero`, `notes`), a `complete` flag and a `report_sha256`. If any
+store fails, `complete` is false and the tenant stays behind the erasure fence set at the start (lines 765-780): the provider
+rows and the registry tombstone are recorded as not attempted, and you run the
+erase again (lines 697-716).
+
+## What a subject erase reports
+
+A subject erase removes or projects the rows that name one person or
+identifier inside one tenant. The report lists every plane with its status.
+
+| Status | Meaning |
+| --- | --- |
+| `deleted` | Rows were removed and the remaining count is zero |
+| `covered_by_parent` | Another plane's result covers this one. [RUM](glossary.md#rum) (real user monitoring) host and path labels sit in `tsdb_metrics` |
+| `retained_encrypted_evidence` | Encrypted incident-response evidence that ordinary subject lifecycle cannot read, decrypt or delete |
+| `projected` | An append-only plane, the audit stream, that keeps its rows and projects the subject as erased |
+| `not_deployed` | The plane does not exist in this deployment |
+| `not_capable` | The plane is deployed but cannot delete one subject locally: a remote metric store, and an eBPF, topology or endpoint backend without the hook. The note names the age-out or delete-series basis |
+| `failed` | The delete returned an error, or the flow or OTLP store is deployed without a subject-delete hook ([`subject.go`](../internal/tenantlife/subject.go) lines 1081-1115) |
+
+The report is `complete: true` only when every plane is `deleted`,
+`covered_by_parent`, `retained_encrypted_evidence`, `projected` or
+`not_deployed`, with no remaining rows (`subjectErasurePlanesComplete`,
+[`subject.go`](../internal/tenantlife/subject.go) lines 1208-1230). A deployed
+`not_capable` plane keeps it `complete: false`. The engine still hashes the
+report and appends it to the provider audit stream as
+`privacy.subject_erase` (lines 1194-1204). The
+[runbook](runbooks/tenant-offboarding.md#1a-subject-export--erasure-data-subject-request)
+has the request and the CLI.
+
+Remote metric stores and other aggregate backends are the usual `not_capable`
+planes. For those, the answer to an auditor is the backend's own retention or
+delete-series step, recorded in the report notes.
+
+## Export and download failures
+
+Tenant and subject exports set their download headers only when the first
+archive byte is written. An error before any output returns an ordinary API
+error. An error after output starts aborts the handler with
+`http.ErrAbortHandler`, so the client sees a broken transfer
+([`lifecycle_export_http.go`](../internal/control/lifecycle_export_http.go)
+lines 19-47). The audit event for an export is appended after the archive is
+complete (`subject.go` lines 637-653, `export.go` lines 290-295), so a failed
+audit append also breaks a download whose gzip stream decodes. The handler aborts with `http.ErrAbortHandler`; Go's HTTP server then closes the connection on HTTP/1 and resets the stream on HTTP/2 *(upstream Go behaviour, not tested in this repo)*. Discard an
+interrupted download and retry once the cause is fixed. The export has no history-size cap: the audit part reads page after page until the stream is empty (`export.go` lines 405-440), so a large tenant produces a large archive.
+
+An unreadable tenant governance policy has two outcomes. A tenant export
+falls back to the default personal-data redaction and forces it on
+(`export.go` lines 107-117). A subject export refuses and writes nothing
+(`subject.go` lines 588-591; test
+`TestSubjectExportGovernanceFailureNeverEmitsData`).
+
+## Configuration keys
+
+The keys below are the clocks. Each is documented, with its default, in
+[Configuration](configuration.md): the control-plane keys in the
+[control plane](configuration.md#control-plane-probectl-control) tables, the
+rest in the section named in the last column.
+
+| Key | Clocks | Section |
+| --- | --- | --- |
+| `PROBECTL_TSDB_MEMORY_RETENTION` | The in-memory metric buffer, by arrival time | [Control plane](configuration.md#control-plane-probectl-control) |
+| `PROBECTL_TSDB_MEMORY_MAX_BYTES` | A size wall on the same buffer: past it, the oldest samples go first | [Control plane](configuration.md#control-plane-probectl-control) |
+| `PROBECTL_FLOW_RETENTION_DAYS` | Raw flows, and the retained rollup input columns | [Flow collector](configuration.md#flow-collector-probectl-flow-agent) |
+| `PROBECTL_EBPF_RETENTION_DAYS` | eBPF edges | [Flow collector](configuration.md#flow-collector-probectl-flow-agent) |
+| `PROBECTL_ENDPOINT_RETENTION_DAYS` | Raw endpoint events | [Flow collector](configuration.md#flow-collector-probectl-flow-agent) |
+| `PROBECTL_PATH_RETENTION_DAYS` | Raw path rows | [Path discovery](configuration.md#path-discovery) |
+| `PROBECTL_OTEL_RETENTION_DAYS` | OTLP spans and logs | [OTLP receiver](configuration.md#otlp-receiver) |
+| `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS` | Topology and endpoint identity caches, Kubernetes inventory | [Control plane](configuration.md#control-plane-probectl-control) |
+| `PROBECTL_DEVICE_CORRELATION_RETENTION` | The device agent's correlation cache | [Device telemetry agent](configuration.md#device-telemetry-agent-probectl-device-agent) |
+| `PROBECTL_SESSION_TTL` | Session lifetime and the replay horizon for session detail | [Control plane](configuration.md#control-plane-probectl-control) |
+| `PROBECTL_AUDIT_RETENTION` | The deployment audit window | [Control plane](configuration.md#control-plane-probectl-control) |
+| `PROBECTL_AUDIT_RETENTION_MIN` | The floor for a tenant audit window | [Control plane](configuration.md#control-plane-probectl-control) |
+| `PROBECTL_AI_PERSIST_ANSWERS` | Whether AI answers are stored | [AI assistant](configuration.md#ai-assistant) |
+| `PROBECTL_AI_ANSWER_RETENTION` | Age of stored AI answers | [AI assistant](configuration.md#ai-assistant) |
+| `PROBECTL_BACKUP_RETENTION_DAYS` | The backup-erasure deadline in an attestation | [Tenant lifecycle](configuration.md#tenant-lifecycle-export-retention-erasure-core) |
+| `PROBECTL_BACKUP_RETENTION_NOTE` | The backup policy statement in an attestation | [Tenant lifecycle](configuration.md#tenant-lifecycle-export-retention-erasure-core) |
+
+The ranges, 0 to 3650 days for the day-count keys, are in
+[`config.go`](../internal/config/config.go) lines 1296-1307, 1539-1540.
+
+## Failure modes and limits
+
+| What you see | Why | What to do |
+| --- | --- | --- |
+| A tenant sets `path_retention_days`, `otel_retention_days` or `ebpf_retention_days` and rows older than that stay | The ClickHouse stores have no per-tenant prune hook. The sweep records `not_capable` | Lower the deployment TTL key, or accept the deployment clock |
+| `PUT /v1/lifecycle/retention` returns 422 on `audit_retention_days` | The value is above the positive deployment maximum, or below the 30-day profile floor | Pick a value between the floor and the maximum |
+| `lifecycle.retention_sweep` `failed` events repeat for one store | The store prune returned an error. The sweep retries the next day | Read the error in the control-plane log, then fix the store |
+| The attestation says `complete: false` with a metrics note | The Prometheus admin API is disabled, or the TSDB mode cannot delete series in place | Delete the series by hand or wait for the store's retention, then run the erase again |
+| Flow rows older than the TTL are still in ClickHouse | The flow dedup migration renames the earlier table to `probectl_flows_pre_dedup` and keeps it ([`clickhouse.go`](../internal/store/flowstore/clickhouse.go) lines 396-407). The boot TTL and the tenant sweep name only `probectl_flows`. Whether a TTL carried over on the rename is not established in the repository *(unverified)*. Tenant erase deletes the copy (lines 1141-1148) | Check the table in ClickHouse. Erase removes it with the tenant |
+| Dashboards, report artifacts and `ai_feedback` rows never age out | No age clock exists for them | Apply a Postgres policy, or erase |
+| Memory-backed planes lose history on restart | The in-memory stores are volatile. `/readyz` lists them in `volatile_stores` ([`handlers.go`](../internal/control/handlers.go) lines 91-95), and [Volatile stores](adr/volatile-stores.md) explains the design | Use the durable stores for history you must keep |
