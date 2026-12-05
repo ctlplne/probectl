@@ -292,57 +292,11 @@ result is stamped with the agent's tenant and id.
 
 ## Concurrency idioms
 
-probectl uses a small, fixed set of concurrency patterns. The point is not
-taste: a codebase with five vocabularies for "run these together" is a codebase
-where a reviewer cannot tell a deliberate detached goroutine from a forgotten
-one. These are the sanctioned patterns — reach for the one that fits before
-inventing a sixth.
-
-| Need | Pattern | Where |
-|---|---|---|
-| Fan out and JOIN | `errgroup.Group` — every goroutine joined before the starter returns | `internal/agent` (host schedules, coordination handlers), `internal/cluster`, `internal/agent/metrics` |
-| Collapse duplicate work | `singleflight.Group` — concurrent misses share one load | `internal/control` ABAC policy cache |
-| Mutual exclusion across replicas | namespaced, transaction-scoped Postgres advisory locks | nine namespaces, see `internal/store` |
-| Serialize a write against concurrent writers | guarded compare-and-swap | the WORM audit head |
-| Hold a role for a bounded time | fencing-epoch lease | `pglease` |
-| Retry a remote dependency | exponential backoff with **jitter** (`jittered`) | agent forwarder and coordinator |
-
-Two rules carry most of the weight:
-
-**Joined lifetimes.** When a `Run` returns, nothing it started is still running.
-A goroutine that outlives its starter keeps holding resources the starter has
-already released — the coordinator's task handlers once outlived `Run` and could
-still be using a gRPC client the reconnect loop had closed. If a goroutine must
-genuinely outlive the call, it belongs to a supervisor with its own `Run`, not
-to a bare `go`.
-
-**Jitter every backoff.** Backoff without jitter converts one control-plane
-restart into a synchronized fleet-wide reconnect (SCALE-008). Two identical
-reconnect loops with only one jittered is the failure mode this rule exists to
-prevent; it happened.
+Moved to [Concurrency idioms](development.md#concurrency-idioms).
 
 ## Store transport
 
-Every store that talks to an external data plane over HTTP goes through ONE
-breaker-guarded transport, `internal/store/chclient` (CODE-006). It owns the
-hardened TLS client, a circuit breaker **per data-plane endpoint** (SCALE-021 —
-one down silo never trips another's writes), the bounded response read
-(`MaxResponseBytes`), and the classification of what counts as an upstream
-fault: 5xx and 429 are the upstream's problem and trip the breaker; 4xx is the
-caller's and does not, so one malformed sample cannot take ingestion down.
-
-The four ClickHouse-backed stores (flowstore, otelstore, pathstore, ebpfstore)
-were consolidated onto it first. The TSDB remote-write writer
-(`internal/store/tsdb`) kept a parallel breaker and its own copy of that
-classification, so the per-target-breaker fix landed for the silos and not for
-metrics — and its admin-API (erasure) calls bypassed the breaker entirely. It
-now uses `chclient` too, and `internal/store/tsdb` carries a parity test that
-drives the same fault sequence through both and requires identical breaker
-state. Asserting each path's behavior in isolation is how they drifted.
-
-Stores keep their own DDL, routing, tenant-scoping and SQL; `chclient` owns only
-wire transport and decode. A new HTTP-backed store belongs on it — a second
-transport is a second place for a resilience fix to be forgotten.
+Moved to [Store transport](development.md#store-transport).
 
 ## Result pipeline
 
@@ -475,40 +429,7 @@ Moved to [SSO and RBAC](scim-abac.md#sso-and-rbac).
 
 ## Load/perf harness
 
-`internal/perf` is a reusable load/perf harness — a **cheap, repeatable baseline**
-that runs in CI, not a long-running soak. Its job is to catch a scaling regression
-(including the cost of pooled tenancy) early in CI rather than at the final scale
-gate. Two pure drivers exercise the core path, and the recorded numbers and
-thresholds live in [`perf-baseline.md`](perf-baseline.md).
-
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
-flowchart LR
-    subgraph Ingest["DriveIngest (no services)"]
-      P["producers<br/>build + marshal results"] -->|publish, keyed by tenant| BUS["bus (memory)<br/>probectl.network.results"]
-      BUS --> CON["pipeline consumer"]
-      CON --> TS["TSDB (memory)"]
-      TS -->|throughput + publish p95<br/>+ per-tenant correctness| RPT1["IngestReport"]
-    end
-    subgraph Pooled["DrivePooled (Postgres)"]
-      W["K tenants × N rows<br/>(seeded, pooled stores)"] --> Q["concurrent tenant-scoped<br/>queries (mixed load)"]
-      Q -->|RLS: each query sees<br/>EXACTLY its rows| ISO{"count ==<br/>expected?"}
-      ISO -->|p95 latency + isolation_ok| RPT2["PooledReport"]
-    end
-    RPT1 --> BL["Baseline.Check<br/>(floors/ceilings)"]
-    RPT2 --> BL
-```
-
-**Ingest baseline** measures end-to-end throughput and publish latency on the
-lightweight path, and asserts every result is ingested with its series tagged by
-the right tenant. **Pooled multi-tenant** runs tenant-scoped queries concurrently
-across many tenants sharing the pooled Postgres stores, and asserts isolation
-*under load* — every query must return exactly its own tenant's rows — plus a
-bounded p95 (the 95th-percentile latency: what the slowest one-in-twenty query
-experiences). This is the first place a pooled-cardinality or RLS-cost problem
-would surface. `Baseline` holds the generous floors and ceilings that the CI
-`perf-smoke` job asserts; the larger L/XL/XXL scale gate and the fairness work both
-build on this same harness (see [`scale-gate.md`](scale-gate.md)).
+Moved to [Load/perf harness](development.md#loadperf-harness).
 
 ## Synthetic result views
 

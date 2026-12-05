@@ -44,7 +44,7 @@ type abacCache struct {
 	// replacing the other.
 	generations map[string]uint64
 	// fill is the DEDUP half, and is the sanctioned idiom rather than a
-	// hand-rolled one (docs/architecture.md, "Concurrency idioms"): concurrent
+	// hand-rolled one (docs/development.md, "Concurrency idioms"): concurrent
 	// misses for one tenant share a single store read instead of each opening
 	// its own tenant-scoped transaction. On a cold cache under load that is the
 	// difference between one query and one query per in-flight request.

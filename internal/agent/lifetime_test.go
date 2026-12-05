@@ -44,7 +44,7 @@ func (c *blockingCanary) Run(context.Context) (canary.Result, error) {
 	return canary.Result{Type: "blocking", Target: "t", Success: true, StartedAt: time.Now()}, nil
 }
 
-// Joined lifetimes are the agent's concurrency contract (docs/architecture.md,
+// Joined lifetimes are the agent's concurrency contract (docs/development.md,
 // "Concurrency idioms"): when a Run returns, nothing it started is still
 // running. Host.Run used a raw WaitGroup — the same job in a second vocabulary
 // — and the coordinator spawned bare `go co.handle(...)` calls that outlived
