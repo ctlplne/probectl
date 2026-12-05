@@ -519,7 +519,7 @@ an RFC 3339 timestamp with a time zone, such as `2027-05-01T17:00:00Z`. The loca
 workload stops at that instant, including during a control-plane outage. An
 installation started after its deadline exits before starting collection. If
 the prospect converts, redeploy the temporary collectors with the key removed
-to use them as ordinary collectors. See [prospect engagement consent](lifecycle.md#prospect-engagement-consent).
+to use them as ordinary collectors. See [prospect engagement consent](provider-console.md#prospect-engagement-consent).
 
 A handful of env vars override individual YAML fields — useful in containers where
 mounting a full file is awkward:

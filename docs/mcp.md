@@ -765,7 +765,7 @@ stdio.
   scheduled-erasure consent, and conversion clears the server collection deadline.
 
 Use the interactive tenant workflow to record deletion consent. Its exact slug,
-destination and accountable person are verified there. [Prospect engagement consent](lifecycle.md#prospect-engagement-consent)
+destination and accountable person are verified there. [Prospect engagement consent](provider-console.md#prospect-engagement-consent)
 
 ### Interface role configuration
 
