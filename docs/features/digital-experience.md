@@ -1,262 +1,92 @@
 # Digital experience monitoring (from the user's edge)
 
-## What it is
+> - **Kind:** Concept
+> - **What it is:** The map of probectl's user-experience tools: browser synthetic tests, the endpoint agent, real user monitoring ([RUM](../glossary.md#rum)), voice tests and Transport Layer Security ([TLS](../glossary.md#tls)) posture. It shows what each one sees, how they relate and which one answers which question.
+> - **Why it exists:** A service can look healthy from the data center and still feel broken to the person using it. No single tool sees the whole path, so you need to know which view answers "is it us, or is it the user's connection?"
+> - **Use it when:** A user reports slowness or a bad call and you need to pick the right measurement, or you are learning how the user-edge tools fit together before reading one of them in depth.
+> - **Read before:** [Active testing](active-testing.md) — how scheduled tests are created, run and read.
+> - **Read after:** The page for the tool you picked: [Browser synthetic](../browser-synthetic.md), [RUM convergence](../rum.md), [Endpoint DEM](../endpoint-dem.md), [Voice](../voice.md) or [TLS observability](../tls-observability.md).
 
-A service can be perfectly healthy in the data center and still feel broken to a
-person sitting in a coffee shop on weak Wi-Fi. **Digital experience monitoring
-(DEM)** is the practice of measuring quality from where the *user* actually is —
-the last few feet and the last few miles that your server-side tests physically
-cannot see. It answers the question every help desk dreads: *"is it us, or is it
-the user's connection?"*
+## The idea
 
-probectl gives you several lenses on that question, and this page covers five of
-them:
+Digital experience monitoring ([DEM](../glossary.md#dem)) is measuring service quality from where the user is, not from where the server is. Server-side tests are like checking the water pressure at the street main. The main can read perfect while the kitchen tap is dry.
 
-- **Browser synthetic monitoring** — a scheduled robot that walks through a
-  scripted web transaction (a login, a checkout) and reports per-step timings.
-- **The endpoint agent (DEM)** — a small program on the user's own device that
-  measures their Wi-Fi, their home gateway, their internet service provider (ISP)
-  link, and their browser sessions, then *attributes* a slowdown to the closest
-  impaired layer.
-- **Real user monitoring (RUM)** — passive timings collected from the browsers of
-  your *actual* visitors, telling you whether real humans are being hurt.
-- **Voice / Real-time Transport Protocol (RTP) call quality** — a probe that sends
-  real voice-shaped packets and scores how a call would sound: jitter, loss, and a
-  Mean Opinion Score (MOS).
-- **Last-mile / Wi-Fi / ISP diagnostics** — the per-hop, per-layer detail behind
-  the endpoint agent's verdict.
+probectl has no single DEM switch. It has five tools. Each sits at a different **vantage point**, and each is blind where the others can see.
 
-Everything here is **observe-only** and **sovereignty-respecting**: probectl
-measures and reports, never blocks or reroutes, and telemetry never leaves your
-network — the on-device agent emits to *your* systems and **never phones home**.
-Terms of art are defined in the [glossary](../glossary.md).
+| Tool | Where it measures from | What it sees | What it cannot see |
+| --- | --- | --- | --- |
+| [Browser synthetic](../browser-synthetic.md) | A scheduled [sensor](../glossary.md#sensor) you place, running a scripted web transaction | Per-step timings of a login or checkout, and, with the rendered driver, a PNG of the failed step | A user whose problem the script does not exercise |
+| [RUM](../rum.md) | The browsers of your real visitors | Page timings and errors that real people hit | Anyone who did not consent, and any page with no script |
+| [Endpoint agent](../endpoint-dem.md) | A user's own device | Wi-Fi (wireless network) signal, home gateway, internet service provider (ISP) path and session timings, and which layer is closest to the fault | Devices that do not run the agent |
+| [Voice test](../voice.md) | A sensor, sending [RTP](../glossary.md#rtp) (Real-time Transport Protocol) packets to an echoing target | A modelled call score (mean opinion score, [MOS](../glossary.md#mos), [jitter](../glossary.md#jitter), loss) | A real listening test |
+| [TLS observability](../tls-observability.md) | The handshake a probe already made: an HTTPS synthetic test (`http` source) or host capture with extended Berkeley Packet Filter ([eBPF](../glossary.md#ebpf)) (`ebpf` source) | Certificate expiry, protocol version, cipher, trust | A target that neither source observes |
 
-## Why it exists
+## How the pieces relate
 
-Server-side synthetic tests are like checking the water pressure at the street
-main: useful, but they tell you nothing about the pressure at the kitchen tap. If
-a remote employee's call keeps dropping, the main can read perfect while the tap
-is bone dry. DEM moves the measurement to the tap.
+The tools fall into three groups by who produces the measurement.
 
-The motivations, lens by lens:
+1. **Sensor-side, scheduled.** Browser synthetic and voice are test types. A [tenant](../glossary.md#tenant) creates them like any other test ([Active testing](active-testing.md)), and a sensor runs them on an interval. They answer "can a robot reach it, and how fast?" You decide where the robot sits.
+2. **Browser-side, passive.** RUM runs inside your visitors' browsers. A small script ([`probectl-rum.js`](../../web/public/probectl-rum.js)) posts one beacon per page view to `POST /ingest/rum`. It answers "are humans being hurt?" You do not choose where the observer sits. The visitors do.
+3. **Device-side, attributing.** The endpoint agent (`probectl-endpoint`) runs on the user's device and publishes to its own topic, `probectl.endpoint.results`. It answers "whose fault is the last mile?" by blaming the closest impaired layer: Wi-Fi, then local network, then ISP, then the wider network.
 
-- **Synthetics answer "can a robot reach it?"** — they probe on a timer, catching
-  outages before tickets arrive. But a robot is not a person.
-- **RUM answers "are humans actually hurting?"** — it watches real visitors, so a
-  problem that only affects, say, one browser on one network shows up. RUM's blind
-  spot is the inverse: nobody visiting a broken page means no RUM data, which is
-  *not* proof of health.
-- **The endpoint agent answers "whose fault is the last mile?"** — when a session
-  is slow, it localizes the cause to Wi-Fi, the local network, the ISP, or the
-  wider network, so you stop blaming "the network" for what is really a weak
-  signal in someone's spare bedroom.
-- **The voice probe answers "would a call sound good right now?"** — by sending
-  call-shaped traffic instead of guessing from ping times.
+TLS observability is not a separate vantage point. Each observation carries a `source` of `http` or `ebpf` ([`internal/threat/model.go`](../../internal/threat/model.go)), and it opens no new connection ([TLS observability](../tls-observability.md#how-it-works)).
 
-The real value is **joining these witnesses**. A robot can say a page is slow; a
-crowd of real users can confirm humans feel it; the endpoint agent can say the
-fault is the user's Wi-Fi, not your service. probectl computes a *convergence
-verdict* per (application, host) that puts the synthetic and real-user testimony
-side by side.
+Three links join the tools:
 
-## How it works
+- **Synthetic and RUM join on `host`.** The [control plane](../glossary.md#control-plane) combines RUM beacons with `http`, `https` and `browser` test outcomes for the same host into one convergence verdict ([RUM convergence](../rum.md#what-rum-is-and-what-the-verdict-means)).
+- **Every tool is tenant-scoped.** Each has its own admission rule: a RUM key, an enrolled sensor, or a registry check for endpoint results ([RUM](../rum.md#ingest-hardening-guardrail-12), [Endpoint DEM](../endpoint-dem.md#result-schema--pipeline)).
+- **The endpoint agent and RUM do not share a join key.** The endpoint verdict is per device and the RUM verdict is per application and host. Compare them yourself.
 
-### Browser synthetic monitoring
+All five are observe-only: they measure and report, and none blocks or reroutes traffic. Their data goes to your own systems and never leaves the operator's network. The default browser driver needs no browser engine, so it runs anywhere a sensor runs, including air-gapped networks.
 
-You write a transaction as a short script — go to a page, fill a field, click a
-button, assert that "Welcome" appeared — and a canary runs it on a schedule. The
-default driver reads the script as a sequence of HTTP requests, so it runs
-anywhere the agent runs (including air-gapped networks) with no browser engine
-required. It reports a **waterfall**: a per-request timing ladder showing when
-each resource's DNS lookup, connection, TLS handshake, and first byte happened — a
-Gantt chart of the page load. The optional shipped
-`probectl-browser-agent` image runs the same test contract through a real Chrome
-engine and adds paint timings plus a visual screenshot. Test and agent both
-select rendered semantics explicitly, so it cannot silently fall back to HTTP.
+## Which tool answers which question
 
-On failure, the failed page is captured and stored in an object store under a
-**per-tenant prefix**, so one tenant's failure artifacts are isolated from
-another's at the storage layer.
+| You ask | Start with | Then |
+| --- | --- | --- |
+| "Is the site up and how fast is a login right now, from my sensors?" | Browser synthetic | Add RUM to learn whether real users see the same |
+| "Are real users hurting, or only my robot?" | RUM, read through the convergence verdict | If `user_only_synthetic_blind`, add a synthetic test for that host |
+| "One remote employee is slow. Is it their Wi-Fi, their ISP or us?" | Endpoint agent on that device | Compare with a synthetic test from a sensor near your service |
+| "Would a call between these sites sound good?" | Voice test | Read the model caveat in [Voice](../voice.md) |
+| "Is a certificate about to expire, or a server on an old TLS version?" | TLS observability | Point an HTTPS test at the target first |
 
-### The endpoint agent (DEM)
+## One scenario
 
-This is a small, cross-platform program (Linux, macOS, Windows) that runs on a
-user's own device with **no elevated privileges** — it uses the operating system's
-own `traceroute`/`tracert` and read-only Wi-Fi queries. It captures four things
-from where the user sits:
+A remote employee says the storefront is slow. Each tool answers a different part:
 
-| Signal | What it reads |
-| --- | --- |
-| **Wi-Fi** | signal strength (Received Signal Strength Indicator, RSSI, in dBm — negative, closer to zero is stronger), link rate, band, channel; the cellular equivalents where applicable |
-| **Gateway** | reachability, round-trip time, and loss to the home router |
-| **Last-mile** | per-hop round-trip and loss along the path, split into local / ISP-edge / beyond segments |
-| **Session** | DNS, connect, TLS, and time-to-first-byte timings to each target |
+1. `GET /v1/rum` tells you whether real visitors to the storefront host are affected.
+2. `GET /v1/endpoints` tells you what that employee's device sees, and which layer the agent blames.
+3. A browser synthetic test from your sensors tells you whether the transaction itself is slow from where you placed them.
 
-The headline is **attribution**. A weak Wi-Fi link inflates the gateway, ISP, *and*
-session numbers, because they are all measured *through* that link. So the agent
-walks outward from the device — Wi-Fi → local network → ISP → wider network — and
-blames the **closest** impaired layer. Checking your own tap before calling the
-water company: if pressure is low at the tap, every reading downstream is low too,
-and the nearest fault owns the verdict. The verdict (`wifi`, `local`, `isp`,
-`network`, `none`, or `unknown`) carries a confidence score and a plain-language
-summary.
+An empty answer from any step means "not measured", not "fine". An empty RUM view can mean no consented visitors. An empty endpoint list can mean no device runs the agent. The endpoint and TLS routes return `collector_running: false` to tell an unwired consumer from an empty fleet ([Endpoint DEM](../endpoint-dem.md#the-fleet-surface), [TLS observability](../tls-observability.md#the-posture-surface)).
 
-Because the agent lives on someone's personal device, **data minimization is a
-hard rule**. Measurements that diagnose experience (signal, round-trip, loss,
-timings — none of which identify a person) are kept; geolocatable identifiers are
-dropped *before* a sample ever leaves the device. The Wi-Fi access point's
-hardware address and public hop IPs are not collected, because public databases
-can map them to a physical address. The agent also **discloses exactly what it
-collects every time it starts**.
+## Routes at a glance
 
-### Real user monitoring (RUM)
+| Route | Method | What it serves | Detail |
+| --- | --- | --- | --- |
+| `/ingest/rum` | POST | Beacon ingest. Outside the session-authenticated application programming interface ([API](../glossary.md#api)). Opt-in: `BuildRUM` returns nothing unless `PROBECTL_RUM_ENABLED` is set ([`rumapi.go`](../../internal/control/rumapi.go)), and the ingest answers 503 while unwired. | [RUM convergence](../rum.md#ingest-hardening-guardrail-12) |
+| `/v1/rum` | GET | Convergence verdicts and reject counters, per tenant | [RUM convergence](../rum.md) |
+| `/v1/endpoints` | GET | The endpoint fleet, from a tenant-scoped snapshot | [Endpoint DEM](../endpoint-dem.md#the-fleet-surface) |
+| `/v1/tls/posture` | GET | Latest TLS posture per target | [TLS observability](../tls-observability.md#the-posture-surface) |
 
-A tiny browser script sends one small, fire-and-forget message — a **beacon** — as
-the user leaves a page, carrying standard web-vitals timings: time-to-first-byte,
-first and largest contentful paint, cumulative layout shift, interaction-to-next-
-paint, and full load time. The beacon arrives at a write-only ingest endpoint that
-treats every payload as **untrusted**:
+Browser and voice tests have no route of their own. You create them as tests of type `browser` and `voice`. Every route above is in [`openapi.json`](../../internal/control/openapi.json). RUM settings (`PROBECTL_RUM_ENABLED`, `PROBECTL_RUM_APPS`, `PROBECTL_RUM_RATE_PER_MIN`) are documented in [Configuration](../configuration.md).
 
-- It carries a **public application key** (it ships in page source like every RUM
-  product's site key). The key is a routing label, not a password: the server uses
-  it to pick the configured tenant, rate-limit, and apply an origin allow-list. The
-  payload never names its own tenant, and the key grants no read access to
-  anything.
-- Consent is required, unknown fields are rejected outright (so a payload cannot
-  smuggle a user id or email), URLs are re-redacted server-side, and no IP or user
-  agent is stored.
+## What is shipped
 
-The beacon's `host` is the **join key**: a browser synthetic test run against the
-same host is what completes the convergence verdict. RUM is only called *degraded*
-with enough views in the window to be meaningful — a trickle is never an outage.
+The [product contract](../contract/product-contract.json) holds the delivery status.
 
-### Voice / RTP call quality
+| Capability | Contract row | Status | Note |
+| --- | --- | --- | --- |
+| Browser synthetic | F15 | delivered | The default driver sends Hypertext Transfer Protocol ([HTTP](../glossary.md#http)) requests and does not render. Rendered checks use the separate `probectl-browser-agent` image, which the [Dockerfile](../../deploy/docker/Dockerfile.browser-agent) builds from `./cmd/probectl-agent` plus the Playwright worker (see [Browser synthetic](../browser-synthetic.md#rendered-transactions-the-browser-agent-image)). The contract marks parts of F15 as pending: the HTTP API transaction preview and the rendered Core Web Vitals preview, which [Browser synthetic](../browser-synthetic.md#synthetic-core-web-vitals) describes. |
+| Endpoint agent (DEM) | F16 | delivered | The contract's evidence is a Linux test. The code has Wi-Fi collector files for Linux, macOS and Windows, and a CI workflow builds macOS and Windows stand-in packages ([`endpoint-package-standins.yml`](../../.github/workflows/endpoint-package-standins.yml)). [Endpoint DEM](../endpoint-dem.md) states which systems are supported. |
+| RUM | F20 | delivered | Opt-in inbound surface. |
+| Voice / RTP | F21 | delivered | Transport-only model. |
+| Last-mile / Wi-Fi / ISP diagnostics | F46 | partial | The contract cites `internal/endpoint` and [Endpoint DEM](../endpoint-dem.md) as evidence. |
 
-The voice canary sends **real RTP packets** — the same packet format, 20 ms
-cadence, and priority marking a softphone uses — to a target that echoes them back,
-then scores the echoes the way a phone's own quality meter would. A stunt double
-for a call: dressed exactly like one, but nobody is talking. From the echoes it
-computes three numbers operators recognize:
+To put the endpoint agent on devices, follow [Deploying the endpoint agent](../endpoint-deploy.md). It is a how-to with two delivery routes.
 
-- **MOS** (Mean Opinion Score, roughly 1.0–4.5) — the headline call-quality score,
-  derived from a standard transmission-quality model.
-- **Jitter** — how unevenly packets arrived.
-- **Packet loss** — how many packets never came back.
+## Limits
 
-probectl uses a deliberately simplified, transport-only model and **says so on
-every result**, so a *computed* score is never presented as a *measured* listening
-test. It scores narrowband codecs (G.711, G.729); wideband / HD voice is out of
-scope rather than approximated with the wrong formula.
-
-### Where it all goes
-
-Every lens funnels into the same pipeline as the rest of probectl. Each device,
-beacon, and call score is tenant-stamped, stored, plotted as metrics, and fed into
-incident correlation — so a last-mile problem and a service problem can land in
-one correlated, tenant-scoped incident.
-
-## Use it
-
-**Define a voice test** against a target that echoes UDP (a probectl agent acting
-as a responder works):
-
-```json
-POST /v1/tests
-{"name": "voip to pbx", "type": "voice", "target": "pbx.example:5004",
- "interval_seconds": 60, "timeout_seconds": 3,
- "params": {"codec": "g711", "duration_seconds": "3", "dscp": "46"}}
-```
-
-What you should observe in the result: `voice.mos` up front (4.0+ good, 3.6+ fair,
-below that poor), alongside `voice.jitter.ms`, `voice.loss.pct`, and the model
-name. A silent target shows 100% loss and an explicit "voice path unmeasurable"
-failure rather than a fabricated score.
-
-**Turn on RUM** and drop the snippet into your pages after your consent banner
-accepts. RUM ingest is opt-in because it is an inbound surface:
-
-```yaml
-# control-plane configuration
-PROBECTL_RUM_ENABLED: "true"
-# public app key -> tenant/app, with the browser origins allowed to send beacons:
-PROBECTL_RUM_APPS: "pk_storefront=acme/storefront;origins=https://shop.example|https://www.shop.example"
-PROBECTL_RUM_RATE_PER_MIN: "300"
-```
-
-```html
-<script src="https://probectl.example/probectl-rum.js"
-        data-key="pk_storefront"
-        data-endpoint="https://probectl.example/ingest/rum" defer></script>
-<script>
-  // after your consent banner accepts:
-  window.probectlRUM.consent()
-</script>
-```
-
-What you should observe: `rum.*` metrics begin appearing, and `GET /v1/rum` shows
-the convergence verdict per (app, host) plus per-tenant reject counters
-(`rejected_no_consent`, `rejected_malformed`, `rejected_invalid_field`) so you can
-see exactly what is being dropped.
-
-**Deploy the endpoint agent** to managed laptops through your mobile-device-
-management tool, pointed at your message bus with a tenant id. You are done when a
-device appears in the fleet view with a verdict:
-
-```sh
-curl https://control.example/v1/endpoints
-```
-
-What you should observe: one entry per device, attribution verdict first ("slow:
-WiFi / ISP / network"), with Wi-Fi strength, gateway and ISP-edge round-trip, and
-per-layer scores. Identifiers the agent withheld render honestly as "withheld
-(privacy)" — never a re-derived or fabricated value. A `collector_running: false`
-flag distinguishes an unwired pipeline from a genuinely empty fleet.
-
-## Pitfalls & limits
-
-- **Absence of data is not proof of health.** RUM only sees opted-in users on
-  instrumented pages; nobody visiting a broken page produces no beacons. Likewise,
-  a device with no endpoint agent is invisible. Treat empty RUM or an empty fleet
-  as "not measured," not "fine."
-- **A RUM key is public, not a secret.** It ships in your page source. It cannot
-  read anything and cannot name its own tenant — but do not treat it as a
-  credential, and do set an origin allow-list in multi-tenant or regulated
-  deployments (it is required there).
-- **The voice MOS is a model, not a listening test.** It is a transport-only
-  estimate, disclosed as such on every result, for narrowband codecs only. Bursty
-  loss degrades real calls more than the formula credits.
-- **A voice or UDP target must echo.** No echo means an honest 100% loss / "
-  unmeasurable" result, not a guessed score.
-- **The endpoint agent is best-effort and privacy-gated.** A wired device reports
-  Wi-Fi as "unavailable" rather than faking it; a strict-privacy preset collects no
-  identifiers at all. Gateway health is derived from the first hop of the trace,
-  not a separate privileged ping.
-- **The default browser driver does not render.** It reads the transaction as
-  HTTP, so it captures real request timings but not paint timings or a visual
-  screenshot. Use the separate `probectl-browser-agent` release image and
-  `browser_driver: browser` for rendered checks. Some sites detect headless
-  browsers; configure a realistic browser context for those.
-- **This is not full application performance monitoring.** No distributed traces,
-  no session replay, no user-journey reconstruction — that is deliberately out of
-  scope. RUM here is page-level vitals and errors converged with synthetics.
-- **Observe-only, never phones home.** None of these lenses block, reroute, or act
-  on traffic, and the on-device agent emits only to your own systems.
-
-## Reference
-
-- **Browser synthetic:** create with `probectl test create --type browser`; the
-  default driver runs the transaction as HTTP and reports a request waterfall.
-- **Endpoint agent (DEM):** runs unprivileged on Linux (the beta supports Linux
-  only; macOS and Windows return once signed builds are proven); deploy via
-  your device-management tool; fleet at `GET /v1/endpoints`; attribution
-  verdicts `wifi` / `local` / `isp` / `network` / `none` / `unknown`.
-- **RUM:** opt-in via `PROBECTL_RUM_ENABLED`; public app keys mapped in
-  `PROBECTL_RUM_APPS` (origins required under multi-tenant / regulated); beacon
-  ingest at `/ingest/rum`; verdicts and reject counters at `GET /v1/rum`.
-- **Voice / RTP:** `type: voice` test; params `codec` (`g711` / `g729`),
-  `duration_seconds`, `dscp`; metrics `voice.mos`, `voice.jitter.ms`,
-  `voice.loss.pct`, `voice.one_way.ms`; narrowband only.
-- **Last-mile diagnostics:** the per-hop, per-layer detail (Wi-Fi, gateway,
-  ISP-edge, beyond) behind the endpoint verdict, on the per-endpoint detail screen.
-
-**Covers:** F15, F16, F20, F21, F46
+- **This is not application performance monitoring.** There are no distributed traces, no session replay and no user-journey reconstruction. RUM is page-level vitals and errors ([RUM convergence](../rum.md#what-rum-does-not-do)).
+- **The endpoint agent is privacy-gated.** It drops geolocatable identifiers before a sample leaves the device ([Endpoint DEM](../endpoint-dem.md#privacy--it-runs-on-someones-personal-device)).
+- **A RUM key is public.** It routes a beacon to a tenant. It is not a credential ([RUM convergence](../rum.md)).
+- **A voice score is a model.** It is not a listening test ([Voice](../voice.md)).
