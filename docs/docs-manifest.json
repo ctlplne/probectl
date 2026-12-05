@@ -174,7 +174,6 @@
     "docs/provider-console.md",
     "docs/provider-plane.md",
     "docs/releasing.md",
-    "docs/remediation.md",
     "docs/repository-layout.md",
     "docs/runbooks/probectl-self-alerts.md",
     "docs/runbooks/region-failover.md",
