@@ -28,7 +28,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 
 | Page | What it does | Contract status |
 | --- | --- | --- |
-| [Passive telemetry planes — eBPF, OTLP, flow, and device](features/telemetry-planes.md) | Overview of the passive planes: [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) host data, [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) ingest, flow and device telemetry. | F12, F17 delivered; F11, F18 partial |
+| [Telemetry planes](features/telemetry-planes.md) | The five planes (active, [BGP](glossary.md#bgp) (Border Gateway Protocol), flow, device, [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter)): what each measures, where its [sensor](glossary.md#sensor) sits, what it sends, and how [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) data fits. | F12, F17 delivered; F11, F18 partial |
 | [Active / synthetic network testing](features/active-testing.md) | Synthetic tests that agents run on a schedule, plus run-now and coverage receipts. | F1, F4, F5 delivered; F2 partial |
 | [Path discovery and visualization](path-discovery.md) | The path engine that traces hops through [ECMP](glossary.md#ecmp) (equal-cost multipath) paths and reads the label stacks routers report. | F3 delivered |
 | [Voice / RTP tests](voice.md) | The voice canary that scores call quality across a path. | F21 delivered |

@@ -66,7 +66,7 @@ keyless signing binds the signature to the workflow's GitHub OpenID Connect
 | OIDC issuer | `https://token.actions.githubusercontent.com` |
 | Certificate identity (regular expression) | `^https://github.com/<repository>/\.github/workflows/release\.yml@refs/tags/` |
 
-The policy's default attestor pins the same two values and checks the signature against the [Rekor](verify-artifacts.md) transparency log at `admission.imageIntegrity.rekorURL`:
+The policy's default attestor pins the same two values and checks the signature against the Rekor transparency log (Sigstore's public signature log) at `admission.imageIntegrity.rekorURL`:
 `admission.imageIntegrity.issuer`, and `admission.imageIntegrity.subjectRegExp`
 set to `^https://github.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/.*`.
 A signature from any other workflow, branch or repository does not match.
@@ -267,7 +267,8 @@ refuses uppercase, tags, digests and wildcards in the repository.
 Pick one of two attestors for the mirror:
 
 - **The mirror keeps the upstream signatures.** Copy them with `cosign copy`
-  (the command is in [Verifying release artifacts](verify-artifacts.md)).
+  (`cosign copy ghcr.io/ctlplne/probectl-ebpf-agent@sha256:<digest> <mirror>/probectl-ebpf-agent@sha256:<digest>`;
+  cosign's own tooling, which this repository does not run or test, *(unverified here)*).
   Nothing else changes, and the cluster must reach Rekor
   (`admission.imageIntegrity.rekorURL`).
 - **The mirror re-signs after verifying upstream, or cannot reach Rekor.** Give
@@ -400,8 +401,7 @@ Every message in the first nine rows is a `fail` string in
 [`image-integrity-policy.yaml`](../../deploy/helm/probectl-agent/templates/image-integrity-policy.yaml)
 or [`daemonset.yaml`](../../deploy/helm/probectl-agent/templates/daemonset.yaml).
 The last two rows come from Kyverno and the API server, not from the chart.
-[Verifying release artifacts](verify-artifacts.md) lists the same denials, and
-the smoke test below asserts them.
+The smoke test below asserts them.
 
 ## What proves it
 

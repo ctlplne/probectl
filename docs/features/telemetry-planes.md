@@ -1,300 +1,270 @@
-# Passive telemetry planes — eBPF, OTLP, flow, and device
+# Telemetry planes
 
-## What it is
+> - **Kind:** Concept
+> - **What it is:** The model behind probectl's five [telemetry planes](../glossary.md#telemetry-plane): active (synthetic) tests, [BGP](../glossary.md#bgp) routing, flow, device telemetry and [eBPF](../glossary.md#ebpf) host telemetry. For each plane it says what it measures, where its [sensor](../glossary.md#sensor) sits, what the sensor sends and what you get back.
+> - **Why it exists:** A network can look healthy to one kind of measurement while another kind shows the fault. probectl collects five kinds on purpose, keeps each one's data bound to one [tenant](../glossary.md#tenant), and joins them into one [incident](../glossary.md#incident). You need the model before you choose sensors or read an incident.
+> - **Use it when:** You are new to probectl, you are deciding which sensors a site needs, or you are asking why one incident shows evidence from several kinds of measurement.
+> - **Read before:** [Architecture](../architecture.md), for the parts every plane shares: the [control plane](../glossary.md#control-plane), the stores and the [message bus](../glossary.md#message-bus).
+> - **Read after:** [Deploying agents and collectors](../deploying-agents.md), to place the sensors, and the page for each plane: [Active testing](active-testing.md), [BGP](../bgp.md), [Flow](../flow.md), [Device telemetry](../device-telemetry.md) and [eBPF host agent](../ebpf-agent.md).
 
-Active testing sends traffic on purpose to see if a path works. The **passive
-telemetry planes** are the opposite idea: they watch the traffic and the gear
-that are *already there* and report what really happened. Four planes make up
-this layer, and probectl normalizes all four into one shape so everything
-downstream — dashboards, alerts, the AI assistant, incidents — treats them the
-same:
+## What a telemetry plane is
 
-- **The eBPF host and L7 agent** — watches every connection a host makes from
-  inside the Linux kernel, and (when you turn it on, scoped to named workloads)
-  reads application calls such as HTTP and gRPC. It is observe-only. See
-  [glossary](../glossary.md) for eBPF (extended Berkeley Packet Filter).
-- **The OpenTelemetry-aligned data model and OTLP ingest/export** — probectl's
-  signals are shaped to the OpenTelemetry (OTel) standard from their first field,
-  so it speaks the OpenTelemetry Protocol (OTLP) in both directions for all three
-  signal types: metrics, traces, and logs.
-- **Flow analytics** — decodes the flow summaries your routers, switches, and
-  cloud accounts already export (NetFlow, IPFIX, sFlow, AWS VPC Flow Logs,
-  Azure NSG and VNet Flow Logs, and GCP VPC Flow Logs) into normalized traffic
-  observations.
-- **Device telemetry** — reads the switches' and routers' own health (interface
-  counters, link state, CPU, memory, temperature) over SNMP and gNMI.
+A **telemetry plane** is one kind of measurement. Each plane has its own
+sensors, its own data and its own questions it can answer. The product
+contract lists five, and marks every one `delivered`
+([`product-contract.json`](../contract/product-contract.json), the `planes`
+list).
 
-## Why it exists
+Think of five witnesses to the same traffic jam. One drives the road on a
+schedule and times the trip. One reads the map the whole region agrees on.
+One counts the cars that passed each junction. One reads each junction's own
+gauges. One watches from inside each car. Each one is right about its own
+view, and none of them sees the whole jam alone.
 
-A network can look healthy from the outside while it is quietly unwell inside.
-Your synthetic tests pass, but a switch is dropping packets on one port, a host
-is opening a connection it should not, or one autonomous system is sending you
-far more traffic than usual. Active testing alone cannot see any of that, because
-it only measures the calls *you* place. The passive planes are the itemized phone
-bill to active testing's test call: they tell you, after the fact, who actually
-talked to whom, how the devices felt while it happened, and what the applications
-said on the wire — without you having to instrument a single application.
+| Plane | Sensor | Transport to the control plane |
+| --- | --- | --- |
+| Active / synthetic | `probectl-agent` | [mTLS](../glossary.md#mtls) stream |
+| BGP / routing | Python BGP analyzer, and `probectl-bmp-listener` for routers that export [BMP](../glossary.md#bmp) (BGP Monitoring Protocol) | Message bus |
+| Flow | `probectl-flow-agent` | Message bus |
+| Device telemetry | `probectl-device-agent` | Message bus |
+| eBPF host / [L7](../glossary.md#l4-and-l7) | `probectl-ebpf-agent` | Message bus |
 
-Unifying the four planes at the data-model layer is the second reason this exists.
-Because an "interface 7 out-octets" counter looks identical whether a 15-year-old
-switch coughed it up over SNMP (Simple Network Management Protocol) or a modern
-box streamed it over gNMI (gRPC Network Management Interface), the rest of the
-platform is written once. The same join — one device interface — lets a single
-incident say "the path test slowed at the same interface where the flow plane
-sees a traffic spike and the device plane sees rising discards."
+[Deploying agents](../deploying-agents.md#choose-the-sensors-for-a-site) has
+the full sensor table with placement and privilege. For BGP and endpoint
+sensors see [Deploying BGP monitoring](../bgp-deploy.md) and
+[Endpoint deployment](../endpoint-deploy.md).
 
-## How it works
+## How every plane reaches the control plane
 
-**The eBPF agent.** The kernel is the privileged core of the operating system —
-every packet, socket, and process passes through it. eBPF lets probectl load a
-tiny, sandboxed program into the running kernel that fires when a TCP socket
-changes state. The program records the connection's five-tuple (source address
-and port, destination address and port, protocol) plus the process behind it,
-writes it to a fixed-size queue shared with user space, and a Go reader folds raw
-connections into a service map — the directed graph of who talks to whom.
+The control plane never measures your network itself. It consumes what
+sensors send, and a sensor ships in one of two ways
+([Deploying agents](../deploying-agents.md#how-a-sensor-reaches-the-control-plane)
+owns the detail):
 
-The single most important property: the agent is **observe-only**. It loads only
-observation programs and never enforcement. It watches; it never blocks,
-redirects, or rewrites a single packet. It is not the Kubernetes networking layer
-that routes pod traffic, and it is not an inline Intrusion Prevention System
-(IPS) that drops traffic it dislikes. A build-failing check parses the agent's
-kernel sources and refuses to ship if anyone adds a traffic-altering program, so
-the guarantee holds in code, not just in convention.
+1. **Streaming over [mTLS](../glossary.md#mtls) (mutual [TLS](../glossary.md#tls)).** The sensor holds a connection to the control plane's agent listener. Both ends present certificates, and the control plane reads the tenant from the certificate, never from the payload. `probectl-agent` ships this way. The control plane then publishes each result onto the bus itself ([`service.go`](../../internal/agenttransport/service.go)).
+2. **Publishing to the message bus.** The sensor writes records to a topic on [Kafka](../glossary.md#kafka) or [NATS](../glossary.md#nats), and a control-plane consumer reads them. The flow, device and eBPF sensors, and the [BMP](../glossary.md#bmp) listener, ship this way. Every record carries a `tenant_id` and an `agent_id`. The flow, device and [NDR](../glossary.md#ndr) (network detection and response) consumers check each pair against the registry ([`flow.go`](../../internal/pipeline/flow.go), [`device.go`](../../internal/pipeline/device.go), [`ndr.go`](../../internal/control/ndr.go)). [Deploying agents](../deploying-agents.md#register-bus-collectors) owns registration. On a siloed tenant's own lane, the flow consumer overwrites the payload's tenant with the lane's ([`flow.go`](../../internal/pipeline/flow.go)).
 
-The agent can also parse **L7** (layer 7, the application layer) calls — HTTP/1.1,
-HTTP/2, gRPC, DNS, and Kafka — and roll per-call method, status, and latency onto
-each service edge. For traffic encrypted with Transport Layer Security (TLS), it
-reads the readable bytes that exist inside the application *just before* encryption
-and *just after* decryption. There is no interception point inserted into the
-network path and no forged certificate — it reads over the writer's shoulder, not
-on the wire. This plaintext capture is **off by default** and requires three
-independent statements before a single byte is read: a master switch, a per-tenant
-consent that must match the agent's own tenant exactly, and a non-empty allowlist
-of specific workloads (by process, executable path, or container). Host-wide
-capture cannot be expressed. Even for an allowed workload, request and response
-bodies are zeroed by default, and credential header values (Authorization, Cookie,
-and common API-key and token headers) are blanked in place so bearer tokens never
-reach the control plane.
+Each plane has its own topic and its own consumers. The full topic table
+is in [Deploying agents](../deploying-agents.md#bus-topics). Defaults for
+the bus and the stores are in [Configuration](../configuration.md).
 
-**The OpenTelemetry data model and OTLP.** OTLP is the standard wire format for
-telemetry. It carries metrics (numeric measurements over time), traces (the tree
-of timed spans a request leaves behind), and logs (timestamped text records).
-Because probectl's signals already follow OpenTelemetry naming, it both ingests
-and exports OTLP without a translation layer. The ingest endpoint is TLS-only,
-authenticated by a bearer token that maps to one tenant, and tenant-scoped: a push
-that names a *different* tenant is rejected, and a push with *no* tenant is stamped
-with the authenticated one. Ingested metrics land in the time-series database;
-traces and logs are kept for correlation — bounded, retention-limited, and run
-through a redactor that strips common personal data and secrets before storage. It
-keeps the receipts, not the warehouse: enough of each span and log line to join
-evidence across planes, never the full archive. It is not an
-application-performance-monitoring (APM) replacement and not a log store.
+| Plane | Topic the data rides | What the control plane does with it |
+| --- | --- | --- |
+| Active / synthetic | `probectl.network.results` | The result consumer writes metrics to the time-series database ([`consumer.go`](../../internal/pipeline/consumer.go)). A result fan decodes each message once for the threat-intel, TLS-posture, NDR [DNS](../glossary.md#dns), outage and similar consumers ([`resultfan.go`](../../internal/control/resultfan.go)). The [SLO](../glossary.md#slo) (service level objective) consumer subscribes on its own ([`sloapi.go`](../../internal/control/sloapi.go)). The [alert](../glossary.md#alert) evaluator is not a topic subscriber: it queries the stored series. |
+| BGP / routing | `probectl.bgp.events` | The incident correlator and the topology builder read it ([`incidents.go`](../../internal/control/incidents.go), [`topologyapi.go`](../../internal/control/topologyapi.go)). |
+| Flow | `probectl.flow.events` | The flow consumer verifies the tenant, enriches once, and inserts rows into the flow store: [ClickHouse](../glossary.md#clickhouse) in production, memory by default ([`flow.go`](../../internal/pipeline/flow.go), [`store.go`](../../internal/store/flowstore/store.go)). |
+| Device telemetry | `probectl.device.metrics`, plus counter, neighbor, collection-outcome and trap lanes | The device consumer writes `probectl_device_*` series to the time-series database ([`device.go`](../../internal/pipeline/device.go)). |
+| eBPF host / L7 | `probectl.ebpf.flows` | Topology, compliance, NDR and TLS-posture code read it live ([`topologyapi.go`](../../internal/control/topologyapi.go), [`ndr.go`](../../internal/control/ndr.go)). |
 
-**Flow analytics.** Routers and switches export flow records — a five-tuple plus
-byte and packet counts — as UDP (User Datagram Protocol) datagrams to a small
-collector. The collector decodes NetFlow v5/v9, IPFIX, and sFlow into one
-normalized, tenant-bound record. Cloud networks export the same idea as logs:
-AWS VPC Flow Logs, Azure NSG and VNet Flow Logs, and GCP VPC Flow Logs enter
-through a local file or an explicitly configured cloud object read. Both
-produce the same record shape and keep the provider resource as exporter
-provenance. Cloud metrics enter through `probectl-cloud-metrics` from an
-operator-exported local JSONL file. Two details matter:
-template-based formats (v9, IPFIX) send the record's shape in a *template* the
-exporter resends periodically, so data that arrives before its template is
-counted as a miss and the gap self-heals; and high-rate links *sample* (say 1 in
-1000), so every record keeps both the raw counters and the sampling rate and
-carries pre-scaled estimates that all analytics read. The tenant on each record
-comes from the collector's own binding or authenticated local import context,
-never from anything the datagram or cloud log claims — source payloads cannot
-assert which tenant they belong to.
+Four rules hold for every plane:
 
-The same collector also emits a separate bounded
-`probectl.flow-ingest-quality/v1` receipt for each ACL-approved
-exporter/protocol. It reports only windows, last-packet/last-valid times,
-saturating packet/record/error/template/queue/emit counters, allowlisted state,
-and a safe next action. Rejected addresses, raw datagrams, decoded flow fields,
-credentials, and free-form errors are never retained. The independent consumer
-verifies tenant+agent identity and stores one current row behind forced
-PostgreSQL RLS. Operators read the authoritative first-party view at
-**Planes → Flow** or **Admin**, through `GET /v1/flows/ingest-quality`, or with
-`probectl flow quality`; no external dashboard runtime is shipped or required.
+- **The tenant boundary comes first.** A sensor is bound to one tenant. When the flow consumer cannot verify a batch's tenant, it fails closed and drops the batch, and it counts the drop ([`flow.go`](../../internal/pipeline/flow.go)).
+- **Sensors are observe-only.** An eBPF program that could drop or change a packet cannot ship: a build-failing test checks it ([`observeonly_test.go`](../../internal/ebpf/observeonly_test.go)). A canary sends test traffic and records the answer. Detections are signals, never inline blocking.
+- **Delivery has limits, and probectl does not guarantee more than they allow.** [Deploying agents](../deploying-agents.md#how-a-sensor-reaches-the-control-plane) lists which bus modes can carry a standalone sensor.
+- **Dropped data is counted.** The eBPF agent counts events it drops when its ring buffer overflows (`dropped_total` in [`runtime.go`](../../internal/ebpf/runtime.go)), so a gap shows as a number.
 
-For AI/GPU fabrics and hybrid/multi-cloud networks, treat flow as the shared
-context layer. probectl can show who is talking to whom, how much traffic crosses
-an on-prem/cloud or cloud/cloud boundary, which eBPF-observed service edge is
-hot, which synthetic/path probe changed, and which device counter moved at the
-same time. It does not yet decode specialist **RoCE**, **InfiniBand**, or
-**lossless Ethernet** fabric-control details; those remain future/deeper
-fabric-specific work. The value today is correlation around those fabrics: flow,
-eBPF, path, and device evidence in one tenant-scoped incident.
+## The five planes
 
-**Device telemetry.** One agent reads devices two ways and emits the same metric
-names from both. Over SNMP it *polls* on a schedule, asking each device a list of
-questions; over gNMI it *subscribes* and the device *streams* changes. Table walks
-are independent and best-effort, so a cheap switch that lacks a CPU or memory table
-simply yields no CPU or memory samples while the rest still flow — partial truth
-instead of an all-or-nothing error. Credentials are referenced by name only; the
-secret itself is resolved at runtime and never written to config or logs, and a
-name that resolves to nothing fails closed at startup rather than silently
-downgrading to an unauthenticated poll.
+### Active / synthetic
 
-An SNMP target can opt in with `neighbors: true` to read LLDP-MIB and
-CISCO-CDP-MIB rows through that same authenticated session. The agent publishes
-direct local-port ↔ remote-port observations—not inferred links—to the
-tenant-namespaced `probectl.device.neighbors` lane. The native Device plane,
-Topology graph, `GET /v1/device/neighbors`, and `probectl device neighbors`
-surface freshness, confidence, protocol, and device/port provenance. Collection
-is capped at 256 rows per device and performs no subnet scan, CLI login, vendor
-SDK call, or remote lookup.
+**What it measures.** Whether something works and how fast. A **canary** is a
+scheduled test that sends real traffic (a ping, a connection, a web request, a
+name lookup) and times the answer.
 
-The agent independently publishes a bounded, non-secret LLDP/CDP attempt
-receipt on `probectl.device.collection-outcomes`. This keeps collection truth
-separate from topology evidence: `healthy_empty` means a successful walk with
-zero rows, while `failed`, `unsupported`, and `never_observed` are distinct
-states and never clear last-known-good adjacency. The forced-RLS store, audited
-`GET /v1/device/collection-outcomes`, generated SDKs, `probectl device
-outcomes`, and native Device/Admin cards all expose the same versioned contract.
-No raw SNMP value, credential, discovered target, scan, write, or external
-service participates.
+**Where the sensor sits.** `probectl-agent` runs at the vantage point you care
+about: a branch, a cloud region, next to a customer. It carries its test types
+compiled in. Its packaged unit grants no capabilities ([`probectl-agent.service`](../../deploy/packaging/systemd/probectl-agent.service)). [ICMP](../glossary.md#icmp) (Internet Control Message Protocol) probes prefer unprivileged datagram sockets and fall back to raw sockets, so ICMP works without privilege only where the host allows datagram ICMP ([`icmp.go`](../../internal/canary/icmp.go)).
 
-When those local sources disagree about a management address, device name, or
-interface identity, probectl preserves both normalized claims before updating
-the topology label. Operators review the bounded result at **Planes → Device**
-or **Topology**, through `GET /v1/device/identity-conflicts`, or with
-`probectl device conflicts`. Every row carries source/agent provenance,
-freshness, competing values, and affected path/flow/topology references. The
-workflow is read-only: there is no merge endpoint, automatic winner, external
-identity service, or outbound lookup.
+**What it sends.** Results over the mTLS stream. The agent queues results on
+disk while the control plane is unreachable and drains the queue on reconnect
+([`probectl-agent.example.yml`](../../deploy/agent/probectl-agent.example.yml)).
 
-probectl never phones home: the eBPF agent, the flow collector, and the device
-agent fetch nothing on their own, and every channel uses TLS with certificate
-validation that is not disabled in a normal path.
+**What you get.** A time series per test, alerts on it, and a failure that
+joins an incident. A failed probe is a `success:false` result, not a crash.
+Contract status: F1 (canary agent) delivered, F2 (network tests) partial,
+F3 (path visualization) delivered. [Active testing](active-testing.md) covers
+the test types.
 
-## Use it
+### BGP / routing
 
-Point a device at the flow collector and read the analytics back, tenant-scoped
-(the tenant comes from your authenticated identity, never from the URL):
+**What it measures.** What the rest of the internet says about your address
+blocks. [BGP](../glossary.md#bgp) (Border Gateway Protocol) is how
+independent networks announce which addresses they can reach. A hijack or a
+leak changes those announcements while your own dashboards stay green.
+
+**Where the sensor sits.** The BGP analyzer (Python, in
+[`analyzer/`](../../analyzer/probectl_analyzer/)) runs as an optional sidecar:
+the `probectl-control bgp-analyzer` subcommand ([`main.go`](../../cmd/probectl-control/main.go)), or a [Helm](../glossary.md#helm) job
+([`bgp-analyzer.yaml`](../../deploy/helm/probectl/templates/bgp-analyzer.yaml)). It reads
+public route collectors, [RouteViews and RIS](../glossary.md#ris-and-routeviews) (RIPE Routing Information Service), and checks
+origins against [RPKI](../glossary.md#rpki) (Resource Public Key Infrastructure). A Go process validates its output
+and republishes it on the bus under the tenant
+([`bgp_analyzer.go`](../../cmd/probectl-control/bgp_analyzer.go)). If you run routers that export BMP,
+`probectl-bmp-listener` accepts their stream over mTLS. The listener
+derives the tenant from the router's certificate.
+
+**What it sends.** Events on `probectl.bgp.events`, for example a possible
+hijack of one prefix.
+
+**What you get.** Confidence-scored, suppressible events on the incident
+timeline and in the topology. They are signals: probectl never announces,
+withdraws or filters a route. Contract status: F6 delivered.
+[BGP](../bgp.md) has the detections.
+
+### Flow
+
+**What it measures.** Who talked to whom, how much, on which ports. Routers
+and switches summarize the packets they forward into **flow records**, in the
+[NetFlow, IPFIX or sFlow](../glossary.md#netflow) export formats (the decoder reads NetFlow v5 and v9, IPFIX and sFlow v5). probectl also imports
+cloud flow logs that you export (AWS, Azure and GCP).
+
+**Where the sensor sits.** `probectl-flow-agent` sits next to the exporters.
+Exporters send it [UDP](../glossary.md#tcp-and-udp) (User Datagram Protocol) datagrams, which have no
+authentication by protocol design, so place the collector where datagrams do
+not cross an untrusted segment ([Flow](../flow.md) states the rule).
+
+**What it sends.** One normalized, tenant-bound record per flow, keeping both
+the raw counters and the sampling rate, on `probectl.flow.events`. A second,
+bounded receipt on `probectl.flow.ingest-quality` reports the collector's own
+health.
+
+**What you get.** Top talkers, capacity and anomaly queries (`/v1/flows/top`,
+`/v1/flows/capacity`, `/v1/flows/anomalies`), read with sampling corrected.
+Contract status: F17 delivered. [Flow](../flow.md) has the sources, ports and
+queries.
+
+### Device telemetry
+
+**What it measures.** The health the gear reports about itself. One agent
+polls [SNMP](../glossary.md#snmp) (Simple Network Management Protocol) and
+subscribes over [gNMI](../glossary.md#gnmi) ([gRPC](../glossary.md#grpc) Network Management
+Interface), where the device streams changes. It reads interface counters and
+link state and, where the device supports it, central processing unit (CPU)
+load and memory over SNMP ([`snmp.go`](../../internal/device/snmp.go)) and
+temperature over gNMI ([`gnmi_optical.go`](../../internal/device/gnmi_optical.go)).
+
+**Where the sensor sits.** `probectl-device-agent` runs on a host that can
+reach the devices' management addresses. Credentials are referenced by name in
+its config. A name that resolves to nothing is an error at start
+([`runtime.go`](../../internal/device/runtime.go)).
+
+**What it sends.** Metrics on `probectl.device.metrics`. Further lanes carry
+LLDP/CDP neighbor snapshots, collection outcomes and authenticated SNMP
+traps. Neighbor reads and traps are opt-in per target or per config.
+
+**What you get.** `probectl_device_*` series next to every other series, a
+**Planes → Device** view, and device evidence on the topology. Contract
+status: F18 partial. [Device telemetry](../device-telemetry.md) has the
+targets, the metric names and the extra lanes.
+
+### eBPF host / L7
+
+**What it measures.** Every TCP connection a Linux host makes or accepts, with
+the process and container behind it ([`flow.go`](../../internal/ebpf/flow.go)). TCP is the Transmission Control Protocol. [eBPF](../glossary.md#ebpf) (extended
+Berkeley Packet Filter) lets the agent run a small, checked program inside
+the kernel. The agent folds connections into a **service map**: the directed
+graph of who talks to whom. With explicit consent, scoped to named workloads,
+it also reads application ([L7](../glossary.md#l4-and-l7)) calls.
+
+**Where the sensor sits.** `probectl-ebpf-agent` runs on every Linux host or
+node you want to see. It needs `CAP_BPF` and `CAP_PERFMON` (see [Linux capabilities](../glossary.md#linux-capability)) and a kernel that
+exposes [BTF](../glossary.md#btf) (BPF Type Format). The agent is observe-only: it loads no enforcing program.
+
+**What it sends.** Flow and service-edge batches on `probectl.ebpf.flows`.
+
+**What you get.** The service map (`/v1/ebpf/service-map`), topology edges and
+inputs to the TLS-posture and NDR code. Contract status: F11 partial.
+L7 capture is a preview: consented TLS-library capture only, with metadata
+redaction by default, and no live socket-level fallback
+([`product-contract.json`](../contract/product-contract.json), feature F11).
+[eBPF host agent](../ebpf-agent.md) and
+[eBPF L7 capture](../ebpf-l7-capture.md) have the kernel floor, the consent
+rules and the Go TLS limit.
+
+## OpenTelemetry and OTLP: a data model, not a sixth plane
+
+probectl names its signals by [OpenTelemetry](../glossary.md#opentelemetry)
+(OTel) conventions from their first field, so it can exchange them with other
+tools without a translation layer. [OTLP](../glossary.md#otlp) (OpenTelemetry
+Protocol) is the wire format. The control plane receives OTLP metrics, traces
+and logs on a TLS-only, authenticated, tenant-scoped endpoint, and publishes
+them on `probectl.otlp.metrics`, `.traces` and `.logs`. Device metrics use the
+`probectl.device.*` namespace because OTel has no convention for them
+([`device.go`](../../internal/otel/device.go)).
+
+OTLP ingest exists to join evidence, not to replace your APM
+(application performance monitoring) tool or your log store. Contract
+status: F12 delivered. [OTLP](../otlp.md) and
+[OTel mapping](../otel-mapping.md) own the detail.
+
+## One fault, two planes: how they meet
+
+The planes meet in the incident correlator
+([`correlator.go`](../../internal/incident/correlator.go)). Each plane
+reports findings as **signals**. A signal carries the tenant, the plane's
+name, a kind, a severity, and a target (an address) or a prefix. The
+correlator joins two signals into one incident when all of these hold
+([`correlate.go`](../../internal/incident/correlate.go)):
+
+1. the incident is still open;
+2. the signal's time falls no earlier than one window before the incident's start and no later than one window after its last activity (`PROBECTL_INCIDENT_WINDOW`, see [Configuration](../configuration.md));
+3. the signals concern the same target, one's address lies inside the other's prefix, or their prefixes overlap.
+
+The tenant is not part of this function: the correlator reads only the
+signal's own tenant's open incidents ([`correlator.go`](../../internal/incident/correlator.go)). One branch overrides step 3: if either side
+attempted an identity lookup, both must have, and the tenant, context ID and
+entity ID must match, so a reused private address cannot join by address alone.
+
+The repository proves this with one fault injected into two planes. A routing
+event flags the prefix `203.0.113.0/24` as a possible hijack. A synthetic ICMP
+probe from the same tenant then reaches `203.0.113.10`, which a threat-intel
+list names as a known-bad address. The address sits inside the prefix, so the
+two signals join. The end-to-end test
+[`TestCrossPlaneCorrelationE2E`](../../internal/control/crossplane_e2e_integration_test.go)
+sends the BGP event and the probe result through a real Kafka bus and
+reads the incident back from [PostgreSQL](../glossary.md#postgres). It expects exactly one incident with
+the `bgp` and `threat` planes as evidence, and critical severity (the worst
+plane's). A decoy signal for another tenant on the same address must open that
+tenant's own incident.
+
+That test needs Kafka and PostgreSQL. The fast unit version runs anywhere.
+It feeds the correlator a threat detection and a BGP event on
+`203.0.113.10` for tenant `t-a`, and the same detection for tenant
+`t-other`:
 
 ```sh
-# Run the flow collector near the devices that export to it.
-PROBECTL_FLOW_TENANT=t-acme \
-PROBECTL_FLOW_BUS_MODE=kafka \
-PROBECTL_FLOW_BUS_BROKERS=localhost:9092 \
-  ./bin/probectl-flow-agent
-# On a Cisco-style device: flow exporter EXP destination <collector-ip> transport udp 2055
-
-# Ask the three questions operators actually ask of flow data:
-curl -sS "https://localhost:8443/v1/flows/top?by=src_asn&window=15m&limit=5"
-# Observe: the top source autonomous systems by sampling-corrected bytes/packets,
-# scoped to your tenant. A capacity or anomalies query uses /v1/flows/capacity
-# or /v1/flows/anomalies.
+go test ./internal/incident/ -run 'TestCrossPlaneCorrelationGate' -v -count=1
 ```
 
-Poll one switch over SNMP:
-
-```sh
-export PROBECTL_DEVICE_TENANT=t-acme
-export PROBECTL_DEVICE_TARGET=192.0.2.1 PROBECTL_DEVICE_TRANSPORT=snmpv2c
-export PROBECTL_DEVICE_CREDENTIAL=core-ro
-export PROBECTL_DEVICE_CRED_CORE_RO_COMMUNITY=public
-./bin/probectl-device-agent
-# Observe: probectl_device_* series (uptime, interface octets, oper-status)
-# appear in the time-series database, labeled by tenant, device, and interface.
+```text
+=== RUN   TestCrossPlaneCorrelationGate
+--- PASS: TestCrossPlaneCorrelationGate (0.00s)
+=== RUN   TestCrossPlaneCorrelationGateRefusesKeylessPlane
+--- PASS: TestCrossPlaneCorrelationGateRefusesKeylessPlane (0.00s)
+PASS
+ok  	github.com/ctlplne/probectl/internal/incident	0.358s
 ```
 
-Listen for authenticated SNMP traps:
+The duration varies between runs.
 
-```yaml
-apiVersion: probectl.io/device-agent/v1
-tenant_id: t-acme
-traps:
-  enabled: true
-  listen: ":9162"
-  sources:
-    - name: core-switches
-      address: 192.0.2.10
-      transport: snmpv3
-      credential: core-traps
-```
+The first test passes only if `t-a` ends with exactly one incident that holds
+at least two planes, with critical severity, and `t-other` has its own
+separate incident
+([`correlation_gate_test.go`](../../internal/incident/correlation_gate_test.go)).
+The second shows the failure mode: a signal with neither a target nor a prefix
+can never correlate, so the correlator refuses it and names the plane. A new
+plane must bring a correlation key. [Alerting and incidents](alerting-and-incidents.md)
+covers what you do with the incident.
 
-```sh
-export PROBECTL_DEVICE_CRED_CORE_TRAPS_USERNAME=trap-user
-export PROBECTL_DEVICE_CRED_CORE_TRAPS_AUTH_PROTO=sha256
-export PROBECTL_DEVICE_CRED_CORE_TRAPS_AUTH_PASS='from-your-secret-store'
-./bin/probectl-device-agent -config device-traps.yml
-# Observe: each accepted trap is published once (replays are deduplicated by
-# fingerprint) on the tenant's probectl.<lane>.device.trap-events bus lane and
-# stored by the control plane; list it with `probectl device traps` or
-# GET /v1/device/traps, or open the Traps card on Planes -> Device.
-```
+## What each plane cannot tell you
 
-Turn on eBPF L7 plaintext capture only for a named workload (it refuses to start
-without a scope, so host-wide capture is impossible):
+- **Active tests see only the paths you test.** A plane that is not running is a blind spot, not a clean bill of health.
+- **Flow is sampled and unauthenticated.** Read the sampling-corrected values, and keep the collector close to its exporters.
+- **Device telemetry is partial in the contract (F18).** A device that lacks a table, such as CPU, yields no samples for it while the rest still flow.
+- **eBPF is Linux-only and L7 is a preview (F11).** On macOS or Windows, run the agent in a Linux virtual machine ([Deploying agents](../deploying-agents.md#ebpf-host-agent-probectl-ebpf-agent)).
+- **Flow does not decode specialist fabric control.** The flow decoders handle NetFlow v5 and v9, IPFIX and sFlow v5 only ([`decode.go`](../../internal/flow/decode.go)). RoCE, InfiniBand and lossless-Ethernet fabric-control details are not decoded.
+- **BGP sees the public view.** It reports what collectors and your BMP routers hear, not what happens inside a network you do not monitor.
 
-```yaml
-l7_capture_enabled: true
-l7_capture_consent_tenant: t-acme   # must equal this agent's bound tenant exactly
-l7_capture_scope:
-  - cgroup:/sys/fs/cgroup/system.slice/nginx.service
-l7_capture_redaction: metadata      # the default: method, templated route (/orders/{id}), status, sizes only
-# Observe: HTTP/gRPC/DNS calls roll onto service edges for nginx only; every other
-# process is dropped in the kernel before a byte is copied.
-```
-
-## Pitfalls & limits
-
-- **eBPF is Linux-only and observe-only.** It needs a recent kernel (the floor is
-  Linux 5.8, which first shipped the type format and ring buffer it relies on). On
-  macOS or Windows, run the agent inside a Linux virtual machine. It never blocks
-  or rewrites traffic.
-- **Go's own TLS is a known L7 blind spot.** The plaintext-capture hooks attach to
-  the system TLS libraries (OpenSSL, BoringSSL, GnuTLS). Go programs ship their own
-  TLS, so a Go process's L7 *plaintext* is not captured today. Its connections and
-  service-map edges are still seen — only the decoded application calls are out of
-  scope. Go `crypto/tls` plaintext capture is explicitly **post-GA / out of scope
-  for GA**, because the safe version needs a separately tested Go-runtime module.
-  Stripped or statically-linked binaries with no resolvable symbols have no live
-  L7 capture. The beta has no socket-level cleartext fallback. L7 is preview,
-  limited to consented TLS-library capture with metadata redaction by default;
-  parser-fixture coverage is separate from live capture coverage.
-- **Flow export is plaintext UDP with no authentication, by protocol design.**
-  Deploy the collector adjacent to its exporters (management network or same site)
-  so datagrams never cross an untrusted segment. Every datagram is treated as
-  untrusted input: malformed records are counted and dropped, never panicked on,
-  and template state is capped so a misconfigured exporter cannot grow memory
-  without bound.
-- **Sampled flow undercounts if you read the raw counters.** Always read the
-  sampling-corrected values; the raw counters are kept only for provenance.
-- **Traces and logs are for correlation, not archival.** Bodies are capped,
-  attributes are bounded, and retention is limited. probectl does not replace your
-  APM tool or your log store, and it counts the metric point types it cannot store
-  rather than dropping them silently.
-- **Dropped telemetry is always counted, never hidden.** When a ring buffer or an
-  ingest queue overflows, probectl increments a labeled counter and logs it, so an
-  all-dropped window is visible rather than a silent gap.
-
-## Reference
-
-- Flow query endpoints: `GET /v1/flows/top`, `GET /v1/flows/capacity`,
-  `GET /v1/flows/anomalies` (all require the flow read permission and are scoped to
-  the caller's tenant first). Default UDP ports: NetFlow v5/v9 `:2055`, IPFIX
-  `:4739`, sFlow v5 `:6343`. Cloud flow-log import reads local/exported AWS,
-  Azure, or GCP log files; cloud metric import reads local/exported JSONL and
-  never polls a provider API.
-- OTLP ingest: gRPC services for metrics, traces, and logs, plus HTTP
-  `POST /v1/metrics`, `/v1/traces`, `/v1/logs`. Query traces and logs back,
-  tenant-scoped, at `GET /v1/otlp/traces` and `GET /v1/otlp/logs`. Mint a
-  tenant-mapped ingest token with `POST /v1/otlp-tokens`; revoke with
-  `DELETE /v1/otlp-tokens/{id}`.
-- Device metric names live in the `probectl.device.*` namespace (for example
-  `probectl.device.if.in.octets`, `probectl.device.if.oper.status`) because no
-  OpenTelemetry convention covers network-device telemetry; everything else maps
-  to standard OpenTelemetry resource and network attribute names.
-- Common environment keys: `PROBECTL_FLOW_*` (collector), `PROBECTL_DEVICE_*`
-  (device agent), `PROBECTL_EBPF_*` (eBPF agent), `PROBECTL_OTLP_*` (OTLP
-  ingest/export). Setting an OTLP or MCP listener address without TLS files fails
-  configuration validation on purpose.
-- Related planes and terms: NetFlow / IPFIX / sFlow, SNMP / gNMI, OTel, OTLP, OBI
-  (OpenTelemetry eBPF Instrumentation), and IPS in the [glossary](../glossary.md).
-
-**Covers:** F11, F12, F17, F18
+[Limitations](../limitations.md) is the one list of what probectl does not do.
+The statuses on this page come from the product contract. If a plane's page
+and the contract differ, the contract wins.

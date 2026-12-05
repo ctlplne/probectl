@@ -229,8 +229,8 @@ can ever gain ([`probectl-agent.service`](../deploy/packaging/systemd/probectl-a
 ### Sigstore
 <!-- terms: Sigstore, cosign -->
 Sigstore is an open-source project for signing software with short-lived
-certificates tied to an identity, and recording each signature in a public
-transparency log; `cosign` is its command-line tool.
+certificates tied to an identity, with a public transparency log that can
+record each signature; `cosign` is its command-line tool.
 
 probectl's release workflow signs its archives, packages and images with
 Sigstore. You check a download with `cosign verify-blob`.
@@ -685,6 +685,12 @@ SSO (single sign-on) lets people log in once with their organization's identity
 provider; OIDC (OpenID Connect) is the protocol probectl uses for it
 ([`oidc.go`](../internal/auth/oidc.go)). [Self-hosted identity provider](auth/self-hosted-idp.md)
 covers the setup.
+
+The release workflow also uses an OIDC identity, for a machine instead of a
+person. It asks GitHub's OIDC issuer for a token (`id-token: write`), signs
+with it, and every verification checks that issuer,
+`https://token.actions.githubusercontent.com`
+([`release.yml`](../.github/workflows/release.yml)).
 
 ### TOTP
 <!-- terms: TOTP -->
