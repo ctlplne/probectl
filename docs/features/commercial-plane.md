@@ -42,6 +42,8 @@ Three pieces decide what is on:
 
 A license can also list extra features beyond its tier for a bespoke deal
 (`Claims.Features`, [`license.go:179`](../../internal/license/license.go)).
+A non-MSP license cannot list an MSP-only feature: verification refuses it
+([`license.go:296-302`](../../internal/license/license.go)).
 The tiers below are the default grants. [Editions](../editions.md) is the home
 of the tier definitions. This table is the map.
 
@@ -78,8 +80,10 @@ inside the `if lic.Has(license.FeatureProviderPlane)` block that starts at
 [`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go)
 ([`ee_attach.go:296-297`](../../cmd/probectl-control/ee_attach.go)). No other
 call site in `cmd/` or `internal/` builds the store. White-label has no
-feature key of its own, so an Enterprise license cannot open it unless it
-lists `provider_plane` as an extra.
+feature key of its own, and verification refuses a non-MSP license that lists
+the MSP-only `provider_plane` as an extra
+([`license.go:296-302`](../../internal/license/license.go)), so white-label is
+MSP-only.
 
 ## The capabilities
 

@@ -136,7 +136,6 @@
     "docs/ha.md",
     "docs/hardening.md",
     "docs/lifecycle.md",
-    "docs/metering.md",
     "docs/multi-region.md",
     "docs/opendata-aup.md",
     "docs/ops/backup-restore.md",
@@ -149,7 +148,6 @@
     "docs/pov-demo-script.md",
     "docs/pricing.md",
     "docs/pricing/tco-calculator.md",
-    "docs/provider-console.md",
     "docs/provider-plane.md",
     "docs/releasing.md",
     "docs/repository-layout.md",
@@ -167,7 +165,6 @@
     "docs/upgrade-notes.md",
     "docs/ux/cross-plane-context.md",
     "docs/ux/demo-mode.md",
-    "docs/ux/design-principles.md",
-    "docs/white-label.md"
+    "docs/ux/design-principles.md"
   ]
 }

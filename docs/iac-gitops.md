@@ -248,7 +248,7 @@ probectl --url "$PROBECTL_API_URL" --tenant "$PROBECTL_TENANT" --token "$PROBECT
 argument, so other users on the machine can read it from the process list. The
 CLI also reads `PROBECTL_API_TOKEN` from the environment
 ([`cli.go`](../internal/cli/cli.go)), which avoids that. This is a defect in the
-module, listed in the ledger; do not run it on a shared host.
+module; do not run it on a shared host.
 
 It stores the new object's id under `.probectl-state/` next to the module. On
 `terraform destroy` it reads that id and runs `api DELETE <path>/<id>`. A
