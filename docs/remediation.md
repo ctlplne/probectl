@@ -1,7 +1,7 @@
 # Guarded agentic remediation (Enterprise: `remediation`)
 
 > - **Kind:** Concept
-> - **What it is:** The Enterprise workflow in which probectl's assistant or an operator proposes a corrective network change, a different human reviews it, and probectl records the decision without ever carrying the change out.
+> - **What it is:** The workflow, licensed in the Enterprise and [MSP](glossary.md#msp) tiers, in which probectl's assistant or an operator proposes a corrective network change, a different human reviews it, and probectl records the decision without ever carrying the change out.
 > - **Why it exists:** A tool that can both detect a fault and act on it can also act on a forged signal. This workflow lets probectl suggest a fix with measured impact while a person keeps the only decision and the only hands on the network.
 > - **Use it when:** You review or approve a proposal, you audit what the assistant can and cannot do, you integrate with the `/v1/remediation` routes, or you need to know what probectl sends to your devices (nothing).
 > - **Read before:** [Topology](topology.md) — the what-if simulation that sizes the blast radius.
@@ -27,7 +27,7 @@ The code evidence for "no executor" is structural, not a promise:
 - The non-test source files of `ee/remediation` and `internal/remediation` import none of `net/http`, `net`, `os/exec`, a Secure Shell ([SSH](glossary.md#ssh)) library or [gRPC](glossary.md#grpc) (checked by search; no file opens a connection to a device).
 - Approving a proposal changes one database row and appends one audit entry in the same transaction ([`store.go`](../ee/remediation/store.go) lines 263-283).
 
-The core model and the `Service` seam live in `internal/remediation`. The workflow lives in `ee/remediation`, an Enterprise feature that the [control plane](glossary.md#control-plane) attaches at startup. Core never imports `ee/`.
+The core model and the `Service` seam live in `internal/remediation`. The workflow lives in `ee/remediation`, a feature of the Enterprise and MSP tiers ([`license.go`](../internal/license/license.go) lines 112-123) that the [control plane](glossary.md#control-plane) attaches at startup. Core never imports `ee/`.
 
 ## How it works
 

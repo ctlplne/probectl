@@ -1,315 +1,333 @@
-# The provider / MSP plane
+# Commercial capabilities (`ee/`)
 
-## What it is
+> - **Kind:** Concept
+> - **What it is:** The map of probectl's commercial capabilities under `ee/`: the [provider plane](../glossary.md#provider-plane) and its console, metering, white-label branding, per-tenant keys ([BYOK](../glossary.md#byok)), data governance, guarded remediation, [FIPS](../glossary.md#fips), high-availability (HA) support and siloed isolation. For each one it says what it is, why it exists, which license tier opens it and where its code lives.
+> - **Why it exists:** Each capability has its own detail page, and a reader who asks "what does my license open?" has to open several of them. This page answers the licensing question once, against the one table the code uses, and sends you on.
+> - **Use it when:** You are an [MSP](../glossary.md#msp) (managed service provider) or a self-hosting enterprise deciding which commercial capabilities you need, or you review which code is gated and how.
+> - **Read before:** [Tenancy and hard isolation](tenancy.md), for what a [tenant](../glossary.md#tenant) is and the isolation models.
+> - **Read after:** [Editions](../editions.md), for the license file, the tiers and the grace period in full.
 
-The provider plane is the operator surface a **managed service provider (MSP)** —
-an organization that self-hosts probectl once and serves many customer tenants —
-or an internal platform team uses to *run* a multi-tenant deployment: provisioning
-and suspending tenants, watching fleet-wide health across all of them, metering
-each tenant's usage for billing, preserving the probectl product identity, honoring
-export and residency obligations, and — under tight controls — reaching into a
-single tenant's telemetry.
+## How a capability gets opened
 
-The single most important thing to understand: **a provider operator is a
-different kind of user from a tenant user, in a separate security domain, and
-running a tenant gives an operator zero ability to read that tenant's data.** The
-operator is the landlord — the master key opens the boiler room and the breaker
-panel, never the tenants' filing cabinets. Everything on this page enforces that
-line.
+Commercial code lives only under `ee/`. The core never imports it. The
+default build links `ee/` and the core-only build (`-tags probectl_core`)
+leaves it out ([`ee_attach.go:1-18`](../../cmd/probectl-control/ee_attach.go)).
+The gate is `scripts/check_editions_imports.sh`, run by `make editions-gate`.
+That target also builds and tests the core packages with `-tags probectl_core`
+([`Makefile:357-361`](../../Makefile)).
+Linking does not turn a capability on. A signed license file does. That file
+is signed with Ed25519 and verified offline against public keys built into the
+binary ([`license.go:248-266`](../../internal/license/license.go),
+[`keys.go:39-49`](../../internal/license/keys.go)). Nothing calls home, and an
+operator cannot supply a key at run time (`keys.go:42-45`).
 
-Four capabilities live here:
+Three pieces decide what is on:
 
-- **The provider plane and its privilege model** — operators with no implicit read
-  access to tenant telemetry.
-- **Metering & billing export** — count each tenant's usage; export a feed your
-  billing system imports.
-- **Export / residency / verifiable deletion** — portability and a recomputable
-  deletion proof.
-- **Per-tenant keys / BYOK (Bring Your Own Key)** — each tenant's data sealed under
-  its own key.
+1. **One table.** `tierFeatures` maps each tier (`core`, `enterprise`, `msp`)
+   to its features. The code calls it the only such table in the codebase
+   ([`license.go:108-123`](../../internal/license/license.go)).
+2. **One check per feature.** `attachEE` asks `lic.Has(<feature>)` once for each
+   feature and builds the capability only when it is licensed. An unlicensed
+   capability is never built, and its routes return 404, so it is hidden
+   rather than locked ([`ee_attach.go:122-126`](../../cmd/probectl-control/ee_attach.go)).
+   The edition checks sit only at these seams.
+3. **A clock.** `attachEE` creates one shared write check,
+   `lic.WriteCapability()`, and hands it to the key, governance and
+   remediation wrappers, so their writes stop together when the license goes
+   read-only
+   ([`ee_attach.go:134-138`](../../cmd/probectl-control/ee_attach.go),
+   [`license.go:535-543`](../../internal/license/license.go)).
+   [Editions](../editions.md) owns the license file, the grace period and the
+   state machine.
 
-Terms of art ([glossary](../glossary.md)) such as MSP, TOTP, RBAC, RLS, BYOK, and
-KEK are defined there.
+A license can also list extra features beyond its tier for a bespoke deal
+(`Claims.Features`, [`license.go:179`](../../internal/license/license.go)).
+The tiers below are the default grants. [Editions](../editions.md) is the home
+of the tier definitions. This table is the map.
 
-## Why it exists
+## Which tier opens what
 
-If one company is going to operate probectl on behalf of many others, two things
-must be true at once, and they pull in opposite directions. The operator needs
-enough power to *run* the platform — provision tenants, see fleet health, and bill
-correctly. And the operator must have *none* of the power to
-quietly read a customer's network telemetry. A naive "admin can do anything" model
-fails the second test instantly.
+`tierFeatures` ([`license.go:112-123`](../../internal/license/license.go))
+grants these features:
 
-So the provider plane is built as a separate privilege domain with a hard, audited
-wall in front of tenant data:
+| Capability | Feature key | Enterprise | MSP | Seam | Code |
+| --- | --- | --- | --- | --- | --- |
+| Provider plane and console | `provider_plane` | no | yes | [`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go) | [`ee/provider`](../../ee/provider/), [`ee/web/provider`](../../ee/web/provider/) |
+| White-label branding | none of its own | no | yes | inside the provider-plane seam, [`ee_attach.go:296-297`](../../cmd/probectl-control/ee_attach.go) | [`ee/whitelabel`](../../ee/whitelabel/) |
+| Metering and usage export | `metering` | no | yes | [`ee_attach.go:71`](../../cmd/probectl-control/ee_attach.go) | [`ee/billing`](../../ee/billing/) |
+| Per-tenant keys (BYOK) | `byok` | yes | yes | [`ee_attach.go:201`](../../cmd/probectl-control/ee_attach.go) | [`ee/tenantkeys`](../../ee/tenantkeys/) |
+| Governance | `governance` | yes | yes | [`ee_attach.go:232`](../../cmd/probectl-control/ee_attach.go) | [`ee/governance`](../../ee/governance/) |
+| Remediation | `remediation` | yes | yes | [`ee_attach.go:254`](../../cmd/probectl-control/ee_attach.go) | [`ee/remediation`](../../ee/remediation/) |
+| Siloed isolation | `siloed_isolation` | yes | yes | [`ee_attach.go:144`](../../cmd/probectl-control/ee_attach.go) | [`ee/silo`](../../ee/silo/) |
+| FIPS build | `fips` | yes | yes | no runtime seam (see below) | build artifact |
+| HA support | `ha_support` | yes | yes | no `attachEE` seam | support entitlement |
 
-- **"Can the MSP read our traffic?"** Not without your explicit, time-bounded,
-  separately-audited consent. There is *no* standing read access.
-- **"How do we bill each tenant accurately?"** Metering counts usage from the
-  streams already flowing and exports a vendor-neutral feed.
-- **"Can each customer use its own brand?"** An MSP can set a customer's name,
-  logo, colors and domain alongside fixed **Powered by probectl** attribution.
-- **"Can we honor a customer's deletion or data-residency demand, and prove it?"**
-  Yes — export and a recomputable deletion attestation, plus regional pinning for
-  strict tenants.
-- **"Can a customer hold its own encryption keys?"** Yes — BYOK, where the key
-  lives in *their* secret manager and probectl never holds it.
+The MSP tier is a strict superset of Enterprise. It adds exactly two
+features, `provider_plane` and `metering`
+([`license.go:118-121`](../../internal/license/license.go)). A test locks
+both facts ([`license_test.go:275-325`](../../internal/license/license_test.go)).
 
-## How it works
+**Remediation is in both tiers.** The feature appears in the `TierEnterprise`
+list ([`license.go:114-117`](../../internal/license/license.go)) and again in
+the `TierMSP` list ([`license.go:118-121`](../../internal/license/license.go)).
+So an MSP license opens it as well.
 
-### The privilege model: operators are not tenant users
+**White-label is MSP-only because of where it is built.** The
+`whitelabel.NewStore` call and the `srv.WithCustomerBranding` call sit
+inside the `if lic.Has(license.FeatureProviderPlane)` block that starts at
+[`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go)
+([`ee_attach.go:296-297`](../../cmd/probectl-control/ee_attach.go)). No other
+call site in `cmd/` or `internal/` builds the store. White-label has no
+feature key of its own, so an Enterprise license cannot open it unless it
+lists `provider_plane` as an extra.
 
-Provider operators are a distinct **privilege domain** — a self-contained
-authentication world with its own accounts, sessions, and audit, whose credentials
-mean nothing in the tenant world and vice versa:
+## The capabilities
 
-- **Their own accounts and sessions.** A separate session cookie, scoped so a
-  browser refuses to attach it to navigation that starts on another site, with a
-  short lifetime held in memory by design — a restart deliberately
-  re-authenticates this high-privilege domain.
-- **Multi-factor authentication is mandatory.** There is no password-only login;
-  every sign-in is email plus password plus a time-based authenticator code
-  (TOTP). Login failures are deliberately uniform — nothing distinguishes a wrong
-  password from a wrong code from an unknown email, so an attacker can't probe
-  which part they got right.
-- **Separation of duties.** No single account both grants a power and wields it:
-  one role manages operators, another runs tenant lifecycle and break-glass.
-  Disabling an operator revokes their live sessions immediately, not at the next
-  expiry.
-- **No implicit read access to tenant telemetry — enforced in the database, not
-  just in handler code.** Every provider query runs as a separate database role
-  whose only telemetry-adjacent grant is read access to the fleet inventory (so
-  the fleet view works). It has *no grant at all* on tests, results, or any other
-  tenant telemetry table — so even a buggy or malicious handler physically cannot
-  read tenant telemetry. A standing test proves the role is denied.
+### Provider plane and console
 
-When the provider plane is not licensed, its routes return a plain *not found* —
-the feature is *hidden*, not locked behind an upsell wall. Think of the door not
-existing in that build, rather than a locked door with a sales message behind it.
+The provider plane is the operator surface an MSP uses to run many
+[tenants](../glossary.md#tenant): provisioning, suspending, fleet health and
+quotas. It is a separate privilege domain. An operator account is not a
+tenant user, and running a tenant does not let an operator read that
+tenant's telemetry. The one way in is [break-glass](../glossary.md#break-glass),
+which needs the tenant's consent. The tenancy page has the
+[apartment-building picture](tenancy.md#what-a-tenant-is).
 
-### One-page operator workflow
+It exists because an MSP needs power to run the platform and none to read
+its customers' data. `provider.Build` receives the license manager, the
+metering, silo, governance and fairness views, and the [control plane](../glossary.md#control-plane) mounts the
+result with `srv.WithProviderPlane`
+([`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go),
+[`ee_attach.go:354`](../../cmd/probectl-control/ee_attach.go)). Provider
+actions go to their own audit stream, separate from the tenant streams
+([`handler.go:713-716`](../../ee/provider/handler.go),
+[`provider-plane.md`](../provider-plane.md)). The console is a separate
+web app under `/provider` whose source lives in `ee/web/provider`
+([`provider-console.md`](../provider-console.md)). The plane refuses to
+start without `PROBECTL_ENVELOPE_KEY`, because operator authenticator secrets
+are sealed at rest
+([`provider.go:111-112`](../../ee/provider/provider.go)). Tier: MSP only.
 
-After mandatory MFA, the provider console is a single ranked operations page,
-not a tenant dashboard and not a stack of unrelated settings. A sticky task rail
-keeps these jobs in operational order: fleet exceptions; tenant provisioning and
-lifecycle (including isolation and residency); usage/showback; fairness;
-pending break-glass; governance; and operator separation of duties. Each task
-has a visible keyboard shortcut, and the usage CSV is directly reachable from
-the rail.
+Details: [Provider plane](../provider-plane.md),
+[Provider console](../provider-console.md).
 
-Fleet exception triage uses aggregate registry metadata only: online/stale
-counts, versions, and tenant lifecycle status. Opening its guidance performs no
-API mutation and grants no tenant telemetry access. If tenant data is genuinely
-needed, the operator must still request the explicit, consented, time-bounded
-break-glass flow below; every read writes to the separate provider audit stream
-before data is returned.
+### Metering and export-based usage reporting
 
-License expiry keeps every operational receipt readable but disables every
-mutation on this page: provision/suspend/resume/offboard, quotas, fairness,
-governance, operator creation, and break-glass request/revoke. Usage export and
-other reads remain available; telemetry ingestion is never interrupted.
+Metering counts each tenant's usage so an MSP can bill its own customers.
+Usage leaves probectl only as an export that the provider pulls from
+`GET /provider/v1/usage/export`
+([`handler.go:217`](../../ee/provider/handler.go)). The MSP imports the file
+into its own billing system. probectl sends the numbers nowhere.
 
-### Break-glass: the only path to tenant telemetry
+`attachMetering` returns nothing unless `metering` is licensed. When it is,
+it starts the recorder, the collector and the quota checker, and every export
+is signed with an Ed25519 key. With neither `PROBECTL_EVIDENCE_SIGNING_KEY`
+nor `PROBECTL_EVIDENCE_SIGNING_KEY_FILE` set, the seam mints an ephemeral key
+and logs a warning, so the signing key changes on restart
+([`ee_attach.go:65-119`](../../cmd/probectl-control/ee_attach.go)).
+Quotas gate resource creation, not telemetry
+([`ee_attach.go:65-69`](../../cmd/probectl-control/ee_attach.go)). Tier: MSP
+only.
 
-Since operators have no standing access, "break-glass" is the one narrow,
-heavily-controlled way in. The name is the fire-alarm cover: access exists for
-genuine emergencies, but using it means visibly shattering the glass — it cannot
-be done quietly, and everyone can see it was done. A grant is **explicit,
-time-bounded, tenant-consented, operator-bound, and audited on every single
-access**:
+Details: [Metering](../metering.md).
 
-1. An operator *requests* access to a tenant with a required reason and a lifetime
-   (capped by deployment config). The grant starts *pending*.
-2. **The tenant decides — not the operator.** A tenant admin approves or denies it,
-   authenticated by the *tenant* session, not an operator session. A tenant can
-   only ever see and decide its own grants. This consent is what makes the whole
-   mechanism legitimate.
-3. Only an *active* grant (consented, unexpired, unrevoked) unlocks the read, and
-   only for the operator who requested it.
-4. **Every access writes an audit record *before* the data is returned** — an
-   access that cannot be audited is simply not allowed to happen. Revocation,
-   denial, or expiry ends access immediately, and the grant records exactly how
-   many audited reads it carried.
+### White-label and branding
 
-All provider actions write to a *separate*, tamper-evident provider audit stream,
-distinct from the tenant audit log.
+White-label lets an MSP show a customer's name, logo, colors and domain
+instead of probectl's own. Every branded surface still carries the fixed
+**Powered by probectl** attribution
+([`branding.go:19`](../../internal/branding/branding.go)), and the tenant
+indicator and the separate provider console stay
+([`white-label.md`](../white-label.md)). It exists because an MSP resells the
+service under its customers' brands. Tier: MSP only, built inside the
+provider-plane seam as shown above. Code: `ee/whitelabel`.
 
-### Metering & billing export
+Details: [MSP customer branding](../white-label.md).
 
-Metering counts each tenant's usage accurately enough to invoice from. There are
-two kinds of meter: a **counter** only ever climbs (you *sum* it over a period —
-like an odometer), and a **gauge** is a point-in-time level (you take the *peak* —
-like a fuel gauge). probectl meters agents and tests (gauges), and results
-ingested, ingest bytes, flow events, and AI calls (counters).
+### BYOK (per-tenant keys)
 
-The counters derive from the tenant-tagged streams *already flowing* — there is no
-parallel metering pipeline — bucketed by the hour and flushed to durable storage
-every minute, with failed flushes merged back and retried so counts can be delayed
-but never lost or double-counted. The gauges are counted inside each tenant's own
-scope, so a siloed tenant is counted exactly once in its own schema and pooled and
-siloed tenants cannot double-count each other.
+Each tenant's sensitive at-rest values can be sealed under that tenant's own
+key. In managed mode probectl wraps a random per-tenant key under the
+deployment master key. In [BYOK](../glossary.md#byok) mode the key stays in
+the customer's secret manager and probectl stores only a reference. It exists
+so tenants are cryptographically separable and so offboarding can destroy a
+key.
 
-probectl deliberately does **not** build an invoicing engine — it *exports*. The
-export feed is vendor-neutral (comma-separated values and JSON Lines), because
-every billing system imports those. The column set is a stable contract — only
-additive changes are allowed — so an importer never breaks.
+The seam refuses to start when `byok` is licensed but
+`PROBECTL_ENVELOPE_KEY` is unset
+([`ee_attach.go:201-206`](../../cmd/probectl-control/ee_attach.go)). It also
+warns that BYOK references fail closed while `PROBECTL_BYOK_REF_PREFIX` is
+unset ([`ee_attach.go:218-220`](../../cmd/probectl-control/ee_attach.go)).
+[Configuration](../configuration.md) documents both keys. Tier: Enterprise
+and MSP.
 
-Quotas are a related, separate control: they cap how many agents or tests a tenant
-may *create* (denied with a clear error), but they **never** drop telemetry —
-observability must not silently lose data, and a database blip degrades a quota
-check *open* because a quota is a billing control, not a security boundary.
+Details: [BYOK](../byok.md).
 
-### Product identity and deployment theme
+### Governance
 
-The Provider edition supports a name, logo, color palette and custom domain
-for each customer. The customer shell and the customer-facing outputs carry
-fixed **Powered by probectl** attribution whenever they show that brand.
-The tenant indicator makes scope explicit, and the provider console remains
-visually separate. The control plane validates themes for contrast in both
-shipped modes. See [customer branding](../white-label.md).
+Governance gives each tenant its own data classification and redaction policy
+and a tenant-scoped policy [API](../glossary.md#api) (the set of requests one program accepts from another). The classification and redaction mechanism is
+core. The licensed part is the per-tenant policy and its management surface
+([`ee_attach.go:226-246`](../../cmd/probectl-control/ee_attach.go)). It exists
+for privacy-strict organizations that must control what leaves a tenant.
+Tier: Enterprise and MSP.
 
-### Export, residency & verifiable deletion
+Details: [Governance](../governance.md).
 
-Offboarding **never silently destroys data**. Suspending a tenant rejects its
-users at the API but leaves data, agents, and ingestion untouched — a reversible
-billing state, not destruction. The actual data export and verifiable deletion is
-a separate flow (deliberately a core capability, not gated): erasure removes or
-projects data across every *live* store and produces a **recomputable
-attestation** — a proof document anyone can re-derive to confirm the deletion
-happened. Backups keep their own clock; the attestation records your
-backup-erasure deadline rather than reaching into a backup.
+### Remediation (propose, approve, never execute)
 
-Residency for a strict tenant means running it siloed with its telemetry databases
-pinned to the permitted region (covered in detail on the tenancy page).
+Remediation lets the assistant or an operator propose a corrective network
+change and lets a different person approve or reject it. probectl never
+carries the change out. The rule is guardrail G7-8
+([`docs/guardrails.md`](../guardrails.md)): a person decides and probectl
+never acts. Detection stays a signal and never blocks traffic.
 
-### Per-tenant keys / BYOK
+Four pieces of code enforce the human gate:
 
-On the licensed tier, each tenant's sensitive at-rest values can be sealed under
-that tenant's *own* key. That makes tenants cryptographically separable — even
-with raw database access you cannot read tenant A's sealed data without tenant A's
-key — and it turns offboarding into a **key-destruction** event: destroy the key,
-and any sealed data that ever lingered in a backup becomes permanently unreadable
-(crypto-shredding).
+- **No executor.** The service has no `Apply`, `Execute`, `Run`, `Perform`,
+  `Act`, `Remediate`, `Dispatch` or `Enact` method, and there is no
+  "executed" state. A state `applied` exists, but it only records that an
+  operator says they carried the change out
+  ([`remediation.go:84`](../../internal/remediation/remediation.go)). `TestNoExecutor` fails if one appears
+  ([`remediation_test.go:505-523`](../../ee/remediation/remediation_test.go)).
+  The seam comment says the same: there is no executor in the codebase
+  ([`ee_attach.go:247-253`](../../cmd/probectl-control/ee_attach.go)).
+- **Approvals off by default.** `Approve` returns `ErrApprovalsDisabled`
+  while the master switch is off. The switch is
+  `PROBECTL_REMEDIATION_APPROVALS_ENABLED` and defaults to false
+  ([`config.go:1541`](../../internal/config/config.go),
+  [Configuration](../configuration.md),
+  [`remediation.go:173-176`](../../ee/remediation/remediation.go)).
+- **Four eyes.** The proposer cannot approve their own proposal. The attempt
+  is recorded as `remediation.approve_blocked` and returns `ErrSelfApproval`
+  ([`remediation.go:199-208`](../../ee/remediation/remediation.go),
+  [`remediation.go:169-171`](../../internal/remediation/remediation.go)).
+- **Blast-radius limit.** An unknown or over-limit blast radius blocks the
+  approval, and the blocked attempt is audited
+  ([`remediation.go:210-224`](../../ee/remediation/remediation.go)).
 
-There are two modes. In **managed** mode probectl generates a random per-tenant
-key and wraps it under the deployment master key (a key whose only job is to lock
-up other keys). In **BYOK** mode the key lives in *your* secret manager and
-probectl stores only a *reference*, resolving it at use time — the material is
-never persisted. The fail-safe rule is non-negotiable: once a value is sealed
-under a tenant key, an unavailable or destroyed key is an *error*, never a silent
-fallback to a shared key.
+The seam builds the service with those settings and wraps it so that
+writes stop when the license is read-only
+([`ee_attach.go:254-264`](../../cmd/probectl-control/ee_attach.go)). The
+approval trail goes to the tenant's tamper-evident audit stream
+([`ee_attach.go:247-253`](../../cmd/probectl-control/ee_attach.go)). Tier: Enterprise and MSP.
 
-## Use it
+Details: [Remediation](../remediation.md).
 
-**Bootstrap the first operator** on a fresh deployment, then enroll with
-multi-factor:
+### FIPS
+
+FIPS (Federal Information Processing Standards) 140-3 is the US standard for
+validated cryptographic modules. probectl's FIPS distribution is built with
+`make build-fips`, not switched on by a license check. The feature key `fips`
+exists in `tierFeatures` only to record that the distribution belongs to the
+Enterprise and MSP tiers ([`license.go:97`](../../internal/license/license.go);
+[Editions](../editions.md) explains the FIPS exception). The control plane reports its FIPS
+state as a status indicator
+([`editionsapi.go:73-85`](../../internal/control/editionsapi.go)).
+
+Details: [FIPS evidence](../compliance/fips-evidence.md).
+
+### HA support
+
+`ha_support` is a support and service-level entitlement. It is not the
+high-availability runtime. The control plane can run the documented HA
+reference deployment in core, and the license buys the support path around it
+(see [Editions](../editions.md)). The feature displays as "HA
+support/SLA" ([`license.go:606-611`](../../internal/license/license.go)). No
+`attachEE` check builds anything for it.
+
+Details: [High availability](../ha.md).
+
+### Siloed isolation
+
+Siloed isolation gives a tenant its own schema and stores instead of shared
+tables. The Enterprise and MSP tiers open the code that provisions and routes
+to those stores. It exists for tenants whose contract or regulator wants
+physical separation. The seam attaches it before the provider plane so that
+tenant provisioning can create isolated stores from the first call
+([`ee_attach.go:140-152`](../../cmd/probectl-control/ee_attach.go)). Tier:
+Enterprise and MSP.
+
+Details: [Tenant isolation models](../isolation.md).
+
+## What stays in core
+
+Some capabilities that sound commercial are free and never appear in
+`tierFeatures`: per-tenant export and verifiable deletion, fairness
+enforcement and support-bundle generation
+([`license.go:108-111`](../../internal/license/license.go)). Fairness is on
+in every edition, but its operator views ride the provider plane
+([`ee_attach.go:347`](../../cmd/probectl-control/ee_attach.go)).
+The page on [fairness](../fairness.md) has the details.
+
+## Running example: check the table with tests
+
+The tier table is code, so tests can prove it. This run checks that Enterprise
+has no `provider_plane` or `metering`, that MSP has both, and that an
+Enterprise license grants BYOK and siloed isolation but not the provider
+plane:
 
 ```sh
-curl -X POST https://control.example/provider/v1/auth/bootstrap \
-  -H 'Content-Type: application/json' \
-  -d '{"token":"<one-time bootstrap token>","email":"ops@msp.example"}'
+go test -count=1 -v -run 'TestTierTableAndExtras' ./internal/license/
 ```
 
-What you should observe: the first admin is created and the bootstrap path goes
-inert the moment *any* operator exists — the token cannot be replayed. The
-operator then binds an authenticator app and sets a password before the account
-activates.
+```text
+=== RUN   TestTierTableAndExtras
+--- PASS: TestTierTableAndExtras (0.00s)
+PASS
+ok  	github.com/ctlplne/probectl/internal/license	0.110s
+```
 
-**Provision a tenant** (the license's tenant band is enforced here):
+Next, a source-reading test checks the seam. It reads `ee_attach.go` as text,
+counts `lic.WriteCapability()` (exactly one) and looks for the three wrapper
+strings. It runs no wrapper
+([`ee_attach_test.go:110-128`](../../cmd/probectl-control/ee_attach_test.go)):
 
 ```sh
-curl -X POST https://control.example/provider/v1/tenants \
-  -H 'Content-Type: application/json' \
-  -d '{"slug":"acme","name":"Acme Corp","isolation_model":"pooled"}'
+go test -count=1 -v -run 'TestLicenseReadOnlyMutationCapabilityInstalledOnceAtEEAttach' ./cmd/probectl-control/
 ```
 
-What you should observe: a created tenant. Provisioning past the licensed band
-fails loudly with `tenant_band_exhausted` and existing tenants are never affected.
+```text
+=== RUN   TestLicenseReadOnlyMutationCapabilityInstalledOnceAtEEAttach
+--- PASS: TestLicenseReadOnlyMutationCapabilityInstalledOnceAtEEAttach (0.00s)
+PASS
+ok  	github.com/ctlplne/probectl/cmd/probectl-control	1.112s
+```
 
-**Export the billing feed** for the current period:
+Last, the remediation human gate: no executor method exists, and a proposer
+is blocked from approving their own proposal:
 
 ```sh
-curl 'https://control.example/provider/v1/usage/export?format=csv'
+go test -count=1 -v -run 'TestNoExecutor|TestApprove_SelfApprovalBlocked' ./ee/remediation/
 ```
 
-What you should observe: one row per tenant per meter per day — the export defaults
-to a month-to-date window at day rollup. Within each day, counters are *summed* and
-gauges report the *peak* (you bill for the most agents a tenant ran, not the
-average). The stable columns are
-`tenant_id,tenant_slug,meter,kind,period_start,period_end,value,unit`, with
-timestamps in coordinated universal time.
-
-**Request break-glass access** to a tenant's telemetry (then the *tenant* must
-approve from its own session before any read works):
-
-```json
-{ "tenant_id": "…", "reason": "Sev1: investigating customer-reported outage", "ttl_minutes": 60 }
+```text
+=== RUN   TestApprove_SelfApprovalBlocked
+--- PASS: TestApprove_SelfApprovalBlocked (0.00s)
+=== RUN   TestNoExecutor
+--- PASS: TestNoExecutor (0.00s)
+PASS
+ok  	github.com/ctlplne/probectl/ee/remediation	0.656s
 ```
 
-What you should observe: a grant in state `pending`. It does not unlock any read
-until a tenant admin approves it, and every subsequent read writes an audit record
-before returning data.
+What this shows: the edition table, the single write check at the seam and
+the human gate are all checked by tests. For the behavior itself,
+`TestLicenseReadOnlyMutationCapabilityTransitionsWithoutRestart` moves the
+clock through active, grace and expired and shows the same captured write
+check changing its answer without a rebuild
+([`license_test.go:236-273`](../../internal/license/license_test.go)).
 
-## Pitfalls & limits
+## Failure modes
 
-- **Operators genuinely cannot read tenant telemetry without consent.** This is
-  not a UI nicety — the database role lacks the grant. Break-glass is the only
-  path, and it requires the tenant's own approval. Plan your incident process
-  around tenant consent, not around operator omnipotence.
-- **The provider plane refuses to start without an encryption key configured.**
-  Operator authenticator secrets are sealed at rest, so a deployment-wide
-  encryption key is a hard prerequisite for the plane to run.
-- **probectl is not an invoicing system.** Metering exports usage; you import it
-  into your own billing or professional-services-automation tool. Vendor-shaped
-  connectors are follow-ups, not shipped today.
-- **Quotas gate creation, never telemetry.** A quota can stop a tenant creating a
-  new agent or test; it will never drop ingested telemetry, and it degrades *open*
-  on infrastructure failure because it is a billing control, not a security
-  boundary. Throttling shared ingest is the fairness layer's job (see the tenancy
-  page).
-- **BYOK means you own the lock.** A dead key reference is rejected *before*
-  activation, so you cannot rotate into a key probectl can't reach. But if you
-  later revoke probectl's access to the key, your sealed data becomes unreadable
-  and there is no recovery path through probectl — that is the feature, not a bug.
-  Document your secret manager's own backup and escrow policy.
-- **Per-tenant keys cover the sensitive-value class, not the bulk stores.** The
-  high-volume telemetry stores rely on isolation-model separation plus verifiable
-  deletion at offboarding; per-tenant keys protect sealed sensitive values.
-- **Erasure clears live stores, not backups.** A governed deletion attests the
-  live-store removal and records your backup-erasure deadline; the destination
-  owns its own clock. probectl cannot truthfully promise a backup or an external
-  destination already deleted its copy.
-- **A licensed feature degrades read-only after expiry, never dark.** Past the
-  grace window, provider mutations are refused (no new tenants, operators, or
-  grants) while reads keep working and running telemetry pipelines are never
-  touched.
+| Symptom | Cause | Evidence |
+| --- | --- | --- |
+| A provider, metering or branding route returns 404 | The license does not grant `provider_plane` or `metering`. The capability was never built. | [`ee_attach.go:71`](../../cmd/probectl-control/ee_attach.go), [`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go) |
+| An Enterprise license shows no branding settings | White-label is built only inside the provider-plane seam. | [`ee_attach.go:296-297`](../../cmd/probectl-control/ee_attach.go) |
+| The control plane stops at startup with a BYOK message | `byok` is licensed and `PROBECTL_ENVELOPE_KEY` is unset. | [`ee_attach.go:201-206`](../../cmd/probectl-control/ee_attach.go) |
+| BYOK references are refused | `PROBECTL_BYOK_REF_PREFIX` is unset. | [`ee_attach.go:218-220`](../../cmd/probectl-control/ee_attach.go) |
+| A remediation approval returns `approvals_disabled` | The approvals master switch is off, which is its default. | [`remediation.go:173-176`](../../ee/remediation/remediation.go), [`remediation.go:164`](../../internal/remediation/remediation.go) |
+| The control plane stops at startup with a provider-plane message | `provider_plane` is licensed and `PROBECTL_ENVELOPE_KEY` is unset. | [`provider.go:111-112`](../../ee/provider/provider.go) |
+| Commercial writes are refused after expiry | The grace period ended, so the shared write check returns false. Reads and telemetry continue. | [`license.go:535-543`](../../internal/license/license.go) |
 
-## Reference
-
-- **Privilege model:** operators are a separate domain with their own accounts,
-  in-memory sessions, mandatory multi-factor login, and separation of duties; the
-  provider database role has no grant on tenant telemetry tables. Unlicensed →
-  routes return *not found* (hidden, not locked).
-- **Break-glass:** request (reason + capped lifetime) → tenant consent →
-  active grant → audited-on-every-access; revocation/expiry ends it immediately;
-  all provider actions go to a separate tamper-evident audit stream.
-- **Tenant lifecycle:** provision (tenant band enforced), configure, suspend
-  (reversible; data untouched), resume, offboard (frees the band slot; never
-  silently destroys data).
-- **Metering:** counters (results ingested, ingest bytes, flow events, AI calls)
-  summed; gauges (agents, tests) peaked; export at
-  `GET /provider/v1/usage/export?format=csv|jsonl` with a stable additive column
-  contract; quotas gate creation only, never drop telemetry.
-- **Product identity:** the provider can give each customer its own name, logo,
-  palette and hostname. Fixed **Powered by probectl** attribution accompanies
-  the customer brand. See [MSP customer branding](../white-label.md).
-- **Export / deletion:** suspend is reversible; offboarding plus a separate
-  verifiable-deletion flow produces a recomputable attestation; residency via
-  siloed region-pinned stores.
-- **Per-tenant keys / BYOK:** managed (wrapped under the deployment master key) or
-  BYOK (reference into your secret manager, material never persisted); unavailable
-  key fails closed; offboarding crypto-shreds the key chain.
-- **Related capabilities (separate pages):** Tenancy & hard isolation; Running
-  probectl in production (governance, residency in multi-region, supportability).
-
-**Covers:** F51, F53, F54, F55, F56.
+The commercial terms for each tier are set per agreement. The repository
+publishes no price list.

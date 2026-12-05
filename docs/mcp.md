@@ -506,7 +506,7 @@ conversation history exists to read.
 | `flow_peering_estimate` | `flow.read`; `ai.query`, `entities.read`, `metrics.read`, `events.read` | | A hypothetical peering estimate over an owned exchange-point interface. |
 | `flow_routing_transfer_estimate` | `flow.agreements.read`; `topology.read`, `flow.read`, `entities.read`, `metrics.read`, `events.read` | | Charges and headroom for moving one prefix between owned upstream handoffs. A read-only policy preview. |
 
-Definitions: `capacity_agreements.go:35-48`, `peering.go:54`, `routing_transfer.go:22-26`. See
+Definitions: `capacity_agreements.go:39-48`, `peering.go:54`, `routing_transfer.go:22-26`. See
 [Flow capacity agreements](flow-capacity-agreements.md) and
 [Flow routing and peering](flow-routing-and-peering.md).
 

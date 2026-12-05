@@ -1,272 +1,317 @@
 # Tenancy & hard isolation
 
-## What it is
+> - **Kind:** Concept
+> - **What it is:** The overview of how probectl serves many customers (tenants) from one deployment: what a [tenant](../glossary.md#tenant) is, the three isolation models (pooled, siloed, hybrid), fairness, editions and licensing, the [provider plane](../glossary.md#provider-plane) and its console, white-label branding, and metering.
+> - **Why it exists:** Leaking one customer's data to another is the worst failure a shared monitoring platform can have. This page shows where probectl draws the boundary, which code enforces it, and which edition and license opens each piece, so you can pick the right detail page.
+> - **Use it when:** You are an architect, security reviewer or operator at a managed service provider ([MSP](../glossary.md#msp)) deciding how to host tenants, or you want the map before reading the isolation, fairness, editions and provider pages.
+> - **Read before:** [Architecture](../architecture.md), for the [control plane](../glossary.md#control-plane), the stores and the bus that this page refers to.
+> - **Read after:** [Tenant isolation models](../isolation.md), for the mechanism behind each model.
 
-A **tenant** is one isolated customer or organization sharing a single probectl
-deployment. Tenancy is the rule that one tenant can *never* read another tenant's
-data — and in probectl, that rule is the **outermost** boundary, checked before
-anything else, including roles and permissions.
+## What a tenant is
 
-The everyday analogy is an apartment building. Many residents share one structure
-— the foundation, the plumbing, the lobby — but every unit has its own hard lock,
-and the building manager's master key opens the boiler room, never anyone's
-apartment. probectl gives you three layouts on that theme:
+A [tenant](../glossary.md#tenant) is one customer or organization whose data
+probectl keeps apart from every other customer's data in the same deployment.
+Every record, query, metric and agent belongs to exactly one tenant. probectl
+checks the tenant before it checks roles and permissions, so the tenant is the
+outermost boundary.
 
-- **Pooled** — everyone shares the same tables, databases, and message channels,
-  told apart by a tenant identifier on every record. Cheapest and densest. The
-  default.
-- **Siloed** — each tenant gets its own database schema, its own telemetry
-  database, its own message channels, and its own storage namespace. The strongest
-  separation.
-- **Hybrid** — a shared (pooled) control plane, but a *per-tenant* database for
-  the high-volume traffic telemetry. A middle ground.
+The analogy is an apartment building. Many residents share the structure, and
+every unit has its own lock. The building manager's master key opens the boiler
+room, not anyone's flat. The provider plane (below) is that manager.
 
-As housing: pooled is the apartment building, siloed is a street of detached
-houses, hybrid is an apartment with a detached private garage for the bulky
-stuff. You choose per deployment *and* per tenant — one install can run most
-tenants pooled and a few high-compliance ones siloed.
+probectl is multi-tenant because a managed service provider
+([MSP](../glossary.md#msp)) hosts many customers on one installation it runs
+for them, and a team that runs one installation for one company is the same
+design with one tenant.
 
-Three terms recur ([glossary](../glossary.md)): **RLS** (Row-Level Security) is a
-database feature that filters every query to a single tenant's rows inside the
-database engine itself; a **partition key** is the column the telemetry store uses
-to keep each tenant's rows physically grouped; the **bus** is the message pipe
-between agents and the control plane, and its named channels are **topics**.
+**Single-tenant is the one-tenant case, with no separate code path.** The
+repository shows it three ways:
 
-## Why it exists
+- The seeded default tenant is an ordinary tenant with a fixed identifier
+  ([`tenancy.go:27-29`](../../internal/tenancy/tenancy.go)). It reads and writes
+  through the same `tenancy.InTenant` wrapper as every other tenant
+  ([`tenancy.go:120`](../../internal/tenancy/tenancy.go)).
+- The deployment profile `PROBECTL_DEPLOYMENT_PROFILE` takes `single`,
+  `multi-tenant` or `regulated`, and `single` is the default
+  ([`config.go:1139`](../../internal/config/config.go)). The profile does not
+  pick a different storage path. It sets the defaults for the [ClickHouse](../glossary.md#clickhouse) and bus
+  protections: off under `single`, on under the other two
+  ([`config.go:1140-1141`](../../internal/config/config.go),
+  [`config.go:1331-1341`](../../internal/config/config.go)). The [Postgres](../glossary.md#postgres)
+  row-security boot check (`AssertIsolationPosture`) runs in every profile
+  ([`builders.go:184`](../../cmd/probectl-control/builders.go)). A separate
+  login-role check (`AssertLoginRolePosture`,
+  [`posture.go:52-58`](../../internal/tenancy/posture.go)) can be relaxed only
+  by the explicit, dangerous override `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB`
+  ([`config.go:1173`](../../internal/config/config.go)). [Configuration](../configuration.md)
+  lists both keys.
+- A control plane that runs `single` refuses to start once Postgres holds more
+  than one tenant, unless you turn the ClickHouse protections on yourself
+  ([`posture.go:877-890`](../../internal/tenancy/posture.go), called from
+  [`builders.go:193`](../../cmd/probectl-control/builders.go)).
 
-Most applications enforce a tenant boundary in handler code — a "where tenant
-equals this one" clause on every query. That works right up until the day someone
-forgets the clause, a crafted input slips through, or a bug routes a query to the
-wrong place. probectl treats that day as **inevitable** and pushes the boundary
-*down into the storage layer itself*, so the data store refuses to hand over
-another tenant's rows even when the application code above it is wrong.
+## How the pieces fit
 
-This is **defense-in-depth**: stacked, independent layers, each built on the
-assumption that the layer above it has already failed. Cross-tenant data leakage
-is the single highest-severity failure a multi-tenant observability platform can
-have, so it gets the strongest, lowest, most paranoid defense — not a polite
-filter in the application.
+| Piece | What it is | Why it exists | Where the code lives | Detail page |
+| --- | --- | --- | --- | --- |
+| Isolation models | Pooled (shared stores), siloed (per-tenant stores), hybrid (shared control state, per-tenant telemetry) | Trade cost and density against physical separation, per deployment and per tenant | [`internal/tenancy`](../../internal/tenancy/isolation.go) (the vocabulary), [`ee/silo`](../../ee/silo/planner.go) (siloed and hybrid) | [Tenant isolation models](../isolation.md) |
+| Fairness | Per-tenant rate and query limits | One busy tenant must not starve the others | [`internal/fairness`](../../internal/fairness/), built in [`fairness_gate.go`](../../cmd/probectl-control/fairness_gate.go) | [Fairness](../fairness.md) |
+| Editions and licensing | A signed license file that opens `ee/` features | One binary serves free and commercial use | [`internal/license`](../../internal/license/license.go), seams in [`ee_attach.go`](../../cmd/probectl-control/ee_attach.go) | [Editions](../editions.md) |
+| Provider plane | The operator surface an MSP uses to run tenants | Provisioning and fleet health need a cross-tenant domain that cannot read telemetry | [`ee/provider`](../../ee/provider/provider.go) | [Provider plane](../provider-plane.md), [Commercial plane](commercial-plane.md) |
+| Provider console | The web app for those operators | A separate screen so an operator never mistakes it for a tenant | [`ee/web/provider`](../../ee/web/) | [Provider console](../provider-console.md) |
+| White-label | A customer's own name, logo, colours and domain | An MSP resells under its customer's brand | [`ee/whitelabel`](../../ee/whitelabel/) | [MSP customer branding](../white-label.md) |
+| Metering | Per-tenant usage counters, quotas and a signed export | An MSP bills its customers | [`ee/billing`](../../ee/billing/billing.go) | [Metering](../metering.md) |
 
-A second reason is the **noisy neighbor**. In a pooled deployment many tenants
-share one pipeline, one set of stores, one query engine. Without protection, a
-single tenant dumping a firehose of results or hammering the query interface
-could slow everyone else down. Fairness exists to make sure isolation is not just
-about *secrecy* (you can't read my data) but also about *availability* (you can't
-starve me of the shared platform).
+Organizations, teams and projects inside one tenant are a separate topic. You
+can read them with `probectl hierarchy show` or `GET /v1/hierarchy`.
+[Identity and access](identity-and-access.md) is their home.
 
-## How it works
+## How isolation works
 
-### The boundary lives in the storage layer
+The boundary sits in the storage layer, below handler code. A handler that
+forgets a filter still cannot read another tenant's rows. Each store does it its
+own way:
 
-Every tenant-owned record carries a non-null tenant identifier from its first
-day. In a pooled deployment, the durable-state database enforces isolation with
-**forced Row-Level Security**: a policy attached to each table silently appends a
-tenant filter to *every* statement, inside the database engine, below any
-application code. The effect is striking — even a predicate-free
-`SELECT * FROM incidents` returns only the calling tenant's rows. Picture a
-wristband at a venue: the connection is banded with one tenant at the door, and
-the database hands out only rows wearing the matching band, no matter how broad
-the question asked upstairs.
+| Store | Mechanism | Evidence |
+| --- | --- | --- |
+| Postgres (state) | Every tenant-owned table carries a non-null `tenant_id` and has `FORCE ROW LEVEL SECURITY` (row-level security, or [RLS](../glossary.md#rls)) with a `tenant_isolation` policy that matches the session's tenant. `FORCE` binds the table owner too. | [`0002_tenancy_core.sql:61-100`](../../migrations/0002_tenancy_core.sql) |
+| Postgres (access path) | `InTenant` assumes the non-superuser role `probectl_app` and sets the tenant for the transaction. No tenant in context returns `ErrNoTenant`. | [`tenancy.go:33-37`](../../internal/tenancy/tenancy.go), [`tenancy.go:120`](../../internal/tenancy/tenancy.go) |
+| Postgres (boot check) | At startup the control plane checks, inside a real `probectl_app` transaction, that the role is neither superuser nor `BYPASSRLS`, and that every table with a `tenant_id` column forces row security. A violation stops the start. | [`posture.go:35-58`](../../internal/tenancy/posture.go), [`builders.go:184`](../../cmd/probectl-control/builders.go) |
+| ClickHouse (events) | `tenant_id` leads the partition key. Under `multi-tenant` and `regulated`, tenant scoping on reads is on by default for every plane (`WithTenantScoping`). The row policy and reader login are described in [How each store enforces isolation](../isolation.md#how-each-store-enforces-isolation). | [`clickhouse.go:45`](../../internal/store/flowstore/clickhouse.go), [`clickhouse.go:372-377`](../../internal/store/flowstore/clickhouse.go), [`config.go:1331`](../../internal/config/config.go) |
+| Siloed Postgres | A per-tenant schema. Row security is recreated there as `FORCE` plus a `RESTRICTIVE` guard tied to the schema's tenant, so a stray permissive policy cannot open it. The boot check scans every schema. | [`planner.go:75-100`](../../ee/silo/planner.go), [`posture.go:130-141`](../../internal/tenancy/posture.go) |
+| Bus (message pipe) | A siloed tenant's topics sit in a namespace: `TopicFor("t-acme", "probectl.network.results")` gives `probectl.t-acme.network.results`. An invalid namespace is an error, never a fall back to the shared topic. | [`bus.go:301-321`](../../internal/bus/bus.go), [`isolation.go:151`](../../internal/tenancy/isolation.go) |
+| Object store | A siloed or hybrid tenant's artifacts use the key prefix `silo/<tenant-id>`. A pooled tenant keeps `tenant/<id>/`. | [`isolation.go:159-162`](../../internal/tenancy/isolation.go) |
 
-Three things make that more than a suggestion:
+Physical separation stacks on top of the pooled scoping and never replaces it.
+The router that picks a tenant's stores must fail closed. A routing error
+surfaces as an error, and a siloed tenant never drops back to the shared stores
+([`isolation.go:77-80`](../../internal/tenancy/isolation.go)). A tenant that the
+registry does not know is refused
+([`router.go:238-244`](../../ee/silo/router.go)).
 
-- **The application role cannot bypass the policy.** probectl connects as a role
-  that is explicitly *not* a superuser and explicitly *cannot* bypass row
-  security. If it connected as a privileged role, every policy would be
-  decorative. It does not.
-- **Even the table owner is bound.** The tables use *forced* row security, which
-  closes the subtle gap where a table's owner is normally exempt from its own
-  policies.
-- **A misconfigured deployment refuses to serve.** Before the control plane
-  accepts any traffic, it verifies — inside a real tenant-scoped transaction —
-  that the role is non-privileged and that *every* table carrying a tenant
-  identifier has row security forced on. If any check fails, that is a fatal
-  startup error. The control plane will not start with a broken boundary.
+The cross-tenant isolation gate runs with `make test-isolation`, which runs
+`go test -tags=isolation -race -count=1 -timeout 60m ./...`
+([`Makefile:177-179`](../../Makefile)). The suite includes
+`TestCrossTenantIsolation`, which shows that a predicate-free query still returns
+only the caller's rows
+([`isolation_gate_test.go:68`](../../internal/tenancy/isolation_gate_test.go)),
+and `TestAssertIsolationPostureCatchesUnforcedRLS`, which shows the boot check
+is not vacuous
+([`posture_isolation_test.go:59`](../../internal/tenancy/posture_isolation_test.go)).
+Those tests need a Postgres database. The next section runs the ones that do
+not.
 
-The high-volume telemetry store gets a layered defense too. Every query leads
-with a tenant filter and an unscoped query is refused in code; every value travels
-as a server-bound parameter (so a tenant identifier shaped like an injection
-attack arrives as *data*, never as syntax); and a database-level row policy
-filters every tenant read. The one service credential stays powerful for ingest
-and maintenance, so it is kept off the read path: with tenant scoping on
-(required in the multi-tenant and regulated profiles) every tenant read is sent
-as a separate SELECT-only reader login the policy binds, and a compromised
-query path that omits the filter still cannot cross tenants. The control plane
-proves that reader at boot and refuses to start without it.
+## Running example: one tenant, then a second
 
-### Physical separation stacks on top, never instead
-
-The key idea for siloed and hybrid: **physical separation is layered *on top of*
-the pooled scoping, never *instead of* it.** A siloed schema still re-creates the
-isolation policies, every transaction still binds the tenant, bus messages stay
-tenant-keyed, and every read is still tenant-scoped. So even if routing somehow
-sent a query to the wrong silo, the query would return *nothing* rather than
-another tenant's rows — walking into the wrong house still leaves you facing a
-locked safe whose key you don't hold. The defenses stack; they don't replace each
-other.
-
-Routing **fails closed everywhere, including on the bus.** A siloed tenant is
-never silently downgraded to the shared stores, and a pooled query can never reach
-a siloed tenant's stores. If a result arrives and its siloed tenant's channel
-cannot be resolved, the control plane drops that result with a loud error rather
-than publishing it onto the shared channel — a siloed tenant's telemetry must
-never silently ride the shared lane. Availability comes from the *agent's*
-store-and-forward buffer retrying delivery, not from a fallback that risks
-mis-routing.
-
-### Fairness: bounding the noisy neighbor
-
-Three mechanisms keep a pooled deployment safe, and enforcement is in *every*
-edition — protecting the shared platform is the platform's own job, not a paid
-add-on. (A single-tenant deployment has no neighbors, so it never trips anything.)
-
-- **Ingest rate bounds.** A *token bucket* per tenant wraps the ingest consumers.
-  Picture a bucket under a steadily dripping tap: the drip is the permitted rate,
-  the bucket size is the burst allowance, and an empty bucket means the unit is
-  *shed* — turned away at the door before any expensive work happens. The check is
-  cheap and happens before decode-enrich-store, so an over-rate burst never stalls
-  the shared pipeline.
-- **Query-cost guards.** Per tenant: how many queries may be in flight at once,
-  and how many per minute. An over-budget tenant gets a clear `429` "too many
-  requests" with a retry-after, instead of a slow platform for everyone.
-- **Accounting.** Every shed unit and rejected query is counted per tenant and
-  visible to that tenant directly — debugging a fairness dispute never requires
-  the operator's word.
-
-Fairness bounds *rates*, never lifetime totals: a legitimately busy tenant running
-under its sustained budget is never rejected, and a shed tenant recovers the
-instant its burst window passes — there is no penalty box.
-
-## Use it
-
-**Organize the tenant into organizations, teams and projects** — the structure your roles and
-ABAC rules are written against. Admin → *Organizations, teams and projects* shows the tree and
-creates a node at any level; `probectl hierarchy show` and `GET /v1/hierarchy` are the same view.
-Reading needs `org.read` and creating needs `org.write`, and both are ABAC-scoped per node — so what
-any surface shows is **the branches that principal may read, never the whole tenant**. An empty tree
-means either a flat tenant or a policy withholding every branch, and the UI says so rather than
-implying the tenant has no organizations.
-
-**Read your own fairness posture and accounting** (your effective policy plus
-admitted/shed/rejected counts):
+Take a deployment that starts as `single` and holds one tenant, `acme`. Two
+checks decide what happens when a second tenant appears. First, the configuration
+test shows what each profile turns on by default:
 
 ```sh
-curl https://control.example/v1/fairness
+go test -count=1 -v -run 'TestDeploymentProfileDefaultsCHScoping' ./internal/config/
 ```
 
-What you should observe: your effective limits and live counters. `admitted`
-climbs with normal traffic; `shed` is non-zero only if you exceeded your ingest
-rate; `rejected` is non-zero only if you exceeded a query budget. A response of
-`{"enforcing": false}` means the deployment is running with the fairness gate
-unwired.
+```text
+=== RUN   TestDeploymentProfileDefaultsCHScoping
+=== RUN   TestDeploymentProfileDefaultsCHScoping/single_keeps_app-layer_scoping
+=== RUN   TestDeploymentProfileDefaultsCHScoping/multi-tenant_enables_DB-layer_isolation_on_every_plane
+=== RUN   TestDeploymentProfileDefaultsCHScoping/regulated_enables_DB-layer_isolation_on_every_plane
+=== RUN   TestDeploymentProfileDefaultsCHScoping/single_profile_may_explicitly_enable_one_DB_scoping_plane
+--- PASS: TestDeploymentProfileDefaultsCHScoping (0.01s)
+    --- PASS: TestDeploymentProfileDefaultsCHScoping/single_keeps_app-layer_scoping (0.00s)
+    --- PASS: TestDeploymentProfileDefaultsCHScoping/multi-tenant_enables_DB-layer_isolation_on_every_plane (0.00s)
+    --- PASS: TestDeploymentProfileDefaultsCHScoping/regulated_enables_DB-layer_isolation_on_every_plane (0.00s)
+    --- PASS: TestDeploymentProfileDefaultsCHScoping/single_profile_may_explicitly_enable_one_DB_scoping_plane (0.00s)
+PASS
+ok  	github.com/ctlplne/probectl/internal/config	0.432s
+```
 
-**See it work the other way — the cross-tenant test you can reason about.** The
-guarantee is that a query naming another tenant's data returns nothing, not an
-error full of hints. If you query an incident or result that belongs to a
-different tenant than your session, you get an empty result, because the database
-filtered it out before your code ran:
+Second, the boot check counts tenants. With one tenant, `single` starts. With
+two, it refuses:
 
 ```sh
-curl https://control.example/v1/results/latest
+go test -count=1 -v -run '^TestAssertDeploymentProfilePosture$' ./internal/tenancy/
 ```
 
-What you should observe: only your own tenant's results, ever — there is no
-parameter you can add to widen that scope, because the boundary is below the API.
-
-**Choose an isolation model when provisioning a tenant** (a provider/operator
-action; siloed and hybrid require the licensed tier):
-
-```json
-{
-  "slug": "acme",
-  "name": "Acme Corp",
-  "isolation_model": "siloed",
-  "residency": "eu"
-}
+```text
+=== RUN   TestAssertDeploymentProfilePosture
+=== RUN   TestAssertDeploymentProfilePosture/multi-tenant_profile_skips_the_check
+=== RUN   TestAssertDeploymentProfilePosture/regulated_profile_skips_the_check
+=== RUN   TestAssertDeploymentProfilePosture/single_but_operator_explicitly_scoped_CH
+=== RUN   TestAssertDeploymentProfilePosture/single,_one_tenant_is_fine
+=== RUN   TestAssertDeploymentProfilePosture/single,_zero_tenants_is_fine
+=== RUN   TestAssertDeploymentProfilePosture/single,_two_tenants_REFUSES_(fail_closed)
+=== RUN   TestAssertDeploymentProfilePosture/single,_many_tenants_REFUSES
+--- PASS: TestAssertDeploymentProfilePosture (0.00s)
+    --- PASS: TestAssertDeploymentProfilePosture/multi-tenant_profile_skips_the_check (0.00s)
+    --- PASS: TestAssertDeploymentProfilePosture/regulated_profile_skips_the_check (0.00s)
+    --- PASS: TestAssertDeploymentProfilePosture/single_but_operator_explicitly_scoped_CH (0.00s)
+    --- PASS: TestAssertDeploymentProfilePosture/single,_one_tenant_is_fine (0.00s)
+    --- PASS: TestAssertDeploymentProfilePosture/single,_zero_tenants_is_fine (0.00s)
+    --- PASS: TestAssertDeploymentProfilePosture/single,_two_tenants_REFUSES_(fail_closed)
+    --- PASS: TestAssertDeploymentProfilePosture/single,_many_tenants_REFUSES
+PASS
+ok  	github.com/ctlplne/probectl/internal/tenancy	0.096s
 ```
 
-What you should observe: the isolated stores are created *before* the call
-returns — a siloed tenant never exists without its silo. A residency pin places
-that tenant's telemetry databases on the named regional data plane. Offboarding
-is status-only; the stores remain available to the separate, verifiable
-deletion flow.
+What this shows: you do not move to a different product to add a second
+customer. You change `PROBECTL_DEPLOYMENT_PROFILE` to `multi-tenant` (or
+`regulated`), and the ClickHouse and bus protections come on. The same
+`InTenant` path and the same Postgres policies served `acme` all along.
 
-**Inspect the effective posture from inside the tenant:**
+Once running, a tenant can read its own effective posture. The command prints
+the usage line below; the response shape and fields are on the
+[isolation page](../isolation.md).
 
 ```sh
-probectl isolation status
-curl https://control.example/v1/isolation/status
+go run ./cmd/probectl isolation status -h
 ```
 
-What you should observe: the response names the caller tenant's effective model
-(`pooled`, `siloed`, or `hybrid`), the sanitized Postgres RLS health bit, the bus
-lane namespace used by that tenant, and the tenant's own silo-routing targets.
-It does not list tenants, counts by model, registry rows, data-plane URLs, or raw
-router/RLS errors that could reveal another tenant's identifiers.
+```text
+usage: GET /v1/isolation/status [--query k=v] [--body JSON | --body-file <0600-file|->]
+show this tenant's effective isolation posture
+```
 
-## Pitfalls & limits
+## Fairness
 
-- **Pooled is shared infrastructure, hardened — not physical separation.** It is
-  the right default and it holds, but if your compliance posture demands physical
-  separation per customer, choose siloed or hybrid. Pooled stakes everything on
-  the storage-layer enforcement (which is exactly why that enforcement is so
-  paranoid).
-- **Siloing has an operational cost.** Schema changes are written once and then
-  brought to every silo separately. probectl does this automatically at startup
-  (creating missing tables and columns) and the lag is always *visible*, never
-  silent — but a destructive "contract" change across many silos is an operator
-  step.
-- **Residency pins telemetry, not everything — and a residency claim you cannot
-  back up is a liability.** A siloed or hybrid tenant's telemetry databases are
-  created on and routed to the chosen region. The shared control-plane state, the
-  metrics store, the object store namespace, and the message brokers are *not*
-  region-pinned today. Do not claim otherwise. For a strict tenant, run siloed
-  with the stores confined to the permitted region.
-- **The object-store split is a namespace today.** A siloed tenant's artifacts
-  move under a per-tenant key namespace on the same backend — strong logical
-  separation, but not a separate storage system. Stated plainly so it is never a
-  surprise. Agents write those artifacts and cannot learn the tenant's model from
-  the control plane, so a siloed or hybrid tenant's agents declare it with
-  `artifact_store.isolation`.
-- **The fairness query guards and ingest bounds are on by default.** The shipped
-  defaults bound ingest rates and tenant-scoped query paths out of the box. The
-  query defaults are generous (`4` in-flight queries and `120` queries/minute per
-  tenant) but still fail closed with HTTP 429 when one reader floods the shared
-  plane. The device-metrics and OTLP-series rates *are* enforced per tenant
-  (their own token buckets), but their *values* are deployment defaults with no
-  per-tenant override today — the per-tenant override store covers the other
-  meters, not these two.
-- **Fairness is protection, not billing or hard isolation.** It bounds rates on
-  the shared pipeline. Counting usage is a separate concern, and hard separation
-  is what siloed mode is for.
-- **When in doubt, the system fails closed.** A missing or unprovable tenant on
-  any path returns nothing rather than guessing. Empty results are a feature here,
-  not a bug.
+In a pooled deployment many tenants share one pipeline and one set of stores.
+The noisy-neighbor problem is one tenant flooding results or queries until the
+others slow down. Fairness gives each tenant its own ingest token buckets and
+query limits, and counts what it sheds, so the damage stops at that tenant.
 
-## Reference
+Fairness enforcement is core and runs in every edition. The license table says
+so ([`license.go:108-111`](../../internal/license/license.go)), and the control
+plane builds the gate whatever the license is
+([`serve_runtime.go:503`](../../cmd/probectl-control/serve_runtime.go)). The
+limits, their defaults and the `/v1/fairness` accounting are on the
+[fairness page](../fairness.md) and in [Configuration](../configuration.md).
 
-- **Isolation models:** pooled (shared stores, tenant identifier enforced at the
-  storage layer; the default), siloed (per-tenant schema / telemetry database /
-  topics / object namespace), hybrid (pooled control plane, per-tenant telemetry
-  database plus a per-tenant message-bus topic namespace and a per-tenant
-  object-store key namespace). Selectable per deployment and per tenant; siloed and
-  hybrid require the licensed tier, pooled always works.
-- **Storage-layer enforcement:** forced Row-Level Security in the durable-state
-  database (the application role cannot bypass it; even the table owner is bound;
-  a broken posture is a fatal startup error); leading tenant filter plus
-  server-bound parameters plus an optional reader split in the telemetry store; a
-  standing cross-tenant isolation test gate.
-- **Fail-closed routing:** a routing error fails the operation; siloed telemetry
-  never rides the shared channel; the agent's buffer provides availability, not a
-  fallback.
-- **Fairness:** per-tenant ingest token buckets and query-cost guards; an
-  over-budget query returns `429` with a retry-after; per-tenant accounting at
-  `GET /v1/fairness`; enforcement is core in every edition.
-- **Residency:** a siloed/hybrid tenant's telemetry databases pin to a named
-  regional data plane; control-plane state, metrics, object store, and bus are not
-  pinned today.
-- **Related capabilities (separate pages):** the Provider / MSP plane (operator
-  privilege model, break-glass, probectl-banner resale, per-tenant keys); Running probectl in
-  production (governance, erasure, residency in multi-region).
+## Editions and licensing
+
+probectl is source-available. The core is licensed under the Business Source
+License 1.1 (BUSL-1.1). Its Additional Use Grant requires preserving the probectl
+name, logos and "Powered by probectl" attribution, and each version converts to
+the Mozilla Public License 2.0 (MPL-2.0) on its Change Date. The client tree
+(`pkg/`, `proto/`, `examples/`) is MPL-2.0 ([`LICENSE:5-21`](../../LICENSE)).
+Commercial code lives only under `ee/`.
+
+The table `tierFeatures` decides each tier's feature set
+([`license.go:112-123`](../../internal/license/license.go)). A license file may also list extra features beyond its tier
+(`claims.Features`, checked in `granted()`,
+[`license.go:495-510`](../../internal/license/license.go)):
+
+| Tier | Opens, among its features |
+| --- | --- |
+| Core (no license file) | Everything not listed below, including pooled isolation and fairness. |
+| Enterprise | `siloed_isolation`, plus `fips`, `byok`, `governance`, `remediation`, `ha_support`. |
+| MSP | The Enterprise set, plus `provider_plane` and `metering`. |
+
+White-label branding has no feature of its own. The provider-plane seam builds
+it, so it needs `provider_plane`
+([`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go),
+[`ee_attach.go:296`](../../cmd/probectl-control/ee_attach.go)). Enterprise gets
+siloed and hybrid isolation but not the provider plane, metering or branding.
+[Editions](../editions.md) holds the full table and the license file format.
+
+How a license is checked and what happens when it lapses:
+
+- **Offline.** The control plane verifies an Ed25519 signature locally against
+  public keys compiled into the binary. It makes no network call
+  ([`license.go:7-10`](../../internal/license/license.go)).
+- **No file means Core.** The full core runs, with no time limit
+  ([`license.go:18`](../../internal/license/license.go)). A present but
+  invalid file is a startup error ([`license.go:19-21`](../../internal/license/license.go)).
+- **Gated at the seams.** Tier checks live in `internal/license`. The
+  `Build*` and attach functions in `cmd/probectl-control` call `lic.Has(...)` for
+  siloed isolation, metering and the provider plane
+  ([`ee_attach.go:71`](../../cmd/probectl-control/ee_attach.go),
+  [`ee_attach.go:144`](../../cmd/probectl-control/ee_attach.go),
+  [`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go)).
+  A feature without a license behaves like a disabled flag.
+- **Expiry.** `GracePeriod` is 30 days
+  ([`license.go:194`](../../internal/license/license.go)). Before expiry the
+  state is `active`. For 30 days after, it is `grace` and features keep working
+  with a banner. After that it is `read_only`: `Mode` reports `read_only` for every
+  granted feature ([`license.go:463-470`](../../internal/license/license.go),
+  [`license.go:512-521`](../../internal/license/license.go)), and commercial
+  write paths check it and return `ErrReadOnly`
+  ([`license.go:217-220`](../../internal/license/license.go)). Two consumers: the provider plane's `writable()` refuses mutations
+  ([`service.go:335-339`](../../ee/provider/service.go)), and the remote monitoring and management ([RMM](../glossary.md#rmm)) inventory
+  sync does the same ([`sync.go:116`](../../ee/rmm/sync.go)). Telemetry paths do
+  not use the error.
+- **Hidden, not locked.** An unlicensed commercial feature does not appear in
+  the interface. Admin → Editions (`GET /v1/editions`) is the one place that
+  lists what exists and what your file grants
+  ([`editions.md`](../editions.md#unlicensed-ux),
+  [`v1.go:180`](../../internal/control/v1.go)).
+
+## Provider plane, console and break-glass
+
+The [provider plane](../glossary.md#provider-plane) is the surface an MSP's own
+staff use to create, suspend and offboard tenants and to watch fleet health. Its
+operators are a separate kind of account from tenant users, with their own
+sessions, mandatory multi-factor sign-in and their own audit stream
+([`provider.go:14-16`](../../ee/provider/provider.go)).
+
+**Operators get no implicit read of tenant telemetry.** Every provider query runs
+as the `probectl_provider` Postgres role. It has no read on `tests`, `results`, `incidents` or any other telemetry table; its
+only telemetry-table grant is `SELECT` on `agents`, through an explicit fleet
+policy ([`provider.go:17-20`](../../ee/provider/provider.go),
+[`0024_provider_plane.sql:60-68`](../../migrations/0024_provider_plane.sql)). It
+holds separate management grants on non-telemetry tables: `audit_events`
+(`SELECT, DELETE`, for lifecycle erasure,
+[`0029_lifecycle_grants.sql:20`](../../migrations/0029_lifecycle_grants.sql)),
+`usage_records` and `tenant_quotas`
+([`0026_metering.sql:68`](../../migrations/0026_metering.sql)), `tenant_keys`
+([`0030_tenant_keys.sql:59`](../../migrations/0030_tenant_keys.sql)) and
+`tenant_governance`
+([`0033_governance.sql:43`](../../migrations/0033_governance.sql)).
+`TestProviderRoleCannotReadTelemetry` proves the role is denied
+([`pgstore_integration_test.go:1025`](../../ee/provider/pgstore_integration_test.go)).
+
+The one way in is [break-glass](../glossary.md#break-glass). A grant names an
+operator, a tenant, a reason and a scope, and it carries an
+`expires_at` that must be later than `granted_at`
+([`0004_provider.sql:19-30`](../../migrations/0004_provider.sql)). The schema allows the scope `read` or `write`, but the only code that creates a grant, `RequestBreakGlass`, hard-codes `read` ([`service.go:935`](../../ee/provider/service.go)); no path issues a write grant. The tenant
+consents to it, and each access is written to the provider audit stream before
+data is returned ([`provider.go:21-23`](../../ee/provider/provider.go)). The
+maximum lifetime is `PROBECTL_PROVIDER_BREAKGLASS_MAX_TTL_MINUTES`
+([`config.go:1526`](../../internal/config/config.go)); the request, consent and
+audit steps are on the [provider plane page](../provider-plane.md#break-glass-the-only-path-to-tenant-telemetry).
+
+Without the `provider_plane` license feature, the handler is never attached
+([`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go)). The
+[provider console](../provider-console.md) is the web screen for the plane.
+
+## White-label and metering
+
+**White-label.** A provider sets a customer's name, logo, colours and domain.
+The fixed attribution string is "Powered by probectl"
+([`branding.go:19`](../../internal/branding/branding.go)), and the tenant
+indicator and the separate provider console stay in place. See
+[MSP customer branding](../white-label.md).
+
+**Metering.** The MSP counts each tenant's usage for showback and its own
+billing. `attachMetering` returns nothing unless the license has `metering`
+([`ee_attach.go:71-73`](../../cmd/probectl-control/ee_attach.go)). Usage is
+exported by the operator and not sent anywhere by probectl. See
+[Metering](../metering.md).
+
+## Limits to know
+
+- The guarantee probectl makes is the one the isolation suite tests: a query for
+  another tenant's rows returns nothing. Pooled is shared infrastructure that the
+  storage layer hardens. It is not physical separation. If your compliance rules need that, choose siloed or
+  hybrid ([Tenant isolation models](../isolation.md)).
+- The deployment profile only changes ClickHouse and bus defaults. The Postgres
+  row-security boot check never turns off (the login-role check has the override named above). `single` with several tenants is refused at boot,
+  and the `multi-tenant` profile adds stricter requirements, such as durable
+  stores and verified Transport Layer Security ([TLS](../glossary.md#tls)) to the datastores
+  ([`config.go:1688-1692`](../../internal/config/config.go),
+  [`config.go:1919-1934`](../../internal/config/config.go)).
+- Residency, schema upgrades across silos and the object-store namespace limits
+  belong to the isolation page; this page does not repeat them.
+- When a tenant cannot be established, a path returns nothing. Empty results are
+  intended behaviour.
 
 **Covers:** F50, F52, F57

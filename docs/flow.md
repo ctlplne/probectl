@@ -354,7 +354,9 @@ never produce evidence. List it in both.
   ([`collector.go`](../internal/flow/collector.go)).
 - **Never blocks flow.** One worker handles one batch at a time and sends at
   most 64 claims per request. Queued records are bounded by the larger of
-  `queue_size` and `batch_size`, and a full queue counts a drop. A slow or
+  `queue_size` and `batch_size`, and a full queue counts a drop. The worker
+  releases a batch's queued count when it starts that batch, so the one batch
+  in progress is held in addition to that bound. A slow or
   failing request is counted and logged, and raw flow still goes to the bus
   ([`entity_evidence.go`](../internal/flow/entity_evidence.go)).
 - **Refresh.** A fully accepted exporter and domain is refreshed every 12
