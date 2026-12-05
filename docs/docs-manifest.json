@@ -108,7 +108,6 @@
   ],
   "pending_rewrite": [
     "docs/admin.md",
-    "docs/advanced-operations.md",
     "docs/agent-overhead.md",
     "docs/ai-authoring.md",
     "docs/ai-egress.md",
@@ -200,7 +199,6 @@
     "docs/ops/data-plane.md",
     "docs/ops/dead-letter-replay.md",
     "docs/ops/dr.md",
-    "docs/ops/rmm-deployment.md",
     "docs/ops/verify-artifacts.md",
     "docs/otel-mapping.md",
     "docs/otlp.md",

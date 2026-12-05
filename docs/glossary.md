@@ -43,6 +43,12 @@ library is `google.golang.org/grpc` ([`go.mod`](../go.mod)).
 SSH (Secure Shell) is the encrypted protocol used to log in to and run
 commands on a remote machine. Ansible uses it to reach Linux hosts.
 
+### VRF
+<!-- terms: VRF, VRFs -->
+A VRF (virtual routing and forwarding instance) is a separate routing table
+inside one router, so the same address can mean different hosts in different
+VRFs.
+
 ## The parts of probectl
 
 ### tenant
@@ -54,6 +60,16 @@ Every record, query, metric and agent belongs to exactly one tenant. The
 tenant is checked before anything else, including permissions. A
 single-customer deployment is one tenant. [Tenant isolation](isolation.md)
 explains how the separation is enforced.
+
+### routing context
+<!-- terms: routing context, routing contexts -->
+A routing context is one site and one VRF inside a tenant: the place where an
+address names exactly one thing.
+
+probectl stores each routing context per tenant, keyed by a site and a VRF,
+and the server, not an API request or a hop address, decides which context a
+record belongs to ([`0136_entity_registry.sql`](../migrations/0136_entity_registry.sql)).
+Two contexts can hold the same address without conflict.
 
 ### control plane
 <!-- terms: control plane -->

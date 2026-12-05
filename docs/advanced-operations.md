@@ -1,52 +1,55 @@
 # Advanced operations
 
-**Most installs should not start here.** The supported way to deploy probectl
-is the [install front door](ops/install-front-door.md): one signed bundle and
-`probectl install`, which chooses the artifacts and the deployment path for
-you, checks prerequisites, gates rollout waves on human approval, and proves a
-fresh connection and a real measurement for every site.
+> - **Kind:** Index
+> - **What it is:** A list of the manual procedures that stand in for `probectl install`, each with the page that owns it.
+> - **Why it exists:** `probectl install` covers a fixed set of platforms and telemetry types, and it refuses the rest. A reader who hits a refusal, or who wants to do a step by hand, needs one place that says which page to open.
+> - **Use it when:** The installer refused your environment, or you want to verify, install, repair or upgrade one piece yourself.
+> - **Read before:** [Install probectl: start here](ops/install-front-door.md), the supported path. Start there unless you have a reason not to.
+> - **Read after:** [Deploying agents](deploying-agents.md), the manual procedure for placing each [sensor](glossary.md#sensor).
 
-This page indexes the manual, per-tool procedures underneath that door. Use
-them when you need to do by hand what the installer does for you, when you are
-repairing or inspecting a deployment, or when your platform is one the
-installer [cannot install yet](ops/install-front-door.md#not-yet-installable-through-this-door).
+## What the installer covers
 
-When you work by hand you take over the checks the installer makes: verifying
-every artifact, keeping credentials out of plans and logs, staging rollouts,
-and confirming that each sensor actually connected and measured.
+`probectl install` picks a deployment path from the site's environment. It
+runs [Ansible](glossary.md#ansible) on Linux hosts and [Helm](glossary.md#helm)
+for the [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) sensor on
+[Kubernetes](glossary.md#kubernetes). For AWS, Azure, Google Cloud and an
+[RMM](glossary.md#rmm) (remote monitoring and management) tool it prepares a kit
+that you run ([`install_sensors.go`](../internal/cli/install_sensors.go), the
+`installPaths` table). It deploys the [control plane](glossary.md#control-plane)
+to Kubernetes only.
 
-## Doing by hand what the installer does
+The same file lists what it refuses (`installUnsupported`). The
+[install front door](ops/install-front-door.md#not-yet-installable-through-this-door)
+owns that list. The tables below start from the task you want to do by hand.
 
-| Task | Manual procedure |
+## Do by hand what the installer does
+
+| Task | Open | Choose it when |
+| --- | --- | --- |
+| Check a release artifact | [Verifying release artifacts](ops/verify-artifacts.md) | You install a binary, image, chart or package without the installer. |
+| Run the control plane on a host with Docker Compose (a tool that starts several containers from one file), or install its chart yourself | [Install](install.md) | You do not use a Kubernetes install plan, or you need to inspect or repair one. |
+| Install on a network with no internet access | [Air-gapped install](ops/air-gap.md) | You deploy from the offline bundle by hand. |
+| Place, enroll or repair one sensor; use the Ansible role directly; run a static binary | [Deploying agents](deploying-agents.md) | You manage hosts with your own Ansible, or the host has no [systemd](glossary.md#systemd) or runs Linux outside the Debian and Red Hat families. |
+| Give a sensor its identity, renew it, revoke it | [Enrollment](agent/enrollment.md) | You enroll outside an install plan. |
+| Deploy a cloud vantage point | [Terraform vantage modules](../deploy/terraform/README.md#tenant-owned-cloud-vantages) | You run the `examples/vantage-*` [Terraform](glossary.md#terraform) roots yourself. |
+| Deploy from an RMM tool | [Deploy sensors from an RMM tool](ops/rmm-deployment.md) | You are an [MSP](glossary.md#msp) (managed service provider) with an RMM job runner. |
+| Upgrade enrolled agents in waves | [Staged fleet rollout](ops/fleet-rollout.md) | The agents are already enrolled and need a new version. |
+| Require signed, digest-pinned eBPF images in a cluster | [Image admission](ops/image-admission.md) | You install the eBPF chart or mirror its image. |
+| Keep the deployment in Git | [IaC and GitOps](iac-gitops.md) | You manage installs and upgrades through Terraform or a GitOps tool such as Argo CD or Flux, which reconcile a cluster from Git. |
+
+## If the installer refused your environment
+
+The [install front door](ops/install-front-door.md#not-yet-installable-through-this-door)
+holds the full list of refusals. Once you know what you need, open the page
+that owns the procedure:
+
+| You want | Open |
 | --- | --- |
-| Verify individual release artifacts (binaries, images, charts, packages, SBOMs) | [Verifying release artifacts](ops/verify-artifacts.md) |
-| Install the control plane with Helm directly, or on a Docker Compose host | [Install](install.md) |
-| Install, enroll and configure one agent or collector by hand | [Deploying agents](deploying-agents.md) |
-| Run the Ansible role yourself, outside the installer | [`deploy/ansible`](../deploy/ansible/roles/probectl_agents/defaults/main.yml) and [Deploying agents](deploying-agents.md) |
-| Deploy a cloud vantage point with Terraform directly | [`deploy/terraform`](../deploy/terraform/README.md) |
-| Manage fleet upgrades with registry-derived cohorts | [Staged fleet rollout](ops/fleet-rollout.md) |
-| Air-gapped installs by hand | [Air-gapped install](ops/air-gap.md) |
-| Manage deployments as code | [IaC and GitOps](iac-gitops.md) |
+| An endpoint agent on Windows or macOS | [Deploying the endpoint agent](endpoint-deploy.md) |
+| [BGP](glossary.md#bgp) (Border Gateway Protocol) analysis or a [BMP](glossary.md#bmp) (BGP Monitoring Protocol) listener | [Deploying BGP monitoring](bgp-deploy.md) |
+| The cloud metrics importer | [Deploying agents](deploying-agents.md#cloud-metrics-importer-probectl-cloud-metrics) |
+| The browser synthetic agent | [Browser synthetics](browser-synthetic.md#deploy) |
+| A sensor on a host without systemd, or on Linux outside the Debian and Red Hat families | [Deploying agents](deploying-agents.md#a-static-binary-you-start-yourself) |
 
-## Platforms the installer does not cover yet
-
-| Platform or telemetry | Procedure |
-| --- | --- |
-| Windows and macOS endpoint agents (no signed MSI or pkg is published; you build and sign) | [Endpoint DEM](endpoint-dem.md) |
-| Control plane on a Docker Compose host | [Install](install.md) |
-| BGP analyzer and BMP listener | [BGP](bgp.md) |
-| Cloud metrics collector | [Deploying agents](deploying-agents.md) |
-| Browser synthetic agent | [Browser synthetics](browser-synthetic.md) |
-| Flow, device or endpoint sensors in Kubernetes, or any non-synthetic sensor in a cloud or RMM site | Run the sensor on a Linux host through the front door, or follow [Deploying agents](deploying-agents.md) |
-| Linux hosts without systemd, or outside the Debian and RHEL families | Static binaries, per [Deploying agents](deploying-agents.md) |
-
-## Operating a running deployment
-
-| Task | Procedure |
-| --- | --- |
-| Harden a deployment | [Hardening](hardening.md) |
-| Back up and restore | [Backup and restore](ops/backup-restore.md) |
-| Disaster recovery and multi-region | [DR](ops/dr.md), [Multi-region](multi-region.md) |
-| High availability | [HA](ha.md) |
-| Data-plane operations and dead-letter replay | [Data plane](ops/data-plane.md), [Dead-letter replay](ops/dead-letter-replay.md) |
-| Configuration reference | [Configuration](configuration.md) |
+Key names and defaults for everything above live in
+[Configuration](configuration.md).
