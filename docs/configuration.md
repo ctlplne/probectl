@@ -3305,7 +3305,7 @@ methodology attached to every response — entirely locally.
 | Variable | Default | Purpose |
 |---|---|---|
 | `PROBECTL_CARBON_ENABLED`    | `true` | coefficient-based energy/carbon ESTIMATES over the local flow stream (local-only; methodology served with every response) |
-| `PROBECTL_CARBON_GRID_GCO2E` | `436`  | your grid's carbon intensity in gCO2e/kWh (defaults to the world average — set yours) |
+| `PROBECTL_CARBON_GRID_GCO2E` | `436`  | your grid's carbon intensity in gCO2e/kWh (defaults to the world average — set yours). Accepted range 1 to 5000; a value outside it, or a non-integer, is a config error and the control plane refuses to start (`internal/config/config.go` lines 1520 and 2741-2756) |
 
 Attribution reuses `PROBECTL_COST_ZONES` / `PROBECTL_COST_SERVICES`. The
 estimate serves at `GET /v1/carbon` and folds into the Cost page. See

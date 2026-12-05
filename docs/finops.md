@@ -1,87 +1,63 @@
 # FinOps / egress cost observability
 
-## What this is
+> - **Kind:** Concept
+> - **What it is:** The cost engine in the [control plane](glossary.md#control-plane). It reads the flow stream, prices each flow at a list rate per traffic class, attributes the dollars to a service and a team, raises a signal when a monthly budget is crossed, and serves the result through one [API](glossary.md#api) (application programming interface) route, one CLI (command-line interface) command and the **Cost** page.
+> - **Why it exists:** [FinOps](glossary.md#finops) asks who is spending money on the network. Clouds bill for egress, which is traffic that crosses a boundary, so where a byte travels matters more than how many bytes there are. The flow stream already holds that answer, so the engine prices it without calling any billing API.
+> - **Use it when:** You want to see which service or team generates cross-zone, cross-region or internet traffic, what it roughly costs, and whether a team is about to pass its monthly budget.
+> - **Read before:** [Cost, SLO and chaos](features/cost-slo-and-chaos.md), for where cost sits next to the [SLO](glossary.md#slo) (service-level objective) and carbon engines, and [Flow analytics](flow.md), for the flow records this engine reads.
+> - **Read after:** [Carbon](carbon.md), which reuses the same zone and owner rules, and [Configuration](configuration.md#finops--egress-cost), for the settings.
 
-probectl already sees your network traffic (the flow stream). This engine puts
-**dollars** on that traffic. It lives in the control plane (`internal/cost`) and
-answers **FinOps** questions — FinOps being the practice of making cloud spend
-visible and attributable to the teams who create it: which service or team is
-spending money on the network, which conversations are crossing expensive
-boundaries ("chatty services"), how cost trends hour to hour, and whether a team
-is about to blow its monthly budget. Clouds bill for **egress** — traffic that
-*leaves* a boundary (a zone, a region, or the provider's network entirely) —
-which is why where a byte travels matters more than how many bytes there are.
+## What the engine does
 
-The mechanism, in one line: take the bytes probectl observes, label each flow
-with a **traffic class** (same zone, cross-AZ, cross-region, internet egress),
-multiply the bytes by a **per-class price**, and attribute the result to a
-service and team. Cheap to compute, because the bytes are already flowing.
+Five words recur on this page. A **flow record** is one observed network conversation: source and destination address, byte count and time ([`FlowSample`](../internal/cost/engine.go)). The **flow stream** is the sequence of flow records the control plane receives on the [message bus](glossary.md#message-bus). A **signal** is a typed event that the engine hands to the [incident](glossary.md#incident) pipeline. A **replica** is one running copy of the control plane. A **consumer group** is a named subscription on the bus: each group receives every message on the topic ([`viewgroup.go`](../internal/control/viewgroup.go) lines 17 to 24). Costs are in USD (United States dollars). Volumes are in GiB (gibibytes, 2^30 bytes) and MiB (mebibytes, 2^20 bytes). UTC is Coordinated Universal Time. JSON is JavaScript Object Notation.
 
-For the cost of running probectl's own infrastructure, use
-[`operating-cost.md`](operating-cost.md). This page is tenant traffic showback,
-not the operator's monthly run-cost worksheet.
+Think of the engine as a taxi meter. It prices the distance it watched itself, at the published tariff. It can tell you who rode where while the ride happens. It cannot tell you what your bank statement says. The result is attribution and detection, not a reconciliation of your actual invoice.
 
-Three ground rules shape the whole feature:
+The engine does three things with each flow record:
 
-1. **Volume × public pricing, not billing.** Cloud billing APIs differ between
-   providers and lag by hours or days, so the engine prices *observed egress
-   volume* against published list rates. Think of it as the taxi's own meter
-   rather than your credit-card statement: it prices the distance it personally
-   watched at the published tariff, so it can tell you *who rode where* in real
-   time — squaring it against the invoice stays your bank's job. This is an
-   attribution-and-detection tool — "who is generating cross-region traffic and
-   roughly what does it cost" — not a reconciliation of your actual invoice.
-   Full cloud-billing reconciliation is out of scope by design.
-2. **Degrade gracefully.** With no price table, the engine runs in **volume-only
-   mode**: bytes are still attributed, dollars are never invented, and
-   `priced: false` is surfaced everywhere. With no zone rules, locality classes
-   are `unknown` and the UI says so. It never refuses and never guesses a rate.
-3. **Pricing freshness is visible.** The built-in rates are representative list
-   prices from public pricing pages, carrying a source, an as-of date, and a
-   license note. Operators override them with their own current or negotiated
-   rates. The as-of date is always displayed, so staleness is visible rather
-   than hidden.
+1. **Classifies** the flow by where its two ends sit: same zone, different zones in one region, different regions, or the internet.
+2. **Prices** the bytes at a USD-per-GiB rate for that class.
+3. **Attributes** the dollars to the service and team that own the source address.
+
+Three ground rules shape the feature.
+
+- **Volume times list price, not billing.** The engine reads no cloud billing data. Its only price input is a table of per-class rates (the built-in table, or the one you supply). The package comment says full billing reconciliation is out of scope ([`internal/cost/cost.go`](../internal/cost/cost.go) lines 15 to 17), and the configuration reference describes the engine as volume times public pricing with no billing-API calls ([Configuration](configuration.md#finops--egress-cost)). The engine therefore prices what probectl observed, not what the provider billed.
+- **Degrade, do not guess.** With no price table the engine runs in **volume-only mode**: bytes are still attributed, dollars stay zero, and `priced: false` is returned. With no zone rules every flow lands in class `unknown`, which has no rate ([`engine.go`](../internal/cost/engine.go), `Summary`, and [`TestDegradationWithoutPricing`](../internal/cost/cost_test.go)).
+- **Pricing freshness is visible.** Every price table carries a source, an as-of date and a license note. The summary returns the source and the as-of date, and the **Cost** page shows them ([`pricing.go`](../internal/cost/pricing.go) lines 32 to 35, [`CostPage.tsx`](../web/src/routes/CostPage.tsx)).
+
+The cost of running probectl itself is a different subject: see [Operating cost](operating-cost.md). Carbon estimates share this engine's zone and owner rules but live on [Carbon](carbon.md).
+
+Cost is part of the core build. No cost entry exists in the license feature table, so no license gates it ([`internal/license/license.go`](../internal/license/license.go) line 112, `tierFeatures`).
 
 ## How traffic is classified and priced
 
-First the flow is classified by where its two ends sit. A **zone** (an
-availability zone, AZ) is one isolated datacenter within a cloud **region**;
-clouds charge nothing inside a zone, a little to cross zones, more to cross
-regions, and the most to reach the public internet. probectl resolves each
-address to a zone/region using operator-declared **CIDR** rules — CIDR notation
-names an IP address range by prefix, e.g. `10.0.1.0/24` is 256 addresses — (it
-cannot guess your subnet layout), then:
+A **zone** (an availability zone) is one isolated datacenter inside a cloud **region**. The built-in rate table prices `same_zone` at 0, then `inter_az`, `inter_region` and `internet_egress` at rising rates ([`pricing.go`](../internal/cost/pricing.go) lines 28 to 29 and 41 to 49). probectl cannot guess your subnet layout, so you declare it with [CIDR](glossary.md#prefix) (Classless Inter-Domain Routing) rules. Each rule maps an address range to a zone. The engine takes the most specific matching rule (longest prefix), so a `/24` rule beats an overlapping `/16` ([`cost.go`](../internal/cost/cost.go), `NewMapper`).
 
-| Class | Meaning | Default rate ($/GiB) |
-|---|---|---|
-| `same_zone` | both ends map to the same zone | 0 (free on the major clouds) |
-| `inter_az` | same region, different zones | 0.01 |
-| `inter_region` | different regions | 0.02 |
-| `internet_egress` | source is mapped, destination is a public address | 0.09 |
-| `unknown` | zones unmapped (or destination is private/unresolvable) | unpriced — volume is still tracked |
+The classifier looks at the source and destination addresses ([`cost.go`](../internal/cost/cost.go), `Classify`):
 
-`unknown` is the honest fallback: the bytes are counted, but no dollar figure is
-attached (the default price table simply has no rate for it). Classification
-uses longest-prefix matching — the most specific rule wins — so a `/24` rule
-beats an overlapping `/16`.
+| Class | When it applies | Built-in rate (USD per GiB) |
+| --- | --- | --- |
+| `same_zone` | both ends map to the same zone | 0 |
+| `inter_az` | both ends map, same region, different zones | 0.01 |
+| `inter_region` | both ends map, different regions | 0.02 |
+| `internet_egress` | the source maps, and the destination does not map and is not a private, loopback or link-local address | 0.09 |
+| `unknown` | everything else, including every flow when no zone rule matches the source | no rate: volume is counted, no dollars are attached |
 
-Zone and ownership maps are operator-declared. The ownership map is what makes
-**showback** possible: showing each team its share of the network bill without
-actually charging anyone — visibility, not invoicing:
+The built-in rates come from `DefaultPriceTable` ([`pricing.go`](../internal/cost/pricing.go) lines 39 to 51). They are ballpark list rates, with source "public cloud pricing pages (representative list rates)" and as-of date 2026-06-01. They are not your negotiated rate. Replace them with your own file when the difference matters.
 
-```sh
-# CIDR → zone (region is derived from the trailing zone letter, or set explicit zone/region)
-export PROBECTL_COST_ZONES="10.0.1.0/24=us-east-1a,10.0.2.0/24=us-east-1b,10.9.0.0/16=eu-west-1a"
-# CIDR → service:team (attribution + showback)
-export PROBECTL_COST_SERVICES="10.0.1.0/24=checkout:payments,10.0.2.0/24=inventory:logistics"
-# Monthly USD budgets; a breach raises ONE cost-plane signal per month
-export PROBECTL_COST_BUDGETS="team:payments=500,service:checkout=120"
-```
+The region of a zone is its name without the trailing letter (`us-east-1a` is in `us-east-1`). A zone that does not follow that pattern needs an explicit region: `cidr=zone/region` ([`cost.go`](../internal/cost/cost.go), `ParseZoneRules` and `regionOfZone`).
 
-To override the prices, point `PROBECTL_COST_PRICES_FILE` at a JSON file in the
-`PriceTable` shape. A malformed file **fails startup** — silently mispriced cost
-data is worse than none. (To run with no pricing at all, set
-`PROBECTL_COST_PRICED=false` instead.)
+The engine counts the sampling-corrected byte count when the flow collector recorded one, and the raw byte count otherwise ([`flowscaled.go`](../internal/control/flowscaled.go) line 20). A flow is timestamped by its end time, or by its observation time when the end time is zero ([`costapi.go`](../internal/control/costapi.go), `handleLane`).
+
+### Ownership and showback
+
+An **owner rule** maps a CIDR to `service:team`. The engine looks up the owner of the **source** address of each flow. Traffic whose source matches no rule is booked to `(unattributed)` ([`engine.go`](../internal/cost/engine.go), `Observe`). **Showback** means showing each team its share of the network bill without charging anyone.
+
+A **budget** caps one team's or one service's monthly spend in USD. Each budget names `team:<name>` or `service:<name>`, and the amount must be a positive, finite number ([`engine.go`](../internal/cost/engine.go), `ParseBudgets`).
+
+### Price table override
+
+To use your own rates, point `PROBECTL_COST_PRICES_FILE` at a JSON file in the `PriceTable` shape. The loader limits the file to 1 MiB ([`pricing.go`](../internal/cost/pricing.go) lines 24 and 91 to 92) and requires at least one rate. A negative rate or malformed JSON stops the control plane at startup ([`pricing.go`](../internal/cost/pricing.go), `LoadPriceTable`). The setting is in the [configuration row for `PROBECTL_COST_PRICES_FILE`](configuration.md#finops--egress-cost). A class missing from your table is priced at zero. To run with no pricing at all, set `PROBECTL_COST_PRICED=false` instead.
 
 ```json
 {
@@ -92,28 +68,68 @@ data is worse than none. (To run with no pricing at all, set
 }
 ```
 
+The keys, defaults and the setting for each are in [Configuration](configuration.md#finops--egress-cost).
+
+## Worked example: the checkout service
+
+The engine's own unit tests use one fixture ([`cost_test.go`](../internal/cost/cost_test.go) lines 20 to 36). This page follows it from rules to dollars.
+
+The rules, in the wire format the settings use:
+
+```sh
+PROBECTL_COST_ZONES="10.0.1.0/24=us-east-1a, 10.0.2.0/24=us-east-1b, 10.9.0.0/16=eu-west-1a"
+PROBECTL_COST_SERVICES="10.0.1.0/24=checkout:payments, 10.0.2.0/24=inventory:logistics, 10.9.0.0/16=analytics:data"
+PROBECTL_COST_BUDGETS="team:payments=0.15, service:analytics=100"
+```
+
+`TestCostAttribution` feeds four flows through those rules at the built-in rates ([`cost_test.go`](../internal/cost/cost_test.go) lines 39 to 79):
+
+| Flow | Class | Volume | Rate | Dollars |
+| --- | --- | --- | --- | --- |
+| `10.0.1.5` to `10.0.2.7` | `inter_az` | 10 GiB | 0.01 | 0.10 |
+| `10.0.1.5` to `10.9.0.9` | `inter_region` | 5 GiB | 0.02 | 0.10 |
+| `10.0.1.5` to `203.0.113.50` | `internet_egress` | 2 GiB | 0.09 | 0.18 |
+| `10.0.2.7` to `10.0.2.8` | `same_zone` | 100 GiB | 0 | 0 |
+
+The test asserts that `checkout` and its team `payments` each carry 0.38 USD, and that `inventory`, which only sent same-zone traffic, carries nothing. It also asserts that a second [tenant](glossary.md#tenant) sees none of this data. The run at this commit:
+
+```text
+=== RUN   TestCostAttribution
+--- PASS: TestCostAttribution (0.00s)
+=== RUN   TestChattyCrossAZDetection
+--- PASS: TestChattyCrossAZDetection (0.00s)
+=== RUN   TestDegradationWithoutPricing
+--- PASS: TestDegradationWithoutPricing (0.00s)
+=== RUN   TestBudgetAlertFiresOncePerMonth
+--- PASS: TestBudgetAlertFiresOncePerMonth (0.00s)
+PASS
+ok  	github.com/ctlplne/probectl/internal/cost	0.098s
+```
+
+`TestBudgetAlertFiresOncePerMonth` shows the budget path. It sets `team:payments=0.15`. The first 10 GiB inter-zone flow costs 0.10 USD and raises nothing. The next 10 GiB brings the month to 0.20 USD and raises one `cost.budget_exceeded` signal. A third flow in the same month raises nothing. A new month starts the spend at zero ([`engine.go`](../internal/cost/engine.go) lines 269 to 273 and 287 to 289), so the signal fires again only if spend in the new month reaches the cap. The test's July flow is 30 GiB, which costs 0.30 USD and is over the 0.15 cap, so it fires ([`cost_test.go`](../internal/cost/cost_test.go) lines 132 to 178).
+
+To read the result from a running control plane, use the CLI. Its help is:
+
+```text
+$ probectl cost summary -h
+usage: GET /v1/cost/summary [--query k=v] [--body JSON | --body-file <0600-file|->]
+```
+
+This page shows no sample response, because the repository holds no recorded response body for this route (the web tests carry only hand-written fixtures, [`fixtureApi.ts`](../web/src/test/fixtureApi.ts)). The response shape is in the [OpenAPI document](../internal/control/openapi.json) (`getCostSummary`) and in [`engine.go`](../internal/cost/engine.go) (`Summary`).
+
 ## Outputs
 
-- `GET /v1/cost/summary` (permission `metrics.read`) — the tenant's totals,
-  by-class / by-service / by-team breakdowns, the top "chatty" zone pairs, a
-  7-day hourly trend, budget status, and the honesty flags (`cost_running`,
-  `priced`, `zones_mapped`) plus the pricing provenance. A zone-pair
-  conversation is flagged `chatty` once it crosses **1 GiB of paid cross-AZ or
-  cross-region traffic** (same-zone and internet traffic do not count toward
-  chatty, since the point is to surface money quietly leaking across internal
-  boundaries).
-- **Budget alerts** — crossing a monthly budget raises a `cost.budget_exceeded`
-  signal (plane `cost`) into the incident pipeline for operator review. The
-  active budget uses the current UTC calendar month and starts a new total at
-  rollover. Flow records timestamped outside that month still contribute to
-  volume and trend. Each budget fires **once per month**.
-- **Cost page** (`/cost`) — the native operating surface: totals with pricing
-  provenance, team showback, chatty cross-AZ conversations, budget status, and
-  explicit volume-only / zones-unmapped notices. The first-party
-  **Dashboards** (`/dashboards`) and **Explorer** (`/explore`) routes provide the
-  deeper cross-plane and ad-hoc views. The Prometheus-compatible query API
-  remains available to optional operator-owned clients; probectl does not
-  require or bundle a separate dashboard runtime.
+- `GET /v1/cost/summary` needs the permission `metrics.read` ([`v1.go`](../internal/control/v1.go) line 169). The audit log records the read as a sensitive read ([`audit_policy.go`](../internal/control/audit_policy.go) line 467). The tenant comes from the caller's credential ([`costapi.go`](../internal/control/costapi.go), `handleCostSummary`). The body is `cost_running` plus a `summary` object with:
+  - the totals (`total_bytes`, `total_usd`) and the breakdowns `by_class`, `by_service` and `by_team`;
+  - `chatty_pairs`, the 50 zone-pair conversations with the most bytes;
+  - `trend`, hourly buckets for the last 168 hours;
+  - `budgets`, one entry per configured budget with its month-to-date spend and `exceeded` flag;
+  - the honesty flags `priced` and `zones_mapped`, the pricing source and as-of date, and `data_since`.
+  When the engine is off, the route returns only `{"cost_running": false}`.
+- **Chatty pairs.** A pair of zones for one service is flagged `chatty` once it has moved at least 1 GiB of paid traffic. Only `inter_az` and `inter_region` flows count. Same-zone and internet traffic never do, because the point is to find money leaking across internal boundaries ([`engine.go`](../internal/cost/engine.go), `DefaultChattyThresholdBytes` and `Observe`, and [`TestChattyCrossAZDetection`](../internal/cost/cost_test.go)).
+- **Budget [alerts](glossary.md#alert).** Crossing a budget raises a `cost.budget_exceeded` signal on plane `cost`, severity warning, into the [incident](glossary.md#incident) pipeline for a person to review. probectl never throttles traffic ([`engine.go`](../internal/cost/engine.go) lines 29 to 31; [`costapi.go`](../internal/control/costapi.go) lines 12 to 13). A budget covers the current UTC calendar month and starts at zero when the month changes. A flow whose timestamp falls outside the current month still counts toward volume and the trend, but not toward the budget ([`TestBudgetUsesCurrentUTCMonthDespiteLateObservations`](../internal/cost/cost_test.go)). Each budget raises at most one signal per tenant per month. The next section explains how that holds across replicas.
+- **CLI.** `probectl cost summary` calls the same route ([`internal/cli/surfaces.go`](../internal/cli/surfaces.go) line 334). Running `probectl cost` with no subcommand lists it.
+- **Cost page** (`/cost`). It shows totals with pricing provenance, team showback (egress, cost and effective dollars per GiB), a window selector over the retained trend, chatty conversations, budget status, and notices for volume-only mode and unmapped zones ([`CostPage.tsx`](../web/src/routes/CostPage.tsx); route in [`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) line 177). It also holds a carbon card, which [Carbon](carbon.md) describes ([`CostPage.tsx`](../web/src/routes/CostPage.tsx) imports `useCarbon`). **Dashboards** (`/dashboards`) and **Explorer** (`/explore`) give the wider cross-plane views ([`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) lines 174 and 175).
 
 ## Mechanics
 
@@ -126,27 +142,45 @@ flowchart LR
   O[owner rules] -.attribute.-> E
   P[price table<br/>public list / override] -.price.-> E
   E -->|summary| API[GET /v1/cost/summary]
-  E -->|"cost.budget_exceeded signal"| INC[incident pipeline]
+  E -->|"cost.budget_exceeded signal"| G[budget gate]
+  G --> INC[incident pipeline]
   API --> UI[Cost + Dashboards + Explorer]
 ```
 
-All state is tenant-partitioned — tenant isolation is the platform's outermost
-boundary (see the [Non-negotiables](../CONTRIBUTING.md#non-negotiables)).
-Attribution maps are bounded: once a per-tenant map hits 1024 keys, further
-entries collapse into `(other)` so memory can't grow without limit. A flow
-record arriving without a tenant is dropped at the boundary. The first
-accepted flow for each tenant starts the in-memory accumulation clock. The
-summary omits `data_since` until that flow arrives. The engine rebuilds its
-state from the live stream after a restart. The durable time series live in
-the TSDB and the native surfaces read them through tenant-scoped APIs.
+**Per-tenant state.** The engine keeps one accumulator per tenant, in memory. A flow record with no tenant is dropped, and a batch whose tenant check fails is rejected and logged ([`costapi.go`](../internal/control/costapi.go), `handleLane`). Each attribution map holds at most 1024 keys per tenant. After that, new keys collapse into `(other)`, so memory cannot grow without bound ([`engine.go`](../internal/cost/engine.go) line 71, `bump`). The first accepted flow for a tenant sets `data_since`, and the summary leaves that field out until it exists ([`TestCostCoverageStartsOnObservation`](../internal/cost/cost_test.go)). The totals live in memory only: after a restart the engine rebuilds them from the live stream, so `data_since` moves to the restart. The **Cost** page says so ([`CostPage.tsx`](../web/src/routes/CostPage.tsx)).
+
+**Replicas and the budget gate.** Each control-plane replica reads the flow stream in its own consumer group, so every replica holds the full cost totals and any replica answers a read the same way ([`costapi.go`](../internal/control/costapi.go), `Run`; [`viewgroup.go`](../internal/control/viewgroup.go) line 58; [`TestCostAndCarbonLanesArePerReplicaViewGroups`](../internal/control/costapi_test.go)). The carbon engine reads the same way, and [Carbon](carbon.md) covers it. Because every replica sees the same flows, every replica would notice the same budget breach. A once-only gate prevents duplicate incidents. Before a replica exports a breach, it tries to insert one row into the `cost_budget_alerted` table, keyed by tenant, budget and month. The first insert wins and exports the signal. The other replicas, and any replay after a restart or rollout, find the row and stay quiet ([`costbudgetalerted.go`](../internal/store/costbudgetalerted.go), `Claim`; [`0099_cost_budget_alerted.sql`](../migrations/0099_cost_budget_alerted.sql); [`TestCostBudgetBreachIsExportedOnceAcrossReplicas`](../internal/control/costapi_test.go)). The table is tenant-scoped by an [RLS](glossary.md#rls) policy keyed on the tenant setting, in [Postgres](glossary.md#postgres) ([`0099_cost_budget_alerted.sql`](../migrations/0099_cost_budget_alerted.sql) lines 15 to 20).
+
+The gate has two limits.
+
+- If the database is unreachable when a replica claims, that replica exports the breach itself. A duplicate incident is accepted over a lost one ([`costapi.go`](../internal/control/costapi.go), `handleLane`; the test's third case).
+- Without a database (the single-process and lightweight shapes), no gate is installed and the replica exports every breach locally ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 817 to 819).
+
+## Failure modes and limits
+
+| Situation | What happens | Evidence |
+| --- | --- | --- |
+| A zone, owner or budget setting is malformed | The control plane refuses to start. | [`costapi.go`](../internal/control/costapi.go), `BuildCost`; [`TestParsersFailClosed`](../internal/cost/cost_test.go) |
+| The price file is malformed, empty of rates, has a negative rate or is over 1 MiB | The control plane refuses to start. | [`pricing.go`](../internal/cost/pricing.go), `LoadPriceTable` and `readPriceTableFile` |
+| The profile is `multi-tenant` or `regulated` and `PROBECTL_COST_ZONES`, `PROBECTL_COST_SERVICES` or `PROBECTL_COST_BUDGETS` is set | The control plane refuses to start. The three maps are deployment-wide, so two tenants that share a prefix would be cross-attributed. Leave them unset. Cost then runs per tenant with no zone rules, so every flow is class `unknown`, and no dollars are attached. | [`costapi.go`](../internal/control/costapi.go), `untenantedCostMaps`; [`TestBuildCostRefusesUntenantedMapsInMultiTenant`](../internal/control/costapi_test.go) |
+| No price table (`PROBECTL_COST_PRICED=false`) | Bytes are attributed, dollars stay zero, `priced` is false. | [`TestDegradationWithoutPricing`](../internal/cost/cost_test.go) |
+| No zone rules | `zones_mapped` is false and every flow is `unknown`. Chatty-pair detection finds nothing, because it counts only the two paid zone classes. | [`engine.go`](../internal/cost/engine.go), `Observe` |
+| The control plane restarts | Totals, trend and month-to-date spend restart from the live stream. `data_since` moves. The once-only gate keeps a breach already exported this month from filing again. | [`CostPage.tsx`](../web/src/routes/CostPage.tsx); [`0099_cost_budget_alerted.sql`](../migrations/0099_cost_budget_alerted.sql) lines 2 to 7 |
+| `PROBECTL_COST_ENABLED` is false | The route answers `cost_running: false` and the **Cost** page says the control plane started without the cost engine. | [`TestCostSummaryHonestyWhenUnwired`](../internal/control/costapi_test.go); [`CostPage.tsx`](../web/src/routes/CostPage.tsx) |
+
+The trend keeps 168 hourly buckets and drops the oldest one beyond that ([`engine.go`](../internal/cost/engine.go) lines 74 and 249). The chatty-pair table has the same 1024-key bound as the other attribution maps.
 
 ## Configuration
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `PROBECTL_COST_ENABLED` | `true` | the engine + flow consumer (local-only processing) |
-| `PROBECTL_COST_ZONES` | (none) | CIDR→zone rules (`cidr=zone[/region],…`) |
-| `PROBECTL_COST_SERVICES` | (none) | CIDR→`service:team` attribution rules |
-| `PROBECTL_COST_BUDGETS` | (none) | one positive finite monthly USD budget per team or service (`team:payments=500,…`) |
-| `PROBECTL_COST_PRICES_FILE` | (none) | JSON price-table override (built-in public list rates otherwise) |
-| `PROBECTL_COST_PRICED` | `true` | `false` switches to volume-only mode (no pricing at all) |
+Six keys control the engine. This page does not repeat their defaults. [Configuration](configuration.md#finops--egress-cost) is their home.
+
+| Key | What it controls |
+| --- | --- |
+| `PROBECTL_COST_ENABLED` | whether the engine and its flow consumer run |
+| `PROBECTL_COST_ZONES` | CIDR to zone rules (`cidr=zone[/region]`, comma separated) |
+| `PROBECTL_COST_SERVICES` | CIDR to `service:team` rules |
+| `PROBECTL_COST_BUDGETS` | monthly USD budgets (`team:name=amount` or `service:name=amount`) |
+| `PROBECTL_COST_PRICES_FILE` | a JSON price table that replaces the built-in rates |
+| `PROBECTL_COST_PRICED` | `false` switches to volume-only mode |
+
+The settings are read in [`internal/config/config.go`](../internal/config/config.go) lines 1494 to 1499.
