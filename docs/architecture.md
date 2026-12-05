@@ -471,75 +471,7 @@ Moved to [Incident timeline and correlation](incident-evidence.md#incident-timel
 
 ## SSO and RBAC
 
-`internal/auth` is the identity and access foundation: **OIDC single sign-on**
-(**OIDC** — OpenID Connect, the standard log-in-via-your-identity-provider
-protocol built on OAuth 2),
-server-side **sessions**, and **RBAC** over the role model from the data model
-above. It enforces the **two-level boundary** — resolve the **tenant first**, then
-check RBAC — on every `/v1` path.
-
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
-flowchart TD
-    subgraph Login
-      U["browser"] -->|GET /auth/login| LOGIN["handleLogin<br/>state cookie + redirect"]
-      LOGIN -->|authz code flow| IDP["tenant OIDC IdP<br/>(per-tenant factory)"]
-      IDP -->|code + state| CB["handleCallback<br/>verify state · exchange · verify ID token"]
-      CB -->|JIT provision user<br/>in tenant| ISS["session Issue<br/>store only token HASH"]
-      ISS -->|Set-Cookie: HttpOnly+Secure+Lax| U
-    end
-    subgraph Request["every /v1 request"]
-      U2["browser<br/>(session cookie)"] --> MW["authenticate middleware"]
-      MW -->|Resolve + idle touch → load perms<br/>rotate token if perms changed| PR["Principal<br/>tenant + permission set"]
-      PR --> T{"tenant<br/>resolved?"}
-      T -- no --> U401["401"]
-      T -- yes --> RB{"principal.Has(route perm)?"}
-      RB -- no --> F403["403"]
-      RB -- yes --> H["handler in tenant tx<br/>(RLS-scoped)"]
-    end
-    DEV["PROBECTL_AUTH_MODE=dev<br/>synthesized all-perms principal"] -.-> MW
-```
-
-**Sessions.** A session token is high-entropy random, and only its **hash** is
-persisted in the tenant-owned `sessions` table. A shared, forced-RLS locator
-stores only the hash, session-row UUID, tenant UUID, and inactive timestamps so
-the tenant can be resolved before a silo schema is selected; it contains no
-email, display name, MFA, preference, or user field. Exact-hash locator
-functions are `SECURITY DEFINER` boundaries owned by a non-login pre-tenant
-role, then every detail read/update runs through `tenancy.InTenant` in the
-resolved schema. Rotation changes only the token hash, activity stamp, and
-authorization fingerprint; Postgres preserves the source row's identity, MFA
-claim, preferences, and absolute lifetime. Authenticated replacement locks the
-predecessor locator, preserving one-successor concurrency across physical
-silos. The cookie is **HttpOnly + SameSite=Lax**, and **Secure** on HTTPS.
-Postgres enforces both absolute and idle expiry during lookup. The activity stamp taken on each lookup is best-effort: on a read-only standby or a fenced writer pool a session, API token, OTLP token or SCIM token still resolves — reads keep serving during a failover — and only the idle clock pauses until writes return. Successful login
-and effective-permission changes rotate the opaque ID; a composite
-`(tenant_id, user_id)` foreign key prevents cross-tenant user/session pairing at
-the storage layer.
-Hashing and the RNG go through `internal/crypto`, so `auth` imports no crypto
-primitive directly and the import guard stays satisfied; ID-token verification
-lives inside the go-oidc / go-jose libraries.
-
-**Per-tenant IdP.** (An **IdP** — identity provider — is the system that owns
-logins: Okta, Entra, Keycloak, …) A `ProviderFactory.For(tenant)` resolves the OIDC provider for
-a given tenant. An enabled `tenant_idp` row overrides the env-configured fallback;
-the row is selected inside a forced-RLS tenant transaction before provider
-discovery. Its client secret is envelope-encrypted through `internal/crypto`
-with the tenant id in the authenticated data, so ciphertext is neither plaintext
-at rest nor portable across tenants. Missing and disabled rows use the fallback;
-an invalid or undecryptable enabled row fails closed. Settings changes and their
-audit record share one transaction. A login always resolves to exactly one tenant.
-Provider/MSP operators authenticate into the *provider domain* instead, never into
-tenant data here.
-
-**RBAC.** Each route carries a required **permission key**, and
-`requirePermission` returns **401** when unauthenticated and **403** when
-unauthorized — *before* the handler runs. Effective permissions are loaded **per
-request** from the user's role bindings (RLS-scoped), so a grant or revoke takes
-effect immediately. New users are **JIT-provisioned** — the account is
-created just-in-time, on first successful login — with **no roles** (the secure
-default — you opt in to access, you do not opt out). The AI and MCP query layer
-reuses this same `Principal`: tenant first, then RBAC.
+Moved to [SSO and RBAC](scim-abac.md#sso-and-rbac).
 
 ## Load/perf harness
 
