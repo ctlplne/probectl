@@ -108,7 +108,7 @@ type centralDef struct {
 
 // Run runs each canary on its interval until ctx is canceled.
 //
-// Fan-out uses errgroup, the one sanctioned agent-side idiom (docs/architecture
+// Fan-out uses errgroup, the one sanctioned agent-side idiom (docs/development
 // .md, "Concurrency idioms"): every goroutine is joined before Run returns, and
 // there is a single place a future error return can be threaded through. The
 // raw WaitGroup this replaced did the same job with a second vocabulary.
