@@ -508,7 +508,8 @@
     "docs/ux/design-principles.md",
     "docs/ux/keyboard-command-reference.md",
     "web/src/i18n/messages.ts",
-    "docs/ops/image-admission.md"
+    "docs/ops/image-admission.md",
+    "docs/path-discovery.md"
    ],
    "code": [
     "internal/control/bmp_session_signals.go",
