@@ -372,48 +372,7 @@ Moved to [BGP / routing intelligence](bgp.md#bgp--routing-intelligence).
 
 ## Open-data enrichment
 
-`internal/opendata` annotates an IP with internet-wide context — ASN, geo, IXP
-presence (an **IXP** is an internet exchange point, the physical meet-me rooms
-where networks interconnect), and RIR allocation (an **RIR** is a regional
-internet registry, the body that allocates address space) — drawn from public
-datasets, without probectl owning
-any measurement fleet. It is a **pluggable** framework: each `Source` implements
-`Enrich(ctx, addr, *Enrichment)`, and the `Enricher` runs an IP through every
-enabled source and merges the result.
-
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
-flowchart LR
-    subgraph Sources["Sources (each a plugin with provenance + AUP)"]
-        Cymru["Team Cymru<br/>IP→ASN (DNS)"]
-        Geo["MaxMind GeoLite2<br/>geo (MMDB)"]
-        PDB["PeeringDB<br/>IXP (REST)"]
-        RIR["RIR delegated-stats<br/>allocation (file)"]
-    end
-    Cymru --> EN["Enricher<br/>merge · cache by IP · degrade gracefully"]
-    Geo --> EN
-    PDB --> EN
-    RIR --> EN
-    EN -->|Enrichment + provenance| REC["flow / test record<br/>(tenant-scoped by the consumer)"]
-```
-
-**Shared once, scoped per tenant.** Open data is deliberately **not** tenant-owned:
-the `Enricher` is tenant-agnostic and returns plain data that the *caller* attaches
-to a tenant-scoped record. The tenant boundary is therefore enforced where the
-enrichment is *stored*, not in this package. Sources run in registration order, so
-an ASN-providing source (Team Cymru) runs before one that keys off the ASN
-(PeeringDB, which looks up IXP presence for the discovered `e.ASN`).
-
-**Graceful degradation is the whole contract.** A source that is disabled, errors,
-times out, or even panics is logged, marked `degraded`/`disabled` in
-`Enricher.Status()`, and skipped — enrichment returns a *partial* result and **a
-failing dataset never breaks a core path**. Each contributing source records its
-`Provenance` (name, license, attribution, fields) on the `Enrichment`, and its
-acceptable-use terms (license, commercial-use permission, attribution) travel on
-the `Descriptor` — the matrix in [`opendata-aup.md`](opendata-aup.md) that gates
-MSP resale. Every external fetch is over TLS with certificate validation and the
-response is treated as untrusted; per-IP and per-dataset caching shields
-rate-limited upstreams. MaxMind GeoLite2 is operator-supplied (not shipped).
+Moved to [Open-data enrichment](opendata-sources.md#open-data-enrichment).
 
 ## Alerting engine
 
