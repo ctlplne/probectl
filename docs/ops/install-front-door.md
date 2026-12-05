@@ -410,6 +410,16 @@ manual `replay-release-install` workflow): its linux/amd64 control-plane
 image loaded from the bundle's archive, 20 sites in three waves with the same
 two failures, nothing reachable outside, and all 20 proven at 0.7.6.
 
+With the published v0.7.6 and v0.7.7 arm64 air-gap bundles, an upgrade ran
+inside the air gap: 10 sites installed at 0.7.6, the control plane moved to
+the 0.7.7 image from the new bundle's archive, then `install upgrade` from
+the 0.7.7 bundle in three approved waves. The control plane's API proved all
+10 sites at 0.7.7 under the same agent ids, with no new enrollment token. On
+a host that also ran the flow collector, the 0.7.6 packages let the
+collector's account read the synthetic agent's mTLS key; after the upgrade
+each sensor ran as its own account and the collector's account could read
+neither the agent's key nor its config.
+
 That harness uses containers as site hosts. It proves the installer, the
 packages, the role and the evidence gates. It is **not** a throughput, latency
 or hardware performance proof; the reference-hardware gate is separate in

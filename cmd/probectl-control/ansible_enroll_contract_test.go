@@ -114,7 +114,7 @@ func TestAnsibleEnrollMatchesAgentCLIs(t *testing.T) {
 		!strings.Contains(canaryEnrollment, "- --token-stdin") || !strings.Contains(canaryEnrollment, `become_user: "{{ probectl_service_user }}"`) {
 		t.Error("canary enrollment must use the trusted HTTPS API, a token on stdin, and the service user")
 	}
-	if !strings.Contains(tasks, "Keep the canary identity readable only by its service user") || !strings.Contains(tasks, "mode: \"0700\"") {
+	if !strings.Contains(tasks, "Keep the canary identity readable only by its service user") || !strings.Contains(tasks, "mode: \"u=rwX,go=\"\n    recurse: true") {
 		t.Error("Ansible must keep the canary identity private and owned by the service user")
 	}
 	// And the collectors must get the register-collector guidance instead.

@@ -483,7 +483,8 @@
     state: directory
     owner: "{{ probectl_service_user }}"
     group: "{{ probectl_service_user }}"
-    mode: "0700"
+    # Symbolic, so directories stay searchable and key files gain no execute bit.
+    mode: "u=rwX,go="
     recurse: true
 
 - name: Require a one-time enrollment token for a new canary identity
