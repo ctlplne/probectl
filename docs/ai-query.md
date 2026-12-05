@@ -1,256 +1,309 @@
 # The unified semantic query layer
 
-## What it is
+> - **Kind:** Reference
+> - **What it is:** The reference for `ai.Engine` in `internal/ai`, the single typed read path that the [RCA](glossary.md#rca) analyzer and the [MCP](glossary.md#mcp) server use to read [tenant](glossary.md#tenant) data: the `Query` type, the order of the access checks, the row and time caps, the result envelope and the four store sources.
+> - **Why it exists:** probectl keeps each kind of telemetry in a different store. One engine puts the tenant boundary and the permission checks in one place, below any AI model and below handler code, so a feature that reads telemetry cannot forget them.
+> - **Use it when:** You review how AI reads stay inside one tenant, you add a store source, or you need the exact errors, caps and result fields of the engine.
+> - **Read before:** [AI assistant](features/ai-assistant.md), for what the AI features are and how a question flows through them.
+> - **Read after:** [AI root-cause analysis](ai-rca.md), for the analyzer that calls this engine, and [MCP server](mcp.md), for the tools that reach data through it.
 
-`internal/ai` is probectl's **one way to read data across the platform**. Two
-terms first. A **semantic query** is a question phrased in terms of what the
-data *means* — "events about this host in the last hour" — rather than in some
-database's own query language (PromQL, SQL, a graph traversal). A **tenant** is
-one customer or organization sharing a probectl deployment; keeping tenants
-invisible to each other (*tenant isolation*) is the platform's outermost,
-highest-severity guarantee. This layer lets every feature ask meaning-level
-questions while making cross-tenant answers impossible to even phrase.
+## What the engine does
 
-The problem it solves: probectl stores each kind of telemetry in a store built
-for that shape of data —
+A **semantic query** names what the data means, such as "events about this host
+in the last hour", and not a database's own language such as PromQL (the
+Prometheus query language) or SQL (Structured Query Language). `ai.Engine`
+accepts semantic queries and answers them from four stores
+([`engine.go:35-38`](../internal/ai/engine.go)):
 
-- **metrics** (timestamped numbers like latency and loss) live in a
-  **time-series DB** — a database specialized for writing and range-reading
-  timestamped measurements (Prometheus/VictoriaMetrics);
-- **high-cardinality** events and flows live in ClickHouse — *cardinality* is how
-  many distinct values a field can take, and flow data (every IP/port/flow
-  combination) has millions, which time-series databases handle badly and a
-  columnar store like ClickHouse handles well;
-- **durable entities** — tests, agents, incidents; records that must survive
-  restarts — live in Postgres;
-- the live network map lives in the **topology graph**.
+- **metrics**: timestamped numbers such as latency and loss, in a time-series
+  database (TSDB) such as Prometheus or VictoriaMetrics;
+- **events**: event rows. The change timeline is in [Postgres](glossary.md#postgres), and flow top
+  talkers come from the flow store, which is
+  [ClickHouse](glossary.md#clickhouse)
+  ([`clickhouse.go:784`](../internal/store/flowstore/clickhouse.go));
+- **entities**: durable records that survive restarts, such as [incidents](glossary.md#incident), in
+  [Postgres](glossary.md#postgres);
+- **topology**: the live network map, a graph.
 
-Instead of teaching every feature how to talk to four different stores,
-everything reads through a single typed engine: `ai.Engine`. Think of it as **one
-reference desk in front of four very different archives**: you hand the desk one
-request slip, it knows which archive holds what, and everything comes back in one
-folder. Nobody browses the stacks directly.
+The engine holds no database driver. It calls four small interfaces, called
+**seams** because one implementation can be unplugged and another plugged in,
+and the [control plane](glossary.md#control-plane) plugs in the real stores
+([Sources](#sources-the-four-seams-to-the-stores)). The engine is also the
+tenant boundary for AI and MCP reads: it decides "which tenant is asking and
+what may it read" before any store is touched.
 
-The REST API, the AI root-cause assistant (`docs/ai-rca.md`), and the MCP server
-(`docs/mcp.md`; **MCP** is the Model Context Protocol, the standard interface
-through which AI tools call external systems) all go through this same engine.
-That matters because the engine is also **the security boundary for AI and MCP**
-— the one place where "which tenant is asking, and what are they allowed to see?"
-is decided, *below* any AI model and *below* handler code. The desk only ever
-hands you books from your own building, and only from the sections your badge
-opens. You never get to name the building.
+Two production code paths call `Engine.Query`: the analyzer, once for each
+query its planner produces, until the evidence cap is reached
+([`rca.go:211-216`](../internal/ai/rca.go)), and the MCP events tool
+([`mcp.go:599`](../internal/control/mcp.go)).
 
 ## The core idea: the query has no tenant field
 
-Here is the single most important design decision, and it's worth understanding
-deeply because the whole isolation guarantee rests on it.
+A `Query` is this struct ([`query.go:34`](../internal/ai/query.go)):
 
-A query is this struct (`internal/ai/query.go`):
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `Domain` | `Domain` | Which store to read: `metrics`, `events`, `entities` or `topology`. |
+| `Selector` | `map[string]string` | Filters, such as a metric name, an event type or a node ID. |
+| `Range` | `TimeRange` | `Start` and `End` bound the read. `At` is the topology snapshot instant; zero means the latest snapshot. |
+| `Limit` | `int` | The most rows the caller wants. The engine lowers it to its cap ([Row and time caps](#row-and-time-caps)). |
+| `From`, `To` | `string` | Topology only: a path from one node to another. |
+| `NodeID` | `string` | Topology only: the neighbors of one node. |
 
-```go
-type Query struct {
-    Domain   Domain            // metrics | events | entities | topology
-    Selector map[string]string // filters: metric name, prefix, node id, …
-    Range    TimeRange
-    Limit    int
-    // topology traversal
-    From, To, NodeID string
-}
-```
+The struct has no tenant field, so a caller cannot write
+`Query{Tenant: "acme"}`. The engine takes the tenant from the authenticated
+caller instead. Every request carries an `auth.Principal`, the identity (user,
+token or agent) that authentication already verified, including the tenant it
+belongs to. A request built by a language model, or assembled from
+attacker-controlled text, cannot name another tenant, because the type has
+nowhere to put one.
 
-Reading it: `Domain` names which of the four stores to ask; `Selector` is a set
-of key/value filters; `Range` bounds time; `Limit` caps rows; the last three
-drive topology traversals — a path from `From` to `To`, or the neighbors of
-`NodeID`.
-
-Now notice what is **not** there: a tenant field. There is no way to write
-`Query{Tenant: "acme"}`, because the type doesn't have that field. The engine
-takes the tenant from the **authenticated caller** instead: every request carries
-an `auth.Principal` — a **principal** is the identity (user, token, or agent) the
-authentication layer has already verified, including which tenant it belongs to.
-So a request — including one a language model helped build, or one assembled from
-attacker-controlled text — *cannot even express* "give me another tenant's data."
-It's not blocked at runtime; it's impossible to say. The request slip has no
-"which building" box: the desk stamps your building on it from your badge.
-
-This is the difference between "we check a tenant parameter" — a check that can
-be forgotten, spoofed, or fuzzed (bombarded with crafted inputs until one slips
-through) — and "there is no tenant parameter to get wrong."
+This is the difference between "we check a tenant parameter", which a change can
+forget, and "no tenant parameter exists". The isolation guarantee rests on it.
+[`TestQueryLayerCrossTenantIsolation`](../internal/ai/isolation_test.go) proves
+that a query run as one tenant returns none of another tenant's topology rows
+and cannot traverse into another tenant's nodes.
 
 ## Two-level scoping: tenant first, then RBAC
 
-Every read passes two gates, in this order, and both **fail closed** — the
-security stance where, when anything is missing or in doubt, the answer is
-*nothing* rather than *possibly too much*. **RBAC** (role-based access control)
-is permission-by-role: what a caller may read is determined by permissions
-attached to their roles. The ordering mirrors the platform-wide rule: tenant
-isolation is the outermost boundary, RBAC sits inside it, and neither relies on
-a model behaving itself.
+Every read passes the checks below, in this order. The first failure ends the
+read before any store is called, and every check fails closed: a missing tenant,
+an unknown domain, a missing permission or an unreadable policy returns an error
+and never a partial answer. The order follows the platform rule: tenant
+isolation is the outermost boundary, [RBAC](glossary.md#rbac-and-abac) (role-based
+access control) sits inside it, and [ABAC](glossary.md#rbac-and-abac) (attribute-based
+access control) can still deny what RBAC allowed.
 
-**Gate 1 — Tenant (by construction).** `Engine.Query` starts with:
+| Step | Check | On failure | Code |
+| --- | --- | --- | --- |
+| 1. Tenant | The principal exists and `TenantID` is not empty. | `ErrNoTenant` | [`engine.go:97-99`](../internal/ai/engine.go) |
+| 2. Domain | The query's domain maps to a permission. | `ErrUnknownDomain` | [`engine.go:100-103`](../internal/ai/engine.go) |
+| 3. RBAC | The principal holds the domain's permission tenant-wide (`Principal.Has`). | `ErrForbidden` | [`engine.go:174-176`](../internal/ai/engine.go) |
+| 4. ABAC | If the deployment set a policy authorizer, it must also allow the permission. | `ErrForbidden`, or a wrapped policy error if the policies cannot be loaded | [`engine.go:178-181`](../internal/ai/engine.go) |
+| 5. Caps | The limit and the deadline are applied ([below](#row-and-time-caps)). | n/a | [`engine.go:112-113`](../internal/ai/engine.go) |
+| 6. Dispatch | The engine calls the domain's source with `p.TenantID`. | `ErrNoSource` if no source is registered | [`engine.go:184-209`](../internal/ai/engine.go) |
 
-```go
-if p == nil || p.TenantID == "" {
-    return Result{}, ErrNoTenant
-}
-```
+The control plane adds the ABAC authorizer only when it has a policy loader
+([`ai.go:73-84`](../internal/control/ai.go)). The authorizer loads the tenant's
+policies and calls `auth.Authorize`. The [API](glossary.md#api) server's loader is nil when the
+server has no ABAC store ([`ai.go:116-121`](../internal/control/ai.go)), and
+that store exists only when there is a database pool
+([`server.go:598`](../internal/control/server.go)). Without a database there
+is no ABAC policy to apply, so the API path enforces RBAC only. The MCP server
+always sets a loader. Without a pool its loader refuses every read with "MCP
+ABAC policy store is unavailable" ([`mcp.go:89-97`](../internal/control/mcp.go)).
+With a loader, a deny rule overrides an RBAC grant, and a policy store that
+cannot be read refuses the read. The tests are
+`TestQuerySecondaryPermissionABAC` and `TestQueryRBACDeniesFailClosed`
+([`engine_test.go`](../internal/ai/engine_test.go)); a refused query never
+reaches the source.
 
-A caller with no tenant is rejected outright (`ErrNoTenant`). The tenant that
-*does* get used is `p.TenantID` from the principal, which the engine passes down
-to the store. And the stores are themselves tenant-scoped: the topology adapter
-first binds a `TenantStore` with `ForTenant(p.TenantID)`, and the Postgres-backed
-sources open a **row-level-security** transaction — **RLS** is a Postgres feature
-where the *database itself* filters every row by tenant inside the transaction,
-so even a buggy SQL statement cannot see foreign rows. That is **defense in
-depth**: two independent fences enforcing the same rule, so a bug in the query
-layer still doesn't become a leak.
+Each domain needs one read permission
+([`permissions.go`](../internal/ai/permissions.go)):
 
-**Gate 2 — RBAC (per domain).** Each domain needs a read permission, mapped one to
-one in `internal/ai/permissions.go`:
+| Domain | Permission | Production backing |
+| --- | --- | --- |
+| `metrics` | `metrics.read` | The time-series writer, plus path-health reads |
+| `events` | `events.read` | The Postgres change timeline and device-configuration changes, plus flow top talkers from the flow store |
+| `entities` | `entities.read` | The Postgres incident store |
+| `topology` | `topology.read` | The topology graph store |
 
-| Domain     | Store                                      | Permission        |
-| ---------- | ------------------------------------------ | ----------------- |
-| `metrics`  | Prometheus / VictoriaMetrics               | `metrics.read`    |
-| `events`   | ClickHouse (flows / threat / change / bgp) | `events.read`     |
-| `entities` | Postgres (tests / agents / incidents)      | `entities.read`   |
-| `topology` | the topology graph                         | `topology.read`   |
+The tenant that reaches the store is `p.TenantID` from the principal. The stores
+add their own fence, so a bug in the query layer does not become a leak (defense
+in depth). The topology adapter binds a tenant-keyed graph with
+`ForTenant(tenant)` ([`source.go:49`](../internal/ai/source.go)). The
+Postgres-backed sources run inside `tenancy.InTenant`, which opens a
+transaction for that tenant so [RLS](glossary.md#rls) filters every row in the
+database itself ([`ai.go:283`](../internal/control/ai.go),
+[`change.go:246`](../internal/control/change.go)). The metrics source forces the
+tenant label into every time-series selector with `promapi.ForceTenant`
+([`ai_sources.go:110`](../internal/control/ai_sources.go)). Path-health reads
+(`path_test_id`) return before that step. They require the actor's tenant to
+equal the engine's tenant and otherwise return `ErrForbidden`
+([`ai_sources.go:33-35`](../internal/control/ai_sources.go),
+[`path_health_rca.go:117-121`](../internal/control/path_health_rca.go)).
 
-A caller missing the permission gets `ErrForbidden` for a single-domain query.
-The crucial subtlety is what happens in a *correlation* (the cross-domain join,
-described next): domains the caller may not read are **silently skipped**, not
-error'd. That's deliberate — a correlation should return everything you *can* see
-without leaking the *existence* of what you can't, and without failing the whole
-answer because one plane was off-limits. Never a partial leak; never a noisy
-"you can't see X."
+The [HTTP](glossary.md#http) layer maps `ErrNoTenant` to a 401 "authentication required" response
+([`ai.go:434`](../internal/control/ai.go)). The analyzer treats `ErrForbidden`
+as a blocked read and `ErrNoSource` or `ErrUnknownDomain` as a skipped read, so
+the answer uses only what the caller may see
+([`rca.go:217-227`](../internal/ai/rca.go)). The
+[AI assistant overview](features/ai-assistant.md#silent-planes) explains how a
+skipped plane shows up in a verdict.
 
-In the archive picture: your badge first decides which building you're in at all
-(tenant); inside it, your role decides which reading rooms unlock (RBAC).
+### `correlate` has no production caller
 
-`TestQueryLayerCrossTenantIsolation` (`internal/ai/isolation_test.go`) proves a
-query issued as tenant A cannot return tenant B's rows.
+`Engine` has a cross-domain method, `correlate`, that fans one subject across
+the domains in a fixed order ([`query.go:22`](../internal/ai/query.go)). It is
+unexported and only tests call it
+([`engine.go:133`](../internal/ai/engine.go),
+[`correlate_test.go`](../internal/ai/correlate_test.go)). No production code
+path uses it. The analyzer does its own fan-out with `Engine.Query`. What the
+method does:
 
-## The two operations
+- It skips, without error, every domain the caller cannot read
+  ([`engine.go:148-150`](../internal/ai/engine.go)), and every domain with no
+  source ([`engine.go:153-155`](../internal/ai/engine.go)).
+- It reduces each row to the domain's allow-listed keys with `SanitizeRow` and
+  tags it with `_domain` ([`engine.go:158-164`](../internal/ai/engine.go)).
+- It lists in `Domains` only the domains that returned rows
+  ([`engine.go:166-168`](../internal/ai/engine.go)).
 
-The engine exposes exactly two methods (`internal/ai/engine.go`):
+## Row and time caps
 
-- `Engine.Query(ctx, principal, Query)` — a **single-domain** read. Runs the two
-  gates, then dispatches to the one store the query names. One question, one
-  archive.
-- `Engine.Correlate(ctx, principal, subject, TimeRange)` — the **cross-store
-  join**. It fans one subject (e.g. a host, an IP, a prefix, a node) across
-  *every* domain the caller may read, in a fixed order, and returns a single
-  envelope (the result shape below). Each result row is tagged with `_domain` so
-  you can tell which store it came from. This is how a question about one entity
-  gathers evidence from metrics, events, entities, and topology in one shot —
-  "pull everything about this subject from every archive I'm allowed in."
+Two engine-level guards bound every `Query`. They matter because a language
+model, or a careless caller, can ask for a lot.
 
-Two operations keep the boundary auditable: every platform read is one of these
-two calls, so there are exactly two places scoping could go wrong — and both
-share the same gates.
+| Guard | What it does | Where the value comes from |
+| --- | --- | --- |
+| Row cap | `capLimit` replaces a `Limit` that is zero, negative or above the cap with the cap ([`engine.go:211-216`](../internal/ai/engine.go)). | The control plane calls `ai.WithMaxRows(cfg.AIMaxEvidence)` ([`ai.go:72`](../internal/control/ai.go)), so the key is [`PROBECTL_AI_MAX_EVIDENCE`](configuration.md#ai-assistant). |
+| Deadline | `context.WithTimeout` wraps the dispatch, so one slow store call is cancelled instead of hanging the request ([`engine.go:113`](../internal/ai/engine.go)). | A fixed 30-second engine default ([`engine.go:86`](../internal/ai/engine.go)). The only option that sets it, `withTimeout`, is unexported, so no config key changes it. |
+
+`WithMaxRows` ignores a value of zero or less
+([`engine.go:68-74`](../internal/ai/engine.go)). The engine's own cap of 1000
+rows applies only when no positive cap is set
+([`engine.go:86`](../internal/ai/engine.go)), for example in tests and tools
+that build an engine without the control plane. The control plane always sets
+the cap.
+
+The analyzer adds its own limit on top: it stops gathering after a set number of
+evidence items, and the control plane takes that number from the same key
+([`ai.go:162`](../internal/control/ai.go),
+[`rca.go:212`](../internal/ai/rca.go)). The
+[AI assistant overview](features/ai-assistant.md#limits-on-one-answer) owns that
+story and the concurrency cap. The per-tenant query budget is in
+[Fairness](fairness.md).
+
+### Truncation
+
+`Query` passes the capped limit to the source. If the source returns more rows
+than the limit, the engine cuts the list to the limit and sets
+`Result.Truncated` to `true` ([`engine.go:121-124`](../internal/ai/engine.go)).
+A source that stops exactly at the limit never sets the flag, so `Truncated`
+means "the source ignored the limit", not "more rows exist". The tests use a
+source that ignores the limit to prove the clip
+([`engine_test.go:203`](../internal/ai/engine_test.go)). Treat a full page as
+possibly clipped.
 
 ## What comes back: the result envelope
 
-Both methods return one normalized `Result` (`internal/ai/result.go`) — the
-**result envelope**, a single standard wrapper every read comes back in, no
-matter which store (or how many) answered:
+`Query` returns one `Result` ([`result.go:15`](../internal/ai/result.go)):
 
-```go
-type Result struct {
-    Tenant    string   // the caller's tenant — the scope of this result
-    Domains   []Domain // which domains actually contributed (provenance)
-    Rows      []Row    // Row is map[string]any; in a correlation each carries _domain
-    Truncated bool     // a cost guard capped the rows
-    Elapsed   time.Duration
-}
+| Field | Meaning |
+| --- | --- |
+| `Tenant` | The principal's tenant: the scope the answer was built under. |
+| `Domains` | The domains that contributed. For `Query` this holds the one domain asked. |
+| `Rows` | The rows. A `Row` is `map[string]any`, because four stores feed one shape. The layers above pick the keys they need. |
+| `Truncated` | A row cap clipped the result. |
+| `Elapsed` | How long the read took. |
+
+`Query` returns the source's rows as they are. The control plane's MCP events
+tool therefore applies its own allow-list of row keys before the rows leave the
+process ([`mcp.go:615-617`](../internal/control/mcp.go)).
+
+## Sources: the four seams to the stores
+
+The engine calls four interfaces ([`source.go:22-37`](../internal/ai/source.go)).
+A seam is a thin interface where one implementation can replace another.
+
+| Interface | Method | Production implementation |
+| --- | --- | --- |
+| `MetricsSource` | `QueryMetrics(ctx, tenant, sel, range, limit)` | `metricsEvidenceSource` ([`ai_sources.go:22`](../internal/control/ai_sources.go)): reads the time-series writer; returns no rows for a selector with no anchor key such as `metric`, `target` or `service`, so it never scans every series. |
+| `EventsSource` | `QueryEvents(ctx, tenant, sel, range, limit)` | `changeEventsSource` ([`change.go:232`](../internal/control/change.go)): change-timeline rows, with routing events labeled plane `bgp`, plus flow top-talker summaries when a flow store is attached. The change window starts 24 hours before `Range.End` when `Range.Start` is zero ([`change.go:322-331`](../internal/control/change.go)). |
+| `EntitiesSource` | `QueryEntities(ctx, tenant, sel, limit)` | `incidentEntitiesSource` ([`ai.go:279`](../internal/control/ai.go)): each incident, followed by its cross-plane signals. |
+| `TopologySource` | `QueryTopology(ctx, tenant, query)` | `NewTopologySource` ([`source.go:42`](../internal/ai/source.go)): a path from `From` to `To`, the neighbors of `NodeID`, or every node. |
+
+Every method receives the tenant the engine chose from the principal, never a
+tenant the caller supplied. A source must scope its read to that tenant.
+
+The control plane registers a source only when its backing exists: metrics when
+a time-series writer or the path-health reader is attached, topology when a
+topology store exists, entities and events when the Postgres pool exists (events
+also when a flow store or device operations store exists)
+([`ai.go:85-100`](../internal/control/ai.go)). An unregistered domain returns
+`ErrNoSource`, so a small deployment answers from fewer planes and does not
+fail.
+
+A topology query with `NodeID` set anchors the read on graph nodes
+(`topologyAnchors`, [`source.go:64-79`](../internal/ai/source.go)): the node
+itself, then `service:`, `host:`, `hop:` and `device:` nodes for
+`Selector["target"]`, and `prefix:<cidr>` for `Selector["prefix"]`. The search
+for containing prefixes runs only when `target` parses as an [IP](glossary.md#ip) address. It
+keeps up to four of the most specific prefixes that hold the address
+([`source.go:115-175`](../internal/ai/source.go)). Path queries (`From` and
+`To`) and all-nodes queries never anchor.
+
+## Running example: the tenant check, run as a test
+
+The engine tests run without a database, because the seams accept in-memory
+sources. This command runs the four tests that cover the boundary: no tenant,
+no permission, the row cap, and cross-tenant topology.
+
+```sh
+go test ./internal/ai -run 'TestQueryNoTenantFailsClosed|TestQueryRBACDeniesFailClosed|TestQueryCostGuardTruncates|TestQueryLayerCrossTenantIsolation' -v
 ```
 
-`Tenant` restates the scope the answer was built under. `Domains` is
-**provenance** — the record of where an answer came from: it tells you (and the
-UI, and the auditor) exactly which planes contributed, useful both for trust and
-for spotting "this plane returned nothing." Rows are loosely typed
-(`map[string]any`) on purpose, because four very different stores feed into one
-shape; the layers above (e.g. the RCA evidence builder) pick out the well-known
-keys they care about. `Truncated` says a cost guard clipped the rows; `Elapsed`
-says how long the read took. The same labeled folder from the desk every time,
-contributing archives listed on the cover.
+Output at this commit:
 
-## Cost guards: LLM-built queries can be expensive
-
-A **cost guard** is a hard, engine-level limit on how much one query may consume
-— in rows returned or time spent. It matters here because this layer's callers
-include an **LLM** (large language model — the AI that, one layer up, helps turn
-a user's question into queries): a model, or a careless caller, can ask for a
-lot. Two guards bound every query, set when the engine is constructed
-(`NewEngine`, defaults shown):
-
-- **`WithMaxRows`** (default `1000`) caps the rows returned and sets
-  `Truncated: true` when it bit, so the caller knows the answer was clipped rather
-  than complete. In probectl's control plane (the central server agents report to
-  and every client queries) this is wired from `PROBECTL_AI_MAX_EVIDENCE`.
-- **`WithTimeout`** (default `30s`) wraps every query in a **context deadline** —
-  Go's cancellation mechanism, a timer attached to the request that cancels it and
-  all work running downstream when it fires — so one pathological query can't hang
-  a request or pin a store.
-
-These are the floor, not the whole budget. Higher layers add their own limits on
-top: the RCA analyzer caps how many *evidence items* it gathers, and the API adds
-a per-tenant fairness budget so one tenant's heavy questions can't starve
-another's — see `docs/fairness.md`.
-
-## Sources: the seams to the real stores
-
-The engine doesn't know how to talk to Prometheus or ClickHouse directly — it
-carries no driver code at all. It talks to four small interfaces
-(`internal/ai/source.go`) — **seams**, deliberately thin interfaces where one
-implementation can be unplugged and another plugged in — and the control plane
-plugs in the real implementations:
-
-```go
-type MetricsSource  interface { QueryMetrics(ctx, tenant, sel, range, limit) ... }
-type EventsSource   interface { QueryEvents(ctx, tenant, sel, range, limit) ... }
-type EntitiesSource interface { QueryEntities(ctx, tenant, sel, limit) ... }
-type TopologySource interface { QueryTopology(ctx, tenant, query) ... }
+```text
+=== RUN   TestQueryRBACDeniesFailClosed
+--- PASS: TestQueryRBACDeniesFailClosed (0.00s)
+=== RUN   TestQueryNoTenantFailsClosed
+--- PASS: TestQueryNoTenantFailsClosed (0.00s)
+=== RUN   TestQueryCostGuardTruncates
+--- PASS: TestQueryCostGuardTruncates (0.00s)
+=== RUN   TestQueryLayerCrossTenantIsolation
+--- PASS: TestQueryLayerCrossTenantIsolation (0.00s)
+PASS
+ok  	github.com/ctlplne/probectl/internal/ai	0.301s
 ```
 
-Every method receives the tenant **the engine chose from the principal** — never
-a tenant the caller supplied. A source's job is to scope its read to that tenant
-and return rows. Each archive has its own door; the desk just needs every door
-to accept the same stamped slip — this tenant, these filters, this window.
+What each test shows:
 
-Concretely: `NewTopologySource` adapts the topology graph store; the control
-plane backs the entities source with the incident store, the metrics source with
-the attached TSDB writer, and the events source with the change timeline plus
-flow-store summaries. BGP-style routing evidence stays in the event/topology
-planes: event rows whose source/kind identifies BGP are labeled `bgp`, and
-prefix questions anchor topology reads at `prefix:<cidr>`. If a deployment
-hasn't wired a given store, that domain simply isn't registered, and a query for
-it returns `ErrNoSource` — which `Correlate` treats as "skip this plane," so a
-small deployment degrades gracefully instead of erroring. The seam buys two
-things: testability (the cross-tenant isolation test runs against an in-memory
-store, no databases needed) and sizing freedom (missing stores degrade; they
-don't break).
+- `TestQueryNoTenantFailsClosed` sends a nil principal and a principal with an
+  empty tenant. Both get `ErrNoTenant`, and the source is never called
+  ([`engine_test.go:188`](../internal/ai/engine_test.go)).
+- `TestQueryRBACDeniesFailClosed` sends a principal without `metrics.read`. It
+  gets `ErrForbidden`, and the source is never called
+  ([`engine_test.go:84`](../internal/ai/engine_test.go)).
+- `TestQueryCostGuardTruncates` gives a source five rows and an engine capped at
+  two. The result has two rows and `Truncated` is `true`
+  ([`engine_test.go:203`](../internal/ai/engine_test.go)).
+- `TestQueryLayerCrossTenantIsolation` queries two tenants' topology and checks
+  that neither sees the other's nodes
+  ([`isolation_test.go:22`](../internal/ai/isolation_test.go)).
 
-## Why it's built this way (and what it deliberately isn't)
+## Errors the engine and analyzer return
 
-- **Tenant-first, by construction, not by convention.** The biggest possible
-  failure in a multi-tenant platform is cross-tenant leakage. Putting the tenant
-  on the principal and *omitting it from the query type* removes an entire class
-  of bugs: you can't forget a check that isn't a check, and you can't fuzz a
-  field that doesn't exist.
-- **One boundary, many callers.** API, RCA, and MCP share this engine so the
-  isolation rule lives in exactly one place. A new feature that reads telemetry
-  inherits tenant-then-RBAC for free instead of re-implementing (and possibly
-  mis-implementing) it.
-- **It is a read/query layer, not the brain.** This layer does not call any
-  model, write data, rank evidence, or decide what a question "means." It returns
-  scoped rows. The natural-language understanding lives one layer up in the RCA
-  analyzer (`docs/ai-rca.md`): there, a **query planner** — deterministic
-  probectl code, never the model — decides which typed queries a question needs,
-  and the model only writes prose over rows this layer already scoped. The model
-  is never given tools to issue its own queries.
+| Error | Raised when | Caller behavior |
+| --- | --- | --- |
+| `ErrNoTenant` | The principal is nil or has no tenant. | The AI endpoint returns 401 ([`ai.go:434`](../internal/control/ai.go)). |
+| `ErrUnknownDomain` | The domain is not one of the four. | The analyzer skips the read. |
+| `ErrForbidden` | RBAC or an ABAC deny refused the permission. | The analyzer marks the read blocked. |
+| `ErrBusy` | The analyzer's process-wide concurrency cap is full. `Engine.Query` never returns it. | The AI endpoint returns HTTP 429 with `Retry-After: 1` ([`ai.go:441-443`](../internal/control/ai.go)); the cap is in the [AI assistant overview](features/ai-assistant.md#limits-on-one-answer). |
+| `ErrNoSource` | No source is registered for the domain. | The analyzer skips the read; the MCP events tool answers that the events store is not configured ([`mcp.go:601-603`](../internal/control/mcp.go)). |
+| Wrapped `ai: authorize <permission>` | The ABAC policies could not be loaded. | The read is refused. |
+
+The errors are declared in [`engine.go:18-27`](../internal/ai/engine.go); `ErrBusy` is at line 23.
+
+## What the engine is not
+
+- **Not the brain.** It calls no model, writes no data and ranks no evidence.
+  In the analyzer, a **query planner** written as probectl code, not the
+  model, decides which typed queries a question needs. The model writes prose
+  over rows the engine already scoped, and has no tool to issue its own query
+  ([`rca.go:196`](../internal/ai/rca.go),
+  [`model.go:38`](../internal/ai/model.go),
+  [`model.go:83`](../internal/ai/model.go)).
+- **Not a replacement for store-level isolation.** The stores keep their own
+  tenant fences. [Tenant isolation at the storage layer](security/tenant-isolation.md)
+  covers them.
 
 ## See also
 
-- `docs/ai-rca.md` — the root-cause analyzer built on this engine.
-- `docs/mcp.md` — the MCP server, which reaches data through this same engine.
-- `docs/fairness.md` — the per-tenant query-cost budget layered on top.
+- [AI assistant](features/ai-assistant.md): the overview of the AI features and the limits on one answer.
+- [AI quickstart](ai-quickstart.md): ask a first question.
+- [AI root-cause analysis](ai-rca.md): the analyzer built on this engine.
+- [MCP server](mcp.md): the tools that read through this engine.
+- [Fairness](fairness.md): the per-tenant query-cost budget.
+- [Configuration](configuration.md#ai-assistant): every `PROBECTL_AI_*` key and default.
