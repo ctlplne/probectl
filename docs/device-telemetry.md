@@ -1,9 +1,11 @@
 # Device / streaming telemetry — SNMP + gNMI
 
-> With the production TSDB (`PROBECTL_TSDB_MODE=prometheus`) the device
-> metrics API reads the tenant's latest samples back from the TSDB itself
-> (`source: "tsdb"` in the response; `last_seen` is the query time), so
-> **Planes › Device** shows the same telemetry as in memory mode (DPR-050).
+> - **Kind:** Reference
+> - **What it is:** The reference for the device plane: how `probectl-device-agent` polls switches and routers over [SNMP](glossary.md#snmp), subscribes to them over [gNMI](glossary.md#gnmi), listens for their SNMP traps, and how the [control plane](glossary.md#control-plane) checks, stores and shows what arrives.
+> - **Why it exists:** A network can look healthy from outside while one switch port drops packets or one router runs hot. This page states which protocols and versions the agent speaks, where device credentials live, how every record is bound to its [tenant](glossary.md#tenant), and what limits and failure behaviour apply.
+> - **Use it when:** You deploy the device agent, read the Device page, wire an [alert](glossary.md#alert) to device data, or review the security of the collector path.
+> - **Read before:** [Deploying agents](deploying-agents.md), which shows where the device agent sits among the collectors.
+> - **Read after:** [Configuration](configuration.md#device-telemetry-agent-probectl-device-agent), which lists every device-agent key and its default.
 
 ## What it is
 
@@ -24,11 +26,12 @@ operator-owned paths:
   published catalogs of what a device can answer), and each question has an
   **OID** — its numeric address in that catalog (sysUpTime lives at
   `.1.3.6.1.2.1.1.3.0`). A configured SNMP target may separately opt in to
-  bounded LLDP/CDP physical-neighbor table walks.
-- **gNMI / OpenConfig** (the gRPC Network Management Interface, speaking the
-  vendor-neutral OpenConfig path schema) — the agent *subscribes*: the device
-  *streams* updates as
-  they change, over a gRPC channel.
+  bounded Link Layer Discovery Protocol (LLDP) and Cisco Discovery Protocol (CDP) physical-neighbor table walks.
+- **gNMI / OpenConfig** (the [gRPC](glossary.md#grpc) Network Management Interface, speaking the
+  vendor-neutral OpenConfig path schema) — the agent *subscribes*: it opens one
+  gRPC stream per device and the device *streams* a sample of every subscribed
+  path once per sample interval (a `SAMPLE`-mode subscription inside a
+  `STREAM` subscription list, not an on-change subscription).
 - **SNMP traps** — the agent *listens* for device-pushed events such as link
   up/down and cold start. Traps are off by default and accepted only from
   configured sources with a matching v2c community or authenticated v3 USM user.
@@ -42,13 +45,14 @@ operator-owned paths:
   [SNMP traps — the read model](#snmp-traps--the-read-model)). Refused traps
   never get that far: the agent counts them in its payload-free `live
   ingestion record failed` log line and drops them.
-- **Syslog and config archive** — authenticated control-plane APIs let an
+- **Syslog and config archive** — authenticated control-plane [APIs](glossary.md#api) let an
   operator or owned collector submit device syslog lines and versioned network
   configs. Rows are tenant-bound at write/read time; configs are redacted before
   storage and versioned with a content hash so drift is explicit.
 
 The shape difference is a nurse doing rounds versus a wearable monitor: SNMP
-takes vitals on a schedule; gNMI reports the moment something changes.
+takes vitals when the agent asks on a schedule; gNMI keeps one stream open and
+the device pushes a reading every sample interval.
 
 Either way, both transports are normalized into a single `DeviceMetric` with the
 **same metric names**, published to the bus, and landed in the time-series
@@ -75,6 +79,138 @@ flowchart LR
   C -. "hop IP -> device/interface" .-> PathPlane[path plane]
   C -. "exporter+ifIndex -> interface" .-> FlowPlane[flow plane]
 ```
+
+## At a glance
+
+| Question | Short answer | Detail |
+| --- | --- | --- |
+| Which protocols and versions? | SNMP v2c and v3 (poll), gNMI Subscribe (stream), SNMP v2c and v3 traps (listen). SNMPv1 is not accepted. | [Protocols and versions](#protocols-and-versions) |
+| How does the agent get device credentials? | The config names a credential. The agent resolves the secret at run time from environment values or secret references. The control plane never stores device credentials. | [Credentials](#credentials--referenced-by-name-never-stored) |
+| Is gNMI encrypted and verified? | Always. [TLS](glossary.md#tls) 1.2 or later with certificate verification. Plaintext is refused. | [gNMI transport security](#gnmi-transport-security) |
+| How is a record bound to a tenant? | The agent stamps its configured tenant. The control plane re-checks it against the agent registry or the tenant lane before it stores anything. | [How a record reaches the right tenant](#how-a-record-reaches-the-right-tenant) |
+| What are the polling limits and error rules? | Per-poll timeouts, per-record caps and retention bounds, listed in one table. | [Polling limits and error behaviour](#polling-limits-and-error-behaviour) |
+
+## Protocols and versions
+
+| Path | Versions and options | Direction | Default port | Default cadence |
+| --- | --- | --- | --- | --- |
+| SNMP poll (`snmpv2c`) | SNMPv2c with a community string | agent to device | port and cadence: see [Configuration](configuration.md#device-telemetry-agent-probectl-device-agent) | |
+| SNMP poll (`snmpv3`) | SNMPv3 User-based Security Model (USM). Authentication `sha` (default), `sha256`, `sha512` or `md5`. Privacy `aes` (default), `aes256` or `des`. With no auth passphrase the session is noAuthNoPriv; with an auth passphrase only, authNoPriv; with a privacy passphrase, authPriv | agent to device | as above | as above |
+| gNMI | `Subscribe` remote procedure call (RPC), one `STREAM` list of `SAMPLE` subscriptions, protobuf encoding, OpenConfig paths | agent to device | see Configuration | see Configuration |
+| SNMP traps | v2c community or v3 USM user, from configured sources only; off by default | device to agent | [UDP](glossary.md#tcp-and-udp), listen address in `traps.listen` | on arrival |
+| Syslog and config archive | Authenticated control-plane API calls from an operator or an owned collector | caller to control plane | the control plane's listener | on submit |
+
+Any other `transport` value fails configuration validation with `unknown
+transport ... (want snmpv2c|snmpv3|gnmi)`. The code is in
+[`snmp.go`](../internal/device/snmp.go) (`dialSNMP`),
+[`gnmi.go`](../internal/device/gnmi.go) and
+[`config.go`](../internal/device/config.go) (`Validate`, `TrapConfig.validate`).
+Ports and intervals are configuration keys; their home is
+[Configuration](configuration.md#device-telemetry-agent-probectl-device-agent).
+
+## How a record reaches the right tenant
+
+The agent never lets a payload choose its tenant, and the control plane does not
+trust the agent's claim. Five steps keep a record in its tenant.
+
+1. **The agent stamps one configured tenant.** `tenant_id` (or
+   `PROBECTL_DEVICE_TENANT`) is required: the agent refuses to start without it
+   ([`config.go`](../internal/device/config.go), `Validate`). Every metric,
+   neighbor snapshot, collection receipt and trap event carries it. The agent
+   publishes each record with a tenant-keyed bus key, on the tenant's own lane
+   when `bus.namespace` is set ([`emit.go`](../internal/device/emit.go)).
+2. **The agent-to-bus channel is authenticated and encrypted.** The agent reads
+   its bus settings from `PROBECTL_DEVICE_BUS_*`. A networked bus without TLS is
+   refused unless the explicit development flag `..._ALLOW_PLAINTEXT=true` is set
+   ([`security.go`](../internal/bus/security.go), `Security.Validate`). The default
+   bus mode is `memory`, which delivers nothing to a separate control plane; the
+   agent logs a warning when you leave it. The keys are in
+   [Agent to bus TLS and SASL](configuration.md#agentbus-tlssasl-ebpf-endpoint-flow-and-device-agents).
+3. **An optional evidence channel adds a second identity.** When the `evidence`
+   block is set, the agent opens a mutual-TLS ([mTLS](glossary.md#mtls)) gRPC connection with an
+   evidence-only [SPIFFE](glossary.md#spiffe) identity. The agent refuses to start unless that
+   certificate's tenant and agent equal its own configuration
+   ([`main.go`](../cmd/probectl-device-agent/main.go)). Raw device metrics still
+   publish to the bus when the evidence service is unavailable.
+4. **The control plane re-verifies every batch.** Each device consumer calls
+   `VerifyBatchTenantStrict` in
+   [`tenantverify.go`](../internal/pipeline/tenantverify.go): the metrics
+   consumer ([`device.go`](../internal/pipeline/device.go)), the exact-counter
+   consumer ([`device_counters.go`](../internal/pipeline/device_counters.go)), the
+   trap consumer ([`devicetrap.go`](../internal/pipeline/devicetrap.go)) and the
+   topology consumer, which reads neighbor snapshots and collection receipts
+   ([`topologyapi.go`](../internal/control/topologyapi.go)). The rules are:
+   - A batch with no tenant, or with records from more than one tenant or agent,
+     is rejected.
+   - On a tenant-namespaced lane, the lane names the tenant and the claimed
+     agent must still be registered in that tenant. What happens when the
+     payload tenant disagrees depends on the consumer:
+
+     | Consumer | Payload tenant differs from the lane tenant |
+     | --- | --- |
+     | Metrics (`device.go`) | Overwrites it with the lane tenant and logs a warning |
+     | Exact counters (`device_counters.go`) | Refuses the batch (its check fails when the tenant was overwritten) |
+     | Traps (`devicetrap.go`) | Adopts the lane tenant silently |
+     | Topology: neighbors and receipts ([`topologyapi.go`](../internal/control/topologyapi.go)) | Adopts the lane tenant silently |
+   - On the shared pooled lane, the claimed (tenant, agent) pair must exist in
+     the agent registry. The lookup runs inside the claimed tenant's own
+     row-security scope. Both identifiers must be universally unique identifiers (UUIDs). A positive answer is
+     cached for 60 seconds and a negative answer for 10 seconds. A lookup
+     failure rejects the batch.
+   - A tenant that is offboarding or deleted is refused at the pipeline edge.
+5. **Strict tenant lanes remove the shared lane.** With
+   `PROBECTL_INGEST_STRICT_TENANT_LANES=true` the control plane refuses every
+   device batch that arrives on the shared pooled lane, so a forged payload
+   tenant cannot be honored. The setting defaults on under the `multi-tenant` and
+   `regulated` deployment profiles and off under `single`
+   ([`config.go`](../internal/config/config.go), where `chScopeDefault` is set and
+   `IngestStrictTenantLanes` is read). The control plane refuses to start under
+   any profile other than `single` when strict lanes are off
+   (`config.go` validation, `PROBECTL_DEPLOYMENT_PROFILE=... requires
+   PROBECTL_INGEST_STRICT_TENANT_LANES=true`). The `DeviceConsumer`,
+   `DeviceCounterConsumer`, `DeviceTrapConsumer` and `TopologyConsumer` all
+   receive that setting in
+   [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) and
+   [`serve_device_counters.go`](../cmd/probectl-control/serve_device_counters.go).
+
+A rejected batch is handled differently by each consumer:
+
+| Consumer | Log | Counted in `probectl_pipeline_tenant_rejected_total` | Batch |
+| --- | --- | --- | --- |
+| Metrics ([`device.go`](../internal/pipeline/device.go)) | error, with claimed tenant and agent | yes | dropped and acknowledged |
+| Traps ([`devicetrap.go`](../internal/pipeline/devicetrap.go)) | error, with claimed tenant and agent | yes | dropped and acknowledged |
+| Exact counters ([`device_counters.go`](../internal/pipeline/device_counters.go)) | warning `counter poll refused`, with a reason only | yes | dropped and acknowledged; a registry lookup failure instead returns `ErrCounterHistoryUnavailable`, so the batch is retried |
+| Topology (neighbors and receipts) | the consumer's rejection logger | no; only the consumer's own ledger | dropped |
+
+The gauge is on `/metrics` ([`builders.go`](../cmd/probectl-control/builders.go)).
+Alert on it to catch cross-tenant injection attempts, and read the topology
+consumer's ledger for neighbor and receipt rejections.
+
+The TSDB series carry `tenant_id` as a label, and the stores for traps,
+neighbors and collection receipts enforce the tenant at the storage layer; see
+[SNMP traps — the read model](#snmp-traps--the-read-model) and
+[Physical adjacency](#physical-adjacency--direct-lldpcdp-evidence).
+
+## Polling limits and error behaviour
+
+| Situation | What the agent or control plane does | Where it is visible |
+| --- | --- | --- |
+| SNMP session | One new UDP session per cycle: timeout `5s`, one retry, at most 32 OIDs per request | [`snmp.go`](../internal/device/snmp.go) `dialSNMP` |
+| Dial or credential content error (no community, no username, unknown auth or privacy protocol) | The cycle fails. `poll_errors` rises, a `snmp dial failed` warning is logged, and the next cycle runs on the normal interval | agent log and stats line |
+| System group fails (device unreachable or mis-authenticated) | The whole poll fails. `poll_errors` rises and `snmp poll failed` is logged. No partial metrics are published | agent log and stats line |
+| One table walk fails (no HOST-RESOURCES, no [sensor](glossary.md#sensor) table) | That table yields no samples. The rest of the poll still publishes | metrics absent for that table |
+| Credential re-resolution fails | The agent skips the cycle, increments `cred_errors` and logs a warning. It never polls with stale material. Neighbor-enabled targets emit a `failed` receipt with reason `credential_unavailable` | agent log; [collection receipts](#physical-adjacency--direct-lldpcdp-evidence) |
+| Counter decreases between polls (reboot or wrap) | The agent drops that cycle's counter samples from the TSDB stream and counts `counter_resets`. The exact-counter lane keeps the original words | [Device metrics](#how-it-works--one-model-two-transports) |
+| Bus emit fails | The agent increments `emit_errors` and logs an error. It does not retry that batch in the same cycle | agent log |
+| gNMI stream ends or fails to connect | The agent logs a warning and reconnects after a wait that starts at 1 s and doubles until it reaches or passes 30 s (waits: 1, 2, 4, 8, 16, 32 s, then 32 s; [`gnmi.go`](../internal/device/gnmi.go) `run`) | agent log |
+| gNMI response over 4 MiB, or an unmapped or non-numeric leaf | The oversized frame ends the stream. An unmapped leaf is skipped | [gNMI transport security](#gnmi-transport-security) |
+| Trap from an unknown source, wrong community, or v3 without authentication | The agent counts and drops it. Nothing is published | `live ingestion record failed` log line |
+| Control-plane batch fails tenant verification | The consumer drops and counts it | [How a record reaches the right tenant](#how-a-record-reaches-the-right-tenant) |
+
+The agent logs a `device collector stats` line every 60 seconds with every
+counter (`polls`, `poll_errors`, `metrics`, `emit_errors`, `cred_errors`,
+`counter_resets`, `gnmi_streams` and the neighbor, receipt and evidence
+counters). The code is in [`runtime.go`](../internal/device/runtime.go).
 
 ## How it works — one model, two transports
 
@@ -124,7 +260,7 @@ Only explicit OpenConfig state paths are mapped; vendor-private sensors and
 SNMP watts named like optics are not silently reclassified as optical power.
 Modeled device/TLS coverage does not qualify physical optical hardware.
 
-EtherLike FCS and alignment errors prefer their original Counter64 column per
+EtherLike frame check sequence (FCS) and alignment errors prefer their original Counter64 column per
 interface, with Counter32 fallback where that interface exposes no HC object.
 Unsupported optional columns stay missing; a returned zero is an observation.
 The same original width, poll clocks, uptime and discontinuity metadata reaches
@@ -132,7 +268,7 @@ the authenticated exact-counter history and path-interface health. Wrapped
 error-counter deltas are lower bounds under continuity, never unqualified exact
 rates. FCS/alignment are separate categories and are not added to IF-MIB total
 errors or octet billing. The Device screen displays each category separately;
-API, CLI and native path health retain the original full-width decimal words.
+API, command-line interface (CLI) and native path health retain the original full-width decimal words.
 
 ### Local error-rate baseline assessments (preview)
 
@@ -176,12 +312,12 @@ that same poll, under its authenticated original-body receipt. Positive typed
 missing or zero high-speed values. Partial, duplicate, malformed or rounded
 columns provide no speed observation. An explicitly returned zero stays distinct
 from missing metadata; older agents and retained rows have unknown speed.
-ClickHouse migration 9 expands the existing counter store without rewriting old
+[ClickHouse](glossary.md#clickhouse) migration 9 expands the existing counter store without rewriting old
 observations. Exported speed values are decimal strings. A speed snapshot does
 not establish constant capacity between polls or identify a forwarding port.
 
 These names live in the `probectl.device.*` namespace deliberately. probectl maps
-its signals onto OpenTelemetry semantic conventions wherever a standard exists,
+its signals onto [OpenTelemetry](glossary.md#opentelemetry) semantic conventions wherever a standard exists,
 but **no OTel convention covers network-device telemetry**, so this is one of the
 few places probectl owns the names. In the TSDB they become `probectl_device_*`
 with labels `tenant_id, agent_id, device, device_name, source, if_index,
@@ -213,7 +349,7 @@ do not become high-cardinality TSDB labels.
 The sender-bound entity evidence RPC also retains bounded SNMP `sysDescr`
 metadata on the configured-target address observation. A hostname-configured
 target uses the connected SNMP socket's observed peer address, so an empty
-`sysName` does not require an invented name or a query-time DNS lookup.
+`sysName` does not require an invented name or a query-time [DNS](glossary.md#dns) lookup.
 Descriptions are limited to 1,024 UTF-8 bytes. DisplayString tabs and CR/LF are
 preserved; other controls and invalid text are rejected. The byte bound exceeds
 the [standard sysDescr length](https://www.rfc-editor.org/rfc/rfc3418.html#section-2);
@@ -221,8 +357,13 @@ line breaks follow [DisplayString formatting](https://www.rfc-editor.org/rfc/rfc
 Malformed descriptions do not suppress the poll's other valid identity claims.
 A changed description refreshes evidence immediately. The stored field is
 tenant-scoped, replay-checked observational metadata; it does not identify an
-entity, select a routing context or add a TSDB label. Raw evidence read surfaces
+entity, select a [routing context](glossary.md#routing-context) or add a TSDB label. Raw evidence read surfaces
 do not add this field to their existing projections.
+
+With the production TSDB (`PROBECTL_TSDB_MODE=prometheus`) the device
+metrics API reads the tenant's latest samples back from the TSDB itself
+(`source: "tsdb"` in the response; `last_seen` is the query time), so
+**Planes › Device** shows the same telemetry as in memory mode (DPR-050).
 
 **Planes › Device** reads the newest sample of every one of the tenant's
 series back (`GET /v1/device/metrics`, also `probectl device metrics`) and
@@ -244,7 +385,7 @@ memory, response bytes, execution admission and tenant query slots bound the
 operation; an underfunded operation refuses the whole output. Configure
 `PROBECTL_FLOW_QUERY_MAX_MEMORY_BYTES` and
 `PROBECTL_FLOW_QUERY_MAX_RESPONSE_BYTES` for the complete intended workload.
-The native `device_metrics` MCP tool uses the same read and admission with
+The native `device_metrics` [MCP](glossary.md#mcp) tool uses the same read and admission with
 current tenant-user metric/AI grants and the original credential ceiling.
 Device strings retain full redaction; gauges stay numeric. Component names
 and a channel index do not establish a canonical interface.
@@ -266,7 +407,7 @@ platform — alerting, AI, correlation — is written once.
 Not every device exposes every table. A cheap access switch may have no
 HOST-RESOURCES MIB (so no CPU/memory), or no sensor table. probectl handles this
 with **independent, best-effort table walks**: each walk fails on its own, so a
-device that lacks HOST-RESOURCES simply yields no CPU/memory samples — the rest
+device that lacks HOST-RESOURCES yields no CPU/memory samples — the rest
 still flow. Think of a survey whose sections are each optional: a skipped
 section yields blanks, not a voided form — only an unreachable respondent
 voids it. Only an unreachable or mis-authenticated device (the system group
@@ -301,6 +442,9 @@ compiled OpenConfig paths above. Existing configurations without
 `collection_profile` keep their prior explicit behavior.
 
 ```yaml
+apiVersion: probectl.io/device-agent/v1
+tenant_id: t-acme
+agent_id: device-agent-1
 collection_profile: topology-rich
 devices:
   - address: 192.0.2.10
@@ -312,12 +456,67 @@ devices:
       neighbors: true
 ```
 
-Review the exact effective plan before startup:
+`apiVersion` and `tenant_id` are required; without `apiVersion` the file is
+rejected with `device config: apiVersion is required`. Review the exact
+effective plan before startup:
 
 ```bash
 probectl-device-agent config-check -config /etc/probectl/device-agent.yaml
 probectl device profiles
 probectl device config-preview --config /etc/probectl/device-agent.yaml
+```
+
+`probectl device profiles` printed this at the commit this page describes:
+
+```text
+minimal	SNMP 5m	gNMI 2m	Lower-frequency base health with no optional sensor or neighbor walks.
+  SNMP walks: system identity and uptime, interface identity and status, interface counters, interface addresses, host CPU and memory
+  gNMI paths: /interfaces/interface/state/oper-status
+standard	SNMP 1m	gNMI 30s	Balanced interface, host-health, and OpenConfig counter evidence.
+  SNMP walks: system identity and uptime, interface identity and status, interface counters, interface addresses, host CPU and memory
+  gNMI paths: /interfaces/interface/state/counters, /interfaces/interface/state/oper-status
+topology-rich	SNMP 1m	gNMI 30s	Standard evidence plus SNMP temperature and bounded LLDP/CDP adjacency walks.
+  SNMP walks: system identity and uptime, interface identity and status, interface counters, interface addresses, host CPU and memory, entity temperature sensors, LLDP neighbors, CDP neighbors
+  gNMI paths: /interfaces/interface/state/counters, /interfaces/interface/state/oper-status
+```
+
+`config-check` and `config-preview` printed the same JSON for the file above. The
+SNMP walk list shows that `sensors: false` removed the temperature walk and
+`interval: 90s` became a `1m30s` cadence:
+
+```json
+{
+  "profile": "topology-rich",
+  "targets": [
+    {
+      "index": 0,
+      "address": "192.0.2.10",
+      "transport": "snmpv3",
+      "cadence": "1m30s",
+      "snmp_walks": [
+        "system identity and uptime",
+        "interface identity and status",
+        "interface counters",
+        "interface addresses",
+        "host CPU and memory",
+        "LLDP neighbors",
+        "CDP neighbors"
+      ],
+      "neighbors": true,
+      "description": "compiled local collectors only"
+    }
+  ],
+  "trap_listener_enabled": false,
+  "network_requests_performed": false,
+  "safety": [
+    "configured targets only",
+    "read-only collection",
+    "no subnet discovery",
+    "no credential probing",
+    "no device mutation",
+    "no vendor cloud"
+  ]
+}
 ```
 
 The preview validates and expands the file but constructs no secret resolver,
@@ -370,7 +569,7 @@ response gives the measurement method and reports whether that poll
 completed. Inventory access is recorded in the tenant audit stream.
 
 Optional [local reference files](configuration.md#local-device-inventory-reference-files)
-add cited end-of-life notices and applicable CVEs, including CISA KEV status.
+add cited end-of-life notices and applicable Common Vulnerabilities and Exposures (CVE) entries, including the Cybersecurity and Infrastructure Security Agency (CISA) Known Exploited Vulnerabilities (KEV) status.
 Missing or stale references leave the affected coverage unknown. The
 control plane keeps model and firmware matching local.
 
@@ -391,7 +590,7 @@ The row is an observation, not a guess. The control plane persists it before
 acknowledging the bus message, then folds a `physical` edge into only that
 tenant's topology. A remote management address is used as the remote node when
 present; otherwise the protocol/chassis identity remains distinct. There is no
-automatic identity merge and no invented IP.
+automatic identity merge and no invented [IP](glossary.md#ip).
 
 Bounds keep one noisy device from becoming the product: 256 neighbors per
 device snapshot, 16,384 retained rows per tenant, 500 rows per API read, and a
@@ -418,12 +617,12 @@ neighbors, and free-form errors are excluded.
 The forced-RLS current-receipt store keeps at most 4,096 target/protocol rows
 per tenant for 30 days, and reads return at most 500. Operators see the same
 tenant-audited contract in **Planes → Device**, **Admin → Device collection
-readiness**, `GET /v1/device/collection-outcomes`, generated SDKs, and
+readiness**, `GET /v1/device/collection-outcomes`, generated software development kits (SDKs), and
 `probectl device outcomes`. The support bundle includes the same states using
 bundle-local `agent-NNNN` and `target-NNNN` references, never raw identifiers.
 
 This is intentionally narrow. It does not scan a subnet, probe discovered
-addresses, open a CLI/SSH session, fetch from a vendor service, mutate a device,
+addresses, open a CLI/[SSH](glossary.md#ssh) session, fetch from a vendor service, mutate a device,
 or infer bridge FDB, ARP/ND, or STP relationships. Those later evidence types
 would require a separately reviewed scope.
 
@@ -445,7 +644,7 @@ back to `ifDescr`), and the IP addresses from `ipAddrTable`. The
   matches the exporting device's named interface — turning the opaque
   "ifIndex 7" in a flow export into "`core-sw1` eth7".
 
-This is what lets a cross-plane incident say *"the path test slowed at the same
+This is what lets a cross-plane [incident](glossary.md#incident) say *"the path test slowed at the same
 interface where the flow plane sees a traffic spike and the device plane sees
 rising discards"* — one interface, three views.
 
@@ -560,24 +759,57 @@ as `credential(redacted)`). Think coat check: the config holds only the
 ticket; the cloakroom — the environment today, a secrets backend later — holds
 the coat.
 
-The default source reads the environment. For a credential named `core-ro`
-(uppercased, with `-`/`.` mapped to `_`):
+What happens inside, in order:
 
-```text
-PROBECTL_DEVICE_CRED_<NAME>_COMMUNITY      # SNMP v2c
-PROBECTL_DEVICE_CRED_<NAME>_USERNAME       # SNMP v3 / gNMI metadata auth
-PROBECTL_DEVICE_CRED_<NAME>_AUTH_PROTO     # sha (default) | sha256 | sha512 | md5
-PROBECTL_DEVICE_CRED_<NAME>_AUTH_PASS
-PROBECTL_DEVICE_CRED_<NAME>_PRIV_PROTO     # aes (default) | aes256 | des
-PROBECTL_DEVICE_CRED_<NAME>_PRIV_PASS
-  PROBECTL_DEVICE_CRED_<NAME>_PASSWORD       # gNMI metadata auth
-```
+1. The config names a credential (`credential: core-ro`). The name is the only
+   credential text in the YAML and in the quick-start environment. The
+   configuration preview carries no credential name, and the bus carries none.
+2. The agent builds its credential source in
+   [`main.go`](../cmd/probectl-device-agent/main.go): `device.NewSecretsCredentials`
+   over the secret resolver that `secrets.FromEnv` configures. It reads the
+   `PROBECTL_DEVICE_CRED_<NAME>_*` environment values for that name. A value can
+   be a literal, or a secret reference such as
+   `vault:kv/netops/snmp#community`; a literal passes through and a reference is
+   fetched from the backend ([`secretscreds.go`](../internal/device/secretscreds.go)).
+   [Secrets](secrets.md) lists the backends.
+3. Before it starts any loop, the agent resolves every device credential once. A
+   name with no environment values at all stops the agent with an error.
+4. Each SNMP cycle and each gNMI (re)connection resolves the credential again, so
+   a secret rotated upstream applies without a restart. If resolution fails, the
+   agent skips that cycle and never polls with stale material (see
+   [Polling limits and error behaviour](#polling-limits-and-error-behaviour)).
+5. The secret reaches the device and nowhere else. The SNMP library holds the
+   community or USM passphrases for the session. A gNMI username and password
+   travel as gRPC metadata only over the verified TLS channel. The protobuf
+   messages for metrics, neighbors, collection receipts and trap events have no
+   credential field; a stored trap names the matched source or USM user
+   (`auth_principal`) and never the secret.
+
+The control plane stores no device credentials: no migration defines a table for
+them, and the agent resolves credentials locally, so the device agent path has
+nothing to encrypt at rest on the server. The secret lives in the agent's environment or in the secret backend.
+
+The default layout reads the environment. For a credential named `core-ro`
+(uppercased, with `-`/`.` mapped to `_`), the variables are
+`PROBECTL_DEVICE_CRED_CORE_RO_COMMUNITY` for SNMP v2c, `..._USERNAME` for SNMP v3
+and gNMI, `..._AUTH_PROTO` and `..._AUTH_PASS` and `..._PRIV_PROTO` and
+`..._PRIV_PASS` for SNMP v3 and `..._PASSWORD` for gNMI. The meaning and
+defaults of each variable are in the
+[credential table in Configuration](configuration.md#device-telemetry-agent-probectl-device-agent).
 
 A credential name that resolves to *nothing* **fails closed at startup** — a
 typo can't silently downgrade you to an unauthenticated poll; the agent refuses
-to start instead. The named-credential seam is also the integration point for a
-real secrets backend (Vault, CyberArk, a cloud KMS) plugging in later without
-touching any device config.
+to start instead. This is the real output of the agent started with the
+quick-start environment (below) and no `PROBECTL_DEVICE_CRED_CORE_RO_*`
+variable set. The first line the agent printed, the warning that the default
+in-process bus delivers nothing, is omitted here:
+
+```text
+{"time":"2026-12-05T22:57:45.953548+05:30","level":"INFO","msg":"secret backends configured","schemes":["env"]}
+probectl-device-agent: device: credential "core-ro" not found (set PROBECTL_DEVICE_CRED_CORE_RO_* env vars; values may be secret references)
+```
+
+References already resolve through the configured secret backends; [Secrets](secrets.md) lists them and how rotation reaches the agent.
 
 ## SNMP traps — the read model
 
@@ -675,14 +907,14 @@ that exceed input admission contribute no training point.
 
 An authenticated syslog source can explicitly bind to a device with
 `fault_device`. Recognized interface-down and power-supply fault messages
-from that device become warning signals. BGP neighbor faults also need a
+from that device become warning signals. [BGP](glossary.md#bgp) neighbor faults also need a
 `fault_routing_instance` matching any instance in the original message.
 Repeated faults from the same device and subject within the correlation
 window appear in one incident. Each signal retains the original syslog
 event ID and receiver clock. A source with a pattern family alone provides
 pattern counts.
 
-The device operations surface covers two NMS/NCM table-stakes workflows without
+The device operations surface covers two basic network management system (NMS) and network configuration management (NCM) workflows without
 turning probectl into a vendor-managed collector:
 
 - `POST /v1/device/syslog` accepts one authenticated syslog line for the caller's
@@ -735,7 +967,7 @@ script, or automation runner to submit syslog/config rows over the authenticated
 control-plane API. probectl does not offer managed-device custody and does not
 bill by line, config, byte, or device volume.
 
-A note for **FIPS deployments**: the SNMPv3 USM (User-based Security Model —
+A note for **[FIPS](glossary.md#fips) deployments**: the SNMPv3 USM (User-based Security Model —
 SNMPv3's built-in authentication/encryption layer) algorithms run
 inside the SNMP library — they are protocol-mandated, exactly like a TLS
 handshake, not a probectl crypto path. SNMPv3's older MD5 and DES options are not
@@ -776,15 +1008,27 @@ operations are `probectl device config-policy`,
 ## gNMI transport security
 
 gNMI always dials **TLS with certificate verification** — using the system root
-store, or a private CA via `ca_file`. Verification is never disabled, and
-plaintext configuration is rejected before dialing (a core guardrail: every
-outbound channel validates certificates). When a credential sets a
-username/password, it rides gRPC metadata only over that verified channel.
+store, or a private [CA](glossary.md#ca) via `ca_file` (a non-empty file replaces the system roots).
+Verification is never disabled, and plaintext configuration is rejected before
+dialing (a core guardrail: every outbound channel validates certificates): a
+`gnmi.plaintext: true` key fails configuration validation with `gnmi.plaintext is
+forbidden; verified TLS is required`. The channel uses the shared outbound policy
+in `internal/crypto`: TLS 1.2 or later (1.3 when the device offers it) with
+AEAD-only cipher suites ([`tls.go`](../internal/crypto/tls.go)). The agent presents no
+client certificate to the device. When a credential sets a username/password, it
+rides gRPC metadata only over that verified channel.
 
 Each gNMI Subscribe response is capped at 4 MiB by an explicit client
-`MaxCallRecvMsgSize`, matching the agent and OTLP gRPC safety ceiling. Hostile
+`MaxCallRecvMsgSize`, matching the agent and [OTLP](glossary.md#otlp) gRPC safety ceiling. Hostile
 or buggy devices that send an over-sized frame are rejected before normalization,
 and the normalization path is covered by `FuzzGNMINormalize`.
+
+gNMI collection supports only the OpenConfig leaves in the metric table above.
+The agent subscribes to the configured paths in `SAMPLE` mode at the configured
+interval and normalizes each notification; leaves it does not map are skipped.
+It accepts unsigned, signed, double and boolean values, and the string `UP`
+(case-insensitive) for `oper-status`. A reconnect re-subscribes with the same
+paths. [`gnmi.go`](../internal/device/gnmi.go) is the source.
 
 ## Configuration
 
@@ -792,7 +1036,12 @@ See [`deploying-agents.md`](deploying-agents.md) for where the device agent
 sits in the producer catalog (placement, service files, the full
 producer-to-first-data path), `deploy/agent/probectl-device-agent.example.yml`
 for the YAML form, and [`configuration.md`](configuration.md) for every key.
-Quick start against one switch:
+Quick start against one switch. The tenant and agent identifiers here are
+placeholders. The control plane only accepts UUIDs that are registered; copy the
+real values from the collector registration (`POST /v1/collectors/register`, also
+**Admin → Register collector**), which returns a config hint with `tenant_id`, the
+agent id and any bus namespace (see
+[How a record reaches the right tenant](#how-a-record-reaches-the-right-tenant)).
 
 ```bash
 export PROBECTL_DEVICE_TENANT=t-acme
@@ -813,12 +1062,12 @@ export PROBECTL_DEVICE_CRED_CORE_RO_COMMUNITY=public
 
 ## Testing
 
-- The poller/normalizer is table-driven against canned-PDU fakes (a healthy
+- The poller/normalizer is table-driven against canned protocol-data-unit (PDU) fakes (a healthy
   device, degraded MIBs, an unreachable device), and the gNMI client runs against
   an in-process mock target over bufconn — both in `go test ./internal/device/...`.
 - LLDP/CDP parser fixtures prove port/protocol/provenance normalization and the
   256-row cap. `TestDeviceNeighborEvidenceStorageIsTenantIsolatedAndBounded`
-  exercises forced RLS and cross-tenant write/read rejection against Postgres;
+  exercises forced [RLS](glossary.md#rls) and cross-tenant write/read rejection against [Postgres](glossary.md#postgres);
   control/API tests prove persistence-before-ack, physical-edge folding,
   freshness, response bounds, and foreign-tenant invisibility.
 - Discovery is pinned by fixture-network tests that classify devices, keep them

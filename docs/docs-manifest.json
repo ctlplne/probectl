@@ -142,7 +142,6 @@
     "docs/ddos-response-runbook.md",
     "docs/dependency-policy.md",
     "docs/development.md",
-    "docs/device-telemetry.md",
     "docs/ebpf-agent-build.md",
     "docs/ebpf-agent.md",
     "docs/ebpf-l7-capture.md",
