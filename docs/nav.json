@@ -3,9 +3,22 @@
   "start": { "route": "ops/install-front-door", "label": "install probectl: start here" },
   "sections": [
     {
+      "title": "Start here",
+      "items": [
+        { "route": "readme", "label": "What probectl is" },
+        { "route": "architecture", "label": "How probectl is built" },
+        { "route": "ops/install-front-door", "label": "Install probectl: start here" },
+        { "route": "getting-started", "label": "Evaluate: first data in minutes" },
+        { "route": "getting-started-from-source", "label": "Build from source" },
+        { "route": "glossary", "label": "Glossary" },
+        { "route": "features", "label": "Feature index (every capability)" },
+        { "route": "limitations", "label": "Limitations & non-goals" }
+      ]
+    },
+    {
       "title": "User journeys",
       "items": [
-        { "route": "journeys", "label": "All journeys" },
+        { "route": "journeys", "label": "Pick your journey" },
         { "route": "journeys/onboarding", "label": "Onboarding: zero → first data" },
         { "route": "journeys/alert-to-root-cause", "label": "From alert to root cause" },
         { "route": "journeys/threat-response", "label": "Catch a routing / security threat" },
@@ -15,56 +28,99 @@
       ]
     },
     {
-      "title": "Start here",
+      "title": "Install and deploy",
       "items": [
-        { "route": "ops/install-front-door", "label": "Install probectl: start here" },
-        { "route": "readme", "label": "Overview" },
-        { "route": "features", "label": "Feature index (every capability)" },
-        { "route": "getting-started", "label": "Getting started" },
+        { "route": "install", "label": "Manual control-plane install" },
+        { "route": "ops/air-gap", "label": "Air-gapped install" },
+        { "route": "iac-gitops", "label": "IaC & GitOps" },
         { "route": "deploying-agents", "label": "Deploying agents" },
-        { "route": "install", "label": "Install reference" },
+        { "route": "agent/enrollment", "label": "Agent enrollment" },
+        { "route": "ops/fleet-rollout", "label": "Fleet rollout" },
+        { "route": "ops/image-admission", "label": "Kubernetes image admission" },
+        { "route": "ops/rmm-deployment", "label": "Deploy from an RMM (MSP)" },
+        { "route": "endpoint-deploy", "label": "Deploy the endpoint agent" },
+        { "route": "bgp-deploy", "label": "Deploy BGP monitoring" },
         { "route": "advanced-operations", "label": "Advanced operations (manual procedures)" },
-        { "route": "admin", "label": "Day-2 admin" }
+        { "route": "ops/verify-artifacts", "label": "Verify release artifacts" }
       ]
     },
     {
-      "title": "Observability planes",
+      "title": "Test and measure",
       "items": [
-        { "route": "bgp", "label": "BGP & routing monitoring" },
+        { "route": "features/telemetry-planes", "label": "Telemetry planes overview" },
+        { "route": "features/active-testing", "label": "Active testing" },
+        { "route": "path-discovery", "label": "Path discovery" },
+        { "route": "voice", "label": "Voice quality" },
+        { "route": "browser-synthetic", "label": "Browser synthetic" },
+        { "route": "features/digital-experience", "label": "Digital experience overview" },
+        { "route": "rum", "label": "Real user monitoring" },
+        { "route": "endpoint-dem", "label": "Endpoint DEM" },
+        { "route": "tls-observability", "label": "TLS observability" },
+        { "route": "resolver-dnstap", "label": "Resolver dnstap" }
+      ]
+    },
+    {
+      "title": "Flow, device and host telemetry",
+      "items": [
         { "route": "flow", "label": "Flow analytics" },
         { "route": "flow-cloud-logs", "label": "Cloud flow logs" },
+        { "route": "tenant-tags", "label": "Tenant tags" },
         { "route": "otlp", "label": "OTLP ingest & export" },
         { "route": "otel-mapping", "label": "OTel semantic mapping" },
         { "route": "device-telemetry", "label": "Device telemetry" },
         { "route": "ebpf-agent", "label": "eBPF host agent" },
         { "route": "ebpf-l7-capture", "label": "eBPF L7 capture & redaction" },
-        { "route": "ebpf-agent-build", "label": "eBPF build & kernel-matrix CI" },
-        { "route": "adr/ebpf-design", "label": "eBPF feasibility (design record)" },
-        { "route": "agent-overhead", "label": "Agent overhead" },
-        { "route": "rum", "label": "Real user monitoring" },
-        { "route": "browser-synthetic", "label": "Browser synthetic" },
-        { "route": "endpoint-dem", "label": "Endpoint DEM" },
-        { "route": "topology", "label": "Topology & what-if" },
-        { "route": "tls-observability", "label": "TLS observability" },
-        { "route": "voice", "label": "Voice quality" }
+        { "route": "agent-overhead", "label": "Agent overhead" }
       ]
     },
     {
-      "title": "Architecture",
+      "title": "Routing and the internet",
       "items": [
-        { "route": "architecture", "label": "Architecture" },
-        { "route": "editions", "label": "Editions & licensing" },
-        { "route": "isolation", "label": "Tenant isolation models" },
-        { "route": "provider-plane", "label": "Provider / MSP plane" },
-        { "route": "multi-region", "label": "Multi-region HA" },
-        { "route": "scale-gate", "label": "Scale gate" },
-        { "route": "lifecycle", "label": "Upgrades & lifecycle" },
-        { "route": "white-label", "label": "White-label" }
+        { "route": "bgp", "label": "BGP & routing monitoring" },
+        { "route": "bgp-prefix-visibility", "label": "Prefix visibility" },
+        { "route": "bgp-as-path-history", "label": "AS-path history & RPKI" },
+        { "route": "bgp-session-history", "label": "BMP session history" },
+        { "route": "bgp-routing-bindings", "label": "Router selected-RIB bindings" },
+        { "route": "flow-routing-and-peering", "label": "Flow routing context & peering" },
+        { "route": "features/open-data-and-outage", "label": "Open data & outage overview" },
+        { "route": "outage", "label": "Internet outage view" },
+        { "route": "outside-in", "label": "outside-in" },
+        { "route": "opendata-sources", "label": "Open-data sources" },
+        { "route": "features/interface-roles", "label": "Interface roles" },
+        { "route": "regional-isp-usage", "label": "Regional ISP usage" }
+      ]
+    },
+    {
+      "title": "Topology and change",
+      "items": [
+        { "route": "features/topology-and-change", "label": "Topology & change overview" },
+        { "route": "topology", "label": "Topology & what-if" },
+        { "route": "cloud-inventory", "label": "Cloud inventory sync" },
+        { "route": "change-intel", "label": "Change intelligence" },
+        { "route": "entity-registry", "label": "Entity registry" },
+        { "route": "nms-import", "label": "Import from an NMS" }
+      ]
+    },
+    {
+      "title": "Investigate and respond",
+      "items": [
+        { "route": "features/alerting-and-incidents", "label": "Alerting & incidents overview" },
+        { "route": "alerting", "label": "Alerting" },
+        { "route": "incident-evidence", "label": "Incident evidence package" },
+        { "route": "explorer", "label": "Explorer" },
+        { "route": "dashboard-reporting", "label": "Dashboards & reports" },
+        { "route": "verdict-coverage", "label": "Verdict coverage" },
+        { "route": "oncall-itsm", "label": "On-call & ITSM" },
+        { "route": "remediation", "label": "Guarded remediation" },
+        { "route": "ddos-response-runbook", "label": "DDoS response runbook" },
+        { "route": "ddos-mitigation", "label": "DDoS mitigation evidence" },
+        { "route": "ddos-detection-benchmark", "label": "DDoS detection benchmark (record)" }
       ]
     },
     {
       "title": "AI",
       "items": [
+        { "route": "features/ai-assistant", "label": "AI overview" },
         { "route": "ai-quickstart", "label": "AI quickstart (start here)" },
         { "route": "ai-rca", "label": "Root-cause analysis" },
         { "route": "ai-query", "label": "Semantic query" },
@@ -74,80 +130,144 @@
       ]
     },
     {
-      "title": "Security & identity",
+      "title": "Threat detection",
       "items": [
+        { "route": "features/security-and-threat", "label": "Threat detection overview" },
+        { "route": "ndr", "label": "NDR signals" },
+        { "route": "threat-intel", "label": "Threat intelligence" },
+        { "route": "siem", "label": "SIEM export" }
+      ]
+    },
+    {
+      "title": "Cost, SLO and capacity",
+      "items": [
+        { "route": "features/cost-slo-and-chaos", "label": "Cost, SLO & chaos overview" },
+        { "route": "slo", "label": "SLO engine" },
+        { "route": "finops", "label": "FinOps" },
+        { "route": "carbon", "label": "Carbon" },
+        { "route": "flow-capacity-agreements", "label": "Capacity agreements & carrier SLAs" },
+        { "route": "capacity", "label": "Capacity planning" },
+        { "route": "operating-cost", "label": "Operating cost" }
+      ]
+    },
+    {
+      "title": "Tenants, editions and MSPs",
+      "items": [
+        { "route": "features/tenancy", "label": "Tenancy overview" },
+        { "route": "isolation", "label": "Tenant isolation models" },
+        { "route": "fairness", "label": "Fairness limits" },
+        { "route": "editions", "label": "Editions & licensing" },
+        { "route": "features/commercial-plane", "label": "MSP & commercial overview" },
+        { "route": "provider-plane", "label": "Provider / MSP plane" },
+        { "route": "provider-console", "label": "Provider console" },
+        { "route": "white-label", "label": "White-label" },
+        { "route": "metering", "label": "Metering & billing" }
+      ]
+    },
+    {
+      "title": "Secure and comply",
+      "items": [
+        { "route": "features/identity-and-access", "label": "Identity & access overview" },
+        { "route": "auth/self-hosted-idp", "label": "Self-hosted IdP" },
+        { "route": "scim-abac", "label": "SCIM & ABAC" },
+        { "route": "secrets", "label": "Secrets handling" },
+        { "route": "byok", "label": "BYOK" },
+        { "route": "hardening", "label": "Hardening & FIPS" },
+        { "route": "audit", "label": "Audit log" },
+        { "route": "governance", "label": "Data governance" },
+        { "route": "data-retention", "label": "Data retention" },
+        { "route": "compliance", "label": "Compliance" },
+        { "route": "compliance/control-evidence", "label": "Control evidence map" },
+        { "route": "compliance/fips-evidence", "label": "FIPS evidence (record)" },
+        { "route": "opendata-aup", "label": "Open-data AUP" },
         { "route": "security/threat-model", "label": "Threat model" },
         { "route": "security/tenant-isolation", "label": "Tenant isolation (enforcement)" },
         { "route": "security/agent-whitepaper", "label": "Agent security whitepaper" },
         { "route": "security/incident-response", "label": "Incident response" },
-        { "route": "hardening", "label": "Hardening & FIPS" },
-        { "route": "byok", "label": "BYOK" },
-        { "route": "secrets", "label": "Secrets handling" },
-        { "route": "scim-abac", "label": "SCIM & ABAC" },
-        { "route": "auth/self-hosted-idp", "label": "Self-hosted IdP" },
-        { "route": "ndr", "label": "NDR signals" },
-        { "route": "threat-intel", "label": "Threat intelligence" },
-        { "route": "siem", "label": "SIEM export" },
-        { "route": "compliance", "label": "Compliance" },
-        { "route": "audit", "label": "Audit log" },
-        { "route": "governance", "label": "Data governance" },
-        { "route": "opendata-aup", "label": "Open-data AUP" }
+        { "route": "guardrails", "label": "Guardrails" }
       ]
     },
     {
-      "title": "Agents & enrollment",
+      "title": "Run in production",
       "items": [
-        { "route": "agent/enrollment", "label": "Agent enrollment" },
-        { "route": "adr/agent-enrollment", "label": "ADR: enrollment" },
-        { "route": "adr/config-push", "label": "ADR: config push" },
-        { "route": "adr/volatile-stores", "label": "ADR: volatile stores" },
-        { "route": "ops/fleet-rollout", "label": "Fleet rollout" }
-      ]
-    },
-    {
-      "title": "Operations",
-      "items": [
+        { "route": "features/operations", "label": "Operations overview" },
+        { "route": "admin", "label": "Day-2 admin" },
+        { "route": "lifecycle", "label": "Upgrades & lifecycle" },
+        { "route": "upgrade-notes", "label": "Upgrade notes by release" },
+        { "route": "ha", "label": "ha" },
+        { "route": "multi-region", "label": "Multi-region HA" },
+        { "route": "ops/data-plane", "label": "Data plane sizing" },
         { "route": "ops/backup-restore", "label": "Backup & restore" },
         { "route": "ops/dr", "label": "Disaster recovery" },
-        { "route": "ops/verify-artifacts", "label": "Verify artifacts" },
-        { "route": "ops/branch-protection", "label": "Branch protection" },
         { "route": "runbooks/region-failover", "label": "Runbook: region failover" },
         { "route": "runbooks/tenant-offboarding", "label": "Runbook: tenant offboarding" },
-        { "route": "outage", "label": "Internet outage view" },
-        { "route": "oncall-itsm", "label": "On-call & ITSM" },
+        { "route": "runbooks/probectl-self-alerts", "label": "Runbook: self-alerts" },
+        { "route": "ops/dead-letter-replay", "label": "Dead-letter replay" },
+        { "route": "supportability", "label": "Support bundles" },
         { "route": "chaos", "label": "Chaos / fault injection" },
-        { "route": "iac-gitops", "label": "IaC & GitOps" },
-        { "route": "supportability", "label": "Support bundles" }
+        { "route": "scale-gate", "label": "Scale gate" },
+        { "route": "perf-baseline", "label": "Performance baseline" }
       ]
     },
     {
-      "title": "SLO, cost & alerting",
+      "title": "APIs and integrations",
       "items": [
-        { "route": "slo", "label": "SLO engine" },
-        { "route": "finops", "label": "FinOps" },
-        { "route": "carbon", "label": "Carbon" },
-        { "route": "metering", "label": "Metering & billing" },
-        { "route": "fairness", "label": "Fairness limits" },
-        { "route": "change-intel", "label": "Change intelligence" },
-        { "route": "alerting", "label": "Alerting" },
-        { "route": "remediation", "label": "Guarded remediation" },
+        { "route": "features/control-plane", "label": "API & CLI orientation" },
+        { "route": "features/integrations", "label": "Integrations overview" },
         { "route": "ecosystem-integrations", "label": "Ecosystem integrations" }
+      ]
+    },
+    {
+      "title": "Evaluate and buy",
+      "items": [
+        { "route": "buyer-memo", "label": "Buyer memo" },
+        { "route": "pov-demo-script", "label": "Proof-of-value demo script" },
+        { "route": "pricing", "label": "Pricing posture" },
+        { "route": "pricing/tco-calculator", "label": "TCO calculator" }
       ]
     },
     {
       "title": "Reference",
       "items": [
-        { "route": "glossary", "label": "Glossary" },
-        { "route": "limitations", "label": "Limitations & non-goals" },
         { "route": "configuration", "label": "Configuration (every key)" },
+        { "route": "ux/keyboard-command-reference", "label": "Keyboard & command reference" },
+        { "route": "repository-layout", "label": "Repository layout" },
+        { "route": "third-party-licenses", "label": "Third-party licenses" }
+      ]
+    },
+    {
+      "title": "Contribute",
+      "items": [
         { "route": "development", "label": "Development" },
         { "route": "ci-pipeline", "label": "CI pipeline" },
+        { "route": "ops/branch-protection", "label": "Branch protection" },
         { "route": "releasing", "label": "Releasing" },
         { "route": "dependency-policy", "label": "Dependency policy" },
         { "route": "build/toolchain", "label": "Build toolchain" },
-        { "route": "perf-baseline", "label": "Performance baseline" },
+        { "route": "build/ci-qualification", "label": "CI qualification" },
         { "route": "frontend-coverage", "label": "Frontend coverage" },
-        { "route": "third-party-licenses", "label": "Third-party licenses" }
+        { "route": "perf-hotpaths", "label": "Hot-path performance SLOs" },
+        { "route": "ebpf-agent-build", "label": "eBPF build & kernel-matrix CI" },
+        { "route": "evidence-receipts", "label": "Evidence receipts" },
+        { "route": "claims/register-guide", "label": "Claims register" },
+        { "route": "ux/design-principles", "label": "UX design principles" },
+        { "route": "ux/cross-plane-context", "label": "Cross-plane context contract" },
+        { "route": "ux/demo-mode", "label": "Demo mode" }
+      ]
+    },
+    {
+      "title": "Decision records",
+      "items": [
+        { "route": "adr/agent-enrollment", "label": "ADR: enrollment" },
+        { "route": "adr/config-push", "label": "ADR: config push" },
+        { "route": "adr/central-test-distribution", "label": "ADR: central test distribution" },
+        { "route": "adr/volatile-stores", "label": "ADR: volatile stores" },
+        { "route": "adr/bgp-ingest-model", "label": "ADR: BGP ingest model" },
+        { "route": "adr/browser-artifact-storage", "label": "ADR: browser artifact storage" },
+        { "route": "adr/external-vantage-sources", "label": "ADR: external vantage sources" },
+        { "route": "adr/ebpf-raw-history", "label": "ADR: eBPF raw history" },
+        { "route": "adr/a2a-broker-coordination", "label": "ADR: A2A broker coordination" },
+        { "route": "adr/ebpf-design", "label": "ADR: eBPF design & feasibility" }
       ]
     }
   ]
