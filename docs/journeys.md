@@ -1,19 +1,34 @@
-# probectl in practice — the user journeys
+# probectl in practice: the user journeys
 
-**Start here.** These are the end-to-end paths most people actually walk through
-probectl. Each journey is a numbered, copy-along route that stitches the underlying
-features together — follow one top to bottom and you'll have done a real job, not just
-read about a capability. The [feature index](features.md) is the reference *behind* these
-paths; the [glossary](glossary.md) defines any term you hit.
+> - **Kind:** Index
+> - **What it is:** The list of six end-to-end journeys, J1 to J6, each a numbered route through several features that ends in a result you can check.
+> - **Why it exists:** A feature page explains one capability. A real job, such as "get a first measurement" or "find the cause of a page", crosses several features. A journey puts those features in order so you can follow one from top to bottom.
+> - **Use it when:** You know the job in front of you and want the route for it, rather than the page for one feature.
+> - **Read before:** [Glossary](glossary.md), for any term a journey uses that you do not know.
+> - **Read after:** [Features](features.md), the reference behind the journeys, once you need the full detail of one capability.
 
-| Journey | What you'll achieve |
-|---|---|
-| **J1 — [Onboarding: from zero to first data](journeys/onboarding.md)** | Install, enroll an agent, run your first network/HTTP/DNS test, and see real results plus a path map. |
-| **J2 — [From alert to root cause](journeys/alert-to-root-cause.md)** | Set an SLO, get paged, open the correlated incident, and let the AI assistant find the grounded cause. |
-| **J3 — [Catch a routing or security threat](journeys/threat-response.md)** | Turn a BGP or NDR signal into one correlated incident, export it to your SIEM, and review a human-gated fix. |
-| **J4 — [Stand up and isolate a tenant](journeys/tenant-setup.md)** | Provision an isolated, metered tenant with optional customer branding and no implicit access to its data. |
-| **J5 — [Govern cost, SLOs and sustainability](journeys/cost-and-slo-governance.md)** | Track SLOs, egress cost, and carbon per tenant, and govern retention. |
-| **J6 — [Operate in production](journeys/production-operations.md)** | Upgrade with zero downtime, drill failover, confirm FIPS mode, and pull a support bundle. |
+## How to use the journeys
 
-New to probectl? Start with **J1**, then follow each journey's "Next" pointer. Already
-running it? Jump to the journey that matches the job in front of you.
+Each journey page is a how-to. It names the reader it is for, the steps in order,
+the state you should see when you finish, and the journey to read next. A
+journey links to the page that owns each flag, route and default. It does not
+repeat them.
+
+New to probectl? Start with J1, then follow each page's **Next** pointer. If you
+already run probectl, pick the row that matches your job. A managed service provider ([MSP](glossary.md#msp)) that provisions
+customers can do J4 before J1, because J1 needs a [tenant](glossary.md#tenant) to work in.
+
+## The six journeys
+
+| Journey | Your goal | Page | What you have at the end |
+| --- | --- | --- | --- |
+| J1 | Go from a running [control plane](glossary.md#control-plane) to first data. | [Onboarding: from zero to first data](journeys/onboarding.md) | A tenant with one enrolled [sensor](glossary.md#sensor), one test, a first result and a named first-finding receipt on the First-run setup page. |
+| J2 | Go from a page to a root cause. | [From alert to root cause](journeys/alert-to-root-cause.md) | An [incident](glossary.md#incident) with a cited probable cause, the evidence confirmed on the rewound topology graph, and the [alert](glossary.md#alert) acknowledged. |
+| J3 | Catch a routing or security threat. | [Catch a routing or security threat](journeys/threat-response.md) | One correlated incident exported to your security information and event management ([SIEM](glossary.md#siem)) system, and a human-gated remediation proposal waiting in `proposed` for a decision. |
+| J4 | Stand up and isolate a tenant (MSP or provider). | [Stand up and isolate a tenant](journeys/tenant-setup.md) | An isolated, metered tenant with its own users, optional customer branding, and no implicit provider access to its telemetry. |
+| J5 | Govern cost, SLOs and sustainability. | [Govern cost, SLOs and sustainability](journeys/cost-and-slo-governance.md) | A tracked service level objective ([SLO](glossary.md#slo)), per-tenant cost and carbon estimates, governed retention, and a masked portability export. |
+| J6 | Operate probectl in production. | [Operate in production](journeys/production-operations.md) | A rolling upgrade with no client-visible outage, a failover drill, a Federal Information Processing Standards ([FIPS](glossary.md#fips)) self-test result, a support bundle and the `CHAOS_DEPENDENCY_RESULT` row from `make chaos-dependency-drill`. |
+
+The page for each journey ends with a line `**Journey:** J<n> · **Visits:** F<n>, …`.
+The F numbers are the feature IDs in the [product contract](contract/product-contract.json)
+that the journey walks through.

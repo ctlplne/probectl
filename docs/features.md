@@ -85,7 +85,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 
 | Page | What it does | Contract status |
 | --- | --- | --- |
-| [Alerting and incidents](features/alerting-and-incidents.md) | Overview of alert rules, incidents, dashboards and the incident timeline. | F8, F9 delivered |
+| [Alerting and incidents](features/alerting-and-incidents.md) | Overview of [alert](glossary.md#alert) rules, incidents, dashboards and the [incident](glossary.md#incident) timeline. | F8, F9 delivered |
 | [Alerting](alerting.md) | Alert rules that watch metrics and notify a person. | F8 delivered |
 | [Incident evidence package](incident-evidence.md) | The evidence package handed off with an incident. | part of F9 (delivered) |
 | [Explorer](explorer.md) | Asking flow questions and previewing the query plan. | no contract row |

@@ -512,6 +512,23 @@ model's mapping gives values from 1.0 to 4.5
 
 ## Reliability, cost and AI
 
+### alert
+<!-- terms: alert, alerts -->
+An alert is one firing series of an alert rule: the rule plus one set of
+labels, named by an opaque fingerprint. The control plane re-evaluates each
+rule on every pass, an operator can acknowledge or silence a firing alert, and
+each change to firing or resolved goes to the correlator as a signal
+([`internal/alert/active.go:62-68`](../internal/alert/active.go)).
+[Alerting](alerting.md) owns rules, states and limits.
+
+### incident
+<!-- terms: incident, incidents -->
+An incident is one tenant's group of related signals from any plane. A new
+signal joins an open incident when it falls inside the time window and matches
+its target or prefix ([`internal/incident/correlate.go:18-30`](../internal/incident/correlate.go)).
+An incident is `open` or `resolved` ([`incident.go:75-78`](../internal/incident/incident.go)).
+[Incident evidence](incident-evidence.md) describes the incident view.
+
 ### SLO
 <!-- terms: SLO, SLOs, SLI, SLIs -->
 An SLI (service level indicator) is a measured signal of health, such as the

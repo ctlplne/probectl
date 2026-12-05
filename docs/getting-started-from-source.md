@@ -625,7 +625,7 @@ the **Topology** view. See [Topology](topology.md) for the model.
 
 Each path on its own is one [telemetry plane](glossary.md#telemetry-plane).
 probectl's reason to exist is cross-plane correlation: when something breaks you
-get one incident with evidence from every plane, not five dashboards to join in
+get one [incident](glossary.md#incident) with evidence from every plane, not five dashboards to join in
 your head.
 
 The control plane from the shared setup already runs the gRPC listener and the

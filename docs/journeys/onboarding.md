@@ -1,193 +1,257 @@
 # Onboarding: from zero to first data
 
-This is a **journey**, not a feature tour. You walk one continuous path — install
-the platform, attach the thing that actually watches the network, ask it to run a
-test, and read real data back — and at the end you have proven the whole loop end
-to end.
+> - **Kind:** How-to
+> - **What it is:** Journey J1: the route from a running [control plane](../glossary.md#control-plane) to a first [tenant](../glossary.md#tenant) with a first [sensor](../glossary.md#sensor), a first test and a first real result, with the page, route or command that owns each step.
+> - **Why it exists:** A control plane that answers `/readyz` has no data behind it. Five different pages each own one link in the chain from there to a first measurement. This page puts the links in order, says what you should see after each one, and tells you which page holds the flags.
+> - **Use it when:** You are an operator or managed service provider ([MSP](../glossary.md#msp)) who has finished installing probectl and wants to prove the whole loop for one tenant.
+> - **Read before:** [Install probectl: start here](../ops/install-front-door.md), which deploys the control plane, and [Glossary](../glossary.md), for any term below you do not know.
+> - **Read after:** [From alert to root cause](alert-to-root-cause.md), which turns this data into objectives, [alerts](../glossary.md#alert) and a cited cause.
 
 ## Who this is for
 
-A new operator or site-reliability engineer (SRE) standing up probectl for the
-first time. The customer path below uses a Linux deployment controller with
-Ansible and reachable Linux site hosts. The manual evaluation path needs a
-Linux or macOS machine, Docker, and about 15 minutes after its reference Compose
-stack is healthy. Both paths prove that the platform received a **fresh real
-measurement**.
+An operator or MSP who has a running control plane and no data yet, and who wants to reach one tenant's first real measurement.
 
-You do not need to understand every plane yet. You need one mental model: the
-**control plane** is a *consumer* (it stores and serves data but observes nothing
-itself), and an **agent** is a *producer* (it actually watches the network and
-ships what it sees). No producer attached means no data — that is expected, not a
-bug. Unfamiliar terms (agent, canary, mutual Transport Layer Security, tenant) are
-defined in the [glossary](../glossary.md).
+## How it works
 
-## Customer path: install the first branch probe
+probectl has two kinds of moving part: a **consumer** and **producers**.
+The control plane stores, correlates and serves data. It observes nothing
+itself. A sensor is a producer: it measures the network and sends what it saw
+to the control plane. No producer means no data. A green `/readyz` and an empty
+dashboard are expected on a new install ([Getting started](../getting-started.md#how-it-works)
+explains the model in full).
 
-1. Choose an existing TLS-enabled control plane from the
-   [production Compose or Kubernetes guide](../install.md), or let the installer
-   deploy the signed Kubernetes chart. For an existing control plane, enable
-   its mTLS agent listener and keep its public CA certificate. The Kubernetes
-   installer initializes that listener after the chart is installed. Create a
-   tenant-scoped operator token for enrollment and verification.
-2. Download and verify the signed deployment bundle, then follow the
-   [install front door](../ops/install-front-door.md) with your site, HTTPS
-   target, and CA. The installer plans a version-pinned deployment, checks the
-   prerequisites, mints a one-use enrollment token into a private directory
-   once you approve the wave, installs the agent, and verifies the result.
-3. Treat a wave as complete only after the CLI observes that agent's fresh
-   tenant-scoped heartbeat **and** a successful measurement of the named target.
-   Add flow, device, endpoint, or eBPF sensors separately when those planes are
-   needed; [Deploying agents](../deploying-agents.md) maps each one.
+The journey has six steps. Each step leaves a state you can check.
 
-The hand-run steps below teach the same producer-to-control-plane path on a
-local evaluation stack. They are an advanced troubleshooting and migration
-recipe for operators who need to perform enrollment themselves.
+| Step | You do | State you should see | Owned by |
+| --- | --- | --- | --- |
+| 1. Confirm | Ask `/readyz` whether the control plane is up. | `{"status":"ready"}` | this page |
+| 2. Tenant | Pick the tenant the data will belong to. | A tenant universally unique identifier (UUID) you will use in every later step. | [Stand up and isolate a tenant](tenant-setup.md) |
+| 3. Admin and token | Grant the first admin, then mint an application programming interface ([API](../glossary.md#api)) token. | A role-bound user and a token that `probectl me show` accepts. | [Getting started, steps 1 and 2](../getting-started.md#step-1-grant-the-first-admin) |
+| 4. Sensor | Mint an [enrollment token](../glossary.md#enrollment-token), then enroll one sensor. | `enrolled: spiffe://probectl/tenant/<tenant>/agent/<agent>`, then a connected sensor. | [Getting started, step 3](../getting-started.md#step-3-enroll-the-first-sensor), [Agent enrollment](../agent/enrollment.md) |
+| 5. Test | Create one test. | A test ID, and the sensor running it within its pull interval. | [Getting started, step 4](../getting-started.md#step-4-create-the-first-test), or the First-run setup page |
+| 6. Result | Read the first result and the first finding. | `success: true` for your target, and four of four readiness steps. | [Getting started, step 5](../getting-started.md#step-5-read-the-first-result) and below |
 
-## Before you start (local evaluation)
+The tenant is named by the credential you hold, not by the request. The
+enrollment token names the sensor's tenant, and the API token names the user's
+tenant ([Getting started](../getting-started.md#how-it-works)). That is why step 2
+comes before every credential.
 
-- A machine with Docker and a shell. The full from-source setup needs Go 1.26+;
-  the one-command evaluation stack needs only Docker.
-- The build and run commands for the control plane, certificates, and agent
-  enrollment live in the [getting-started guide](../getting-started.md). This
-  journey points you to the exact command in that guide for each step rather than
-  repeating it, so you run one verified copy.
-- A **tenant** to work in. A tenant is one isolated customer or organization — the
-  outermost boundary every record, agent, and query is scoped by. This journey
-  uses the built-in default tenant
-  `00000000-0000-0000-0000-000000000001`; in a real multi-tenant deployment you
-  create tenants first.
+## What you need
 
-Throughout, the control plane is reachable at `https://127.0.0.1:8443` and you
-trust its self-signed certificate by passing `--cacert ./certs/ca.crt` to `curl`.
+- A running control plane in session auth. Install it with the
+  [install front door](../ops/install-front-door.md), or by hand with
+  [Install](../install.md). The evaluation stack is the other route:
+  [`make first-data`](../getting-started.md#one-command-make-first-data)
+  starts a throwaway control plane and a synthetic sensor and prints the first
+  result. Use it to see the loop once, not to install.
+- The control plane's sensor listener turned on, with the agent
+  [certificate authority](../glossary.md#ca) created. The production-shaped
+  stack ships with the listener off. [Install](../install.md#deploy-your-first-agent--see-data)
+  has the commands that turn it on.
+- A shell on the control host, and the control plane's `ca.crt` on the machines
+  that run the command-line interface (CLI) and the sensor.
 
-## The manual evaluation path
+The example values below match [Getting started](../getting-started.md#path-b-against-a-running-control-plane):
+tenant `00000000-0000-0000-0000-000000000001`, the person
+`operator@example.com`, the API at `https://control.example:8443` and the sensor
+listener at `control.example:9443`.
 
-1. **Install and start the control plane.** Follow the shared setup in the
-   [getting-started guide](../getting-started.md) to build the binaries, start the
-   backing services, and run the control plane from source on loopback. Confirm
-   the consumer is up and empty:
+## Step 1: confirm the control plane is up
 
-   ```sh
-   curl --cacert ./certs/ca.crt https://127.0.0.1:8443/readyz   # -> {"status":"ready"}
-   ```
+```sh
+curl --cacert ./ca.crt https://control.example:8443/readyz
+```
 
-   You observe a ready control plane with no data behind it yet — a healthy, empty
-   database waiting for a producer.
+`/readyz` checks the database. Without a session it returns Hypertext Transfer Protocol ([HTTP](../glossary.md#http)) status 200 with
+`{"status":"ready"}` when the database answers, and 503 with `"status":
+"not_ready"` when it does not ([`handlers.go`](../../internal/control/handlers.go)).
+You see a ready control plane and no data behind it. If it is not ready, stop:
+the next steps need the database.
 
-2. **Enroll a canary agent with a one-time join token.** A *canary* is a small
-   agent that sends real test traffic on a schedule and times the answer; it
-   streams results over mutual Transport Layer Security (mTLS), so each agent
-   proves its identity and is bound to exactly one tenant. Mint a single-use join
-   token for the agent's tenant by posting to the enroll-tokens route:
+## Step 2: choose the tenant
 
-   ```sh
-   curl --cacert ./certs/ca.crt -X POST https://127.0.0.1:8443/v1/agents/enroll-tokens \
-     -H 'Content-Type: application/json' \
-     -d '{"name": "laptop"}'
-   ```
+A [tenant](../glossary.md#tenant) is the unit that every record, sensor and
+query belongs to. You need its UUID before any credential exists.
 
-   You observe a `pjt_…` token that expires in about an hour and works once. Hand
-   it to the agent, which generates its private key locally and enrolls itself (the
-   enrollment commands are in the [getting-started guide](../getting-started.md)).
-   This is the agent described in [active / synthetic testing](../features/active-testing.md).
-   The browser's **First-run setup** page shows token creation separately from
-   operational readiness: the token does not count as ready. Readiness advances
-   only after the server observes the authenticated connection and a current
-   producer heartbeat.
-   Producer and engine next actions are permission-aware: if your tenant role
-   cannot inspect a plane, the server returns a closed state instead of leaking
-   whether that plane contains data.
+| You run | Use this tenant | Where it comes from |
+| --- | --- | --- |
+| One organization (single-tenant, `PROBECTL_DEPLOYMENT_PROFILE=single`, the default) | The built-in tenant `00000000-0000-0000-0000-000000000001` | `DefaultTenantID` in [`tenancy.go`](../../internal/tenancy/tenancy.go) |
+| An [MSP](../glossary.md#msp) hosting customers | A tenant you provision first | [Stand up and isolate a tenant](tenant-setup.md) (journey J4) |
 
-3. **Define and run your first network / HTTP / DNS test.** The First-run setup
-   page defaults to an ICMP check of `127.0.0.1`, a real loopback observation
-   that does not require outbound Internet access. You may use that default or
-   create another synthetic test. Because loopback and private addresses are
-   denied by default, the page visibly selects the existing per-test
-   `allow_private_targets` exception for this default only. The exception is
-   admin-only, tenant-scoped, and written to the audit trail; changing the probe
-   type clears it so a public target cannot inherit privileged reachability.
-   You can also create an HTTP check, an Internet Control Message Protocol
-   (ICMP) ping, or a Domain Name System (DNS) lookup — by posting to the tests
-   route:
+The deployment profile key and its values are in
+[Configuration](../configuration.md). The profile also decides one setting
+later in this journey: see [Step 5](#step-5-create-the-first-test).
 
-   ```sh
-   curl --cacert ./certs/ca.crt -X POST https://127.0.0.1:8443/v1/tests \
-     -H 'Content-Type: application/json' \
-     -d '{"name": "homepage", "type": "http", "target": "https://example.com/", "interval_seconds": 30, "params": {"method": "GET", "expect_status": "2xx,3xx"}}'
-   ```
+## Step 3: grant the first admin and mint an API token
 
-   You observe the test registered. Enrolled agents of the tenant pull it as
-   part of their signed central test set and start it within about a minute
-   ([central tests](../configuration.md#central-tests-test_sync)); the control
-   plane never edits an agent host. What stays in the agent's own config is its
-   bound on what any test may make it probe, so the receipt hands out the agent
-   `test_sync:` block, and its `allow_private_targets` value follows the
-   deployment profile (`deployment_profile` in `GET /v1/onboarding/progress`):
+A person created by first sign-in through single sign-on ([SSO](../glossary.md#sso)) gets no roles ([`auth.go`](../../internal/control/auth.go) lines 953 to 955), so a new deployment has nobody who can grant the
+first one. Two commands run on the control host, with database access, and fix
+that:
 
-   - **`single`** (single-tenant / sovereign): `allow_private_targets: true`,
-     with a comment saying why. You operate both the control plane and the
-     agent, so the agent may run the audited loopback default above.
-   - **`multi-tenant`, `regulated`, or unknown**: `allow_private_targets: false`,
-     with a note. In an MSP-hosted install this agent-side guard is what stops
-     the hosted control plane from making a customer's agent probe that
-     customer's internal network, so the agent refuses the `127.0.0.1` test
-     (`probectl_agent_testsync_refused_total{reason="private_target"}`). Use a
-     public target, or set `true` only in the config of an agent whose network
-     you own.
+- `probectl-control bootstrap-admin -tenant <uuid> -email <email>` binds the
+  admin role.
+- `probectl-control mcp-token -tenant <uuid> -user <user-id> -name <label>`
+  prints an API token once.
 
-   The agent's own default stays `false`, and nothing the control plane sends
-   can change it. Add the block, start (or restart) the agent with the shown
-   config command, and within one interval it runs the probe and streams a
-   result back. The API receipt still carries a `canaries:` entry
-   (`config.canary`) for an agent configured by hand without the test-bundle
-   key. The test types and their parameters are detailed in
-   [active / synthetic testing](../features/active-testing.md).
+Flags, defaults, the exact output and the container wrapper are in
+[Getting started, step 1](../getting-started.md#step-1-grant-the-first-admin)
+and [step 2](../getting-started.md#step-2-mint-the-first-api-token). Check the
+token with the CLI, which reads `PROBECTL_API_URL`, `PROBECTL_API_TOKEN`,
+`PROBECTL_TENANT` and `PROBECTL_CA_FILE` ([Configuration](../configuration.md#resource-api--cli)):
 
-4. **Read the first finding receipt, then see the path map.** First-run setup
-   polls tenant-scoped server state and ends on a named receipt such as
-   `ICMP check healthy — 127.0.0.1`. Its **View first finding** action opens the
-   target without a tenant picker. You can inspect the same result and topology
-   over the API:
-   target, then read the topology graph the result feeds into:
+```sh
+probectl me show
+```
 
-   ```sh
-   curl --cacert ./certs/ca.crt https://127.0.0.1:8443/v1/results/latest
-   curl --cacert ./certs/ca.crt https://127.0.0.1:8443/v1/topology
-   ```
+You should see your tenant ID, user ID and permission keys. `me show` calls
+`GET /v1/me` ([`v1.go`](../../internal/control/v1.go) line 277).
 
-   You observe one entry per target — the HTTP result carries `success: true` plus
-   a phase breakdown (DNS, connect, TLS handshake, time-to-first-byte, total) — and
-   the topology response returns nodes and edges with a coverage block. That graph,
-   and the hop-by-hop path your probe took, is [topology & change
-   intelligence](../features/topology-and-change.md).
+## Step 4: enroll the first sensor
 
-5. **(Optional) Add real host flows with the eBPF agent.** To see real connections
-   alongside synthetic results, attach the extended Berkeley Packet Filter (eBPF)
-   agent. It watches every Transmission Control Protocol connection the host makes
-   and folds them into the same service map. On Linux it reads the live kernel; on
-   any operating system you can replay a recorded sample. Run it per the
-   [getting-started guide](../getting-started.md), then read the map again:
+A sensor needs an identity before it can report. The control plane mints a
+single-use [enrollment token](../glossary.md#enrollment-token); the sensor
+redeems it, generates its private key locally and receives a short-lived
+certificate whose Secure Production Identity Framework for Everyone ([SPIFFE](../glossary.md#spiffe)) identity names its tenant.
+After that the sensor connects over [mTLS](../glossary.md#mtls) (mutual
+[TLS](../glossary.md#tls)) to the sensor listener.
 
-   ```sh
-   curl --cacert ./certs/ca.crt https://127.0.0.1:8443/v1/topology
-   ```
+Mint the token in the web user interface (UI) (First-run setup, **Enroll an agent**, button
+**Mint enrollment token**, permission `agent.write`) or with the command below.
+The control-host database-direct form and its flags are in
+[Getting started, step 3](../getting-started.md#step-3-enroll-the-first-sensor).
 
-   You observe new flow edges between hosts and services. This agent is one of the
-   [passive telemetry planes](../features/telemetry-planes.md).
+```sh
+probectl agent enroll-token --body '{"name":"first-sensor","ttl_seconds":3600}'
+```
 
-## You're done when
+The command calls `POST /v1/agents/enroll-tokens` (permission `agent.write`,
+[`v1.go`](../../internal/control/v1.go) line 60).
 
-First-run setup reports all four operational milestones—agent connected,
-producer healthy, first result, and first finding—and shows the named finding
-receipt. A minted token or saved test alone does not satisfy completion. The
-loop is proven: a producer observed, the control plane consumed it, and the
-application programming interface (API) served it back—all within your tenant
-and within 15 minutes after the reference Compose stack became healthy.
+The token lifetime, the flags of `probectl-agent enroll`, the files it writes
+and the sensor configuration file are in
+[Getting started, step 3](../getting-started.md#step-3-enroll-the-first-sensor)
+and [Agent enrollment](../agent/enrollment.md). To enroll many sites in
+approved waves instead, use the [install front door](../ops/install-front-door.md).
+
+You should see `enrolled: spiffe://probectl/tenant/<tenant>/agent/<agent>`.
+Start the sensor with its configuration. The sensor is connected when the
+**Agent connected** line on the First-run setup page turns ready (see
+[Step 6](#step-6-read-the-first-result-and-the-first-finding)).
+
+## Step 5: create the first test
+
+A test tells the tenant's sensors what to measure. Create it in either place:
+
+- **Web UI:** open **Get started** in the left navigation, which is the First-run
+  setup page at `/ui/onboarding`. The **Create the first test** card defaults to
+  an [ICMP](../glossary.md#icmp) (Internet Control Message Protocol) check of
+  `127.0.0.1`, every 60 seconds. The interval field refuses less than 10
+  seconds. Choose **Create first test**
+  ([`OnboardingPage.tsx`](../../web/src/routes/OnboardingPage.tsx), `onboarding.*` strings in
+  [`messages.ts`](../../web/src/i18n/messages.ts)).
+- **CLI:** `probectl test create --name first-http --type http --target https://example.com/ --interval 60`.
+  The flags are in
+  [Getting started, step 4](../getting-started.md#step-4-create-the-first-test).
+
+Either way the control plane stores the test with `POST /v1/tests` (permission
+`test.write`). Each enrolled sensor of the tenant pulls its signed test set and
+starts the test within about a minute. The control plane never edits a sensor
+host ([Central tests](../configuration.md#central-tests-test_sync)).
+
+### The loopback default and `allow_private_targets`
+
+The default target `127.0.0.1` is a loopback address, and tests refuse private
+addresses unless two things agree. The test carries the per-test
+`allow_private_targets` exception, and the sensor's own configuration allows it.
+The web form selects the exception for the loopback default and clears it when
+you change the probe type, so a public target never inherits it
+([`OnboardingPage.tsx`](../../web/src/routes/OnboardingPage.tsx) lines 182 and
+585). The exception needs the admin-only `test.allow_private` permission and is
+written to the audit trail
+([Configuration](../configuration.md#when-to-set-allow_private_targets-true)).
+
+The sensor-side half depends on the deployment profile, which the First-run
+setup page reads from `deployment_profile` in `GET /v1/onboarding/progress`. It
+shows a `test_sync:` block for the sensor configuration. The server reports only
+`single`, `multi-tenant` and `regulated` and omits any other value
+([`onboardingapi.go`](../../internal/control/onboardingapi.go) lines 156 to
+166). Which value the block carries for each profile, and why, is in
+[When to set `allow_private_targets: true`](../configuration.md#when-to-set-allow_private_targets-true).
+On a hosted install the sensor refuses the `127.0.0.1` test and counts it in
+`probectl_agent_testsync_refused_total{reason="private_target"}`. Use a public target there.
+
+## Step 6: read the first result and the first finding
+
+Read the newest result per test, type, target and sensor:
+
+```sh
+probectl --json result latest
+```
+
+`GET /v1/results/latest` (permission `test.read`) returns it
+([`v1.go`](../../internal/control/v1.go) line 154) from an in-memory view of the
+latest result per series ([`resultview.go`](../../internal/control/resultview.go) lines 141 to 166). A successful HTTP check
+shows `"success": true`. A failed probe is also a result, with `"success":
+false`. The fields are listed in
+[Getting started, step 5](../getting-started.md#step-5-read-the-first-result).
+
+The First-run setup page shows the same progress from server-side state.
+`probectl onboarding progress` calls the same route,
+`GET /v1/onboarding/progress` (permission `agent.read`,
+[`v1.go`](../../internal/control/v1.go) line 59). The page counts four
+operational steps, and the count ignores token and test creation
+([`onboardingapi.go`](../../internal/control/onboardingapi.go) lines 261 to
+273). Results are read in the `allowed(permTestRead) && s.latestResults != nil` branch of the handler:
+
+| Step on the page | Counts when |
+| --- | --- |
+| **Agent connected** | a sensor of the tenant has completed an authenticated registration or heartbeat |
+| **Producer healthy** | a sensor is online with a heartbeat less than 2 minutes old (`onboardingHeartbeatFreshness`) |
+| **First result** | the tenant has at least one result. The server reads results only when the caller holds `test.read` and the result collector is running; otherwise this step and **First finding** stay not ready. |
+| **First finding** | the newest result becomes the finding receipt |
+
+The receipt is a title such as `ICMP check healthy — 127.0.0.1`
+(`<TYPE> check <healthy|failed> — <target>`). Its **View first finding** button
+opens the targets page. The page also has a producer chooser and an engine
+readiness list. When your role lacks the permission to inspect a plane, the
+server appends `request <permission> for the next action` to that plane's
+detail and points its next action back at `/onboarding`, instead of showing
+whether the plane has data ([`onboardingapi.go`](../../internal/control/onboardingapi.go)
+lines 168 to 216). The **Token minted (setup only)** line is not one of the four.
+
+## Optional: see the map and add a second plane
+
+The same result feeds the service map. Read it with `probectl topology show`
+(`GET /v1/topology`, [`v1.go`](../../internal/control/v1.go) line 168), and read
+[Topology and change](../features/topology-and-change.md) for how the graph is
+built. To add real host connections next to synthetic results, deploy the
+[eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter) sensor from
+[eBPF agent](../ebpf-agent.md). [Deploying agents](../deploying-agents.md)
+catalogs every other sensor and the channel each one uses.
+
+## Failure modes
+
+| You see | Why | What to do |
+| --- | --- | --- |
+| `/readyz` returns 503 | The database is not answering. | Fix the database first; see [Install](../install.md). |
+| Empty dashboards, `/readyz` green | No sensor has connected. | Open First-run setup and find the first step that is not ready. |
+| The token mints but **Agent connected** never turns ready | The sensor never redeemed it, or cannot reach the sensor listener. | Check [Getting started, step 3](../getting-started.md#step-3-enroll-the-first-sensor) and the [failure table](../getting-started.md#failure-modes). |
+| The test exists but no result arrives | The sensor refused it (`type_not_allowed` or `private_target`), or has no `testsync.pub`. | See the [failure table](../getting-started.md#failure-modes) and [Central tests](../configuration.md#central-tests-test_sync). |
+| A hosted install refuses the `127.0.0.1` test | Profile is not `single`, so the handed-out block has `allow_private_targets: false`. | Use a public target. |
+
+## You are done when
+
+The First-run setup page shows **4 of 4 operational steps** and a named finding
+receipt. A minted token or a saved test alone does not complete it. The loop is
+then proven for your tenant: a sensor observed, the control plane consumed it,
+and the API served it back. The web journey gate asserts the budget for this
+path on a healthy reference stack: at most seven pointer interactions and at
+most 15 minutes of active time
+([`install-insight.test.tsx`](../../web/src/test/journeys/install-insight.test.tsx)).
 
 ## Next
 
-With data flowing and a topology to reason over, walk the on-call path: turn that
-data into objectives, alerts, and a cited root cause in
-[from alert to root cause](./alert-to-root-cause.md).
+With data flowing, walk the on-call path: turn it into objectives, alerts and a cited
+root cause in [from alert to root cause](alert-to-root-cause.md).
 
-**Journey:** J1 · **Visits:** F1, F2, F3, F4, F5, F11
+**Journey:** J1 · **Visits:** F1 (Canary agent), F2 (Network tests), F4, F5 (HTTP / [DNS](../glossary.md#dns) tests)

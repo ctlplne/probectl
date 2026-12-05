@@ -1,175 +1,378 @@
 # From alert to root cause
 
-You are on call. A page just woke you up. This journey walks you from that first
-buzz to a closed incident with a *cited* cause — the kind you can paste into the
-postmortem and defend. Think of it as the route from "the smoke alarm went off"
-to "it was the toaster, here is the scorch mark."
+> - **Kind:** How-to
+> - **What it is:** The on-call path (journey J2) from a firing [alert](../glossary.md#alert), through the correlated [incident](../glossary.md#incident) and its cross-plane evidence, to a cited root-cause answer and the next human action.
+> - **Why it exists:** An alert says that something crossed a line. It does not say why. This page strings together the screens and calls that turn one firing alert into one incident, one cited cause, and a decision you can defend in a postmortem.
+> - **Use it when:** An alert has fired for your [tenant](../glossary.md#tenant) and you need to find the cause, record that you own it, and close the loop.
+> - **Read before:** [Onboarding: from zero to first data](onboarding.md) — this journey reads live data; it does not create any.
+> - **Read after:** [Catch a routing or security threat](threat-response.md) — the sibling journey that starts from a detection instead of an alert.
 
 ## Who this is for
 
-The on-call engineer holding the pager. You did not build the dashboards and you
-do not have time to read five of them at 3 a.m. You want one screen that tells
-you *what broke*, *why*, and *what changed just before* — with evidence you can
-trust, all scoped to your own [tenant](../glossary.md) (one isolated customer or
-organization; the outermost boundary every record is scoped by).
+An on-call engineer or managed service provider ([MSP](../glossary.md#msp)) operator whose [tenant](../glossary.md#tenant) has data flowing and an alert firing, and who needs the cause and a recorded decision.
 
-## Before you start
+## How it works
 
-You need a running control plane with data already flowing — agents probing,
-results landing, at least one observability plane reporting. If none of that is
-true yet, start with the [getting started guide](../getting-started.md) and come
-back once probes are running. This journey reads and acts on live signals; it
-does not create the producers that generate them.
+Two things in probectl can wake you: an **alert** and an **incident**. They are
+different objects, and the journey follows the hand-off between them.
 
-You also need an authentication token with read access to alerts, incidents, the
-AI assistant, and topology. Every command below is a versioned REST call over
-HTTPS to your own control plane, scoped to your tenant — an unknown tenant fails
-closed and returns nothing.
+An **alert** is one firing series of an alert rule. The evaluator recomputes
+what is firing on every pass, so the list is never a stale copy. When a series
+fires or resolves, the evaluator also forwards it to the correlator as a signal
+([`alerteval.go`](../../internal/control/alerteval.go) line 316). The
+**correlator** groups a signal with other signals for the same target or prefix
+inside a time window. Signals from other [telemetry planes](../glossary.md#telemetry-plane)
+(routing, flow, device, host) join the same group. The group is an
+**incident**: one object with a time-ordered list of signals. The
+[Alerting](../alerting.md#explainable-grouping-and-reversible-false-positive-overrides)
+page owns the grouping rule, and
+[Incident evidence](../incident-evidence.md#incident-timeline-and-correlation)
+owns the correlator and its window.
 
-## The path
+An alert and its incident carry separate state:
 
-1. **Set a service-level objective (SLO) and an alert rule.** Before the page can
-   mean anything, decide what "broken" *is*. An SLO turns a promise like "checkout
-   succeeds 99% of the time" into a number probectl watches continuously; the 1%
-   you are allowed to fail is your *error budget*, a balance you spend as failures
-   happen. Define the SLO as an OpenSLO file, point the loader at it, then read the
-   tenant's SLO status to confirm it is tracked:
+| Object | States | Who changes them | Owned by |
+| --- | --- | --- | --- |
+| Alert (firing series) | firing, with optional *acknowledged* and *silenced until* marks | The evaluator sets firing and clears it on resolve. An operator acknowledges or silences. | [Alerting](../alerting.md#semantics-the-operator-contract) |
+| Incident | `open` or `resolved` | An operator with `incident.write` resolves or reopens it. | [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) |
 
-   ```sh
-   # Confirm your SLO is loaded and tracked (attainment, error budget, burn rates).
-   curl --cacert ./certs/ca.crt -H "Authorization: Bearer $TOKEN" \
-     https://control.example/v1/slos
-   ```
+Acknowledging an alert does not resolve its incident, and resolving an incident
+does not clear an alert. Each is a separate action with a separate audit record
+([`alertsactive.go`](../../internal/control/alertsactive.go) lines 200 to 253,
+[`incidents.go`](../../internal/control/incidents.go) lines 623 to 650).
 
-   You observe attainment versus objective, error budget remaining, and per-window
-   *burn rates* (how fast you are spending the budget). A brand-new SLO reports
-   `cold_start: true` until it has seen 50 events — that is deliberate, so a single
-   failure on thin data does not page you. Next, register an alert rule so a
-   crossing actually reaches a human. Reading rules needs `alert.read`; creating
-   one needs `alert.write`:
+The [AI assistant](../ai-rca.md) then answers *why*. It plans typed queries in
+probectl code, reads evidence through the tenant-first, then
+role-based access control ([RBAC](../glossary.md#rbac-and-abac)) query layer, and drops any finding whose citation
+does not resolve to gathered evidence. [AI RCA](../ai-rca.md#what-it-is)
+owns the pipeline.
 
-   ```sh
-   # List your tenant's alert rules (the durable "what I configured" layer).
-   curl --cacert ./certs/ca.crt -H "Authorization: Bearer $TOKEN" \
-     https://control.example/v1/alerts
-   ```
+The journey has six steps. Each leaves a state you can check.
 
-   You observe your rules — each either a *threshold* rule (a value crosses a fixed
-   line, like packet loss above 2%) or a *baseline* rule (a value drifts from its
-   own learned normal). Powered by [cost, reliability, chaos and carbon
-   intelligence](../features/cost-slo-and-chaos.md) (the SLO) and [alerting and
-   incidents](../features/alerting-and-incidents.md) (the rule).
+| Step | You do | State you should see | Permission |
+| --- | --- | --- | --- |
+| 1. Find | List the alerts firing for your [tenant](../glossary.md#tenant). | A firing series with a `fingerprint`, and `evaluator_running: true`. | `alert.read` |
+| 2. Claim | Acknowledge the alert. | The alert carries `acked_by` and `acked_at`. | `alert.write` |
+| 3. Open | Open the incident for the same target. | `status: open` and a signal list that spans planes. | `incident.read` |
+| 4. Ask | Ask the assistant for the root cause. | A cited answer, or an explicit insufficient-evidence answer. | `ai.query` |
+| 5. Confirm | Read the changes and rewind the topology graph. | Change candidates, and a graph as it was when the incident opened. | `incident.read`, `topology.read` |
+| 6. Decide | Resolve the incident, or propose a remediation for review. | `status: resolved`, or a stored proposal. | `incident.write` |
 
-2. **Get paged, then open the correlated incident on the timeline.** The page
-   fired. Resist the urge to chase the alert — first ask the engine what is firing
-   *right now* for your tenant. "What is firing" is recomputed on every evaluation
-   pass, so this is never a stale browser guess:
+The permission names come from the route table in
+[`v1.go`](../../internal/control/v1.go) (lines 66 to 80, 168, 214 and 312 to 315).
+A caller needs each one to reach its step. The permission model is in
+[Authentication and access](../features/identity-and-access.md).
 
-   ```sh
-   # What is firing right now, your tenant only (needs alert.read).
-   curl --cacert ./certs/ca.crt -H "Authorization: Bearer $TOKEN" \
-     https://control.example/v1/alerts/active
-   ```
+## What you need
 
-   You observe a list where each firing series carries an opaque `fingerprint` (its
-   rule + label-set identity), a severity, and its operator state — plus an
-   `evaluator_running: true|false` flag that honestly distinguishes "quiet, nothing
-   firing" from "the evaluator is not running here." Now pull the *incident*, not
-   the raw alerts. probectl folds related signals from every plane into one
-   tenant-scoped incident — so a routing flip that trips a dozen detectors reads as
-   one story, not twelve pages:
+- A running [control plane](../glossary.md#control-plane) with data flowing: at least one [sensor](../glossary.md#sensor), one result
+  and one alert rule. If you have none, finish
+  [Onboarding](onboarding.md) first. This journey reads signals; it creates none.
+- An alert rule that can fire. [Alerting](../alerting.md) owns rule creation
+  (`POST /v1/alerts`, `probectl alert create`). An
+  [SLO](../glossary.md#slo) (service-level objective) is a separate source of
+  signals: [SLO engine](../slo.md) owns it, and
+  [Govern cost, SLOs and sustainability](cost-and-slo-governance.md) walks it.
+- An application programming interface ([API](../glossary.md#api)) token whose role holds the permissions in the
+  table above. [Onboarding step 3](onboarding.md#step-3-grant-the-first-admin-and-mint-an-api-token)
+  mints one.
+- The command-line interface (CLI) configured through its environment, as in Onboarding. The
+  [Configuration](../configuration.md#resource-api--cli) page lists the
+  variables.
 
-   ```sh
-   # List correlated incidents, then drill into one for its cross-plane evidence.
-   curl --cacert ./certs/ca.crt -H "Authorization: Bearer $TOKEN" \
-     https://control.example/v1/incidents
-   ```
+The running example uses the tenant `00000000-0000-0000-0000-000000000001`,
+the API at `https://control.example:8443`, and a checkout service at
+`checkout.eu.example.com`.
 
-   You observe one incident object whose evidence list spans planes — for example a
-   failing synthetic probe *and* the affected service edge — with related change and
-   topology context attached, all scoped to your tenant. Powered by [alerting and
-   incidents](../features/alerting-and-incidents.md).
+## Step 1: find what is firing
 
-3. **Ask the AI assistant for a grounded root-cause analysis (RCA) with cited
-   evidence.** RCA is the work of figuring out *why* something broke — the part
-   humans are worst at under pressure, because the symptoms scatter across metrics,
-   routing, flow, and change records. Ask in plain English. The assistant enforces
-   your tenant first, then your role, *before* any model runs, and every claim it
-   returns links back to a real signal you are allowed to see:
+```sh
+probectl alert active
+```
 
-   ```sh
-   # Ask a grounded question (needs ai.query). The question cannot name a tenant.
-   curl --cacert ./certs/ca.crt -H "Authorization: Bearer $TOKEN" \
-     -X POST https://control.example/v1/ai/ask \
-     -H 'Content-Type: application/json' \
-     -d '{"question":"why is checkout slow for the EU region?","subject":{"target":"checkout.eu.acme.example"}}'
-   ```
+The CLI calls `GET /v1/alerts/active` ([`surfaces.go`](../../internal/cli/surfaces.go)
+line 175). The control plane selects your tenant's own evaluator from the
+credential, never from the request, and returns every series that evaluator
+holds as firing
+([`alertsactive.go`](../../internal/control/alertsactive.go)).
 
-   You observe a cited Answer: a probable root cause, a confidence level, and
-   findings whose citation chips each resolve to an underlying signal. It is a
-   fact-checking editor who walks every footnote back to its source — any finding
-   whose citation does not resolve to real gathered evidence is dropped, and if
-   nothing grounded survives you get an honest "insufficient evidence" rather than a
-   guess. Powered by [the AI assistant](../features/ai-assistant.md).
+You see an `items` list and an `evaluator_running` flag. Each item carries
+`fingerprint`, `rule_name`, `severity`, `labels`, `value`, `since`,
+`silenced_until`, `acked_by` and `acked_at`
+([`openapi.json`](../../internal/control/openapi.json), operation `listActiveAlerts`).
+The `fingerprint` is the handle for every later alert action.
 
-4. **Follow the cross-plane evidence on the topology graph.** The RCA points at a
-   node or edge — now see it in the network's *shape*. The topology graph stitches
-   every plane (paths, the service map, routing, device telemetry) into one graph of
-   nodes and edges, and it is *versioned*, so you can rewind it to the moment the
-   incident opened. Read the live graph, or the graph as it was at time `t`:
+Read the flag before the list. `evaluator_running: false` means no evaluator is
+running for your tenant, so an empty list is *not* a quiet tenant. The
+[Alerting](../alerting.md#evaluation-loop) page lists the other places that
+condition shows up. If `alert.read` is missing, the call returns 403, and the
+alert action calls in step 2 return 403 without `alert.write`.
 
-   ```sh
-   # The current graph for your tenant.
-   curl --cacert ./certs/ca.crt -H "Authorization: Bearer $TOKEN" \
-     https://control.example/v1/topology
+In the web user interface (UI), open **Alerts** (route `/ui/alerts`, `nav.alerts` in
+[`messages.ts`](../../web/src/i18n/messages.ts)). It renders the same list and
+forwards your actions; it computes nothing itself
+([Alerting](../alerting.md#evaluation-loop)).
 
-   # The graph as it existed when the incident opened (rewind to a past moment).
-   curl --cacert ./certs/ca.crt -H "Authorization: Bearer $TOKEN" \
-     "https://control.example/v1/topology?at=2026-06-22T14:00:00Z"
-   ```
+## Step 2: claim the alert
 
-   You observe a layout-agnostic list of nodes (each with `id`, `kind`, `label`) and
-   edges (each with `from`, `to`, `kind`), plus a *coverage block* telling you which
-   planes reported — read it like the number of weather stations behind a forecast,
-   and trust the picture in proportion to how much reported. If topology is not wired
-   on this deployment you get `topology_running: false` with empty lists rather than
-   an error. Powered by [topology and change
-   intelligence](../features/topology-and-change.md).
+```sh
+probectl alert ack --body '{"fingerprint":"<fingerprint>","reason":"Investigating checkout latency"}'
+```
 
-5. **Resolve and acknowledge.** You found the cause; the fault is fixed. Claim the
-   alert so the next person knows it is owned. *Acknowledge* is signing the station
-   logbook — it records who owns the alert and changes nothing about evaluation or
-   delivery. (It is not *silence*, which hushes notifications but leaves the alarm
-   light on.) Read the workflow receipt to confirm the engine view, immutable
-   operator action, connector delivery, and linked postmortem context together:
+This is `POST /v1/alerts/active/ack` with `fingerprint` (required) and an
+optional `reason` ([Alerting](../alerting.md#active-alert-api) owns the reason limit and its default text). Inside, the handler:
 
-   ```sh
-   # Confirm closed-loop state after the fix (needs alert.read). The optional
-   # incident_id is freshly tenant-authorized by the server before it is joined.
-   curl --cacert ./certs/ca.crt -H "Authorization: Bearer $TOKEN" \
-     'https://control.example/v1/alerts/active/<fingerprint>/workflow?incident_id=<id>'
-   ```
+1. Resolves your tenant's evaluator. With none running it returns 503.
+2. Marks the series acknowledged by your email, or your user ID when there is
+   no email. An unknown fingerprint returns 404.
+3. In one tenant transaction, stores the acknowledgement and appends an
+   `alert.acknowledge` audit event. A failure of either returns an error rather
+   than a receipt that was not stored
+   ([`alertsactive.go`](../../internal/control/alertsactive.go)).
 
-   You observe actor, reason, start/expiry, immutable audit reference, and delivery
-   status. Once the underlying condition clears it leaves the firing list and you
-   get the recovery notification; if a silence merely expires first, the same
-   workbench visibly returns it to firing. Powered by [alerting and
-   incidents](../features/alerting-and-incidents.md).
+You see the updated alert plus the actor, the reason, the start time and an
+audit reference.
 
-## You're done when
+An acknowledgement is bookkeeping: it records who owns the alert and does not
+change evaluation or delivery. To hush notifications, silence the series with
+`probectl alert silence` instead. [Alerting](../alerting.md#semantics-the-operator-contract)
+owns the difference, the 7-day limit, and what happens to both marks on
+restart and on resolve.
 
-The incident carries a probable root cause with citations that each resolve to a
-real signal in your tenant, you have confirmed the supporting evidence on the
-(rewound) topology graph, and the firing alert is acknowledged — owned by a named
-human and on its way to clearing once the fix lands. The page that woke you up is
-now a closed loop with a paper trail.
+## Step 3: open the incident
+
+```sh
+probectl incident list
+probectl incident get <incident-id>
+```
+
+`list` calls `GET /v1/incidents` and `get` calls `GET /v1/incidents/{id}`
+(permission `incident.read`). The list is ordered by `last_seen_at`, most recently active first, and is
+bounded: `truncated: true` means more exist than the page holds. It also returns
+`correlation_running`. When that is `false`, nothing correlates on this
+deployment, so an empty list is a stopped correlator, not a calm tenant
+([`incidents.go`](../../internal/control/incidents.go) lines 583 to 601).
+
+Pick the incident that holds your alert's signal. How to match depends on the
+rule ([`incidents.go`](../../internal/control/incidents.go) lines 366 to 405):
+
+| Rule | Signal plane | Signal `target` to look for |
+| --- | --- | --- |
+| Metric rule (the default) | `network` | The alert's `server_address` label |
+| Simple Network Management Protocol ([SNMP](../glossary.md#snmp)) trap rule | `device` | `server_address`, else the `device` label |
+| Saved-query rule | `flow` | `query:<rule-id>:<query_group>` |
+| Path-health rule | `device` | `path-error:<path_test_id>:<path_health_group>` |
+
+The signal `kind` is `alert.` plus the alert state, for example `alert.firing`.
+Saved-query field and traffic-pressure rules publish their own kinds
+(`alert.field_change`, `alert.ddos_assessment`) on `flow` with the same
+`query:` target ([`alert_field_source.go`](../../internal/control/alert_field_source.go)
+line 128, [`alert_ddos_source.go`](../../internal/control/alert_ddos_source.go)
+line 167). An incident has `status` (`open` or `resolved`), `severity` (`info`, `warning` or
+`critical`), `started_at`, `last_seen_at`, `signal_count`, and a time-ordered
+`signals` list. Each signal names its `plane`, `kind`, `severity`, `target` and
+`occurred_at` ([`incident.go`](../../internal/incident/incident.go)). When `signals_truncated` is `true`, the response omits some evidence. Treat
+that as a coverage gap, not as a complete list.
+
+In the web UI, open **Incidents** (route `/ui/incidents`) and select the
+incident. The incident room shows the same incident as:
+
+- one incident clock;
+- an evidence panel (Border Gateway Protocol ([BGP](../glossary.md#bgp)) routing, and extended Berkeley Packet Filter ([eBPF](../glossary.md#ebpf)) host data, are two of its planes; [L7](../glossary.md#l4-and-l7) is application-layer traffic) that groups signals under **Synthetic & path**, **BGP &
+  routing**, **Flow analytics**, **Device telemetry**, **eBPF host & L7**,
+  **Other correlated evidence** and **Candidate changes**;
+- an inspector with the affected entities and the next-step card.
+
+Labels are from `incidents.room.*` in
+[`messages.ts`](../../web/src/i18n/messages.ts); the layout is in
+[`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx).
+
+Only a seasonal-baseline alert returns an `incident_id` on the active-alert
+item. The code fills that field from the seasonal publisher alone
+([`active.go`](../../internal/alert/active.go) line 66,
+[`seasonal_evaluation.go`](../../internal/alert/seasonal_evaluation.go) line 284).
+Incidents that a dependency router names appear inside the `dependency` block
+of the workflow response below, not on the active-alert item. For every other alert, find the incident by target as above, then join the two
+with the workflow receipt:
+
+```sh
+probectl alert workflow <fingerprint> --query incident_id=<incident-id>
+```
+
+This is `GET /v1/alerts/active/{fingerprint}/workflow`. The server re-authorizes
+the `incident_id` through the tenant boundary before it returns the incident.
+It also needs `incident.read`. An unavailable fingerprint, or an incident from
+another tenant, returns an error and no incident
+([`openapi.json`](../../internal/control/openapi.json), operation
+`getAlertWorkflow`). You see `operations` (your acknowledgement, with its audit
+reference), `deliveries` (connector and ticket receipts, see
+[On-call and ITSM](../oncall-itsm.md)) and three running flags.
+
+## Step 4: ask for the root cause
+
+In the incident room, choose **Explain this view**. The room sends the
+incident's ID, target and prefix as the subject, and renders the cited answer
+inline ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 536,
+[`ExplainView.tsx`](../../web/src/routes/ExplainView.tsx)). It is disabled
+without `ai.query`.
+
+From the CLI, ask the same question with the incident pinned:
+
+```sh
+probectl ai ask --body '{"question":"why is checkout slow for the EU region?","subject":{"incident_id":"<incident-id>","target":"checkout.eu.example.com"}}'
+```
+
+This is `POST /v1/ai/ask` (permission `ai.query`). Inside, the handler
+([`ai.go`](../../internal/control/ai.go) line 383):
+
+1. Validates the question and rejects subject keys that try to choose the
+   tenant or the evidence. The tenant comes only from your credential.
+   [AI RCA](../ai-rca.md#api) owns the limits and the rejected keys.
+2. Runs the four-step pipeline in [AI RCA](../ai-rca.md#what-it-is):
+   plan, gather, synthesize, check citations
+   ([`rca.go`](../../internal/ai/rca.go)).
+3. Writes an `ai.ask` audit record.
+
+The default engine is deterministic and runs inside the control plane. A remote
+model is an opt-in that [AI egress](../ai-egress.md) owns.
+
+You see an answer with `root_cause`, `root_cause_citations`,
+`root_cause_grounded`, `confidence` (`low`, `medium` or `high`), `findings`
+(each with `statement` and `citations`), `evidence` (each with an `id`, a
+`plane` and a `title`) and `investigation_plan`
+([`openapi.json`](../../internal/control/openapi.json), schema `AIAnswer`). Read
+it with these rules, each enforced in [`rca.go`](../../internal/ai/rca.go):
+
+- A citation is an `evidence_id`. Match it to an entry in `evidence`. The
+  citation is real only if it appears there.
+- The code drops any finding whose citations do not resolve to evidence it
+  gathered (`groundFindings`, line 520).
+- It also drops a root-cause headline that is uncited, cites unknown evidence,
+  or shares no content with the evidence it cites. The answer then falls back to
+  a grounded statement and `confidence` becomes `low` (lines 284 to 310).
+- `insufficient_evidence: true` means nothing grounded survived, or evidence
+  exists but none of it is a fault candidate (lines 276 to 281). Treat that as
+  "the data does not say", not as a failure.
+- Check `investigation_plan`. Each step has a `status` of `queried`, `skipped`
+  or `blocked`, with a `reason`. A `blocked` step means your role cannot read
+  that domain, so the answer is weaker than the data.
+
+Two details change what you can trust. The answer only uses evidence your role
+may read, so two people can get different answers to the same question. And an
+unanchored phrase such as "latest incident" selects only your most recently
+active incident ([AI RCA](../ai-rca.md#what-it-is));
+pin `incident_id` to avoid guessing which one that is.
+
+The `probectl ai ask` command also takes `--handoff`, which writes a local
+Markdown investigation receipt ([`ai.go`](../../internal/cli/ai.go)). The
+[AI RCA](../ai-rca.md#api) page owns the request fields, limits and rate
+limits. To record a verdict on an answer, use `probectl ai feedback`.
+
+## Step 5: confirm on the change list and the topology graph
+
+A root-cause analysis ([RCA](../glossary.md#rca)) names a cause. Check it against what changed and against the network's
+shape.
+
+```sh
+probectl incident changes <incident-id>
+```
+
+This is `GET /v1/incidents/{id}/changes` (permission `incident.read`). It
+returns change events that share the incident's target or prefix, ranked as
+candidate causes, inside the change-correlation window
+([`change.go`](../../internal/control/change.go) line 176). Owned by
+[Change intelligence](../change-intel.md).
+
+Some candidates carry device-configuration or routing evidence. When the list
+holds one, the call re-checks your role for `metrics.read`, `entities.read` and
+`change.read` and returns an error, not a redacted list, if you lack one
+([`config_event_authority.go`](../../internal/control/config_event_authority.go)
+lines 118 to 150). A list of other change kinds needs only `incident.read`.
+
+Then rewind the topology graph to when the incident opened. Use the incident's
+`started_at`:
+
+```sh
+probectl topology show
+probectl topology show --query at=2026-12-05T14:00:00Z
+```
+
+The first command is the live graph and the second is the graph at that
+instant (`GET /v1/topology`, permission `topology.read`). The `at` value must be
+RFC 3339; anything else returns 400
+([`topologyapi.go`](../../internal/control/topologyapi.go) lines 358 to 368).
+The response holds `nodes`, `edges`, a `coverage` block with edge counts per
+plane (`path_edges`, `flow_edges`, `routing_edges`, `device_edges`,
+`physical_edges`) and `topology_running`
+([`whatif.go`](../../internal/topology/whatif.go) line 71). When
+`topology_running` is `false`, the graph is empty because topology is not wired
+here, not because the network has no shape. Trust the picture in proportion to
+the planes that reported. [Topology graph](../topology.md#versioning--temporal-designed-in-not-bolted-on)
+owns the versioning model. In the web UI the page is **Topology & What-if**
+(`/ui/topology`).
+
+## Step 6: decide the next action
+
+Probectl does not change your network. The decision is yours, and these are the
+actions it records.
+
+**Resolve the incident.** In the room, the next-step card offers **Resolve**
+(and **Reopen incident** on a resolved one). Both need `incident.write`; the
+room shows a notice when you lack it. From the CLI:
+
+```sh
+probectl incident update <incident-id> --body '{"status":"resolved"}'
+```
+
+This is `PATCH /v1/incidents/{id}`. The body takes only `status`, either
+`resolved` or `open`; anything else returns 422. The handler updates the
+incident and appends an `incident.resolve` or `incident.reopen` audit event in
+one tenant transaction, then passes the change to linked on-call and ticket
+connectors ([`incidents.go`](../../internal/control/incidents.go) lines 623 to
+662). Resolving the incident does not clear the alert: the alert leaves the
+firing list when its condition clears, and the recovery notification goes out
+then ([Alerting](../alerting.md#semantics-the-operator-contract)).
+
+**Propose a remediation.** When your edition includes it, the card also shows
+**Propose remediation**. The routing-review shortcut under the evidence panel
+additionally needs `remediation.propose`
+([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 734); the button itself shows once the remediation list loads for you. The proposal is a stored record for a person to review.
+It never changes a device. [Guarded agentic remediation](../remediation.md)
+owns the lifecycle, the approvals and the edition requirement. Without the
+feature, the button does not appear
+([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 304 and 773).
+
+**Hand the case on.** `probectl incident export <incident-id>` writes a signed
+evidence package, and `probectl incident share <incident-id>` makes an expiring
+share. [Incident evidence](../incident-evidence.md#signed-package-contents) owns
+the format and offline verification. To correct a wrong grouping, use
+`probectl incident ungroup`
+([Alerting](../alerting.md#explainable-grouping-and-reversible-false-positive-overrides)).
+
+## Failure modes
+
+| You see | It means | What to do |
+| --- | --- | --- |
+| `evaluator_running: false` and an empty alert list | No evaluator runs for your tenant. The list is unknown, not empty. | Check the evaluator setup in [Alerting](../alerting.md#evaluation-loop). |
+| `correlation_running: false` and no incidents | The correlator is off on this deployment. | Read [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation). |
+| 404 on `alert ack` | The fingerprint is not firing now, because it resolved or you copied it wrongly. | List again with `probectl alert active`. |
+| 503 on `alert ack` | No evaluator for your tenant. | As in the first row. |
+| `insufficient_evidence: true` | No grounded finding survived. | Read `investigation_plan` for `blocked` or `skipped` steps, widen the `range`, or pin a different subject. |
+| `topology_running: false` | Topology is not wired. | Use the other evidence; fix the wiring per [Topology graph](../topology.md). |
+| 403 on any step | Your role lacks the permission in the table above. | Ask an admin for the role; see [Authentication and access](../features/identity-and-access.md). |
+
+## You are done when
+
+The firing alert shows `acked_by`. The incident shows a root cause whose
+citations each match an entry in the answer's `evidence`, and you have
+compared that cause with the incident's change candidates and the rewound
+graph. The incident is `resolved`, or you hold a recorded proposal that a
+person has to review, and the alert clears once the condition clears.
 
 ## Next
 
-When the cause is not a deploy or a route flip but something hostile — a suspicious
-flow, a certificate gone bad — follow the sibling journey,
-[threat response](./threat-response.md), which starts from a confidence-scored
-detection instead of an SLO breach. Unfamiliar term anywhere above? The
-[glossary](../glossary.md) defines RCA, SLO, tenant, and the rest.
+When the cause is hostile, a suspicious flow or a bad certificate, follow
+[Catch a routing or security threat](threat-response.md). To keep the evidence,
+see [Incident evidence](../incident-evidence.md).
 
-**Journey:** J2 · **Visits:** F8, F9, F13, F17, F40, F42
+**Journey:** J2 · **Visits:** F8, F9, F13, F39, F40

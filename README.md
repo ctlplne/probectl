@@ -19,7 +19,7 @@
 probectl is self-hosted, multi-tenant network observability. It measures a
 network from five angles, called [telemetry planes](docs/glossary.md#telemetry-plane),
 and sends every measurement to one [control plane](docs/glossary.md#control-plane)
-that stores it, correlates it into incidents and serves it. The five planes
+that stores it, correlates it into [incidents](docs/glossary.md#incident) and serves it. The five planes
 are listed in the [product contract](docs/contract/product-contract.json) and
 described in [Telemetry planes](docs/features/telemetry-planes.md):
 
@@ -165,7 +165,7 @@ licenses; `REUSE.toml` lists each one.
 
 | You want to | Read |
 | --- | --- |
-| Follow an end-to-end task, such as onboarding or alert to root cause | [User journeys](docs/journeys.md) |
+| Follow an end-to-end task, such as onboarding or [alert](docs/glossary.md#alert) to root cause | [User journeys](docs/journeys.md) |
 | Find the page for one capability | [Feature index](docs/features.md) |
 | Look up a word | [Glossary](docs/glossary.md) |
 | Attach sensors | [Deploying agents](docs/deploying-agents.md) |
