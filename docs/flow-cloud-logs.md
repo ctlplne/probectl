@@ -117,7 +117,7 @@ cloud_import:
     key: AWSLogs/111122223333/vpcflowlogs/eu-west-1/example.log.gz
     region: eu-west-1
     expected_owner: "111122223333"
-    credential_ref: AKIAEXAMPLEPLAINTEXT
+    credential_ref: plaintext-access-key
 ```
 
 A remote import fails before any cloud call when the credential is not a secret

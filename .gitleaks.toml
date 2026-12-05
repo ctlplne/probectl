@@ -87,6 +87,15 @@ commits = ['''88a4b396be168281030793707e005121173665f2''']
 paths = ['''cmd/probectl-control/enroll_test\.go''']
 
 [[rules]]
+id = "aws-access-token"
+
+[[rules.allowlists]]
+description = "Docs example of a refused plaintext credential_ref: the value was an invented AWS-shaped placeholder, not a credential, shown only to demonstrate the validation error. Replaced by a non-key-shaped placeholder in the next commit. Commit + path must both match, so a later real key in this file is still a finding."
+condition = "AND"
+commits = ['''af1b2859658263ec95eb010047b9b575a25f1cda''']
+paths = ['''docs/flow-cloud-logs\.md''']
+
+[[rules]]
 id = "stripe-access-token"
 
 [[rules.allowlists]]
