@@ -100,7 +100,7 @@ This is *not* the same thing as the external feeds on the right of the diagram
 (RouteViews/RIS, RPKI, MaxMind, threat-intel). Those are read-only *enrichment*
 data the control plane pulls in to annotate what producers observe — they are
 context, not observations of your network. The Python BGP analyzer
-([BGP / routing intelligence](#bgp--routing-intelligence)) sits in that camp: it
+([BGP / routing intelligence](bgp.md#bgp--routing-intelligence)) sits in that camp: it
 reads public collector data and emits `probectl.bgp.events`, but it is not
 watching your network either. So even with every external feed reachable, "no
 producers = no data" still holds for your own traffic.
@@ -414,64 +414,7 @@ Moved to [Path visualization](path-discovery.md#path-visualization).
 
 ## BGP / routing intelligence
 
-**BGP** — the Border Gateway Protocol — is the routing system by which the
-internet's networks announce which IP prefixes they can reach; each
-independently-operated network is an **AS** (autonomous system), numbered by an
-ASN. The BGP plane is the one probectl component written in **Python** (`analyzer/`),
-because Python has the richest BGP/MRT tooling; it is bridged into the Go control
-plane by `internal/bgp`. It ingests **public** collector data — RouteViews/RIPE-RIS
-**MRT** dumps (MRT is the standard archive format for routing data) and the
-**RIS Live** websocket — and never peers with a customer's
-routers. It does per-prefix AS-path monitoring with **origin-change /
-possible-hijack / possible-leak** detection and **RPKI** (RFC 6811) validation
-(**RPKI** — signed statements of which AS may legitimately originate a prefix),
-and emits `probectl.bgp.events`.
-
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
-flowchart LR
-    RV["RouteViews / RIS<br/>bulk MRT (HTTP)"] --> MRT["mrt.py<br/>streaming parser"]
-    RL["RIS Live<br/>websocket (JSON)"] --> RIS["rislive.py<br/>reconnecting client"]
-    VRP["RPKI validator<br/>VRP set (rpki-client/Routinator)"] --> RPKI["rpki.py<br/>RFC 6811"]
-
-    MRT --> MON["monitor.py<br/>per-prefix baseline +<br/>origin/hijack/leak"]
-    RIS --> MON
-    RPKI --> MON
-    MON --> SINK["emit.py<br/>JSONL probectl.bgp.events"]
-
-    SINK -->|JSON Lines| BRIDGE["internal/bgp<br/>validate tenant → protobuf"]
-    BRIDGE -->|"probectl.bgp.v1.BGPEvent<br/>(tenant-keyed)"| BUS["bus<br/>probectl.bgp.events"]
-```
-
-**Streaming, never buffered.** `mrt.py` is a bounds-checked RFC 6396 reader that
-yields one route at a time (TABLE_DUMP_V2 RIB + BGP4MP UPDATE), so a
-multi-gigabyte dump is never loaded into memory as a whole RIB. A malformed record
-is logged and skipped, not fatal. RIS Live's parsing core is transport-agnostic
-(so it can be replayed in tests), and the live client owns the reconnect/backoff
-loop.
-
-**Detection is a signal, not an action.** Each event carries a confidence and
-severity and is tunable and suppressible; probectl never acts on routing. The
-rules: an origin differing from the last sighting → `origin_change` (with old/new
-origin + AS path); an origin outside the configured allow-list →
-`possible_hijack` (a more-specific prefix being a higher-confidence sub-prefix
-hijack); a configured no-transit AS appearing mid-path → `possible_leak`; an RFC
-6811-invalid announcement → `rpki_invalid`. If the RPKI source is down or absent,
-validation degrades to `unknown` rather than breaking the whole analysis.
-
-**The seam between Python and Go is a stable JSON schema.** The analyzer emits
-events as JSON Lines — a dependency-light, language-neutral contract — and
-`internal/bgp` is the bridge that parses each line, **fails closed on any event
-missing a `tenant_id`** (tenant is the outermost scope), translates it to the
-canonical `probectl.bgp.v1.BGPEvent` protobuf, and publishes it on the bus keyed
-by tenant, on that tenant's own lane (`probectl.t-<slug>.bgp.events`). BGP
-collector ingestion is per tenant by decision of record
-([`adr/bgp-ingest-model.md`](adr/bgp-ingest-model.md)): each monitored tenant
-runs its own analyzer subprocess on its own copy of the feeds, so there is no
-cross-tenant state to scope — unlike the open-data and threat feeds below, which
-are ingested once and then scoped per tenant. RouteViews/RIS are open data; their
-acceptable-use terms and per-source provenance are tracked for MSP/commercial
-resale, and are irrelevant to single-tenant self-hosted use.
+Moved to [BGP / routing intelligence](bgp.md#bgp--routing-intelligence).
 
 ## Open-data enrichment
 
