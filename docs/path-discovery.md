@@ -1,134 +1,318 @@
 # Path discovery and visualization
 
+> - **Kind:** Concept
+> - **What it is:** How the [control plane](glossary.md#control-plane) discovers the hop-by-hop route to a [test](features/active-testing.md) target, stores each discovery as an immutable round, confirms route changes, and draws the result on the Path page.
+> - **Why it exists:** Modern networks spread traffic over many equal-cost routes, so one traceroute gives a misleading picture. The path engine traces several fixed flows and merges them, so you can see every branch, where it loses packets, and when the route changes.
+> - **Use it when:** You want to know what a path result means, where it was measured from, why a path change did or did not fire, or which route, command or permission reads it.
+> - **Read before:** [Active testing](features/active-testing.md), for what a test is and how tests are scheduled.
+> - **Read after:** [Topology graph](topology.md), where each discovery is folded into the dependency graph.
+
 ## Path discovery
 
-`internal/path` is the ECMP/MPLS-aware path engine, and the substrate for the
-hero path visualization. The problem it solves: modern networks load-balance
-across many equal-cost paths (ECMP), so a naive traceroute gives you a smeared,
-incoherent picture. The engine runs **Paris-style traceroutes** — each trace
-*fixes a flow identifier* so that a load-balancing router keeps that one trace on
-a single stable path, and varying the identifier deliberately explores the
-different ECMP branches. Fixing the flow is choosing your motorway lane before
-setting off — and then deliberately driving each lane once, instead of letting
-every packet drift across lanes at random.
+A **traceroute** lists the routers between a source and a destination. It sends
+probes with a small hop limit, called the **time to live** (TTL). A router that
+drops a probe because its TTL ran out sends back an [ICMP](glossary.md#icmp) (Internet Control Message
+Protocol) "Time Exceeded" message, and the sender learns that router's address. Raising the
+TTL one step at a time reveals the route.
 
-The clever bit is how the flow is fixed in ICMP mode: a **forced ICMP checksum**.
-The engine solves for a 2-byte payload "balance" word so that the checksum field
-comes out equal to a chosen value while the packet stays valid — which keeps ECMP
-hashing stable per flow. In TCP mode the flow is just the fixed 5-tuple. The
-engine also detects **MPLS label stacks** (**MPLS** — label-switched forwarding
-used inside carrier networks; the labels expose the carrier's internal pathing)
-(RFC 4884/4950) quoted back on Time
-Exceeded responses, and merges several per-flow traces into one multi-path `Path`:
-each TTL becomes a hop whose multiple responders are ECMP branches, with per-node
-RTT/loss and MPLS, and the **links** observed *within* individual flows. It never
-infers an adjacency across an unresponsive `*` hop — an honest gap stays a gap.
+Three words recur below. A **round** is one stored discovery. A **vantage** is the
+place a trace runs from. A **baseline** is the round that later rounds are
+compared against, and a **candidate** is the first later round that differs from
+it and waits for a second round to confirm it.
 
-A complete per-hop trace needs **raw sockets** (`CAP_NET_RAW`) to read the
-intermediate Time Exceeded messages; without that privilege, the datagram-ICMP
-fallback still finds the destination but not every hop. The checksum trick, the
-MPLS parsing, and the multi-path merge are fixture-tested; a loopback trace is the
-live test.
+A plain traceroute breaks on networks that use [ECMP](glossary.md#ecmp)
+(equal-cost multipath). An ECMP router hashes packet header fields to pick one
+of several equal routes, and a traceroute changes those fields from probe to
+probe. The probes then wander across routes and the answer is a smear.
 
-**Where traces run from.** Path discovery runs in the control-plane process:
-`POST /v1/tests/{id}/path` traces from the control-plane host, not from the
-test's agents. Every path the API returns says so (`vantage: control_plane`),
-and the Path page reads "Traced from the control plane, not from an agent".
-The route from the control plane can differ from the route an agent's probes
-take, so a hop the path shows is a hop on the control plane's route.
+`internal/path` is the path engine. It uses the **Paris traceroute** technique:
 
-Every newly discovered `Path` also carries a versioned
-`measurement_fidelity` receipt. It records the probe transport, the acquisition
-mode actually used (`raw_icmp`, `icmp_datagram`, `tcp_connect_raw_icmp`, or
-`tcp_connect`), whether hop visibility was full or destination-only, and the
-timestamp capabilities. Current RTTs use Go's application monotonic clock;
-`kernel_timestamping` and `hardware_timestamping` are therefore both `false`.
-Those booleans are evidence, not aspirations: they change only when a future
-implementation actually obtains and tests those timestamps. Older stored rounds
-omit the receipt and the UI says **unknown — legacy snapshot**; it never guesses
-precision from `mode`.
+1. Each trace holds one **flow identifier** constant for the whole trace, so a
+   load-balancing router keeps the trace on one stable route.
+2. The engine runs several traces, each with a different flow identifier, so
+   each one can take a different branch.
+3. It merges the traces into one multi-path `Path`.
 
-### Path changes and inferred MPLS
+Fixing the flow is choosing a motorway lane before setting off. Varying the
+flow is then driving each lane once, instead of letting every probe drift
+across lanes.
 
-Completed discoveries that reached the destination with full hop visibility
-can establish a baseline for their test and control-plane vantage. Two later
-rounds using the same destination IP and measurement method must confirm a
-replacement. A responding branch already in the reference round is ordinary
-ECMP variation. Missing responders leave that hop inconclusive. When the
-existing `PROBECTL_FLOW_ENRICH_ASN_FILE` is available, the comparison also
-uses its local prefix origins for wholly attributable hop positions.
+## How it works
 
-On the same observed single-branch adjacency, both later RTT-difference
-envelopes must move in one direction by at least 10 ms and 50% of the reference
-envelope magnitude. These are differences between two round-trip measurements
-from the vantage. The references can include different return paths.
+### One trace
 
-One confirmation updates the baseline and writes the change, enabled incident
-and audit event in one tenant transaction. The change timeline records the three
-original discovery IDs. Each ID can be used with `round_id` on the authorized
-test path history, including the native MCP `path_history` tool. Notification
-connectors receive the incident after commit. The configured SIEM audit export
-can forward the same durable path-change record.
+In ICMP mode the engine sends ICMP echo requests and forces the ICMP checksum
+field to equal the flow identifier. Routers that hash on that field then see the
+same value for every probe in the trace. The engine reaches the target value by
+solving for a 2-byte payload word. The packet stays a valid echo request, so
+routers and the destination accept it
+([`paris.go`](../internal/path/paris.go), tested by
+[`paris_test.go`](../internal/path/paris_test.go)). Flow identifiers are
+distinct and non-zero ([`discover.go`](../internal/path/discover.go)).
 
-If two adjacent raw-ICMP hops on one observed link return a rising sequence of
-quoted IPv4 TTLs greater than one, the path can label their link **Inferred
-MPLS**. The hypothesis reports the two measured values and leaves observed
-RFC 4950 labels separate. Coverage is limited to this quoted-TTL signature.
-[TNT research](https://orbi.uliege.be/handle/2268/246054)
+The engine also reads label stacks from [MPLS](glossary.md#mpls) (Multiprotocol Label
+Switching) forwards packets by short labels inside a carrier network. A router
+that supports RFC 4950 (the standard for carrying MPLS labels in ICMP replies) quotes the label stack in its Time Exceeded message, and
+the engine copies each label, its traffic class, its bottom-of-stack bit and its
+TTL into the hop ([`parse.go`](../internal/path/parse.go)).
 
-Path data is high-cardinality time-series, so it lives in **ClickHouse**
-(`internal/store/pathstore`): a `memory` store for the lightweight mode and tests,
-and a `clickhouse` adapter that reads/writes hop and link rows over ClickHouse's
-**HTTP interface** (no native-driver dependency), partitioned by `tenant_id` so
-path data never crosses a tenant boundary.
+The engine also has a [TCP](glossary.md#tcp-and-udp) (Transmission Control Protocol) mode. It detects the destination from the connect
+result and learns intermediate hops from quoted Time Exceeded messages
+([`tcp.go`](../internal/path/tcp.go)). Two limits apply. The TCP tracer does not
+pin a source port, so it does not hold a fixed 5-tuple per flow. The control
+plane never selects TCP mode, so the [API](glossary.md#api) (application programming interface) cannot produce a TCP trace.
 
-Endpoint/DEM results split by shape: numeric measurements flow into the TSDB,
-while privacy-minimized event attributes are durably stored in
-`internal/store/endpointstore`. Its ClickHouse table partitions and orders with
-`tenant_id` first. `GET /v1/endpoints` uses a bounded in-memory latest-state
-cache, but after restart its first read hydrates only the caller's tenant from
-that durable table. The bus-to-store consumer validates the authoritative
-tenant lane/agent binding before persistence and preserves exhausted writes in
-the result DLQ.
+### Merging traces
+
+`mergeTraces` ([`merge.go`](../internal/path/merge.go)) combines the per-flow
+traces:
+
+- Each TTL becomes a **hop**. Each distinct responder at that TTL is a node, and
+  two or more nodes at one TTL are ECMP branches.
+- Each node carries probes sent and received, loss, and minimum, average and
+  maximum round-trip time (RTT).
+- A **link** joins a node at one TTL to the node at the next TTL, and only when
+  one flow saw both. A TTL where a flow got no answer (a `*`) creates no link
+  across the gap. An honest gap stays a gap
+  ([`TestMergeGapLeavesNoLink`](../internal/path/merge_test.go)).
+
+### What the control plane asks for
+
+The control plane builds every discovery with the same settings: ICMP mode,
+three traces, 30 hops at most, a 2-second wait per hop, and raw sockets preferred
+([`pathDiscoveryConfig`](../internal/control/paths.go)). A whole discovery has a
+120-second budget. The engine itself accepts 1 to 16 traces and 1 to 64 hops
+([`model.go`](../internal/path/model.go)), but the API exposes none of those
+knobs.
+
+A complete per-hop trace needs a raw socket, which on Linux needs the
+`CAP_NET_RAW` capability (see [Linux capability](glossary.md#linux-capability)).
+The engine tries a raw socket first. Without the privilege it falls back to an
+ICMP datagram socket. The fallback still finds the destination but not the
+intermediate hops ([`tracer.go`](../internal/path/tracer.go)).
+
+### Where traces run from
+
+Path discovery runs in the control-plane process. `POST /v1/tests/{id}/path`
+traces from the control-plane host, not from the test's [sensors](glossary.md#sensor).
+Every path the API returns says so with `vantage: control_plane`
+([`stampPathVantage`](../internal/control/paths.go)), and the Path page reads
+"Traced from the control plane, not from an agent"
+([`messages.ts`](../web/src/i18n/messages.ts)). The route from the control plane
+can differ from the route a sensor's probes take, so a hop on the page is a hop
+on the control plane's route. Tracing from a sensor is not built
+([`model.go`](../internal/path/model.go) names it as a later step).
+
+### Guards on the target
+
+Because the control plane itself sends the probes, the handler applies the same
+deny-by-default private-target guard as sensor probes. It resolves the target
+once, checks the resolved address, and traces that checked address, so a [DNS](glossary.md#dns)
+(Domain Name System) answer that changes later cannot slip a private address through. A refused
+target returns [HTTP](glossary.md#http) 403 with code `private_target_denied`. A target that does not
+resolve returns a validation error that names the host
+([`paths.go`](../internal/control/paths.go)).
+
+### Measurement fidelity
+
+Every new `Path` carries a versioned `measurement_fidelity` receipt
+([`model.go`](../internal/path/model.go)). It records:
+
+| Field | Values |
+| --- | --- |
+| `probe_transport` | `icmp`, `tcp`, `mixed` |
+| `acquisition_mode` | `raw_icmp`, `icmp_datagram`, `tcp_connect_raw_icmp`, `tcp_connect`, `mixed` |
+| `timing_source` | `application_monotonic` |
+| `hop_visibility` | `full`, `destination_only`, `mixed` |
+| `kernel_timestamping`, `hardware_timestamping` | `false` today |
+
+RTTs come from Go's application monotonic clock, so both timestamping flags are
+`false`. They are evidence, not goals: they change only when an implementation
+obtains and tests those timestamps. Rounds stored before the receipt existed
+omit it, and the page shows "Unknown · legacy snapshot" instead of guessing from
+`mode` ([`TestMergeLegacyTraceLeavesFidelityUnknown`](../internal/path/merge_test.go)).
+
+## Routing context
+
+A [routing context](glossary.md#routing-context) is one site and one
+[VRF](glossary.md#vrf) inside a [tenant](glossary.md#tenant). A hop address alone
+cannot say which context it belongs to, because two contexts can hold the same
+address. The path engine runs on the control plane, so a test cannot learn its
+context from an agent. The migration comment says a test must therefore get its
+routing context from an operator-owned binding, never from an API request or a
+hop address ([`0136_entity_registry.sql`](../migrations/0136_entity_registry.sql)).
+
+You bind a test with `PUT /v1/tests/{id}/entity-context` and a body of
+`{"context_id": "..."}`. The CLI form is `probectl entities path-context-assign
+<test-id> --body '{"context_id":"..."}'`. The call needs the `agent.write`
+permission on that context and writes an audit entry. A destination can belong to
+one context per tenant, so a second test with the same destination must use the
+same context; otherwise the call returns HTTP 409
+([`entityapi_admin.go`](../internal/control/entityapi_admin.go),
+[`0200_path_target_context_membership.sql`](../migrations/0200_path_target_context_membership.sql)).
+
+`GET /v1/tests/{id}/path/entities` joins the latest stored path to the identity
+evidence for that context. Without a binding it returns `status: unbound`
+([`pathentities.go`](../internal/control/pathentities.go)). The entity registry
+page owns the model: see [Entity registry](entity-registry.md).
+
+## Storage
+
+Path data is high-cardinality time series. `internal/store/pathstore` holds it
+in memory unless you select [ClickHouse](glossary.md#clickhouse) with
+`PROBECTL_PATHSTORE_MODE` (`memory` or `clickhouse`; see
+[Configuration](configuration.md)). The `clickhouse` adapter reads
+and writes hop and link rows over ClickHouse's HTTP interface, with no native
+driver. Tables partition by `(tenant_id, day)` and order with `tenant_id` first
+([`clickhouse.go`](../internal/store/pathstore/clickhouse.go)). Retention is
+`PROBECTL_PATH_RETENTION_DAYS`, documented in [Configuration](configuration.md).
+
+Each discovery is one immutable round with a random, opaque `round_id`. The
+operator-supplied hop location table is `PROBECTL_HOP_GEO_FILE`; see
+[Configuration](configuration.md).
+
+## Path changes and inferred MPLS
+
+Probectl compares rounds to find route changes. A change needs confirmation, so
+one odd round does not raise an alarm.
+
+1. **Baseline.** A completed discovery that reached the destination with full hop
+   visibility can become the baseline for its test and control-plane vantage.
+   Two rounds are comparable only when they have the same destination [IP](glossary.md#ip), vantage,
+   trace count and fidelity receipt
+   ([`changes.go`](../internal/path/changes.go)). Each control-plane replica keeps
+   its own baseline and candidate: the lineage key is a digest of the tenant, the
+   vantage and that replica's hostname, with at most 16 lineages per test. The
+   lineage resets when the test is edited or the vantage changes
+   ([`path_changes.go`](../internal/control/path_changes.go)).
+2. **Candidate.** A hop position counts as replaced only when the next round's
+   responders do not overlap the baseline's. A responder already in the baseline
+   is ordinary ECMP variation. A TTL with no responders is inconclusive.
+3. **Confirmation.** A second round must agree with the candidate. When
+   `PROBECTL_FLOW_ENRICH_ASN_FILE` is set (see [Configuration](configuration.md)),
+   the comparison also uses its local prefix origins for hop positions where every
+   responder has a known origin.
+4. **Latency.** On an adjacency with one observed responder on each side, both
+   later RTT-difference envelopes must move the same way by at least the floor and
+   by at least 50% of the baseline envelope's magnitude. The floor is the test
+   parameter `path_change_min_latency_ms`, an integer from 1 to 60000; its default
+   is in [Configuration](configuration.md). The test parameter `path_change_alerts`
+   takes `true` or `false`
+   ([`spec.go`](../internal/testspec/spec.go)). These are differences between two
+   round-trip measurements from the vantage, and the return paths can differ.
+
+One confirmation updates the baseline and, in one tenant database transaction,
+writes the change-timeline event, the [incident](glossary.md#incident) and an
+`path.change.confirmed` audit entry
+([`path_changes.go`](../internal/control/path_changes.go)). Setting the test
+parameter `path_change_alerts` to `false` keeps the timeline event and the audit
+entry but opens no incident. The event records the three discovery IDs. You can
+read each one with `round_id` on the test's path history, including through the
+native [MCP](glossary.md#mcp) `path_history` tool
+([`path_health.go`](../internal/ai/mcp/path_health.go)). Notification connectors
+receive the incident after the transaction commits.
+
+**Inferred MPLS.** Some MPLS routers hide their labels but copy the packet's TTL
+back in a way that shows the tunnel. The engine labels a link **Inferred MPLS**
+only when all of these hold ([`mpls_inference.go`](../internal/path/mpls_inference.go)):
+
+- the round used `raw_icmp` and has full hop visibility;
+- exactly one responder answered at each of the two adjacent TTLs, and they
+  differ;
+- each answered at least once and quoted an IPv4 TTL greater than one and no
+  greater than its own hop TTL;
+- neither node carries an observed RFC 4950 label (nodes with labels are
+  excluded, which keeps inference separate from observed labels);
+- the second quoted TTL is exactly one more than the first.
+
+The hypothesis reports the two measured values. It names no hidden router, label
+value or tunnel length. The method follows the paper "Let There Be Light:
+Revealing Hidden MPLS Tunnels with TNT" (TNT is the paper's tunnel-discovery
+tool), as the code cites it.
+
+## Routes and commands
+
+| Route | CLI | Permission | Does |
+| --- | --- | --- | --- |
+| `GET /v1/tests/{id}/path` | `probectl test path <id>` | `test.read` | Returns the latest stored path. Returns 404 until a discovery has run. |
+| `POST /v1/tests/{id}/path` | `probectl test path <id> --body '{}'` | `test.write` | Runs a discovery from the control plane, stores it and returns it. The handler ignores the body. |
+| `GET /v1/tests/{id}/path/history` | `probectl test path-history <id>` | `test.read` | Returns immutable rounds, newest first. |
+| `GET /v1/tests/{id}/path/entities` | `probectl entities path-resolve <id>` | `test.read`, plus `entities.read` and each returned source's read permission | Joins the latest path to identity evidence. |
+| `PUT /v1/tests/{id}/entity-context` | `probectl entities path-context-assign <id>` | `agent.write` | Binds a test to a routing context. |
+
+Sources: [`v1.go`](../internal/control/v1.go) and
+[`surfaces.go`](../internal/cli/surfaces.go). The permission names are the
+`permTestRead`, `permTestWrite` and `permAgentWrite` constants in `v1.go`
+(`entities.read` is `ai.PermEntitiesRead`). The entities route registers `test.read`; the handler then also requires `entities.read` globally and on the context ([`pathentities.go`](../internal/control/pathentities.go)), and the OpenAPI document lists the additional permissions.
+
+History accepts `from` and `to` (RFC 3339 timestamps), `limit` and up to two
+`round_id` values; `from` and `to` are ignored when `round_id` is supplied. `limit` is 1 to 100 and defaults to 50. A malformed ID or a
+third ID returns a validation error
+([`parsePathHistoryQuery`](../internal/control/paths.go)). Every history query
+constrains `tenant_id` and the tenant-owned test target in the store before it
+applies a round ID, so a round ID is a coat-check number, not a building key: the
+session must already be inside the right tenant and test. Each route resolves the
+test inside the caller's tenant first.
+
+Running a discovery needs a control plane that can reach the target, so these
+commands fail without one. With no control plane listening, the CLI reports:
+
+```text
+$ probectl test path 11111111-1111-1111-1111-111111111111
+error: request failed: Get "https://localhost:8443/v1/tests/11111111-1111-1111-1111-111111111111/path": dial tcp [::1]:8443: connect: connection refused
+$ probectl test path
+test path: missing <id>
+```
+
+Those two lines come from running the CLI at this commit. A successful response
+is the `Path` document in the OpenAPI schema
+([`openapi.json`](../internal/control/openapi.json)); this page shows no sample
+of it because no fixture in the repository holds one.
 
 ## Path visualization
 
-The data API has three routes: `GET /v1/tests/{id}/path` returns the latest stored
-path for a test, `POST /v1/tests/{id}/path` runs and stores a discovery, and
-`GET /v1/tests/{id}/path/history` returns at most 100 immutable, newest-first
-rounds for an RFC3339 window or up to two opaque `round_id` selectors. Every
-history query constrains `tenant_id` **and** the tenant-owned test target in the
-memory/ClickHouse store before applying a round ID. In ELI5 terms, the copied ID
-is a coat-check number, not a building key: the session must already be inside
-the right tenant and test. All three routes are tenant-scoped through the test
-lookup, and the discoverer is injectable (default `path.Run`) so handlers are
-testable without touching the network. Discovery currently runs from the control
-plane (operator-triggered); an agent-vantage scheduler is a future refinement.
+The Path page in the web UI renders one `Path` on the design system
+([`PathPage.tsx`](../web/src/routes/PathPage.tsx), [`web/src/viz`](../web/src/viz)).
 
-The **hero UI** (`web/src/viz`) renders the merged multi-path on the design
-system: a pure `layoutPath` function places hops in TTL columns with ECMP branches
-stacked and links drawn from observed adjacencies, and an SVG `PathGraph` colors
-nodes by loss (so the lossy hop visually jumps out). Stable ECMP branch identity,
-average RTT, loss, destination state, and complete MPLS label values are printed
-on the graph; they are not hidden behind hover. The graph, interactive
-**loss-by-hop** chart, and visible searchable hop table share one keyboard-
-operable branch selection and per-hop drill-down.
+- `layoutPath` places hops in TTL columns, stacks ECMP branches and draws links
+  from observed adjacencies. `PathGraph` is an SVG (scalable vector graphic) that colors nodes by loss, so
+  a lossy hop stands out.
+- Branch identity, average RTT, loss, destination state and full MPLS label
+  values print on the graph. They do not hide behind hover.
+- The graph, the loss-by-hop chart and the searchable hop table share one
+  keyboard-operable branch selection.
+- A summary above the graph shows the selected path, tenant and time scope,
+  measurement fidelity, worst hop and a next-action card. The card offers
+  **Inspect worst hop** and **Open in Topology**, and states that path analysis
+  never changes the network. This surface is observe-only.
+- Dense paths use two layers. The SVG draws at most 120 representative responders
+  and at most six branches per hop, and a note states the represented and total
+  counts ([`layout.ts`](../web/src/viz/layout.ts)). The hop table keeps every
+  exact responder, searches before applying its 200-row display bound, and says
+  when it truncates ([`Table.tsx`](../web/src/components/Table.tsx)).
+- On the fidelity card, a badge is green for full hop visibility, a warning for
+  destination-only or mixed, and neutral for a legacy round that says it is
+  unknown ([`PathPage.tsx`](../web/src/routes/PathPage.tsx)).
+- Animation respects `prefers-reduced-motion`.
 
-Dense paths have an explicit two-layer contract. The SVG is capped at 120
-representative responders and prioritizes destination, selected, lossiest, and
-highest-latency branches; a coverage note always states the represented and exact
-counts. The table retains every exact responder, searches before applying its
-200-row DOM safety bound, and states any truncation rather than silently clipping
-data. A compact summary before the graph keeps the path and tenant/time scope,
-measurement fidelity, worst branch, and observe-only next action visible at the
-1440×900 desktop baseline. A destination-only or mixed fallback is a warning;
-a legacy round remains neutral and explicitly unknown. Layout remains linear
-in nodes + links and animation respects `prefers-reduced-motion`.
+The same page owns history. Its time range bounds the history, incident and
+change reads. A range control moves between rounds, and a side-by-side table
+labels each responder as common, changed or unique to one round
+([`PathHistoryPanel.tsx`](../web/src/viz/PathHistoryPanel.tsx)). The selected
+test, up to two round IDs and the time range serialize into the page link through
+the shared pivot context. A link carries no tenant selector, and the history
+endpoint authorizes it again on replay. The topology rendering of the same
+discovery is covered in [Topology graph](topology.md). Each discovery also feeds
+that graph as the `agent:control` vantage at save time, with no second pass
+([`paths.go`](../internal/control/paths.go)).
 
-The same Path page owns the historical workflow. Its X3 clock bounds history,
-incident, and change reads; a range control scrubs selected rounds and a
-side-by-side table labels common, measurement-changed, and unique responders.
-The selected test, two round IDs, branch, filters, and absolute time serialize
-through the shared X3 pivot contract. Stable path links contain no tenant
-selector and are re-authorized by the history endpoint on replay. Incident and
-change links preserve that context while opening the exact evidence object.
+## Failure modes
+
+| You see | Cause | Fix |
+| --- | --- | --- |
+| `GET .../path` returns 404 | No discovery has run for the test's target. | Run `POST .../path`. |
+| 403 `private_target_denied` | The target is private or link-local and the test does not allow private targets. | Use a public target, or have an administrator allow private targets on the test. |
+| 422 "does not resolve from the control plane" | The control plane's resolver cannot resolve the target. | Fix the name, or test from where the name resolves. |
+| Path stops at the destination, no hops | The control plane lacks `CAP_NET_RAW`, so it used the datagram fallback. `hop_visibility` is `destination_only`. | Grant the capability to the control-plane process. |
+| No path change fires | Rounds were destination-only, differed in vantage or trace count, or the only new responders were already in the baseline. | Check `measurement_fidelity` on both rounds. |
+| Hops differ from your agent's route | The trace ran from the control plane. | See [Where traces run from](#where-traces-run-from). |

@@ -1,138 +1,236 @@
 # Voice / RTP tests
 
-## What it is
+> - **Kind:** Concept
+> - **What it is:** The `voice` test type. It sends a simulated phone call of Real-time Transport Protocol ([RTP](glossary.md#rtp)) packets to a target that echoes them, then scores the path with a mean opinion score ([MOS](glossary.md#mos)), a [jitter](glossary.md#jitter) figure and a loss figure.
+> - **Why it exists:** A ping tells you a path is up. It does not tell you whether a call over that path would sound good. The voice test sends packets shaped like a real call and scores what comes back, so you can see call quality before a user complains.
+> - **Use it when:** You need to measure call quality between a [sensor](glossary.md#sensor) and a phone system, a media gateway or any echo service on User Datagram Protocol ([UDP](glossary.md#tcp-and-udp)). Also use it to learn what the scores mean and what they do not mean.
+> - **Read before:** [Active testing](features/active-testing.md) — how tests are created, scheduled and run.
+> - **Read after:** [Deploying agents](deploying-agents.md) — where to place the sensor that runs the test.
 
-The **`voice` canary** answers one question: *if you placed a phone call across
-this path right now, how good would it sound?* It does that not by guessing from
-ping times, but by sending **real RTP packets** (RTP — the Real-time Transport
-Protocol — is what virtually all VoIP audio rides in) — the same
-packet format and
-timing a softphone uses — to a target that echoes them back, then scoring the
-echoes the way a phone's own quality meter would. The probe is a stunt double
-for a call: dressed exactly like one (packet size, 20 ms cadence, QoS
-marking), so the network treats it like one — but nobody is talking.
+## The idea
 
-From those echoes it computes three numbers operators recognize:
+Voice over [IP](glossary.md#ip) (Internet Protocol, abbreviated VoIP) sends speech as a stream of small UDP packets, one every 20 milliseconds. The packets
+use a format called Real-time Transport Protocol ([RTP](glossary.md#rtp)). A
+call sounds bad when those packets arrive late, arrive unevenly or do not arrive.
 
-- **MOS** (Mean Opinion Score, 1.0–4.5) — the headline "call quality" score,
-  derived from the ITU-T G.107 **E-model** (the standard formula for
-  predicting how listeners would rate a call from measurable impairments —
-  delay, loss, codec) by mapping its **R-factor**, a 0–100
-  transmission-quality rating, onto the familiar opinion scale.
-- **Jitter** — how unevenly packets arrived (RFC 3550 interarrival estimator).
-- **Packet loss** — how many of the RTP packets never came back.
+The `voice` test is a stunt double for a call. Nobody talks. The
+[sensor](glossary.md#sensor) sends RTP packets of the same size and at the same
+rate as a real call, marks them with the same priority tag, and sends them to a
+target that sends every packet back. From the returning packets it computes
+three numbers:
 
-It is a standard canary like ICMP or HTTP: you create a test, it runs on a
-schedule, and the result flows through the normal pipeline (the
-agent-to-first-result journey is [`getting-started.md`](getting-started.md)).
-The implementation lives in `internal/canary/voice.go`.
+- **MOS** (mean opinion score). The [MOS](glossary.md#mos) is a call-quality
+  score. The test computes it with a simplified version of the E-model in
+  International Telecommunication Union Telecommunication Standardization
+  Sector (ITU-T) recommendation G.107. The E-model is a published formula that
+  predicts how listeners would rate a call from measurable impairments. The
+  test reports values from 1.0 to 4.5.
+- **Jitter.** [Jitter](glossary.md#jitter) is how unevenly the packets arrived.
+  The test uses the estimator from RFC 3550, the standard that defines RTP.
+- **Packet loss.** The share of packets that never came back.
 
-## Creating a test
+The test also reports the **R-factor**, a transmission-quality rating. The E-model computes the R-factor first and then maps it onto the MOS scale. The reported R-factor is the raw value, so it tops out at 93.2 and can go negative under heavy loss or delay. Only the MOS mapping clamps.
+
+The voice test is an ordinary test type. You create it, it runs on a schedule,
+and the result travels the same path as every other result. [Active
+testing](features/active-testing.md) owns scheduling and the other test types.
+The code is [`voice.go`](../internal/canary/voice.go).
+
+## How it works
+
+A run has three steps. All of them happen in the sensor, in
+`voiceCanary.Run` and `voiceCanary.stream`.
+
+1. **Build and send.** The sensor opens a UDP socket to the target. It sets the
+   priority marking on the socket (see [DSCP](#dscp-marking)). Every 20 ms it
+   sends one packet. Each packet has a 12-byte RTP header followed by a payload
+   of the codec's size. The header carries version 2, the codec's payload type
+   number, a sequence number that counts up from 0, a timestamp that advances
+   by 160 units per packet (an 8 kHz clock) and a stream ID called the
+   SSRC (synchronization source), which the test sets to the run's start time truncated to 32 bits. The number of packets is
+   `duration_seconds × 1000 ÷ 20`, so the default 3 seconds sends 150 packets.
+2. **Match the echoes.** A reader (a lightweight Go thread) receives every datagram that comes
+   back. It drops anything shorter than 12 bytes, anything that is not RTP
+   version 2, anything whose SSRC is not this run's SSRC and any sequence number
+   outside the range sent. It records the arrival time of the first echo for each
+   sequence number. After the last packet the sender waits for stragglers until
+   all echoes arrived or until `duration + timeout` has passed.
+3. **Score.** The sensor computes the round-trip time (RTT) of each matched
+   packet, the loss, the RFC 3550 jitter and then the E-model (next section).
+
+A target that does not echo produces zero matched packets. The test then fails
+with `no RTP echoes from <address> (<n> sent) — voice path unmeasurable`. The
+result keeps `packets.sent`, `packets.received` and `loss.ratio` (which is 1),
+and omits every `voice.*` metric. The test never invents a score for a silent
+target ([`TestVoiceNoEcho`](../internal/canary/voice_integration_test.go)).
+
+## The model
+
+A MOS looks authoritative, so the test says what it computed. It uses a
+deliberately simplified, transport-only E-model and labels each result with
+`voice.model = itu-t-g107-e-model-simplified`. This is what the code computes
+([`eModelR`](../internal/canary/voice.go), `mosFromR`, `jitterBufferMs`,
+`rfc3550JitterMs`).
+
+| Step | Formula | Notes |
+| --- | --- | --- |
+| One-way delay `d` (ms) | `d = RTT_avg ÷ 2 + codec delay + jitter buffer` | An echo cannot measure one-way delay, so the test estimates it. The result states the method in `voice.one_way_estimate`. |
+| Jitter buffer (ms) | `2 × jitter`, at least 40, at most 120 | A real phone holds packets in a small buffer to smooth uneven arrival, at the cost of delay. The test models that buffer. |
+| Delay impairment `Id` | `0.024·d + 0.11·(d − 177.3)` when `d > 177.3`, else `0.024·d` | The code's comments name this the ITU-T G.107 delay term. Delay above 177.3 ms costs much more. |
+| Loss impairment `Ie,eff` | `Ie + (95 − Ie) × loss% ÷ (loss% + Bpl)` | `Ie` is the codec's own quality cost and `Bpl` is how well it tolerates loss. The formula assumes loss is spread evenly. |
+| Rating `R` | `R = 93.2 − Id − Ie,eff` | `93.2` is the G.107 default starting rating. The test adds no advantage factor and no other impairment terms. |
+| MOS | `1` if `R ≤ 0`; `4.5` if `R ≥ 100`; else `1 + 0.035·R + R·(R−60)·(100−R)·7×10⁻⁶` | The code's comments name this the G.107 Annex B mapping. |
+| Jitter (ms) | for each pair of consecutive received packets, `J += (\|D\| − J) ÷ 16` | `D` is the change in transit time between the two packets. RFC 3550 section 6.4.1. |
+
+**Codec presets.** A codec is the encoder that turns speech into packets. The
+test supports two, both narrowband (8 kHz audio).
+
+| `codec` | Payload type | Packet rate | Payload | Codec delay | `Ie` | `Bpl` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `g711` (default) | 0 | 50 per second | 160 bytes | 20 ms | 0 | 25.1 |
+| `g729` | 18 | 50 per second | 20 bytes | 25 ms | 11 | 19 |
+
+G.711 sends 160 bytes of payload per 20 ms packet and G.729 sends 20, and G.729's `Ie` is 11 against 0, so its score starts lower. The `93.2` starting rating is the narrowband
+model, so wideband (HD voice) codecs such as G.722 and Opus are not supported.
+The test rejects any other codec name.
+
+**A worked calculation.** Take a G.711 call with an average RTT of 20 ms and 1
+ms of jitter. The jitter buffer is `max(40, 2 × 1) = 40` ms. The one-way delay
+is `20 ÷ 2 + 20 + 40 = 70` ms. The delay impairment is `0.024 × 70 = 1.68`. With
+no loss the loss impairment is 0, so `R = 93.2 − 1.68 − 0 = 91.5` and the MOS is
+4.37. Add 5% loss and the loss impairment becomes `95 × 5 ÷ (5 + 25.1) = 15.78`.
+Then `R = 75.7` and the MOS falls to 3.85. The same call with G.729 and 5% loss
+scores 3.25. These numbers come from evaluating the formulas above by hand. The
+tests assert the same behavior: a clean G.711 loopback call scores between 4.0
+and 4.5, loss lowers the MOS, delay past 177.3 ms lowers R by at least 15 points
+and G.729 scores below G.711
+([`voice_test.go`](../internal/canary/voice_test.go),
+[`voice_integration_test.go`](../internal/canary/voice_integration_test.go)).
+
+## Create a voice test
+
+The example below follows one test: a sensor in your [tenant](glossary.md#tenant)
+measures a media server at `pbx.example.com`, UDP port 5004.
 
 ```json
 POST /v1/tests
-{"name": "voip to pbx", "type": "voice", "target": "pbx.acme.example:5004",
+{"name": "voip to pbx", "type": "voice", "target": "pbx.example.com:5004",
  "interval_seconds": 60, "timeout_seconds": 3,
  "params": {"codec": "g711", "duration_seconds": "3", "dscp": "46"}}
 ```
 
-| Param | Default | Meaning |
-|---|---|---|
-| `codec` | `g711` | codec preset: `g711` (PCMU, 50 packets/s, 160 B payload) or `g729` (50 packets/s, 20 B payload) |
-| `duration_seconds` | `3` | simulated call length (1–10 s; the codec sends 50 packets/s) |
-| `dscp` | `46` | DSCP marking (EF = 46 by convention for voice) |
+The same test from the command line (the flags are in the [getting-started
+reference](getting-started.md#step-4-create-a-test)):
 
-A **codec** is the voice encoder: G.711 is the uncompressed classic (bigger
-packets, robust to loss; PCMU is its μ-law variant), G.729 the compressed one
-(smaller packets, more sensitive to loss). **DSCP** (Differentiated Services
-Code Point) is the priority tag in the IP header; **EF** (Expedited
-Forwarding, value 46) is the class real voice conventionally rides.
+```sh
+probectl test create --name "voip to pbx" --type voice \
+  --target pbx.example.com:5004 --interval 60 --timeout 3 \
+  --param codec=g711 --param duration_seconds=3 --param dscp=46
+```
 
-The target must **echo the UDP datagrams** back — that can be a probectl agent
-acting as a responder, or any plain UDP echo service. A target that does *not*
-echo shows up as **100% loss** and an explicit *"voice path unmeasurable"*
-failure. The result-detail view still shows the measured packet counts and
-100% loss when no echoes return; MOS, jitter and delay estimates remain
-unavailable. It never invents a score from a silent target.
+The [control plane](glossary.md#control-plane) validates `type` against the shared test schema, which lists
+`voice` ([`openapi.json`](../internal/control/openapi.json)). The sensor builds
+the test with `NewVoice` and refuses it if a parameter is invalid. The agent registers the voice test type
+([`main.go`](../cmd/probectl-agent/main.go)).
+This page shows no response body, because it was not recorded against a live control plane.
 
-## How it works — sending a call and listening to the echo
+| Parameter | Default | Valid values | Meaning |
+| --- | --- | --- | --- |
+| `target` | none, required | `host:port`, or a host with a `port` parameter | Where to send the packets. The port has no default. |
+| `port` | none | 1 to 65535 | Used only when `target` has no port. |
+| `codec` | `g711` | `g711`, `g729`, case-insensitive | The preset in the table above. Any other value fails with `unknown codec`. |
+| `duration_seconds` | `3` | integers 1 to 10 | Length of the simulated call. At 50 packets per second, 1 second sends 50 packets and 10 seconds send 500. |
+| `dscp` | `46` | integers 0 to 63 | The priority marking. `0` sets none. |
+| `timeout_seconds` (test field) | `3` | 1 to 300 | Extra time the sender waits for late echoes after the last packet. It does not shorten the call. |
 
-The canary opens a UDP connection and, for the configured duration, streams
-RTP-framed packets at the codec's cadence:
+An out-of-range or non-integer value fails at build time with a message such as
+`out of range [1,10]`. The message begins with `icmp:` for every integer
+parameter, because the shared helper `intParam` has that prefix hard-coded (see
+[Known limits](#known-limits)). Interval, scheduling and the other test
+fields are in [Active testing](features/active-testing.md).
 
-1. **Frame and send.** Each packet carries a real RTP header (version 2, the
-   codec's payload type — its registered RTP number — a per-packet sequence
-   number, and an 8 kHz timestamp, the narrowband audio clock)
-   followed by a payload of the codec's size. For G.711 that's a 12-byte header +
-   160-byte payload every 20 ms — exactly 50 packets per second.
-2. **Match the echoes.** A reader goroutine receives the reflected packets and
-   matches each one to the packet it sent, keyed by the stream's SSRC (the
-   random stream ID stamped in every RTP header) and the RTP
-   sequence number. The send time and the receive time of every matched packet
-   are recorded.
-3. **Score from the round-trips.** From those send/receive pairs the canary
-   derives per-packet RTT, loss, and jitter, then runs the E-model to turn delay
-   + loss + codec into an R-factor and finally a MOS.
+By default the SSRF guard refuses loopback, private (RFC 1918 and ULA), link-local (including cloud metadata), multicast, unspecified, `0.0.0.0/8`, carrier-grade NAT (`100.64.0.0/10`) and broadcast addresses. It also refuses ambiguous numeric hosts such as `2130706433` or `0x7f000001` when the test is built, and re-checks the resolved addresses when it dials ([`ssrf.go`](../internal/canary/ssrf.go)).
+[Configuration](configuration.md#when-to-set-allow_private_targets-true) explains
+the Server-Side Request Forgery (SSRF) guard, the sensor setting and the
+per-test override.
 
-The DSCP marking is applied to the outgoing socket so the packets traverse the
-network in the same QoS class real voice would — testing the path voice actually
-takes, not a best-effort one.
+### What the target must do
 
-## The model (and its honesty)
+The target must send each datagram back to the sender unchanged. A plain UDP
+echo service does this. The integration test uses a loopback socket that copies
+every datagram back
+([`TestVoiceRTPEcho`](../internal/canary/voice_integration_test.go)).
 
-A MOS number looks authoritative, and the biggest risk with voice scoring is
-that people over-trust it. So probectl uses a **deliberately simplified,
-transport-only E-model** and **says so on every result**
-(`voice.model = itu-t-g107-e-model-simplified`). Here's the actual math the code
-runs, and what each piece assumes:
+The agent-to-agent (a2a) responder cannot serve as a voice target. It drops every
+datagram that lacks a valid message-authentication code for its session, so it
+never echoes RTP packets
+([`serveUDP`](../internal/canary/a2a.go)). Run a UDP echo service next to the
+phone system or on a host in the far site. Place the sensor as
+[Deploying agents](deploying-agents.md) describes.
 
-- **The rating** `R = 93.2 − Id − Ie,eff`. The `93.2` is the default-parameter R0
-  (no advantage factor, no simultaneous-impairment terms — the conservative
-  baseline).
-- **Delay impairment** `Id = 0.024·d + 0.11·(d − 177.3)·H(d − 177.3)` — the G.107
-  delay curve, with its characteristic 177.3 ms "knee" past which delay hurts much
-  more: the satellite-call threshold, below which delay is barely felt and past
-  which people start talking over each other. The one-way delay `d` is
-  **estimated** (you can't measure one-way delay
-  from an echo) as `RTT/2 + codec delay + a modeled jitter buffer` — and the
-  result discloses that estimate (`voice.one_way_estimate`). The **jitter
-  buffer** — the small reservoir a real phone uses to smooth uneven packet
-  arrival into steady audio, at the price of added delay — is
-  modeled as twice the measured jitter, floored at 40 ms and capped at 120 ms,
-  matching what a real endpoint would add.
-- **Loss impairment** `Ie,eff = Ie + (95 − Ie)·Ppl/(Ppl + Bpl)` — using the G.113
-  codec parameters (`g711`: Ie 0, Bpl 25.1; `g729`: Ie 11, Bpl 19) under a
-  random-loss assumption (losses spread out, not bursty — bursty loss degrades
-  real calls more than this formula credits).
-- **MOS** is mapped from R via the G.107 Annex-B cubic, clamped to a 1.0 floor and
-  a 4.5 ceiling.
-- **Jitter** is the RFC 3550 §6.4.1 interarrival estimator over the received
-  packets (`J += (|D| − J)/16`), reported as `voice.jitter.ms`.
+### DSCP marking
 
-**Narrowband codecs only.** That `93.2` baseline *is* the narrowband model.
-Wideband / HD-voice codecs (G.722, Opus) need the wideband E-model variant, which
-is a different calculation — so it's marked out of scope and documented rather
-than approximated with the wrong formula.
+The Differentiated Services Code Point ([DSCP](glossary.md#dscp)) is a 6-bit
+priority tag in the IP header. Expedited Forwarding (EF), value 46, is the class
+voice conventionally uses, so 46 is the default. The sensor shifts the value into
+the type-of-service byte of the socket (the IPv6 traffic-class byte for IPv6
+targets). Marking happens on Linux only, and the sensor ignores a failed
+`setsockopt`, so a refused marking does not fail the test. On other operating
+systems the test sends unmarked packets
+([`dscp_linux.go`](../internal/canary/dscp_linux.go),
+[`dscp_other.go`](../internal/canary/dscp_other.go)). The test does not read the
+marking back, so it cannot tell you whether the network kept it.
 
-## Result fields (the contract)
+## Read the result
 
-**Metrics:** `voice.mos`, `voice.r_factor`, `voice.jitter.ms`, `voice.one_way.ms`,
-`voice.loss.pct`, plus the standard latency family
-(`rtt.min/avg/max/stddev.ms`, `loss.ratio`, `packets.sent/received`).
+Each run produces one result. These are its fields.
 
-**Attributes:** `voice.codec`, `voice.model`, `voice.method`
-(`rtp-udp-echo-reflection`), `voice.jitter_buffer_ms`, `voice.one_way_estimate`.
+| Field | Kind | Meaning |
+| --- | --- | --- |
+| `voice.mos` | metric | MOS, 2 decimals. Present only when at least one echo returned. |
+| `voice.r_factor` | metric | R, 1 decimal. |
+| `voice.jitter.ms` | metric | RFC 3550 jitter, 3 decimals. |
+| `voice.one_way.ms` | metric | The estimated one-way delay `d`, 2 decimals. |
+| `voice.loss.pct` | metric | Loss as a percentage, 2 decimals. |
+| `rtt.min.ms`, `rtt.avg.ms`, `rtt.max.ms`, `rtt.stddev.ms` | metric | Round-trip statistics over matched packets. |
+| `loss.ratio`, `packets.sent`, `packets.received` | metric | Loss from 0 to 1 and the packet counts. Present even when nothing returned. |
+| `jitter.ms` | metric | A second jitter figure: the mean absolute difference between consecutive RTTs. It is not the RFC 3550 estimator. Use `voice.jitter.ms` for voice. |
+| `voice.codec` | attribute | The codec name. |
+| `voice.model` | attribute | `itu-t-g107-e-model-simplified`. |
+| `voice.method` | attribute | `rtp-udp-echo-reflection`. |
+| `voice.one_way_estimate` | attribute | `rtt/2 + codec + jitter buffer`, the method behind `voice.one_way.ms`. |
+| `probectl.voice.jitter_buffer_ms` | attribute | The modeled jitter buffer, in whole milliseconds. |
+| `network.transport`, `server.address`, `server.port` | attribute | `udp`, and the target host and port. |
 
-Results render in the result-detail view (reached from the Targets & Tests
-pages) with MOS up front (≥4.0 good / ≥3.6 fair / below = poor) and the model
-named alongside it — so a *computed* score is never presented as a *measured*
-listening test.
+The result-detail page in the web interface shows MOS first, as a coloured badge:
+4.0 and above is good, 3.6 and above is fair, and anything lower is poor. Next to
+it are the R-factor, jitter, loss with the packet counts, the one-way estimate,
+the average RTT, and a line that names the codec, the model and the one-way
+method ([`ResultDetail.tsx`](../web/src/routes/ResultDetail.tsx)). For a run with
+no echoes it shows `no echoes — voice path unmeasurable` in place of the MOS and
+keeps the packet counts. The Targets page offers `voice` in its test-type list
+([`pages.tsx`](../web/src/routes/pages.tsx)).
 
-## What it deliberately does not do
+The model label stays on every result so a computed score is never mistaken for
+a measured listening test.
 
-- **No SIP / call control.** There's no signaling — this measures RTP transport
-  quality only. It does not register, dial, or tear down a call.
-- **No wideband codecs** (see the narrowband note above).
-- **No reflector infrastructure to own.** Agent-to-agent reflection reuses the
-  existing a2a responder (a2a — agent-to-agent: one probectl agent echoing
-  another's probes) rather than standing up a separate echo fleet.
+## Known limits
+
+- **Transport only.** The test sends RTP and measures its transport. It does not
+  speak Session Initiation Protocol (SIP), register a phone, dial or tear down a
+  call, and it never carries real audio. It cannot see problems that exist only
+  in call signalling or in the codec software.
+- **Narrowband codecs only.** `g711` and `g729`. Wideband codecs need a different
+  model, which the test does not implement.
+- **Estimated delay.** One-way delay is half the RTT plus modeled terms, so an
+  asymmetric path is not reflected.
+- **Even-loss assumption.** The loss formula treats lost packets as spread out.
+  The test has no burst-loss term.
+- **Parameter errors say `icmp:`.** A bad voice parameter is reported with an `icmp:` prefix, because the voice test shares the parameter parser of the Internet Control Message Protocol ([ICMP](glossary.md#icmp)) test ([`icmp.go`](../internal/canary/icmp.go)). The value is still rejected.
+
+## Where the facts live
+
+- Test scheduling, intervals and the other test types: [Active testing](features/active-testing.md).
+- Where sensors run and how they get tests: [Deploying agents](deploying-agents.md).
+- Configuration keys, including `allow_private_targets`: [Configuration](configuration.md).
+- Terms: [RTP](glossary.md#rtp), [MOS](glossary.md#mos), [jitter](glossary.md#jitter), [DSCP](glossary.md#dscp).

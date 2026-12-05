@@ -360,6 +360,16 @@ routes.
 probectl's path discovery varies the flow identity of its probes to find each
 branch ([`internal/path/doc.go`](../internal/path/doc.go)).
 
+### MPLS
+<!-- terms: MPLS -->
+MPLS (Multiprotocol Label Switching) is a way for a provider network to
+forward packets by a short label instead of the destination address, so a
+whole stretch of routers can look like one hop from outside.
+
+probectl's path discovery reads the MPLS label stacks that routers attach to
+their time-exceeded replies and shows them on each hop
+([`internal/path/doc.go`](../internal/path/doc.go)).
+
 ### L4 and L7
 <!-- terms: L4, L7 -->
 L4 and L7 are layers of the network model: L4 (layer 4, transport) is TCP and

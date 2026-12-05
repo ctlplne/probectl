@@ -200,7 +200,6 @@
     "docs/otlp.md",
     "docs/outage.md",
     "docs/outside-in.md",
-    "docs/path-discovery.md",
     "docs/perf-baseline.md",
     "docs/perf-hotpaths.md",
     "docs/pov-demo-script.md",
@@ -236,7 +235,6 @@
     "docs/ux/demo-mode.md",
     "docs/ux/design-principles.md",
     "docs/verdict-coverage.md",
-    "docs/voice.md",
     "docs/white-label.md"
   ]
 }
