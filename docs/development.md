@@ -140,7 +140,7 @@ it); they are gitignored, so delete them before committing. On an arm64 host the
 row maps to the arm64 build of the same ci-kernels series, since the CI pins are
 amd64-only. Expect seconds per boot and about two minutes for the whole
 `TestLive` set; the run keeps one core busy while it lasts. See
-[eBPF agent → Kernel-matrix CI](ebpf-agent.md#kernel-matrix-ci).
+[eBPF agent → Kernel-matrix CI](ebpf-agent-build.md#kernel-matrix-ci).
 
 ## CI jobs (`.github/workflows/ci.yml`)
 

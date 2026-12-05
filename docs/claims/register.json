@@ -169,7 +169,7 @@
    "statement": "The embedded BPF object digest proves generator freshness and binary self-consistency (mismatch refuses to load, fail closed); tamper protection for the shipped artifact is the cosign release signature over objects + manifest + binary together.",
    "pattern": "same-build manifest|generator freshness|refuses to load|digest-verified|cosign release signature|cosign-signed",
    "surfaces": [
-    "docs/ebpf-agent.md"
+    "docs/ebpf-agent-build.md"
    ],
    "code": [
     "internal/ebpf/integrity.go",

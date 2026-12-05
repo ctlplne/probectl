@@ -625,7 +625,7 @@ func TestArm64EBPFKernelMatrixRequiresLiveKVM(t *testing.T) {
 
 	for _, path := range []string{
 		"docs/ci-pipeline.md",
-		"docs/ebpf-agent.md",
+		"docs/ebpf-agent-build.md",
 		"docs/security/agent-whitepaper.md",
 	} {
 		b, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(path)))

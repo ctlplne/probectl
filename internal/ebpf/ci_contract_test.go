@@ -41,6 +41,7 @@ func TestKernelMatrixDocsDoNotClaimArm64CompileOnly(t *testing.T) {
 		"docs/ci-pipeline.md",
 		"docs/development.md",
 		"docs/ebpf-agent.md",
+		"docs/ebpf-agent-build.md",
 		"docs/security/agent-whitepaper.md",
 	} {
 		body := readDeployContractFile(t, rel)

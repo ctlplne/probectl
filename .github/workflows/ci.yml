@@ -1096,7 +1096,7 @@ jobs:
     #       runner: [self-hosted, Linux, ARM64, kvm]
     #       run: "TestLive"
     #       image: <the same digest-pinned 6.6 image as the x86_64 row>
-    # and widen the claim back in docs/ebpf-agent.md, docs/ci-pipeline.md and
+    # and widen the claim back in docs/ebpf-agent-build.md, docs/ci-pipeline.md and
     # docs/security/agent-whitepaper.md in the same change.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
