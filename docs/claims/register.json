@@ -140,12 +140,12 @@
    "statement": "The lightweight bus for small deployments is DURABLE (NATS with JetStream): records are on disk and a consumer's position survives a restart and a rolling upgrade. The in-process memory bus is VOLATILE and is development-only. Both networked transports are held to the same TLS-and-credentials policy.",
    "pattern": "durable lightweight|volatile lightweight|durable bus mode",
    "surfaces": [
-    "docs/bgp.md",
     "docs/configuration.md",
     "docs/deploying-agents.md",
     "docs/fairness.md",
     "docs/ops/data-plane.md",
-    "docs/endpoint-deploy.md"
+    "docs/endpoint-deploy.md",
+    "docs/bgp-deploy.md"
    ],
    "code": [
     "internal/bus/nats.go",
@@ -262,7 +262,8 @@
     "docs/ebpf-l7-capture.md",
     "docs/explorer.md",
     "docs/tenant-tags.md",
-    "docs/entity-registry.md"
+    "docs/entity-registry.md",
+    "docs/bgp-deploy.md"
    ],
    "code": [
     "internal/pipeline/consumer.go",

@@ -875,7 +875,7 @@ func tailLines(s string, n int) string {
 
 // --- the BMP sidecar ---
 
-// bridgeBMP stands in for the router's TLS sidecar (docs/bgp.md, "Routers
+// bridgeBMP stands in for the router's TLS sidecar (docs/bgp-deploy.md, "Routers
 // without native BMP-over-TLS"): FRR exports plaintext BMP to whoever
 // connects to its BMP port, and the sidecar carries that stream to the
 // listener over mTLS with the router's SVID. It adds no trust: the listener
@@ -1086,7 +1086,7 @@ exit
 		return head + "dump bgp updates /var/lib/frr/updates.mrt\n!\n" +
 			fmt.Sprintf("router bgp %d\n bgp router-id %s\n", rrcASN, lab.ip["rrc"]) + common + neighbor("edge", edgeASN) + "exit\n"
 	default:
-		// The BMP monitors docs/bgp.md configures for FRR. Without
+		// The BMP monitors docs/bgp-deploy.md configures for FRR. Without
 		// soft-reconfiguration inbound FRR keeps no pre-policy Adj-RIB-In, so
 		// the routes arrive on the post-policy monitor.
 		asn := map[string]int{"rtr-a": rtrAASN, "rtr-b": rtrBASN}[router]
