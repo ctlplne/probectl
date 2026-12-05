@@ -1,53 +1,122 @@
 # SLO + business-impact engine
 
+> - **Kind:** Concept
+> - **What it is:** The part of the [control plane](glossary.md#control-plane) that holds [SLO](glossary.md#slo) definitions written in OpenSLO, counts good and total synthetic probe results against each one, tracks the error budget, and raises a burn-rate signal into the [incident](glossary.md#incident) pipeline.
+> - **Why it exists:** A reliability promise only helps if something watches it. The engine turns "checkout succeeds 99% of the time" into a status you can read (how much budget is left) and an [alert](glossary.md#alert) that fires when the budget is being spent too fast.
+> - **Use it when:** You write or debug an SLO definition, read an SLO status or a burn-rate alert, or export definitions to other OpenSLO tools.
+> - **Read before:** [Cost, SLO and chaos](features/cost-slo-and-chaos.md), the overview of the three business-intelligence engines.
+> - **Read after:** [Configuration](configuration.md#slo-engine), for the two SLO keys and their defaults.
+
 ## What this is
 
-An **SLO** (service-level objective) is a promise about reliability, written as
-a number: "checkout should succeed 99% of the time." The thing you actually
-measure to check the promise — the ratio of good probes to total probes — is the
-**SLI** (service-level indicator). This engine turns that promise into something
-probectl watches continuously, and translates it into the language an executive
-cares about: *are we keeping the promise, how much room do we have left before
-we break it, and is something burning that room down right now?*
+An SLO (service-level objective) is a promise about reliability, written as a
+number: "checkout should succeed 99% of the time." The ratio you measure to
+check the promise, good probe results over total probe results, is the SLI
+(service-level indicator). The **error budget** is the failure the target
+allows: a 99% target allows 1% of results to fail.
 
-It sits in the control plane (`internal/slo`). It reads the same synthetic
-probe results probectl already collects, evaluates each SLO **per tenant**, and
-raises an alert into the incident pipeline when reliability is being spent too
-fast. Definitions are written in **OpenSLO** (an open, vendor-neutral SLO
-format), so they move freely between probectl and any other OpenSLO tooling.
+The engine lives in [`internal/slo`](../internal/slo/engine.go). It reads the
+synthetic probe results the control plane already receives, evaluates each SLO
+for each [tenant](glossary.md#tenant), and raises an alert signal when the
+budget burns fast. Definitions use **OpenSLO**, an open and vendor-neutral SLO
+file format, so they move between probectl and other OpenSLO tools. The engine
+is not in the license feature table (`tierFeatures` in
+[`license.go`](../internal/license/license.go)), so it is not gated by edition.
 
 Four pieces fit together:
 
-- **SLI/SLO definitions** — what you measure (the good/total ratio) and the
-  target you hold it to.
-- **Error budgets** — the small amount of failure the target *allows*, treated
-  as a spendable balance.
-- **Multi-window, multi-burn-rate alerts** — the Google SRE method (SRE — site
-  reliability engineering, Google's discipline for running services) for paging
-  on real problems without paging on noise.
-- **Service/team mapping** — every SLO carries a business owner, so reliability
-  rolls up to a team, not just a probe target.
+| Piece | What it is | Where it lives |
+| --- | --- | --- |
+| Definition | An OpenSLO document: the good/total ratio, a window and a target. | [`openslo.go`](../internal/slo/openslo.go), [`loader.go`](../internal/slo/loader.go) |
+| Error budget | The remaining share of allowed failure, over the SLO window. | `Statuses` in [`engine.go`](../internal/slo/engine.go) |
+| Burn-rate alerts | Three long/short window pairs that raise `slo.burn_rate` signals. | `evaluateLocked` in [`engine.go`](../internal/slo/engine.go) |
+| Service and team | The `spec.service` and `metadata.labels.team` fields, copied into every status and signal. | `fromDocument` in [`openslo.go`](../internal/slo/openslo.go) |
 
 ## OpenSLO conformance — conform, do not diverge
 
-A definition is a standard OpenSLO v1 document (`apiVersion: openslo/v1`,
-`kind: SLO`). probectl evaluates a deliberate *subset* of OpenSLO, and is strict
-about it:
+A definition is an OpenSLO v1 document (`apiVersion: openslo/v1`,
+`kind: SLO`). probectl evaluates a deliberate subset and rejects the rest when
+the file loads. `Parse` in [`openslo.go`](../internal/slo/openslo.go) enforces
+all of the following:
 
-- `ratioMetric` indicators (a `good` count over a `total` count) where
-  `metricSource.type` is `probectl`
-- `budgetingMethod: Occurrences` (count successes vs. attempts — not a
-  time-slice method)
-- exactly one **rolling** `timeWindow` (`30d`, `7d`, `12h`, … — *rolling* means
-  the window always ends now and slides forward, never a fixed calendar month)
-- exactly one objective `target`, a ratio strictly between 0 and 1
+| Rule | What the code requires |
+| --- | --- |
+| Strict fields | The YAML (YAML Ain't Markup Language) decoder runs with `KnownFields(true)`, so an unknown field in the document structure is an error. Strictness stops at the `metricSource.spec` map: the loader reads only `outcome`, `target`, `test_id` and `canary_type` from it, and an unknown or misspelled key there (for example `canary_typ`) is silently ignored. |
+| Indicator | A `ratioMetric` with a `good` and a `total` metric source. Both sources must have `type: probectl`. |
+| Budgeting method | `Occurrences` only. `Timeslices` is rejected. |
+| Window | Exactly one `timeWindow`, and `isRolling` must be `true`. |
+| Duration | A positive whole number (zero and negative values are rejected) followed by `s`, `m`, `h`, `d` or `w`, for example `30d`, `4w` or `12h`. |
+| Objective | Exactly one objective, with a `target` strictly between 0 and 1. |
+| Names | `metadata.name` and `spec.service` are required. |
+| Good metric | `good` must declare `outcome: success`. The loader never reads `outcome` on `total`, so it is ignored there, not rejected. |
+| Matching pair | `good` and `total` must share the same `target`, the same `test_id` and the same `canary_type`, and at least one of `target` and `test_id` must be set. |
 
-Anything outside that subset is **rejected loudly when the file loads** — the
-YAML parser runs in strict-fields mode, so an unknown or unsupported field stops
-startup rather than being silently ignored. Export emits the original document
-back unchanged (a lossless round-trip, enforced by a test). The reasoning: an
-SLO you *think* probectl is tracking must actually be tracked. Silently dropping
-one is worse than refusing to boot.
+A *rolling* window always ends now and slides forward. A fixed calendar window
+is not supported. `TestOpenSLOStrictness` feeds the parser eight broken
+variants of one definition and fails if any is accepted. Rejecting loudly is
+deliberate: an SLO you believe probectl tracks must actually be tracked
+([`loader.go`](../internal/slo/loader.go) says so in its header comment).
+
+Export returns each definition as OpenSLO YAML. The export re-marshals the
+parsed document, and `TestOpenSLORoundTrip` checks that the export parses back
+to the same name, objective, window, service, team and target. The page does
+not claim the bytes are identical.
+
+### Selector fields
+
+The `good` and `total` metric sources select which probe results feed the SLI.
+Their `spec` map accepts these keys
+([`Matches`](../internal/slo/openslo.go)):
+
+| Key | Meaning |
+| --- | --- |
+| `target` | The probe's `server.address`. A trailing `*` is a prefix wildcard: `api.*` matches `api.acme.example`. |
+| `test_id` | The id of one server test definition: the id the test receipt returns, which results carry as the `probectl.test.id` attribute ([`conventions.go`](../internal/otel/conventions.go), [OTel mapping](otel-mapping.md)). When set, only results stamped with that exact id feed the SLI. A `target`, if also given, must match too. |
+| `canary_type` | The probe type, for example `http`. Empty matches any type. |
+| `outcome` | `success`, on the `good` source only. |
+
+For an [HTTP](glossary.md#http) (HyperText Transfer Protocol) probe, `server.address` is the host, not the
+URL (uniform resource locator). Two HTTP definitions against one host (`/` and `/checkout`) therefore
+cannot be told apart by `target`. Name the test with `test_id` instead. The
+consumer reads the result's `server.address` attribute, and falls back to the
+host parsed from a URL-shaped result target
+([`sloapi.go`](../internal/control/sloapi.go)). Do not paste a full URL into
+`target`: the OpenAPI description of `GET /v1/slos` says HTTP selectors match
+the hostname, not the URL shown in result history
+([`openapi.json`](../internal/control/openapi.json)).
+
+### Tenant binding
+
+`metadata.labels.tenant` binds a definition to one tenant id. Only that
+tenant's results feed it, and only that tenant sees it in `/v1/slos` and the
+export (`ForTenant` in [`openslo.go`](../internal/slo/openslo.go)). In the
+`multi-tenant` and `regulated` deployment profiles every definition must carry
+the label, or startup fails ([`sloapi.go`](../internal/control/sloapi.go),
+`BuildSLO`). A definition without it is deployment-wide: it feeds on every
+tenant's results, which is only allowed in the other profiles.
+
+### Loading rules
+
+The engine loads definitions from the directory in `PROBECTL_SLO_DIR`
+([`loader.go`](../internal/slo/loader.go)):
+
+- It reads every `*.yaml` and `*.yml` file in the directory. It does not
+  descend into subdirectories.
+- A file may hold several documents separated by `---` lines.
+- A file larger than 1 MiB is refused. The size check runs before YAML
+  decoding (`TestLoadDirBoundsDefinitionFile` tests the boundary).
+- A parse error, a missing directory, a missing tenant label (in the profiles
+  above) or a duplicate stops startup. Two definitions are duplicates when
+  they share both tenant and name.
+- An empty `PROBECTL_SLO_DIR` loads zero SLOs. The engine still runs and says
+  so.
+
+### Example definition
+
+The running example for this page is a checkout availability SLO. It is the
+fixture the tests use
+([`slo_test.go`](../internal/slo/slo_test.go), `checkoutSLO`), with the
+optional tenant label added.
 
 ```yaml
 apiVersion: openslo/v1
@@ -56,142 +125,137 @@ metadata:
   name: checkout-availability
   displayName: Checkout availability
   labels:
-    team: payments            # the business-unit mapping (showback)
-    tenant: 88929fbe-28e5-4f0a-898e-6c4302c55e57   # the tenant this SLO belongs to (id)
+    team: payments
+    tenant: 11111111-1111-4111-8111-111111111111
 spec:
+  description: HTTP probes against the checkout edge.
   service: checkout
   indicator:
-    metadata: { name: checkout-probe-success }
+    metadata:
+      name: checkout-probe-success
     spec:
       ratioMetric:
         good:
           metricSource:
             type: probectl
-            spec: { canary_type: http, target: checkout.acme.example, outcome: success }
+            spec:
+              canary_type: http
+              target: checkout.acme.example
+              outcome: success
         total:
           metricSource:
             type: probectl
-            spec: { canary_type: http, target: checkout.acme.example }
-  timeWindow: [{ duration: 30d, isRolling: true }]
+            spec:
+              canary_type: http
+              target: checkout.acme.example
+  timeWindow:
+    - duration: 30d
+      isRolling: true
   budgetingMethod: Occurrences
-  objectives: [{ target: 0.99 }]
+  objectives:
+    - target: 0.99
 ```
-
-A few matching rules worth knowing:
-
-- `target` (the probe target) accepts a trailing `*` as a prefix wildcard
-  (`api.*` matches `api.acme.example`, `api-internal.example`, …).
-- `metadata.labels.tenant` binds the definition to one tenant (its id): only
-  that tenant's results feed it and only that tenant lists or exports it. In
-  the multi-tenant and regulated profiles every definition must carry it —
-  loading refuses one that does not — because a deployment-wide definition
-  would feed on every tenant's results and appear, with its service, team,
-  target and test id, in every tenant's `/v1/slos` (DPR-068). Single-tenant
-  deployments may omit it.
-- `canary_type` left empty matches **any** probe type.
-- `target` is the probe's `server.address` — for HTTP canaries that is the
-  **host** (`checkout.acme.example`), not the URL, so two HTTP definitions
-  against one host (`/` and `/checkout`) are indistinguishable by target. Name
-  the server test definition instead: `test_id: <id>` (the id the test receipt
-  returns; results carry it as `probectl.test.id`) selects exactly that
-  definition, with or without a `target` (DPR-066). The collector prefers the
-  HTTP result’s `server.address` attribute, falling back to the hostname in
-  a URL-shaped result target for older producers. The URL shown in result
-  history is a display target; do not paste that full URL into this selector.
-- The `good` metric must declare `outcome: success`; `good` and `total` must
-  share the same `target`/`test_id` (at least one non-empty) and the same
-  `canary_type` — otherwise the ratio would compare two different things.
-
-Definitions load from the directory named by `PROBECTL_SLO_DIR` (each file may
-hold multiple YAML documents separated by `---`). A malformed file, an invalid
-duration, two SLOs with the same name, or a definition file larger than 1 MiB
-**fails startup**. The size check happens before YAML decoding.
 
 ## Error budgets + multi-window burn-rate alerts
 
-Start with the intuition. If your target is 99%, you are *allowed* to fail 1% of
-the time. That 1% is your **error budget** — a balance you spend as failures
-happen. **Burn rate** is how fast you are spending it:
+If the target is 99%, the SLO allows 1% of results to fail. That 1% is the
+error budget. **Burn rate** is how fast the engine is spending it:
 
 ```text
-burn rate = errorRate(window) / (1 − target)
+burn rate = errorRate(window) / (1 - target)
 ```
 
-The budget behaves exactly like a monthly mobile-data allowance: burn rate 1 is
-the pace at which you use precisely your whole allowance by the end of the
-month — fine, by definition. At burn rate 1 you spend exactly the whole budget
-over the SLO window and land on empty right at the end — sustainable. At burn
-rate 14.4, you spend the entire month's budget in about two days — an
-emergency.
+Burn rate 1 spends exactly the whole budget over the SLO window
+([`engine.go`](../internal/slo/engine.go), header comment). For the 99%
+example, `1 - target` is 0.01. If 14.4% of probes failed in the last hour,
+the [burn rate](glossary.md#burn-rate) over that hour is `0.144 / 0.01 = 14.4`.
 
-The hard part of alerting is telling a real outage apart from a blip. probectl
-uses the Google SRE answer: require **two** windows — a long one and a short one
-— to *both* exceed the threshold before it fires (a logical AND). The long
-window proves the problem is sustained (kills noisy, flappy alerts); the short
-window proves it is still happening right now (kills slow, stale alerts that
-fire long after recovery).
+A single window cannot tell an outage from a blip. The engine raises a signal
+only when a **long** window and a **short** window are both at or over a
+threshold. The long window shows the problem is sustained. The short window
+shows it is still happening now. The code comments name this the Google SRE
+multi-window, multi-burn-rate method; the numbers below are the ones in
+`burnWindows` in [`engine.go`](../internal/slo/engine.go), not an outside
+source.
 
-| Tier | Long window | Short window | Burn ≥ | Severity |
-|---|---|---|---|---|
-| fast | 1h | 5m | 14.4 | critical (page) |
-| medium | 6h | 30m | 6 | critical (page) |
-| slow | 3d | 6h | 1 | warning (ticket) |
+| Tier | Long window | Short window | Burn at or over | Severity |
+| --- | --- | --- | --- | --- |
+| fast | 1h | 5m | 14.4 | critical |
+| medium | 6h | 30m | 6 | critical |
+| slow | 3d | 6h | 1 | warning |
 
-(A long window is clamped to the SLO window itself — for a `12h` SLO the slow
-tier's 3-day window evaluates over 12 hours, since no window can be longer than
-the budget it measures.)
+The code comments call fast and medium "page" and slow "ticket"; the signal
+carries only the severity. The header comment in
+[`engine.go`](../internal/slo/engine.go) gives the budget-spend figures: burn 14.4
+uses up the budget in about 2 days, and burn 6 in about 5 days. A long window is clamped to the SLO window: for a
+`12h` SLO, the slow tier's 3-day window evaluates over 12 hours (`minDur` in
+[`engine.go`](../internal/slo/engine.go)).
 
-Worked example, against the 99% checkout SLO above (so `1 − target` = 0.01). Say
-over the last hour 14.4% of probes failed: `0.144 / 0.01` = burn rate 14.4. If
-the last 5 minutes are also failing at ~14.4% or worse, **both** the fast long
-and fast short windows clear 14.4, and the engine pages. If the 5-minute window
-has already recovered, nothing fires — the incident is over.
+In the checkout example, 100 probes at one a minute, 4 of them failing, give
+96% attainment against a 99% target. That is 4% errors against a 1% budget, so
+the budget is spent and `error_budget_remaining` clamps to 0.
+`TestSLIComputationAndBudget` runs exactly that case.
 
-When a tier first crosses, the engine raises a `slo.burn_rate` signal (plane
-`slo`) into the incident pipeline. Signals are **latched per window per
-episode** — latched meaning the signal fires once and then stays armed-off: one
-signal when a tier starts firing, and it re-arms only after the *long* window
-drops back under the threshold. Clearing on the long window (not the short one)
-is deliberate **hysteresis** — a gap between the turn-on and turn-off
-conditions, the way a thermostat that heats *to* 21° refuses to restart until
-the room falls below 19° — and it stops a single episode from flapping out a
-stream of alerts on short-window jitter.
+### What a signal looks like
 
-## Cold start — an empty baseline is not an outage
+When a tier first crosses, `evaluateLocked` returns one signal with these
+fields:
 
-A brand-new SLO, or one whose probes barely run, has almost no data. A single
-failure out of three probes is a 33% error rate, which would trivially trip
-every burn threshold — a false alarm. So the engine stays quiet until an SLO has
-seen at least **50 events** in its full window, and reports `cold_start: true`
-until then.
+| Field | Value |
+| --- | --- |
+| `Plane`, `Kind` | `slo`, `slo.burn_rate` |
+| `Severity` | critical for fast and medium, warning for slow |
+| `Target` | The SLO's `spec.service` |
+| `Attributes` | `slo.name`, `slo.service`, `slo.team`, `slo.window` (`fast`, `medium` or `slow`), `slo.burn_long`, `slo.burn_short`, `slo.burn_limit`, `slo.objective` |
 
-The threshold is checked against the **full SLO window**, not against each
-alert window. That distinction matters: a low-cadence probe (say one every few
-minutes) might never accumulate 50 events inside the 1-hour *fast* window, so
-gating on the alert window would make fast alerts permanently dead. Gating on
-the full window instead lets slow probes still get fast alerts once they have
-enough history overall.
+The consumer passes each signal to the incident correlator, and logs
+`slo burn-rate signal raised` with the tenant id, SLO name, window and burn
+([`sloapi.go`](../internal/control/sloapi.go), `handleLane`).
+
+### Latching and re-arming
+
+The engine fires **once per tier per episode**. It records that the tier is
+firing and does not raise it again. It clears the record only when the tier is
+no longer firing **and** the long-window burn is back under the threshold.
+Clearing on the long window, not the short one, is **hysteresis**: the turn-off
+condition differs from the turn-on condition, so short-window noise cannot
+flap one episode into many signals (comment in `evaluateLocked`). A window
+with no events is skipped, so it neither fires nor clears.
+`TestBurnRateAlertingMultiWindow` drives a 30-minute outage and fails if any
+window fires twice.
+
+### Cold start
+
+A new SLO has almost no data. One failure in three probes is a 33% error rate,
+which would trip every threshold. The engine therefore stays silent until the
+SLO has seen at least 50 events (`MinEvents`) in its full window, and reports
+`cold_start: true` until then.
+
+The gate uses the **full SLO window**, not each alert window. A probe that
+runs every few minutes might never reach 50 events inside the 1-hour fast
+window, so gating on the alert window would disable fast alerts for it
+([`engine.go`](../internal/slo/engine.go), comment in `evaluateLocked`).
+`TestBurnRateNoNoiseAndColdStart` checks both halves: 10 hard failures with no
+baseline raise nothing, and one failure in 200 results raises nothing.
+
+The `MinEvents` comment near the top of `engine.go` says "longest alert
+window". The code checks the full SLO window, and this page follows the code.
+
+### Restarts and window filling
+
+The engine keeps its counts in memory ([volatile stores](adr/volatile-stores.md)),
+so a control-plane restart empties them. `window_filling` is `true` until a full
+budget window has passed since the first matching result, so a healthy-looking
+budget right after a restart is not read as a full-window pass. It differs from
+`cold_start`, which flips to `false` once 50 events arrive
+([`engine.go`](../internal/slo/engine.go), `Status` comments;
+`TestSLORestartWindowFillingHonesty`).
 
 ## Surfaces
 
-- `GET /v1/slos` (permission `metrics.read`) — the caller's tenant's SLO
-  statuses: attainment, error budget remaining, total events, the cold-start
-  flag, and per-window burn rates with their firing state.
-  `slo_running: false` means the engine is not wired in.
-- `GET /v1/slos/openslo` (permission `metrics.read`) — the loaded definitions
-  as an OpenSLO v1 YAML stream. Definitions are deployment-level configuration;
-  statuses are per tenant, so this endpoint returns the shared definitions and
-  `/v1/slos` returns the tenant-scoped numbers.
-- **SLOs page** (`/slos`) — the executive dashboard: attainment vs. objective,
-  an error-budget bar, burn-rate badges, service/team labels, and honest
-  cold-start and not-wired states.
-- **What-if integration** — the topology what-if (a read-only simulation that
-  fails an element in a copy of the graph) reports `impacted_slos`, the SLOs
-  whose service or probe target sits inside the simulated blast radius, so
-  "what breaks if this link dies?" answers in SLO terms.
+### How results reach the engine
 
 ```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
 flowchart LR
   R[synthetic results] --> C[SLOConsumer]
   C --> E[slo.Engine<br/>per-tenant minute buckets]
@@ -203,30 +267,120 @@ flowchart LR
   API --> UI[SLOs page]
 ```
 
-Under the hood the engine keeps per-tenant, per-minute buckets of `good`/`total`
-counts, pruned to the SLO window. Burn over any window is computed by summing
-the buckets in that window — so the same data answers both the live status and
-the alert evaluation.
+`SLOConsumer` subscribes to the shared synthetic-results topic and to each
+siloed tenant's namespaced lane
+([`sloapi.go`](../internal/control/sloapi.go), `Run`). It takes the tenant from
+the lane or the bus key, and skips a result whose payload disagrees
+(`bindResultTenant`). It stamps each result with its event time, clamped when
+the time is zero or in the future (`pipeline.ResultEventTime`,
+[`clockskew.go`](../internal/pipeline/clockskew.go)).
 
-An enabled engine returns an empty `items` list when no definitions apply to
-the tenant. `GET /v1/slos` adds the top-level `data_since` after the first
-matching result for any of the tenant's objectives. Each objective reports its
-own first matching result and keeps `window_filling` true until a full budget
-window has elapsed. The in-memory evaluation starts again after a control-plane
-restart.
+Inside, the engine keeps per-tenant, per-minute `good` and `total` counters
+for each SLO, and drops buckets older than the SLO window. The burn rate over
+any window is the sum of the buckets in that window, so the live status and
+the alert check read the same data.
+
+### API
+
+Both routes need the `metrics.read` permission
+([`v1.go`](../internal/control/v1.go)).
+
+| Route | Returns |
+| --- | --- |
+| `GET /v1/slos` | The caller's tenant's statuses (below). `slo_running: false` and an empty `items` list mean the engine is off. |
+| `GET /v1/slos/openslo` | The definitions that apply to the caller's tenant (its own and any deployment-wide ones) as an OpenSLO v1 YAML stream (`application/yaml`), separated by `---`. When the engine is off it returns JSON `{"slo_running": false}`. |
+
+The OpenAPI entries are
+[`openapi.json`](../internal/control/openapi.json) (`listSLOs`,
+`exportOpenSLO`).
+
+Each item in `items` has these fields (`Status` and `BurnRate` in
+[`engine.go`](../internal/slo/engine.go)):
+
+| Field | Meaning |
+| --- | --- |
+| `name`, `display_name`, `service`, `team` | From the definition. |
+| `objective`, `window` | The target ratio and the window string from the file, such as `30d`. |
+| `attainment` | Good over total across the SLO window. It is `1` with no events. |
+| `error_budget_remaining` | `1 - (1 - attainment) / (1 - objective)`, never below 0. It is `1` with no events. |
+| `total_events` | Events in the SLO window. |
+| `cold_start` | `true` while `total_events` is under 50. |
+| `window_filling` | `true` until one full window has passed since `data_since`. |
+| `data_since` | The first matching result this process saw for this SLO. |
+| `burn_rates` | One entry per tier: `window`, `long`, `short`, `burn` (the observed long-window burn), `limit` and `firing`. |
+
+The response also carries a top-level `data_since`, the earliest value across
+the items, once any item has one ([`sloapi.go`](../internal/control/sloapi.go),
+`handleSLOs`). An enabled engine with no definitions for the tenant returns an
+empty `items` list.
+
+### CLI
+
+`probectl slo` (a command-line interface, CLI, command) has two subcommands that map one to one onto the routes
+([`surfaces.go`](../internal/cli/surfaces.go)). The help output at this commit:
+
+```text
+$ probectl slo -h
+slo: unknown subcommand "-h"
+slo — SLO status and OpenSLO export
+
+Subcommands:
+  export             GET /v1/slos/openslo
+  list               GET /v1/slos
+
+Flags: --query k=v (repeatable), --body JSON, global --json
+$ probectl slo list -h
+usage: GET /v1/slos [--query k=v] [--body JSON | --body-file <0600-file|->]
+$ probectl slo export -h
+usage: GET /v1/slos/openslo [--query k=v] [--body JSON | --body-file <0600-file|->]
+```
+
+### Export from the CLI
+
+Run `probectl slo export > slos.yaml` to save the authenticated tenant's OpenSLO
+YAML stream. The CLI keeps the response bytes, including the `---` separators,
+and writes an empty stream when no definitions apply. `--json` does not convert
+a YAML export into JSON. The CLI handles a disabled engine's JSON body and HTTP
+errors like any other call, and `metrics.read` is still required. *(The export
+and `--json` behaviours are the CLI's generic response handling; this page did
+not run them against a live control plane. Run without one, `probectl slo list`
+prints `connection refused` for the default `https://localhost:8443`.)*
+
+### SLOs page
+
+The web user interface (UI) route `/slos`
+([`SLOsPage.tsx`](../web/src/routes/SLOsPage.tsx)) shows one row per SLO:
+display name, service, team and window; the objective; attainment (a cold-start
+badge replaces it while `cold_start` is true); an error-budget bar; one badge
+per burn tier, marked when firing; and the event count. It shows a
+not-running state when `slo_running` is false, the tenant's `data_since`, and
+buttons for the evidence view and a YAML view of the SLO.
+
+### What-if integration
+
+The topology what-if simulation reports `impacted_slos`
+([`whatif.go`](../internal/topology/whatif.go)). `ImpactedSLOs` in
+[`engine.go`](../internal/slo/engine.go) returns the caller's SLOs whose
+`spec.service` equals an impacted `service:` node, or whose probe target
+matches an impacted `host:` node. `TestImpactedSLOs` and
+`TestWhatIfReportsSLOImpact` cover it. The simulation itself is described in
+[Topology and change](features/topology-and-change.md).
 
 ## Configuration
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `PROBECTL_SLO_ENABLED` | `true` | the engine + result consumer (local-only) |
-| `PROBECTL_SLO_DIR` | (none) | directory of OpenSLO YAML definitions; each file is limited to 1 MiB; empty means zero SLOs, honestly reported |
+The two engine keys are `PROBECTL_SLO_ENABLED` and `PROBECTL_SLO_DIR`. Their
+defaults and purposes are in [Configuration](configuration.md#slo-engine);
+[`config.go`](../internal/config/config.go) reads them. When
+`PROBECTL_SLO_ENABLED` is off, `BuildSLO` returns no engine and the [API](glossary.md#api) (application programming interface) reports
+`slo_running: false` (`TestBuildSLODisabledAndFailClosed`). A missing
+definitions directory stops startup (same test).
 
-On Kubernetes the definitions are a ConfigMap (one key per OpenSLO file) named
-in `control.slo.existingConfigMap`; the chart mounts it read-only at
-`control.slo.mountPath` (`/etc/probectl/slo`) and sets `PROBECTL_SLO_DIR` for
-you (DPR-064) — nothing else in the chart could carry an operator file to the
-control plane, so the engine was unreachable on that deploy path.
+On [Kubernetes](glossary.md#kubernetes) you supply definitions as a ConfigMap
+with one key per OpenSLO file. The [Helm](glossary.md#helm) chart mounts it
+read-only at `control.slo.mountPath` and sets `PROBECTL_SLO_DIR` to that path
+for you ([`values.yaml`](../deploy/helm/probectl/values.yaml),
+[`deployment.yaml`](../deploy/helm/probectl/templates/deployment.yaml)). The
+chart's own notes are in the [Helm README](../deploy/helm/README.md).
 
 ```sh
 kubectl -n probectl create configmap probectl-slo --from-file=slos.yaml
@@ -234,13 +388,50 @@ helm upgrade probectl deploy/helm/probectl --reuse-values \
   --set control.slo.existingConfigMap=probectl-slo
 ```
 
-Out of scope by design: application-level SLOs. probectl correlates the network
-planes; it does not own application instrumentation.
+Scope: the only `metricSource.type` the loader accepts is `probectl`, and the
+consumer feeds the engine from synthetic probe results only
+([`openslo.go`](../internal/slo/openslo.go),
+[`sloapi.go`](../internal/control/sloapi.go)). Other signal planes do not feed
+SLOs today.
 
-### Export from the CLI
+## Running example: proving the behaviour
 
-Run `probectl slo export > slos.yaml` to save the authenticated tenant’s OpenSLO
-YAML stream. The CLI preserves the response bytes, including YAML document
-separators and an empty stream when no definitions apply. `--json` does not
-convert a YAML export into JSON. A disabled engine’s JSON status and HTTP errors
-still use the normal CLI response handling; `metrics.read` remains required.
+These are the real result lines of one run at this commit, in the order Go
+printed them (subtest lines are indented). Run them with
+`go test -count=1 -v -run '<names>' ./internal/slo/ ./internal/control/`.
+
+```text
+--- PASS: TestOpenSLORoundTrip (0.00s)
+--- PASS: TestOpenSLOStrictness (0.00s)
+--- PASS: TestSLIComputationAndBudget (0.00s)
+--- PASS: TestBurnRateAlertingMultiWindow (0.00s)
+--- PASS: TestBurnRateNoNoiseAndColdStart (0.00s)
+--- PASS: TestSLORestartWindowFillingHonesty (0.00s)
+--- PASS: TestImpactedSLOs (0.00s)
+--- PASS: TestLoadDir (0.02s)
+--- PASS: TestLoadDirBoundsDefinitionFile (0.01s)
+    --- PASS: TestLoadDirBoundsDefinitionFile/maximum_valid (0.01s)
+    --- PASS: TestLoadDirBoundsDefinitionFile/one_past (0.00s)
+--- PASS: TestTenantBoundDefinitionsStayWithTheirTenant (0.00s)
+ok  	github.com/ctlplne/probectl/internal/slo	0.126s
+--- PASS: TestBuildSLODisabledAndFailClosed (0.00s)
+--- PASS: TestSLOConsumerTracksAndAlerts (0.00s)
+--- PASS: TestSLOEndpointsAndIsolation (0.00s)
+--- PASS: TestSLOHonestyWhenUnwired (0.00s)
+--- PASS: TestWhatIfReportsSLOImpact (0.00s)
+ok  	github.com/ctlplne/probectl/internal/control	0.912s
+```
+
+`TestSLOFromShippedHTTPRuns` in
+[`shipped_slo_integration_test.go`](../internal/canary/shipped_slo_integration_test.go)
+is the integration test for real HTTP runs *(unverified: not run for this page; it builds only with the `integration` tag)*.
+
+## Failure modes
+
+| You see | Cause | What to do |
+| --- | --- | --- |
+| The control plane stops at start with an `slo:` error | A file in the SLO directory is outside the subset, malformed, over 1 MiB, duplicated, or lacks `metadata.labels.tenant` in a `multi-tenant` or `regulated` profile. The error names the file. | Fix the file and restart. |
+| `slo_running: false` | `PROBECTL_SLO_ENABLED` is off, or the engine is not attached. | Enable the engine. |
+| `items` is empty and `slo_running` is true | No definition applies to your tenant. | Check the `tenant` label and the directory. |
+| `cold_start: true` for a long time | Fewer than 50 matching results in the SLO window. | Check that `target`, `test_id` and `canary_type` match your probe results. |
+| `window_filling: true` | No matching result has arrived yet, or less than one SLO window has passed since the first one (after a restart, or after a new definition starts receiving results). | Read the budget as partial until the flag clears. |
