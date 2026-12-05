@@ -49,11 +49,14 @@ against.
 | **v0.7.2** | published and cosign-signed; 140 assets, including the new `probectl install` CLI and air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 | **v0.7.3** | published and cosign-signed; 140 assets, including the `probectl install` CLI and air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 | **v0.7.4** | published and cosign-signed; 143 assets, adding the signed deployment bundle `probectl-deploy-0.7.4.tar.gz` that the [install front door](install-front-door.md) starts from, beside the air-gap bundle | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
+| **v0.7.5** | published and cosign-signed; 137 assets. **No deployment bundle and no air-gap bundle**: the release's air-gap bundle job failed, so start an install from v0.7.6 or later | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
+| **v0.7.6** | published and cosign-signed; 146 assets, including `probectl-deploy-0.7.6.tar.gz` and the air-gap bundle in amd64 (`probectl-airgap-0.7.6.tar.gz`) and arm64 (`probectl-airgap-0.7.6-arm64.tar.gz`) builds | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
+| **v0.7.7** | published and cosign-signed; 146 assets, including `probectl-deploy-0.7.7.tar.gz` and the amd64 and arm64 air-gap bundles | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 
 v0.6.5 through v0.7.4 were published under a rule that flagged any release with
-acknowledged capability gaps as a pre-release. That rule ended on 2026-12-04
-and v0.7.4 was then marked GitHub's **Latest**; the older four keep their
-pre-release flag. The GHCR `:latest` image tag is a separate mutable pointer:
+acknowledged capability gaps as a pre-release. That rule ended on 2026-12-04:
+v0.7.4 and every later release are full releases, the newest (v0.7.7) is
+GitHub's **Latest**, and the older four keep their pre-release flag. The GHCR `:latest` image tag is a separate mutable pointer:
 it follows the newest release. To install, choose an explicit
 release and verify its signature and checksum below.
 
