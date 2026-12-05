@@ -62,7 +62,7 @@ var installPaths = map[string]struct {
 // installUnsupported lists what a customer may reasonably ask for and cannot
 // yet get from this installer, with the reason and the manual route.
 var installUnsupported = [][3]string{
-	{"windows, macos", "endpoint", "no signed Windows MSI or macOS pkg is published yet; build and sign per docs/endpoint-dem.md"},
+	{"windows, macos", "endpoint", "no signed Windows MSI or macOS pkg is published yet; build and sign per docs/endpoint-deploy.md"},
 	{"windows, macos", "synthetic, flow, device, ebpf", "sensor packages are Linux only (deb and rpm, amd64 and arm64)"},
 	{"kubernetes", "synthetic, flow, device, endpoint", "only the eBPF host agent ships a Helm chart; run the others on a Linux host"},
 	{"aws, azure, gcp", "flow, device, ebpf, endpoint", "the cloud vantage modules deploy the synthetic agent only"},
