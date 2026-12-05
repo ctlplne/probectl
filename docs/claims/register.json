@@ -258,7 +258,8 @@
     "docs/ux/demo-mode.md",
     "docs/ux/design-principles.md",
     "web/src/i18n/messages.ts",
-    "docs/ebpf-l7-capture.md"
+    "docs/ebpf-l7-capture.md",
+    "docs/explorer.md"
    ],
    "code": [
     "internal/pipeline/consumer.go",

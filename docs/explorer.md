@@ -61,7 +61,7 @@ normalizes its display.
 readable preview, bounded value suggestions, truncation state, the native evidence path, and a
 sanitized logical execution receipt. Legacy recipe queries retain their500-row,
 12-exact-filter and90-day limits. The native flow workspace uses the richer
-[flow grammar](flow.md#native-flow-explorer-preview): admitted selected table groups,
+[flow grammar](#native-flow-explorer-preview): admitted selected table groups,
 eight dimensions on either matrix axis,and any range covered by tenant retention.
 It has no90-day cap. No source accepts arbitrary SQL,PromQL or ClickHouse syntax.
 
@@ -354,3 +354,265 @@ complete population. Listings retain explicit continuation positions and current
 tenant, private-owner and source permissions. Physical page limits do not restrict
 the retained population. Stored definitions and mutations keep their existing
 FORCE-RLS, version, audit and lifecycle-fence boundaries.
+
+## Native flow Explorer (preview)
+
+`POST /v1/explorer/query` accepts the structured `flow` plan advertised by
+`GET /v1/explorer/schema`. Tenant scope comes from authentication. Queries
+require `ai.query` and `flow.read`; current device interface names additionally
+require `metrics.read`. Reusable filters are tenant-owned; changing them
+requires `flow.filters.write`. There is no user SQL.
+
+The grammar supports eight grouping dimensions, eight dimensions on each matrix
+axis, nested all/any include/exclude filters, and exact decimal statistics.
+Selected table and chart detail groups follow deployment query and snapshot
+admission rather than a fixed row quota. The selected count fits the existing
+Postgres integer metadata representation (2,147,483,647); this is distinct from
+the default of 100 detail groups and 5,000-row page granularity. Charts retain 40
+plotted groups plus a separate Other series. Matrix columns are ranked within
+the selected row population. Time bounds may cover any available retained
+history; unavailable historical fields/resolutions produce a coverage refusal.
+Execution/read/memory/storage budgets refuse explicitly rather than silently
+shortening a query or returning partial statistics.
+
+Filters support equals/not equals,case-insensitive contains/not contains,RE2
+match/no match,greater/less than,bitwise AND,CIDR membership and port ranges.
+Groups support nested all/any and include/exclude,plus reusable saved filters.
+The structural guards are250entries per group,1,000expanded conditions,five
+levels and1KiB per regex. These bounds supplement execution and fairness limits.
+
+Metrics include bits/s,packets/s,flows/s,sampling-corrected bytes and packets,
+and unique source/destination IPs,ports,ASNs and countries. Each supports average,
+p95,p99,maximum and total,with exact decimal text. Charts have one primary and up
+to three secondary metrics;additional table selections are bounded by the registry.
+Raw bucket widths start at one whole second and may be monthly, yearly or coarser, up to
+the signed nanosecond duration representation (9,223,372,036 whole seconds).
+The default remains 60 seconds. Retained rollups keep their actual minute/hour
+resolution and refuse unavailable finer queries. Existing query cost admission
+bounds the work independently of bucket width. Explicit previous periods need not
+be adjacent. Longer ranges automatically select retained rollup inputs,or refuse
+if the requested fields/resolution are unavailable;the UI reports that coverage.
+
+The deployment operator sets native query cost policy with
+`PROBECTL_FLOW_QUERY_*` in the [configuration reference](configuration.md).
+The serving process and standalone MCP use the same policy, and REST/MCP schema
+discovery reports its current values. These settings do not change selected-row,
+dimension or retention reach. Zero is refused at startup. The existing
+ClickHouse response-allocation default stays 64 MiB; native flow can use an
+explicit, positive operator budget with the same fail-closed sentinel read.
+
+For non-table queries, `total_series` contains source-authoritative bucket
+observations over every matching tenant input, independently of selected chart
+groups, matrix axes and Other. Each point has an empty group and `other=false`.
+Distinct identities are evaluated together in that bucket; adding group unique
+counts would overcount identities shared between groups. Absent buckets represent
+zero observed matching flow, and the final point carries its actual partial-bucket
+duration. Current and previous streams remain frozen across snapshot pages and
+replicas. Whole-window `totals` retain the selected statistical calculations;
+table queries return an empty `total_series`. The prepared group CSV exports
+whole-window totals, rather than a separate bucket-series CSV format.
+
+Every answer describes one moment of the stored flows. The selected rows,
+Other, the totals and the series are separate reads of the same tenant input,
+and ClickHouse offers no single snapshot across them. So each query first lists
+the stored parts that hold the tenant's window, and every read then skips any
+part inserted after that list. Flows that arrive while a query is being
+answered are therefore in none of its pieces, and all appear in the next
+answer. Background merges of the listed parts do not affect this. The one case
+the bound cannot separate is a merge that folds a newly arrived part into an
+older one while the statement is being planned. The statement reports that
+itself, and the query is read again, up to four times within its original time
+limit. `probectl_flow_plan_snapshot_retries_total` on the control plane's
+`/metrics` counts those repeated reads. A query whose input never held still
+is refused with `503` and logged with the store's reason. Each query costs two extra narrow reads of the tenant's window
+for the two lists, which count toward the same read budget.
+
+Table results use shared encrypted, creator-private snapshots. A page contains
+up to 5,000 selected groups. `flow_paging` identifies the snapshot, its expiry,
+selected-group count, offset and next cursor. Other/totals and chart/matrix
+membership describe the complete frozen result. Late ingestion and edits to
+saved filters do not change later pages. Continue with only:
+
+```json
+{"source":"flow","flow":{"cursor":"<next_cursor>"}}
+```
+
+`POST /v1/explorer/compare` uses the same query plus explicit `previous_from`
+and `previous_to`. Both periods share selected group and matrix-axis membership;
+Other is recomputed from each period's underlying identities. Missing periods
+remain missing, rather than becoming zero measurements. Comparison pages count
+**groups**, independently of how many metrics each group expands into. Continue
+with only `{"query":{"source":"flow","flow":{"cursor":"<next_cursor>"}}}`.
+A query cursor cannot be used on the comparison endpoint or vice versa.
+
+Continuation values are opaque control tokens and must be copied unchanged.
+Current writers use a letter-only payload/MAC encoding with a non-DNS separator
+so mandatory secret/PII/hostname redaction cannot mistake random authentication
+bytes for display data. Every result still passes through the same redactor.
+Readers also accept intact legacy continuations; older binaries refuse the new
+encoding, so coordinate the reader upgrade across control-plane replicas before
+using new continuations. Payload canonicality, MAC, creator, tenant, expiry and
+current source/permission checks remain mandatory.
+
+
+`GET /v1/explorer/flow-snapshots/{id}/csv` exports every selected group from the
+same frozen result, with explicit `detail`, `other` and `totals` record types.
+Single-query metrics are columns; comparison records name the metric/calculation
+and exact current/previous/delta/percent values. Empty comparison values denote
+a missing period. Exact decimal strings preserve counters above JavaScript's
+integer range. Untrusted label cells with formula-like prefixes use a quoted tab prefix
+followed by the complete original text, including Unicode, whitespace and controls.
+ASCII and full-width formula introducers are covered. Validated numeric metrics
+and comparison deltas retain their separate exact decimal representation. Native CSV
+record pages also preserve CRLF inside quoted cells; record separators stay LF
+and source byte/hash provenance describes the untouched export file. All chunks, current permissions, both periods' input coverage and the
+export audit are checked before successful headers. Verify `Content-Length` and
+`X-Probectl-SHA256` before accepting a downloaded file.
+
+The CLI shares these operations:
+
+```sh
+probectl explorer query --body-file query.json
+probectl explorer compare --body-file comparison.json
+probectl explorer snapshot-csv <snapshot_id> > flows.csv
+```
+
+The CSV client stages and verifies the complete download before writing stdout.
+Its default 256 MiB download budget can be set with `--max-bytes`; this is
+independent of the generic JSON response byte budget.
+
+Snapshots default to a 15-minute lifetime, bounded further by actual contributing
+input expiry, with a 512 MiB tenant cache budget, 128 MiB per snapshot and
+64 MiB per encrypted object. They require at-rest encryption, shared Postgres and
+object storage, and at least four total Postgres connections for the nested
+writer/cache/audit coordination (the deployment default remains 25). Tenant
+retention changes, subject erasure and source pruning invalidate derived caches;
+ordinary portability exports source flow data and excludes transient cache keys.
+A missing, expired or invalidated result requires a fresh query. Snapshots grant
+no permission to another owner or tenant, and are not share links.
+
+### Complete saved queries
+
+The preview complete-query API preserves a native plan, metadata/labels,
+visibility, time mode, optional previous window and refresh setting. This is
+separate from transient result snapshots and the legacy flat inventory views.
+
+```text
+GET    /v1/explorer/flow-views
+POST   /v1/explorer/flow-views
+GET    /v1/explorer/flow-views/{id}
+PUT    /v1/explorer/flow-views/{id}
+DELETE /v1/explorer/flow-views/{id}?version=<observed_version>
+PUT    /v1/explorer/flow-views/{id}/preferences
+POST   /v1/explorer/flow-views/{id}/query
+```
+
+Create/update bodies contain `definition` and, for updates, the observed
+`version`. Versions are decimal **strings**, including above JavaScript's exact
+integer range. Create omits the version. Delete uses that same exact text in its
+query parameter. A definition contains `name`, `description`, `labels`,
+`visibility` (`private` default or `tenant`), `plan`, `time`, optional
+`comparison`, and `auto_refresh_seconds` (0,60,90,120). `time.mode=lookback`
+requires `lookback_seconds` of at least60; absolute mode uses plan bounds.
+`comparison.mode` is `absolute` (explicit `from`/`to`) or `preceding` (the equal
+period immediately before the current window). Relative bounds are materialized
+from one server clock at execution. A saved definition cannot contain a result
+cursor.
+
+Tenant tag fields in a saved flow query require `tags.read`. The server records
+each referenced tag's immutable definition ID in the returned `tag_ids` map,
+including fields reached through saved filters. Clients do not choose these
+IDs. A rename, deletion, replacement under the old key, or a changed saved
+filter that introduces another tag makes the view stale and execution refuses
+with a conflict; create a refreshed view after reviewing the new definition.
+Runs use one tenant tag revision for both comparison periods. A new run applies
+current rules to retained history; frozen result pages keep their original
+revision and totals.
+
+Reads/runs require `ai.query`, `flow.read` and any joined-field permissions,
+including those in current tenant-resolved saved filters. Creating, updating or
+deleting additionally requires `flow.views.write`, initially seeded to system
+administrators. Only the creator may update/delete; tenant sharing grants
+source-authorized reading while preserving ownership. Favorites and recent-open
+state are private to each reader. The preference body is `{"favorite":true}` or
+`false`; successful run admission records that user's recent-open state.
+
+List filters include `search`, `label`, `visibility`, `owner`, `sort`
+(`name`, `created_at`, `updated_at`) and `tab` (`all`, `favorites`, `recents`).
+Use `after` and `limit` (1–1000) to follow the explicit `next` cursor. Row and
+8MiB response budgets bound a page without concealing later views. Definitions
+use the same2MiB grammar-byte budget; view data and private preferences each have
+a64MiB per-tenant storage budget. Quota/audit failures refuse atomically.
+
+Run accepts no overrides and dispatches through the existing native query or
+comparison service. It returns the same frozen paging and CSV result identity,
+with current source/reference permissions rechecked. The same definitions are
+available in the native Explorer preview:private/shared view libraries,labels,
+favorites,comparison,chart controls and explicit Run. URLs carry the saved
+configuration ID,never an authorization grant or a shared result snapshot.
+
+CLI operations are `explorer view-list`, `view-get`, `view-create`,
+`view-update`, `view-delete`, `view-favorite` and `view-run`. Mutations take JSON
+through `--body-file`; delete takes `--query version=<text>`. Ordinary/subject
+portability includes saved configuration, while subject/full erasure deletes
+matching views/preferences and preserves sibling tenants.
+
+### Saved chart display
+
+For time queries, `display.time_style` selects `line` (the default),
+`stacked_area`, `stacked_columns` or `percent_area`. Each comparison period stacks separately.
+The stack adds displayed group observations: unique identities can overlap
+between groups, so its height is not a deduplicated global total. A total
+overlay remains an independent source statistic. Previous stacks use dashed
+outlines. Columns span the source bucket's actual interval, including a partial
+final bucket; snapshots missing valid interval metadata require a fresh query.
+Column pointer values come from each period's containing source interval;
+the readout clock follows the pointer on the aligned current-period axis.
+The exact sample inspector, keyboard readouts and CSV keep the original source
+values. Logarithmic fill boundaries at zero clip to the plot edge without
+changing those observations.
+
+Percentage area uses a linear 0–100% axis. `display.percent_basis` selects
+`returned` (default: all returned chart groups, including Other) or `visible`
+(the groups currently shown). Hiding groups with the returned basis leaves
+their share unpainted; the visible basis recomputes shares. Generated charts
+share this same denominator rather than treating each facet as its own total.
+Unique identities can overlap across groups, so these are shares of group
+observations. Zero or absent denominators have no defined percentage; exact
+source zeros remain inspectable. Source total overlays use separate absolute
+figures, where saved logarithmic choices still apply. The sample inspector,
+keyboard readouts and CSV retain the original source values.
+The filled steps follow actual source bucket intervals, including isolated
+observations and partial final buckets, and leave undefined intervals empty.
+Pointer values select the containing interval independently for each period.
+Older results without valid interval metadata require a fresh query.
+
+A complete saved query may include `display`. `total_overlay` draws the
+source-authoritative `total_series` over time plots, or the whole-period
+`totals` reference on bar charts. Current and previous totals remain separate.
+An old frozen result without total-stream metadata requires a fresh query;
+the UI does not invent a total by adding group statistics.
+
+Time plots also accept `log_metrics` (selected plotted `measure:calculation`
+keys), `sync_axes`, `one_chart_per_series`, `charts_per_row` (1–4, default 1)
+and `chart_height` (`short`, `medium`, `tall`; default `medium`). Generated
+charts include every visible selected group and Other, with responsive columns.
+Logarithmic geometry omits nonpositive coordinates while exact sample tables
+and keyboard readouts retain their original values. A plot without positive
+values falls back to its complete paged sample table. Synchronized axes use a
+shared numeric range; mixed logarithmic/linear metrics use positive bounds and
+disclose values outside that range.
+Logarithmic grid lines and labels stay spaced for readable short charts;
+this does not remove any observations from exact tables or keyboard readouts.
+
+Changing display settings does not rerun a frozen query. Save changes persists
+them through the ordinary owner/version/audit checks. Group hide/show/solo
+choices remain temporary and do not change snapshots, CSV or independent totals.
+These controls apply to bar/time views; matrix and table views retain their own
+exact result presentation.
+
+The production-build Chromium gate includes a separate synthetic native-flow
+matrix in `native_flow_checks`: bar, line and matrix in both themes at desktop
+and touch-mobile sizes. Missing, duplicate or failed cases fail the gate. This
+checks rendered behavior and accessibility; authenticated sender/store isolation
+requires the separate real-stack proofs.
