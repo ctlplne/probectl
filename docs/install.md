@@ -34,7 +34,7 @@ operation (audit, roles, SSO), see [`admin.md`](admin.md).
 - A released image. Production Compose has no mutable image default. Set
   `PROBECTL_IMAGE` in `deploy/compose/.env` to a
   digest-pinned control-plane image such as
-  `ghcr.io/ctlplne/probectl-control:v0.7.4@sha256:<release-digest>` for
+  `ghcr.io/ctlplne/probectl-control:v0.7.7@sha256:<release-digest>` for
   both `certgen` and `control`. Public core images should pull anonymously;
   a `401 Unauthorized` on one is a package visibility or mirror problem to
   investigate, not a reason to require every customer to log in. An intentionally
@@ -42,14 +42,14 @@ operation (audit, roles, SSO), see [`admin.md`](admin.md).
   A tag-only local/mirror ref is allowed only with
   `PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable`. Be aware of what the
   mutable tags point at today:
-  `ghcr.io/ctlplne/probectl-*:latest` still resolves to v0.6.5, and moves to the
-  newest release from the first release after v0.7.4. That is why the digest pin above is
+  `ghcr.io/ctlplne/probectl-*:latest` follows the newest release, so what it
+  resolves to changes with every release. That is why the digest pin above is
   the default rather than a recommendation. The compose preflight
   below checks this before the stack starts, so a mutable or private registry
   failure stops with exact repair commands instead of halfway through first boot:
 
   ```sh
-  PROBECTL_IMAGE='registry.internal/probectl-control:v0.7.4@sha256:<release-digest>'
+  PROBECTL_IMAGE='registry.internal/probectl-control:v0.7.7@sha256:<release-digest>'
   # or build from this checkout (it trusts the committed license public keys
   # under internal/license/trusted_keys/, so a vendor license file works —
   # docs/editions.md, "Trust anchor"):

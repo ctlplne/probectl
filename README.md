@@ -62,9 +62,8 @@ record, agent, query, metric, event, and object.
 > are named there rather than implied to pass.
 >
 > **Container tags:** `ghcr.io/ctlplne/probectl-*:latest` is a mutable pointer.
-> It still resolves to v0.6.5 and moves to the newest release from the first
-> release after v0.7.4. Pin an explicit version tag or digest for anything you
-> care about. Compose + Helm are
+> It follows the newest release. Pin an explicit version tag or digest for
+> anything you care about. Compose + Helm are
 > **HTTPS-by-default**. probectl is **source-available**: the core is
 > BUSL-1.1 and converts to MPL-2.0 four years after each release, `pkg/`,
 > `proto/` and `examples/` are MPL-2.0, and `ee/` remains commercially
@@ -83,10 +82,8 @@ telemetry, and it picks the artifacts and the Helm, Ansible, Terraform or RMM
 path, checks prerequisites, waits for a human to approve each rollout wave, and
 proves a fresh connection and a real measurement for every site. Manual
 procedures are under [Advanced operations](docs/advanced-operations.md).
-GitHub may show an older release under its **Latest** badge because v0.7.4 is
-marked **Pre-release**. Use the explicit
-[v0.7.4 release](https://github.com/ctlplne/probectl/releases/tag/v0.7.4)
-for the bundle. GitHub's badge is separate from the GHCR `:latest` image tag.
+Download the bundle from the
+[latest release](https://github.com/ctlplne/probectl/releases/latest).
 
 **Try the evaluation stack** (Docker only, no Go toolchain on your host — the
 image builds from source on first run, and the viewer waits for control-plane
@@ -322,7 +319,7 @@ expected, not a bug. To see data you have to attach at least one producer.
 
 ### Customer path — signed installer
 
-Download and verify the signed v0.7.4 deployment bundle and follow the
+Download and verify the signed deployment bundle from the latest release and follow the
 [install front door](docs/ops/install-front-door.md) to deploy one site or a
 staged fleet. The installer requires a fresh tenant-scoped connection and a
 real measurement from every site before a wave is done. Each telemetry type is

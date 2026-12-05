@@ -54,9 +54,8 @@ v0.6.5 through v0.7.4 were published under a rule that flagged any release with
 acknowledged capability gaps as a pre-release. That rule ended on 2026-12-04
 and v0.7.4 was then marked GitHub's **Latest**; the older four keep their
 pre-release flag. The GHCR `:latest` image tag is a separate mutable pointer:
-it still resolves to v0.6.5 and moves from the first release after v0.7.4. To
-install, choose the explicit v0.7.4 release and verify its signature and
-checksum below.
+it follows the newest release. To install, choose an explicit
+release and verify its signature and checksum below.
 
 **v0.6.5 is a partial release, and the gaps are specific.** Its binaries,
 checksums and SBOM are signed and verifiable exactly as described below. Its
@@ -127,7 +126,7 @@ The release workflow performs the same check before signing the download and
 before wrapping it into deb/rpm packages; no match means the binary is the
 fixture-only build and must not be installed as the live host agent.
 
-From the first release after v0.7.4, the release workflow also proves three
+From v0.7.5, the release workflow also proves three
 things about the eBPF agent together, after signing and before it publishes
 (`scripts/release_ebpf_integrity.sh`): the signatures verify with the commands
 above; the BPF objects embedded in each signed binary are byte for byte what
