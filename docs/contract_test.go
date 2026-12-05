@@ -325,7 +325,7 @@ func TestBetaL7DoesNotAdvertiseUnshippedCleartextFallback(t *testing.T) {
 	t.Parallel()
 	for path, claims := range map[string][]string{
 		"ebpf-agent.md":                {"parsed straight from socket reads/writes", "socket-layer cleartext only", "agent falls back to socket cleartext"},
-		"ebpf-feasibility.md":          {"socket-layer plaintext only", "socket-layer (plaintext L7) parsing only"},
+		"adr/ebpf-design.md":           {"socket-layer plaintext only", "socket-layer (plaintext L7) parsing only"},
 		"features/telemetry-planes.md": {"cleartext-only capture"},
 	} {
 		prose := normalizeDocProse(readDoc(t, path))

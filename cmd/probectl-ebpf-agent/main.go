@@ -13,7 +13,7 @@
 // clang at build time and a BTF kernel + CAP_BPF at run time). Every other build
 // — the default build, macOS, CI — runs from a recorded fixture
 // (PROBECTL_EBPF_FIXTURE_PATH / fixture_path), which is also the no-kernel test
-// path. See docs/ebpf-agent.md and docs/ebpf-feasibility.md (S19a).
+// path. See docs/ebpf-agent.md and docs/adr/ebpf-design.md (S19a).
 package main
 
 import (

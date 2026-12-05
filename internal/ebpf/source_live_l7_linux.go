@@ -56,7 +56,7 @@ const (
 // full 5-tuple (and thus the precise service edge) requires correlating the
 // SSL/fd to its socket via a kprobe — the documented productionization step
 // (docs/ebpf-agent.md). Go's crypto/tls does NOT use libssl and needs the
-// separate ret-offset + goroutine-tracking strategy (docs/ebpf-feasibility.md §7).
+// separate ret-offset + goroutine-tracking strategy (docs/adr/ebpf-design.md §7).
 type liveL7Source struct {
 	objs  sslsniffObjects
 	links []link.Link

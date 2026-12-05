@@ -14,7 +14,7 @@
 // and the bus emitter) drives a pluggable flow Source. The live Source — a CO-RE
 // eBPF program loaded via cilium/ebpf into a ring buffer — is compiled only under
 // `//go:build linux && ebpf`; it needs clang at build time and a BTF kernel +
-// CAP_BPF at run time (see docs/ebpf-feasibility.md / S19a). Every other build
+// CAP_BPF at run time (see docs/adr/ebpf-design.md / S19a). Every other build
 // uses the FixtureSource, which is also the no-kernel CI path.
 //
 // eBPF here is observe-only: the agent loads only observation programs

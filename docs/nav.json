@@ -36,7 +36,7 @@
         { "route": "otel-mapping", "label": "OTel semantic mapping" },
         { "route": "device-telemetry", "label": "Device telemetry" },
         { "route": "ebpf-agent", "label": "eBPF host agent" },
-        { "route": "ebpf-feasibility", "label": "eBPF feasibility" },
+        { "route": "adr/ebpf-design", "label": "eBPF feasibility (design record)" },
         { "route": "agent-overhead", "label": "Agent overhead" },
         { "route": "rum", "label": "Real user monitoring" },
         { "route": "browser-synthetic", "label": "Browser synthetic" },

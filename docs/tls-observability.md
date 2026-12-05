@@ -143,7 +143,7 @@ things:
   arrive in. A **Go server terminates TLS inside the Go runtime**, not in
   a system TLS library probectl's uprobes attach to, so Go `crypto/tls` metadata
   capture remains [a documented post-GA limitation](limitations.md#built-not-yet-served-edges) (see
-  [`ebpf-feasibility.md`](ebpf-feasibility.md)).
+  [`adr/ebpf-design.md`](adr/ebpf-design.md)).
 
 The synthetic path is unaffected by either caveat: anything you point an HTTPS
 test at lands in the inventory.

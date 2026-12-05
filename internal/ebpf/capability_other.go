@@ -11,7 +11,7 @@ package ebpf
 import "runtime"
 
 // Probe reports eBPF unavailable on non-Linux hosts: eBPF is Linux-only, so on
-// macOS/Windows the agent runs inside a Linux VM (docs/ebpf-feasibility.md §3).
+// macOS/Windows the agent runs inside a Linux VM (docs/adr/ebpf-design.md §3).
 func Probe() Capabilities {
 	return Capabilities{
 		Mode:     ModeUnavailable,

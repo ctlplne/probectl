@@ -21,7 +21,7 @@ const (
 // Capabilities is the result of probing the host for eBPF readiness. It is
 // surfaced to operators (and, later, the control plane as a host-capability
 // flag) so an unsupported host is a DECIDED, visible state — not a silent
-// failure (S19a / docs/ebpf-feasibility.md §11).
+// failure (S19a / docs/adr/ebpf-design.md §11).
 type Capabilities struct {
 	Mode          Mode
 	Reason        string

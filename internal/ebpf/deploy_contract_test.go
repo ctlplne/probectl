@@ -170,7 +170,7 @@ func TestAgentLegacyCapabilityModeIsFenced(t *testing.T) {
 		"deploy/agent/probectl-ebpf-agent.service",
 		"deploy/agent/install.sh",
 		"docs/ebpf-agent.md",
-		"docs/ebpf-feasibility.md",
+		"docs/adr/ebpf-design.md",
 		"docs/security/agent-whitepaper.md",
 		"docs/deploying-agents.md",
 	} {
@@ -464,7 +464,7 @@ func TestAgentDocsMentionNonStandardSecretHeaderRedaction(t *testing.T) {
 
 func TestEBPFCaptureFollowupContract(t *testing.T) {
 	agentDoc := readDeployContractFile(t, "docs/ebpf-agent.md")
-	feasibility := readDeployContractFile(t, "docs/ebpf-feasibility.md")
+	feasibility := readDeployContractFile(t, "docs/adr/ebpf-design.md")
 	l4 := readDeployContractFile(t, "internal/ebpf/bpf/l4flow.bpf.c")
 	decoder := readDeployContractFile(t, "internal/ebpf/l4event.go")
 	policyTest := readDeployContractFile(t, "internal/ebpf/l7policy_test.go")
@@ -525,7 +525,7 @@ func TestEBPFCaptureFollowupContract(t *testing.T) {
 		"plaintext L7",
 	} {
 		if !strings.Contains(feasibility, want) {
-			t.Errorf("docs/ebpf-feasibility.md missing Go-TLS strategy contract %q (TRACE-OMIT-F11)", want)
+			t.Errorf("docs/adr/ebpf-design.md missing Go-TLS strategy contract %q (TRACE-OMIT-F11)", want)
 		}
 	}
 	for _, want := range []string{

@@ -313,7 +313,7 @@ not papered over:
 - **Go's `crypto/tls`:** the L7 capture uprobes attach to the **system** TLS
   libraries (OpenSSL / BoringSSL / GnuTLS). **Go programs don't use libssl** — they
   ship their own TLS — so a Go process's L7 *plaintext* is **not captured**. This
-  is a known gap (detailed in [`ebpf-feasibility.md`](ebpf-feasibility.md)): the
+  is a known gap (detailed in [`adr/ebpf-design.md`](adr/ebpf-design.md)): the
   established workaround disassembles the Go binary for `RET` offsets and tracks
   the goroutine ABI, a meaningfully more brittle path. That module is explicitly
   **post-GA / out of scope for GA**; do not count Go `crypto/tls` plaintext as
@@ -327,7 +327,7 @@ not papered over:
 | OpenSSL | `SSL_write` / `SSL_read` (read at return) | ✅ **where the library carries an execute bit** — see below |
 | BoringSSL | same `SSL_*` API | ✅ if symbols resolvable / ⚠️ if stripped/static |
 | GnuTLS | `gnutls_record_send` / `gnutls_record_recv` | ✅ (attaches the same way) |
-| **Go `crypto/tls`** | no libssl — pure Go; `uretprobe` unsafe on Go | ⛔ **post-GA / out of scope for GA** (ret-offset disassembly + goroutine tracking — see [`ebpf-feasibility.md`](ebpf-feasibility.md)) |
+| **Go `crypto/tls`** | no libssl — pure Go; `uretprobe` unsafe on Go | ⛔ **post-GA / out of scope for GA** (ret-offset disassembly + goroutine tracking — see [`adr/ebpf-design.md`](adr/ebpf-design.md)) |
 | Stripped / static, no symbols | — | ❌ no live L7 capture; L3/L4 only |
 
 Two limits carry over from the feasibility study: **stripped or statically-linked
@@ -763,7 +763,7 @@ pair is the hard floor. On a BTF-less kernel the capability probe reports eBPF
 **unavailable** (the reason string points at **BTFHub** — a public archive of
 pre-generated BTF files for older kernels that didn't ship their own — as a
 manual avenue; no automatic external-BTF fallback ships today). The full matrix and distro coverage live in
-[`ebpf-feasibility.md`](ebpf-feasibility.md). eBPF is **Linux-only**; on
+[`adr/ebpf-design.md`](adr/ebpf-design.md). eBPF is **Linux-only**; on
 macOS/Windows, run the agent inside a Linux VM.
 
 **Windows replacement path.** There is no Windows eBPF agent in the delivered
