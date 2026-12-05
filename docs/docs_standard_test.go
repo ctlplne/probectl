@@ -476,7 +476,7 @@ func TestDocsOpeningCard(t *testing.T) {
 			}
 		}
 		if len(items) != len(cardLabels) {
-			t.Errorf("%s: the opening card must hold exactly %d labelled lines (%s), found %d", rel, len(cardLabels), strings.Join(cardLabels, ", "), len(items))
+			t.Errorf("%s: the opening card must hold exactly %d labeled lines (%s), found %d", rel, len(cardLabels), strings.Join(cardLabels, ", "), len(items))
 			continue
 		}
 		for k, label := range cardLabels {
