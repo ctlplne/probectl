@@ -1,33 +1,149 @@
 # Install probectl: start here
 
-There is one way in: **one signed deployment bundle** and **one command,
-`probectl install`**. You describe your environment, your sites and the
-telemetry you want. The installer picks the matching signed artifacts and the
-matching deployment path (Helm, Ansible, Terraform or an RMM job), checks the
-prerequisites, waits for a named human to approve each rollout wave, and does
-not call a site installed until the control plane shows a fresh connection and
-a real measurement from it.
+> - **Kind:** How-to
+> - **What it is:** The one supported way to install probectl: download one signed bundle, describe your sites in a file, and let `probectl install` deploy the [control plane](../glossary.md#control-plane) and the [sensors](../glossary.md#sensor) in waves that a person approves.
+> - **Why it exists:** A network monitoring install touches many machines. One command that checks every file, refuses what it cannot do, waits for a named person before each wave, and calls a site installed only when that site has sent a real measurement makes the install repeatable and safe to hand over.
+> - **Use it when:** You are installing probectl for the first time, adding sites, retrying failed hosts, or upgrading sensors.
+> - **Read before:** [Glossary](../glossary.md), for any term below you do not know, and [Architecture](../architecture.md), for what the control plane and sensors are.
+> - **Read after:** [Getting started](../getting-started.md), to set up your first tests once sensors are reporting, and [Advanced operations](../advanced-operations.md), for the manual procedures this page does not cover.
 
-You do not browse release assets, and you do not fetch the Ansible role, the
-Helm chart or any package separately. They are all inside the bundle, and the
-installer verifies every one of them before it uses it.
+## What the installer does
 
-Manual, per-tool procedures still exist for operators who need them. They are
-listed in [Advanced operations](../advanced-operations.md). Start here first.
+`probectl install` is a command that deploys probectl from one signed
+archive, called the **deployment bundle**. You give it three things:
 
-## What you download
+1. the bundle, downloaded and checked once;
+2. an **intent file**: a JSON (JavaScript Object Notation) text file that
+   names your [tenant](../glossary.md#tenant),
+   your control plane and your sites;
+3. a person's approval for each **wave**, one batch of sites.
 
-| You are | Download | It contains |
-| --- | --- | --- |
-| Connected to the internet | `probectl-deploy-<version>.tar.gz` | The installer CLI, the Helm charts, every sensor package (deb and rpm, amd64 and arm64), the Ansible role and playbooks, the cloud Terraform modules, the RMM site script, the offline Sigstore proofs and trust root, and a signed ledger of all of it. A few hundred MB. |
-| Installing inside an isolated network | `probectl-airgap-<version>.tar.gz` | Everything above, plus the container image archives. Its image archives are amd64; for arm64 nodes download `probectl-airgap-<version>-arm64.tar.gz` (from v0.7.6), the same bundle with arm64 image archives. Several GB. See [air-gap](#air-gap-install). |
+It does the rest. It chooses the program for each kind of telemetry, chooses
+how to deploy it ([Helm](../glossary.md#helm) on
+[Kubernetes](../glossary.md#kubernetes), [Ansible](../glossary.md#ansible) on
+Linux hosts, a [Terraform](../glossary.md#terraform) kit for a cloud, or a job
+kit for an [RMM](../glossary.md#rmm) (remote monitoring and management) tool), checks the prerequisites, deploys,
+and then waits for proof. A site counts as installed only when the control
+plane shows that the site's sensor connected and sent a real measurement.
 
-Each archive has a `.sig` and a `.pem` beside it on the
-[release page](https://github.com/ctlplne/probectl/releases). Verify the
-archive once, on a connected machine, with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+You never fetch a chart, a role or a package on its own. Everything is inside
+the bundle, and the installer checks each file against the bundle's signed
+list before it uses it.
+
+## How it works
+
+The installer works in six steps. Each step is a subcommand, and each one
+stops and names the problem when something is wrong.
+
+| Step | Command | What happens inside | What you should see |
+| --- | --- | --- | --- |
+| 1. Verify | `install bundle verify` | Checks the signature on the bundle's file list (`bundle.json`) offline, then the [SHA-256](../glossary.md#sha-256) digest of every file. | `bundle verified: probectl <version> (deploy), <n> files match the signed ledger, <n> pinned images` |
+| 2. Plan | `install plan` | Verifies the bundle again, refuses any site it cannot install, splits the sites into waves, and writes a **plan directory** that holds no secret. | The waves, each sensor in them, and the next command to run. |
+| 3. Preflight | `install preflight` | Changes nothing. Checks the tools on this machine, the bundle, the control plane, your [API](../glossary.md#api) (application programming interface) token and, over [SSH](../glossary.md#ssh) (Secure Shell), each host. | One `ok` or `note` line per check, or a `FAIL` line with a `fix:` line under it. |
+| 4. Approve | `install approve` | Records who allowed a wave and when. | `wave 1 approved by <name>` |
+| 5. Run | `install run` | For each approved wave: issues one-time [enrollment tokens](../glossary.md#enrollment-token), deploys, then waits for proof from every sensor. | Progress per wave, then `complete`, or the failed hosts and why. |
+| 6. Status | `install status` | Reads the plan directory. | Every wave, every sensor, and its last error. |
+
+The code is in [`internal/cli/install*.go`](../../internal/cli/install.go).
+`install run` is the command you repeat: it resumes where it stopped, skips
+sensors already verified, retries only the failed ones, and stops at the
+first wave nobody has approved.
+
+The plan directory is safe to review and keep in version control. Your API
+token and tenant ID stay in the environment of the machine you run the
+installer on. The installer removes every `PROBECTL_*` variable before it
+starts `ansible-playbook`, `helm` or `kubectl`, so those tools never see them
+([`install.go`](../../internal/cli/install.go)). It never starts Terraform:
+for cloud sites it prepares the files, and you run them.
+
+## What you need
+
+**A deployment controller.** This is the machine you run the installer on:
+one Linux machine that can reach your sites. It can be amd64 or arm64, and a
+virtual machine or a container is fine. It needs:
+
+- `cosign`, always;
+- `ansible-playbook` and `ssh`, if any site is a Linux host;
+- `helm` and `kubectl`, if any site is Kubernetes or the installer deploys the
+  control plane;
+- `terraform` or `tofu`, if you will run the cloud kits from this machine.
+
+`install preflight` reports each missing tool
+([`install_preflight.go`](../../internal/cli/install_preflight.go)). The
+bundle's `./probectl` launcher refuses to start on any system other than
+Linux on amd64 or arm64 ([`deploy/packaging/bundle/probectl`](../../deploy/packaging/bundle/probectl)).
+
+**Linux site hosts.** Debian, Ubuntu or a Red Hat Enterprise Linux (RHEL) family system, amd64 or arm64,
+with [systemd](../glossary.md#systemd), reachable over SSH with privilege
+escalation (`sudo`), and able to open [TCP](../glossary.md#tcp-and-udp) (Transmission Control Protocol)
+connections to the control plane. Hosts download nothing: the controller
+copies each package to the host, and the host checks the package's SHA-256
+against the signed list before the package tool sees it
+([`tasks/main.yml`](../../deploy/ansible/roles/probectl_agents/tasks/main.yml)).
+
+**A tenant API token.** The token needs these permissions:
+
+| Permission | Why |
+| --- | --- |
+| `agent.read` | to read the tenant's sensor registry |
+| `agent.write` | to issue enrollment tokens and register collectors |
+| `test.read` | to see a synthetic sensor's results |
+| `flow.read` | to see a flow collector's records |
+| `topology.read` | to see device and [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter) evidence |
+
+You need the last three only for the telemetry you deploy. The routes and
+permissions are in [`internal/control/v1.go`](../../internal/control/v1.go).
+Put the token and the tenant ID in the controller's environment:
 
 ```sh
-VERSION=0.7.4
+export PROBECTL_TENANT=11111111-1111-4111-8111-111111111111
+printf 'Paste the tenant operator API token, then press Enter: ' >&2
+read -rs PROBECTL_API_TOKEN; printf '\n'; export PROBECTL_API_TOKEN
+```
+
+`PROBECTL_TENANT` must equal the `tenant_id` in the plan.
+
+**For flow, device and eBPF sensors: a [message bus](../glossary.md#message-bus).**
+These sensors publish to your bus instead of connecting to the
+control plane. Put the broker addresses in the intent, and stage the bus
+credentials on each host yourself as a systemd drop-in file
+(`/etc/systemd/system/probectl-<type>.service.d/*.conf`).
+[Deploying agents](../deploying-agents.md) shows the drop-in. Preflight checks
+that the drop-in exists; the installer never handles a bus credential.
+
+## Worked example: two branch sites
+
+This example installs a synthetic sensor at two branch offices, verifies one,
+handles a failure, and defers the other. Every output block below is real.
+
+The download commands use the published v0.7.7 release. The installer output
+was recorded at commit `5e720ed` with the installer's own test lab in
+[`install_test.go`](../../internal/cli/install_test.go): a sealed test bundle
+at version 9.9.9, a stand-in control plane, and a stand-in for
+`ansible-playbook`. Only two things in the output were changed: the lab's
+temporary directory is removed from paths, and its control-plane address is
+shown as `https://control.example:8443` (its sensor listener as
+`control.example:9443`). A real bundle prints the same lines
+with its own version and file count.
+
+### Step 1: download and verify the bundle
+
+Two archives exist for each release. Both are on the
+[release page](https://github.com/ctlplne/probectl/releases), each with a
+`.sig` (signature) and `.pem` (signing certificate) file beside it:
+
+| You are | Download | Contents | Size of v0.7.7 |
+| --- | --- | --- | --- |
+| Connected to the internet | `probectl-deploy-<version>.tar.gz` | The installer, both Helm charts, every sensor package (deb and rpm, amd64 and arm64), the Ansible role and playbooks, the Terraform modules, the RMM site script, the offline [Sigstore](../glossary.md#sigstore) proofs and trust root, and the signed file list. | 185,079,447 bytes |
+| Installing inside an [air gap](../glossary.md#air-gap) | `probectl-airgap-<version>.tar.gz` | Everything above, plus the container images as archives (amd64). | 1,663,728,704 bytes |
+| Installing inside an air gap on arm64 nodes | `probectl-airgap-<version>-arm64.tar.gz` | The same, with arm64 image archives. | 1,626,484,426 bytes |
+
+The contents come from [`scripts/airgap-bundle.sh`](../../scripts/airgap-bundle.sh);
+the sizes come from the v0.7.7 release assets. Verify the archive once, on a
+connected machine, with `cosign`:
+
+```sh
+VERSION=0.7.7
 ARCHIVE="probectl-deploy-${VERSION}.tar.gz"
 cosign verify-blob \
   --certificate "${ARCHIVE}.pem" --signature "${ARCHIVE}.sig" \
@@ -39,104 +155,111 @@ cd "probectl-deploy-${VERSION}"
 ./probectl install bundle verify
 ```
 
-That one `cosign verify-blob` is your trust anchor: it proves the archive came
-from probectl's release workflow at that tag. `install bundle verify` then
-proves the extracted tree is what the archive carried. It checks the
-signature on the bundle's file ledger (`bundle.json`), offline, and then the
-SHA-256 of **every** file. A changed file, a missing file and an extra file
-are each refused by name. Every later `install` step repeats this check before
-it touches a bundle file, so a bundle edited after planning is refused too.
+**What each command does.** `cosign verify-blob` proves the archive was signed
+by probectl's release workflow at that tag: this is your trust anchor.
+`install bundle verify` then proves the unpacked files are the ones the
+archive carried. It checks the signature on `bundle.json` against the trust
+root shipped in the bundle, without the network, and then the SHA-256 of every
+file ([`install_bundle.go`](../../internal/cli/install_bundle.go)). A changed
+file, a missing file, an extra file and a link are each refused by name. Every
+later step checks the bundle again before it uses a file from it, so a bundle
+edited after planning is refused too.
 
-`./probectl` is a small launcher. It runs the installer built for this
-machine's architecture and tells it where the bundle is.
+**What you should see:**
 
-## What it can install
-
-Run `./probectl install platforms` for the live table. In this release:
-
-| Environment | Telemetry | Program | Path | Runs with |
-| --- | --- | --- | --- | --- |
-| Kubernetes | control plane | `probectl-control` | Helm (signed chart, digest-pinned image) | chart defaults |
-| Linux host | synthetic | `probectl-agent` | Ansible | own account, no capabilities |
-| Linux host | flow | `probectl-flow-agent` | Ansible | own account, no capabilities, UDP listeners |
-| Linux host | device | `probectl-device-agent` | Ansible | own account, no capabilities |
-| Linux host | eBPF | `probectl-ebpf-agent` | Ansible | own account, `CAP_BPF` and `CAP_PERFMON` only |
-| Linux host | endpoint | `probectl-endpoint` | Ansible | own account, `CAP_NET_RAW` only |
-| Kubernetes | eBPF | `probectl-ebpf-agent` | Helm (DaemonSet chart) | own account, `CAP_BPF` and `CAP_PERFMON` only |
-| AWS, Azure, GCP | synthetic | `probectl-agent` | Terraform kit (prepared for you; you run it) | own account, no capabilities |
-| RMM (MSP tier) | synthetic | `probectl-agent` | RMM job kit (prepared for you; you run it) | own account, no capabilities |
-
-Each telemetry type is its **own program, with its own package, its own
-service, its own account and its own privileges**. Asking for `synthetic` and
-`flow` at one site installs two separate sensors. There is no combined agent
-and no sensor is given another sensor's privileges. No sensor updates itself.
-
-On a Linux host each package runs as its own system account named after it
-(`probectl-agent`, `probectl-flow-agent`, `probectl-device-agent`,
-`probectl-ebpf-agent`, `probectl-endpoint`). One sensor therefore cannot read
-another's identity, state or config: a flow collector parsing untrusted
-exports cannot reach the synthetic agent's mTLS key. Each config file is owned
-by root and readable only by its sensor's group. Sensors that need no
-capability have an empty capability bounding set. Releases up to v0.7.6
-ran every sensor as one shared `probectl` account; upgrading a package moves
-its config, state and identity to the new account, and the old account is left
-unused for you to remove.
-
-### Not yet installable through this door
-
-The installer refuses these at plan time and tells you where to go instead.
-
-| Environment | Telemetry | Why | What to do |
-| --- | --- | --- | --- |
-| Windows, macOS | endpoint | No signed Windows MSI or macOS pkg is published yet. | Build and sign per [Endpoint DEM](../endpoint-dem.md). |
-| Windows, macOS | synthetic, flow, device, eBPF | Sensor packages are Linux only. | Run the sensor on a Linux host at the site. |
-| Kubernetes | synthetic, flow, device, endpoint | Only the eBPF host agent ships a Helm chart. | Run them on a Linux host. |
-| AWS, Azure, GCP | flow, device, eBPF, endpoint | The cloud modules deploy the synthetic agent only. | Run them on a Linux host. |
-| RMM | flow, device, eBPF, endpoint | The RMM site script enrolls the synthetic agent only. | Run them on a Linux host. |
-| Linux without systemd, or outside the Debian and RHEL families | all | Packages need systemd and `dpkg` or `rpm`. | [Advanced operations](../advanced-operations.md). |
-| Docker Compose host | control plane | The installer deploys the control plane to Kubernetes only. | [Install](../install.md). |
-| any | BGP/BMP, cloud metrics, browser synthetics | These run from the control plane or from their own images. | [Advanced operations](../advanced-operations.md). |
-
-## What you need
-
-**A deployment controller.** One Linux machine (amd64 or arm64; a VM or a
-container is fine) that can reach your sites. It needs `cosign`, plus the tool
-for each path you use: `ansible-playbook` and `ssh` for Linux hosts, `helm` and
-`kubectl` for Kubernetes, `terraform` or `tofu` for cloud. `install preflight`
-tells you which are missing.
-
-**Linux site hosts.** Debian/Ubuntu or RHEL-family, amd64 or arm64, with
-systemd, reachable over SSH with privilege escalation, and able to open TCP
-connections to the control plane. Hosts download nothing: the controller
-copies the package to each host and the host checks its SHA-256 against the
-signed ledger before the package tool sees it.
-
-**A tenant API token.** It needs `agent.read` and `agent.write`, plus the read
-permission for the telemetry you deploy (`test.read` for synthetic, `flow.read`
-for flow, `topology.read` for device and eBPF). Put it and the tenant in the
-controller's private environment. They are never written to an intent, a plan,
-a log or a host:
-
-```sh
-export PROBECTL_TENANT=11111111-1111-4111-8111-111111111111
-printf 'Paste the tenant operator API token, then press Enter: ' >&2
-read -rs PROBECTL_API_TOKEN; printf '\n'; export PROBECTL_API_TOKEN
+```text
+bundle verified: probectl 9.9.9 (deploy), 62 files match the signed ledger, 2 pinned images
 ```
 
-**For flow, device and eBPF sensors:** these publish to your message bus. Put
-the bus brokers in the intent (`"bus": {"brokers": ["kafka.example:9093"]}`)
-and stage the bus credentials on each host yourself as a systemd drop-in
-(see [Deploying agents](../deploying-agents.md)). The installer checks the
-drop-in exists; it never handles a bus credential.
+`./probectl` is a small launcher. It runs the installer built for this
+machine's architecture and tells it where the bundle is. Outside the bundle,
+pass `--bundle DIR` instead; without either, the installer stops:
 
-## Describe what you want
+```text
+$ probectl install bundle verify
+install bundle verify: run ./probectl from the extracted bundle, or pass --bundle DIR
+```
 
-Write an intent file. It holds no credentials; an unknown field is refused, so
-a token pasted into it by mistake stops the plan.
+### Step 2: see what can be installed
+
+`install platforms` prints what this installer can deploy, and what it
+refuses. This is the output of the installer at this commit:
+
+```text
+$ probectl install platforms
+Installable through probectl install:
+  ENVIRONMENT           TELEMETRY      PROGRAM                PATH                                  RUNS WITH
+  aws                   synthetic      probectl-agent         terraform (prepared kit; you run it)  own account, no capabilities
+  azure                 synthetic      probectl-agent         terraform (prepared kit; you run it)  own account, no capabilities
+  gcp                   synthetic      probectl-agent         terraform (prepared kit; you run it)  own account, no capabilities
+  kubernetes            ebpf           probectl-ebpf-agent    helm                                  own account, CAP_BPF and CAP_PERFMON only
+  linux                 synthetic      probectl-agent         ansible                               own account, no capabilities
+  linux                 flow           probectl-flow-agent    ansible                               own account, no capabilities, UDP listeners
+  linux                 device         probectl-device-agent  ansible                               own account, no capabilities
+  linux                 ebpf           probectl-ebpf-agent    ansible                               own account, CAP_BPF and CAP_PERFMON only
+  linux                 endpoint       probectl-endpoint      ansible                               own account, CAP_NET_RAW only
+  rmm                   synthetic      probectl-agent         rmm (prepared kit; you run it)        own account, no capabilities
+  kubernetes (control)  control plane  probectl-control       helm                                  signed chart, digest-pinned image
+
+Not yet installable through this door:
+  ENVIRONMENT                                     TELEMETRY                                   WHY, AND WHAT TO DO INSTEAD
+  windows, macos                                  endpoint                                    no signed Windows MSI or macOS pkg is published yet; build and sign per docs/endpoint-deploy.md
+  windows, macos                                  synthetic, flow, device, ebpf               sensor packages are Linux only (deb and rpm, amd64 and arm64)
+  kubernetes                                      synthetic, flow, device, endpoint           only the eBPF host agent ships a Helm chart; run the others on a Linux host
+  aws, azure, gcp                                 flow, device, ebpf, endpoint                the cloud vantage modules deploy the synthetic agent only
+  rmm                                             flow, device, ebpf, endpoint                the RMM site script enrolls the synthetic agent only (MSP tier, Linux)
+  linux (not systemd, or not Debian/RHEL family)  all                                         packages need systemd and apt or dnf/yum
+  docker compose host                             control plane                               use docs/install.md; the installer deploys the control plane to Kubernetes only
+  any                                             BGP/BMP, cloud metrics, browser synthetics  run from the control plane or their own images; see docs/advanced-operations.md
+
+Controller: Linux amd64 or arm64 with cosign; ansible-playbook for Linux hosts, helm and kubectl for Kubernetes, terraform or tofu for cloud.
+```
+
+The table comes from [`install_sensors.go`](../../internal/cli/install_sensors.go).
+Read it like this:
+
+- **Each telemetry type is its own program**, with its own package, its own
+  systemd service, its own system account and its own privileges. Asking for
+  `synthetic` and `flow` at one site installs two separate sensors. No sensor
+  gets another sensor's privileges, and no sensor updates itself
+  ([`internal/agent/rollout.go`](../../internal/agent/rollout.go)).
+- **Each account is named after its package**: `probectl-agent`,
+  `probectl-flow-agent`, `probectl-device-agent`, `probectl-ebpf-agent` and
+  `probectl-endpoint` ([`preinstall.sh`](../../deploy/packaging/scripts/preinstall.sh)).
+  So a flow collector that parses untrusted exports cannot read the synthetic
+  sensor's [mTLS](../glossary.md#mtls) (mutual [TLS](../glossary.md#tls)) key.
+- **Each config file** is owned by root, readable by its own sensor's group,
+  and mode 0640 ([`nfpm.yaml`](../../deploy/packaging/nfpm.yaml)).
+- **"No capabilities"** means the service's capability bounding set is empty:
+  it can never gain any [Linux capability](../glossary.md#linux-capability).
+  The eBPF sensor gets only `CAP_BPF` and `CAP_PERFMON`; the endpoint sensor
+  gets only `CAP_NET_RAW` ([`deploy/packaging/systemd`](../../deploy/packaging/systemd)).
+
+Earlier releases ran every sensor as one shared `probectl` account; the
+[install record](install-proof.md) shows it for the v0.7.6 packages. When you
+upgrade a package, its install script gives that package's config file to the
+new account: owner root, group `probectl-<sensor>`, mode 0640
+([`postinstall.sh`](../../deploy/packaging/scripts/postinstall.sh)). The
+repository has no step that moves state or identity files from the old
+account, so check those by hand. The old account is left unused for you to
+remove.
+
+### Step 3: describe what you want
+
+The intent file holds no credentials. The installer refuses any field it does
+not know, so a token pasted into the file by mistake stops the plan:
+
+```text
+$ probectl install plan --file intent.json --out deployment
+install plan: json: unknown field "api_token"
+```
+
+This is the intent for the example. `version` must equal the bundle's
+version:
 
 ```json
 {
-  "version": "0.7.4",
+  "version": "0.7.7",
   "tenant_id": "11111111-1111-4111-8111-111111111111",
   "control_url": "https://control.example:8443",
   "agent_address": "control.example:9443",
@@ -147,103 +270,310 @@ a token pasted into it by mistake stops the plan.
 }
 ```
 
-`control_url` is the HTTPS API listener. `agent_address` is the separate mTLS
-listener for sensors, as `host:port`. `control_ca_file` is the **public** CA
-certificate both present. `control.environment` is `existing` when the control
-plane is already running, or `kubernetes` to have the installer deploy it
-([below](#deploy-the-control-plane)).
+| Field | Meaning |
+| --- | --- |
+| `control_url` | The control plane's [HTTPS](../glossary.md#tls) ([HTTP](../glossary.md#http) over Transport Layer Security) API address. It must use `https` and carry no user name or query. |
+| `agent_address` | The control plane's separate mTLS listener for sensors, as `host:port`, with no scheme. |
+| `control_ca_file` | The public [CA](../glossary.md#ca) (certificate authority) certificate for the control plane. The installer trusts it for the API, and each host receives it as `/etc/probectl/control-ca.pem` to trust the sensor listener ([`install_plan.go`](../../internal/cli/install_plan.go)). |
+| `mode` | `online`, or `airgap` for an [air-gap install](#air-gap-install). |
+| `control.environment` | `existing` when the control plane already runs, or `kubernetes` to have the installer deploy it ([Deploy the control plane](#deploy-the-control-plane)). |
+| `sites_file` or `sites` | The sites, as a CSV (comma-separated values) file or as a JSON list. You can use both; they are combined. |
 
-List the sites inline as `"sites": [...]` or, for a fleet, in a CSV:
+For a fleet, list the sites in a CSV file:
 
 ```csv
 name,host,environment,telemetry,target
 branch-mumbai-01,branch-mumbai-01.example,linux,synthetic,https://checkout.example/health
-branch-pune-02,branch-pune-02.example,linux,synthetic+flow,https://checkout.example/health
+branch-pune-02,branch-pune-02.example,linux,synthetic,https://checkout.example/health
 ```
 
-`telemetry` is one or more of `synthetic`, `flow`, `device`, `ebpf`,
-`endpoint`, joined with `+`; it defaults to `synthetic`. `target` is the HTTPS
-URL a synthetic sensor measures from that site. Optional columns are
-`target_ca_file`, `allow_private_target` and `ssh_user`. A site in the JSON
-form can also carry `agent_id` (to keep an existing identity), `ssh_port`, and
-the `device`, `flow`, `kubernetes`, `cloud` and `rmm` settings its path needs.
+Only `name` and `host` are required columns. `environment` defaults to
+`linux`. `telemetry` is one or more of `synthetic`, `flow`, `device`, `ebpf`
+and `endpoint`, joined with `+`, and defaults to `synthetic`. `target` is the
+HTTPS address a synthetic or endpoint sensor measures from that site; a Linux
+host needs one. The optional columns are `target_ca_file`,
+`allow_private_target` and `ssh_user`
+([`readInstallSitesCSV`](../../internal/cli/install_sensors.go)).
+
+**The CSV form cannot carry per-site settings.** Flow, device, Kubernetes,
+cloud and RMM sites need settings that only the JSON `sites` list can hold. A
+CSV row that asks for `flow` is refused:
+
+```text
+$ probectl install plan --file intent.json --out deployment
+install plan: site branch-pune-02: flow telemetry needs flow.allowed_sources, the exporter CIDRs this collector accepts
+```
+
+[Per-site settings](install-reference.md#per-site-settings) lists the
+settings each telemetry type and path needs in the JSON form.
 
 A target on a private address needs `allow_private_target` set to `true`, and
-`target_ca_file` when it uses a private PKI. Neither disables TLS
-verification.
+`target_ca_file` when it uses a private certificate authority. The first lifts
+the block on private addresses for that test only
+([`ssrf.go`](../../internal/canary/ssrf.go)); the second adds your CA to the
+trusted roots. Neither turns off certificate checks: the test still verifies
+the server's certificate chain and name
+([`http.go`](../../internal/canary/http.go)).
 
-## Install
+The plan also refuses any environment it cannot install, before it opens the
+bundle:
 
-```sh
-./probectl install plan --file intent.json --out deployment
-./probectl install preflight --dir deployment
-./probectl install approve --dir deployment --wave 1 --by "Your Name" --reason "canary sites"
-./probectl install run --dir deployment --token-dir "$HOME/.local/share/probectl/enroll-tokens"
+```text
+install plan: site branch-01: environment "windows" cannot be installed through this door (see: probectl install platforms)
 ```
 
-**`plan`** verifies the bundle, refuses anything it cannot install, splits the
-sites into waves, and writes a plan directory. The plan is **secret-free**: it
-holds the sites, the public CA, a copy of the verified role, and the digest of
-the bundle it was made from. It is safe to review and to keep in version
-control.
+### Step 4: plan
 
-**`preflight`** changes nothing. It checks the controller's tools, the bundle,
-that the control plane answers over HTTPS with your CA, that the token belongs
-to the plan's tenant and can read the evidence, that no site name is already
-taken by another identity, and, over SSH, each host: operating system,
-architecture, systemd, privilege escalation, disk space, clock, and a route to
-the control plane. Every failure names the host and the fix.
+```text
+$ probectl install plan --file intent.json --out deployment
+bundle verified: probectl 9.9.9, 62 files match the signed ledger
+created secret-free plan in deployment
 
-**`approve`** records that a named person allowed a wave: who, when and why.
-Nothing is deployed to a wave without it, and a wave cannot be approved until
-the one before it is finished. Waves are roughly 5%, 20% and the rest: for 100
-sites, 5, then 20, then 75.
+probectl 9.9.9  tenant 11111111-1111-4111-8111-111111111111  control https://control.example:8443  mode online
 
-**`run`** is the one command you repeat. For each approved wave it mints
-single-use enrollment tokens into the private token directory (mode 0600,
-outside the plan, never printed), deploys, and then waits for proof. It prints
-progress as hosts finish and writes the full tool output to
-`deployment/logs/`. Exit code 0 means every wave is done, 3 means it is
-waiting for a human approval or for a deployment you run yourself, and 1 means
-something failed and was named.
+wave 1: 1 sensors, 0 verified, 0 failed, 0 deferred, 1 waiting (not approved)
+  branch-mumbai-01  branch-mumbai-01.example  agent via ansible  pending  
 
-### What "installed" means
+wave 2: 1 sensors, 0 verified, 0 failed, 0 deferred, 1 waiting (not approved)
+  branch-pune-02  branch-pune-02.example  agent via ansible  pending  
 
-A site is `verified` only when the control plane, asked with **your tenant's
-token**, shows all of these, each newer than this run:
+next: probectl install approve --dir deployment --wave 1
+before approving: probectl install preflight --dir deployment
+```
 
-- the sensor's own identity connected (so it is this tenant's sensor, not just
-  a process that started),
-- it reports the version the plan pins,
-- and it delivered a real measurement: a successful result for the site's
-  target for synthetic, an endpoint session, a valid flow record, a successful
-  device poll, or an eBPF service-map window.
+**What happened inside.** The installer verified the bundle, checked every
+site, sorted the sites by name and split them into waves
+([`installWaves`](../../internal/cli/install.go)):
 
-A package that installed but never connected is a failure, with the reason.
+- wave 1 is 5% of the sites, rounded up;
+- wave 2 is 20% of the sites, rounded up;
+- wave 3 is the rest.
 
-### When a host fails
+For 100 sites that is 5, then 20, then 75. Small plans have fewer waves: the
+two sites here make one site per wave. All the sensors of one site always go
+in the same wave. Each sensor is a **unit**: a synthetic sensor's unit is
+named after its site, and any other sensor's unit is `<site>-<telemetry>`,
+for example `dc1-flow`.
 
-`run` keeps going past a failed host and reports each one with the step that
-failed. `./probectl install status --dir deployment` shows every sensor and its
-last error at any time. Then:
+The plan directory holds `plan.json` (mode 0600, in a directory of mode
+0700), the public CA, a copy of the verified Ansible role and playbooks, and
+the digest of the bundle it came from. In this example it contains
+`control-ca.pem`, `install.yml`, `plan.json`, `preflight.yml`, `roles`,
+`tasks` and `upgrade.yml`. Later steps add `state.json`, `logs/` and, for
+cloud and RMM sites, their kits.
 
-- **Fix and retry.** Fix the host and run the same `run` command. Verified
-  sensors are skipped; only failed ones are retried. Running it again when
-  nothing is left to do changes nothing.
-- **Defer.** `./probectl install defer --dir deployment --unit NAME --reason "..."`
-  takes one sensor out of the rollout so the wave can finish. Status keeps
-  saying it is not installed.
-- **Blast radius.** If more than 20% of a batch fails, the run stops before
-  the remaining hosts of that wave, which are reported as not attempted. Set
-  `"rollout": {"max_failed_percent": 10}` in the intent to change the limit,
-  and `"verify_minutes"` to change how long a wave waits for proof (5 by
-  default).
-- **A replaced host.** `./probectl install token --dir deployment --unit NAME --token-dir ...`
-  replaces one enrollment token.
+### Step 5: preflight
+
+```text
+$ probectl install preflight --dir deployment --hosts=false
+controller:
+  note  this controller is darwin; the released installer is built for Linux
+  ok    cosign found
+  ok    ansible-playbook found
+  ok    ssh found
+  ok    bundle 9.9.9 still matches its signed ledger
+control plane:
+  ok    control plane answers /readyz over HTTPS trusted by the plan's CA
+  ok    agent mTLS listener control.example:9443 accepts connections
+  ok    API token reads tenant 11111111-1111-4111-8111-111111111111's agent registry
+  ok    API token can read the evidence for every telemetry type in the plan
+preflight passed; nothing was changed
+next: probectl install approve --dir deployment --wave 1
+```
+
+The `darwin` note appears because this capture ran on macOS; on a Linux
+controller it is absent. A `note` does not fail preflight; a `FAILED` line
+does. It prints `FAIL`, what failed, and a `fix:` line under it
+([`install_preflight.go`](../../internal/cli/install_preflight.go)). If this controller cannot open a connection to the
+sensor listener, preflight prints a note rather than a failure, because only
+the sites need to reach it ([`install_preflight.go`](../../internal/cli/install_preflight.go)).
+
+`--hosts=false` skipped the host checks, because the lab has no real hosts.
+Without it, preflight runs [`preflight.yml`](../../deploy/ansible/playbooks/preflight.yml)
+over SSH against every Linux host and checks, read-only
+([`prerequisites.yml`](../../deploy/ansible/playbooks/tasks/prerequisites.yml)):
+
+- the operating system family and the architecture;
+- that systemd runs and Ansible can become root;
+- at least 300 MB free under `/var`;
+- a clock within 300 seconds of the controller's;
+- a TCP route to the control plane;
+- the bus drop-in for flow, device and eBPF sensors;
+- kernel [BTF](../glossary.md#btf) (BPF Type Format) type information for the eBPF sensor;
+- `cosign` on the host when the intent sets `host_cosign`.
+
+Preflight also refuses a site name that another sensor identity already uses
+in the tenant. To keep that identity, set the site's `agent_id`; otherwise
+delete the old agent.
+
+### Step 6: approve and run
+
+`install run` will not touch a wave nobody approved. It stops with exit code
+3:
+
+```text
+$ probectl install run --dir deployment --token-dir "$HOME/.local/share/probectl/enroll-tokens"
+wave 1 (1 sensors) is waiting for a human: probectl install approve --dir deployment --wave 1
+install run: waiting for approval of wave 1
+```
+
+Approve it. `--by` names the person and defaults to your login name:
+
+```text
+$ probectl install approve --dir deployment --wave 1 --by pat
+wave 1 approved by pat (1 sensors)
+```
+
+The approval records who and when, in `state.json`. A wave cannot be approved
+until the wave before it is finished. Once the rollout has begun, every
+command refuses to run if `plan.json` has changed: make a new plan directory
+for a new plan ([`install_state.go`](../../internal/cli/install_state.go)).
+
+Now run again:
+
+```text
+$ probectl install run --dir deployment --token-dir "$HOME/.local/share/probectl/enroll-tokens"
+wave 1: 1 sensors, 1 to deploy, 0 already done
+  install: running Ansible on 1 host(s); full log: deployment/logs/wave-1-install-20261205T143853.237868Z.log
+  install: 1 ok, 0 failed
+wave 1: waiting for a fresh tenant-scoped connection and measurement from each sensor
+  verified 1 of 1, waiting on 0
+wave 1: 1 verified, 0 failed, 0 deferred, 0 waiting on an external deployment
+install wave 1: complete
+wave 2 (1 sensors) is waiting for a human: probectl install approve --dir deployment --wave 2
+install run: waiting for approval of wave 2
+```
+
+**What happened inside** ([`install_apply.go`](../../internal/cli/install_apply.go)):
+
+1. **Tokens.** For each synthetic and endpoint sensor, the installer asked the
+   control plane for a one-time enrollment token and wrote it to the token
+   directory, one file per unit, mode 0600, never printed. The token
+   directory must be outside the plan directory and readable only by you
+   (mode 0700). Flow, device and eBPF sensors get no token: the installer
+   registers them as collectors instead, because they publish to the bus.
+2. **Deploy.** Ansible installed the package on each host in the wave. The
+   installer printed progress and wrote Ansible's full output to
+   `deployment/logs/`. Add `--verbose` to see it on screen too.
+3. **Proof.** The installer asked the control plane, with your tenant's token,
+   for evidence from each sensor. See [What "installed" means](#what-installed-means).
+
+`install run` exits 0 when every wave is done, 1 on a failure, 2 on a wrong
+command line, and 3 while it waits for a person or for a deployment you run.
+[Exit codes](install-reference.md#exit-codes) has the full table.
+
+### Step 7: check status
+
+```text
+$ probectl install status --dir deployment
+probectl 9.9.9  tenant 11111111-1111-4111-8111-111111111111  control https://control.example:8443  mode online
+
+wave 1: 1 sensors, 1 verified, 0 failed, 0 deferred, 0 waiting (approved by pat at 2026-12-05T14:38:53Z)
+  branch-mumbai-01  branch-mumbai-01.example  agent via ansible  verified  verified 2026-12-05T14:38:53Z
+
+wave 2: 1 sensors, 0 verified, 0 failed, 0 deferred, 1 waiting (not approved)
+  branch-pune-02  branch-pune-02.example  agent via ansible  pending  
+
+next: probectl install approve --dir deployment --wave 2
+```
+
+To finish, approve wave 2 and run again. Running `install run` when nothing
+is left to do changes nothing.
+
+## What "installed" means
+
+A sensor is `verified` only when the control plane, asked with your tenant's
+token, shows all three of these
+([`install_verify.go`](../../internal/cli/install_verify.go)):
+
+1. the sensor's own identity connected after the attempt to install it, so it
+   is this tenant's sensor and not a process that merely started;
+2. it reports the version the plan pins. A flow, device or eBPF collector
+   that reports no version is not held to this check; a synthetic or endpoint
+   sensor always is;
+3. it delivered a real measurement after the attempt:
+
+| Sensor | Measurement |
+| --- | --- |
+| synthetic | a successful result for the site's target |
+| endpoint | an endpoint session |
+| flow | a valid flow record |
+| device | a successful device poll |
+| eBPF | an eBPF service-map window |
+
+The installer waits 5 minutes per wave for this proof, unless the intent sets
+`rollout.verify_minutes` (0 to 120). A package that installed but never
+connected is a failure, with the reason. A cloud or RMM sensor that has not
+reported yet stays *waiting*, not failed, because you run that deployment.
+
+## When a host fails
+
+This run had a host that could not be reached over SSH. (The lab's stand-in
+for Ansible reported the host as unreachable; the message is the
+installer's.)
+
+```text
+$ probectl install run --dir deployment --token-dir "$HOME/.local/share/probectl/enroll-tokens"
+wave 1: 1 sensors, 1 to deploy, 0 already done
+  install: running Ansible on 1 host(s); full log: deployment/logs/wave-1-install-20261205T144716.497964Z.log
+  branch-mumbai-01 (branch-mumbai-01.example): FAILED: unreachable over SSH from this controller; check the host is up, its address and the SSH key (details: deployment/logs/wave-1-install-20261205T144716.497964Z.log)
+  install: 0 ok, 1 failed
+wave 1: waiting for a fresh tenant-scoped connection and measurement from each sensor
+wave 1: 0 verified, 1 failed, 0 deferred, 0 waiting on an external deployment
+  branch-mumbai-01 (branch-mumbai-01.example): unreachable over SSH from this controller; check the host is up, its address and the SSH key (details: deployment/logs/wave-1-install-20261205T144716.497964Z.log)
+install run: wave 1 has 1 failed sensor(s); fix each and run again (only they are retried), or defer one with: probectl install defer
+```
+
+`install run` keeps going past a failed host and reports each one with the
+step that failed. `install status` shows the same error at any time. You then
+have four choices:
+
+- **Fix and retry.** Fix the host and run the same `install run` command.
+  Verified sensors are skipped; only failed ones are retried. After the fix
+  above, the retry verified the host and stopped at wave 2's approval.
+- **Defer.** Take one sensor out of the rollout so the wave can finish. The
+  reason is required, at most 512 characters, and a verified sensor cannot be
+  deferred. Status keeps saying the sensor is not installed:
+
+  ```text
+  $ probectl install defer --dir deployment --unit branch-pune-02 --reason "circuit down until Friday"
+  branch-pune-02 deferred by pat; it is NOT installed and install status keeps saying so
+  ```
+
+- **Replace a token.** For a rebuilt host, `install token --dir deployment
+  --unit NAME --token-dir ...` writes one fresh enrollment token. It refuses
+  flow, device and eBPF units, which have a registry identity instead.
+  Tokens last one hour; a retry replaces any unused token older than 50
+  minutes by itself.
+- **Change the blast radius.** Ansible works through a wave in batches of a
+  quarter of the wave, at least 10 hosts each. If more than 20% of a batch
+  fails, the run stops before the rest of that wave, and those hosts are
+  reported as *not attempted*. Set `"rollout": {"max_failed_percent": 10}` in
+  the intent to change the limit (0 to 100). A value of 0 means the default,
+  20.
+
+## Not yet installable through this door
+
+The second table of `install platforms`, in [step 2](#step-2-see-what-can-be-installed),
+lists what the installer refuses and what to use instead:
+
+| Instead of | Use |
+| --- | --- |
+| an endpoint sensor on Windows or macOS | [Endpoint deployment](../endpoint-deploy.md), to build and sign your own package |
+| any other sensor on Windows, macOS, or Kubernetes (other than eBPF) | a Linux host at the site |
+| flow, device, eBPF or endpoint through a cloud kit or RMM | a Linux host at the site |
+| a Linux host without systemd, or outside the Debian and RHEL families | [Advanced operations](../advanced-operations.md) |
+| the control plane on a Docker Compose host | [Install](../install.md) |
+| [BGP](../glossary.md#bgp) (Border Gateway Protocol) or [BMP](../glossary.md#bmp) (BGP Monitoring Protocol) collection, cloud metrics, browser synthetics | [Advanced operations](../advanced-operations.md) |
+
+`install plan` refuses an unsupported environment or telemetry type at once.
+It does not check a Linux host's distribution or init system; preflight finds
+those over SSH.
 
 ## Deploy the control plane
 
-To have the installer deploy the control plane to Kubernetes, describe it:
+To have the installer deploy the control plane to Kubernetes, describe it in
+the intent:
 
 ```json
 "control": {
@@ -256,55 +586,69 @@ To have the installer deploy the control plane to Kubernetes, describe it:
 }
 ```
 
-Check that `kube_context` names the cluster you mean: the installer gives
-exactly that context to Helm and kubectl. The values file stays outside the
-plan and refers to things that must **already exist**. The installer creates
-none of them and never sees their contents:
+All six fields are required. Check that `kube_context` names the cluster you
+mean: the installer gives exactly that context to Helm and `kubectl`
+([`install_paths.go`](../../internal/cli/install_paths.go)).
 
-- the **namespace**;
-- a **TLS Secret** for the control plane whose certificate covers the hosts in
-  `control_url` and `agent_address`, issued by the CA you give as
-  `control_ca_file`;
-- **Postgres, with two logins**: a schema owner for migrations, and an
-  ordinary runtime login with no superuser or policy-bypass rights. The
-  control plane refuses to start on a superuser login; this is the most common
-  reason a first install rolls back. The runtime login also needs two roles the
-  migrations would create, granted before the first start: the
+The values file stays outside the plan. It refers to things that must
+**already exist**; the installer creates none of them and never reads their
+contents:
+
+- the **namespace**, the Kubernetes folder the release lives in;
+- a **TLS Secret** (a Secret is a Kubernetes object that holds sensitive
+  values) for the control plane whose certificate covers the hosts in
+  `control_url` and `agent_address`, issued by the CA in `control_ca_file`;
+- **[Postgres](../glossary.md#postgres), with two logins**: a schema owner for
+  migrations, and an ordinary runtime login with no superuser or
+  policy-bypass rights. The control plane refuses to start on a superuser
+  login ([`builders.go`](../../cmd/probectl-control/builders.go)); this is the
+  most common reason a first install rolls back. The runtime login also needs
+  two roles the migrations would create, granted before the first start. The
   [Helm guide](../../deploy/helm/README.md#install-single-tenant--sovereign)
   gives the SQL to run once as the schema owner;
 - a **runtime Secret** with the envelope key, the session key and the runtime
-  database URL, and a **migration Secret** with the schema owner's URL;
-- a route to both listeners from where sensors and this controller are: an
-  ingress or a load balancer for the API, and a NodePort or LoadBalancer
-  Service for the sensor listener, which is cluster-internal by default.
+  database URL, and a **migration Secret** with the schema owner's database
+  URL ([`values.yaml`](../../deploy/helm/probectl/values.yaml));
+- a route to both listeners from the sensors and from this controller: an
+  ingress (an HTTP entry point into the cluster) or a load balancer for the
+  API, and a Service of type NodePort or LoadBalancer (which open a port
+  outside the cluster) for the sensor listener. The sensor listener is
+  reachable only inside the cluster by default
+  ([`values.yaml`](../../deploy/helm/probectl/values.yaml)).
 
 [Install](../install.md) describes each of these and the chart values that
-name them. `root_key_out` must be an absolute path outside the plan whose
-parent directory exists and is owner-only (mode 0700).
+name them. `root_key_out` must be an absolute path outside the plan, and its
+parent directory must exist and be owner-only (mode 0700 or stricter).
 
-`./probectl install run` deploys the control plane first when the plan asks
-for it (or run `./probectl install control --dir deployment` on its own). It
-uses the chart from the bundle and pins the control-plane image to the digest
-recorded in the signed ledger. It applies the chart with the sensor listener
-off, initializes the agent CA, writes the CA root key straight to
-`root_key_out` (mode 0600, outside the plan and never stored in the cluster),
-then enables the listener and checks `/readyz` through your CA, so
-`control_url` must be reachable from the controller. Move the root key to
-offline custody. Running the step again, or upgrading, leaves a live sensor
-listener on and does not ask for the root key.
+**What happens inside.** `install run` deploys the control plane first when
+the plan asks for it; `install control --dir deployment` does that step on its
+own. The installer:
+
+1. takes the chart from the bundle and pins the control-plane image to the
+   digest in the signed list;
+2. applies the chart with the sensor listener off (`helm --atomic --wait
+   --timeout 5m`, so a failure rolls back);
+3. creates the sensor CA and writes its root key straight to `root_key_out`,
+   mode 0600, never into the cluster or the plan;
+4. turns the sensor listener on;
+5. waits up to two minutes for `/readyz` over HTTPS with your CA, so
+   `control_url` must be reachable from the controller.
+
+Move the root key to offline custody. Running the step again, or upgrading,
+leaves a live sensor listener on and does not ask for the root key.
 
 ### First run with a Kubernetes control plane
 
-Preflight checks each site's route to the control plane and the scope of your
-API token, and neither exists until the control plane is running. So the first
-run goes in this order (the plan prints it too):
+Preflight checks each site's route to the control plane and your API token,
+and neither exists until the control plane runs. So the first run goes in
+this order; the plan prints it too:
 
 1. `./probectl install plan --file intent.json --out deployment`
 2. `./probectl install control --dir deployment` deploys the control plane.
 3. Create the first admin and an API token on it. The control image is
-   distroless (no shell and no `env`), so run the binary directly and keep
-   only the token line: the command also writes a JSON log line to the same
-   output.
+   distroless (it has no shell and no `env`), so run its binary directly and
+   keep only the token line; the command also writes a JSON log line to the
+   same output.
 
    ```sh
    pod="$(kubectl -n probectl get pod -l app.kubernetes.io/component=control \
@@ -318,24 +662,30 @@ run goes in this order (the plan prints it too):
    export PROBECTL_API_TOKEN="$(cat "$HOME/.probectl-api-token")"
    ```
 
-   `USER_ID` is the admin's user id; [Install](../install.md) and
-   [Getting started](../getting-started.md) show how to look it up.
-4. `./probectl install preflight --dir deployment`, then `approve` and `run`
-   as below.
+   `USER_ID` is the admin's user ID; [Install](../install.md) and
+   [Getting started](../getting-started.md) show how to look it up. The token
+   expires after 90 days unless you pass `-expires-days`
+   ([`mcp.go`](../../cmd/probectl-control/mcp.go)).
+4. `./probectl install preflight --dir deployment`, then `approve` and `run`.
 
-Running `install run` before step 3 also deploys the control plane, then
-stops with `PROBECTL_API_TOKEN is required`. That is expected: create the
-token and run it again.
+If you approved wave 1 and ran `install run` before step 3, it deploys the
+control plane and then stops with exit code 2 and `install run: PROBECTL_TENANT
+must equal the plan tenant and PROBECTL_API_TOKEN is required`. That is
+expected: create the token and run it again.
 
 ## Cloud and RMM sites
 
-For `aws`, `azure` and `gcp` sites the installer prepares a Terraform root from
-the bundle's verified modules and tells you the three things left: store the
-one-time token in the cloud secret you named, run `probectl vantage deploy`,
-and run `install run` again. For `rmm` sites it prepares the job script and its
-variables for your RMM. In both cases the installer does not hold your cloud or
-RMM credentials, so it does not run the deployment; it does wait for the same
-proof, and the site stays unverified until the sensor connects and measures.
+For `aws`, `azure` and `gcp` sites, the installer builds a Terraform root
+from the bundle's verified modules and prints the three steps left to you:
+store the one-time token in the cloud secret you named, run
+`probectl vantage deploy`, and run `install run` again. For `rmm` sites it
+prepares the job script and its variables for your RMM tool
+([`install_paths.go`](../../internal/cli/install_paths.go)).
+
+The installer does not hold your cloud or RMM credentials, so it does not run
+these deployments. It does wait for the same proof: the site stays unverified
+until the sensor connects and measures. [RMM deployment](rmm-deployment.md)
+covers the RMM side.
 
 ## Upgrade
 
@@ -344,33 +694,41 @@ Download and verify the new bundle, then, from the new bundle:
 ```sh
 ./probectl install upgrade --from deployment --out deployment-next
 ./probectl install preflight --dir deployment-next
-./probectl install approve --dir deployment-next --wave 1 --by "Your Name" --reason "upgrade canary"
+./probectl install approve --dir deployment-next --wave 1 --by pat
 ./probectl install run --dir deployment-next --token-dir "$HOME/.local/share/probectl/enroll-tokens"
 ```
 
-`upgrade` plans the same sites at the new bundle's version, in the same waves.
-Every sensor keeps its identity, so no new enrollment tokens are minted. Each
-wave again needs approval and again needs fresh proof, this time at the new
-version. Upgrade the control plane first and stay within its supported N/N-1
-sensor skew.
+`install upgrade` plans the same sites, in the same waves, at the new
+bundle's version; it refuses a bundle with the same version as the old plan
+([`install_preflight.go`](../../internal/cli/install_preflight.go)). Every
+sensor keeps its identity, so no new enrollment tokens are issued. Each wave
+again needs approval and fresh proof, now at the new version.
+
+Upgrade the control plane first. The control plane accepts sensors within its
+version skew window, `PROBECTL_AGENT_SKEW_WINDOW`
+([Configuration](../configuration.md)); the installer does not check skew
+itself. [Lifecycle](../lifecycle.md) explains the window.
 
 ## Air-gap install
 
-On a connected machine, download `probectl-airgap-<version>.tar.gz` with its
-`.sig` and `.pem`, verify it with the same `cosign verify-blob` command as
-above, and carry it across. Inside the isolated network, extract it on the
-controller and set `"mode": "airgap"` in the intent. Everything else is the
-same four commands.
+On a connected machine, download `probectl-airgap-<version>.tar.gz` (or the
+`-arm64` one) with its `.sig` and `.pem`, verify it with the same
+`cosign verify-blob` command as in [step 1](#step-1-download-and-verify-the-bundle),
+and carry it across. Inside the isolated network, unpack it on the controller
+and set `"mode": "airgap"` in the intent. The rest is the same commands.
 
-Nothing in an air-gap install reaches outside. The ledger signature is checked
-offline against the trust root shipped in the bundle. Hosts receive their
-package from the controller and check it against the signed ledger. With
-`"host_cosign": true` each host also verifies the package's Sigstore signature
-and transparency proof offline, using the bundle's trust root; this needs
+Nothing in an air-gap install reaches outside. The signed list is checked
+offline against the trust root in the bundle. Hosts receive their packages
+from the controller and check them against the signed list. With
+`"host_cosign": true`, each host also checks the package's Sigstore signature
+and transparency proof offline, with the bundle's trust root; this needs
 `cosign` on the hosts. An air-gap Kubernetes control plane needs the
-control-plane image loaded into your registry and its digest in
-`control.image_digest`; see [Air-gapped install](air-gap.md).
+air-gap bundle, the control-plane image loaded into your registry, and its
+digest in `control.image_digest`; see [Air-gapped install](air-gap.md).
 
 ## What this has been proven on
 
-Moved to [What this has been proven on](install-proof.md#what-this-has-been-proven-on).
+Each release's published bundles are exercised end to end: a cold install, a
+100-site rollout with failing hosts, an upgrade, and an install on a network
+with no route out. [The install record](install-proof.md) lists every run and
+its result.

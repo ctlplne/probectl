@@ -202,7 +202,7 @@ func TestDocsMovedRoutesKeepAStub(t *testing.T) {
 		if !ok {
 			t.Errorf("stub %s does not link to %s", routeToRel(r.From), routeToRel(r.To))
 		}
-		if n := strings.Count(strings.TrimSpace(stub.body), "\n"); n > 12 {
+		if n := strings.Count(strings.TrimSpace(stub.body), "\n"); n+1 > 12 {
 			t.Errorf("stub %s has %d lines: a stub only points to the new page", routeToRel(r.From), n+1)
 		}
 	}
@@ -584,7 +584,7 @@ func TestDocsGlossaryTermsLinkedOnFirstUse(t *testing.T) {
 			line = inlineCode.ReplaceAllStringFunc(line, func(s string) string { return strings.Repeat(" ", len(s)) })
 			links := mdLink.FindAllStringSubmatchIndex(line, -1)
 			for _, term := range terms {
-				if done[term.spelling] {
+				if done[term.anchor] {
 					continue
 				}
 				for _, loc := range term.rx.FindAllStringIndex(line, -1) {
@@ -609,7 +609,7 @@ func TestDocsGlossaryTermsLinkedOnFirstUse(t *testing.T) {
 					if skip {
 						continue
 					}
-					done[term.spelling] = true
+					done[term.anchor] = true // one link per entry, whichever spelling comes first
 					if !inLink || !linked {
 						t.Errorf("%s:%d: first use of %q must link to glossary.md#%s", rel, n, term.spelling, term.anchor)
 					}

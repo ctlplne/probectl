@@ -230,6 +230,7 @@
       "title": "Reference",
       "items": [
         { "route": "configuration", "label": "Configuration (every key)" },
+        { "route": "ops/install-reference", "label": "Install reference" },
         { "route": "ux/keyboard-command-reference", "label": "Keyboard & command reference" },
         { "route": "repository-layout", "label": "Repository layout" },
         { "route": "third-party-licenses", "label": "Third-party licenses" }

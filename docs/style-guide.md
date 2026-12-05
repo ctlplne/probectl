@@ -173,6 +173,11 @@ or change the test in the same commit.
 
 ## Links
 
+The docs site at `docs.probectl.com` is built by a separate repository,
+`probectl-website`, so this repository cannot prove how it behaves. The
+routing rules below describe that site's code as of December 2026
+*(unverified here: the code is outside this repository)*.
+
 - Link to other pages with relative paths that end in `.md`, for example
   `[Install](install.md)`. The docs site turns them into routes.
 - Link to repository files with relative paths, for example
@@ -199,7 +204,7 @@ reader can read them from top to bottom.
 ## Moving or retiring a page
 
 The site serves `docs/<route>.md` at `docs.probectl.com/<route>` and has no
-redirect table. A page that moves or is retired therefore leaves a **stub** at
+redirect table *(unverified here, as [Links](#links) explains)*. A page that moves or is retired therefore leaves a **stub** at
 its old path:
 
 ```markdown

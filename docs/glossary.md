@@ -19,6 +19,22 @@ A docs test enforces the links. When an entry's heading is followed by a
 link its first use to that entry. [The style guide](style-guide.md#terms)
 explains the rule.
 
+## Basics
+
+### API
+<!-- terms: API, APIs -->
+An API (application programming interface) is the set of requests one program
+accepts from another. probectl's control plane serves a REST (representational
+state transfer) API over HTTP under `/v1` that the web user interface, the
+`probectl` command and your scripts all use. A request
+carries an API token that says which user, and so which tenant, is asking.
+[The OpenAPI document](../internal/control/openapi.json) lists every route.
+
+### SSH
+<!-- terms: SSH -->
+SSH (Secure Shell) is the encrypted protocol used to log in to and run
+commands on a remote machine. Ansible uses it to reach Linux hosts.
+
 ## The parts of probectl
 
 ### tenant
@@ -33,7 +49,7 @@ explains how the separation is enforced.
 
 ### control plane
 <!-- terms: control plane -->
-The control plane is the central probectl server: it serves the web UI and the
+The control plane is the central probectl server: it serves the web user interface (UI) and the
 API, accepts data from sensors, stores it, and runs analysis on it.
 
 It ships as one program, `probectl-control`. [Architecture](architecture.md)
@@ -64,17 +80,10 @@ describes each one.
 A message bus is a service that carries messages from programs that produce
 them to programs that consume them, and holds them until they are read.
 
-probectl's bus carries sensor results to the control plane. The setting
-`PROBECTL_BUS_MODE` picks one of three transports
-([`config.go`](../internal/config/config.go)):
-
-| Mode | What it is |
-| --- | --- |
-| `memory` | In-process and volatile: nothing survives a restart. The default, for development and tests only. |
-| `nats` | One NATS server with JetStream: records on disk, positions survive a restart. For small deployments. |
-| `kafka` | Kafka brokers. The choice at scale. |
-
-[Configuration](configuration.md) lists the bus settings.
+probectl's bus carries sensor results to the control plane. It runs in one of
+three modes: in memory inside the control plane, on NATS, or on Kafka.
+[Configuration](configuration.md) explains each mode and the setting that
+picks it.
 
 ### Kafka
 <!-- terms: Kafka -->
@@ -199,20 +208,20 @@ digest of every file ([`install_bundle.go`](../internal/cli/install_bundle.go)).
 A CA (certificate authority) is a key that signs certificates, so anyone who
 trusts the CA can trust the certificates it signed.
 
-The control plane runs its own CA for sensors. It has a root, valid 10 years,
-and an intermediate, valid one year. The intermediate key is sealed and kept
-in Postgres. The root key is handed to the operator for offline custody and
-is never stored ([`enroll.go`](../internal/enroll/enroll.go)).
+The control plane runs its own CA for sensors: a root and an intermediate. The
+intermediate key is sealed and kept in Postgres. The root key is handed to the
+operator for offline custody and is never stored
+([`enroll.go`](../internal/enroll/enroll.go)). [Agent enrollment](agent/enrollment.md)
+covers the lifetimes.
 
 ### enrollment token
 <!-- terms: enrollment token, enrollment tokens -->
 An enrollment token is a one-time secret that lets a new sensor prove it
 belongs to a tenant and receive its first certificate.
 
-A token works once, is stored only as a hash, and expires after one hour by
-default. The certificate it buys lasts 24 hours by default and is renewed
-([`enroll.go`](../internal/enroll/enroll.go)).
-[Agent enrollment](agent/enrollment.md) covers the exchange.
+A token works once, is stored only as a hash, and expires
+([`enroll.go`](../internal/enroll/enroll.go)). [Agent enrollment](agent/enrollment.md)
+covers the exchange and the lifetimes.
 
 ### air gap
 <!-- terms: air gap -->
@@ -223,6 +232,18 @@ install needs, so nothing has to be downloaded inside the isolated network.
 [The offline install guide](ops/air-gap.md) covers it. <!-- claim-exempt: the file name of the linked page; no capability claim -->
 
 ## Networks
+
+### IP
+<!-- terms: IP -->
+IP (Internet Protocol) is the protocol that moves packets between machines on
+a network; every machine has an IP address, such as `192.0.2.10`, and every
+packet carries the address it came from and the one it goes to.
+
+### HTTP
+<!-- terms: HTTP -->
+HTTP (Hypertext Transfer Protocol) is the request-and-response protocol of the
+web: a client asks for a path, such as `/health`, and the server answers with
+a status code, such as 200 for success, and a body.
 
 ### TCP and UDP
 <!-- terms: TCP, UDP -->
@@ -270,8 +291,9 @@ packet's header that asks the network for a class of service, such as
 priority for voice.
 
 probectl's ICMP, TCP, UDP and voice tests can set the DSCP value on the
-packets they send ([`icmp.go`](../internal/canary/icmp.go)). They do not check
-the value on arrival.
+packets they send ([`icmp.go`](../internal/canary/icmp.go)). The tests contain
+no code that reads the value back, so a test does not show whether the network
+kept the marking.
 
 ### ECMP
 <!-- terms: ECMP -->
@@ -314,9 +336,11 @@ An ASN (autonomous system number) is the number that identifies one
 independently run network on the internet, written for example `AS64500`.
 
 ### prefix
+<!-- terms: CIDR -->
 A prefix is a block of IP addresses written as a start address and a length,
-for example `203.0.113.0/24`, which is 256 addresses. BGP announces routes per
-prefix.
+for example `203.0.113.0/24`, which is 256 addresses. This way of writing an
+address block is called CIDR (Classless Inter-Domain Routing) notation. BGP
+announces routes per prefix.
 
 ### origin AS
 <!-- terms: origin AS -->
@@ -350,7 +374,8 @@ RPKI-invalid.
 
 ### MRT
 <!-- terms: MRT -->
-MRT is the standard file format for recorded BGP data (RFC 6396). probectl
+MRT is the standard file format for recorded BGP data, defined in RFC 6396 (an
+RFC, or Request for Comments, is an internet standard document). probectl
 parses MRT archives to replay past routing state
 ([`mrt.py`](../analyzer/probectl_analyzer/mrt.py)).
 
@@ -371,7 +396,8 @@ NetFlow, IPFIX and sFlow are formats routers and switches use to export flow
 records: one summary per conversation (who talked to whom, how much, on which
 ports) instead of the packets themselves.
 
-NetFlow is Cisco's format, IPFIX is the IETF standard based on it, and sFlow
+NetFlow is Cisco's format, IPFIX (IP Flow Information Export) is the IETF
+(Internet Engineering Task Force) standard based on it, and sFlow
 sends samples of packets. probectl decodes NetFlow v5 and v9, IPFIX and sFlow
 v5 ([`decode.go`](../internal/flow/decode.go)). [Flow](flow.md) covers it.
 
@@ -386,7 +412,8 @@ covers it.
 
 ### gNMI
 <!-- terms: gNMI -->
-gNMI (gRPC Network Management Interface) is a newer way to read device data:
+gNMI (gRPC Network Management Interface; gRPC is a remote-procedure-call
+protocol) is a newer way to read device data:
 the device streams updates instead of being polled. probectl's device sensor
 can subscribe over gNMI ([`gnmi.go`](../internal/device/gnmi.go)).
 
@@ -398,6 +425,13 @@ the Linux kernel to observe what the system does.
 probectl's eBPF sensor uses it observe-only: it attaches to connection-state
 events and TLS library calls, and loads no program that can drop or change
 packets ([`ebpf-agent.md`](ebpf-agent.md), [`l4flow.bpf.c`](../internal/ebpf/bpf/l4flow.bpf.c)).
+
+### BTF
+<!-- terms: BTF -->
+BTF (BPF Type Format) is type information the Linux kernel publishes about its
+own data structures. probectl's eBPF programs need it to run unchanged on
+different kernel versions, so preflight checks for it before it installs the
+eBPF sensor ([`prerequisites.yml`](../deploy/ansible/playbooks/tasks/prerequisites.yml)).
 
 ### OpenTelemetry
 <!-- terms: OpenTelemetry, OTel -->
@@ -445,7 +479,8 @@ voice test sends a simulated RTP call and measures it
 MOS (mean opinion score) is a number that estimates how good a call sounds,
 from 1 (bad) to 5 (excellent) on the scale people use to rate calls.
 
-probectl computes it from delay and loss with the ITU-T G.107 E-model. The
+probectl computes it from delay and loss with the E-model in ITU-T G.107, a
+standard from the International Telecommunication Union. The
 model's mapping gives values from 1.0 to 4.5
 ([`voice.go`](../internal/canary/voice.go)). [Voice](voice.md) covers it.
 
@@ -463,8 +498,9 @@ Burn rate is how fast a service is using up the failures its SLO allows: burn
 rate 1 uses exactly the allowance over the SLO's window.
 
 probectl computes it as the error rate in a window divided by one minus the
-target, and pages only when both a long and a short window are over the
-threshold ([`engine.go`](../internal/slo/engine.go)).
+target. It alerts only when a long window and a short window are both over
+their threshold: the fast-burning pairs page someone, and the slowest pair
+opens a ticket ([`engine.go`](../internal/slo/engine.go)).
 
 ### FinOps
 <!-- terms: FinOps -->
@@ -527,17 +563,18 @@ from its certificate, never from what it sends
 CT (Certificate Transparency) is a set of public logs that record every TLS
 certificate a public CA issues.
 
-probectl can check a certificate it sees against CT through the crt.sh
-service. The check is off by default ([`ct.go`](../internal/threat/ct.go)).
-[TLS observability](tls-observability.md) covers it.
+probectl can look up a certificate it sees in CT through crt.sh, a public
+search service for CT logs ([`ct.go`](../internal/threat/ct.go)).
+[TLS observability](tls-observability.md) covers when the lookup runs.
 
 ### RLS
 <!-- terms: RLS -->
 RLS (Row-Level Security) is a Postgres feature that filters every query to the
 rows a policy allows, enforced by the database rather than by application code.
 
-In pooled mode probectl's tables carry a `tenant_isolation` policy on
-`tenant_id` ([`0006_placeholders.sql`](../migrations/0006_placeholders.sql)).
+probectl's tenant-owned Postgres tables carry a `tenant_isolation` policy that
+matches each row's `tenant_id` to the tenant of the current session; the first
+ones are in [`0006_placeholders.sql`](../migrations/0006_placeholders.sql).
 [Tenant isolation](security/tenant-isolation.md) covers it.
 
 ### envelope encryption
@@ -552,8 +589,9 @@ probectl uses a fresh DEK for each value it seals
 ### BYOK
 <!-- terms: BYOK -->
 BYOK (bring your own key) means the customer keeps a tenant's KEK in their own
-key system, so the operator cannot read the tenant's data without it.
-[BYOK](byok.md) covers it.
+key system. probectl stores only a reference to the key, such as a `vault:` or
+`aws:` reference, never the key itself
+([`tenantkeys.go`](../ee/tenantkeys/tenantkeys.go)). [BYOK](byok.md) covers it.
 
 ### FIPS
 <!-- terms: FIPS -->
@@ -603,8 +641,9 @@ the rules.
 A SIEM (security information and event management) system collects and
 searches security events for a security team.
 
-probectl sends its detections and audit events to a SIEM as syslog, CEF, ECS
-or OTLP ([`format.go`](../internal/siem/format.go)). [SIEM](siem.md) covers it.
+probectl sends its detections and audit events to a SIEM as syslog (the
+standard Unix log message format), CEF (Common Event Format), ECS (Elastic
+Common Schema) or OTLP ([`format.go`](../internal/siem/format.go)). [SIEM](siem.md) covers it.
 
 ### NDR
 <!-- terms: NDR -->
