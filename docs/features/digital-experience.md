@@ -34,7 +34,7 @@ TLS observability is not a separate vantage point. Each observation carries a `s
 Three links join the tools:
 
 - **Synthetic and RUM join on `host`.** The [control plane](../glossary.md#control-plane) combines RUM beacons with `http`, `https` and `browser` test outcomes for the same host into one convergence verdict ([RUM convergence](../rum.md#what-rum-is-and-what-the-verdict-means)).
-- **Every tool is tenant-scoped.** Each has its own admission rule: a RUM key, an enrolled sensor, or a registry check for endpoint results ([RUM](../rum.md#ingest-hardening-guardrail-12), [Endpoint DEM](../endpoint-dem.md#result-schema--pipeline)).
+- **Every tool is tenant-scoped.** Each has its own admission rule: a RUM key, an enrolled sensor's certificate, or, for endpoint results on the direct-bus route, a tenant lane or a registry check ([RUM](../rum.md#ingest-hardening-guardrail-12), [Endpoint DEM](../endpoint-dem.md#who-vouches-for-the-device)).
 - **The endpoint agent and RUM do not share a join key.** The endpoint verdict is per device and the RUM verdict is per application and host. Compare them yourself.
 
 All five are observe-only: they measure and report, and none blocks or reroutes traffic. Their data goes to your own systems and never leaves the operator's network. The default browser driver needs no browser engine, so it runs anywhere a sensor runs, including air-gapped networks.
