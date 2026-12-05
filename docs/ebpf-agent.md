@@ -596,81 +596,11 @@ not papered over:
 
 ### TLS-library uprobe coverage
 
-[eBPF L7 capture](ebpf-l7-capture.md) owns what L7 capture records, its consent
-gates and its redaction. The table below stays here because other pages and the
-agent's own error message link to this anchor
-(`internal/ebpf/libssl.go:169`).
-
-| TLS stack | Symbols | Coverage |
-|---|---|---|
-| OpenSSL | `SSL_write` and `SSL_read` (read captured at return) | Attaches where the library is a regular file (see [the execute bit](#the-execute-bit-and-the-tracefs-attach)). |
-| BoringSSL | the same `SSL_*` [API](glossary.md#api) | Where the symbols resolve; no live capture when they are stripped or static. |
-| GnuTLS | `gnutls_record_send` and `gnutls_record_recv` | Attaches the same way (`source_live_l7_linux.go:265`). |
-| Go `crypto/tls` | none (pure Go; a return probe is unsafe on Go) | post-GA / out of scope for GA. |
-| Stripped or static, no symbols | none | No live L7 capture; L3 and L4 only. |
-
-Stripped or statically linked binaries without resolvable symbols have no live
-L7 capture, and Go-encrypted traffic needs its own capture path.
-
-### Where the agent looks for those libraries (`l7_capture_host_root`)
-
-A uprobe attaches to an inode, so the agent has to open the library file its
-target uses. Discovery walks the `ldconfig` cache and then per-architecture,
-per-distribution candidate paths (`libssl.so.3`, `libssl.so.1.1`,
-`libgnutls.so.30`, `libgnutls.so.28`), all inside the agent's own mount
-namespace (`libssl.go:40-45,128-170`). That works for a host-installed agent and
-fails for the [DaemonSet](glossary.md#daemonset), whose image is distroless: it carries no libssl and no
-`ldconfig`, so discovery found nothing and consented capture came up with
-`l7:false` on every node (`DPR-124`). `l7_capture_host_root` names an in-pod
-mount point for the node's library tree, and every candidate path is resolved
-under it (`libssl.go:20-31`):
-
-| Deployment | `l7_capture_host_root` | Attaches to |
-|---|---|---|
-| DaemonSet (chart default) | `/host` | the node's `libssl` and `libgnutls`, mounted read-only |
-| Host-installed binary | empty | the agent's own namespace, the host itself |
-
-The chart mounts `l7Capture.hostLibraryPaths` read-only under that root, and only
-when `l7Capture.enabled`, so an agent without capture consent gets no view of the
-node filesystem (`values.yaml:220-232`; the default `hostLibraryPaths` are `/usr/lib` and `/lib`, `values.yaml:230-232`). Trim the list on a node that lacks one
-of those directories: each is mounted `type: Directory`, so a missing path leaves
-the pod unscheduled rather than attaching to nothing. `PROBECTL_EBPF_LIBSSL`
-overrides discovery and is taken literally (`source_live_l7_linux.go:485`), so
-under a host root, name the path as the pod sees it (`/host/...`). A failed
-resolution is a WARN plus `l7_attach_failures`, never a silent gap
-(`libssl.go:20-22`).
-
-#### The execute bit and the tracefs attach
-
-The cilium/ebpf loader `link.OpenExecutable` refuses a target with no execute
-bit. Debian and Ubuntu package shared libraries `0644`, and Red Hat Enterprise
-Linux (RHEL) family systems ship `0755`, so that loader alone could not attach to a Debian-packaged
-`libssl.so.3` (`DPR-125`, `uprobe_tracefs_linux.go:35-37`). The agent now has a
-second attach path through tracefs, which needs only a regular file
-(`uprobe_tracefs_linux.go`, `source_live_l7_linux.go:175-232`):
-
-1. Discovery accepts any regular file, not only an executable one
-   (`libssl_probe_linux.go:41-44`).
-2. The attach tries cilium/ebpf first. If it fails, it falls back to a tracefs
-   uprobe, and if both fail it reports both errors.
-3. The code comment says the perf PMU (performance monitoring unit) uprobe path
-   refuses `CAP_BPF` plus `CAP_PERFMON` and demands `CAP_SYS_ADMIN`, and that the
-   tracefs path attached to a `0644` Debian libssl under `CAP_PERFMON` alone
-   (`source_live_l7_linux.go:187-200`, PMU refusal at lines 194-196). The comment
-   names the evidence file `uprobe-privilege-matrix.log`; that file is not in this
-   repository, so the measurement cannot be checked from here.
-
-The repository no longer supports treating L7 as unavailable on Debian-family
-nodes. Whether a given node attaches is shown by the
-`probectl_ebpf_l7_capture_active` gauge. Do not `chmod` a package-managed library: the mode
-belongs to the inode, so that edits the distribution's file for every process on
-the node. L4 flow, the service map and TLS metadata are unaffected either way.
-
-A container that carries its own libssl in its image is a different inode. The
-agent also probes the TLS library mapped by each scoped process, keyed by
-device and inode so one image shared by forty replicas is one probe
-(`source_live_l7_linux.go:233-260`). Name such a workload with a `cgroup:` or
-`pid:` scope entry; [eBPF L7 capture](ebpf-l7-capture.md) owns the scope syntax.
+This section moved to [TLS library uprobe coverage](ebpf-l7-capture.md#tls-library-uprobe-coverage)
+on the eBPF L7 capture page. It covers which TLS libraries the agent attaches
+to, where it looks for them on the node (`l7_capture_host_root`), and what
+happens when a library has no execute bit. The heading stays here because the
+agent's own error message links to this anchor (`internal/ebpf/libssl.go:169`).
 
 ## L7 visibility: application calls, including over TLS
 
@@ -836,7 +766,7 @@ unit, and container and Kubernetes `securityContext` examples.
 | `ebpf publish FAILED ... MESSAGE_TOO_LARGE` and pod `0/1 READY` | A record exceeded the bus limit. | Lower `max_batch_bytes`; see [Configuration](configuration.md#ebpf-host-agent). |
 | `ebpf pre-existing listeners NOT seeded` | Kernel below 5.11 or the iterator failed. | Expect servers started before the agent to be attributed only on close. |
 | `ebpf L7 capture REFUSED` | Consented capture lacks the control-plane channel or violates the tenant's floor. | See [eBPF L7 capture](ebpf-l7-capture.md). |
-| `requested == 1` and `active == 0` | Consented capture delivering nothing. | Read the WARN and `l7_attach_failures`; see [the library section](#where-the-agent-looks-for-those-libraries-l7_capture_host_root). |
+| `requested == 1` and `active == 0` | Consented capture delivering nothing. | Read the WARN and `l7_attach_failures`; see [TLS library uprobe coverage](ebpf-l7-capture.md#tls-library-uprobe-coverage). |
 | Helm refuses to render | A missing required value. | Read the `fail` message; it names the value. |
 
 ## Scope and follow-ups
@@ -849,5 +779,5 @@ drains `probectl.ebpf.flows` in tenant-verified consumer groups for topology,
 segmentation validation, NDR and TLS posture (see
 [Tenant binding](#tenant-binding-and-the-path-to-the-control-plane)). Natural
 follow-ups, out of scope here: the 5-tuple to SSL correlation, the Go-TLS
-capture path, and raw-flow retention in [ClickHouse](glossary.md#clickhouse) with a flow-level query API
+capture path, and raw-flow retention in [ClickHouse](glossary.md#clickhouse) with a flow-level query [API](glossary.md#api)
 (see [eBPF raw history](adr/ebpf-raw-history.md)).
