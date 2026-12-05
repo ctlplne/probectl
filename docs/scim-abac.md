@@ -1,404 +1,820 @@
-# Enterprise identity: SCIM 2.0 + ABAC + directory integration
+# Enterprise identity: SCIM and ABAC
 
-**SCIM** (System for Cross-domain Identity Management) is the standard protocol
-an identity provider uses to *push* user and group changes into an application
-— hire someone, they appear; fire someone, they vanish. **RBAC** is role-based
-access control: a user holds roles, roles grant permissions. **ABAC** is
-attribute-based access control: rules about *properties* of the user or the
-resource ("is a contractor", "has MFA") layered on top of those roles. An
-**IdP** (identity provider — Okta, Microsoft Entra ID, Keycloak, …) is the
-system that owns the user directory and does the pushing.
+> - **Kind:** Reference
+> - **What it is:** How probectl lets an identity provider create, change and remove users and groups over [SCIM](glossary.md#scim), and how attribute rules ([ABAC](glossary.md#rbac-and-abac)) can take permissions away from a role. The page lists every SCIM route, filter, PATCH form, error, token rule and policy field, and says what a deprovision does.
+> - **Why it exists:** People leave and change jobs. If probectl learns about that only when the person next logs in, a fired employee keeps working access. SCIM pushes the change at once. ABAC adds rules such as "contractors cannot write", without a second permission system.
+> - **Use it when:** You connect Okta, Microsoft Entra ID or another identity provider to a [tenant](glossary.md#tenant), you write an attribute policy, or you review how a deprovision and a cross-tenant call behave.
+> - **Read before:** [Self-hosted identity provider](auth/self-hosted-idp.md), for the single sign-on login that gets a person in the door, and [Admin](admin.md#identity-roles-and-access-rbac), for roles and the people-and-roles screen.
+> - **Read after:** [Tenant isolation](isolation.md), for the storage rules that confine a SCIM token to one tenant, and [Audit](audit.md), for the events that SCIM and policy changes write.
 
-probectl extends the SSO/RBAC foundation with **SCIM 2.0** user/group lifecycle
-provisioning, **ABAC** (attribute policies layered over RBAC), and the
-directory-integration path that Entra ID / Okta actually use (SCIM push + OIDC
-SSO).
+## The idea
 
-Two ideas carry the whole feature:
+**SCIM** (System for Cross-domain Identity Management) is the standard [API](glossary.md#api) an
+identity provider uses to push users and groups into an application. An **IdP** (identity provider) is the system that owns the user
+directory and does the pushing: Okta, Microsoft Entra ID, Keycloak. probectl
+serves SCIM 2.0 under `/scim/v2`, outside the `/v1` [API](glossary.md#api).
 
-1. an IdP can **provision and — critically — deprovision** users, and a
-   deprovision revokes access *immediately*;
-2. an attribute policy can **narrow** what an RBAC role grants — never widen
-   it.
+[RBAC](glossary.md#rbac-and-abac) (role-based access control) says what a role may do.
+[ABAC](glossary.md#rbac-and-abac) (attribute-based access control) adds rules about
+properties of the user or the thing they touch. In probectl an ABAC policy can
+only **take away** what RBAC gave. It never grants.
 
-Where this sits relative to login: OIDC SSO (see
-[`auth/self-hosted-idp.md`](auth/self-hosted-idp.md)) gets a user *in the
-door*; SCIM is what assigns and removes their *access*.
-probectl does not read group claims off the login token — group membership
-arrives via SCIM. Why the split? A login token is a snapshot minted at sign-in;
-a SCIM push is the directory speaking *now*. Access driven by SCIM changes the
-moment HR changes, not the next time someone happens to log in.
+Two ideas carry the feature:
 
-## SCIM 2.0 provisioning
+1. The IdP can provision and deprovision. A deprovision deletes the user's
+   sessions and revokes their Model Context Protocol ([MCP](glossary.md#mcp)) tokens in the same
+   request.
+2. An attribute policy narrows a role. A policy that says "allow" changes
+   nothing, because RBAC already allowed the action.
 
-The IdP calls `/scim/v2/*` with a **per-tenant SCIM bearer token** (a bearer
-token is a secret string whose mere possession authenticates the request).
-Like sessions and MCP tokens, the lookup is **pre-tenant** — the token *selects
-its own tenant*, and only the token's hash is stored, so reading the database
-can never recover (or mint) a usable token. Only an exact-hash
-`SECURITY DEFINER` function can perform that lookup; direct application-role
-access without a tenant GUC returns zero rows. All provisioning is then
-tenant-scoped by row-level security (**RLS** — the database itself refuses to
-return or write rows outside the current tenant, regardless of what the query
-asks for), so one tenant's IdP can never touch another tenant's directory.
+Single sign-on ([SSO](glossary.md#sso)) with OpenID Connect ([OIDC](glossary.md#sso)) gets a person in the door.
+SCIM assigns and removes their access. probectl does not read group claims
+from the login token. Group membership arrives over SCIM. A login token is a
+snapshot from sign-in time. A SCIM push is the directory speaking now.
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
-flowchart LR
-  IDP["IdP (Okta / Entra)"] -->|"Bearer <scim-token> (TLS)"| AUTH["scim auth\nhash → tenant (pre-tenant)"]
-  AUTH -->|"verified"| OPS["/scim/v2/Users + /Groups\n(tenant-scoped, RLS)"]
-  OPS --> USERS[("users\n(external_id, userName, active, attributes)")]
-  OPS --> ROLES[("roles + role_bindings\n(Group = role, members = bindings)")]
+## How a SCIM request is handled
 
-  IDP -->|"PATCH active=false / DELETE"| DEPROV["deprovision"]
-  DEPROV --> REVOKE["revoke sessions + tokens\nIMMEDIATELY"]
-  REVOKE --> SESS[("sessions / mcp_tokens")]
-```
+Every SCIM route runs the same wrapper, `Server.scim`
+([`scim.go`](../internal/control/scim.go) lines 79-117). It does these steps,
+in order:
 
-Endpoints — twelve routes, mounted at `/scim/v2`, outside the `/v1` API, in
-`internal/control/scim.go`:
+| Step | What happens | Failure |
+| --- | --- | --- |
+| 1. Read the token | Takes the `Authorization: Bearer <token>` header. | `401`, no `scimType` |
+| 2. Find the tenant | Hashes the token with [SHA-256](glossary.md#sha-256) and resolves the hash to a [tenant](glossary.md#tenant) ([`scimtokens.go`](../internal/store/scimtokens.go) lines 65-104). | `401`, no `scimType` |
+| 3. Rate-limit | Takes one slot from a token bucket (a counter that refills at a steady rate and refuses a request when empty) keyed by the resolved tenant. | `429`, `scimType` `tooMany`, header `Retry-After: 60` |
+| 4. Check tenant lifecycle | Refuses a tenant that is quarantined, suspended, offboarding or deleted. If the tenant's state cannot be read, it refuses too. | `403` for suspended (`tenant_suspended`) and for offboarding or deleted (`tenant_offboarded`); `503` for quarantined (`tenant_quarantined`) and for "tenant lifecycle state is temporarily unavailable" |
+| 5. Run the handler | Opens a transaction scoped to that tenant and does the work. | Mapped to a SCIM error (see [Errors](#errors)) |
 
-- **Users** — `POST` (provision), `GET` (list with a `userName eq` filter plus
-  `startIndex`/`count`), `GET/{id}`, `PUT/{id}`, `PATCH/{id}`, `DELETE/{id}`.
-- **Groups** — `POST`, `GET` (list with a `displayName eq` filter, the lookup an
-  IdP runs before binding members — DPR-041), `GET/{id}`, `PATCH/{id}` (member
-  add/remove/replace, plus `displayName` rename — the role's display name
-  changes while its slug, the stable identity bindings join on, does not),
-  `DELETE`. A group PATCH is **atomic**: it runs in one database transaction,
-  so a failed sync applies nothing and returns a real error for the IdP to
-  retry — never a 200 over half-applied state. Member IDs must identify users
-  in the current tenant. A foreign or missing member returns `400 invalidValue`
-  and rolls back the entire PATCH, including any rename or membership removal. A SCIM **Group maps to a probectl role**, and
-  group membership is a role binding — that is the **group-sync mapping** that
-  gives users their permissions.
-- **Discovery** — `GET /scim/v2/ServiceProviderConfig` (the machine-readable
-  capability sheet an IdP reads before provisioning).
+Step 2 runs before step 3. A flood of unknown tokens gets `401` and never
+fills the rate-limit map ([`scim.go`](../internal/control/scim.go) lines 87-96;
+test `TestSCIMRateLimitNotResetByUnknownTokensAUTHZ08`). The bucket is per
+tenant, not per token: two tokens in one tenant share it. It lives in the memory
+of one [control plane](glossary.md#control-plane) replica ([`rumapi.go`](../internal/control/rumapi.go) lines
+399-424; [`server.go`](../internal/control/server.go) line 576), so each replica
+keeps its own count and the effective limit is the configured rate per tenant
+per replica.
 
-Conformance details, because IdPs are strict: responses use the
-`application/scim+json` media type and the SCIM error envelope
-(`urn:…:Error`, with the HTTP status carried *as a string*); a group or user
-pushed over an existing name is `409` with `scimType` `uniqueness` (never a
-`400`, which an IdP treats as a permanent schema error — DPR-042); `201` on create,
-`409`/`uniqueness` on a duplicate `userName`, `404` for an unknown id, `204` on
-delete. PATCH deliberately tolerates the divergent ways IdPs encode
-"deactivate" — Okta's valueless `replace` carrying `{"active":false}`, and
-Entra's `path:"active"` with the string `"False"` (the parser in
-`internal/scim/patch.go` accepts both a JSON bool and a quoted string). Two
-IdPs, one spec, two dialects — the parser speaks both rather than failing the
-one you happen to run.
+SCIM bodies are capped at 1 MiB (`413`, `tooLarge`) and parsed as untrusted
+input. A body that is not valid JSON gets `400` with `invalidSyntax`
+([`scim.go`](../internal/control/scim.go) lines 660-670). The per-tenant
+caps, the paging limit and the rate are built-in constants that have no
+environment key. [Configuration](configuration.md#enterprise-identity-scim--abac)
+states their values. The caps count **every** row in the tenant's `users` and
+`roles` tables, not only the rows SCIM created, so system roles and roles made by
+hand count too ([`users.go`](../internal/store/users.go) lines 107-113;
+[`rbac.go`](../internal/store/rbac.go) lines 43-49). A create over a cap gets
+`409` with `tooMany` ([`scim.go`](../internal/control/scim.go) lines 698-701; test
+`TestSCIMDirectoryCapsAndSQLPagination`).
 
-The console's Identity administration card stays readable with `directory.read`.
-Its mutation controls require `directory.write`: saving OIDC settings, granting
-or removing roles, creating or revoking SCIM tokens, and creating or deleting
-ABAC policies. Read-only sessions see disabled actions and a permission hint;
-the API remains the authorization boundary, including ABAC enforcement.
+### The SCIM token and tenant binding
 
-### Deprovision → immediate revocation
+A SCIM token is a **per-tenant bearer token**: a secret string whose
+possession authenticates the request. The token selects its own tenant. The
+request carries no tenant field that the server trusts.
 
-This is the part to get right. When a user is **deactivated**
-(`active=false` via PATCH or PUT) or **DELETE**d, probectl deletes **all of
-that user's sessions** and revokes their MCP tokens in the same request
-(`revokeUserAccess` in `internal/control/scim.go`). The next request on a
-deprovisioned session fails to resolve and returns `401` — there is **no TTL
-window** to wait out. This does not depend on any cache; it is a direct session
-delete keyed by `(tenant_id, user_id)`, so it takes effect at once.
+How the binding works:
 
-After reactivation, the user must complete a new IdP login. Starting that login
-clears an already-revoked browser cookie; it never restores the revoked session.
-Live predecessor cookies still participate in atomic session replacement, so
-concurrent callbacks cannot mint two successors.
+1. **Mint.** An operator with `directory.write` creates a token (see
+   [Mint a token](#mint-a-token)). The server makes 32 random bytes, shows the
+   hex text once, and stores only its SHA-256 hash in `scim_tokens`
+   ([`scimtokensapi.go`](../internal/control/scimtokensapi.go) lines 66-121).
+2. **Register.** The same transaction writes the hash, the token id and the
+   tenant id into `credential_locators`, a small shared table that holds no
+   user data ([`0073_silo_pretenant_credential_locators.sql`](../migrations/0073_silo_pretenant_credential_locators.sql)
+   lines 7-37).
+3. **Resolve.** On a request, `pretenant_resolve_credential('scim', hash)`
+   returns the tenant of a live locator. It is a `SECURITY DEFINER` function
+   owned by the non-login role `probectl_pretenant_auth`, and it matches the
+   exact hash only ([`0073`](../migrations/0073_silo_pretenant_credential_locators.sql)
+   lines 186-202 and 439-441; [`credentiallocators.go`](../internal/store/credentiallocators.go)
+   lines 29-42).
+4. **Re-check inside the tenant.** The server opens a transaction scoped to
+   the resolved tenant and re-reads the token row with `tenant_id = $2`,
+   `revoked_at IS NULL` and `expires_at` empty or in the future. A revoked or
+   expired token fails here, so it gets `401`
+   ([`scimtokens.go`](../internal/store/scimtokens.go) lines 73-99).
+5. **Scope the work.** Every handler then runs through `tenancy.InTenant`
+   with that tenant ([`scim.go`](../internal/control/scim.go) lines 145-147).
+   The tenant tables carry a `tenant_isolation` policy under forced
+   [RLS](glossary.md#rls) ([Postgres](glossary.md#postgres) row-level filtering), so a query cannot see
+   or write another tenant's rows whatever the SQL says. Isolation is enforced at the storage layer, not in handler code. See
+   [Tenant isolation](isolation.md) for the mechanism.
 
-Think of a building badge: the safe design confiscates the badge at the desk
-the moment HR terminates, rather than letting it keep opening doors until its
-printed expiry date. A session that outlives the employment it represents is
-exactly the access an offboarding process exists to kill.
+The table state after the last migration (read in numeric order):
 
-### Minting a SCIM token
+| Table | Policies | Grants | Source |
+| --- | --- | --- | --- |
+| `scim_tokens` | `tenant_isolation` for `probectl_app` (rows whose `tenant_id` equals the session's `probectl.tenant_id`); `pretenant_auth_access` for `probectl_pretenant_auth` | `probectl_app`: select, insert, update, delete. `probectl_pretenant_auth`: select, update | [0018](../migrations/0018_scim_abac.sql) line 34, [0044](../migrations/0044_auth_provider_rls.sql), [0070](../migrations/0070_strict_pretenant_auth_rls.sql) lines 19-23 and 234-241 |
+| `credential_locators` | `tenant_isolation`, `pretenant_auth_access`, `provider_locator_erasure` | `probectl_pretenant_auth`: select, insert, update, delete. `probectl_app`: select, insert, update, delete, inherited from the default privileges in [0007](../migrations/0007_app_role.sql); the forced `tenant_isolation` policy confines it to its own tenant's rows. The provider grant is in [Provider plane](provider-plane.md#the-database-role-holds-no-grant-on-telemetry) | [0073](../migrations/0073_silo_pretenant_credential_locators.sql) lines 73-110 |
+| `abac_policies` | `tenant_isolation` | `probectl_app`: select, insert, update, delete | [0018](../migrations/0018_scim_abac.sql) lines 36-67 |
 
-An operator mints the per-tenant bearer token from **Admin & Settings →
-Identity administration** or from the session-authenticated API:
+No later migration changes a grant or policy on these three tables.
 
-- `GET /v1/directory/scim-tokens` lists token metadata only;
-- `POST /v1/directory/scim-tokens` creates a token and returns the plaintext
-  bearer value once;
-- `DELETE /v1/directory/scim-tokens/{id}` revokes it.
+An application-role query with no tenant set sees zero rows of `scim_tokens`.
+The only path from a hash to a tenant is the exact-hash function above. A
+`SECURITY DEFINER` function is a database function that runs with its owner's
+rights instead of the caller's, which lets a narrow lookup work without giving
+the caller the table.
 
-The identity surface reports **SCIM token configured** when the tenant has an
-unrevoked token. This confirms that a credential exists, not that the IdP has
-been configured or a sync succeeded. Loading and failed metadata reads show
-separate states; an empty list or only revoked tokens reports **Needs SCIM token**.
+#### What a cross-tenant attempt does
 
-The IdP then pastes the token into its provisioning config. The token is shown
-once — only its hash is stored, so this is the single chance to copy it. The
-bootstrap CLI still exists for first-boot/operator workflows:
+| Attempt | Result | Test |
+| --- | --- | --- |
+| Tenant B's token reads tenant A's user by id | `404`, SCIM error with `"status":"404"` | `TestSCIMAuthAndTenantIsolation` |
+| Tenant B's token lists users | `200` with `totalResults` 0 | same |
+| Tenant B's token PATCHes or PUTs tenant A's user | `404`; tenant A's user is unchanged and still active | same |
+| A token that never existed, or an empty bearer header | `401` | same |
+| Tenant B's token adds tenant A's user (or a missing id) to its own group | `400` `invalidValue`; the whole PATCH rolls back, including a rename in the same request | `TestSCIMGroupForeignMemberPatchRollsBack` |
+| Tenant B's session lists or revokes tenant A's token through `/v1/directory/scim-tokens` | list shows nothing of A; revoke returns `404` | `TestSCIMTokenAdminLifecycleAndTenantIsolation` |
+| A token of a suspended tenant | `403` | `TestSCIMSuspendedTenantForbiddenAUTHZ08` |
+| An expired token | `401` | `TestSCIMExpiredTokenUnauthorizedAUTHZ08` |
+
+All of these tests are integration tests and need a Postgres database. The `404` for
+another tenant's id is deliberate. RLS hides the row, so the server cannot tell
+"another tenant's" from "never existed", and an IdP reads a `404` as "gone"
+instead of as a permanent schema error
+([`scim.go`](../internal/control/scim.go) lines 689-697).
+
+Because the server never trusts a tenant from the request body, a token for
+tenant A can only ever write into tenant A. What it can do inside tenant A is
+broad (see [Known limits](#known-limits)).
+
+### Mint a token
+
+You can mint a token four ways. All four store only the hash and print the
+token once:
+
+| Way | Command or route | Notes |
+| --- | --- | --- |
+| Console | **Admin & Settings → Identity administration** | Needs `directory.write`. |
+| API | `POST /v1/directory/scim-tokens` with `{"name":"okta"}` | Returns `id`, `name` and `token`. Writes audit event `directory.scim_token_create`. |
+| Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta` | Prints the token to standard output, as its last line. Default tenant is the default tenant id. The mint is audited as `directory.scim_token_create` ([`scim.go`](../cmd/probectl-control/scim.go) lines 25-47). The command's log lines also go to standard output; see below. |
+| CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 610-614). |
+
+`GET /v1/directory/scim-tokens` lists metadata only: `id`, `tenant_id`,
+`name`, `created_at`, `last_used_at`, `revoked_at`. It never returns the
+token or its hash. `DELETE /v1/directory/scim-tokens/{id}` sets `revoked_at`;
+the next SCIM request with that token gets `401`. Revoking a token twice, or
+another tenant's token, returns `404`
+([`scimtokensapi.go`](../internal/control/scimtokensapi.go) lines 33-161).
+Revocation and its audit row (`directory.scim_token_revoke`) share one
+transaction.
+
+**Keep the token and drop the log lines.** `probectl-control` writes its logs to
+standard output for every command except `mcp-stdio`
+([`main.go`](../cmd/probectl-control/main.go) lines 100-105). At the default
+`info` level the command also prints a JSON `created scim token` line
+([`scim.go`](../cmd/probectl-control/scim.go) line 45), and it prints the token
+last ([`scim.go`](../cmd/probectl-control/scim.go) line 46). To capture only the
+token, raise the level so that line is not written, or take the last line:
 
 ```sh
-probectl-control scim-token --tenant <tenant-uuid> --name okta
+PROBECTL_LOG_LEVEL=error probectl-control scim-token --tenant "$PROBECTL_TENANT" --name okta
+probectl-control scim-token --tenant "$PROBECTL_TENANT" --name okta | tail -n 1
 ```
+
+The accepted levels are `debug`, `info`, `warn` and `error`
+([`config.go`](../internal/config/config.go) line 1201). A level of `warn` or
+`error` can still print a warning line from startup, so `tail -n 1` is the safer
+capture. Piping hides the command's exit status, so check it before you use the
+token.
+
+The API token is 64 hex characters (32 bytes). The command-line token is 32 hex
+characters (16 bytes) ([`manager.go`](../internal/auth/manager.go) lines
+291-297). Both are random, and the server stores an unkeyed SHA-256 of them.
+
+Tokens can carry an `expires_at` that the server enforces, but no API, command
+or console field sets it ([`0120_scim_token_expiry.sql`](../migrations/0120_scim_token_expiry.sql)).
+A token lives until you revoke it.
+
+## SCIM routes
+
+The SCIM routes share the control plane listener with `/v1`, so the [TLS](glossary.md#tls) rule for
+that listener ([G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)) covers
+them. Twelve routes are mounted in
+[`server.go`](../internal/control/server.go) lines 743-754. They are not in
+the OpenAPI document, which covers `/v1` only. Responses use the media type
+`application/scim+json`.
+
+| Method and path | What it does | Success |
+| --- | --- | --- |
+| `GET /scim/v2/ServiceProviderConfig` | Capability sheet for the IdP | `200` |
+| `POST /scim/v2/Users` | Provision a user | `201` |
+| `GET /scim/v2/Users` | List users, with `filter`, `startIndex`, `count` | `200` |
+| `GET /scim/v2/Users/{id}` | Read one user | `200` |
+| `PUT /scim/v2/Users/{id}` | Replace a user | `200` |
+| `PATCH /scim/v2/Users/{id}` | Change a user | `200` |
+| `DELETE /scim/v2/Users/{id}` | Delete a user | `204` |
+| `POST /scim/v2/Groups` | Create a group (a role) | `201` |
+| `GET /scim/v2/Groups` | List groups, with `filter`, `startIndex`, `count` | `200` |
+| `GET /scim/v2/Groups/{id}` | Read one group with its members | `200` |
+| `PATCH /scim/v2/Groups/{id}` | Add, remove or replace members; rename | `200` |
+| `DELETE /scim/v2/Groups/{id}` | Delete a group | `204` |
+
+There is no `PUT` for groups, no `Bulk`, no `/Me`, and no `/Schemas` or
+`/ResourceTypes` route. The two resource types are User and Group.
+`ServiceProviderConfig` reports `patch` and `filter` as supported and `bulk`, `sort`, `etag` and `changePassword` as unsupported, with the
+authentication scheme `oauthbearertoken`
+([`scim.go`](../internal/control/scim.go) lines 599-611).
+
+### Users
+
+A user maps to the `users` table. These fields are stored:
+
+| SCIM field | Stored as |
+| --- | --- |
+| `userName` | `user_name`; required (`400` `invalidValue` if blank); unique per tenant |
+| `externalId` | `external_id`; unique per tenant |
+| `emails` | the primary address, else the first; falls back to `userName` when absent |
+| `displayName`, else `name.formatted` | `display_name` |
+| `active` | `status`: `true` gives `active`, `false` gives `disabled` |
+| `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User` `department` | `attributes.department` |
+
+Other SCIM fields are ignored on create and replace
+([`scim.go`](../internal/control/scim.go) lines 615-658). The unique indexes
+are `(tenant_id, external_id)` and `(tenant_id, user_name)`
+([`0018`](../migrations/0018_scim_abac.sql) lines 20-22).
+
+`department` is the only attribute SCIM can set. It is the one directory
+attribute that ABAC policies can use (see [Subject attributes](#subject-attributes)).
+
+### Groups
+
+A SCIM **group is a probectl role**. Membership is a role binding in
+`role_bindings` (scope `tenant`). That mapping is the group sync.
+
+- `GET /scim/v2/Groups` lists every role in the tenant, system roles included.
+  The `displayName` is the role's name. The IdP looks a group up with
+  `displayName eq "<name>"` and then adds members.
+- The system roles are Administrator, Editor and Viewer
+  ([`0094`](../migrations/0094_system_roles_every_tenant.sql) lines 9-17).
+  Group sync gives users permissions by adding them to a role that already has
+  them. A group you create over SCIM starts with no permissions. The only
+  exception is a group named so that its slug is `ir-investigator`, which
+  receives the `ir.investigate` permission
+  ([`scim.go`](../internal/control/scim.go) lines 337-379; test
+  `TestSCIMIRInvestigatorRoleIsExactAndTenantIsolated`). `AddPermission` has
+  no other caller outside the store.
+- A new group's slug is `displayName` lower-cased. Letters and digits stay,
+  spaces, `-` and `_` become `-`, and other characters are dropped. A slug that
+  already exists returns `409` `uniqueness`
+  ([`scim.go`](../internal/control/scim.go) lines 807-822).
+- `PATCH` accepts `add`, `remove` and `replace` on `members`, and
+  `replace`/`add` on `displayName`. Rename changes the role name and keeps the
+  slug, which the bindings join on. A system role cannot be renamed (the
+  update matches no row and the request returns `404`).
+- A valueless `remove` on `members` removes **every** member (RFC 7644
+  section 3.5.2). `members[value eq "id" or value eq "id2"]` removes each
+  named member.
+- `PATCH` is **atomic**. All writes run in one transaction. The first failure
+  rolls back everything, including a rename, and returns a real error for the
+  IdP to retry. It never returns `200` over half-applied state.
+- Every member id must be a user of the current tenant. A foreign or missing
+  user returns `400` `invalidValue` and rolls back the whole request.
+- A `PATCH` that would leave the Administrator group empty returns `409` with
+  `scimType` `mutability` and rolls back
+  ([`scim.go`](../internal/control/scim.go) lines 497-510). Every other
+  conflict inside a group `PATCH` also maps to `mutability`
+  ([`scim.go`](../internal/control/scim.go) lines 528-530).
+- `DELETE` of a system group returns `409` `mutability` and writes no audit
+  row. Deleting any other group removes its bindings by cascade.
+
+### Filters and paging
+
+| Resource | Supported filter | Anything else |
+| --- | --- | --- |
+| Users | `userName eq "<value>"` or `externalId eq "<value>"`; the attribute and `eq` are not case-sensitive | `400` `invalidFilter` |
+| Groups | `displayName eq "<value>"` | `400` `invalidFilter` |
+
+The value must be one double-quoted string. `or`, `and`, `co`, `sw`, other
+attributes and values with an embedded quote are rejected
+([`scim.go`](../internal/control/scim.go) lines 737-798; test
+`TestSCIMUserFilterFailsClosedAUTHZ32`). An unsupported filter fails closed.
+The server never widens it to a list of every resource.
+
+Paging: `startIndex` starts at 1 (lower values become 1). `count` has a default
+and a cap (see [Configuration](configuration.md#enterprise-identity-scim--abac)).
+A negative `count` becomes the default. `count=0` returns an
+empty page with the real `totalResults`. Results are ordered by creation time
+and id, with SQL `LIMIT` and `OFFSET`
+([`scim.go`](../internal/control/scim.go) lines 714-727;
+[`users.go`](../internal/store/users.go) lines 236-283).
+
+### PATCH on users
+
+IdPs write the same change in different ways. The parser accepts these forms
+([`patch.go`](../internal/scim/patch.go) lines 73-212):
+
+| Operation | Path (case-insensitive) | Effect |
+| --- | --- | --- |
+| `replace` or `add` | `active` | Sets the flag. The value may be a JSON boolean or the text `"True"` or `"False"`. |
+| `replace` or `add` | `userName`, `displayName`, `name.formatted` | Sets the field. |
+| `replace` or `add` | `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department` | Sets the department. |
+| `replace` or `add` | `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User` | Needs a `department` key in the object, else `invalidValue`. |
+| `replace` or `add` | `emails.value`, `emails[type eq "work"].value`, or `emails` | Sets the primary address. |
+| `replace` or `add` | none (no `path`) | The value is an object. Known keys `active`, `userName`, `displayName`, the enterprise extension and `emails` apply. Unknown keys are ignored. |
+| `remove` | the enterprise extension, with or without `:department` | Clears the department. |
+
+Any other path, and any operation other than `add`, `replace` and `remove`,
+returns `400` with `scimType` `invalidPath`. A recognized path with an
+unusable value, such as `active` set to `"maybe"`, returns `400`
+`invalidValue`. The server does not echo the offending value. An unapplied
+change would be a hole: if a `department` change were dropped silently, an
+ABAC policy on `department=contractor` would stay unenforced. The group
+`PATCH` parser has no such strictness (see [Known limits](#known-limits)).
+
+### Errors
+
+Every error is a SCIM `Error` object with the status carried **as a string**.
+`scimType` is empty when the table shows a dash.
+
+| Status | `scimType` | When |
+| --- | --- | --- |
+| `400` | `invalidSyntax` | The body is not valid JSON |
+| `400` | `invalidValue` | A required field is blank (on `POST`; `PUT` does not enforce `userName`); a PATCH value is unusable; a group member is not in this tenant; any other store rejection |
+| `400` | `invalidPath` | Unsupported user PATCH path or operation |
+| `400` | `invalidFilter` | Unsupported filter |
+| `401` | - | Missing, unknown, revoked or expired token |
+| `403` | - | Tenant is suspended (`tenant_suspended`) or offboarding or deleted (`tenant_offboarded`) |
+| `503` | - | Tenant is quarantined (`tenant_quarantined`), or its lifecycle state cannot be read |
+| `404` | - | User or group not found in this tenant, including another tenant's id |
+| `409` | `uniqueness` | Duplicate `userName`, `externalId` or group slug |
+| `409` | `tooMany` | The tenant's user or role cap is reached |
+| `409` | `mutability` | Emptying the Administrator group; any other group `PATCH` conflict; deleting a system group |
+| `413` | `tooLarge` | Body over 1 MiB |
+| `429` | `tooMany` | Rate limit; `Retry-After: 60` |
+| `500` | - | A list failed; a group `PATCH` failed (nothing applied) |
+
+A duplicate is `409`, never `400`, because an IdP treats `400` as a permanent
+schema error and stops syncing. Store error text is logged on the server and
+never sent to the IdP ([`scim.go`](../internal/control/scim.go) lines 686-712).
+Every provision, update, deprovision and group change writes an audit event
+from actor `scim`: `directory.provision`, `directory.update`,
+`directory.deprovision`, `directory.group_create`, `directory.group_update`
+and `directory.group_delete`. The audit row shares the transaction with the
+change, so a failed audit rolls the change back.
+
+## Deprovision → immediate revocation
+
+A user is deprovisioned when the IdP sets `active=false` (by `PATCH` or `PUT`)
+or sends `DELETE`. Here is what happens, in order:
+
+1. **Write.** The user's `status` becomes `disabled` (or the row is deleted)
+   and the audit event `directory.deprovision` is written. Both are in one
+   transaction ([`scim.go`](../internal/control/scim.go) lines 257-320).
+2. **Revoke.** After that transaction commits, `revokeUserAccess` deletes
+   **every session** of the user (`DELETE FROM sessions WHERE tenant_id AND
+   user_id`) and marks every MCP token of the user revoked
+   ([`sessions.go`](../internal/store/sessions.go) lines 349-384;
+   [`mcptokens.go`](../internal/store/mcptokens.go) lines 152-185). It also
+   revokes their locators, so the next lookup finds nothing.
+3. **Next request.** A request with the deleted session finds no session and
+   gets `401`. There is no time-to-live (TTL) to wait for. The ABAC policy cache plays no
+   part (`TestSCIMDeprovisionRevokesSession`).
+
+Other doors close too, independent of step 2:
+
+- A bearer token (API or MCP) of a user whose status is not `active` is
+  rejected as unauthenticated, even if the token row is still live
+  ([`auth.go`](../internal/control/auth.go) lines 520-527;
+  [`mcp.go`](../internal/control/mcp.go) lines 716-722).
+- An OIDC login by a user whose status is not `active` returns `401` "account
+  is not active" and mints no session
+  ([`auth.go`](../internal/control/auth.go) lines 968-975).
+- A `DELETE` also removes the user's sessions and MCP tokens through foreign
+  keys with `ON DELETE CASCADE` ([`0060`](../migrations/0060_session_idle_rotation.sql)
+  lines 23-37; [`0016`](../migrations/0016_mcp_tokens.sql) line 12).
+
+**After reactivation.** Setting `active=true` makes the status `active` again.
+It restores nothing: deleted sessions stay deleted and revoked MCP tokens stay
+revoked. The user logs in again through the IdP. Starting that login drops a
+dead session cookie from the browser. A live predecessor cookie is kept, so two
+concurrent callbacks still create exactly one successor
+([`auth.go`](../internal/control/auth.go) lines 723-735).
+
+**What deprovision does not touch.** SCIM tokens belong to the tenant, not to a
+user, so they stay valid. User-owned credentials are sessions and MCP tokens.
+
+**One gap.** Step 2 runs after the commit, and a failure there is only logged
+as a warning. The response is still `200` or `204`. The session cookie path
+does not check the user's status (only the bearer-token and login paths do),
+so after a failed revoke the session still resolves until it expires. It
+holds no permissions, because the permission query skips a user whose status
+is not `active` ([`permissions.go`](../internal/store/permissions.go) lines
+22-45), so only routes that need no permission answer. See
+[Known limits](#known-limits).
+
+A badge analogy: the safe design takes the badge at the desk when HR ends the
+job, not at the printed expiry date.
 
 ## ABAC over RBAC
 
-ABAC is a **third** check, after the tenant boundary and after RBAC. All three
-layers are evaluated in that order by a single function, `auth.Authorize`
-(`internal/auth/abac.go`) — the tenant boundary fails closed on a cross-tenant
-resource *before* RBAC is consulted, so a stronger inner grant can never override
-the outer boundary. The MCP tool layer routes its decision through it; the
-table-driven matrix in `internal/auth/authz_matrix_test.go` covers in-tenant
-grants, the RBAC baseline, ABAC overlays, cross-tenant denial, and
-least-privilege provider-role denial. The mental
-model: **RBAC is the baseline grant; ABAC can only take away from it.** RBAC
-says "this role may write tests"; ABAC can add "…but not if the subject is a
-contractor." The model is **deny-override** — an `allow` policy is just a silent
-permit (RBAC already permitted), so ABAC can never widen access beyond what
-RBAC granted (`internal/auth/abac.go`). Like a checkpoint guard who can
-confiscate keys but carries none to hand out: whatever the guard decides, nobody
-leaves holding a key RBAC didn't already issue. Why build it one-way? A policy
-language that can *grant* is a second, parallel permission system — two places
-to audit, two places to get wrong. One that can only *narrow* is pure
-subtraction from a single source of truth.
+ABAC is the **third** check on a protected path. The order is fixed:
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
-flowchart TD
-  REQ["request → resolved principal\n(tenant, permissions, attributes)"] --> T{"tenant boundary"}
-  T -->|ok| RBAC{"RBAC: has permission?"}
-  RBAC -->|no| D403a["403"]
-  RBAC -->|yes| ABAC{"ABAC: any policy denies?\n(subject + resource attrs)"}
-  ABAC -->|deny| D403b["403 (denied by policy)"]
-  ABAC -->|silent / allow| OK["handler runs"]
-```
+1. **Tenant boundary.** If the resource carries a `tenant` attribute that is
+   not the caller's tenant, refuse.
+2. **RBAC.** The caller must hold the permission.
+3. **ABAC.** No matching deny policy may win.
 
-A **Policy** applies to a permission (or `*` for any) and matches when **every**
-listed subject attribute and **every** listed resource attribute equals the
-request's value. Among matching policies the highest `priority` decides, and a
-`deny` wins ties. Every denial an attribute policy produces is written to the
-tenant's tamper-evident audit stream as `abac.denied` (target = the
-permission, data = permission, user id) — the audit page and the SIEM export
-show who a policy stopped, not only that a policy exists. Repeats by the same
-user for the same permission within one minute fold into the first row so a
-looping client cannot grow the chain without limit (DPR-043). Subject
-attributes come from the user's SCIM-provisioned
-`attributes` (e.g. `department`) plus a derived `mfa` flag — both attached to
-the principal at request time (`loadSubjectAttributes` in
-`internal/control/auth.go`). The `mfa` key is reserved: probectl assigns it
-from trusted authentication state after copying directory attributes, so a
-SCIM value can neither forge MFA nor downgrade a verified MFA session. So
-policies can express things like:
+`auth.Decide` evaluates the three in that order and reports which layer
+refused ([`abac.go`](../internal/auth/abac.go) lines 139-167). `auth.Authorize`
+is its yes/no form. The [control plane](glossary.md#control-plane) reaches it through `Server.decide`, which
+loads the tenant's policies first
+([`abac.go`](../internal/control/abac.go) lines 205-246). Route middleware, the
+MCP tools, the hierarchy listing, Explorer and others all pass through that one
+door. A stronger inner grant never overrides the outer boundary. A nil caller
+is never authorized.
 
-- "contractors cannot write" — deny `test.write` when `department=contractor`;
-- "step-up MFA for incident changes" — deny `incident.write` when `mfa=false`;
-- "delegated admin within an org" — a role granted at an `org`, `team` or
-  `project` scope (`POST /v1/directory/users/{id}/roles` with
-  `scope_type`/`scope_id`, or **Scope** in Admin → Identity → People & roles;
-  see [`admin.md`](admin.md#identity-roles-and-access-rbac)) administers only
-  that branch, and a resource-scope policy on `org` can narrow it further.
+The route-edge check passes no resource
+([`auth.go`](../internal/control/auth.go) lines 630-668). A policy that names a
+resource attribute with a non-empty value cannot match there. It applies only
+on paths where the handler supplies that attribute (see
+[Resource attributes](#resource-attributes)).
 
-Hierarchy reads and writes provide the resolved resource attributes to ABAC as
-`tenant`, `org`, `team`, and `project`. Parent resources are resolved inside the
-caller's tenant scope first; RBAC lineage is checked second; then a matching
-resource deny hides that branch from `GET /v1/hierarchy` or rejects the write.
-An ancestor deny also covers descendants because their resource map retains the
-ancestor identifiers.
+The `403` message names the layer: `resource belongs to another tenant`,
+`missing permission: <key>` or `denied by an attribute policy: <key>`
+([`abac.go`](../internal/control/abac.go) lines 271-293).
 
-Policies are managed at **Admin & Settings → Identity administration** and at
-`/v1/abac/policies` (`GET` gated by `directory.read`; `POST` and `DELETE` by
-`directory.write`) and cached per tenant for a short TTL (30 seconds), with
-policy CRUD invalidating that tenant's cache
-(`internal/control/abac.go`). The cache is a performance shortcut only —
-because deprovision deletes sessions directly, a deprovisioned user is locked
-out at once regardless of any cached policy. The worst a stale cache can do is
-apply a 30-second-old *policy* to a still-valid user; it can never resurrect a
-revoked one. Local invalidation advances a per-tenant cache generation after
-the policy mutation commits. A store read that began under an older generation
-is discarded instead of receiving a fresh TTL; the cache retries once against
-the committed generation, then returns **503 unavailable** (MCP:
-`authorization policy is temporarily unavailable`) if policy churn invalidates
-that retry too. In a multi-replica control plane, CRUD invalidates the local
-replica immediately and other replicas refresh no later than that TTL. Once an
-entry expires, a failed database refresh also returns **503 unavailable** and
-the protected handler does not run; an expired empty or allow policy set is
-never treated as authority.
+### The policy
 
-Metadata operations that explicitly reload the active user, role grants and
-policies use that request-local policy snapshot throughout their source checks.
-The same decision door requires both the captured current role and the
-originating credential's scopes; an older principal or preverified check cannot
-widen either. Directory attributes are current, while MFA comes only from the
-actual live request. Background source principals contain only selected reads
-and carry no stored MFA or human authority. A mismatched user/tenant, failed
-current-state load or cancellation refuses the operation.
+A policy has these fields ([`abac.go`](../internal/auth/abac.go) lines 29-38):
 
-## Directory connectors
+| Field | Meaning |
+| --- | --- |
+| `name` | A label. |
+| `effect` | `allow` or `deny`. Anything else is `422`. |
+| `permission` | A permission key such as `test.write`, or `*` for any. An empty value is stored as `*`. |
+| `subject` | Attribute names and values the caller must all have. |
+| `resource` | Attribute names and values the resource must all have. |
+| `priority` | An integer; the default is 0. |
+| `enabled` | A disabled policy is skipped. |
 
-Entra ID and Okta integrate via the **standard path probectl already
-supports**: **OIDC SSO** (per-tenant IdP) for login, and **SCIM push** for
-lifecycle and group sync. No additional connector is needed for these IdPs.
+**How one policy is evaluated.** The server skips a disabled policy. It skips
+a policy whose `permission` is neither `*` nor the exact key. It skips a policy
+unless every `subject` pair equals the caller's attribute and every `resource`
+pair equals the resource's attribute. A missing attribute reads as the empty
+string. An empty `subject` and `resource` match everything.
 
-## Permissions added
+**How several policies combine.** Among the policies that match, the highest
+`priority` decides. On a tie, `deny` wins. If none match, ABAC is silent and
+RBAC decides ([`abac.go`](../internal/auth/abac.go) lines 40-64).
 
-`directory.read` / `directory.write` gate the directory-admin surface — SCIM
-tokens, ABAC policies, and the user/group lifecycle. They are seeded to the
-admin role (migration `0018_scim_abac.sql`) and are only ever honored
-tenant-wide: an administrator delegated one org, team or project administers
-that branch and never the tenant's directory.
+Two consequences you should know:
 
-## Security guardrails upheld
+- Only a winning `deny` blocks. A winning `allow` is a silent permit, so
+  ABAC never widens access.
+- A **higher-priority `allow` hides a lower-priority `deny`** that matches the
+  same request. `TestEvaluatePriorityAndTies` asserts this. Use `allow`
+  policies with care, or not at all.
 
-- **Tenant-first, then RBAC, then ABAC** on every protected path.
-- **Immediate revocation** on deprovision — no stale sessions or tokens.
-- **Pre-tenant bearer** with hash-only token storage; a cross-tenant SCIM call
-  is rejected.
-- **TLS** on the API; SCIM bodies are size-limited and validated as untrusted
-  input.
-- **Audited** — every provision/update/deprovision and every policy change
-  writes an audit event.
+### Subject attributes
 
-## Without SCIM: in-product people & roles
+The caller's attributes are the user's `attributes` map (today only
+`department`, set over SCIM) plus a derived `mfa`. The server reloads them on
+every request ([`auth.go`](../internal/control/auth.go) lines 568-606), so a
+`department` change takes effect on the user's next request. The server
+assigns `mfa` last, from the principal's `MFASatisfied` flag (the live
+authentication state): `"true"` or `"false"`. A SCIM
+value for `mfa` is overwritten. SCIM can neither forge nor downgrade it
+(`composeSubjectAttributes`).
 
-Tenants without an IdP push still manage membership inside the product (DPR-027):
-Admin → Identity → People & roles, `/v1/directory/users` and `/v1/directory/roles`,
-and `probectl directory …` list users with their roles, create a person before
-their first login, and grant or revoke a role — all tenant-scoped, RBAC-gated
-by `directory.read`/`directory.write`, audited, and refusing to remove a
-tenant's last administrator. SCIM group sync and manual bindings share the same
-`role_bindings` rows, so a SCIM re-add of a group member simply restores the
-binding. See [`admin.md`](admin.md#identity-roles-and-access-rbac).
+Examples of rules you can write:
 
-## Out of scope (deferred)
+- "Contractors cannot write": deny `test.write` where `department=contractor`.
+- "Step-up multi-factor authentication (MFA) for [incidents](glossary.md#incident)": deny `incident.write` where `mfa=false`.
+- "Delegated admin within an org": see [Admin](admin.md#identity-roles-and-access-rbac).
+  A role bound at an `org`, `team` or `project` scope administers only that
+  branch, and a policy on `org` can narrow it further.
 
-LDAP/AD **pull** connectors and **SAML** (OIDC is implemented; Entra/Okta use
-SCIM push + OIDC); SCIM bulk/sort/etag; and full resource-attribute plumbing
-into every handler (the ABAC resource model and role-binding scopes exist, but
-wiring per-handler resource attributes is incremental). BYOK/governance is
-tracked separately as an Enterprise-tier feature.
+### Resource attributes
 
+Not every route supplies resource attributes. The API refuses a policy whose
+resource keys no route supplies, with `422`, so a deny cannot look enforced and
+be dead
+([`abac.go`](../internal/control/abac.go) lines 364-402). The accepted keys:
 
-The hierarchy console uses server-reported creation capabilities from
-`GET /v1/hierarchy`: `can_create_organization` at the root,
-`can_create_team` on each visible organization, and `can_create_project` on
-each visible team. These include scoped RBAC and current ABAC denials. Missing
-or false capabilities disable creation; delegated administrators retain actions
-on their authorized branches without receiving tenant-wide `org.write`.
-Creation requests always recheck authorization, so a displayed capability is
-not a grant and may become stale after a policy change. Collector registration
-and agent enrollment controls require tenant-wide `agent.write`.
+| Resource key | Accepted for permission | Supplied by |
+| --- | --- | --- |
+| `tenant` | any | every resource path |
+| `org`, `team`, `project` | `org.read` and `*` | the hierarchy listing and child creation |
+| `org`, `team` | `org.write` | creating a team or project under an existing parent |
+| `context_id`, `site_id`, `vrf_id`, `site_label`, `vrf_label` | `*`, `entities.read`, `agent.read`, `agent.write`, `tags.read`, `tags.write`, `nms.import.read`, `nms.import.write`, `metrics.read`, `flow.read`, `test.read`, `events.read` | the entity routes and other handlers that carry a [routing context](glossary.md#routing-context) (for example [`bmp_session_history.go`](../internal/control/bmp_session_history.go) line 236 and [`capacity_counter_reader.go`](../internal/control/capacity_counter_reader.go) line 71), built from the stored routing-context row |
 
-Resource-scoped `org.write` policies accept `org` and `team`: these match the
-existing parent when creating a team or project. They do not accept `project`,
-because a new project has no existing project ID to match. `org.read` and `*`
-can use `org`, `team`, or `project`; unrelated permissions still reject those
-keys rather than accepting a policy that cannot be enforced.
+`project` is not accepted for `org.write`, because a new project has no
+existing project id to match. Hierarchy keys and entity keys cannot share one
+policy, because no route supplies both.
 
-Entity operations expose stored `context_id`, `site_id`, `vrf_id`, `site_label`
-and `vrf_label` as ABAC resource keys. The keys are accepted for
-`entities.read`, the entity source-plane read permissions, `agent.write`, and
-`*`; unrelated permissions reject them. A `context_id` policy applies to
-existing context reads and assignments; context creation has no ID yet, so
-creation checks the normalized, tenant-derived site/VRF labels and IDs.
-Source-plane keys on entity evidence and identity pivots do not change the
-authorization of raw telemetry routes, which have no routing context.
-Hierarchy and entity keys cannot be combined in one policy because no route
-supplies both groups.
+**Hierarchy.** For `GET /v1/hierarchy` and for creating a team or project, the
+server resolves the parent inside the caller's tenant first. It then checks
+RBAC against that lineage, and last applies ABAC with `tenant`, `org`,
+`team` and `project` set. A matching deny hides the branch or rejects the
+write. A deny on an ancestor covers its descendants, because each resource map
+carries the ancestor ids
+([`hierarchyapi.go`](../internal/control/hierarchyapi.go) lines 85-170). The
+response carries `can_create_organization`, `can_create_team` and
+`can_create_project` flags. They use the same RBAC and ABAC decision as the
+write, so a disabled button matches a refused request. They are a hint:
+creation checks again, so a flag can be stale after a policy change.
 
+**Entities.** The entity routes build the resource from the stored routing
+context ([`entityapi.go`](../internal/control/entityapi.go) lines 242-255).
+Creating a context has no id yet, so it authorizes with the normalized,
+tenant-derived site and virtual routing and forwarding ([VRF](glossary.md#vrf)) values
+([`entityapi_admin.go`](../internal/control/entityapi_admin.go) lines 40-46).
 
-`GET /v1/me` keeps `permissions` tenant-wide. Its separate
-`has_scoped_grants` flag reports valid resource-scoped RBAC grants for the
-current principal without exposing branch IDs or widening permissions. The
-console displays **Scoped access** when such grants accompany otherwise
-read-only tenant permissions. This is an authority summary, not an authorization
-decision: per-resource actions still require RBAC and ABAC checks.
+**Scoped grants.** `GET /v1/me` keeps `permissions` tenant-wide. A separate
+`has_scoped_grants` flag says the caller holds a valid org, team or project
+grant. It exposes no branch ids and widens nothing
+([`auth.go`](../internal/control/auth.go) line 1128;
+[`auth.go`](../internal/auth/auth.go) lines 133-143). The console shows
+**Scoped access** when those grants come with only read permissions
+([`authority.ts`](../web/src/shell/authority.ts) lines 53-61).
 
-Admin cards distinguish authorization failures from service failures. A `403`
-shows **Permission denied** and directs the caller to their tenant administrator.
-A failed read does not establish whether a service is configured or healthy.
-Commercial cards retain their existing hidden-on-unlicensed (`404`) behavior.
+### The policy API
 
-The remediation advisory-only banner requires a successful read explicitly
-reporting approvals disabled. Failed or incomplete reads leave configuration
-unknown and never enable approval actions.
+| Route | Permission | Notes |
+| --- | --- | --- |
+| `GET /v1/abac/policies` | `directory.read` | At most 500 policies, highest priority first. |
+| `POST /v1/abac/policies` | `directory.write` | `201` with `Location`. `422` for a bad effect or an unsupported resource key. |
+| `DELETE /v1/abac/policies/{id}` | `directory.write` | `204`. |
 
-Recorded capacity agreement terms have separate `flow.agreements.read` and
-`flow.agreements.write` permissions. System administrators receive both by
-default; viewer/editor roles require explicit financial delegation. A custom
-role can receive read access without edit access. These grants cover recorded
-terms and revisions; counter telemetry still requires its own current source
-and tenant authorization.
+The CLI is `probectl abac list|create|delete`. The console form defaults
+`enabled` to on. **An API or CLI create that omits `enabled` stores `false`**,
+and the policy is inert until you send `"enabled": true`
+([`abac.go`](../internal/control/abac.go) lines 444-470;
+[`IdentityCard.tsx`](../web/src/routes/admin/IdentityCard.tsx) line 168).
+There is no update route: delete and create again. Creating and deleting write
+`abac.policy_create` and `abac.policy_delete`.
 
-Role grants and bindings reference a parent role in the same tenant, enforced
-by composite tenant/role foreign keys in pooled storage and physical silos.
-Permission reads also require matching parent ownership, including for legacy
-rows. An upgrade or silo catch-up refuses inconsistent historical references
-without deleting or reassigning them; an operator must resolve those records
-before retrying validation.
+### Denials are audited
+
+Each denial an attribute policy causes writes the audit event `abac.denied` to
+the tenant's tamper-evident stream (target and data: the permission and the
+user id; see [Audit](audit.md)). The write happens inside `decide`, so every
+caller that reaches the decision records it. Repeats by the same user for the
+same permission within one minute fold into the first row, across all control
+plane replicas, so a looping client cannot grow the chain
+([`abac.go`](../internal/control/abac.go) lines 295-347; test
+`TestABACDenialIsAuditedOncePerWindow`). A failed audit write is logged and
+never changes the `403`.
+
+### Cache and fail-closed behaviour
+
+The control plane caches each tenant's policies for **30 seconds**
+([`abac.go`](../internal/control/abac.go) lines 35-69). Creating or deleting a
+policy drops that tenant's entry on the local replica at once. Other replicas
+refresh within 30 seconds.
+
+| Situation | Result | Test |
+| --- | --- | --- |
+| Policy load fails on a cold cache | `503` "authorization policy is temporarily unavailable" (MCP: same message); handler does not run | `TestABACColdLoadFailureFailsClosed` |
+| An entry expired and the refresh fails | `503`. The expired set is never served, even an empty or `allow` set | `TestABACExpiredCacheRefreshFailureFailsClosed` |
+| A load error | Not cached, so the next request retries | `TestABACCacheNotPoisonedOnLoadError` |
+| A policy change commits while a load is in flight | The load is discarded, not given a fresh TTL; one retry | `TestABACInvalidationPreventsStalePolicyPublication` |
+| Churn invalidates the retry too | `503` | `TestABACRepeatedInvalidationDuringRefreshFailsClosed` |
+| Many requests miss at once | One store read, shared | `TestABACCacheCollapsesConcurrentMisses` |
+| The leader's request is cancelled | The shared read still finishes (5 second ceiling) | `TestABACCacheFillSurvivesLeaderCancellation` |
+| Invalidating tenant A | Does not touch tenant B | `TestABACInvalidationGenerationIsTenantScoped` |
+| A stored policy cannot be decoded | The read fails; it is not read as an empty (match-everything) policy | [`store/abac.go`](../internal/store/abac.go) lines 26-49 |
+
+The cache can apply a policy up to 30 seconds old to a user whose session is
+still valid. It cannot revive a revoked session, because deprovision deletes
+sessions directly.
+
+Some code paths reload the user's role grants and the policies in one
+snapshot (the metadata operations and client reports). They use that snapshot
+for every check and also require the originating credential's own scopes. A
+mismatched tenant or user, a failed load or a cancelled request refuses the
+operation ([`abac.go`](../internal/control/abac.go) lines 213-236;
+[`current_user_authority.go`](../internal/control/current_user_authority.go)
+lines 56-90).
+
+## Permissions
+
+`directory.read` and `directory.write` gate the directory surface: SCIM tokens,
+ABAC policies and the user and role directory. Migration `0018` creates them
+and grants both to the default tenant's `admin` role. Migration `0094` and
+`Roles.EnsureSystemRoles` seed every tenant. By that seed SQL, the Administrator
+role holds every permission except separation-of-duty keys, and the Viewer and
+Editor roles hold **every `*.read` permission except `ir.investigate`,
+`diagnostics.read`, `fairness.read` and `flow.agreements.read`**
+([`rbac.go`](../internal/store/rbac.go) lines 452-503). That includes
+`directory.read` *(read from the seed SQL; not run against a database)*. See
+[Known limits](#known-limits).
+
+**How effective permissions are read.** The permission query joins a binding to
+its role and the role's permissions, and each join must match the same
+`tenant_id`, so a row that points at another tenant's role grants nothing, legacy
+rows included. It also returns nothing for a user whose status is not `active`
+([`permissions.go`](../internal/store/permissions.go) lines 22-45). Code that
+acts for a user in the background (such as a report source) gets only a read
+permission or the AI query permission, with `MFASatisfied` set to false. MFA
+(multi-factor authentication) reaches a policy only from the live request that
+is being served ([`current_user_authority.go`](../internal/control/current_user_authority.go)
+lines 100-141).
+
+Both permissions are honored tenant-wide only. The directory routes use the
+tenant-wide check, so a role delegated to one org, team or project never
+satisfies them ([`server.go`](../internal/control/server.go) lines 765-772;
+`Principal.Has` in [`auth.go`](../internal/auth/auth.go) lines 145-158).
+
+The console's Identity administration card is readable with `directory.read`.
+Its write controls need `directory.write`: saving OIDC settings, granting or
+removing roles, creating or revoking SCIM tokens, and creating or deleting ABAC
+policies. A read-only user sees disabled controls and the text "Read-only
+directory. Changes require directory.write permission."
+([`IdentityCard.tsx`](../web/src/routes/admin/IdentityCard.tsx) lines 137 and
+454). The API stays the authorization boundary.
+
+The card's SCIM line reads **SCIM token configured** when the tenant has at
+least one unrevoked token. That shows a credential exists. It does not show that
+the IdP is set up or a sync ran. A list that failed to load reads **SCIM token
+status unavailable**. An empty list, or one with only revoked tokens, reads
+**Needs SCIM token** ([`IdentityCard.tsx`](../web/src/routes/admin/IdentityCard.tsx)
+lines 278-287). An admin card that gets `403` shows **Permission denied**
+instead of an error that suggests the service is down
+([`AdminQueryError.tsx`](../web/src/routes/admin/AdminQueryError.tsx) lines 19-26).
+
+Registering a collector and minting an [enrollment token](glossary.md#enrollment-token) need a tenant-wide
+`agent.write` ([`v1.go`](../internal/control/v1.go) lines 60-61). Only three
+hierarchy routes accept a scoped grant at the route edge: `GET /v1/hierarchy`
+and the two child-creation routes
+([`hierarchyapi.go`](../internal/control/hierarchyapi.go) lines 45-55).
+
+## Without SCIM: in-product people and roles
+
+A tenant without an IdP push manages membership inside the product: **Admin →
+Identity → People & roles**, `/v1/directory/users`, `/v1/directory/roles` and
+`probectl directory …`. They list users with their roles, create a person
+before their first login, and grant or revoke a role at tenant, org, team or
+project scope (`scope_type` and `scope_id`). All are tenant-scoped, gated by
+`directory.read` and `directory.write`, and audited. Removing the tenant's last
+administrator returns `409`. SCIM group sync and manual grants write the same
+`role_bindings` rows, so a SCIM re-add restores a removed binding
+([`directoryapi.go`](../internal/control/directoryapi.go) lines 23-90 and
+255-385). [Admin](admin.md#identity-roles-and-access-rbac) walks through it.
+
+Role grants and bindings must reference a role of the same tenant. Composite
+tenant-and-role foreign keys enforce that in the pooled schema and in physical
+silos. An upgrade refuses inconsistent historical rows without deleting or
+reassigning them, and an operator must fix them before retrying
+([`0193`](../migrations/0193_rbac_role_tenant_references.sql) lines 6-10).
+
 
 ## SSO and RBAC
 
-`internal/auth` is the identity and access foundation: **OIDC single sign-on**
-(**OIDC** — OpenID Connect, the standard log-in-via-your-identity-provider
-protocol built on OAuth 2),
-server-side **sessions**, and **RBAC** over the role model from the data model
-above. It enforces the **two-level boundary** — resolve the **tenant first**, then
-check RBAC — on every `/v1` path.
+Login, sessions and RBAC are covered in
+[Identity and access](features/identity-and-access.md), in
+[Self-hosted identity provider](auth/self-hosted-idp.md) and in
+[Configuration](configuration.md#sso--rbac). The order on every `/v1` request is
+the one in [ABAC over RBAC](#abac-over-rbac): tenant first, then the route's
+permission, then ABAC.
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
-flowchart TD
-    subgraph Login
-      U["browser"] -->|GET /auth/login| LOGIN["handleLogin<br/>state cookie + redirect"]
-      LOGIN -->|authz code flow| IDP["tenant OIDC IdP<br/>(per-tenant factory)"]
-      IDP -->|code + state| CB["handleCallback<br/>verify state · exchange · verify ID token"]
-      CB -->|JIT provision user<br/>in tenant| ISS["session Issue<br/>store only token HASH"]
-      ISS -->|Set-Cookie: HttpOnly+Secure+Lax| U
-    end
-    subgraph Request["every /v1 request"]
-      U2["browser<br/>(session cookie)"] --> MW["authenticate middleware"]
-      MW -->|Resolve + idle touch → load perms<br/>rotate token if perms changed| PR["Principal<br/>tenant + permission set"]
-      PR --> T{"tenant<br/>resolved?"}
-      T -- no --> U401["401"]
-      T -- yes --> RB{"principal.Has(route perm)?"}
-      RB -- no --> F403["403"]
-      RB -- yes --> H["handler in tenant tx<br/>(RLS-scoped)"]
-    end
-    DEV["PROBECTL_AUTH_MODE=dev<br/>synthesized all-perms principal"] -.-> MW
+One fact on this page has no home elsewhere. The session activity stamp is best
+effort: on a read-only standby a session still resolves and only the idle clock
+pauses ([`credentiallocators.go`](../internal/store/credentiallocators.go) lines
+183-192). The SCIM token's last-used stamp behaves the same way: a failed stamp
+does not fail the request ([`scimtokens.go`](../internal/store/scimtokens.go)
+lines 93-96).
+
+A user created on demand at first login (JIT, an account created at first sign-in) has no
+roles. That path runs only under the `single` auth profile or with the tenant's
+own identity provider (IdP). Otherwise login returns `403` "identity is not
+provisioned in this tenant" ([`auth.go`](../internal/control/auth.go) lines
+885-897 and 947-953). See [Self-hosted identity provider](auth/self-hosted-idp.md).
+
+## One running example
+
+Tenant `11111111-1111-4111-8111-111111111111`, user `ada@example.com`. Each step
+names the committed test that asserts the behavior. The two output blocks are
+real output of the commands shown above them. The others are labelled
+illustrative.
+
+**1. Mint the token.** Run it where the control plane's database is reachable.
+The token is the last line printed (see [Mint a token](#mint-a-token)).
+
+```sh
+probectl-control scim-token --tenant 11111111-1111-4111-8111-111111111111 --name okta | tail -n 1
 ```
 
-**Sessions.** A session token is high-entropy random, and only its **hash** is
-persisted in the tenant-owned `sessions` table. A shared, forced-RLS locator
-stores only the hash, session-row UUID, tenant UUID, and inactive timestamps so
-the tenant can be resolved before a silo schema is selected; it contains no
-email, display name, MFA, preference, or user field. Exact-hash locator
-functions are `SECURITY DEFINER` boundaries owned by a non-login pre-tenant
-role, then every detail read/update runs through `tenancy.InTenant` in the
-resolved schema. Rotation changes only the token hash, activity stamp, and
-authorization fingerprint; Postgres preserves the source row's identity, MFA
-claim, preferences, and absolute lifetime. Authenticated replacement locks the
-predecessor locator, preserving one-successor concurrency across physical
-silos. The cookie is **HttpOnly + SameSite=Lax**, and **Secure** on HTTPS.
-Postgres enforces both absolute and idle expiry during lookup. The activity stamp taken on each lookup is best-effort: on a read-only standby or a fenced writer pool a session, API token, OTLP token or SCIM token still resolves — reads keep serving during a failover — and only the idle clock pauses until writes return. Successful login
-and effective-permission changes rotate the opaque ID; a composite
-`(tenant_id, user_id)` foreign key prevents cross-tenant user/session pairing at
-the storage layer.
-Hashing and the RNG go through `internal/crypto`, so `auth` imports no crypto
-primitive directly and the import guard stays satisfied; ID-token verification
-lives inside the go-oidc / go-jose libraries.
+Give the value to the identity provider as the bearer token for
+`https://<your-control-plane>/scim/v2`.
 
-**Per-tenant IdP.** (An **IdP** — identity provider — is the system that owns
-logins: Okta, Entra, Keycloak, …) A `ProviderFactory.For(tenant)` resolves the OIDC provider for
-a given tenant. An enabled `tenant_idp` row overrides the env-configured fallback;
-the row is selected inside a forced-RLS tenant transaction before provider
-discovery. Its client secret is envelope-encrypted through `internal/crypto`
-with the tenant id in the authenticated data, so ciphertext is neither plaintext
-at rest nor portable across tenants. Missing and disabled rows use the fallback;
-an invalid or undecryptable enabled row fails closed. Settings changes and their
-audit record share one transaction. A login always resolves to exactly one tenant.
-Provider/MSP operators authenticate into the *provider domain* instead, never into
-tenant data here.
+**2. The provider creates Ada.** *(Illustrative.)* `POST /scim/v2/Users` with
+`userName` `ada@example.com`, `externalId` `ext-1` and department `netops`
+returns `201`. A second `POST` with the same `userName` returns `409`
+`uniqueness`. A `GET /scim/v2/Groups?filter=displayName eq "Administrator"` finds
+the group, and a `PATCH` adds Ada's id.
+[`TestSCIMUserLifecycleAndConformance`](../internal/control/scim_integration_test.go)
+asserts the `201`, the `409`, the filter and the delete.
 
-**RBAC.** Each route carries a required **permission key**, and
-`requirePermission` returns **401** when unauthenticated and **403** when
-unauthorized — *before* the handler runs. Effective permissions are loaded **per
-request** from the user's role bindings (RLS-scoped), so a grant or revoke takes
-effect immediately. New users are **JIT-provisioned** — the account is
-created just-in-time, on first successful login — with **no roles** (the secure
-default — you opt in to access, you do not opt out). The AI and MCP query layer
-reuses this same `Principal`: tenant first, then RBAC.
+**3. The provider deactivates her.** The user `PATCH` parser accepts a valueless
+`replace`, `path: "active"` with the text `"False"`, and a department path, and
+it refuses an unknown path. Command and real output:
+
+```sh
+go test ./internal/scim/ -count=1 -v -run 'TestApplyUserPatchDeactivation|TestApplyUserPatchUnsupportedPathFailsClosedAUTHZ32|TestApplyUserPatchEnterpriseDepartmentAUTHZ32'
+```
+
+```text
+--- PASS: TestApplyUserPatchEnterpriseDepartmentAUTHZ32 (0.00s)
+--- PASS: TestApplyUserPatchUnsupportedPathFailsClosedAUTHZ32
+--- PASS: TestApplyUserPatchDeactivation
+ok  	github.com/ctlplne/probectl/internal/scim
+```
+
+After the commit, her sessions are deleted and her MCP tokens are revoked.
+[`TestSCIMDeprovisionRevokesSession`](../internal/control/scim_integration_test.go)
+logs in, deprovisions over SCIM and checks that the next `GET /v1/me` returns
+`401`. It needs a Postgres database (`//go:build integration`).
+
+*(Unverified.)* Which exact `PATCH` shape a given identity provider (Okta,
+Microsoft Entra) sends is not asserted by any committed test that names the
+vendor. The parser tests above cover the shapes, not the vendors.
+
+**4. A filter the server will not run.** Only `userName eq` and `externalId eq`
+(users) and `displayName eq` (groups) run. Anything else is `400`
+`invalidFilter`. Command and real output:
+
+```sh
+go test ./internal/control/ -run 'TestSCIMUserFilterFailsClosedAUTHZ32|TestSCIMGroupFilterFailsClosedAUTHZ32'
+```
+
+```text
+ok  	github.com/ctlplne/probectl/internal/control	(PASS for both)
+```
+
+An empty value (`userName eq ""`) passes the parser and becomes the unfiltered
+list. That is a defect, listed in [Known limits](#known-limits).
+
+**5. A policy that stops contractors.** *(Illustrative.)* Create the policy over
+the API:
+
+```sh
+probectl abac create --body '{"name":"no-contractor-write","effect":"deny","permission":"test.write","subject":{"department":"contractor"},"priority":10,"enabled":true}'
+```
+
+The route and JSON are in the OpenAPI document and
+[`surfaces.go`](../internal/cli/surfaces.go) lines 128-132. The exact `--body`
+flag spelling was not run. The decision order is asserted by
+`TestEvaluatePriorityAndTies` and `TestAuthorizeMatrix` (cases include
+`contractor_blocked_by_ABAC`, `admin_denied_cross-tenant_resource` and
+`nil_principal`):
+
+```sh
+go test ./internal/auth/ -count=1 -v -run 'TestEvaluatePriorityAndTies|TestAuthorizeMatrix'
+```
+
+```text
+--- PASS: TestEvaluatePriorityAndTies
+--- PASS: TestAuthorizeMatrix
+ok  	github.com/ctlplne/probectl/internal/auth
+```
+
+The tenant boundary fires first, then RBAC, then the policy. A higher-priority
+`allow` hides a lower-priority `deny`.
+
+## Known limits
+
+These are facts about the code, not promises.
+
+- **A SCIM token can grant any role.** Group `PATCH` binds members to any role in
+  the tenant, including Administrator. The only guard is that the Administrator
+  group cannot end empty. Treat a SCIM token like a tenant administrator's
+  credential. Store it as one and revoke it when the integration ends
+  ([G7-5](guardrails.md#g7-5--tenant-boundary-plus-rbacabac-on-every-path)).
+- **Revocation can fail quietly.** A failed session delete or MCP revoke in a
+  deprovision is logged and the IdP still gets a success. The session cookie path
+  does not check `users.status`, so the session still resolves until it expires.
+  It holds no permissions, because the permission query returns nothing for an
+  inactive user ([`permissions.go`](../internal/store/permissions.go) lines
+  28-45).
+- **An empty filter value lists everything.** `userName eq ""` and
+  `displayName eq ""` pass the filter parser and become the unfiltered list.
+- **Group `PATCH` ignores what it does not understand.** An unknown path or
+  operation returns `200` and changes nothing. The user parser rejects the same
+  input with `400`.
+- **Every group `PATCH` conflict reports `mutability`**, and `PUT` on a user does
+  not enforce `userName` ([`scim.go`](../internal/control/scim.go) lines 221-231
+  and 528-530).
+- **A member id that is not a UUID is a `500`, not a `400`.** The binding check
+  casts the id to a UUID (universally unique identifier) inside SQL, and that
+  error is not a validation error. *(Read from the code; not run.)*
+- **A higher-priority `allow` policy cancels a lower-priority `deny`.**
+- **API creates default `enabled` to false.**
+- **Viewer and Editor roles hold `directory.read`.** It exposes ABAC policies,
+  SCIM token metadata and the user and role lists to every viewer. *(Read from the
+  seed SQL; not run.)*
+- **The discovery sheet carries a placeholder `documentationUri`**
+  (`https://docs.probectl.example/scim`).
+- **A `PATCH` to any user field resets a `suspended` user to `disabled`.** The
+  patch starts from `active = (status == "active")` and writes `active` or
+  `disabled` back.
+- **Token expiry has no setter** (see [Mint a token](#mint-a-token)).
+- **Migration `0070` left an unused function**,
+  `pretenant_authenticate_scim_token`, executable by `probectl_app`. It does not
+  check `expires_at`, and no Go code calls it.
+- **Not built:** pull connectors for LDAP or Active Directory, SAML, SCIM `Bulk`,
+  `sort` and `etag`, and `PUT` or `DELETE` of a user's role through SCIM beyond
+  group membership.

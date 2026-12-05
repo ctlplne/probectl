@@ -152,7 +152,6 @@
     "docs/runbooks/region-failover.md",
     "docs/runbooks/tenant-offboarding.md",
     "docs/scale-gate.md",
-    "docs/scim-abac.md",
     "docs/security/agent-whitepaper.md",
     "docs/security/incident-response.md",
     "docs/security/tenant-isolation.md",
