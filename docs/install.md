@@ -563,7 +563,7 @@ To see data without any of this, use the evaluation stack:
   The `viewer` prints the `/v1/topology` service map built from the sample flows,
   proof the agent → bus → consumer → API loop works. It is **local-evaluation
   only** (no-auth, loopback-bound, plaintext bus); the full walkthrough, including
-  attaching a real canary and combining planes into one correlated [incident](glossary.md#incident), is in
+  attaching a real [canary](glossary.md#canary) and combining planes into one correlated [incident](glossary.md#incident), is in
   [`getting-started.md`](getting-started.md).
 - **Attach producers to *this* stack:** [`deploying-agents.md`](deploying-agents.md)
   is the catalog of every producer (synthetic canary, eBPF, flow, device telemetry)

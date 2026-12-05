@@ -1,48 +1,280 @@
 # Resolver dnstap coverage and pressure
 
-An operator-owned resolver can submit reduced dnstap client-response
-observations. The file can contain DNS names and addresses. Keep it on the
-resolver host in a restricted directory. probectl retains timestamps,
-client-response counts, NXDOMAIN counts, SERVFAIL counts and truncation
-counts. The client reduces the file before it opens the existing evidence
-mTLS connection.
+> - **Kind:** How-to
+> - **What it is:** The procedure for sending reduced counts from a closed dnstap file of your own [DNS](glossary.md#dns) (Domain Name System) resolver to probectl over the existing evidence connection, and for reading the coverage and pressure results.
+> - **Why it exists:** A resolver can see failures that probes cannot. The raw dnstap file holds query names and client addresses, so probectl never receives it: the `probectl dnstap submit` command reduces it on the resolver host and sends only per-minute counts.
+> - **Use it when:** You run a BIND (Berkeley Internet Name Domain, a common DNS server) resolver, you want to know how many client responses it returned, how many were NXDOMAIN (name does not exist), SERVFAIL (the resolver failed to answer) or truncated, and you want probectl to raise a signal when a resolver shows sustained errors.
+> - **Read before:** [Configuration](configuration.md), for the control-plane keys that tune the detector, and the [Glossary](glossary.md), for terms such as [tenant](glossary.md#tenant) and [sensor](glossary.md#sensor) (the code calls a sensor an agent), and [Enrollment](agent/enrollment.md), for how an agent receives its certificate.
+> - **Read after:** [Features](features.md), to see where resolver coverage sits among the other capabilities.
 
-1. In the correct tenant and routing context, create a canonical device for
-   the resolver and enroll an agent with a dedicated evidence certificate.
-   Use `probectl entities sources-assign` to assign that agent's
-   `dns_resolver` source reference to the resolver device UUID under
-   `anchor_entity_id`. Put the same exact reference in the submit command.
-2. Configure your resolver to produce client-response dnstap frames in a
-   local file. BIND supports `dnstap { client response; };` and
-   `dnstap-output file "<local path>";`. Use the resolver's graceful close
-   or rotation to produce a stopped Frame Streams file. Start the capture
-   after the certificate and source assignment are active.
-3. Run `probectl dnstap submit --help` for its local file, the UTC minute
-   bounds, and the mTLS address and identity options. Supply up to two hours
-   of consecutive, completed minutes, ending within the last 24 hours.
-   Choose the complete minutes inside the rotated file. The client counts
-   and excludes responses in adjacent partial minutes. Submit new files
-   oldest first for each assigned source. Once a later minute is admitted,
-   earlier unsubmitted minutes remain gaps in the coverage view. To retry an
-   admitted capture, submit the same file with the same UTC minute bounds.
-   A changed upload for an admitted minute returns a conflict.
-4. Run `probectl entities resolver-dns-coverage <device UUID>` with the
-   `context_id`, `agent_id` and `source_ref` query parameters. The
-   default is ten completed minutes. Select up to 120 with `minutes`.
-   Each row contains only captured counts. A missing minute stays absent.
-   The coverage view requires both entity and metrics access in the current
-   routing context.
-5. View resolver pressure signals and their observed clocks in Incidents.
-   Two adjacent minutes need the same error class above the response,
-   error-count and share floors. These are operator-tunable signals about
-   captured response pressure. Examine the linked resolver, coverage and
-   ordinary service behavior in the same incident.
+## What this page covers
 
-The file STOP verifies closure. It carries no producer drop counter. A
-zero count describes that closed-file interval. It cannot establish that
-the resolver handled zero DNS traffic. Retained counts are available for the
-last 24 hours. Retention and import are scoped to the current source
-assignment and the certificate's tenant.
+dnstap is a format that a DNS resolver uses to log the messages it handles.
+A resolver writes dnstap frames into a file, and the file is framed with
+Protobuf (Google's binary message format) frames inside Frame Streams (a length-prefixed stream format with start and stop control
+frames). This page covers one path only: you close a dnstap file on the
+resolver host, run a command that counts responses per minute, and the
+command sends the counts to the [control plane](glossary.md#control-plane).
+
+probectl has no dnstap listener. The code that reads dnstap
+([`internal/threat/dnstap`](../internal/threat/dnstap/closed_file.go)) opens
+no socket: it reads a file you name. The only network connection is the one
+`probectl dnstap submit` opens to the control plane, so the ingest surface is
+that connection, described next.
+
+## How it works
+
+1. **Reduce on the host.** The command refuses anything that is not a regular
+   file, refuses a file larger than 128 MiB, and refuses a file that changes
+   size or modification time while it reads
+   ([`dnstap.go:76-103`](../internal/cli/dnstap.go)). The reader checks the
+   Frame Streams start frame, the content type `protobuf:dnstap.Dnstap` and
+   the stop frame ([`frame_reader.go:64-119`](../internal/threat/dnstap/frame_reader.go)).
+   A frame over 128 KiB, a control frame over 512 bytes, a file with no stop
+   frame, or bytes after the stop frame returns an error and produces no
+   counts ([`frame_reader.go:15-22`](../internal/threat/dnstap/frame_reader.go),
+   [`frame_reader.go:82-84`](../internal/threat/dnstap/frame_reader.go) for
+   trailing bytes; test `TestResolverCaptureDistinguishesIncompleteAndInvalidFraming`
+   covers a missing stop frame and an oversize first frame).
+2. **Count only client responses.** For each frame of kind
+   `CLIENT_RESPONSE`, the reader keeps the response time, the DNS response
+   code and the truncation flag. It adds one to the minute that holds the
+   response time ([`closed_file.go:105-116`](../internal/threat/dnstap/closed_file.go)).
+   The file may hold at most 1,048,576 frames and the window at most 120
+   minutes ([`closed_file.go:20-25`](../internal/threat/dnstap/closed_file.go)).
+3. **Send over mutual [TLS](glossary.md#tls) (Transport Layer Security), [mTLS](glossary.md#mtls) for short.** The command dials the evidence address
+   with the evidence certificate and key, and checks the server
+   against the [CA](glossary.md#ca) (certificate authority) file you give it.
+   The certificate must carry an entity-plane [SPIFFE](glossary.md#spiffe) identity (Secure
+   Production Identity Framework for Everyone): the command reads it first
+   and stops if it is absent
+   ([`entity_client.go:49-77`](../internal/agent/entity_client.go),
+   `crypto.EntitySPIFFEIDFromCertFile` in [`spiffe.go:211`](../internal/crypto/spiffe.go)).
+   The client floor is TLS 1.3 ([`identity_test.go:85-88`](../internal/crypto/identity_test.go)).
+   The agent listener is built with `crypto.ServerMTLSConfigRevocable`
+   ([`server.go:131`](../internal/agenttransport/server.go)), which reaches
+   `serverMTLSConfig`: TLS 1.3 floor, a verified client certificate required,
+   and session tickets off ([`mtls.go:111-128`](../internal/crypto/mtls.go),
+   [`tls.go:59-61`](../internal/crypto/tls.go),
+   [`tls.go:76-83`](../internal/crypto/tls.go)). If the certificate,
+   key or CA cannot load, the command stops with
+   `verified resolver evidence identity is unavailable` and sends nothing
+   ([`dnstap.go:106-109`](../internal/cli/dnstap.go)).
+4. **Bind the tenant from the certificate.** The request carries no tenant
+   or agent field. The control plane reads the [tenant](glossary.md#tenant)
+   and agent from the certificate, checks that the serial was issued to that
+   agent and that the agent is not revoked, and rejects the request
+   otherwise ([`entity_evidence.go:255-284`](../internal/agenttransport/entity_evidence.go)).
+   It then requires that the certificate names the same source reference you
+   sent, and that tenant, agent and serial match
+   ([`resolver_dns.go:81-92`](../internal/agenttransport/resolver_dns.go)).
+5. **Treat the counts as untrusted.** The server rebuilds the capture from
+   the message, refuses unknown protobuf fields, any interval outside the
+   last 24 hours or not on a minute boundary, and any message over 16 KiB
+   once encoded ([`resolver_dns.go:39-70`](../internal/agenttransport/resolver_dns.go),
+   [`closed_file.go:122-140`](../internal/threat/dnstap/closed_file.go)). A
+   per-tenant limit then applies, and the store refuses new minutes once a
+   tenant holds 100,000 stored minutes
+   ([`resolver_dns.go:93-95`](../internal/agenttransport/resolver_dns.go),
+   [`resolver_dns_capture.go:121-152`](../internal/store/resolver_dns_capture.go)).
+6. **Store under the tenant, only for an assigned source.** The write runs
+   inside the tenant's scope, and succeeds only when an active source
+   assignment links that agent and source reference to a device in the same
+   [routing context](glossary.md#routing-context) ([`resolver_dns_capture.go:88-120`](../internal/store/resolver_dns_capture.go)).
+   With no assignment, the control plane answers `FailedPrecondition`
+   ([`resolver_dns.go:133-134`](../internal/agenttransport/resolver_dns.go)).
+
+### What probectl keeps about names and addresses
+
+No query name and no client address is stored or sent. The file can hold
+both. The reader parses each response into a short-lived in-memory DNS
+message ([`observation.go:157-160`](../internal/threat/dnstap/observation.go)),
+and only the response code, the truncation flag and the query type survive
+into the observation it returns
+([`observation.go:162-165`](../internal/threat/dnstap/observation.go)). The
+raw frame bytes are cleared after each frame
+([`frame_reader.go:93-97`](../internal/threat/dnstap/frame_reader.go)); this
+page does not claim that the memory of the parsed message is wiped. The code
+applies no hashing or truncation, because it never keeps the values. What
+leaves the host is the per-minute counts: client responses, NXDOMAIN,
+SERVFAIL and truncated ([`closed_file.go:35-42`](../internal/threat/dnstap/closed_file.go)).
+The stored row adds the tenant, context, device, agent, source reference,
+the two assignment times, the capture digest and the detector policy
+([`resolver_dns_capture.go:175-183`](../internal/store/resolver_dns_capture.go)).
+The query type is not stored. Keep the dnstap file in a restricted directory on the resolver host, because the
+command does not delete or protect it.
+
+## Steps
+
+1. **Enroll the agent and assign the source.** In the right tenant and
+   routing context, create a canonical device for the resolver and enroll an
+   agent that holds an entity-plane evidence certificate (see
+   [Enrollment](agent/enrollment.md)). Run
+   `probectl entities sources-assign`, with a body that holds `agent_id`,
+   `source_kind` set to `dns_resolver`, your `source_ref`, `context_id` and
+   `anchor_entity_id` set to the device UUID
+   ([`surfaces.go:250-251`](../internal/cli/surfaces.go)). The source
+   reference is 1 to 128 characters of letters, digits, `.`, `-` and `_`,
+   and cannot start with a punctuation mark
+   ([`closed_file.go:143-155`](../internal/threat/dnstap/closed_file.go)).
+   Use the same reference in step 3.
+2. **Capture a file.** Configure your resolver to write client-response
+   frames to a local file. BIND supports `dnstap { client response; };` and
+   `dnstap-output file "<local path>";`. Close or roll the file gracefully so
+   it ends with a stop frame. Start the capture after the certificate and the
+   source assignment are active.
+3. **Submit.** Run `probectl dnstap submit` with the file, the source
+   reference, the UTC minute bounds and the evidence address, certificate,
+   key and CA. The bounds are RFC 3339 times (a date-time format such as
+   `2026-12-05T10:00:00Z`) on whole minutes, `--from` inclusive and `--to`
+   exclusive, at most 120 minutes apart
+   ([`closed_file.go:54-59`](../internal/threat/dnstap/closed_file.go)).
+   Every minute must be finished and must end within the last 24 hours
+   ([`closed_file.go:130`](../internal/threat/dnstap/closed_file.go),
+   [`pressure.go:87-89`](../internal/threat/dnstap/pressure.go)). Choose the
+   whole minutes inside the file: responses in the one minute on either side
+   are counted as `clipped_responses` and left out, and a response further
+   outside returns an error ([`closed_file.go:92-98`](../internal/threat/dnstap/closed_file.go)).
+4. **Read the receipt.** The command prints JSON with `intervals`,
+   `pressure_signals`, `evidence_sha256`, `coverage` and
+   `clipped_responses` ([`dnstap.go:66-73, 114-118`](../internal/cli/dnstap.go)).
+5. **Read coverage.** Run `probectl entities resolver-dns-coverage <device UUID>`
+   with the query parameters `context_id`, `agent_id` and `source_ref`. The
+   default is 10 completed minutes. `minutes` accepts 1 to 120
+   ([`resolver_dns_coverage.go:29-36`](../internal/control/resolver_dns_coverage.go)).
+   The caller needs both the entity-read and the metrics-read permission
+   ([`resolver_dns_coverage.go:49-53`](../internal/control/resolver_dns_coverage.go)).
+   Each row holds the minute (`from` and `to`) and the four counts above. A minute you did not submit is absent.
+   The status is `closed_file_intervals_present`,
+   `missing_closed_file_intervals` or `no_recent_capture`
+   ([`resolver_dns_capture.go:272-278`](../internal/store/resolver_dns_capture.go)).
+6. **Read pressure signals in Incidents.** See [Pressure signals](#pressure-signals).
+
+### What the command prints
+
+These are real outputs of the command at this commit. `--help` lists every
+option:
+
+```text
+$ probectl dnstap submit --help
+Usage of probectl dnstap submit:
+  -capture-file string
+    	closed local dnstap file
+  -evidence-addr string
+    	agent evidence mTLS address
+  -evidence-ca string
+    	control-plane CA path
+  -evidence-cert string
+    	enrolled evidence certificate path
+  -evidence-key string
+    	enrolled evidence key path
+  -evidence-server-name string
+    	optional certificate server name
+  -from string
+    	inclusive RFC3339 minute start
+  -source string
+    	exact operator-configured resolver source reference
+  -to string
+    	exclusive RFC3339 minute end
+```
+
+With a required option missing, the command exits with status 2 before it
+reads any file or opens any connection:
+
+```text
+$ probectl dnstap submit
+dnstap submit: closed file, exact source, interval and mTLS identity are required
+```
+
+## A running example
+
+The file below is a one-response dnstap file built for this page: one
+`CLIENT_RESPONSE` for `example.test` with response code NXDOMAIN, inside a
+two-minute window. The window times are real values from the day this page
+was checked, so they will not fit your clock. The file and certificate paths are shortened from the paths used in the run.
+
+```text
+$ probectl dnstap submit \
+    --capture-file /var/lib/dnstap/resolver.dnstap \
+    --source resolver-a \
+    --from 2026-12-05T16:52:00Z --to 2026-12-05T16:54:00Z \
+    --evidence-addr 127.0.0.1:1 \
+    --evidence-cert /etc/probectl/evidence.pem \
+    --evidence-key /etc/probectl/evidence.key \
+    --evidence-ca /etc/probectl/ca.pem
+dnstap submit: verified resolver evidence identity is unavailable
+```
+
+What you see here comes from a run where no control plane listens and the
+three certificate files are empty placeholders. The file passed reduction and
+the 24-hour check, because the command reached the dial step. It then stopped
+at the identity check and sent nothing. A successful submission prints the
+receipt JSON described in step 4. This page does not record a submission
+against a live control plane, so no success output is shown.
+
+## Submitting more than one file
+
+Submit new files oldest first for each assigned source. After the control
+plane stores a minute, a later submission that overlaps stored minutes must
+be an exact repeat. The control plane compares a digest of the reduced
+message (counts, frame totals and source reference) and the minute range with
+what it stored, so the same file with different bounds is a different upload
+([`resolver_dns_capture.go:185-197`](../internal/store/resolver_dns_capture.go),
+[`resolver_dns.go:60-64`](../internal/agenttransport/resolver_dns.go)). A different
+upload for a stored minute returns `AlreadyExists`
+([`resolver_dns_capture.go:185-197`](../internal/store/resolver_dns_capture.go),
+[`resolver_dns.go:135-136`](../internal/agenttransport/resolver_dns.go)).
+Minutes you skip stay absent in the coverage view. The control plane keeps
+minutes for 24 hours and one minute, and drops older rows at the next
+submission for that tenant
+([`resolver_dns_capture.go:130-131`](../internal/store/resolver_dns_capture.go)).
+
+## Pressure signals
+
+The control plane raises a signal when the same error class (NXDOMAIN or
+SERVFAIL) crosses all three floors in two adjacent minutes: a minimum number
+of responses, a minimum number of errors, and a minimum share of errors
+([`pressure.go:64-84`](../internal/threat/dnstap/pressure.go)). The signal has
+warning severity and a fixed confidence attribute of 60
+([`resolver_dns.go:203-211`](../internal/agenttransport/resolver_dns.go)). A
+run of minutes that keeps the same class above the floors raises one signal,
+not one per minute ([`resolver_dns.go:163-176`](../internal/agenttransport/resolver_dns.go)).
+
+The detector is part of [NDR](glossary.md#ndr) (network detection and response; see [Configuration](configuration.md#ndr-lite-detection)). It runs only when `PROBECTL_NDR_ENABLED` and
+`PROBECTL_DNSTAP_PRESSURE_ENABLED` are both on
+([`builders.go:1036-1039`](../cmd/probectl-control/builders.go)). The three
+floors are `PROBECTL_DNSTAP_MIN_RESPONSES`, `PROBECTL_DNSTAP_MIN_ERRORS` and
+`PROBECTL_DNSTAP_ERROR_SHARE_BP`. Their defaults and ranges live in
+[Configuration](configuration.md#ndr-lite-detection). The signal is
+an observation of captured responses, and it does not block anything. Read the
+linked resolver, its coverage and the ordinary service behavior in the same
+[incident](glossary.md#incident) before you act.
+
+## Limits and failure modes
+
+The status names in the table are [gRPC](glossary.md#grpc) status codes: the error names the control plane returns to the command.
+
+| Situation | Result | Evidence |
+| --- | --- | --- |
+| Option missing or source reference invalid | Exit 2, nothing read or sent | [`dnstap.go:54-58`](../internal/cli/dnstap.go) |
+| File over 128 MiB, over 1,048,576 frames, or not a regular file | Error, no counts | [`dnstap.go:81-83`](../internal/cli/dnstap.go), [`closed_file.go:85-87`](../internal/threat/dnstap/closed_file.go) |
+| File ends with no stop frame | Error, no counts | test `TestReduceClosedCaptureKeepsBucketsAndRefusesPartialFiles` |
+| Bytes after the stop frame | Error, no counts | [`frame_reader.go:82-84`](../internal/threat/dnstap/frame_reader.go) |
+| File changes while it is read | `capture changed during the read` | [`dnstap.go:100-102`](../internal/cli/dnstap.go) |
+| Window is not whole minutes, is over 120 minutes, or ends in the future or over 24 hours ago | Error | [`closed_file.go:54-59`](../internal/threat/dnstap/closed_file.go), [`closed_file.go:130`](../internal/threat/dnstap/closed_file.go) |
+| Certificate, key or CA missing or unreadable | `verified resolver evidence identity is unavailable` | [`dnstap.go:106-109`](../internal/cli/dnstap.go) |
+| Certificate not issued to the agent, or revoked | `Unauthenticated` or `PermissionDenied` | [`entity_evidence.go:273-282`](../internal/agenttransport/entity_evidence.go) |
+| Peer is not a verified TLS peer, or the source reference is not the certificate's | `Unauthenticated` | [`resolver_dns.go:81-92`](../internal/agenttransport/resolver_dns.go) |
+| Tenant over its evidence rate, or 100,000 stored minutes reached | `ResourceExhausted` | [`resolver_dns.go:93-95`](../internal/agenttransport/resolver_dns.go), [`resolver_dns.go:139-140`](../internal/agenttransport/resolver_dns.go) |
+| No active source assignment | `FailedPrecondition` | [`resolver_dns.go:133-134`](../internal/agenttransport/resolver_dns.go) |
+| Changed upload for a stored minute | `AlreadyExists` | [`resolver_dns.go:135-136`](../internal/agenttransport/resolver_dns.go) |
+
+## What a count means
+
+The stop frame proves that the file was closed. A dnstap file carries no
+counter of frames the resolver dropped before it wrote them, so a minute with
+zero responses describes that closed file only. It cannot show that the
+resolver handled no DNS traffic.
 
 [ISC BIND dnstap documentation](https://kb.isc.org/docs/aa-01342) ·
 [BIND file rotation](https://bind9.readthedocs.io/en/stable/manpages.html#dnstap-reopen-roll-number) ·

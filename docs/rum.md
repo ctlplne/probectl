@@ -25,7 +25,7 @@ it tested. For each (application, host) pair the engine in
 | --- | --- | --- | --- |
 | `healthy` | not degraded | not degraded, or not observed | Nothing to report. |
 | `user_impact_confirmed` | degraded | degraded | Both planes see trouble. This is the only verdict that raises a signal. |
-| `synthetic_only_no_user_impact` | not degraded | degraded | The probe fails and no real-user impact was observed. A canary, not a crisis. |
+| `synthetic_only_no_user_impact` | not degraded | degraded | The probe fails and no real-user impact was observed: only the synthetic path is failing. |
 | `user_only_synthetic_blind` | degraded | not degraded, or not observed | Users are hurt and no probe covers it. The RUM view shows it. It does not page. |
 
 The wording is deliberate. The verdicts describe what probectl observed, not

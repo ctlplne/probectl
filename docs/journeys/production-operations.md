@@ -65,7 +65,7 @@ curl --cacert ca.crt https://control.example/readyz
 
 **Measure the client-visible error rate yourself.** The repository has no check that counts errors seen by clients during a rollout. Run your own load generator against the load balancer while you replace replicas, and record the error count. Without that count you have shown a sequence, not zero downtime.
 
-**Roll agents.** Promote a new agent version one cohort at a time: canary, then early, then main. The control plane plans the waves and verifies each one from the agent registry. [Staged fleet rollout](../ops/fleet-rollout.md) owns the commands, and [Install probectl: start here](../ops/install-front-door.md) owns the site-by-site installer.
+**Roll agents.** Promote a new agent version one cohort at a time: [canary](../glossary.md#canary), then early, then main. The control plane plans the waves and verifies each one from the agent registry. [Staged fleet rollout](../ops/fleet-rollout.md) owns the commands, and [Install probectl: start here](../ops/install-front-door.md) owns the site-by-site installer.
 
 ## Step 2: run a failover drill
 

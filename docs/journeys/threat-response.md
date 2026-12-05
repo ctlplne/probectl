@@ -25,7 +25,7 @@ recognizes), and the SIEM forwarder.
 | --- | --- | --- | --- | --- |
 | Behavioral rules ([NDR](../glossary.md#ndr) (Network Detection and Response) lite: [DNS](../glossary.md#dns) (Domain Name System) lookups, flows, [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter) events) | `ndr.<rule kind>`, for example `ndr.beaconing` | Yes | Yes | `PROBECTL_NDR_ENABLED` |
 | Threat-intel match on a result's peer address | `ioc.<category>`, `ioc.blocklist` when the feed gives no category | Yes | Yes | `PROBECTL_THREATINTEL_ENABLED` |
-| [TLS](../glossary.md#tls) (Transport Layer Security) certificate finding on an HTTPS ([HTTP](../glossary.md#http) over TLS) test (the canary captures the handshake, [`http.go`](../../internal/canary/http.go)) | `tls.<finding>`, for example `tls.cert_expiring_soon` | Only `tls.malicious_cert` and `tls.malicious_ja3`, the findings with feed provenance | Yes | A test of type `http` against an HTTPS target (the eBPF [L7](../glossary.md#l4-and-l7) lane also feeds the inventory) |
+| [TLS](../glossary.md#tls) (Transport Layer Security) certificate finding on an HTTPS ([HTTP](../glossary.md#http) over TLS) test (the [canary](../glossary.md#canary) captures the handshake, [`http.go`](../../internal/canary/http.go)) | `tls.<finding>`, for example `tls.cert_expiring_soon` | Only `tls.malicious_cert` and `tls.malicious_ja3`, the findings with feed provenance | Yes | A test of type `http` against an HTTPS target (the eBPF [L7](../glossary.md#l4-and-l7) lane also feeds the inventory) |
 | [BGP](../glossary.md#bgp) (Border Gateway Protocol) routing event | plane `bgp`, for example `bgp.possible_hijack` | No | Yes | BGP monitoring, see [BGP and routing](../bgp.md) |
 
 Sources: [`DetectionFromSignal`](../../internal/threat/detections.go) decides what
@@ -146,7 +146,7 @@ probectl --json tls posture
 
 It returns `{"items": [...], "collector_running": true|false}`: the latest posture
 per target, clean certificates included, with `findings`, `severity`, `state`,
-`freshness` and a trustctl handoff payload. `collector_running: false` means no
+`freshness` and a [trustctl](../glossary.md#trustctl) handoff payload. `collector_running: false` means no
 TLS collector is wired, which is different from a clean fleet
 ([`handleTLSPosture`](../../internal/control/tlsposture.go)). The finding kinds
 and what feeds the inventory are in [TLS observability](../tls-observability.md#what-it-flags).

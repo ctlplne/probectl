@@ -59,7 +59,7 @@ the bus and the stores are in [Configuration](../configuration.md).
 Four rules hold for every plane:
 
 - **The tenant boundary comes first.** A sensor is bound to one tenant. When the flow consumer cannot verify a batch's tenant, it fails closed and drops the batch, and it counts the drop ([`flow.go`](../../internal/pipeline/flow.go)).
-- **Sensors are observe-only.** An eBPF program that could drop or change a packet cannot ship: a build-failing test checks it ([`observeonly_test.go`](../../internal/ebpf/observeonly_test.go)). A canary sends test traffic and records the answer. Detections are signals, never inline blocking.
+- **Sensors are observe-only.** An eBPF program that could drop or change a packet cannot ship: a build-failing test checks it ([`observeonly_test.go`](../../internal/ebpf/observeonly_test.go)). A [canary](../glossary.md#canary) sends test traffic and records the answer. Detections are signals, never inline blocking.
 - **Delivery has limits, and probectl does not guarantee more than they allow.** [Deploying agents](../deploying-agents.md#how-a-sensor-reaches-the-control-plane) lists which bus modes can carry a standalone sensor.
 - **Dropped data is counted.** The eBPF agent counts events it drops when its ring buffer overflows (`dropped_total` in [`runtime.go`](../../internal/ebpf/runtime.go)), so a gap shows as a number.
 

@@ -31,7 +31,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | [Telemetry planes](features/telemetry-planes.md) | The five planes (active, [BGP](glossary.md#bgp) (Border Gateway Protocol), flow, device, [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter)): what each measures, where its [sensor](glossary.md#sensor) sits, what it sends, and how [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) data fits. | F12, F17 delivered; F11, F18 partial |
 | [Active / synthetic network testing](features/active-testing.md) | Synthetic tests that agents run on a schedule, plus run-now and coverage receipts. | F1, F4, F5 delivered; F2 partial |
 | [Path discovery and visualization](path-discovery.md) | The path engine that traces hops through [ECMP](glossary.md#ecmp) (equal-cost multipath) paths and reads the label stacks routers report. | F3 delivered |
-| [Voice / RTP tests](voice.md) | The voice canary that scores call quality across a path. | F21 delivered |
+| [Voice / RTP tests](voice.md) | The voice [canary](glossary.md#canary) that scores call quality across a path. | F21 delivered |
 | [Browser / transaction synthetic](browser-synthetic.md) | Scripted browser tests that load a page like a user. | F15 delivered |
 | [Digital experience monitoring (from the user's edge)](features/digital-experience.md) | Overview of browser, endpoint, real-user, voice and last-mile views of user experience. | F15, F16, F20, F21 delivered; F46 partial |
 | [RUM convergence](rum.md) | Real-user monitoring ([RUM](glossary.md#rum) (real user monitoring)): timings from actual visitors' browsers. | F20 delivered |

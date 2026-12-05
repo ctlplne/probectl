@@ -34,7 +34,7 @@ stays with your orchestrator
 Four words carry the model:
 
 - A **wave** is one slice of the fleet upgraded together.
-- A **canary** is the deliberately small first wave. It meets a bad release
+- A **[canary](../glossary.md#canary)** is the deliberately small first wave. It meets a bad release
   while few agents run it.
 - The **agent registry** is the control plane's per-[tenant](../glossary.md#tenant)
   record of agents: version, platform and last heartbeat (the periodic "still

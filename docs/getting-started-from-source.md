@@ -324,7 +324,7 @@ so restore it before you commit.
 
 ## Path 1 — Synthetic probes (the canary agent)
 
-**Any OS, unprivileged, no Kafka.** The canary agent sends traffic on a schedule
+**Any OS, unprivileged, no Kafka.** The [canary](glossary.md#canary) agent sends traffic on a schedule
 (an HTTP GET, an [ICMP](glossary.md#icmp) ping, a [DNS](glossary.md#dns) lookup) and
 times the answer. It streams results straight to the control plane over
 gRPC/mTLS, so it needs nothing on the bus. This is the lightest way to first

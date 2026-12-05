@@ -90,6 +90,21 @@ and `probectl-endpoint`. Each is a separate program with its own system
 account ([`install_sensors.go`](../internal/cli/install_sensors.go)).
 [Deploying agents](deploying-agents.md) covers how they connect.
 
+### canary
+<!-- terms: canary -->
+A canary is one test type compiled into a sensor: it runs one kind of probe,
+such as an ICMP echo, a DNS query or an HTTP request, and returns a result.
+
+Each canary implements the `Canary` interface, whose `Run` method returns one
+result ([`canary.go`](../internal/canary/canary.go)). The synthetic sensor
+registers its canaries by type name at start
+([`main.go`](../cmd/probectl-agent/main.go)).
+[Active testing](features/active-testing.md) lists the test types.
+
+A staged fleet rollout uses the same word for something else: `canary` is the
+name of its small first cohort of agents ([`fleet.go`](../internal/lifecycle/fleet.go)).
+[Staged fleet rollout](ops/fleet-rollout.md) covers the cohorts.
+
 ### telemetry plane
 <!-- terms: telemetry plane, telemetry planes -->
 A telemetry plane is one kind of measurement probectl collects, with its own
@@ -649,6 +664,29 @@ certificate a public CA issues.
 probectl can look up a certificate it sees in CT through crt.sh, a public
 search service for CT logs ([`ct.go`](../internal/threat/ct.go)).
 [TLS observability](tls-observability.md) covers when the lookup runs.
+
+### JA3
+<!-- terms: JA3 -->
+JA3 is a fingerprint of the hello message a TLS client sends at the start of a
+handshake. JA3S is the same idea for the server's reply.
+
+A TLS observation can carry both values
+([`model.go`](../internal/threat/model.go)). When threat intelligence is turned
+on, probectl matches the client JA3 against the feeds and records a
+`malicious_ja3` finding on a match
+([`analyze.go`](../internal/threat/analyze.go)).
+[TLS observability](tls-observability.md) says which sources fill these fields.
+
+### trustctl
+<!-- terms: trustctl -->
+trustctl is probectl's sibling product for certificate and machine-identity
+lifecycle work, such as renewing certificates.
+
+probectl does not call trustctl. It builds a hand-off link and payload for a
+certificate finding ([`analyze.go`](../internal/threat/analyze.go)), and it can
+propose a trustctl renewal as a suggestion that a person reviews
+([`remediation.go`](../internal/remediation/remediation.go)).
+[TLS observability](tls-observability.md) covers the hand-off.
 
 ### RLS
 <!-- terms: RLS -->

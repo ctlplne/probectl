@@ -9,7 +9,7 @@
 
 ## What a browser test is
 
-A **canary** is probectl's name for one kind of scheduled synthetic test that an
+A **[canary](glossary.md#canary)** is probectl's name for one kind of scheduled synthetic test that an
 agent runs. The `browser` canary runs a **script**: a JSON (JavaScript Object Notation) list of steps such as
 "open the login page, fill two fields, click Sign in, expect the text Welcome".
 Each run reports whether it passed, how long each step took, and a

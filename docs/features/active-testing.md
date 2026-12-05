@@ -11,7 +11,7 @@
 
 A **test** is the definition of one probe: a type, a target, an interval and a
 timeout. The code, the agent configuration key and the metric labels all call
-it a **canary** (a small scheduled probe). The program that runs it is `probectl-agent`, one static
+it a **[canary](../glossary.md#canary)** (a small scheduled probe). The program that runs it is `probectl-agent`, one static
 binary with every test type compiled in. It runs each test on its interval
 from wherever you install it, and each run produces one **result**: success or
 failure, how long it took, numeric metrics and text attributes.

@@ -120,7 +120,7 @@ script needs Docker and `openssl`. In order, it:
    per-test exception `allow_private_targets`, because the target is a loopback
    address.
 5. Mints a single-use join token with `enroll-token` and starts the `canary`
-   container (the synthetic sensor of this stack) with it. The canary enrolls itself on boot.
+   container (the synthetic sensor of this stack) with it. The [canary](glossary.md#canary) enrolls itself on boot.
 6. Polls `/v1/results/latest` every 5 seconds, at most 60 times, until a result
    with a `result_id` arrives.
 

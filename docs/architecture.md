@@ -79,7 +79,7 @@ The rest of the page follows one result: an HTTP check of `example.com` that a `
 
 | # | What happens | Where |
 | --- | --- | --- |
-| 1 | The agent's scheduler runs the compiled-in HTTP canary. A failed probe is a result with `Success=false`. Only a fault in the plugin itself is logged as a fault. | [`host.go:241`](../internal/agent/host.go) |
+| 1 | The agent's scheduler runs the compiled-in HTTP [canary](glossary.md#canary). A failed probe is a result with `Success=false`. Only a fault in the plugin itself is logged as a fault. | [`host.go:241`](../internal/agent/host.go) |
 | 2 | The agent wraps the result in a JSON envelope stamped with its tenant, agent id and a fresh result id, and appends it to a disk buffer. | [`host.go:298`](../internal/agent/host.go), [`buffer.go:111`](../internal/agent/buffer.go) |
 | 3 | A forwarder takes a batch from the buffer's head and sends it over one gRPC stream. It removes records only after the control plane acknowledges them. | [`agent.go:343`](../internal/agent/agent.go) |
 | 4 | The control plane authenticates the stream from the client certificate. | [`service.go:455`](../internal/agenttransport/service.go) |
