@@ -237,7 +237,7 @@ must present a certificate too, not just the server
 (`internal/agenttransport`; the service is `probectl.agent.v1.AgentService` with
 `Register` / `Attest` / `Heartbeat` / `StreamResults`, the
 `PollCoordination` / `ReportEndpoint` pair that brokers agent-to-agent
-measurement — see [Network tests and agent-to-agent](#network-tests-and-agent-to-agent) —
+measurement — see [Network tests and agent-to-agent](features/active-testing.md#network-tests-and-agent-to-agent) —
 and `FetchTestBundle`, the agent's pull of its tenant's signed central test
 set). The same listener admits one more identity: the eBPF collector's own
 plane, `spiffe://probectl/tenant/<t>/ebpf/<a>`, which reaches only
@@ -390,106 +390,19 @@ scoping reads to a `tenant_id` label at query time.
 
 ## Network tests and agent-to-agent
 
-Probes are compiled-in `Canary` plugins (`internal/canary`): `icmp`
-(loss/latency/jitter), `tcp` (connect latency) and `udp` (echo round-trip)
-agent-to-server tests, `dns` (resolver/trace + DNSSEC), and `http` (availability +
-timing breakdown + TLS capture), plus `browser` transaction tests that run a
-scripted HTTP flow and emit per-step timings through the same result envelope.
-They all share the result pipeline above; network probes also share one
-latency-statistics core.
-
-**Agent-to-agent** measurement runs between two registered agents but is
-**brokered by the control plane** (`internal/a2a`) — the agents never need to
-discover each other directly. The broker assigns roles, relays the responder's
-listen endpoint to the initiator, and hands each agent its task when it polls
-(`ReportEndpoint` and the polling API). All broker state is tenant-scoped: an
-agent only ever receives its own tasks, and only a session's responder may report
-an endpoint. A2A is deliberately not a locally scheduled `Canary` plugin: one
-agent's timer cannot safely select and sequence both tenant-bound peers. Pair and
-mesh sessions start through the audited A2A API/CLI, while `a2a.enabled` only
-opts an agent into executing assigned roles. The rationale and alternatives are
-recorded in the [A2A coordination ADR](adr/a2a-broker-coordination.md).
-The measurement itself is TWAMP-lite (a lightweight take on TWAMP,
-the standard two-way active-measurement protocol; `internal/canary/a2a.go`):
-four timestamps T1–T4 yield round-trip = (T4−T1)−(T3−T2), forward one-way = T2−T1,
-and reverse one-way = T4−T3. The one-way figures assume the two hosts' clocks are
-NTP-synced. Both agents' results flow through the same pipeline into the TSDB.
+Moved to [Network tests and agent-to-agent](features/active-testing.md#network-tests-and-agent-to-agent).
 
 ## DNS tests
 
-The `dns` canary (`internal/canary/dns.go`) queries DNS over **UDP, TCP, DoT
-(DNS-over-TLS), or DoH (DNS-over-HTTPS)** in two modes. In **resolver** mode it
-sends one query and reports resolution time, answer count, response code, and an
-answer summary. In **trace** mode it performs an **iterative delegation walk**
-from the root hints (`dnstrace.go`) — starting at the root, following `NS`/glue
-referrals down to the authoritative server, and recording the full delegation
-chain (the same thing `dig +trace` does, but instrumented). DoT verifies the
-resolver's certificate; DoH is RFC 8484 `application/dns-message` over HTTPS, with
-outbound TLS validated and the response treated as untrusted input.
-
-**DNSSEC validation (`dnssec.go`) verifies the zone's signature, not the AD bit.**
-(**DNSSEC** signs DNS records so forgeries are detectable; the **AD bit** is
-merely a resolver's own "I checked" flag — trusting it means trusting whoever
-set it, which is exactly what a forger controls.)
-`verifyRRSIG` is a pure check — given the answer RRset, its `RRSIG`s, and the zone
-`DNSKEY`s it returns `secure` (a matching-keytag signature inside its validity
-window that verifies), `insecure` (no RRSIG — the zone is unsigned), or `bogus`
-(signatures present but none verify: tampered, expired, or wrong key). The network
-wrapper fetches the signer zone's `DNSKEY` when it isn't already in the response;
-chain-to-root anchoring is a later refinement. A bogus verdict fails the probe, so
-forged answers are caught rather than trusted. The crypto lives entirely inside
-`miekg/dns`, keeping the FIPS crypto-abstraction guard green (guardrail 3). The
-pure validator is fixture-tested with locally signed RRsets (secure / expired /
-tampered / no-key); in-process DNS servers cover the resolver, DoH, and DNSSEC
-paths hermetically, with skip-safe live DoT + trace tests.
+Moved to [DNS tests](features/active-testing.md#dns-tests).
 
 ## HTTP server tests
 
-The `http` canary (`internal/canary/http.go`) measures HTTP(S) availability and,
-crucially, *where the time went*: a per-phase **response-time breakdown** captured
-via Go's `net/http/httptrace` (`httptrace.go`) — callback hooks the HTTP client
-fires as each connection phase begins and ends — DNS, TCP connect, TLS handshake,
-time-to-first-byte, and total — plus status, content length, and throughput.
-Availability is decided by an `expect_status` matcher (exact codes, `Nxx` classes
-like `2xx`, or ranges). The resolved peer IP is recorded as
-`network.peer.address`; that field is the **join key** that lets an HTTP result be
-correlated to path/traceroute data for the same destination, without paying to
-re-run a traceroute inside every HTTP probe.
-
-On HTTPS the canary **captures the TLS handshake**: version, cipher, and the leaf
-certificate's subject/issuer/validity/SANs, plus the chain shape and a
-cert-expiry-days metric. This is captured now and analyzed later by the TLS-posture
-plane (see [`tls-observability.md`](tls-observability.md)). The subtle part:
-to capture the certificate chain **even when it is invalid**, the canary sets
-`InsecureSkipVerify` and then performs the standard chain + hostname verification
-*itself* in `VerifyConnection` (honoring a `ca_file` trust anchor). So an expired
-or untrusted cert still **fails the probe** — you are not silently trusting bad
-certs — while its details are still attached for posture review. All crypto stays
-in `crypto/tls` + `crypto/x509` (FIPS-swappable). Integration tests stand up a
-local HTTPS server and walk the required cases — success, 5xx, slow/timeout, and
-expired-cert (asserting the cert is captured despite the failure) — minting the
-test CA and expired leaf with `internal/crypto`.
+Moved to [HTTP server tests](features/active-testing.md#http-server-tests).
 
 ## Browser transaction tests
 
-The `browser` canary (`internal/browsercanary`) adapts the transaction engine
-(`internal/browser`) into the normal agent plugin interface. A test's `target`
-becomes the default start URL; `params.script` can carry the full JSON script
-when the operator wants multiple steps. The ordinary agent's Go-native
-HTTPDriver follows the transaction with a cookie jar, records request waterfall
-timings, emits `transaction.step.<n>.duration_ms`, and stores step metadata as
-attributes without spawning Chromium.
-
-The dedicated `probectl-browser-agent` image connects that same registry to the
-Playwright `ExecDriver`. Agent config selects `browser.driver=http|browser`, and
-the test's `browser_driver` parameter must match; mismatches fail instead of
-changing test meaning. In rendered mode the tenant-bound Go process executes a
-local worker and exchanges one JSON request/result over stdin/stdout. The worker
-has no listener or Service, is killed with the run timeout, and adds DOM/paint
-timings plus visual screenshots. Both drivers reject forbidden script hosts at
-construction. HTTP enforces the resolved address in its dialer; Playwright
-intercepts every navigation/redirect/subresource, resolves it through the same
-deny-list, and fetches only via the checked address.
+Moved to [Browser transaction tests](features/active-testing.md#browser-transaction-tests).
 
 ## Path discovery
 
@@ -935,16 +848,4 @@ build on this same harness (see [`scale-gate.md`](scale-gate.md)).
 
 ## Synthetic result views
 
-The pipeline flattens results into TSDB series for trends, but each result's
-*per-type detail* (a DNS response code/answers/DNSSEC verdict, an HTTP
-DNS→connect→TLS→TTFB waterfall, an ICMP/TCP/UDP latency-and-loss family) lives in
-its metrics and attributes. To show that detail without scanning history, a
-latest-result read model (`internal/control.LatestResults`, fed by its own
-consumer group on `probectl.network.results`) keeps the newest full result per
-(tenant, type, target, agent) — tenant-partitioned, bounded, newest-wins — and
-serves it at `GET /v1/results/latest` (requires the `test.read` permission, with a
-`collector_running` honesty flag). The Targets & Tests screen renders that per
-type: an HTTP waterfall, a DNS resolution breakdown, a shared latency/loss view
-for ICMP/TCP/UDP, and a named-field fallback for future types — so **no test type
-ever renders as raw JSON**. History stays in the TSDB; this is the latest-only
-detail view.
+Moved to [Synthetic result views](features/active-testing.md#synthetic-result-views).
