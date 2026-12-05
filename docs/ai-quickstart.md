@@ -70,13 +70,11 @@ The adapter builds each request URL by joining the endpoint and the wire path,
 so the endpoint is the base URL, for example `http://127.0.0.1:11434`
 (`model_http.go` lines 325, 368 and 423).
 
-The built-in engine scores each piece of evidence as ten times a weight for its
-plane plus three times a weight for its severity, then breaks ties with the
-newest first. A `change` plane scores 6 and `metrics` scores 2, so a change
-outranks a latency metric of the same severity
-([`model_builtin.go`](../internal/ai/model_builtin.go) lines 36 to 69 and 160
-to 173). It names the top-ranked signal as the probable cause and cites the
-rest. With no evidence it returns insufficient evidence (lines 76 to 80).
+The built-in engine ranks the evidence, names the top-ranked signal as the
+probable cause and cites the rest. With no evidence it returns insufficient
+evidence ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 76 to 80).
+The weights and the confidence rules are in
+[AI root cause: the builtin engine](ai-rca.md#the-builtin-engine-a-librarian-not-an-author).
 
 ### Local and remote
 
@@ -127,7 +125,8 @@ What happens inside ([`ai.go`](../internal/control/ai.go) `handleAIAsk`, lines
 2. It refuses a request with no authenticated tenant (`401`), a question that is
    empty or longer than 2,000 bytes (the error text says characters), a `subject` key named `tenant`,
    `tenant_id` or `evidence_id`, and a `range` whose start is after its end
-   (each `400`, lines 391 to 414).
+   (each `422`, lines 391 to 414; the status mapping is in
+   [`errors.go`](../internal/control/errors.go) lines 45 to 46).
 3. It runs the pipeline above, then writes an `ai.ask` audit record. A failure
    to write that record is logged and does not block the answer (lines 455 to 463).
 
@@ -157,32 +156,14 @@ no producers there is no evidence to cite. The root cause is then
 and `insufficient_evidence` is `true` (`rca.go` lines 403 to 406). Attach a
 [sensor](glossary.md#sensor) first ([Getting started](getting-started.md)).
 
-Errors you may see:
-
-| Status | Cause | Source |
-| --- | --- | --- |
-| `400` | The question or `subject` failed validation. | `ai.go` lines 396 to 414 |
-| `401` | The request has no authenticated tenant. | `ai.go` lines 391 to 393 |
-| `403` | A remote model is configured and the tenant has not consented. | `ai.go` lines 437 to 439 |
-| `429` | The process-wide cap on concurrent questions is full. The response carries `Retry-After: 1`. | `ai.go` lines 442 to 445 |
-| `503` | The assistant failed for another reason. | `ai.go` lines 446 to 447 |
+Every status the endpoint can return, with its cause, is in
+[AI root cause: what you see when it fails](ai-rca.md#what-you-see-when-it-fails).
 
 ### Step 2: read the answer
 
-The fields that matter ([`rca.go`](../internal/ai/rca.go) lines 32 to 60):
-
-| Field | Meaning |
-| --- | --- |
-| `root_cause` | One line naming the probable cause. |
-| `root_cause_citations` | The citations that passed the grounding check for that line. |
-| `root_cause_grounded` | `true` only when the headline cites real evidence that mentions its claim. It is `false` when the answer is insufficient (line 322). |
-| `confidence` | `low`, `medium` or `high` ([`model.go`](../internal/ai/model.go) lines 13 to 19). |
-| `findings` | One entry per claim. Each cites evidence. |
-| `evidence` | The signals the answer drew on, with stable IDs. |
-| `investigation_plan` | The read-only steps probectl tried. Each is `queried`, `skipped` or `blocked`. |
-| `insufficient_evidence` | `true` means the assistant has too little evidence to name a cause. |
-| `degraded` | `true` means the configured model failed and the built-in engine answered. |
-| `reasoning` | The adapter that answered and whether egress consent applied (lines 62 to 79). |
+Read `root_cause` first, then `confidence`, then the `findings` and the
+`evidence` they cite. Every field of the answer is described in
+[AI root cause: API](ai-rca.md#api).
 
 When `insufficient_evidence` is `true`, the answer lowers confidence to `low`,
 discards the model's headline and writes its own (`rca.go` lines 299 to 305). A
@@ -229,7 +210,8 @@ and Azure OpenAI.
 What happens inside: the adapter posts the system prompt and the question with
 the gathered evidence to the model's chat endpoint
 ([`model_http.go`](../internal/ai/model_http.go) lines 302 to 325). The model
-returns a structured answer. Step 6 of the pipeline then checks every
+returns a structured answer. The pipeline's
+[citation check](ai-rca.md#step-4-citation-integrity) then checks every
 citation, so the model proposes prose and probectl enforces the grounding.
 
 What you should see when the configuration is wrong: the control plane refuses

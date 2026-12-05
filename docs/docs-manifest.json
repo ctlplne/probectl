@@ -108,8 +108,6 @@
   ],
   "pending_rewrite": [
     "docs/admin.md",
-    "docs/ai-egress.md",
-    "docs/ai-rca.md",
     "docs/audit.md",
     "docs/auth/self-hosted-idp.md",
     "docs/build/ci-qualification.md",
