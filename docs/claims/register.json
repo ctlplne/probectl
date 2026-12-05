@@ -958,7 +958,7 @@
    "statement": "Audit verification preserves unambiguous v0.6.5 hashes without rewriting history; ambiguous historical headers and foreign streams fail closed, and timestamp-bound current records do not downgrade to the historical format. Historical timestamps were not hash-bound.",
    "pattern": "Ambiguous historical headers fail closed",
    "surfaces": [
-    "docs/lifecycle.md"
+    "docs/upgrade-notes.md"
    ],
    "code": [
     "internal/audit/audit.go"
