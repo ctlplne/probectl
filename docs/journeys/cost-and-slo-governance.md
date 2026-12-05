@@ -32,7 +32,7 @@ The [product contract](../contract/product-contract.json) marks F41 (FinOps/egre
 | Area | Built | Not built |
 | --- | --- | --- |
 | SLO definition | OpenSLO v1 files (OpenSLO is an open, vendor-neutral YAML format for SLOs), strictly validated, loaded from `PROBECTL_SLO_DIR` ([`loader.go`](../../internal/slo/loader.go)). | Creating or editing an SLO through the [API](../glossary.md#api), CLI or UI. The control plane reads the directory once at start ([`sloapi.go`](../../internal/control/sloapi.go) line 42). |
-| SLO scope | Network synthetic results; a deliberate OpenSLO subset ([SLO engine](../slo.md#openslo-conformance--conform-do-not-diverge)). | Application-level SLOs, which [SLO engine](../slo.md#configuration) lists as out of scope by design. |
+| SLO scope | Network synthetic results; a deliberate OpenSLO subset ([SLO engine](../slo.md#openslo-conformance--conform-do-not-diverge)). | SLOs over other metric sources: the loader accepts only `metricSource.type: probectl`, which synthetic results feed ([SLO engine](../slo.md#configuration)). |
 | Burn-rate signals | Three fixed window pairs raise an `slo.burn_rate` signal into the [incident](../glossary.md#incident) pipeline ([`engine.go`](../../internal/slo/engine.go) lines 46 to 50). | Configurable windows or thresholds. They are compiled in. |
 | SLO state | Attainment and budget per tenant. | Durable history. A restart resets them, and `window_filling` says so ([`engine.go`](../../internal/slo/engine.go) lines 88 to 100). |
 | Cost | Observed volume priced at list rates (the prices a provider publishes), attributed to a service and team, with budgets. | Reconciliation against your cloud invoice, which [FinOps](../finops.md) lists as out of scope by design. |

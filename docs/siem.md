@@ -1,214 +1,583 @@
 # SIEM export
 
-**What this is.** A **SIEM** (Security Information and Event Management system)
-is the searchable central database where a **SOC** (security operations center
-— the team watching for attacks) collects security events from every tool it
-runs. A SOC runs its own SIEM (Splunk, Sentinel, Elastic, Chronicle)
-and wants probectl's security-relevant events flowing into it. This feature
-forwards two streams — probectl's **audit log** and its **threat-plane signals** —
-into that SIEM, rendered in a standard wire format and pushed over hardened TLS.
+> - **Kind:** Reference
+> - **What it is:** The page for everything probectl forwards to your [SIEM](glossary.md#siem) (security information and event management system): which events, in which formats, over which transport, with which retry rules, and how to check that it works.
+> - **Why it exists:** Your security team already searches one central system. probectl sends its audit log and its threat signals there, so the team does not have to open a second console. Knowing exactly what leaves, and what happens when your SIEM is down, is what lets a security reviewer trust the feed.
+> - **Use it when:** You connect probectl to Splunk, Microsoft Sentinel, Elastic, OpenSearch or Google Chronicle, you wonder why an event is missing from the SIEM, or you review what probectl exports.
+> - **Read before:** [Audit log](audit.md), for the record that the audit stream carries, and [Security and threat](features/security-and-threat.md), for the signals that the threat stream carries.
+> - **Read after:** [Configuration](configuration.md#siem-export), for the full key table, and [Hardening](hardening.md), for the rest of the outbound-connection rules.
 
-The important framing: it is a **forwarder, not a SIEM**. probectl does not store,
-search, or correlate these events for you, and it never blocks traffic or acts as
-an IPS. A threat finding is a confidence-scored *signal* that the SIEM correlates
-(detection is a signal, never an enforcement action — one of probectl's
-[non-negotiables](../CONTRIBUTING.md#non-negotiables)). The code is `internal/siem`
-(pure — formatters, senders, a buffered forwarder), driven by `internal/control`
-which maps `audit.Event` + `incident.Signal` onto the canonical `siem.Event`.
+## What SIEM export is
 
-**Off by default.** Enabling it opens an *outbound* connection to the operator's
-SIEM, so it is explicit and config-gated — off unless `PROBECTL_SIEM_ENABLED=true`
-(sovereignty / no-phone-home).
+A **SIEM** is the searchable central database where a security operations
+center (SOC), the team that watches for attacks, collects security events from
+every tool it runs. Your SOC runs its own: Splunk, Microsoft Sentinel, Elastic,
+OpenSearch or Google Chronicle. You want probectl's security events to arrive
+there.
 
-**Inbound syslog is a separate collection path.** probectl can also accept
-device/security syslog as an input for correlation, but that does not make it the
-operator's log-search SIEM. The inbound receiver is tenant-bound by source
-configuration, parses RFC 5424 and RFC 3164 lines as untrusted input, rate-limits
-each source, stores provenance with the normalized event, and requires either an
-HMAC signature or a TLS client-certificate subject. The listener is TLS-only:
-missing TLS config fails closed.
+probectl is a **forwarder, not a SIEM**. It does not store, search or
+correlate the events it exports. It does not block traffic or act as an
+intrusion prevention system. A threat finding is a confidence-scored signal,
+and your SIEM decides what to do with it. See
+[Security and threat](features/security-and-threat.md) for that rule.
+
+SIEM export is **off by default**. Turning it on opens an outbound connection to
+one endpoint that you name. There is no phone-home: probectl contacts no other
+host for this feature
+([`siem.go`](../internal/control/siem.go) lines 40 to 44).
+
+One endpoint serves the whole deployment. Every [tenant](glossary.md#tenant)'s
+events go to it, and each event carries its tenant (see
+[Tenant scoping](#tenant-scoping)).
+
+## How it works
+
+Two streams leave probectl. They reach the same sender by different routes,
+because they have different loss risks.
+
+```mermaid
+flowchart LR
+  subgraph control[Control plane]
+    A[Audit log<br/>one stream per tenant] -->|read a page| P[Audit poller]
+    C[(siem_delivery<br/>one cursor per tenant)] <-->|advance after the SIEM accepts| P
+    T[Threat consumers<br/>BGP, IOC, NDR, TLS, compliance] -->|Enqueue| B[(bounded buffer)]
+    P -->|DeliverBatch| F[Forwarder<br/>format + retry]
+    B --> F
+  end
+  F -->|HTTPS + auth header| S[Your SIEM]
+```
+
+| | Audit stream | Threat stream |
+| --- | --- | --- |
+| What it carries | Every audit event of every tenant | Signals from five consumers (see [What is forwarded](#what-is-forwarded)) |
+| How it starts | A poller wakes on a timer and reads each tenant's audit log after that tenant's saved cursor | A consumer builds a signal and calls `Enqueue` |
+| Where it waits | In the database: the cursor stays behind until the SIEM accepts | In an in-memory buffer of fixed size |
+| Retry | The whole page is re-sent until it succeeds or the 30-second budget ends; the next timer tick resumes | The event is re-sent until it succeeds |
+| After a restart | Resumes from the saved cursor | Events still in the buffer are lost |
+| Code | [`siem.go`](../internal/control/siem.go) lines 232 to 492 | [`forwarder.go`](../internal/siem/forwarder.go) lines 142 to 163 |
+
+The [control plane](glossary.md#control-plane) builds the sender once, when it
+starts. Two checks guard it:
+
+- **Config load.** An unknown `PROBECTL_SIEM_PRESET`, an unknown
+  `PROBECTL_SIEM_FORMAT`, or a remote endpoint that uses plain `http` makes
+  config loading fail, and the control plane does not start
+  ([`config.go`](../internal/config/config.go) lines 1554 to 1555, 1995 to 1997
+  and 2118 to 2125, test `TestSIEMRejectsPlaintextRemote`).
+- **The builder.** With export disabled, it returns without logging. With export
+  enabled, it logs a warning and leaves SIEM export off for an empty endpoint, a
+  non-HTTPS endpoint or an unknown format
+  ([`BuildSIEM`](../internal/control/siem.go) lines 45 to 76). The control plane
+  keeps running. After config load, only the empty endpoint can reach this
+  path from environment settings; the other two checks repeat the config check.
 
 ## What is forwarded
 
-| Source | Category | Severity | Notes |
-| ------ | -------- | -------- | ----- |
-| **Audit log** (config changes, logins, data-access) | `audit` | `info`; `warning` on a failed / denied outcome | drained from the tamper-evident audit chain, tenant-scoped, **PII / secret redacted** |
-| **Threat signals** — TLS / cert posture, IOC matches, NDR-lite detections, compliance segmentation violations | `threat` | mapped from the signal's severity | the same confidence-scored signals that build incidents |
+Every forwarded record becomes one canonical event with the same fields, whatever
+the format: time, tenant, category, action, severity, actor, target, outcome,
+message and a set of attributes
+([`event.go`](../internal/siem/event.go) lines 72 to 84).
 
-Both map onto one canonical `siem.Event`, so every output format carries the same
-fields: time, **tenant**, category, action, severity, actor, target, outcome,
-message, and attributes. One canonical record, four renderings — the formatters
-only change the costume, never the facts.
+| Source | Action | Category | Severity | Wired in |
+| --- | --- | --- | --- | --- |
+| [Audit log](audit.md): config changes, logins, data access | the audit action name | `audit` | `info`, or `warning` when the outcome is `failure`, `failed`, `denied` or `error` | [`siem.go`](../internal/control/siem.go) lines 142 to 150 |
+| [BGP](glossary.md#bgp) (Border Gateway Protocol) routing signals | `bgp.origin_change`, `bgp.possible_hijack`, `bgp.possible_leak`, `bgp.rpki_invalid` | `threat` | from the event's own severity | [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 860, [`incidents.go`](../internal/control/incidents.go) lines 519 to 523 and 568 to 573 |
+| Threat-intelligence matches (IOC, indicator of compromise) | `ioc.<category>` | `threat` | from the signal | `serve_runtime.go` line 941, [`threatintel.go`](../internal/control/threatintel.go) lines 111 to 115 |
+| [NDR](glossary.md#ndr) (network detection and response)-lite detections | `ndr.<detector kind>` | `threat` | from the rule | `serve_runtime.go` line 965, [`ndr.go`](../internal/control/ndr.go) lines 397 to 401 |
+| [TLS](glossary.md#tls) (Transport Layer Security) posture findings | `tls.<finding kind>` | `threat` | from the finding | `serve_runtime.go` line 981, [`tls.go`](../internal/control/tls.go) lines 119 to 123 |
+| Compliance segmentation violations | `compliance.segmentation_violation` | `threat` | always `critical` | `serve_runtime.go` line 795, [`complianceapi.go`](../internal/control/complianceapi.go) lines 377 to 381 |
+
+Signal severity maps `critical` to `critical`, `warning` to `warning` and
+everything else to `info` ([`siem.go`](../internal/control/siem.go) lines 188 to
+197).
+
+Four rules narrow this table:
+
+- **A plain route observation is dropped.** A [BGP](glossary.md#bgp)
+  announcement whose origin matches the baseline is an observation, not a
+  detection, so the BGP consumer returns before it builds a signal. It reaches
+  neither the SIEM nor an [incident](glossary.md#incident) ([`incidents.go`](../internal/control/incidents.go)
+  lines 560 to 567, test `TestBGPRouteObservationIsNotForwardedOrIncident`).
+- **An unrecognised BGP event type is forwarded.** The consumer drops only the
+  route observation. An event whose type the control plane does not know leaves
+  as `bgp.unknown` ([`incidents.go`](../internal/control/incidents.go) lines 468 to 483).
+- **Only these sinks are wired.** Other incident signals, such as [alert](glossary.md#alert)
+  evaluations or path changes, join incidents and do not reach the SIEM.
+- **The `configuration` category is defined and unused.** The mapper sends a
+  signal whose plane is `change` to category `configuration`
+  ([`siem.go`](../internal/control/siem.go) lines 180 to 185). No wired consumer
+  emits that plane today.
+
+The provider and [break-glass](glossary.md#break-glass) audit stream is not forwarded. The poller lists
+tenants only ([`siem.go`](../internal/control/siem.go) lines 347 to 356).
+
+Compliance violations pass a re-alert gate first. Across all replicas, a
+violation is claimed once per policy and rule for each re-alert window, so a
+replay or a second replica does not export it again. If the gate cannot be
+reached, the consumer exports locally
+([`complianceapi.go`](../internal/control/complianceapi.go) lines 351 to 361).
+The window key is `PROBECTL_COMPLIANCE_REALERT`, in
+[Configuration](configuration.md).
+
+The detectors themselves, their rules and their confidence scores live on
+other pages. See [NDR](ndr.md), [Threat intelligence](threat-intel.md),
+[TLS observability](tls-observability.md), [BGP](bgp.md) and
+[Compliance](compliance.md).
+
+The audit stream is hash-chained and tamper-evident
+([`audit.md`](audit.md)). Each forwarded audit event carries its sequence number
+and chain hash as the attributes `audit.seq` and `audit.hash`
+([`siem.go`](../internal/control/siem.go) lines 112 to 115), so your SIEM can
+de-duplicate on them.
 
 ## Wire formats
 
-A **wire format** is the exact byte layout the receiving SIEM expects.
-Selectable via `PROBECTL_SIEM_FORMAT` (or the preset's default):
+A **wire format** is the exact byte layout your SIEM expects. Set it with
+`PROBECTL_SIEM_FORMAT`. When you leave it empty, the preset picks the format.
 
-- **`syslog`** — RFC 5424, the classic line-based log protocol, with structured
-  data (`[probectl@32473 tenant="…" …]`).
-- **`cef`** — ArcSight CEF (the pipe-delimited Common Event Format:
-  `CEF:0|probectl|probectl|…`), tenant in `cs1`.
-- **`ecs`** — Elastic Common Schema JSON (Elastic's standard field naming:
-  `event.*`, `organization.id` = tenant).
-- **`otlp`** — OTLP/HTTP logs JSON (the OpenTelemetry log protocol; resource
-  attr `probectl.tenant_id`).
+| Format | Standard | Layout | Where the tenant goes |
+| --- | --- | --- | --- |
+| `syslog` | RFC (Request for Comments) 5424 | One line: priority, timestamp, message ID, then structured data `[probectl@32473 tenant="…" category="…" …]` | the `tenant` parameter |
+| `cef` | ArcSight Common Event Format (CEF) | `CEF:0\|probectl\|probectl\|1.0\|<action>\|<message>\|<severity 3, 6 or 9>\|<key=value extension>` | `cs1`, with `cs1Label=tenant` |
+| `ecs` | Elastic Common Schema (ECS) 8.11.0, JSON | `event.*`, `user.name`, `labels.*`, `observer.*` | `organization.id` |
+| `otlp` | [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) logs, JSON | `resourceLogs`, one resource per tenant | resource attribute `probectl.tenant_id` |
 
-## Presets
+Code: [`format.go`](../internal/siem/format.go). The test
+[`TestCEFFormat`](../internal/siem/siem_test.go) fixes the CEF header
+(`CEF:0|probectl|probectl|1.0|ioc.botnet_c2|C2 beacon to known botnet|9|`) and the
+`cs1=t1 cs1Label=tenant` pair.
 
-`PROBECTL_SIEM_PRESET` adapts the auth header + the default format to a target
-SIEM. The **endpoint is operator-supplied** (the HEC / ingest / Elasticsearch
-URL — HEC is Splunk's HTTP Event Collector, its token-authenticated ingest
-endpoint):
+The `syslog` and `cef` formatters remove control characters and escape line
+breaks, so an attacker-controlled field cannot split one record into two
+([`format.go`](../internal/siem/format.go) lines 94 to 122, test
+`format_lineinjection_test.go`). The JSON formats rely on JSON string escaping. `syslog`, `cef` and `ecs` batches join records
+with one newline each. An `otlp` batch groups records by tenant into one
+`resourceLogs` entry per tenant ([`format.go`](../internal/siem/format.go) lines
+391 to 411).
 
-| Preset | Auth header | Default format |
-| ------ | ----------- | -------------- |
-| `splunk` | `Authorization: Splunk <token>` | cef |
-| `sentinel` | `Authorization: Bearer <token>` | cef |
-| `elastic` | `Authorization: ApiKey <token>` | ecs |
-| `chronicle` | `Authorization: Bearer <token>` | otlp |
-| `generic` | `Authorization: Bearer <token>` (if set) | cef |
+## Presets and authentication
 
-The scheme in that table is the preset's default, not a fixed property of the
-preset: `PROBECTL_SIEM_AUTH_SCHEME` pins `apikey`, `bearer`, `basic`, `splunk`
-or `none` when your target disagrees. The case that matters in practice is
-**OpenSearch**, the Elastic-compatible engine most self-hosters run: it speaks
-ECS and the same ingest API, but it authenticates with HTTP Basic, not with an
-Elasticsearch API key. Point it at
+A **preset** adapts the sender to one SIEM: the `Authorization` header and the
+default format. You supply the endpoint, because it is your own ingest URL.
 
-```
-PROBECTL_SIEM_PRESET=elastic
-PROBECTL_SIEM_AUTH_SCHEME=basic
-PROBECTL_SIEM_TOKEN=<user>:<password>     # encoded for you; inject it as a secret
-PROBECTL_SIEM_ENDPOINT=https://opensearch.example:9200/probectl-events/_doc
-```
+The presets are `generic`, `splunk`, `sentinel`, `elastic` and `chronicle`.
+[Configuration](configuration.md#siem-export) lists each preset's header scheme
+and default format.
 
-With the Elastic preset and ECS format, multi-event pages sent to an index
-`/_doc` URL use the corresponding `/_bulk` URL with action/document pairs.
-An explicit `/_bulk` endpoint also supports single threat events. The exporter
-requires a successful receipt for every item before advancing the audit cursor;
-HTTP 200 with rejected items is retried. Whole-page retries may duplicate already
-accepted items, consistent with at-least-once delivery. Single events at `/_doc`
-continue to use the document API.
+Code: [`sender.go`](../internal/siem/sender.go) lines 39 to 108.
 
-For OpenSearch, provision a dedicated writer on the intended index. Bulk write
-permission is required at both the cluster and index levels. The shipped
-receipt verifies TLS and exact record receipt, and checks that the writer
-cannot search the index. [OpenSearch security permissions](https://docs.opensearch.org/latest/security/access-control/permissions/)
+`PROBECTL_SIEM_AUTH_SCHEME` overrides the header when your target disagrees
+with the preset. With
+`basic`, the token is `user:password` and probectl base64-encodes it for you.
+With `none`, probectl sends no `Authorization` header at all, whatever the
+token is. This matters for **OpenSearch**, the Elastic-compatible engine many
+teams self-host. It speaks ECS but uses [HTTP](glossary.md#http) (Hypertext Transfer Protocol) Basic, not an Elasticsearch [API](glossary.md#api)
+(application programming interface) key, so use `PROBECTL_SIEM_PRESET=elastic` with `PROBECTL_SIEM_AUTH_SCHEME=basic`
+(test `TestTheAuthSchemeCanBePinnedForTheTargetYouActuallyRun`).
 
-The token is never logged and never appears in a response; `basic` base64-encodes
-it so an operator does not have to pre-encode a credential into configuration.
+The token travels only in a header. It never appears in a URL, a log line or an
+API response (see [Security](#security)). Set it as a
+[secret reference](secrets.md), not as plain text:
+`PROBECTL_SIEM_TOKEN=env:SIEM_TOKEN_REF` makes the control plane read the real
+value from the environment variable `SIEM_TOKEN_REF` at startup. The control
+plane refuses to start if a reference cannot be resolved
+([`resolve.go`](../internal/config/resolve.go) lines 23 to 62).
 
-## Delivery guarantees (no drops)
+### Elastic and OpenSearch bulk delivery
 
-A SIEM is a security audit destination, so the design rule is: **never silently
-drop an event** — a gap in the security record is indistinguishable from an
-attacker erasing tracks. The two streams reach that guarantee by different
-means.
+With the `elastic` preset and `ecs` format, a page of several events sent to an
+endpoint that ends in `/_doc` goes to the matching `/_bulk` URL as action and
+document pairs. An endpoint that already ends in `/_bulk` is used as given, even
+for a single event. A single event sent to a `/_doc` endpoint stays a plain
+document request ([`sender.go`](../internal/siem/sender.go) lines 137 to 160).
 
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
-flowchart LR
-  subgraph control[Control plane]
-    A[Audit chain<br/>per tenant] -->|Drain from cursor| P[SIEM audit poller]
-    T[Threat consumers<br/>TLS / IOC] -->|Enqueue| B[(bounded buffer)]
-    P -->|Deliver| F[Forwarder<br/>format + retry]
-    B --> F
-    C[(siem_delivery<br/>per-tenant cursor)] <-->|advance only past delivered| P
-  end
-  F -->|HTTPS + auth| S[Operator SIEM]
-```
+The sender then reads the bulk receipt. It accepts the page only when the
+reply says `errors: false`, lists exactly one item per sent event, and every
+item has a 2xx status. A reply of HTTP 200 with a rejected item counts as a
+failure, and the whole page is retried
+([`sender.go`](../internal/siem/sender.go) lines 182 to 203, test
+`TestElasticBulkRejectsIncompleteOrFailedReceipt`). Because a retry re-sends the
+whole page, items the SIEM already accepted can arrive twice.
 
-- **Audit path** — `SIEMAuditPoller` drains each tenant's audit events from a
-  **durable per-tenant cursor** (`siem_delivery`, RLS-scoped). A **cursor** is a
-  persisted bookmark: "everything before this point was delivered." It drains
-  one bounded page transaction and advances the committed cursor **only past
-  events the SIEM acknowledged** — like a registered-mail clerk who crosses an
-  item off the ledger only when the signed receipt is in hand. So a restart
-  resumes exactly where it paused — no drops, and (outside a narrow crash
-  window) no re-sends.
-- **Replica concurrency** — each page transaction creates the cursor row when
-  needed and locks it with `SELECT ... FOR UPDATE` before reading audit events.
-  A second replica waits, then observes the committed cursor, so overlapping
-  pollers do not forward the same page twice. A process crash after remote
-  acknowledgment but before commit can still replay that final event; SIEM
-  receivers should therefore keep their documented `(tenant_id, audit.seq)`
-  idempotency key. This is at-least-once delivery with no gaps, not a false
-  exactly-once claim.
-- **Threat path** — consumers **enqueue** signals into a bounded buffer; when it
-  is full, producers **block** (backpressure — the pipeline slows down rather
-  than throwing events away) instead of dropping. A worker delivers
-  with exponential-backoff retry (each failed attempt waits twice as long, up
-  to a ceiling, so a struggling SIEM is never hammered).
-- **Outage handling** — a SIEM outage pauses the cursor (the poller commits
-  whatever was delivered and resumes next tick); the buffer applies backpressure.
-  Nothing is silently discarded.
+For OpenSearch, create a dedicated writer for the target index. The writer
+needs bulk-write permission at both the cluster level and the index level
+*(unverified here: this describes OpenSearch, which the repository does not
+contain)* ([OpenSearch security permissions](https://docs.opensearch.org/latest/security/access-control/permissions/)).
+The opt-in integration test
+[`shipped_opensearch_integration_test.go`](../internal/siem/shipped_opensearch_integration_test.go)
+checks the TLS connection, checks that each record arrives, and checks that the
+writer cannot search the index.
 
-## Governance & redaction
+### Splunk HEC
 
-Exported audit events are scrubbed of secrets / PII before they leave the network
-— the SIEM gets the security record, never a copy of the credentials inside it.
-A built-in case-insensitive denylist (`password`, `passwd`, `secret`, `token`,
-`api_key`, `apikey`, `authorization`, `cookie`, `private_key`, `client_secret`,
-`ssn`) plus any keys in `PROBECTL_SIEM_REDACT_KEYS` are matched on the audit
-record's `data` keys. A redacted value becomes `[redacted]` — the key is kept, so
-the SIEM still sees the *shape* of the event without the sensitive value.
-After key redaction, the audit-to-SIEM mapper also runs the core governance
-PII scanner over actor, action, target, outcome, and every remaining data value
-before any syslog/CEF/ECS/OTLP formatter sees the event. That scanner masks
-emails and IPs, strips URL query strings/fragments and path IDs, and blanks
-embedded bearer tokens or `token=...` / `password=...`-style secrets.
+HEC is Splunk's HTTP Event Collector, its token-authenticated ingest endpoint.
+With the `splunk` preset and `cef`, probectl posts plain text to the raw HEC
+endpoint. probectl treats any 2xx HTTP reply as accepted and never asks Splunk for an
+acknowledgment status, so it cannot see an acknowledgment that arrives later
+([`sender.go`](../internal/siem/sender.go) lines 205 to 207). See Splunk's
+[raw event format](https://help.splunk.com/en/data-management/collect-http-event-data/use-hec-in-splunk-enterprise/format-events-for-http-event-collector).
+
+## How delivery works
+
+The rule is that probectl does not silently drop a security event. A gap in a
+security record looks the same as an attacker erasing their tracks. The two
+streams meet that rule in different ways, and each has a limit you should know.
+
+### Audit stream: a saved cursor
+
+A **cursor** is a saved bookmark: "every event up to this number reached the
+SIEM." probectl keeps one per tenant in the table `siem_delivery`, protected by
+[RLS](glossary.md#rls), the [Postgres](glossary.md#postgres) feature that filters each query to the rows a
+policy allows, so a tenant's scope sees only that tenant's row ([`0019_siem_delivery.sql`](../migrations/0019_siem_delivery.sql)).
+
+On each timer tick the poller wakes, lists the tenants, and drains up to eight
+of them in parallel, so one slow tenant cannot starve the rest
+([`siem.go`](../internal/control/siem.go) lines 237 and 347 to 398). For one
+tenant it does this, in order:
+
+1. **Claim and read.** In a short database transaction it claims the tenant's
+   row with its own owner ID and a lease, reads the cursor, and reads one page of
+   audit events after it (100 events per page,
+   [`export.go`](../internal/audit/export.go) line 35). It maps the page to SIEM
+   events in memory and closes the transaction.
+2. **Send.** With no transaction open, it posts the whole page as one HTTP
+   request, and retries with growing waits until the request succeeds or a
+   30-second budget ends ([`siem.go`](../internal/control/siem.go) lines 247 and
+   463 to 470).
+3. **Commit.** Only after a successful send, a second short transaction moves
+   the cursor forward with a compare-and-set: it moves only if the cursor still
+   holds the value read in step 1 and this poller still owns the claim.
+
+If the send fails, the cursor does not move and the claim is released. The
+next tick starts again from the same event. If a full page succeeded, the
+poller reads the next page at once. A restart resumes from the cursor.
+
+The claim is a safeguard against two replicas forwarding the same page. It is
+a database row with an owner and a two-minute lease, so a replica that finds an
+unexpired claim by another owner skips the tenant
+([`siem.go`](../internal/control/siem.go) line 243, [`store/siem.go`](../internal/store/siem.go)
+lines 82 to 110). The migration that added the claim columns is
+[`0114_siem_delivery_claim.sql`](../migrations/0114_siem_delivery_claim.sql). The
+poller itself runs only on the replica that holds the cluster's singleton lease
+([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 926 to 930).
+
+The safeguard can still duplicate. If a lease expires during a slow send, or the
+cursor moves under a poller, two replicas can post the same page. The
+compare-and-set then returns `committed=false`, and the poller logs
+`siem cursor advanced concurrently; not rewinding`
+([`siem.go`](../internal/control/siem.go) lines 482 to 488,
+[`store/siem.go`](../internal/store/siem.go) lines 115 to 119). That fits
+at-least-once delivery.
+
+This is **at-least-once delivery**. probectl does not guarantee exactly-once
+delivery. A crash after the SIEM accepted a page and before the cursor moved
+re-sends that page after the restart. Your SIEM should de-duplicate on the pair
+`(tenant, audit.seq)`.
+
+### Threat stream: a bounded buffer
+
+A consumer calls `Enqueue`, which puts the event in a buffer. A single worker
+takes events from the buffer and sends them one by one. When the buffer is
+full, `Enqueue` **blocks** until there is room, so the pipeline slows down and
+does not throw events away. A failed send is retried with exponential backoff:
+the wait starts at one second, doubles after each failure and stops growing at
+30 seconds. The worker retries until the send succeeds
+([`forwarder.go`](../internal/siem/forwarder.go) lines 20 to 33 and 72 to 97).
+The key `PROBECTL_SIEM_BUFFER` sets the buffer size.
+
+Two limits follow from an in-memory buffer:
+
+- **A restart loses what the buffer holds.** There is no disk copy. Events
+  waiting in the buffer, and the one being retried, are lost when the control
+  plane stops.
+- **A long SIEM outage slows consumers.** Once the buffer is full, `Enqueue`
+  waits until there is room or the context is cancelled
+  ([`forwarder.go`](../internal/siem/forwarder.go) lines 142 to 149). The IOC
+  and TLS sinks run one after another in the result fan-out, so a full buffer
+  stalls every sink on that result lane
+  ([`resultfan.go`](../internal/control/resultfan.go) lines 106 to 110). The BGP consumer enqueues before it correlates
+  the signal into an incident, so a full buffer also delays BGP incident
+  creation ([`incidents.go`](../internal/control/incidents.go) lines 569 to 577).
+  The other consumers enqueue after correlation.
+
+### There is no dead-letter queue
+
+probectl has no dead-letter queue for SIEM delivery. A failed event is retried,
+and an event that can never succeed (for example, a permanent HTTP 400 from the
+SIEM) is retried for as long as the poller or worker runs. For the audit stream
+that parks the cursor on that page and holds back every later page for the
+tenant. Watch the backlog metrics below, and fix the cause at the SIEM. The
+general [dead-letter replay](ops/dead-letter-replay.md) procedure covers other
+queues, not this one.
+
+## Redaction
+
+Audit events are scrubbed before they leave the network. Two steps run in
+order, both before any formatter sees the event
+([`siem.go`](../internal/control/siem.go) lines 101 to 140):
+
+1. **Key denylist.** A case-insensitive list of audit data keys has its values
+   replaced with `[redacted]`. The key stays, so the SIEM sees the shape of the
+   event without the value. The built-in list is `password`, `passwd`, `secret`,
+   `token`, `api_key`, `apikey`, `authorization`, `cookie`, `private_key`,
+   `client_secret` and `ssn`. `PROBECTL_SIEM_REDACT_KEYS` adds yours
+   ([`siem.go`](../internal/control/siem.go) lines 35 to 38 and 79 to 90).
+2. **Text scrub.** The remaining values, and the actor, action, target and
+   outcome, pass through the governance scrubber, which blanks embedded secrets.
+   See [Governance](governance.md) for what it matches.
+
+`PROBECTL_SIEM_AUDIT_IDENTITY` decides how much of the actor stays readable.
+The value `pseudonymize` also masks personal data. A masked copy cannot replace
+the full local record, so probectl then keeps local audit rows until you
+opt in with `PROBECTL_SIEM_AUDIT_PRUNE_MASKED`
+([`siem.go`](../internal/control/siem.go) lines 101 to 128, and
+[Configuration](configuration.md#siem-export)).
+
+Threat signals get no scrubbing at all. `signalToSIEM` copies the title,
+summary, target, prefix and every attribute as they are: no key denylist, no
+secret masking and no personal-data masking, even in `pseudonymize` mode, which
+covers audit events only
+([`siem.go`](../internal/control/siem.go) lines 154 to 178).
 
 ## Security
 
-- **TLS out** — delivery uses the hardened, certificate-validating HTTP client
-  (`crypto.HardenedHTTPClient`); validation is never disabled. The ingest token is
-  sent only as an auth header, never in a URL (URLs land in proxy and access
-  logs; headers do not).
-- **Tenant isolation** — the audit poller drains **inside each tenant's RLS scope**;
-  the tenant stamped on every exported record is the drained scope's tenant, never
-  a value from the event body. One tenant's data can never be forwarded under
-  another's id.
-- **Secrets** — the ingest token is runtime config; inject it from a secret
-  manager, never commit it, and it is never logged.
-- **Syslog in** — inbound syslog is stamped with the tenant from the registered
-  source, not from the payload. The source must authenticate with
-  `sha256=<hmac>` over the exact line or with a configured TLS client subject;
-  malformed, oversized, unsigned, forged, or rate-limited messages are rejected
-  before storage.
+- **TLS out.** The sender uses the hardened HTTP client in
+  [`internal/crypto`](../internal/crypto/tls.go): TLS 1.2 or later, modern
+  AEAD cipher suites, and **certificate validation always on**. No SIEM key
+  turns validation off, and no code path for this feature sets
+  `InsecureSkipVerify` (guardrail
+  G7-12 in [Guardrails](guardrails.md)).
+  The client trusts the operating system's root certificates. There is no key
+  for a private [CA](glossary.md#ca) (certificate authority) file, so a SIEM with a private certificate authority works
+  only when that CA is in the control plane's system trust store.
+- **HTTPS endpoint.** The configuration check and the builder accept an
+  `https` URL, or an `http` URL whose host is `localhost` or a loopback [IP](glossary.md#ip) (Internet Protocol)
+  address, for local testing ([`config.go`](../internal/config/config.go) lines
+  1995 to 1999, [`siemapi.go`](../internal/control/siemapi.go) lines 137 to 155,
+  test `TestBuildSIEMGating`). Any other `http` URL disables the export.
+- **Proxies and redirects.** The client honours the standard `HTTPS_PROXY`,
+  `HTTP_PROXY` and `NO_PROXY` variables. It refuses a redirect that downgrades
+  HTTPS to HTTP or that sends credential headers to another origin
+  ([`tls.go`](../internal/crypto/tls.go) lines 186 to 190 and 218 to 239).
+- **No credentials in URLs or logs.** The token is sent only as a header.
+  Delivery errors name the HTTP status or the failure type, never the URL,
+  because a URL can carry a query-string credential (test
+  `TestHTTPSenderErrorsDoNotExposeDestinationCredentials`).
+- **Secrets.** Set `PROBECTL_SIEM_TOKEN` as a secret reference. The control
+  plane also adds the token to the list of values its diagnostics and support
+  bundles scrub ([`diagnostics.go`](../internal/control/diagnostics.go) line 545,
+  [`support.go`](../cmd/probectl-control/support.go) line 99).
 
-## Checking delivery posture
+### Tenant scoping
 
-Three equivalent surfaces answer "is this actually being forwarded, and to what":
+Each forwarded event carries the tenant that owns it:
 
-- **UI** — Admin → *SIEM export posture*. Says whether the exporter is running, which streams are
-  forwarded, the resolved format and preset, the destination `host:port`, the back-pressure policy,
-  the poll cadence and buffer size, and how many redaction keys are in effect. When it is not
-  delivering it shows the server's own reason (`disabled`, `missing_endpoint`, `insecure_endpoint`,
-  `invalid_format`) rather than an empty panel.
-- **CLI** — `probectl siem status`.
-- **API** — `GET /v1/siem/status` (requires `threat.read`).
+- **Audit events.** The poller reads each tenant inside that tenant's database
+  scope, and the mapper stamps the event with the stream key of the drained
+  scope ([`siem.go`](../internal/control/siem.go) lines 227 to 230 and 419 to
+  443). One batch holds one tenant's events.
+- **Threat signals.** Each signal carries the tenant its consumer bound. How
+  strong that binding is depends on the bus lane the record arrived on. On a
+  tenant-namespaced lane, the lane names the tenant and wins. On the shared
+  pooled lane, the tenant is the message key that the producer sets, which the
+  code itself calls forgeable
+  ([`bgp_tenant.go`](../internal/control/bgp_tenant.go) lines 27 to 33).
+  - BGP and compliance refuse the shared lane when
+    `PROBECTL_INGEST_STRICT_TENANT_LANES` is on. The BGP consumer also rewrites
+    the payload tenant to the authenticated value and rejects any disagreement
+    ([`bgp_tenant.go`](../internal/control/bgp_tenant.go) lines 34 to 57).
+  - NDR has tenant binding and the same strict switch
+    ([`ndr.go`](../internal/control/ndr.go) lines 76 to 87, 146 and 159).
+  - IOC and TLS have no strict switch. On the shared lane they require the
+    payload tenant to equal the key
+    ([`lane_tenants.go`](../internal/control/lane_tenants.go) lines 30 to 40).
+  - The compliance consumer also rejects flows whose tenant disagrees with the
+    lane and drops records with no tenant
+    ([`complianceapi.go`](../internal/control/complianceapi.go) lines 280 to 318).
 
-All three are **posture, never values**. The endpoint path, its query string and the ingest token
-are never returned by the API, so no surface can display them; the endpoint appears as scheme-free
-`host:port` and the credential as configured / not configured. Read that as designed, not as
-missing detail — see *Security* above.
+  So the route decides the tenant only on a namespaced lane or in strict mode.
+  The strict switch, and the profiles that turn it on, are described in
+  [Configuration](configuration.md#flow-collector-probectl-flow-agent).
 
-## Configuration
+See [Tenant isolation](isolation.md) for the model behind this.
 
-See [`configuration.md`](configuration.md#siem-export) for the full key table.
-Minimal Splunk HEC example:
+## One example: forward to Splunk
+
+This example follows one deployment, from configuration to a posture check. Its
+endpoint, `splunk.example:8088`, is a reserved example host.
+
+**1. Configure.** Put these in the control plane's environment. The token is a
+secret reference, so the real value stays in a secret manager.
 
 ```sh
 PROBECTL_SIEM_ENABLED=true
 PROBECTL_SIEM_PRESET=splunk
 PROBECTL_SIEM_ENDPOINT=https://splunk.example:8088/services/collector/raw
-PROBECTL_SIEM_TOKEN=<hec-token>
+PROBECTL_SIEM_TOKEN=env:SIEM_TOKEN_REF
 ```
 
-Use an HEC token with indexer acknowledgment disabled for this raw CEF
-configuration. Delivery advances after the HTTP request succeeds.
-[Splunk HEC raw event format](https://help.splunk.com/en/data-management/collect-http-event-data/use-hec-in-splunk-enterprise/format-events-for-http-event-collector)
+At startup the control plane resolves the reference, builds a `cef` formatter
+(the `splunk` preset's default) and a sender that sets
+`Authorization: Splunk <token>`. It logs `siem export enabled`
+([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 931).
 
-Delivery errors report the HTTP status or failure type. Endpoint paths, query
-values and credentials are excluded from delivery logs.
+**2. Find the command.** The CLI wraps the status route:
+
+```sh
+go run ./cmd/probectl siem -h
+```
+
+Recorded output at this commit. The command exits with status 2, because the
+CLI reads `-h` as a subcommand name, but it still prints the subcommand list:
+
+```text
+siem: unknown subcommand "-h"
+siem — SIEM export status
+
+Subcommands:
+  status             GET /v1/siem/status
+
+Flags: --query k=v (repeatable), --body JSON, global --json
+```
+
+```sh
+go run ./cmd/probectl siem status -h
+```
+
+```text
+usage: GET /v1/siem/status [--query k=v] [--body JSON | --body-file <0600-file|->]
+show SIEM export posture
+```
+
+**3. Check the posture.** Run `probectl siem status` against your control
+plane. The reply is the JSON object that the next section describes. For this
+configuration it reports `reason: "configured"`, `preset: "splunk"`,
+`format: "cef"` and `endpoint_host: "splunk.example:8088"`, and it does not
+contain the path `/services/collector/raw` or the token. The test
+`TestSIEMStatusAPIIsSanitized` asserts that the export is enabled, configured
+and running, the preset, format and host, the endpoint, TLS and token flags, the
+poll interval and buffer size, a redaction count above the built-in list, and
+that the token, the path and the query string are absent. It does not assert
+`reason`. Recorded `go test -count=1 -v` lines (filtered to result lines):
+
+```text
+--- PASS: TestBGPRouteObservationIsNotForwardedOrIncident (0.10s)
+--- PASS: TestBGPRoutingSignalIsForwardedToTheSIEM (0.00s)
+--- PASS: TestSIEMStatusAPIIsSanitized (0.00s)
+--- PASS: TestSIEMStatusAPIDisabled (0.00s)
+--- PASS: TestSIEMStatusRequiresHTTPSEndpoint (0.00s)
+ok  	github.com/ctlplne/probectl/internal/control	0.991s
+--- PASS: TestCEFFormat (0.00s)
+--- PASS: TestForwarderBackpressureNoDrop (0.26s)
+ok  	github.com/ctlplne/probectl/internal/siem	0.611s
+```
+
+Re-run them with
+`go test ./internal/control -run 'TestSIEMStatus|TestBGP.*SIEM|TestBGPRouteObservation' -v` and
+`go test ./internal/siem -run 'TestCEFFormat|TestForwarderBackpressureNoDrop' -v`.
+
+**4. Know what arrives.** probectl posts one HTTP request per page of up to
+100 audit events, with the CEF lines joined by newlines
+([`siem.go`](../internal/control/siem.go) lines 462 to 470,
+[`forwarder.go`](../internal/siem/forwarder.go) lines 109 to 113). Each line's
+header starts `CEF:0|probectl|probectl|1.0|` and whose extension holds
+`cs1Label=tenant` and `cs1=<tenant ID>`. For a BGP hijack signal, the line
+carries the action `bgp.possible_hijack` and `cat=threat` (test
+`TestBGPRoutingSignalIsForwardedToTheSIEM`).
+
+## Check delivery posture
+
+`GET /v1/siem/status` answers "is this being forwarded, and to what". It needs
+the `diagnostics.read` permission, which migration
+[`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql) grants to the
+default tenant's `admin` role ([`v1.go`](../internal/control/v1.go) line 161). The same
+data appears in the CLI (`probectl siem status`) and in the Admin screen titled
+**SIEM export posture**
+([`SIEMPostureCard.tsx`](../web/src/routes/admin/SIEMPostureCard.tsx)).
+
+The reply is **posture, never values**. It reports whether an endpoint and a
+token are configured, and shows the endpoint as `host:port` without scheme,
+path or query. The handler is [`siemapi.go`](../internal/control/siemapi.go).
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `name`, `summary` | the fixed identifiers `siem` and `SIEM export`, and a one-line text for the current `reason` |
+| `enabled` | `PROBECTL_SIEM_ENABLED` is set |
+| `configured`, `siem_running` | enabled, with an allowed endpoint and a known format. `siem_running` is set equal to `configured`, and both are computed from configuration on the replica that answers |
+| `reason` | `disabled`, `missing_endpoint`, `insecure_endpoint`, `invalid_format` or `configured` |
+| `preset`, `format` | the resolved preset and wire format |
+| `endpoint_configured`, `endpoint_tls_configured`, `endpoint_host` | whether an endpoint is set, whether its scheme is allowed, and its `host:port` |
+| `token_configured` | whether a token is set |
+| `audit_poll_interval`, `buffer_size` | the drain cadence and the threat buffer size |
+| `redact_key_count` | the number of redaction keys in effect, built-in plus yours |
+| `streams` | always `["audit","threat"]` |
+| `tls_required`, `no_drop_delivery` | fixed at `true` in the handler, not measured ([`siemapi.go`](../internal/control/siemapi.go) lines 61 to 62) |
+
+The reply carries no counters. It cannot tell you that the SIEM rejected
+events. For that, read the backlog gauges on `/metrics`, which the poller
+registers, as totals and never per tenant
+([`siem.go`](../internal/control/siem.go) lines 316 to 329):
+
+| Metric | Meaning |
+| --- | --- |
+| `probectl_siem_export_backlog_events` | audit events waiting for delivery, summed over tenants |
+| `probectl_siem_export_backlog_max_events` | the largest single-tenant backlog |
+| `probectl_siem_export_backlog_tenants` | how many tenants are behind |
+
+## Configuration keys
+
+The key table, with each default, lives in
+[Configuration](configuration.md#siem-export). This page uses these keys:
+
+| Key | What it controls |
+| --- | --- |
+| `PROBECTL_SIEM_ENABLED` | the master switch |
+| `PROBECTL_SIEM_PRESET` | the header scheme and default format |
+| `PROBECTL_SIEM_FORMAT` | the wire format |
+| `PROBECTL_SIEM_ENDPOINT` | your ingest URL |
+| `PROBECTL_SIEM_TOKEN` | the ingest credential, as a secret reference |
+| `PROBECTL_SIEM_AUTH_SCHEME` | an override for the header scheme |
+| `PROBECTL_SIEM_POLL_INTERVAL` | how often the audit poller wakes |
+| `PROBECTL_SIEM_BUFFER` | the threat buffer size |
+| `PROBECTL_SIEM_REDACT_KEYS` | extra audit keys to scrub |
+| `PROBECTL_SIEM_AUDIT_IDENTITY` | clear or masked actor identity |
+| `PROBECTL_SIEM_AUDIT_PRUNE_MASKED` | prune local rows after a masked export |
+
+The loader is [`config.go`](../internal/config/config.go) lines 1553 to 1568. The
+`multi-tenant` and `regulated` deployment profiles refuse to start without
+`PROBECTL_SIEM_ENABLED` and an endpoint, because local audit rows are pruned
+only up to the SIEM cursor
+([`config.go`](../internal/config/config.go) line 1843).
+
+## Failure modes
+
+| You see | Cause | What to do |
+| --- | --- | --- |
+| Status `reason` is `disabled` | `PROBECTL_SIEM_ENABLED` is off | Enable it. |
+| `missing_endpoint` | Enabled, endpoint empty. The log says `export disabled` | Set `PROBECTL_SIEM_ENDPOINT`. |
+| The control plane does not start and names `PROBECTL_SIEM_ENDPOINT`, `_FORMAT` or `_PRESET` | Config load rejected a remote `http` endpoint or an unknown format or preset | Use an `https` URL and a listed value. |
+| `insecure_endpoint`, `invalid_format` | A second check in the builder and status handler. Config load rejects these values first, so environment settings do not normally reach it | Fix the setting. |
+| Log `siem batch paused; resumes next tick`, backlog gauges rise | The SIEM is down, slow or answering with an error status | Fix the SIEM. The audit stream resumes from the cursor. |
+| Log `siem delivery failed; retrying` | A threat event failed to send | The worker retries on its own. |
+| Delivery fails with a certificate error | The SIEM's certificate is not signed by a CA in the control plane's trust store | Add the CA to the system trust store. |
+| Events appear twice in the SIEM | A page was re-sent after a failure or crash | De-duplicate on `(tenant, audit.seq)`. |
+| Events are missing after a restart, threat stream only | They were in the in-memory buffer | Expected. See [Threat stream](#threat-stream-a-bounded-buffer). |
+| No `bgp.*` event for a route you saw | It was a plain observation | Expected. See [What is forwarded](#what-is-forwarded). |
+| Elastic reports success but items are absent | A bulk receipt listed a rejected item | probectl retries the page. Check the index permissions. |
+
+## Inbound syslog is a different feature
+
+probectl can also **receive** syslog from network devices. That is an input for
+incident correlation. It is not SIEM export and does not make probectl a
+log-search system. The receiver is a separate listener, set up in
+[Configuration](configuration.md#syslog-receiver).
+
+It is TLS-only, and a missing TLS configuration fails closed
+([`ingest.go`](../internal/siem/ingest.go) lines 267 to 278). Each sender is a
+registered source bound to one tenant, and the tenant comes from that
+registration, never from the message. A source authenticates with either
+`sha256=<hmac> over the exact line` (a `sha256=` prefix, a space, then the
+syslog line, signed with the source's shared secret) or a configured TLS client
+certificate subject. The receiver rejects malformed, oversized, unsigned,
+forged and rate-limited lines before it stores anything
+([`ingest.go`](../internal/siem/ingest.go) lines 346 to 424 and 351 to 360).
