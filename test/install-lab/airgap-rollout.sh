@@ -61,6 +61,15 @@ advance() { # <evidence-name>: install run that must finish its wave; exit 3 mea
     *) echo "airgap-rollout: ${name} failed (exit ${rc})" >&2; exit 1 ;;
   esac
 }
+diagnose() { # <evidence-name>: for each host the step named FAILED, show why
+  local name
+  for name in $(grep -oE '^  site-[0-9]+ \(site-[0-9]+\): FAILED' "$EV/$1.out" | awk '{print $1}' | sort -u); do
+    echo "--- ${name}" >&2
+    docker inspect "${P}-${name}" --format 'container: {{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' >&2 || true
+    docker exec "${P}-${name}" sh -c 'systemctl is-system-running; systemctl --failed --no-pager; systemctl status sshd ssh --no-pager 2>&1 | tail -15' >&2 2>&1 || true
+    docker exec "$ctr" sh -c "grep -h '${name}' /lab/deployment/logs/*.log | tail -12" >&2 2>&1 || true
+  done
+}
 booted() { # <site container> <tries>: systemd in the host reached running/degraded
   local i
   for i in $(seq 1 "$2"); do
@@ -114,7 +123,7 @@ PY
 echo "== rollout"
 inst bundle-verify bundle verify
 inst plan plan --file /lab/intent.json --out /lab/deployment
-inst preflight preflight --dir /lab/deployment
+inst preflight preflight --dir /lab/deployment || { diagnose preflight; exit 1; }
 run=(run --dir /lab/deployment --token-dir /root/enroll-tokens)
 docker stop "${P}-${first}" >/dev/null
 inst approve-1 approve --dir /lab/deployment --wave 1 --by lab-operator --reason "air-gap canary"
