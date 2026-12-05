@@ -58,9 +58,12 @@ if it cites real gathered evidence ([`rca.go:281`](../../internal/ai/rca.go)).
 
 **Proposals, never actions.** Authoring and discovery produce a proposal that
 waits for human confirmation and is never applied automatically
-([`author.go:22`](../../internal/ai/author/author.go)). The one write-capable MCP tool,
-`propose_remediation`, only files a suggestion that a human must approve
-in the authenticated UI ([`tools.go:160`](../../internal/ai/mcp/tools.go)).
+([`author.go:22`](../../internal/ai/author/author.go)). In the MCP
+tool catalog, `propose_remediation` is the only tool that proposes a network
+change, and it only files a suggestion that a human must approve in the
+authenticated UI ([`tools.go:160`](../../internal/ai/mcp/tools.go)). Other MCP
+tools that write change probectl's own records, such as tags or a disabled
+[alert](../glossary.md#alert), and none touches a device or approves a proposal ([MCP server](../mcp.md)).
 Remediation stays a separate, human-gated path.
 
 ## Which model answers

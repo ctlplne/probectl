@@ -272,7 +272,7 @@ sees: the server checks the tenant first, then RBAC, then ABAC
 The initial catalog has eight tools: six read tools, `explain_degradation`
 (analysis, permission `ai.query`) and `propose_remediation`, which only files
 a suggestion that a person approves in the web console
-([`tools.go`](../internal/ai/mcp/tools.go) lines 46 to 175). [MCP server](mcp.md#tools-initial-catalog)
+([`tools.go`](../internal/ai/mcp/tools.go) lines 49 to 160). [MCP server](mcp.md#tools-initial-catalog)
 lists them and the further tools in its preview sections.
 
 Mint a token on the control host. On the development rig, run it with the
