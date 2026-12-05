@@ -108,7 +108,6 @@
   ],
   "pending_rewrite": [
     "docs/admin.md",
-    "docs/agent-overhead.md",
     "docs/ai-authoring.md",
     "docs/ai-egress.md",
     "docs/ai-query.md",
@@ -121,7 +120,6 @@
     "docs/bgp-prefix-visibility.md",
     "docs/bgp-routing-bindings.md",
     "docs/bgp-session-history.md",
-    "docs/bgp.md",
     "docs/build/ci-qualification.md",
     "docs/build/toolchain.md",
     "docs/buyer-memo.md",
@@ -188,7 +186,6 @@
     "docs/ops/data-plane.md",
     "docs/ops/dead-letter-replay.md",
     "docs/ops/dr.md",
-    "docs/otel-mapping.md",
     "docs/outage.md",
     "docs/outside-in.md",
     "docs/perf-baseline.md",
