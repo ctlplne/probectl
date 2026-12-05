@@ -1,149 +1,250 @@
 # Owned outside-in monitoring
 
-Outside-in monitoring means testing a service from places that act like users,
-partners, branch offices, cloud regions, or customer networks. A vendor-owned
-global probe fleet sells those places as a managed service. probectl takes the
-replacement path: **owned vantages**. You run the probes, you choose the sites,
-and the results stay inside your tenant.
+> - **Kind:** Concept
+> - **What it is:** The model for testing a service from places that act like users, partners, branch offices or cloud regions, using probes you own, and for proving which of those places have fresh evidence.
+> - **Why it exists:** A hosted outside-in service (as described for other products, unverified here) rents you probe points that its vendor owns. probectl does not operate a global probe fleet, so coverage is only as wide as the places where you run a [sensor](glossary.md#sensor). This page explains how to label those places, how the coverage map reports gaps instead of hiding them, and what leaves your network when you add public data.
+> - **Use it when:** You plan vantage points, read the Owned-vantage coverage panel, assemble proof of coverage for a review, or ask whether an outside-in feature calls out to the internet.
+> - **Read before:** [Active testing](features/active-testing.md) — what a test and a result are, and [Deploying agents](deploying-agents.md) — how a sensor enrolls into a [tenant](glossary.md#tenant).
+> - **Read after:** [Internet-outage view](features/open-data-and-outage.md) — how public outage data joins your results, and [Provider plane](provider-plane.md) — how an [MSP](glossary.md#msp) hosts many tenants.
 
-The useful mental model is a fire alarm panel with labeled rooms. A probe is a
-smoke detector, a **vantage** is the room where it is mounted, and the coverage
-map tells you which rooms actually have detectors. If you have no detector in
-Tokyo, probectl does not imply Tokyo is covered.
+## The idea
 
-## The replacement motion
+Outside-in monitoring tests a service from the outside: from a branch office, a
+cloud region or a partner network, not from the server itself. A ThousandEyes-style
+service sells those places as a managed fleet. probectl takes a different path
+called **owned vantages**. A *vantage* is one place where you run a sensor. You
+run the probes, you choose the sites, and the results stay inside your tenant.
+*(The sentence about hosted services describes other products and is unverified
+here: the repository only records that probectl does not run a fleet, in
+[`outageapi.go`](../internal/control/outageapi.go) line 12 and the
+[decision record](adr/external-vantage-sources.md).)*
 
-| Managed-SaaS pattern | probectl owned-vantage pattern |
-|---|---|
-| Vendor-owned probe fleet | Customer/MSP-owned `probectl-agent` fleet, enrolled into the buyer's tenant over mTLS |
-| Vendor data custody | Tenant telemetry stays in the buyer-owned or MSP-owned control plane |
-| Vendor-defined locations | Operator-defined site and region labels, tied to business geography |
-| Vendor-defined consumption and custody | Enterprise and MSP are commercial tiers with no published price; an MSP uses locally collected consumption meters as its consumption basis and operator-run export while retaining custody |
-| Black-box internet weather | `/v1/outages` joins your vantages with opt-in public outage data and says what is not covered |
+Think of a fire alarm panel with labeled rooms. A probe is a smoke detector, a
+vantage is the room where it hangs, and the **coverage map** is the panel that
+lists which rooms have a working detector. If you have no detector in Tokyo,
+the panel does not say Tokyo is safe. It says nothing about Tokyo.
 
-This is the ThousandEyes-style job, but with a different trust boundary. probectl
-does not operate a global probe fleet, and that is intentional. It beats the
-managed-service model when the buyer values custody, predictable economics, and MSP
-resale more than renting someone else's worldwide vantage estate.
+The left column describes hosted services, which are other products, and is
+unverified here. The right column is what probectl does.
 
-## Label model
+| Hosted pattern | Owned-vantage pattern in probectl |
+| --- | --- |
+| The vendor owns the probe fleet. | You or your [MSP](glossary.md#msp) own the `probectl-agent` fleet. Each sensor enrolls into your tenant and talks to the [control plane](glossary.md#control-plane) over [mTLS](glossary.md#mtls) (mutual [TLS](glossary.md#tls)); the tenant comes from its certificate, not from the payload ([Configuration](configuration.md#probectl-agent)). |
+| The vendor chooses the locations. | You name each site and region ([Label the vantages](#label-the-vantages)). |
+| The vendor holds the data. | Results stay in the deployment you run ([Guardrails G7-2](guardrails.md#g7-2--no-phone-home-ever)). |
+| "Internet weather" is a black box. | `GET /v1/outages` joins your results with opt-in public data and states what it cannot see ([Outside-in plus internet weather](#outside-in-plus-internet-weather)). |
 
-For cloud locations, `probectl vantage deploy` prepares a Terraform plan for
-AWS, Azure, or GCP and can apply it after operator confirmation. The modules
-enroll each agent into the tenant and set its site, region, network role, and
-provider labels. [Tenant-owned cloud vantage setup](../deploy/terraform/README.md#tenant-owned-cloud-vantages)
+## How it works
 
-Every owned vantage should carry a small, consistent label set. The agent's
-tenant and agent id come from its certificate and registry row; the labels below
-are the operator naming convention used in configs, test names, A2A mesh inputs,
-and coverage reports.
+Five parts turn labels and tests into a coverage row. Each step names the code
+that does it.
 
-| Label | Example | Why it matters |
-|---|---|---|
-| `site` | `iad-branch-07`, `lon-dc-1` | The human-place name: where this agent sits. |
-| `region` | `us-east`, `eu-west`, `ap-south` | Roll-up for maps, SLOs, and incident scope. |
-| `network_role` | `branch`, `dc`, `cloud`, `partner`, `customer-edge` | Separates user-path probes from backbone or partner probes. |
-| `provider` | `aws`, `azure`, `gcp`, `onprem`, `isp-comcast` | Explains which underlay owns the path. |
-| `residency` | `us`, `eu`, `in` | Helps regulated tenants prove where vantage telemetry originates. |
+| Step | What happens | Code |
+| --- | --- | --- |
+| 1. Declare | You set `agent.labels` (at least `site` and `region`) in the sensor's YAML (YAML Ain't Markup Language, a text config format), or the [Terraform](glossary.md#terraform) module sets them. The sensor sends them on its mTLS registration; the control plane validates and stores them on the agent's row. | [`agent/config.go`](../internal/agent/config.go) line 598, [`agentlabel/labels.go`](../internal/agentlabel/labels.go), [migration 0063](../migrations/0063_agent_coverage_labels.sql) |
+| 2. Define tests | You create tests on the server, or write `canaries:` in the sensor's YAML. | [Active testing](features/active-testing.md#the-test-definition) |
+| 3. Collect evidence | Each result goes into a per-tenant, in-memory store: the newest result per series (up to 5,000 per tenant) plus a ring of the latest 2,000. | [`resultview.go`](../internal/control/resultview.go) lines 48, 54, 103-116 |
+| 4. Join | A read joins every enabled test of the caller's tenant to every agent of that tenant that can run its probe family. | [`store/coverage.go`](../internal/store/coverage.go) lines 116-157 |
+| 5. Classify | The control plane scores each row from the join and the in-memory evidence. | [`coverage.go`](../internal/control/coverage.go) lines 86-222 |
 
-For A2A, the served API already accepts site-labeled agents:
+The caller's tenant comes from the authenticated principal, never from a
+request field ([`coverage.go`](../internal/control/coverage.go) line 460), and
+both sides of the join carry an explicit `tenant_id` predicate beside the
+database's own tenant isolation ([`store/coverage.go`](../internal/store/coverage.go)
+lines 110-114, [Isolation](isolation.md)). The read is local. It does no
+geolocation and no network lookup
+([`openapi.json`](../internal/control/openapi.json) line 12334).
 
-```json
-POST /v1/a2a/mesh
-{
-  "mode": "tcp",
-  "count": 5,
-  "agents": [
-    {"agent_id": "iad-branch-07", "site": "iad-branch-07"},
-    {"agent_id": "lon-dc-1", "site": "lon-dc-1"},
-    {"agent_id": "aws-use1-edge", "site": "aws-use1"}
-  ]
-}
-```
+Two limits follow from step 3:
 
-The tenant is still the authenticated caller's tenant, never a body field. Site
-labels shape the matrix; they do not create a security boundary.
+- The evidence store lives in the control plane's memory. After a restart, rows
+  read `uncovered` until new results arrive, and any cadence window that crosses
+  the restart is incomplete ([`coverage.go`](../internal/control/coverage.go) lines 252, 408-410;
+  nothing reloads the store at startup: [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 303).
+- `evidence_running` reports only whether the store object exists. The control
+  plane always creates it ([`coverage.go`](../internal/control/coverage.go) line 472,
+  [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 303), so the flag stays
+  `true` after a restart and does not reveal one. What shows a restart is rows
+  reading `uncovered` until results arrive again, and cadence receipts with
+  `history_complete: false` ([`resultview.go`](../internal/control/resultview.go) lines 66-69, 87).
+
+## Label the vantages
+
+Give every vantage a small, consistent label set. The coverage code reads only
+`site` and `region`. The other labels are a naming convention for your own
+configs, reports and mesh inputs; probectl stores them but does not score them.
+
+| Label | Example | What it tells a reader |
+| --- | --- | --- |
+| `site` | `iad-branch-07`, `lon-dc-1` | The place this sensor sits. |
+| `region` | `us-east`, `eu-west`, `ap-south` | A roll-up for maps and [incident](glossary.md#incident) scope. |
+| `network_role` | `branch`, `dc`, `cloud`, `partner`, `customer-edge` | User-path probes versus backbone or partner probes. The Terraform modules set `cloud`. |
+| `provider` | `aws`, `azure`, `gcp`, `onprem`, `isp-comcast` | Which underlay owns the path. The Terraform modules set the cloud name. |
+| `residency` | `us`, `eu`, `in` | Where the vantage's telemetry originates, for regulated tenants. Your own convention. |
+
+Limits: at most 32 labels per agent, keys up to 63 bytes (lower-cased), values
+up to 128 bytes ([`labels.go`](../internal/agentlabel/labels.go) lines 19-21).
+An agent with no `site` or `region` label appears under `unlabeled`
+([`store/coverage.go`](../internal/store/coverage.go) lines 129-130), so
+unlabeled sensors collapse into one row group. A test with no compatible agent
+lands under `unlabeled`/`unlabeled` (lines 129-130). probectl never infers a label
+from an [IP](glossary.md#ip) address ([Configuration](configuration.md#probectl-agent)).
+
+For AWS, Azure or GCP, `probectl vantage deploy --dir <terraform-root>` runs
+`terraform init` and `terraform plan` from your local Terraform or OpenTofu
+binary. With `--apply` it runs `apply` and Terraform asks you to confirm
+([`vantage.go`](../internal/cli/vantage.go) lines 57-77). probectl opens no
+connection itself and removes every `PROBECTL_*` variable from the child's
+environment (lines 82-92). The modules set `site`, `region`, `network_role` and
+`provider` ([`vantage-bootstrap/main.tf`](../deploy/terraform/modules/vantage-bootstrap/main.tf) lines 65-70);
+they also enroll each agent into the tenant ([line 62](../deploy/terraform/modules/vantage-bootstrap/main.tf)). The setup steps are in [Tenant-owned cloud vantages](../deploy/terraform/README.md#tenant-owned-cloud-vantages).
+
+A sensor refuses loopback, private, link-local, multicast, unspecified,
+`0.0.0.0/8`, carrier-grade NAT (`100.64.0.0/10`) and broadcast targets unless the
+test carries the param `allow_private_targets` with the string value `true`
+([`ssrf.go`](../internal/canary/ssrf.go) lines 38, 49-51, 57-91). Setting it needs the
+`test.allow_private` permission and is audited
+([`v1.go`](../internal/control/v1.go) line 601, [`auth.go`](../internal/control/auth.go) line 41). A
+branch probe of an internal service needs that override.
 
 ## Native coverage cockpit
 
-Targets → **Owned-vantage coverage** is the live, read-only coverage map. It is
-served by `GET /v1/coverage/vantages` (or
-`probectl coverage vantages --json`) and derives each row locally from the
-authenticated agent registry, enabled test definitions, and bounded latest
-result evidence. It answers four
-questions:
+Targets → **Owned-vantage coverage** is the read-only coverage map for owned-vantage monitoring
+([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) line 272). It is
+served by `GET /v1/coverage/vantages` (permissions `test.read` and `agent.read`:
+[`v1.go`](../internal/control/v1.go) line 53, [`coverage.go`](../internal/control/coverage.go) line 457)
+or by the command below.
 
-1. Which regions and sites have at least one enrolled canary agent?
-2. Which probe packs run from each site?
-3. Which important targets have at least two independent vantages?
-4. Did the exact locally identified test keep producing its configured rounds?
+```sh
+probectl coverage vantages --json
+```
 
-Targets → **Cross-plane coverage debt** adds the local signal-plane view through
-`GET /v1/coverage/debt` or `probectl coverage debt --json`. It emits a bounded
-site/topology-entity × synthetic/path/flow/routing/device matrix with exact
-local evidence basis and age. Fresh exact evidence is the only path to
-`covered`; collector registration, node existence, or an IP address never
-manufactures green. Missing correlation and incomplete or unwired producers
-remain `unknown`, and every source/entity safety-bound is reported as partial.
+The command is a read-only wrapper over the route
+([`surfaces.go`](../internal/cli/surfaces.go) line 338). I did not run it
+against a live control plane for this page, so no output is shown.
 
-The API and native table report `uncovered` when there is no evidence, `stale`
-after the larger of three test intervals or five minutes, `non_redundant` for
-one fresh independent agent, and `covered` for two or more individually fresh
-agents. `independent_vantage_count` excludes older observations;
-`last_evidence_at` retains the newest historical timestamp even when all
-vantages are stale. A fresh result from one agent cannot refresh another
-agent’s old evidence. Agent readiness is a
-separate field, so an online agent cannot make missing result evidence look
-green. Filters are keyboard-accessible and every next action only opens the
-existing enrollment or test-authoring flow; it never mutates the fleet.
+Each row is one enabled test at one `region` and `site`
+([`coverage.go`](../internal/control/coverage.go) lines 58-77). A test that no
+compatible agent can run still gets a row, with `status` `uncovered`. A region
+where you defined no test gets no row, so the [API](glossary.md#api) cannot list the region you
+forgot; the review table below is where you record that gap.
 
-Exact historical results remain eligible when an owned agent changes its
-advertised capabilities. The agent's current registered region/site locates
-that evidence; it is not a historical location record. Such an agent contributes
-to evidence and cadence, but not to the current compatible or ready agent
-counts. The query still requires the test and agent to belong to the caller's
-tenant, and the observed test ID, probe family and target to match the enabled
-definition. Legacy results cannot recover an incompatible vantage.
+### Coverage status
 
-Each row's `execution_cadence` is a separate proof, not another coverage color.
-Add the server definition ID as optional `test_id` in the matching local agent
-canary. Exact result IDs and effective local intervals then produce
-`on_cadence`, `gaps_observed`, `never_observed`, or `unknown`, with counts,
-largest gap, window, and history completeness. At-least-once redeliveries are
-deduplicated. Legacy evidence, an interval mismatch, insufficient history, or a
-ring eviction stays unknown. A control-plane restart also makes every window
-that crosses process startup incomplete rather than manufacturing a healthy
-absence.
+| `status` | Meaning | Rule |
+| --- | --- | --- |
+| `uncovered` | No exact evidence for any agent in the row. | `last_evidence_at` is empty. |
+| `stale` | The newest evidence is old. | Older than the larger of three test intervals or five minutes (`stale_after_seconds`). |
+| `non_redundant` | One fresh independent vantage. | `independent_vantage_count` is 1. |
+| `covered` | Two or more fresh independent vantages. | Each counted agent has its own fresh result. |
 
-The receipt always sets `current_assignment_verified:false`: probectl does not
-inspect or push the agent's local YAML. It proves what ran, not what a remote
-scheduler claims should be installed, and it never assigns or rebalances work.
+Source: [`coverage.go`](../internal/control/coverage.go) lines 115, 153, 185-195.
+Rules that follow from the code:
 
-Use this exported shape in runbooks and buyer reviews:
+- `independent_vantage_count` counts only agents whose own newest result is
+  fresh. A fresh result from one agent never refreshes another agent's old one.
+  `last_evidence_at` keeps the newest historical timestamp even when every
+  vantage is stale (lines 153-159).
+- `agent_readiness` is a separate field: `ready` when every counted agent is
+  `online` and seen within five minutes, `degraded` when some are, `unavailable`
+  when none are (lines 24, 136-138, 177-184). An online agent cannot make
+  missing results look green.
+- `next_action` only links to the enrollment page (`/admin`) or to test
+  authoring (`/targets?create=test`). It never changes the fleet (lines 196-206).
+- An agent that changed its advertised capabilities still contributes its exact
+  historical results to evidence and cadence. It does not count toward
+  `agent_count` or `ready_agent_count` ([`coverage.go`](../internal/control/coverage.go) lines 134-140,
+  [`store/coverage.go`](../internal/store/coverage.go) lines 138-149).
+- Exact historical results are located by the agent's current registered
+  region and site, not by a historical location record
+  ([`store/coverage.go`](../internal/store/coverage.go) lines 129-130). The test and agent must both belong to the
+  caller's tenant, and the observed test ID, probe family and target must match
+  the enabled definition. A legacy result without a test ID cannot recover an
+  incompatible vantage ([`store/coverage.go`](../internal/store/coverage.go) lines 138-149;
+  [`coverage.go`](../internal/control/coverage.go) lines 142-145).
+- Filters in the panel run in your browser and delete nothing
+  ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) lines 175-185, 377-378).
+
+### Execution cadence
+
+Each row also carries `execution_cadence`. It is a separate proof, not another
+status color: did the exact test keep producing its configured rounds? To get
+one, the result must carry the server's test ID. Central tests stamp it
+themselves; for a test in a sensor's local YAML, copy the ID from
+`probectl test list` into the [canary](glossary.md#canary)'s optional `test_id`
+([Configuration](configuration.md#scheduled-canary-identity-and-cadence-evidence)).
+
+| `state` | Meaning |
+| --- | --- |
+| `on_cadence` | No missed rounds, history complete, at least 3 rounds seen. |
+| `gaps_observed` | At least one missed round. |
+| `never_observed` | History is complete and no exact result exists. |
+| `unknown` | Evidence is not enough to say. The `reason` field names why. |
+
+The window is six configured intervals, clamped to between 5 minutes and 24
+hours. A gap counts as missed after a grace of half an interval (at least 5
+seconds). Redelivered results are counted once
+([`coverage.go`](../internal/control/coverage.go) lines 26-31, 233-238, 310-313, 334-337, 405-416).
+`unknown` carries one of these reasons ([`coverage.go`](../internal/control/coverage.go) lines 242, 284-302, 307, 396-412):
+`evidence_unwired`, `future_evidence_timestamp`, `definition_mismatch`,
+`legacy_or_unattributed_evidence`, `history_truncated`,
+`invalid_configured_interval`, `interval_mismatch`, `legacy_schedule_metadata`
+and `insufficient_history`.
+
+The receipt carries the counts (`expected_rounds`, `observed_rounds`,
+`missed_rounds`, `observed_agent_count`), `max_gap_seconds`, `window_seconds` and
+`history_complete` ([`coverage.go`](../internal/control/coverage.go) lines 43-56).
+
+The receipt always sets `current_assignment_verified: false`
+([`coverage.go`](../internal/control/coverage.go) line 246). probectl does not
+read or push a sensor's local YAML. The receipt proves what ran, not what is
+installed now, and nothing here assigns or rebalances work.
+
+### Cross-plane coverage debt
+
+Targets → **Cross-plane coverage debt** ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx)
+line 623) is served by `GET /v1/coverage/debt` and `probectl coverage debt --json`. It needs
+`test.read`, `agent.read` and `topology.read`
+([`coverage_debt.go`](../internal/control/coverage_debt.go) lines 441-446). It
+returns one row per site or topology entity and per plane: `synthetic`, `path`,
+`flow`, `routing`, `device`. A row is `covered` only when fresh exact evidence
+exists (default freshness 15 minutes). A collector registration, a topology node
+or an IP address never produces `covered`. A missing correlation, or a producer
+that has no running consumer, stays `unknown`. The response lists every reached limit in
+`partial_reasons`; the entity limit is 500
+([`coverage_debt.go`](../internal/control/coverage_debt.go) lines 24-30, 140-180, 202-223, 502-530).
+
+### Limits and truncation
+
+The join reads at most 5,000 agent-by-test rows, or the lower `limit` you pass
+([`coverage.go`](../internal/control/coverage.go) lines 464-467,
+[`store/coverage.go`](../internal/store/coverage.go) line 21). `truncated: true`
+means more rows existed than `candidate_limit`, and the snapshot is not complete
+([`coverage.go`](../internal/control/coverage.go) lines 486-502).
+
+### Review table
+
+Assemble a table like this one for a runbook or buyer review. You write it; the
+API does not export this shape. Replace `_none_` rows with a note, not a color.
 
 | Region | Site | Agent id | Probe packs | Targets covered | Gap |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | `us-east` | `iad-branch-07` | `iad-branch-07` | `edge-http`, `dns-public`, `voice-rtp` | checkout, login, dns, voip | none |
 | `eu-west` | `lon-dc-1` | `lon-dc-1` | `edge-http`, `dns-public`, `a2a-mesh` | checkout, login, dns, site mesh | no voice reflector |
 | `ap-south` | `_none_` | `_none_` | `_none_` | `_none_` | uncovered; do not claim APAC outside-in coverage |
 
-The rule is blunt: a row with `_none_` is a known blind spot, not a green cell.
-`truncated: true` means the candidate join reached its 5,000-row safety bound and
-the snapshot must not be treated as complete.
-The `/v1/outages` response follows the same honesty rule with coverage notes:
-coverage is your vantage points plus public open data, not a vendor-owned global
-fleet.
+A `_none_` row is a known blind spot, not a green cell.
 
-## Probe-pack templates
+## Probe packs
 
-A **probe pack** is a repeatable bundle of canaries that every owned vantage in a
-class should run. It is not a new runtime primitive; it is an operating pattern
-over the served `probectl-agent` config and `probectl test create` surface.
+A **probe pack** is a repeatable bundle of tests that every vantage in one class
+runs. It is an operating habit, not a new feature: you apply it with the
+sensor's `canaries:` config or with `probectl test create`. Parameter meanings
+are in [Active testing](features/active-testing.md#test-types); each name below
+is checked against the code in [`http.go`](../internal/canary/http.go) lines 126-142, [`dns.go`](../internal/canary/dns.go) lines 91-115,
+[`voice.go`](../internal/canary/voice.go) lines 89-99 and [`script.go`](../internal/browser/script.go).
 
-### `edge-http`
-
-Purpose: prove user-facing service availability and phase timing from every
-site.
+**`edge-http`** proves user-facing availability and phase timing from each site.
 
 ```yaml
 canaries:
@@ -163,9 +264,7 @@ canaries:
       script: '{"name":"login","start_url":"https://checkout.example.com/login","steps":[{"action":"goto"},{"action":"assert_status","status":200}]}'
 ```
 
-### `dns-public`
-
-Purpose: separate resolver trouble from service trouble.
+**`dns-public`** separates resolver trouble from service trouble.
 
 ```yaml
 canaries:
@@ -185,9 +284,7 @@ canaries:
       mode: "trace"
 ```
 
-### `a2a-mesh`
-
-Purpose: measure site-to-site path quality between owned locations.
+**`a2a-mesh`** (the request body is JSON, JavaScript Object Notation) measures path quality between your own sites.
 
 ```json
 POST /v1/a2a/mesh
@@ -198,9 +295,18 @@ POST /v1/a2a/mesh
 ]}
 ```
 
-### `voice-rtp`
+The mesh needs permission `agent.write`, at least two distinct sites and at most
+64. `mode` is `udp` (default) or `tcp`; `count` defaults to 5. One agent cannot
+stand for two sites ([`mesh.go`](../internal/a2a/mesh.go) lines 32, 126-176,
+[`v1.go`](../internal/control/v1.go) line 253). A sensor takes part only when
+its config sets `a2a.enabled: true`, which is off by default
+([Active testing](features/active-testing.md#network-tests-and-agent-to-agent)).
+The tenant is the authenticated caller's tenant, never a body field. The `site`
+value shapes the matrix; it is not a security boundary
+([`a2aapi.go`](../internal/control/a2aapi.go) lines 245-247).
 
-Purpose: catch quality issues that plain ping hides.
+**`voice-rtp`** (Real-time Transport Protocol, [RTP](glossary.md#rtp)) catches quality problems that a plain ping hides. The target
+must echo the packets ([Voice tests](voice.md)).
 
 ```yaml
 canaries:
@@ -216,67 +322,106 @@ canaries:
 
 ## Outside-in plus internet weather
 
-Owned probes tell you what your users see. Public outage feeds tell you what
-public observatories see. probectl joins those at `GET /v1/outages`:
+Your probes show what your users see. Public outage feeds show what public
+observatories see. `GET /v1/outages` (permission `metrics.read`,
+[`v1.go`](../internal/control/v1.go) line 177) joins the two. The response keeps
+them apart:
 
-- `vantage_events` come from the tenant's own synthetic-result stream.
-- `events` come from opt-in public feeds, ingested once and shared as public
-  reference data.
-- `affected_tests` are tenant-scoped joins between those two worlds.
-- `coverage_notes` state when feeds or ASN/geo scope resolution are off.
+- `vantage_events` are detections from your own tenant's results. A live one can
+  carry `affected_tests`; ended historical episodes never do.
+- `events` are shared public events. Each carries the caller's `affected_tests`
+  when a test matches; the field is absent otherwise, so the join is per tenant
+  ([`engine.go`](../internal/outage/engine.go) lines 46, 366-371).
+- `coverage_notes` say when feeds or scope resolution are off, and always state
+  that coverage is your vantage points plus public data.
 
-Outbound public feeds remain off by default:
+Source: [`outageapi.go`](../internal/control/outageapi.go) lines 116-160. The
+fields, degraded modes and detection rules are in [Collective internet-outage
+view](outage.md); the feed sources and their terms are in [Open-data
+sources](opendata-sources.md). Do not copy them into a review: link them.
+
+### What leaves your network
+
+The coverage routes make no outbound call. These are the other outbound paths
+that touch this page, and who starts each one.
+
+| Path | Who triggers it | Default | TLS handling |
+| --- | --- | --- | --- |
+| A probe to its target | A test you define, run by a sensor in your network. | No test runs until one exists. The guard refuses private targets unless the test overrides ([`ssrf.go`](../internal/canary/ssrf.go) lines 38, 57-91). | Only some probes use TLS. The [HTTP](glossary.md#http) probe over `https` verifies the certificate and fails on a bad chain; `insecure_skip_verify=true` is refused ([`http.go`](../internal/canary/http.go) lines 129-131, 337-346). A [DNS](glossary.md#dns) test with `transport` `dot` uses TLS 1.2 or later ([`dns.go`](../internal/canary/dns.go) lines 233-234), and `doh` makes an HTTPS request with Go's default client (line 253). The [TCP](glossary.md#tcp-and-udp), UDP, [ICMP](glossary.md#icmp) and voice probes import no TLS ([`tcp.go`](../internal/canary/tcp.go), [`udp.go`](../internal/canary/udp.go), [`icmp.go`](../internal/canary/icmp.go), [`voice.go`](../internal/canary/voice.go)), and DNS over [UDP](glossary.md#tcp-and-udp) (User Datagram Protocol) is plain. TCP is Transmission Control Protocol. |
+| Public outage feeds (IODA, the Internet Outage Detection and Analysis project, and Cloudflare Radar) | The control plane's refresher, once at start and then every refresh interval, only when you set `PROBECTL_OUTAGE_FEEDS_ENABLED`. Radar also needs `PROBECTL_OUTAGE_RADAR_TOKEN`; without it only IODA runs ([`outageapi.go`](../internal/control/outageapi.go) lines 35-37, 50-51; [`feeds.go`](../internal/outage/feeds.go) lines 57-58, 71-75). | Off ([`config.go`](../internal/config/config.go) line 1505). | The hardened client validates certificates ([`feeds.go`](../internal/outage/feeds.go) lines 36-46). `PROBECTL_OUTAGE_MIRROR` loads feeds from a local directory or your own server instead (lines 54-75). With an `http(s)` mirror the Radar token goes to the mirror host (line 302); [`outage.md`](outage.md#what-leaves-your-network) owns that detail. |
+| [ASN](glossary.md#asn) lookup through Team Cymru | The control plane, when you set `PROBECTL_FLOW_ENRICH_ASN`. | Off ([`config.go`](../internal/config/config.go) line 1308). | Plain [DNS](glossary.md#dns) TXT queries through the host's resolver, so no TLS applies ([`enrichment.go`](../internal/control/enrichment.go) line 85). Two query names: `<reversed-IP>.origin.asn.cymru.com` (`origin6` for IPv6) and `AS<asn>.asn.cymru.com` ([`cymru.go`](../internal/opendata/cymru.go) lines 50-51, 86-98, 133-134). The probe or flow addresses you look up leave in clear DNS. `PROBECTL_FLOW_ENRICH_ASN_FILE` replaces it with a local file and no lookup (`enrichment.go` lines 69-85). |
+| `probectl vantage deploy` | You, from your own shell. | Plan only; `--apply` is explicit. | probectl opens no connection; Terraform and your cloud credentials do ([`vantage.go`](../internal/cli/vantage.go) lines 57-77). |
+
+Keys, defaults and the full list live in [Configuration](configuration.md#collective-internet-outage-view).
+The outage view needs scope resolution (IP to ASN or country) to correlate your
+results with public events. Set `PROBECTL_OUTAGE_FEEDS_ENABLED=true` to add the
+public feeds. Set `PROBECTL_FLOW_ENRICH_ASN=true` for the Cymru lookup, or use
+the local ASN file for no egress:
 
 ```sh
 export PROBECTL_OUTAGE_FEEDS_ENABLED=true
 export PROBECTL_FLOW_ENRICH_ASN=true
 ```
 
-That keeps the default no-phone-home posture intact. Turning feeds on is an
-operator decision, and a failed feed degrades to stale/labeled context instead of
-breaking core monitoring.
+This keeps the no-phone-home default: telemetry never leaves the network unless
+you turn on a path in the table above. A failed feed keeps its last good events
+and reports `failed`; core monitoring continues
+([`refresher.go`](../internal/outage/refresher.go) lines 68-87,
+[`outage.md`](outage.md#how-fetched-data-is-handled)). Open data is shared and
+ingested once, then scoped per tenant when you read it
+([`outage.go`](../internal/outage/outage.go) lines 75-79).
 
-The accepted external-vantage decision is deliberately narrower: public feeds
-may enrich this read-only internet-weather view, but no partner/public active
-probe may publish tenant results or make an owned-vantage coverage cell green.
-See [`adr/external-vantage-sources.md`](adr/external-vantage-sources.md).
+The accepted external-vantage decision is narrow: public feeds may enrich this
+read-only view, but no partner or public active probe may publish tenant results
+or turn a coverage cell green. See [`adr/external-vantage-sources.md`](adr/external-vantage-sources.md).
 
-## MSP resale pattern
+## MSP resale
 
-For an MSP, the product shape is:
+For an MSP the shape is:
 
-1. The MSP self-hosts and resells the MSP tier. Customer brands carry fixed
-   **Powered by probectl** attribution.
-2. Each customer is a tenant with its own enrolled vantages and tenant-scoped
-   tests.
-3. The existing local meters form the MSP consumption basis and can also feed
-   showback or the MSP's own invoice.
-4. Reporting is an operator-run export; no usage or telemetry phones home.
+1. The MSP self-hosts and resells the MSP tier. Enterprise and MSP are the commercial tiers ([`license.go`](../internal/license/license.go) lines 52-53, [Editions](editions.md); [Plans and metering](pricing.md#plan-boundary)).
+   Customer brands carry fixed **Powered by probectl** attribution
+   ([White-label](white-label.md)).
+2. Each customer is a tenant with its own enrolled vantages and tests.
+3. The local usage meters form the MSP consumption basis and can feed showback or
+   the MSP's own invoice ([Provider plane](provider-plane.md#msp-consumption-and-export)).
+4. Reporting is an operator-run export: no usage or telemetry phones home
+   ([Plans and metering](pricing.md#metering-units)).
 
-The rule is **no vendor-managed shared probe pool** that silently mixes
-customers' data. If an MSP wants pooled infrastructure, the pool is still MSP-owned,
-tenant-isolated and audited.
+The rule is no vendor-managed shared probe pool that mixes customers' data. If an
+MSP wants pooled infrastructure, the pool is still MSP-owned and every row is
+scoped to one tenant, as the join above shows. `docs/pricing.md` states that no
+price list or pricing model is published.
 
 ## Proof checklist
 
-Use these checks before claiming outside-in coverage:
+Check these before you claim outside-in coverage:
 
-- At least two owned vantages exist for each critical target or the coverage map
-  names the gap.
-- `GET /v1/results/latest` shows fresh results for every probe pack.
-- `POST /v1/a2a/mesh` succeeds for the sites that should be mesh-tested.
-- `GET /v1/outages` returns coverage notes, and those notes are copied into the
-  operations review.
-- `docs/pricing.md` still says no price list or pricing model is published
-  and MSP reporting is an operator-run export.
-- Public outage feeds are either off by default or explicitly enabled by the
-  operator with source/AUP review.
+- Every critical target has at least two fresh owned vantages (`covered`), or the
+  review table names the gap.
+- `GET /v1/results/latest` (permission `test.read`) shows fresh results for each
+  probe pack ([`v1.go`](../internal/control/v1.go) line 154).
+- `POST /v1/a2a/mesh` succeeds for the sites you mesh-test.
+- `GET /v1/outages` returns `coverage_notes`, and you copy them into the review.
+- Public outage feeds are off, or you enabled them after reading each source's
+  terms ([Open-data provenance](opendata-aup.md)).
+
+## Failure modes
+
+| Symptom | Cause | What to do |
+| --- | --- | --- |
+| Every row says `uncovered` after a control-plane restart. | The evidence store is in memory. | Wait for new results. `evidence_running` stays `true`, so read `uncovered` rows and `history_complete` instead. |
+| One row group named `unlabeled`. | Sensors have no `site` or `region` label. | Set `agent.labels` in the sensor's config. |
+| A branch probe of an internal host fails to start. | The private-target guard refuses it. | Set `allow_private_targets` to `true` on that test (needs `test.allow_private`). |
+| `execution_cadence.state` stays `unknown`. | No `test_id` on the result, or an interval mismatch. | Read `reason`; add `test_id` to the local canary. |
+| `truncated: true`. | More than `candidate_limit` agent-by-test rows. | Do not treat the snapshot as complete. |
+| `coverage_notes` says enrichment is off. | No IP-to-ASN source is configured. | Set an enrichment source above. |
 
 ## Source map
 
 - Active and synthetic testing: [`features/active-testing.md`](features/active-testing.md)
-- Internet outage view: [`features/open-data-and-outage.md`](features/open-data-and-outage.md)
+- Internet-outage overview: [`features/open-data-and-outage.md`](features/open-data-and-outage.md) and [`outage.md`](outage.md)
 - Agent deployment: [`deploying-agents.md`](deploying-agents.md)
-- Provider/MSP plane: [`provider-plane.md`](provider-plane.md)
-- Editions and pricing: [`pricing.md`](pricing.md)
+- Provider and MSP plane: [`provider-plane.md`](provider-plane.md)
+- Editions and metering: [`pricing.md`](pricing.md)
 - Buyer memo: [`buyer-memo.md`](buyer-memo.md)
