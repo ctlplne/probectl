@@ -240,6 +240,20 @@ operator for offline custody and is never stored
 ([`enroll.go`](../internal/enroll/enroll.go)). [Agent enrollment](agent/enrollment.md)
 covers the lifetimes.
 
+### CSR
+<!-- terms: CSR, CSRs -->
+A CSR (certificate signing request) is a message that carries a new public
+key and asks a CA to sign a certificate for it, while the matching private key
+stays with the sender.
+
+A probectl sensor makes its own key pair and sends only a CSR to the control
+plane. The private key stays on the sensor's host, and only the public key
+travels
+([`identity.go`](../internal/agent/identity.go)). The control plane, not the
+CSR, decides the identity written into the certificate
+([`agentca.go`](../internal/crypto/agentca.go)). [Agent enrollment](agent/enrollment.md)
+covers the exchange.
+
 ### enrollment token
 <!-- terms: enrollment token, enrollment tokens -->
 An enrollment token is a one-time secret that lets a new sensor prove it

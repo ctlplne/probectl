@@ -1,568 +1,429 @@
-# Deploying agents & collectors
+# Deploying agents and collectors
 
-> **Start with the [install front door](ops/install-front-door.md).** One
-> signed bundle and `probectl install` deploy the synthetic, flow, device,
-> eBPF and endpoint sensors on Linux hosts, the eBPF DaemonSet on Kubernetes,
-> and synthetic vantage points in cloud and RMM sites, and prove each one
-> connected and measured. This page is the manual procedure for each producer,
-> listed under [Advanced operations](advanced-operations.md): use it to
-> understand, inspect or repair a sensor, or for a platform the installer does
-> not cover yet.
+> - **Kind:** How-to
+> - **What it is:** The manual procedure for choosing, placing and running each probectl [sensor](glossary.md#sensor): `probectl-agent`, `probectl-flow-agent`, `probectl-device-agent`, `probectl-ebpf-agent`, `probectl-endpoint`, `probectl-bmp-listener` and `probectl-cloud-metrics`. It covers the shipped packages, the [systemd](glossary.md#systemd) units, the container images, the [Helm](glossary.md#helm) [DaemonSet](glossary.md#daemonset) and the [Ansible](glossary.md#ansible) role.
+> - **Why it exists:** The [installer](ops/install-front-door.md) covers Linux hosts and the [Kubernetes](glossary.md#kubernetes) [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) sensor. You still need to know what each sensor needs, where it must sit and what it publishes, to repair a sensor, to install on a platform the installer refuses, or to understand what the installer did.
+> - **Use it when:** You place one sensor by hand, repair a sensor the installer deployed, run a sensor in a container or on a host without systemd, or choose which sensors a site needs.
+> - **Read before:** [Install probectl: start here](ops/install-front-door.md), the supported path that does most of this for you, and [Agent enrollment and rotation](agent/enrollment.md), which owns tokens and sensor identity.
+> - **Read after:** The page for each plane you deploy: [Flow](flow.md), [Device telemetry](device-telemetry.md), [eBPF host agent](ebpf-agent.md), [Endpoint DEM](endpoint-dem.md) and [BGP](bgp.md). [Configuration](configuration.md) lists every key.
 
-probectl's control plane never goes out and measures the network itself. It
-**consumes**. The measuring is done by a small family of **agents and
-collectors** that you deploy out where the truth lives — on probe hosts, next to
-your routers, on the switches' management network, inside the kernel of your
-servers, and on end-user laptops. The host agents and Go collectors ship as
-individual static binaries; the BGP analyzer is a separate Python service.
-Each producer sends what it sees back to the control plane and is bound to one
-**tenant** so its data can never land in another tenant's view.
+## How a sensor reaches the control plane
 
-This page is the index: **what producers exist, and how do I deploy each one?**
-Pick the producers for the planes you actually care about — you do not need all
-of them. If you just want to see *any* data flow end-to-end first, start with the
-hands-on [getting-started guide](getting-started.md) (it walks you from zero to a
-first probe result), then come back here to add the rest.
+The [control plane](glossary.md#control-plane) never measures your network itself. It consumes what sensors send. A sensor runs where the measurement is possible: on a probe host, next to a router, on the management network, inside a server's kernel, or on a user's laptop. Every sensor is bound to one [tenant](glossary.md#tenant), so its data cannot appear in another tenant's view.
 
-> The deep "how each plane works" explanations live in the per-plane docs linked
-> from each section below. This page stays at the "which binary, where does it
-> run, how does it ship data, what's the one command" level on purpose.
+A sensor ships its data in one of two ways. The way decides what else must be running.
 
-## The two ways a producer ships its data
+- **Streaming over [mTLS](glossary.md#mtls).** The sensor holds a connection to the control plane's agent listener (a [gRPC](glossary.md#grpc) service). Both ends present certificates. This needs nothing but the control plane. `probectl-agent` works this way, and so does `probectl-endpoint` when you select the `control` transport.
+- **Publishing to the [message bus](glossary.md#message-bus).** The sensor writes records to a topic on [Kafka](glossary.md#kafka) or [NATS](glossary.md#nats), and a control-plane consumer reads them. The bus must be running and reachable from the sensor. The flow, device, eBPF, [BMP](glossary.md#bmp) (the [BGP](glossary.md#bgp), Border Gateway Protocol, monitoring protocol) and (by default) endpoint sensors work this way.
 
-Before the catalog, the single most important distinction — because it decides
-what backend infrastructure each producer needs. Think courier versus postal
-system: one producer hands its parcel directly to the recipient (nothing else
-has to exist), the others drop parcels at a depot the recipient empties on its
-own schedule — which means the depot has to be standing.
+Memory bus mode runs inside one process. A standalone sensor in `memory` mode cannot deliver to the control plane, and the sensor logs a warning at start ([`bus.WarnIfInProcess`](../cmd/probectl-flow-agent/main.go)). Use `kafka` or `nats` for any real sensor: NATS with JetStream is the durable lightweight bus mode, and `memory` is volatile and for development only.
 
-- **Streams to the control plane over gRPC/mTLS.** The agent holds an
-  authenticated, tenant-bound connection straight to the control plane (gRPC is
-  the HTTP/2-based remote-procedure-call protocol the stream rides on; mTLS is
-  *mutual* TLS — both ends present certificates, so the server proves itself to
-  the agent and the agent proves itself to the server). It needs
-  **nothing but the control plane** reachable. This is the **canary/synthetic
-  agent** (and, optionally in future, roaming endpoints). This is the courier.
-- **Publishes to the message bus.** The collector writes records onto a bus topic
-  (`probectl.<type>.results` / `probectl.<type>.events`), and a control-plane
-  consumer drains the topic into storage. In a real fleet that bus is **Kafka**
-  (the open-source distributed message log: producers append, consumers read at
-  their own pace, and the log absorbs bursts neither side could handle alone),
-  and the high-cardinality planes land in **ClickHouse** (the column store built
-  for billions of small event rows) — so these producers
-  imply *"you are running Kafka + ClickHouse"* (or the lightweight in-memory bus,
-  for a single-node dev box only). This is the **BGP**, **flow**, **device**,
-  **eBPF**, and **endpoint** producers — the postal model, and the depot is
-  Kafka.
+## Choose the sensors for a site
 
-So: a synthetic-only deployment can run with just the control plane and its
-Postgres. The moment you want BGP router feeds, flow, device telemetry, eBPF, or
-endpoint data at fleet scale, you are also standing up Kafka and ClickHouse.
-Each section below says which camp its producer is in.
+| Program | Plane | Place it | Ships by | Privilege in its packaged unit |
+| --- | --- | --- | --- | --- |
+| `probectl-agent` | Synthetic tests | Any host with a network path to your targets | mTLS stream to the agent listener | None: empty capability set |
+| `probectl-flow-agent` | Flow | Next to the routers that export flow, on the management network | Bus, `probectl.flow.events` | None |
+| `probectl-device-agent` | Device telemetry | A host that can reach the devices' management addresses | Bus, `probectl.device.metrics` | None |
+| `probectl-ebpf-agent` | eBPF host | Every Linux host or node you want to see | Bus, `probectl.ebpf.flows` | `CAP_BPF` and `CAP_PERFMON` |
+| `probectl-endpoint` | Endpoint [DEM](glossary.md#dem) (digital experience monitoring) | A user's device | Bus, `probectl.endpoint.results`, or mTLS stream | `CAP_NET_RAW` |
+| `probectl-bmp-listener` | BGP | Next to the routers that export BMP | Bus, `probectl.bgp.events` | Not packaged as a service |
+| `probectl-cloud-metrics` | Cloud metrics | Any host that holds the exported metric file | [HTTPS](glossary.md#tls) POST to `/v1/prometheus/write` | Not packaged as a service |
 
-## Enroll once: how an agent gets its identity
+Sources: the unit files in [`deploy/packaging/systemd`](../deploy/packaging/systemd), the topic constants in [`internal/bus/bus.go`](../internal/bus/bus.go), and each binary's `main.go` under [`cmd/`](../cmd).
 
-Every agent that talks to the control plane proves who it is with a **short-lived
-mTLS client certificate** — an **SVID** — whose SPIFFE identity names its tenant
-and agent id (`spiffe://probectl/tenant/<t>/agent/<a>`; SPIFFE is the standard
-URI naming scheme for workload identities, and an SVID is the certificate that
-carries one). Until an agent has one,
-the mTLS transport refuses its connection and nothing it sends lands anywhere.
-You do **not** hand-distribute certificates; the trust root is managed by the
-control plane, and the runtime rotates the certificate automatically forever
-after.
+You need only the sensors for the planes you want. The [glossary](glossary.md#telemetry-plane) defines the five planes. To see any data flow first, follow [Getting started](getting-started.md).
 
-The lifecycle is: set up the CA **once per deployment**, mint a **one-time join
-token** per agent, and **redeem** it on the agent host.
-
-**1. One-time, on the control host — create the certificate hierarchy:**
+Every sensor binary takes `-config <path>`. The flag is single-dash in `-h` output, and Go also accepts `--config`, which the units use.
 
 ```sh
-probectl-control agent-ca init
-probectl-control agent-ca export /etc/probectl/agent-ca.crt
+probectl-flow-agent -h
 ```
 
-`init` prints the root private key **once** for offline custody and never stores
-it; runtime operation never needs it. It prints only to a terminal: run through
-a Job, a Helm hook or a CI step — anywhere stdout is a pipe or a log — and it
-refuses, because those bytes would be stored wherever that output goes
-(DPR-121). Automate it with `agent-ca init -key-out /path/key.pem` (written
-0600, move it to custody and delete the file), or `-print-key` when the
-destination really is safe custody, such as a pipe into your vault. Re-running refuses to overwrite the trust
-root. `export` writes the CA's **public** trust bundle (root + intermediate
-certificates — never a key) to a file; point the control plane's
-`PROBECTL_AGENT_TLS_CA_FILE` at it so the gRPC listener can verify enrolling
-agents. (Helm: `kubectl exec deploy/<release> -- /usr/local/bin/app agent-ca
-init`, then `--set control.agentListener.enabled=true`; the chart's init
-container runs the export for you and the listener is the `<release>-agents`
-Service — [Helm README](../deploy/helm/README.md#the-agent-listener-producers-attach-here).)
-
-**2. Mint a join token (one per agent; the *token* names the tenant):**
-
-From the web UI, go to **Admin & Settings → Agents → Enroll agent**. The modal
-mints the tenant-scoped token, shows it once, and prints the
-`probectl-agent enroll` command with either the current server certificate pin
-or the `--ca-file` trust path.
-
-```sh
-probectl-control enroll-token -tenant <tenant-uuid> [-agent <id>] [-name "edge-probe-1"] [-ttl 1h]
+```text
+Usage of probectl-flow-agent:
+  -config string
+    	path to the flow collector YAML config
 ```
 
-The CLI path prints the same token (`pjt_…`) **once**; it is **single-use**,
-expires (default 1h), and is tenant-scoped. The command also prints the control
-plane's certificate **pin** for first contact when `PROBECTL_TLS_CERT_FILE` is
-configured.
+`probectl-ebpf-agent` also takes `-inventory-only` (a namespace-scoped Kubernetes inventory collector, described in [Configuration](configuration.md#kubernetes-inventory-collector)). `probectl-endpoint` also takes `-managed`, which reads the current user's `probectl/endpoint.yaml` from the OS configuration directory. `probectl-cloud-metrics` has its own flags, listed in [Cloud metrics](#cloud-metrics-importer-probectl-cloud-metrics).
 
-**3. Redeem it on the agent host:**
+## How a sensor gets its identity
 
-```sh
-probectl-agent enroll \
-  --server https://<control-host>:8443 \
-  --token-stdin \
-  --expected-tenant <tenant-uuid> \
-  --dir /var/lib/probectl-agent/identity \
-  --ca-pin <hex-sha256>          # for self-signed quickstarts
-  # ...or, with a CA-issued control-plane cert:  --ca-file ca.crt
-```
+The two shipping ways need two kinds of identity.
 
-Run the command on the agent host, paste the token on standard input, press
-Enter, then Ctrl-D. For unattended deployment, pipe the one-time token from
-a secret store to `--token-stdin`; do not place it in a shell command or log.
-The expected tenant check refuses a token minted for another customer.
+- **A synthetic agent redeems a one-time token and receives a short-lived certificate** whose [SPIFFE](glossary.md#spiffe) (Secure Production Identity Framework for Everyone) name carries its tenant and agent ID. The certificate is called an SVID (SPIFFE Verifiable Identity Document). [Agent enrollment and rotation](agent/enrollment.md) owns that procedure: creating the certificate authority, minting the [enrollment token](glossary.md#enrollment-token), `probectl-agent enroll`, enrolling on first boot, rotation and revocation. This page does not repeat it. The control plane must expose the agent listener first. The Helm switch is `control.agentListener.enabled=true` ([Helm README](../deploy/helm/README.md#the-agent-listener-producers-attach-here)); the Compose overlay is [`deploy/compose/agents.yml`](../deploy/compose/agents.yml).
+- **A bus collector is registered**, not enrolled. It holds no certificate. Every record it publishes carries a `tenant_id` and an `agent_id`, and the control plane checks that pair against the tenant's registry before it accepts a batch.
 
-In the shipped container images the agent runs as the distroless non-root user,
-and only `/var/lib/probectl` and `/var/lib/probectl-agent` are pre-created for
-it — mount the identity volume under one of those (`--dir
-/var/lib/probectl-agent/identity`); any other fresh volume is root-owned and
-the enrollment refuses it before touching the token.
+### Register bus collectors
 
-The agent generates its private key **locally** (it never leaves the host), sends
-a CSR — a certificate signing request: the public half of the keypair, packaged
-for the CA to sign — and writes the issued cert, the intermediate, and the
-trust bundle (mode
-`0600`) into `--dir`. A `--ca-pin` that mismatches **refuses** the connection —
-there is no trust-on-first-use fallback. `enroll` then prints the exact `tls:` /
-`identity:` config snippet to paste into the agent's config so it rotates
-automatically.
+Registering a collector creates its registry entry and returns the values to put in its config.
 
-For fleets where a separate enroll step is awkward (containers, cloud-init),
-the canary agent also **enrolls itself on first boot**: hand it the token via
-the `PROBECTL_AGENT_JOIN_TOKEN` environment variable or the `enroll.token_file`
-config key, and it redeems the token before starting. This is idempotent — an
-agent that already has an identity skips it — and fail-closed: a consumed or
-invalid token stops the agent with a clear error instead of running
-unauthenticated.
+In the web UI, open **Admin & Settings > Agents > Register collector**, pick the plane and optionally name the source. The UI mints a one-time token for the current tenant, redeems it through `/v1/collectors/register` and shows the keys to copy. The browser never sends a tenant ID: the server derives it from your session.
 
-For SVID rotation (every ~24h, automatic), revocation, and the full bootstrap
-threat model, see **[agent enrollment & rotation](agent/enrollment.md)**.
-
-## Register bus collectors
-
-BGP, flow, device, eBPF, and endpoint collectors publish to the bus instead of
-streaming over the mTLS agent channel, so they do not redeem an SVID. They still
-need a tenant-bound registry identity: every published record carries
-`tenant_id` and `agent_id`, and the control plane checks that pair against the
-tenant's registry before accepting the batch.
-
-From the web UI, go to **Admin & Settings > Agents > Register collector**. Pick
-the plane, enter an optional source label, and optionally pin a collector UUID.
-The UI mints a short-lived one-time token for the current tenant, immediately
-consumes it through `/v1/collectors/register`, and shows the env/YAML keys to
-put in the collector config. The browser never sends `tenant_id`; the server
-derives it from the authenticated tenant before consuming the token.
-
-CLI/API equivalent:
+The command line does the same in two steps. `probectl agent enroll-token` mints the token. `probectl collector register` redeems it. For BGP, `probectl bgp setup` sends the same request.
 
 ```sh
-# 1. Mint a tenant-scoped one-time token.
 probectl agent enroll-token --body '{"name":"edge-flow-1","ttl_seconds":300}'
-
-# 2. Register the collector with that token.
 probectl collector register --body '{"token":"pjt_...","plane":"flow","hostname":"edge-flow-1"}'
-probectl bgp setup --body '{"token":"pjt_...","plane":"bgp","hostname":"rrc00"}'
 ```
 
-Registering a second collector under a name the tenant already uses answers
-`409 conflict` naming the collision: reuse the existing `agent_id` or pick
-another name (DPR-048).
+On the control host, `probectl-control register-collector --token <token> --plane <plane> --hostname <label>` redeems a token directly. Its planes are `bgp`, `bmp`, `ebpf`, `flow`, `device`, `endpoint` and `entity` ([`enroll.go`](../cmd/probectl-control/enroll.go)).
 
-The response includes `tenant_id`, `agent_id`, `capabilities`, and concrete
-config hints — including the tenant's **bus lane**
-(`PROBECTL_<PLANE>_BUS_NAMESPACE=t-<tenant-slug>`). Every active tenant, pooled
-or siloed, owns a namespaced lane; in the multi-tenant and regulated profiles
-the shared lane is refused for agent-published planes
-(`PROBECTL_INGEST_STRICT_TENANT_LANES`), so the collector must carry that
-setting or every batch is rejected at the control plane (DPR-049). Flow,
-device, endpoint and eBPF all read the identity as `agent_id`
-(`PROBECTL_<PLANE>_AGENT_ID`) and the lane as `bus.namespace`
-(`PROBECTL_<PLANE>_BUS_NAMESPACE`); the YAML hints are the collectors' real
-keys, nested where the collector nests them, so they paste straight into the
-config file (DPR-051/DPR-053). BGP returns BMP listener hints, including
-`source_type: bmp`, `PROBECTL_BMP_COLLECTOR=<collector-id>`, and the startup
-command `probectl-bmp-listener`.
+The response carries `tenant_id`, `agent_id`, `capabilities` and config hints. The hints include the tenant's **bus lane**: `PROBECTL_<PLANE>_BUS_NAMESPACE=t-<tenant-slug>`. Flow, device, endpoint and eBPF sensors read the identity as `agent_id` (`PROBECTL_<PLANE>_AGENT_ID`) and the lane as `bus.namespace` (`PROBECTL_<PLANE>_BUS_NAMESPACE`). The YAML hints use each sensor's real keys, so they paste into its config file. For BGP, the hints name `source_type: bmp`, `PROBECTL_BMP_COLLECTOR=<collector-id>` and the command `probectl-bmp-listener`.
+
+Two rules apply to the lane:
+
+- In the multi-tenant and regulated profiles, `PROBECTL_INGEST_STRICT_TENANT_LANES` makes the control plane refuse agent-published planes on the shared lane. The sensor must carry the lane name, or the control plane rejects every batch. [Configuration](configuration.md) documents the key.
+- Registering a second collector under a name the tenant already uses returns `409 conflict` and names the collision. Reuse the existing `agent_id` or pick another name ([`TestCollectorRegistrationDuplicateNameIsA409`](../internal/control/collector_conflict_integration_test.go)).
 
 ## Bus topics
 
-The control plane creates the topics it publishes and consumes
-(`PROBECTL_BUS_CREATE_TOPICS=true`, the default; DPR-047): the shared lanes at
-startup and a siloed tenant's namespaced lanes as that tenant appears. If your
-broker user may not create topics, set it to `false` and pre-create these —
-startup then verifies them and fails closed naming any that is missing:
+The control plane creates the topics it publishes and consumes. With `PROBECTL_BUS_CREATE_TOPICS=true` (see [Configuration](configuration.md) for the default), it creates the shared topics at startup and a siloed tenant's namespaced topics when that tenant appears. If your broker user may not create topics, set the key to `false` and create the topics yourself. Startup then checks them and fails closed, naming any that are missing.
 
-| Topic | Producer → consumer |
-|---|---|
-| `probectl.network.results` | canary/synthetic agents (via the gRPC listener) → result pipeline |
-| `probectl.endpoint.results` | `probectl-endpoint` → result pipeline |
-| `probectl.rum.events` | RUM beacons → result pipeline |
-| `probectl.flow.events` | `probectl-flow-agent` → flow consumer |
-| `probectl.device.metrics` | `probectl-device-agent` → device consumer |
-| `probectl.bgp.events` | BMP listener / analyzer → BGP consumer |
-| `probectl.otlp.metrics` | OTLP ingest → metrics consumer |
-| `probectl.deadletter.results` | consumers → replay tooling |
-| `probectl.<namespace>.<lane>` | the same lanes, one namespace (`t-<slug>`) per active tenant — pooled or siloed; the lanes agent-published planes must use in strict-lane mode |
+| Topic | Producer to consumer |
+| --- | --- |
+| `probectl.network.results` | synthetic agents, through the agent listener, to the result pipeline |
+| `probectl.endpoint.results` | `probectl-endpoint` to the result pipeline |
+| `probectl.rum.events` | browser beacons to the result pipeline |
+| `probectl.flow.events` | `probectl-flow-agent` to the flow consumer |
+| `probectl.flow.ingest-quality` | `probectl-flow-agent` to the flow ingest-quality consumer ([`flowquality.go`](../internal/pipeline/flowquality.go)) |
+| `probectl.device.metrics` | `probectl-device-agent` to the device consumer |
+| `probectl.device.counters`, `probectl.device.neighbors`, `probectl.device.collection-outcomes`, `probectl.device.trap-events` | the other device-telemetry lanes |
+| `probectl.ebpf.flows` | `probectl-ebpf-agent` to the topology, compliance and [NDR](glossary.md#ndr) (network detection and response) code in the control plane ([`topologyapi.go`](../internal/control/topologyapi.go), [`complianceapi.go`](../internal/control/complianceapi.go), [`ndr.go`](../internal/control/ndr.go)) |
+| `probectl.bgp.events` | the BMP listener ([`bmp.go`](../internal/bgp/bmp.go)) and the BGP analyzer bridge ([`bridge.go`](../internal/bgp/bridge.go), with the Python producer in [`analyzer/`](../analyzer/probectl_analyzer/events.py)) to the topology and [incident](glossary.md#incident) code in the control plane | |
+| `probectl.otlp.metrics`, `probectl.otlp.traces`, `probectl.otlp.logs` | [OpenTelemetry](glossary.md#opentelemetry) ([OTLP](glossary.md#otlp)) ingest to the matching consumer |
+| `probectl.deadletter.results`, `.results.endpoint`, `.results.rum`, `.flow`, `.device`, `.otlp.metrics`, `.otlp.traces`, `.otlp.logs` | consumers to replay tooling; each lane parks failures on its own dead-letter topic |
+| `probectl.<namespace>.<lane>` | the lanes above, once per active tenant namespace (`t-<slug>`), each with its own dead-letter topic where the lane has one |
 
-Partitions and replication for created topics: `PROBECTL_BUS_TOPIC_PARTITIONS`
-(3) and `PROBECTL_BUS_TOPIC_REPLICATION` (`-1` = the broker default).
+The list comes from [`TenantLaneTopics` and `deadLetterBySource`](../internal/bus/bus.go) and [`bus_topics.go`](../cmd/probectl-control/bus_topics.go).
 
-Startup reads the brokers' topic metadata before it creates anything. If that
-read fails, startup refuses with "cannot read topic metadata from the brokers"
-and the cause, for example `x509: certificate signed by unknown authority`.
-That is a reachability, TLS or SASL fault, not a topic permission: check
-`PROBECTL_BUS_BROKERS`, `PROBECTL_BUS_TLS_CA_FILE` and the
-`PROBECTL_BUS_SASL_*` settings. Only a create the broker refuses asks you to
-grant the bus user CREATE (DPR-335).
+Created topics use `PROBECTL_BUS_TOPIC_PARTITIONS` and `PROBECTL_BUS_TOPIC_REPLICATION`. [Configuration](configuration.md) gives their defaults.
 
-## The producers
+If startup cannot read the brokers' topic metadata, it refuses with "cannot read topic metadata from the brokers" and the cause, for example `x509: certificate signed by unknown authority`. That is a reachability, [TLS](glossary.md#tls) or SASL (Simple Authentication and Security Layer) fault, not a topic permission. Check `PROBECTL_BUS_BROKERS`, `PROBECTL_BUS_TLS_CA_FILE` and the `PROBECTL_BUS_SASL_*` settings. Only a create that the broker refuses means you must grant the bus user CREATE on `probectl.*`.
 
-### Canary / synthetic — `probectl-agent`
+## Four ways to run a sensor
 
-**What it observes.** Active, on-purpose probes you schedule: it *sends* traffic
-and times the answer. Compiled-in probe types are **`icmp`** (loss / latency /
-jitter — jitter being the variation *between* round-trips, what voice and video
-feel), **`tcp`** (connect latency + reachability), **`udp`** (echo round-trip),
-**`dns`** (resolution time, answer, DNSSEC validation, plus iterative
-delegation traces — walking root → TLD → authority itself instead of trusting a
-resolver's cache),
-**`http`** (availability + DNS/connect/TLS/TTFB/total breakdown — TTFB is
-time-to-first-byte — and on HTTPS the
-TLS handshake details that feed the TLS-posture view), **`browser`** (either a
-non-rendering HTTP transaction or a rendered Playwright transaction, selected
-explicitly by both test and agent), and **`voice`** (RTP media probes scored as MOS — the 1–5
-mean-opinion-score call-quality scale — plus jitter / loss) — plus a `noop`
-heartbeat. It can also do **agent-to-agent
-(`a2a`)** two-way measurement (TWAMP-lite style: both ends timestamp, so each
-direction's latency is measured separately) when you enable the `a2a:` block,
-turning a pair of agents into a synthetic mesh. A2A is opt-in (`enabled: false`
-by default), and every brokered probe/reply frame is authenticated with a
-per-session HMAC key delivered over the existing agent mTLS channel. Unlike the
-single-agent canaries above, A2A is not placed in `canaries:` and does not run on
-a local interval: an audited API/CLI request creates the pair or mesh, and the
-control-plane broker assigns each agent its role. See the
-[A2A coordination ADR](adr/a2a-broker-coordination.md).
+| Way | Covers | What it gives you |
+| --- | --- | --- |
+| [Packages and systemd](#packages-and-systemd) | The five sensors that have a package | A static binary, an unprivileged service account, a hardened unit and a config file |
+| [A static binary you start yourself](#a-static-binary-you-start-yourself) | Every program, any OS with a build | Nothing but the binary |
+| [Containers](#containers) | Every program except the packages' own units | A distroless image per program |
+| [The Helm DaemonSet](#the-helm-daemonset) | The eBPF sensor on Kubernetes | The privilege contract, the image check and the bus settings in one chart |
 
-**Where it runs.** Any OS, **unprivileged** by default — ICMP uses unprivileged
-datagram sockets, so no `CAP_NET_RAW` and no root for the common case.
-Rendered browser probes use the separate non-root `probectl-browser-agent`
-container because Chromium and its OS libraries are intentionally not embedded
-in the portable Go binary.
+The [Ansible role](#the-ansible-role) drives the package route across many hosts.
 
-**How it ships data.** It **streams straight to the control plane over
-gRPC/mTLS** — it does **not** use the bus. Point it at the control plane's gRPC
-listener via `control_plane.grpc_addr` (required — there is no built-in default;
-the shipped examples and stacks use port **9443**), using the mTLS identity from
-enrollment. Results buffer to a local disk queue while the control
-plane is unreachable and drain on reconnect, so a network blip never loses data.
-**Infra it needs: just the control plane** (no Kafka, no ClickHouse).
+probectl deliberately has no agent self-update channel, because one would be a fleet-wide remote-code-execution path. You roll out new versions with your own tooling or with [staged fleet rollout](ops/fleet-rollout.md).
 
-**Deploy it.**
+### Packages and systemd
 
-```sh
-probectl-agent -config /etc/probectl/agent.yml
+Each release carries a signed `.deb` and `.rpm` for five sensors, for amd64 and arm64: `agent`, `ebpf-agent`, `flow-agent`, `device-agent` and `endpoint` ([`release.yml`](../.github/workflows/release.yml)). Package names are `probectl-<sensor>`. The BMP listener and cloud-metrics importer have no package. Verify a package before you install it: [Verifying release artifacts](ops/verify-artifacts.md).
+
+[`deploy/packaging/nfpm.yaml`](../deploy/packaging/nfpm.yaml) defines what a package installs:
+
+| Path | What it is |
+| --- | --- |
+| `/usr/bin/probectl-<sensor>` | the static binary |
+| `/lib/systemd/system/probectl-<sensor>.service` | the unit |
+| `/etc/probectl/<sensor>.yaml` | the config file, owned by `root`, group `probectl-<sensor>`, mode `0640`; an upgrade keeps your edits |
+| `/var/lib/probectl-<sensor>` | the service's state directory, created by systemd |
+
+The maintainer scripts ([`deploy/packaging/scripts`](../deploy/packaging/scripts)) behave as follows:
+
+1. Before unpack, `preinstall.sh` creates the system group and account `probectl-<sensor>` if missing, with no home directory and the shell `/usr/sbin/nologin`. Every sensor has its own account, so one sensor cannot read another's identity, state or config.
+2. After unpack, `postinstall.sh` reloads systemd. On a **fresh install it does not start the service**: the sensor has no identity yet, and a start would only produce connect errors. On an upgrade it runs `systemctl try-restart`, which restarts the unit only if it was already running.
+3. Before removal, `preremove.sh` disables and stops only this package's own unit, and only on a real removal, not on the removal half of an upgrade.
+
+After you install, enrol or register the sensor, edit its config, then `systemctl enable --now probectl-<sensor>`.
+
+The units differ in what they allow:
+
+| Unit | Account | Capabilities | Notes |
+| --- | --- | --- | --- |
+| `probectl-agent` | `probectl-agent` | none (empty bounding set) | state in `/var/lib/probectl-agent` |
+| `probectl-flow-agent` | `probectl-flow-agent` | none | to bind a port below 1024, add `CAP_NET_BIND_SERVICE` in a drop-in, setting both `CapabilityBoundingSet=` and `AmbientCapabilities=` |
+| `probectl-device-agent` | `probectl-device-agent` | none | |
+| `probectl-ebpf-agent` | `probectl-ebpf-agent` | `CAP_BPF`, `CAP_PERFMON` (ambient) | `LimitMEMLOCK=infinity`; CPU, memory and task caps; a syscall filter; no `tracefs` |
+| `probectl-endpoint` | `probectl-endpoint` | `CAP_NET_RAW` | the sensor still works without it where the host enables unprivileged [ICMP](glossary.md#icmp) |
+
+All five units set `NoNewPrivileges=true`, `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, write only to their own state directory, and restart on failure after 5 seconds. A [Linux capability](glossary.md#linux-capability) is a slice of root's power: holding `CAP_BPF` and `CAP_PERFMON` is not root.
+
+#### Give a bus collector its credentials
+
+Flow, device, eBPF and endpoint collectors read their bus credentials from environment variables, never from the YAML file and never from the unit, so no secret appears in `systemctl show` or the journal. Stage them as a [systemd](glossary.md#systemd) drop-in. The installer's preflight looks for `/etc/systemd/system/probectl-<sensor>.service.d/*.conf` and its failure message names `bus.conf`, root-owned, mode `0600` ([`prerequisites.yml`](../deploy/ansible/playbooks/tasks/prerequisites.yml)). The installer never handles a bus credential.
+
+SASL is the login layer Kafka uses on top of TLS. The variable names are the sensor's prefix plus a suffix. For the flow collector the prefix is `PROBECTL_FLOW_BUS`:
+
+| Variable | Meaning |
+| --- | --- |
+| `PROBECTL_FLOW_BUS_TLS_ENABLED` | turns TLS to the brokers on; kafka mode refuses to start without it |
+| `PROBECTL_FLOW_BUS_TLS_CA_FILE` | the [CA](glossary.md#ca) (certificate authority) bundle that signed the brokers' certificates |
+| `PROBECTL_FLOW_BUS_SASL_MECHANISM` | `plain`, `scram-sha-256` or `scram-sha-512` |
+| `PROBECTL_FLOW_BUS_SASL_USER`, `PROBECTL_FLOW_BUS_SASL_PASSWORD` | the broker login |
+
+The other prefixes are `PROBECTL_DEVICE_BUS`, `PROBECTL_EBPF_BUS`, `PROBECTL_ENDPOINT_BUS` and `PROBECTL_BMP_BUS`. [Configuration](configuration.md#agentbus-tlssasl-ebpf-endpoint-flow-and-device-agents) lists the full suffix set, including client certificates.
+
+Put the secret values in a root-owned file with mode `0600` and point the drop-in at it:
+
+```ini
+# /etc/systemd/system/probectl-flow-agent.service.d/bus.conf
+[Service]
+EnvironmentFile=/etc/probectl/flow-agent.bus.env
 ```
 
-Config template: [`deploy/agent/probectl-agent.example.yml`](../deploy/agent/probectl-agent.example.yml).
-Every key (and the per-probe parameters) is documented in
-[`configuration.md`](configuration.md); voice specifics are in
-[`voice.md`](voice.md), and the browser/transaction synthetic in
-[`browser-synthetic.md`](browser-synthetic.md).
-
-### Flow collector — `probectl-flow-agent`
-
-**What it observes.** The passive, after-the-fact view of *real* traffic: routers
-and switches summarize the packets they forwarded into **flow records** (the
-5-tuple — source/destination address, source/destination port, protocol — plus
-byte/packet counts) and export them. The collector decodes
-**NetFlow v5/v9**, **IPFIX**, and **sFlow v5** — three export dialects of that
-same idea — into one normalized, tenant-bound
-record.
-
-**Where it runs.** As a service on a host on (or adjacent to) your **management
-network**. Flow export is **plaintext UDP with no authentication — by protocol
-design** — so deploy the collector **next to its exporters** and never let those
-datagrams cross an untrusted segment. It binds three UDP listeners: `:2055`
-(NetFlow v5 **and** v9, version-sniffed on one socket), `:4739` (IPFIX), `:6343`
-(sFlow). Disable any listener you don't run.
-
-**How it ships data.** It **publishes to the bus** on `probectl.flow.events`; the
-control plane's flow consumer verifies the tenant, optionally enriches ASN/geo
-(ASN — the autonomous-system number, i.e. which network on the internet owns
-the address — and its geolocation),
-and writes rows into **ClickHouse**. **Infra it needs: the message bus
-(`bus.mode: kafka` → Kafka) and ClickHouse.** A single-node dev box can set
-`bus.mode: memory` instead.
-
-**Deploy it.**
-
 ```sh
-probectl-flow-agent -config /etc/probectl/flow-agent.yml
+# /etc/probectl/flow-agent.bus.env  (root:root, mode 0600)
+PROBECTL_FLOW_BUS_TLS_ENABLED=true
+PROBECTL_FLOW_BUS_TLS_CA_FILE=/etc/probectl/bus-ca.crt
+PROBECTL_FLOW_BUS_SASL_MECHANISM=scram-sha-512
+PROBECTL_FLOW_BUS_SASL_USER=edge-flow-1
+PROBECTL_FLOW_BUS_SASL_PASSWORD=<from your secret store>
 ```
 
-Config template: [`deploy/agent/probectl-flow-agent.example.yml`](../deploy/agent/probectl-flow-agent.example.yml).
-Full plane walkthrough, the OTel field mapping, sampling correction, and the
-query API: **[flow analytics](flow.md)**.
+The `EnvironmentFile=` directive comes from systemd, not from this repository *(unverified here: the repository's units only state that credentials come from the environment)*. Run `systemctl daemon-reload` after you add the drop-in.
 
-### Device / streaming telemetry — `probectl-device-agent`
+### A static binary you start yourself
 
-**What it observes.** The health of the switches and routers *themselves* —
-interface counters and oper-status, CPU, memory, and (opt-in) temperatures —
-straight from the gear. It speaks two protocols and normalizes both into one
-`DeviceMetric` with identical metric names: **SNMP** (the Simple Network
-Management Protocol, v2c or v3 — the decades-old standard where the agent
-*polls* on an interval) and **gNMI / OpenConfig** (the gRPC Network Management
-Interface — the modern alternative where the device *streams* updates
-over a TLS gRPC channel). Same metric names either way is the point: dashboards
-and alerts don't care which protocol a given switch happened to speak.
-
-**Where it runs.** As a service with line-of-sight to the devices' management
-addresses. **gNMI dials TLS with certificate verification on by default** (system
-roots, or pin a private CA with `ca_file`); there is no skip-verify, and the
-lab-only `plaintext` opt-in is loudly logged. Credentials (SNMP communities,
-SNMPv3 passphrases, gNMI passwords) are **referenced by name only** and resolved
-at runtime — never written to config or git, never logged. A credential that
-resolves to nothing **fails closed at startup**.
-
-**How it ships data.** It **publishes to the bus** on `probectl.device.metrics`;
-the control plane's device consumer lands the series in the **time-series
-database**. **Infra it needs: the message bus (`bus.mode: kafka` → Kafka)** (plus
-your TSDB, which the control plane already owns). Single-node dev: `bus.mode:
-memory`.
-
-**Deploy it.**
+Every program is a single static Go binary. The release publishes signed binaries named `probectl-<program>_v<version>_linux_<arch>` for `amd64` and `arm64` ([`release.yml`](../.github/workflows/release.yml)). Use this route on a host without systemd, on a distribution outside the Debian and RHEL families, or for the BMP listener and cloud-metrics importer.
 
 ```sh
-probectl-device-agent -config /etc/probectl/device-agent.yml
+probectl-agent -config /etc/probectl/agent.yaml
+probectl-flow-agent -config /etc/probectl/flow-agent.yaml
 ```
 
-Config template: [`deploy/agent/probectl-device-agent.example.yml`](../deploy/agent/probectl-device-agent.example.yml).
-Metric catalog, the SNMP↔gNMI unification, FIPS notes, and how device interfaces
-correlate path and flow data: **[device telemetry](device-telemetry.md)**.
+Create a service account, a config file readable by it, and a state directory it can write, as the packages do. Run the process under your own supervisor.
 
-### eBPF host agent — `probectl-ebpf-agent`
+Config files need `apiVersion`. A file without it fails at start, naming the value to use ([`configschema/yaml.go`](../internal/configschema/yaml.go)). `schema_version: 1` is accepted in its place. These are the real refusals for a file that lacks it:
 
-**What it observes.** Network activity **from inside the host's kernel**, with
-zero instrumentation — no sidecars, no app changes, no SDK. (eBPF lets the
-kernel run small, sandboxed, pre-verified observation programs — the agent
-attaches them to the kernel's own networking events instead of capturing
-packets.) It captures every
-TCP connection a host makes or accepts (the **L3/L4 flow** — addresses and
-ports — plus the process and
-container behind it) and builds a live **service map** of who-talks-to-whom. It
-can additionally parse **L7** (application-layer) calls (HTTP/1.1+2, gRPC, DNS,
-Kafka),
-including over TLS via library **uprobes** — kernel hooks attached to a
-user-space library's functions, here the TLS library, so data is visible before
-it is encrypted — and reading application plaintext is
-**off by default and triple-gated** (an enable flag **plus** a per-tenant consent
-that must name this agent's tenant **plus** a non-empty workload allowlist;
-host-wide capture is not expressible). It is **observe-only** — it loads no
-enforcing program and blocks no packet, a guarantee enforced by a build-failing
-test. It is **not** a CNI and **not** an inline IPS.
+```text
+probectl-agent: parse config: agent config: apiVersion is required (want "probectl.io/agent/v1"; schema_version: 1 is accepted as a compatibility alias)
+probectl-flow-agent: flow: parse config: flow config: apiVersion is required (want "probectl.io/flow-agent/v1"; schema_version: 1 is accepted as a compatibility alias)
+probectl-device-agent: device: parse config: device config: apiVersion is required (want "probectl.io/device-agent/v1"; schema_version: 1 is accepted as a compatibility alias)
+probectl-ebpf-agent: parse ebpf config: ebpf config: apiVersion is required (want "probectl.io/ebpf-agent/v1"; schema_version: 1 is accepted as a compatibility alias)
+probectl-endpoint: parse endpoint config: endpoint config: apiVersion is required (want "probectl.io/endpoint/v1"; schema_version: 1 is accepted as a compatibility alias)
+```
 
-**Where it runs.** **Linux only**, on each host you want to see. It needs
-**`CAP_BPF` + `CAP_PERFMON`** on supported kernels — the two Linux
-capabilities that permit loading BPF programs and attaching to perf events,
-granted without root — and a
-**BTF-exposing kernel** (`/sys/kernel/btf/vmlinux`, mainstream from 5.8 — BTF
-is the kernel's embedded type catalog, which lets one compiled agent adapt to
-any kernel). The L4 flow plane needs **no tracefs** and no root: it attaches as a
-raw tracepoint, and the kernel-matrix job runs it as a non-root user with only
-that capability pair (`ING-23`). The Helm chart mounts tracefs only
-when `l7Capture.enabled`, for the L7 TLS uprobe path (DPR-345). Generic kernels older than 5.8 are unsupported by default;
-`CAP_SYS_ADMIN` is only an explicit legacy break-glass when the runtime probe
-confirms BTF plus BPF ring-buffer support but split caps cannot be granted. On
-macOS/Windows, run it inside a Linux VM. The shipped image is the live build;
-fixture-replay mode exists only for CI / no-kernel boxes.
+The config unmarshals strictly. An unknown key stops the synthetic agent at start, for example `field id not found in type agent.Meta`. Start with no `-config` and the refusals differ by sensor:
 
-**How it ships data.** It **publishes to the bus** on `probectl.ebpf.flows`. The
-shipped artifacts default to **`bus.mode: kafka`**. **Infra it needs: Kafka.**
-Control-plane consumers (topology, segmentation, NDR) read these flows live;
-raw flow-by-flow retention in ClickHouse is not wired yet, so there is no
-queryable per-flow history — only what the consumers derive. That retention edge
-is tracked in the canonical
-[limitations table](limitations.md#built-not-yet-served-edges). The agent
-**refuses plaintext Kafka** unless you explicitly opt in for a lab.
+```text
+probectl-agent: a config file is required (-config or PROBECTL_AGENT_CONFIG)
+probectl-flow-agent: flow: tenant_id is required (PROBECTL_FLOW_TENANT)
+probectl-device-agent: device: tenant_id is required (PROBECTL_DEVICE_TENANT)
+probectl-ebpf-agent: ebpf: tenant_id is required (PROBECTL_EBPF_TENANT_ID or config)
+probectl-endpoint: endpoint: tenant_id is required (PROBECTL_ENDPOINT_TENANT_ID or config)
+```
 
-**Deploy it (VM / bare metal).**
+A sensor with no tenant refuses to start. The synthetic agent is the exception: it takes its tenant from its certificate, so it has no `tenant_id` key. It generates its private key on the host, and that key never leaves the host.
+
+The config templates for each sensor are in [`deploy/agent`](../deploy/agent) (`probectl-agent.example.yml`, `probectl-flow-agent.example.yml`, `probectl-device-agent.example.yml`, `probectl-ebpf-agent.example.yml`) and [`deploy/packaging/config`](../deploy/packaging/config) (the file each package installs). [Configuration](configuration.md) owns every key and default.
+
+### Containers
+
+The release publishes one image per program under `ghcr.io/ctlplne/<program>` for amd64 and arm64: `probectl-control`, `probectl-agent`, `probectl-endpoint`, `probectl-flow-agent`, `probectl-device-agent`, `probectl-cloud-metrics`, `probectl-bmp-listener`, `probectl-ebpf-agent`, plus `probectl-browser-agent`, `probectl-bgp-analyzer`, `terraform-provider-probectl` and `probectl` ([`release.yml`](../.github/workflows/release.yml)). The generic image is distroless, runs as the `nonroot` user and starts `/usr/local/bin/app`, which is the program ([`Dockerfile`](../deploy/docker/Dockerfile)). Pass the arguments after the image name, for example `--config /etc/probectl/flow-agent.yaml`.
+
+The image pre-creates `/var/lib/probectl` and `/var/lib/probectl-agent`, owned by the `nonroot` user. Mount a fresh volume under one of them. Any other fresh volume is root-owned, and the non-root process cannot write it. For the synthetic agent, put the identity under `/var/lib/probectl-agent/identity`.
+
+Two images differ:
+
+- **`probectl-ebpf-agent`** is built with the live kernel loader ([`Dockerfile.ebpf`](../deploy/docker/Dockerfile.ebpf)). A binary built from the generic Dockerfile replays recorded fixtures only. Run the live image with `cap_drop: [ALL]`, `cap_add: [BPF, PERFMON]`, `no-new-privileges`, the seccomp profile [`deploy/agent/seccomp.json`](../deploy/agent/seccomp.json), an unlimited `memlock` ulimit, and `/sys/kernel/btf/vmlinux` mounted read-only. [`deploy/agent/README.md`](../deploy/agent/README.md) has the full Docker Compose (multi-container run tool) snippet (the flags above are from it) and the capability matrix by kernel.
+- **`probectl-browser-agent`** is the synthetic agent plus a Playwright worker, for rendered browser tests. It runs as the non-root user `pwuser` ([`Dockerfile.browser-agent`](../deploy/docker/Dockerfile.browser-agent)). [Browser synthetics](browser-synthetic.md) covers it.
+
+### The Helm DaemonSet
+
+The chart [`deploy/helm/probectl-agent`](../deploy/helm/probectl-agent) runs the **eBPF host agent** on every node as a DaemonSet. The chart name is misleading: it does not deploy the synthetic `probectl-agent`. The synthetic, flow and device sensors have no chart. Run them as ordinary services or containers.
+
+The chart declares the privilege contract in the manifest: it drops all capabilities and adds back `BPF` and `PERFMON`, uses a read-only root filesystem, mounts the node's [BTF](glossary.md#btf) (BPF Type Format) file, and, by default, applies a strict seccomp profile that an init container installs on each node. It refuses to render when:
+
+- `tenantID` or `agentID` is empty (the control plane would reject every batch without the registered identity);
+- `bus.brokers` is empty in `kafka` mode;
+- Kafka has no TLS and `bus.allowPlaintext` is not set;
+- the image is not pinned by digest, unless you set `image.allowTagOnly=true`;
+- `bus.sasl.mechanism` is set without `bus.sasl.existingSecret`.
+
+([`_helpers.tpl`](../deploy/helm/probectl-agent/templates/_helpers.tpl) and [`daemonset.yaml`](../deploy/helm/probectl-agent/templates/daemonset.yaml) hold the exact checks.)
+
+The chart also renders an image-integrity policy for Kyverno (a Kubernetes admission controller that enforces policies) by default, so the cluster admits the privileged pod only if its image carries the digest and the release signature. For that reason the install has **two steps**: apply the policy alone and wait until Kyverno reports it ready, then install the release. The reasoning and the key-based alternative are in [Image-integrity admission](ops/image-admission.md#image-integrity-admission-kubernetes).
+
+The namespace must enforce the `privileged` Pod Security level, because the DaemonSet mounts host paths and holds eBPF capabilities. The chart's notes give the labelling command.
 
 ```sh
-sudo deploy/agent/install.sh ./bin/probectl-ebpf-agent
-$EDITOR /etc/probectl/ebpf-agent.yaml      # set tenant_id + bus brokers
-sudo systemctl start probectl-ebpf-agent
+cat > agent-values.yaml <<'EOF'
+tenantID: 11111111-1111-4111-8111-111111111111
+agentID: <collector-id>
+bus:
+  namespace: t-example
+  brokers: ["kafka.example:9093"]
+  tls: {existingSecret: probectl-bus-tls}
+  sasl: {mechanism: scram-sha-512, existingSecret: probectl-bus-sasl}
+image:
+  tag: "0.7.7@sha256:<digest>"
+EOF
 ```
 
-The installer is air-gap friendly (it downloads nothing and never self-updates),
-creates a dedicated non-root `probectl-agent` system user, and installs the
-**hardened systemd unit** (ambient `CAP_BPF`+`CAP_PERFMON`, a default-deny
-syscall filter, namespace lockdown) shipped alongside it. The unit and its
-matching container **seccomp profile** (seccomp — the Linux syscall filter; the
-profile is the allowlist of kernel calls the process may make) live in
-[`deploy/agent/`](../deploy/agent/) (`probectl-ebpf-agent.service`,
-`seccomp.json`). Config template:
-[`deploy/agent/probectl-ebpf-agent.example.yml`](../deploy/agent/probectl-ebpf-agent.example.yml).
-The full plane — capture pipeline, the triple-gate, redaction modes, the
-kernel/uprobe compatibility matrix, and the build: **[eBPF host agent](ebpf-agent.md)**.
+Then install with this file in the two steps that [Install in two steps](ops/image-admission.md#install-in-two-steps) walks through: apply the policy alone, wait until Kyverno reports it ready, and run `helm install`.
 
-**Removing it.** Uninstalling leaves the policy channel's node identity
-directory (its private key and last certificate, usable until it expires,
-at most 24 h) on each node: revoke the collector
-(`POST /v1/agents/{id}/revoke`), then delete the directory — see
-[eBPF host agent](ebpf-agent.md) ("Uninstalling leaves the node identity
-behind").
+`agentID` is the collector ID that **Register bus collectors** returned, and `bus.namespace` is the lane it printed. The bus login comes from Secrets: `bus.sasl.*` (keys `username` and `password` by default), or `bus.tls.clientAuth=true` to present `tls.crt` and `tls.key` from `bus.tls.existingSecret`. Never put key material in values.
 
-### Endpoint / last-mile DEM — `probectl-endpoint`
+Check the rollout with `kubectl rollout status ds/<release>-probectl-agent`. The probes run the agent's own `healthcheck` subcommand against state files, so the chart opens no plaintext listener unless you set `health.mode=http` with `health.allowPlaintextHTTP=true`.
 
-**What it observes.** The **last mile** that server-side canaries physically
-cannot see: a remote user's **Wi-Fi** link health, their local **gateway**, the
-**ISP / last-mile path**, and **browser-session** timings — and then the headline
-trick, it **attributes** a slowdown to the closest impaired layer (Wi-Fi → local
-LAN → ISP → wider network), so you can answer *"is it us, or the user's
-Wi-Fi / ISP?"*. It runs on the user's own device, so **data minimization is a
-hard rule** (geolocatable identifiers — like the AP MAC, the Wi-Fi access
-point's hardware address, enough to place a household on a map — and public hop
-IPs are
-dropped before a sample is ever emitted), and it **discloses exactly what it
-collects at startup**.
+Layer-7 capture stays off. To enable it, `l7Capture.enabled` needs `l7Capture.consentTenant`, a non-empty `l7Capture.scope`, and `controlPlane.grpcAddr` with its identity Secret and `controlPlane.apiURL`; the chart refuses to render without them. [eBPF host agent](ebpf-agent.md) explains the three gates.
 
-**Where it runs.** **Linux in the beta**, on end-user devices (macOS and Windows
-builds compile but are not yet supported),
-**no elevated privileges** — it uses the OS's own `traceroute`/`tracert` and
-read-only Wi-Fi queries. Ship the single static binary via your MDM (mobile
-device management — the tool IT already uses to push software to managed
-laptops: Intune, Jamf).
+`helm uninstall` leaves the node identity directory (a private key and its last certificate) on each node, under `controlPlane.identity.stateHostPath`. The certificate stays usable until it expires, at most 24 hours. To decommission, revoke the collector with `POST /v1/agents/{id}/revoke`, then delete the directory on every node ([`NOTES.txt`](../deploy/helm/probectl-agent/templates/NOTES.txt)).
 
-**How it ships data.** It **publishes to the bus** on
-`probectl.endpoint.results`, tenant-keyed, flowing through the same pipeline as
-every other canary; it **never phones home**. **Infra it needs: the message bus**
-— Kafka in a fleet, or durable lightweight NATS JetStream. Register its
-collector identity and use the returned tenant bus namespace as described
-above. `memory` is process-local and cannot deliver from this standalone agent
-to the control plane, even on the same host. See [endpoint DEM](endpoint-dem.md)
-for the NATS configuration.
+### The Ansible role
 
-**Deploy it.**
+The role `probectl_agents` ([`deploy/ansible/roles/probectl_agents`](../deploy/ansible/roles/probectl_agents/defaults/main.yml)) installs a package, renders the sensor's config, enrols or checks its identity, starts the service and reads back the sensor's heartbeat from the control plane. `probectl install` calls it through [`deploy/ansible/playbooks/install.yml`](../deploy/ansible/playbooks/install.yml); [Install probectl: start here](ops/install-front-door.md) owns that path and the variables it sets for you. Run the role yourself only when you manage hosts with your own Ansible.
+
+A second run is safe. The `airgap` method skips the package when the installed version equals `probectl_version`, and the role skips enrollment when the identity file `cert.pem` already exists.
+
+| Variable | Meaning |
+| --- | --- |
+| `probectl_agent_type` | `agent`, `ebpf-agent`, `flow-agent`, `device-agent` or `endpoint` |
+| `probectl_version` | required; the release to install |
+| `probectl_control_grpc_addr` | required; the agent listener as `host:port`, with no scheme |
+| `probectl_install_method` | `airgap` (default), `package_url` or `repo` |
+| `probectl_tenant_id`, `probectl_agent_id` | the registered identity; `probectl_agent_id` defaults to the inventory host name |
+| `probectl_bus_mode`, `probectl_bus_brokers`, `probectl_bus_namespace` | bus settings for collectors |
+| `probectl_enroll_token`, `probectl_enroll_ca_file` | for `agent`: a one-time token from your vault and the trusted CA file; never put the token in the playbook |
+| `probectl_verify_registry_heartbeat` | default `true`; then `probectl_control_api_url`, `probectl_control_api_token` and `probectl_registry_agent_id` are required |
+| `probectl_verify_cosign` | default `true`; [cosign](glossary.md#sigstore) (the signature tool from the [Sigstore](glossary.md#sigstore) project) verifies the package before install |
+
+The defaults file lists every other variable, including the flow listener settings (`probectl_flow_*`), the device target (`probectl_device_*`), the endpoint transport (`probectl_endpoint_transport`, `bus` or `control`) and the eBPF buffers (`probectl_ebpf_*`).
+
+How each install method verifies the package:
+
+- **`airgap`** copies the package, its `.sig`, `.pem` and `.sigstore.json` files and the offline [Sigstore](glossary.md#sigstore) `trusted-root.json` to the host. The role checks the package's [SHA-256](glossary.md#sha-256) against `probectl_package_digests` when you supply it, runs `cosign verify-blob --offline`, and installs with `dpkg --install` or `rpm --upgrade`.
+- **`package_url`** downloads a version-pinned HTTPS package and its signature, runs `cosign verify-blob` and installs only if that succeeds.
+- **`repo`** installs from an apt or yum repository. probectl runs no public repository: the default URLs are `.probectl.example` placeholders, and the role fails if you leave them.
+
+A missing `cosign`, a missing signature or a failed check aborts the play before the package manager sees the file. The role needs `probectl_agent_type` to be one of the five packaged sensors. For the BMP listener and cloud-metrics importer, use a static binary or a container.
+
+## Run the flow collector: a worked example
+
+This example places one flow collector, `edge-flow-1`, for the tenant `11111111-1111-4111-8111-111111111111`. It uses the package route, Kafka at `kafka.example:9093` and the tenant lane `t-example`. Router exports arrive from `192.0.2.0/24`.
+
+1. **Register the collector.** Run the two commands under [Register bus collectors](#register-bus-collectors) with `"plane":"flow"`. Keep the `agent_id` and the lane name from the response.
+
+2. **Install the package.** After you verify it, install it on the host. The file name follows the release asset pattern `probectl-<sensor>_<version>_<arch>.deb`.
+
+   ```sh
+   sudo dpkg --install probectl-flow-agent_0.7.7_amd64.deb
+   ```
+
+   The package creates the `probectl-flow-agent` account and the files in the table above, and leaves the service stopped.
+
+3. **Edit `/etc/probectl/flow-agent.yaml`.** Keep `apiVersion`. Set the identity and the bus, and narrow `allowed_sources` to your exporters. Disable a listener you do not run.
+
+   ```yaml
+   apiVersion: probectl.io/flow-agent/v1
+   tenant_id: 11111111-1111-4111-8111-111111111111
+   agent_id: <agent_id from step 1>
+   bus:
+     mode: kafka
+     brokers: ["kafka.example:9093"]
+     namespace: t-example
+   netflow:
+     enabled: true
+     listen: ":2055"
+     allowed_sources: ["192.0.2.0/24"]
+   ipfix:
+     enabled: false
+   sflow:
+     enabled: false
+   ```
+
+   The file mirrors [`deploy/packaging/config/flow-agent.yaml`](../deploy/packaging/config/flow-agent.yaml). The `listen: ":2055"` value above comes from that file; [Configuration](configuration.md) owns the listener defaults and which export versions each listener takes. Flow export is plaintext [UDP](glossary.md#tcp-and-udp) (User Datagram Protocol) with no sender authentication, so deploy the collector next to its exporters and never let those datagrams cross an untrusted segment.
+
+4. **Stage the bus credentials** with the drop-in from [Give a bus collector its credentials](#give-a-bus-collector-its-credentials).
+
+5. **Start it.**
+
+   ```sh
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now probectl-flow-agent
+   journalctl -u probectl-flow-agent -f
+   ```
+
+   Each listener you enabled logs a line `flow: listening` whose fields include `protocol`, `addr`, `workers` and `tenant` ([`collector.go`](../internal/flow/collector.go)). A `memory` bus mode logs a warning instead of delivering. A config problem exits at once with one of the refusals shown earlier.
+
+6. **Prove it connected.** Point a router's [NetFlow](glossary.md#netflow) export at the host, then check the collector's registry entry. The Ansible role reads it at `GET /v1/agents/{id}` and waits for `status` to be `online` with a fresh `last_seen_at`; the web UI shows the same entry under **Admin & Settings > Agents**. [Flow analytics](flow.md) shows how to query the records.
+
+## What each sensor needs
+
+Per-plane settings live on each plane's page. This section gives only what placement depends on.
+
+### Synthetic agent: `probectl-agent`
+
+It sends probes you schedule and times the answers. Run it anywhere with a path to your targets. It needs no privilege: by default it sends [ICMP](glossary.md#icmp) with unprivileged datagram sockets, which on Linux depend on `net.ipv4.ping_group_range` ([Configuration](configuration.md#icmp-test) has the details). It streams over mTLS and needs only the control plane.
+
+Set `control_plane.grpc_addr` to the agent listener as `host:port`. The key has no default; the example file [`probectl-agent.example.yml`](../deploy/agent/probectl-agent.example.yml) sets `control.probectl.local:9443`. Results queue on disk while the control plane is unreachable and drain on reconnect ([`probectl-agent.example.yml`](../deploy/agent/probectl-agent.example.yml)). A rendered browser test needs the separate `probectl-browser-agent` image, because Chromium is not in the portable binary. See [Browser synthetics](browser-synthetic.md) and [Voice](voice.md).
 
 ```sh
-probectl-endpoint -config /etc/probectl/endpoint.yml
+probectl-agent -config /etc/probectl/agent.yaml
 ```
 
-The privacy model, the attribution engine, the per-OS collection matrix, and the
-`/v1/endpoints` fleet surface: **[endpoint DEM](endpoint-dem.md)**.
+### Flow collector: `probectl-flow-agent`
 
-## A producer-by-producer cheat sheet
+Place it on, or next to, the management network of the routers that export flow. It decodes [NetFlow](glossary.md#netflow) v5 and v9, IPFIX ([IP](glossary.md#ip) Flow Information Export) and sFlow v5 into one tenant-bound record. It binds up to three UDP listeners, set by the `netflow`, `ipfix` and `sflow` blocks of its config ([Configuration](configuration.md) lists the defaults). It publishes to `probectl.flow.events`. The control plane's flow consumer drains that topic into the flow store ([`FlowConsumer`](../internal/pipeline/flow.go)), so a fleet needs the bus and the flow store ([Flow analytics](flow.md)).
 
-| Producer | Binary | Runs on | Ships via | Backend it implies | Deploy |
-| --- | --- | --- | --- | --- | --- |
-| Canary / synthetic | `probectl-agent` | any OS, unprivileged | **gRPC/mTLS → control plane** (`:9443`) | control plane only | `probectl-agent -config agent.yml` |
-| Flow | `probectl-flow-agent` | mgmt network (UDP `:2055/:4739/:6343`) | **bus** (`probectl.flow.events`) | Kafka + ClickHouse | `probectl-flow-agent -config flow-agent.yml` |
-| Device | `probectl-device-agent` | reaches device mgmt | **bus** (`probectl.device.metrics`) | Kafka (+ TSDB) | `probectl-device-agent -config device-agent.yml` |
-| eBPF host | `probectl-ebpf-agent` | **Linux**, `CAP_BPF`+`CAP_PERFMON`, BTF ≥5.8 | **bus** (`probectl.ebpf.flows`) | Kafka (+ ClickHouse) | `sudo deploy/agent/install.sh ./probectl-ebpf-agent` (cosign verification is default) |
-| Endpoint / DEM | `probectl-endpoint` | Linux (beta), unprivileged | **bus** (`probectl.endpoint.results`) | Kafka or NATS JetStream | `probectl-endpoint -config endpoint.yml` |
+### Device collector: `probectl-device-agent`
 
-## At scale
+Place it on a host that can reach the devices' management addresses. It polls [SNMP](glossary.md#snmp) (Simple Network Management Protocol, v2c or v3) and subscribes to [gNMI](glossary.md#gnmi) (gRPC Network Management Interface), and publishes both as one metric set to `probectl.device.metrics`. Device credentials are referenced by name in the config and resolved at run time. A credential that resolves to nothing is an error, `device: credential "<name>" not found` ([`secretscreds.go`](../internal/device/secretscreds.go)). [Device telemetry](device-telemetry.md) covers targets, credentials and the metric catalogue.
 
-Running one agent by hand is the learning path. A fleet is run by your
-orchestrator — probectl deliberately has **no agent self-update channel** (that
-would be a fleet-wide remote-code-execution primitive), so update authority stays
-with your tooling.
+### eBPF host agent: `probectl-ebpf-agent`
 
-- **Kubernetes — the eBPF host agent as a DaemonSet** (Kubernetes's
-  run-one-copy-on-every-node primitive — exactly the shape a per-host kernel
-  observer needs). The supported chart is
-  [`deploy/helm/probectl-agent`](../deploy/helm/probectl-agent). It declares the
-  privilege contract in the manifest (drop **all** capabilities, add back only
-  `CAP_BPF`/`CAP_PERFMON`, a seccomp profile, read-only root, the BTF and tracefs
-  host mounts, resource limits) and **renders fail-closed** — no `tenantID`, or plaintext
-  Kafka without an explicit opt-in, refuses to template. It also renders the
-  Kyverno image-integrity policy by default so admission requires the digest and
-  the keyless cosign signature from the tagged `release.yml` workflow before the
-  privileged pod can start — and the install is **two steps**, policy first, so
-  the very first pod is verified too ([Image-integrity admission](ops/image-admission.md#image-integrity-admission-kubernetes)
-  below). Disabling that policy requires an explicit
-  `admission.imageIntegrity.acceptedRisk` note.
+Place it on every Linux host or node you want to see. It needs `CAP_BPF` and `CAP_PERFMON` and a kernel that exposes BTF at `/sys/kernel/btf/vmlinux` (mainstream from 5.8). Layer-4 flow capture needs neither root nor tracefs. Kernels older than 5.8 are unsupported by default; `CAP_SYS_ADMIN` is only an explicit legacy exception, described in [`deploy/agent/README.md`](../deploy/agent/README.md). On macOS and Windows, run it in a Linux VM.
 
-  ```sh
-  cat > agent-values.yaml <<'EOF'
-  tenantID: <tenant>
-  agentID: <collector-id>
-  bus:
-    namespace: t-<tenant-slug>
-    brokers: ["kafka.probectl.svc:9093"]
-    tls: {existingSecret: probectl-bus-tls}
-    sasl: {mechanism: scram-sha-512, existingSecret: probectl-bus-sasl}
-  image:
-    tag: "0.7.4@sha256:<digest>"
-  EOF
-  # 1. the image-integrity policy, alone; wait until Kyverno enforces it
-  helm template probectl-agent deploy/helm/probectl-agent -n probectl -f agent-values.yaml \
-    --show-only templates/image-integrity-policy.yaml \
-    | kubectl apply --server-side --force-conflicts --field-manager=helm -f -
-  kubectl wait --for=jsonpath='{.status.conditionStatus.ready}'=true \
-    imagevalidatingpolicy/probectl-agent-image-integrity --timeout=2m
-  # 2. the agent (the release adopts the policy from step 1)
-  helm install probectl-agent deploy/helm/probectl-agent -n probectl -f agent-values.yaml
-  ```
+It is observe-only: it loads no enforcing program and blocks no packet, a guarantee enforced by a build-failing test ([`observeonly_test.go`](../internal/ebpf/observeonly_test.go)). It is not an [IPS](glossary.md#ips) (intrusion prevention system): it is not an inline IPS. It publishes to `probectl.ebpf.flows`. The packaged config [`ebpf-agent.yaml`](../deploy/packaging/config/ebpf-agent.yaml) sets `bus.mode: kafka`, while the example [`probectl-ebpf-agent.example.yml`](../deploy/agent/probectl-ebpf-agent.example.yml) sets `memory`. Every networked bus mode, for every bus sensor, refuses to start without TLS unless you set the explicit dev-only plaintext flag ([`internal/bus/security.go`](../internal/bus/security.go): "a networked bus without TLS is refused"). Control-plane consumers read these flows live. [ClickHouse](glossary.md#clickhouse) retention of raw flows is not wired yet, so there is no queryable per-flow history; the canonical [limitations table](limitations.md#built-not-yet-served-edges) tracks that edge.
 
-  `agentID` is the collector identity the tenant registered for these nodes
-  (previous section) and `bus.namespace` the lane the registration printed;
-  the chart refuses to render without the identity, because the control
-  plane would reject every batch (DPR-051). Bus client auth is a Secret:
-  `bus.sasl.*` (keys `username`/`password` by default) or
-  `bus.tls.clientAuth=true` to present `tls.crt`/`tls.key` from
-  `bus.tls.existingSecret`.
+For a VM or bare-metal host, `deploy/agent/install.sh` installs a local binary:
 
-  > **Naming heads-up:** the chart is named `probectl-agent` but it deploys the
-  > **eBPF host agent** (`probectl-ebpf-agent` image) — it is the per-node flow
-  > agent, **not** the synthetic `probectl-agent` binary. The eBPF agent is the
-  > one with a shipped Helm chart, systemd unit, and installer; the canary, flow,
-  > and device agents ship example configs and run as ordinary services or
-  > containers in your platform.
+```sh
+sudo deploy/agent/install.sh ./probectl-ebpf-agent
+```
 
-- **VMs / bare metal — the installer.** [`deploy/agent/install.sh`](../deploy/agent/install.sh)
-  installs a **local** binary (air-gap friendly: downloads nothing, never
-  self-updates), creates the non-root system user, installs the hardened systemd
-  unit, and writes a fail-closed sample config. Re-run it with a new binary to
-  update.
+The installer verifies the binary's cosign signature before it copies anything: put `<binary>.sig` and `<binary>.pem` next to the binary. It fails if `cosign` or the signature is missing. It creates the `probectl-ebpf-agent` account, installs the binary to `/usr/local/bin`, writes a sample `/etc/probectl/ebpf-agent.yaml` if none exists, and installs and enables the hardened unit from [`deploy/agent`](../deploy/agent). It does not start the service; set `tenant_id` and the brokers, then run `sudo systemctl start probectl-ebpf-agent`. It is air-gap friendly: it downloads nothing and never updates itself, so you re-run it with a new binary to update. The unverified path is a documented [break-glass](glossary.md#break-glass) in [`deploy/agent/README.md`](../deploy/agent/README.md). The package route installs the binary to `/usr/bin` instead; use one route per host.
 
-- **Staged fleet rollout.** Move a fleet to a new version in **waves** (canary →
-  early → main) from **signed** artifacts, with the agent registry verifying each
-  wave and any straggler **halting the train** — so a bad version stops at a small
-  canary instead of taking out the whole fleet. The model, the operator flow, and
-  halt/resume semantics are in **[staged fleet rollout](ops/fleet-rollout.md)**.
+### Endpoint agent: `probectl-endpoint`
+
+Place it on a user's device. It measures Wi-Fi, gateway and last-mile path from the device. By default it does not retain the access-point MAC address or public hop IPs (`PROBECTL_ENDPOINT_COLLECT_BSSID` and `PROBECTL_ENDPOINT_COLLECT_PUBLIC_HOPS`, documented in [Configuration](configuration.md)). [Endpoint DEM](endpoint-dem.md) states which operating systems are supported. The packaged unit grants `CAP_NET_RAW` for raw-socket path probes. Its transport is either the bus (`probectl.endpoint.results`, with a registered identity) or, in managed mode, an mTLS stream to the agent listener. `memory` bus mode cannot deliver from a standalone endpoint. [Endpoint deployment](endpoint-deploy.md) covers enrolment, the macOS package, the Windows MSI and the direct-bus route.
+
+### BMP listener: `probectl-bmp-listener`
+
+Place it next to the routers that export BMP (the BGP Monitoring Protocol, see [BMP](glossary.md#bmp)). It serves mTLS only: each router presents a certificate issued through the collector registry, and the listener derives the tenant from that certificate. It needs a local [PostgreSQL](glossary.md#postgres) login to verify router identities and a second login for revocation snapshots. Startup validates both URLs and refuses any that lacks `sslmode=verify-full` ([`revocations.go`](../cmd/probectl-bmp-listener/revocations.go), called from `main.go`). It publishes to `probectl.bgp.events`. `-listen`, `-tls-cert`, `-tls-key`, `-tls-ca`, `-database-url` and `-revocation-database-url` are required, and each flag has a `PROBECTL_BMP_*` variable. Run `probectl-bmp-listener -h` for the full list. [Deploying BGP monitoring](bgp-deploy.md) has the command, and [Configuration](configuration.md) has the variables.
+
+### Cloud metrics importer: `probectl-cloud-metrics`
+
+This program is not a service. It reads a newline-delimited JSON export that your own pipeline produced and posts it to `/v1/prometheus/write` over HTTPS. It never calls a cloud [API](glossary.md#api).
+
+Its flags are `-provider` (`aws_cloudwatch_export`, `azure_monitor_export` or `gcp_cloud_monitoring_export`), `-file`, `-tenant`, `-token`, `-url`, `-batch-size` and `-dry-run` (parse and validate without posting); `probectl-cloud-metrics -h` prints them.
+
+[Ecosystem integrations](ecosystem-integrations.md#cloud-metric-import) shows the full command, and [Configuration](configuration.md#cloud-metric-import) lists the environment variables.
+
+## Choose a placement for a fleet
+
+- **Kubernetes:** run the eBPF sensor with the Helm DaemonSet. Run the other sensors on Linux hosts.
+- **Linux hosts with systemd, Debian or RHEL family:** use the packages and the Ansible role, or let [the installer](ops/install-front-door.md) drive them.
+- **Other hosts:** use a static binary under your own supervisor, or a container.
+- **Cloud and [RMM](glossary.md#rmm) (remote monitoring and management) sites:** see [the installer's cloud and RMM section](ops/install-front-door.md#cloud-and-rmm-sites) and [RMM deployment](ops/rmm-deployment.md).
+- **Staged upgrades:** [Staged fleet rollout](ops/fleet-rollout.md).
+
+## Failure modes
+
+| You see | Cause | Fix |
+| --- | --- | --- |
+| `apiVersion is required` at start | the config has no `apiVersion` | add the value in the message |
+| `tenant_id is required` at start | no tenant in the config or environment | set it, using the registered tenant |
+| Control plane logs rejected batches | the `(tenant_id, agent_id)` pair is not registered, or the strict-lane profile needs `bus.namespace` | register the collector and set the lane it printed |
+| Flow collector runs but no rows appear | `bus.mode: memory`, or exporters outside `allowed_sources` | use `kafka` or `nats`; widen `allowed_sources` |
+| a synthetic agent cannot connect | the agent listener is off, or `control_plane.grpc_addr` is wrong | enable the listener and check the address; see [Agent enrollment and rotation](agent/enrollment.md) |
+| Fresh volume is not writable in a container | the volume is root-owned | mount under `/var/lib/probectl-agent` or `/var/lib/probectl` |
+| `helm install` refuses to render | one of the chart checks above failed | read the message; it names the value |
+| Installer preflight reports a missing drop-in | no `*.conf` in `probectl-<sensor>.service.d` | stage `bus.conf` as above |
 
 ## Image-integrity admission (Kubernetes)
 
 Moved to [Image-integrity admission (Kubernetes)](ops/image-admission.md#image-integrity-admission-kubernetes).
-
-## See also
-
-- [Getting started](getting-started.md) — zero to your first probe result, the
-  "just try one" path.
-- [Installation](install.md) — standing up the control plane the agents connect
-  to.
-- [Configuration reference](configuration.md) — every `PROBECTL_*` key and config
-  field for every binary.
-- [Agent enrollment & rotation](agent/enrollment.md) — the identity lifecycle in
-  depth.
 
 ## MSP deployment from RMM
 

@@ -1,127 +1,490 @@
-# Agent enrollment & SVID rotation
+# Agent enrollment: how a sensor gets its identity
 
-How an agent gets — and keeps — its cryptographic identity. This is the
-operator how-to; the decision and threat model behind it are in
-[`adr/agent-enrollment.md`](../adr/agent-enrollment.md).
+> - **Kind:** How-to
+> - **What it is:** The procedure that gives a [sensor](../glossary.md#sensor) its identity: you create a one-time [enrollment token](../glossary.md#enrollment-token), the sensor redeems it for a short-lived certificate that names its [tenant](../glossary.md#tenant), and the certificate renews and can be revoked.
+> - **Why it exists:** The [control plane](../glossary.md#control-plane) must know which [tenant](../glossary.md#tenant) every measurement belongs to, and it must not take a sensor's word for it. A certificate that the control plane's own certificate authority signed answers that question with math instead of trust.
+> - **Use it when:** You enroll a sensor, run first-boot enrollment in a container, force a certificate renewal, revoke a sensor, renew the issuing certificate authority once a year, or review how the identity boundary works.
+> - **Read before:** [Architecture](../architecture.md), for what the control plane and sensors are, and [Tenant isolation](../isolation.md), for why the tenant comes first.
+> - **Read after:** [Deploying agents and collectors](../deploying-agents.md), to run each sensor type once it has an identity, and [Audit](../audit.md), to read the records that enrollment and revocation write.
 
-Three terms carry this page. **mTLS** is mutual TLS — both ends of a
-connection present a certificate, so each side proves who it is to the other
-in one handshake. An **SVID** (SPIFFE Verifiable Identity Document) is the
-agent's half of that proof: a short-lived mTLS client certificate whose
-**SPIFFE** identity — a standard URI scheme for naming workloads — names the
-agent's tenant (the isolated customer/organization it belongs to) and its
-agent id. And a **CA** (certificate authority) is the signer whose signature
-makes a certificate trusted: verifying a certificate means checking it chains
-back to a CA you already hold.
+## What a sensor gets from enrollment
 
-The intuition: an agent is useless until it has an SVID. Until then the mTLS
-transport refuses its connection, the ingest path won't vouch for it, and
-nothing it sends lands anywhere. The shape of the whole lifecycle is a company
-badge system: the control plane runs the badge office; every badge expires
-after a day; a new hire gets through the door the first time with a one-time
-invitation letter from HR that names their department; and from then on, the
-badge renews itself by proving the current one is still in hand. The trust
-root is repo-managed — you do **not** hand-distribute certificates.
+A sensor is useless until it has an identity. The control plane's agent
+listener refuses a connection that carries no client certificate, so a sensor
+without one cannot send anything
+([`mtls.go`](../../internal/crypto/mtls.go)). In this repository the sensors
+are called *agents*: `probectl-agent`, `probectl-ebpf-agent` and the others
+that [Deploying agents](../deploying-agents.md) lists. This page uses
+"sensor" for the idea and "agent" for the programs and commands.
 
-The lifecycle is four steps: set up the CA once, mint a join token, redeem it
-on the agent, and let the runtime rotate forever after.
+Think of a company badge office. The control plane runs the office. A new
+hire shows an invitation letter that HR printed once and that names their
+department. The office makes a badge that names the department, the badge
+expires after a day, and the badge renews itself by proving that the old one
+is still in hand. Each piece has a name here:
+
+| Piece | Plain meaning | In probectl |
+| --- | --- | --- |
+| Badge office | The signer everybody trusts | The agent [CA](../glossary.md#ca) (certificate authority), stored in the control plane's [Postgres](../glossary.md#postgres) database |
+| Invitation letter | One-time proof that HR approved this hire | The [enrollment token](../glossary.md#enrollment-token), `pjt_` followed by 64 hexadecimal characters |
+| Badge | Proof of who you are, with an expiry | An SVID ([SPIFFE](../glossary.md#spiffe), the Secure Production Identity Framework for Everyone, Verifiable Identity Document): an X.509 client certificate whose [SPIFFE](../glossary.md#spiffe) name carries the tenant and agent |
+| Badge reader | Checks the badge at every door | [mTLS](../glossary.md#mtls) (mutual [TLS](../glossary.md#tls)): both ends present certificates in one handshake |
+
+The name inside the badge is the whole point. It has this form
+([`spiffe.go`](../../internal/crypto/spiffe.go)):
+
+```text
+spiffe://probectl/tenant/<tenant>/<plane>/<agent>
+```
+
+`<tenant>` is the tenant's UUID (universally unique identifier), `<agent>` is
+the registry ID of the sensor, and `<plane>` is one of `agent`, `bmp`,
+`ebpf` or `entity`. The control plane writes this name into the certificate.
+It reads the tenant from the certificate on every request and never from
+anything the sensor sends in a message.
+
+## How it works
+
+Enrollment has five moments. Each row names the code that does the work.
+
+| Moment | What happens inside | Where |
+| --- | --- | --- |
+| 1. Set up the CA, once | `agent-ca init` creates a root certificate (10 years) and an issuing intermediate (1 year). It prints the root key once and never stores it. It seals the intermediate key with the deployment's envelope key and stores it in the `agent_ca` table. | [`enroll.go`](../../internal/enroll/enroll.go) `InitCA` |
+| 2. Mint a token | The control plane draws 32 random bytes, shows `pjt_` plus their hexadecimal form once, and stores only the [SHA-256](../glossary.md#sha-256) hash of it in `agent_enroll_tokens`, with the tenant, an expiry and an optional agent pin. | `MintToken`; [`enrollment.go`](../../internal/store/enrollment.go) `Create` |
+| 3. Redeem it | The agent makes an ECDSA (Elliptic Curve Digital Signature Algorithm) P-256 key pair on its own host and builds a [CSR](../glossary.md#csr) (certificate signing request) that carries only the public key. It sends the token and the CSR to `POST /enroll/agent` over HTTPS. | [`identity.go`](../../internal/agent/identity.go) `Enroll`; [`agentca.go`](../../internal/crypto/agentca.go) `CreateCSR` |
+| 4. Sign | The control plane hashes the token, resolves the token's tenant with a pre-tenant lookup, then runs one transaction that makes a guarded `UPDATE` and burns the token, builds the SPIFFE name from the token's tenant, and signs. It takes the public key and the subject common name (the hostname) out of the CSR. It sets the SPIFFE URI, the client-authentication-only key usage and the 24-hour lifetime itself, and it records the serial number. | `Enroll`, `issue`; `ConsumeExpected`; `SignCSR` |
+| 5. Renew or revoke | At two thirds of its lifetime the agent proves it still holds the old key and receives a new certificate with the same name. An operator can revoke the identity at any time. | `Rotate`, `Revoke` |
+
+The signed certificate comes back with the trust bundle, and the agent writes
+both to disk as one unit ([Identity files on disk](#identity-files-on-disk)).
+The control plane also registers the agent in its tenant's registry in the
+same transaction, so the transport vouches for it at once.
+
+From then on, every connection to the agent listener goes through the same
+checks, and every call repeats the last two
+([`peer.go`](../../internal/agenttransport/peer.go)):
+
+1. The handshake verifies the certificate chain against the agent CA file
+   (`PROBECTL_AGENT_TLS_CA_FILE`).
+2. The handshake requires one canonical SPIFFE name in the `probectl` trust
+   domain and an accepted plane.
+3. The handshake refuses a serial number or SPIFFE name on the revocation
+   list.
+4. Each call re-reads the certificate's expiry. A certificate that expires
+   while a long stream is open stops working at the next call.
+5. Each call re-reads the revocation list, so a revocation cuts a stream that
+   was already open.
+
+### Why the tenant comes from the certificate
+
+A sensor's messages are untrusted input. The transport therefore stamps the
+tenant and agent onto every result from the verified certificate, and it
+overwrites whatever the payload said
+([`service.go`](../../internal/agenttransport/service.go) lines 552-554). The certificate can be trusted because of three facts:
+
+- The token, not the agent, names the tenant. The agent cannot ask for one.
+- The control plane sets the name. `SignCSR` copies the CSR's subject common
+  name into the leaf (the agent sends its hostname, and rotation reuses the
+  old one) and fixes the organization to `probectl`. It ignores every
+  subject alternative name and extension the CSR asks for and writes the
+  SPIFFE URI itself. Tenant, plane and agent ID come only from that URI
+  ([`agentca.go`](../../internal/crypto/agentca.go) lines 141-143 and 154-185).
+- The signature is checkable offline against a CA that only the control plane
+  can use to sign.
+
+### Four identity planes
+
+The `<plane>` in the SPIFFE name limits where a certificate works. Each
+listener and each call accepts only the planes it names.
+
+| Plane | Who holds it | Where it is accepted |
+| --- | --- | --- |
+| `agent` | `probectl-agent` and the endpoint agent | The agent listener, for every agent call |
+| `ebpf` | An [eBPF](../glossary.md#ebpf) collector that registers with a CSR | The agent listener, for the layer 7 policy calls only |
+| `entity` | An extra certificate for an already enrolled collector, for site evidence | The agent listener, for the one `SubmitEntityEvidence` call only |
+| `bmp` | A router that sends [BGP](../glossary.md#bgp) Monitoring Protocol data | The [BMP](../glossary.md#bmp) listener only, which also requires that the exact tenant, SPIFFE name and serial exist in the registry |
+
+The agent listener's handshake rejects a `bmp` certificate, and the BMP
+listener rejects an `agent` certificate
+([`mtls.go`](../../internal/crypto/mtls.go) lines 22-34 and 137-149). The
+flow, device and BGP collectors, and the [API](../glossary.md#api) plane named `endpoint` on
+`POST /v1/collectors/register`, register with a token too, but they
+receive a registry ID to stamp on records and no certificate: they publish to
+the [message bus](../glossary.md#message-bus) under the bus's own credentials
+([`enroll.go`](../../internal/enroll/enroll.go) lines 683-710). The
+`probectl-endpoint enroll` program is different: it calls the same
+`agent.Enroll` and receives an agent-plane certificate
+([`enroll.go`](../../cmd/probectl-endpoint/enroll.go) lines 75-82).
+
+## What you need
+
+- A running control plane with a database and an envelope key. Without the
+  envelope key, `agent-ca init` refuses to store the intermediate key as
+  plaintext.
+- `probectl-control` on a host that can reach the database
+  (`PROBECTL_DATABASE_URL`). The `agent-ca`, `enroll-token`, `revoke-agent`
+  and `revoke-enroll-token` commands talk to the database directly, so they
+  work while the [API](../glossary.md#api) is down.
+- The control plane's agent [gRPC](../glossary.md#grpc) (remote procedure call) listener turned on.
+  [Configuration](../configuration.md) lists its keys.
+- On the sensor host: `probectl-agent`, and a way to reach the control plane's
+  HTTPS API port (8443 in the examples).
 
 ## One-time deployment setup
 
-```sh
-probectl-control agent-ca init
-```
-
-This generates the certificate hierarchy: **root** (10y, signs intermediates
-only) → **issuing intermediate** (1y, sealed at rest via the deployment
-envelope) → leaf SVIDs (24h). Three tiers instead of one is deliberate: the
-root is the master stamp that signs once and goes into the vault, the
-intermediate is the working stamp at the front desk, and leaves are what
-agents actually carry — if the desk stamp is ever compromised, the vault stamp
-mints a replacement without re-keying the deployment. The ROOT private key is
-printed **once** to stdout for offline custody (an HSM — dedicated key-safe
-hardware — a sealed envelope, or an offline vault) and is never stored —
-runtime operation never needs it.
-Re-running refuses to overwrite the trust root.
-
-The control plane's agent gRPC listener (gRPC is the streaming protocol
-agents use to talk to the control plane) verifies every connecting agent's
-certificate against this agent CA, which it reads from a file
-(`PROBECTL_AGENT_TLS_CA_FILE`). Export that public trust bundle (root +
-intermediate — never a key) with:
+Run this once per deployment:
 
 ```sh
-probectl-control agent-ca export /etc/probectl/agent-ca.crt   # "-" writes to stdout
+probectl-control agent-ca init -key-out ./agent-root.key
 ```
 
-Point `PROBECTL_AGENT_TLS_CA_FILE` at the result. `export` copies only public
-certificates, so it needs no envelope key and works anywhere the database is
-reachable (set `PROBECTL_DATABASE_URL`). It writes one world-readable file and
-does not create parent directories — the target directory must already exist.
+The command refuses to run twice: re-running it fails with `agent CA already
+initialized (refusing to overwrite the trust root)`
+([`enroll.go`](../../internal/enroll/enroll.go) line 247). A repeatable
+bootstrap job can pass `-if-missing`, which succeeds and changes nothing when
+the CA exists
+([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 35-52).
+
+The hierarchy has three tiers:
+
+| Tier | Lifetime | Holds a key where |
+| --- | --- | --- |
+| Root | 10 years | Offline, in your custody. The control plane never stores it. |
+| Issuing intermediate | 1 year | Sealed by the envelope key in the `agent_ca` table |
+| Leaf (the sensor's SVID) | 24 hours | On the sensor host |
+
+Three tiers are deliberate. The root key signs once and goes into a vault.
+The intermediate is the working stamp. If the working stamp is ever
+compromised, the vault stamp can mint a replacement without re-keying the
+deployment.
+
+**Where the root key goes.** To a terminal, the command prints the key once.
+To anything else it refuses, because a Job's pod log or a continuous integration artifact would
+keep the key. Choose `-key-out <file>`, which creates the file with mode 0600 (an existing file keeps its mode),
+or `-print-key` when you pipe into a vault
+([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 53-90). Move the
+key to offline custody (a hardware security module, a sealed envelope or an
+offline vault) and delete the file. The control plane needs the root key for
+one thing only: issuing a new intermediate (see
+[Renewing the issuing CA](#renewing-the-issuing-ca-once-a-year-with-the-offline-root)).
+
+The command also appends an `agent_ca.initialized` record to the provider
+audit stream. It never records the key.
+
+**Give the listener the public bundle.** The agent listener verifies each
+connecting certificate against a file you point
+`PROBECTL_AGENT_TLS_CA_FILE` at. Write that file from the database:
+
+```sh
+probectl-control agent-ca export /etc/probectl/agent-ca.crt   # "-" writes to standard output
+```
+
+`export` copies only public certificates (the root, the intermediate and a
+superseded intermediate while one is still valid), so it needs no envelope
+key. It writes a world-readable file (mode 0644) and does not create parent
+directories
+([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 207-225).
 
 ## Enrolling an agent
 
-**1. Mint a join token** (operator action). A **join token** is the one-time
-invitation letter: it authenticates exactly one enrollment, and it — not the
-agent — decides which tenant the new identity lands in. Both surfaces store
-only a **hash** of the token, so a database read can never recover a usable
-one:
+### Step 1: mint an enrollment token
+
+Pick one of two ways. They share one code path, `MintToken`.
 
 ```sh
-# CLI — talks directly to the control plane's DATABASE, not the API
-# (set PROBECTL_DATABASE_URL; works even while the API is down)
-probectl-control enroll-token -tenant <tenant-uuid> [-agent <id>] [-name <label>] [-ttl 1h]
-
-# or the admin API (requires the agent.write permission; audited, and the
-# token is scoped to the CALLER's tenant)
-POST /v1/agents/enroll-tokens   {"agent_id": "...", "ttl_seconds": 3600}
+# On the control host. Talks to the database, not the API.
+probectl-control enroll-token -tenant 11111111-1111-4111-8111-111111111111 \
+  -name branch-1 -ttl 1h
 ```
 
-(One auditing difference between the two: the API mint writes an audit event;
-the database-direct CLI mint records who minted on the token row itself but
-does not pass through the API's audit path.)
+```sh
+# Through the API. Needs the agent.write permission; the token lands in the
+# caller's own tenant.
+curl --fail --cacert ca.pem -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name": "branch-1", "ttl_seconds": 3600}' \
+  https://control.example:8443/v1/agents/enroll-tokens
+```
 
-The token (`pjt_…`) is shown **once**, is **single-use**, expires (default 1h),
-and is **tenant-scoped — the token, not the agent, names the tenant.** The CLI
-also prints the server-certificate **pin** for first contact — a hex SHA-256
-fingerprint of the exact certificate the control plane serves, so the agent
-can recognize the right server before it holds any CA — but only when
-`PROBECTL_TLS_CERT_FILE` points at the serving certificate; without it, no pin
-prints and you use `--ca-file` in step 2 instead.
+Both ways show the token once. The command-line interface (CLI) prints the token, the token's ID (you
+need it to revoke an unused token) and the expiry. The API answers `201` with
+`token`, `id`, `tenant_id` and `expires_at`
+([`enrollapi.go`](../../internal/control/enrollapi.go) lines 129-178).
 
-**2. Redeem it on the agent host:**
+Both ways add the server certificate pin to the output, but only when
+`PROBECTL_TLS_CERT_FILE` points at the certificate the control plane serves
+(`server_cert_pin` in the API response). The pin is the SHA-256 fingerprint of
+that certificate. A sensor uses it in step 2 to recognize the right server
+before it holds any CA. Without `PROBECTL_TLS_CERT_FILE`, no pin prints, and
+you use `--ca-file` in step 2.
+
+**The token rules.** This table is the home for the token's lifetime and
+use-once rules.
+
+| Rule | What the code does | Evidence |
+| --- | --- | --- |
+| Format | `pjt_` followed by 64 lowercase hexadecimal characters (32 random bytes). Only `--token-stdin` checks this shape before contacting the server. `--token`, `PROBECTL_AGENT_JOIN_TOKEN` and `enroll.token_file` send any non-empty string; the server checks only the `pjt_` prefix, and a bad value then fails the hash lookup with the same 401. | `MintToken`; `ReadEnrollmentToken`; `Enroll` (server) |
+| Shown once | The database stores the SHA-256 hash only (`token_hash`, unique). A database read cannot recover a usable token. | `MintToken`; migration `0041` |
+| Names the tenant | The tenant is a column of the token row. The API mints into the caller's tenant. The CLI requires `-tenant`. | `Create`; `handleMintEnrollToken`; `runEnrollToken` |
+| Lifetime | Default 1 hour. `-ttl` (a duration) on the CLI and `ttl_seconds` in the API change it. Zero or negative selects the default. The code sets no upper limit. | `DefaultTokenTTL`; `MintToken` |
+| Single use | Redemption is one `UPDATE ... WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > now()`. Of two simultaneous redemptions, one wins. | `ConsumeExpected` |
+| Optional pin | `-agent` (CLI) or `agent_id` (API) fixes the agent ID the token will create. Without it, the control plane assigns a random version 4 UUID. A pinned ID that was revoked cannot enroll. | `Enroll`; `newAgentID` |
+| One refusal for every failure | An unknown, used, expired, revoked or wrong-tenant token all return `401 invalid enrollment token`. The caller cannot tell which check failed. | `ErrEnrollTokenInvalid`; `handleAgentEnroll` |
+| Void early | `probectl-control revoke-enroll-token -id <token-id>` ends an unused token. A redeemed token cannot be revoked; revoke its agent instead. No API route does this. | `RevokeReturningTenant` |
+| Audited | The mint writes `agent.enroll_token_minted`, in the tenant's audit stream and, for the CLI, the provider stream too. A redemption writes `agent.enrolled`. | `handleMintEnrollToken`; `runEnrollToken`; `enrollforensics.go` |
+
+The token authenticates exactly one enrollment, and the CLI mint records
+`cli` as the creator on the row.
+
+### Step 2: redeem the token on the sensor host
 
 ```sh
 probectl-agent enroll \
   --server https://control.example:8443 \
   --token-stdin \
-  --expected-tenant <tenant-uuid> \
+  --expected-tenant 11111111-1111-4111-8111-111111111111 \
   --dir /var/lib/probectl-agent/identity \
-  --ca-pin <hex sha256>        # for self-signed quickstarts; or --ca-file ca.crt
+  --ca-pin <hex sha256>        # or: --ca-file ca.crt
 ```
 
-For an interactive enrollment, paste the one-time token on standard input,
-press Enter, then Ctrl-D. For automation, pipe it from the job's secret store.
-This keeps it out of the agent command line. Use `--expected-tenant
-<tenant-uuid>` with the site's mapped tenant ID.
-The control plane checks that ID against the tenant resolved from the token
-before consuming the token. The agent checks the returned certificate's
-tenant before writing it. Both the control plane and agent must support this
-enrollment mode. Add `--if-needed` to reuse a current SVID for the same tenant
-on a repeat deployment. A partial, expired, or foreign identity requires
-operator review. See [MSP deployment from RMM](../ops/rmm-deployment.md#msp-deployment-from-rmm).
+For an interactive enrollment, paste the token on standard input, press
+Enter, then Ctrl-D. For automation, pipe it from the job's secret store. Both
+keep the token out of the process list. `--token` exists but puts the secret
+on the command line, and it cannot be combined with `--token-stdin`.
 
-Enrollment and every rotation write `cert.pem`, `key.pem` and `ca.pem` as
-**one unit**: a fresh version directory under the identity directory, each
-file fsynced, behind one `current` link swapped atomically; the three names
-are fixed links into it. A kill, power loss or full disk leaves the previous
-identity or the new one, never a certificate beside a mismatched or empty
-key, and a certificate whose key is not its own is never written. The
-previous version is kept until the next rotation. `server-ca.pem` and
-`testsync.pub` are written durably (fsynced, then renamed).
+What the command does, in order
+([`enroll.go`](../../cmd/probectl-agent/enroll.go) and
+[`identity.go`](../../internal/agent/identity.go) `Enroll`):
 
-To force the same proof-of-possession rotation used by the automatic
-two-thirds-lifetime loop (for example, during an operator drill), run:
+1. It reads at most 128 bytes from standard input and checks the token's
+   shape.
+2. It builds the enrollment URL. It refuses `http://` unless you pass
+   `--allow-plaintext-loopback` and the host is `localhost` or a loopback
+   address.
+3. It makes the ECDSA key pair and the CSR in memory.
+4. It chooses how to trust the server: the pin, else `--ca-file`, else the
+   system roots.
+5. It creates the identity directory with mode 0700 and proves a file can be
+   created there. This happens before the token is spent, so a read-only
+   volume or a wrong `--dir` costs an error and not a burned token.
+6. It posts the token, the CSR, the hostname and the agent version. With
+   `--expected-tenant` it also sends the expected tenant, which makes the
+   control plane compare it with the token's tenant before it consumes the
+   token.
+7. It checks that the returned certificate's SPIFFE name carries the expected
+   tenant, then writes the files.
+
+**Trust in the server on first contact.** A pin is the SHA-256 of the server's
+leaf certificate. A pin that does not match stops the connection. There is no
+trust-on-first-use fallback ("accept whoever answers first and remember
+them"). Under a pin, the agent saves the top certificate of the chain the
+server presented as `server-ca.pem`, so a later renewal of the server's leaf
+under the same CA still verifies. With neither `--ca-pin` nor `--ca-file`, the
+system trust roots verify the server, which is right when the control plane
+serves a publicly issued certificate.
+
+**Tenant assertion.** `--expected-tenant` is a veto, never authority. It can
+only make a token fail. It cannot change where the identity lands. Both the
+control plane and the agent must support this mode. Add `--if-needed` to keep
+a current identity for the same tenant on a repeat deployment: the command
+exits with `existing identity matches the expected tenant` and spends no
+token. A partial, expired or foreign identity ends in an error that needs an
+operator
+([`identity.go`](../../internal/agent/identity.go) lines 103-137). For
+fleet use, see [MSP deployment from an RMM](../ops/rmm-deployment.md#msp-deployment-from-rmm).
+
+**What you should see.** On success the command prints `enrolled:` with the
+SPIFFE name, the `svid expires:` time and a configuration snippet. The
+repository tests this path against a stand-in server in
+[`identity_test.go`](../../internal/agent/identity_test.go). These three
+failures are real, recorded by running the built binary at this commit (the
+first needs no network because the URL check runs first):
+
+```text
+$ printf %s "$TOKEN" | probectl-agent enroll --server http://control.example:8443 --token-stdin --expected-tenant 11111111-1111-4111-8111-111111111111 --dir /var/lib/probectl-agent/identity
+probectl-agent enroll: enroll: plaintext http:// enrollment is refused; use https:// or the explicit loopback-only dev override
+
+$ echo not-a-token | probectl-agent enroll --server https://control.example:8443 --token-stdin --expected-tenant 11111111-1111-4111-8111-111111111111 --dir /var/lib/probectl-agent/identity
+probectl-agent enroll: enroll: standard input did not contain one valid join token
+
+$ printf %s "$TOKEN" | probectl-agent enroll --server https://127.0.0.1:1 --token-stdin --expected-tenant 11111111-1111-4111-8111-111111111111 --dir <scratch>/idx
+probectl-agent enroll: Post "https://127.0.0.1:1/enroll/agent": dial tcp 127.0.0.1:1: connect: connection refused
+```
+
+`$TOKEN` was a well-formed but unissued token (`pjt_` plus 64 hexadecimal
+characters). After the third run the identity directory existed with mode
+`drwx------` and held no files, and no token was spent. The control-plane
+side of enrollment needs a database. This page shows no output for it,
+because none could be recorded here. The integration tests exercise it:
+[`enroll_integration_test.go`](../../internal/enroll/enroll_integration_test.go).
+
+### Step 3: point the agent configuration at the identity
+
+```yaml
+tls:
+  cert_file: /var/lib/probectl-agent/identity/cert.pem
+  key_file:  /var/lib/probectl-agent/identity/key.pem
+  ca_file:   /var/lib/probectl-agent/identity/server-ca.pem
+identity:
+  server: https://control.example:8443   # with identity.auto_rotate not false, turns on automatic renewal
+```
+
+Automatic renewal runs only when `identity.server` is set and `identity.auto_rotate` is not `false`
+([`config.go`](../../internal/agent/config.go) line 132; [Configuration](../configuration.md) does not document `auto_rotate` yet).
+
+Two trust checks use two different CAs:
+
+- `tls.ca_file` is what the **agent** uses to verify the **control plane**:
+  the gRPC listener, and the HTTPS endpoint that renewal calls.
+- `PROBECTL_AGENT_TLS_CA_FILE` is what the **control plane** uses to verify the
+  **agent**.
+
+`enroll` writes the first one for you. `server-ca.pem` holds the trust the
+enrollment itself verified the server against: the `--ca-file` bundle, or the
+certificate a `--ca-pin` matched. The other bundle, `ca.pem`, is the agent CA
+bundle. It vouches for agents. It verifies the control plane only in
+deployments that issue the server certificates from the agent CA. If you
+enrolled with neither flag, the command writes no `server-ca.pem` and prints
+the system bundle path for `ca_file` instead. When the control plane's
+certificate is later replaced by one a pinned enrollment did not see, update
+`ca_file` to the new issuing CA. The worked laptop example is in
+[Getting started](../getting-started.md#step-3-enroll-the-first-sensor).
+
+With central test distribution on, the enrollment response also carries the
+deployment's test-bundle public key, and the agent saves it as `testsync.pub`.
+That is all the agent needs to pull and verify the tests you define. The key
+is validated as an Ed25519 public key before it is stored. Renewal delivers
+the same key, so an agent enrolled before the key existed gets it at its next
+renewal. [Configuration](../configuration.md#central-tests-test_sync) owns the
+settings.
+
+### Enroll on first boot (token-on-boot)
+
+Steps 2 and 3 can run on their own at start-up, which suits containers and
+[DaemonSets](../glossary.md#daemonset). Ship a token instead of a prepared
+identity:
+
+```yaml
+control_plane:
+  grpc_addr: control.example:9443
+tls:
+  cert_file: /var/lib/probectl-agent/identity/cert.pem   # enrollment writes here
+  key_file:  /var/lib/probectl-agent/identity/key.pem
+  ca_file:   /etc/probectl/control-ca.crt   # must exist at first boot
+identity:
+  server: https://control.example:8443
+enroll:
+  token_file: /var/run/secrets/probectl/join-token
+  # ca_pin: <hex sha256>   # alternative first-contact trust
+```
+
+```sh
+# Or, with the token in the environment (for example from a Kubernetes Secret):
+PROBECTL_AGENT_JOIN_TOKEN=pjt_...  probectl-agent -config agent.yml
+```
+
+On start, the agent looks at the directory of `tls.cert_file`
+([`main.go`](../../cmd/probectl-agent/main.go) lines 112-136, `EnsureIdentity`).
+
+| Situation | What happens |
+| --- | --- |
+| `cert.pem` and `key.pem` both exist | Nothing. A present identity is never overwritten, and an expired one is left to renewal. |
+| No identity and no token | The agent exits at once and tells you to mint a token. There is no token-less agent transport. |
+| No identity, a token, and no server | The agent exits and asks for `identity.server` or `enroll.server`. |
+| No identity, a token and a server | It enrolls. A transient failure (control plane not up, a 5xx, a network error) retries with a delay that starts at 1 second and doubles until it reaches 32 seconds, for about five minutes, and then exits with an error. A 4xx (a used, expired, invalid or revoked token, or a bad CSR) exits at once. |
+
+The environment variable beats `enroll.token_file`. The enrollment target is
+`identity.server` unless `enroll.server` overrides it. The configuration keys
+are in [Configuration](../configuration.md). The boot path does not send an
+expected tenant. The agent never logs the token.
+
+First-contact trust still applies. The boot enrollment verifies the server
+with `enroll.ca_pin` if set, else with the file at `tls.ca_file`, else with the
+system roots. A missing `ca_file` is a transient failure: the agent retries and
+gives up after the window, and it never connects unverified.
+
+### Other planes
+
+BMP routers, eBPF collectors that want an agent-channel certificate, and
+evidence certificates use the same CA, the same issuance code, the same
+tables, the same renewal proof and the same revocation. They register through
+`POST /v1/collectors/register` (permission `agent.write`) or
+`probectl-control register-collector`, with a token, a `plane` and, for `bmp`
+and `entity`, a CSR made on the device. An `entity` registration needs a token
+pinned to an existing agent, so it adds a credential to that agent and cannot
+make a new one. A `bmp` or `ebpf` registration counts against the tenant's
+agent quota
+([`enrollapi.go`](../../internal/control/enrollapi.go) lines 203-282).
+
+## Identity files on disk
+
+Enrollment and every renewal write the files as one unit. The agent creates a
+fresh version directory, writes each file with `fsync`, then swaps one
+`current` link with an atomic rename. A kill, a power loss or a full disk
+leaves the old identity or the new one, never a certificate beside a key that
+is not its own. The agent also refuses to write a pair whose key does not
+match the certificate. The previous version stays until the next renewal
+([`identitystore.go`](../../internal/crypto/identitystore.go)).
+
+| Path in `--dir` | What it holds | Mode |
+| --- | --- | --- |
+| `cert.pem` (link to `current/cert.pem`) | The leaf SVID followed by the issuing intermediate | 0600 |
+| `key.pem` (link to `current/key.pem`) | The agent's ECDSA P-256 private key | 0600 |
+| `ca.pem` (link to `current/ca.pem`) | The agent CA bundle: root, intermediate, and a superseded intermediate during a renewal overlap | 0600 |
+| `server-ca.pem` | The trust that verified the control plane at enrollment. Absent when the system roots were used. | 0600 |
+| `testsync.pub` | The test-bundle public key. Present only with central test distribution. | 0600 |
+| `current`, `v-<n>/` | The link and the version directories behind the three links above | directories 0700 |
+
+The identity directory itself is created with mode 0700. The private key is
+made on the agent host and never leaves it: only the CSR travels. The test
+[`identity_test.go`](../../internal/agent/identity_test.go) lines 138-160
+checks the 0600 modes.
+
+## Rotation
+
+**Rotation** replaces a certificate before it expires, like the daily badge
+renewal. The runtime handles it when `identity.server` is set. The agent
+checks once a minute. When more than two thirds of the certificate's
+lifetime has passed (about 16 hours into a 24-hour certificate), it:
+
+1. Makes a fresh key and CSR.
+2. Signs the CSR's bytes with the current key. Only the holder of the current
+   private key can produce that proof.
+3. Posts the current certificate, the CSR and the proof to
+   `POST /enroll/agent/rotate`.
+4. Checks that the answer has the same tenant, agent and plane, then replaces
+   the files atomically.
+
+The server checks, in this order
+([`enroll.go`](../../internal/enroll/enroll.go) `Rotate`): the presented chain
+verifies against its own hierarchy at the current time with the
+client-authentication key usage; the certificate carries a registered SPIFFE
+name; the proof verifies; the identity is not revoked; and the serial number
+is one this deployment recorded for that tenant and agent. Then it signs. The
+identity can never change on rotation, because the server builds the new name
+from the proven one. A failed check or a bad CSR returns `401 rotation refused`; a database or
+internal error returns `500 rotation failed`; malformed JSON returns 400, a
+throttled caller 429 and an unconfigured CA 503
+([`enrollapi.go`](../../internal/control/enrollapi.go) lines 387-426).
+
+The mTLS client checks the certificate file at most every 10 seconds (the
+only place this page gives that figure), at a handshake, and loads a changed pair, so there is no restart and no gap in
+ingest
+([`identity.go`](../../internal/crypto/identity.go)). If a replacement
+certificate carries the wrong SPIFFE prefix, the agent keeps the old pair.
+
+The rotation request rides the HTTPS bootstrap API, not the mTLS data channel.
+It authenticates itself with the chain and the possession proof. It verifies
+the server against `tls.ca_file`. The first-contact pin applies only to
+enrollment. The same per-IP limiter that protects sign-in throttles
+`/enroll/agent` and `/enroll/agent/rotate`, and no signing happens before the
+token or proof check ([`authlimit.go`](../../internal/control/authlimit.go)).
+
+A failed rotation retries every minute while the current certificate is still
+valid and logs an error. Rotating at two thirds leaves about eight hours of
+slack for a control plane that is down.
+
+To force the same rotation by hand, for example during a drill:
 
 ```sh
 probectl-agent rotate \
@@ -130,202 +493,64 @@ probectl-agent rotate \
   --ca-file /etc/probectl/control-plane-ca.crt
 ```
 
-The command verifies HTTPS with `--ca-file`, or by default with the server trust
-`enroll` captured (`<dir>/server-ca.pem`; `<dir>/ca.pem` only when the same CA
-anchors both channels), keeps the private key on the agent host, preserves the
-tenant/agent SPIFFE identity, and atomically replaces the leaf certificate and
-key only after successful issuance.
+Without `--ca-file`, the command verifies HTTPS with `<dir>/server-ca.pem`,
+and only when that file is absent with `<dir>/ca.pem`.
 
-The agent generates its private key **locally** (it never leaves the host) and
-sends a **CSR** — a certificate signing request, which carries only the public
-key: "please sign this." Back comes the leaf SVID (SPIFFE URI
-`spiffe://probectl/tenant/<t>/agent/<a>` — client-auth only, with the SAN set
-by the *server*; the SAN, subject alternative name, is the certificate field
-that carries the identity), the intermediate, and the trust bundle — all
-written 0600 into `--dir`. The agent is simultaneously registered in its
-tenant's registry, so ingest verification vouches for it immediately. A
-provided `--ca-pin` that mismatches **refuses** the connection — there is no
-trust-on-first-use fallback (no "accept whoever answers first and remember
-them"). With neither `--ca-pin` nor `--ca-file`, the system trust roots verify
-the server (the right choice when the control plane serves a
-publicly-issued certificate).
+### What retries cannot save you from
 
-Direct BMP routers reuse this exact enrollment CA, issuance code, identity
-tables, rotation proof, and revocation API with a plane-separated identity:
-`spiffe://probectl/tenant/<t>/bmp/<router-id>`. Register a router through
-`POST /v1/collectors/register` with `plane=bmp` and its locally generated
-`csr_pem`. Agent listeners accept only `/agent/`; the BMP listener accepts only
-`/bmp/` and requires the certificate's exact SPIFFE ID and serial to exist in
-the tenant-scoped registry. A credential therefore cannot cross either the
-tenant boundary or the agent/BMP plane boundary.
+Rotation is a network call, so it is also a reachability problem. If an
+agent cannot reach `identity.server` for a whole lifetime (a network policy
+that admits only telemetry ports, a firewall rule, a [DNS](../glossary.md#dns) change), the retries
+expire with the certificate. An expired certificate cannot rotate itself: the
+server verifies the chain at the current time and refuses it, exactly as it
+refuses a stranger. The agent must enroll again with a fresh token. In
+[Kubernetes](../glossary.md#kubernetes), this is why the [Helm](../glossary.md#helm)
+chart opens the API port to agent pods. It scopes the rule to the namespace
+where agents run plus their pod label, never to a label alone
+(`networkPolicy.agentNamespace` and `networkPolicy.agentEnrollmentFrom` in
+[`values.yaml`](../../deploy/helm/probectl/values.yaml)).
 
-Plaintext `http://` enrollment is refused before any token or CSR can leave the
-host. The only exception is an explicit local-development override
-(`--allow-plaintext-loopback`, or `enroll.allow_plaintext_loopback: true` for
-first-boot config enrollment), and that override accepts only `localhost` /
-loopback IP addresses.
+The failure is quiet, so the product shows it in three places:
 
-**3. Point the agent config at the identity** (the paths `enroll` just wrote):
+| Where | What it shows |
+| --- | --- |
+| `GET /v1/agents` | `identity_state`, `identity_expires_at` and a sentence in `identity_reason` |
+| Admin → Agents in the web console | An **Agent identity** column, and a fleet verdict of *Identity expired* whose next action is re-enrollment |
+| `probectl agent list` and `probectl agent get` | An `IDENTITY` column and an `identity:` line |
 
-```yaml
-tls:
-  cert_file: /var/lib/probectl-agent/identity/cert.pem
-  key_file:  /var/lib/probectl-agent/identity/key.pem
-  ca_file:   /var/lib/probectl-agent/identity/server-ca.pem
-identity:
-  server: https://control.example:8443   # enables automatic rotation
-```
+`identity_state` takes one of four values
+([`agentfleet.go`](../../internal/control/agentfleet.go) lines 291-314):
 
-Two trust checks, two CAs. `tls.ca_file` is what the **agent** uses to verify
-the **control plane's** server certificates (the gRPC listener, and the HTTPS
-endpoint that rotation calls); `PROBECTL_AGENT_TLS_CA_FILE` is what the
-**server** uses to verify the agent. `enroll` writes the server side of that
-pair for you: `server-ca.pem` is the trust the enrollment itself verified the
-control plane against — the `--ca-file` bundle, or the certificate a `--ca-pin`
-matched — so the printed snippet works as-is. The other bundle it writes,
-`ca.pem`, is the **agent CA** trust bundle: it vouches for agents, and verifies
-the control plane only in deployments that issue the server certificates from
-that same agent CA. If you enrolled with neither flag (a publicly issued
-control-plane certificate), no `server-ca.pem` is written and the snippet points
-`ca_file` at the system bundle instead. When the control plane's certificate
-is later replaced by one a pinned enrollment did not see, update `ca_file` to
-the new issuing CA. The worked laptop example is in
-[`getting-started.md`](../getting-started.md).
-
-When the control plane has central test distribution on
-(`PROBECTL_TESTSYNC_SIGNING_KEY_FILE`), the enrollment response also carries
-the deployment's test-bundle public key, and `enroll` writes it as
-`testsync.pub` in the same directory. That is all the agent needs to pull and
-verify the tests your tenant defines in the console, API or CLI; no further
-config. Identity rotation delivers the same key, so an agent enrolled before
-the key existed receives it at its next renewal (or at once with
-`probectl-agent rotate`) and starts pulling within 30 seconds, no restart. An
-agent provisioned by hand, with no rotation, gets it from
-`probectl-control testsync public-key`. See
-[`configuration.md`](../configuration.md) "Central tests".
-
-### Enroll on first boot (token-on-boot)
-
-Steps 2–3 can also happen **automatically on startup**, which suits containers
-and DaemonSets (the Kubernetes pattern that runs one agent on every node):
-ship a join token instead of a pre-provisioned identity, and the agent enrolls
-itself the first time it boots. On startup, if no identity exists yet
-(`cert.pem` + `key.pem` are absent) **and** a token is available, the agent
-enrolls — writing the identity into the **directory of `tls.cert_file`** — and
-then runs. The full config is still required (the normal `tls:` paths name
-where the identity will *land*; keep the `cert.pem`/`key.pem` filenames, since
-those are what enrollment writes):
-
-```yaml
-control_plane:
-  grpc_addr: control.example:9443
-tls:
-  cert_file: /var/lib/probectl-agent/identity/cert.pem   # enrollment writes here
-  key_file:  /var/lib/probectl-agent/identity/key.pem
-  ca_file:   /etc/probectl/control-ca.crt   # must EXIST at first boot (see below)
-identity:
-  server: https://control.example:8443
-enroll:
-  token_file: /var/run/secrets/probectl/join-token   # or the env var below
-  # ca_pin: <hex sha256>   # alternative first-contact trust for self-signed deploys
-```
-
-```sh
-# equivalently, env-only (e.g. a token mounted from a Kubernetes Secret):
-PROBECTL_AGENT_JOIN_TOKEN=pjt_...  probectl-agent -config agent.yml
-```
-
-`PROBECTL_AGENT_JOIN_TOKEN` takes precedence over `enroll.token_file`. The
-enrollment target defaults to `identity.server`; `enroll.server` overrides it.
-Each key also has an env form (`PROBECTL_AGENT_ENROLL_TOKEN_FILE`,
-`PROBECTL_AGENT_ENROLL_SERVER`, `PROBECTL_AGENT_ENROLL_CA_PIN`) — all
-documented in [`configuration.md`](../configuration.md).
-
-**First-contact trust still applies on boot.** The boot enrollment verifies
-the control plane with `enroll.ca_pin` if set, else with the file at
-`tls.ca_file` — which must therefore already exist at first boot (mount it
-alongside the token) — else with the system roots. A missing `ca_file` is
-treated as a transient failure: the agent retries and eventually gives up
-rather than ever connecting unverified.
-
-It is **idempotent and fail-closed** — idempotent meaning a second boot with
-an identity already on disk changes nothing, fail-closed meaning doubt ends in
-refusal, never in an unverified connection. An existing identity is never
-overwritten (renewal stays the rotation loop's job); a transient failure (e.g.
-the control plane isn't up yet, or a 5xx) retries with capped backoff — 1 s
-doubling up to 30 s — for up to **five minutes**, then exits with an error; a
-**definitive** rejection (an HTTP 4xx: a used, expired, invalid, or revoked
-token; a malformed CSR) exits immediately with a clear error instead of
-looping — mint a fresh single-use token and retry. The token is never logged.
-With no token, behavior is unchanged — you enroll out of band with the steps
-above.
-
-## Rotation
-
-**Rotation** is replacing the certificate before it expires — the daily badge
-renewal. SVIDs live 24h. With `identity.server` set, the runtime rotates
-**automatically at roughly 2/3 of the lifetime** (checked once a minute): it
-generates a fresh key, proves possession of the current one (an ECDSA
-signature over the new CSR — something only the holder of the current private
-key can produce), and calls `POST /enroll/agent/rotate` over HTTPS — verified
-against `tls.ca_file`; the pin is first-contact only. Note the channel:
-rotation rides the HTTPS bootstrap surface, not the mTLS data channel — the
-request authenticates itself cryptographically (presented chain + possession
-proof) rather than by the connection it arrives on. The server verifies the
-presented chain against its own hierarchy, verifies the proof, checks that the
-issued serial is one it recorded, checks the revocation list, and **the
-identity can never change on rotation** (the server sets the SAN from the
-proven identity; CSR-requested names are ignored). Files are replaced
-atomically and the mTLS client hot-reloads them on the next handshake — no
-restart, no ingest gap. Rotating at 2/3 rather than at the deadline leaves a
-third of the lifetime — eight hours — of slack for a down control plane: a
-failed rotation retries every minute while the current SVID is still valid,
-logging loudly.
-
-**What the retry loop cannot save you from.** Rotation is a network call, so it
-is also a reachability problem. If the agent cannot reach `identity.server` for
-a whole lifetime — a network policy that admits only telemetry ports, a firewall
-rule, a DNS change — the retries expire with the certificate, and an expired
-SVID **cannot rotate itself**: the server verifies the presented chain at the
-current time and refuses it, exactly as it would refuse a stranger. The agent
-must then enroll again with a fresh join token. In Kubernetes this is the whole
-reason the chart opens the API port to agent pods — scoped to the namespace
-where agents run plus their pod label, never a label alone
-(`networkPolicy.agentNamespace` / `agentEnrollmentFrom`, DPR-174 / RTO-13).
-
-The failure is quiet by nature, which is why the product now says it out loud in
-three places (DPR-176):
-
-| Where | What it says |
-|---|---|
-| `GET /v1/agents` | `identity_state` (`current` / `renewal_overdue` / `expired` / `unknown`), `identity_expires_at`, and a sentence in `identity_reason` |
-| Admin → Agents | an **Agent identity** column, and a fleet verdict of *Identity expired* whose next safe action is re-enrollment rather than "inspect the heartbeat" |
-| `probectl agent list` / `agent get` | an `IDENTITY` column and an `identity:` line |
-
-`renewal_overdue` means the identity is past 75% of its lifetime with no
-rotation recorded — the state an agent sits in for hours before it dies, and the
-one worth alerting on. `unknown` means no issuance is recorded for that agent
-and the lifetime cannot be read; it is never reported as healthy.
+| Value | Meaning |
+| --- | --- |
+| `current` | The certificate is valid and less than 75% of its lifetime has passed. |
+| `renewal_overdue` | 75% of the lifetime has passed with no rotation recorded. The agent sits in this state for hours before it stops, so it is the state to watch. |
+| `expired` | The certificate's end time has passed. The agent must enroll again. |
+| `unknown` | No issuance is recorded for the agent, so the lifetime cannot be read. It is never reported as healthy. |
 
 ## Renewing the issuing CA (once a year, with the offline root)
 
-The intermediate that signs every SVID lives **one year**, and the root that can
-replace it is offline by design — so the deployment cannot renew itself. When it
-expires, enrollment and rotation refuse, and the fleet stops within one SVID
-lifetime. This is the one dated maintenance task the product has (DPR-177):
+The intermediate that signs every SVID lives one year. The root that can
+replace it is offline by design, so the deployment cannot renew itself. When
+the intermediate expires, enrollment and rotation refuse, and the fleet stops
+within one SVID lifetime. This is the one dated maintenance task in the
+product. Renew with the root key retrieved from custody for this one command:
 
 ```sh
-# with the root key retrieved from custody for this one command:
-probectl-control agent-ca renew -root-key ./root.key        # -years 1 by default
+probectl-control agent-ca renew -root-key ./root.key        # -years 1 by default; 1 to 10
 probectl-control agent-ca export /etc/probectl/agent-ca.crt # re-export wherever it is pinned
 # then put root.key back in offline custody and delete the copy
 ```
 
-**On Kubernetes, pipe the key in — do not try to copy it in.** The control image
-is distroless: no shell, no `tar`, so `kubectl cp` into it fails with
-`exec: "tar": executable file not found in $PATH`. `-root-key -` reads the key
-from stdin instead, the same way `agent-ca export -` writes the bundle to stdout
-(DPR-191):
+The command checks that the key opens the deployment's root certificate
+before it writes anything. It then signs a new intermediate, keeps the old
+certificate under a second name until the old one expires, and appends an
+`agent_ca.renewed` record to the provider audit stream
+([`enroll.go`](../../internal/enroll/enroll.go) `RenewIntermediate`).
+
+**On Kubernetes, pipe the key in.** The control image has no shell and no
+`tar`, so `kubectl cp` into it fails. `-root-key -` reads the key from
+standard input, the same way `agent-ca export -` writes to standard output:
 
 ```sh
 kubectl -n probectl exec -i deploy/probectl -c control -- \
@@ -334,70 +559,116 @@ kubectl -n probectl exec deploy/probectl -c control -- \
   probectl-control agent-ca export - > ./agent-ca.crt
 ```
 
-`exec -i` is not optional — without it the command gets a closed stdin and
-refuses rather than guessing. **Do not mount the root key as a Secret** to get
-around this: that writes the offline root into etcd and onto every replica, which
-is the one thing keeping it offline exists to prevent. Piped into `exec -i`, the
-key exists only in the command's memory for the length of the call.
+`exec -i` is required: without it the command gets a closed standard input
+and refuses. The command reads at most 64 KiB. Do not mount the root key as a
+Secret to get around this. That writes the offline root into the cluster
+store and onto every replica, which is what keeping it offline prevents
+([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 94-190).
 
-Renewal is safe to run at any time, including long before the deadline: the
-superseded intermediate is **kept until its own expiry**, so every agent still
-holding a leaf it signed keeps verifying and moves onto the new chain at its
-next rotation. Nothing is re-enrolled, no agent is restarted, and the trust
-bundle carries both issuing certificates for the length of the overlap.
+**Renewal is safe at any time.** The superseded intermediate stays valid in
+the trust bundle until its own expiry, so every agent that holds a leaf it
+signed keeps verifying and moves to the new chain at its next rotation.
+Nothing is re-enrolled and no agent restarts.
 
-**No restart is needed, and there is a way to confirm it took.** The renewal
-writes the database; every running replica adopts the new intermediate on its
-next periodic re-read — the same 30-second cycle that installs revocations
-(DPR-194). Check `GET /v1/diagnostics`: `checks[agent_ca].detail` names the
-issuing expiry, and it flips to the new date within that window. A replica that
-cannot read the new certificate logs the failure and keeps signing with the
-working one rather than dropping enrollment.
+**Confirm it took.** The renewal writes the database. Every running control
+plane replica adopts the new intermediate on its next periodic re-read, the
+same 30-second cycle that installs revocations. Check `GET /v1/diagnostics`:
+`checks[agent_ca].detail` names the issuing expiry and changes to the new date
+within that window. A replica that cannot read the new certificate logs the
+failure and keeps signing with the working one
+([`builders.go`](../../cmd/probectl-control/builders.go) lines 1074-1104).
 
-You do not have to remember the date. `GET /v1/diagnostics` (admin) and the
-support bundle carry an `agent_ca` check that goes **degraded** once the
-intermediate is three quarters through its life — about 91 days of warning on
-the shipped one-year lifetime — and says exactly which command to run. It is
-deliberately NOT part of `/readyz`: a CA that expires in three months is
-something to schedule, not a reason to take a healthy replica out of the load
-balancer.
-
-## Security properties (what to rely on)
-
-| Property | Mechanism |
-|---|---|
-| Replay-proof bootstrap | single-use token, consumed atomically (a replay finds no row); hash-at-rest; short expiry (default 1h); an unused token can additionally be voided in the database |
-| Tenant binding | the SPIFFE URI SAN is set by the SERVER from the token's tenant; an agent cannot request one |
-| Key custody | agent keys are generated on the agent (CSR flow); the root key lives offline; the intermediate key is sealed at rest |
-| Bounded theft | 24h leaf TTL; every issued serial is recorded and feeds the handshake revocation list |
-| Throttled bootstrap surface | `/enroll/agent` and `/enroll/agent/rotate` ride the per-IP login throttle; no signing happens before the token/proof check |
+**You do not have to remember the date.** `GET /v1/diagnostics` (admin)
+reports the `agent_ca` check as degraded once the intermediate has passed 75%
+of its life (about 91 days of warning for the shipped one-year lifetime), and
+it names the command to run. It is not part of `/readyz`: a CA that expires in
+three months needs scheduling, not removal of a healthy replica from the load
+balancer ([`diagnostics.go`](../../internal/control/diagnostics.go) lines
+70-110 and 574-584).
 
 ## Revoking an agent
 
-**Revocation** means telling the deployment to stop trusting an identity
-*before* its certificate expires — the badge office's deny-list at the door:
+**Revocation** tells the deployment to stop trusting an identity before its
+certificate expires, like the badge office's deny list.
 
 ```sh
-probectl-control revoke-agent -tenant <uuid> -agent <id>     # CLI (database-direct)
-POST /v1/agents/{id}/revoke                                  # admin API (agent.write, audited)
+probectl-control revoke-agent -tenant 11111111-1111-4111-8111-111111111111 -agent <id>   # database-direct
+POST /v1/agents/{id}/revoke                                                              # needs agent.write
 ```
 
-A *join token* that leaked before anyone redeemed it has its own, smaller
-revoke — voiding the invitation rather than the badge (the id is printed when
-the token is minted; single-use + the ~1h expiry already bound the exposure):
+The API answers with `agent_id`, `spiffe_id` and `live_serials_revoked`.
+`DELETE /v1/agents/{id}` still exists but is deprecated in favor of this route
+([`apilifecycle.go`](../../internal/control/apilifecycle.go)).
+
+What happens inside
+([`enrollment.go`](../../internal/store/enrollment.go) `RevokeAgent`):
+
+1. In one tenant-scoped transaction, the database stamps every identity row
+   of that tenant and agent as revoked.
+2. It returns the serial numbers that have not expired and the SPIFFE name.
+3. The API pushes both into the live deny list at once. The CLI cannot reach
+   a running process, so every control plane replica reloads the persisted
+   list on that 30-second cycle.
+4. From the next call, handshakes with those serials or that SPIFFE name are
+   refused. Denying the name means a re-issued certificate for the same
+   identity is refused too. Calls on a stream that was already open are
+   refused at the next call.
+5. Enrollment with a token pinned to that agent, and rotation, refuse the
+   identity.
+
+A control plane that cannot load the persisted list at start-up (five
+attempts, two seconds apart) refuses to serve agent traffic. It fails closed
+rather than serve with an empty list
+([`builders.go`](../../cmd/probectl-control/builders.go) lines 959-990).
+Both commands append `agent.revoked` to the tenant's audit stream.
+
+No command un-revokes an identity. To bring the host back, mint a new token
+without an agent pin: it creates a new agent ID. An unused token that
+leaked has its own smaller revoke:
 
 ```sh
 probectl-control revoke-enroll-token -id <token-id>
 ```
 
-Both persist the revocation (so it survives a restart) and feed the mTLS
-handshake deny-list. The API pushes it live immediately; the running control
-plane also reloads the persisted list every 30s, which is how CLI-side
-revocations propagate. From the next connection, a revoked agent's handshakes
-are refused, its live serials are denied, and its SPIFFE id is denied (so even
-a re-issued cert is refused) — and **enrollment and rotation both refuse the
-identity.** There is no resurrection path short of an operator un-revoking it in
-the database.
+It voids the invitation, not the badge. It reports `no unredeemed token with
+id ...` and changes nothing when the token is already redeemed, already
+revoked or unknown.
 
-For the full threat-model delta and the stated residuals, see
-[`adr/agent-enrollment.md`](../adr/agent-enrollment.md).
+## Security properties (what to rely on)
+
+| Property | Mechanism | Evidence |
+| --- | --- | --- |
+| Replay-proof bootstrap | A single-use token consumed by a guarded update inside one transaction; only a hash stored; one hour by default; an unused token can be voided | `ConsumeExpected`; migration `0041` |
+| Tenant binding | The SPIFFE name is written by the server from the token's tenant; the CSR cannot name one; the transport reads the tenant from the certificate | `SignCSR`; `service.go` |
+| Tenant isolation in storage | The token and identity tables carry table-level tenant policies, enabled and forced for the table owner too, on `tenant_id` (migration `0041` lines 34-35 and 60-61) with tenant policies (migration `0070`); every write with a known tenant runs inside a tenant transaction | migrations `0041`, `0070`; `store/enrollment.go` |
+| Key custody | Agent keys are made on the agent; the root key is offline; the intermediate key is sealed at rest, and `agent-ca init` refuses to store it unsealed | `CreateCSR`; `sealCAKey` |
+| Bounded theft | A 24-hour leaf; every serial is recorded and feeds the revocation list | `DefaultLeafTTL`; `Record` |
+| Plane separation | Four SPIFFE planes, parsed separately; each listener and call admits only its own | `spiffe.go`; `mtls.go` |
+| Foreign identities refused | The trust domain is pinned to `probectl`; the certificate must hold exactly one canonical SPIFFE URI | `ParseSPIFFEID`; `spiffeIDFromCert` |
+| Throttled bootstrap | `/enroll/agent` and `/enroll/agent/rotate` ride the per-IP limiter; failures count against it | `server.go` 717-718 |
+| Uniform refusals | Token failures return one message; a tenant found while refusing goes to audit and never into the error text | `refuseTenant`; `RefusalTenant` |
+| Transport | Enrollment and rotation require HTTPS (enrollment alone has the loopback-only `--allow-plaintext-loopback` exception), with a TLS 1.3 floor on probectl-to-probectl connections | `enrollmentEndpoint`; `hardenedServerTLS` |
+
+The threat model and the stated residuals are in the
+[decision record](../adr/agent-enrollment.md).
+
+## Failure modes
+
+| You see (agent output) | Cause | What to do | Server's own text (curl or server logs) |
+| --- | --- | --- | --- |
+| `plaintext http:// enrollment is refused` | The URL is `http://` | Use `https://`. For local development only, `--allow-plaintext-loopback` with a loopback host. | - |
+| `standard input did not contain one valid join token` | The input is not `pjt_` plus 64 hexadecimal characters | Pipe the exact token and nothing else. | - |
+| `could not read one enrollment token from standard input` | More than 128 bytes arrived on standard input | Pipe the token alone. | - |
+| `server certificate pin mismatch (refusing; ...)` | The server presents a different certificate than the pin names | Check that you have the right server. Do not remove the pin to make it pass. | - |
+| `enroll: server answered HTTP 401` | The token is unknown, used, expired, revoked, or belongs to another tenant than `--expected-tenant` | Mint a new token. The server will not say which. | `invalid enrollment token` |
+| `enroll: server answered HTTP 401` | The token pins an agent ID that was revoked | Mint a token without a pin. | `enrollment refused` |
+| `enroll: server answered HTTP 400` | The CSR does not parse or its signature fails | Run the current `probectl-agent enroll`. | `invalid CSR` |
+| `enroll: server answered HTTP 503` | `agent-ca init` has not run | Run it ([One-time deployment setup](#one-time-deployment-setup)). | `agent enrollment is not configured (run: probectl-control agent-ca init)` |
+| `enroll: server answered HTTP 429` | Your [IP](../glossary.md#ip) failed enrollment or sign-in too often | Wait for `Retry-After`. | `too many authentication attempts — retry later` |
+| `identity dir ... is not writable (nothing was redeemed ...)` | A read-only volume or a wrong `--dir` | Fix the mount and reuse the same token. | - |
+| `enroll-on-boot: no agent identity in <dir> and no join token` | A first-boot agent with neither | Set `PROBECTL_AGENT_JOIN_TOKEN` or `enroll.token_file`. | - |
+| `enroll-on-boot: control plane refused the join token (enroll: server answered HTTP 4xx)` | A 4xx answer | Mint a fresh single-use token. | - |
+| `agent identity expired at <time>` in a gRPC `Unauthenticated` answer | The certificate expired without renewing | Enroll again with a new token ([What retries cannot save you from](#what-retries-cannot-save-you-from)). | - |
+| `agent CA already initialized (refusing to overwrite the trust root)` | A second `agent-ca init` | Use `-if-missing` in automation. | - |
+| `refusing to print the root CA private key to a non-terminal` | Standard output is a pipe or a log | Use `-key-out` or `-print-key`. | - |
+| `the supplied root key does not open this deployment's root CA` | Wrong file given to `agent-ca renew` | Fetch the right key from custody. | - |
