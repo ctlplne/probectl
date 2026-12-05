@@ -26,7 +26,7 @@ Enter an address and expand each source to see complete network candidates,
 original fetch/expiry clocks, version and digest. Vendor originals are local;
 looking up an address sends nothing to the publisher. Missing regions and clocks
 remain unknown, and shared dependencies cannot prove an exclusive application.
-See [published sources and stored service dimensions](../opendata-aup.md#published-service-range-input)
+See [published sources and stored service dimensions](../opendata-sources.md#published-service-range-input)
 for import formats, vendor scope, freshness and the remaining qualification.
 
 ## Why it exists
@@ -115,7 +115,7 @@ published service-range caches, including the complete Zoom product/family TXT a
 including overlaps, plus publication/fetch clocks, expiry and visible unknown
 attribution when a list is stale or unavailable. It does not send addresses to
 publishers or infer a hosted application from cloud ownership. See the
-[offline format and terms](../opendata-aup.md#published-service-range-input).
+[offline format and terms](../opendata-sources.md#published-service-range-input).
 `probectl opendata fetch-ranges` explicitly downloads selected complete lists into
 that cache with atomic replacement; a failed refresh preserves the prior clocks.
 With `--mirror https://<host>/<path>` (and `--ca-file` for a private CA) the same
