@@ -1,193 +1,640 @@
 # Glossary
 
-Plain-language definitions of the terms of art used across probectl's docs. Each
-entry says what the thing is and why it matters, assuming you start with zero
-knowledge. Acronyms are expanded on first use everywhere; this is the lookup.
+> - **Kind:** Reference
+> - **What it is:** One plain definition for every term of art the probectl docs use, with a link to the page that explains it in depth.
+> - **Why it exists:** The docs are written so a reader with no networking or probectl background can follow them. Every page links a term here the first time it uses it, so each term is defined once, in one place.
+> - **Use it when:** A page uses a word you do not know, or you want to check what probectl means by a word it uses in a specific way.
+> - **Read before:** Nothing. This is a lookup page.
+> - **Read after:** [Architecture](architecture.md), which shows how the parts named here fit together.
 
-### BGP — Border Gateway Protocol
-The protocol the independent networks of the internet use to tell each other which
-addresses they can deliver traffic to ("to reach this address block, send it to me").
-It has no central map — every network gossips routes to its neighbors. probectl
-watches it for announcements that touch *your* address blocks. See `bgp.md`.
+## How to read an entry
 
-### ASN — Autonomous System Number
-The numeric ID of an "autonomous system": one independently-operated network on the
-internet (e.g. `AS64500`). BGP announcements say which ASN *originates* an address
-block. A change in the originating ASN for your block is a routing red flag.
+Each entry starts with one sentence that defines the term. The sentences after
+it say what probectl does with the thing, and link to the page that is its
+home. Entries are grouped by subject. Within a group, read top to bottom: later
+entries use earlier ones.
 
-### prefix
-An address block written as a base address plus a length, e.g. `203.0.113.0/24` (256
-addresses). BGP routes are advertised per prefix; a hijack often appears as a new,
-*more-specific* (smaller) prefix that steals traffic from a larger one.
+A docs test enforces the links. When an entry's heading is followed by a
+`terms` comment, every docs page that uses one of the listed spellings must
+link its first use to that entry. [The style guide](style-guide.md#terms)
+explains the rule.
 
-### origin AS
-The autonomous system that a BGP route says is the source of a prefix. probectl
-compares the observed origin AS against what *should* originate your prefixes.
-
-### route leak
-When a network re-announces routes it should have kept to itself, pulling traffic onto
-a path it should never take. A correctness/loss problem rather than necessarily an
-attack.
-
-### RPKI — Resource Public Key Infrastructure
-A signed, cryptographic registry of which autonomous system is *allowed* to originate
-which prefix. It turns "is this announcement legitimate?" into a checkable yes/no/unknown.
-
-### ROA — Route Origin Authorization
-One signed RPKI record stating "AS *N* may originate prefix *P*." An announcement that
-contradicts a ROA is "RPKI-invalid" — a high-confidence hijack signal.
-
-### MRT — Multi-Threaded Routing Toolkit format
-The standard binary file format (RFC 6396) used to record and exchange BGP routing
-data, so historical routing state can be replayed and analyzed.
-
-### RIS — Routing Information Service
-RIPE's network of route collectors that record what BGP speakers around the world
-announce. With RouteViews, it's a public vantage point probectl reads (read-only).
-
-### NetFlow / IPFIX / sFlow
-The three common "flow telemetry" formats network devices export: a summary record per
-conversation (who talked to whom, how much, on which ports) rather than the packets
-themselves. **NetFlow** is Cisco's original; **IPFIX** is its IETF-standard successor;
-**sFlow** is a packet-sampling variant. probectl ingests all three. See `flow.md`.
-
-### eBPF — extended Berkeley Packet Filter
-A safe way to run small, sandboxed programs inside the Linux kernel to observe what's
-happening (connections, latency, L7 calls) without changing the traffic. probectl uses
-it observe-only — it never blocks or rewrites packets. See `ebpf-agent.md`.
-
-### OTel — OpenTelemetry
-The vendor-neutral open standard for describing telemetry (metrics, traces, logs) and
-the names/attributes attached to it. probectl models its data on OTel so it speaks a
-language other tools already understand.
-
-### OTLP — OpenTelemetry Protocol
-The wire protocol for shipping OpenTelemetry data in and out. probectl both ingests
-OTLP and can export metrics, traces, and logs over it. See `otlp.md`.
-
-### OBI — OpenTelemetry eBPF Instrumentation
-The OpenTelemetry project that uses eBPF to produce telemetry from running programs
-without code changes; probectl's eBPF signals align to it.
-
-### SNMP / gNMI — device telemetry protocols
-Two ways to read health and counters from network devices. **SNMP** (Simple Network
-Management Protocol) is the long-established polling standard; **gNMI** (gRPC Network
-Management Interface) is the modern streaming successor. See `device-telemetry.md`.
-
-### NDR — Network Detection and Response
-Spotting suspicious behavior from network telemetry (scans, beaconing, exfiltration).
-probectl ships "NDR-lite": confidence-scored *signals* you tune and export — never an
-inline blocker. See `ndr.md`.
-
-### IPS — Intrusion Prevention System
-An inline device that *blocks* traffic it deems malicious. probectl is deliberately
-**not** an IPS: it detects and reports, it never sits in the traffic path or drops packets.
-
-### RUM — Real User Monitoring
-Measuring the experience of actual users from their browsers/apps (load times, errors)
-rather than synthetic robots. See `rum.md`.
-
-### DEM — Digital Experience Monitoring
-Watching the end-to-end experience from the endpoint a real person uses — laptop, Wi-Fi,
-ISP, the whole last mile — to answer "is it slow for the user, and where?" See `endpoint-dem.md`.
-
-### SLO / SLI — Service Level Objective / Indicator
-An **SLI** is a measured signal of health (e.g. % of requests under 200 ms); an **SLO**
-is the target you hold it to (e.g. 99.9% over 30 days). probectl ties these to business
-impact. See `slo.md`.
-
-### RCA — Root-Cause Analysis
-Working out *why* something broke. probectl's AI assistant proposes a grounded root
-cause by correlating evidence across planes, with citations you can check. See `ai-rca.md`.
-
-### MCP — Model Context Protocol
-An open standard that lets an AI client call a tool/server in a structured, permissioned
-way. probectl ships an MCP server so assistants can query it — tenant-scoped first, then
-by role. See `mcp.md`.
-
-### TLS / mTLS — Transport Layer Security / mutual TLS
-**TLS** is the encryption that secures a network connection and proves the server's
-identity. **mTLS** ("mutual") additionally proves the *client's* identity; probectl uses
-it so an agent and the control plane each prove who they are.
-
-### CT — Certificate Transparency
-Public, append-only logs of issued TLS certificates. Watching them reveals certificates
-issued for your names that you didn't expect. See `tls-observability.md`.
-
-### RLS — Row-Level Security
-A database feature that filters every query to only the rows a given tenant may see,
-enforced by the database itself rather than trusting application code. One layer of
-probectl's tenant isolation. See `isolation.md`.
+## The parts of probectl
 
 ### tenant
-One isolated customer/organization within a probectl deployment. The tenant is the
-outermost boundary: every record, query, agent, and metric is scoped to it first. See
-`isolation.md`.
+<!-- terms: tenant, tenants -->
+A tenant is one customer or organization whose data probectl keeps separate
+from every other customer's data in the same deployment.
 
-### FIPS — Federal Information Processing Standards
-US government standards for cryptography; "FIPS mode" means using a validated crypto
-module. probectl can be built to run in FIPS mode for regulated environments.
+Every record, query, metric and agent belongs to exactly one tenant. The
+tenant is checked before anything else, including permissions. A
+single-customer deployment is one tenant. [Tenant isolation](isolation.md)
+explains how the separation is enforced.
 
-### BYOK — Bring Your Own Key
-Letting a customer supply and control the encryption keys that protect their data, so
-the operator can't read it without them. See `byok.md`.
+### control plane
+<!-- terms: control plane -->
+The control plane is the central probectl server: it serves the web UI and the
+API, accepts data from sensors, stores it, and runs analysis on it.
 
-### KEK / DEK — Key/Data Encryption Keys (envelope encryption)
-Data is encrypted with a **DEK**; the DEK is itself encrypted ("wrapped") by a **KEK**.
-This "envelope" lets you rotate or revoke access by changing one key instead of
-re-encrypting everything.
+It ships as one program, `probectl-control`. [Architecture](architecture.md)
+describes what runs inside it.
 
-### SPIFFE — Secure Production Identity Framework For Everyone
-An open standard for giving workloads (not people) a verifiable identity. probectl's
-agents use SPIFFE-style, tenant-bound identities so the control plane knows exactly who
-is connecting.
+### sensor
+<!-- terms: sensor, sensors -->
+A sensor is a small probectl program that runs near the network you want to
+measure and sends what it measures to the control plane.
 
-### SIEM — Security Information and Event Management
-The system a security team uses to collect and search events. probectl exports its
-detections and audit events to your SIEM rather than trying to replace it. See `siem.md`.
+The code and package names call sensors *agents*: `probectl-agent` (synthetic
+tests), `probectl-flow-agent`, `probectl-device-agent`, `probectl-ebpf-agent`
+and `probectl-endpoint`. Each is a separate program with its own system
+account ([`install_sensors.go`](../internal/cli/install_sensors.go)).
+[Deploying agents](deploying-agents.md) covers how they connect.
 
-### ITSM — IT Service Management
-Ticketing/workflow systems (e.g. for incidents and changes). probectl integrates with
-ITSM and on-call tools to route alerts. See `oncall-itsm.md`.
+### telemetry plane
+<!-- terms: telemetry plane, telemetry planes -->
+A telemetry plane is one kind of measurement probectl collects, with its own
+sensors and its own data.
 
-### SCIM — System for Cross-domain Identity Management
-The standard for automatically provisioning and de-provisioning user accounts from your
-identity provider. See `scim-abac.md`.
+The five planes are active or synthetic testing, BGP routing, flow, device
+telemetry, and eBPF host telemetry. [Telemetry planes](features/telemetry-planes.md)
+describes each one.
 
-### RBAC / ABAC — Role- / Attribute-Based Access Control
-**RBAC** grants permissions by role ("admin", "viewer"). **ABAC** refines that with
-attributes/conditions ("only this team's projects"). probectl checks the tenant
-boundary first, then RBAC, then ABAC. See `scim-abac.md`.
+### message bus
+<!-- terms: message bus -->
+A message bus is a service that carries messages from programs that produce
+them to programs that consume them, and holds them until they are read.
 
-### OIDC / SSO — OpenID Connect / Single Sign-On
-**SSO** lets users log in once with your corporate identity provider; **OIDC** is the
-common protocol that makes it work. probectl authenticates against your own IdP. See
-`auth/self-hosted-idp.md`.
+probectl's bus carries sensor results to the control plane. The setting
+`PROBECTL_BUS_MODE` picks one of three transports
+([`config.go`](../internal/config/config.go)):
 
-### RTP — Real-time Transport Protocol
-The protocol that carries voice/video media. probectl measures call quality (jitter,
-loss, MOS) from it. See `voice.md`.
+| Mode | What it is |
+| --- | --- |
+| `memory` | In-process and volatile: nothing survives a restart. The default, for development and tests only. |
+| `nats` | One NATS server with JetStream: records on disk, positions survive a restart. For small deployments. |
+| `kafka` | Kafka brokers. The choice at scale. |
 
-### DNSSEC — DNS Security Extensions
-Signatures that let a resolver verify a DNS answer wasn't forged. probectl's DNS tests
-can check DNSSEC validation, not just whether a name resolves.
+[Configuration](configuration.md) lists the bus settings.
 
-### MOS — Mean Opinion Score
-A 1–5 score estimating perceived voice/video call quality, derived from loss, jitter,
-and delay. See `voice.md`.
+### Kafka
+<!-- terms: Kafka -->
+Kafka is an open-source message bus built to carry large volumes of records
+across a cluster of servers called brokers. probectl uses it in `kafka` bus
+mode.
 
-### ICMP — Internet Control Message Protocol
-The protocol behind `ping` and `traceroute`; probectl's network tests use it to measure
-reachability and round-trip latency.
+### NATS
+<!-- terms: NATS -->
+NATS is an open-source messaging server; its JetStream feature stores messages
+on disk. probectl uses it in `nats` bus mode.
 
-### DSCP — Differentiated Services Code Point
-A marking on a packet that requests a quality-of-service class (e.g. prioritize voice).
-probectl can test whether those markings survive a path.
+### Postgres
+<!-- terms: Postgres, PostgreSQL -->
+Postgres (PostgreSQL) is an open-source relational database. probectl keeps
+its state in it: tenants, users, tests, agents, settings and audit records.
 
-### CMDB — Configuration Management Database
-The system of record for your infrastructure inventory. probectl can federate with a
-CMDB (and Grafana/Prometheus) rather than owning that inventory. See `ecosystem-integrations.md`.
+### ClickHouse
+<!-- terms: ClickHouse -->
+ClickHouse is an open-source database built for fast queries over very large
+tables of events. probectl stores event data such as flow records in it, with
+the tenant in each table's partition key. [Architecture](architecture.md)
+lists what goes where.
 
-### NHI — Non-Human Identity
-An identity belonging to a workload, service, or agent rather than a person. Relevant to
-how probectl's agents and AI broker authenticate.
+### MSP
+<!-- terms: MSP, MSPs -->
+An MSP (managed service provider) is a company that runs IT or network
+services for other companies.
+
+An MSP runs one probectl deployment and hosts each of its customers as a
+separate tenant. The MSP licence tier adds the provider plane, which holds the
+provider console and per-customer branding, and usage metering
+([`license.go`](../internal/license/license.go)). [Editions](editions.md) and
+[Provider plane](provider-plane.md) explain the MSP model.
+
+## Installing and deploying
+
+### Kubernetes
+<!-- terms: Kubernetes -->
+Kubernetes is an open-source system that runs containers across a cluster of
+machines and restarts them when they fail. The probectl control plane installs
+on Kubernetes with Helm. [Install](install.md) covers it.
+
+### Helm
+<!-- terms: Helm -->
+Helm is a package manager for Kubernetes; a Helm *chart* is a package of
+Kubernetes resources with settings called *values*.
+
+probectl ships two charts: `probectl` for the control plane and
+`probectl-agent` for the eBPF sensor ([`deploy/helm`](../deploy/helm/README.md)).
+
+### DaemonSet
+<!-- terms: DaemonSet -->
+A DaemonSet is a Kubernetes resource that runs one copy of a container on
+every node of a cluster. The `probectl-agent` chart deploys the eBPF sensor as
+one ([`daemonset.yaml`](../deploy/helm/probectl-agent/templates/daemonset.yaml)).
+
+### Ansible
+<!-- terms: Ansible -->
+Ansible is an open-source tool that configures remote machines over SSH by
+running a list of tasks, called a playbook, against them. `probectl install`
+uses it to put sensors on Linux hosts ([Install probectl: start here](ops/install-front-door.md)).
+
+### Terraform
+<!-- terms: Terraform, OpenTofu -->
+Terraform is a tool that creates cloud resources from text files that describe
+them; OpenTofu is an open-source fork that reads the same files.
+
+probectl ships Terraform modules that deploy a synthetic sensor in AWS, Azure
+or GCP. The installer accepts either `terraform` or `tofu`
+([`install_preflight.go`](../internal/cli/install_preflight.go)).
+
+### RMM
+<!-- terms: RMM -->
+An RMM (remote monitoring and management) tool is the software an MSP uses to
+run scripts and jobs on its customers' machines.
+
+probectl can deploy its synthetic sensor through an RMM job. The control-plane
+RMM inventory sync attaches only when the licence includes the provider plane,
+which is MSP tier ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go)).
+[RMM deployment](ops/rmm-deployment.md) covers it.
+
+### systemd
+<!-- terms: systemd -->
+systemd is the program that starts, stops and supervises services on most
+Linux systems; each service is described by a *unit* file.
+
+Every probectl sensor package installs a systemd unit that runs the sensor
+under its own account ([`deploy/packaging/systemd`](../deploy/packaging/systemd)).
+
+### Linux capability
+<!-- terms: Linux capability, Linux capabilities -->
+A Linux capability is one slice of the administrator's (root's) power, such as
+`CAP_NET_RAW` to send raw packets, that the system can give a program without
+giving it full root.
+
+Each sensor's unit grants only the capabilities it needs. Sensors that need
+none have an empty capability bounding set, the list of capabilities a process
+can ever gain ([`probectl-agent.service`](../deploy/packaging/systemd/probectl-agent.service)).
+
+### Sigstore
+<!-- terms: Sigstore, cosign -->
+Sigstore is an open-source project for signing software with short-lived
+certificates tied to an identity, and recording each signature in a public
+transparency log; `cosign` is its command-line tool.
+
+probectl's release workflow signs its archives, packages and images with
+Sigstore. You check a download with `cosign verify-blob`.
+[Verify release artifacts](ops/verify-artifacts.md) shows how.
+
+### SHA-256
+<!-- terms: SHA-256 -->
+SHA-256 is a hash function: it turns any file into a 64-character fingerprint,
+called a digest, that changes completely if one byte of the file changes.
+
+probectl pins files and container images by their SHA-256 digest, so a
+changed file is detected. The deployment bundle's signed ledger lists the
+digest of every file ([`install_bundle.go`](../internal/cli/install_bundle.go)).
+
+### CA
+<!-- terms: CA -->
+A CA (certificate authority) is a key that signs certificates, so anyone who
+trusts the CA can trust the certificates it signed.
+
+The control plane runs its own CA for sensors. It has a root, valid 10 years,
+and an intermediate, valid one year. The intermediate key is sealed and kept
+in Postgres. The root key is handed to the operator for offline custody and
+is never stored ([`enroll.go`](../internal/enroll/enroll.go)).
+
+### enrollment token
+<!-- terms: enrollment token, enrollment tokens -->
+An enrollment token is a one-time secret that lets a new sensor prove it
+belongs to a tenant and receive its first certificate.
+
+A token works once, is stored only as a hash, and expires after one hour by
+default. The certificate it buys lasts 24 hours by default and is renewed
+([`enroll.go`](../internal/enroll/enroll.go)).
+[Agent enrollment](agent/enrollment.md) covers the exchange.
+
+### air gap
+<!-- terms: air gap -->
+An air gap is a network with no connection to the internet.
+
+probectl ships an offline bundle that holds every file and container image an
+install needs, so nothing has to be downloaded inside the isolated network.
+[The offline install guide](ops/air-gap.md) covers it. <!-- claim-exempt: the file name of the linked page; no capability claim -->
+
+## Networks
+
+### TCP and UDP
+<!-- terms: TCP, UDP -->
+TCP and UDP are the two common ways programs send data over an IP network: TCP
+sets up a connection and resends lost data, and UDP sends single messages with
+no connection and no resend.
+
+### ICMP
+<!-- terms: ICMP -->
+ICMP (Internet Control Message Protocol) carries network status messages, such
+as "echo reply" (what `ping` uses) and "time exceeded" (what `traceroute`
+uses).
+
+probectl has an ICMP test, and its path discovery reads time-exceeded replies
+hop by hop ([`internal/path/model.go`](../internal/path/model.go)).
+[Path discovery](path-discovery.md) covers it.
+
+### DNS
+<!-- terms: DNS -->
+DNS (Domain Name System) is the internet's directory: it turns a name such as
+`example.com` into an IP address. probectl's DNS test queries a resolver, or
+traces the delegation from the root servers, from wherever a sensor runs
+([`dns.go`](../internal/canary/dns.go)). [Active testing](features/active-testing.md) lists the test types.
+
+### DNSSEC
+<!-- terms: DNSSEC -->
+DNSSEC (DNS Security Extensions) adds signatures to DNS answers so a resolver
+can prove an answer was not forged.
+
+A probectl DNS test with `dnssec` set reports the answer as `secure`,
+`insecure`, `bogus` or `indeterminate`, and reports `secure` only when the
+signature chain reaches a trusted anchor ([`dnssec.go`](../internal/canary/dnssec.go)).
+
+### jitter
+<!-- terms: jitter -->
+Jitter is the variation in delay between packets that should arrive evenly
+spaced. Latency is how long one packet takes; packet loss is the share of
+packets that never arrive. Voice and video suffer when any of the three is
+high. [Voice](voice.md) shows how probectl measures them.
+
+### DSCP
+<!-- terms: DSCP -->
+DSCP (Differentiated Services Code Point) is a number from 0 to 63 in each IP
+packet's header that asks the network for a class of service, such as
+priority for voice.
+
+probectl's ICMP, TCP, UDP and voice tests can set the DSCP value on the
+packets they send ([`icmp.go`](../internal/canary/icmp.go)). They do not check
+the value on arrival.
+
+### ECMP
+<!-- terms: ECMP -->
+ECMP (equal-cost multipath) is when a router spreads traffic across several
+paths that are equally good, so two flows to the same place can take different
+routes.
+
+probectl's path discovery varies the flow identity of its probes to find each
+branch ([`internal/path/doc.go`](../internal/path/doc.go)).
+
+### L4 and L7
+<!-- terms: L4, L7 -->
+L4 and L7 are layers of the network model: L4 (layer 4, transport) is TCP and
+UDP connections between addresses and ports, and L7 (layer 7, application) is
+what the programs say, such as HTTP requests.
+
+The eBPF sensor records L4 connections, and with L7 capture turned on it reads
+decrypted application traffic. [eBPF L7 capture](ebpf-l7-capture.md) covers
+the L7 part.
+
+## Internet routing
+
+### BGP
+<!-- terms: BGP -->
+BGP (Border Gateway Protocol) is the protocol the networks of the internet use
+to tell each other which addresses they can deliver traffic to.
+
+There is no central map: each network passes routes to its neighbours. probectl
+watches BGP for changes that affect your addresses. [BGP](bgp.md) covers it.
+
+### BMP
+<!-- terms: BMP -->
+BMP (BGP Monitoring Protocol) lets a router stream a copy of its BGP sessions
+to a monitoring station. probectl's `probectl-bmp-listener` receives BMP.
+[BGP deployment](bgp-deploy.md) covers it.
+
+### ASN
+<!-- terms: ASN, ASNs -->
+An ASN (autonomous system number) is the number that identifies one
+independently run network on the internet, written for example `AS64500`.
+
+### prefix
+A prefix is a block of IP addresses written as a start address and a length,
+for example `203.0.113.0/24`, which is 256 addresses. BGP announces routes per
+prefix.
+
+### origin AS
+<!-- terms: origin AS -->
+The origin AS is the network that a BGP route names as the source of a prefix.
+A new origin AS for your prefix can mean a mistake or a hijack.
+
+### route leak
+<!-- terms: route leak, route leaks -->
+A route leak is when a network passes on routes it should have kept to itself,
+pulling traffic onto a path it should not take.
+
+probectl's analyzer flags a possible leak when a network on your configured
+no-transit list appears in the middle of a route's path
+([`monitor.py`](../analyzer/probectl_analyzer/monitor.py)). It is a signal to
+check, not a verdict.
+
+### RPKI
+<!-- terms: RPKI -->
+RPKI (Resource Public Key Infrastructure) is a signed registry of which
+network may originate which prefix.
+
+probectl checks each announcement against it and labels it `valid`, `invalid`,
+`not_found` or `unknown`; `unknown` means validation was not available
+([`events.py`](../analyzer/probectl_analyzer/events.py)).
+
+### ROA
+<!-- terms: ROA, ROAs -->
+A ROA (Route Origin Authorization) is one signed RPKI record that says
+"network N may originate prefix P". An announcement that contradicts a ROA is
+RPKI-invalid.
+
+### MRT
+<!-- terms: MRT -->
+MRT is the standard file format for recorded BGP data (RFC 6396). probectl
+parses MRT archives to replay past routing state
+([`mrt.py`](../analyzer/probectl_analyzer/mrt.py)).
+
+### RIS and RouteViews
+<!-- terms: RIS, RouteViews -->
+RIS (RIPE NCC's Routing Information Service) and RouteViews are public
+projects that record what BGP routers around the world announce.
+
+probectl reads both as public data: RIS Live as a stream and RouteViews
+archives as files. [Open data sources](opendata-sources.md) lists every
+external source.
+
+## Telemetry
+
+### NetFlow
+<!-- terms: NetFlow, IPFIX, sFlow -->
+NetFlow, IPFIX and sFlow are formats routers and switches use to export flow
+records: one summary per conversation (who talked to whom, how much, on which
+ports) instead of the packets themselves.
+
+NetFlow is Cisco's format, IPFIX is the IETF standard based on it, and sFlow
+sends samples of packets. probectl decodes NetFlow v5 and v9, IPFIX and sFlow
+v5 ([`decode.go`](../internal/flow/decode.go)). [Flow](flow.md) covers it.
+
+### SNMP
+<!-- terms: SNMP -->
+SNMP (Simple Network Management Protocol) is the long-standing way to read
+counters and health from network devices by polling them.
+
+probectl's device sensor polls SNMP v2c and v3 and can receive SNMP traps
+([`snmp.go`](../internal/device/snmp.go)). [Device telemetry](device-telemetry.md)
+covers it.
+
+### gNMI
+<!-- terms: gNMI -->
+gNMI (gRPC Network Management Interface) is a newer way to read device data:
+the device streams updates instead of being polled. probectl's device sensor
+can subscribe over gNMI ([`gnmi.go`](../internal/device/gnmi.go)).
+
+### eBPF
+<!-- terms: eBPF -->
+eBPF (extended Berkeley Packet Filter) lets small, checked programs run inside
+the Linux kernel to observe what the system does.
+
+probectl's eBPF sensor uses it observe-only: it attaches to connection-state
+events and TLS library calls, and loads no program that can drop or change
+packets ([`ebpf-agent.md`](ebpf-agent.md), [`l4flow.bpf.c`](../internal/ebpf/bpf/l4flow.bpf.c)).
+
+### OpenTelemetry
+<!-- terms: OpenTelemetry, OTel -->
+OpenTelemetry (OTel) is an open standard for telemetry data (metrics, traces
+and logs) and for the names of the attributes attached to it. probectl names
+its signals by OpenTelemetry conventions. [OTel mapping](otel-mapping.md) lists
+them.
+
+### OTLP
+<!-- terms: OTLP -->
+OTLP (OpenTelemetry Protocol) is the wire protocol that carries OpenTelemetry
+data.
+
+probectl receives OTLP metrics, traces and logs, and exports them over gRPC
+and HTTP ([`receiver.go`](../internal/otel/otlp/receiver.go),
+[`exporter.go`](../internal/otel/otlp/exporter.go)). [OTLP](otlp.md) covers it.
+
+### OBI
+<!-- terms: OBI -->
+OBI (OpenTelemetry eBPF Instrumentation) is an OpenTelemetry project that uses
+eBPF to produce telemetry from running programs without changing them. probectl
+accepts its OTLP output like any other OTLP source ([OTLP](otlp.md)).
+
+### RUM
+<!-- terms: RUM -->
+RUM (real user monitoring) measures what real users experience in their
+browsers, such as page load time and errors. probectl ships a small browser
+script for it ([`probectl-rum.js`](../web/public/probectl-rum.js)). [RUM](rum.md)
+covers it.
+
+### DEM
+<!-- terms: DEM -->
+DEM (digital experience monitoring) measures the whole path from a person's own
+device, through Wi-Fi and their internet provider, to the application.
+probectl's endpoint sensor does this. [Endpoint DEM](endpoint-dem.md) covers it.
+
+### RTP
+<!-- terms: RTP -->
+RTP (Real-time Transport Protocol) carries voice and video media. probectl's
+voice test sends a simulated RTP call and measures it
+([`voice.go`](../internal/canary/voice.go)).
+
+### MOS
+<!-- terms: MOS -->
+MOS (mean opinion score) is a number that estimates how good a call sounds,
+from 1 (bad) to 5 (excellent) on the scale people use to rate calls.
+
+probectl computes it from delay and loss with the ITU-T G.107 E-model. The
+model's mapping gives values from 1.0 to 4.5
+([`voice.go`](../internal/canary/voice.go)). [Voice](voice.md) covers it.
+
+## Reliability, cost and AI
+
+### SLO
+<!-- terms: SLO, SLOs, SLI, SLIs -->
+An SLI (service level indicator) is a measured signal of health, such as the
+share of requests faster than 200 ms; an SLO (service level objective) is the
+target you hold it to, such as 99.9% over 30 days. [SLO](slo.md) covers them.
+
+### burn rate
+<!-- terms: burn rate -->
+Burn rate is how fast a service is using up the failures its SLO allows: burn
+rate 1 uses exactly the allowance over the SLO's window.
+
+probectl computes it as the error rate in a window divided by one minus the
+target, and pages only when both a long and a short window are over the
+threshold ([`engine.go`](../internal/slo/engine.go)).
+
+### FinOps
+<!-- terms: FinOps -->
+FinOps (financial operations) is the practice of tracking and controlling what
+cloud and network usage costs. [FinOps](finops.md) covers probectl's egress
+cost features.
+
+### RCA
+<!-- terms: RCA -->
+RCA (root-cause analysis) is working out why something broke.
+
+probectl's AI assistant proposes a root cause with citations to the evidence
+it used, and says so when the evidence is not enough
+([`rca.go`](../internal/ai/rca.go)). [AI root cause](ai-rca.md) covers it.
+
+### LLM
+<!-- terms: LLM, LLMs -->
+An LLM (large language model) is an AI model that reads and writes text.
+probectl can use one to answer questions about your data.
+[AI egress](ai-egress.md) covers which models it can call and what leaves the
+deployment.
+
+### MCP
+<!-- terms: MCP -->
+MCP (Model Context Protocol) is an open standard that lets an AI assistant call
+tools on a server in a structured way.
+
+probectl runs an MCP server. Each call is bound to one tenant first, then
+checked against the caller's roles and policies
+([`internal/ai/mcp/doc.go`](../internal/ai/mcp/doc.go)). [MCP](mcp.md) covers it.
+
+## Security and identity
+
+### TLS
+<!-- terms: TLS, HTTPS -->
+TLS (Transport Layer Security) encrypts a network connection and proves the
+server's identity with a certificate; HTTPS is HTTP sent over TLS.
+[Hardening](hardening.md) covers probectl's TLS settings.
+
+### mTLS
+<!-- terms: mTLS -->
+mTLS (mutual TLS) is TLS in which the client also proves its identity with a
+certificate. Sensors and the control plane use it, so each side knows who the
+other is. [Agent enrollment](agent/enrollment.md) covers how a sensor gets its
+certificate.
+
+### SPIFFE
+<!-- terms: SPIFFE, SVID, SVIDs -->
+SPIFFE (Secure Production Identity Framework For Everyone) is a standard way
+to name a workload, as a URI, and prove that name with a certificate called an
+SVID (SPIFFE Verifiable Identity Document).
+
+A probectl sensor's identity has the form
+`spiffe://probectl/tenant/<tenantID>/<plane>/<agentID>`, so its tenant comes
+from its certificate, never from what it sends
+([`spiffe.go`](../internal/crypto/spiffe.go)).
+
+### CT
+<!-- terms: CT -->
+CT (Certificate Transparency) is a set of public logs that record every TLS
+certificate a public CA issues.
+
+probectl can check a certificate it sees against CT through the crt.sh
+service. The check is off by default ([`ct.go`](../internal/threat/ct.go)).
+[TLS observability](tls-observability.md) covers it.
+
+### RLS
+<!-- terms: RLS -->
+RLS (Row-Level Security) is a Postgres feature that filters every query to the
+rows a policy allows, enforced by the database rather than by application code.
+
+In pooled mode probectl's tables carry a `tenant_isolation` policy on
+`tenant_id` ([`0006_placeholders.sql`](../migrations/0006_placeholders.sql)).
+[Tenant isolation](security/tenant-isolation.md) covers it.
+
+### envelope encryption
+<!-- terms: envelope encryption, KEK, DEK -->
+Envelope encryption encrypts data with a data encryption key (DEK) and then
+encrypts that key with a key encryption key (KEK), so changing access means
+changing one key, not re-encrypting all the data.
+
+probectl uses a fresh DEK for each value it seals
+([`envelope.go`](../internal/crypto/envelope.go)).
+
+### BYOK
+<!-- terms: BYOK -->
+BYOK (bring your own key) means the customer keeps a tenant's KEK in their own
+key system, so the operator cannot read the tenant's data without it.
+[BYOK](byok.md) covers it.
+
+### FIPS
+<!-- terms: FIPS -->
+FIPS (Federal Information Processing Standards) 140 is the US government
+standard for validated cryptographic modules.
+
+`make build-fips` builds probectl against Go's FIPS 140 module
+([`Makefile`](../Makefile)). [Hardening](hardening.md) covers it.
+
+### NHI
+<!-- terms: NHI -->
+An NHI (non-human identity) is an identity that belongs to a program, service
+or sensor rather than a person, such as a sensor's certificate or an API token.
+
+### SSO
+<!-- terms: SSO, OIDC -->
+SSO (single sign-on) lets people log in once with their organization's identity
+provider; OIDC (OpenID Connect) is the protocol probectl uses for it
+([`oidc.go`](../internal/auth/oidc.go)). [Self-hosted identity provider](auth/self-hosted-idp.md)
+covers the setup.
+
+### TOTP
+<!-- terms: TOTP -->
+TOTP (time-based one-time password) is a six-digit code from an authenticator
+app that changes every 30 seconds. probectl requires it for provider-plane
+operators ([`totp.go`](../internal/crypto/totp.go)).
+
+### SCIM
+<!-- terms: SCIM -->
+SCIM (System for Cross-domain Identity Management) is a standard API that lets
+an identity provider create and remove user accounts in other systems.
+probectl serves SCIM 2.0 under `/scim/v2`. [SCIM and ABAC](scim-abac.md) covers
+it.
+
+### RBAC and ABAC
+<!-- terms: RBAC, ABAC -->
+RBAC (role-based access control) grants permissions by role, such as admin or
+viewer; ABAC (attribute-based access control) adds rules on attributes, such
+as "only this team's sites".
+
+probectl checks the tenant first, then RBAC, then ABAC deny rules
+([`abac.go`](../internal/control/abac.go)). [SCIM and ABAC](scim-abac.md) covers
+the rules.
+
+### SIEM
+<!-- terms: SIEM -->
+A SIEM (security information and event management) system collects and
+searches security events for a security team.
+
+probectl sends its detections and audit events to a SIEM as syslog, CEF, ECS
+or OTLP ([`format.go`](../internal/siem/format.go)). [SIEM](siem.md) covers it.
+
+### NDR
+<!-- terms: NDR -->
+NDR (network detection and response) is finding suspicious behaviour, such as
+scanning or beaconing, in network telemetry.
+
+probectl's NDR-lite detections carry a confidence score, tunable thresholds and
+suppression windows ([`ndr.go`](../internal/threat/ndr.go)). [NDR](ndr.md)
+covers them.
+
+### IPS
+<!-- terms: IPS -->
+An IPS (intrusion prevention system) is a device in the traffic path that
+blocks traffic it judges malicious. probectl does not block traffic; it
+detects and reports. [Guardrails](guardrails.md) records this rule.
+
+## Operations tools
+
+### ITSM
+<!-- terms: ITSM -->
+ITSM (IT service management) tools hold tickets for incidents and changes.
+probectl can open them in ServiceNow and Jira, and page through PagerDuty and
+Opsgenie ([`factory.go`](../internal/notify/factory.go)).
+[On-call and ITSM](oncall-itsm.md) lists every connector.
+
+### CMDB
+<!-- terms: CMDB -->
+A CMDB (configuration management database) is an organization's record of its
+devices and services.
+
+probectl looks items up in ServiceNow and NetBox, read-only, and never writes
+to them ([`cmdb.go`](../internal/cmdb/cmdb.go)).
+[Ecosystem integrations](ecosystem-integrations.md) covers it.

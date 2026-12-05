@@ -422,6 +422,14 @@ func standardPages(t *testing.T) map[string]docPage {
 		}
 		skip[p] = true
 	}
+	// DOCS_STANDARD_EXTRA (comma-separated repo paths) checks pages still
+	// listed in pending_rewrite as if they were done, so a rewrite can be
+	// tested before it leaves the list.
+	for _, p := range strings.Split(os.Getenv("DOCS_STANDARD_EXTRA"), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			delete(skip, p)
+		}
+	}
 	out := map[string]docPage{}
 	for rel, p := range pages {
 		if !skip[rel] {

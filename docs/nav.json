@@ -249,6 +249,7 @@
         { "route": "perf-hotpaths", "label": "Hot-path performance SLOs" },
         { "route": "ebpf-agent-build", "label": "eBPF build & kernel-matrix CI" },
         { "route": "evidence-receipts", "label": "Evidence receipts" },
+        { "route": "style-guide", "label": "Docs style guide" },
         { "route": "claims/register-guide", "label": "Claims register" },
         { "route": "ux/design-principles", "label": "UX design principles" },
         { "route": "ux/cross-plane-context", "label": "Cross-plane context contract" },
