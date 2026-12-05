@@ -261,7 +261,8 @@
     "web/src/i18n/messages.ts",
     "docs/ebpf-l7-capture.md",
     "docs/explorer.md",
-    "docs/tenant-tags.md"
+    "docs/tenant-tags.md",
+    "docs/entity-registry.md"
    ],
    "code": [
     "internal/pipeline/consumer.go",
