@@ -225,7 +225,6 @@
     "docs/features/tenancy.md",
     "docs/features/topology-and-change.md",
     "docs/flow.md",
-    "docs/getting-started.md",
     "docs/governance.md",
     "docs/guardrails.md",
     "docs/ha.md",
@@ -264,7 +263,8 @@
     "docs/tenant-tags.md",
     "docs/entity-registry.md",
     "docs/bgp-deploy.md",
-    "docs/bgp-routing-bindings.md"
+    "docs/bgp-routing-bindings.md",
+    "docs/getting-started-from-source.md"
    ],
    "code": [
     "internal/pipeline/consumer.go",
@@ -410,7 +410,6 @@
     "docs/features/digital-experience.md",
     "docs/features/open-data-and-outage.md",
     "docs/flow.md",
-    "docs/getting-started.md",
     "docs/guardrails.md",
     "docs/hardening.md",
     "docs/operating-cost.md",
@@ -424,7 +423,8 @@
     "docs/siem.md",
     "docs/supportability.md",
     "docs/threat-intel.md",
-    "docs/tls-observability.md"
+    "docs/tls-observability.md",
+    "docs/getting-started-from-source.md"
    ],
    "code": [
     "internal/ai/egressgate.go",
@@ -495,7 +495,6 @@
     "docs/features/security-and-threat.md",
     "docs/features/telemetry-planes.md",
     "docs/features/topology-and-change.md",
-    "docs/getting-started.md",
     "docs/glossary.md",
     "docs/guardrails.md",
     "docs/hardening.md",
@@ -511,7 +510,8 @@
     "web/src/i18n/messages.ts",
     "docs/ops/image-admission.md",
     "docs/path-discovery.md",
-    "docs/bgp-routing-bindings.md"
+    "docs/bgp-routing-bindings.md",
+    "docs/getting-started-from-source.md"
    ],
    "code": [
     "internal/control/bmp_session_signals.go",
