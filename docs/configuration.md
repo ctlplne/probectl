@@ -123,7 +123,7 @@ serves HTTPS directly, including behind an ingress.
 | `PROBECTL_ENVELOPE_KEY_FILE`        | (none)                                                            | path to the KEK file — loaded, or GENERATED+persisted (0600) on first boot if absent; an explicit `PROBECTL_ENVELOPE_KEY` wins over it. Shipped compose mounts it on the `controldata` volume. The resolved key id is pinned in a `<file>.id` sidecar beside it (RTO-16) so a fresh-host restore reloads the SAME id instead of renumbering — back up the sidecar with the key, or let `backup-control-state` carry it |
 | `PROBECTL_ENVELOPE_KEY_ID`          | `dev`                                                             | identifier recorded alongside each sealed value and backup container header. For a file-based KEK the `<PROBECTL_ENVELOPE_KEY_FILE>.id` sidecar is authoritative once written (it names the id that sealed the data); change the active id through `envelope-rewrap`, not by editing this in place |
 | `PROBECTL_ENVELOPE_OPENER_KEYS`     | (none)                                                            | comma-separated `oldKeyID=base64KEK` opener keyring for envelope-key rotation overlap. New values use only `PROBECTL_ENVELOPE_KEY`; old `dv1` values and `.pbk` backups can still open by their stored key ID. Treat this like key material; remove a retired entry only after `probectl-control envelope-rewrap --verify-retired-key-id=<oldKeyID>` and backup rewrap/expiry prove it is no longer needed |
-| `PROBECTL_SESSION_HMAC_KEY`         | (none)                                                            | hex-encoded 32-byte session-token HMAC key (`openssl rand -hex 32`). Browser/operator session tokens are random, but this server-side pepper means a DB snapshot cannot verify guesses without the app secret. Required by shipped Helm/Compose production paths, by `session` auth under `multi-tenant` / `regulated` profiles, and by single-profile `session` auth once `PROBECTL_OIDC_*` is configured |
+| `PROBECTL_SESSION_HMAC_KEY`         | (none)                                                            | hex-encoded 32-byte session-token HMAC key (`openssl rand -hex 32`). Browser/operator session tokens are random, but this server-side pepper means a DB snapshot cannot verify guesses without the app secret. Required whenever `PROBECTL_AUTH_MODE=session`, in every profile and with or without `PROBECTL_OIDC_*`; startup refuses a missing or wrong-length key (`internal/config/config.go`, `productionSessionCookiesEnabled`) |
 | `PROBECTL_REQUIRE_AT_REST_ENCRYPTION` | `true`                                                         | records the desired at-rest posture. The serve path refuses to start without an envelope key by default; setting this `false` alone does **not** allow plaintext |
 | `PROBECTL_ALLOW_KEYLESS_DEV`        | `false`                                                           | explicit local-dev-only escape hatch for no envelope key. When `true`, sensitive-value sealing falls back to plaintext passthrough; never set it in production/provider profiles |
 | `PROBECTL_STORAGE_ENCRYPTION_ATTESTED` | `false`                                                       | operator attestation that the bulk-store volumes are encrypted *below* the host (e.g. encrypted cloud volumes the startup preflight can't see); logged, and downgrades the preflight warning |
@@ -3033,10 +3033,12 @@ directory-admin APIs (`/v1/directory/scim-tokens`, `/v1/abac/policies`) require
 
 SCIM provisioning is bounded per tenant even though it has no environment knobs:
 each tenant may hold up to 10,000 SCIM users and 2,000 SCIM groups, list calls
-are SQL-paged with a maximum `count` of 200, and each SCIM bearer token has its
-own 600-request/minute bucket. A noisy or compromised IdP token therefore burns
-only its own local budget; it cannot force an unbounded directory scan or grow a
-tenant directory forever.
+are SQL-paged with a maximum `count` of 200, and each tenant has one
+600-request/minute bucket that all of its SCIM tokens share. The limiter is keyed
+by the tenant the token resolves to, after authentication, so an unknown token
+gets `401` and never touches a bucket. A noisy or compromised IdP token therefore
+burns only its own tenant's budget; it cannot force an unbounded directory scan
+or grow a tenant directory forever.
 
 ### Change intelligence
 

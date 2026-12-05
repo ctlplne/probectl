@@ -109,7 +109,6 @@
   "pending_rewrite": [
     "docs/admin.md",
     "docs/audit.md",
-    "docs/auth/self-hosted-idp.md",
     "docs/build/ci-qualification.md",
     "docs/build/toolchain.md",
     "docs/buyer-memo.md",
@@ -127,7 +126,6 @@
     "docs/ecosystem-integrations.md",
     "docs/evidence-receipts.md",
     "docs/features/control-plane.md",
-    "docs/features/identity-and-access.md",
     "docs/features/integrations.md",
     "docs/features/operations.md",
     "docs/frontend-coverage.md",

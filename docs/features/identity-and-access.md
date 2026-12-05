@@ -1,288 +1,295 @@
 # Identity & access
 
-## What it is
+> - **Kind:** Concept
+> - **What it is:** The map of how probectl decides who a caller is and what that caller may do: sign-in, sessions, [API](../glossary.md#api) tokens, roles, attribute policies, directory provisioning and the organization hierarchy. Each part has a detail page. This page shows how the parts fit and which page owns each fact.
+> - **Why it exists:** One wrong grant lets one customer read another customer's data. Every protected route runs the same ordered checks, so this page states that order once and the detail pages do not have to repeat it.
+> - **Use it when:** You are connecting a login provider, handing out access, reviewing how a request is authorized, or looking for the page that owns an identity setting.
+> - **Read before:** [Tenancy & hard isolation](tenancy.md), for the [tenant](../glossary.md#tenant) boundary that every check on this page sits inside.
+> - **Read after:** [Self-hosted / air-gapped OIDC IdP](../auth/self-hosted-idp.md) for the login setup, then [SCIM and ABAC](../scim-abac.md) for directory sync and attribute policies.
 
-The way probectl decides *who you are* and *what you are allowed to do* — using
-your own identity provider, never a password store of its own. Three pieces fit
-together:
+## How a request is decided
 
-- **Single sign-on (SSO) over OpenID Connect (OIDC).** **SSO** lets people log in
-  once with your corporate identity provider; **OIDC** is the standard web login
-  protocol that makes it work. An **identity provider (IdP)** is the system that
-  owns your user directory and runs the login page (Okta, Microsoft Entra ID,
-  Keycloak, or one you self-host inside an air-gapped network). probectl trusts
-  the IdP's word about who a user is and never sees or stores a password.
-- **The access hierarchy.** A **tenant** (one isolated customer or organization)
-  contains organizations, teams, and projects, and a user holds **roles** that
-  grant permissions within that tenant.
-- **Lifecycle and fine-grained control.** **System for Cross-domain Identity
-  Management (SCIM)** lets your IdP *push* user create/update/delete into
-  probectl. **Attribute-based access control (ABAC)** layers extra conditions on
-  top of roles. **Delegated admin** lets a tenant administrator manage identity
-  wiring without a platform operator.
+A request carries one of two credentials. A browser sends the **session
+cookie** it received at login. A script, the `probectl` command-line tool or an
+[MCP](../glossary.md#mcp) client sends an `Authorization: Bearer` token. A **bearer token** is a secret string that
+authenticates whoever presents it. The
+[control plane](../glossary.md#control-plane) turns the credential into a
+**principal**: exactly one tenant, the permissions that the user's roles grant,
+and the user's attributes ([`Principal`](../../internal/auth/auth.go), line 103).
+The tenant comes from the credential. A bearer token whose tenant differs from
+an `X-Probectl-Tenant` header is refused
+([`auth.go:506`](../../internal/control/auth.go)). If the control plane cannot
+load the user's attributes, it returns no principal and the request fails as
+unauthenticated ([`auth.go:549-566`](../../internal/control/auth.go)).
 
-The order of checks is the thing to remember, and it never changes: **tenant
-boundary first, then role (role-based access control, RBAC), then attribute
-(ABAC), and access fails closed** — anything not explicitly allowed is denied.
-Terms of art (OIDC, SCIM, RBAC, ABAC, RLS) are in the [glossary](../glossary.md).
-
-## Why it exists
-
-A monitoring platform sees sensitive things — who your users are, where your
-network breaks, which certificates are about to expire. Getting access control
-wrong here is the highest-severity failure there is, because one tenant seeing
-another tenant's telemetry is a breach. So probectl is built around two
-principles.
-
-First, **probectl should not be a second place your employee accounts live.** You
-already run an IdP; it already knows who is hired and who left. Duplicating that
-into probectl means two directories to keep in sync and two places to forget to
-deprovision someone. Instead, the IdP stays the source of truth: it authenticates
-logins (SSO) and it pushes the user roster (SCIM). When HR changes, access
-changes — not the next time someone happens to log in.
-
-Second, **a genuine identity is not the same as permission to act.** Think of the
-IdP as a passport office and probectl as the border desk: the desk verifies the
-passport is genuine, but a genuine passport is not a visa. Logging in proves who
-you are; it does not decide what you may do. That is why a brand-new user arrives
-with *no roles* and is denied every scoped resource until an administrator (or a
-SCIM group sync) grants one. Deny-by-default is the secure starting point — you
-add access deliberately, you never have to remember to take away an accidental
-grant.
-
-## How it works
-
-**Login is the standard OIDC authorization-code flow.** You set the auth mode to
-session and point probectl at your IdP's **issuer** (the HTTPS URL all its tokens
-name as their origin). probectl sends the browser to the IdP; the IdP
-authenticates the user and sends the browser back with a one-time code; probectl
-exchanges that code for an **ID token** — a signed statement of facts about the
-user. On the callback probectl validates the token's signature and a **nonce** (a
-single-use random value minted at login that ties this token to this attempt, so
-a captured token cannot be replayed — a mismatch fails the login closed), reads
-the user's email, and just-in-time provisions a first-time user **with no roles**.
-
-Crucially, **probectl does not read a `groups` claim off the login token and turn
-it into roles.** A claim is a snapshot minted at sign-in: revoke a group in the
-IdP and the stale claim keeps working until the next login. Permissions therefore
-arrive one of two ways — a SCIM group sync (the directory speaking *now*), or an
-administrator granting the role explicitly. The IdP's job is narrow and
-well-defined: prove who the user is, and, for step-up policies, *how* they
-authenticated (probectl derives a multi-factor-authentication flag from the
-standard token fields naming the methods used).
-
-**SCIM provisioning runs over a per-tenant bearer token.** A **bearer token** is
-a secret string whose mere possession authenticates the request — whoever holds
-it bears the access. Your IdP calls probectl's SCIM endpoints carrying that
-token. The lookup is **pre-tenant**: the token *selects its own tenant*, and only
-its hash is stored, so reading the database can never recover or mint a usable
-token. Every provisioning action is then scoped by **row-level security (RLS)** —
-the database itself refuses to return or write rows outside the current tenant,
-regardless of what the query asks — so one tenant's IdP can never touch another
-tenant's directory. A SCIM **Group maps to a probectl role**, and group
-membership becomes a role binding; that mapping is what gives users their
-permissions.
-
-**Deprovisioning revokes access immediately.** When a user is deactivated or
-deleted via SCIM, probectl deletes all of that user's sessions and revokes their
-tool tokens *in the same request* — there is **no time-to-live window to wait
-out**, and it does not depend on any cache. Think of a building badge confiscated
-at the desk the moment HR terminates, rather than one that keeps opening doors
-until its printed expiry. The next request on a deprovisioned session fails to
-resolve.
-
-**ABAC is a third check that can only narrow, never widen.** A single
-authorization function evaluates the three layers strictly in order: the tenant
-boundary fails closed on a cross-tenant resource *before* RBAC is even consulted,
-so a stronger inner grant can never override the outer boundary; then RBAC
-decides whether the role holds the permission; then ABAC policies can *deny*. The
-model is deny-override: RBAC is the baseline grant, and ABAC can only take away
-from it. RBAC says "this role may write tests"; ABAC adds "…but not if the subject
-is a contractor." Building it one-way is deliberate — a policy language that can
-*grant* is a second parallel permission system with two places to get wrong; one
-that can only *subtract* keeps a single source of truth.
+A protected route then runs these checks in order
+([`requirePermissionMode`](../../internal/control/auth.go), line 641, and
+[`Decide`](../../internal/auth/abac.go), line 144). The first refusal ends the
+request.
 
 ```text
-request → resolve principal (tenant, permissions, attributes)
-  └─ tenant boundary?    no → deny (fail closed, before RBAC)
-       └─ RBAC permits?  no → 403
-            └─ ABAC denies?  yes → 403 (denied by policy)
-                 └─ otherwise → handler runs
+credential → principal (one tenant, permissions, attributes)       no principal → 401
+  1. tenant lifecycle: a suspended or offboarded tenant is refused
+  2. MFA, only when PROBECTL_REQUIRE_MFA is true                    single factor → 403
+  3. tenant boundary: a resource of another tenant is refused       403, before RBAC
+  4. RBAC: the principal must hold the route's permission           403 missing permission
+  5. ABAC: the highest-priority matching policy is not a deny       403 denied by policy
+  → the handler runs
 ```
 
-The seeded system roles, one set per tenant: **admin** (full access within the
-tenant, including reading and exporting the audit trail), **editor** (read
-everything; manage tests, alerts, incidents), and **viewer** (read-only, no audit
-access). Role bindings also carry an organization, team, or project scope, which
-is how delegated admin works — a policy can confine an admin to a single
-organization. The directory-admin permissions are seeded to the admin role, which
-is what makes a *tenant* administrator able to manage SCIM tokens and ABAC
-policies without involving a platform operator.
+Steps 1 and 2 are at [`auth.go:650-659`](../../internal/control/auth.go), and
+[`tenantstatus.go:169-173`](../../internal/control/tenantstatus.go) lists the refused states.
+Steps 3 to 5 are in [`Decide`](../../internal/auth/abac.go) (lines 144-165), and
+[`authorize`](../../internal/control/abac.go) (line 271) maps each refusal to
+its status. If the tenant's policy set cannot be read, the request fails with
+503 instead of running without policies
+([`abac.go:236-242`](../../internal/control/abac.go)).
 
-The hierarchy itself is available on three equivalent surfaces: **Admin →
-*Organizations, teams and projects*** in the UI, `probectl hierarchy show`, and
-`GET /v1/hierarchy`. Tenant admins create organizations, teams and projects from
-the same admin card, with `probectl hierarchy create-*`, or with the matching
-`POST /v1/hierarchy/...` routes. Reading needs `org.read` and creating needs
-`org.write`.
+Beneath these checks the database enforces the boundary a second time. The
+hierarchy reads and the identity handlers run through `tenancy.InTenant`
+([`hierarchyapi.go:56-57`](../../internal/control/hierarchyapi.go),
+[`scim.go:145-147`](../../internal/control/scim.go)), so tenant isolation is
+enforced at the storage layer, not in handler code.
+[Tenant isolation models](../isolation.md) is the home of that mechanism, and
+[RLS](../glossary.md#rls) is its glossary entry. The identity tables are
+covered too: `tenant_idp` has forced RLS from its first migration
+([`0055_tenant_idp.sql:22-23`](../../migrations/0055_tenant_idp.sql)).
+[SCIM](../glossary.md#scim) provisioning is scoped the same way: every SCIM handler runs inside
+`inTenantID`, which calls `tenancy.InTenant` for the tenant its bearer token
+selected ([`scim.go:145-147`](../../internal/control/scim.go)), so provisioning is
+scoped by tenant isolation enforced at the storage layer ([RLS](../glossary.md#rls)).
 
-Two properties hold on every one of those surfaces. Parent lookups run inside the
-caller's tenant RLS scope before insert, so a team or project cannot be attached
-to another tenant's parent object. And ABAC is evaluated per node, so what any
-surface returns is **the branches that principal may read, never the whole
-tenant** — the UI says so rather than presenting a pruned tree as complete, and an
-empty result means either a flat tenant or a policy withholding every branch.
+## The parts and their homes
 
-## Use it
+| Part | What probectl does | Detail page |
+| --- | --- | --- |
+| Single sign-on ([SSO](../glossary.md#sso)) | Runs the OpenID Connect ([OIDC](../glossary.md#sso)) authorization-code flow with PKCE (Proof Key for Code Exchange), through one identity provider per tenant. A deployment-wide provider is the fallback. | [Self-hosted / air-gapped OIDC IdP](../auth/self-hosted-idp.md), [SSO (OIDC) in the admin guide](../admin.md#sso-oidc) |
+| Sessions | Keeps a server-side session per login. The browser holds an opaque token. The database holds a hash of it. | [SSO & RBAC in Configuration](../configuration.md#sso--rbac) |
+| API tokens | Mints bearer tokens for scripts and MCP clients. | [Mint a token](../mcp.md#mint-a-token), [Getting started, step 2](../getting-started.md#step-2-mint-the-first-api-token) |
+| Roles ([RBAC](../glossary.md#rbac-and-abac)) | Grants permissions through roles bound to users. | [Roles in the admin guide](../admin.md#identity-roles-and-access-rbac) |
+| Attribute policies ([ABAC](../glossary.md#rbac-and-abac)) | Lets a tenant add deny rules on top of RBAC. | [SCIM and ABAC](../scim-abac.md) |
+| Directory sync ([SCIM](../glossary.md#scim)) | Lets an identity provider create, update and remove users and map groups to roles. | [SCIM and ABAC](../scim-abac.md) |
+| Hierarchy and delegated administration | Groups a tenant into organizations, teams and projects. | [below](#hierarchy-and-delegated-administration) |
+| Audit | Records logins, failures, token and policy changes. | [Audit log](../audit.md) |
 
-**Point probectl at your IdP** (Helm values or environment). Any
-standards-compliant OIDC provider works, including one inside an air-gapped
-network:
+Every login, logout and failed login writes to the tenant's tamper-evident
+audit stream (`auth.login`, `auth.logout`, `auth.login_failed`:
+[`auth.go:978`](../../internal/control/auth.go),
+[`auth.go:1047-1076`](../../internal/control/auth.go),
+[`audit.go:112`](../../internal/control/audit.go)). So do token, policy,
+directory and identity-settings changes
+([`audit_policy.go:490-547`](../../internal/control/audit_policy.go)).
+No edition gates any of these parts: [`internal/license`](../../internal/license/)
+has no feature entry for SSO, SCIM, RBAC or ABAC, so [Editions](../editions.md)
+does not list them.
+
+## Accounts and multi-factor authentication
+
+- **Tenant users have no password in probectl.** The only password column in
+  any migration belongs to provider operators
+  ([`0024_provider_plane.sql:23`](../../migrations/0024_provider_plane.sql)).
+  Tenant users sign in through OIDC. An **identity provider** (IdP) is the system
+  that owns the user directory and the login page. After a login it hands
+  probectl an **ID token**: a signed statement made of **claims**, which are named
+  facts about the user such as `email` or `amr`. SAML (Security Assertion Markup Language)
+  login is not supported: no source file under `internal`, `cmd`, `ee`,
+  `migrations` or `web/src` mentions it.
+- **Provider operators are a separate domain.** An operator needs a password of
+  at least 12 characters and a [TOTP](../glossary.md#totp) code on every login,
+  with no password-only path
+  ([`service.go:473`, `503-506`](../../ee/provider/service.go)). They do not sign
+  in to tenant data. [Provider plane](../provider-plane.md) is the home.
+- **For tenant users, multi-factor authentication (MFA) is the identity
+  provider's claim.** The control plane reads the ID token's `amr` and `acr`
+  claims and sets one flag ([`oidc.go:173`, `186-230`](../../internal/auth/oidc.go)).
+  The flag becomes the `mfa` attribute that ABAC policies can test. A directory
+  value cannot forge it ([`auth.go:599-606`](../../internal/control/auth.go)).
+- **`PROBECTL_REQUIRE_MFA` refuses single-factor callers.** The key is in
+  [Configuration](../configuration.md). A bearer token never carries the flag
+  ([`mcp.go:785`](../../internal/control/mcp.go)), so with the key on, every
+  `/v1` request that uses a bearer token gets 403, and the MCP listener refuses
+  every token ([`mcp.go:747-749`](../../internal/control/mcp.go)).
+
+## Where roles come from
+
+A login grants no role. A first-time SSO user is created with no roles where
+first-login provisioning (JIT) is allowed, and is denied every scoped
+resource until someone grants access ([`auth.go:949-958`](../../internal/control/auth.go)).
+JIT is allowed under the `single` deployment profile, or when the login used the
+tenant's own IdP ([`auth.go:887-893`](../../internal/control/auth.go)). The full rule is in [Self-hosted / air-gapped OIDC IdP](../auth/self-hosted-idp.md).
+probectl reads no `groups` claim from the ID token
+([`oidc.go:145-156`](../../internal/auth/oidc.go) is the whole claim set), so a
+group revoked at the identity provider cannot keep working through a stale
+token. Roles arrive in one of three ways:
+
+1. **SCIM group sync.** A SCIM group maps to a role and its members become role
+   bindings. A deactivation or delete attempts to revoke the user's sessions and API tokens
+   in the same request. A failed revocation is only logged as a warning
+   ([`scim.go:299`, `318`, `324-333`](../../internal/control/scim.go)). When the
+   revocation succeeds, the user's next request fails.
+2. **A tenant administrator** grants a role in the product: **Admin → Identity
+   → People & roles**, `/v1/directory/users`, or `probectl directory`
+   ([`v1.go:246-250`](../../internal/control/v1.go)). The last administrator of a
+   tenant cannot be removed ([`directoryapi.go:379`](../../internal/control/directoryapi.go)).
+3. **`probectl-control bootstrap-admin`**, from the control host, for the first
+   administrator ([Getting started, step 1](../getting-started.md#step-1-grant-the-first-admin)).
+
+Each tenant has these system roles. The seeding rule is
+[`EnsureSystemRoles`](../../internal/store/rbac.go) (line 452), and two migrations removed over-grants from existing tenants.
+[`0103`](../../migrations/0103_system_role_operator_key_exclusions.sql) removed
+`ir.investigate` from admin and `diagnostics.read` and `fairness.read` from
+viewer and editor. [`0192`](../../migrations/0192_capacity_agreement_permissions.sql)
+removed `flow.agreements.read` and `.write` from viewer and editor and granted
+both to admin; it touches only tenants that are `active` or `suspended` and not
+audit-fenced (lines 13-28).
+
+| Role | Permissions it holds |
+| --- | --- |
+| `admin` | Every permission in the catalog except `ir.investigate`. |
+| `editor` | Every `.read` permission except `diagnostics.read`, `fairness.read` and `flow.agreements.read`, plus `test.write`, `alert.write` and `incident.write`. |
+| `viewer` | The same `.read` permissions as `editor`, and nothing else. |
+| `ir-investigator` | `ir.investigate` only. The directory API refuses to bind it (403). Only SCIM can assign it ([`directoryapi.go:215-218`, `286-292`](../../internal/control/directoryapi.go)). |
+
+The rule `.read` includes `audit.read` and `directory.read`. So `viewer` and
+`editor` can read the audit trail and the directory: users, roles, SCIM token
+metadata, ABAC policies and the tenant's identity-provider settings
+([`v1.go:237`, `240-248`](../../internal/control/v1.go),
+[`0094`, lines 26-38](../../migrations/0094_system_roles_every_tenant.sql)).
+Only `admin` holds `audit.export` and the `*.write` directory permissions.
+
+## API tokens
+
+`POST`, `GET` and `DELETE /v1/api-tokens` mint, list and revoke bearer tokens.
+They need the `security.keys` permission
+([`v1.go:194-196`](../../internal/control/v1.go)). The command-line form is
+`probectl api-tokens create`:
 
 ```sh
-PROBECTL_AUTH_MODE=session
-PROBECTL_OIDC_ISSUER=https://keycloak.corp.example/realms/probectl
-PROBECTL_OIDC_CLIENT_ID=probectl
-PROBECTL_OIDC_CLIENT_SECRET=...        # inject from your secret manager, never commit
-PROBECTL_OIDC_REDIRECT_URL=https://probectl.example/auth/callback
+probectl api-tokens create -h
 ```
 
-Register that redirect URL with your IdP. Login begins at `GET /auth/login`; the
-session cookie is set Secure, HttpOnly, and SameSite=Lax — sent only over HTTPS,
-unreadable to page scripts, and not attached to cross-site requests.
-The server additionally applies a 12-hour absolute lifetime and a configurable
-30-minute idle timeout. A fresh login always replaces the old session ID; a
-role grant or revoke replaces it on the next request before changed permissions
-are used.
-
-Session identity detail has a bounded cleanup owner. The cluster-wide daily
-lifecycle leader deletes absolutely expired detail under its tenant's database
-scope and removes replaced predecessor detail after one configured session TTL.
-The small global locator keeps only a keyed token hash, IDs, and state
-timestamps and is deliberately retained as the callback lock: even if cleanup
-races two authenticated callbacks after the detailed row is gone, exactly one
-successor can commit. No separate retention knob or outbound service is used.
-
-Those variables are the deployment fallback. A tenant admin can bring a
-different IdP in **Admin & Settings → Identity administration**, or call `PUT
-/v1/identity/settings` with the issuer, client id, write-only client secret,
-redirect URL, scopes, and enabled state. The row and its audit event commit
-together inside that tenant's RLS transaction. The client secret is
-envelope-encrypted with tenant-bound authenticated data and is never returned by
-`GET /v1/identity/settings`.
-
-What you should observe on a first login: the user is created with **no roles**
-and is denied scoped resources. Inspect your own effective access:
-
-```sh
-curl --cacert ca.crt "https://probectl.example/v1/me"
+```text
+usage: POST /v1/api-tokens [--query k=v] [--body JSON | --body-file <0600-file|->]
+mint an API token (returned once): name, expires_in_hours (<=8760), optional scopes (e.g. ["read"])
 ```
 
-It returns the tenant you resolved to and the permission set you hold — empty for
-a brand-new user until a role is granted.
+- The token is returned once. The database keeps its hash
+  ([`apitokensapi.go:145-163`](../../internal/control/apitokensapi.go)).
+- The lifetime is 90 days when `expires_in_hours` is omitted, and 365 days at
+  most ([`apitokensapi.go:30-32`](../../internal/control/apitokensapi.go)).
+- **A token never holds more than its owner.** The scope `read` keeps the
+  permissions whose last segment is `read`, `list` or `view`. Any other scope
+  entry is an explicit permission key, kept when the owner holds it
+  ([`apitokensapi.go:44-97`](../../internal/control/apitokensapi.go)). Creation does
+  not check the keys: an unknown key, or one the owner lacks, is accepted and
+  grants nothing when the token is used.
+- **Creation does not compare the caller's scopes.** `handleCreateAPIToken`
+  ([`apitokensapi.go:118-165`](../../internal/control/apitokensapi.go)) uses only
+  the request's `scopes`. A scoped token whose owner holds `security.keys` can
+  call `POST /v1/api-tokens` with no `scopes` and receive an unscoped token that
+  carries the owner's full permissions.
+- A token whose owner is no longer `active` is refused
+  ([`auth.go:524-526`](../../internal/control/auth.go)).
+- A bearer token cannot approve a remediation: approval needs an interactive
+  session ([`remediationapi.go:147`](../../internal/control/remediationapi.go)).
+- Create, revoke and the first use of a token are audited
+  ([`auth.go:540`](../../internal/control/auth.go),
+  [`audit_policy.go:491-492`](../../internal/control/audit_policy.go)).
 
-**Mint a per-tenant SCIM token** (from Admin & Settings → Identity administration,
-or the session-authenticated API), then paste it into your IdP's provisioning
-config:
+The token mechanics, the `probectl-control mcp-token` command and the lookup
+path are in [MCP server](../mcp.md#mint-a-token).
 
-```sh
-# Returns the plaintext bearer value ONCE — only its hash is stored, so copy it now.
-curl --cacert ca.crt -X POST "https://probectl.example/v1/directory/scim-tokens" \
-  -d '{"name":"okta"}'
+## Hierarchy and delegated administration
+
+A tenant can be split into **organizations**, each holding **teams**, each
+holding **projects**. This page is the home of that structure.
+
+| Surface | How |
+| --- | --- |
+| UI | **Admin → Organizations, teams and projects** ([`HierarchyCard.tsx:146`](../../web/src/routes/admin/HierarchyCard.tsx)) |
+| CLI | `probectl hierarchy show`, `create-org`, `create-team`, `create-project` ([`surfaces.go:402-407`](../../internal/cli/surfaces.go)) |
+| API | `GET /v1/hierarchy`, `POST /v1/hierarchy/orgs`, `POST /v1/hierarchy/orgs/{id}/teams`, `POST /v1/hierarchy/teams/{id}/projects` ([`v1.go:83-86`](../../internal/control/v1.go)) |
+
+- **Reading** needs `org.read`. **Creating** an organization needs `org.write`
+  tenant-wide. Creating a team or project needs `org.write` that covers its
+  parent ([`hierarchyapi.go:204`, `246`, `291`](../../internal/control/hierarchyapi.go)).
+- **You see only the branches you may read.** Each node is checked against RBAC
+  and ABAC, with the resource attributes `tenant`, `org`, `team` and `project`.
+  The response also carries `can_create_organization`, `can_create_team` and
+  `can_create_project` ([`hierarchyapi.go:121-186`](../../internal/control/hierarchyapi.go)).
+  An empty tree means a flat tenant or a policy that withholds every branch; the
+  UI says so ([`HierarchyCard.tsx:164-167`](../../web/src/routes/admin/HierarchyCard.tsx)).
+- **Delegated administration** is a role bound at `org`, `team` or `project`
+  scope instead of tenant scope ([`0003_rbac.sql:53-54`](../../migrations/0003_rbac.sql)).
+  Only `GET /v1/hierarchy`, `POST /v1/hierarchy/orgs/{id}/teams` and
+  `POST /v1/hierarchy/teams/{id}/projects` accept a scoped grant
+  ([`hierarchyapi.go:45-49`](../../internal/control/hierarchyapi.go)).
+  `POST /v1/hierarchy/orgs` and every other route need the permission tenant-wide
+  ([`server.go:766-769`](../../internal/control/server.go)). The scope must
+  exist in the caller's tenant ([`directoryapi.go:310`](../../internal/control/directoryapi.go)).
+- Creations are audited as `directory.hierarchy_org_create`,
+  `directory.hierarchy_team_create` and `directory.hierarchy_project_create`
+  ([`audit_policy.go:367-369`](../../internal/control/audit_policy.go)).
+
+## One user, start to finish
+
+Follow one person, `ana@example.com`, in tenant `example-co`. These are the real
+routes and commands; no output below was captured from a live server.
+
+1. **Ana signs in** through the tenant's IdP at `GET /auth/login`. Where JIT is
+   allowed she is created with no roles. `probectl me show` returns an empty
+   `permissions` list, and every scoped route answers 403.
+2. **An administrator grants `viewer`.** The administrator lists people with
+   `probectl directory users`, then runs `probectl directory grant <user-id>
+   --body '{"role":"viewer"}'` ([`surfaces.go:603-609`](../../internal/cli/surfaces.go)).
+   The grant changes Ana's permission fingerprint, so her session is replaced on
+   her next request, and `permissions` now lists the `.read` keys
+   ([`ResolveAndRotateForTenant`](../../internal/auth/middleware.go)).
+3. **An attribute policy blocks one action.** The administrator runs
+   `probectl abac create --body '{"name":"mfa-for-tests","effect":"deny","permission":"test.read","subject":{"mfa":"false"},"priority":100,"enabled":true}'`.
+   Ana's IdP login carried no second factor, so her `mfa` attribute is `false`.
+   Her next `GET /v1/tests` passes RBAC, because `viewer` holds `test.read`, and
+   then ABAC refuses it with 403 `denied by an attribute policy: test.read`
+   ([`abac.go:271-295`](../../internal/control/abac.go)). The refusal is audited as
+   `abac.denied`.
+
+## What you see
+
+`probectl me show` calls `GET /v1/me`. It needs authentication and no
+permission. The response carries `tenant_id`, `user_id`, `email`,
+`mfa_satisfied`, the sorted `permissions` and `has_scoped_grants`
+([`auth.go:1114-1128`](../../internal/control/auth.go)). A user with no tenant-wide permission
+gets an empty permission list and no tenant name or slug
+([`auth.go:1086-1108`](../../internal/control/auth.go)). `permissions` lists
+tenant-wide grants only. Scoped grants show up as `has_scoped_grants: true`.
+
+Without a reachable control plane, the real output is:
+
+```text
+error: request failed: Get "https://localhost:8443/v1/me": dial tcp [::1]:8443: connect: connection refused
 ```
 
-The IdP then drives the roster: provisioning a user creates them, mapping a SCIM
-group to a probectl role grants the permission, and deactivating a user revokes
-access at once. What you should observe on deprovision: the user's next request
-returns 401 immediately, with no waiting period.
+## Limits
 
-**Add an ABAC policy** to narrow what a role grants — for example, block writes
-for contractors:
-
-```json
-{
-  "permission": "test.write",
-  "effect": "deny",
-  "subject": { "department": "contractor" },
-  "priority": 100,
-  "enabled": true
-}
-```
-
-What you should observe: a user whose SCIM-provisioned `department` attribute is
-`contractor` is denied `test.write` even though their role would otherwise allow
-it — and no policy you can write will *grant* a permission RBAC did not already
-give. Among matching policies the highest priority wins, and a deny wins ties.
-
-## Pitfalls & limits
-
-- **The order is fixed and fails closed.** Tenant first, then RBAC, then ABAC,
-  deny by default. A cross-tenant request is rejected at the boundary before RBAC
-  is consulted — no role or attribute can widen a request beyond its own tenant.
-- **A new SSO user has no access on purpose.** Login does not grant roles. If a
-  freshly logged-in user "can't see anything," that is the secure default — grant
-  a role via SCIM group sync or explicitly as an admin.
-- **A completed SSO login starts fresh authentication state.** The callback
-  consumes the browser's previous session ID and adopts the newly verified IdP
-  identity, MFA assertion, preferences, and absolute lifetime. This is separate
-  from an in-session permission refresh, which changes only the token ID and
-  permission fingerprint. Concurrent callbacks for one previous session produce
-  at most one live successor; a stale or unknown cookie can never donate its old
-  MFA state or lifetime to the new login.
-- **Group claims on the login token are ignored — by design.** Permissions come
-  from SCIM (the directory now) or an explicit grant, not from a `groups` claim
-  (a stale snapshot). Wire roles through SCIM push, not OIDC claims.
-- **ABAC can only subtract.** An ABAC `allow` is just a silent permit of
-  something RBAC already allowed. There is no way to use ABAC to grant a
-  permission a role lacks.
-- **Outbound TLS to the IdP is always verified.** A self-signed IdP certificate
-  from a private certificate authority is fine *only if that authority is in the
-  trust store*. probectl never skips verification — "trust my private authority"
-  extends who may vouch; "skip verification" would accept anyone, and login is
-  the worst place to accept anyone.
-- **A broken tenant override fails closed.** An absent or disabled tenant IdP
-  uses the deployment's `PROBECTL_OIDC_*` fallback. An enabled row that is
-  malformed, unreadable, or undecryptable does *not* fall through to a different
-  IdP; login is refused so identity cannot silently cross a tenant boundary.
-- **The unauthenticated dev mode is for local evaluation only.** It grants every
-  request full access with no login; release binaries do not even contain it, and
-  setting it makes the control plane refuse to start.
-- **Not yet supported:** Security Assertion Markup Language (SAML) login, and
-  pull-style directory connectors (Entra ID and Okta integrate via SCIM push plus
-  OIDC SSO — no extra connector needed). Wiring per-handler resource attributes
-  into ABAC is incremental.
-
-## Reference
-
-- **SSO config:** `PROBECTL_AUTH_MODE=session`, `PROBECTL_OIDC_ISSUER`,
-  `PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`,
-  `PROBECTL_OIDC_REDIRECT_URL`, `PROBECTL_SESSION_TTL` (default 12h), and
-  `PROBECTL_SESSION_IDLE_TIMEOUT` (default 30m). Login at
-  `GET /auth/login` → IdP → `GET /auth/callback`.
-- **Tenant IdP API:** `GET /v1/identity/settings` reads public metadata; `PUT
-  /v1/identity/settings` persists the tenant override and accepts the client
-  secret only as a write-only field. Both require tenant directory permissions.
-- **IdP contract:** expose the discovery document at
-  `${issuer}/.well-known/openid-configuration`, issue ID tokens for the `openid`
-  scope including an `email` claim, honor the nonce, and redirect back over HTTPS.
-  Group and role plumbing is not part of this contract — it rides SCIM.
-- **Seeded roles (per tenant):** `admin`, `editor`, `viewer`. Inspect your own
-  access at `GET /v1/me`.
-- **SCIM:** endpoints under `/scim/v2` (Users, Groups, and a discovery
-  document), authenticated by a per-tenant bearer token. Manage tokens at `GET /
-  POST / DELETE /v1/directory/scim-tokens`. A Group maps to a role; deactivation
-  or deletion revokes sessions and tokens immediately.
-- **ABAC:** policies managed at `/v1/abac/policies` (read gated by a
-  directory-read permission, create and delete by directory-write). A policy
-  matches when every listed subject and resource attribute equals the request's
-  value; highest priority wins; deny wins ties. Subject attributes come from the
-  SCIM-provisioned `attributes` plus a derived multi-factor flag.
-- **Audited and tenant-scoped:** every provision, update, deprovision, policy
-  change, and login writes to the tamper-evident audit trail, scoped to the
-  tenant by RLS.
-- **Related capabilities (separate pages):** the audit-log foundation (what every
-  identity action is recorded into); SIEM export and on-call/ITSM routing (where
-  audit and incident events flow); tenant isolation (the outermost boundary these
-  checks sit inside).
+- **SAML is not supported.** Microsoft Entra ID and Okta use OIDC for login and
+  SCIM for provisioning, so they need no extra connector
+  ([SCIM and ABAC](../scim-abac.md)).
+- **An ABAC `allow` never grants.** ABAC runs only after RBAC allowed the
+  request. The highest-priority matching policy decides, and a deny wins a tie.
+  A higher-priority `allow` therefore overrides a lower-priority `deny`
+  ([`abac.go:42-69`](../../internal/auth/abac.go)).
+- **A tenant-set issuer must resolve to a public address.** The deployment
+  provider can sit on private addresses behind a private certificate authority
+  ([`oidc.go:26-39`, `54-66`](../../internal/auth/oidc.go)). A self-hosted provider
+  inside an air-gapped network therefore belongs in the deployment settings,
+  `PROBECTL_OIDC_*`.
+- **A broken tenant provider setting fails closed.** An absent or disabled row
+  uses the deployment fallback. An enabled row that is invalid or unreadable
+  refuses login rather than falling back
+  ([`auth.go:208-251`](../../internal/control/auth.go)).
+- **Dev mode grants every request full access.** Release binaries refuse to
+  start with `PROBECTL_AUTH_MODE=dev`. A `devauth` build also needs
+  `PROBECTL_DEV_AUTH_ACK=i-understand` and a loopback bind
+  ([`builders.go:135-165`](../../cmd/probectl-control/builders.go)).
 
 **Covers:** F22, F24, F25

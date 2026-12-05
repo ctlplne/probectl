@@ -1,204 +1,351 @@
 # Self-hosted / air-gapped OIDC IdP
 
-**OIDC** (OpenID Connect) is the standard web login protocol: an **IdP**
-(identity provider — the system that owns the user directory and the login
-page) vouches for who a user is, and an application trusts that voucher
-instead of keeping its own passwords. The IdP's identity on the network is its
-**issuer** — the HTTPS URL all its tokens name as their origin.
+> - **Kind:** Reference
+> - **What it is:** How the [control plane](../glossary.md#control-plane) signs people in through an OpenID Connect ([OIDC](../glossary.md#sso)) identity provider (IdP) that you run yourself, including one inside an [air gap](../glossary.md#air-gap): the login flow, the rules the IdP and the URLs must meet, and how the control plane checks the IdP's certificate.
+> - **Why it exists:** A [single sign-on (SSO)](../glossary.md#sso) login that needs a cloud service would break an isolated install. The control plane only needs an IdP it can reach over verified [HTTPS](../glossary.md#tls), so the whole login path stays on your network. This page also records what the IdP does not decide: roles.
+> - **Use it when:** You connect probectl to Dex or another OIDC provider, you debug a failed login, or you need to know which IdP settings probectl enforces.
+> - **Read before:** [Configuration](../configuration.md) — the home of every `PROBECTL_*` key named here.
+> - **Read after:** [SCIM and ABAC](../scim-abac.md) — how people receive roles, which the IdP does not grant.
 
-probectl authenticates operators via **OIDC**: set `PROBECTL_AUTH_MODE=session`
-and point it at an issuer with `PROBECTL_OIDC_ISSUER` plus a client id/secret
-and redirect URL. Those values are the deployment fallback. A tenant admin may
-configure a tenant-specific IdP in **Admin & Settings → Identity
-administration** or through `PUT /v1/identity/settings`; an enabled tenant
-configuration wins for that tenant. The secret is write-only at the API and
-envelope-encrypted at rest with tenant-bound authenticated data. An absent or
-disabled row uses the fallback, while a malformed or undecryptable enabled row
-fails login closed. Nothing in probectl requires a *cloud* IdP — any
-standards-compliant OIDC provider works, including one you run **inside the
-air-gap.** That removes the last external dependency from a sovereign
-deployment: telemetry never leaves the network — probectl's no-phone-home rule
-(see the [non-negotiables](../../CONTRIBUTING.md#non-negotiables)) — and now
-neither does the login flow.
+## What OIDC does here
 
-## How probectl uses OIDC (and where roles come from)
+The control plane fetches the issuer's discovery document, then the
+`token_endpoint` and `jwks_uri` that document names, which may sit on other hosts.
+The code treats that fetched content as untrusted and sends every call through one
+outbound client ([`oidc.go:27-30`](../../internal/auth/oidc.go),
+[`oidc.go:127-131`](../../internal/auth/oidc.go)). The rule that telemetry stays on
+your network is [G7-2, no phone-home](../guardrails.md#g7-2--no-phone-home-ever).
 
-probectl is a plain OIDC **relying party** (`internal/auth/oidc.go`, using
-`go-oidc`) — the party that *relies on* the IdP's word rather than verifying
-passwords itself. Login is the standard authorization-code flow handled at
-`GET /auth/login` → IdP → `GET /auth/callback`: probectl sends the browser to
-the IdP, the IdP authenticates the user and sends the browser back with a
-one-time code, and probectl exchanges that code for an **ID token** — a signed
-statement of **claims** (named facts about the user: email, name, how they
-authenticated). The code exchange is bound to that exact browser login with
-**PKCE S256**: probectl puts only a SHA-256-derived `code_challenge` in the
-authorization request, keeps the random `code_verifier` in a short-lived
-HttpOnly cookie, then sends the verifier directly to the IdP's token endpoint.
-Someone who steals only the one-time code therefore cannot redeem it. A missing
-verifier fails the callback closed. On a successful callback
-(`internal/control/auth.go`) probectl:
+OIDC is a login layer on top of OAuth 2.0, the standard protocol for delegated
+authorization. An IdP is the system that owns the user directory and the login page. OIDC is the
+protocol the control plane uses to ask it who a person is
+([`oidc.go`](../../internal/auth/oidc.go), built on the `go-oidc` library). The
+IdP's **issuer** is the HTTPS URL that its tokens name as their origin.
 
-1. validates the one-time authorization code with PKCE S256, then validates the
-   ID token (signature, and the `nonce` it minted at login — a
-   **nonce** is a single-use random value that ties this token to this login
-   attempt, so a captured token cannot be replayed; a mismatch fails the login
-   closed);
-2. reads the user's **email** from the token;
-3. **just-in-time provisions** a first-time user — created with **no roles**, a
-   deliberately secure default.
+OIDC gets a person in the door. It does not decide what they may do. The control
+plane reads these claims from the ID token and nothing else:
 
-That third point is the one thing to internalize: **OIDC gets a user *in the
-door*; it does not decide what they can *do*.** Think of the IdP as a passport
-office and probectl as the border desk: the desk verifies the passport is
-genuine, but a genuine passport is not a visa — what you may do inside is
-granted separately. probectl does **not** read a `groups` claim and turn it
-into roles at login. Authorization (which RBAC roles a user holds) is assigned
-one of two ways:
+| Claim | Used for | Code |
+| --- | --- | --- |
+| `sub` and the verified `iss` | The stable account key (see [How a login is matched to an account](#how-a-login-is-matched-to-an-account)) | [`oidc.go:145-175`](../../internal/auth/oidc.go) |
+| `email`, `email_verified` | Matching and creating the account; a login with no email is refused | [`oidc.go:145-175`](../../internal/auth/oidc.go), [`auth.go:859-862`](../../internal/control/auth.go) |
+| `name`, else `preferred_username` | Display name | [`oidc.go:159-162`](../../internal/auth/oidc.go) |
+| `zoneinfo`, `locale` | The session's time zone and language | [`oidc.go:150-151`](../../internal/auth/oidc.go) |
+| `amr`, `acr` | The `mfa` flag (see [Multi-factor flag](#multi-factor-flag)) | [`oidc.go:178-230`](../../internal/auth/oidc.go) |
+| `nonce` | Compared with the value minted at login | [`auth.go:866-873`](../../internal/control/auth.go) |
 
-- **SCIM group sync** — the IdP pushes group membership to probectl, where a
-  SCIM Group maps to a probectl role (see [SCIM + ABAC](../scim-abac.md)); or
-- **an admin grants the role explicitly** in probectl.
+The code reads no `groups` claim and turns no claim into a role
+([`oidc.go:145-155`](../../internal/auth/oidc.go) is the whole claim struct).
+A claim is a snapshot minted at sign-in, so a group revoked at the IdP would
+keep working until the next login. Roles come from one of two places instead:
 
-Why not map `groups` claims to roles? A claim is a snapshot minted at sign-in
-— revoke a group in the IdP and the stale claim keeps working until the next
-login. SCIM is the directory speaking *now*, and its deprovision revokes
-access immediately. So the IdP's job here is narrow and well-defined: prove
-who the user is (and, for step-up policies, *how* they authenticated —
-probectl derives an `mfa` flag from the ID token's `amr`/`acr` claims, the
-standard fields naming the authentication methods used). Everything about
-*permissions* is the SCIM/RBAC/ABAC path in [`scim-abac.md`](../scim-abac.md),
-which is identical no matter which IdP you run — the self-hosted IdP is not a
-special case.
+- **[SCIM](../glossary.md#scim)**: the IdP pushes users and groups to probectl, and a SCIM group maps to
+  a probectl role ([`scim.go:335-348`](../../internal/control/scim.go)). See
+  [SCIM and ABAC](../scim-abac.md).
+- **An admin grant**: a person with the right permission assigns the role in
+  probectl.
 
-For `acr`, use the case-sensitive class name `mfa`, `aal2`, `aal3`, `loa2`
-or `loa3`. These can be bare names, the final path segment of an HTTP(S) URI,
-or the final colon-delimited part of a URN. Configure the issuer to assert
-that class only after it verifies the required factors.
+[RBAC and ABAC](../glossary.md#rbac-and-abac) work the same way whichever IdP you
+run, so the self-hosted IdP is not a special case.
 
-## The contract
+SAML (Security Assertion Markup Language) login is not supported. No Go source
+file in the repository mentions it, and
+[Identity and access](../features/identity-and-access.md) lists it as not yet
+supported.
 
-RSA public keys in the IdP's JWKS must have a modulus of at most 4096 bits.
-Larger RSA keys are refused by the patched JWK parser before expensive key
-validation. This bound addresses
-[GHSA-mgcc-cww5-fp2q](https://github.com/go-jose/go-jose/security/advisories/GHSA-mgcc-cww5-fp2q);
-configure the IdP to publish supported keys rather than raising the parser's
-global limit.
+## How the login works
 
-To be a valid IdP for probectl, the provider must:
+The login is the standard OIDC authorization-code flow with PKCE (Proof Key for
+Code Exchange, defined in RFC 7636, an Internet standards document). Each step names the code that does it.
 
-- expose a discovery document at `${issuer}/.well-known/openid-configuration`
-  reachable from the control plane (the discovery document is the IdP's
-  self-description — endpoints, keys, capabilities — so nothing else needs
-  hand-configuring; for the deployment IdP, in-cluster DNS, RFC1918 and
-  loopback addresses are fine — see *Where the IdP may live* below);
-- issue ID tokens for the `openid` scope, including an `email` claim (probectl
-  requests `openid`, `email`, `profile` by default and refuses a login with no
-  email);
-- support OAuth 2.0 PKCE using the `S256` challenge method for the authorization
-  code flow;
-- honor the `nonce` (probectl validates it on the callback);
-- redirect back to `${PROBECTL_OIDC_REDIRECT_URL}` over HTTPS.
+1. **Start.** `GET /auth/login` resolves the [tenant](../glossary.md#tenant), creates four short-lived
+   cookies (`probectl_oauth_state`, `probectl_oauth_nonce`, `probectl_oauth_pkce`,
+   `probectl_oauth_tenant`), plus a fifth, `probectl_oauth_brand_tenant`, on a
+   branded customer host ([`auth.go:752-753`](../../internal/control/auth.go)), and redirects the browser to the IdP
+   ([`auth.go:680-757`](../../internal/control/auth.go)). The cookies are HttpOnly
+   and expire after 10 minutes ([`auth.go:117`](../../internal/control/auth.go),
+   [`auth.go:1144-1155`](../../internal/control/auth.go)).
+2. **Authorize.** The redirect carries the `state`, the `nonce`, and a
+   `code_challenge` with `code_challenge_method=S256`. The control plane keeps
+   the random `code_verifier` in the PKCE cookie and sends only its [SHA-256](../glossary.md#sha-256)
+   challenge to the IdP ([`oidc.go:113-119`](../../internal/auth/oidc.go)).
+3. **Return.** The IdP redirects the browser to `GET /auth/callback` with a
+   one-time `code`. The callback compares `state` with its cookie in constant
+   time, and refuses a login with a missing PKCE cookie
+   ([`auth.go:817-849`](../../internal/control/auth.go)). It expires the PKCE
+   cookie before the exchange ([`auth.go:850-852`](../../internal/control/auth.go)).
+   That does not stop a client that kept the cookie value; the guard against reuse
+   is the one-time code at the IdP.
+4. **Exchange.** The control plane sends the code and the verifier to the IdP's
+   token endpoint, then verifies the ID token: signature, issuer, audience equal
+   to the client id, and expiry ([`oidc.go:121-141`](../../internal/auth/oidc.go)).
+   An IdP that enforces PKCE refuses a code redeemed without the verifier.
+   probectl sends the S256 challenge and the verifier on every login.
+5. **Replay check.** The token's `nonce` must equal the nonce cookie. A mismatch
+   or a missing cookie refuses the login
+   ([`auth.go:864-874`](../../internal/control/auth.go)).
+6. **Account and session.** The control plane matches the identity to an account,
+   writes an `auth.login` audit record, and sets the session cookie
+   ([`auth.go:876-1026`](../../internal/control/auth.go)). Session lifetime and
+   cookie flags are in [Configuration](../configuration.md#sso--rbac).
 
-That's the whole requirement. Group/role plumbing is *not* part of this
-contract — it rides SCIM ([`scim-abac.md`](../scim-abac.md)).
+The tests that prove each refusal are
+[`TestCallbackRejectsBadState`, `TestCallbackRejectsMissingPKCECookie`,
+`TestCallbackRejectsNonceMismatch` and `TestCallbackRejectsMissingNonceCookie`](../../internal/control/auth_integration_test.go),
+and
+[`TestOIDCProviderRejectsMissingPKCEVerifier` and `TestOIDCProviderRejectsWrongAudience`](../../internal/auth/oidc_test.go).
 
-## Reference: Dex (smallest air-gap footprint)
+### How a login is matched to an account
 
-[Dex](https://dexidp.io) is a tiny OIDC provider with a static-password
-connector — no external directory needed, which makes it ideal for an
-air-gapped install. Run it in-cluster and point probectl at it:
+The pair (issuer, subject) is the account's stable key, not the email
+([`decideSSOBinding`](../../internal/control/auth.go), tested by
+[`TestDecideSSOBinding`](../../internal/control/authz03_binding_test.go)):
 
-```yaml
-# dex-config.yaml (ConfigMap) — issuer is the in-cluster service URL
-issuer: https://dex.probectl.svc.cluster.local:5556/dex
-storage:
-  type: kubernetes        # or sqlite3 on a PVC for a single replica
-  config: { inCluster: true }
-web:
-  https: 0.0.0.0:5556
-  tlsCert: /etc/dex/tls/tls.crt
-  tlsKey: /etc/dex/tls/tls.key
-staticClients:
-  - id: probectl
-    name: probectl
-    secret: "${DEX_PROBECTL_CLIENT_SECRET}"   # = PROBECTL_OIDC_CLIENT_SECRET
-    redirectURIs:
-      - https://probectl.example/auth/callback # = PROBECTL_OIDC_REDIRECT_URL
-enablePasswordDB: true
-# staticPasswords: bootstrap an admin; thereafter wire an in-network LDAP if you have one
-```
+- An IdP that reports `email_verified: false` is refused. An absent claim passes this gate ([`auth.go:779-784`](../../internal/control/auth.go)).
+- An account already bound to this (issuer, subject) logs in, even if its email
+  changed at the IdP.
+- An account whose email is bound to a different subject is refused.
+- A pre-provisioned account (for example one created by SCIM) with no binding is
+  linked on its first login, and only when the IdP reports `email_verified: true`.
+  An absent claim does not link.
+- With no matching account, the user is created with **no roles**, even when
+  `email_verified` is absent ([`auth.go:949-966`](../../internal/control/auth.go)),
+  but only when first-login provisioning is allowed, as the next paragraph explains.
 
-probectl side (Helm values or env):
+First-login provisioning is allowed when `PROBECTL_DEPLOYMENT_PROFILE` is `single` (the
+default), or when the login used the tenant's own IdP. Under the `multi-tenant`
+and `regulated` profiles, a login through the deployment IdP must match an
+account that SCIM or an admin already created in that tenant; otherwise the
+callback answers 403 and writes no row
+([`auth.go:885-897`](../../internal/control/auth.go),
+[`auth.go:947-953`](../../internal/control/auth.go)). The integration test
+[`TestCallbackBlocksJITViaFallbackIdPInMultiTenant`](../../internal/control/authz_login_tenant_integration_test.go)
+covers it. A deactivated account is refused with 401 even after a valid login
+([`auth.go:970-973`](../../internal/control/auth.go)).
 
-```sh
-PROBECTL_AUTH_MODE=session
-PROBECTL_OIDC_ISSUER=https://dex.probectl.svc.cluster.local:5556/dex
-PROBECTL_OIDC_CLIENT_ID=probectl
-PROBECTL_OIDC_CLIENT_SECRET=...        # the Dex staticClient secret (pass by secret ref)
-PROBECTL_OIDC_REDIRECT_URL=https://probectl.example/auth/callback
-```
+### Multi-factor flag
 
-The Dex image is digest-pinned in your registry mirror like every other
-air-gapped image (see the air-gapped bundle section of
-[`hardening.md`](../hardening.md)).
+The control plane sets the session's `mfa` flag from the token
+([`mfaFromAuthContext`](../../internal/auth/oidc.go)):
 
-## Reference: Keycloak (full-feature)
+- `amr` (RFC 8176) wins. Any of `mfa`, `otp`, `hwk`, `swk`, `sms`, `tel`, `phr`,
+  `phrh`, `fpt`, `face`, `iris`, `retina`, `vbm`, `pop`, `mca`, `sc` sets it,
+  case-insensitively. `pwd`, `pin`, `kba`, `geo`, `rba` and `user` do not.
+- Otherwise `acr` must be exactly one of `mfa`, `aal2`, `aal3`, `loa2`, `loa3`
+  (case-sensitive). The class can be a bare name, the last path segment of an
+  [HTTP](../glossary.md#http)(S) URL with no query or fragment, or the last colon-separated part of a
+  `urn:`.
 
-For larger orgs already running **Keycloak**, create a realm and a confidential
-`probectl` client (standard flow, the redirect URI above) and point
-`PROBECTL_OIDC_ISSUER` at `https://keycloak.internal/realms/<realm>`.
-Keycloak's discovery and nonce handling satisfy the contract above unchanged.
-Run it on an in-network host with its own datastore; nothing crosses the
-air-gap. (If you want Keycloak to drive *roles*, do it via SCIM push, not OIDC
-claims — see [`scim-abac.md`](../scim-abac.md).)
+The table of accepted and refused values is
+[`TestMFAFromAuthContext`](../../internal/auth/oidc_mfa_test.go). Configure the IdP
+to assert a class only after it has checked the factors. The
+`PROBECTL_REQUIRE_MFA` key makes the control plane answer 403 to a permission-checked
+request from a session without the flag ([`auth.go:653-658`](../../internal/control/auth.go)); see [Configuration](../configuration.md).
+
+## What the IdP and the URLs must satisfy
+
+| Rule | Enforced by | Proof |
+| --- | --- | --- |
+| The issuer and the redirect URL are absolute `https://` URLs with a host, no credentials and no fragment. | `validateOIDCHTTPSURL` ([`auth.go:288-293`](../../internal/control/auth.go)), called for the deployment IdP ([`auth.go:236-250`](../../internal/control/auth.go)) and for tenant IdPs on save. | read |
+| `${issuer}/.well-known/openid-configuration` is reachable from the control plane. The issuer in the document must match the configured issuer. | go-oidc's `NewProvider`, called at [`oidc.go:89`](../../internal/auth/oidc.go). | Library behavior; no probectl test names it. |
+| The ID token's audience is the client id. | `oidc.Config{ClientID}` ([`oidc.go:105`](../../internal/auth/oidc.go)). | `TestOIDCProviderRejectsWrongAudience` |
+| The IdP honors PKCE `S256` and returns the `nonce`. | The control plane sends both on every login. | Callback tests above |
+| The ID token carries a non-empty `email`. | [`auth.go:859-862`](../../internal/control/auth.go). | read |
+| Scopes: default `openid`, `email`, `profile`. A tenant IdP may set up to 16 and must include `openid`. | [`oidc.go:93-96`](../../internal/auth/oidc.go), [`auth.go:271-286`](../../internal/control/auth.go). | read |
+| RSA public keys in the IdP's JWKS (JSON Web Key Set) have a modulus of at most 4096 bits. | The `go-jose` dependency refuses larger keys, for [GHSA-mgcc-cww5-fp2q](https://github.com/go-jose/go-jose/security/advisories/GHSA-mgcc-cww5-fp2q). | [`TestOIDCJWKParsingBoundsRSAModulus`](../../internal/auth/oidc_jwk_limits_test.go) |
+| Behind a branded customer host, the redirect URL's path is exactly `/auth/callback`, with no query, on the same host and port as the request. | `customerCallbackMatches` ([`auth.go:300-316`](../../internal/control/auth.go)). | read |
+
+The redirect URL you register at the IdP must equal
+`PROBECTL_OIDC_REDIRECT_URL` byte for byte, because the control plane sends it in
+the authorization request ([`oidc.go:98-104`](../../internal/auth/oidc.go)).
 
 ## Where the IdP may live
 
-The **deployment** IdP (`PROBECTL_OIDC_ISSUER`) is the operator's own
-configuration, so the control plane reaches it wherever the operator put it:
-an in-cluster service, an RFC1918 host, or loopback (the Dex demo stacks share
-the control plane's network namespace and use `https://localhost:5556/dex`).
-A **tenant-configured** IdP (Admin → Identity administration, `PUT
-/v1/identity/settings`) is tenant input, so every call to it — discovery, keys,
-the code exchange — goes through the SSRF-guarded client (INJ-04): its issuer
-must resolve to a public address, and one that resolves into private,
-loopback, link-local or metadata space is refused. A sovereign deployment's
-in-network IdP therefore belongs in the deployment configuration.
+Two kinds of IdP exist, and they are reached differently on purpose.
 
-## Trust & TLS
+| | Deployment IdP | Tenant IdP |
+| --- | --- | --- |
+| Set by | The operator: `PROBECTL_OIDC_ISSUER`, `PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_OIDC_REDIRECT_URL`, `PROBECTL_OIDC_CA_FILE` | A tenant admin: **Admin & Settings → Identity administration**, `PUT /v1/identity/settings`, or `probectl identity set-settings` |
+| Used when | No enabled tenant row exists | An enabled tenant row exists; it wins for that tenant |
+| Address it may have | In-cluster [DNS](../glossary.md#dns), RFC1918 (private), or loopback | A public address only |
+| Outbound client | `DeploymentIDPClient`: verified TLS, optional [CA](../glossary.md#ca) bundle ([`oidc.go:63-65`](../../internal/auth/oidc.go)) | `GuardedHTTPClient`: verified TLS plus a dialer that refuses reserved addresses ([`oidc.go:39`](../../internal/auth/oidc.go)) |
+| Permission | Not applicable | `directory.read` to read, `directory.write` to write ([`v1.go:240-241`](../../internal/control/v1.go)) |
 
-The control plane validates the IdP's TLS certificate — outbound certificate
-validation is never disabled anywhere in probectl (a
-[non-negotiable](../../CONTRIBUTING.md#non-negotiables)). For an internal CA,
-point `PROBECTL_OIDC_CA_FILE` at your CA bundle (PEM) so the control plane
-trusts the deployment IdP's certificate. The bundle replaces the system roots
-for that one connection (the usual `ca_file` contract), and a missing or
-certificate-less bundle refuses startup. Without it the system trust store
-applies — on Linux `SSL_CERT_FILE` can point it at a bundle, as the Dex demo
-stacks do. A self-signed IdP cert from a private CA is fine **as long as that
-CA is trusted** — probectl never skips verification. The distinction matters:
-"trust my private CA" extends the list of who may vouch; "skip verification"
-would accept *anyone*, and login is the worst possible place to accept anyone.
+The tenant IdP is tenant input, so every call to it (discovery, keys, code
+exchange) goes through the guarded client. The guard blocks server-side request
+forgery (SSRF): a tenant-supplied URL steering the server at internal addresses. That client refuses a connection whose
+resolved address is loopback, link-local, metadata, private, carrier-grade NAT
+(CGNAT), unspecified or multicast, and it re-checks every redirect hop
+([`oidc.go:27-39`](../../internal/auth/oidc.go)). The proof is
+[`oidc_ssrf_test.go`](../../internal/auth/oidc_ssrf_test.go). The control plane
+resolves the tenant row first, then falls back
+([`auth.go:208-250`](../../internal/control/auth.go)):
 
-## What's covered by tests vs. what you wire up
+- An absent or explicitly disabled row uses the deployment IdP.
+- A present, enabled row that is invalid, unreadable or undecryptable refuses
+  login with 503. It never falls back to another IdP.
+- With neither configured, login answers "SSO is not configured".
 
-The OIDC relying-party path — discovery, PKCE S256 challenge/verifier binding,
-nonce validation, the callback, and the `mfa`-from-`amr`/`acr` derivation — is
-covered by the auth suite
-(`internal/auth/oidc_test.go`, `oidc_mfa_test.go`). The IdP itself is
-operator-run; standing up Dex in a disconnected cluster and completing a login
-end-to-end is the deployment-time exercise, scripted by the values above.
+A sovereign deployment's in-network IdP therefore belongs in the deployment
+configuration. The deployment issuer is checked when someone logs in, not at
+startup. A plain-`http://` issuer boots, then refuses every login with
+"deployment SSO configuration is invalid".
 
-## Returning to the tenant after session expiry
+The tenant IdP's client secret is write-only. `GET /v1/identity/settings` returns
+`client_secret_configured` and never the secret. An update with an empty
+`client_secret` keeps the stored one, except that changing the issuer requires
+the secret again, and creating a row requires one
+([`tenantidpapi.go:46-135`](../../internal/control/tenantidpapi.go)). The secret is
+sealed with [envelope encryption](../glossary.md#envelope-encryption) bound to
+the tenant, so `PROBECTL_ENVELOPE_KEY` (or the configured key provider) must be
+set; a write otherwise answers 503. The mechanics are in
+[Configuration](../configuration.md#sso--rbac).
+
+```sh
+probectl identity settings
+probectl identity set-settings --body-file idp.json   # a 0600 file; see GET for the fields
+```
+
+## Logins across tenants
+
+- The `probectl_oauth_tenant` cookie selects the tenant, and so the provider, at the
+  callback ([`auth.go:830-836`](../../internal/control/auth.go)).
+- The provider cache is keyed by tenant and by a fingerprint of the resolved
+  configuration, so a changed tenant IdP row builds a new provider
+  ([`auth.go:175-195`](../../internal/control/auth.go)).
+- The account lookup runs inside `tenancy.InTenant`, scoped by
+  [RLS](../glossary.md#rls) ([`auth.go:909-936`](../../internal/control/auth.go)).
+- In a profile other than `single`, a deployment-IdP identity needs an account
+  already created in that tenant (see
+  [How a login is matched to an account](#how-a-login-is-matched-to-an-account)).
+- The callback refuses a changed host mapping with 401
+  ([`auth.go:898-906`](../../internal/control/auth.go),
+  [`auth.go:1030-1043`](../../internal/control/auth.go)).
+
+## Trust and TLS
+
+The control plane verifies the IdP's TLS certificate. No code path sets
+`InsecureSkipVerify` for the IdP, and the client enforces TLS 1.2 or later with
+AEAD cipher suites only ([`tls.go:38-53`](../../internal/crypto/tls.go)).
+
+For a private [CA](../glossary.md#ca), set `PROBECTL_OIDC_CA_FILE` to a PEM bundle
+([Configuration](../configuration.md)). The bundle replaces the system roots for
+the deployment IdP connection only. A missing or certificate-less bundle refuses
+startup ([`config.go:2028-2031`](../../internal/config/config.go),
+[`tls.go:109-125`](../../internal/crypto/tls.go)). A tenant IdP never uses this
+key ([`oidc.go:55-65`](../../internal/auth/oidc.go)).
+
+Without the key, the system trust store applies. On Linux, `SSL_CERT_FILE` points
+Go at a bundle and the system certificate directories still load, so public
+endpoints stay verifiable. The shipped compose files use that route
+([`dex-demo.yml:22-26`](../../deploy/compose/dex-demo.yml)), and the [Helm](../glossary.md#helm) chart
+exposes it as `control.trustBundle.existingConfigMap`
+([Helm README](../../deploy/helm/README.md#private-ca-for-the-identity-provider-database-siem-or-cmdb)).
+The Helm chart has no value for `PROBECTL_OIDC_CA_FILE` itself.
+
+Trusting a private CA extends the list of who may vouch for the IdP. Skipping
+verification would accept anyone, and probectl has no switch for it.
+
+## Run Dex
+
+The repository carries one self-hosted IdP setup: Dex, pinned by digest. It is for
+tests and demos, not for a production directory.
+
+| File | What it is |
+| --- | --- |
+| [`deploy/compose/dex-demo.yml`](../../deploy/compose/dex-demo.yml) | The Compose overlay for the quickstart stack. Dex shares the control container's network namespace, so the browser and the control plane both reach `https://localhost:5556/dex`. |
+| [`deploy/compose/dex-demo.yaml`](../../deploy/compose/dex-demo.yaml) | The Dex server configuration template, rendered by gomplate at start. It sets the issuer, sqlite storage, the TLS certificate paths, the static client `probectl-demo` and one static password user ([lines 1-47](../../deploy/compose/dex-demo.yaml)). |
+| [`deploy/compose/eval-sso.yml`](../../deploy/compose/eval-sso.yml) | The overlay for the evaluation stack. Besides Dex it turns dev auth off, sets `PROBECTL_AUTH_MODE=session`, requires `PROBECTL_SESSION_HMAC_KEY` and `PROBECTL_EVAL_ENVELOPE_KEY`, and publishes the UI and Dex ports on `127.0.0.1` only. `PROBECTL_EVAL_UI_PORT` and `PROBECTL_EVAL_DEX_PORT` change the ports ([lines 54-115](../../deploy/compose/eval-sso.yml)). |
+| [`scripts/ci_dex.sh`](../../scripts/ci_dex.sh) | Starts Dex under a throwaway CA for the integration tests. |
+
+The Compose README has the walkthrough
+([Compose README](../../deploy/compose/README.md#local-demo-login-dex-overlay)). The
+header of `dex-demo.yml` says to bring the stack up as a whole, with `make
+compose-prod-up` or `docker compose ... up -d` and no service name, because `up -d
+control` alone leaves Dex attached to a deleted network namespace and every login
+fails ([`dex-demo.yml:7-11`](../../deploy/compose/dex-demo.yml)). The command below
+follows that header. The Compose README's command names `dex control`, which also
+recreates both services.
+
+```sh
+export DEX_CLIENT_SECRET="$(openssl rand -hex 32)"
+export DEX_DEMO_PASSWORD='<generate a demo-only password>'
+export DEX_DEMO_PASSWORD_HASH="$(htpasswd -bnBC 12 demo "$DEX_DEMO_PASSWORD" | cut -d: -f2)"
+docker compose -f deploy/compose/probectl.yml -f deploy/compose/dex-demo.yml up -d
+```
+
+The overlay sets the four keys on the control container
+([`dex-demo.yml:19-27`](../../deploy/compose/dex-demo.yml)):
+
+```sh
+PROBECTL_OIDC_ISSUER=https://localhost:5556/dex
+PROBECTL_OIDC_CLIENT_ID=probectl-demo
+PROBECTL_OIDC_CLIENT_SECRET=$DEX_CLIENT_SECRET
+PROBECTL_OIDC_REDIRECT_URL=https://localhost:8443/auth/callback
+```
+
+For a [Kubernetes](../glossary.md#kubernetes) install, set the chart's `oidc.issuer`, `oidc.clientId`,
+`oidc.clientSecret` and `oidc.redirectUrl`
+([`values.yaml:221-226`](../../deploy/helm/probectl/values.yaml)). The chart stores
+the secret in its Secret ([`secret.yaml:51-52`](../../deploy/helm/probectl/templates/secret.yaml)).
+The repository holds no production Dex manifest and no setup for any other IdP.
+Dex's own documentation covers its connectors and storage.
+
+### The real-IdP proof
+
+[`TestSSOWithARealIdPRealStack`](../../internal/control/sso_real_idp_integration_test.go)
+(build tag `integration`) runs this page's flow against Dex started by
+`scripts/ci_dex.sh`. It uses the deployment IdP with its CA in
+`PROBECTL_OIDC_CA_FILE`, signs in through a real browser, checks role grants and
+revokes on a live session, checks that one tenant's identity is refused by the
+other, and checks that a tenant IdP pointed at the private-address Dex is refused.
+This page shows no output from it, because the test needs Docker and Chromium.
+
+## Return to the tenant after session expiry
 
 The tenant console keeps a `login_tenant=<tenant UUID>` hint in its URL for
-non-default tenants. The authenticated `/v1/me` identity sets and corrects this
-hint on navigation. It survives reloads and can be bookmarked; no localStorage,
-sessionStorage or additional cookie is used. Filters and fragment links remain.
+non-default tenants. The signed-in `/v1/me` response sets and corrects it on
+navigation ([`TenantLoginHint.tsx`](../../web/src/auth/TenantLoginHint.tsx)). It
+survives reloads and can be bookmarked. The code uses no `localStorage`,
+`sessionStorage` or extra cookie, and filters and fragment links stay.
 
-On session expiry or revocation, the console validates the hint as a UUID and
-routes sign-in to `/auth/login?tenant=<UUID>`. The hint only selects the IdP
-login destination. It is public, untrusted routing context: it never changes
-an API request's tenant, grants access, or replaces session authentication.
-A changed hint cannot switch a signed-in session. URLs without a valid hint
-retain the deployment's default-tenant login behavior.
+On session expiry the console validates the hint as a UUID and sends the browser
+to `/auth/login?tenant=<UUID>` ([`client.ts:182-196`](../../web/src/api/client.ts)).
+The hint only selects the login destination. It never changes an [API](../glossary.md#api) request's
+tenant, grants access, or replaces session authentication. A URL without a valid
+hint uses the default tenant's login. The cases are in
+[`tenant-login-hint.test.tsx`](../../web/src/test/tenant-login-hint.test.tsx).
+
+## Failure modes
+
+| Symptom | Cause | Code |
+| --- | --- | --- |
+| Login answers 503 "SSO is not configured" | No tenant row and no `PROBECTL_OIDC_*` value | [`auth.go:235-237`](../../internal/control/auth.go) |
+| 503 "deployment SSO configuration is invalid" | Empty client id or secret, or a non-HTTPS issuer or redirect URL | [`auth.go:258-296`](../../internal/control/auth.go) |
+| 503 "tenant SSO provider is unavailable" | Discovery failed: unreachable IdP, untrusted certificate, or (tenant IdP) a private address | [`auth.go:167-190`](../../internal/control/auth.go) |
+| 400 "invalid oauth state" | State cookie missing or different; often a callback on a different host than the login | [`auth.go:822-829`](../../internal/control/auth.go) |
+| 401 "sso exchange failed" | The IdP refused the code exchange or the ID token failed verification (signature, issuer, audience, expiry) | [`auth.go:853-858`](../../internal/control/auth.go) |
+| 401 "missing PKCE code verifier" | The PKCE cookie expired (10 minutes) or was already used | [`auth.go:846-849`](../../internal/control/auth.go) |
+| 401 "identity provider returned no email" | The ID token has no `email` | [`auth.go:859-862`](../../internal/control/auth.go) |
+| 401 "oidc nonce mismatch" | Replayed or substituted token, or a missing nonce cookie | [`auth.go:866-873`](../../internal/control/auth.go) |
+| 401 "sso identity binding refused" | Unverified email, or the email belongs to another subject | [`auth.go:938-943`](../../internal/control/auth.go) |
+| 403 "identity is not provisioned in this tenant" | No account, and first-login provisioning is not allowed for this profile and IdP | [`auth.go:947-953`](../../internal/control/auth.go) |
+| 401 "account is not active" | The account is deactivated | [`auth.go:972`](../../internal/control/auth.go) |
+| 403 "multi-factor authentication required" | `PROBECTL_REQUIRE_MFA` is set and the session has no `mfa` flag | [`auth.go:653-658`](../../internal/control/auth.go) |
+| Rate-limited answer "account temporarily locked" | The per-account throttle after repeated failures; it applies even after a good IdP exchange | [`auth.go:875-879`](../../internal/control/auth.go), [`authlimit.go:155-162`](../../internal/control/authlimit.go) |
+| Logged in but nothing visible | A new account has no roles; grant one by SCIM or by an admin | [`auth.go:954-956`](../../internal/control/auth.go) |
+
+## Configuration keys
+
+All keys live in [Configuration](../configuration.md); this page does not restate
+their defaults.
+
+| Key | Role here |
+| --- | --- |
+| `PROBECTL_AUTH_MODE` | Must be `session` for OIDC login. |
+| `PROBECTL_OIDC_ISSUER`, `PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_OIDC_REDIRECT_URL` | The deployment IdP. |
+| `PROBECTL_OIDC_CA_FILE` | Private CA for the deployment IdP. |
+| `PROBECTL_SESSION_HMAC_KEY` | Required whenever `PROBECTL_AUTH_MODE` is `session`, with or without OIDC ([`config.go:1635`](../../internal/config/config.go), [`config.go:2225-2236`](../../internal/config/config.go)). `session` is the default mode ([`config.go:1398`](../../internal/config/config.go)). |
+| `PROBECTL_DEPLOYMENT_PROFILE` | Decides whether the deployment IdP may create accounts. |
+| `PROBECTL_REQUIRE_MFA` | Refuses every authenticated request from a session without the `mfa` flag, including routes that need no permission ([`auth.go:653-658`](../../internal/control/auth.go)). |
+| `PROBECTL_ENVELOPE_KEY` | Seals a tenant IdP's client secret. |
