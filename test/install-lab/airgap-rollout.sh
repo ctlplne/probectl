@@ -61,15 +61,26 @@ advance() { # <evidence-name>: install run that must finish its wave; exit 3 mea
     *) echo "airgap-rollout: ${name} failed (exit ${rc})" >&2; exit 1 ;;
   esac
 }
-settle() { # <site container>: wait until systemd in a site host is up (a small runner boots 20 slowly)
-  local i state=""
-  for i in $(seq 1 60); do
+booted() { # <site container> <tries>: systemd in the host reached running/degraded
+  local i
+  for i in $(seq 1 "$2"); do
     state="$(docker exec "$1" systemctl is-system-running 2>/dev/null || true)"
     case "$state" in running|degraded) return 0 ;; esac
     sleep 5
   done
+  return 1
+}
+settle() { # <site container>: wait for a stand-in host to boot. On a small runner a
+  # privileged systemd container now and then hangs early in boot (a mount job that
+  # never starts); that is the stand-in host, not the installer, so restart it once.
+  local state=""
+  booted "$1" 36 && return 0
+  echo "airgap-rollout: $1 still booting after 3 minutes (systemd: ${state:-no answer}); restarting it once" >&2
+  docker exec "$1" systemctl list-jobs --no-pager 2>&1 | head -12 >&2 || true
+  docker restart "$1" >/dev/null
+  booted "$1" 36 && return 0
   echo "airgap-rollout: $1 never settled (systemd: ${state:-no answer})" >&2
-  docker exec "$1" systemctl list-jobs --no-pager 2>&1 | tail -5 >&2 || true
+  docker exec "$1" systemctl list-jobs --no-pager >&2 2>&1 || true
   exit 1
 }
 
