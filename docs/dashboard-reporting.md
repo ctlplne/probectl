@@ -1,120 +1,549 @@
 # Dashboards and tenant report delivery
 
-The native `/dashboards` screen joins network planes in Operator and Executive
-presets. Operator shows detailed plane tables; Executive shows cross-plane
-summary, risk, incidents, SLOs and policy. Exact values and coverage notes stay
-attached to each view.
+> - **Kind:** Reference
+> - **What it is:** The one page for the native `/dashboards` screen and for reporting: how a saved dashboard becomes an immutable PDF or CSV report, how reports are scheduled, stored, listed, downloaded and emailed, and the monthly client pack and signed carrier claim report built on that path.
+> - **Why it exists:** A client report is only worth sending if the reader can trust it. This page shows what a report contains, which permissions it needs every time it is made or read, where its bytes live, and the one way a report can leave the network.
+> - **Use it when:** You save a dashboard, generate or schedule a report, wire the report [API](glossary.md#api), command-line interface (CLI), [MCP](glossary.md#mcp) or software development kit (SDK) into automation, or size the limits for a large report.
+> - **Read before:** [Explorer](explorer.md), because a saved flow query is the data source a report pins, and the [glossary](glossary.md) for any term you do not know.
+> - **Read after:** [Incident evidence](incident-evidence.md), for the signed package format and the offline verify command, and [Configuration](configuration.md), for every report key and its default.
 
-Saved-source reporting is preview while complete source, release and surface
-acceptance is being qualified. Report delivery uses the local tenant inbox.
+Reporting is a preview feature while its complete source, release and surface
+acceptance is being qualified (the product contract says so in
+[`product-contract.json`](contract/product-contract.json)). The sections marked
+"(preview)" below are preview as well.
 
-## Observation scope and saved recipes
+## How reporting works
 
-The dashboard time controller supports `15m`, `1h`, `6h` and `24h` in
-one `range` query parameter. Reload, Back, Forward and a copied same-tenant link
-reproduce that selection. Invalid/repeated values canonicalize to `range=1h`.
-Client-supplied tenant parameters are removed; authentication supplies tenant
-identity. The controller uses no browser storage.
+Think of three objects.
 
-Flow contributors, capacity, anomalies and synthetic history receive that
-duration. Latest-state inventory, topology, alerts, incidents, SLOs, compliance
-and detections keep their stated clocks. The page shows tenant name/UUID,
-preset, relative selection, actual UTC interval and provenance/coverage receipt.
+1. A **dashboard** is a saved recipe. It names the data to report on and
+   records how to describe it (provenance, redaction state, coverage notes).
+   It holds no report bytes.
+2. A **report artifact** is one frozen result of a recipe: a PDF (Portable Document Format) or CSV (comma-separated values) file,
+   stored in the database with its [SHA-256](glossary.md#sha-256) digest. It never changes after it is
+   published.
+3. A **schedule** asks the [control plane](glossary.md#control-plane) to make an artifact on a cadence and
+   to deliver it to a **destination**.
 
-A saved dashboard is a recipe with one of two data modes:
+Every object belongs to one [tenant](glossary.md#tenant). The path from recipe
+to reader is the same for a person at the screen, the CLI, the SDK, a native
+[MCP](glossary.md#mcp) tool and the scheduler:
 
-- **Screen snapshot:** the definition contains absolute observation bounds,
-  exact metric strings, provenance, redaction state and coverage notes. Delivery
-  preserves those values and bounds. Save another view to change the observation.
-- **Saved flow sources:** select exact saved-query references with
-  `flow_sources: [{"id":"<saved-query UUID>","version":"<decimal version>"}]`.
-  Omit caller `metrics`, `absolute_from` and `absolute_to`. Each query must
-  currently be owned or shared in this tenant. Generation resolves its configured
-  time mode, executes the complete selected row set, and freezes the actual
-  source/comparison intervals and query/filter/tag revisions in the artifact.
+| Step | What happens inside | Where |
+| --- | --- | --- |
+| 1. Save | The server validates the recipe (name, preset, bounds, sources) and stores it with the caller's tenant and owner. | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) |
+| 2. Generate | The server re-reads every pinned source with the caller's current permissions, renders the file, and checks the cost against the report budget. | [`dashboard_report_generate.go`](../internal/control/dashboard_report_generate.go) |
+| 3. Publish | One short database transaction rechecks the recipe and the permissions, then writes the metadata, the 64 KiB body chunks and an audit event together. | [`report_artifact_body.go`](../internal/store/report_artifact_body.go) |
+| 4. Deliver | The artifact lands in the tenant report inbox. A schedule may also queue it for email. | [`report_email_delivery.go`](../internal/control/report_email_delivery.go) |
+| 5. Read | A download rechecks the permissions, verifies every chunk against the stored digest, and only then sends bytes. | [`dashboard_report_download.go`](../internal/control/dashboard_report_download.go) |
 
-Choose **Build from saved flow queries**, then select current queries from the
-library. The UI shows pinned versions and clears draft selection when the
-authenticated identity changes. A source edit requires an explicit new
-selection before generation can use that version.
+A failure at any step publishes nothing. There is no partial report
+([`reportGenerationError`](../internal/control/dashboard_report_generate.go)
+maps a budget miss to `429` and a lifecycle race to `409`).
 
-Reports include tenant scope, source intervals, generation time, generator,
-provenance, redaction and coverage notes. Source projection preserves detail,
-Other, totals, chart groups/points, total points, both matrix axes/cells and
-filter-input identities. Field keys and immutable IDs remain complete; numeric
-cells retain exact decimal strings.
+## Dashboards and the time controller
 
-## API and current authorization
+The `/dashboards` screen has two presets, **Operator** and **Executive**
+([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx)). Operator shows
+detailed plane evidence. Executive shows summary and risk panels
+([`messages.ts`](../web/src/i18n/messages.ts) lines 399-400) and hides five
+operator cards: Active tests, the [BGP](glossary.md#bgp) card, Flow contributors, Device
+inventory and [eBPF](glossary.md#ebpf) / [L7](glossary.md#l4-and-l7) (`DashboardsPage.tsx` lines 617-672).
 
-Every route resolves the authenticated tenant before RBAC/ABAC. Tenant-owned
-queries also enforce the storage boundary and explicit tenant predicates.
+The time controller offers `15m`, `1h`, `6h` and `24h`, held in one `range`
+query parameter ([`dashboardTimeScope.ts`](../web/src/routes/dashboardTimeScope.ts)).
+
+- A missing, repeated, unknown or oversized `range` becomes `1h`.
+- The page removes any `tenant` or `tenant_id` parameter. The server session
+  decides the tenant.
+- The controller reads and writes only the URL. It stores nothing in the
+  browser. Because the scope lives only in the URL, reload, Back, Forward and
+  a copied same-tenant link reproduce it
+  ([`dashboards.test.tsx`](../web/src/test/dashboards.test.tsx) lines 225-239;
+  `dashboardTimeScope.ts` lines 66-76).
+- Flow top talkers, flow capacity, flow anomalies and synthetic result
+  history use the selected duration. Other panels keep their own clocks
+  ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx) lines 133-135 and 187).
+
+The screen shows the tenant name and ID, the selected interval, and a
+"Coverage, provenance, and redaction details" panel. **Save** stores exactly
+what the screen shows: the absolute interval, the exact metric strings and the
+disclosure notes (lines 276-300 of the same file).
+
+## Saved recipes
+
+A recipe is a definition with exactly one data mode. The server accepts the
+modes below ([`DashboardDefinition`](../internal/reporting/contracts.go)).
+
+| Mode | Definition field | What a report carries |
+| --- | --- | --- |
+| Screen snapshot | `absolute_from`, `absolute_to`, `metrics` | The stored interval and metric strings, unchanged. Save another view to change them. |
+| Saved flow sources | `flow_sources` | Rows from pinned [Explorer](explorer.md#complete-saved-queries) saved queries, read again at each generation. |
+| Monthly client pack | `client_report` | See [Monthly client packs](#monthly-client-packs-preview). |
+| Carrier claim | `carrier_claim` | See [Signed carrier SLA claim reports](#signed-carrier-sla-claim-reports-preview). |
+| DDoS and compliance | `ddos_report`, `compliance_control`, `compliance_flow` | Owned by [Compliance](compliance.md) and [Regional ISP usage](regional-isp-usage.md). This page covers only the shared storage and delivery path. |
+
+Validation limits ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 118-190):
+the name is 1 to 120 characters; the preset is `operator` or `executive`; a
+screen snapshot needs `absolute_from` before `absolute_to` and at most 366
+days between them; `redaction_state` is 1 to 120 characters; `provenance` and
+`coverage_limitations` each hold 1 to 20 entries of at most 240 characters; a
+snapshot holds at most 100 metrics, with names up to 80 and values up to 240
+characters.
+
+A saved-source recipe selects queries by exact reference:
+
+```json
+{"flow_sources":[{"id":"<saved-query UUID>","version":"<decimal version>"}]}
+```
+
+The UUID (universally unique identifier) is the saved query's ID. Leave out `metrics`, `absolute_from` and `absolute_to`. At generation the
+server checks that each query is owned by the caller or shared in the tenant,
+runs the whole selected row set, and freezes the actual source and comparison
+intervals and the query, filter and tag revisions in the artifact. Editing a
+query does not change an existing recipe: you select the new version
+explicitly. In the UI, choose **Build from saved flow queries**
+([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)).
+
+A report states tenant scope, source intervals, generation time, generator,
+provenance, redaction and coverage notes. Field keys and immutable IDs stay
+complete, and numeric cells keep exact decimal strings.
+
+## Worked example: a monthly flow report for one client
+
+This example uses one tenant, `Example MSP`, and one saved query, and follows
+it from recipe to verified download. The commands are the CLI forms
+([`surfaces.go`](../internal/cli/surfaces.go) lines 341-356). The CLI prints
+this help at this commit:
+
+```text
+$ probectl dashboard-report
+dashboard-report — local dashboard report inbox
+
+Subcommands:
+  artifacts          GET /v1/dashboard-report-artifacts
+  create-schedule    POST /v1/dashboard-report-schedules
+  download <id>      GET /v1/dashboard-report-artifacts/{id}
+  generate           POST /v1/dashboard-reports
+  schedules          GET /v1/dashboard-report-schedules
+  update-schedule <id> PATCH /v1/dashboard-report-schedules/{id}
+
+Flags: --query k=v (repeatable), --body JSON, global --json
+```
+
+The API URL and token come from the CLI environment (see
+[Getting started](getting-started.md)). The server responses are not shown because the repository holds
+no fixture for them.
+
+1. Save the recipe. `dashboard.json` holds `name`, `preset`, `definition` with
+   `flow_sources`, `redaction_state`, `provenance` and `coverage_limitations`.
+
+   ```sh
+   probectl dashboard create --body-file dashboard.json
+   ```
+
+   The response carries the dashboard `id`. The call writes the audit event
+   `dashboard.save`.
+
+2. Generate a CSV. `report-request.json` is `{"dashboard_id":"<id>","format":"csv"}`.
+
+   ```sh
+   probectl dashboard-report generate --body-file report-request.json
+   ```
+
+   The server answers `201` with a `Location` header and the artifact
+   metadata, including `download_url`, `body_bytes` and `body_sha256`. It
+   writes `dashboard.report_export`.
+
+3. List and download.
+
+   ```sh
+   probectl dashboard-report artifacts
+   probectl dashboard-report download ARTIFACT_ID > report.csv
+   ```
+
+   The download writes `dashboard.report_download`.
+
+4. Check the file. The digest of what you saved must equal `body_sha256`
+   from the metadata:
+
+   ```sh
+   sha256sum report.csv
+   ```
+
+5. Schedule it. `schedule.json` holds `dashboard_id`, `name`, `format`,
+   `cadence` (`daily`, `weekly` or `monthly`), `destination_id` and
+   `first_run_at`. Use `tenant-report-inbox` as the destination to keep the
+   report in the tenant only.
+
+   ```sh
+   probectl dashboard-report create-schedule --body-file schedule.json
+   ```
+
+If a step fails, [Failure modes](#failure-modes) lists the status code and the
+cause.
+
+## API
+
+Every route sits behind authentication. The handler takes the tenant from the
+authenticated principal ([`v1.go`](../internal/control/v1.go) lines 400-407),
+and the route table sets the permission
+([`v1.go`](../internal/control/v1.go) lines 262-276).
 
 | Route | Permission | Purpose |
 | --- | --- | --- |
-| `GET /v1/dashboards` | `metrics.read` | List owned/shared tenant views |
-| `POST /v1/dashboards` | `metrics.write` | Save a dashboard recipe |
+| `GET /v1/dashboards` | `metrics.read` | List owned and shared views |
+| `POST /v1/dashboards` | `metrics.write` | Save a recipe |
 | `GET /v1/dashboards/{id}` | `metrics.read` | Read an accessible view |
 | `GET /v1/dashboards/{id}/manifest` | `metrics.read` | Export a portable recipe |
-| `POST /v1/dashboard-manifests/import` | `metrics.write` | Preview or confirm import |
-| `GET /v1/dashboard-report-schedules` | `metrics.read` | List owned schedules and destinations |
-| `POST /v1/dashboard-report-schedules` | `metrics.write` | Create an owned schedule |
-| `PATCH /v1/dashboard-report-schedules/{id}` | `metrics.write` | Pause/resume an owned schedule |
-| `POST /v1/dashboard-reports` | `metrics.write` | Generate an immutable inbox artifact |
-| `GET /v1/dashboard-report-artifacts` | `metrics.read` | List current-authorized body-free metadata |
-| `GET /v1/dashboard-report-artifacts/{id}` | `metrics.read` | Download a verified, audited body |
+| `POST /v1/dashboard-manifests/import` | `metrics.write` | Preview or confirm an import |
+| `GET /v1/dashboard-report-schedules` | `metrics.read` | List your schedules and the destinations |
+| `POST /v1/dashboard-report-schedules` | `metrics.write` | Create a schedule you own |
+| `PATCH /v1/dashboard-report-schedules/{id}` | `metrics.write` | Pause, resume or change destination |
+| `POST /v1/dashboard-reports` | `metrics.write` | Generate one artifact |
+| `GET /v1/dashboard-report-artifacts` | `metrics.read` | List metadata, never bodies |
+| `GET /v1/dashboard-report-artifacts/{id}` | `metrics.read` | Download a verified body |
 
-Sources additionally require current `ai.query`, `flow.read`, applicable
-metadata permissions such as `tags.read`, and permission on selected contexts.
-Current user grants are intersected with the original credential ceiling.
-Stored source requirements describe what a reader must prove; they confer no
-permission. Canonical role and routing sources also retain their complete
-context lineage; future readers must still hold the applicable `entities.read`
-permission and, for role sources, `metrics.read` and `events.read`. Private
-version-2 source receipts preserve those requirements alongside compatible
-version-1 ordinary/tag receipts in the same tenant-isolated report store.
-Routing-backed reports retain every original selector for each comparison period,
-including the exact first-capture clock. Later reads recheck those selectors
-against current actor, context and source authority; they never re-enumerate
-new traffic to replace historical inputs. Complete source requirements use the
-existing query workspace for decoding admission and the report store supports
-up to 64 MiB of source JSON; resource exhaustion publishes no partial report.
+`metrics.read` and `metrics.write` are the entry gate only. A source-backed
+report also needs the permissions of its sources, checked again at each
+generation and each download: `ai.query` and `flow.read` for flow queries, the
+metadata permissions such as `tags.read`, `entities.read` and `events.read`
+for the contexts involved ([`dashboard_report_source_scheduler.go`](../internal/control/dashboard_report_source_scheduler.go)
+line 25, [`dashboard_report_contexts.go`](../internal/control/dashboard_report_contexts.go)
+lines 34-38). A reader who holds a bearer token also stays under that token's
+original permission ceiling. A stored source requirement only records what a
+reader must prove. It grants nothing, and sharing a view or importing a recipe
+grants nothing.
 
-Malformed/unknown-field JSON returns `400`; a manifest above 64 KiB returns
-`413`; invalid bounds, duplicate names, kinds or versions return `422`.
-Unavailable/private/foreign objects share the `404` shape apart from request
-ID. Stale capture returns `409`. Cost, fairness and unavailable-source
-refusals publish no partial artifact.
+### Status codes
 
-Generation releases its database connection before source work/rendering. One
-existing tenant fairness admission and deadline cover the source batch,
-projection, staging and publication. Read rows/bytes, response allocation,
-workspace and output are charged cumulatively across comparisons, coverage
-probes and retries. Missing/malformed ClickHouse cost receipts refuse the batch.
-Existing query reach and deployment defaults remain; output never truncates to
-fit a budget.
+| Code | When | Evidence |
+| --- | --- | --- |
+| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 831-843 |
+| `413` | A body above its cap; a manifest above 64 KiB | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 35 and 540 |
+| `422` | A validation failure: bounds, duplicate names, kinds, versions, missing destination | [`errors.go`](../internal/control/errors.go) line 45 |
+| `404` | The object is missing, private or in another tenant. All three look the same | [`dashboard_report_download.go`](../internal/control/dashboard_report_download.go) lines 222 and 236 |
+| `409` | The recipe changed during generation, a lifecycle change is in progress, or the artifact changed during verification | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) line 978 |
+| `429` | The report exceeds an output, memory or time budget, or tenant fairness refuses it | [`dashboard_report_generate.go`](../internal/control/dashboard_report_generate.go) lines 321-333 |
 
-A short publication transaction rechecks the dashboard, lifecycle generation,
-current grants/credential/context authority and exact query/filter/tag capture.
-It commits metadata, immutable chunks and export audit atomically. A changed
-source, subject-erasure invalidation, cancellation, rendering failure or failed
-audit leaves no published body.
+## Tenant isolation
 
-## Portable manifests, CLI and native tools
+Isolation is enforced in the database, not only in handlers.
 
-The `probectl.io/dashboard/v1` manifest carries name, preset, tenant-local
-sharing and redacted disclosure notes. Screen snapshots include absolute bounds
-and exact metric pairs. Source recipes contain ordered slots such as
-`{"slot":"flow-1"}`, with no local query, tenant, owner or dashboard IDs,
-credentials or storage locations.
+- All three first-generation tables (`dashboard_views`,
+  `dashboard_report_schedules`, `dashboard_report_artifacts`) have a non-null
+  `tenant_id`, a composite `(tenant_id, id)` primary key, `FORCE ROW LEVEL
+  SECURITY` and a `tenant_isolation` policy that compares `tenant_id` with the
+  session's `probectl.tenant_id`
+  ([`0061_dashboard_reporting.sql`](../migrations/0061_dashboard_reporting.sql)
+  lines 6-27 for views, 29-56 for schedules and 58-90 for artifacts). The chunk table has the same shape and a composite
+  foreign key to its artifact
+  ([`0168_dashboard_report_artifact_chunks.sql`](../migrations/0168_dashboard_report_artifact_chunks.sql)
+  lines 73-88). In plain words, this is [RLS](glossary.md#rls) (row-level security) with `FORCE`: the database filters every
+  query to the current [tenant](glossary.md#tenant)'s rows, so a handler bug
+  cannot read another tenant's report.
+- The store's queries also name `tenant_id` explicitly in their `WHERE`
+  clause: views and schedules ([`dashboardreports.go`](../internal/store/dashboardreports.go)
+  lines 160, 188, 264, 299, 342, 359), artifacts
+  ([`report_artifact_body.go`](../internal/store/report_artifact_body.go) lines
+  79, 92), the inbox list
+  ([`report_artifact_page.go`](../internal/store/report_artifact_page.go) line
+  45), artifact and chunk reads
+  ([`report_artifact_read.go`](../internal/store/report_artifact_read.go) lines
+  91, 113) and email state ([`report_email.go`](../internal/store/report_email.go)
+  lines 25, 34, 60, 64, 72, 79).
+- The migration test checks the policy, the `FORCE` clause and the composite
+  keys ([`dashboardreports_test.go`](../internal/store/dashboardreports_test.go)
+  lines 18-39). Real-database tests cover cross-tenant refusal
+  ([`dashboardreporting_integration_test.go`](../internal/control/dashboardreporting_integration_test.go)
+  lines 24 and 169).
+- Deleting a tenant cascades through views, schedules, artifacts and chunks
+  (`ON DELETE CASCADE` in both migrations).
+- The app role cannot update artifact bodies. `UPDATE` on chunks is revoked
+  (0168 line 90) and on artifacts at line 71 and the only later update grant on artifacts is the five email
+  retry-state columns ([`0210_report_email_delivery.sql`](../migrations/0210_report_email_delivery.sql)
+  line 19).
+- The global tenant registry stays provider-only. A security-definer function
+  returns only the current tenant's name and slug
+  ([`0062_current_tenant_identity.sql`](../migrations/0062_current_tenant_identity.sql)
+  lines 7-20, tested in `dashboardreports_test.go` lines 41-65).
 
-Bind each slot explicitly to a current destination query in the import request:
-`source_bindings: {"flow-1":{"id":"<destination UUID>","version":"<version>"}}`.
-Missing, extra, foreign or stale bindings are refused. Validation checks current
-destination metadata without fetching telemetry. Preview returns the normalized
-recipe and creates no dashboard. Confirmation validates again and derives
-tenant/owner from authentication. The preview is stateless.
+Each route carries a permission
+([`v1.go`](../internal/control/v1.go) lines 262-276), and the handler takes the
+tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 398-407).
+The permission and source checks above
+run against that principal. See
+[Tenant isolation](security/tenant-isolation.md) for the general model.
 
-Terminal commands use the authenticated API and verified TLS:
+## Generation and publication
+
+Generation releases its database connection before it reads sources or
+renders. One tenant fairness admission and one deadline cover the whole
+batch: source reads, projection, staging and publication. Rows read, bytes
+read, response bytes, workspace and output are charged across every
+comparison, coverage probe and retry. A missing or malformed [ClickHouse](glossary.md#clickhouse) cost
+receipt refuses the batch. No budget ever shortens a result to make it fit.
+
+The short publication transaction rechecks the recipe, the lifecycle
+generation, the current grants and credential, and the exact query, filter and
+tag capture. It then commits metadata, chunks and the export audit event
+together. A changed source, a subject erasure, a cancellation, a render
+failure or a failed audit leaves no published body.
+
+A schedule's background run follows the same path, with one difference: the
+scheduler rebuilds the owner's current permissions as a read-only grant. It
+refuses any permission that is not a read permission or `ai.query`, and it
+sets the multi-factor flag to false, so a deployment that requires multi-factor authentication (MFA)
+cannot turn a schedule into an MFA-free grant
+([`current_user_authority.go`](../internal/control/current_user_authority.go)
+lines 125-143).
+
+## Storage and reading
+
+Each artifact has metadata plus a body in one of three forms: an inline body
+of at most 2 MiB (older rows), ordered 64 KiB chunks for source-aware
+reports, and ordered chunks for large static PDF or CSV documents
+([`report_artifact_read.go`](../internal/store/report_artifact_read.go) lines
+36-60; chunk size `BodyChunkBytes` in
+[`body_stage.go`](../internal/reporting/body_stage.go) line 21; migration
+[`0172_static_report_artifact_chunks.sql`](../migrations/0172_static_report_artifact_chunks.sql)).
+Publication writes up to four chunks per statement, inside the tenant
+transaction ([`report_artifact_body.go`](../internal/store/report_artifact_body.go)
+line 23). Migration
+[`0169_report_output_capacity.sql`](../migrations/0169_report_output_capacity.sql)
+lifts the first chunk-ordinal cap. The 2 MiB figure is the inline/chunk
+boundary, not a total limit. [Configuration](configuration.md) holds the total
+size, memory, time and row keys (`PROBECTL_REPORT_MAX_BYTES`,
+`PROBECTL_REPORT_RENDER_MEMORY_BYTES`, `PROBECTL_REPORT_OPERATION_TIMEOUT`,
+`PROBECTL_REPORT_CSV_ROWS`, `PROBECTL_REPORT_PDF_ROWS`) and the
+`PROBECTL_FLOW_QUERY_*` keys that bound source reads. Raise them together:
+rows, bytes, memory and time all have to fit. No limit is a promise that a
+given size has been measured.
+
+A download stages one consistent snapshot in the tenant transaction, checks
+each chunk ordinal, the total byte count and a full-body SHA-256, and sends
+nothing until all of it passes. A missing, extra or corrupt chunk produces no
+body. The response carries `Content-Length`, `X-Report-SHA256`, a strong
+`ETag` (an [HTTP](glossary.md#http) validator header), `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`
+([`dashboard_report_download.go`](../internal/control/dashboard_report_download.go)
+lines 240-252). The download also checks current source ownership, sharing and
+context grants before it reads the body, and again in the final audited
+transaction. A later edit to a query does not replace the frozen values, but a
+visibility or grant change can still withdraw access.
+
+Response and request timeouts follow the report allowance, not the ordinary
+write deadline. The Go SDK's own default client waits five minutes plus a
+margin for generation and download ([`report_http.go`](../pkg/sdk/report_http.go));
+a client you supply keeps its own timeout, so use `WithHTTPClient` for a longer
+allowance. The CLI waits the same time for generation
+([`cli.go`](../internal/cli/cli.go) line 206); raise `--request-timeout` or
+`--download-timeout` when your workload needs longer. Use
+`DownloadDashboardReportArtifactTo` to stream a large artifact to a writer
+with an explicit byte maximum ([`report_download.go`](../pkg/sdk/report_download.go)
+lines 17-23). The caller owns the target and must discard it on any error,
+including cancellation or an oversized response (lines 20-22).
+
+Older readers refuse the new formats. The `report_artifact_format` policy
+raises SQLSTATE `0A000`, "report artifact format requires an upgraded reader",
+for any source-aware or chunked row unless the session declares the new format
+([`0168_dashboard_report_artifact_chunks.sql`](../migrations/0168_dashboard_report_artifact_chunks.sql)
+lines 45-70). Upgrade readers before source-aware publication. Legacy inline
+bodies (no source capture) stay readable and take the same verified path.
+Chunk writers share the tenant erasure barrier with their parent artifact
+([`0170_report_artifact_chunks_write_fence.sql`](../migrations/0170_report_artifact_chunks_write_fence.sql)
+lines 20-24, the `tenant_write_fence` trigger), so subject erasure can fence an in-flight capture.
+
+Silo and hybrid tenants get the same shape. The silo catch-up plan installs the
+tenant composite foreign key, the body-shape checks (inline, chunks and
+document-chunks, with source JSON up to 64 MiB) and the narrow email-column
+update grant in each physical schema
+([`report_artifact_plan.go`](../ee/silo/report_artifact_plan.go) lines 22-45,
+76 and 82; migration
+[`0211_report_monthly_silo_catchup.sql`](../migrations/0211_report_monthly_silo_catchup.sql)).
+The in-database source-JSON cap is also the report store's limit
+([`report_artifact_body.go`](../internal/store/report_artifact_body.go) line
+21). The format bound is 2^31 chunks of 64 KiB. It is a representation limit,
+not a tested capacity or an allocation
+([`output_policy.go`](../internal/reporting/output_policy.go) lines 11-13).
+
+Each source-aware artifact stores a **source requirement** receipt, which
+records what a reader must prove. Its `version` depends on the report kind:
+1 ordinary flow or tag sources, 2 with canonical role or [routing contexts](glossary.md#routing-context), 3
+monthly client pack, 4 carrier claim, 5 monthly pack with flow sources, then 6,
+7 and 8 for compliance and DDoS reports
+([`dashboard_report_requirements.go`](../internal/control/dashboard_report_requirements.go)
+lines 57-79). Role and routing contexts keep their full lineage. A later
+reader needs `flow.read`, `entities.read`, `metrics.read` and `events.read` for
+role contexts, and `flow.read`, `entities.read` and `events.read` for routing
+contexts
+([`dashboard_report_contexts.go`](../internal/control/dashboard_report_contexts.go)
+lines 33-39).
+
+### The inbox
+
+`GET /v1/dashboard-report-artifacts` pages all retained owned and shared
+metadata. A page holds up to 200 items by default
+([`report_artifact_page.go`](../internal/store/report_artifact_page.go) line
+19); `limit` asks for a different positive size, and `next_cursor` continues
+([`dashboard_report_cursor.go`](../internal/control/dashboard_report_cursor.go)
+lines 30-50). The cursor is a position in already-visible metadata, bound to the caller and
+tenant ([`dashboard_report_cursor.go`](../internal/control/dashboard_report_cursor.go)
+lines 20-32, 70-72). Hidden source identifiers never become a cursor. It is
+not an authority, and every page rechecks current source access. A page that would
+exceed a budget returns `429` and no partial page. Metadata lists never load a
+body. The CLI form is
+`probectl dashboard-report artifacts --query limit=250 --query cursor=...`.
+
+### Lifecycle
+
+Subject portability includes reports a subject generated and reports owned
+through that subject's same-tenant schedule. Subject erasure deletes every
+report chunk except those of static documents with no source capture, then
+counts what remains and fails if any remain
+([`subject.go`](../internal/tenantlife/subject.go) lines 1297-1318). Opaque
+documents cannot prove the erased subject is absent, so all source-aware
+reports in that tenant are invalidated. Unrelated static documents keep their
+bytes. The [lifecycle page](lifecycle.md) covers erasure in general.
+
+## Scheduling and delivery
+
+A schedule has a format (`pdf` or `csv`), a cadence (`daily`, `weekly` or
+`monthly`), a destination and a first run time that is not in the past
+([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines
+614-632). The report supervisor in the control plane scans active tenants
+once a minute ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go)
+line 653; [`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
+lines 49-53 and 100). For a due schedule it:
+
+1. reloads the owner's current read-only authority;
+2. renders and verifies the artifact;
+3. rechecks ownership, sharing, enabled state and the exact due time;
+4. commits the artifact, the next run time and the audit event in one
+   transaction.
+
+An overdue schedule delivers once and advances beyond now
+([`nextDashboardReportRun`](../internal/control/dashboardreportsupervisor.go)
+lines 318-333). A competing pause, edit, revocation or delivery discards the
+obsolete render. A rendering, storage or audit failure leaves the schedule
+due. Creating or resuming a source schedule first proves that the caller's own
+credential can run every selected source. That preflight runs outside
+publication and discards its rows. Pausing grants no source read, and switching a schedule back to the inbox
+needs none either: the server demands source authority only when the update
+enables a schedule, selects another destination or turns on provider
+triggering ([`dashboardreporting.go`](../internal/control/dashboardreporting.go)
+lines 729-748). Screen
+snapshots deliver their stored observation. Saved-source recipes run their
+pinned queries at every delivery.
+
+### Where a report can go
+
+There are two destination kinds. Only one sends anything out.
+
+| Destination | Kind | Sent outside the deployment? | Evidence |
+| --- | --- | --- | --- |
+| `tenant-report-inbox` | local | No. The artifact stays in the tenant's tables. | `Kind: "local"` ([`report_email_destinations.go`](../internal/control/report_email_destinations.go) line 53); `outbound_default: false` ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) line 807) |
+| Configured email destination | email | Yes, over SMTP (Simple Mail Transfer Protocol) | `Kind: "email"`, `Outbound: true` ([`report_email_destinations.go`](../internal/control/report_email_destinations.go) line 60) |
+
+An unknown or reconfigured destination fails validation with `422` and the
+message "report destination is not configured for this tenant or its
+recipients changed"
+([`report_email_destinations.go`](../internal/control/report_email_destinations.go)
+lines 31-47); the UI offers only destinations marked ready
+([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)
+line 278). Reports have no webhook or object-store destination. An operator defines email
+destinations in `PROBECTL_REPORT_EMAIL_DESTINATIONS` (see
+[Tenant report email destinations](configuration.md#tenant-report-email-destinations)),
+each bound to a tenant and exact recipients. The request never supplies
+recipient addresses or relay credentials. The schedule owner selects a ready
+destination, and the destination list shows its recipients
+(`report_email_destinations.go` line 60).
+
+When a schedule delivers by email, this is what leaves:
+
+- **What:** the complete PDF or CSV as a base64 MIME (Multipurpose Internet Mail Extensions) attachment, a subject of
+  the form `[<brand>] <filename>`, the recipient list and a fixed Message-ID of
+  the form `<probectl-report-<hash>@probectl.invalid>`
+  ([`report_email_delivery.go`](../internal/control/report_email_delivery.go)
+  lines 232-234;
+  [`mail_attachment.go`](../internal/alert/mail_attachment.go) lines 40-95).
+- **Where:** the SMTP relay named by `PROBECTL_ALERT_SMTP_*`
+  ([Configuration](configuration.md)). The sender dials it, and requires
+  STARTTLS (the command that upgrades a plain SMTP connection to [TLS](glossary.md#tls)) or implicit TLS, with a validated certificate before any
+  credential or message byte is sent
+  ([`channel.go`](../internal/alert/channel.go) lines 237-274). A relay without
+  STARTTLS is refused.
+- **After the relay:** probectl cannot control how the relay and the
+  recipient's mail system store or forward the message. The body inside the
+  attachment is the full report, so choose recipients as you would for the
+  report itself.
+
+Before every send, the supervisor rechecks the owner's current grants and the
+complete body digest, then writes `dashboard.report_email_attempt` (line 218); after a
+successful send it writes `dashboard.report_email_sent` (line 260)
+([`report_email_delivery.go`](../internal/control/report_email_delivery.go)
+lines 195-262). A failed send retries after one minute, doubling per attempt
+up to one hour (lines 94-95). The inbox keeps the immutable artifact the whole
+time, and the metadata shows `pending`, `sent` or `withdrawn` with attempt
+timing. Only the five retry-state columns can change.
+
+Delivery is at least once. The Message-ID is stable across retries, but a lost SMTP acknowledgement can
+still send a duplicate.
+Changing a schedule's destination withdraws pending mail to the old
+recipients ([`report_email.go`](../internal/store/report_email.go) lines
+66-82); a mail already in flight may finish. A recipient change produces a new
+destination ID (`reportEmailDestinationID`, `report_email_destinations.go`
+lines 17-21), so an old job cannot be redirected.
+
+### Audit
+
+The tenant audit stream records these events: `dashboard.save`,
+`dashboard.manifest_export`, `dashboard.manifest_import`,
+`dashboard.report_schedule`, `dashboard.report_schedule_update`,
+`dashboard.report_export`, `dashboard.report_delivery`,
+`dashboard.report_email_attempt`, `dashboard.report_email_sent`,
+`dashboard.report_download` and, for a provider-requested run,
+`dashboard.provider_report_request`
+([`provider_report_queue.go`](../internal/control/provider_report_queue.go)
+line 175)
+(the request-driven ones are in [`audit_policy.go`](../internal/control/audit_policy.go)
+lines 306-315; `dashboard.report_delivery` is written by the scheduler at
+[`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
+line 288 and
+[`dashboard_report_source_scheduler.go`](../internal/control/dashboard_report_source_scheduler.go)
+line 135; the two email events are at
+[`report_email_delivery.go`](../internal/control/report_email_delivery.go)
+lines 218 and 260). A preview import is also audited, with
+`confirmed: false`. Payloads hold IDs, format, destination and redaction
+state, never artifact bytes or exact telemetry values.
+
+## Portable manifests, CLI, MCP and SDK
+
+A manifest (`probectl.io/dashboard/v1`, kind `Dashboard`) carries the name,
+preset, tenant-local sharing and the redacted disclosure notes. It never
+carries query, tenant, owner or dashboard IDs, credentials or storage
+locations ([`dashboardreporting.go`](../internal/control/dashboardreporting.go)
+lines 32-34). A saved-source recipe exports ordered slots, `flow-1`,
+`flow-2` and so on ([`dashboard_report_native_sources.go`](../internal/control/dashboard_report_native_sources.go)
+lines 23-45).
+
+To import, bind every slot to a current query in the destination tenant:
+
+```json
+{"source_bindings":{"flow-1":{"id":"<destination UUID>","version":"<version>"}}}
+```
+
+In the UI, editing the manifest text clears the preview, and a binding
+draft is used only while it matches the current manifest text
+([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)
+lines 149-194 and 909-911).
+
+The server refuses a missing, extra, foreign or stale binding. It checks the
+destination's query metadata and fetches no telemetry. Without `confirm`, the
+call returns a normalized preview and creates no dashboard. With `confirm`, it
+validates again and creates the dashboard with the tenant and owner taken from
+authentication (`201` and a `Location` header)
+([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines
+536-606). CLI forms:
 
 ```sh
 probectl dashboard list
@@ -126,425 +555,292 @@ probectl dashboard-report artifacts
 probectl dashboard-report download ARTIFACT_ID > report.csv
 ```
 
-Source-free recipes need no bindings file. Bindings use bounded JSON; stdin
-remains available for the manifest. The UI exposes the same explicit library
-bindings, preview and confirmation. Changing the template clears its prior
-preview and bindings.
+`--file` defaults to standard input, and binding files must be real files
+([`commands.go`](../internal/cli/commands.go) lines 363-397). Besides
+`--source-bindings-file`, `dashboard import` accepts
+`--agreement-bindings-file` and `--compliance-bindings-file`. A recipe with no
+source slots needs no bindings file. The UI offers the same library binding,
+preview and confirmation.
 
-Eleven native MCP operations reuse these current services:
+Eleven native [MCP](glossary.md#mcp) tools reuse the same services:
 `report_dashboards`, `report_dashboard`, `report_dashboard_save`,
 `report_dashboard_export`, `report_dashboard_import`, `report_schedules`,
 `report_schedule_create`, `report_schedule_update`, `report_generate`,
-`report_artifacts` and `report_artifact_link`. They retain current grants,
-original credential ceilings, consent, audit and bounded typed responses.
-
-An artifact link contains a REST path relative to the operator's API base,
-without a token or durable grant. Metadata hashes describe stored expectations;
-download independently authorizes and verifies bytes. Binary bodies and stored
-source requirements are absent from MCP output.
-
-## Immutable storage, readers and lifecycle
-
-Migration `0061_dashboard_reporting.sql` introduced tenant-owned views,
-schedules and artifacts. Migration `0168_dashboard_report_artifact_chunks.sql`
-adds ordered 64 KiB Postgres chunks. Complete body admission is operator-configurable
-(`PROBECTL_REPORT_MAX_BYTES`, default 256 MiB). Existing
-inline bodies retain their 2 MiB representation limit. Larger static PDF/CSV
-documents use the same ordered chunk tables with an explicit source-free
-document format; 2 MiB is the inline/chunk boundary, not a total report limit.
-Static generation, local schedules and verified reads use
-`PROBECTL_REPORT_RENDER_MEMORY_BYTES` (default 1 GiB admission, not
-preallocation) and `PROBECTL_REPORT_OPERATION_TIMEOUT` (default five minutes),
-alongside the output row/byte allowances. Operators can raise these positive
-profiles for complete workloads. Earlier caller deadlines and cancellation
-still win. Effective source output allowance also
-depends on the finite operation memory/output policy.
-Publication writes up to four chunks per statement in one tenant transaction
-with the artifact metadata and audit event.
-Source-backed capture, rendering, original replay, publication and verified
-downloads use the same report deadline; interactive queries retain
-`PROBECTL_FLOW_QUERY_TIMEOUT`. Generate/download responses also lift the
-listener's short ordinary write deadline to this finite report allowance.
-The Go SDK's own default client gives report generation/download five minutes
-plus transport margin; explicit HTTP clients/timeouts and earlier caller
-deadlines remain authoritative. Use `WithHTTPClient` for a deployment with a
-longer report allowance. The CLI uses the same generation default and its
-existing download budget; raise `--request-timeout`/`--download-timeout` when
-the deployment's complete workload needs longer.
-
-Metadata and chunks have non-null tenant keys, FORCE RLS, tenant-leading indexes
-and composite tenant foreign keys. Silo/hybrid catch-up installs equivalent local
-relationships and immutable permissions. Metadata/chunk publication shares one
-transaction; the migration preserves legacy inline bytes. Older readers fail
-explicitly on the new format. Upgrade readers before source-aware publication.
-
-The global tenant registry stays provider-only. Its transaction-scoped identity
-function exposes only the current tenant's name and slug.
-
-Download checks current source ownership/sharing, actual credential ceilings and
-captured/current context grants before body I/O, then again in the final audited
-transaction. Later query/tag edits do not replace frozen values. Current
-visibility or grant changes can still withdraw access.
-
-The reader stages one coherent tenant snapshot and verifies every chunk ordinal,
-complete byte count and independent full-body hash before success headers or
-attachment bytes. Missing, extra or corrupt chunks produce no body. Legacy
-inline bodies use the same verified path. Responses carry exact
-`Content-Length`, `X-Report-SHA256`, a strong `ETag`,
-`Cache-Control: no-store` and `nosniff`. Request-owned staging is bounded,
-sealed only after complete success and cleared on close.
-
-The inbox pages all retained owned/shared report metadata. The default page
-contains up to 200 currently authorized items; `limit` can request a larger
-positive page within operation memory, response and deadline admission.
-`next_cursor` continues from already-visible metadata, bound to the current
-caller and tenant. Hidden source identifiers never become a public cursor;
-each page rechecks current source access. Metadata lists load no report body.
-Budget refusal returns no partial page. The UI exposes older/newer pages, the
-CLI accepts `dashboard-report artifacts --query limit=250 --query cursor=...`,
-and native `report_artifacts` accepts the same `limit`/`cursor` inputs.
-
-Subject portability includes reports generated by that subject or owned through
-its same-tenant schedule. Subject erasure conservatively invalidates all
-source-aware derived reports in that tenant because opaque documents cannot
-prove absence of the erased subject. It fences in-flight captures before source
-cleanup, and its receipt verifies chunk removal. Static documents retain
-generator/schedule-owner matching; unrelated static documents keep their complete
-bytes. Tenant erasure cascades through views, schedules, artifacts and chunks.
-
-## Scheduling and audit
-
-Core configures `tenant-report-inbox` with `outbound_default: false`.
-Unknown destinations fail validation; the UI requires a ready destination.
-Deployment-configured email destinations reuse the existing TLS SMTP relay,
-with explicit tenant-owner selection and recipient disclosure. The inbox keeps
-the immutable report while external delivery retries; changing a schedule
-destination withdraws pending mail to the previous recipients. Delivery already
-in progress may finish. Returning to the local inbox can withdraw pending mail
-even after the owner loses source-read permissions. Body bytes and
-digests remain immutable: only narrow retry-state columns are updatable.
-Before every send, current owner/source grants and complete body integrity are
-rechecked. Pending attempts survive supervisor reconstruction. Stable Message-ID
-helps deduplicate retries, but lost SMTP acknowledgements can cause duplicates.
-Recipient changes produce a new destination ID and cannot redirect an old job.
-
-Create/resume of a source schedule proves the current caller's credential can
-execute every selected source. This bounded preflight runs outside publication,
-discards its rows and retains fairness admission through final configuration,
-lifecycle and grant checks. Pausing delegates no source read.
-
-The existing scheduler independently reloads the owner's current read-only
-background authority. It asserts no interactive MFA; a current-MFA requirement
-cannot silently become a background grant. Source recipes execute their pinned
-queries for each delivery; screen snapshots retain their stored observation.
-
-Publication rechecks ownership, sharing, enabled state and exact due state.
-Artifact creation, next-run advance and audit commit together. A competing pause,
-edit, revocation or delivery discards the obsolete render. An overdue schedule
-delivers once and advances beyond now. Rendering/storage/audit failure leaves
-the schedule due.
-
-The tenant hash chain records `dashboard.save`,
-`dashboard.manifest_export`, `dashboard.manifest_import`,
-`dashboard.report_schedule`, `dashboard.report_schedule_update`,
-`dashboard.report_export`, `dashboard.report_delivery` and
-`dashboard.report_download`. Payloads contain IDs, format, destination and
-redaction state. Artifact bytes and exact telemetry values stay out of audit
-payloads.
-
-## Required verification
-
-The default general renderer profile supports 500,000 logical CSV rows and 4,000 PDF rows.
-`PROBECTL_REPORT_CSV_ROWS` and `PROBECTL_REPORT_PDF_ROWS` configure source
-publication capacity; they are positive workload admission settings.
-At defaults, source publication reserves 1,000,000/8,000 logical records respectively so
-identity, filters, totals and other metadata are charged alongside detail.
-Generation, schedules, projection and verified downloads share the configured
-output policy. Renderer workspace uses the configured query-memory quarter
-share; staging uses half, with slice/hash/final-chunk overhead charged before
-allocation. Raise the operation memory budget with output bytes, and provision
-that capacity at the selected tenant concurrency. Serialized size is checked
-against the chunk ordinal representation (2^31 chunks); that representation
-bound is not a tested capacity or an allocation promise. Real CI separately
-requires complete above-default CSV/PDF rows and full paired-tenant body
-write/read/hash checks beyond the former 256 MiB limit. Existing corruption,
-missing/extra-chunk, lifecycle, old-reader and foreign refusal controls remain.
-Byte, memory, deadline and cumulative source-read admission still apply.
-
-Required CI includes paired Postgres/ClickHouse sources, complete 500,000-detail
-CSV from ten disjoint 50,000-row queries, independent streamed CSV/digest parsing,
-one generation lane through the compiled CLI with a matching finite request
-timeout and the other through the API client (the same single POST per tenant),
-and independent extraction of actual 4,000-detail source PDF output. The large
-fixture reserves a full standalone response, intermediate-group and interface
-allowance for each source before the batch divides retained capacity. Its
-recorded ten-source operator profile uses 120 seconds, 16 GiB operation memory,
-640 MiB response bytes, 50 million cumulative read rows, 8 GiB cumulative read
-bytes, 5 million intermediate groups and 100,000 interface items. These are
-workload admission settings, not immutable product maxima. Deployments can
-configure the same profile through `PROBECTL_FLOW_QUERY_TIMEOUT`,
-`PROBECTL_FLOW_QUERY_MAX_MEMORY_BYTES`, `PROBECTL_FLOW_QUERY_MAX_RESPONSE_BYTES`,
-`PROBECTL_FLOW_QUERY_MAX_READ_ROWS`, `PROBECTL_FLOW_QUERY_MAX_READ_BYTES`,
-`PROBECTL_FLOW_QUERY_MAX_INTERMEDIATE_GROUPS` and
-`PROBECTL_FLOW_QUERY_MAX_INTERFACE_ITEMS`. Provision matching control-plane and
-ClickHouse capacity and tenant concurrency for the selected workload; size the
-profile upward when complete required results need it. No result is shortened
-to fit an earlier budget. The profile's runtime qualification is recorded by CI;
-these configured ceilings are not a measured peak-memory claim.
-Complete field IDs, exact integers, Unicode, formula safety, nested filters,
-comparison and matrix sections remain required.
-
-The offline Go PDF renderer uses bundled hash-verified Noto fonts and shapes
-complex scripts/bidirectional text. Logical Unicode accompanies visible glyphs.
-Unsupported glyphs, invalid records and exhausted budgets refuse the document.
-CI-only Poppler verifies extraction, page bounds and raster output; an adversarial
-replacement-Unicode case must fail independently. Offline Chromium font-reference
-images supplement those checks. These tools are absent from the product runtime.
-
-Isolated-process receipts distinguish charged staging allocation from Linux
-peak RSS, including renderer/runtime/verifier overhead. Source generation also
-records heap observations. Durations are observations; finite resource policies
-remain enforced.
-
-The native-flow real-service receipt drives collector-derived data, compiled CLI,
-TLS MCP and signed-in Chromium in both themes through source selection,
-generation and explicit destination binding. It verifies exact counters, frozen
-bytes and source-removal withdrawal. Development bus/TSDB transports and
-generated-protocol provenance remain explicit.
-
-The release-image E2E separately uses registered collectors over verified
-TLS/SASL Kafka, the HTTPS ClickHouse reader, encrypted filesystem snapshots,
-Postgres report publication, TLS MCP consent/current-link controls and real
-Dex-authenticated Chromium source selection/native binding in both themes.
-Paired API/compiled CLI refusals and restart survival remain required. Its real mTLS agent to authenticated TLS Prometheus leg remains
-mandatory. Generated inputs do not establish hardware-exporter behavior.
-Receipts require successful execution on the candidate; source checks alone do
-not qualify the feature.
-
+`report_artifacts` and `report_artifact_link`
+([`reports.go`](../internal/ai/mcp/reports.go) lines 178-198). They run with
+the caller's current grants and return typed metadata, never binary bodies or
+stored source requirements. `report_artifact_link` returns an authenticated
+REST path, with no token and no durable grant, and its description says that
+metadata alone does not verify the body. The page
+[MCP](mcp.md#native-report-operations) lists the tools.
 
 ## Monthly client packs (preview)
 
-Set `definition.client_report` on an owned dashboard to derive a monthly pack
-from the tenant's retained originals. Omit `flow_sources`, caller metrics and
-absolute bounds. For example, alongside the usual provenance, redaction and
-coverage disclosures:
+A monthly client pack is a report derived from the tenant's retained data for
+one calendar month or one explicit interval. Set `definition.client_report`
+on an owned dashboard. Leave out `flow_sources`, `metrics` and absolute
+bounds
+([`client_report_generate.go`](../internal/control/client_report_generate.go)
+lines 19-35). For a calendar month:
 
 ```json
 {"client_report":{"month":"2026-10","capacity_targets":[]}}
 ```
 
-For a prospect or another explicit assessment interval, select
-`period: "assessment"`, omit `month`, and provide exact past RFC3339 bounds
-and the preparer. The end is exclusive. This uses the same current source
-permissions, complete calculations, signed evidence and verified artifact
-reader as calendar reports:
+The fields are `timezone`, `period`, `month`, `assessment` and
+`capacity_targets` ([`client_definition.go`](../internal/reporting/client_definition.go)
+lines 37-42).
+
+| `period` | Meaning | Rule |
+| --- | --- | --- |
+| omitted or `completed_month` | One whole calendar month in `timezone` (default `UTC`). An omitted `month` selects the previous month. | [`client_month.go`](../internal/reporting/client_month.go) lines 57-120 |
+| `month_to_date` | The current month through generation time. The output is labelled partial. | `client_month.go` lines 104-121 |
+| `assessment` | An explicit interval for a prospect: exact past RFC3339 `from` and `to` (the end is exclusive) and a `preparer`. Do not set `month`. | `client_month.go` lines 125-139 |
 
 ```json
 {"client_report":{"period":"assessment","timezone":"UTC","assessment":{"from":"2026-10-01T00:00:00Z","to":"2026-10-15T00:00:00Z","preparer":"Example MSP"},"capacity_targets":[]}}
 ```
 
-The report retains these exact bounds and the preparer under tenant export
-policy. Collection and engagement lifecycle are configured separately.
-Assessment findings show exact failed-test counts, observed configured-SLO
-breaches and measured exceedances of explicit capacity thresholds, with links
-to their complete source sections, original digests and original windows.
-Coverage rows distinguish unknown outcomes, missing forecast samples and
-unconfigured measurement sections. They do not infer a security score, link
-speed, continuous uptime or complete scheduled coverage. The inventory section
-walks the complete tenant canonical registry, including context/site/VRF,
-entity kind, labels, parent, prefix and metadata clocks. Its capture clock is
-explicit: this is current registry metadata, not a reconstruction of historic
-network discovery, present reachability or proof of complete discovery. Stored
-reads recheck each captured entity's existence/creation identity and current
-context permissions; new registry rows are not substituted into old reports.
-The physical topology section includes the complete current authorized
-canonical LLDP/CDP adjacency receipt population at capture, with original
-ports/chassis/clocks, canonical endpoints, local and independent remote SNMP
-receipt IDs, and an exact originals digest. It requires `topology.read` on the
-tenant and both endpoints in addition to current `entities.read` and
-`metrics.read`. Empty output means no eligible captured adjacencies, not an
-empty physical network. This section describes capture-time evidence rather
-than the selected measurement interval or continuing reachability.
-Stored reads check the exact captured local and remote originals; a later
-supporting poll or alias result cannot replace an edited or erased receipt.
-Original certificates must have been valid at observation. Current renewed
-identity, grants, source assignments and revocation checks remain required;
-later measurement TTL retirement alone does not invalidate a past capture.
-Config/EOL/routing hygiene is not yet captured by these report sections.
+An assessment may also pin `flow_sources`, using the same selector as a flow
+report. Every current and comparison window must fit inside the assessment
+interval, or generation refuses the query rather than trimming it. A flow
+sample does not show that collection was continuous across the engagement.
+Both the assessment permissions and the flow query permissions are needed to
+generate, schedule and download.
 
-An explicit assessment may also include pinned `flow_sources` using the same
-saved-query selector as a flow report. Relative query windows are materialized
-at the exact assessment end, while source permissions and metadata authority
-are checked at generation and again on stored reads. Every complete current
-and comparison window must fit inside the assessment interval; generation
-refuses an incompatible query rather than trimming its input or output.
-The report includes the complete selected tables, query IDs/versions and exact
-sample bounds. A flow sample does not attest continuous collection throughout
-the engagement. Both the assessment and flow/query permissions remain required
-for generation, scheduling and download. Portable manifests carry the existing
-ordered source slots, requiring explicit current destination bindings on import.
-The two components share one fairness admission and the configured report
-memory allowance; retained assessment bytes reduce the flow workspace.
+**What the pack contains.** Availability, configured-window [SLOs](glossary.md#slo), [incidents](glossary.md#incident) with
+deterministic verdicts, changes, capacity and runout, and an offline signed
+evidence index. Capacity targets name canonical interfaces or circuits, explicit
+physical bounds, an operator threshold and a forecast horizon in calendar
+months ([`client_definition.go`](../internal/reporting/client_definition.go)
+lines 13-30). An empty target list means the report makes no capacity claim.
+Inventory speed is never treated as measured spare capacity. Assessment
+findings show exact failed-test counts, observed breaches of configured SLOs
+and measured exceedances of explicit capacity thresholds, each linked to its
+source section and original digest. Coverage rows separate unknown outcomes,
+missing forecast samples and unconfigured sections. The pack infers no
+security score, link speed, continuous uptime or complete scheduled coverage.
 
-```json
-{"client_report":{"period":"assessment","timezone":"UTC","assessment":{"from":"2026-10-01T00:00:00Z","to":"2026-10-15T00:00:00Z","preparer":"Example MSP"},"capacity_targets":[]},"flow_sources":[{"id":"11111111-1111-4111-8111-111111111111","version":"7"}]}
-```
+**Inventory and physical topology.** The inventory section walks the tenant's
+canonical registry. It is current registry metadata at the capture clock, not
+a reconstruction of past discovery or proof of present reachability. The
+physical topology section holds the current authorized
+LLDP and CDP (Link Layer Discovery Protocol and Cisco Discovery Protocol) adjacency receipts at capture, and needs
+`topology.read` on the tenant, and `topology.read`, `entities.read` and
+`metrics.read` for both endpoints
+([`client_assessment_topology.go`](../internal/control/client_assessment_topology.go)
+lines 25, 44, 98). An empty section
+means no eligible adjacencies were captured, not that the network is empty.
 
-An omitted month selects the previous complete calendar month in `timezone`
-(default `UTC`). Set `period` to `month_to_date` for the current month through
-generation time; that output is always labelled partial. IANA timezone rules
-are bundled for offline images. Skipped wall times use the first following
-instant; repeated wall times use their first occurrence. Calendar forecast
-horizons preserve local wall time and clamp absent days in short months. The pack
-contains availability, configured-window SLOs, incidents and deterministic
-verdicts, changes, capacity/runout and a complete offline signed-evidence index.
-An empty capacity target list explicitly makes no capacity/runout claim.
-Capacity targets use canonical interfaces/circuits, explicit physical bounds,
-an operator threshold and a calendar-month forecast horizon; inventory speed is
-never treated as measured spare capacity. Original counts/digests and exact
-rational values accompany the figures; missing data is explicit.
+**Reads and signing.** Both CSV and PDF are stored in chunks. Every download
+rechecks reader permissions, context attributes, source assignments,
+definitions, renewed identities, revocation and lifecycle generation, because
+the report metadata caches no grant. Display and source-description cells apply the configured redaction policy;
+canonical counts, digests and the signed envelope stay exact
+([`client_report_generate.go`](../internal/control/client_report_generate.go)
+lines 109-125). Verify the index envelopes with the configured public
+key (see [Offline verification](incident-evidence.md#offline-verification)).
 
-Use the existing report generate/download API, SDK, CLI and native report tools
-for CSV or PDF. Both formats use immutable tenant-isolated chunks. Private
-version-3 source requirements recheck current reader permissions, context
-attributes, source assignments, definitions, renewed active identities,
-revocation and lifecycle generation before publication and every download.
-Report metadata has no cached grant. Display text applies configured telemetry
-redaction and the unconditional secret floor; signed envelopes and numeric
-provenance stay intact. Verify index envelopes using the configured public key.
+**Calendar rules.** Bundled IANA zone data works offline. A skipped local time
+uses the first following instant, a repeated one uses its first occurrence, and
+a forecast horizon keeps local wall time and clamps an absent day.
 
-Existing owned report schedules use the same monthly source path and retain
-normal delivery and read-only delegation checks. A deployment requiring MFA
-continues to require it for counter-backed capacity calculation; an unattended
-principal does not acquire an MFA assertion. A refused calculation publishes
-no partial pack. Manifests retain literal capacity references as configuration;
-when importing to another tenant, supply that tenant's canonical references.
-Foreign references never acquire source authority through import.
+**Schedules and import.** An owned schedule uses the same path with the usual
+delivery and read-only checks. An unattended principal never gets an MFA
+assertion, so a deployment that requires MFA keeps requiring it for the
+counter-backed capacity calculation. A refused calculation publishes no pack.
+A manifest keeps capacity references literally. When importing into another
+tenant, supply that tenant's canonical references, because foreign references
+never gain source authority.
 
+Source drafts in the UI reset when the tenant, user, permissions or scoped
+grants change ([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)
+lines 69-94); the server stays authoritative.
 
-In **Saved views and report delivery**, choose **Build a client report (preview)**,
-select the calendar period/timezone and add canonical capacity targets with
-explicit thresholds and physical member bounds. Save the view, then generate
-PDF/CSV or schedule it through the existing controls. Source drafts reset when
-the tenant or authorization scope changes; the server remains authoritative.
+**In the UI**, open **Saved views and report delivery**, choose **Build a
+client report (preview)**, set the period and timezone, add capacity targets,
+save, then generate or schedule.
 
-
-An MSP-enabled deployment exposes an explicit owner checkbox, **Allow
-provider-triggered monthly runs for this schedule**. It defaults off. Granting
-it requires the same current source permissions as running the monthly pack;
-a write-only token cannot delegate source access. An owner can revoke it even
-after losing those read permissions. Revocation withdraws pending provider
-work, including work captured before the change. The existing schedule resumes
-its original due time after either a provider delivery or revocation.
-
-Provider operators can request execution and see operational counts only. The
-worker still executes as the current tenant owner: no provider credential,
-source grant or MFA assertion is lent to it. Artifacts and evidence remain in
-the tenant inbox with their normal current-reader checks.
-
+**Provider-triggered runs.** In an [MSP](glossary.md#msp) deployment the schedule owner can tick
+**Allow provider-triggered monthly runs for this schedule**. It defaults to off
+([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)
+line 774). The server accepts it only when provider triggering is enabled and
+the schedule is a monthly client, DDoS or compliance schedule
+([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines
+648-665). Granting it needs the same current source permissions as running the pack,
+and a write-only token cannot delegate them, because background authority is
+read-only (`dashboardreporting.go` lines 746-748;
+[`current_user_authority.go`](../internal/control/current_user_authority.go)
+lines 125-135). A provider operator can request a run and sees only
+operational counts (eligible, queued, pending, delivered and inactive, plus a
+replay flag;
+[`provider_queue.go`](../internal/reporting/provider_queue.go) lines 32-40).
+The worker still runs as the tenant owner with the owner's current authority.
+No provider credential, source grant or MFA assertion is lent to it
+([`provider_report_queue.go`](../internal/control/provider_report_queue.go)
+lines 45-47), and artifacts stay in the tenant inbox (lines 177-189). The owner can revoke
+it at any time, even without read permissions, and revocation withdraws
+pending provider work.
 
 ## Signed carrier SLA claim reports (preview)
 
-In **Capacity planning → Carrier claim draft**, add the recorded circuit revisions
-and choose **Save signed claim report**. The saved view opens in Dashboards for
-PDF/CSV generation and monthly scheduling through the existing tenant inbox and
-configured delivery channels. Saving needs `metrics.write`, `metrics.read` and
-`flow.agreements.read`. Source generation and every artifact reader also need
-current financial, test, entity and measurement access for every selected source.
-Sharing a view or importing its recipe grants none of those permissions.
+A carrier claim report assembles the measured evidence for a service-level
+agreement (SLA) credit claim. It is a draft for human review and carrier adjudication. Saving, signing
+and scheduling do not submit a claim: the screen says "Unsigned review draft;
+no claim is submitted"
+([`CapacitySLAClaim.tsx`](../web/src/routes/CapacitySLAClaim.tsx) line 70;
+[`carrier_sla_report_tables.go`](../internal/control/carrier_sla_report_tables.go)
+line 224).
 
-The definition uses `carrier_claim.selections`, with `agreement_id`, an exact
-recorded `version`, and optional RFC3339 `at`. An omitted instant selects the
-previous complete billing period in that revision's billing calendar at each
-execution. An explicit instant pins its period. Revised terms are adopted only
-by an explicit selection. Other source modes, supplied metrics and absolute
-bounds cannot be combined with a claim definition.
+**Create it.** In **Capacity planning → Carrier claim draft**, add recorded
+circuit revisions and choose **Save signed claim report**
+([`CapacitySLAClaim.tsx`](../web/src/routes/CapacitySLAClaim.tsx) lines 69
+and 187; the card sits on the Capacity planning page,
+[`CapacityAgreementsPage.tsx`](../web/src/routes/CapacityAgreementsPage.tsx)
+lines 63 and 449). The saved view opens in Dashboards (the component links to
+`/dashboards`, `CapacitySLAClaim.tsx` line 157) for PDF or CSV generation and
+monthly scheduling through the normal inbox and delivery. Saving is `POST /v1/dashboards`, which needs `metrics.write`
+([`v1.go`](../internal/control/v1.go) line 264), and the save path
+checks `flow.agreements.read` for the selected agreements
+([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines
+27-48; [`carrier_sla_report_definition.go`](../internal/control/carrier_sla_report_definition.go)
+line 105). Generation and
+every read also need current financial, test, entity and measurement access
+for every selected source.
 
-Historical packs keep their recorded financial revision when later terms are
-added. Reads still require current financial and source permissions, the exact
-immutable terms covering the whole selected period, active source identity and
-all revocation, erasure and tenant checks.
+**Definition.** `carrier_claim.selections` is a list of `agreement_id`, an
+exact recorded `version` and an optional RFC3339 `at`
+([`carrier_sla_definition.go`](../internal/reporting/carrier_sla_definition.go)
+lines 8-20). An omitted `at` selects the previous complete billing period in
+that revision's billing calendar at each run. An explicit `at` pins the
+period. Newer terms apply only when you select them, and a historical pack keeps
+its recorded financial revision when later terms are added (an unrelated
+future revision cannot revoke it:
+[`carrier_sla_report_integration_test.go`](../internal/control/carrier_sla_report_integration_test.go)
+lines 312-329). A claim definition cannot
+carry other source modes, `metrics` or absolute bounds. Terms are in
+[Flow capacity agreements](flow-capacity-agreements.md).
 
-The source operation has a shared 1 GiB default read allowance for all selected
-circuits and their integrity replays. `PROBECTL_FLOW_QUERY_MAX_READ_BYTES` lets
-operators size this finite allowance for their complete selected workload.
-Tenant fairness, storage boundaries and all source checks apply to the whole
-pack; an incomplete artifact is refused.
+**Contents.** Circuits are grouped by carrier, currency and billing
+calendar. Every rule assessment and conditional credit is shown, and the
+complete selected population of original measurements goes into a signed
+`probectl-evidence/v1` envelope with profile `carrier-sla`
+([`carrier_sla_report_capture.go`](../internal/control/carrier_sla_report_capture.go)
+line 361). Exact rational credit and original nanosecond timings stay as
+strings. Unknown or unfinished populations withhold exact totals. Observed
+probe availability is not continuous uptime, and the observed time from a
+failure to the next success is not physical repair time.
 
-Each pack groups circuits by carrier, currency and billing calendar, shows every
-rule assessment and conditional credit, and includes the complete selected
-original measurement population in a signed `probectl-evidence/v1` envelope with
-profile `carrier-sla`. Exact rational credit and original nanosecond timings stay
-strings. Unknown or unfinished populations withhold exact totals. Observed probe
-availability is not continuous uptime, and the observed failure-to-next-success
-interval is not physical repair time. Human review and carrier adjudication are
-required; saving, signing and scheduling do not submit a claim.
+**Path and flow context.** The signed originals also carry stored path rounds
+for configured tests on the circuit's devices; each round must have been
+started by that test ([`carrier_sla_report_paths.go`](../internal/control/carrier_sla_report_paths.go)
+lines 24-40). If the reader has current flow access, they can carry raw flow
+counters from authenticated exporter captures: capture identity, interval,
+clock basis, interface indexes, observed bytes, packets and sampling, with
+endpoint addresses left out
+([`carrier_sla_report_flows.go`](../internal/control/carrier_sla_report_flows.go)
+lines 28-50). Neither changes the credit. Unavailable context is recorded.
+Download needs the original rounds, flows and the current circuit, test and
+exporter permissions. A flow read that exceeds its budget reports flow
+context as unavailable. A draft uses the earlier of its calculation time and
+the billing-period end as the upper bound for flow observations, so a later
+draft can include newly retained rows, while an existing signed report keeps
+the captures it recorded.
 
-The signed originals also carry stored control-plane path rounds from
-configured tests on devices belonging to the selected circuit. Each round
-must have been started by that exact test. Rounds without a recorded test
-remain available in path history. The included rounds
-provide path context for the probe and do not affect credit. The artifact
-records unavailable path context explicitly. Download requires the captured
-rounds and current circuit and test permissions to remain available.
+**Signing key.** Capture refuses to start when the control plane has no evidence
+signing key ([`carrier_sla_report_capture.go`](../internal/control/carrier_sla_report_capture.go)
+line 51). [Incident evidence](incident-evidence.md) covers the key.
 
-When the reader has current flow access to the selected circuit, the signed
-originals can include raw flow counters backed by authenticated exporter
-captures. Each observation carries its capture identity, interval, clock basis,
-interface indices, observed bytes, observed packets and sampling factor. Only
-observations with a known clock and a complete interval inside the evidence
-window are included. The signed projection omits
-endpoint addresses. This coverage is recorded separately from path coverage
-and leaves credit unchanged. A raw read that exceeds its configured budget
-reports flow context as unavailable. Download requires the original flows
-and their current circuit and exporter authority. A normal exporter refresh
-preserves the original source identity in the archive. A monthly draft uses the
-earlier of its calculation time and the billing period end as the upper bound
-for these observations. A later draft can include newly retained observations.
-An existing signed report keeps the capture identities it recorded when
-generated.
+**Read allowance.** All selected circuits and their integrity replays share
+one read allowance, set by `PROBECTL_FLOW_QUERY_MAX_READ_BYTES` (default in
+[Configuration](configuration.md)). An incomplete artifact is refused.
 
-The CSV evidence table transfers the complete signed envelope in ordered
-base64 chunks. Decode `signed_package_base64_chunk` cells in `ordinal` order,
-check their common package identity, declared chunk count and complete byte
-count, and save the joined bytes as `claim.json`. Then verify offline using the
-fingerprint obtained separately from the deployment operator:
+**Verify the claim offline.**
+
+- **CSV:** the evidence table holds the whole envelope in ordered base64
+  chunks. Decode the `signed_package_base64_chunk` cells in `ordinal` order,
+  check the package ID, chunk count and byte count agree, and save the joined
+  bytes as `claim.json`
+  ([`signed_report_table.go`](../internal/control/signed_report_table.go)
+  line 31).
+- **PDF:** the PDF keeps the totals readable and embeds the signed JSON as
+  `carrier-sla-<package_id>.json`, prints its filename, byte count and SHA-256,
+  and the attachment is passive data with no action or script
+  ([`pdf_files.go`](../internal/reporting/pdf_files.go) lines 21, 79)
+  ([`carrier_sla_report_tables.go`](../internal/control/carrier_sla_report_tables.go)
+  line 227). Extract it from your PDF reader's attachments panel.
+
+Then verify, using a fingerprint you obtained from the deployment operator
+by another route:
 
 ```sh
 probectl incident verify claim.json --trusted-key-fingerprint sha256:...
 ```
 
-The PDF keeps the financial totals and assessments readable and embeds the
-complete signed JSON as `carrier-sla-<package_id>.json`. The report prints its
-filename, byte count and SHA-256. Extract it using your PDF reader's attachments
-panel, then run the same offline verification command on that JSON. Both
-formats contain every selected original; the PDF attachment is passive data,
-with no action or script. Rendering and publication retain the same tenant,
-source, current-authority and complete-output admission checks.
+The offline file allowance defaults to 1 GiB and `--max-bytes` raises it
+([`incident.go`](../internal/cli/incident.go) lines 31 and 173-174). There is
+no shortened fallback. Revoking a grant, retiring or reassigning a source,
+erasing observations or changing the captured financial head stops the stored
+artifact being read under stale authority.
 
-Go SDK callers can stream a large artifact with `DownloadDashboardReportArtifactTo`,
-an output writer and explicit maximum bytes, without allocating the complete
-HTTP body or using the buffered JSON allowance. Discard the target on any error.
-
-The offline file allowance defaults to 1 GiB and can be raised explicitly with
-`--max-bytes` for the complete package. There is no prefix or shortened evidence
-fallback. Report output, source scanning and retained-memory admission remain
-finite and operator configurable; configure them for the complete selected
-workload. Revoking a financial/source grant, retiring or reassigning a source,
-erasing observations, or changing the captured financial head prevents the
-stored artifact from being read under stale authority. A revoked originating
-bearer/session also prevents publication after rendering or verified download.
-
-Portable claim recipes replace financial identities with `agreement-N` slots.
-Bind every slot explicitly in the destination tenant:
+**Portable recipes.** A recipe replaces financial IDs with `agreement-N`
+slots. Bind every slot in the destination tenant:
 
 ```json
 {"agreement_bindings":{"agreement-1":{"agreement_id":"<destination agreement UUID>","version":"<recorded revision>"}}}
 ```
 
-The UI exposes these bindings. CLI imports accept
-`--agreement-bindings-file bindings.json` in addition to the manifest and
-optional flow-source bindings. Generated SDK and existing native report tools
-use the same typed definition/binding contracts. Native tools return metadata
-and authenticated artifact links, keeping financial evidence out of unreviewed
-model text.
+The UI and `--agreement-bindings-file` take these bindings. Native tools
+return metadata and authenticated links, so financial evidence stays out of
+unreviewed model text.
+
+## What CI proves
+
+CI, not this page, is the evidence for the large-report claims. The relevant
+tests, which need real services and do not run in a plain `go test`:
+
+- A 500,000-row CSV built from ten disjoint 50,000-row queries, with an
+  independent streamed parse and digest check
+  ([`dashboard_report_complete_source_integration_test.go`](../internal/control/dashboard_report_complete_source_integration_test.go)
+  line 48). Its recorded operator profile is 120 seconds, 16 GiB operation
+  memory, 8 GiB read bytes, and ten times the per-source defaults for rows,
+  response bytes, groups and interface items (lines 77-91; the defaults are in
+  [`explorer_budget.go`](../internal/store/flowstore/explorer_budget.go) lines
+  133-141). These are test workload settings, not product maxima, and they
+  are not a measured peak-memory claim.
+- An independent extraction of a 4,000-row source PDF, using Poppler in CI
+  only: the CI jobs install `poppler-utils`
+  ([`ci.yml`](../.github/workflows/ci.yml) line 516) and the tests call
+  `pdftotext`
+  ([`client_report_pdf_integration_test.go`](../internal/control/client_report_pdf_integration_test.go)
+  lines 203-208; [`dashboard_report_pdf_independent_integration_test.go`](../internal/control/dashboard_report_pdf_independent_integration_test.go)).
+- Corruption, missing and extra chunks, old readers, foreign tenants and
+  lifecycle refusals ([`dashboard_report_download_integration_test.go`](../internal/control/dashboard_report_download_integration_test.go)).
+
+The PDF renderer is offline Go code with bundled, hash-verified Noto fonts. It
+refuses a document with an unsupported glyph, an invalid record or an
+exhausted budget ([`internal/reporting/fonts`](../internal/reporting/fonts),
+[`pdf_fonts.go`](../internal/reporting/pdf_fonts.go)).
+
+## Failure modes
+
+| Symptom | Cause | What to do |
+| --- | --- | --- |
+| `404` on a dashboard or artifact you expect | It is private to another user, in another tenant or gone; all look the same | Ask the owner to share it, or list with `dashboard list` |
+| `422` "preset must be operator or executive" and similar | A validation rule in [Saved recipes](#saved-recipes) | Fix the field named in the message |
+| `422` on import | A missing, extra, foreign or stale slot binding | Bind every slot to a current destination query |
+| `429` "complete report exceeds the current output or execution budget" | A row, byte, memory or time budget is too small for the full result | Raise the report and `PROBECTL_FLOW_QUERY_*` keys together; the server never truncates |
+| `409` on generate | The dashboard changed while the report was generated, or a lifecycle change is running | Retry with the current definition |
+| `404` "provider report triggering is unavailable" | The deployment has no provider triggering | Leave the option off |
+| A schedule produces nothing | The owner lost a source permission, or the render, storage or audit step failed. The schedule stays due | Restore the permission and wait for the next minute scan |
+| Mail stays `pending` | The relay refused, or it lacks STARTTLS | Fix the relay; the report is already in the inbox |
+| `report email transport is not configured` | No SMTP relay is configured | Set `PROBECTL_ALERT_SMTP_*` |
+| `500` "stored report body failed integrity verification" on download | A chunk is missing, extra or corrupt | No body is sent ([`dashboard_report_download.go`](../internal/control/dashboard_report_download.go) line 178) |
+
+## Related pages
+
+- [Explorer](explorer.md): the saved queries that source reports.
+- [Alerting](alerting.md): the SMTP relay settings and [alert](glossary.md#alert) email channel.
+- [Incident evidence](incident-evidence.md): signing keys and offline verification.
+- [Flow capacity agreements](flow-capacity-agreements.md): the terms a claim report uses.
+- [Configuration](configuration.md): every `PROBECTL_REPORT_*` key.
