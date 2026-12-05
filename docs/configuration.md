@@ -3115,7 +3115,7 @@ that same site mapping.
 
 | Variable | Default | Description |
 | -------- | ------- | ----------- |
-| `PROBECTL_RMM_INVENTORY_CONFIG` | (none) | MSP-only RMM inventory review. Deployment secret reference to an array of site mappings and inventory credential references. See [MSP deployment from RMM](deploying-agents.md#msp-deployment-from-rmm). |
+| `PROBECTL_RMM_INVENTORY_CONFIG` | (none) | MSP-only RMM inventory review. Deployment secret reference to an array of site mappings and inventory credential references. See [MSP deployment from RMM](ops/rmm-deployment.md#msp-deployment-from-rmm). |
 
 ### On-call + ITSM integration
 
