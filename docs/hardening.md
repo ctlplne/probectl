@@ -1,591 +1,641 @@
 # Hardening and FIPS 140-3 guide
 
-**Hardening** is the work of removing slack from a deployment — fewer defaults
-trusted, fewer ports open, every security claim checked rather than assumed.
-This guide covers running probectl in a hardened, regulated, or air-gapped
-posture: the FIPS 140-3 build, a STIG/CIS-style hardening checklist (STIG and
-CIS are the two widely-used catalogs of security configuration requirements —
-the checklists auditors walk), and a secure-defaults review. It is written for
-operators of sovereign single-tenant and MSP/provider deployments alike.
+> - **Kind:** Operations
+> - **What it is:** The operator's guide to running probectl in a hardened or regulated posture: the signed audit export, the at-rest encryption duties, the [FIPS](glossary.md#fips) (Federal Information Processing Standards) 140-3 build, a STIG/CIS-style checklist and a secure-defaults table.
+> - **Why it exists:** A hardened deployment is only as strong as the settings the operator actually applies. This page says which protections probectl ships on, which ones the operator must add, and how to check each one.
+> - **Use it when:** You prepare a regulated, air-gapped or [MSP](glossary.md#msp) (managed service provider) deployment, answer an auditor, or rotate the deployment envelope key.
+> - **Read before:** [Install probectl: start here](ops/install-front-door.md), to get a working deployment first.
+> - **Read after:** [Per-tenant keys and BYOK](byok.md), for keys a [tenant](glossary.md#tenant) owns, and [Secrets integration](secrets.md), for secret references.
 
-probectl is sovereign by design — it never phones home, all crypto routes
-through one validated-swappable module, and every listener is TLS with
-authenticated, untrusted-by-default ingestion (the project's security
-[non-negotiables](../CONTRIBUTING.md)). The defaults are already hardened; this
-guide makes the posture explicit and auditable.
+**Hardening** means removing slack from a deployment: fewer defaults trusted,
+fewer ports open, every security claim checked instead of assumed. STIG
+(Security Technical Implementation Guide) and CIS (Center for Internet
+Security) are two widely used catalogs of security configuration requirements,
+and auditors walk them as checklists.
+
+Where a setting has a configuration key, this page names the key and
+[Configuration](configuration.md) holds its default. The rules this page applies
+are the twelve [guardrails](guardrails.md).
 
 ---
 
 ## 0. Prometheus-mode deployment restriction
 
-In `tsdb=prometheus` mode the upstream Prometheus/VictoriaMetrics (the TSDB —
-the time-series database holding metrics) has **no server-side tenancy** of its
-own — probectl's query proxy is the boundary. Two layers enforce that in code:
-every parsed selector is tenant-forced (`promapi.ForceTenant` strips any
-caller-supplied `tenant_id` matcher and pins the authenticated tenant), and the
-upstream forwarder itself **refuses** any selector not pinned to exactly one
-tenant (`ErrUnscopedUpstreamQuery` in `internal/promapi/upstream.go`).
+In `tsdb=prometheus` mode, probectl stores metrics in an upstream
+Prometheus or VictoriaMetrics server (a time-series database, TSDB). The
+upstream does not know about tenants. probectl's query proxy is the boundary,
+and two layers in code enforce it:
 
-**Hard deployment restriction:** the upstream TSDB must be reachable ONLY by
-the probectl control plane (network policy / private listener / mTLS). Any
-user, dashboard, or service with direct network access to the upstream can
-read ALL tenants' series. Grafana and federation must go through probectl's
-`/prom` endpoints, never the upstream directly.
+1. `promapi.ForceTenant` removes every caller-supplied `tenant_id` matcher from
+   a parsed selector and adds one `tenant_id="<tenant>"` equality for the
+   authenticated tenant ([`selector.go:204`](../internal/promapi/selector.go)).
+2. The upstream forwarder refuses any selector that is not pinned to exactly one
+   tenant and returns `ErrUnscopedUpstreamQuery`
+   ([`upstream.go:22-36`](../internal/promapi/upstream.go)).
+
+Both layers live in probectl, so the restriction follows: only the [control plane](glossary.md#control-plane)
+may reach the upstream TSDB. Use a network policy, a private listener or mutual
+[TLS](glossary.md#tls) to enforce that. Anyone who can reach the upstream
+directly can read every tenant's series. Grafana and federation must query
+probectl's own routes (`/v1/prometheus/federate`, `/v1/prometheus/write` and `/v1/grafana/api/v1/*`, [`v1.go:141-153`](../internal/control/v1.go)), never the upstream.
 
 ## 0b. Audit WORM export
 
-**What:** an off-database, tamper-evident copy of the provider audit chain that
-survives a database owner deleting rows.
+**What it does.** The control plane exports the provider audit chain as signed
+WORM (write once, read many) segments to a directory that you back with write-once storage. A database owner
+can still delete rows in [Postgres](glossary.md#postgres). The exported copy sits where the database
+owner cannot reach it.
 
-**Why it is needed.** The audit chains are already tamper-*evident* inside
-Postgres — each record hash-chains to the previous one (its hash covers the
-previous record's hash, so editing, deleting, or reordering any record breaks
-every later link; `internal/audit/audit.go`), and the app role has no
-UPDATE/DELETE on them. Tamper-evident means tampering cannot be *hidden* — it
-does not mean the rows cannot be destroyed: a database *owner* can still
-truncate a table. WORM ("Write Once, Read Many") export defends against that:
-the record exists somewhere the database owner cannot reach.
+**Why it is needed.** The audit chains are
+tamper-evident: each record's hash covers the
+previous record's hash, so editing, deleting or reordering a record breaks every
+later link ([`audit.go`](../internal/audit/audit.go); the chain itself is
+described in [Audit log](audit.md)). Tamper-evident means tampering cannot stay
+hidden. It does not stop a database owner from truncating a table. The
+application role holds only `SELECT` and `INSERT` on a tenant's audit events
+table ([`0007_app_role.sql:30`](../migrations/0007_app_role.sql); per-silo copies
+in [`0075_audit_stream_heads.sql:226-230`](../migrations/0075_audit_stream_heads.sql)).
+The provider role does hold `DELETE` on `provider_audit_events`, so that
+retention can prune the exported prefix
+([`0124_provider_audit_prune_grant.sql:13`](../migrations/0124_provider_audit_prune_grant.sql)).
+A signed copy outside Postgres is what makes that prune safe to audit.
 
-These segments are not the tenant artifact store and do not share its volume:
-an operator can keep exports and evidence on S3/MinIO and still write signed
-WORM segments to an object-lock claim (DPR-116).
+**How it works.**
 
-**How.** Turn it on in the chart with `audit.worm.enabled=true` and point
-`audit.worm.existingClaim` at a mount backed by an **object-lock
-bucket** (S3 Object Lock or MinIO in compliance mode — the actual immutability
-guarantee lives in the bucket, not in probectl). The provider audit chain then
-exports hourly as Ed25519-signed segments (Ed25519 is a compact, fast signature
-algorithm; the files are `worm/audit/provider/segment-*.json` plus a `.sig` and
-the public key). Each cycle catches up as many as eight 1,000-event pages, uses
-a read-only probe to signal any remaining lag immediately, and re-verifies
-signatures, sequence continuity, and the cross-segment hash chain
-(`internal/audit/worm.go`). A lagged cycle never advances the successful-cycle
-timestamp.
-A purge or gap logs an unmissable error. Because the public key is published next
-to the segments, any third party can verify the export with nothing but that
-key — no access to probectl required.
+1. **Enable it.** In [Helm](glossary.md#helm), set `audit.worm.enabled=true` and point
+   `audit.worm.existingClaim` at a volume that is backed by object-lock or
+   compliance-mode storage. The chart turns `audit.worm.mountPath` into
+   `PROBECTL_AUDIT_WORM_DIR` ([`configmap.yaml:214`](../deploy/helm/probectl/templates/configmap.yaml))
+   and rejects an `emptyDir`, a non-absolute or non-canonical mount path, and any
+   attempt to set `PROBECTL_AUDIT_WORM_DIR` by hand through `control.extraEnv`
+   ([`configmap.yaml:96-106`](../deploy/helm/probectl/templates/configmap.yaml)).
+   Compose sets the directory and a key file in
+   [`probectl.prod.yml:318-319`](../deploy/compose/probectl.prod.yml).
+2. **Export.** On every `PROBECTL_AUDIT_WORM_INTERVAL` tick (default in [Configuration](configuration.md)) the exporter writes up to
+   eight pages of 1,000 events as Ed25519-signed segments, then runs a read-only
+   one-event probe to see whether lag remains
+   ([`worm.go:62-66`](../internal/audit/worm.go); the 1,000-event page cap is [`export.go:36`](../internal/audit/export.go), enforced again at [`worm.go:1105`](../internal/audit/worm.go)).
+   Ed25519 is a compact, fast signature algorithm. Each segment is
+   `worm/audit/provider/segment-<from>-<to>.json` with a `.sig` next to it, and
+   the public key is `worm/audit/provider/signing.pub`
+   ([`worm.go:509-513`](../internal/audit/worm.go), [`worm.go:574`](../internal/audit/worm.go)).
+3. **Verify.** Each cycle re-verifies every segment signature, the hash chain
+   across segments and sequence continuity, then re-verifies the retained SQL
+   chain against its stored hashes ([`worm.go:331-350`](../internal/audit/worm.go)).
+   Because the public key sits beside the segments, a third party can verify the
+   export with that key alone.
+4. **Alert.** A cycle that stops with source events still pending sets
+   `probectl_audit_worm_lagging=1` and never advances
+   `probectl_audit_worm_last_success_unix_seconds`
+   ([`worm.go:325-330`](../internal/audit/worm.go)). A verification failure logs an
+   error and increments `probectl_audit_worm_chain_failures_total` (and
+   `probectl_audit_worm_signature_failures_total` for a signature problem). The
+   chart's [alert](glossary.md#alert) pack watches the export gap and the failures
+   ([`prometheusrule.yaml:140-163`](../deploy/helm/probectl/templates/prometheusrule.yaml)).
 
-Verification treats those durable objects as untrusted input: the public-key
-object is capped at 4 KiB, the detached Ed25519 signature at its exact 64-byte
-size, and each segment at 4 MiB / 1,000 events. The filesystem and memory object
-adapters enforce the byte ceiling while reading or copying, so a one-byte-oversize
-object fails closed before its full body is buffered. Export applies the same
-segment ceiling, preventing probectl from writing an object it cannot later
-verify.
+**The immutability comes from the storage, not from probectl.** probectl does not
+guarantee that exported files stay unchanged; it writes files to a directory. Object-lock or compliance mode on the volume is what makes
+them unchangeable ([`worm.go:36-37`](../internal/audit/worm.go)).
 
-The segment is a **privacy projection**, not a raw table dump. It preserves
-`seq`, `action`, `prev_hash`, and `hash` so sequence and chain continuity still
-verify, but minimizes raw `actor`, `target`, and `data` before the object is
-signed. ELI5: WORM keeps the numbered, signed receipt that proves a log entry
-existed, while leaving the person's name out of the write-once copy. Raw-row
-recomputation remains an in-database/legal-hold operation; object-locked exports
-are safe to retain for the long evidence window.
+**The exported bytes are untrusted input.** Verification caps the public key at
+4 KiB, the detached signature at its exact Ed25519 size (64 bytes) and a segment
+at 4 MiB or 1,000 events ([`worm.go:51-53`](../internal/audit/worm.go)), and the
+object adapters enforce the byte ceiling while reading
+([`objectstore.go:49-52`](../internal/objectstore/objectstore.go)). Export applies
+the same segment ceiling ([`worm.go:503`](../internal/audit/worm.go)). A directory
+with more than 200,000 segment artifacts fails verification and retention rather
+than growing without bound ([`worm.go:55-60`](../internal/audit/worm.go)).
 
-The signing key is **persisted, not ephemeral**. For a single control-plane
-replica, set `PROBECTL_WORM_SIGNING_KEY_FILE` to a PEM path on the same persistent
-claim (generated and persisted `0600` on first boot, reused thereafter), or
-inject `PROBECTL_WORM_SIGNING_KEY` (base64 PEM) from your secret manager. **Back
-this key up like the envelope key** — it is the identity the whole exported
-history is signed under; lose it and you forfeit cross-restart verification of
-every segment signed before the loss. Enabling WORM export with no key configured
-**fails closed**: the control plane refuses to start rather than mint a fresh key
-each boot (which would silently invalidate every prior segment's signature).
+**A segment is a privacy projection, not a table dump.** It keeps `seq`,
+`action`, `prev_hash` and `hash`, so continuity still verifies. It replaces
+`actor` (and `target`, when set) with `[worm-redacted]` and replaces `data` with
+a marker that carries the event hash
+([`privacy.go:208-229`](../internal/audit/privacy.go)). Recomputing a raw row's hash
+still needs the in-database row.
 
-For Helm HA, the contract is stricter. Pre-create one encrypted `ReadWriteMany`
-PVC backed by object-lock/compliance-mode storage and set it as
-`objectStore.existingClaim`; set `PROBECTL_AUDIT_WORM_DIR` to an absolute,
-canonical directory at or below `objectStore.mountPath`. Pre-create
-`secrets.existingSecret` with one shared `PROBECTL_WORM_SIGNING_KEY` for every
-replica. The chart rejects WORM on `emptyDir`, a path outside the mounted claim,
-any `.`/`..` traversal spelling, or `PROBECTL_WORM_SIGNING_KEY_FILE` when
-`replicaCount > 1` or the HPA can scale above one. ELI5: the pods may take turns
-exporting, but they must all write the same locked filing cabinet and sign with
-the same pen.
+**The signing key must be stable.** Resolution order
+([`worm.go:271-295`](../internal/audit/worm.go)):
+
+| Source | Behavior |
+|---|---|
+| `PROBECTL_WORM_SIGNING_KEY` | Base64 of an Ed25519 private key in PEM (privacy-enhanced mail) text encoding. Wins over the file. Inject it from your secret manager. |
+| `PROBECTL_WORM_SIGNING_KEY_FILE` | A PEM path on the persistent claim. Created with mode `0600` on first boot, then reused ([`ed25519.go:134`](../internal/crypto/ed25519.go)). |
+| Neither | When WORM export is enabled, the control plane refuses to start ([`worm.go:265-295`](../internal/audit/worm.go)). It never mints a new key per boot, which would break verification of every earlier segment. |
+
+Back the key up the way you back up the envelope key. If you lose it, you lose
+cross-restart verification of every segment signed before the loss.
+
+**More than one replica.** The chart refuses to render WORM export when
+`replicaCount > 1` or the autoscaler can exceed one replica, unless
+`secrets.existingSecret` carries one shared `PROBECTL_WORM_SIGNING_KEY`, and it
+rejects `PROBECTL_WORM_SIGNING_KEY_FILE` in that case
+([`configmap.yaml:107-118`](../deploy/helm/probectl/templates/configmap.yaml)). The
+`multi-tenant` and `regulated` deployment profiles require WORM export and a key
+source ([`configmap.yaml:190-196`](../deploy/helm/probectl/templates/configmap.yaml),
+[`config.go:1838`](../internal/config/config.go)). The segments have their own volume
+and are not the tenant artifact store, so artifacts can live on S3 or MinIO while
+segments stay on an object-lock claim
+([`values.yaml:283-291`](../deploy/helm/probectl/values.yaml)).
 
 ## 0c. At-rest encryption — who encrypts what
 
-probectl is self-hosted, so some at-rest encryption is the product's job and
-some is necessarily the operator's. This section is the contract that draws the
-line; `probectl-control preflight` is the check that keeps it honest.
+probectl is self-hosted, so the product encrypts some data at rest and the
+operator must encrypt the rest. This section draws the line.
+`probectl-control preflight` checks it.
 
-**What probectl encrypts (on by default).** Sealed tenant values (alert-channel
-secrets, integration credentials, ...) are envelope-encrypted through
-`internal/tenantcrypto` before they ever reach Postgres. **Envelope encryption**
-means the value is encrypted under a data key, and data keys are themselves
-encrypted ("wrapped") under one master **key-encryption key** (KEK) — like a
-hotel key cabinet: every room has its own key, and the one master key opens
-only the cabinet the room keys hang in, so stealing a single room key opens one
-room, never the building. The shipped recipes turn this on:
+**What probectl encrypts.** Sealed tenant values, such as alert-channel secrets
+and integration credentials, are envelope-encrypted before they reach Postgres
+(`internal/tenantcrypto`). In **[envelope encryption](glossary.md#envelope-encryption)** each value is encrypted
+under a data key, and the data keys are encrypted ("wrapped") under one master
+**key-encryption key** (KEK). Think of a hotel key cabinet: every room has its
+own key, and the master key opens only the cabinet.
 
-- compose sets `PROBECTL_ENVELOPE_KEY_FILE=/var/lib/probectl/envelope.key` on the
-  `controldata` volume — on first boot the control plane **generates** a master
-  key there (`0600`) and logs it loudly. **Back that volume up like key
-  material**: lose the key and sealed values become unreadable.
-- Helm refuses to template without `secrets.envelopeKey`,
-  `secrets.sessionHMACKey`, or `existingSecret`.
-- Both set `PROBECTL_REQUIRE_AT_REST_ENCRYPTION=true`, and the direct serve
-  path also refuses keyless startup by default, so a keyless misconfiguration is
-  a **fatal startup error** — never silent plaintext.
-- Production should supply its own key: `PROBECTL_ENVELOPE_KEY` (which always
-  wins over the file), injected from a KMS / secret manager; or per-tenant BYOK
-  on the licensed tier ([byok.md](byok.md)).
-- Throwaway local-only runs may set `PROBECTL_ALLOW_KEYLESS_DEV=true`; that is
-  the only supported plaintext passthrough mode and must not be used for
-  production, provider, or regulated profiles.
+- The control plane refuses to start without a key. If no envelope key resolves
+  and `PROBECTL_ALLOW_KEYLESS_DEV` is not `true`, startup fails with
+  "refusing to start with plaintext at-rest storage"
+  ([`builders.go:938-943`](../cmd/probectl-control/builders.go)). The default of
+  `PROBECTL_REQUIRE_AT_REST_ENCRYPTION` is in [Configuration](configuration.md).
+- `PROBECTL_ENVELOPE_KEY` always wins over `PROBECTL_ENVELOPE_KEY_FILE`. With only
+  the file set, the control plane loads the key from it, or generates and persists
+  one on first boot ([`builders.go:905-925`](../cmd/probectl-control/builders.go)).
+  The generated file has mode `0600` in a `0700` directory
+  ([`keyfile.go:21-27`](../internal/tenantcrypto/keyfile.go)). A first-boot
+  generation logs a warning that names the key file and key id and tells you to back
+  it up (it does not print the key; [`main.go:125-127`](../cmd/probectl-control/main.go)).
+  The key-file path is in [Configuration](configuration.md).
+- The production Compose file's control service sets `PROBECTL_ENVELOPE_KEY_FILE` and
+  `PROBECTL_REQUIRE_AT_REST_ENCRYPTION`
+  ([`probectl.yml:227`](../deploy/compose/probectl.yml), [`probectl.yml:243`](../deploy/compose/probectl.yml)). Back up that volume as
+  key material: without the key, sealed values cannot be read.
+- The Helm chart refuses to render without `secrets.envelopeKey` and
+  `secrets.sessionHMACKey`, unless `secrets.existingSecret` supplies them
+  ([`secret.yaml:3-14`](../deploy/helm/probectl/templates/secret.yaml)).
+- In production, supply the key from a key management service (KMS) or secret manager through
+  `PROBECTL_ENVELOPE_KEY` (see [Secrets integration](secrets.md#which-backends-are-supported)
+  for which backends have proof), or use per-tenant keys on the licensed tier
+  ([BYOK](glossary.md#byok); see [byok.md](byok.md)).
+- `PROBECTL_ALLOW_KEYLESS_DEV=true` is the only plaintext mode. It exists for
+  throwaway local runs. The eval Compose files set it
+  ([`eval.yml:137-138`](../deploy/compose/eval.yml)). Never use it for production,
+  provider or regulated deployments.
 
-**Rotating the deployment envelope key.** Rotation has two phases: overlap,
-then proof of retirement. Bring up the control plane with the new
-`PROBECTL_ENVELOPE_KEY` / `PROBECTL_ENVELOPE_KEY_ID` and put the old key in
-`PROBECTL_ENVELOPE_OPENER_KEYS=old-id=<old base64 KEK>`. New writes now use the
-new key while old rows still open. Then run:
+### Rotate the deployment envelope key
 
-```sh
-probectl-control envelope-rewrap --dry-run --from-key-id=old-id
-probectl-control envelope-rewrap --from-key-id=old-id
-```
+Rotation has two phases: overlap, then proof of retirement.
 
-The execute step walks the registered deployment-envelope stores in
-tenant-scoped batches (`alert_rules.channels`, the deployment-global
-`agent_ca.key_sealed`, and — on BYOK-licensed deployments — the managed
-per-tenant KEKs in `tenant_keys.wrapped_kek`), re-seals values sealed under the
-retired key under the active key, and appends a no-secret provider-audit receipt
-(`envelope.rewrap`). The managed per-tenant KEKs are sealed under the deployment
-master, so the master is built with the same `PROBECTL_ENVELOPE_OPENER_KEYS`
-ring: during the overlap phase they keep opening under the retired key, and this
-step re-seals them under the active key so the old key can be fully retired
-(CRY-02). After removing `old-id` from `PROBECTL_ENVELOPE_OPENER_KEYS` and
-restarting, prove the old key is retired:
+1. Start the control plane with the new `PROBECTL_ENVELOPE_KEY` and
+   `PROBECTL_ENVELOPE_KEY_ID`, and put the old key in
+   `PROBECTL_ENVELOPE_OPENER_KEYS` as `old-id=<old base64 KEK>`. The format is
+   `keyID=base64`, comma-separated, and a malformed or duplicate entry is an error
+   ([`config.go:3186-3212`](../internal/config/config.go)). New writes use the new
+   key. Old rows still open.
+2. Count what the old key still protects, then rewrap it:
 
-```sh
-probectl-control envelope-rewrap --verify-retired-key-id=old-id
-```
+   ```sh
+   probectl-control envelope-rewrap --dry-run --from-key-id=old-id
+   probectl-control envelope-rewrap --from-key-id=old-id
+   ```
 
-For encrypted Postgres backup containers (`.pbk`) that must outlive the old key,
-stream them through the same rotation before removing/destroying the old KEK:
+   The command refuses a `--from-key-id` equal to the active key id
+   ([`envelope_rewrap.go:68`](../cmd/probectl-control/envelope_rewrap.go)). It walks
+   these stores and re-seals values stamped with the retired key under the active
+   key: `alert_rules.channels`, `tenant_idp.client_secret_sealed`, the
+   deployment-global `agent_ca.key_sealed`, and on builds with `ee/` also
+   `tenant_keys.wrapped_kek` and `provider_operators.totp`
+   ([`envelope_rewrap.go:111-140`](../cmd/probectl-control/envelope_rewrap.go),
+   [`ee_attach.go:821-847`](../cmd/probectl-control/ee_attach.go)). Unless it is a dry
+   run, it appends a provider-audit event, `envelope.rewrap`, with no secret in it
+   ([`envelope_rewrap.go:90`](../cmd/probectl-control/envelope_rewrap.go)). When the run
+   is not a dry run and `PROBECTL_AUDIT_WORM_DIR` is set, it first reconciles the
+   provider chain ([`envelope_rewrap.go:71-74`](../cmd/probectl-control/envelope_rewrap.go)).
+3. Remove `old-id` from `PROBECTL_ENVELOPE_OPENER_KEYS`, restart, and prove the key
+   is retired:
 
-```sh
-probectl-control backup-rewrap < old.dump.pbk > new.dump.pbk
-```
+   ```sh
+   probectl-control envelope-rewrap --verify-retired-key-id=old-id
+   ```
 
-`backup-rewrap` opens the old container through the configured opener ring and
-seals the output under the active key; plaintext exists only in the process
-pipe, never as an intermediate file. Backups that are past retention may expire
-instead of being rewrapped.
+   Verify exits with an error while any sealed value still carries the retired id
+   ([`envelope_rewrap.go:87`](../cmd/probectl-control/envelope_rewrap.go)).
+4. Rewrap encrypted Postgres backup containers that must outlive the old key before
+   you destroy it:
 
-**What the operator encrypts (a documented duty, not an assumption).**
-probectl does not re-encrypt the bulk telemetry stores' data files — at that
-scale it is the storage layer's job. **You MUST provide at-rest encryption for
-the volumes backing:**
+   ```sh
+   probectl-control backup-rewrap < old.dump.pbk > new.dump.pbk
+   ```
+
+   `backup-rewrap` reads the container from standard input, opens it through the
+   configured opener ring, and writes the container sealed under the active key to
+   standard output ([`backup.go:37-58`](../cmd/probectl-control/backup.go)). Plaintext exists only in memory between the open and the seal and is never written as an intermediate file ([`backup.go:195-198`](../internal/backup/backup.go)). It needs
+   an existing key and never mints one
+   ([`backup.go:107-135`](../cmd/probectl-control/backup.go)). Backups that are past
+   retention can expire instead.
+
+### What the operator encrypts
+
+The table names three common mechanisms: dm-crypt (the Linux disk-encryption layer), LUKS (its standard on-disk format) and ZFS (a filesystem with native encryption).
+
+probectl does not encrypt the data files of the bulk telemetry stores. That is the
+storage layer's job. **You must provide at-rest encryption for the volumes
+behind:**
 
 | Store | Holds | How |
 |---|---|---|
-| Postgres (`pgdata`) | durable state, tenants, audit, sealed values | dm-crypt/LUKS, ZFS native encryption, or encrypted cloud volume (EBS / PD / Azure Disk) |
-| ClickHouse | flow/path/threat/change/cost telemetry | same; ClickHouse disk-level encryption also acceptable |
-| Object store | exports, support bundles, WORM segments | server-side encryption or encrypted volume |
-| `controldata` | the generated envelope key | encrypted volume strongly recommended — it IS key material |
+| Postgres | Durable state, tenants, audit, sealed values | dm-crypt/LUKS, ZFS native encryption, or an encrypted cloud volume |
+| [ClickHouse](glossary.md#clickhouse) | Flow, path, threat, change and cost telemetry | The same, or ClickHouse disk-level encryption |
+| Object store | Exports, support bundles, WORM segments | Server-side encryption or an encrypted volume |
+| `controldata` | The generated envelope key | An encrypted volume. It is key material. |
 
-**The preflight check.**
+*(unverified: the "How" column is operator guidance. The repository only
+checks the mount type, shown next.)*
+
+### The preflight check
 
 ```text
-probectl-control preflight [--strict] [--paths /var/lib/postgresql,/var/lib/clickhouse,/var/lib/probectl]
+probectl-control preflight [--strict] [--paths /var/lib/probectl]
 ```
 
-Per data path it reports whether the backing mount is detectably encrypted:
-`/dev/mapper/*` (dm-crypt/LUKS; plain LVM also matches — confirm) and
-ZFS/eCryptFS pass; a plain block device **warns**, and `--strict` exits
-non-zero so regulated profiles and CI can gate on it. Cloud-volume encryption
-is invisible from inside a container — if your volumes are encrypted below the
-host, set `PROBECTL_STORAGE_ENCRYPTION_ATTESTED=true`: the finding downgrades
-to informational and the attestation goes on the record. The check also
-reports probectl's own envelope-key posture.
+`--paths` takes a comma-separated list and defaults to `/var/lib/probectl`
+([`preflight.go:35-37`](../cmd/probectl-control/preflight.go)). For each path the
+check finds the backing mount in `/proc/self/mounts` and reports:
+
+- **OK** when the source is under `/dev/mapper/` (dm-crypt/LUKS, but plain LVM also
+  matches, so confirm) or the filesystem type is `zfs`, `ecryptfs` or `gocryptfs`
+  ([`preflight.go:47-49`](../internal/preflight/preflight.go),
+  [`preflight.go:80-86`](../internal/preflight/preflight.go)).
+- **WARN** for anything else, unless `PROBECTL_STORAGE_ENCRYPTION_ATTESTED=true`.
+  The attestation downgrades the finding to informational. Use it when a cloud
+  volume is encrypted below the host, where the container cannot see it.
+
+The same command also reports whether an envelope key resolves, whether any
+[telemetry plane](glossary.md#telemetry-plane) is memory-only, whether an [OIDC](glossary.md#sso) (OpenID Connect) identity provider is configured,
+whether Postgres answers, and whether the database login is least-privilege
+([`preflight.go:104-134`](../cmd/probectl-control/preflight.go)). `--strict` exits
+non-zero on any warning, so regulated profiles and CI can gate on it. To reproduce the output below, set a placeholder `PROBECTL_DATABASE_URL` that points at an unreachable address (for example `postgres://probectl@db.example.com:5432/probectl?sslmode=verify-full`) and `PROBECTL_SESSION_HMAC_KEY="$(openssl rand -hex 32)"`. Without the HMAC key the command stops at config load, because session mode requires it. Run on a
+macOS laptop with no envelope key and no stores, it prints:
+
+```text
+[WARN] envelope-key                             PROBECTL_REQUIRE_AT_REST_ENCRYPTION is set and no key resolves — the control plane will REFUSE to start (TENANT-106 fail-closed)
+[WARN] storage-encryption                       cannot read /proc/self/mounts (open /proc/self/mounts: no such file or directory) — assess volume encryption manually (docs/hardening.md)
+probectl-control: preflight: warnings present and --strict set (operator duties: docs/hardening.md)
+```
+
+(Three more `WARN` lines for the in-memory stores, the missing identity provider
+and the unreachable database are omitted. The exit status was 1.) Run it on a
+Linux host that carries your data paths to get the mount findings.
+
+---
 
 ## 1. FIPS 140-3 mode
 
 ### What the FIPS build is
 
-FIPS 140-3 is the U.S./Canada government standard for validating cryptographic
-modules; **CMVP** — the Cryptographic Module Validation Program — is the body
-that tests them and issues the certificate numbers an auditor accepts as proof.
-probectl routes **every** cryptographic primitive through one package,
-`internal/crypto`, and a CI guard (`scripts/check_crypto_imports.sh`) blocks any
-handler or service from calling a crypto primitive directly. That single choke
-point is what makes a FIPS build possible: a FIPS 140-3 **validated** module can
-be compiled in transparently, swapping the underlying implementations while the
-`Provider` API and all of its outputs stay byte-for-byte identical — the same
-dashboard and controls, a certified engine under the hood. A test asserts that
-the standardized outputs are the same with or without FIPS compiled in, so
-"swap the module" is provably not "change the behavior."
+FIPS 140-3 is the U.S. and Canadian government standard for validating
+cryptographic modules. **CMVP**, the Cryptographic Module Validation Program, tests
+modules and issues the certificate numbers an auditor accepts. **CAVP** is its
+sibling program for individual algorithms.
 
-The FIPS artifact embeds **the Go Cryptographic Module v1.0.0** — validated under
-FIPS 140-3 as **CMVP certificate #5247** (CAVP algorithm certificate A6650 —
-CAVP is CMVP's sibling program that validates the individual algorithms;
-included in Go 1.24+) — selected at build time with `GOFIPS140` and marked with
-the `probectl_fips` build tag. The dated evidence snapshot for that claim lives
-in [compliance/fips-evidence.md](compliance/fips-evidence.md).
+probectl routes every cryptographic primitive through one package,
+`internal/crypto`, and the CI guard `scripts/check_crypto_imports.sh` blocks any
+other package from importing a primitive ([`fips-evidence.md`](compliance/fips-evidence.md)
+describes both). That single door lets a FIPS 140-3 validated module compile in
+while the `Provider` [API](glossary.md#api) and its outputs stay identical. `TestTransparentSwap`
+asserts the known outputs
+([`selftest_test.go:31`](../internal/crypto/selftest_test.go)).
 
-**Exactly what is and is not certified — read this before quoting FIPS to an
-auditor.** The *module* holds the CMVP certificate; **probectl as a product holds
-no CMVP certificate of its own.** The accurate claim is: "probectl's FIPS artifact
-builds against and operates the FIPS 140-3-validated Go Cryptographic Module
-v1.0.0 (CMVP #5247), with a power-on self-test asserting the validated module is
-live." The authoritative sources are the
+The FIPS artifact embeds the Go Cryptographic Module v1.0.0, which holds CMVP
+certificate #5247 and CAVP certificate A6650 and ships in Go 1.24 and later *(upstream Go behaviour, unverified in this repo)*. You
+select it at build time with `GOFIPS140` and mark the artifact with the
+`probectl_fips` build tag ([`Makefile:17-19`](../Makefile)). The dated evidence for
+that claim is in [FIPS evidence](compliance/fips-evidence.md).
+
+**Read this before you quote FIPS to an auditor.** The module holds the CMVP
+certificate. probectl as a product holds none. The accurate claim is: "probectl's
+FIPS artifact builds against and operates the FIPS 140-3-validated Go
+Cryptographic Module v1.0.0 (CMVP #5247), with a power-on self-test asserting the
+validated module is live." Verify the certificate number yourself in the
 [Go FIPS 140-3 documentation](https://go.dev/doc/security/fips140) and the NIST
-CMVP listing for certificate #5247 — verify the certificate number there yourself
-rather than taking this doc's word for it. **Certification path:** if a
-procurement requires a *product-level* validation (probectl itself listed with
-CMVP), that is a separate vendor engagement with an accredited lab — planned only
-on concrete regulated-buyer demand. Until then, no probectl-level certificate is
-claimed anywhere.
+CMVP listing. If a buyer needs product-level validation, that is a separate
+engagement with an accredited lab, and no product-level certificate is claimed
+anywhere ([`fips-evidence.md`](compliance/fips-evidence.md)).
 
 ```sh
-make build-fips                 # GOFIPS140=v1.0.0 -tags probectl_fips -> bin/<FIPS_BINARIES>-fips
-make fips-gate                  # build + power-on self-test with the module active
+make build-fips   # GOFIPS140=v1.0.0 -tags probectl_fips -> bin/<name>-fips for every FIPS_BINARIES entry
+make fips-gate    # FIPS-tagged self-test and transparent-swap tests with the module active, plus the coverage policy test
 ```
 
-**The FIPS build is gated by the artifact, not by a runtime license check** —
-there is no `lic.Has(fips)` gate anywhere in the code. The `fips` entry in the
-tier table documents the entitlement (the validated *distribution* is an
-Enterprise deliverable), but the running binary enforces nothing license-side for
-FIPS. The build you run is the gate.
+`make fips-gate` does not build. It runs the tests named in
+[`Makefile:107-111`](../Makefile). `build-fips` builds every entry in
+`FIPS_BINARIES`: all of `BINARIES` (`probectl-control`, `probectl-agent`,
+`probectl-ebpf-agent`, `probectl-endpoint`, `probectl-flow-agent`,
+`probectl-device-agent`, `probectl-cloud-metrics`, `terraform-provider-probectl`,
+`probectl`, `probectl-bmp-listener`) plus `probectl-license`
+([`Makefile:12-15`](../Makefile)).
+
+**The artifact is the gate, not a license check.** No code calls a license check
+for FIPS. The tier table lists `fips` for the Enterprise and MSP tiers
+([`license.go:97`](../internal/license/license.go),
+[`license.go:112-121`](../internal/license/license.go)), which records the
+entitlement to the validated distribution. The running binary enforces nothing
+license-side. The build you run is the gate.
 
 ### Power-on self-test (POST)
 
-Every command in Makefile `FIPS_BINARIES` runs
-`crypto.RunPowerOnSelfTest()` before it can touch cryptographic material:
-`probectl-control`, `probectl-agent`, `probectl-ebpf-agent`,
-`probectl-endpoint`, `probectl-flow-agent`, `probectl-device-agent`,
-`probectl`, `probectl-license`, and `probectl-bmp-listener`. That means the POST
-runs before listeners, bus clients, first-boot enrollment, secret resolution,
-backup sealing/opening, certificate generation, license signing, and BMP mTLS
-setup. It **fails closed** if it errors (an errored self-test means the process
-refuses to start — never "warn and serve"). The POST:
+Every binary built from `FIPS_BINARIES` calls `crypto.RunPowerOnSelfTest()` at
+startup, and `TestFIPSArtifactsCoverPOSTEntrypoints` fails CI if one does not
+([`cipolicy_test.go:420`](../internal/cipolicy/cipolicy_test.go)).
+`probectl-control` runs it before every subcommand except `version`, so it runs
+before the serve path loads keys or opens listeners
+([`main.go:72-81`](../cmd/probectl-control/main.go)). The test fails closed: an
+error means the process exits, never "warn and serve"
+([`selftest.go:66-74`](../internal/crypto/selftest.go)). A failure prints
+`crypto power-on self-test: ...` and stops the process.
 
-- Known-answer tests (a KAT feeds an algorithm a fixed input and demands the
-  standard's exact published output — catching a swapped or miscompiled
-  primitive): SHA-256 (FIPS 180-4), HMAC-SHA-256 (RFC 4231),
-  PBKDF2-HMAC-SHA-256 (SP 800-132).
-- Operational tests: AES-256-GCM seal/open with authenticity (tampered AAD
-  rejected); Ed25519 sign/verify through the full PEM round-trip (tampered
-  message and foreign key rejected); DRBG draw (DRBG — deterministic random
-  bit generator, the approved construction behind `crypto/rand`).
-- In a `probectl_fips` build: asserts the validated module is **actually active**
-  (`crypto/fips140.Enabled()`), catching an artifact tagged FIPS but built
-  without `GOFIPS140`.
+The POST runs, in order ([`selftest.go:140-232`](../internal/crypto/selftest.go)):
 
-The Go module additionally runs its own CAST / integrity self-tests at init;
-the POST proves the probectl integration end-to-end.
+- **Known-answer tests (KATs).** A KAT feeds an algorithm a fixed input and
+  demands the standard's exact output. That catches a swapped or miscompiled
+  primitive. The POST runs [SHA-256](glossary.md#sha-256), HMAC-SHA-256 (RFC 4231 test case 1) and
+  PBKDF2-HMAC-SHA-256.
+- **Operational tests.** HMAC verify must reject a tampered MAC. AES-256-GCM
+  seal and open must round-trip and reject tampered associated data. Ed25519 must
+  sign and verify through the PEM round-trip and reject a tampered message and a
+  foreign key. A random-bit draw (DRBG, the deterministic random bit generator
+  behind `crypto/rand`) must return full-length, differing outputs.
+- **Module check.** In a `probectl_fips` build, the POST fails if
+  `crypto/fips140.Enabled()` is false. That catches an artifact tagged FIPS but
+  built without `GOFIPS140`.
+
+The Go module also runs its own self-tests at init. The POST proves the probectl
+integration on top of them.
 
 ### Activating the module
 
 | How | Effect |
 |---|---|
-| `make build-fips` (`GOFIPS140=v1.0.0`) | bakes `fips140=on` as the default — the artifact runs validated out of the box |
-| `GODEBUG=fips140=on` at runtime | enables the module for a normally-built binary |
-| `GODEBUG=fips140=only` | **enforced** mode — non-approved algorithms error or panic instead of being permitted. Upstream documents `only` as a best-effort testing/assessment mode, not a production requirement — use it to *prove* your deployment touches only approved algorithms, then run `fips140=on` |
+| `make build-fips` (`GOFIPS140=v1.0.0`) | Makes `fips140=on` the default *(upstream Go behaviour, unverified in this repo)*. The artifact runs validated with no further setting. |
+| `GODEBUG=fips140=on` at runtime | Enables the module for a normally built binary. |
+| `GODEBUG=fips140=only` | Enforced mode: `Status().Enforced` is true ([`selftest.go:50`](../internal/crypto/selftest.go)). The POST's HMAC key and PBKDF2 salt were chosen to clear the length floors that this mode enforces ([`selftest.go:117-132`](../internal/crypto/selftest.go)). Use it to prove your deployment touches only approved algorithms. Upstream describes `only` as a testing and assessment mode, not a production requirement *(upstream statement, unverified in this repo)*; run production with `on`. |
 
-`/v1/editions` reports the live posture under `fips`: `build_tag`,
-`module_active`, `enforced`, `module_version`, `self_test_passed`. The Admin →
-Editions card shows a FIPS badge when the build or module is present. This is a
-**status indicator only** — FIPS is a hardening mode, not a feature surface.
+`GET /v1/editions` reports the live posture under `fips`: `build_tag`,
+`module_active`, `enforced`, `module_version` (only when the module is active) and
+`self_test_passed` ([`editionsapi.go:71-90`](../internal/control/editionsapi.go),
+[`selftest.go:36-50`](../internal/crypto/selftest.go)). The Admin → Editions card
+shows a FIPS badge when the build tag or the module is present
+([`LifecycleCards.tsx:746`](../web/src/routes/admin/LifecycleCards.tsx)). This is a
+status indicator. FIPS is a hardening mode, not a feature.
 
 ### FIPS coverage / boundary
 
-The **validated cryptographic boundary** is the Go Cryptographic Module. probectl
-uses only algorithms inside that boundary for security functions. (In the table,
-AEAD means authenticated encryption with associated data — ciphertext that
-detects tampering rather than merely hiding content; a KDF is a key-derivation
-function, the deliberately-slow transform between a password and a key.)
+The validated boundary is the Go Cryptographic Module. In the table, AEAD means
+authenticated encryption with associated data: ciphertext that detects tampering.
+A KDF is a key-derivation function.
 
-| Operation | Algorithm | FIPS status |
+| Operation | Algorithm | Evidence |
 |---|---|---|
-| Digest (`Hash`) | SHA-256 | Approved (FIPS 180-4) |
-| MAC (`Sign`/`Verify`) | HMAC-SHA-256 | Approved (FIPS 198-1) |
-| AEAD (`Encrypt`/`Decrypt`, envelope) | AES-256-GCM | Approved (SP 800-38D) |
-| Password KDF | PBKDF2-HMAC-SHA-256, 600k iters | Approved (SP 800-132); the construction wraps module-validated HMAC-SHA-256 |
-| Signatures (license, identity) | Ed25519 | Approved (FIPS 186-5) |
-| RNG | DRBG via `crypto/rand` | Approved (SP 800-90A), inside the module |
-| TLS | AES-GCM suites + P-256 | Approved; see TLS note below |
+| Digest (`Hash`) | SHA-256 | POST KAT, [`selftest.go:144`](../internal/crypto/selftest.go) |
+| MAC (`Sign`/`Verify`) | HMAC-SHA-256 | POST KAT, [`selftest.go:150`](../internal/crypto/selftest.go) |
+| AEAD (`Encrypt`/`Decrypt`, envelope) | AES-256-GCM, 32-byte key | `KeySize` test, [`hardening_test.go:110-114`](../internal/crypto/hardening_test.go) |
+| Password KDF | PBKDF2-HMAC-SHA-256, 600,000 iterations | [`password.go:36`](../internal/crypto/password.go) |
+| Signatures (license, identity, WORM) | Ed25519 | POST, [`selftest.go:196-212`](../internal/crypto/selftest.go) |
+| Random bits | `crypto/rand`, DRBG inside the module | POST, [`selftest.go:219-223`](../internal/crypto/selftest.go) |
+| TLS | AES-GCM suites and P-256 are offered | [`hardening_test.go:48-59`](../internal/crypto/hardening_test.go) |
 
-**Documented non-approved uses (outside the security boundary, FIPS-defensible):**
+**Uses outside the approved set, and why they are there:**
 
-- **TOTP** uses HMAC-**SHA-1** (RFC 6238 interop — authenticator apps fix the
-  algorithm). HMAC-SHA-1 is permitted in FIPS in HMAC mode; this is not a bare
-  SHA-1 digest.
-- **Certificate fingerprints** (`CertSHA1`) use SHA-1 **only as a non-secret
-  content identifier** (the abuse.ch SSLBL / CT-log scheme), never as a security
-  primitive or signature.
-- **TLS negotiation** offers both approved (AES-GCM, P-256) and non-approved
-  (ChaCha20-Poly1305, X25519) options for broad interoperability. In FIPS mode
-  the module **negotiates only the approved subset** — the approved options are
-  always present in the hardened config, so handshakes succeed without ChaCha or
-  X25519.
+- **[TOTP](glossary.md#totp)** (time-based one-time password) uses HMAC-SHA-1, because authenticator
+  apps fix that algorithm (RFC 6238). It is HMAC mode, not a bare SHA-1 digest
+  ([`totp.go:11`](../internal/crypto/totp.go)).
+- **Certificate fingerprints** (`CertSHA1`) use SHA-1 only as a non-secret content
+  identifier, never as a signature or security primitive
+  ([`certfp.go:10-25`](../internal/crypto/certfp.go)).
+- **TLS** also offers ChaCha20-Poly1305 and X25519, which are not approved
+  ([`tls.go:43-51`](../internal/crypto/tls.go)). The configuration always carries
+  AES-GCM and P-256 too, and a test fails if either is removed
+  ([`hardening_test.go:48-59`](../internal/crypto/hardening_test.go)), so a
+  handshake with a FIPS-mode peer still has an approved suite and curve.
 
-For `fips140=only` (enforced) deployments, confirm clients support an AES-GCM
-suite and P-256, and that any TOTP/SHA-1 fingerprint paths are acceptable in
-your accreditation scope (both are HMAC- or identifier-only uses).
+For `fips140=only` deployments, confirm your clients support an AES-GCM suite and
+P-256, and that your accreditation scope accepts the TOTP and fingerprint uses.
 
 ---
 
 ## 2. STIG / CIS hardening checklist
 
-A condensed, auditable checklist mapped to the project's security
-[non-negotiables](../CONTRIBUTING.md). probectl ships these as defaults except
-where noted "operator action".
+Each item is a shipped default (`[x]`) or an operator action (`[ ]`). The items
+map to the [guardrails](guardrails.md).
 
-### Transport & network
+### Transport and network
 
-- [x] Every listener serves **TLS 1.3** (the enforced minimum floor on
-      probectl's own listeners); AEAD-only suites.
-- [x] Outbound probe/integration clients (canary HTTP/DNS, gNMI devices) keep a
-      **TLS 1.2+** floor for the third-party endpoints they monitor, where a
-      1.3-only floor would break legitimate targets; certificate validation is
-      always on.
-- [x] Agent ↔ control-plane is **mTLS** with SPIFFE-style tenant-bound
-      identity; no plaintext agent transport.
-- [x] REST API, web UI, OTLP, MCP are **HTTPS**; shipped Compose + Helm serve TLS
-      on the application listener and public edge, with HSTS.
-- [x] UI sets a **CSP** (Content-Security-Policy — the page's allowlist of what
-      may load or execute) and **Secure + HttpOnly + SameSite** session cookies.
-- [x] Inbound webhooks verify the sender's **HMAC signature** (a keyed hash
-      proving the sender held the shared secret); all ingestion is
-      authenticated, tenant-scoped, and treated as untrusted input.
-- [x] Outbound fetches **validate certificates** (never disabled); fetched
-      content is untrusted.
-- [ ] **Operator action:** terminate TLS at a hardened ingress; restrict the
-      management/provider plane to an admin network (NetworkPolicy / firewall).
+- [x] Every listener serves **TLS 1.3** as its minimum, with AEAD-only suites, wherever probectl terminates TLS itself ([`tls.go:59-70`](../internal/crypto/tls.go); the API, [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) and [MCP](glossary.md#mcp) servers, agent mutual TLS and the enrollment client use it). [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
+- [x] Outbound TLS has three policies. `crypto.HardenedClientTLSConfig` gives TLS 1.2 or later with certificate verification, AEAD cipher suites and no `InsecureSkipVerify`; remote model endpoints and other outbound fetches use it, and [gNMI](glossary.md#gnmi) devices use the same policy with an operator [CA](glossary.md#ca) (certificate authority) file ([`tls.go:98-124`](../internal/crypto/tls.go)). The [canary](glossary.md#canary) [HTTP](glossary.md#http) probe sets TLS 1.2 as its minimum but sets `InsecureSkipVerify` and verifies by hand in `VerifyConnection`, so it can capture an invalid chain; an invalid certificate still fails the probe ([`http.go:332-345`](../internal/canary/http.go)). A separate TLS-posture observation handshake uses a TLS 1.0 floor and makes no trust decision: it only records what the server offers ([`http.go:374-386`](../internal/canary/http.go)).
+- [x] A control-plane listener without TLS starts only when you bind to loopback or opt in with `PROBECTL_ALLOW_PLAINTEXT_HTTP` ([`server.go:909-916`](../internal/control/server.go); default in [Configuration](configuration.md)). Leave the opt-in off in a hardened deployment. [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
+- [x] The agent-to-control-plane channel is mutual TLS ([mTLS](glossary.md#mtls)) with a tenant-bound identity, and has no plaintext transport. [G7-4](guardrails.md#g7-4--mtls-between-agents-and-the-control-plane)
+- [x] The Helm chart serves HTTPS directly from `control.tls.existingSecret`; `control.tls.enabled` defaults to true and the chart schema requires the secret ([`values.yaml:108-113`](../deploy/helm/probectl/values.yaml)). The chart's `allowPlaintextHTTP` is `false` ([`values.yaml:317`](../deploy/helm/probectl/values.yaml)). The production Compose file serves HTTPS on the application listener.
+- [x] The control plane sets `Strict-Transport-Security` (HSTS, HTTP Strict Transport Security), a Content Security Policy (CSP, the page's allowlist of what may load or run), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on authenticated paths ([`middleware.go:39-86`](../internal/control/middleware.go)). The HSTS keys and defaults are in [Configuration](configuration.md). [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
+- [x] The session cookie is `HttpOnly` and `SameSite=Lax`, and it is `Secure` only when the process serves TLS itself or `PROBECTL_PUBLIC_TLS` says the edge does ([`manager.go:225-235`](../internal/auth/manager.go), [`config.go:2311`](../internal/config/config.go); keys in [Configuration](configuration.md)). The chart sets `publicTLS: true` ([`values.yaml:313`](../deploy/helm/probectl/values.yaml)).
+- [x] A syslog ingest source in [SIEM ingest](siem.md) must name an `hmac_secret` or a `tls_client_subject`, or the constructor rejects the source ([`ingest.go:153`](../internal/siem/ingest.go)).
+- [x] Every networked bus mode (`kafka` and `nats`) requires TLS unless the dev-only `PROBECTL_BUS_ALLOW_PLAINTEXT` is set ([`security.go:60-67`](../internal/bus/security.go)).
+- [ ] **Operator action:** terminate TLS at a hardened ingress, keep any proxy in front of probectl at TLS 1.3, and restrict the management and provider planes to an admin network.
 
-### Identity, access & tenancy
+### Identity, access and tenancy
 
-- [x] **Tenant isolation** enforced at the storage + query layer (RLS /
-      partitions / physical silo), not application code alone; AI/MCP enforce
-      tenant **then** RBAC.
-- [x] Provider/MSP operators get **no implicit read** of tenant telemetry;
-      access is time-bounded, consented, separately-audited break-glass.
-- [x] Passwords: PBKDF2-HMAC-SHA-256, 600k iterations. TOTP MFA available
-      (TOTP — the six-digit time-based authenticator-app code).
-- [x] Dev auth is **physically absent from release builds**: a release binary
-      refuses `PROBECTL_AUTH_MODE=dev` at boot with a fatal error — never a
-      warning. Even the local-evaluation build (`make build-devauth`,
-      `-tags devauth`) additionally requires
-      `PROBECTL_DEV_AUTH_ACK=i-understand` AND a loopback-only bind. The
-      `no-devauth-in-release` CI job proves both the symbol absence and the
-      boot refusal on every pass.
-- [ ] **Operator action:** wire per-tenant SSO/SCIM (SCIM — automated user
-      provisioning and deprovisioning from your identity provider); require MFA
-      for admin and all provider operators; set least-privilege RBAC roles.
+- [x] [Tenant](glossary.md#tenant) isolation is enforced at the storage layer ([RLS](glossary.md#rls), partitions or physical silos), not in handler code alone. [G7-1](guardrails.md#g7-1--tenant-isolation-is-the-outermost-boundary); the mechanics are in [Tenant isolation](isolation.md).
+- [x] The control plane refuses to serve as a Postgres superuser or `BYPASSRLS` login ([`posture.go:59-82`](../internal/tenancy/posture.go), called at [`builders.go:180`](../cmd/probectl-control/builders.go)). **Exception:** `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB=true` makes that check return no error, so never set it outside a throwaway sandbox.
+- [x] Provider and MSP operators get no implicit read of tenant telemetry. See [Provider plane](provider-plane.md) for the grants and the [break-glass](glossary.md#break-glass) rules.
+- [x] Passwords use PBKDF2-HMAC-SHA-256 with 600,000 iterations ([`password.go:36`](../internal/crypto/password.go)). TOTP multi-factor authentication is available.
+- [x] When `PROBECTL_AUTH_MODE=session`, `PROBECTL_SESSION_HMAC_KEY` (32 bytes, 64 hex characters) is required, and the config loader rejects startup without it ([`config.go:1635-1637`](../internal/config/config.go), [`config.go:2225-2237`](../internal/config/config.go)). The chart requires it too ([`secret.yaml:7-14`](../deploy/helm/probectl/templates/secret.yaml)).
+- [x] Dev auth is absent from release builds. A release binary refuses `PROBECTL_AUTH_MODE=dev` at boot ([`builders.go:130-136`](../cmd/probectl-control/builders.go)). The `devauth` build additionally needs `PROBECTL_DEV_AUTH_ACK=i-understand` and a loopback-only bind ([`builders.go:144-167`](../cmd/probectl-control/builders.go)). The `no-devauth-in-release` CI job checks the symbol absence and the boot refusal ([`ci.yml:111-122`](../.github/workflows/ci.yml)).
+- [ ] **Operator action:** configure per-tenant SSO and [SCIM](glossary.md#scim) (System for Cross-domain Identity Management, automated user provisioning from your identity provider), require MFA for admins and every provider operator, and assign least-privilege [RBAC](glossary.md#rbac-and-abac) roles.
 
-### Crypto & secrets
+### Crypto and secrets
 
-- [x] All primitives via `internal/crypto`; FIPS-swappable (this guide).
-- [x] Sensitive config uses envelope encryption at rest; the control plane stores
-      no plaintext private keys for managed-host flows.
-- [x] Secrets resolve from references (Vault / CyberArk / cloud KMS) — never
-      logged, never in URLs or git.
-- [x] At-rest sealing **on by default** in the shipped recipes (generated key
-      file + `PROBECTL_REQUIRE_AT_REST_ENCRYPTION=true`, §0c); keyless = fatal.
-- [ ] **Operator action:** supply `PROBECTL_ENVELOPE_KEY` from a secret
-      manager in production; enable per-tenant BYOK (Bring Your Own Key —
-      [byok.md](byok.md)) for regulated tenants; encrypt the bulk telemetry
-      volumes (§0c — `preflight --strict`).
+- [x] Every primitive goes through `internal/crypto`, which is what makes the FIPS build possible (this page, section 1). [G7-3](guardrails.md#g7-3--crypto-only-through-internalcrypto)
+- [x] Sealed tenant values use envelope encryption, and startup fails without a key (section 0c).
+- [x] Secret references, their backends and their rotation are described in [Secrets integration](secrets.md#which-backends-are-supported). Control-plane settings that come from references are resolved once at startup, so a rotation needs a control-plane restart ([`secrets.md`](secrets.md#where-references-resolve)).
+- [ ] **Operator action:** supply `PROBECTL_ENVELOPE_KEY` from a secret manager, enable [BYOK](byok.md) for regulated tenants, and encrypt the bulk telemetry volumes, then run `probectl-control preflight --strict`.
 
 ### Audit and data lifecycle
 
-- [x] Config changes and data-access actions write to an immutable,
-      tamper-evident audit chain; provider/break-glass actions go to a **separate**
-      provider chain.
-- [x] Per-tenant export + **verifiable deletion** with a recomputable
-      attestation; crypto-offboarding destroys per-tenant keys
-      ([byok.md](byok.md)).
-- [ ] **Operator action:** ship audit streams to your SIEM; set the backup-TTL
-      statement (`PROBECTL_BACKUP_RETENTION_NOTE`) and retention policy.
+- [x] Configuration changes and data-access actions write to a tamper-evident audit chain, and provider and break-glass actions go to a separate provider chain ([Audit log](audit.md)). [G7-7](guardrails.md#g7-7--audit-everything)
+- [x] Per-tenant export and verifiable deletion exist, and cryptographic offboarding is described in [BYOK](byok.md) and the [tenant offboarding runbook](runbooks/tenant-offboarding.md).
+- [ ] **Operator action:** ship the audit streams to your [SIEM](glossary.md#siem) (security information and event management; see [SIEM export](siem.md)), set `PROBECTL_BACKUP_RETENTION_NOTE` and a retention policy, and enable the WORM export in section 0b.
 
 ### Sovereignty
 
-- [x] **No phone-home** — no outbound telemetry/analytics on by default.
-- [x] Threat detection is a **signal**, not an inline IPS; never auto-blocks.
-- [x] Open-data/threat-intel is read-only, cached, ingested once, **degrades
-      gracefully**; a down feed never breaks core function.
-- [x] The web UI is usable **without third-party calls** (no CDN fonts/beacons).
-- [x] Remediation is **observe-only / human-gated** by default — never
-      autonomous.
-- [ ] **Operator action:** for air-gapped installs, use the air-gapped bundle;
-      point AI at a local model (Ollama / vLLM); disable external feeds if policy
-      requires.
+- [x] No outbound telemetry or analytics is on by default. [G7-2](guardrails.md#g7-2--no-phone-home-ever)
+- [x] Threat detection is a signal and never does inline blocking: it is not an [IPS](glossary.md#ips) (intrusion prevention system). [G7-9](guardrails.md#g7-9--detection-is-a-signal-never-an-ips)
+- [x] Remediation is observe-only or human-gated. [G7-8](guardrails.md#g7-8--remediation-is-observe-only-or-human-gated)
+- [x] Open data and threat intelligence are ingested once (shared), then scoped per tenant. They are read-only and cached, and a failed feed degrades without breaking core function. [G7-10](guardrails.md#g7-10--open-data-and-threat-intelligence)
+- [x] The web UI makes no third-party calls (`default-src 'self'` in the CSP above) and uses no browser storage beyond the design. [G7-11](guardrails.md#g7-11--no-browser-storage-beyond-the-design)
+- [ ] **Operator action:** for an air-gapped install, use the air-gap bundle, point AI at a local model, and turn external feeds off if policy requires.
 
-### Container / host (CIS Docker / Kubernetes)
+### Containers and hosts (CIS Docker and Kubernetes)
 
-- [ ] **Operator action:** run as **non-root**, **read-only root filesystem**,
-      `no-new-privileges`, all Linux capabilities dropped (the eBPF agent needs
-      only `CAP_BPF`/`CAP_PERFMON` where used).
-- [ ] **Operator action:** apply NetworkPolicies (default-deny egress; allow only
-      the datastores, bus, and explicitly-configured feeds).
-- [ ] **Operator action:** enable TLS in transit to Postgres / ClickHouse / Kafka.
-      The `multi-tenant`/`regulated` profiles fail closed unless Postgres DSNs
-      use `sslmode=require`/`verify-ca`/`verify-full`, ClickHouse URLs are
-      `https://`, and Kafka TLS is enabled.
-- [x] Shipped production Compose and Helm control-plane paths require immutable
-      image digests; tag-only references fail before workload start/render.
-- [ ] **Operator action:** verify the release signature or approved mirror
-      provenance and scan the pinned digest with your supply-chain tooling.
+- [x] The Helm chart runs the control plane as a non-root user (65532) with a read-only root filesystem, `allowPrivilegeEscalation: false`, all capabilities dropped, the `RuntimeDefault` seccomp profile and no mounted service-account token ([`values.yaml:413-433`](../deploy/helm/probectl/values.yaml)).
+- [x] The production Compose control service sets `read_only`, `cap_drop: ["ALL"]` and `no-new-privileges` ([`probectl.yml:277-282`](../deploy/compose/probectl.yml); `scripts/check_compose_image_contract.sh` enforces it).
+- [x] The [eBPF](glossary.md#ebpf) agent [DaemonSet](glossary.md#daemonset) drops all capabilities and adds only `BPF` and `PERFMON`. It adds `SYS_PTRACE` on the consented [L7](glossary.md#l4-and-l7) capture path and `SYS_ADMIN` only in the explicit legacy mode. It runs as uid 0 inside the container, because [Kubernetes](glossary.md#kubernetes) grants added capabilities to uid 0 only ([`daemonset.yaml:194-240`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). Its probes are `exec` probes by default, so no plaintext pod listener opens ([`values.yaml:321-326`](../deploy/helm/probectl-agent/values.yaml)).
+- [x] The chart renders a NetworkPolicy by default (see section 3a).
+- [x] The production Compose file and the Helm chart require an immutable image digest. Compose refuses a tag-only `PROBECTL_IMAGE` unless `PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable` ([`compose_image_preflight.sh:94-104`](../scripts/compose_image_preflight.sh)). The Helm schema requires `image.digest` to match `sha256:<64 hex>`.
+- [x] The `multi-tenant` and `regulated` profiles refuse to start unless Postgres URLs use `sslmode=verify-ca` or `verify-full` with `sslrootcert` (plain `require` is refused), ClickHouse URLs are `https://`, and a Prometheus TSDB URL is `https://` ([`config.go:1872-1900`](../internal/config/config.go), [`config.go:1918-1950`](../internal/config/config.go)).
+- [ ] **Operator action:** verify the release signature or your approved mirror's provenance, and scan the pinned digest with your supply-chain tooling.
 
 #### OpenShift (restricted-v2 SCC)
 
-The chart's hardened default pins explicit numeric `runAsUser`/`runAsGroup`/
-`fsGroup` on every pod and container, because vanilla Kubernetes restricted PSS
-and most policy engines want an explicit non-root uid, not just
-`runAsNonRoot: true`. OpenShift's default `restricted-v2`
-SecurityContextConstraint is the opposite: it assigns each namespace its own
-uid/gid range and **rejects** a pod that pins an id outside that range
-(`must be in the ranges: [...]`).
+The chart pins explicit numeric `runAsUser`, `runAsGroup` and `fsGroup` ids,
+because vanilla Kubernetes restricted Pod Security Standards and many policy
+engines want an explicit non-root uid. OpenShift's default `restricted-v2`
+SecurityContextConstraint (SCC) assigns each namespace its own uid range and
+rejects a pod that pins an id outside it.
 
-Install with the OpenShift profile, which flips a single knob
-(`assignNumericUIDs: false`) so the chart drops every numeric id — from the
-control-plane and BGP-analyzer pods **and** the image-specific browser-agent and
-backup/restore job pods — and lets the SCC assign them. `runAsNonRoot: true`,
-the `RuntimeDefault` seccomp profile, the read-only root filesystem and the
-dropped capabilities all stay, so the pods remain non-root and hardened:
+Layer the OpenShift profile after your other profile. It sets
+`assignNumericUIDs: false`, which drops every numeric id from the control-plane,
+BGP-analyzer, browser-agent and backup and restore pods and lets the SCC assign
+them ([`values-openshift.yaml:1-22`](../deploy/helm/probectl/values-openshift.yaml)).
+`runAsNonRoot: true`, the `RuntimeDefault` seccomp profile, the read-only root
+filesystem and the dropped capabilities stay.
 
-```
+```sh
 helm install probectl deploy/helm/probectl \
   -f deploy/helm/probectl/values-multitenant.yaml \
   -f deploy/helm/probectl/values-openshift.yaml \
-  --set <your required secrets/stores…>
+  --set <your required secrets and stores>
 ```
 
-CI renders both profiles and asserts the OpenShift render carries no explicit
-uid while staying non-root (`scripts/check_helm_openshift_scc.sh`, SUP-11), so
-the profile cannot silently regress.
+`scripts/check_helm_openshift_scc.sh` renders both profiles and asserts the
+OpenShift render carries no explicit uid while staying non-root.
 
 ---
 
 ## 3. Secure-defaults review
 
-The shipped default vs the hardened-deployment recommendation, per component.
-"Shipped" is what probectl does out of the box; "Hardened" is the regulated
-posture. A green default means no action needed.
+"Shipped" is what probectl does out of the box. "Hardened" is the regulated
+posture. A default marked ✓ needs no action.
 
 | Component | Shipped default | Hardened recommendation | Action? |
 |---|---|---|---|
-| API / UI transport | HTTPS, **TLS 1.3** listener floor, HSTS, CSP, secure cookies | Same; keep any fronting ingress/proxy at TLS 1.3 as well | default ✓ |
-| Agent transport | mTLS, tenant-bound SPIFFE identity | Same | default ✓ |
-| Dev auth | absent from release binaries; `PROBECTL_AUTH_MODE=dev` is a boot refusal (§2) | Same (never deploy a `-tags devauth` build) | default ✓ |
-| Crypto module | stdlib (transparent-swappable) | FIPS build (`make build-fips`), `fips140=on` | operator |
-| Tenant isolation | pooled (RLS, storage-layer) | siloed/hybrid (see [isolation.md](isolation.md)) for regulated tenants | operator |
-| Password KDF | PBKDF2-HMAC-SHA-256 ×600k | Same | default ✓ |
-| MFA | TOTP available | required for admin + all operators | operator |
-| Envelope key | generated-or-required, fail-closed (§0c) | `PROBECTL_ENVELOPE_KEY` from a KMS/secret manager | default ✓ |
-| Session-token HMAC key | required in shipped deploys | `PROBECTL_SESSION_HMAC_KEY` from a secret manager | default ✓ |
-| Bulk telemetry volumes | operator's storage layer (§0c duty) | LUKS/ZFS/cloud-volume encryption + `preflight --strict` | operator |
-| Per-tenant keys | deployment envelope | BYOK ([byok.md](byok.md)) for regulated tenants | operator |
-| Secrets | env / references | Vault / CyberArk / cloud KMS references only | operator |
-| Phone-home | off | off | default ✓ |
-| Remediation | observe-only / human-gated | Same (never un-gated) | default ✓ |
-| Threat engine | signal-only, no auto-block | Same; export to SIEM | default ✓ |
-| External feeds | on, cached, graceful-degrade | off for air-gapped; otherwise pin AUP | operator |
-| Audit | tamper-evident, dual-stream | ship to SIEM; verify chain periodically | operator |
-| Datastore TLS | on in regulated profiles | on everywhere | operator |
-| Container | — (deploy-defined) | non-root, read-only FS, dropped caps, NetworkPolicy | operator |
+| API and UI transport | HTTPS, TLS 1.3 listener minimum, HSTS, CSP, `Secure` cookies behind TLS | Keep any fronting proxy at TLS 1.3 | default ✓ |
+| Agent transport | mTLS, tenant-bound identity | Same | default ✓ |
+| Dev auth | Absent from release binaries; `PROBECTL_AUTH_MODE=dev` is refused at boot | Never deploy a `-tags devauth` build | default ✓ |
+| Crypto module | Go standard library, swappable through `internal/crypto` | FIPS build (`make build-fips`) with `fips140=on` | operator |
+| Tenant isolation | Pooled, enforced at the storage layer | Siloed or hybrid for regulated tenants ([Tenant isolation](isolation.md)) | operator |
+| Password KDF | PBKDF2-HMAC-SHA-256, 600,000 iterations | Same | default ✓ |
+| MFA | TOTP available | Required for admins and all operators | operator |
+| Envelope key | Required at startup; generated on first boot from a key file | `PROBECTL_ENVELOPE_KEY` from a KMS or secret manager | default ✓ |
+| Session-token HMAC key | Required when `PROBECTL_AUTH_MODE=session` | From a secret manager | default ✓ |
+| Bulk telemetry volumes | The operator's storage layer (section 0c) | LUKS, ZFS or cloud-volume encryption, plus `preflight --strict` | operator |
+| Per-tenant keys | Deployment envelope key | [BYOK](byok.md) for regulated tenants | operator |
+| Secrets | Environment values or references ([Secrets integration](secrets.md)) | References to a backend you have verified | operator |
+| Outbound telemetry | Off | Off | default ✓ |
+| Remediation | Observe-only or human-gated | Same | default ✓ |
+| Threat engine | Signal only | Same, and export to your SIEM | default ✓ |
+| External feeds | On, cached, degrade on failure | Off for air-gapped installs | operator |
+| Audit | Two chains: tenant and provider | Ship to a SIEM, enable WORM export, verify periodically | operator |
+| Datastore TLS | Required by the `multi-tenant` and `regulated` profiles | On everywhere | operator |
+| Container | Non-root, read-only filesystem, no capabilities (Helm and Compose) | Add NetworkPolicy tightening (section 3a) | operator |
 
-CI asserts the **code-level** defaults in this table (TLS minimum version,
-HSTS, secure-cookie attributes, no-phone-home, the FIPS self-test). The
-**operator-action** rows are deployment policy and are validated by the Helm
-hardening gate and your own controls.
+CI asserts the code-level defaults in this table that have tests: the TLS
+minimum versions and cipher suites (`TestSecureDefaults`,
+`TestServerListenerTLSFloorMatchesHardeningDoc`), and the FIPS self-test
+(`make fips-gate`). The operator-action rows are deployment policy. The Helm
+hardening gate (`scripts/check_helm_hardening.sh`) checks the chart's side of
+them.
 
 ---
 
 ## 3a. Day-2 ops and the strict NetworkPolicy profile
 
-A **NetworkPolicy** is Kubernetes's pod-level firewall rule — it declares which
-peers may talk to a pod (ingress) and which the pod may reach (egress). The
-default Helm profile ships NetworkPolicy **on**, but with two deliberate
-holes: an empty `ingressFrom` (any pod may reach the API port) and an empty
-`egressTo` (allow-all egress). That is on purpose — a default install must not
-lock itself out of an unknown ingress controller. For regulated or air-gapped
-deployments, apply the **strict profile**, which closes both holes:
+A **NetworkPolicy** is Kubernetes's pod-level firewall rule: it says which peers
+may reach a pod (ingress) and which peers the pod may reach (egress).
+
+The default Helm profile renders a NetworkPolicy. Its API ingress is already
+narrowed to the `ingress-nginx` namespace, and the template fails if
+`networkPolicy.ingressFrom` is empty
+([`values.yaml:462-470`](../deploy/helm/probectl/values.yaml)). Its egress is open:
+`egressTo` is empty, so a first install can reach its database, identity
+provider, bus and feeds ([`values-strict.yaml:1-8`](../deploy/helm/probectl/values-strict.yaml)).
+The **strict profile** closes that hole for regulated and air-gapped
+deployments.
+
+### Install the strict profile
+
+`values-strict.yaml` sets `PROBECTL_DEPLOYMENT_PROFILE=regulated`
+([`values-strict.yaml:162`](../deploy/helm/probectl/values-strict.yaml)). That makes
+the control plane validate a full production surface at startup: a Postgres URL
+that verifies the server certificate, durable bus, TSDB and stores, and WORM and
+SIEM audit watermarks. The overlay cannot ship defaults for these, so the chart
+refuses to render until you supply them, and it prints the whole list at once.
+A bare render shows the start of that list:
 
 ```sh
-helm install probectl deploy/helm/probectl \
-  -f deploy/helm/probectl/values-strict.yaml \
-  --set-string image.digest='sha256:<release-digest>' \
-  --set control.tls.existingSecret=probectl-metrics-tls \
-  --set ingress.host=probectl.example.com \
-  --set ingress.backendTLS.trustSecret=probectl-backend-ca \
-  --set ingress.backendTLS.serverName=probectl.example.com \
-  --set 'control.trustedProxies={10.244.0.0/16}' \
-  --set secrets.existingSecret=probectl-runtime \
-  --set audit.worm.enabled=true \
-  --set-string audit.worm.existingClaim=probectl-audit-worm \
-  --set-string control.extraEnv.PROBECTL_SIEM_ENABLED=true \
-  --set-string control.extraEnv.PROBECTL_SIEM_ENDPOINT=https://siem.example/ingest \
-  --set-string control.extraEnv.PROBECTL_BUS_MODE=kafka \
-  --set-string control.extraEnv.PROBECTL_BUS_BROKERS=kafka.probectl.svc:9093 \
-  --set-string control.extraEnv.PROBECTL_BUS_TLS_ENABLED=true \
-  --set-string control.extraEnv.PROBECTL_TSDB_MODE=prometheus \
-  --set-string control.extraEnv.PROBECTL_TSDB_URL=https://prometheus.probectl.svc:9090 \
-  --set-string control.extraEnv.PROBECTL_PATHSTORE_MODE=clickhouse \
-  --set-string control.extraEnv.PROBECTL_PATHSTORE_URL=https://clickhouse.probectl.svc:8443 \
-  --set-string control.extraEnv.PROBECTL_FLOWSTORE_MODE=clickhouse \
-  --set-string control.extraEnv.PROBECTL_FLOWSTORE_URL=https://clickhouse.probectl.svc:8443 \
-  --set-string control.extraEnv.PROBECTL_OTELSTORE_MODE=clickhouse \
-  --set-string control.extraEnv.PROBECTL_OTELSTORE_URL=https://clickhouse.probectl.svc:8443 \
-  --set-string control.extraEnv.PROBECTL_EBPFSTORE_MODE=clickhouse \
-  --set-string control.extraEnv.PROBECTL_EBPFSTORE_URL=https://clickhouse.probectl.svc:8443 \
-  --set-string control.extraEnv.PROBECTL_ENDPOINTSTORE_MODE=clickhouse \
-  --set-string control.extraEnv.PROBECTL_ENDPOINTSTORE_URL=https://clickhouse.probectl.svc:8443
+helm template probectl deploy/helm/probectl -f deploy/helm/probectl/values-strict.yaml
 ```
 
-**Required operator-supplied values (RTO-14).** The strict overlay sets
-`PROBECTL_DEPLOYMENT_PROFILE=regulated`, which makes the control plane validate a
-full production surface at startup: a verified-TLS Postgres DSN
-(`sslmode=verify-ca`/`verify-full` — plain `require` is single-profile dev only),
-durable bus/TSDB/telemetry stores (an in-memory bus or store is refused), and
-WORM + SIEM audit-retention watermarks. Those values are environment-specific, so
-the overlay cannot ship defaults — and the chart therefore **refuses to render**
-until all of them are supplied, printing the complete list in one message instead
-of letting a pod boot and then crash-loop. `secrets.existingSecret` must carry
-`PROBECTL_DATABASE_URL` (verify-ca/verify-full), `PROBECTL_ENVELOPE_KEY`,
-`PROBECTL_SESSION_HMAC_KEY`, and a base64 `PROBECTL_WORM_SIGNING_KEY`; the
-ClickHouse scoped-reader users (`RED-001`) are shipped by the overlay. The full
-annotated command lives at the top of `values-strict.yaml`.
+```text
+Error: execution error at (probectl/templates/secret.yaml:2:4): PROBECTL_DEPLOYMENT_PROFILE=regulated (the strict/regulated profile, deploy/helm/probectl/values-strict.yaml) cannot be installed without operator-supplied values. The control plane validates ALL of these at startup, so the chart fails here, before deploy, rather than letting a pod crash-loop. Supply every value below (see values-strict.yaml and docs/hardening.md), then re-run:
+  --set-string image.digest=sha256:<64-hex>  (the signed release/mirror digest; SUPPLY-deb3c967)
+  --set ingress.backendTLS.trustSecret=<secret>  (ingress-nginx proxy-ssl CA for the verified backend; CRYPTO-bced5da5)
+  --set ingress.backendTLS.serverName=<name>  (a SAN in the control listener certificate; CRYPTO-bced5da5)
+  --set 'control.trustedProxies={<ingress CIDR>}'  (the forwarded-client trust for the auth throttle; AUTHZ-04)
+  --set secrets.existingSecret=<secret>  (the operator-managed runtime Secret holding PROBECTL_DATABASE_URL with sslmode=verify-ca|verify-full, PROBECTL_ENVELOPE_KEY, PROBECTL_SESSION_HMAC_KEY and PROBECTL_WORM_SIGNING_KEY; WIRE-001/PRIVACY-001)
+  ...
+```
 
-`control.trustedProxies` is **mandatory** whenever the bundled ingress is
-enabled (the default): behind it every client reaches the control plane as the
-ingress controller's pod IP, so the authentication throttle must key on the
-forwarded client address instead. Set it to the controller's pod CIDR (and any
-L4 load balancer in front of it); the chart refuses to render without it so a
-deployment can never silently collapse every client onto one throttle bucket
-(AUTHZ-04). If you front probectl with your own ingress, disable the bundled one
-(`--set ingress.enabled=false`) and set `control.trustedProxies` to that proxy.
+(The real output continues with the WORM, SIEM, bus, TSDB and per-plane store
+values, 24 `--set` lines in all.) The complete, annotated install command is at the top of
+[`values-strict.yaml`](../deploy/helm/probectl/values-strict.yaml); copy it from
+there, because it also carries the ClickHouse reader credential values that this
+page does not repeat. The runtime Secret must contain `PROBECTL_DATABASE_URL`
+(`sslmode=verify-ca` or `verify-full` with `sslrootcert`), `PROBECTL_ENVELOPE_KEY`,
+`PROBECTL_SESSION_HMAC_KEY` and a base64 `PROBECTL_WORM_SIGNING_KEY`
+([`values-strict.yaml:57-60`](../deploy/helm/probectl/values-strict.yaml)).
 
-`values-strict.yaml` is full default-deny: a **named** ingress-controller
-selector (plus the monitoring namespace for `/metrics` scraping) and an explicit
-datastore / bus / IdP egress allow-list — no allow-all rule survives. **Match the
-selectors and CIDRs to your cluster before applying.** A wrong selector fails
-**closed** (the API becomes unreachable), which is the safe failure direction.
-The strict profile also turns on the ServiceMonitor (the Prometheus operator's
-scrape-config object), the PrometheusRule self-alert pack, and the backup
-CronJobs. All profiles now mount the operator-provided
-`control.tls.existingSecret` so the process serves HTTPS directly; the Service,
-probes, ingress backend, and ServiceMonitor target that same named `https`
-listener. The strict overlay supplies the regulated monitoring CA reference.
+### Trusted proxies
 
-Other day-2 surfaces, all chart-managed:
+`control.trustedProxies` is mandatory while the bundled ingress is enabled (the
+default). Behind the ingress, every client arrives from the controller's pod [IP](glossary.md#ip), so
+the authentication throttle must key on the forwarded client address. Set it to the
+controller's pod [CIDR](glossary.md#prefix) (Classless Inter-Domain Routing) range and any L4 load balancer in front of it. The chart refuses to
+render without it, so every client cannot collapse into one throttle bucket
+([`configmap.yaml:10`](../deploy/helm/probectl/templates/configmap.yaml)). If you
+front probectl with your own ingress, set `ingress.enabled=false` and point
+`control.trustedProxies` at that proxy.
 
-- **Probes:** the control Deployment keeps `/healthz` and `/readyz` process
-  probes under the chart's ingress and NetworkPolicy posture. The eBPF agent
-  DaemonSet uses exec probes by default: the agent writes health state files and
-  `probectl-ebpf-agent healthcheck` verifies freshness, so no plaintext pod
-  listener is opened. Agent readiness reflects flow-source attachment, so a
-  stuck `bpf()` call or a kernel lockdown surfaces as *not ready* rather than a
-  silently dead pod.
-- **/metrics:** the control plane serves Prometheus self-metrics (process and
-  aggregate only — no tenant data) at `/metrics`, scraped by the ServiceMonitor
-  (`metrics.serviceMonitor.enabled`) over the same HTTPS listener.
-- **Self-alerts:** the PrometheusRule pack (`metrics.prometheusRule.enabled`)
-  watches scrape presence, process pressure, write fencing, and replica lag with
-  runbook annotations.
-- **Backups:** Postgres and ClickHouse backup CronJobs are folded into the chart
-  behind `backup.enabled` (off by default; supply the credentials secret).
+### What the strict profile changes
+
+- **Ingress** allows the `ingress-nginx` and `monitoring` namespaces only
+  ([`values-strict.yaml:76-84`](../deploy/helm/probectl/values-strict.yaml)).
+- **Egress** beyond [DNS](glossary.md#dns) (Domain Name System) is limited to an allow-list: ports 5432, 8443, 9440, 9093
+  and 443 to `10.0.0.0/8`, and [TCP](glossary.md#tcp-and-udp) 443 to `0.0.0.0/0` for the identity provider
+  and open-data feeds ([`values-strict.yaml:86-99`](../deploy/helm/probectl/values-strict.yaml)).
+  **That last rule lets the pod reach any host on port 443**, so tighten it to your
+  identity provider's and feeds' addresses for a stricter posture. It is a
+  reference, so match every selector and CIDR to your cluster. A wrong selector
+  makes the API unreachable, which is the safe direction.
+- **Monitoring** turns on the ServiceMonitor (the Prometheus operator's scrape
+  object), the PrometheusRule alert pack and the backup CronJobs
+  ([`values-strict.yaml:107-130`](../deploy/helm/probectl/values-strict.yaml)).
+  The ServiceMonitor keeps `insecureSkipVerify: false`.
+- **AI** masks hostnames before any prompt egresses to a remote model
+  (`PROBECTL_AI_REDACT_HOSTNAMES`, [`values-strict.yaml:163`](../deploy/helm/probectl/values-strict.yaml)).
+- **TLS** cannot be turned off: a strict render with `control.tls.enabled=false` fails, and the Helm hardening gate asserts it
+  ([`check_helm_hardening.sh:748`](../scripts/check_helm_hardening.sh)).
+
+### Other chart-managed day-2 surfaces
+
+- **Probes.** The control Deployment probes `/healthz` and `/readyz`
+  ([`deployment.yaml:193-200`](../deploy/helm/probectl/templates/deployment.yaml)). The
+  eBPF agent uses `exec` probes: it writes health state files and
+  `probectl-ebpf-agent healthcheck` verifies them, so no plaintext listener opens. Agent readiness means the flow source is attached and streaming, so a stuck attach shows as not ready ([`health.go:38-41`](../internal/ebpf/health.go)).
+- **Metrics.** `/metrics` carries process and aggregate series only, never per-tenant values ([`metrics.go:10-13`](../internal/metrics/metrics.go)). The ServiceMonitor scrapes it
+  (`metrics.serviceMonitor.enabled`) over the same HTTPS listener
+  ([`servicemonitor.yaml:25`](../deploy/helm/probectl/templates/servicemonitor.yaml)).
+- **Self-alerts.** `metrics.prometheusRule.enabled` installs alerts for missing
+  self-metrics, goroutine and memory pressure, paused writes, replica lag, dead
+  letters, WORM export gaps and verification failures
+  ([`prometheusrule.yaml`](../deploy/helm/probectl/templates/prometheusrule.yaml)).
+- **Backups.** Postgres and ClickHouse backup CronJobs sit behind `backup.enabled`,
+  which is `false` by default ([`values.yaml:584-585`](../deploy/helm/probectl/values.yaml)).
 
 ---
 
@@ -593,9 +643,13 @@ Other day-2 surfaces, all chart-managed:
 
 - FIPS module behavior: <https://go.dev/doc/security/fips140>
 - FIPS module evidence snapshot: [compliance/fips-evidence.md](compliance/fips-evidence.md)
-- Editions / licensing: [editions.md](editions.md)
-- Per-tenant keys / BYOK: [byok.md](byok.md)
+- Editions and licensing: [editions.md](editions.md)
+- Per-tenant keys and BYOK: [byok.md](byok.md)
+- Secret references: [secrets.md](secrets.md)
 - Tenant isolation models: [isolation.md](isolation.md)
 - Storage-layer isolation threat model: [security/tenant-isolation.md](security/tenant-isolation.md)
-- Lifecycle / verifiable deletion: [runbooks/tenant-offboarding.md](runbooks/tenant-offboarding.md)
-- Security non-negotiables: [../CONTRIBUTING.md](../CONTRIBUTING.md)
+- Audit chain: [audit.md](audit.md)
+- Provider plane and break-glass: [provider-plane.md](provider-plane.md)
+- Lifecycle and verifiable deletion: [runbooks/tenant-offboarding.md](runbooks/tenant-offboarding.md)
+- The twelve guardrails: [guardrails.md](guardrails.md)
+- Contributor conventions: [../CONTRIBUTING.md](../CONTRIBUTING.md)
