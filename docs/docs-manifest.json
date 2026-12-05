@@ -16,6 +16,10 @@
     {
       "path": "docs/claims/README.md",
       "reason": "GitHub folder landing; the site cannot route a capitalised file name"
+    },
+    {
+      "path": "docs/ops/install-proof.md",
+      "reason": "dated record of install runs on published bundles; linked from the install front door"
     }
   ],
   "frozen": [
@@ -90,6 +94,10 @@
     {
       "path": "docs/adr/volatile-stores.md",
       "reason": "decision record: dated decision, kept as decided"
+    },
+    {
+      "path": "docs/ops/install-proof.md",
+      "reason": "dated record: what each published bundle was proven on; editing it would falsify the record"
     }
   ],
   "redirects": [

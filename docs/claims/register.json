@@ -67,7 +67,8 @@
    "pattern": "air-gap",
    "surfaces": [
     "docs/advanced-operations.md",
-    "docs/ops/install-front-door.md"
+    "docs/ops/install-front-door.md",
+    "docs/ops/install-proof.md"
    ],
    "code": [
     "internal/cli/install.go",
