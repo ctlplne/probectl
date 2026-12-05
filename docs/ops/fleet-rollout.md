@@ -347,3 +347,30 @@ probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
 **Rollback** is the same machine pointed backward: plan a rollout to the
 previous (still-verified) version. The same skew window that lets waves coexist
 going forward lets them coexist coming back.
+
+## Staged fleet rollout (cohorts + pace)
+
+You don't push a new agent version to the whole fleet at once — you promote it
+**ring by ring**, watching health between rings. `internal/lifecycle` assigns each
+agent to a **cohort** by a stable hash of its id (stable so an agent never flaps
+between rings from one evaluation to the next — the way students assigned to
+homerooms by surname always land in the same room): a small **canary** ring
+first (named for the coal-mine canary: it meets the new version first, so a bad
+release hurts a few percent of the fleet, not all of it),
+then **early**, then the **main** fleet. A `Rollout` carries the target version
+and a `Stage` that the operator advances one ring at a time:
+
+```mermaid
+%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
+flowchart LR
+  S0[Stage 0: none] --> S1[Stage 1: canary] --> S2[Stage 2: + early] --> S3[Stage 3: all]
+```
+
+`DesiredVersion(agentID, current)` returns the target version once that agent's
+cohort has
+been released, and the agent's current version otherwise. The cohort split is
+configurable (default 5% canary / 20% early, leaving the remaining ~75% as the
+main fleet). Note the boundary: this is the cohort + pace *model* plus the
+version-skew enforcement that makes a staged roll safe to attempt. Actually
+*delivering* a self-update to the agent (advertising the desired version down to
+it) is a separate follow-up.
