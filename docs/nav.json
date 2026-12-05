@@ -32,6 +32,7 @@
       "items": [
         { "route": "bgp", "label": "BGP & routing monitoring" },
         { "route": "flow", "label": "Flow analytics" },
+        { "route": "flow-cloud-logs", "label": "Cloud flow logs" },
         { "route": "otlp", "label": "OTLP ingest & export" },
         { "route": "otel-mapping", "label": "OTel semantic mapping" },
         { "route": "device-telemetry", "label": "Device telemetry" },
