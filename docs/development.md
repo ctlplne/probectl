@@ -450,3 +450,59 @@ experiences). This is the first place a pooled-cardinality or RLS-cost problem
 would surface. `Baseline` holds the generous floors and ceilings that the CI
 `perf-smoke` job asserts; the larger L/XL/XXL scale gate and the fairness work both
 build on this same harness (see [`scale-gate.md`](scale-gate.md)).
+
+## Engineering eval smoke
+
+The provider journey has one deliberate precondition: a deployment must attach
+the provider plane through the edition seam. A community or otherwise
+unlicensed build must keep returning a plain 404 for `/provider/*`. Think of
+that as the door not existing in that build, not as a locked door with a sales
+message behind it.
+
+For an engineering evaluation, use a disposable local stack and an MSP-tier
+eval license issued for that evaluation. Do not weaken `internal/license`, do
+not make core import `ee/`, and do not use `PROBECTL_ALLOW_KEYLESS_DEV` for a
+provider-plane smoke. The minimum runtime preconditions are:
+
+- `PROBECTL_LICENSE_FILE` points at an offline-signed license whose feature set
+  includes `provider_plane`.
+- `PROBECTL_ENVELOPE_KEY` is set, because provider TOTP secrets are sealed at
+  rest.
+- `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` is set for the first operator bootstrap.
+- `PROBECTL_AUDIT_WORM_DIR` points at a durable absolute directory: the plane
+  refuses admission until provider/break-glass audit rows have a signed WORM
+  export (the signing key is generated at `PROBECTL_WORM_SIGNING_KEY_FILE` on
+  first start unless `PROBECTL_WORM_SIGNING_KEY` is injected).
+- `PROBECTL_IR_PUBLIC_KEY_DIR` points at the operator-owned IR public keyring
+  (absolute path; created empty on first start). Break-glass attribution is
+  sealed to `<tenant-uuid>.pem` in that directory, and a grant for a tenant
+  whose key is absent is refused with `409 ir_key_unavailable` until the key
+  exists. Mint the pair with `probectl audit ir-keygen <tenant-id>` and
+  install the public half with `probectl-control ir-key-install <tenant-id>`
+  (it reads stdin, so it works through `kubectl exec -i` on the shell-less
+  image) — see [`audit.md`](audit.md).
+- The database migrations have run, including the provider tables and
+  `probectl_provider` role grants.
+
+The shipped deploys wire the last two for you: Compose with
+`deploy/compose/provider.yml` layered over `probectl.yml` + `license.yml`
+(evaluation-grade, on the persistent volume), and the Helm multitenant profile
+(`values-multitenant.yaml`, on the shared object-lock mount). A missing setting
+is reported by name at startup instead of a crash loop.
+
+The quick smoke has two halves:
+
+```sh
+GOCACHE=/private/tmp/probectl-gocache go test ./internal/control -run TestProviderPlaneMountSeam -count=1
+GOCACHE=/private/tmp/probectl-gocache go test ./ee/provider -run 'TestProviderLifecycle|TestProviderOpenAPIMatchesRoutes' -count=1
+cd web && npm test -- src/test/provider-console.test.tsx
+```
+
+The first command proves the hidden-unlicensed contract from core: without an
+attached provider handler, `/provider/*` is indistinguishable from any unknown
+route; with an attached handler, core dispatches without knowing any `ee/`
+types. The second command proves the provider-enabled onboarding path:
+bootstrap, MFA enrollment/login, tenant lifecycle, license-band enforcement,
+audit records, and provider OpenAPI parity. The web command proves the console
+renders both states: "Provider plane not enabled" when the API is hidden, and
+the operator onboarding/lifecycle surfaces when the provider API is available.
