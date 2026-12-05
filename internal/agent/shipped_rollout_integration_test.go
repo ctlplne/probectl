@@ -397,7 +397,7 @@ func newRolloutLane(t *testing.T, stack *shipped.Stack, operator, slug, email, p
 	lane.token = stack.APIToken(t, lane.cookie, "agent.read", "agent.write")
 	lane.enroll(t, stack)
 
-	// The approved installer, placed where docs/endpoint-dem.md tells the
+	// The approved installer, placed where docs/endpoint-deploy.md tells the
 	// object-store operator to put it: under this tenant's own prefix.
 	lane.installer = []byte(strings.Repeat("approved installer for "+slug+"\n", 6000))
 	sum := hex.EncodeToString(crypto.Hash(lane.installer))

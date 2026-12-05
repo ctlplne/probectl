@@ -39,7 +39,7 @@ registry. For managed macOS and Windows endpoints it can serve a wave's approved
 installer to an enrolled device through `probectl-endpoint stage-update`. The
 operator or device manager invokes that command to stage the verified file and
 separately runs the installer.
-See [the endpoint deployment runbook](../endpoint-dem.md#deploy).
+See [the endpoint deployment runbook](../endpoint-deploy.md#deploy).
 
 The engine is `internal/agent/rollout.go` — a pure, fully-tested state machine
 (plan → advance → verify → resume) that operator tooling drives; the agent

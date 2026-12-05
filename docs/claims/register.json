@@ -143,9 +143,9 @@
     "docs/bgp.md",
     "docs/configuration.md",
     "docs/deploying-agents.md",
-    "docs/endpoint-dem.md",
     "docs/fairness.md",
-    "docs/ops/data-plane.md"
+    "docs/ops/data-plane.md",
+    "docs/endpoint-deploy.md"
    ],
    "code": [
     "internal/bus/nats.go",
