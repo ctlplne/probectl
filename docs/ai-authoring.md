@@ -1,236 +1,230 @@
 # AI test authoring and auto-discovery
 
-## What it is
+> - **Kind:** Reference
+> - **What it is:** The reference for the two routes that propose a synthetic test for you to approve: `POST /v1/ai/author` turns a plain-English request into a test configuration, and `POST /v1/ai/discover` finds targets in your own telemetry that no test covers yet.
+> - **Why it exists:** Writing a test configuration by hand means knowing the test type, the target form, the interval and the timeout. These two routes fill the form in, check it, and hand you a proposal. A person still creates the test.
+> - **Use it when:** You are using or integrating `/v1/ai/author` or `/v1/ai/discover`, checking what the permissions and limits are, or reviewing why a proposal can never create a test on its own.
+> - **Read before:** [The AI assistant](features/ai-assistant.md), for how the four AI features fit together, and [Using the AI](ai-quickstart.md), to connect a model.
+> - **Read after:** [AI egress](ai-egress.md), for the consent, redaction and audit that guard a remote model, and [Configuration](configuration.md#ai-assistant), for the `PROBECTL_AI_*` keys.
 
-A **synthetic test** — probectl calls them **canaries** — is a small scripted
-check that runs on a schedule: an agent sends real probe traffic at a target (a
-ping, an HTTP request, a DNS lookup) and records whether it worked and how long
-it took. Hand-writing its configuration (the **config**) means knowing the right
-test type, the exact target form, the interval, the timeout. This page covers the
-two ways to get from "I want to monitor this" to a configured synthetic test
-*without* hand-writing config:
+## AI test authoring
 
-- **Authoring** — you type a request in plain English ("monitor the Salesforce
-  login page", "ping 9.9.9.9 from every site"), and probectl proposes a ready-to-go
-  test config.
-- **Auto-discovery** — probectl mines the telemetry it has *already observed* —
-  the endpoints, traffic, and incidents it has seen — for things worth monitoring
-  that have no test yet, and proposes those too.
+A synthetic test (a [canary](glossary.md#canary) running on a schedule) sends real probe traffic at a target and records whether it worked. This page covers two ways to get one without writing its configuration by hand:
 
-Both produce a **proposal** — a complete, validated config pending *your*
-confirmation — and both are strictly **propose-only**: probectl never creates a
-test on its own. It hands you a candidate; you review it and click create — an assistant
-that fills in the whole form and hands you the pen, but never signs. This is the
-platform's human-gated rule applied to authoring — an AI (or a discovery
-heuristic, or a **prompt injection** — adversarial instructions smuggled into text
-a system reads, here riding in observed telemetry) can at most *suggest* a test,
-never make one. The point is to shrink time-to-first-monitor, not to take the
-wheel.
+- **Authoring** reads a request such as "ping 9.9.9.9 from every site" and proposes a configuration.
+- **Discovery** reads what probectl already observed ([incidents](glossary.md#incident) and traffic) and proposes tests for targets that have none.
 
-## One schema, validated before you ever see it
+Both are **propose-only**. They return a proposal and never create a test. [The AI overview](features/ai-assistant.md#how-they-fit-together) states this rule for all AI features; the code that returns the proposals is [`author.go:55-65`](../internal/ai/author/author.go) and the handlers are in [`authoring.go`](../internal/control/authoring.go). You review the proposal, then create the test yourself through `POST /v1/tests`, the command-line interface (CLI) or the Targets page. Creation is human-gated, so a wrong guess from a model, a heuristic or a prompt injection (instructions hidden in text the system reads) costs you one proposal to decline.
 
-A **schema** is the canonical shape of a piece of data: which fields exist and
-which values are legal. Every test config in probectl — whether you typed it in
-the UI, authored it from natural language, or it came from discovery — is the
-same canonical type, `testspec.Spec` (`internal/testspec`): a name, a test type,
-a target, an interval, a timeout, optional params, an enabled flag. That single
-source of truth means a config that's valid in one place is valid everywhere —
-there is no entrance to the platform with a different customs form.
+### How a proposal is made
 
-**Schema validation** is checking a candidate against that shape and rejecting
-anything that doesn't fit. The load-bearing rule: **an authored or discovered
-config is schema-validated *before* it's surfaced for confirmation.** The
-authoring engine (`internal/ai/author/author.go`) always runs the candidate
-through `testspec.Clean` and only returns it if it passes:
+Every proposal passes the same steps, in this order.
 
-```go
-clean, err := testspec.Clean(spec)
-if err != nil {
-    return Proposal{}, fmt.Errorf("%w: the authored config was invalid (%v)", ErrCannotAuthor, err)
-}
+| Step | What happens inside | Where |
+| --- | --- | --- |
+| 1. Check the caller | The route requires the `test.write` permission, after the [tenant](glossary.md#tenant) boundary. | [`v1.go:235-236`](../internal/control/v1.go) |
+| 2. Propose | An **author** turns the prompt into a candidate configuration. Discovery turns observations into candidates. | [`author.go:55-65`](../internal/ai/author/author.go), [`discovery.go:57-96`](../internal/ai/author/discovery.go) |
+| 3. Clean | `testspec.Clean` normalizes the candidate, then validates it. | [`spec.go:132-138`](../internal/testspec/spec.go) |
+| 4. Return | Only a candidate that passed step 3 is returned. | [`author.go:60-64`](../internal/ai/author/author.go), [`discovery.go:78-81`](../internal/ai/author/discovery.go) |
+
+An invalid or malformed configuration never reaches you. If step 3 fails, authoring returns an error and discovery drops that candidate silently. A model that answers with broken JSON, or with a configuration that breaks a rule, is rejected the same way.
+
+`testspec.Clean` is the one schema every producer of a test uses: the REST (representational state transfer) [API](glossary.md#api), the web user interface (UI), authoring and discovery ([`spec.go:7-13`](../internal/testspec/spec.go)). A configuration valid in one place is valid in all of them.
+
+| Field | Normalize does | Validate requires |
+| --- | --- | --- |
+| `name` | trims whitespace | 1 to 200 characters ([`spec.go:84-86`](../internal/testspec/spec.go)) |
+| `type` | trims and lowercases | one of `a2a`, `browser`, `dns`, `http`, `icmp`, `noop`, `tcp`, `udp`, `voice` ([`spec.go:36-39`](../internal/testspec/spec.go)) |
+| `target` | trims whitespace | non-empty for every type except `noop` ([`spec.go:90-92`](../internal/testspec/spec.go)) |
+| `interval_seconds` | `0` becomes 60 | 1 to 86400 ([`spec.go:93-95`](../internal/testspec/spec.go)) |
+| `timeout_seconds` | `0` becomes 3 | 1 to 300 ([`spec.go:96-98`](../internal/testspec/spec.go)) |
+| `params` | unchanged | the path-change and routing-probe rules ([`spec.go:99-113`](../internal/testspec/spec.go)) |
+
+The defaults are the constants in [`spec.go:46-47`](../internal/testspec/spec.go). Both authors set `enabled` to `true` ([`author.go:140`](../internal/ai/author/author.go), [`author.go:233`](../internal/ai/author/author.go)).
+
+### Authoring: plain English to a configuration
+
+`POST /v1/ai/author` takes `{"prompt": "..."}`. Which author answers depends on the model setting.
+
+| Author | When it runs | What it does |
+| --- | --- | --- |
+| `heuristic` | The model provider is the default built-in one ([Configuration](configuration.md#ai-assistant)), or the model adapter could not be built | A fixed set of rules, no model and no network call ([`authoring.go:27-40`](../internal/control/authoring.go), [`model_builtin.go:29`](../internal/ai/model_builtin.go)) |
+| the model's name | `PROBECTL_AI_MODEL_PROVIDER` selects a model | Asks the [LLM](glossary.md#llm) (large language model) for strict JSON (JavaScript Object Notation) ([`author.go:207-236`](../internal/ai/author/author.go)) |
+
+The `source` field of the proposal names the author. The provider keys are in [Configuration](configuration.md#ai-assistant). If the adapter cannot be built, the [control plane](glossary.md#control-plane) logs a warning and falls back to the heuristic ([`ai.go:264-267`](../internal/control/ai.go)).
+
+**The heuristic author** is deterministic and works with no network, so it is air-gapped by construction. It tries four rules in a fixed order and uses the first that matches ([`author.go:104-137`](../internal/ai/author/author.go)):
+
+1. A URL (uniform resource locator, starting `http://` or `https://`) becomes an `http` test on that URL.
+2. An [IP](glossary.md#ip) address becomes an `icmp` test. A port in the prompt (`port 5432` or `:5432`) makes it `tcp`, or `udp` if the prompt says "udp". Without a port, "http", "https", "web", "login" or "site" makes it `http` unless a reachability word ("ping", "icmp", "reachab", "alive") appears, which wins.
+3. A hostname becomes an `http` test on `https://<host>`, unless the prompt carries a port (`tcp` or `udp`), a [DNS](glossary.md#dns) word ("dns", "resolve", "lookup", "nameserver", giving `dns`) or a reachability word (`icmp`) ([`author.go:143-154`](../internal/ai/author/author.go)).
+4. A well-known service name maps to a fixed host over `https`. The nine names are in [`author.go:92-102`](../internal/ai/author/author.go).
+
+If none of the four matches, the route returns [HTTP](glossary.md#http) 422 with "no hostname, IP, or URL found" and a hint to include one or to configure a model ([`author.go:135`](../internal/ai/author/author.go)).
+
+**The model-backed author** sends one system prompt and your request, strips any code fence from the reply, and parses the JSON. The system prompt names five types: `icmp`, `tcp`, `udp`, `dns` and `http` ([`author.go:207-210`](../internal/ai/author/author.go)). The prompt only asks. `testspec.Clean` is what decides, and it accepts all nine types in the table above. The model's reply is data, never an instruction. A transport failure, an unreachable provider and a refused egress check all return HTTP 503 ([`author.go:213-217`](../internal/ai/author/author.go), [`authoring.go:66-69`](../internal/control/authoring.go)). Unparseable JSON returns 422 ([`author.go:227-229`](../internal/ai/author/author.go)).
+
+A remote model receives your prompt, so authoring rides the same egress gate as the other AI features: per-tenant consent, redaction and an egress audit row. A loopback model needs no consent ([`egressgate.go:153-181`](../internal/ai/egressgate.go)). [AI egress](ai-egress.md) owns that behaviour, including the order of audit and masking. The heuristic needs none of it.
+
+### Discovery: targets nobody tests yet
+
+`POST /v1/ai/discover` takes no body and returns `{"proposals": [...]}`. It reads two sources for the caller's [tenant](glossary.md#tenant), each behind its own permission.
+
+| Source | Permission needed besides `test.write` | What is read |
+| --- | --- | --- |
+| [Incident](glossary.md#incident) targets | `incident.read` | The 500 most recent incidents, minus outage-scope incidents ([`authoring.go:114-118`](../internal/control/authoring.go), [`incidents.go:78`](../internal/store/incidents.go), [`incidents.go:103-120`](../internal/store/incidents.go)) |
+| Flow destinations | `flow.read` | The top 20 destination addresses of the last hour ([`authoring.go:84-88`](../internal/control/authoring.go), [`authoring.go:159-170`](../internal/control/authoring.go)) |
+
+For each source, [RBAC and ABAC](glossary.md#rbac-and-abac) both apply: an attribute-based deny overrides the role grant, and a caller who lacks one source still gets proposals from the other ([`authoring.go:109-118`](../internal/control/authoring.go), [`authoring.go:155-161`](../internal/control/authoring.go)). A caller with neither extra permission gets an empty list. The tenant comes from the authenticated principal, never from the request, and the flow-store query carries it again ([`authoring.go:105-108`](../internal/control/authoring.go), [`authoring.go:163-168`](../internal/control/authoring.go)).
+
+Discovery then runs these rules ([`discovery.go:57-96`](../internal/ai/author/discovery.go)):
+
+| Rule | Behaviour |
+| --- | --- |
+| Threshold | The library defaults are a minimum count of 2 and a cap of 20 ([`discovery.go:44-49`](../internal/ai/author/discovery.go)); the route overrides the minimum to 1 for incidents ([`authoring.go:196`](../internal/control/authoring.go)). An incident target counts from one sighting. A flow destination needs at least 2 stored flow records in the window ([`authoring.go:87`](../internal/control/authoring.go), [`authoring.go:173-175`](../internal/control/authoring.go), [`authoring.go:196`](../internal/control/authoring.go)). |
+| Skip prefixes | A bare [CIDR](glossary.md#prefix) range such as `192.0.2.0/24` is never proposed: a prefix is watched by routing monitoring, not probed. Discovery proposes hosts only ([`discovery.go:101-104`](../internal/ai/author/discovery.go)). |
+| Choose a type | A target that starts with `http` stays `http`. The port rules (443 gives `http` on `https://<host>`, 80 gives `http`, 53 gives `dns`, any other port gives `tcp`, or `udp` if the observation says so) key on `Observation.Port`. Neither route sets that field: both build `Observation{Target, Kind, Count}` ([`authoring.go:148`](../internal/control/authoring.go), [`authoring.go:185-189`](../internal/control/authoring.go)). For live data only the last two rules run: a bare IP gives `icmp`, and anything else gives an `https://<host>` check. An incident target such as `host:443` has its port stripped and becomes `https://host` ([`discovery.go:105`](../internal/ai/author/discovery.go), [`discovery.go:126-129`](../internal/ai/author/discovery.go), [`discovery.go:111-130`](../internal/ai/author/discovery.go)). |
+| Dedup | Every target is cut to its lowercase host. A proposal is dropped if an existing test, or an earlier proposal, has the same host ([`discovery.go:59-76`](../internal/ai/author/discovery.go), [`discovery.go:153-155`](../internal/ai/author/discovery.go)). |
+| Rank | The score is the sighting count, plus 2 for ports 443, 80 and 53. The bonus keys on `Observation.Port`, which neither route sets, so on live data the score is the sighting count alone. Higher scores come first, and ties sort by target ([`discovery.go:86-91`](../internal/ai/author/discovery.go), [`discovery.go:137-144`](../internal/ai/author/discovery.go)). |
+| Cap | At most 20 proposals are returned ([`discovery.go:47-49`](../internal/ai/author/discovery.go), [`discovery.go:92-94`](../internal/ai/author/discovery.go)). |
+
+A flow destination arrives as a bare address with no port, so it always becomes an `icmp` proposal. Each proposal carries a `source` (`incident` or `flow`), a `score` and a rationale such as "Observed 9× on the flow plane with no monitoring test; suggest icmp." ([`discovery.go:133`](../internal/ai/author/discovery.go)).
+
+The thresholds, the one-hour window and both caps of 20 are constants in the code. They have no configuration key, so this page is their only home.
+
+Two failures behave on purpose. If the flow store fails, the route returns HTTP 503 "flow-derived discovery is temporarily unavailable" rather than an empty list that looks like "nothing to suggest" ([`authoring.go:169-171`](../internal/control/authoring.go), [`authoring_test.go:285-297`](../internal/control/authoring_test.go)). Incident targets that are aggregate outage scopes (an [ASN](glossary.md#asn), a country or a region code) are filtered out, but an outage that names a real test endpoint stays eligible ([`incidents.go:103-120`](../internal/store/incidents.go)).
+
+The [eBPF](glossary.md#ebpf) service map, DNS and prefix observations use the same `Observation` type, but no handler feeds them ([`discovery.go:17-26`](../internal/ai/author/discovery.go), [`authoring.go:90-95`](../internal/control/authoring.go)).
+
+## Reference
+
+### Routes
+
+| Route | Permission | Body | Success | Errors |
+| --- | --- | --- | --- | --- |
+| `POST /v1/ai/author` | `test.write` | `{"prompt": "..."}`, 1 to 2000 bytes after trimming | 200 with `spec`, `rationale`, `source` | 422 empty or oversized prompt, or no valid configuration; 503 model unavailable ([`authoring.go:51-82`](../internal/control/authoring.go)) |
+| `POST /v1/ai/discover` | `test.write`, plus `incident.read` and `flow.read` for their sources | none | 200 with `proposals` | 503 flow store unavailable; 401 no tenant ([`authoring.go:100-199`](../internal/control/authoring.go)) |
+
+The route table is [`v1.go:235-236`](../internal/control/v1.go), and the contract is `/v1/ai/author` and `/v1/ai/discover` in [`openapi.json`](../internal/control/openapi.json).
+
+### Audit
+
+Each successful authoring call writes an `ai.author` audit event holding the proposed type and target, not the prompt ([`authoring.go:73-79`](../internal/control/authoring.go)). The event goes into the tenant's tamper-evident audit stream, and the route audit policy marks it a sensitive read ([`audit_policy.go:207`](../internal/control/audit_policy.go), [`audit_policy.go:533`](../internal/control/audit_policy.go)). Discovery is recorded as an operational route ([`audit_policy.go:219`](../internal/control/audit_policy.go), [`audit_policy.go:534`](../internal/control/audit_policy.go)). The write happens only when the control plane has a database pool ([`authoring.go:73`](../internal/control/authoring.go)). If the write fails, the control plane logs a warning and still returns the proposal ([`authoring.go:76-78`](../internal/control/authoring.go)).
+
+### Surfaces
+
+| Surface | How it works |
+| --- | --- |
+| Targets page | An "Author with AI" box (describe, then "Propose a test", then "Create test") and a "Suggested to monitor" list (each with "Add"). An authored proposal also offers "View as YAML" (YAML Ain't Markup Language) to review the exact configuration before you create it ([`AuthoringPanel.tsx:121`](../web/src/routes/AuthoringPanel.tsx)). Creation sends the proposal's name, type, target, interval, timeout, enabled state and parameters unchanged, apart from the private-target opt-in below ([`authoring.ts:60-70`](../web/src/api/authoring.ts)). Without `test.write` the panel shows a read-only message ([`AuthoringPanel.tsx:141-241`](../web/src/routes/AuthoringPanel.tsx)). |
+| CLI | `probectl ai author` and `probectl ai discover` call the two routes ([`surfaces.go:138-141`](../internal/cli/surfaces.go)). Neither creates a test. |
+
+### Private and loopback targets
+
+A proposal can name a private or loopback address. Creating a test against one needs three things, and generated output counts as none of them.
+
+1. The operator holds `test.allow_private`. Without it the page hides the checkbox ([`AuthoringPanel.tsx:73`](../web/src/routes/AuthoringPanel.tsx), [`auth.go:41`](../internal/control/auth.go)).
+2. The operator ticks the checkbox for that one proposal. It starts unticked, and the page deletes any `allow_private_targets` the proposal carried ([`AuthoringPanel.tsx:76-79`](../web/src/routes/AuthoringPanel.tsx)).
+3. The receiving agent sets `test_sync.allow_private_targets: true` ([`config.go:98-101`](../internal/agent/config.go)).
+
+The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:607`](../internal/control/v1.go), called at [`v1.go:515`](../internal/control/v1.go) and [`v1.go:571`](../internal/control/v1.go)).
+
+## Worked example
+
+This example follows one tenant through both routes with reserved example values. The inputs and outputs are the assertions of tests in the repository, run at this commit. The CLI help text and the test results below are recorded output.
+
+**Step 1: find the commands.** `probectl ai` with no subcommand prints the list and exits with status 2. Each subcommand takes `--body`:
+
+```sh
+go run ./cmd/probectl ai
 ```
 
-`Clean` is two steps. *Normalize* tidies the candidate — trims whitespace,
-lowercases the type, and fills the platform defaults (60-second interval,
-3-second timeout) where none were given. *Validate* then enforces the rules — a
-name of 1–200 characters, a test type the platform actually runs, a target for
-every probe type that needs one, an interval between 1 second and a day, a
-timeout between 1 and 300 seconds.
+```text
+ai — AI/RCA and authoring
 
-So an invalid config — including a malformed answer from a language model — is
-*rejected*, never shown to you as something to approve. Validation is the
-bouncer at the door of the review queue: you can't accidentally create garbage
-because garbage never reaches the review step.
+Subcommands:
+  ask                POST /v1/ai/ask
+  author             POST /v1/ai/author
+  discover           POST /v1/ai/discover
+  feedback           POST /v1/ai/feedback
 
-## Authoring: natural language to config
-
-```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
-flowchart LR
-  Q["NL request"] --> A["Author<br/>(heuristic | model)"]
-  A -->|"candidate spec"| V["testspec.Clean<br/>(schema validate)"]
-  V -->|valid| P["Proposal<br/>(pending confirmation)"]
-  V -->|invalid| X["rejected —<br/>never surfaced"]
-  P --> U["user reviews →<br/>POST /v1/tests"]
+Flags: --query k=v (repeatable), --body JSON, global --json
 ```
 
-There are two authors behind the same interface (`author.Proposer` — anything
-that turns a prompt into a candidate spec plus a one-line rationale), and which
-one runs depends on your config:
-
-- **The heuristic author (default, air-gapped).** A **heuristic** is a fixed,
-  hand-written rule of thumb, and **air-gapped** means it works with zero
-  network access: this is a deterministic parser — same input, same output,
-  every time — that needs no model and makes no network call (`HeuristicAuthor`).
-  Think of a receptionist with a phrase book: fast, predictable, and never calls
-  anyone outside the building. It pulls a target and a test type out of your
-  words, checking in a fixed order (URL, then IP, then hostname, then known
-  service name): URLs become `http` tests, IPs become `icmp` (or `tcp`/`udp` if
-  you mention a port), hostnames default to a web check unless you say
-  "dns"/"resolve" or "ping", and a small list of well-known services is
-  recognized by name — so "check Salesforce login" yields an `http` test to
-  `login.salesforce.com`. Explicit intent beats incidental words: "ping 9.9.9.9
-  from every site" is an `icmp` test, because "ping" is a reachability verb and
-  "site" is just scenery. If it can't find a host, IP, or URL, it returns a
-  clear "could not derive a test" error telling you to include one — or
-  configure a model.
-- **The model-backed author (when a model is configured).** An **LLM** (large
-  language model) is the kind of AI that reads and writes free text, so it can
-  interpret intent a fixed parser can't. When `PROBECTL_AI_MODEL_PROVIDER`
-  points at a model, a `ModelAuthor` handles open-ended requests the heuristic
-  can't. It asks the model for strict JSON — the system prompt pins the exact
-  field set and restricts the type to `icmp`, `tcp`, `udp`, `dns`, or `http` —
-  strips any stray code fences from the reply, and the engine schema-validates
-  that answer exactly like any other — so a malformed or invalid model response
-  is rejected, not shown. The model's output is treated as untrusted input, not
-  as instructions.
-
-Because the model-backed author can send your prompt to a remote model, it rides
-the **same egress gate** as remote-model RCA (**egress** is data leaving your
-network; **RCA** is the root-cause-analysis assistant): per-tenant consent,
-redaction, and audit (`docs/ai-egress.md`). A remote authoring call for a tenant
-that hasn't consented is denied — a local loopback model passes the gate
-untouched, since nothing leaves the host — and the air-gapped heuristic still
-works for everyone.
-
-**API:** `POST /v1/ai/author` with body `{prompt}` (1–2000 characters) → a
-`Proposal` (the spec plus a short rationale and which author produced it). A
-request no author can satisfy returns a 422 with guidance; a model outage
-returns "temporarily unavailable" — never a half-built config. It **never
-creates the test**; you apply the returned spec via `POST /v1/tests`. Each
-authoring call is recorded in the tenant's tamper-evident **audit log** — the
-append-only who-did-what record — as `ai.author` (the proposed type + target,
-never the prompt's secrets) — proposing is a data-access action like any other.
-
-## Auto-discovery: mine what's already observed
-
-`POST /v1/ai/discover` looks at the tenant's own observed telemetry (a
-**tenant** is one isolated customer space in probectl — discovery never reads
-outside the caller's) and proposes monitorable targets that currently have *no*
-test (`internal/ai/author/discovery.go`, handler in
-`internal/control/authoring.go`). Today that input is correlated incident
-targets plus authorized top flow destinations. Your network already shows you
-which rooms are in use; discovery points at the ones with no smoke detector.
-It:
-
-- **suggests a test type** from what it saw (port 443 → `http` over https, port
-  80 → `http`, port 53 → `dns`, a bare IP → `icmp`, any other port → `tcp` — or
-  `udp` when the traffic was — and so on);
-- **thresholds low-signal noise** — an observation below a minimum sighting
-  count (default 2) is ignored — so it doesn't propose every stray packet;
-- **dedups against your existing tests** by reducing every target to its bare
-  lowercase hostname (scheme, port, and path stripped) — so a discovered
-  `host:443` is recognized as already covered by an existing `https://host`
-  test;
-- **ranks and caps** the result — each candidate scores by how often it was
-  seen, with a bonus for the well-known service ports (443/80/53), then the list
-  is sorted and capped (default 20) — so you get a short, high-value list. Every
-  surviving candidate has already passed the same `testspec.Clean` validation as
-  everything else.
-
-The two live inputs use deliberately different evidence rules:
-
-- An **incident** is an already-correlated cluster of signals (probectl has
-  decided several symptoms are one event), so even one occurrence is worth
-  proposing.
-- The **flow** input is an aggregate over the authenticated tenant's fixed
-  one-hour window. It asks the configured memory/ClickHouse store for at most
-  the top 20 destination addresses and requires at least two stored flow
-  records for a destination. A bare observed IP becomes an ICMP reachability
-  proposal; probectl does not infer an application protocol by joining it to an
-  unrelated port aggregate. The rationale states the observed count and
-  `source:"flow"`.
-
-Both inputs merge before the same ranking, schema validation, host-level dedup,
-and 20-proposal cap. A destination already covered by an HTTP, DNS, TCP, UDP, or
-ICMP target therefore does not reappear just because its spelling includes a
-scheme or port elsewhere.
-
-Flow destinations are tenant-owned telemetry, so the source has its own
-authorization check: the caller needs `test.write` for the route *and*
-`flow.read` for flow-derived proposals, with an ABAC deny overriding the RBAC
-grant. A caller without flow authority can still receive incident proposals but
-learns no flow target. The tenant comes only from the authenticated principal
-and is mandatory again at the flow-store query boundary. A flow-store failure
-returns an explicit unavailable response; it is not silently translated into
-“no suggestions.”
-
-The eBPF service map (who-talks-to-whom, observed at the kernel),
-BGP-monitored prefixes, and DNS can feed the *same* `Observation` input when
-those sources are wired. (A bare **CIDR** — a whole address range like
-`10.0.0.0/8` — is deliberately *not* proposed as a synthetic test: a prefix is
-BGP-monitored, not pinged.) Aggregate vantage-outage scopes (ASN, country,
-or region codes) are also excluded using their signal classification, not
-hostname spelling. An outage correlated with a real test endpoint remains
-eligible. Classification and candidate reads stay inside the caller's tenant.
-
-## Surface
-
-A **surface** is where a capability shows up for users. The Targets page hosts
-the review-and-apply flow: an "Author with AI" box (describe → proposal →
-Create) and a "Suggested to monitor" list (Add). **Nothing is created without
-your confirmation.** Both routes require the `test.write` permission — the same
-right you'd need to create a test by hand, checked after the tenant boundary —
-so someone who can't create tests can't generate proposals either.
-Flow-derived suggestions additionally require `flow.read` after its ABAC
-deny-override; test-authoring authority never silently becomes flow-reading
-authority.
-
-Creation preserves the proposal's parameters and enabled state. For a private
-or loopback target, an operator with `test.allow_private` must explicitly select
-the per-proposal opt-in before Create or Add. It starts unchecked, even if the
-proposal contains `allow_private_targets`; generated output is not consent.
-The receiving agent must also set `test_sync.allow_private_targets: true`.
-Without these controls, the existing target guard refuses private probing.
-
-The same additive response is available to terminal workflows:
-
-```bash
-probectl ai discover
+```sh
+go run ./cmd/probectl ai discover -h
 ```
 
-The CLI prints the ranked JSON proposal list, including `source`, `score`, and
-the evidence-count rationale. Like the native list, it does not create a test;
-creation remains a separate `probectl test create` or native Add action.
+```text
+usage: POST /v1/ai/discover [--query k=v] [--body JSON | --body-file <0600-file|->]
+propose uncovered incident and authorized flow destinations; never creates tests
+```
 
-## What it deliberately does not do
+**Step 2: author a test.** With a control plane running and the heuristic author active, you send a request like this. The help text above shows the flags, and the proposal shape is the `Proposal` type ([`author.go:25-29`](../internal/ai/author/author.go)):
 
-- **It never auto-applies a test.** Authoring and discovery both stop at a
-  proposal; creation is a separate, authenticated, human action. This is what
-  keeps a prompt injection, a confused model, or an over-eager heuristic
-  harmless: the worst outcome is a proposal you decline.
-- **It never scans from observations.** Reading a stored destination does not
-  send a packet. Only the separate Add → `POST /v1/tests` action can create a
-  scheduled test, after the user has reviewed its exact target and YAML.
-- **It never surfaces an invalid config.** Schema validation happens *before*
-  display, on every path — there is no "approve now, fix later" state.
-- **It does not do remediation.** Creating monitoring is not the same as
-  changing the network — that's the separate, human-gated remediation path
-  (`docs/remediation.md`).
+```sh
+probectl ai author --body '{"prompt": "monitor https://api.example.com/health"}'
+```
+
+This example runs the help text and the tests, not a live control plane. The test [`TestHandleAIAuthor`](../internal/control/authoring_test.go) sends the same prompt to the real handler and asserts HTTP 200, `spec.type` of `http` and a non-empty `source`. Its other two cases assert HTTP 422 for a blank prompt and for "make everything good", which has no target. [`TestHeuristicAuthoring`](../internal/ai/author/author_test.go) pins what the heuristic proposes:
+
+| Prompt | `type` | `target` contains |
+| --- | --- | --- |
+| `monitor https://api.example.com/health` | `http` | `api.example.com` |
+| `ping 8.8.8.8 every minute` | `icmp` | `8.8.8.8` |
+| `ping 9.9.9.9 from every site` | `icmp` | `9.9.9.9` |
+| `check DNS resolution for example.com` | `dns` | `example.com` |
+| `tcp connect to db.internal port 5432` | `tcp` | `db.internal:5432` |
+| `is shop.example.com up?` | `http` | `shop.example.com` |
+| `check Salesforce login from every branch` | `http` | `salesforce.com` |
+
+**Step 3: discover.** [`TestHandleAIDiscoverFlowQueryIsBoundedAndProposeOnly`](../internal/control/authoring_test.go) gives the flow store two destinations: `203.0.113.10` with 9 flow records and `203.0.113.11` with 1. It asserts that the flow query used the caller's tenant, grouped by destination, over one hour, with a limit of 20, and that exactly one proposal comes back: `203.0.113.10`, type `icmp`, source `flow`, score 9, and the rationale "Observed 9× on the flow plane". The destination with one record falls under the flow threshold.
+
+**Step 4: run the tests.** This is the recorded result:
+
+```sh
+go test ./internal/ai/author -run 'TestHeuristicAuthoring|TestHeuristicCannotAuthor|TestEngineSchemaValidatesProposals|TestModelAuthorParsesJSON|TestDiscover' -v
+go test ./internal/control -count=1 -run 'TestHandleAIAuthor$|TestHandleAIAuthorProviderFailure|TestHandleAIDiscoverFlowQueryIsBoundedAndProposeOnly|TestHandleAIDiscoverNoData' -v
+```
+
+```text
+--- PASS: TestHeuristicAuthoring (0.00s)
+--- PASS: TestHeuristicCannotAuthor (0.00s)
+--- PASS: TestEngineSchemaValidatesProposals (0.00s)
+--- PASS: TestModelAuthorParsesJSON (0.00s)
+--- PASS: TestDiscoverFromServiceMap (0.00s)
+--- PASS: TestDiscoverThresholdAndCap (0.00s)
+ok  	github.com/ctlplne/probectl/internal/ai/author
+--- PASS: TestHandleAIAuthor (0.01s)
+--- PASS: TestHandleAIAuthorProviderFailureDoesNotDiscloseResponseBody (0.01s)
+--- PASS: TestHandleAIDiscoverNoData (0.00s)
+--- PASS: TestHandleAIDiscoverFlowQueryIsBoundedAndProposeOnly (0.00s)
+ok  	github.com/ctlplne/probectl/internal/control
+```
+
+**Step 5: create the test yourself.** The proposal is the body for `probectl test create` or `POST /v1/tests`. No AI route does this for you.
+
+## What it does not do
+
+- **It never creates a test.** Both routes stop at a proposal. The discovery handler holds no call that creates or schedules a test ([`authoring_test.go:181-182`](../internal/control/authoring_test.go)).
+- **It never sends a probe.** Reading a stored destination sends no packet. A packet leaves only after you create the test.
+- **It never returns an invalid configuration.** Step 3 above applies on every path.
+- **It never remediates.** Creating monitoring does not change the network. Remediation is a separate human-gated path in [Remediation](remediation.md).
+
+## Failure modes
+
+| You see | Cause | What to do |
+| --- | --- | --- |
+| 422 "prompt is required (1–2000 characters)" | Empty prompt, or more than 2000 bytes after trimming. The limit counts bytes, so non-ASCII text hits it sooner ([`authoring.go:56-59`](../internal/control/authoring.go)). | Shorten the prompt. |
+| 422 "could not derive a test from the request" | The heuristic found no URL, IP, hostname or known service ([`author.go:135`](../internal/ai/author/author.go)). | Name a target, or configure a model. |
+| 422 "the authored config was invalid" | A model answered with a configuration that fails the schema, with the rule it broke ([`author.go:60-63`](../internal/ai/author/author.go)). | Rephrase the request. |
+| 503 "the authoring model is temporarily unavailable" | The model call failed. This includes a tenant that has not consented to a remote model: the specific refusal is only in the control-plane log ([`author.go:213-217`](../internal/ai/author/author.go), [`authoring.go:66-69`](../internal/control/authoring.go)). | Check the log and [AI egress](ai-egress.md#turning-it-on). |
+| 503 "flow-derived discovery is temporarily unavailable" | The flow store query failed. | Fix the flow store, then retry. |
+| Empty `proposals` | Every candidate is covered, below the threshold, or you lack `incident.read` and `flow.read`. | Check the caller's permissions first. |
+| A proposal with the wrong host | The hostname pattern matches any dotted word and runs before the service-name rule, so "e.g." in a prompt is read as the host "e.g" ([`author.go:85`](../internal/ai/author/author.go), [`author.go:127`](../internal/ai/author/author.go), [`author.go:132`](../internal/ai/author/author.go)); no test pins this. | Leave out abbreviations with dots. |
 
 ## See also
 
-- `docs/ai-quickstart.md` — the task-ordered walkthrough of the whole AI surface.
-- `docs/ai-rca.md` — the RCA assistant and the shared model configuration.
-- `docs/ai-egress.md` — the consent/redaction/audit gate the model-backed author rides.
-- `docs/configuration.md` — the `PROBECTL_AI_*` model keys.
+- [AI overview](features/ai-assistant.md) and [Using the AI](ai-quickstart.md), for how this fits with root-cause analysis and queries.
+- [AI root-cause analysis](ai-rca.md), for the [RCA](glossary.md#rca) assistant and the shared model setup.
+- [AI egress](ai-egress.md), for the consent, redaction and audit gate a model-backed author uses.
+- [Configuration](configuration.md#ai-assistant), for the `PROBECTL_AI_*` keys.
