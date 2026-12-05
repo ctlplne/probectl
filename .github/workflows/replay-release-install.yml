@@ -89,6 +89,10 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SITES" =~ ^[0-9]+$ ]] && [ "$SITES" -ge 3 ] && [ "$SITES" -le 60 ]
+          # Each stand-in host runs its own systemd, and the runner's default of
+          # 128 inotify instances runs out near the twentieth: systemd then
+          # exits 255 at boot. Raise the limits for this throwaway runner.
+          sudo sysctl -w fs.inotify.max_user_instances=8192 fs.inotify.max_user_watches=524288
           bash test/install-lab/lab.sh images
           bash test/install-lab/airgap-rollout.sh "${RELEASE_TAG#v}" "$SITES"
       - name: Keep the evidence

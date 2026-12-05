@@ -29,6 +29,9 @@ export PROBECTL_INSTALL_LAB_DIR="$HOME/probectl-install-lab"   # private scratch
 ./lab.sh controller           # Linux deployment controller with the lab directory at /lab
 ```
 
+Each site host runs its own systemd, which needs inotify instances: on a
+Linux Docker host raise `fs.inotify.max_user_instances` (8192 is plenty)
+before starting more than about 20 sites, or later hosts exit at boot.
 Start sites in batches of about 20 and wait for each batch to settle
 (`docker exec probectl-install-lab-site-020 systemctl is-system-running`)
 before the next. Starting 100 privileged systemd containers back to back on a
