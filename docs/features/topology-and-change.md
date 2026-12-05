@@ -57,9 +57,9 @@ The web interface shows what-if on the **Topology** page as an observe-only dry-
 
 ### Change intelligence
 
-A webhook is an [HTTP](../glossary.md#http) request that another system sends when something happens. A change event is one such request: a deploy, a configuration edit, a route change or an infrastructure-as-code apply. probectl treats every delivery as untrusted. The sender proves itself with a keyed signature (generic and GitHub) or a shared token header that probectl compares in constant time (GitLab, [`gitlab.go`](../../internal/change/gitlab.go) line 22). The [tenant](../glossary.md#tenant) comes from the credential that matched, never from the body. An unsigned or forged delivery gets `401` and is not stored. [Change intelligence](../change-intel.md#security-model-the-webhook-is-an-inbound-attack-surface) explains each check.
+A webhook is an [HTTP](../glossary.md#http) request that another system sends when something happens. A change event is one such request: a deploy, a configuration edit, a route change or an infrastructure-as-code apply. probectl treats every delivery as untrusted. The sender proves itself with a keyed signature (generic and GitHub) or a shared token header (GitLab, [`gitlab.go`](../../internal/change/gitlab.go) line 22). The [tenant](../glossary.md#tenant) comes from the credential that matched, never from the body. An unsigned or forged delivery gets `401` and is not stored. [Change intelligence](../change-intel.md#security-model-the-webhook-is-an-inbound-attack-surface) explains each check.
 
-Two readers use the timeline. `GET /v1/incidents/{id}/changes` returns a scored ranking of recent changes by topology proximity and recency (`CandidatesForIdentity`, [`change.go`](../../internal/control/change.go) line 199). The RCA's changes source instead keeps the changes that match the incident subject, a yes/no test (`change.Relevant`, line 425). A change is context. It never raises an [alert](../glossary.md#alert) and never triggers remediation.
+Two readers use the timeline. `GET /v1/incidents/{id}/changes` returns a scored ranking of recent changes by topology proximity and recency (`CandidatesForIdentity`, [`change.go`](../../internal/control/change.go) line 199). The RCA's changes source instead keeps the changes that match the incident subject, a yes/no test (`change.Relevant`, line 425). [Two readers use the change timeline](../change-intel.md#two-readers-use-the-change-timeline) explains both. A change is context, and its ingest route never starts automatic remediation ([`openapi.json`](../../internal/control/openapi.json) line 1294).
 
 ## Routes and keys
 
@@ -69,7 +69,7 @@ Two readers use the timeline. `GET /v1/incidents/{id}/changes` returns a scored 
 | Simulate a failure | `POST /v1/topology/whatif` | [Topology graph](../topology.md#api--surface) |
 | Download a what-if result as an audited receipt | `GET /v1/topology/whatif/export` | [Topology graph](../topology.md#api--surface) |
 | Send a change event | `POST /ingest/changes/{provider}/{id}` | [Change intelligence](../change-intel.md#providers--signatures) |
-| List the change timeline | `GET /v1/changes` | [Change intelligence](../change-intel.md) |
+| List the change timeline | `GET /v1/changes` | [Reading the timeline](../change-intel.md#reading-the-timeline) |
 | Rank candidate causes for an incident | `GET /v1/incidents/{id}/changes` | [Change intelligence](../change-intel.md#correlation-avoid-drowning-in-changes) |
 | Configure webhook credentials and the correlation window | `PROBECTL_CHANGE_WEBHOOKS`, `PROBECTL_CHANGE_CORRELATION_WINDOW` | [Configuration: change intelligence](../configuration.md#change-intelligence) |
 
@@ -79,19 +79,7 @@ For the signed-delivery example with its headers, read [Sending a generic change
 
 ## Before and after a change (preview)
 
-The change timeline can also hold original routing observations from authenticated [BGP](../glossary.md#bgp) monitoring sessions. [Change intelligence](../change-intel.md#owned-routing-observations-preview) describes how they are stored. The before/after reader compares the retained measurements on either side of one exact change:
-
-- Representational State Transfer (REST) route (times are RFC 3339 timestamps, for example `2026-06-22T14:00:00Z`): `GET /v1/changes/{id}/effects` ([`internal/cli/cli.go`](../../internal/cli/cli.go) line 205).
-- Command-line interface (CLI): `probectl oncall change-effects <id> --query from=<time> --query to=<time>`. Both bounds are required ([`internal/cli/surfaces.go`](../../internal/cli/surfaces.go) line 512).
-- Native tool: `change_effects` over the Model Context Protocol ([MCP](../glossary.md#mcp)) ([`internal/ai/mcp/change_effects.go`](../../internal/ai/mcp/change_effects.go) line 34). `changes_list` pages the timeline ([`change_timeline.go`](../../internal/ai/mcp/change_timeline.go) line 32).
-- Software development kit (SDK): the generated Go client has `GetChangeEffects` ([`pkg/sdk/sdk.gen.go`](../../pkg/sdk/sdk.gen.go) line 7125).
-- Web: in Incidents → Change timeline, select an original change, then compare the selected window ([`ChangeTimelinePage.tsx`](../../web/src/routes/ChangeTimelinePage.tsx), [`ChangeEffects.tsx`](../../web/src/routes/ChangeEffects.tsx) line 15).
-
-The reader treats a missing observation or a missing original round-trip time as unknown, not as zero. It states that current topology membership is not historical topology and that an observed difference does not establish causation ([`change_effects_service.go`](../../internal/control/change_effects_service.go) line 273). The product contract marks the original owned-router updates and readers as preview "pending full real-router/effect qualification" (F39 entry, [`product-contract.json`](../contract/product-contract.json) line 308).
-
-Original round-trip nanoseconds and the execution duration stay exact decimal strings ([`change_effects_measurements.go`](../../internal/control/change_effects_measurements.go) lines 180 and 242-244).
-
-Current Internet Control Message Protocol ([ICMP](../glossary.md#icmp)) agents keep one original monotonic round-trip time per validated reply, plus the execution duration, in version 3 evidence. A complete execution with no replies reports an empty sample set, not zero latency ([`agent.proto`](../../proto/probectl/agent/v1/agent.proto) lines 372-382, `IcmpRoundTrips`). On older receipt versions an absent round-trip time is unknown latency, and ordinary bus metrics never fill it in ([`icmp_measurement.go`](../../internal/entity/icmp_measurement.go) lines 45-46).
+The change timeline can also hold original routing observations from authenticated [BGP](../glossary.md#bgp) monitoring sessions ([Owned routing observations](../change-intel.md#owned-routing-observations-preview)). The before/after reader, `GET /v1/changes/{id}/effects`, compares the retained measurements on either side of one exact change. It treats a missing measurement as unknown, not zero, and it does not claim that a difference proves cause. The product contract marks it preview "pending full real-router/effect qualification" (F39 entry, [`product-contract.json`](../contract/product-contract.json) line 308). [Before and after a change](../change-intel.md#before-and-after-a-change-preview) holds the request, the measurements, the response fields and the web, command-line and native-tool entry points.
 
 ## Limits
 
