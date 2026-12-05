@@ -129,7 +129,6 @@
     "docs/configuration.md",
     "docs/data-retention.md",
     "docs/ddos-mitigation.md",
-    "docs/ddos-response-runbook.md",
     "docs/dependency-policy.md",
     "docs/development.md",
     "docs/ebpf-agent-build.md",
