@@ -71,6 +71,10 @@ func TestEachSensorRunsAsItsOwnAccountWithOnlyItsCapabilities(t *testing.T) {
 	if !strings.Contains(nfpm, "owner: root\n      group: probectl-${AGENT}") {
 		t.Error("nfpm.yaml must ship the config as root:probectl-${AGENT}")
 	}
+	defaults := readRepoFile(t, "deploy", "ansible", "roles", "probectl_agents", "defaults", "main.yml")
+	if !strings.Contains(defaults, `probectl_service_user: "probectl-{{ probectl_agent_type }}"`) {
+		t.Error("the Ansible role must resolve probectl_service_user to the sensor's own probectl-<type> account")
+	}
 	role := readRepoFile(t, "deploy", "ansible", "roles", "probectl_agents", "tasks", "main.yml")
 	for _, shared := range []string{"owner: probectl\n", "group: probectl\n", "become_user: probectl\n"} {
 		if strings.Contains(role, shared) {

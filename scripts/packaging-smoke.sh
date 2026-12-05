@@ -85,9 +85,9 @@ for AGENT in $AGENTS; do
   if command -v dpkg >/dev/null 2>&1; then
     SUDO=""; [ "$(id -u)" = 0 ] || SUDO=sudo
     $SUDO dpkg -i "$deb" >/dev/null 2>&1 || true
-    if ! $SUDO runuser -u probectl -- test -r "/etc/probectl/${AGENT}.yaml" 2>/dev/null \
-         && ! $SUDO su -s /bin/sh probectl -c "test -r /etc/probectl/${AGENT}.yaml" 2>/dev/null; then
-      echo "::error::RTO-22: /etc/probectl/${AGENT}.yaml is not readable by the probectl service user — the packaged agent would fail with 'read config: permission denied'"
+    if ! $SUDO runuser -u "probectl-${AGENT}" -- test -r "/etc/probectl/${AGENT}.yaml" 2>/dev/null \
+         && ! $SUDO su -s /bin/sh "probectl-${AGENT}" -c "test -r /etc/probectl/${AGENT}.yaml" 2>/dev/null; then
+      echo "::error::RTO-22: /etc/probectl/${AGENT}.yaml is not readable by its own probectl-${AGENT} account — the packaged agent would fail with 'read config: permission denied'"
       $SUDO dpkg -r "probectl-${AGENT}" >/dev/null 2>&1 || true
       rm -rf "$work"; exit 1
     fi

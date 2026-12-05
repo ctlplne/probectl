@@ -111,7 +111,7 @@ func TestAnsibleEnrollMatchesAgentCLIs(t *testing.T) {
 	canaryEnrollment, _, _ = strings.Cut(canaryEnrollment, "\n- name:")
 	if !strings.Contains(canaryEnrollment, `- "{{ probectl_control_api_url }}"`) ||
 		strings.Contains(canaryEnrollment, `- "{{ probectl_control_grpc_addr }}"`) ||
-		!strings.Contains(canaryEnrollment, "- --token-stdin") || !strings.Contains(canaryEnrollment, "become_user: probectl") {
+		!strings.Contains(canaryEnrollment, "- --token-stdin") || !strings.Contains(canaryEnrollment, `become_user: "{{ probectl_service_user }}"`) {
 		t.Error("canary enrollment must use the trusted HTTPS API, a token on stdin, and the service user")
 	}
 	if !strings.Contains(tasks, "Keep the canary identity readable only by its service user") || !strings.Contains(tasks, "mode: \"0700\"") {
@@ -158,7 +158,7 @@ func TestAnsibleManagedEndpointUsesItsTenantAndControlTransport(t *testing.T) {
 	_, enrollment, _ := strings.Cut(tasks, "- name: Redeem the managed endpoint enrollment token")
 	enrollment, _, _ = strings.Cut(enrollment, "\n- name:")
 	for _, want := range []string{
-		"become_user: probectl", "- /usr/bin/probectl-endpoint", "- /etc/probectl/endpoint.yaml",
+		`become_user: "{{ probectl_service_user }}"`, "- /usr/bin/probectl-endpoint", "- /etc/probectl/endpoint.yaml",
 		"- --ca-file", `stdin: "{{ probectl_enroll_token }}"`, "no_log: true",
 	} {
 		if !strings.Contains(enrollment, want) {
