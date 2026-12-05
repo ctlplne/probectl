@@ -420,7 +420,7 @@ The tenant API uses `GET /v1/lifecycle/prospect/provider-access` to read the
 grant. Its POST requires both current revisions and an explicit grant
 decision. The CLI exposes `probectl lifecycle prospect-provider-access` and
 `probectl lifecycle set-prospect-provider-access --body-file request.json`.
-See [prospect assessments in the provider console](provider-plane.md#prospect-assessments).
+See [prospect assessments in the provider console](provider-console.md#prospect-assessments).
 
 ## Configuration
 
