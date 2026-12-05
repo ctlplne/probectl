@@ -1,200 +1,409 @@
 # Per-tenant key isolation / BYOK
 
-**What this is.** probectl can encrypt each tenant's sensitive at-rest values
-under that tenant's **own** encryption key. That makes tenants cryptographically
-separable — even with raw database access, you cannot read tenant A's sealed
-data without tenant A's key — and it turns offboarding into a
-**key-destruction** event. How far that reaches depends on the key mode: under
-**BYOK** probectl never holds the key, so destroying it makes even a pre-offboard
-backup permanently unreadable; under **managed** mode the tenant key is wrapped
-by the deployment master, which survives offboarding, so key destruction
-crypto-shreds the live stores but a pre-offboard backup restored beside the live
-deployment master still decrypts (see the Cryptographic offboarding section
-below).
+> - **Kind:** Concept
+> - **What it is:** The commercial feature that seals a [tenant](glossary.md#tenant)'s sensitive stored values under that tenant's own encryption key, in one of two modes: **managed** (probectl generates and wraps the key) or **[BYOK](glossary.md#byok)** (bring your own key: the key stays in your secret store and probectl keeps only a reference).
+> - **Why it exists:** One deployment-wide key means anyone who holds it can read every tenant's sealed values. A key per tenant limits that reach, and in BYOK mode the customer can revoke access to its own data by revoking the key.
+> - **Use it when:** You run a multi-tenant deployment and a tenant needs its own keys, you need to know what destroying a tenant's keys does and does not erase, or you are reviewing where key material lives. The routes, errors and failure-mode tables are under Reference at the end.
+> - **Read before:** [Secrets](secrets.md), for secret references and the deployment envelope key that this page builds on.
+> - **Read after:** [Tenant offboarding](runbooks/tenant-offboarding.md), for the erase procedure that destroys the keys, and [Hardening](hardening.md#0c-at-rest-encryption--who-encrypts-what), for what else must be encrypted at rest.
 
-Think of it as the cryptographic complement to siloed storage (see
-[isolation.md](isolation.md)): silos separate *where* a tenant's data lives;
-per-tenant keys separate *who can ever decrypt it*. **BYOK** ("Bring Your Own
-Key") is the stronger variant where the key lives in *your* secret manager and
-probectl never holds it.
+## The idea
 
-**Edition.** This lives under `ee/` (the commercial tree) and is unlocked by the
-`byok` license feature (Enterprise tier; MSP crypto-offboarding consumes it too).
-Without the license, deployments keep the deployment-wide envelope key (below)
-and the `/v1/security/keys` API surface stays hidden — it returns 404, not a
-locked-feature error.
+probectl stores a few sensitive values for each tenant, such as the signing
+secret of an [alert](glossary.md#alert) webhook. It never stores them as written. It **seals**
+them: it encrypts them with AES-256-GCM (Advanced Encryption Standard in Galois/Counter Mode), an
+authenticated-encryption mode: it also detects tampering. It stores the ciphertext.
 
-## The sealing model
+By default one deployment-wide key, set with `PROBECTL_ENVELOPE_KEY`, seals every
+tenant's values ([envelope encryption](glossary.md#envelope-encryption) in
+[Secrets](secrets.md#envelope-encryption-at-rest)). With the `byok` license feature, the
+[control plane](glossary.md#control-plane) instead seals each tenant's values under that tenant's own
+key. Two tenants then hold different keys, and a value sealed for one tenant
+cannot be opened with the other's.
 
-Every sensitive tenant-owned value passes through one core seam,
-`internal/tenantcrypto`. (Today that means alert-channel secrets — webhook HMAC
-keys, integration tokens; the set grows consumer-by-consumer, not by changing the
-mechanism.) "Sealing" is authenticated encryption: the value goes into the
-database as ciphertext that detects tampering, not merely hides content. Stored
-values are **self-describing** — a short prefix tells the reader exactly how
-the value was sealed:
+The two modes differ in who holds the key:
 
-| Stored prefix | Sealed by | Notes |
-|---|---|---|
-| *(none)* | nothing (legacy / dev plaintext) | read as-is; re-sealed on the next write |
-| `dv1:` | the **deployment envelope** — one master key (`PROBECTL_ENVELOPE_KEY`) | the default whenever an envelope key is configured |
-| `tk1:<version>:` | the **per-tenant keyring** (this feature) | the tenant id and key version are bound into the AEAD |
+| Mode | Who holds the tenant key | What probectl stores |
+| --- | --- | --- |
+| **managed** | probectl. It draws 32 random bytes per tenant and wraps them under the deployment key | The wrapped key, in the `tenant_keys` table |
+| **byok** | You. It lives in your **secret store**, the server that holds your secrets (a Vault-compatible server is the one with a real-backend proof; see [Secrets](secrets.md#which-backends-are-supported)) | Only a reference to it, such as `vault:...`, in the same table |
 
-Because reads dispatch on the prefix, turning on per-tenant keys **never migrates
-existing data**: old `dv1:` rows keep decrypting (the deployment sealer stays
-registered as an opener), and new writes seal under the tenant key. Backward
-compatibility is structural, not a migration step you have to run.
+The feature lives under `ee/` and is gated by the `byok` license feature. The
+tier table is in [Editions](editions.md); the gate is the `main.go` attach seam
+([`ee_attach.go`](../cmd/probectl-control/ee_attach.go)). Without the feature,
+the deployment keeps sealing under the deployment key, and the
+`/v1/security/keys` routes answer `404`, not a locked-feature error
+([`keysapi.go`](../internal/control/keysapi.go)).
 
-**The fail-safe rule (non-negotiable).** Once a value is sealed under a tenant
-key, opening it requires *that* key. An unavailable, unresolvable, or destroyed
-key is an **error** — never a silent fallback to the deployment master or any
-shared key. (A recognized sealed prefix with no installed sealer also refuses to
-pass through as plaintext, so a misconfiguration cannot leak ciphertext as if it
-were cleartext.)
+## How it works
 
-## Key hierarchy
+### One door for sealing
+
+Code that stores a sensitive tenant value calls
+[`internal/tenantcrypto`](../internal/tenantcrypto/tenantcrypto.go). It does not
+choose a key. The package holds one **primary** sealer for new values and a set
+of **openers** for reading. The stored text says which one to use, because every
+sealed value begins with a prefix:
+
+| Stored prefix | Sealed by | Read by |
+| --- | --- | --- |
+| none | Nothing: a plaintext value, written when no key is configured | Returned as is |
+| `dv1:` | The deployment key ([`EnvelopeSealer`](../internal/tenantcrypto/tenantcrypto.go)) | The deployment sealer |
+| `tk1:<version>:` | The tenant's key chain ([`Keyring`](../ee/tenantkeys/tenantkeys.go)) | The keyring |
+
+When the `byok` feature is licensed, the keyring becomes the primary sealer and
+the deployment sealer stays registered as an opener
+([`ee_attach.go`](../cmd/probectl-control/ee_attach.go)). Old `dv1:` values keep
+opening, and new values seal as `tk1:`. Nothing is migrated.
+
+Four values in the current code seal through this door:
+
+- alert-channel secrets ([`alertrules.go`](../internal/store/alertrules.go));
+- the client secret of a tenant's own identity provider
+  ([`tenantidp.go`](../internal/store/tenantidp.go));
+- the private part of flow snapshots ([`stage.go`](../internal/store/flowsnapshot/stage.go));
+- the agent certificate authority's intermediate key
+  ([`enroll.go`](../internal/enroll/enroll.go), lines 170, 220 and 378).
+
+The first three are bound to a tenant ID. The fourth is not: its scope is the
+literal string `deployment` (`caSealScope`, `enroll.go:58`), and
+`tenantcrypto.Seal` hands that scope to whichever primary sealer is installed
+([`tenantcrypto.go`](../internal/tenantcrypto/tenantcrypto.go)). The `tenant_id`
+column of `tenant_keys` is a `uuid` ([`0030`](../migrations/0030_tenant_keys.sql)).
+The keyring path for this non-tenant scope is not covered by a test
+*(unverified: this page does not state what the keyring does with it)*.
+
+The bulk telemetry stores are not sealed through this door. Who encrypts
+them is in [Hardening](hardening.md#0c-at-rest-encryption--who-encrypts-what).
+
+**Refusal rules.** The package refuses in three cases, and none falls back to another key:
+
+- A value sealed under a tenant key opens only with that key. If the key is
+  unreachable or destroyed, the open returns an error
+  ([`tenantkeys.go`](../ee/tenantkeys/tenantkeys.go), `Open` and `kekFor`).
+- A value with a `dv1:` or `tk1:` prefix and no registered opener returns an
+  error instead of being passed on as plaintext
+  ([`tenantcrypto.go`](../internal/tenantcrypto/tenantcrypto.go), `Open`).
+- While a chain has destroyed rows, the keyring refuses new seals and does not
+  provision a fresh version 1 (`ensureActive`). After a completed erase those
+  rows are deleted (see [Cryptographic offboarding](#cryptographic-offboarding)),
+  and the keyring would then provision a fresh managed version 1 for a later
+  seal. What stops a later write for an erased tenant is not established here
+  *(unverified: [`writefence.go`](../internal/tenancy/writefence.go) fences
+  external-store writes for an offboarding or deleted tenant, and this page has
+  not traced the alert, identity-provider and flow-snapshot paths to it)*.
+
+### The key chain
+
+Each tenant has a **chain** of key versions in the `tenant_keys` table. One
+version is `active` and seals new values. Older versions are `retired`: they
+still open the values they sealed, and they seal nothing new. After offboarding
+every version is `destroyed`.
 
 ```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
 flowchart TD
-    subgraph managed["managed mode"]
-        direction TB
-        M1["deployment master key<br/>(PROBECTL_ENVELOPE_KEY)"]
-        M2["each tenant's key<br/>(random 32B, stored wrapped in tenant_keys)"]
-        M3["that tenant's values<br/>(AES-256-GCM via internal/crypto)"]
+    subgraph managed["managed version"]
+        M1["deployment key<br/>(PROBECTL_ENVELOPE_KEY)"]
+        M2["tenant key: 32 random bytes,<br/>stored wrapped in tenant_keys"]
+        M3["the tenant's sealed values<br/>(tk1:version:...)"]
         M1 -->|wraps| M2 -->|encrypts| M3
     end
-
-    subgraph byok["byok mode"]
-        direction TB
-        B1["customer's secret manager<br/>(Vault / CyberArk / cloud KMS, via secret refs)"]
-        B2["tenant key<br/>(base64, exactly 32 bytes)"]
-        B3["that tenant's values"]
+    subgraph byok["byok version"]
+        B1["your secret store"]
+        B2["tenant key: base64 of 32 bytes,<br/>read at every use"]
+        B3["the tenant's sealed values<br/>(tk1:version:...)"]
         B1 -->|holds| B2 -->|encrypts| B3
     end
-
-    REF["probectl stores ONLY the reference<br/>(e.g. vault:kv/tenants/acme#kek) and resolves it<br/>at use time — the material is never persisted"] -.-> B2
+    REF["tenant_keys stores only the reference<br/>(for example vault:...#key)"] -.-> B2
 ```
 
-In **managed** mode probectl generates a random 32-byte key per tenant, encrypts
-("wraps") it under the deployment master key, and stores the wrapped form in the
-`tenant_keys` table. "Wrapping" is encryption applied to a key: the master acts
-as a **KEK** — a key-encryption key, whose only job is to lock up other keys —
-so the database holds tenant keys the way a bank vault holds safe-deposit
-boxes: physically inside, but each one openable only with its own key. In
-**BYOK** mode the key lives in your secret manager; probectl stores only the
-*reference* and resolves it at use time.
+In managed mode, `provisionManaged` draws 32 random bytes with
+`internal/crypto` and seals them by [envelope encryption](glossary.md#envelope-encryption):
+a fresh data key ([DEK](glossary.md#envelope-encryption)) encrypts the tenant key, and the deployment key,
+acting as the [KEK](glossary.md#envelope-encryption) (key-encryption key), wraps that DEK
+(`encodeSealed` stores the key ID, the wrapped DEK and the ciphertext). It
+inserts those bytes as `wrapped_kek`. The first
+seal for a tenant creates version 1 this way, so a licensed deployment never
+seals a tenant's new value under the shared key (`ensureActive`).
 
-A tenant's first seal **auto-provisions** a managed v1 key. The encryption binds
-`tenant:<id>:<caller-context>:v<version>` as additional authenticated data (AAD)
-into every ciphertext — AES-256-GCM is an **AEAD** ("authenticated encryption
-with associated data"): decryption recomputes an integrity check that covers
-both the ciphertext *and* that AAD label, so a sealed blob cannot be replayed
-into another tenant's row even by a direct database write — the decrypt would
-fail the authenticity check.
+In BYOK mode the control plane reads the material from your secret store each
+time it seals or opens, base64-decodes it, and requires exactly 32 bytes
+(`kekFor`). It does not store the material.
 
-## Rotation (no downtime)
+Every `tk1:` value is encrypted with `crypto.Encrypt`, which is AES-256-GCM.
+The **authenticated data** (AAD: text that GCM checks but does not encrypt) is
+`tenant:<tenant id>:<caller context>:v<version>` (`sealAAD`). GCM authenticates
+that text with the ciphertext. If someone copies
+a sealed value into another tenant's row, or to another field of the same
+tenant, the open fails.
 
-`POST /v1/security/keys/rotate` (requires the `security.keys` permission,
-admin-seeded):
+The wrapped managed key has its own authenticated data,
+`tenant-kek:<tenant id>:<version>`, so a wrapped key cannot be moved to another
+tenant or version either.
 
-- `{"mode": "managed"}` — mint a new wrapped key as version N+1.
-- `{"mode": "byok", "byok_ref": "vault:kv/tenants/acme#kek"}` — activate BYOK
-  against the given reference.
+### The key cache
 
-The previous version is **retired, not destroyed**: new data seals under the new
-version immediately, while existing data keeps decrypting under the version it was
-written with. There is no re-encryption pass and no downtime. (Bulk re-wrap of old
-rows is deliberately deferred — values re-seal naturally on their next write.)
+The keyring caches an unwrapped managed key for 30 seconds
+(`NewKeyring`, `ttl`). A rotation or a destroy drops the tenant's cache entries
+at once, and an expired entry is wiped the next time something asks for it
+(`cacheGet`, `purgeTenant`).
 
-**The BYOK lockout guard.** A `byok_ref` is probe-resolved **before** activation:
-a dead reference is rejected, so you cannot rotate yourself into a key probectl
-cannot reach. After activation, though, **you own the lock**. If you later revoke
-probectl's access to the reference (or delete the secret), your sealed data
-becomes unreadable and sealing fails — that is the *feature*, not a bug, and there
-is no recovery path through probectl. Document your secret manager's own
-backup/escrow policy accordingly.
+A BYOK key is never cached. The keyring resolves the reference on every seal
+and every open with `ResolveBytesUncached`, which also skips the resolver's own
+lease cache ([`secrets.go`](../internal/secrets/secrets.go)). When you revoke
+the key in your secret store, the next seal or open sees it. The cost is one
+read from your secret store for each use of a sealed value.
+
+## Turn it on
+
+You need three things.
+
+1. **A license with the `byok` feature.** [Editions](editions.md) lists the
+   tiers that include it. The attach seam refuses to start the control plane if
+   the feature is licensed and no deployment key is configured, because that
+   key wraps the managed tenant keys
+   ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go)).
+2. **The deployment key.** Set `PROBECTL_ENVELOPE_KEY`, or let the control plane
+   load it from the key file as [Secrets](secrets.md#envelope-encryption-at-rest)
+   describes. Keep it even when every tenant uses BYOK: it still wraps any
+   managed version and opens old `dv1:` values.
+3. **A reference namespace for BYOK.** Set `PROBECTL_BYOK_REF_PREFIX`. Until you
+   do, the control plane refuses every tenant BYOK reference and logs a warning
+   at start. Managed rotation is not affected. The key, its `{tenant}` token and
+   the full rules are in [Configuration](configuration.md#per-tenant-key-isolation--byok-ee).
+
+The prefix exists because a tenant types the reference, and the control plane
+resolves it with the deployment's own credentials. The rules `reject`
+([`tenantkeys.go`](../ee/tenantkeys/tenantkeys.go)) applies, and the fixed
+`422` a refusal returns, are in
+[Configuration](configuration.md#per-tenant-key-isolation--byok-ee).
+
+Which secret stores the references can reach is in
+[Secrets](secrets.md#which-backends-are-supported). That page says which of
+them have a real-backend proof. This page does not repeat the list.
+
+## Running example
+
+Tenant `acme` has slug `acme` and tenant ID `<acme-id>`. Its administrator holds
+a role with the `security.keys` permission. The operator sets
+`PROBECTL_BYOK_REF_PREFIX=vault:secret/probectl/byok/{tenant}/`. The commands
+below use the `probectl` command-line client ([`surfaces.go`](../internal/cli/surfaces.go) lists the `key` commands) against the
+tenant's control plane. They show the commands and describe the result, because
+they need a licensed deployment with a Vault-compatible store.
+
+**1. Read the chain.** The list is empty until something seals a value. The first
+alert-channel secret creates managed version 1.
+
+```sh
+probectl key list
+```
+
+The reply is `{"items": [...]}`, newest version first. Each item has `version`,
+`mode`, `state` and `created_at`, plus `retired_at` or `destroyed_at` when they
+apply ([`KeyInfo`](../internal/tenantcrypto/tenantcrypto.go)). The key material
+and the reference are never in it.
+
+**2. Store a key in your secret store.** Put 32 random bytes, base64-encoded,
+under the field `key` at `secret/probectl/byok/<acme-id>/kek`.
+
+**3. Activate BYOK.**
+
+```sh
+probectl key rotate --body '{"mode":"byok","byok_ref":"vault:secret/probectl/byok/<acme-id>/kek#key"}'
+```
+
+Before it changes anything, the keyring checks the reference against the prefix
+and resolves it. It requires base64 of exactly 32 bytes. A reference that
+fails either check is rejected with `422` and the message `byok_ref is not an
+allowed secret reference for this tenant`. On success, version 1 becomes
+`retired`, version 2 is `active` with mode `byok`, and the reply is version 2's
+`KeyInfo`. The control plane writes the change and the `security.key_rotate`
+audit event in one transaction.
+
+**4. See the effect.** New alert-channel secrets seal as `tk1:2:...`. Existing
+ones stay `tk1:1:...` and keep opening, because version 1 is retired, not
+destroyed.
+
+**5. Revoke.** If you remove the control plane's access to the secret, the next
+open of a `tk1:2:` value and the next seal both return an error. The shipped
+test ([`shipped_openbao_integration_test.go`](../ee/tenantkeys/shipped_openbao_integration_test.go):117-122)
+checks that, after the policy change, reading a sealed alert does not return
+`200` and creating a new alert does not return `201`. It runs against a real
+OpenBao server (a Vault-compatible secret server) when you opt in.
+Values under version 1 still open. Restoring access reopens everything, and
+the same test checks that too.
+
+## Rotation
+
+`POST /v1/security/keys/rotate` takes `{"mode": "managed"}` or
+`{"mode": "byok", "byok_ref": "..."}`. An empty `mode` means `managed`. A
+BYOK request without `byok_ref` is rejected
+([`keysapi.go`](../internal/control/keysapi.go)).
+
+Rotation does five things in one [Postgres](glossary.md#postgres) transaction
+(`RotateAtomic` in [`store.go`](../ee/tenantkeys/store.go)):
+
+1. Takes a Postgres advisory lock for the tenant (a lock the application names
+   itself, released when the transaction ends), so two rotations cannot interleave.
+2. Reads the highest version, and refuses if the chain is destroyed.
+3. Marks the active version `retired`.
+4. Inserts the successor as `max + 1`.
+5. Appends the `security.key_rotate` [audit](audit.md) event (a record in the
+   tenant's audit stream), with the version and mode.
+
+If any step fails, the previous active version stays active. The audit event is
+mandatory: if it cannot be written, the rotation does not happen.
+
+There is no re-encryption pass. New values seal under the new version, and old
+values keep opening under the version that sealed them. A value moves to the
+new key only when something writes it again. Two consequences follow:
+
+- Moving to BYOK does not protect values sealed earlier. They stay under the
+  managed version, which is still wrapped under the deployment key.
+- A retired BYOK version still needs its reference. If you rotate from BYOK
+  back to managed and then revoke the old reference, the values sealed under it
+  become unreadable.
+
+### The lockout guard
+
+Activation resolves your reference first, so a reference that does not resolve
+never becomes active. After activation, you own the lock. Revoke access or
+delete the secret, and the tenant's sealed values and new seals fail. The code
+has no recovery path through probectl. Keep your secret store's own backup or
+escrow for the key.
 
 ## Cryptographic offboarding
 
-Tenant erasure destroys the tenant's entire key chain **before** the deletion
-attestation is sealed: every version's wrapped key is nulled (managed) or its
-reference cleared (BYOK) and the chain's state set to `destroyed`. The
-`tenant_keys` rows survive as evidence, but material-free. From the next call
-on, the **live** keyring can no longer open any `tk1:` value for that tenant.
+Erasing a tenant destroys its keys. The step runs inside the erase procedure,
+after the data stores are emptied and before the attestation is written
+([`tenantlife.go`](../internal/tenantlife/tenantlife.go), step 6). The
+[offboarding runbook](runbooks/tenant-offboarding.md#3-erase-irreversible-verifiable)
+has the whole procedure.
 
-**How far this reaches into backups depends on the mode — and this is the one
-place the distinction matters:**
+For each version that is not yet destroyed, `DestroyAll` sets `state` to
+`destroyed`, sets `wrapped_kek` to null, clears `byok_ref` and records the time.
+The keyring then drops the tenant's cached keys. From the next call, no value
+sealed under that tenant's keys can be opened by this deployment. While destroyed rows exist, the chain also refuses new seals and rotations.
 
-- **BYOK:** the tenant key never lived inside probectl — a backup holds only the
-  *reference*. Destroy the key in your secret manager and any `tk1:` ciphertext
-  that reached a backup is permanently unreadable: there is no key, anywhere
-  probectl can reach, to resolve. This is true crypto-shred of backups.
-- **Managed:** the tenant key is wrapped under the deployment master
-  (`PROBECTL_ENVELOPE_KEY`), which is deployment-wide and **survives
-  offboarding**. Destroying the tenant key nulls the wrapped copy in the *live*
-  store and purges the cache, but a pre-offboard backup still contains that
-  wrapped key, so a backup restored beside the live deployment master still
-  decrypts. Managed-mode offboarding therefore relies on verifiable deletion of
-  the live stores plus your backup-retention/TTL policy (see
-  [data-retention.md](data-retention.md)) — **not** on crypto-shredding backups.
-  To get backup crypto-shred for a managed tenant, move it to BYOK (or destroy
-  the backups themselves).
+The attestation gets a `tenant_keys` entry with the number of versions
+destroyed. If the keyring is not installed, the entry says `no per-tenant
+keyring installed (byok feature not licensed)`. If destruction fails, the
+erase reports itself incomplete, and you run it again.
 
-The shipped OpenBao integration proof uses a separate disposable tenant key
-and an independent PostgreSQL copy. After permanently deleting that key in
-OpenBao, a fresh control process sees the original `tk1:` ciphertext in the
-copy and cannot open it. A second tenant's independently keyed destination
-still opens. The copy exercises recovery of the sealed database state.
+When the erase completes, the same finalization transaction deletes the
+tenant's provider-owned rows, and `tenant_keys` is one of those tables
+([`tables.go`](../internal/tenancy/tables.go),
+`eraseProviderRowsTx` in [`tenantlife.go`](../internal/tenantlife/tenantlife.go)).
+The real-stack test counts zero `tenant_keys` rows for the erased tenant and
+leaves its sibling's chain intact. The rows survive as destroyed, key-free
+records only while an erase is incomplete.
 
-The deletion attestation carries a `tenant_keys` line recording how many key
-versions were destroyed. Deployments *without* the `byok` feature record "no
-per-tenant keyring installed" — stated honestly, never implied. Destroyed
-chains refuse re-keying: a destroyed tenant cannot silently get a fresh v1 by
-writing new data.
+### What this does to backups
 
-## API and UI surfaces
+How far destruction reaches into a backup depends on the mode, and a backup
+restored beside a live deployment key is where the difference shows.
 
-- `GET /v1/security/keys` — the key chain (version / mode / state / timestamps).
-  Key **material never crosses this API** in either direction.
-- `POST /v1/security/keys/rotate` — managed rotation or BYOK activation.
-- Tenant **Admin → Encryption keys** card: chain state, managed rotation, BYOK
-  activation. Hidden entirely when unlicensed.
-- Rotations are audited (`security.key_rotate`, in the tenant audit stream).
-- When a running license ages past its 30-day grace period, the status card and
-  `GET` remain readable and existing/newly sealed values keep using the active
-  tenant key for encrypt/decrypt continuity. New managed rotations and BYOK
-  activations return `403 license_read_only` before the key manager is called.
+- **BYOK.** The tenant key was never inside probectl. A backup holds only the
+  reference. Destroy the key in your secret store, and a `tk1:` value sealed
+  under it becomes permanently unreadable in every copy, backups included. The
+  real-backend test does this with a Postgres copy: after the key was deleted
+  in OpenBao, a fresh control process could not open the copied ciphertext,
+  and a second tenant with its own key still could.
+- **Managed.** The wrapped key sits in `tenant_keys`, and the deployment key
+  that wraps it survives offboarding. Destroying the chain nulls the wrapped
+  key in the live table. A backup taken earlier still holds it, so a backup
+  restored beside the live deployment master (the same key as
+  `PROBECTL_ENVELOPE_KEY`) still decrypts. Managed offboarding
+  therefore depends on verifiable deletion of the live stores and on your
+  backup retention ([Data retention](data-retention.md)), not on crypto-shredding
+  backups.
+- **Mixed chains and old values.** A chain that moved from managed to BYOK
+  still holds a managed version, and values sealed under it fall under the
+  managed rule. A value sealed as `dv1:` before the feature was licensed is
+  under the deployment key, and destroying tenant keys does not touch it.
 
-## Configuration
+## Who can read the key table
 
-| Key | Meaning |
-|---|---|
-| `PROBECTL_ENVELOPE_KEY` | base64 32-byte deployment master key. Required for `dv1` sealing, and (as the wrap root) for managed per-tenant keys. A licensed BYOK deployment **must** still set it. |
-| `PROBECTL_ENVELOPE_KEY_ID` | key identifier recorded in `dv1` values (default `dev`). |
-| Secret backends | BYOK references resolve through the **same resolver** as every other secret reference — `vault:`, `cyberark:`, `aws:`, `azure:`, `gcp:` (see [secrets.md](secrets.md)). |
+State the grants, because key material sits behind them. These are the final
+state after every migration, from [`0030_tenant_keys.sql`](../migrations/0030_tenant_keys.sql).
+No later migration grants, revokes or adds a policy on this table.
 
-## Operational notes
+| Principal | What it can do on `tenant_keys` |
+| --- | --- |
+| The tenant's own session | The `tenant_isolation` [RLS](glossary.md#rls) policy limits it to rows where `tenant_id` equals the session's tenant. The table has `FORCE` row security on. |
+| `probectl_app` | `SELECT`, `INSERT`, `UPDATE`, by explicit grant. Migration 0007's default privileges also grant `DELETE` on tables the migration role creates later, and no migration removes it from this table. Migration 0111 revokes writes from five other tables and leaves this one alone on purpose ([`posture.go`](../internal/tenancy/posture.go), `appWriteFencedTables`). |
+| `probectl_provider` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on every column, including `wrapped_kek` and `byok_ref`, and the `provider_keys` policy `FOR ALL ... USING (true) WITH CHECK (true)`: every tenant's rows, with no [break-glass](glossary.md#break-glass) grant needed. |
 
-- **Deployment-envelope rotation:** `PROBECTL_ENVELOPE_OPENER_KEYS` is only the
-  overlap phase. Complete rotation with `probectl-control envelope-rewrap`, then
-  remove the retired opener and run
-  `probectl-control envelope-rewrap --verify-retired-key-id=<old-id>`. Rewrap or
-  expire old `.pbk` backups with `probectl-control backup-rewrap` before
-  destroying the old deployment KEK.
-- **Key cache:** managed tenant KEKs are cached in memory for 30 seconds by
-  default (rotation and destroy purge the tenant's cache immediately, and TTL
-  eviction wipes the old bytes in place). BYOK keys are **never cached** —
-  neither by the keyring nor by the secrets resolver's lease cache
-  ([secrets.md](secrets.md)): every seal and open resolves the reference again,
-  so a customer revocation is seen by the next seal or open. The cost is one
-  secret-manager read per use of a sealed value.
-- **Key-store outage:** if Postgres is unavailable for the `tenant_keys` table,
-  seal and open fail with an error (fail safe). Telemetry ingestion is
-  unaffected — only sealed-value reads/writes (e.g. using an alert-channel
-  secret) degrade.
-- **What is NOT per-tenant-keyed:** the bulk telemetry stores
-  (ClickHouse / TSDB) rely on isolation-model separation plus verifiable deletion
-  at offboarding; per-tenant keys cover the *sensitive-value* class. Extending
-  coverage to another data class is a consumer-by-consumer decision through the
-  same seam.
+The table lives only in the shared `public` schema. A silo never receives a
+copy of it ([`tables.go`](../internal/tenancy/tables.go)).
+
+The control plane uses the provider role for most key work. Every method of the
+store except `RotateAtomic` runs through `tenancy.InProvider`, so reading the
+active version, opening a value, listing the chain, destroying keys and the
+envelope rewrap all run as `probectl_provider`. The tenant filter on those
+queries is the `WHERE tenant_id = $1` in the Go code, not the RLS
+policy. Only the rotation transaction runs under the tenant's own scope. The provider role's grants on other tables are in
+[Provider plane](provider-plane.md#the-database-role-holds-no-grant-on-telemetry);
+the isolation model is in [Isolation](isolation.md).
+
+Read this as a limit. Anyone who can run SQL as `probectl_provider` can read every
+tenant's wrapped managed keys and BYOK references. Anyone who also holds the
+deployment key can unwrap the managed ones. BYOK material is not in the
+database. Per-tenant keys do not protect a managed tenant from the operator who holds both.
+
+## Rotating the deployment key
+
+Rotating `PROBECTL_ENVELOPE_KEY` also touches this table, because managed tenant
+keys are wrapped under it. `probectl-control envelope-rewrap` includes
+`tenant_keys.wrapped_kek` and never touches BYOK rows
+([`rewrap.go`](../ee/tenantkeys/rewrap.go)). The procedure and its verify step are in
+[Hardening](hardening.md#0c-at-rest-encryption--who-encrypts-what).
+
+## Limits
+
+- The per-tenant key covers the values listed under
+  [One door for sealing](#one-door-for-sealing). Bulk telemetry is covered by
+  [Hardening](hardening.md#0c-at-rest-encryption--who-encrypts-what) and by
+  verifiable deletion at offboarding.
+- The agent certificate authority ([CA](glossary.md#ca)) intermediate key seals under the scope `deployment`, not a tenant
+  ID, and the keyring path for that scope has no test *(unverified)*.
+- Hold-your-own-key (HYOK) is not part of this feature.
+  [Governance](governance.md) records it as planned, not shipped.
+- BYOK keys are read on every use. A slow or unavailable secret store slows or
+  stops every seal and open for that tenant.
+- Rotation does not re-encrypt old values (see [Rotation](#rotation)).
+
+## Reference
+
+### Routes and surfaces
+
+| Surface | What it does |
+| --- | --- |
+| `GET /v1/security/keys` | Lists the tenant's key chain, newest first. Needs `security.keys`. |
+| `POST /v1/security/keys/rotate` | Managed rotation or BYOK activation. Needs `security.keys`. Audited as `security.key_rotate`. |
+| `probectl key list`, `probectl key rotate` | The same two routes from the command line ([`surfaces.go`](../internal/cli/surfaces.go)). |
+| Admin, **Encryption keys** card | Shows the chain, rotates managed keys and activates BYOK. It renders nothing when the routes answer `404` ([`AdminCards.tsx`](../web/src/routes/admin/AdminCards.tsx)). |
+
+The migration that creates the permission grants it to the `admin` role of the
+default tenant ([`0030`](../migrations/0030_tenant_keys.sql)). The full OpenAPI
+entries are in [`openapi.json`](../internal/control/openapi.json).
+
+### Errors from rotation
+
+| Status | Cause |
+| --- | --- |
+| `404` | The `byok` feature is not licensed, so no keyring is installed. |
+| `403` with code `license_read_only` | The license is more than 30 days past expiry. Rotation is denied before the keyring is called. The status route and sealing still work, so existing and new values keep using the active key ([`writegate.go`](../internal/tenantcrypto/writegate.go)). |
+| `422` | The mode is not `managed` or `byok`, a BYOK request has no reference, the chain is destroyed, or the reference was refused (one fixed message for every refusal reason). |
+| `500` | The rotation transaction or its audit append failed. Nothing changed. |
+
+### Failure modes
+
+| What you see | Why | What to do |
+| --- | --- | --- |
+| Rotation to BYOK returns `422` with `byok_ref is not an allowed secret reference for this tenant` | The prefix is unset, the reference is outside the tenant's namespace, it did not resolve, or it did not decode to 32 bytes | Read the control plane log for the line `byok reference rejected (AUTHZ-10)`. Its `reason` field says which |
+| Reads and writes of a sealed value fail after you revoked a BYOK reference | The keyring resolves the reference on every use and cannot | Restore access. Nothing in probectl recovers the key |
+| Sealing fails for every tenant on a licensed deployment | `tenant_keys` cannot be read, for example because Postgres is down. The keyring returns `ErrKeyUnavailable` and never uses another key | Restore Postgres. Only code that seals or opens a value is affected |
+| Sealed values fail with "no sealer registered for scheme" | The deployment started without the `byok` feature, so no opener for `tk1:` exists | Restore the license. The error is deliberate: the values are not returned as plaintext |
+| Sealing for a tenant fails while its chain has destroyed rows | The keyring refuses new seals on a destroyed chain. After a completed erase the rows are deleted, and what happens to a later write is *(unverified)* | Do not write new sealed data for an offboarding tenant |
+| The control plane does not start | The `byok` feature is licensed and no deployment key resolves | Set the key (see [Turn it on](#turn-it-on)) |
