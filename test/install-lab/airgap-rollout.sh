@@ -76,10 +76,13 @@ settle() { # <site container>: wait for a stand-in host to boot. On a small runn
   local state=""
   booted "$1" 36 && return 0
   echo "airgap-rollout: $1 still booting after 3 minutes (systemd: ${state:-no answer}); restarting it once" >&2
+  docker inspect "$1" --format 'container: {{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' >&2 || true
   docker exec "$1" systemctl list-jobs --no-pager 2>&1 | head -12 >&2 || true
   docker restart "$1" >/dev/null
   booted "$1" 36 && return 0
   echo "airgap-rollout: $1 never settled (systemd: ${state:-no answer})" >&2
+  docker inspect "$1" --format 'container: {{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}}' >&2 || true
+  docker logs --tail 25 "$1" >&2 2>&1 || true
   docker exec "$1" systemctl list-jobs --no-pager >&2 2>&1 || true
   exit 1
 }
