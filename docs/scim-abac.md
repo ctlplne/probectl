@@ -262,7 +262,7 @@ their first login, and grant or revoke a role — all tenant-scoped, RBAC-gated
 by `directory.read`/`directory.write`, audited, and refusing to remove a
 tenant's last administrator. SCIM group sync and manual bindings share the same
 `role_bindings` rows, so a SCIM re-add of a group member simply restores the
-binding. See [`admin.md`](admin.md#roles).
+binding. See [`admin.md`](admin.md#identity-roles-and-access-rbac).
 
 ## Out of scope (deferred)
 

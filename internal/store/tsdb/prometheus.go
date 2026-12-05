@@ -61,7 +61,7 @@ type Prometheus struct {
 // receiver's out-of-order window: Prometheus `tsdb.out_of_order_time_window`
 // (>=0; we recommend at least the max store-and-forward buffer horizon) or
 // VictoriaMetrics `-search.maxStalenessInterval` / `-dedup.minScrapeInterval`.
-// See docs/configuration.md and docs/ops/tsdb.md.
+// See docs/configuration.md and docs/ops/dead-letter-replay.md.
 var ErrPermanentReject = errors.New("tsdb: remote-write permanently rejected (4xx; out-of-order or too-old sample, or malformed request)")
 
 // RejectedPermanent reports the cumulative count of samples the upstream

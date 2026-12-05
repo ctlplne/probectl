@@ -55,8 +55,8 @@ var nonV1ExcludedExact = map[string]bool{
 
 var nonV1ExcludedPrefix = []string{
 	"/scim/v2/",        // SCIM is RFC 7644, documented separately
-	"/ingest/changes/", // signed CI/CD change webhooks (HMAC; docs/change.md)
-	"/ingest/itsm/",    // signed ITSM webhooks (HMAC; docs/change.md)
+	"/ingest/changes/", // signed CI/CD change webhooks (HMAC; docs/change-intel.md)
+	"/ingest/itsm/",    // signed ITSM webhooks (HMAC; docs/change-intel.md)
 	// ARCH-006: the provider/management plane is a separate privilege domain
 	// (docs/architecture.md), mounted method-less as a sub-router and documented in
 	// ee/provider/openapi.json — not in the tenant-facing spec.

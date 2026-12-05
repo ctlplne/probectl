@@ -740,7 +740,7 @@ func (c *Consumer) deadLetter(ctx context.Context, it writeItem, writeErr error)
 // RTO-17 bug: dead-letter replay re-ingested it, the store re-rejected it, it
 // returned to the DLQ, and the drain never terminated (~170x DLQ amplification).
 // The only recovery for these samples is widening the receiver's out-of-order
-// window (see tsdb.ErrPermanentReject / docs/ops/tsdb.md), an operator action
+// window (see tsdb.ErrPermanentReject / docs/ops/dead-letter-replay.md), an operator action
 // outside replay — so dropping with a metric+log is honest, not silent loss.
 func (c *Consumer) terminalReject(it writeItem, writeErr error) {
 	r := it.r
