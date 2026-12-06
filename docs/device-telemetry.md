@@ -56,7 +56,7 @@ the device pushes a reading every sample interval.
 
 Either way, both transports are normalized into a single `DeviceMetric` with the
 **same metric names**, published to the bus, and landed in the time-series
-database (TSDB) by the control plane — where alerts, the AI query engine, and
+database ([TSDB](glossary.md#tsdb)) by the control plane — where alerts, the AI query engine, and
 dashboards see them exactly like every other series.
 
 ```mermaid

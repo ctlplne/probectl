@@ -37,7 +37,7 @@ There is no separate committed TUI mode today.
 Four exceptions to "the CLI wraps `/v1`":
 
 - Offline commands call no route: `verify-bundle`, `install plan`, `vantage deploy` and `dnstap submit` (`probectl --help`).
-- One operation has no CLI command by design: the Prometheus remote-write ingest `POST /v1/prometheus/write` ([`cliCoverageExceptions`](../../internal/cli/surfaces.go), line 650).
+- One operation has no CLI command by design: the [Prometheus](../glossary.md#prometheus) [remote-write](../glossary.md#remote-write) ingest `POST /v1/prometheus/write` ([`cliCoverageExceptions`](../../internal/cli/surfaces.go), line 650).
 - The agent channel uses certificates, not tokens.
 - The health probes take no credential.
 

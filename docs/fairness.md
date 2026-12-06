@@ -141,7 +141,7 @@ The guards add a per-tenant dimension on top of the deployment-wide row and time
 `PROBECTL_AI_MAX_CONCURRENT` cap is described as a backstop beneath this gate
 ([configuration](configuration.md)). The guards sit in front of the expensive tenant query surfaces. These include `/v1/ai/ask`
 ([`internal/control/ai.go:426`](../internal/control/ai.go)), the Grafana-compatible
-Prometheus Query Language (PromQL) proxy ([`prometheus.go:127`](../internal/control/prometheus.go)),
+[Prometheus](glossary.md#prometheus) Query Language (PromQL) proxy ([`prometheus.go:127`](../internal/control/prometheus.go)),
 the flow explorer ([`explorer.go:169`](../internal/control/explorer.go)) and the
 Model Context Protocol ([MCP](glossary.md#mcp)) tools ([`mcp.go:384`](../internal/control/mcp.go)). The list in the
 code is longer than this page can keep current: search for `beginQuery(` and
@@ -392,7 +392,7 @@ production tenant sees `"enforcing": true` with `policy`, `ingest` and `queries`
 
 ## Metrics
 
-The control plane writes fairness series to the time-series database (TSDB) every 30 seconds
+The control plane writes fairness series to the time-series database ([TSDB](glossary.md#tsdb)) every 30 seconds
 ([`serve_runtime.go:440`](../cmd/probectl-control/serve_runtime.go),
 [`metrics.go:57`](../internal/fairness/metrics.go)). The values are cumulative since the process
 started.

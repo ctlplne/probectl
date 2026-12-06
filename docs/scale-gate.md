@@ -16,7 +16,7 @@ use the same tier profiles and the same SLOs:
 | Harness | What it drives | Real services | Runs |
 | --- | --- | --- | --- |
 | In-process | Producers, an in-memory bus, the production consumer and an in-memory store | None | On every test run, at 5% scale |
-| Full-stack | The same load through real [Kafka](glossary.md#kafka), the production consumer and real Prometheus (results), or [ClickHouse](glossary.md#clickhouse) (flows) | Kafka, Prometheus, ClickHouse | At 5% scale in CI, and at full scale by a person on reference hardware |
+| Full-stack | The same load through real [Kafka](glossary.md#kafka), the production consumer and real [Prometheus](glossary.md#prometheus) (results), or [ClickHouse](glossary.md#clickhouse) (flows) | Kafka, Prometheus, ClickHouse | At 5% scale in CI, and at full scale by a person on reference hardware |
 
 Both harnesses run inside the `go test` process. The gate does not start the
 [control plane](glossary.md#control-plane) binary.
@@ -304,7 +304,7 @@ with the same tier profiles and SLOs, end to end.
 2. The production consumer, with retry, a **dead-letter queue** (DLQ, the
    place a message that keeps failing is parked instead of dropped) and
    cardinality caps, pushes the samples into a real Prometheus with
-   remote-write (Prometheus's push protocol).
+   [remote-write](glossary.md#remote-write) (Prometheus's push protocol).
 3. The harness confirms the run back out of the store with tenant-scoped
    PromQL (Prometheus's query language): the count of distinct series must
    reach the expected number within the settle window, and each tenant must

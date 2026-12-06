@@ -1,7 +1,7 @@
 # Ecosystem integrations: Grafana, Prometheus, CMDB and cloud metrics
 
 > - **Kind:** How-to
-> - **What it is:** The steps to connect probectl to four tools you may already run: Grafana (as a Prometheus data source), Prometheus (scraping probectl, or pushing metrics into it), a ServiceNow or NetBox [CMDB](glossary.md#cmdb), and local exports of cloud metrics.
+> - **What it is:** The steps to connect probectl to four tools you may already run: [Grafana](glossary.md#grafana) (as a [Prometheus](glossary.md#prometheus) data source), Prometheus (scraping probectl, or pushing metrics into it), a ServiceNow or NetBox [CMDB](glossary.md#cmdb), and local exports of cloud metrics.
 > - **Why it exists:** A metrics query interface can read anyone's data if it trusts the caller. These four connections each cross the [tenant](glossary.md#tenant) boundary in a different way, so each needs its own steps and its own list of what can fail.
 > - **Use it when:** You point Grafana or Prometheus at probectl, push Prometheus metrics into it, link [incidents](glossary.md#incident) to configuration items in your CMDB, or load AWS, Azure or Google metric exports.
 > - **Read before:** [Integrations overview](features/integrations.md), for the full map of what probectl connects to, and [Configuration](configuration.md#ecosystem-integrations), for the keys these steps name.
@@ -13,17 +13,15 @@ seeded tenant `00000000-0000-0000-0000-000000000001`, and the [control plane](gl
 
 ## Terms on this page
 
-- **Prometheus**: an open-source metrics database that collects metrics by
-  fetching ("scraping") them over [HTTP](glossary.md#http).
-- **Grafana**: a dashboard tool that reads metrics from data sources such as Prometheus.
-- **Federation**: one Prometheus-style server exposing selected series so
-  another Prometheus can scrape them.
-- **Remote-write**: Prometheus's push protocol: a sender posts batches of samples to a receiver.
-- **TSDB** (time-series database): the store that holds metric samples over time.
+The metrics terms [Prometheus](glossary.md#prometheus),
+[Grafana](glossary.md#grafana), [federation](glossary.md#federation),
+[remote-write](glossary.md#remote-write) and [TSDB](glossary.md#tsdb)
+(time-series database) are defined in the glossary. These terms are used here too:
+
 - **`promtool`**: Prometheus's own command-line tool, which can query a Prometheus-compatible [API](glossary.md#api).
 - **Snappy and protobuf**: a fast compression format and a compact binary encoding; together they are the remote-write body.
 - **JSONL** (JSON Lines): a file with one JSON object per line.
-- **ServiceNow** and **NetBox**: two systems that keep an inventory of assets (a CMDB).
+- **ServiceNow** and **NetBox**: two systems that keep an inventory of assets (a [CMDB](glossary.md#cmdb)).
 - **TTL** (time to live): how long a cached answer counts as fresh.
 
 ## How the four connections fit

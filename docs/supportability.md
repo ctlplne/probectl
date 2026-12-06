@@ -202,7 +202,7 @@ The checks are registered in [`diagnostics.go`](../internal/control/diagnostics.
 | `audit_worm` | `PROBECTL_AUDIT_WORM_DIR` is set (the exporter exists) | see [the audit_worm check](#the-audit_worm-check) |
 | `volatile_stores` | a configuration is loaded | any [telemetry plane](glossary.md#telemetry-plane) runs in memory: `degraded`, unless `PROBECTL_ALLOW_VOLATILE` acknowledges it |
 | `bus` | a configuration is loaded | memory mode: `degraded`; [NATS](glossary.md#nats) (a messaging system) or [Kafka](glossary.md#kafka) that does not answer: `down`; also `ok` when acknowledged, with the detail "(acknowledged via PROBECTL_ALLOW_VOLATILE)" |
-| `tsdb` | a configuration is loaded | memory mode: `degraded`, or `ok` with the same acknowledged detail; a Prometheus backend that does not answer: `down` |
+| `tsdb` | a configuration is loaded | memory mode: `degraded`, or `ok` with the same acknowledged detail; a [Prometheus](glossary.md#prometheus) backend that does not answer: `down` |
 | `event_store` | a configuration is loaded | any event plane uses [ClickHouse](glossary.md#clickhouse) and the probe fails: `down` |
 | `object_store` | a configuration is loaded | an S3 (Amazon Simple Storage Service-compatible) store does not answer: `down` |
 | `secrets_resolver` | a secrets resolver is wired | a backend has a failure newer than its last success: `degraded` |

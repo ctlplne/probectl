@@ -5,7 +5,7 @@
 > - **Why it exists:** probectl fits beside the [SIEM](../glossary.md#siem) (security information and event management system), pager, ticket queue, metrics stack and identity provider you already run. Each connection has its own page, so a reader needs one place that shows which pages exist, what each connection can and cannot do, and which parts the repository has tested.
 > - **Use it when:** You are evaluating what probectl connects to, you need the right page for one connection, or you want to know what is tested and what is not.
 > - **Read before:** [Features](../features.md), for the whole feature catalog this page is one part of.
-> - **Read after:** [Ecosystem integrations](../ecosystem-integrations.md), for the steps that connect Grafana, Prometheus, a [CMDB](../glossary.md#cmdb) (configuration management database) and cloud metric exports.
+> - **Read after:** [Ecosystem integrations](../ecosystem-integrations.md), for the steps that connect [Grafana](../glossary.md#grafana), [Prometheus](../glossary.md#prometheus), a [CMDB](../glossary.md#cmdb) (configuration management database) and cloud metric exports.
 
 An **integration** here is any connection between probectl and a tool you run.
 The feature catalog is the [product contract](../contract/product-contract.json):
@@ -20,11 +20,10 @@ one of three directions.
 3. **Your tool queries probectl.** Grafana, an AI client or a script reads from
    a probectl [API](../glossary.md#api) (application programming interface).
 
-Terms on this page: **Prometheus** is an open-source metrics database that
-scrapes metrics over [HTTP](../glossary.md#http); **Grafana** is a dashboard tool that reads from data
-sources such as Prometheus; **remote-write** is Prometheus's push protocol;
-**federation** is one Prometheus-style server exposing selected series for
-another to scrape; **ServiceNow** and **NetBox** are asset-inventory (CMDB) systems.
+Terms on this page: [Prometheus](../glossary.md#prometheus),
+[Grafana](../glossary.md#grafana), [remote-write](../glossary.md#remote-write)
+and [federation](../glossary.md#federation) are defined in the glossary.
+**ServiceNow** and **NetBox** are asset-inventory systems.
 
 ## What probectl sends out
 

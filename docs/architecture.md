@@ -135,7 +135,7 @@ Next come per-tenant fairness bounds and series-cardinality caps. Shed and dropp
 
 The write is retried. A transient failure goes to a dead-letter topic that can be replayed. A permanent rejection from the store is counted and dropped, so replay terminates ([`consumer.go:443-478`](../internal/pipeline/consumer.go)). The bus offset moves only after the write is durable or dead-lettered.
 
-The writer is `memory` or `prometheus` (`PROBECTL_TSDB_MODE`, remote-write to [Prometheus or VictoriaMetrics](configuration.md)). A time-series store has no per-row security, so the writer interface refuses a tenant-owned series with no `tenant_id` label ([`tsdb.go:96`](../internal/store/tsdb/tsdb.go)), and reads force a `tenant_id` matcher ([`internal/promapi/doc.go:14-19`](../internal/promapi/doc.go)).
+The writer is `memory` or `prometheus` (`PROBECTL_TSDB_MODE`, [remote-write](glossary.md#remote-write) to [Prometheus or VictoriaMetrics](configuration.md)). A time-series store has no per-row security, so the writer interface refuses a tenant-owned series with no `tenant_id` label ([`tsdb.go:96`](../internal/store/tsdb/tsdb.go)), and reads force a `tenant_id` matcher ([`internal/promapi/doc.go:14-19`](../internal/promapi/doc.go)).
 
 ### Steps 10 and 11: reading it back
 
@@ -183,7 +183,7 @@ The hierarchy is Tenant, Organization, Team, Project ([`migrations/0002_tenancy_
 | --- | --- | --- |
 | [Postgres](glossary.md#postgres) | state: tenants, users, tests, agents, settings, audit | pooled mode: forced [Row-Level Security (RLS)](glossary.md#rls) on `tenant_id`. Siloed mode: a schema per tenant |
 | [ClickHouse](glossary.md#clickhouse) | event data: flow, path, eBPF, endpoint, OTLP traces and logs | `tenant_id` leads the partition key and the sort key, for example [`flowstore/clickhouse.go:45`](../internal/store/flowstore/clickhouse.go). A setting-scoped row policy on a reader user adds a database-side filter. The deployment profile decides whether it is on ([`PROBECTL_DEPLOYMENT_PROFILE`](configuration.md), [`config.go:1331`](../internal/config/config.go)) |
-| Prometheus or VictoriaMetrics | probe time series | a `tenant_id` label, forced at write and at query |
+| [Prometheus](glossary.md#prometheus) or VictoriaMetrics | probe time series | a `tenant_id` label, forced at write and at query |
 | Object store | screenshots and artifacts | a per-tenant key prefix |
 
 The object store hands callers a tenant-bound view that prepends the tenant namespace to every path ([`objectstore.go:70`](../internal/objectstore/objectstore.go)). [Isolation](isolation.md) compares the pooled, siloed and hybrid layouts.

@@ -266,7 +266,7 @@ ring full, L7 ring full, L7 read failures, L7 scope-sync failures, other) and
 writes the totals to its periodic stats log line
 ([`runtime.go`](../../internal/ebpf/runtime.go),
 [`dropstats.go`](../../internal/ebpf/dropstats.go)). The drops are counted and
-logged. They are not a Prometheus metric.
+logged. They are not a [Prometheus](../glossary.md#prometheus) metric.
 
 [Agent overhead](../agent-overhead.md) is the home for the measured throughput,
 CPU per event and memory figures and for the method that produced them. A

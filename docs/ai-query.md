@@ -11,12 +11,12 @@
 
 A **semantic query** names what the data means, such as "events about this host
 in the last hour", and not a database's own language such as PromQL (the
-Prometheus query language) or SQL (Structured Query Language). `ai.Engine`
+[Prometheus](glossary.md#prometheus) query language) or SQL (Structured Query Language). `ai.Engine`
 accepts semantic queries and answers them from four stores
 ([`engine.go:35-38`](../internal/ai/engine.go)):
 
 - **metrics**: timestamped numbers such as latency and loss, in a time-series
-  database (TSDB) such as Prometheus or VictoriaMetrics;
+  database ([TSDB](glossary.md#tsdb)) such as Prometheus or VictoriaMetrics;
 - **events**: event rows. The change timeline is in [Postgres](glossary.md#postgres), and flow top
   talkers come from the flow store, which is
   [ClickHouse](glossary.md#clickhouse)

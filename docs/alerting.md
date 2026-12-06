@@ -36,7 +36,7 @@ flowchart LR
   A --> W[web: Alerts page]
 ```
 
-The TSDB (time-series database) holds metric samples. A webhook is an [HTTP](glossary.md#http) POST to a URL you choose. [SNMP](glossary.md#snmp) is the protocol network devices use to send traps, which are unsolicited event messages.
+The [TSDB](glossary.md#tsdb) (time-series database) holds metric samples. A webhook is an [HTTP](glossary.md#http) POST to a URL you choose. [SNMP](glossary.md#snmp) is the protocol network devices use to send traps, which are unsolicited event messages.
 
 Rules live in the database because they are operator intent and must survive a restart. "What is firing" is a live computation over the latest samples, so the API and the web UI only render the engine's state and forward operator actions. Nothing about what fires is computed in the browser.
 
@@ -122,7 +122,7 @@ On each ordinary pass an engine:
 4. delivers notifications and feeds the incident correlator;
 5. publishes its active set to `alert_active_state` and a heartbeat to `alert_evaluator_status`, and pulls in operator state that other replicas wrote ([`alertactive.go`](../internal/store/alertactive.go)).
 
-The metric read is tenant-scoped in both supported modes. Lightweight deployments query the in-process TSDB. With `PROBECTL_TSDB_MODE=prometheus`, the evaluator queries the Prometheus/VictoriaMetrics instant-query backend with a forced `tenant_id` matcher: the tenant label is applied last and cannot be overridden by a rule ([`alerteval.go`](../internal/control/alerteval.go)).
+The metric read is tenant-scoped in both supported modes. Lightweight deployments query the in-process TSDB. With `PROBECTL_TSDB_MODE=prometheus`, the evaluator queries the [Prometheus](glossary.md#prometheus)/VictoriaMetrics instant-query backend with a forced `tenant_id` matcher: the tenant label is applied last and cannot be overridden by a rule ([`alerteval.go`](../internal/control/alerteval.go)).
 
 **When evaluation is off.** If neither an in-process TSDB nor a Prometheus/VictoriaMetrics instant-query backend is wired, the evaluator does not start. The condition is persistent and machine-readable:
 

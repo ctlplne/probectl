@@ -22,7 +22,7 @@ are the twelve [guardrails](guardrails.md).
 ## 0. Prometheus-mode deployment restriction
 
 In `tsdb=prometheus` mode, probectl stores metrics in an upstream
-Prometheus or VictoriaMetrics server (a time-series database, TSDB). The
+[Prometheus](glossary.md#prometheus) or VictoriaMetrics server (a time-series database, [TSDB](glossary.md#tsdb)). The
 upstream does not know about tenants. probectl's query proxy is the boundary,
 and two layers in code enforce it:
 
@@ -36,7 +36,7 @@ and two layers in code enforce it:
 Both layers live in probectl, so the restriction follows: only the [control plane](glossary.md#control-plane)
 may reach the upstream TSDB. Use a network policy, a private listener or mutual
 [TLS](glossary.md#tls) to enforce that. Anyone who can reach the upstream
-directly can read every tenant's series. Grafana and federation must query
+directly can read every tenant's series. [Grafana](glossary.md#grafana) and [federation](glossary.md#federation) must query
 probectl's own routes (`/v1/prometheus/federate`, `/v1/prometheus/write` and `/v1/grafana/api/v1/*`, [`v1.go:141-153`](../internal/control/v1.go)), never the upstream.
 
 ## 0b. Audit WORM export

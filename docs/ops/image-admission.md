@@ -362,7 +362,7 @@ kubectl -n probectl get jobs -l app.kubernetes.io/component=admission-check
 kubectl -n probectl logs job/<failed-job>
 ```
 
-Alert on it with kube-state-metrics (a Prometheus exporter that publishes Kubernetes object state as metrics):
+Alert on it with kube-state-metrics (a [Prometheus](../glossary.md#prometheus) exporter that publishes Kubernetes object state as metrics):
 
 ```text
 kube_job_status_failed{namespace="probectl", job_name=~"probectl-agent-probectl-agent-admission-check-.*"} > 0

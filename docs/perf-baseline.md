@@ -73,7 +73,7 @@ The last line, with the same run-to-run caveat, is one run with `-race`. A secon
 | Pooled query p50, p95, p99 and throughput | *(unverified)* not run: no Postgres was reachable | p95 ≤ 250 ms |
 | Pooled isolation | *(unverified)* not run | 0 mismatches |
 
-The lightweight single-consumer path is the only one measured here. The [Kafka](glossary.md#kafka) and multi-consumer profile, and real remote-write numbers, belong to the full-stack gate in [Scale gate](scale-gate.md). To refresh the pooled rows, run `make perf-smoke` against a Postgres and paste its `-v` output.
+The lightweight single-consumer path is the only one measured here. The [Kafka](glossary.md#kafka) and multi-consumer profile, and real [remote-write](glossary.md#remote-write) numbers, belong to the full-stack gate in [Scale gate](scale-gate.md). To refresh the pooled rows, run `make perf-smoke` against a Postgres and paste its `-v` output.
 
 ## Running it
 

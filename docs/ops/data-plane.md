@@ -23,7 +23,7 @@ travels the same path on every deployment:
    `probectl.<type>.events`, and the
    [bus topics table](../deploying-agents.md#bus-topics) lists them all.
 3. A **consumer** in the control plane reads a topic and writes each record to
-   a store: the time-series database (TSDB) for result, device and [OTLP](../glossary.md#otlp) ([OpenTelemetry](../glossary.md#opentelemetry) Protocol) metric
+   a store: the time-series database ([TSDB](../glossary.md#tsdb)) for result, device and [OTLP](../glossary.md#otlp) ([OpenTelemetry](../glossary.md#opentelemetry) Protocol) metric
    samples, [ClickHouse](../glossary.md#clickhouse) for flow, [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter), OTLP trace
    and log, path and endpoint rows, and [Postgres](../glossary.md#postgres) for
    state ([`otlp.go`](../../internal/pipeline/otlp.go) line 29,
@@ -36,7 +36,7 @@ travels the same path on every deployment:
 The [Helm](../glossary.md#helm) chart does not install these systems. The operator provides them, and
 the [Helm README](../../deploy/helm/README.md) lists the keys that connect the
 control plane to each one. The durable compose overlay installs [NATS](../glossary.md#nats),
-ClickHouse and Prometheus for you ([Configuration](../configuration.md)
+ClickHouse and [Prometheus](../glossary.md#prometheus) for you ([Configuration](../configuration.md)
 describes it under "Durable production profile"). How each store separates
 tenants is in [Isolation](../isolation.md). How the control plane runs as
 several replicas is in [High availability](../ha.md), and

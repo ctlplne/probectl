@@ -28,7 +28,7 @@ lists what each database holds.
 
 **Not backed up.**
 
-- The metrics store (Prometheus or VictoriaMetrics). No shipped script covers it.
+- The metrics store ([Prometheus](../glossary.md#prometheus) or VictoriaMetrics). No shipped script covers it.
   Use your metrics store's own tooling if your policy requires a copy.
 - The [message bus](../glossary.md#message-bus). It is a transport buffer that
   consumers drain into the stores above, not a store

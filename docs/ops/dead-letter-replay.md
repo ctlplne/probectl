@@ -24,7 +24,7 @@ A failed write ends in one of four places:
 | Outcome | When it happens | Replayable? | What you see |
 | --- | --- | --- | --- |
 | Dead-lettered | The write failed on every attempt, and the failure was not a permanent reject. | Yes | `probectl_pipeline_<signal>_dead_lettered_total` rises, and the control plane logs the topic. |
-| Terminally rejected | The time-series database (TSDB) answered a result write with an [HTTP](../glossary.md#http) (Hypertext Transfer Protocol) 4xx status. | No | `probectl_pipeline_results_terminally_rejected_total` rises. |
+| Terminally rejected | The time-series database ([TSDB](../glossary.md#tsdb)) answered a result write with an [HTTP](../glossary.md#http) (Hypertext Transfer Protocol) 4xx status. | No | `probectl_pipeline_results_terminally_rejected_total` rises. |
 | Dropped | The write failed and the dead-letter publish failed too. | No. Results stay on the source topic for redelivery. Flow, device and [OpenTelemetry](../glossary.md#opentelemetry) Protocol ([OTLP](../glossary.md#otlp)) records are lost. | `probectl_pipeline_<signal>_dropped_total` rises, and the log reads `RESULT LOST`, `FLOW BATCH LOST`, `DEVICE BATCH LOST` or `OTLP <signal> LOST`. |
 | Unknown outcome | The consumer's context was cancelled or its deadline passed during the write, so the write may have landed. | No. The consumer returns the error without dead-lettering or counting it, and the bus redelivers the record. | Nothing on the counters above. |
 
@@ -191,7 +191,7 @@ with the same counts ([`replay.go`](../../internal/pipeline/replay.go) lines 172
 
 ## Worked example: a Prometheus outage
 
-The tenant `example` sends results through the control plane. Prometheus
+The tenant `example` sends results through the control plane. [Prometheus](../glossary.md#prometheus)
 (the TSDB) goes down for a few minutes and then recovers. The steps below drain
 the parked results.
 

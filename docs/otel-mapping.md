@@ -280,7 +280,7 @@ The OTLP layer, [`internal/otel/otlp`](../internal/otel/otlp/), turns these attr
 
 ## Native flow explorer self-observability
 
-The control plane measures its own flow-query services and exposes the result as Prometheus text on `GET /metrics`, which needs the scrape token (`PROBECTL_METRICS_SCRAPE_TOKEN`, see [Configuration](configuration.md)). The code declares an OpenTelemetry name for each instrument ([`flow_explorer.go`](../internal/otel/flow_explorer.go)), and the control plane registers the Prometheus spelling ([`control/explorer_flow_metrics.go:30-48`](../internal/control/explorer_flow_metrics.go)). The metrics register on the control plane's existing metrics registry. These are service-level measurements of the application's own operations, not database client durations.
+The control plane measures its own flow-query services and exposes the result as [Prometheus](glossary.md#prometheus) text on `GET /metrics`, which needs the scrape token (`PROBECTL_METRICS_SCRAPE_TOKEN`, see [Configuration](configuration.md)). The code declares an OpenTelemetry name for each instrument ([`flow_explorer.go`](../internal/otel/flow_explorer.go)), and the control plane registers the Prometheus spelling ([`control/explorer_flow_metrics.go:30-48`](../internal/control/explorer_flow_metrics.go)). The metrics register on the control plane's existing metrics registry. These are service-level measurements of the application's own operations, not database client durations.
 
 For each operation `<op>`, three instruments exist:
 

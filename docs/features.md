@@ -194,8 +194,8 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | Page | What it does | Contract status |
 | --- | --- | --- |
 | [Control plane](features/control-plane.md) | The [control plane](glossary.md#control-plane)'s interfaces (the contract's “F10 — Control plane (REST/gRPC + CLI)”): the [REST](glossary.md#api) (representational state transfer) [API](glossary.md#api) (application programming interface), the gRPC interface agents use, and the `probectl` command-line interface (CLI). | F10 delivered |
-| [Ecosystem integrations](features/integrations.md) | Overview of SIEM, on-call, infrastructure-as-code (IaC), [CMDB](glossary.md#cmdb) (configuration management database), federation and secrets integrations. | F26, F27, F29, F30, F31 delivered |
-| [Ecosystem integrations — Grafana, Prometheus, CMDB, cloud metrics](ecosystem-integrations.md) | Fitting probectl into the Grafana, Prometheus, CMDB and cloud-metrics tools you already run. | no contract row |
+| [Ecosystem integrations](features/integrations.md) | Overview of SIEM, on-call, infrastructure-as-code (IaC), [CMDB](glossary.md#cmdb) (configuration management database), [federation](glossary.md#federation) and secrets integrations. | F26, F27, F29, F30, F31 delivered |
+| [Ecosystem integrations — Grafana, Prometheus, CMDB, cloud metrics](ecosystem-integrations.md) | Fitting probectl into the [Grafana](glossary.md#grafana), [Prometheus](glossary.md#prometheus), CMDB and cloud-metrics tools you already run. | no contract row |
 
 ## Capabilities that are not built
 

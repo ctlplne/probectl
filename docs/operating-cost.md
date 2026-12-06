@@ -112,7 +112,7 @@ sources:
 - **Data stores.** The node sizes for each tier are on the
   [data-plane page](ops/data-plane.md#sizing-by-tier), which marks them unverified: the
   [ClickHouse](glossary.md#clickhouse) nodes, the
-  [Postgres](glossary.md#postgres) host and the time-series database (TSDB).
+  [Postgres](glossary.md#postgres) host and the time-series database ([TSDB](glossary.md#tsdb)).
 - **The bus.** The data-plane page gives broker counts but no broker CPU or
   memory, so the repository cannot size it. Add your own figure.
 
@@ -254,7 +254,7 @@ per-class trigger)*.
 
 The per-tenant query-cost guards in [`fairness.md`](fairness.md) (line 43) keep
 one tenant from turning query CPU into a platform-wide bill. They cap
-concurrent and per-minute queries on the AI ask route, the Prometheus Query Language (PromQL) proxy and the
+concurrent and per-minute queries on the AI ask route, the [Prometheus](glossary.md#prometheus) Query Language (PromQL) proxy and the
 [MCP](glossary.md#mcp) events tool, and answer with `429 rate_limited`.
 
 ## RCA and model-call bursts

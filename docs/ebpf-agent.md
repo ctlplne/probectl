@@ -503,7 +503,7 @@ so `kubectl get pods` shows `0/1 READY` on a host whose flows are not arriving
 
 ### The metrics endpoint
 
-`metrics.enabled` serves a tenant-agnostic Prometheus endpoint over TLS (tenant ids never become labels, `internal/agent/metrics/metrics.go:7-10`) (the
+`metrics.enabled` serves a tenant-agnostic [Prometheus](glossary.md#prometheus) endpoint over TLS (tenant ids never become labels, `internal/agent/metrics/metrics.go:7-10`) (the
 chart requires `metrics.tls.existingSecret`, `daemonset.yaml:19`). These gauges
 say whether the agent is delivering, not merely running
 (`cmd/probectl-ebpf-agent/main.go:132-191`):

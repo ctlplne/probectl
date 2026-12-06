@@ -244,7 +244,7 @@ needs `SELECT ON *.* WITH GRANT OPTION` for this
 
 ### Metrics store
 
-The metrics store (Prometheus or VictoriaMetrics, or the in-memory store) has
+The metrics store ([Prometheus](glossary.md#prometheus) or VictoriaMetrics, or the in-memory store) has
 no row policy. Isolation is a label. `Writer.Write` rejects a batch unless
 every series carries `tenant_id`
 ([`tsdb.go:94-102`](../internal/store/tsdb/tsdb.go)). A separate path,
@@ -252,7 +252,7 @@ every series carries `tenant_id`
 rejects any series that has a `tenant_id`
 ([`tsdb.go:84-125`](../internal/store/tsdb/tsdb.go); callers
 [`cluster/metrics.go:60`](../internal/cluster/metrics.go) and
-[`support/metrics.go:85`](../internal/support/metrics.go)). The remote-write
+[`support/metrics.go:85`](../internal/support/metrics.go)). The [remote-write](glossary.md#remote-write)
 endpoint drops any `tenant_id` the sender supplies and forces the
 authenticated tenant
 ([`remotewrite.go:85-96`](../internal/promapi/remotewrite.go)). A query

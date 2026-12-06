@@ -219,7 +219,7 @@ The resolver, the configuration loader and the [HTTP](glossary.md#http) (Hyperte
   ([`config.go:2580`](../internal/config/config.go)). Support bundles scrub the
   envelope key, integration secrets and database credentials from their output
   ([`support.go:97`](../cmd/probectl-control/support.go)).
-- **No credentials inside URLs.** The Prometheus and [ClickHouse](glossary.md#clickhouse) credential
+- **No credentials inside URLs.** The [Prometheus](glossary.md#prometheus) and [ClickHouse](glossary.md#clickhouse) credential
   files exist so a password never sits in URL user information
   ([`config.go:374-377`](../internal/config/config.go)). The AI model endpoint
   must have no embedded credentials ([`config.go:2014`](../internal/config/config.go)),

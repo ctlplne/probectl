@@ -83,7 +83,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    but a browser agent writes screenshots straight to the object store, and the
    collectors run on the tenant's hosts. Decommission the agents, or revoke their
    object-store credentials, before the erase. See [Erase](#3-erase-irreversible-verifiable).
-8. **Prometheus only: enable the admin [API](../glossary.md#api) (application programming interface).** With a Prometheus series store the engine
+8. **[Prometheus](../glossary.md#prometheus) only: enable the admin [API](../glossary.md#api) (application programming interface).** With a Prometheus series store the engine
    deletes series through the admin API. If that API is off, the erase can never report
    `complete: true` (see [the defect below](#a-tenant-with-metric-series-and-a-disabled-admin-api-cannot-finish)).
    Start Prometheus with `--web.enable-admin-api`
@@ -460,7 +460,7 @@ If Prometheus rejects the admin call (`404`, `405`, `401` or `403`), the engine 
 [`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 580-598). Deleting the
 series by hand does not clear it: the next run calls the same admin API, gets the same
 refusal and records the same step. The engine has no way to accept a manual deletion.
-Enable the admin API before the first run. A TSDB mode with no delete capability
+Enable the admin API before the first run. A [TSDB](../glossary.md#tsdb) mode with no delete capability
 behaves the same way (line 594).
 
 ## 4. The attestation

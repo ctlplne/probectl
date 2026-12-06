@@ -192,7 +192,7 @@ The agent maps the result onto `canary.Result` of type `browser`:
   `transaction.failed_steps` (only when above zero), one
   `transaction.step.<n>.duration_ms` per step, and the DOM and paint timings.
   [Configuration](configuration.md#browser--transaction-tests) lists the
-  Prometheus names (`probectl_probe_transaction_*`).
+  [Prometheus](glossary.md#prometheus) names (`probectl_probe_transaction_*`).
 - **Attributes:** `browser.driver`, `browser.script`, `browser.step_count`, and
   per step `browser.step.<n>.name`, `.action`, `.success` and `.detail`. On a failed run with an error message, `browser.error` carries it
   ([`map.go`](../internal/browser/map.go)). When the

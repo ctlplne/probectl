@@ -565,6 +565,53 @@ standard from the International Telecommunication Union. The
 model's mapping gives values from 1.0 to 4.5
 ([`voice.go`](../internal/canary/voice.go)). [Voice](voice.md) covers it.
 
+### TSDB
+<!-- terms: TSDB -->
+A TSDB (time-series database) stores numbers that change over time, each
+sample tagged with a name, labels and a timestamp.
+
+probectl keeps its metrics in an in-memory TSDB by default, or writes them to
+a Prometheus-compatible server when `PROBECTL_TSDB_MODE` is `prometheus`
+([`config.go`](../internal/config/config.go)).
+[Configuration](configuration.md) documents the key.
+
+### Prometheus
+<!-- terms: Prometheus -->
+Prometheus is an open-source monitoring system that collects metrics by
+fetching ("scraping") them over [HTTP](#http) and stores them in a TSDB.
+
+probectl answers the Prometheus query API, so Prometheus tools can read its
+metrics, and it can use a Prometheus server as its metric store
+([`v1.go`](../internal/control/v1.go)).
+[Ecosystem integrations](ecosystem-integrations.md) covers it.
+
+### Grafana
+<!-- terms: Grafana -->
+Grafana is a dashboard tool that draws charts from data sources such as
+Prometheus.
+
+probectl serves Grafana a Prometheus-style data source under
+`/v1/grafana/api/v1/` ([`v1.go`](../internal/control/v1.go)).
+[Ecosystem integrations](ecosystem-integrations.md) covers it.
+
+### remote-write
+<!-- terms: remote-write -->
+Remote-write is Prometheus's push protocol: a sender posts batches of samples,
+compressed and encoded, to a receiver over HTTP.
+
+probectl accepts remote-write at `POST /v1/prometheus/write`
+([`v1.go`](../internal/control/v1.go)).
+[Ecosystem integrations](ecosystem-integrations.md) covers the limits.
+
+### federation
+<!-- terms: federation -->
+Federation is one Prometheus-style server exposing selected series so that
+another Prometheus can scrape them.
+
+probectl serves federation at `GET /v1/prometheus/federate`, scoped to the
+caller's tenant ([`v1.go`](../internal/control/v1.go)).
+[Ecosystem integrations](ecosystem-integrations.md) covers it.
+
 ## Reliability, cost and AI
 
 ### alert

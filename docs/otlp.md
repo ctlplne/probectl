@@ -234,7 +234,7 @@ After the receiver answers, three more things can happen to a batch:
 
 | Signal | Bus topic | Dead-letter topic | Store | Read it back |
 | --- | --- | --- | --- | --- |
-| Metrics | `probectl.otlp.metrics` | `probectl.deadletter.otlp.metrics` | the time-series database (TSDB) | `GET /v1/grafana/api/v1/query` |
+| Metrics | `probectl.otlp.metrics` | `probectl.deadletter.otlp.metrics` | the time-series database ([TSDB](glossary.md#tsdb)) | `GET /v1/grafana/api/v1/query` |
 | Traces | `probectl.otlp.traces` | `probectl.deadletter.otlp.traces` | the trace-and-log store | `GET /v1/otlp/traces` |
 | Logs | `probectl.otlp.logs` | `probectl.deadletter.otlp.logs` | the trace-and-log store | `GET /v1/otlp/logs` |
 
@@ -352,7 +352,7 @@ verified HTTPS and gRPC for two tenants, restarts, and checks both readers and
 token revocation
 ([`shipped_wire_integration_test.go`](../internal/otel/otlp/shipped_wire_integration_test.go)).
 A pinned stock Collector sends all three signals through separately
-authenticated receiver lanes, and the test reads the metric from Prometheus and
+authenticated receiver lanes, and the test reads the metric from [Prometheus](glossary.md#prometheus) and
 the span and log from ClickHouse under each tenant's own access
 ([`stock_collector_integration_test.go`](../internal/otel/otlp/stock_collector_integration_test.go)).
 Those tests need the real stack and were not run for this page.

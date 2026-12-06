@@ -95,11 +95,11 @@ you bring your own certificate, add it yourself.
 
 > **Production = `probectl.yml` + `probectl.prod.yml`
 > (`make compose-prod-durable-up`).** On its own, `probectl.yml` is the
-> **evaluation** shape: it keeps the bus, the TSDB and every telemetry store in
+> **evaluation** shape: it keeps the bus, the [TSDB](glossary.md#tsdb) and every telemetry store in
 > memory, so a restart erases all telemetry (see the warning below). The
 > durable production overlay
 > [`deploy/compose/probectl.prod.yml`](../deploy/compose/probectl.prod.yml)
-> adds [NATS](glossary.md#nats) JetStream, [ClickHouse](glossary.md#clickhouse) and Prometheus (a metrics database) on named volumes, over verified
+> adds [NATS](glossary.md#nats) JetStream, [ClickHouse](glossary.md#clickhouse) and [Prometheus](glossary.md#prometheus) (a metrics database) on named volumes, over verified
 > TLS, under the `multi-tenant` profile; see
 > [Production: the durable profile](#production-the-durable-profile) below. The
 > steps that follow apply to both; production adds one `.env` section and swaps
@@ -320,7 +320,7 @@ lists the keys it sets):
 | Plane | Service | Data volume | Transport |
 | --- | --- | --- | --- |
 | [Message bus](glossary.md#message-bus) | [NATS](glossary.md#nats) with JetStream (its persistent-stream feature) | `natsdata` | `tls://nats:4222`, user and password |
-| Time-series metrics | Prometheus (remote-write receiver: it accepts pushed metrics) | `promdata` | `https://prometheus:9090`, basic auth with a bcrypt hash (a salted one-way password hash) |
+| Time-series metrics | Prometheus ([remote-write](glossary.md#remote-write) receiver: it accepts pushed metrics) | `promdata` | `https://prometheus:9090`, basic auth with a bcrypt hash (a salted one-way password hash) |
 | Path, flow, OTLP, eBPF and endpoint stores | [ClickHouse](glossary.md#clickhouse) | `chdata` | `https://clickhouse:8443`, service login plus a tenant-scoped reader |
 
 The control plane runs `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` (the MSP

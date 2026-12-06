@@ -27,7 +27,7 @@ for the license tiers.
 Think of a water tank. Agents and collectors are faucets. The
 [message bus](glossary.md#message-bus) ([Kafka](glossary.md#kafka) by default)
 is the pipe. The stores ([ClickHouse](glossary.md#clickhouse),
-[Postgres](glossary.md#postgres) and the time-series database, or TSDB) are
+[Postgres](glossary.md#postgres) and the time-series database, or [TSDB](glossary.md#tsdb)) are
 tanks. Retention is the drain. If the faucets add water faster than the pipe or
 the drain can move it, the tank rises. Scale-out keeps the level under the line.
 
@@ -39,7 +39,7 @@ collectors. "CI" means continuous integration, the automated build that runs on 
 | Tier | Max tenants at [SLO](glossary.md#slo) (service-level objective) | Max hosts / agents at SLO | Result ingest floor | All-plane event budget | Full-stack receipt state |
 | --- | ---: | ---: | ---: | ---: | --- |
 | S | 1 | 25 | 1,500 results/s | 2,000 events/s *(unverified)* | CI/dev smoke only; not a platform promise |
-| M | 8 | 320 | 3,000 results/s | 20,000 events/s *(unverified)* | Nightly M guard at 5% scale, in-process and against real Kafka, Prometheus and ClickHouse; not an L/XL/XXL promise |
+| M | 8 | 320 | 3,000 results/s | 20,000 events/s *(unverified)* | Nightly M guard at 5% scale, in-process and against real Kafka, [Prometheus](glossary.md#prometheus) and ClickHouse; not an L/XL/XXL promise |
 | L | 32 | 3,200 | 10,000 results/s | 200,000 events/s *(unverified)* | Pending `make scale-fullstack TIER=L` receipt |
 | XL | 64 | 19,200 | 25,000 results/s | 1,000,000 events/s *(unverified)* | Pending `make scale-fullstack TIER=XL` receipt |
 | XXL | 100 | 100,000 | 100,000 results/s | 5,000,000 events/s *(unverified)* | Pending `make scale-fullstack TIER=XXL` receipt |
