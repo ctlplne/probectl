@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,33 @@ func TestCheckEnvelopeKeyFile(t *testing.T) {
 	}
 	if f := CheckEnvelopeKeyFile(good); f.Severity != OK {
 		t.Fatalf("a present readable key file must be OK: %+v", f)
+	}
+}
+
+func TestCheckEnvelopeKeyFileRejectsUnsafePermissionsAndLinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file modes and symlink creation are unavailable")
+	}
+	dir := t.TempDir()
+	key := filepath.Join(dir, "envelope.key")
+	if err := os.WriteFile(key, []byte("fixture-key-material"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(key, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if f := CheckEnvelopeKeyFile(key); f.Severity != Warn || !strings.Contains(f.Detail, "permissions") {
+		t.Fatalf("preflight accepted a world-readable deployment key: %+v", f)
+	}
+	if err := os.Chmod(key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "linked.key")
+	if err := os.Symlink(key, link); err != nil {
+		t.Fatal(err)
+	}
+	if f := CheckEnvelopeKeyFile(link); f.Severity != Warn || !strings.Contains(f.Detail, "regular") {
+		t.Fatalf("preflight accepted a symlinked deployment key: %+v", f)
 	}
 }
 

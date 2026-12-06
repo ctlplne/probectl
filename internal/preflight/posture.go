@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"runtime"
 	"time"
 )
 
@@ -42,7 +43,7 @@ func CheckIDP(authMode, oidcIssuer string) Finding {
 // the key as "configured" yet will fail to seal tenant values at boot. Only
 // called when a file (not an inline env key) is the configured source.
 func CheckEnvelopeKeyFile(path string) Finding {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return Finding{Check: "envelope-key-file", Severity: Warn,
 			Detail: fmt.Sprintf("PROBECTL_ENVELOPE_KEY_FILE=%s is configured but not readable (%v) — the control plane will FAIL to seal tenant values at boot", path, err)}
@@ -50,6 +51,14 @@ func CheckEnvelopeKeyFile(path string) Finding {
 	if info.IsDir() {
 		return Finding{Check: "envelope-key-file", Severity: Warn,
 			Detail: fmt.Sprintf("PROBECTL_ENVELOPE_KEY_FILE=%s is a directory, not a key file", path)}
+	}
+	if !info.Mode().IsRegular() {
+		return Finding{Check: "envelope-key-file", Severity: Warn,
+			Detail: fmt.Sprintf("PROBECTL_ENVELOPE_KEY_FILE=%s must be a regular file, not a link or device", path)}
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return Finding{Check: "envelope-key-file", Severity: Warn,
+			Detail: fmt.Sprintf("PROBECTL_ENVELOPE_KEY_FILE=%s has unsafe permissions; deny group and other access", path)}
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {

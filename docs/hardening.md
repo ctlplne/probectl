@@ -160,7 +160,9 @@ own key, and the master key opens only the cabinet.
   one on first boot ([`builders.go:905-925`](../cmd/probectl-control/builders.go)).
   The generated file has mode `0600` in a `0700` directory
   ([`keyfile.go:21-27`](../internal/tenantcrypto/keyfile.go)). A first-boot
-  generation logs a warning that names the key file and key id and tells you to back
+  key file with group/other access or a symlink is refused at startup;
+  `probectl-control preflight --strict` reports the same unsafe file posture.
+  First-boot generation logs a warning that names the key file and key id and tells you to back
   it up (it does not print the key; [`main.go:125-127`](../cmd/probectl-control/main.go)).
   The key-file path is in [Configuration](configuration.md).
 - The production Compose file's control service sets `PROBECTL_ENVELOPE_KEY_FILE` and
