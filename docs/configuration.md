@@ -3176,200 +3176,238 @@ health, as counters and a redacted last error with no secret material, is at
 
 ## Shipped all-in-one stack (`deploy/compose/probectl.yml`)
 
-The production-shaped stack reads `deploy/compose/.env` (copy it from
-`.env.example`). Alongside the required secrets and the image/TLS/license keys
-documented there, these optional variables control host exposure and container
-resource ceilings. They are **Compose-file interpolation variables** (consumed by
-`docker compose`), not control-plane config read by the binary.
+`make compose-prod-up` starts the production-shaped stack in
+[`deploy/compose/probectl.yml`](../deploy/compose/probectl.yml): `postgres`,
+the `certgen`, `migrate` and `pg-appuser` one-shots, and `control`. It reads
+`deploy/compose/.env`, which you copy from `.env.example`
+([Install: step 1](install.md#step-1-write-env) lists the required secrets
+and the image and TLS keys; [Install your license](install.md#install-your-license)
+covers the license). On its own the stack keeps the bus, the
+metrics store and every telemetry store in memory; see [Volatile stores lose
+all telemetry on restart](#volatile-stores-lose-all-telemetry-on-restart).
+
+The variables below are optional. They are **Compose interpolation variables**
+that `docker compose` reads from `.env`. The `probectl-control` binary does not
+read them.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PROBECTL_BIND_ADDR` | `127.0.0.1` | Host interface the HTTPS API (8443) is published on. The shipped stack binds loopback by default — it does **not** expose the API on every interface (RTO-03, `docs/guardrails.md` G7-12). Set a specific LAN address, or `0.0.0.0` to publish on all interfaces (only behind a firewall/load balancer). HTTPS only; no plaintext port is ever published. |
-| `PROBECTL_CONTROL_MEM_LIMIT` | `2g` | Memory ceiling (`mem_limit`) for the control service. Accepts Docker byte suffixes (`512m`, `2g`). Raise for larger deployments. |
-| `PROBECTL_CONTROL_PIDS_LIMIT` | `512` | Process/thread ceiling (`pids_limit`) for the control service. |
-| `PROBECTL_POSTGRES_MEM_LIMIT` | `1g` | Memory ceiling for the bundled Postgres. Raise for a large database. |
-| `PROBECTL_NATS_MEM_LIMIT` | `1g` | Durable profile (`probectl.prod.yml`) only: memory ceiling for the NATS JetStream bus. |
-| `PROBECTL_CLICKHOUSE_MEM_LIMIT` | `4g` | Durable profile only: memory ceiling for ClickHouse (the telemetry stores). The mounted maintenance profile below bounds background work for this default. |
-| `PROBECTL_PROMETHEUS_MEM_LIMIT` | `2g` | Durable profile only: memory ceiling for Prometheus (the TSDB). |
-| `PROBECTL_PROMETHEUS_RETENTION` | `30d` | Durable profile only: Prometheus `--storage.tsdb.retention.time`, how long metric series are kept on the `promdata` volume. |
+| `PROBECTL_BIND_ADDR` | `127.0.0.1` | Host interface on which the HTTPS API (container port 8443) is published. The default is loopback, so the stack does not expose the API on every interface. Set a LAN address, or `0.0.0.0` for all interfaces, only behind a firewall or load balancer. The file publishes no plaintext port ([guardrails G7-12](guardrails.md)). |
+| `PROBECTL_CONTROL_MEM_LIMIT` | `2g` | Memory ceiling (`mem_limit`) for `control`. Accepts Docker byte suffixes such as `512m` or `2g`. |
+| `PROBECTL_CONTROL_PIDS_LIMIT` | `512` | Process and thread ceiling (`pids_limit`) for `control`. |
+| `PROBECTL_POSTGRES_MEM_LIMIT` | `1g` | Memory ceiling for `postgres`. |
+| `PROBECTL_NATS_MEM_LIMIT` | `1g` | Durable profile only: memory ceiling for `nats`. |
+| `PROBECTL_CLICKHOUSE_MEM_LIMIT` | `4g` | Durable profile only: memory ceiling for `clickhouse`. The [maintenance settings](#clickhouse-background-maintenance) fit this default. |
+| `PROBECTL_PROMETHEUS_MEM_LIMIT` | `2g` | Durable profile only: memory ceiling for `prometheus`. |
+| `PROBECTL_PROMETHEUS_RETENTION` | `30d` | Durable profile only: Prometheus `--storage.tsdb.retention.time`, how long metric series stay on the `promdata` volume. |
 
-The durable Compose profile mounts `prod/clickhouse/resources.xml` read-only.
-The default 4 GiB ClickHouse container keeps the upstream 16-worker pool and
-32-task limit. The profile sets 1 GiB soft memory admission and 1,024-row merge
-blocks. For eligible wide parts with at least 11 non-key
-columns, vertical merging starts at one row rather than the upstream 131,072-row
-threshold. This reads those columns separately and reduces simultaneous buffers
-for internal tables such as `system.metric_log`; it can make merges slower.
-Deduplication and expired-value removal can still require horizontal merging.
-The soft limit prevents admission of new maintenance work; it does not cancel tasks already running. Metric logs,
-merges, mutations and retention remain enabled. Foreground Explorer query limits
-and the server/container memory ceilings are unchanged.
-
-Changing the background thread pool downward requires a ClickHouse restart.
-Keep its data volume when applying the profile. Larger deployments can provide
-a reviewed resource XML override after measuring maintenance and query demand;
-keep the MergeTree free-entry thresholds within pool size times the concurrency
-ratio so the server can start and mutations can run. These are internal
-maintenance controls, not limits on dimensions, rows or retention. The settings
-and startup constraint are documented in the shipped [ClickHouse 24.8 settings](https://github.com/ClickHouse/ClickHouse/blob/v24.8.14.39-lts/src/Storages/MergeTree/MergeTreeSettings.cpp); its [merge implementation](https://github.com/ClickHouse/ClickHouse/blob/v24.8.14.39-lts/src/Storages/MergeTree/MergeTask.cpp) defines when vertical processing is eligible.
-
-
-Every service in this stack ships hardened (RTO-03): the control plane and the
-`certgen`/`migrate` one-shots run the distroless control image with a read-only
-root filesystem (writable paths limited to an in-memory `/tmp` and the
-`controldata` volume at `/var/lib/probectl`), all Linux capabilities dropped, and
-`no-new-privileges`. The upstream Postgres image keeps its own root filesystem
-and capabilities (its entrypoint chowns the data dir and drops to the `postgres`
-user) but still runs with `no-new-privileges`. See `deploy/compose/README.md`.
+In the base stack, `control`, `certgen` and `migrate` run the control image with
+a read-only root filesystem, an in-memory `/tmp`, all Linux capabilities
+dropped and `no-new-privileges`. Their only writable volumes are `controldata`
+(at `/var/lib/probectl`, on `control` and `migrate`) and the certificate
+directory on `certgen`: the `certs` volume, or `PROBECTL_TLS_DIR` when set. The
+durable overlay adds a writable `auditworm` volume on `control`.
+`postgres` and `pg-appuser` run the upstream Postgres image, which keeps its
+own root filesystem and capabilities, with `no-new-privileges` set. The
+[Compose README](../deploy/compose/README.md) describes the hardening.
 
 ### Durable production profile (`deploy/compose/probectl.prod.yml`)
 
-`probectl.yml` alone keeps the bus, the TSDB and every telemetry store in
-memory — an evaluation posture (see *Volatile stores lose all telemetry on
-restart* above). The production path layers the durable overlay on it
-(`make compose-prod-durable-up`, beta gate G2):
+[`probectl.prod.yml`](../deploy/compose/probectl.prod.yml) is an overlay on
+`probectl.yml` that replaces each in-memory plane with a service on a named
+volume. Start it with `make compose-prod-durable-up`. [Install: the durable
+profile](install.md#production-the-durable-profile) is the home for the steps,
+the `.env` secrets, the certificate upgrade and the backup list.
 
-| Plane | Backing service | Control-plane keys the overlay sets |
-| --- | --- | --- |
-| Bus | NATS + JetStream, `natsdata` volume, TLS client port, user/password | `PROBECTL_BUS_MODE=nats`, `PROBECTL_BUS_BROKERS=tls://nats:4222`, `PROBECTL_BUS_TLS_ENABLED=true`, `PROBECTL_BUS_TLS_CA_FILE`, `PROBECTL_BUS_SASL_MECHANISM=plain`, `PROBECTL_BUS_SASL_USER` / `_PASSWORD` |
-| TSDB | Prometheus with the remote-write receiver, `promdata` volume, TLS + bcrypt basic auth (`--web.config.file`) | `PROBECTL_TSDB_MODE=prometheus`, `PROBECTL_TSDB_URL=https://prometheus:9090`, `PROBECTL_TSDB_BASIC_AUTH_FILE` |
-| Path, flow, OTLP, eBPF, endpoint stores | ClickHouse, `chdata` volume, HTTPS (8443) and secure native (9440) only | `PROBECTL_*STORE_MODE=clickhouse`, `PROBECTL_*STORE_URL=https://clickhouse:8443`, `PROBECTL_*STORE_TENANT_SCOPING=true`, `PROBECTL_*STORE_READER_USER=probectl_reader`, `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE`, `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` (every tenant read runs as `probectl_reader`; DPR-285) |
+| Plane | Keys the overlay sets on `control` |
+| --- | --- |
+| Bus (`nats`) | `PROBECTL_BUS_MODE=nats`, `PROBECTL_BUS_BROKERS=tls://nats:4222`, `PROBECTL_BUS_TLS_ENABLED=true`, `PROBECTL_BUS_TLS_CA_FILE=/certs/ca.crt`, `PROBECTL_BUS_SASL_MECHANISM=plain`, `PROBECTL_BUS_SASL_USER=probectl`, `PROBECTL_BUS_SASL_PASSWORD` |
+| Metrics (`prometheus`) | `PROBECTL_TSDB_MODE=prometheus`, `PROBECTL_TSDB_URL=https://prometheus:9090`, `PROBECTL_TSDB_BASIC_AUTH_FILE` |
+| Path, flow, OTLP, eBPF and endpoint stores (`clickhouse`) | For each of `PATHSTORE`, `FLOWSTORE`, `OTELSTORE`, `EBPFSTORE` and `ENDPOINTSTORE`: `PROBECTL_<NAME>_MODE=clickhouse`, `_URL=https://clickhouse:8443`, `_TENANT_SCOPING=true`, `_READER_USER=probectl_reader`. Also `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE` and `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` |
 
-It runs `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` (the MSP persona), so the
-config loader refuses any memory mode, plaintext datastore URL or missing
-reader user at boot, and the overlay never sets `PROBECTL_ALLOW_VOLATILE`. That
-profile also needs `PROBECTL_AUDIT_WORM_DIR` (the overlay mounts the `auditworm`
-volume there), a WORM signing key (generated once on `controldata`) and a SIEM
-export: set `PROBECTL_SIEM_ENDPOINT` (and `PROBECTL_SIEM_PRESET` /
-`PROBECTL_SIEM_TOKEN`) in `.env`. `certgen` adds the `nats`, `clickhouse` and
-`prometheus` SANs; the control plane trusts the certgen CA through
-`SSL_CERT_FILE=/certs/ca.crt`, which adds it to (never replaces) the system
-roots. Two one-shots run before the control plane on every `up`:
-`secrets-init` installs per-service TLS key copies readable only by each
-service's uid, the Prometheus web config and the control plane's 0600 JSON
-credentials (the `probectl` control login's and the `probectl_reader` login's);
-`clickhouse-init` creates the `probectl` service login and the
-SELECT-only `probectl_reader`, then proves the fail-closed
-`SQL_probectl_tenant` default reaches both. The overlay's passwords
-(`NATS_PASSWORD`, `CLICKHOUSE_ADMIN_PASSWORD`, `CLICKHOUSE_CONTROL_PASSWORD`,
-`CLICKHOUSE_READER_PASSWORD`, `PROMETHEUS_CONTROL_PASSWORD`) are Compose
-variables documented in `deploy/compose/.env.example`. A structural gate
-(`internal/cipolicy/compose_prod_durable_test.go`) fails the build if the
-merged stack regains a memory mode, a non-TLS backing-service URL, a backing
-service without a named data volume or with a host port, or the volatile
-acknowledgment.
+Every tenant read runs as the SELECT-only `probectl_reader` login. A ClickHouse
+row policy (a per-user filter on `tenant_id`) binds that login; writes, schema
+changes and erasure run as the `probectl` login.
+
+The overlay sets `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` and
+`PROBECTL_INGEST_STRICT_TENANT_LANES=true`. The config loader refuses that
+profile with a memory mode (`config.go` line 1692), a plaintext ClickHouse or
+Prometheus URL (lines 1942 and 1950), a Postgres `sslmode` that does not verify
+the server certificate (line 1934), or a ClickHouse store without tenant
+scoping and a reader user (lines 2260 and 2263), all in
+[`config.go`](../internal/config/config.go). The overlay never sets
+`PROBECTL_ALLOW_VOLATILE`. The profile also needs a finite audit retention,
+`PROBECTL_AUDIT_WORM_DIR`, a WORM signing key and a SIEM export (`config.go`
+lines 1835-1844). The overlay mounts the `auditworm` volume at
+`/var/lib/probectl/audit-worm`, points `PROBECTL_WORM_SIGNING_KEY_FILE` at
+`/var/lib/probectl/worm-signing-ed25519.pem` on `controldata`, where the control plane
+generates it on first boot, and requires `PROBECTL_SIEM_ENDPOINT` in `.env`
+(`PROBECTL_SIEM_PRESET` defaults to `generic`; `PROBECTL_SIEM_TOKEN` is optional).
+
+The overlay sets `SSL_CERT_FILE=/certs/ca.crt`. Its comment says this adds the
+`certgen` CA to the system roots, so the HTTPS ClickHouse and Prometheus hops
+verify against it while public roots stay trusted for the OIDC provider and the
+SIEM *(unverified: the code path that merges the roots was not read)*.
+
+The overlay leaves the Prometheus admin API off, so tenant erasure reports
+`MANUAL STEP REQUIRED` for metric series and `complete` stays false. See [Tenant
+offboarding](runbooks/tenant-offboarding.md#a-tenant-with-metric-series-and-a-disabled-admin-api-cannot-finish).
+
+The one-shots `secrets-init` and `clickhouse-init`, the five required overlay
+passwords (Compose variables, not control-plane keys) and the certificate
+upgrade are in [Install: the durable
+profile](install.md#production-the-durable-profile). The gate
+[`compose_prod_durable_test.go`](../internal/cipolicy/compose_prod_durable_test.go)
+fails the build if the merged stack regains a memory mode, a non-TLS
+backing-service URL, a backing service without a named data volume or with a
+host port, or the volatile acknowledgment.
+
+#### ClickHouse background maintenance
+
+The overlay mounts
+[`prod/clickhouse/resources.xml`](../deploy/compose/prod/clickhouse/resources.xml)
+read-only into `clickhouse`. Its comment says it fits background merges and
+mutations to the 4 GiB default container. The file sets:
+
+- 16 background workers and a concurrency ratio of 2.
+- A soft memory limit of 1,073,741,824 bytes (1 GiB) for merges and mutations.
+- Merge blocks of 1,024 rows, and vertical merging enabled from one row. The
+  file's comment gives the reason: wide parts such as the internal metric log
+  should not wait for the upstream 131,072-row threshold while every column
+  sits in a horizontal-merge buffer.
+- Free-entry thresholds of 8, 20 and 25 in the merge tree.
+
+Metric logs, merges, mutations and retention stay enabled. Foreground Explorer
+query limits and the server and container memory ceilings are unchanged (file
+comment, lines 6-11).
+
+A test checks the file. It requires 16 workers, a ratio of 2, a soft limit of
+at most 1 GiB, merge blocks of at most 1,024 rows, vertical merging from one
+row, and each free-entry threshold between 1 and pool size times ratio
+([`compose_clickhouse_resources_test.go`](../internal/cipolicy/compose_clickhouse_resources_test.go),
+`clickhouseMaintenanceProblems`, lines 39-72; the shipped-file test is lines
+74-90). If you mount an override, keep to those bounds. The following ClickHouse
+behaviours come from upstream and the repository does not test them
+*(unverified)*: the soft limit stops admitting new maintenance work but does not
+cancel running tasks; lowering the background pool needs a restart; vertical
+merging reads a wide part's columns separately, which lowers buffers and can
+slow merges; thresholds above pool size times ratio stop the server from
+starting. Keep the `chdata` volume when you apply the profile.
 
 ## Local dev stack (`deploy/compose/dev.yml`)
 
-Started with `make compose-up`. **Local, non-production** defaults — plaintext
-listeners and dev credentials for convenience. Production deploys are
-TLS/HTTPS-by-default — TLS on every listener.
+`make compose-up` runs `docker compose -f deploy/compose/dev.yml up -d --wait`
+([`Makefile`](../Makefile) lines 683-685). The stack is **local and not for
+production**: it has plaintext listeners and fixed dev credentials, while
+shipped deploys serve TLS on every listener. It starts the backing services
+only. You run the control plane from source ([Development: run it
+locally](development.md#run-it-locally)).
 
-| Service      | Compose name | Host port(s)        | Purpose                                   | Dev credentials                 |
-| ------------ | ------------ | ------------------- | ----------------------------------------- | ------------------------------- |
-| PostgreSQL   | `postgres`   | `5432`              | Durable state, tenants, RBAC, audit, SLOs | user/pass/db = `probectl`         |
-| Kafka        | `kafka`      | `9092`              | Result/event bus (KRaft, no ZooKeeper)    | none (PLAINTEXT)                |
-| ClickHouse   | `clickhouse` | `8123` (HTTP), `9000` (native) | High-cardinality events/flows  | user/pass/db = `probectl`         |
-| Prometheus   | `prometheus` | `9090`              | Metrics TSDB (remote-write enabled)       | none                            |
+| Service | Compose name | Host port (variable) | Purpose | Dev credentials |
+| --- | --- | --- | --- | --- |
+| PostgreSQL | `postgres` | `5432` (`PROBECTL_DEV_POSTGRES_PORT`) | Durable state, tenants, RBAC, audit, SLOs | user, password and database are all `probectl` |
+| Kafka | `kafka` | `9092` (`PROBECTL_DEV_KAFKA_PORT`) | Result and event bus in KRaft mode (Kafka's built-in consensus, so no ZooKeeper) | none (plaintext) |
+| NATS | `nats` | `4222` (`PROBECTL_DEV_NATS_PORT`), `8222` monitor (`PROBECTL_DEV_NATS_MONITOR_PORT`) | Durable [NATS](glossary.md#nats) bus with JetStream, its built-in persistence | none (plaintext) |
+| ClickHouse | `clickhouse` | `8123` HTTP (`PROBECTL_DEV_CLICKHOUSE_HTTP_PORT`), `9000` native (`PROBECTL_DEV_CLICKHOUSE_NATIVE_PORT`) | High-cardinality events and flows | user, password and database are all `probectl` |
+| Prometheus | `prometheus` | `9090` (`PROBECTL_DEV_PROMETHEUS_PORT`) | Metrics store with the remote-write receiver | none |
 
-The disposable ClickHouse `probectl` user has access management enabled so
+The host-port variables are Compose interpolation variables. A disposable copy
+of the stack, as [`scripts/run_isolated_integration.sh`](../scripts/run_isolated_integration.sh)
+starts, sets them so it can run beside your own dev stack.
+
+The bus refuses a networked Kafka or NATS connection without TLS in every
+deployment, unless `PROBECTL_BUS_ALLOW_PLAINTEXT=true`
+([`security.go`](../internal/bus/security.go) lines 62-66; the row is in
+[Control plane](#control-plane-probectl-control)). Set it to point a control
+plane at this plaintext Kafka or NATS. Agents have their own
+`PROBECTL_<AGENT>_BUS_ALLOW_PLAINTEXT` keys.
+
+Kafka listens on `9092` for host clients (`localhost:9092`), on `19092` for
+other containers (`kafka:19092`) and on `localhost:9093` inside the container
+for the KRaft controller. Prometheus runs with `--web.enable-remote-write-receiver`, so
+the result pipeline can write into it, and with `--web.enable-admin-api`, so
+tenant erasure can delete a tenant's series and verify them gone. That admin API
+can delete any series, so keep it off a shared Prometheus.
+
+The disposable ClickHouse `probectl` user has access management enabled, so
 `make test-isolation` can create and remove temporary tenant reader users and
-row policies. That is a local test/admin convenience, not the production
-credential model: production uses a separate bootstrap administrator to install
-policies and a least-privilege runtime service credential afterward.
+row policies. It exists only for local testing. Production uses a separate
+bootstrap administrator to install the policies and a least-privilege service
+login at runtime.
 
-Kafka listeners: host clients use `localhost:9092`; in-network containers use
-`kafka:19092`; the KRaft controller uses `9093` (internal — KRaft is Kafka's
-built-in consensus mode, so there is no separate ZooKeeper to run). Prometheus runs with
-`--web.enable-remote-write-receiver` so the result pipeline can remote-write into
-it.
-
-These names and ports are a **contract** — the integration test harness depends on
-them, so don't rename them casually.
+The service names and ports are a **contract**: the integration test harness and
+the CI jobs that start services by name (`kafka`, `clickhouse`, `nats`,
+`prometheus`) depend on them, so do not rename them casually.
 
 ## Tear-down
 
-`make compose-down` removes the containers **and volumes** (`pgdata`, `chdata`,
-`promdata`).
+`make compose-down` is for the dev stack only. It runs `docker compose -f deploy/compose/dev.yml down -v`
+([`Makefile`](../Makefile) lines 687-689). It removes the dev stack's containers
+and all five of its volumes: `pgdata`, `natsdata`, `chdata`, `chbackups` and
+`promdata`. It does not touch the shipped stack. To stop that one, see [Install:
+stop the stack](install.md#stop-the-stack).
 
 ## Evaluation SSO Compose variables
 
-These values are read by `deploy/compose/eval-sso.yml`, rather than the control
-plane's environment loader. Keep its generated secrets in an uncommitted
-runtime environment file. When switching from `make first-data`, reuse its
-`.env.eval` so the enrolled-agent CA can still be decrypted.
+[`deploy/compose/eval-sso.yml`](../deploy/compose/eval-sso.yml) reads these
+variables, not the control plane's environment loader. The overlay is **for
+evaluation only**. It layers a local Dex [identity provider](glossary.md#idp) (demo-only, with one
+user whose password you choose) over `eval.yml`, publishes both ports on `127.0.0.1`,
+and runs on a stack that still has a plaintext in-network bus and a self-signed
+certificate. Keep its generated secrets in an uncommitted environment file. When
+you switch from `make first-data`, reuse its `.env.eval`, so the enrolled-agent
+CA can still be decrypted. [Getting started](getting-started.md) has the steps.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_EVAL_UI_PORT` | `8443` | Loopback host port for the HTTPS UI; also sets the allowed OIDC callback on both control and Dex. |
-| `PROBECTL_EVAL_DEX_PORT` | `5556` | Dex HTTPS listener and loopback host port; both the browser and control plane use this issuer port. |
-| `PROBECTL_EVAL_ENVELOPE_KEY` | `(none)` | Existing evaluation envelope key forwarded as `PROBECTL_ENVELOPE_KEY`; required to reopen an enrolled-agent CA created by first-data. Never replace it while retaining that database. |
-| `DEX_CLIENT_SECRET` | `(none)` | Generated OIDC client secret shared by control and the local demo IdP. |
-| `DEX_DEMO_PASSWORD_HASH` | `(none)` | bcrypt hash of the local demo user's chosen password; no default password ships. |
+| `PROBECTL_EVAL_UI_PORT` | `8443` | Loopback host port for the HTTPS UI. It also sets the OIDC callback on both `control` and Dex. |
+| `PROBECTL_EVAL_DEX_PORT` | `5556` | Dex HTTPS listener and its loopback host port. The browser and the control plane both use this issuer port. |
+| `PROBECTL_EVAL_ENVELOPE_KEY` | `(none)` | An existing evaluation envelope key, forwarded to `control` as `PROBECTL_ENVELOPE_KEY`. It is required to reopen an enrolled-agent CA that first-data created. Never replace it while you keep that database. |
+| `PROBECTL_SESSION_HMAC_KEY` | `(none)` | Required. The overlay refuses to start without it. Generate it per evaluation; the key's row is in [Control plane](#control-plane-probectl-control). |
+| `DEX_CLIENT_SECRET` | `(none)` | Generated OpenID Connect ([OIDC](glossary.md#sso)) client secret shared by `control` and the demo Dex. The overlay refuses to start without it. |
+| `DEX_DEMO_PASSWORD_HASH` | `(none)` | bcrypt hash (a salted one-way password hash) of the demo user's chosen password. No default password ships, and the overlay refuses to start without the hash. |
 
-The shared Dex template consumes `DEX_DEMO_PORT` and
-`DEX_DEMO_REDIRECT_URL`. The Compose overlays set these automatically:
-`eval-sso.yml` derives them from the evaluation ports, while `dex-demo.yml`
-retains its existing `5556` issuer and `8443` callback defaults. Do not set a
-second, conflicting callback in the template. Both listeners use the generated
-TLS certificate and preserve certificate verification.
+The shared Dex template reads `DEX_DEMO_PORT` and `DEX_DEMO_REDIRECT_URL`. The
+overlays set both: `eval-sso.yml` derives them from the evaluation ports, and
+`dex-demo.yml` keeps its fixed `5556` issuer port and `8443` callback. Do not
+set a second, conflicting callback in the template. Both listeners use the
+generated TLS certificate, and certificate verification stays on.
 
-### DNS result details
+## DNS result details
 
-In Targets & Tests, open **Results** on a DNS test to inspect the response code,
-answer records, resolver, transport and query type alongside query timing and
-answer count. Current agents emit these details as `probectl.dns.*` attributes;
-the console also reads historical `dns.*` attributes, preferring current names
-when both exist. DNSSEC validation appears only when the result supplies its
-validation metric; a missing metric does not imply validation.
+In Targets & Tests, open **Results** on a DNS test to see the response code,
+the answer records, the resolver, the transport and the query type, next to the
+query time and the answer count. Current agents emit these details as
+`probectl.dns.*` attributes. The console also reads historical `dns.*`
+attributes and prefers the current name when both exist
+([`ResultDetail.tsx`](../web/src/routes/ResultDetail.tsx) lines 101-107). The
+DNSSEC line appears only when the result carries the `dns.dnssec.secure`
+metric, and it reads `validated` only when that metric is 1. A missing metric
+does not mean the answer was validated. [Active testing](features/active-testing.md)
+has the test settings and the DNSSEC verdicts.
 
-### ClickHouse backup and restore script transport
+## ClickHouse backup and restore script transport
 
-`scripts/backup_clickhouse.sh` and `scripts/restore_clickhouse.sh` accept
-`CH_SECURE` (`true` or `false`, default `false` for their dev-stack target),
-`CH_HOST` (default `localhost`), and `CH_PORT` (default `9440` with TLS,
-otherwise `9000`). The durable production profile requires `CH_SECURE=true`
-and `CH_HOST=clickhouse`; its mounted client configuration strictly verifies
-the deployment CA and hostname. `CH_USER`, `CH_PASSWORD`, `CH_DB`,
-`CH_SERVICE`, and `COMPOSE_FILE` select the existing credentials and Compose
-service. These are one-shot script settings, not control-plane environment keys.
-See [backup and restore](ops/backup-restore.md) for encrypted staging and artifact custody.
+`scripts/backup_clickhouse.sh` and `scripts/restore_clickhouse.sh` read
+`CH_*` and `COMPOSE_FILE` settings. These are script settings, not control-plane
+keys. [Backup and restore](ops/backup-restore.md) owns their defaults and the
+`CH_SECURE` and `CH_HOST` rule for the durable profile.
 
-Tag vocabulary and rule/assignment cardinality use the existing finite flow-query
-resource profiles rather than separate persisted object-count quotas. Complete
-definition lists and their expanded fields reserve memory before retention;
-rule/assignment snapshots charge every row. Raise
-`PROBECTL_FLOW_QUERY_MAX_MEMORY_BYTES` with the corresponding response and
-execution settings for larger metadata workloads. A budget refusal returns no
-partial vocabulary or partial snapshot. Per-row validation, tenant storage
-scoping, revision locking and audit remain mandatory.
+## Tenant report email destinations
 
-Interface-role policies and manual overrides reuse the existing positive
-Explorer operation profile and tenant query fairness. Complete definitions have
-no separate rule/ASN count quota. Input/decode, retained current definition,
-normalization and publication share the captured memory profile; publication
-budget failure rolls the transaction back. Raise memory, response and execution
-settings coherently for larger complete policies. Native MCP configuration
-requests reuse the existing native source-byte setting; HTTP and stdio apply the
-same admission. See [interface role configuration](features/interface-roles.md).
-
-
-### Tenant report email destinations
-
-`PROBECTL_REPORT_EMAIL_DESTINATIONS` defaults to an empty list. Set a JSON array
-of deployment-managed routes, for example:
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `PROBECTL_REPORT_EMAIL_DESTINATIONS` | `(empty)` | JSON array of deployment-managed report email routes; a value that is not a JSON array is refused. Each entry has `tenant_id`, `id`, `name` and `recipients`. The loader refuses an unknown field, trailing JSON, a `tenant_id` that is the all-zero or not a canonical lowercase universally unique identifier (UUID), an `id` outside `[a-zA-Z0-9_-]`, an empty or whitespace-only `name`, an empty recipient list, a repeated `id` inside one tenant, and any recipient that is not a distinct bare address. |
 
 ```json
-[{"tenant_id":"11111111-1111-4111-8111-111111111111","id":"monthly","name":"Client accounting","recipients":["accounting@example.test"]}]
+[{"tenant_id":"11111111-1111-4111-8111-111111111111","id":"monthly","name":"Client accounting","recipients":["accounting@example.com"]}]
 ```
 
-The existing `PROBECTL_ALERT_SMTP_*` settings secure and authenticate the SMTP
-relay; STARTTLS or implicit TLS with certificate verification is required.
-Tenant report owners explicitly select a ready destination. Requests never
-supply recipient addresses or relay credentials. Destination IDs bind the
-configured tenant and exact recipients; recipient changes require the owner to
-select the new destination. Inbox delivery remains the default. Complete CSV
-and PDF bodies stream as MIME attachments within the report's existing output
-and operation admission. The report inbox retains a copy and exposes pending,
-sent or withdrawn state and attempt timing. Retries reuse one Message-ID;
-SMTP acknowledgement loss can duplicate delivery, so this is at least once.
+The report email transport is the existing `PROBECTL_ALERT_SMTP_*` relay, which
+needs STARTTLS or implicit TLS with certificate verification. A tenant report
+owner selects a ready destination, and a request never supplies recipient
+addresses or relay credentials. The destination ID that the API shows binds the
+tenant, the `id` and the exact recipients, so a recipient change creates a new
+ID and the owner must select it again. [Dashboards and reporting: where a report
+can go](dashboard-reporting.md#where-a-report-can-go) describes delivery,
+attachments, retries and the at-least-once delivery.

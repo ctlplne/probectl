@@ -206,7 +206,7 @@ exceptions are `PROBECTL_ENVELOPE_KEY`, `PROBECTL_ENVELOPE_KEY_FILE`,
 | `PROBECTL_CONTROL_BIN` | `backup_postgres.sh:25`, `backup_clickhouse.sh`, `backup_objectstore.sh:26`, `restore_clickhouse.sh:30`, `restore_objectstore.sh:27` (not `restore_postgres.sh`) | The `probectl-control` binary. Default: `probectl-control` on `PATH`. |
 | `COMPOSE_FILE` | the Postgres and ClickHouse backup and restore scripts (for example `backup_postgres.sh:21`, `restore_postgres.sh:44`, `restore_clickhouse.sh:14`); not the object-store scripts | The Compose file. Default `deploy/compose/dev.yml`. |
 | `PG_SERVICE`, `PGUSER`, `PGDATABASE` | Postgres | Compose service, role and database. |
-| `CH_SERVICE`, `CH_USER`, `CH_PASSWORD`, `CH_DB` | ClickHouse | Compose service, login and database. |
+| `CH_SERVICE`, `CH_USER`, `CH_PASSWORD`, `CH_DB` | ClickHouse | Compose service, login and database. Defaults: `clickhouse`, and `probectl` for the login, password and database (`backup_clickhouse.sh:24-27`, `restore_clickhouse.sh:15-18`). These are settings of the scripts, not control-plane environment keys. |
 | `CH_SECURE`, `CH_HOST`, `CH_PORT` | ClickHouse | `CH_SECURE` is `true` or `false`; any other value exits. `true` uses the Transport Layer Security ([TLS](../glossary.md#tls)) port 9440 and verifies the certificate with the client's configured trust. The defaults, `false`, `localhost` and 9000, suit only the development stack. |
 | `PROBECTL_PLAINTEXT_BACKUP_ACK` | Postgres | Must equal `allow-plaintext-tenant-backup` to write an unsealed `.dump`. |
 | `PROBECTL_CLICKHOUSE_BACKUP_ACK` | ClickHouse | Must equal `encrypted-clickhouse-backup-target` to write a raw `.zip`. |
