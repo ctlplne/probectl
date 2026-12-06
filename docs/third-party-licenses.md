@@ -506,7 +506,7 @@ duty in `docs/opendata-aup.md`).
 | proto:gnmi | `openconfig gNMI gnmi_ext.proto` | 0.14.1 | runtime (vendored) | Apache-2.0 | third_party/vendored-assets.json; proto/gnmi_ext/gnmi_ext.proto; source openconfig/gnmi v0.14.1, Copyright 2018 Google Inc.; internal/gen holds the Go generated from it; sha256 dd102b5eb4c92c6892aaaa82a225359a25910171bc5f08c9e86c5b1854eec461 |
 | python:analyzer | `structlog` | 25.5.0 | runtime | Apache-2.0 | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
 | python:analyzer | `attrs` | 26.1.0 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
-| python:analyzer | `black` | 25.11.0 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
+| python:analyzer | `black` | 26.10.1 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
 | python:analyzer | `click` | 8.5.1 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
 | python:analyzer | `coverage` | 7.17.3 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
 | python:analyzer | `hypothesis` | 6.141.1 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
@@ -517,7 +517,7 @@ duty in `docs/opendata-aup.md`).
 | python:analyzer | `platformdirs` | 4.13.6 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
 | python:analyzer | `pluggy` | 1.7.0 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
 | python:analyzer | `pygments` | 2.21.0 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
-| python:analyzer | `pytest` | 8.4.2 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
+| python:analyzer | `pytest` | 9.0.3 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
 | python:analyzer | `pytest-cov` | 7.1.0 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
 | python:analyzer | `pytokens` | 0.4.1 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |
 | python:analyzer | `ruff` | 0.15.16 | dev/build-only | UNKNOWN (uv lock lacks license metadata) | analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins |

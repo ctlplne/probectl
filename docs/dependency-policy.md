@@ -160,6 +160,7 @@ Scanners catch a new advisory against a pin that did not change.
 | --- | --- | --- |
 | `govulncheck`, call level and module level | the `dependency-scan` CI job on every pull request and push to `main`, through [`govulncheck_packages.sh`](../scripts/govulncheck_packages.sh) | a vulnerability the code reaches; and, from the module-level gate, any advisory that has a fixed version in a module a shipped release binary contains, even when no call reaches it |
 | `govulncheck`, call level only | weekly in [`security-scan.yml`](../.github/workflows/security-scan.yml) (`govulncheck ./...`) | a vulnerability the code reaches |
+| `pip-audit==2.10.1` with a complete-lock receipt checker | the `dependency-scan` CI job on each pull request and main push; also weekly and on demand in `security-scan.yml` | any advisory in either hash-locked Python analyzer dependency set, or an incomplete/changed scan receipt; both raw JSON reports are retained |
 | Trivy filesystem scan | the same two places | a fixable High or Critical finding in a lockfile |
 | `npm audit`, through the policy checker | the `web` CI job; weekly in `security-scan.yml` (web and `browser-worker`) | a Critical advisory, or a High advisory the policy does not accept |
 | Trivy image scan | the image-scan CI job | fixable High and Critical findings; the browser-agent image fails on Critical only |
@@ -426,7 +427,10 @@ The CI drift check recompiles the lock with a pinned `uv` and diffs it against
 the committed file. When the check fails, regenerate with `--upgrade`. Without
 it, `uv` keeps the committed pins and the drift stays. The tools that run
 outside the lock (`ruff`, `black`, `pyyaml`, `uv`) carry exact pins in the
-workflow.
+workflow. The advisory gate scans both locks, checks the exact package/version
+set against each receipt, and rejects any recorded advisory. This also covers
+development tools, which execute in CI even though they do not ship in the
+analyzer image.
 
 ## Software bill of materials and license inventory
 

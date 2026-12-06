@@ -29,7 +29,34 @@ env:
   GO_VERSION: "1.26.11"
 
 jobs:
-  # DPR-245: FIRST, because the rest of this workflow is meaningless if the
+  python-audit:
+    name: pip-audit (runtime + development locks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Self-test and install pinned scanner
+        run: |
+          python3 scripts/check_python_audit.py --selftest
+          python3 -m pip install pip-audit==2.10.1
+      - name: Scan Python runtime lock
+        run: bash scripts/python_audit_report.sh analyzer/requirements.lock python-runtime-audit.json
+      - name: Scan Python development lock
+        if: always()
+        run: bash scripts/python_audit_report.sh analyzer/requirements-dev.lock python-dev-audit.json
+      - name: Upload Python advisory receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: python-audit-${{ github.run_id }}
+          path: python-*-audit.json
+
+  # DPR-245: This coverage gate is essential because the workflow's verdict is misleading if the
   # repository's static analysis has quietly stopped covering the product. On
   # 2026-09-19 CodeQL's last Go analysis was 79 days old and only
   # /language:actions was still running; the open alert list was a July snapshot,
