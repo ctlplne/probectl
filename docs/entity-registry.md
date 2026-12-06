@@ -358,7 +358,11 @@ address list, at most 1 MiB, for agent CIDR tags. An absent list differs from a 
 ([`agent_addresses.go:20-25,48-49`](../internal/entity/agent_addresses.go)). The list skips unspecified
 and multicast addresses
 ([`agent_addresses.go:16-60`](../internal/entity/agent_addresses.go),
-[`entity_site.go:32-56`](../internal/agent/entity_site.go)). The tag read takes
+[`entity_site.go:32-56`](../internal/agent/entity_site.go)). It keeps loopback, private and
+link-local addresses, because the addresses are observations only: never dial targets and
+never identity aliases. Each entry is the host's own address, never a network or a hostname
+([`agent_addresses.go:20-22`](../internal/entity/agent_addresses.go),
+[`entity_site.go:29-30`](../internal/agent/entity_site.go)). The tag read takes
 only the latest site epoch's currently authorized rows. Same-epoch contradictory current sets fail closed
 ([`tag_agent_addresses.go:19-68`](../internal/store/tag_agent_addresses.go)).
 
@@ -391,8 +395,7 @@ ASN, tenant or identity grant
 ([`icmp_network_error.go:20-22`](../internal/entity/icmp_network_error.go)).
 The optional agent `evidence` section, its queue bounds and the delivery
 deadline are documented in
-[Configuration](configuration.md#probectl-agent) (see the ICMP and
-configured-test notes there).
+[Configuration](configuration.md#optional-site-and-icmp-evidence).
 
 ### Configured-test outcomes (preview)
 

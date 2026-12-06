@@ -136,8 +136,7 @@ has the rules and the defaults, including the per-type timeout used when
 | `a2a` | Brokered two-way probes | Not a scheduled test | See [Agent-to-agent](#network-tests-and-agent-to-agent) | None |
 
 The defaults and meanings of each parameter are in
-[Configuration](../configuration.md#icmp-test). Two defaults it does not state:
-`tcp` uses `count` 3, and `udp` uses `count` 5.
+[Configuration](../configuration.md#icmp-test).
 
 Every type that dials a target shares one private-target guard, a defense
 against server-side request forgery (SSRF). It refuses loopback, private,
@@ -171,7 +170,33 @@ as a socket that cannot open. The sensor logs that fault and sends no result.
 
 The latency fields are absent when nothing was received. `icmp` adds
 `packets.requested`, `packets.attempted`, `packets.send_errors` and
-`measurement.complete`, which separate a local send failure from a lost packet.
+`measurement.complete`, which separate a local send failure from a lost packet
+([`icmp_measurement.go`](../../internal/canary/icmp_measurement.go)):
+
+- `packets.sent` counts only requests the socket wrote in full. A failed or
+  short write is a send error, not a sent packet.
+- `measurement.complete` is 1 only when every requested packet was attempted
+  and fully written, the reply window ran to its end or every reply arrived, no
+  send or read error occurred, and the run was not canceled. Otherwise it is 0.
+- When nothing was sent, the result has no `loss.ratio`. A local send or read
+  error makes the measurement incomplete. It is not proof that the target is
+  down. With no replies, the error reads `no ICMP request was transmitted` or
+  `ICMP measurement incomplete because of local IO`, and only a complete
+  measurement reports `100% packet loss`.
+- A reply counts only when its data holds the whole original challenge and the
+  configured payload, including a payload larger than an Ethernet frame. The
+  sensor matches replies by token, sequence number and payload, not by source
+  address, so an IPv6 anycast reply from a different unicast address still
+  counts ([RFC 4443 §4.2](https://www.rfc-editor.org/rfc/rfc4443.html#section-4.2)).
+- `socket.read_buffer.requested_bytes` reports the receive-buffer size the
+  probe asked for. The kernel may grant less. The request touches only the
+  probe socket and never a host-wide setting. A failure to set it is an
+  internal error, not measured loss
+  ([`icmp.go`](../../internal/canary/icmp.go)).
+- In `continuous` mode the result carries `probectl.icmp.dropped_seqs` and
+  `probectl.icmp.drop_send_offsets_ms`. They are [OpenTelemetry](../glossary.md#opentelemetry) attributes on
+  the result, not [TSDB](../glossary.md#tsdb) labels, so they do not widen
+  series cardinality.
 
 The pipeline turns each metric name into a series by adding the prefix
 `probectl_probe_` and replacing every character outside letters, digits and
@@ -190,7 +215,8 @@ privilege except one case. `icmp` opens an unprivileged datagram socket first
 and falls back to a raw socket, and it returns an internal error rather than a
 false loss if neither opens
 ([`internal/canary/icmp.go`](../../internal/canary/icmp.go)). A `udp` target must
-echo what it receives. A target that stays silent produces 100% loss and an
+echo what it receives: a UDP echo service or a probectl agent-to-agent
+responder ([`internal/canary/udp.go`](../../internal/canary/udp.go)). A target that stays silent produces 100% loss and an
 explicit "no echoes" failure, never an invented result.
 [Configuration: ICMP test](../configuration.md#icmp-test) lists the privilege
 setup and [path discovery](../path-discovery.md) covers hop-by-hop paths.
@@ -220,10 +246,29 @@ per-session key that the control plane delivers over mTLS. A session is `udp`
 or `tcp`, and its `count` defaults to 5 (maximum 10000)
 ([`internal/a2a/broker.go`](../../internal/a2a/broker.go)). The results carry
 `forward.avg.ms`, `forward.max.ms`, `reverse.avg.ms` and `reverse.max.ms` next to
-the round-trip family. [Configuration: agent-to-agent tests](../configuration.md#agent-to-agent-tests)
+the round-trip family. The responder also reports forward-direction delivery
+as `packets.received` and `loss.ratio`, so both agents and both directions are
+observed ([`a2a.go`](../../internal/canary/a2a.go)). [Configuration: agent-to-agent tests](../configuration.md#agent-to-agent-tests)
 has the keys and caveats, and the
 [coordination decision](../adr/a2a-broker-coordination.md) records why the
 broker exists.
+
+**Mesh status.** A site mesh schedules every directed site pair and contributes
+a site-to-site edge to the topology overlay. The control plane binds the tenant
+from the authenticated caller and gives each role its own report-signing key
+over mTLS. An edge is `healthy` only when both roles have returned a verified
+measurement with zero loss. One verified loss marks the edge `degraded` and
+raises a synthetic `a2a.mesh.degraded` [incident](../glossary.md#incident) signal. An edge stays `pending`
+while a report is outstanding. An interrupted measurement can leave one
+outstanding, and an agent that sends no verified report, such as an older
+agent, leaves its part pending
+([`mesh.go`](../../internal/a2a/mesh.go)). `GET /v1/a2a/mesh` returns only the
+caller tenant's edges, and only for agents whose current registration matches
+the one the session was started with
+([`a2aapi.go`](../../internal/control/a2aapi.go)). Mesh state lives in the
+memory of one control-plane replica for 15 minutes, so brokering, agent polls
+and readback must reach the same replica, and a restart can end outstanding
+sessions. An accepted loss signal survives in the incidents store.
 
 ## DNS tests
 
@@ -243,11 +288,17 @@ A trace uses [UDP](../glossary.md#tcp-and-udp) (User Datagram Protocol), stops a
 referral carries no glue records, the trace asks a public resolver for the name
 server's address
 ([`internal/canary/dnstrace.go`](../../internal/canary/dnstrace.go)).
+`root_hints` lets a trace run on an isolated network with no route to the
+public roots, or against a private root. Each hint passes the private-target
+guard at dial time like every hop, so a loopback or private root also needs
+`allow_private_targets`.
 
 With `dnssec: "true"` the test requests signatures and checks them itself. It
 does **not** trust the resolver's AD ("authenticated data") bit, which a
 misbehaving resolver can set. It fetches the signing zone's keys with a
-separate query, verifies every answer record set, and then checks that the key
+separate query to the signer zone, and never trusts a `DNSKEY` that arrives in
+the response's own Answer or Additional section, because an attacker who forges
+an answer would ship a matching key beside it. It verifies every answer record set, and then checks that the key
 set chains to a trust anchor through a delegation signer (DS) record. The verdict lands in
 `probectl.dns.dnssec`, and `dns.dnssec.secure` is 1 only for `secure`
 ([`internal/canary/dnssec.go`](../../internal/canary/dnssec.go)):
@@ -298,6 +349,15 @@ server's posture and never sends the request. Four more behaviors matter:
 - **`ca_file` is confined.** It must sit under the directory the sensor
   allows (`tls.canary_ca_dir`). With no directory set, the parameter is refused.
 - **The body read is capped** at `max_body_bytes`, only to time the transfer.
+
+A followed redirect gets a fresh connection that verifies its own destination
+host against the probe's trust bundle, so a certificate for the original host
+cannot authorize a different destination. The same bundle applies when an
+`http://` URL redirects to `https://`, which lets a private [CA](../glossary.md#ca) cover that hop.
+The redirect keeps the test's configured identity, and the private-target guard
+runs again on every connection
+([`http.go`](../../internal/canary/http.go),
+[`TestHTTPRedirectVerifiesEachDestinationAndKeepsProbeTrustIsolated`](../../internal/canary/http_redirect_test.go)).
 
 [Configuration: HTTP server tests](../configuration.md#http-server-tests) has the
 parameter table.

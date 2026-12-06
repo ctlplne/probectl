@@ -365,6 +365,9 @@ installed. `PROBECTL_SILO_FAILURE_MODE` chooses `stop` (refuse to start) or
 the timers and the reasons are in [Configuration](configuration.md) and the
 [ProbectlTenantQuarantined runbook](runbooks/probectl-self-alerts.md#probectltenantquarantined).
 
+Each per-tenant check runs on its own budget, `PROBECTL_SILO_QUARANTINE_CHECK_TIMEOUT`. A check that runs out of that budget quarantines only its own tenant. It never marks the plane unreachable for the other tenants. Only a refused connection (a dial error that is not a timeout, or a host name that does not resolve) or an open circuit breaker does
+([`quarantine.go:344-362, 487-505`](../ee/silo/quarantine.go)).
+
 A quarantined tenant is refused by the router, not by handlers: `InTenant`
 checks the registry first ([`tenancy.go:151`](../internal/tenancy/tenancy.go),
 [`quarantine.go:187`](../internal/tenancy/quarantine.go)), so every path fails

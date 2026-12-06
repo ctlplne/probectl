@@ -170,6 +170,23 @@ A page load rarely finishes inside 3 seconds. The API accepts 1 to 300 seconds
 tenant has the permission and the audit entry it needs
 ([Configuration](configuration.md#http-server-tests)).
 
+A rendered test differs only in `browser_driver`. The CLI sends each `--param`
+as a key and value, and test validation accepts `browser` for that key
+([`browsercanary.go`](../internal/browsercanary/browsercanary.go),
+[`spec.go`](../internal/testspec/spec.go)). Only an agent that runs the
+`browser` driver, such as the `probectl-browser-agent` image, accepts the test:
+
+```sh
+probectl test create \
+  --name login-rendered \
+  --type browser \
+  --target https://app.example/login \
+  --interval 60 \
+  --timeout 60 \
+  --param browser_driver=browser \
+  --param 'script={"name":"login","start_url":"https://app.example/login","steps":[{"action":"goto"},{"action":"assert_status","status":200}]}'
+```
+
 To see the result, open **Targets & Tests → Results**, or read the newest result
 per series from `GET /v1/results/latest`.
 

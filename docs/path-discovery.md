@@ -131,6 +131,9 @@ RTTs come from Go's application monotonic clock, so both timestamping flags are
 obtains and tests those timestamps. Rounds stored before the receipt existed
 omit it, and the page shows "Unknown · legacy snapshot" instead of guessing from
 `mode` ([`TestMergeLegacyTraceLeavesFidelityUnknown`](../internal/path/merge_test.go)).
+The tracer builds the receipt from its own socket choice and transport, in `tracer.go` and `tcp.go`. No external service, packet-capture process or hardware database participates.
+
+A new [ClickHouse](glossary.md#clickhouse) round keeps the original `trace_count` (the number of flow traces, not packets sent) and `max_hops` (the configured hop limit), and the latest and history responses return them ([`clickhouse.go`](../internal/store/pathstore/clickhouse.go)). A round stored before those columns existed reads `trace_count: 0`, which means unknown, and its `max_hops` falls back to the highest hop observed. Rediscover the path to record exact values; a packet total cannot rebuild them, because a trace can send several probes. The Path page labels such a round "Flow count unknown" and tells you to discover the path again ([`PathPage.tsx`](../web/src/routes/PathPage.tsx)).
 
 ## Routing context
 

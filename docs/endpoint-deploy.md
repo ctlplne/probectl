@@ -216,7 +216,10 @@ describes that route. The caller needs the `agent.read` permission.
 
 The agent logs as JSON (JavaScript Object Notation) at `info` by default. Metrics are off on an enrolled
 device unless you set `PROBECTL_ENDPOINT_METRICS_*`, and then both a TLS
-certificate and key are required ([Configuration](configuration.md)).
+certificate and key are required ([Configuration](configuration.md)). With no address
+set, the metrics listener takes an operating-system-assigned port on `127.0.0.1`, so each
+signed-in user's launcher can run on the same device at once
+([`main.go:162-164`](../cmd/probectl-endpoint/main.go)).
 
 ### Linux packages and the Ansible role
 

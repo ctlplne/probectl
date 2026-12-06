@@ -197,7 +197,7 @@ HTTPS directly, including behind an ingress.
 | `PROBECTL_TSDB_MEMORY_MAX_BYTES` | `0` (= built-in wall 256 MiB) | byte ceiling for the in-memory TSDB; oldest-first eviction once exceeded, with usage + eviction counters exposed. `0`/unset keeps the built-in 256 MiB wall. Range 0–2147483647 |
 | `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS` | `90` | age-retention clock for derived topology and endpoint identity labels (hop Internet Protocol ([IP](glossary.md#ip)) labels, device labels, SSIDs, gateway/session targets). The daily lifecycle sweeper prunes stale labels from tenant query surfaces and appends `lifecycle.retention_sweep` receipts; `0` disables this derived-cache time to live ([TTL](glossary.md#ttl)). Range 0–3650. A tenant's tighter `flow_retention_days` shortens this clock too |
 | `PROBECTL_AUDIT_WORM_DIR` | (none) | enables write-once audit export: the provider audit chain is exported as Ed25519-signed segments into this directory and chain-verified each cycle. Set it through the chart's `audit.worm.*` values, not by hand. Segments never live in the tenant artifact store, and the export never renders onto `emptyDir`. Details: [Audit log](audit.md) |
-| `PROBECTL_AUDIT_WORM_INTERVAL` | `1h` | catch-up and chain-verify cadence. Each cycle exports up to eight 1,000-event pages, then probes for lag. Lag and success metrics: [Audit log](audit.md) |
+| `PROBECTL_AUDIT_WORM_INTERVAL` | `1h` | catch-up and chain-verify cadence. Each cycle exports up to eight 1,000-event pages, then probes for lag. Lag and success metrics: [Hardening](hardening.md#0b-audit-worm-export) |
 | `PROBECTL_AUDIT_RETENTION` | `0` in `single`; `8760h` in `multi-tenant` / `regulated` | deployment maximum for local audit-log retention. `0` keeps provider history indefinitely in the single profile. A positive value caps every tenant's `audit_retention_days`; `multi-tenant` / `regulated` reject `0` and require `PROBECTL_AUDIT_WORM_DIR`, a [WORM](glossary.md#worm) signing key and a SIEM endpoint. Pruning, receipts and readiness fields: [Audit log](audit.md#retention-and-the-chain) |
 | `PROBECTL_AUDIT_RETENTION_MIN` | `720h` (30 days) | floor for a tenant's `audit_retention_days`: the API rejects a tenant setting below this many days, so no tenant can shrink its audit evidence window beneath the deployment's minimum. `0` removes the floor |
 | `PROBECTL_WORM_SIGNING_KEY_FILE` | (none) | single-replica path to the Ed25519 audit-export signing key (PKCS#8 PEM) — loaded, or GENERATED+persisted (0600) on first boot, so the key is **stable across restarts** (an ephemeral per-boot key would break cross-restart chain verification). Keep it on the persistent WORM claim. Helm rejects this setting when `replicaCount > 1` or HPA can scale above one. **Back it up like the envelope key** |
@@ -215,7 +215,7 @@ HTTPS directly, including behind an ingress.
 | `PROBECTL_OBJECTSTORE_S3_SECRET_KEY` | (none) | SigV4 secret; required with `s3` mode and secret-reference capable. Never place it in a ConfigMap. |
 | `PROBECTL_OBJECTSTORE_S3_SESSION_TOKEN` | (none) | optional temporary-credential token; secret-reference capable. |
 | `PROBECTL_OBJECTSTORE_S3_PREFIX` | `probectl` | traversal-free bucket prefix shared by control plane and artifact-writing agents. |
-| `PROBECTL_TESTSYNC_SIGNING_KEY_FILE` | (none) | path to the Ed25519 test-bundle signing key (Public-Key Cryptography Standards #8, PKCS#8, PEM), loaded or generated at mode `0600` on first boot. When set, central test distribution is on and `GET /v1/tests/bundle` serves the bundle; when unset that route returns 503 and agents run only local tests. Every replica must load the same key: [Central test distribution](adr/central-test-distribution.md) |
+| `PROBECTL_TESTSYNC_SIGNING_KEY_FILE` | (none) | path to the Ed25519 test-bundle signing key (Public-Key Cryptography Standards #8, PKCS#8, PEM), loaded or generated at mode `0600` on first boot. When set, central test distribution is on and `GET /v1/tests/bundle` serves the bundle; when unset that route returns 503 and agents run only local tests. Every replica must load the same key. Agents verify bundles against one public key, so a key per replica would make them refuse the bundles of all but one replica: [Central test distribution](adr/central-test-distribution.md) |
 | `PROBECTL_TESTSYNC_SIGNING_KEY` | (none) | the same key as a base64-encoded PKCS#8 PEM Ed25519 private key, for secret-manager or [Kubernetes](glossary.md#kubernetes) Secret injection. Use one value on every high availability ([HA](glossary.md#ha)) replica. Wins over `PROBECTL_TESTSYNC_SIGNING_KEY_FILE`; malformed refuses to start. Helm sets it from `secrets.testSyncSigningKey`. Omitted from support bundles and logs |
 | `PROBECTL_EVIDENCE_SIGNING_KEY_FILE` | (none) | single-replica path to the stable Ed25519 incident-evidence signing key (PKCS#8 PEM). The file is generated once at mode 0600 and reused across restarts. If no evidence key resolves, `POST /v1/incidents/{id}/exports` fails closed with 503; it never mints an ephemeral per-export identity |
 | `PROBECTL_EVIDENCE_SIGNING_KEY` | (none) | base64-encoded PKCS#8 PEM Ed25519 private key for shared secret-manager injection. Use the same value on every HA replica. The package embeds the public half and fingerprint for offline integrity verification; publish/pin that fingerprint out of band to establish operator identity. This secret is omitted from support bundles and logs |
@@ -490,7 +490,9 @@ cannot point an agent at another tenant ([`config.go:181-183`](../internal/agent
 `region` and `site`. Set both if you want the Targets coverage view to group
 this agent. Labels travel only on the authenticated mTLS registration call and
 never select a tenant. probectl never guesses a label from an IP address and
-never calls a geolocation service.
+never calls a geolocation service. The control plane stores them in a `labels`
+column of the agent's tenant-owned `agents` row, which forced [RLS](glossary.md#rls) already
+protects ([`0063_agent_coverage_labels.sql:7-12`](../migrations/0063_agent_coverage_labels.sql)).
 
 | Limit | Value |
 | ----- | ----- |
@@ -735,8 +737,8 @@ agent's normal target policy. It allows at most 32 requests and 1200 payload
 bytes ([`icmp_egress.go:80-81`](../internal/canary/icmp_egress.go)). The test
 yields egress evidence only when the kernel saw every request leave the chosen
 interface with the configured first-hop MAC. The witness opens a raw packet
-socket and keeps the matching request headers in memory for the run
-([`icmp_egress_linux.go:62`](../internal/canary/icmp_egress_linux.go)). That
+socket and keeps the matching request headers and challenges in memory for the run
+([`icmp_egress_linux.go:62,96,114`](../internal/canary/icmp_egress_linux.go)). That
 socket needs `CAP_NET_RAW` *(unverified: the repository names the socket type
 but not the capability)*. Keep your route to the target scoped to the intended
 handoff.
@@ -814,7 +816,9 @@ The generic agent configs keep the default: the example file, the deb and rpm
 config file, cloud-init and the [Ansible](glossary.md#ansible) role. A CI test
 in [`internal/cipolicy`](../internal/cipolicy/agent_private_targets_test.go)
 refuses any shipped agent config, other than the two evaluation canaries, that
-turns it on.
+turns it on. The same test fails if a single-tenant evaluation canary loses the
+explicit `true` or the comment above it that says why
+([`agent_private_targets_test.go:109-114`](../internal/cipolicy/agent_private_targets_test.go)).
 
 #### Refusals
 
@@ -998,239 +1002,98 @@ the boot `WARN` still fires.
 
 ### ICMP test
 
-The `icmp` canary measures echo **loss, latency, and jitter** to a `target`
-(IPv4 or IPv6). Configure it per-canary under `canaries:` (see
-[`probectl-agent.example.yml`](../deploy/agent/probectl-agent.example.yml)). The
-schedule `interval` and reply `timeout` are canary fields; the rest are `params`:
+The `icmp` canary sends echo requests to a `target` (an IPv4 or IPv6 address or name) and measures loss, latency and [jitter](glossary.md#jitter). Set it per canary under `canaries:` in the agent file (see [`probectl-agent.example.yml`](../deploy/agent/probectl-agent.example.yml)). The schedule `interval` and the reply `timeout` are canary fields, not `params`. `timeout` is the wait for replies after the last request and defaults to 3 s when unset. The `params` below come from [`internal/canary/icmp.go`](../internal/canary/icmp.go); the canary refuses a value outside its range when it is built, with an `icmp: <param>: <n> out of range [lo,hi]` error.
 
-| Param           | Default | Meaning                                                                 |
-| --------------- | ------- | ----------------------------------------------------------------------- |
-| `count`         | `5`     | echo requests per probe (continuous mode defaults to the interval in s) |
-| `payload_bytes` | `56`    | ICMP data bytes (minimum 8)                                             |
-| `read_buffer_bytes` | `1048576` | per-probe socket receive-buffer request; adjustable to the workload, subject to kernel limits |
-| `dscp`          | `0`     | DSCP marking 0–63 on outgoing packets (best-effort by platform)         |
-| `mode`          | `batch` | `batch` (back-to-back) or `continuous` (1 packet/sec)                   |
-| `privileged`    | `false` | `true` prefers raw sockets; default is unprivileged datagram ICMP       |
+| Param | Default | Range | Meaning |
+| ----- | ------- | ----- | ------- |
+| `count` | `5` | 1 to 100000 | echo requests per probe. In `continuous` mode with no `count`, it is the schedule `interval` in whole seconds, clamped to 1 to 3600 |
+| `payload_bytes` | `56` | 8 to 65000 | ICMP data bytes. The first 8 carry the match token |
+| `read_buffer_bytes` | `1048576` | 1 to 2147483647 | receive-buffer size requested for the probe socket only. Kernel limits may reduce it. Failing to set it is an internal error, not measured loss |
+| `dscp` | `0` | 0 to 63 | [DSCP](glossary.md#dscp) (Differentiated Services Code Point) marking on outgoing packets. It is best effort and a failure to set it does not abort the probe. Probe with the marking your real traffic class uses to measure that class's path |
+| `mode` | `batch` | `batch`, `continuous` | `batch` sends back to back. `continuous` sends one packet per second. The canary refuses any other value |
+| `privileged` | `false` | `true` or `false` | `true` tries a raw socket first. Otherwise the canary tries an unprivileged datagram socket first. Either way it falls back to the other |
 
-`dscp` (here and on every canary that takes it) sets the Differentiated Services
-Code Point — the priority field in the IP header that asks routers to treat a
-packet as a given traffic class — so you can measure the *same path your real
-traffic class rides*, e.g. probing with the voice marking to see what voice sees.
+**Result.** A probe succeeds when at least one reply arrives. Total loss reports `success=false` with the error `100% packet loss`, and partial loss is a success with a non-zero `loss.ratio`. If neither socket type opens, the canary returns an internal error and the [sensor](glossary.md#sensor) sends no result, so a socket fault is never reported as loss. [Active testing](features/active-testing.md#what-a-result-contains) lists the metric family, the `packets.requested`, `packets.attempted`, `packets.send_errors` and `measurement.complete` fields, and the `probectl_probe_*` series names. Continuous mode adds the attributes `probectl.icmp.dropped_seqs` and `probectl.icmp.drop_send_offsets_ms`.
 
-It emits `probectl_probe_loss_ratio`, `probectl_probe_rtt_{min,avg,max,stddev}_ms`,
-`probectl_probe_jitter_ms`, and `probectl_probe_packets_{sent,received}`. A probe with
-100% loss reports `success=false`; partial loss is a success with a non-zero
-loss ratio. `packets.sent` counts only complete successful socket writes, not
-configured requests. `packets.requested`, `packets.attempted` and
-`packets.send_errors` distinguish the intended batch from local send failures;
-`measurement.complete` is 1 only after every requested packet was transmitted
-and the full reply window completed (or every reply arrived), with no local IO
-error or cancellation. No `loss.ratio` is emitted when nothing was sent. Local
-send/read errors are incomplete measurements, not proof that the target is down.
-Replies must contain the entire original challenge and configured payload,
-including payloads larger than an Ethernet frame. The receive-buffer request is
-reported as `socket.read_buffer.requested_bytes`; kernel limits may reduce the
-actual queue. Failure to configure it is an internal socket error, not measured
-loss. This changes only the probe socket, never global host settings.
-IPv6 anycast replies may have
-a different unicast source address, as allowed by
-[RFC 4443 §4.2](https://www.rfc-editor.org/rfc/rfc4443.html#section-4.2).
-**Continuous mode** records a per-second drop-timing
-record as result attributes (`probectl.icmp.dropped_seqs`, `probectl.icmp.drop_send_offsets_ms`) —
-carried as OTel attributes, not TSDB labels, so they don't widen cardinality.
-
-**Privileges.** By default the agent uses **unprivileged** datagram ICMP
-(`IPPROTO_ICMP`), which on Linux requires the agent's group to be within
-`net.ipv4.ping_group_range` (e.g. `sysctl -w net.ipv4.ping_group_range="0
-2147483647"`). Alternatively grant raw-socket capability
-(`setcap cap_net_raw+ep /usr/bin/probectl-agent`, or run with `CAP_NET_RAW`) and set
-`privileged: "true"`. The canary tries the preferred socket and falls back to the
-other; if neither can be opened it returns an internal error (the probe is not
-silently reported as loss).
+**Privileges.** The unprivileged datagram socket needs, on Linux, the agent's group inside `net.ipv4.ping_group_range` (for example `sysctl -w net.ipv4.ping_group_range="0 2147483647"`). The alternative is the raw-socket [Linux capability](glossary.md#linux-capability): run `setcap cap_net_raw+ep /usr/bin/probectl-agent`, or start the agent with `CAP_NET_RAW`, and set `privileged: "true"`.
 
 ### TCP & UDP tests
 
-The `tcp` and `udp` canaries are agent-to-server probes. Configure a `target` of
-`host:port` (or a `host` with `params.port`). Both accept `count` and `dscp`.
+The `tcp` and `udp` canaries are agent-to-server probes. Set `target` to `host:port`, or to a host plus `params.port` (1 to 65535). Both accept the params below. [Active testing](features/active-testing.md#network-tests-and-agent-to-agent) explains the measurement. The reply `timeout` defaults to 3 s for both.
 
-The **`tcp`** canary measures **connect latency + reachability** (a connect-based,
-unprivileged equivalent of a TCP-SYN test): it establishes a connection and times
-the handshake, emitting `probectl_probe_connect_{min,avg,max,stddev}_ms`,
-`probectl_probe_jitter_ms`, and `probectl_probe_loss_ratio` (failed connects = loss;
-all-failed = `success=false`).
+| Param | Canary | Default | Range | Meaning |
+| ----- | ------ | ------- | ----- | ------- |
+| `count` | `tcp` | `3` | 1 to 100000 | connects per probe. A failed connect counts as loss, and all-failed is `success=false` |
+| `count` | `udp` | `5` | 1 to 100000 | token-tagged datagrams per probe. A target that does not echo reports 100% loss |
+| `payload_bytes` | `udp` | `56` | 10 to 65000 | datagram size. The first 10 bytes carry the token and sequence number |
+| `dscp` | both | `0` | 0 to 63 | DSCP marking, as for ICMP |
+| `port` | both | (none) | 1 to 65535 | the port, when `target` has none |
 
-The **`udp`** canary is an **echo round-trip** probe: it sends token-tagged
-datagrams and matches the echoes, emitting `probectl_probe_rtt_*` + loss. It needs a
-target that echoes (a UDP echo service, or a probectl agent-to-agent responder); a
-non-echoing target reports as 100% loss. `params.payload_bytes` (≥10) sets the
-datagram size.
+Source: [`tcp.go`](../internal/canary/tcp.go), [`udp.go`](../internal/canary/udp.go).
 
 ### Voice/RTP tests
 
-The `voice` canary streams real RTP packets (RTP is the protocol that carries
-live audio in VoIP calls) at codec cadence to an echoing target and scores the
-path: **MOS + R-factor (simplified ITU-T G.107 E-model), RFC 3550 jitter, loss,
-and a one-way delay estimate**. MOS is the 1–5 "how did the call sound" scale;
-the R-factor is the 0–100 engineering score it is derived from — both *computed
-from* measured loss/delay/jitter by the E-model, not from a human listener.
-`target` is `host:port`. Parameters: `codec` (`g711` default, `g729`),
-`duration_seconds` (1–10, default 3), `dscp` (default 46/EF). The model
-variant and the one-way-estimate method ride the result attributes — a
-computed MOS is never presented as a measured listening score. See
-`docs/voice.md`.
+The `voice` canary streams [RTP](glossary.md#rtp) (Real-time Transport Protocol) packets at codec cadence to an echoing `host:port` and scores the path with a computed [MOS](glossary.md#mos). [Voice / RTP tests](voice.md) owns the model, the result attributes and the limits. The params come from [`voice.go`](../internal/canary/voice.go):
+
+| Param | Default | Range | Meaning |
+| ----- | ------- | ----- | ------- |
+| `codec` | `g711` | `g711`, `g729` | codec profile. The canary refuses any other name |
+| `duration_seconds` | `3` | 1 to 10 | length of the RTP stream |
+| `dscp` | `46` | 0 to 63 | DSCP marking. The default is 46, expedited forwarding |
 
 ### DNS tests
 
-The `dns` canary queries DNS and reports **resolution time, the answer, and an
-optional DNSSEC verdict**. The `target` is the **query name**. Parameters:
+The `dns` canary queries DNS and reports resolution time, the answer and an optional [DNSSEC](glossary.md#dnssec) verdict. The `target` is the query name. The reply `timeout` defaults to 5 s. [Active testing](features/active-testing.md#dns-tests) owns the behaviour: the two modes, the four DNSSEC verdicts and the result metrics. The params come from [`dns.go`](../internal/canary/dns.go):
 
 | Param | Values | Default | Meaning |
 | ----- | ------ | ------- | ------- |
-| `type` | `A`, `AAAA`, `MX`, `TXT`, `NS`, … | `A` | record type to query |
-| `transport` | `udp` \| `tcp` \| `dot` \| `doh` | `udp` | how the query is sent |
-| `server` | `host[:port]` or a DoH URL | per-transport | resolver to query. Omitted = the host's default resolver from `/etc/resolv.conf` (`1.1.1.1:53` when none is configured). A resolver you name here is request input and is SSRF-guarded like any target (a loopback or private resolver needs `allow_private_targets`); the host's default resolver is operator infrastructure and is deliberately exempt, so Docker's `127.0.0.11` and systemd-resolved's `127.0.0.53` stubs work out of the box |
-| `mode` | `resolver` \| `trace` | `resolver` | single query vs. delegation walk |
-| `dnssec` | `true` \| `false` | `false` | validate the zone signature |
-| `trust_anchor` | one or more `DS` records (presentation format, `;`-separated) | baked IANA root anchors | DNSSEC chain-of-trust entry point(s). Pin your own (e.g. a sovereign/air-gapped internal root) in place of the baked IANA root `DS`. A keyset that does not chain to a configured anchor is never reported `secure` |
-| `root_hints` | one or more root-server addresses `host[:port]` (`,`-separated; port defaults to `53`) | baked IANA roots | **trace mode only.** The root servers the delegation walk starts from, in place of the baked IANA roots — point it at your own root for an isolated/air-gapped network or a private root. Each hint is SSRF-guarded at dial time like every trace hop, so a loopback/private root also needs `allow_private_targets` |
+| `type` | any record type the DNS library knows (`A`, `AAAA`, `MX`, `TXT`, `NS`, ...) | `A` | record type to query. The canary refuses an unknown type |
+| `transport` | `udp`, `tcp`, `dot`, `doh` | `udp` | how the query is sent. `dot` is DNS over TLS and `doh` is DNS over HTTPS (RFC 8484). The canary refuses any other value |
+| `server` | `host[:port]` or a DoH URL | per transport (below) | resolver to query. A resolver you name is request input and passes the same private-target guard as any target, so a loopback or private resolver needs `allow_private_targets`. The host's own default resolver is operator infrastructure and is exempt, so Docker's `127.0.0.11` and systemd-resolved's `127.0.0.53` stubs work unchanged |
+| `mode` | `resolver`, `trace` | `resolver` | one query, or a delegation walk from the root servers. The canary refuses any other value |
+| `dnssec` | `true`, `false` | `false` | validate signatures. The canary checks them itself and does not trust the resolver's AD (authenticated data) bit |
+| `trust_anchor` | one or more DS (delegation signer) records in presentation format, `;`-separated | built-in IANA root anchors | the DNSSEC chain-of-trust entry points. Pin your own to replace the built-in root. A key set that does not chain to a configured anchor is never `secure`. The canary refuses a value that is not a DS record |
+| `root_hints` | one or more root-server addresses `host[:port]`, `,`-separated (port defaults to `53`) | built-in IANA roots | **`trace` mode only.** The servers the walk starts from, for a private or isolated network. Each hint passes the private-target guard at dial time, so a loopback or private root also needs `allow_private_targets` |
 
-`server` defaults by transport: the first nameserver in `/etc/resolv.conf` (or
-`1.1.1.1:53`) for `udp`/`tcp`, `1.1.1.1:853` for **DoT** (DNS over TLS — the
-classic query inside an encrypted TLS session), and
-`https://cloudflare-dns.com/dns-query` for **DoH** (DNS over HTTPS — the query
-as an HTTPS request). DoT verifies the resolver's TLS certificate (TLS 1.2+);
-DoH posts an RFC 8484 `application/dns-message` query over HTTPS.
-
-In **resolver mode** the canary emits `probectl_probe_dns_query_ms` (round-trip) and
-`probectl_probe_dns_answers` (answer count), with `dns.rcode` and a compact
-`dns.answer` summary as attributes. The probe is `success=false` on a non-`NOERROR`
-rcode or an empty answer.
-
-DNSSEC adds cryptographic signatures to DNS, so an answer can be *proven* to
-come from the zone's owner, untampered. With `dnssec: "true"` the canary
-requests DNSSEC records (the DO bit) and **validates the zone's `RRSIG` over the
-answer against the zone `DNSKEY`, then chains that `DNSKEY` to a trust anchor
-through a `DS`** — it does **not** trust the resolver's AD bit (the resolver's own
-"I checked" flag, which a misbehaving resolver could simply set), and it **never
-trusts a `DNSKEY` carried in the response's own Answer/Additional section**
-(attacker-controlled: a forged answer would ship a matching self-made key beside
-it). The `DNSKEY` is fetched with a separate query to the signer zone. The
-verdict lands in the `dns.dnssec` attribute:
-
-- `secure` — every answer RRset carries a valid, in-window signature **and** the
-  signing `DNSKEY` RRset chains to a configured trust anchor: a key in the set is
-  pinned by an anchor `DS` and self-signs the keyset (RFC 4035). The anchor is the
-  baked IANA root `DS` by default, or an operator-pinned `DS` (`trust_anchor`).
-- `indeterminate` — every answer RRset carries a valid, in-window signature from
-  the zone's `DNSKEY`, but that keyset **does not chain to a trust anchor**. This
-  is an honest "signed, but not provably authentic" signal: it does **not** claim
-  `secure`, because a forged answer signed by an attacker's own key (served by a
-  malicious resolver) would verify identically. The probe still **succeeds**.
-- `insecure` — the zone is unsigned (no `RRSIG`).
-- `bogus` — `RRSIG`s are present but some answer RRset does not verify (tampered,
-  expired, or wrong/absent key). A **bogus** result **fails** the probe.
-
-`probectl_probe_dns_dnssec_secure` (1/0) is 1 only for `secure`; `indeterminate`
-reports 0. Every answer RRset must verify — a single valid `RRSIG` over one RRset
-does not vouch for the rest of the answer.
-
-In **trace mode** the canary performs an **iterative delegation walk** from the
-root hints, following `NS`/glue referrals down to the authoritative server (UDP,
-capped iterations, with a recursive fallback when a referral ships no glue). The
-walk starts from the baked IANA roots unless `root_hints` names your own — point
-it at a private or internal root so the trace runs on an **isolated or air-gapped
-network** with no route to the public roots. It emits
-`probectl_probe_dns_query_ms` (total walk time) and
-`probectl_probe_dns_trace_hops`, with the delegation chain in the `dns.trace`
-attribute. DNS-exfiltration detection and open-data baselines are out of scope for
-this probe (they live in the NDR and open-data features).
+The default `server` for each transport is the first nameserver in `/etc/resolv.conf`, or `1.1.1.1:53`, for `udp` and `tcp`; `1.1.1.1:853` for `dot`; and `https://cloudflare-dns.com/dns-query` for `doh`. `dot` verifies the resolver certificate with TLS 1.2 or later. Several defaults are public resolvers, so set `server` on a network that must not reach them. The canary does not detect DNS exfiltration. That belongs to [NDR](glossary.md#ndr) (network detection and response) and the open-data features.
 
 ### HTTP server tests
 
-The `http` canary measures **HTTP(S) availability** with a full **response-time
-breakdown** and captures **TLS handshake details** for the TLS-posture plane (see
-*TLS / certificate observability* below). The `target` is the URL. Parameters:
+The `http` canary measures HTTP(S) availability with a response-time breakdown and captures the TLS handshake for the certificate plane (see [TLS / certificate observability](#tls--certificate-observability)). The `target` is the URL. The request `timeout` defaults to 10 s. [Active testing](features/active-testing.md#http-server-tests) owns the behaviour: the timing metrics, the TLS capture and the redirect rules. The params come from [`http.go`](../internal/canary/http.go):
 
 | Param | Values | Default | Meaning |
 | ----- | ------ | ------- | ------- |
-| `method` | `GET`, `HEAD`, `POST`, … | `GET` | request method |
-| `expect_status` | codes / classes / ranges | `2xx,3xx` | which statuses count as available |
-| `follow_redirects` | `true` \| `false` | `true` | follow 3xx redirects |
-| `insecure_skip_verify` | `false` only | `false` | legacy compatibility key. `true` is always rejected: outbound certificate verification cannot be disabled. Use `ca_file` for a private trust anchor |
-| `ca_file` | path to a PEM bundle | — | extra trust anchor (private/internal CA); must live under `PROBECTL_AGENT_CANARY_CA_DIR` |
-| `body` | string | — | request body (e.g. for `POST`) |
-| `max_body_bytes` | integer | `10485760` | cap bytes read per probe (10 MiB) |
-| `allow_private_targets` | `true` \| `false` | `false` | **SSRF-guard override.** Every canary (http/tcp/udp/icmp/dns/voice/browser) denies loopback, RFC1918/ULA, link-local (incl. `169.254.169.254` cloud metadata), CGNAT, multicast and numeric-encoding bypasses by default, enforcing the check on the **resolved** address at dial time (rebind-proof). Setting `true` lifts the guard for that one test — requires the admin-only `test.allow_private` permission, remains subject to tenant ABAC deny policies, and is written to the tenant audit trail |
+| `method` | `GET`, `HEAD`, `POST`, ... | `GET` | request method |
+| `expect_status` | comma list of exact codes (`200`), classes (`2xx`) and inclusive ranges (`200-204`) | `2xx,3xx` | which statuses count as available. A response outside the set is `success=false`. The canary refuses an empty list |
+| `follow_redirects` | `true`, `false` | `true` | follow 3xx redirects. Each redirect re-checks the certificate for its own hostname and re-applies the private-target guard |
+| `insecure_skip_verify` | `false` only | `false` | legacy key. The canary always refuses `true`: outbound certificate verification cannot be disabled, even for a caller holding the legacy `test.insecure_tls` permission. Use `ca_file` for a private trust anchor |
+| `ca_file` | path to a PEM (Privacy-Enhanced Mail) bundle | (none) | extra trust anchor for a private CA. It must sit under `PROBECTL_AGENT_CANARY_CA_DIR` (`tls.canary_ca_dir`). With no directory set, the agent refuses the parameter |
+| `body` | string | (none) | request body, for example for `POST` |
+| `max_body_bytes` | integer, 0 or more | `10485760` | bytes read per probe (10 MiB). The read only times the transfer |
+| `allow_private_targets` | `true`, `false` | `false` | **Private-target guard override.** Every canary (http, tcp, udp, icmp, dns, voice, browser) refuses loopback, RFC 1918 and ULA (unique local address), link-local (including the `169.254.169.254` cloud metadata address), carrier-grade NAT (network address translation), multicast and numeric-encoded targets by default. It checks the **resolved** address at dial time, so a name that later resolves to an internal address is caught. `true` lifts the guard for that one test. It needs the admin-only `test.allow_private` permission, remains subject to tenant [ABAC](glossary.md#rbac-and-abac) deny policies and is written to the tenant audit trail |
 
-Each followed HTTPS redirect verifies the actual destination hostname with
-this probe's trust bundle; a certificate for the original hostname cannot
-authorize a different destination. The same bundle applies when an HTTP URL
-redirects to HTTPS. Redirects retain the configured test identity and the
-resolved-address target guard on every connection.
+The guard blocks SSRF (server-side request forgery): a test that makes your agent fetch an internal-only address. Lifting it is a per-test, admin-only, audited act. [When to set `allow_private_targets: true`](#when-to-set-allow_private_targets-true) says when to use it.
 
-A word on the last row: **SSRF** (server-side request forgery) is the attack
-where someone defines a "test" that makes *your* agent fetch an internal-only
-address — the cloud metadata service, a loopback admin port — and report back
-what it found. That is why every canary ships the private-target deny-list, why
-it checks the **resolved** IP at dial time (a DNS name that later re-resolves to
-something internal is caught too), and why lifting it is a per-test, admin-only,
-audited act rather than a global switch.
+HTTP canaries ignore the ambient `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` variables and connect directly. A proxy would be one more network target the agent could be steered to.
 
-HTTP canaries ignore ambient `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`
-environment settings. A proxy is another network target that could resolve or
-fetch private space on the agent's behalf, so the guarded HTTP transport goes
-direct unless probectl later adds an explicit tenant-scoped proxy setting that is
-checked by the same SSRF guard.
-
-`expect_status` is a comma list of exact codes (`200`), classes (`2xx`), and
-inclusive ranges (`200-204`); a response outside the set is `success=false` (the
-status is still reported). The probe emits the timing breakdown as metrics —
-`probectl_probe_http_dns_ms` (resolution), `probectl_probe_http_connect_ms` (TCP
-connect), `probectl_probe_http_tls_ms` (TLS handshake), `probectl_probe_http_ttfb_ms`
-(time to first byte), and `probectl_probe_http_total_ms` — plus
-`probectl_probe_http_status`, `probectl_probe_http_content_bytes`, and
-`probectl_probe_http_throughput_kbps`. A phase that does not occur (no DNS for an IP
-target, no TLS for `http://`) is omitted rather than reported as zero. The resolved
-server IP is captured as the `network.peer.address` attribute, which **correlates
-the result to path/traceroute data** for the same destination.
-
-**TLS capture.** On HTTPS the canary records the negotiated
-`tls.protocol.version` and `tls.cipher`, the leaf certificate's
-`tls.server.{subject,issuer,not_before,not_after,san}`, the chain shape
-(`tls.server.chain`), and a `probectl_probe_http_tls_cert_expiry_days` metric
-(negative once expired). It verifies the chain itself (hostname + trust, honoring
-`ca_file`) **after** capturing the certificate, so the handshake details are
-recorded **even when the certificate is invalid or expired** — an invalid cert
-fails the probe but its details are still attached. This means operators do not
-need an insecure mode to observe certificate failures. The historical
-`insecure_skip_verify=true` probe parameter is always rejected, including for
-callers holding the legacy `test.insecure_tls` permission; likewise,
-`security.allow_insecure_skip_verify: true` is rejected when an agent
-configuration loads. Use `ca_file` when the endpoint is valid under a private
-CA. probectl performs no TLS *posture analysis* here (issuer trust,
-weak-cipher/expiry policy, CT) — that is the *TLS / certificate observability*
-feature below, which consumes these captured fields.
+A bad certificate fails the probe, and its handshake details stay attached ([Active testing](features/active-testing.md#http-server-tests)). An agent file that sets `security.allow_insecure_skip_verify: true` does not load.
 
 ### Browser / transaction tests
 
-The `browser` canary has two deliberately different meanings. An ordinary
-`probectl-agent` defaults to `browser.driver: http`: the script runs as real HTTP
-requests with a cookie jar, status/text assertions, per-step timings, and a
-request waterfall, but no DOM is rendered. The `probectl-browser-agent` image
-sets `browser.driver: browser` and executes the packaged Playwright worker for
-DOM/paint timings and visual screenshots. A test states which semantics it
-requires; an agent configured for the other driver rejects it, so a rendered
-test can never quietly become a cheaper HTTP check.
+The `browser` canary has two execution semantics, and a test names the one it needs with `browser_driver`. An agent configured for the other driver refuses the test, so a rendered test never quietly becomes a cheaper HTTP check.
 
-The `target` is the default `start_url`. Parameters:
+- `browser.driver: http` is the default for an ordinary `probectl-agent`. The script runs as real HTTP requests with a cookie jar, status and text assertions, per-step timings and a request waterfall. No page is rendered.
+- `browser.driver: browser` is set by the `probectl-browser-agent` image. A packaged Playwright worker renders the page for DOM and paint timings and screenshots.
+
+[Browser / transaction synthetic](browser-synthetic.md) owns the script format, the result fields, the private-target rule and the deployment shapes. The `target` is the default `start_url`. The test params are:
 
 | Param | Values | Default | Meaning |
 | ----- | ------ | ------- | ------- |
-| `browser_driver` | `http` \| `browser` | `http` | required execution semantics: non-rendering HTTP transaction or rendered Playwright browser |
-| `script` | JSON `browser.Script` | generated | transaction script. If omitted, the agent runs `goto target` then `assert_status 200` |
-| `allow_private_targets` | `true` \| `false` | `false` | the same audited SSRF-guard override as HTTP. It covers `start_url`, every step `url`, and every resolved dial address |
+| `browser_driver` | `http`, `browser` | `http` | required execution semantics. The canary refuses any other value, and the agent refuses a test whose driver differs from its `browser.driver` |
+| `script` | JSON `browser.Script` | generated | the transaction script. If omitted, the agent runs `goto target`, then `assert_status 200` |
+| `allow_private_targets` | `true`, `false` | `false` | the same audited override as for [HTTP](#http-server-tests). It covers `start_url`, every step `url` and every resolved dial address |
 
-The matching agent YAML is:
+The agent file selects the driver. The defaults are in [`internal/agent/config.go`](../internal/agent/config.go), and each key except `browser.worker.step_timeout` has an environment override in the [`probectl-agent`](#probectl-agent) table:
 
 ```yaml
 # ordinary probectl-agent
@@ -1246,190 +1109,87 @@ browser:
     step_timeout: 15s
 ```
 
-Rendered mode is fail-closed: configuration loading verifies the command and
-worker file before the agent connects. The worker opens no listener; the Go
-agent sends one script over the child process's stdin and reads one result from
-stdout. Its navigation, redirects, and page subresources pass through the same
-resolved-address private-target policy as the HTTP driver. The browser image is
-shipped in releases and air-gap bundles, with an opt-in Compose profile and an
-opt-in Helm DaemonSet described in [`browser-synthetic.md`](browser-synthetic.md).
+With `driver: browser`, the agent refuses to start unless `worker.path` is set to a regular file, the worker `command` is on the path and `step_timeout` is positive ([`config.go`](../internal/agent/config.go)). [Browser / transaction synthetic](browser-synthetic.md#deploy) owns how the worker runs and how the image deploys.
 
-The spawned worker receives two **internal protocol variables**. Operators do
-not set these on the agent process: the Go driver derives and overwrites them
-for each child from the validated YAML/test definition above. They are listed
-because this page inventories every startup variable, including private
-agent-to-worker contracts:
+The agent starts the worker with two internal variables. Do not set them on the agent: the Go driver derives them for each child from the validated YAML and the test definition, and overwrites any value you set. They are listed because this page inventories every startup variable.
 
 | Variable | Internal default | Source of truth |
 |---|---|---|
 | `PROBECTL_BROWSER_STEP_TIMEOUT_MS` | `15000` | `browser.worker.step_timeout`, converted to milliseconds by the Go driver |
-| `PROBECTL_BROWSER_ALLOW_PRIVATE_TARGETS` | `false` | the current test's audited `allow_private_targets` parameter |
-| `PROBECTL_BROWSER_WORKER_SOCKET` | (none) | set on the browser-worker PROCESS to run it as a sidecar socket server (SUP-02/D-36): it listens on this UNIX socket and the agent dials it once per transaction, instead of the default stdin/stdout one-shot. The per-transaction step timeout and allow-private flag arrive in-band on each request |
+| `PROBECTL_BROWSER_ALLOW_PRIVATE_TARGETS` | `false` | the test's audited `allow_private_targets` parameter |
+| `PROBECTL_BROWSER_WORKER_SOCKET` | (none) | set on the worker process itself to run it as a sidecar socket server. It listens on this UNIX domain socket and the agent dials it once per transaction, instead of the default one-shot stdin and stdout. The step timeout and the private-target flag then arrive in each request |
 
-Example CLI creation:
+Create a browser test with `probectl test create --type browser` and pass `--timeout`. The example is in [Browser / transaction synthetic](browser-synthetic.md#create-a-test).
 
-```sh
-probectl test create \
-  --name login-browser \
-  --type browser \
-  --target https://app.example/login \
-  --interval 60 \
-  --param browser_driver=browser \
-  --param 'script={"name":"login","start_url":"https://app.example/login","steps":[{"action":"goto"},{"action":"assert_status","status":200}]}'
-```
-
-Browser results emit `probectl_probe_transaction_total_ms`,
-`probectl_probe_transaction_steps`, `probectl_probe_transaction_resources`,
-`probectl_probe_transaction_failed_steps`, and one
-`probectl_probe_transaction_step_<n>_duration_ms` metric per step. Step names,
-actions, success flags, and failure details ride as attributes
-(`browser.step.<n>.*`) so they are visible in `/v1/results/latest` and the web
-result modal without becoming high-cardinality TSDB labels. See
-[`browser-synthetic.md`](browser-synthetic.md).
+Browser results emit these metrics: `probectl_probe_transaction_total_ms`, `probectl_probe_transaction_steps`, `probectl_probe_transaction_resources`, `probectl_probe_transaction_failed_steps` (only when above zero) and one `probectl_probe_transaction_step_<n>_duration_ms` per step. Step names, actions, success flags and failure details ride as `browser.step.<n>.*` attributes, so they appear in `/v1/results/latest` and the web result view without becoming high-cardinality TSDB labels.
 
 ### Agent-to-agent tests
 
-An agent-to-agent (A2A) test measures **between two registered agents**, brokered
-by the control plane. The control plane assigns roles (one agent **responds**,
-opening a short-lived listener; the other **initiates**), rendezvouses the
-responder's endpoint to the initiator, and hands each agent its task when it
-polls (`PollCoordination` / `ReportEndpoint`). The measurement is TWAMP-lite —
-TWAMP is the standard two-way active measurement protocol; "lite" here means its
-four-timestamp echo idea without the full session protocol: the
-initiator timestamps each probe (T1), the responder stamps receive/send (T2/T3)
-and echoes, and the initiator stamps receive (T4), yielding **round-trip**
-(`probectl_probe_rtt_*`) plus **forward** and **reverse** one-way delay
-(`probectl_probe_forward_avg_ms`, `probectl_probe_reverse_avg_ms`). The responder also
-reports forward-direction delivery (`probectl_probe_packets_received`,
-`probectl_probe_loss_ratio`), so both agents and both directions are observed.
+An agent-to-agent (A2A) test measures between two registered agents, and the control plane brokers it: one agent responds and the other initiates. [Active testing](features/active-testing.md#network-tests-and-agent-to-agent) explains the TWAMP-lite measurement and its result metrics. The [A2A coordination decision](adr/a2a-broker-coordination.md) records the boundary and failure behavior and why the broker is a separate execution path.
 
-Enable participation in the agent's `a2a` block: `enabled: true`,
-`advertise_host` (the address peers use to reach this agent's responder),
-`poll_interval` (default `2s`), `responder_ttl` (default `15s`), and
-`allow_private_targets` (default `false`; when false the initiator refuses a
-responder endpoint on a private/loopback/metadata address so a compromised peer
-cannot aim it at internal hosts — set `true` only when agents legitimately
-measure each other across a private network).
-The default is `enabled: false`: an agent opens no A2A UDP/TCP listener unless
-the operator explicitly opts it into this deployment policy. For each brokered
-session, the control plane gives both agents a random session id over the
-existing agent mTLS channel; A2A probe and reply frames are HMAC-SHA256 signed
-through `internal/crypto` with that per-session key. A responder ignores short,
-unsigned, tampered, or wrong-session frames and only counts authenticated probes.
+An agent takes part only when its `a2a` block enables it. The keys are in [`internal/agent/config.go`](../internal/agent/config.go):
 
-`a2a.enabled` is permission to **participate**, not a schedule. Do not add
-`type: a2a` under `canaries:`: A2A is not registered in the single-agent
-interval scheduler. Start a pair or mesh through the tenant-scoped A2A API/CLI;
-the control-plane broker then sequences responder → endpoint report → initiator.
-See the [A2A coordination ADR](adr/a2a-broker-coordination.md) for why this is a
-separate execution path.
+| Key | Default | Meaning |
+| --- | ------- | ------- |
+| `a2a.enabled` | `false` | permission to participate. With `false` the agent opens no A2A listener |
+| `a2a.advertise_host` | first non-loopback IPv4 found, else `127.0.0.1` | the address peers use to reach this agent's responder. Set it when the auto-detected address is wrong, for example behind NAT |
+| `a2a.poll_interval` | `2s` | how often the agent polls the control plane for a coordination task |
+| `a2a.responder_ttl` | `15s` | how long a responder listener stays open |
+| `a2a.allow_private_targets` | `false` | with `false`, the initiator refuses a responder endpoint on a private, loopback or metadata address, so a compromised peer cannot aim it at internal hosts. Set `true` only when agents legitimately measure each other across a private network |
 
-**Caveats (document for production):**
+`a2a.enabled` is permission to participate, not a schedule. Do not add `type: a2a` under `canaries:`: no agent registers that type, and the interval scheduler cannot sequence two peers. Start a pair or a site mesh through the tenant-scoped API or CLI instead:
 
-- **NAT/firewall.** The responder advertises `advertise_host`; behind NAT this
-  must be a reachable address and the responder's ephemeral port must be
-  reachable from the initiator. Auto-detection picks a non-loopback IPv4 — set
-  `advertise_host` explicitly when that is wrong.
-- **Clocks.** Forward/reverse one-way delays assume the two agents' clocks are
-  synchronized (exact within one host; use **NTP** across hosts). Round-trip is
-  clock-independent.
+| Action | Route | CLI |
+| --- | --- | --- |
+| Start a pair | `POST /v1/a2a/sessions` | `probectl a2a create-session` |
+| Start a site mesh | `POST /v1/a2a/mesh` | `probectl a2a start-mesh` |
+| Read mesh edges | `GET /v1/a2a/mesh` | `probectl a2a mesh-status` (`--query session_id=<id>` for one session) |
 
-Pair sessions and full site meshes are brokered in-memory and started through
-the tenant/RBAC-scoped A2A APIs (`POST /v1/a2a/sessions` and
-`POST /v1/a2a/mesh`). The mesh API accepts site-labeled agents, binds tenant
-identity from the authenticated caller, schedules every directed site pair, and
-contributes a site-to-site topology overlay. Mesh agents receive separate
-report-signing keys for their assigned roles over mTLS. Both roles must return
-a verified zero-loss measurement for an edge to become healthy. One verified
-loss measurement marks the edge degraded and contributes a synthetic incident
-signal. An edge without verified loss stays pending while it awaits either
-report. An interrupted measurement can leave a report outstanding.
+Starting needs `agent.write` and reading needs `agent.read` ([`v1.go`](../internal/control/v1.go)). Mesh state is held in the memory of one control-plane replica for 15 minutes from assignment ([`mesh.go`](../internal/a2a/mesh.go)), so a replica restart can end outstanding sessions.
 
-Read live edges on Topology or with `probectl a2a mesh-status`. Pass
-`--query session_id=<id>` for one session. The read requires `agent.read` and
-shows only the caller tenant's edges for agents with current issued identities.
-The live window is 15 minutes from assignment. Brokers, agent coordination and
-live readback for a mesh use the same control-plane replica for that window.
-Restarting that replica can end outstanding sessions. An accepted loss signal
-survives in the incidents store. Older agents continue to emit ordinary metrics
-and leave their part of the live overlay pending.
+Two caveats for production:
+
+- **NAT and firewalls.** The responder advertises `advertise_host`, so behind NAT that must be a reachable address, and the responder's ephemeral port must be reachable from the initiator.
+- **Clocks.** The forward and reverse one-way delays assume the two agents' clocks agree. Within one host they do. Across hosts, synchronise with NTP (Network Time Protocol). Round-trip time does not depend on the clocks.
 
 ### Path discovery
 
-The path engine (`internal/path`) is the traceroute brain — it runs Paris-style
-traceroutes (ICMP and TCP) and merges per-flow traces into one multi-path
-picture; see [`architecture.md`](architecture.md). "Paris-style" matters because
-of **ECMP** — routers spreading traffic across several equal-cost paths by
-hashing packet header fields. A naive traceroute varies those very fields probe
-to probe, so its hops come from *different* paths stitched into a nonsense
-route; Paris holds the hashed fields constant so each trace coherently follows
-one path, and varies them *deliberately* to enumerate the others. It also
-captures MPLS labels (the tags carriers use to switch packets through
-label-tunnels) where routers expose them. A **full per-hop trace needs raw sockets**:
-grant `CAP_NET_RAW` (`setcap cap_net_raw+ep`, or run privileged) to capture the
-intermediate hops + MPLS labels. Without it, only the destination is discovered.
-CI exercises the full raw-socket path in the `path-raw-live` lane with a
-multi-hop Linux namespace fixture, so this path is not merely documented as a
-privileged local option.
+The path engine (`internal/path`) runs Paris-style traceroutes (ICMP and TCP) and merges the traces into one multi-path picture. [Path discovery and visualization](path-discovery.md) owns the behaviour: how a trace works, what the control plane asks for, the fidelity receipt, history rounds and path-change [alerts](glossary.md#alert). Paris-style matters because of [ECMP](glossary.md#ecmp) (equal-cost multi-path routing): a naive traceroute varies the header fields routers hash, so its hops come from different paths. Paris-style holds those fields constant per trace and varies them on purpose to enumerate the other paths. The engine also records [MPLS](glossary.md#mpls) labels where routers expose them.
 
-Discovery runs on the control-plane host, not on agents: the privilege above is
-the control plane's, and the path is the route from where the control plane runs
-(every path carries `vantage: control_plane`).
+A full per-hop trace needs a raw socket, so grant the control-plane process `CAP_NET_RAW` (`setcap cap_net_raw+ep`, or run it privileged). Without it, only the destination is discovered. Discovery runs on the control-plane host and not on agents, so the privilege is the control plane's and every path carries `vantage: control_plane`. CI exercises the raw-socket path in the `path-raw-live` job, which uses a multi-hop Linux network-namespace fixture.
 
-New ClickHouse discovery rounds preserve the original `trace_count` (flow traces,
-not packets sent) and `max_hops` (configured hop limit) in latest and history
-responses. Older rows lack these values: `trace_count: 0` means unknown, and
-`max_hops` falls back to the highest observed hop. Rediscover to obtain exact
-metadata; packet totals cannot reconstruct it when a trace sends multiple probes.
-The console labels these older rounds “Flow count unknown” and offers rediscovery
-guidance instead of presenting an unknown value as zero measured flows.
-
-Where the discovered hops/links are stored is a control-plane choice:
+Where discovered hops and links are stored is a control-plane choice, read from [`internal/config/config.go`](../internal/config/config.go):
 
 | Variable | Default | Description |
 | -------- | ------- | ----------- |
-| `PROBECTL_PATHSTORE_MODE` | `memory` | `memory` (in-process, for the lightweight/single-binary case and tests) \| `clickhouse` (durable hop/link rows) |
-| `PROBECTL_PATHSTORE_URL` | (none) | ClickHouse HTTP(S) endpoint (e.g. `http://localhost:8123` for single-profile dev, `https://clickhouse.example:8443` for production), partitioned by tenant; **required** when mode is `clickhouse`. `multi-tenant`/`regulated` profiles require `https://` |
-| `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE` | (none) | optional owner-only (`0600`), regular non-symlink JSON credential file shared by pooled ClickHouse-backed planes: `{"username":"...","password":"..."}`. A separate certificate-verifying client pins that credential to each configured store URL's exact origin and path prefix; redirects/routing outside that namespace fail closed, and remote endpoints must use HTTPS. It stays pinned to the pooled store origins; routed silo/residency origins get their own credentials through `PROBECTL_DATAPLANE_BASIC_AUTH_FILES` (DPR-044) |
-| `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` | (none) | DPR-285: the ClickHouse **reader** login's owner-only (`0600`) JSON credential, same shape and loader as `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE`. With a lane's `*_TENANT_SCOPING=true`, every tenant-scoped pooled read (queries, tenant and subject exports) authenticates as this login, carrying the `SQL_probectl_tenant` setting, so the setting-scoped row policy bound to `*_READER_USER` filters it at the database; writes, migrations, row-policy DDL, retention TTLs and erasure (with its verification counts) stay on the control login. **Required** whenever a ClickHouse lane has tenant scoping on (fail closed at config load). At boot the control plane refuses to start unless its username equals each scoped lane's `*_READER_USER`, it is not the control login, it resolves the control login's default database, it is refused `INSERT`/`CREATE` (`ACCESS_DENIED`), its own `SHOW GRANTS` lists nothing beyond `SELECT` on that database and on individual tables (a global or other database-wide grant, another privilege, a grant option, a role or a partial revoke refuses startup: such a reader would read later tables unfiltered; DPR-328), and it sees no row of any non-empty policy table outside the tenant it is scoped to. Grant it `SELECT` on that database only, directly rather than through a role. Since DPR-323 a siloed/hybrid tenant's reads of its own per-tenant database run as this login too: the silo provisioner puts every per-tenant table under the same setting-scoped policy and only then grants the reader `SELECT` on it, per table, so a read misrouted to another tenant's database returns no row. That grant needs the control login to hold `SELECT ON *.* WITH GRANT OPTION`, and the reader must be a SQL-managed user (`CREATE USER`), not one defined in `users.xml`, whose read-only storage refuses grants. Residency planes take their reader credential from `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES`. Helm: stage it through `control.credentialFiles` |
-| `PROBECTL_DATAPLANE_BASIC_AUTH_FILES` | (none) | one owner-only (`0600`) `{"username":"...","password":"..."}` credential file per named data plane — `name=/abs/file[;name=/abs/file...]`, names from `PROBECTL_DATAPLANES`. Each file is pinned to exactly that plane's ClickHouse origin by the same certificate-verifying, origin-bound client the pooled stores use, so a siloed or residency-pinned tenant's database is reached with its plane's credential and never with the pooled one. Every plane must have one (fail closed at startup) unless it is a plaintext loopback development target; a plane that shares the pooled ClickHouse origin must name the same file as `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE`, which is required whenever this is set. Helm: stage the files through `control.credentialFiles` (DPR-044) |
-| `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES` | (none) | DPR-323: the **reader** login's owner-only (`0600`) credential file per named data plane — `name=/abs/file[;name=/abs/file...]`, names from `PROBECTL_DATAPLANES`, same shape and loader as `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE`, pinned to exactly that plane's ClickHouse origin. With tenant scoping on, a siloed or hybrid tenant's reads on its residency plane run as the reader login, filtered by the per-tenant row policy, never as the plane's control login. **Required** for a plane that hosts a siloed or hybrid tenant whenever `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` is set, unless the plane shares the origin of every tenant-scoped ClickHouse store: startup (the silo reader-scope catch-up) and provisioning on that plane refuse with the missing entry named (DPR-327). A plane that hosts no such tenant needs nothing, so an install with residency planes but only pooled tenants is unaffected. Config load checks only well-formedness: known plane names, absolute paths, never a control credential file, and a plane on the pooled origin, if listed, names `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` itself. Each file must authenticate as the same reader user (the policies bind one name) and never as that plane's control login, checked at boot. On each plane: create that reader user (`SQL_probectl_tenant` defaulting to `''`) and give the plane's control login `SELECT ON *.* WITH GRANT OPTION`. Helm: stage the files through `control.credentialFiles` |
-| `PROBECTL_SILO_FAILURE_MODE` | `quarantine` | D-62: what startup does when one siloed or hybrid tenant's isolation targets cannot be proven — its residency plane is missing from `PROBECTL_DATAPLANES` (DPR-324), the plane's ClickHouse is unreachable or its reader-scope proof fails (DPR-323/326/328), the reader has no credential for the plane (DPR-327), its Postgres silo schema catch-up fails, or its silo schema lacks a tenant-owned table it must carry (DPR-385). `stop` (the explicit v0.7.0 override) refuses to start for every tenant, naming each tenant and the fix. `quarantine` quarantines only the affected tenants and starts for everyone else: every read and write of a quarantined tenant is refused at the routing layer (the silo router and `InTenant`, so API, CLI, UI, MCP/AI, exports, bus consumers and background jobs alike), its users get HTTP 503 `tenant_quarantined` naming the failed precondition and plane, its bus lanes are left unconsumed so its records wait on the bus, and its erasure is refused. Entering and leaving quarantine is audited on the tenant's own chain and the provider stream, counted in `probectl_tenant_quarantined{reason}` (alert `ProbectlTenantQuarantined`), and listed with the cause and fix at `GET /provider/v1/tenants/quarantine` and in the provider console. A supervisor re-checks each quarantined tenant every `PROBECTL_SILO_QUARANTINE_RECHECK_INTERVAL` and releases it once the check passes, with no restart. **A configuration fault needs a rolling restart** (D-66): a plane missing from `PROBECTL_DATAPLANES` or a missing reader-credential entry has no live reload and clears on each replica that starts with the corrected configuration. Accepted residuals (D-66): the metrics TSDB has no storage-layer quarantine check (every reader of it is gated); a quarantined tenant's shared-lane records are dropped and counted, not dead-lettered; Kafka's committed-offset retention (7 days by default) bounds how long a quarantine can last before its lanes resume from `auto.offset.reset` — see the [ProbectlTenantQuarantined runbook](runbooks/probectl-self-alerts.md#probectltenantquarantined). The v0.7.0 beta defaults to `quarantine` (D-66); set `stop` explicitly to retain the prior all-tenant startup refusal |
-| `PROBECTL_SILO_QUARANTINE_RECHECK_INTERVAL` | `30s` | D-62: how often the quarantine supervisor (every replica runs its own) re-runs the failed checks for each quarantined tenant — residency plane configured, reader credential present, plane reachable, reader scope installed and proven, silo schema caught up — and releases the tenants that pass. Also the heartbeat of the replica's rows in the provider quarantine view (a row unrefreshed for three intervals is shown as stale and dropped). 5s to 1h |
-| `PROBECTL_SILO_QUARANTINE_CHECK_TIMEOUT` | `5m` | D-62 (DPR-380): the budget of EACH per-tenant check the quarantine supervisor runs — the Postgres silo schema catch-up and the reader-scope proof each get their own, so a slow but healthy catch-up cannot starve the proof. A check that overruns it quarantines (or keeps quarantined) only that tenant, as a slow catch-up or an unproven reader scope (often another replica holding the reader-scope lock during a rollout), and is retried every recheck interval; it never marks the plane unreachable for other tenants (only a refused connection or an open breaker does). Raise it for very large silos. 10s to 6h |
-| `PROBECTL_PATH_RETENTION_DAYS` | `90` | delete-after-N-days TTL on the path/traceroute ClickHouse tables (applied at boot); `0` disables the TTL |
+| `PROBECTL_PATHSTORE_MODE` | `memory` | `memory` (in process, for the lightweight single-binary case and tests) or `clickhouse` (durable hop and link rows). Config load refuses any other value |
+| `PROBECTL_PATHSTORE_URL` | (none) | ClickHouse HTTP(S) endpoint, for example `http://localhost:8123` for single-profile development or `https://clickhouse.example:8443` for production. Data is partitioned by tenant. **Required** when the mode is `clickhouse`. The `multi-tenant` and `regulated` profiles require `https://` and no credentials in the URL |
+| `PROBECTL_PATH_RETENTION_DAYS` | `90` | delete-after-N-days TTL (time to live) on the path ClickHouse tables, applied when the store starts. Range 0 to 3650. `0` disables the TTL |
 
-ClickHouse pooled-store policy usernames retain their validated account-name shape (1–63 ASCII letters, digits, underscores or hyphens; a hyphen cannot be first). Policy DDL quotes the account name, so a hyphenated, digit-leading or keyword-shaped name binds that exact account. This does not broaden database/table identifiers, silo account-name rules, or the reader grant allowlist.
+Two test parameters tune path-change detection, and both are set on the test:
 
-Each stored discovery is an immutable history round. The Path UI reads a
-maximum of 50 rounds by default (the API hard ceiling is 100) and can request up
-to two exact opaque `round_id` values for a stable comparison link. Those IDs
-never select a tenant: the authenticated session's `tenant_id` and the selected
-test's target are mandatory storage predicates, so a copied cross-tenant or
-cross-target ID returns an empty history.
+| Test param | Default | Meaning |
+| ---------- | ------- | ------- |
+| `path_change_alerts` | `true` | `false` keeps confirmed changes in the timeline without opening incidents. Test create and validate refuse any value other than `true` or `false` (`path_change_alerts must be true or false`) |
+| `path_change_min_latency_ms` | `10` | the absolute round-trip-time difference floor in ms, an integer from 1 to 60000. Test create and validate refuse a value outside the range (`path_change_min_latency_ms must be an integer between 1 and 60000`). The default 10 applies to tests that omit it and to older stored or imported rows that carry an invalid value. A change signal also needs at least 50% separation from the reference envelope and two confirming rounds |
 
-Set the test parameter `path_change_alerts` to `false` to keep confirmed
-changes in the timeline without opening incidents. The test parameter
-`path_change_min_latency_ms` sets the absolute RTT-difference floor to an
-integer from 1 to 60,000. It defaults to 10 ms. A signal also requires at
-least 50% separation from the reference envelope and two confirming rounds.
+Source: [`internal/testspec/spec.go`](../internal/testspec/spec.go) and [`path_changes.go`](../internal/control/path_changes.go).
 
-Each new round stores a closed `measurement_fidelity` receipt with the actual
-socket acquisition mode and hop-visibility capability. Today its
-`timing_source` is `application_monotonic`, with kernel and hardware
-timestamping explicitly false. A raw ICMP path reports full-hop acquisition;
-an unprivileged datagram fallback reports destination-only. The same receipt is
-returned by latest/history API calls and generic CLI JSON:
+#### ClickHouse credentials and silo failure handling
 
-```sh
-probectl test path <test-id>
-probectl test path-history <test-id>
-```
+These keys sit with the path store because the path store is the first ClickHouse-backed store that reads them. They apply to every pooled ClickHouse lane (path, flow, OTLP, eBPF and endpoint) and to siloed or hybrid tenants. Config load checks them in `validateDataPlaneCredentials`, `validateDataPlaneReaderCredentials` and `validateClickHouseReaderCredential` in [`internal/config/config.go`](../internal/config/config.go). [Tenant isolation models](isolation.md#clickhouse-database-level-tenancy) explains the reader login and the row policy, and [Upgrade notes](upgrade-notes.md) lists the `GRANT` steps. Every credential file must be a regular, non-symlink file with mode exactly `0600`, holding `{"username":"...","password":"..."}`.
 
-Rounds written before this receipt existed omit it. The native Path surface
-labels those rounds `Unknown · legacy snapshot` and does not infer precision.
-No external service, packet-capture process, or hardware database participates
-in the receipt.
+| Variable | Default | Description |
+| -------- | ------- | ----------- |
+| `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE` | (none) | the control login's credential file, shared by the pooled ClickHouse-backed stores. A certificate-verifying client pins it to the exact origin and path prefix of each configured store URL, so the client refuses a redirect or route outside that namespace. Remote endpoints must use HTTPS. Config load refuses it unless at least one ClickHouse-backed store mode is on. Routed silo and residency origins take their own credentials from `PROBECTL_DATAPLANE_BASIC_AUTH_FILES` |
+| `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` | (none) | the credential file of the ClickHouse **reader** login, in the same shape and loader as the control file. With a lane's `*_TENANT_SCOPING=true`, every tenant-scoped pooled read (queries and tenant and subject exports) runs as this login under the `SQL_probectl_tenant` setting, so the row policy bound to `*_READER_USER` filters it in the database. Writes, migrations, policy DDL, retention TTLs and erasure stay on the control login. **Required** whenever a ClickHouse lane has tenant scoping on, and config load refuses it when no lane does. It must differ from `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE`. Grant the reader `SELECT` on the pooled database only, directly and not through a role; it must be a SQL-created user and not one defined in `users.xml`. At start the control plane proves that the reader's name equals each scoped lane's `*_READER_USER`, that it is not the control login, that it cannot `INSERT` or `CREATE`, that its grants are only `SELECT` on that database and on individual tables, and that it sees no row outside its tenant. Residency planes take their reader credential from `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES`. Helm: stage it through `control.credentialFiles` |
+| `PROBECTL_DATAPLANE_BASIC_AUTH_FILES` | (none) | one control credential file per named data plane: `name=/abs/file[;name=/abs/file...]`, with names from `PROBECTL_DATAPLANES`. Each file is pinned to exactly that plane's ClickHouse origin, so a siloed or residency-pinned tenant's database is never reached with the pooled credential. Config load requires an absolute path per entry and requires `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE`. Every plane needs an entry, except a plaintext `http://` plane on a loopback host (a development target), which may omit it. A plane that shares the pooled origin must name that same file. Helm: stage the files through `control.credentialFiles` |
+| `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES` | (none) | one **reader** credential file per named data plane, in the same format, pinned to that plane's origin. With tenant scoping on, a siloed or hybrid tenant's reads on its residency plane run as the reader login under the per-tenant row policy and never as the plane's control login. **Required** for a plane that hosts a siloed or hybrid tenant whenever `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` is set, unless the plane shares the origin of every tenant-scoped store. Startup and provisioning on that plane refuse and name the missing entry. A plane that hosts no such tenant needs nothing. Config load checks only that plane names are known, paths are absolute, no file is a control credential file, and a plane on the pooled origin names `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` itself. Each file must authenticate as the same reader user, checked at start. On each plane, create that reader user (with `SQL_probectl_tenant` defaulting to `''`) and give the plane's control login `SELECT ON *.* WITH GRANT OPTION`. Helm: stage the files through `control.credentialFiles` |
+| `PROBECTL_SILO_FAILURE_MODE` | `quarantine` | what startup does when one siloed or hybrid tenant's isolation targets cannot be proven: its residency plane is missing from `PROBECTL_DATAPLANES`, the plane's ClickHouse is unreachable or its reader-scope proof fails, the reader has no credential for the plane, its Postgres silo schema catch-up fails, or its silo schema lacks a tenant-owned table. The default `quarantine` isolates only the affected tenants and starts for everyone else. Set `stop` explicitly to refuse startup for every tenant, naming each tenant and the fix. Config load refuses any other value. A configuration fault, such as a plane missing from `PROBECTL_DATAPLANES` or a missing reader-credential entry, needs a rolling restart to clear, because there is no live reload. [Tenant isolation models](isolation.md#quarantine-one-tenant-fails-the-rest-run) explains what a quarantined tenant sees, and the [ProbectlTenantQuarantined runbook](runbooks/probectl-self-alerts.md#probectltenantquarantined) covers the response |
+| `PROBECTL_SILO_QUARANTINE_RECHECK_INTERVAL` | `30s` | how often each replica's quarantine supervisor re-runs the failed checks for every quarantined tenant and releases the ones that pass. It is also the heartbeat of the replica's rows in the provider quarantine view, where a row not refreshed for ten intervals is dropped. Range 5s to 1h |
+| `PROBECTL_SILO_QUARANTINE_CHECK_TIMEOUT` | `5m` | the budget of each per-tenant check the supervisor runs. The Postgres silo schema catch-up and the reader-scope proof each get their own, so a slow catch-up cannot starve the proof. A check that overruns it quarantines (or keeps quarantined) only that tenant and retries at the next recheck. Raise it for very large silos. Range 10s to 6h |
+
+ClickHouse pooled-store policy usernames keep their validated account-name shape: 1 to 63 ASCII letters, digits, underscores or hyphens, and a hyphen cannot be first. Policy DDL quotes the account name, so a hyphenated, digit-leading or keyword-shaped name binds that exact account.
 
 ### BGP routing intelligence
 
