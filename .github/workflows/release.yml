@@ -351,8 +351,6 @@ jobs:
           severity: ${{ matrix.component == 'probectl-browser-agent' && 'CRITICAL' || 'CRITICAL,HIGH' }}
           ignore-unfixed: true
           exit-code: "1"
-      - name: Install OCI archive copier
-        run: sudo apt-get update && sudo apt-get install -y skopeo
       - id: publish
         name: Publish only the scanned OCI archive
         env:
@@ -361,6 +359,14 @@ jobs:
           COMPONENT: ${{ matrix.component }}
         run: |
           set -euo pipefail
+          # The copier is itself a release dependency: pin its image digest.
+          # Host networking gives the container the same GHCR/TLS route as the
+          # runner; only RUNNER_TEMP is mounted for the archive and auth file.
+          skopeo() {
+            docker run --rm -i --network host \
+              --mount "type=bind,source=$RUNNER_TEMP,target=$RUNNER_TEMP" \
+              quay.io/skopeo/stable@sha256:47853bb9fb24202af9110531ebd6e43c5f97701254ca290596640290d17942f4 "$@"
+          }
           archive="$RUNNER_TEMP/release.oci.tar"
           expected="sha256:$(skopeo inspect --raw "oci-archive:${archive}" | sha256sum | cut -d' ' -f1)"
           [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]]

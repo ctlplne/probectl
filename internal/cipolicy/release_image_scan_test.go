@@ -28,6 +28,7 @@ func TestReleasePublishesOnlyScannedImageArchive(t *testing.T) {
 		"TRIVY_PLATFORM: linux/amd64", "TRIVY_PLATFORM: linux/arm64",
 		"input: ${{ runner.temp }}/release-oci-layout",
 		"skopeo copy --all --preserve-digests",
+		"quay.io/skopeo/stable@sha256:47853bb9fb24202af9110531ebd6e43c5f97701254ca290596640290d17942f4",
 		`"$(cat "$RUNNER_TEMP/published.digest")" == "$expected"`,
 		"steps.publish.outputs.digest",
 	} {
@@ -35,7 +36,8 @@ func TestReleasePublishesOnlyScannedImageArchive(t *testing.T) {
 			t.Errorf("release image scan/publish contract missing %q", want)
 		}
 	}
-	if strings.Contains(images, "push: true") || strings.Contains(images, "steps.build.outputs.digest") {
+	if strings.Contains(images, "push: true") || strings.Contains(images, "steps.build.outputs.digest") ||
+		strings.Contains(images, "apt-get install -y skopeo") {
 		t.Fatal("release image must not publish from an unscanned build or sign its unverified digest")
 	}
 }
