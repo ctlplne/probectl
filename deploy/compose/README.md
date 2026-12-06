@@ -183,7 +183,7 @@ export DEX_DEMO_PASSWORD='<generate a demo-only password>'
 export DEX_DEMO_PASSWORD_HASH="$(htpasswd -bnBC 12 demo "$DEX_DEMO_PASSWORD" | cut -d: -f2)"
 
 docker compose -f deploy/compose/probectl.yml \
-  -f deploy/compose/dex-demo.yml up -d dex control
+  -f deploy/compose/dex-demo.yml up -d
 ```
 
 Open `https://localhost:8443/ui/dashboards?demo=1`, then log in as
