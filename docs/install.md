@@ -587,7 +587,7 @@ To see data without any of this, use the evaluation stack:
      exec control /usr/local/bin/app bootstrap-admin -email you@example.com
    # Helm:
    # select a control-plane pod by component: the chart's browser-agent and
-   # analyzer pods share the release's name/instance labels (DPR-085)
+   # analyzer pods share the release's name/instance labels
    kubectl -n probectl exec -c control \
      "$(kubectl -n probectl get pod -l app.kubernetes.io/component=control -o jsonpath='{.items[0].metadata.name}')" \
      -- /usr/local/bin/app bootstrap-admin -email you@example.com

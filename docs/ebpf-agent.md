@@ -56,7 +56,7 @@ flowchart LR
    `internal/ebpf/source_live_linux.go:52`). A tracepoint is a named hook point
    the kernel exposes with a documented argument layout. The agent attaches it
    as a **raw tracepoint**: by name, through the `bpf()` system call, without
-   reading tracefs (`ING-23`). A raw tracepoint hands the program the socket and
+   reading tracefs. A raw tracepoint hands the program the socket and
    its old and new state, so the program reads the connection's addresses from
    the socket itself, and CO-RE re-aims those reads at each kernel's struct
    layout.
@@ -69,7 +69,7 @@ flowchart LR
    behind, the program cannot reserve space, drops the record and increments a
    per-CPU counter, so a drop is counted and never silent
    (`l4flow.bpf.c:293-296`).
-2. **Which end is the client, and whose process is it (`ING-24`).** The kernel
+2. **Which end is the client, and whose process is it.** The kernel
    reports a socket's own address first, so a server's socket reads "server to
    client". Server-side transitions also run in softirq context (the kernel
    handling a packet on behalf of no particular process), where the current
@@ -258,7 +258,7 @@ cannot grant the split pair. In Helm, `capabilityMode: legacy` renders
 `i-confirm-runtime-ring-buffer-support`, and otherwise refuses to template
 (`daemonset.yaml:209-213`).
 
-**The L4 flow plane runs non-root and needs no tracefs (`ING-23`).** The shipped
+**The L4 flow plane runs non-root and needs no tracefs.** The shipped
 systemd unit runs the agent as the user `probectl-ebpf-agent` with
 `NoNewPrivileges=yes`, and `CapabilityBoundingSet` equal to
 `AmbientCapabilities` (`probectl-ebpf-agent.service:27-31`). A classic
@@ -274,7 +274,7 @@ reachable tracefs, and observes a real TCP connection
 `nonroot_unit_contract_test.go` keeps the test's capability set equal to the
 unit's).
 
-**L7 under the non-root unit is a separate question (decision `D-63`).** Two
+**L7 under the non-root unit is a separate question.** Two
 parts are settled:
 
 - The non-root unit's L7 scope is `pid:` and `cgroup:` entries only. Resolving
@@ -371,7 +371,7 @@ the message arrived on, and only then applies the L7 redaction floor. Each then
 verifies the claimed identity. `VerifyBatchTenantStrict`
 (`internal/pipeline/tenantverify.go:379-420`) rejects a batch with no tenant, a
 batch that mixes identities, and a batch whose `(tenant_id, agent_id)` pair is
-not in the tenant's collector registry (`TENANT-101`). On a tenant-namespaced
+not in the tenant's collector registry. On a tenant-namespaced
 lane the lane names the tenant and a forged payload tenant is overwritten. In
 strict-lane deployments (`PROBECTL_INGEST_STRICT_TENANT_LANES`) a batch on the
 shared pooled lane is refused. A rejected batch is logged and nothing from it is stored. Topology also counts
@@ -412,7 +412,7 @@ rejects a half-configured channel at start: a missing `agent_id`, a missing or
 non-`https://` `rotate_url`, a missing certificate, key or certificate authority
 (CA) file, a certificate and key in different directories (or
 with the same name), and a `policy_interval` between 0 and 30 s
-(`config.go:413-427`). [eBPF L7 capture](ebpf-l7-capture.md#the-tenants-redaction-floor-d-43)
+(`config.go:413-427`). [eBPF L7 capture](ebpf-l7-capture.md#the-tenants-redaction-floor)
 owns what the floor is and how consent works.
 
 ### The `probectl.ebpf.flows` record
@@ -425,7 +425,7 @@ exposes them rather than remapping. `internal/otel.FlowAttributes` is the
 canonical mapping and is held to the same "no invented attribute names"
 conformance bar as results ([OTel mapping](otel-mapping.md)).
 
-**One flush, bounded records (`DPR-071`).** The service map is a cumulative
+**One flush, bounded records.** The service map is a cumulative
 snapshot: every flush carries every live edge, so on a busy host one record
 grows with the map. Kafka rejects a record above its 1,000,012-byte client batch
 limit (the broker's `message.max.bytes` defaults to 1 MiB), and it does so
@@ -490,7 +490,7 @@ The flush log carries the roll-up and the reason labels
 agent still logs `ebpf counters updated`, so an all-dropped window is visible
 (`runtime.go:749-753`).
 
-**Delivery is observed the same way (`DPR-071`).** Every `ebpf flows emitted`
+**Delivery is observed the same way.** Every `ebpf flows emitted`
 line carries `publish_batches_total` (flushes the bus acknowledged),
 `publish_failures_total` (records the bus reported undelivered, plus flushes it
 never acknowledged within the bounded wait: half the flush interval, at most
@@ -511,19 +511,19 @@ say whether the agent is delivering, not merely running
 
 | Metric | Meaning |
 |---|---|
-| `probectl_ebpf_publish_failures_total` | Records the bus reported undelivered, plus flushes never acknowledged (`DPR-071`). |
+| `probectl_ebpf_publish_failures_total` | Records the bus reported undelivered, plus flushes never acknowledged. |
 | `probectl_ebpf_publish_degraded` | 1 while the latest flush did not deliver; readiness follows it. |
 | `probectl_ebpf_l7_capture_requested` | 1 while TLS-plaintext capture is enabled and consented for this agent's tenant. |
 | `probectl_ebpf_l7_capture_active` | 1 while the TLS uprobes are attached. |
-| `probectl_ebpf_l7_attach_failures_total` | TLS-uprobe attach failures (`U-015`). |
-| `probectl_ebpf_l7_capture_channel_refused` | 1 while consented capture is refused because the control-plane channel is missing, cannot record the posture, or presents another identity (`D-43`). |
-| `probectl_ebpf_l7_capture_floor_refused` | 1 while consented capture is refused because `l7_capture_redaction` is looser than the tenant's floor (`D-43`). |
+| `probectl_ebpf_l7_attach_failures_total` | TLS-uprobe attach failures. |
+| `probectl_ebpf_l7_capture_channel_refused` | 1 while consented capture is refused because the control-plane channel is missing, cannot record the posture, or presents another identity. |
+| `probectl_ebpf_l7_capture_floor_refused` | 1 while consented capture is refused because `l7_capture_redaction` is looser than the tenant's floor. |
 | `probectl_ebpf_control_plane_cert_not_after_unix_seconds` | Expiry of the policy channel's certificate; 0 means no channel. |
 | `probectl_ebpf_control_plane_cert_rotation_failures_total` | Failed renewals of the channel certificate; the channel stops when it expires. |
 
 **Alert on `probectl_ebpf_l7_capture_requested == 1 and
 probectl_ebpf_l7_capture_active == 0`.** That is a consented, scoped capture
-delivering nothing, the state every attach limit lands in. Until `DPR-128` it
+delivering nothing, the state every attach limit lands in. Before this gauge existed, it
 was visible only as one WARN at startup, with the pod Ready and L4 flows
 emitting normally. A fixture replay never sets `_active`: recorded L7 is not
 encrypted-traffic visibility (`main.go:144-163`).
@@ -607,9 +607,9 @@ agent's own error message links to this anchor (`internal/ebpf/libssl.go:169`).
 
 Moved to [L7 visibility: application calls, including over TLS](ebpf-l7-capture.md#l7-visibility--application-calls-including-over-tls).
 
-## The tenant's redaction floor (D-43)
+## The tenant's redaction floor
 
-Moved to [The tenant's redaction floor (D-43)](ebpf-l7-capture.md#the-tenants-redaction-floor-d-43).
+Moved to [The tenant's redaction floor](ebpf-l7-capture.md#the-tenants-redaction-floor).
 
 ## Kernel-matrix CI
 
@@ -643,9 +643,9 @@ The chart also declares:
 - a [seccomp](#seccomp-profile-and-its-installer) profile, a kernel syscall
   filter that lets the process call only the listed system calls;
 - a read-only root filesystem (`daemonset.yaml:200`) and the BTF host mount;
-- the tracefs mount (`tracefs.hostPath`), for consented L7 only (`DPR-345`);
+- the tracefs mount (`tracefs.hostPath`), for consented L7 only;
 - the read-only node library mounts that consented L7 capture needs to attach at
-  all (`l7Capture.hostRoot`, `l7Capture.hostLibraryPaths`, `DPR-124`), present
+  all (`l7Capture.hostRoot`, `l7Capture.hostLibraryPaths`), present
   only when `l7Capture.enabled`;
 - the resource limits in [Resource and overhead limits](#resource-and-overhead-limits).
 
@@ -701,7 +701,7 @@ cluster uses a replacement admission controller, set
 `admission.imageIntegrity.acceptedRisk` note.
 
 **Capability posture.** The chart renders `probectl-agent-capability-posture`
-(`EBPF-007`), a Kyverno background and audit policy for capability drift. In
+(control `EBPF-007` in [`deploy/helm/README.md`](../deploy/helm/README.md)), a Kyverno background and audit policy for capability drift. In
 plain terms: the DaemonSet may carry the `BPF` and `PERFMON` keys, and the policy
 reports when a pod drops the `ALL` baseline, runs the explicit legacy
 `SYS_ADMIN` [break-glass](glossary.md#break-glass) path, or gains any extra key such as `NET_ADMIN`. Those
@@ -715,7 +715,7 @@ of silently blocked (`values.yaml:108-113`,
 The seccomp profile is declared on the agent container. The
 `install-seccomp-profile` initContainer runs under `RuntimeDefault`, because a
 pod-level `Localhost` profile would have governed the installer too, and a fresh
-node that did not have the profile yet could never start the pod (`DPR-052`).
+node that did not have the profile yet could never start the pod.
 Use `seccomp.type: Localhost` for the installed default-deny profile, or
 `RuntimeDefault` for the portable baseline (`values.yaml:265-275`). The
 installer runs the agent image itself
@@ -723,7 +723,7 @@ installer runs the agent image itself
 atomically and refuses anything that is not a seccomp profile;
 `main.go:320-337`), not a separate busybox. busybox publishes
 no cosign signature, so the image-integrity policy could never verify it, and an
-unverified image does not belong in a privileged DaemonSet (`RTO-12`). Every
+unverified image does not belong in a privileged DaemonSet. Every
 container the chart renders is the one signed, digest-pinned agent image.
 `seccomp.installerImage` is gone and fails the render if set
 (`daemonset.yaml:23`).

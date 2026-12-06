@@ -43,7 +43,7 @@ policy:
   you to write your own rule. Its `image.digest` is checked in three places. The
   schema base pattern `^(|sha256:[0-9a-f]{64})$` allows an empty value. A
   top-level `allOf` rule tightens it to `^sha256:[0-9a-f]{64}$` for every profile
-  except the regulated one (RTO-14). The `probectl.image` helper in `_helpers.tpl`
+  except the regulated one. The `probectl.image` helper in `_helpers.tpl`
   then refuses a missing or malformed digest at render in every profile,
   including the regulated one. The [BGP](../glossary.md#bgp) (Border Gateway Protocol) analyzer sidecar needs a digest when you
   enable it: its template `required`s `bgpAnalyzer.image.digest`, and the schema

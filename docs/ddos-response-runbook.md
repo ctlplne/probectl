@@ -43,7 +43,7 @@ window (5 or 10 seconds for fast rules), the byte and packet floors and the
 observed-record floor. The rule fields, the accepted window widths, the floors,
 the 2-second lane for 5 and 10 second rules and its due-rule index are in
 [Alerting](alerting.md#scheduled-ddos-pressure) and
-[the evaluation loop](alerting.md#the-evaluation-loop); the assessment inputs are
+[the evaluation loop](alerting.md#evaluation-loop); the assessment inputs are
 in [Explorer](explorer.md#passive-ddos-assessment). A new rule defaults to a
 5-second window and a read interval equal to the window
 ([`AlertQuerySourceDialog.tsx`](../web/src/routes/AlertQuerySourceDialog.tsx)

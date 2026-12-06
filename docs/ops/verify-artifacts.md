@@ -123,17 +123,17 @@ further things this release does not carry:
 
 - **No signed chart.** The chart reached GHCR, but the job then failed reading
   helm's own output — helm reports the pushed digest on stderr and the workflow
-  captured stdout only (DPR-258) — so `cosign sign` never ran against the chart
+  captured stdout only — so `cosign sign` never ran against the chart
   digest and no `.tgz`/`.sig`/`.pem` was attached. Verify the chart at this
   version by digest only if you pulled it yourself; there is no signature to check.
 - **Only 6 of 10 deb/rpm packages.** `deb/rpm packages (ebpf-agent)` failed on a
-  missing packaging file (DPR-259) and fail-fast canceled the remaining legs.
+  missing packaging file and fail-fast canceled the remaining legs.
 - **No air-gap bundle.** It requires the chart job, so it was skipped.
 
 **`latest` moved to v0.6.5 against the rule in force at the time.** A release
 flagged a pre-release was not meant to become the default pull;
 `docker/metadata-action` has two routes to that tag and only one of them was
-gated (DPR-257, fixed). If you pull `ghcr.io/ctlplne/probectl-*:latest` today
+gated; that is fixed. If you pull `ghcr.io/ctlplne/probectl-*:latest` today
 you still get v0.6.5, which carries 58 acknowledged evidence gaps. Pin the digest, as the install docs already tell you to.
 
 Treat a missing `.sig` as **"this is not signed"**, never as "the signature is

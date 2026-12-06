@@ -228,7 +228,7 @@ Reading the result:
 
 The test requires each graph to hold exactly that tenant's nodes and directed edges on `GET /v1/topology`, `probectl topology show` and the rendered Topology page. It requires what-if on the shared hop and on the origin autonomous system to list only that tenant's downstream nodes and path test; the other tenant's elements answer `404`. It requires the BGP incident's prefix and origin to be nodes of the tenant's graph, and RCA to walk from the address to the tenant's device, neighbor and originating AS. It requires a moved LLDP neighbor to update the live graph while `?at=` keeps the earlier adjacency.
 
-eBPF service edges are not an input of this receipt (ING-24: inbound flow direction is reversed). [NetFlow](glossary.md#netflow) and IPFIX records are not a topology input.
+eBPF service edges are not an input of this receipt (inbound flow direction is reversed). [NetFlow](glossary.md#netflow) and IPFIX records are not a topology input.
 
 ## Out of scope (by design)
 

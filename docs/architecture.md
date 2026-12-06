@@ -181,7 +181,7 @@ The hierarchy is Tenant, Organization, Team, Project ([`migrations/0002_tenancy_
 
 | Store | Holds | How it separates tenants |
 | --- | --- | --- |
-| [Postgres](glossary.md#postgres) | state: tenants, users, tests, agents, settings, audit | pooled mode: forced [Row-Level Security (RLS)](glossary.md#rls) on `tenant_id`. Siloed mode: a schema per tenant |
+| [Postgres](glossary.md#postgres) | state: tenants, users, tests, agents, settings, audit | pooled mode: forced [RLS](glossary.md#rls) on `tenant_id`. Siloed mode: a schema per tenant |
 | [ClickHouse](glossary.md#clickhouse) | event data: flow, path, eBPF, endpoint, OTLP traces and logs | `tenant_id` leads the partition key and the sort key, for example [`flowstore/clickhouse.go:45`](../internal/store/flowstore/clickhouse.go). A setting-scoped row policy on a reader user adds a database-side filter. The deployment profile decides whether it is on ([`PROBECTL_DEPLOYMENT_PROFILE`](configuration.md), [`config.go:1331`](../internal/config/config.go)) |
 | [Prometheus](glossary.md#prometheus) or VictoriaMetrics | probe time series | a `tenant_id` label, forced at write and at query |
 | Object store | screenshots and artifacts | a per-tenant key prefix |
@@ -192,7 +192,7 @@ The object store hands callers a tenant-bound view that prepends the tenant name
 
 In pooled mode many tenants share the same Postgres tables. Two layers keep a forgotten `WHERE` clause from leaking:
 
-1. **Storage layer.** Every tenant-owned table has Row-Level Security (RLS) enabled and forced, with a `tenant_isolation` policy that compares `tenant_id` with the transaction setting `probectl.tenant_id` ([`0002_tenancy_core.sql:95`](../migrations/0002_tenancy_core.sql)). With no setting, the policy matches no rows. A bare `SELECT * FROM organizations` returns only the current tenant's rows.
+1. **Storage layer.** Every tenant-owned table has [row-level security (RLS)](glossary.md#rls) enabled and forced, with a `tenant_isolation` policy that compares `tenant_id` with the transaction setting `probectl.tenant_id` ([`0002_tenancy_core.sql:95`](../migrations/0002_tenancy_core.sql)). With no setting, the policy matches no rows. A bare `SELECT * FROM organizations` returns only the current tenant's rows.
 2. **Query layer.** `tenancy.InTenant` ([`internal/tenancy/tenancy.go:120`](../internal/tenancy/tenancy.go)) is the way to get a tenant-scoped transaction. It refuses a context with no tenant. It runs `SET LOCAL ROLE probectl_app`, a role created `NOSUPERUSER NOBYPASSRLS`, so RLS applies even when the login role is a superuser ([`0007_app_role.sql:14`](../migrations/0007_app_role.sql), [`tenancy.go:170`](../internal/tenancy/tenancy.go)). Then it sets the tenant, and only then runs your function ([`tenancy.go:192`](../internal/tenancy/tenancy.go)).
 
 Audit tables go further: `audit_events` has a SELECT and an INSERT policy and no UPDATE or DELETE policy, so the application role cannot rewrite history ([`0005_audit.sql:37-49`](../migrations/0005_audit.sql)). The login role must be able to assume `probectl_provider` ([`0024_provider_plane.sql:79-80`](../migrations/0024_provider_plane.sql)) without inheriting it: the control plane refuses to start if the login inherits that role, and prints the assume-only grant to use instead ([`posture.go:90-96`](../internal/tenancy/posture.go)). Siloed and hybrid isolation add physical separation on top; see [Isolation](isolation.md) and [Tenant isolation](security/tenant-isolation.md).

@@ -363,7 +363,7 @@ do not add this field to their existing projections.
 With the production TSDB (`PROBECTL_TSDB_MODE=prometheus`) the device
 metrics API reads the tenant's latest samples back from the TSDB itself
 (`source: "tsdb"` in the response; `last_seen` is the query time), so
-**Planes › Device** shows the same telemetry as in memory mode (DPR-050).
+**Planes › Device** shows the same telemetry as in memory mode.
 
 **Planes › Device** reads the newest sample of every one of the tenant's
 series back (`GET /v1/device/metrics`, also `probectl device metrics`) and
@@ -1123,6 +1123,6 @@ export PROBECTL_DEVICE_CRED_CORE_RO_COMMUNITY=public
   interface addresses survive poll → protobuf bus → tenant-local conflict
   detection.
 
-## Canonical entity evidence (FX-2)
+## Canonical entity evidence
 
-Moved to [Canonical entity evidence (FX-2)](entity-registry.md#canonical-entity-evidence-fx-2).
+Moved to [Canonical entity evidence](entity-registry.md#canonical-entity-evidence).

@@ -359,7 +359,7 @@ inside the same transaction as the write
 the write returns `govern.ErrAuditReceiptRequired`
 ([`service.go:257-260`](../ee/provider/service.go)).
 
-### Tenant self-service management (AUD-12)
+### Tenant self-service management
 
 A tenant administrator manages its own policy from the core tenant
 [API](glossary.md#api), so granting consent never needs an operator or raw SQL (Structured Query Language).

@@ -399,7 +399,7 @@ produces neither line, because it is not remote.
 
 Gate 2 is closed until the tenant opts in. How you set the bit depends on your
 edition. The consent API, the license read-only rule and the provider-plane
-rule have one home, [Governance](governance.md#tenant-self-service-management-aud-12).
+rule have one home, [Governance](governance.md#tenant-self-service-management).
 
 - **Enterprise (the `governance` feature).** A tenant admin sets the tenant's own
   consent through the core tenant API with the `governance.write` permission. The

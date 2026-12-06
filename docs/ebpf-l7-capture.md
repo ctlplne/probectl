@@ -118,14 +118,14 @@ seconds, so restarts and new workers of an opted-in binary stay in scope and exi
 ([`source_live_l7_linux.go:91-94,277-354,365-380`](../internal/ebpf/source_live_l7_linux.go)).
 
 An `exe:` entry needs `CAP_SYS_PTRACE`, because the agent reads `/proc/<pid>/exe`, which the kernel gates behind ptrace. An agent without it refuses L7
-at start when the scope holds an `exe:` entry and tells the operator to use `pid:` or `cgroup:` (D-63,
-[`l7scope.go:81-99`](../internal/ebpf/l7scope.go), [`source_live_l7_linux.go:119-121`](../internal/ebpf/source_live_l7_linux.go)). Which
+at start when the scope holds an `exe:` entry and tells the operator to use `pid:` or `cgroup:`
+([`l7scope.go:81-99`](../internal/ebpf/l7scope.go), [`source_live_l7_linux.go:119-121`](../internal/ebpf/source_live_l7_linux.go)). Which
 capabilities the agent holds, and where, is in [Privileges](ebpf-agent.md#privileges-the-capabilities-the-agent-needs).
 
 ### Redaction is layered, and defaults closed
 
 Even for an allowlisted workload, payload bodies are redacted by default ([`l7policy.go:372-423`](../internal/ebpf/l7policy.go)). Redaction
-happens at two boundaries inside the agent, and a third in the control plane (the [ingest strip](#the-tenants-redaction-floor-d-43)).
+happens at two boundaries inside the agent, and a third in the control plane (the [ingest strip](#the-tenants-redaction-floor)).
 
 - **The kernel capture window** bounds how much plaintext per chunk may cross the ring buffer *at all*. Think of a mail slot cut to a fixed
   height: only the first N bytes fit through, and what does not fit is not shredded after delivery. Body bytes past the window **never leave
@@ -135,12 +135,12 @@ happens at two boundaries inside the agent, and a third in the control plane (th
 - **At the ring-buffer to userspace boundary**, on the only surviving copy, payload bodies are zeroed in place. Zeroing keeps the length, so
   framing stays parseable ([`l7policy.go:368-372`](../internal/ebpf/l7policy.go)).
 
-Under `l7_capture_redaction: metadata` (the default, D-43) the request line and the two framing header values (`Content-Length` and
+Under `l7_capture_redaction: metadata` (the default) the request line and the two framing header values (`Content-Length` and
 `Transfer-Encoding`) survive for the in-memory parse. Every other header value and the body are zeroed, and the query string of the request
 target is zeroed too ([`l7policy.go:160-167,219-226,294-319,380-382`](../internal/ebpf/l7policy.go)). Under `headers`, the header values that
 are not credential- or identity-like survive as well.
 
-The boundary remembers, for each direction of each HTTP/1 connection, whether a message's headers have ended (DPR-340). A chunk that continues
+The boundary remembers, for each direction of each HTTP/1 connection, whether a message's headers have ended. A chunk that continues
 a message past its headers is body, and the agent zeroes it **whole**, even when it holds bytes that look like a header terminator. A chunk on
 a stream the agent is not tracking (a non-HTTP/1 protocol, or more than 8192 live HTTP/1 streams) is judged on its own: the metadata up to
 the header terminator, or the first 128 bytes, survives. A forgotten stream falls back to that per-chunk rule, never to keeping more
@@ -161,7 +161,7 @@ The kernel window is `0` for `length` and its maximum for `full`
 ([`l7policy.go:83-95`](../internal/ebpf/l7policy.go)). Parser byte counts reflect the *captured* window, while `DataEvent.Size` always carries
 the *true* chunk size, so loss to redaction is visible rather than silent ([`l7chunk.go:77-78`](../internal/ebpf/l7chunk.go)).
 
-> **Header secrecy vs. header metadata (EBPF-006).** Under the `headers` opt-in (and under the `metadata` default, which zeroes every
+> **Header secrecy vs. header metadata.** Under the `headers` opt-in (and under the `metadata` default, which zeroes every
 > non-framing header value), the **values** of credential-bearing headers (`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`) and
 > common non-standard secret families (`X-API-Key`, `Api-Key`, `X-Amz-Security-Token`, custom `*Token*`, `*Secret*` and `*Credential*`
 > headers) are zeroed in place. Non-secret identity values are denied too: built-ins cover headers like `X-User-ID`, `X-Email`, `X-Subject`,
@@ -175,7 +175,7 @@ the *true* chunk size, so loss to redaction is visible rather than silent ([`l7c
 > `TestRedactPayloadZeroesIdentityHeaderValues` and `TestRedactPayloadHashAllHeaderValues` enforce these defaults
 > ([`l7policy.go:109-149,211-251,321-345`](../internal/ebpf/l7policy.go), [`l7policy_test.go`](../internal/ebpf/l7policy_test.go)).
 
-## The tenant's redaction floor (D-43)
+## The tenant's redaction floor
 
 Redaction is enforced at the source, with the control plane's ingest strip as the second layer. Agents publish to the bus before anything
 reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain messages. The agent itself must therefore never emit looser data than its tenant allows
@@ -186,7 +186,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   or `full` through the core tenant setting `PUT /v1/ebpf/l7-capture-policy` (`{"redaction":"headers"}`; command-line interface (CLI) `probectl ebpf set-l7-policy`).
   `GET` needs `governance.read` ([`v1.go:134-135`](../internal/control/v1.go), [`surfaces.go:226-227`](../internal/cli/surfaces.go)). The change is
   audited, old and new value, on the tenant's chain as `ebpf.l7_capture_policy_set`, in the same transaction as the write
-  ([`l7captureapi.go:28-29,123-141`](../internal/control/l7captureapi.go)). It is a core feature on every edition and needs no licence (D-64);
+  ([`l7captureapi.go:28-29,123-141`](../internal/control/l7captureapi.go)). It is a core feature on every edition and needs no licence;
   the `ee/` governance policy and the [provider plane](glossary.md#provider-plane) never write it ([`l7captureapi.go:20-26`](../internal/control/l7captureapi.go)).
   `redaction` is required, so an update never resets an opt-in by omission ([`l7captureapi.go:115-118`](../internal/control/l7captureapi.go)).
   The regulated deployment profile refuses both opt-ins and never delivers a floor looser than `metadata`
@@ -197,11 +197,11 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   `ca_file`; [Configuration](configuration.md#ebpf-host-agent) lists them and [Tenant binding](ebpf-agent.md#tenant-binding-and-the-path-to-the-control-plane)
   describes the channel. The certificate is the collector's own eBPF-plane [SPIFFE](glossary.md#spiffe) (Secure Production Identity Framework For Everyone) identity
   (`spiffe://probectl/tenant/<t>/ebpf/<agent_id>`, issued by `POST /v1/collectors/register` with `plane=ebpf` and a `csr_pem`). The listener
-  admits that identity to the two L7 policy calls only and never as a synthetic agent (D-43 S9)
+  admits that identity to the two L7 policy calls only and never as a synthetic agent
   ([`peer.go:90-98`](../internal/agenttransport/peer.go), [`spiffe.go:148-150`](../internal/crypto/spiffe.go)). The tenant the control plane
   answers for is the one in the certificate, never anything the agent sends ([`l7policy.go:63-82`](../internal/agenttransport/l7policy.go)).
   The agent also refuses to use a channel whose certificate names another tenant or another agent than the `tenant_id` and `agent_id` it
-  publishes as (D-43 S3, [`l7floor.go:98-116`](../internal/ebpf/l7floor.go)). `agent_id` is therefore required whenever `control_plane.grpc_addr` is set
+  publishes as ([`l7floor.go:98-116`](../internal/ebpf/l7floor.go)). `agent_id` is therefore required whenever `control_plane.grpc_addr` is set
   ([`config.go:413-415`](../internal/ebpf/config.go)). It re-reads the floor every `control_plane.policy_interval`
   ([`runtime.go:564-573`](../internal/ebpf/runtime.go)).
 - **Enforcement.** The agent refuses to start capture when its local `l7_capture_redaction` is looser than the floor. It logs at ERROR, reports
@@ -209,7 +209,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   received floor, because an operator who asked for `headers` must see that the tenant does not allow it
   ([`l7floor.go:172-188`](../internal/ebpf/l7floor.go), [`runtime.go:402-407`](../internal/ebpf/runtime.go),
   [`main.go:167-174`](../cmd/probectl-ebpf-agent/main.go)).
-- **The channel is required (D-43 S1).** Consented *live* capture runs only with the control-plane channel configured, and starts only after
+- **The channel is required.** Consented *live* capture runs only with the control-plane channel configured, and starts only after
   the control plane has recorded the posture it is about to run under, so no capture runs that the tenant's audit chain does not show. Without a
   channel the agent refuses: ERROR log, `probectl_ebpf_l7_capture_requested` = 1 with `probectl_ebpf_l7_capture_active` = 0, and
   `probectl_ebpf_l7_capture_channel_refused` = 1 ([`runtime.go:396-400`](../internal/ebpf/runtime.go),
@@ -225,7 +225,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
 - **Floor changes.** A floor that tightens while the agent runs stops capture at once, and records already buffered are re-minimized to the new
   floor before they are published (nothing at all under `length`). A loosened floor never widens a running agent
   ([`l7floor.go:259-264,289-298,316-342`](../internal/ebpf/l7floor.go)).
-- **A stale floor (D-43 S2).** When the floor cannot be read for **3 consecutive policy checks**, a running mode looser than `metadata` falls
+- **A stale floor.** When the floor cannot be read for **3 consecutive policy checks**, a running mode looser than `metadata` falls
   back to `metadata` until a fresh floor arrives. The fresh floor restores the decided mode only after the control plane recorded that posture
   ([`l7floor.go:253-257,267-314`](../internal/ebpf/l7floor.go)). The interval's default and its 30-second minimum are in
   [Configuration](configuration.md#ebpf-host-agent) ([`config.go:401-427`](../internal/ebpf/config.go)).
@@ -279,7 +279,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   profile), identifier route segments, non-token methods and statuses, SQL statement text and unknown protocols' free text go too, and so does
   any field the schema does not know ([`l7redact.go:270-350`](../internal/l7redact/l7redact.go), [`l7ingeststrip.go:449-470`](../internal/control/l7ingeststrip.go)).
   Under a `length` floor the door drops the tenant's L7 calls whole: no method, route or status persists (counted as `call_dropped`,
-  [`l7ingeststrip.go:273-281`](../internal/control/l7ingeststrip.go)). The strip also validates the other fields a consumer persists (D-43 S4).
+  [`l7ingeststrip.go:273-281`](../internal/control/l7ingeststrip.go)). The strip also validates the other fields a consumer persists.
   Protocols, transports, directions and [TCP](glossary.md#tcp-and-udp) (Transmission Control Protocol) states are clamped to their vocabulary (`other` otherwise), and workload, process, container, host
   and address fields must have an identifier's shape (at most 253 bytes of letters, digits, space and `. _ : / @ + - ( ) [ ] # ~ ,`) or
   become `_invalid` ([`l7redact.go:140-186`](../internal/l7redact/l7redact.go), [`l7ingeststrip.go:390-422`](../internal/control/l7ingeststrip.go)).
@@ -309,7 +309,7 @@ A route is also cut at 32 segments or 512 bytes ([`route.go:10-18`](../internal/
 digits and a gRPC status one or two; anything else becomes `_OTHER` ([`l7redact.go:397-423`](../internal/l7redact/l7redact.go)). The table-driven
 tests are in [`l7redact_test.go`](../internal/l7redact/l7redact_test.go).
 
-**DNS question names (D-65).** Under `metadata` the agent templates a DNS name left of its registered domain with the same rules
+**DNS question names.** Under `metadata` the agent templates a DNS name left of its registered domain with the same rules
 (`48213.patients.example.com` becomes `{id}.patients.example.com`). Under the regulated profile only the registered domain (the eTLD+1: one label plus the public suffix,
 `example.com`) is kept ([`dns.go:22-115`](../internal/l7redact/dns.go)). The registered domain comes from the **ICANN section** (Internet Corporation for Assigned Names and Numbers) of the
 public-suffix list compiled into `golang.org/x/net/publicsuffix`: offline, nothing fetched. The list's private section is deliberately not used,
@@ -317,8 +317,8 @@ because there a cloud customer's label counts as "registered". So `bucket-patien
 (`amazonaws.com` under regulated) and `patient-48213.github.io` becomes `{id}.github.io`. In a top-level domain the ICANN list does not know
 (`.internal`, `.corp`, `.local`, `.lan`) the second-level label is judged too: `w56hzv-23-c-0123.internal` becomes `{id}.internal` on both
 profiles. An identifier-shaped label that is itself the ICANN registered label is kept on the default profile (`48213.com`,
-`patient48213.net`) and templated under the regulated profile (`{id}.com`, `{id}.net`) (decision D-68). Under the audited `headers` opt-in
-(never available under regulated) DNS question names are kept raw, as they always were (decision D-69). Every example above is a row in
+`patient48213.net`) and templated under the regulated profile (`{id}.com`, `{id}.net`). Under the audited `headers` opt-in
+(never available under regulated) DNS question names are kept raw, as they always were. Every example above is a row in
 [`dns_test.go:19-45`](../internal/l7redact/dns_test.go). Both the agent and the ingest strip apply the rule. The
 network detection and response ([NDR](glossary.md#ndr)) detectors quote only the stored form of a name ([`ndr.go:62,164`](../internal/threat/ndr.go)).
 
@@ -338,7 +338,7 @@ accepts agents inside the N/N-1 minor-version skew window (`PROBECTL_AGENT_SKEW_
 Its ingest strip applies the tenant's floor to every L7 record whatever the agent sent ([`l7ingeststrip.go:282-293`](../internal/control/l7ingeststrip.go)).
 
 - **The chart fails closed on upgrade.** A `helm upgrade` of a release that has `l7Capture.enabled` but no `controlPlane` (address, identity
-  Secret and, from D-43 R2, `controlPlane.apiURL`) refuses to render. Because the render fails, the release changes nothing, so the whole agent
+  Secret and `controlPlane.apiURL`) refuses to render. Because the render fails, the release changes nothing, so the whole agent
   [DaemonSet](glossary.md#daemonset), flow plane included, stays on its old version ([`configmap.yaml:25-33,62-64`](../deploy/helm/probectl-agent/templates/configmap.yaml)).
   Before upgrading, register the eBPF collector with a [CSR](glossary.md#csr) (certificate signing request; `POST /v1/collectors/register`, `plane=ebpf`), create the identity Secret, and
   set `controlPlane.grpcAddr`, `controlPlane.apiURL` and `controlPlane.identity.existingSecret`, or disable `l7Capture` for the upgrade.
@@ -353,9 +353,9 @@ This example turns on L7 capture for one NGINX web server, scoped by executable,
 throughout: `00000000-0000-0000-0000-000000000001`, the example tenant in
 [`probectl-ebpf-agent.example.yml`](../deploy/agent/probectl-ebpf-agent.example.yml), with the collector id
 `e1b3987a-3dbf-4458-8726-9db9224c7af6` from the same file and a control plane at `control.example.com`. The Helm chart is the shipped way to run
-L7 capture: the packaging systemd unit does not cover L7 TLS capture (D-63,
-[`probectl-ebpf-agent.service:25-26`](../deploy/packaging/systemd/probectl-ebpf-agent.service)). The repository has two unit files, the packaging
-unit in `deploy/packaging/systemd` and the one in `deploy/agent`; this page cites the packaging unit for D-63 and the `deploy/agent` unit for the
+L7 capture: the packaging systemd unit does not cover L7 TLS capture
+([`probectl-ebpf-agent.service:25-26`](../deploy/packaging/systemd/probectl-ebpf-agent.service)). The repository has two unit files, the packaging
+unit in `deploy/packaging/systemd` and the one in `deploy/agent`; this page cites the packaging unit for the L7 statement and the `deploy/agent` unit for the
 identity directory.
 
 The output below was recorded at commit `a6277db` on macOS (arm64). Helm rendered the chart, and the agent binary ran with the recorded flow
@@ -519,7 +519,7 @@ per-architecture and per-distribution candidate paths (`/usr/lib/<arch>-linux-gn
 `/lib`), all inside the agent's own mount namespace ([`libssl.go:14-30,64-81,128-170`](../internal/ebpf/libssl.go),
 [`libssl_ebpf.go:16-18`](../internal/ebpf/libssl_ebpf.go)). That works for a host-installed agent and fails for the
 [DaemonSet](glossary.md#daemonset), whose image is distroless: it carries no libssl and no `ldconfig`, so discovery found nothing and
-consented capture came up with `l7:false` on every node (DPR-124). `l7_capture_host_root` names an in-pod mount point for the node's library
+consented capture came up with `l7:false` on every node. `l7_capture_host_root` names an in-pod mount point for the node's library
 tree, and every candidate path is resolved under it ([`libssl.go:54-62`](../internal/ebpf/libssl.go)):
 
 | Deployment | `l7_capture_host_root` | Attaches to |
@@ -541,7 +541,7 @@ resolution is a WARN plus the `probectl_ebpf_l7_attach_failures_total` counter, 
 
 The loader function `link.OpenExecutable` in `cilium/ebpf` refuses a target with no execute bit. The code's own comments state that Debian and
 Ubuntu package shared libraries `0644` and that Red Hat Enterprise Linux (RHEL) family systems ship `0755`, so that loader alone could not
-attach to a Debian-packaged `libssl.so.3` (DPR-125, [`uprobe_offset.go:20-30`](../internal/ebpf/uprobe_offset.go),
+attach to a Debian-packaged `libssl.so.3` ([`uprobe_offset.go:20-30`](../internal/ebpf/uprobe_offset.go),
 [`uprobe_tracefs_linux.go:35-40`](../internal/ebpf/uprobe_tracefs_linux.go)) *(the distribution file modes are the code comments' claim; no
 repository fixture shows them)*. The agent therefore has a second attach path, through tracefs (the kernel's file interface for tracing, mounted under `/sys/kernel`), which needs only a regular file
 ([`source_live_l7_linux.go:187-241`](../internal/ebpf/source_live_l7_linux.go)):

@@ -106,7 +106,7 @@ Per-rule channels are only half of notification. Incident-level paging, chat and
 
 <a id="alerting-engine"></a>
 
-## The evaluation loop
+## Evaluation loop
 
 The control plane runs an `AlertEvaluatorSupervisor` as a cluster singleton named `alert-evaluator`: one leased replica evaluates at a time ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go)). It ticks every `PROBECTL_ALERT_EVAL_INTERVAL` (see [Configuration](configuration.md) for the default), syncs the set of active tenants, and keeps one evaluator engine per active tenant. Each tick runs through a worker pool of at most 8 concurrent tenants ([`alerteval.go`](../internal/control/alerteval.go)).
 
@@ -305,7 +305,7 @@ Ordinary rule reads expose `has_tag_filter` only. Full criteria are read separat
 
 Choose **Create query alert** in Alerts, select a saved Explorer query and its exact revision, then choose a per-group threshold or a **new group** condition. The threshold is an exact decimal string, so wide counters never round through a floating-point value. In the API and CLI the metric key must exist in the saved plan, for example `bytes:total`. New-group mode warms on the first complete selected top set without firing, and a newly selected group stays breaching while it remains in that set.
 
-The rule uses the normal debounce, severity, delivery, acknowledgement and incident path. `every_seconds` is a minimum separation in seconds. Its default is 86400 for a `complete_week` field comparison, the comparison's `period_seconds` for other field comparisons, the `ddos` `period_seconds` for a DDoS rule, and 60 otherwise ([`query_source.go`](../internal/alert/query_source.go) lines 60-72, 98-104). For ordinary rules the evaluator's tick (`PROBECTL_ALERT_EVAL_INTERVAL`) sets the actual read opportunities. Fast DDoS rules run on their own lane, see [The evaluation loop](#the-evaluation-loop). The whole plan must pass Explorer cost admission before the rule is saved, and every scheduled read repeats admission and checks the configuring user's current grants. No bearer token, session, attribute grant or [MFA](glossary.md#mfa) assertion is stored ([`query_source.go`](../internal/alert/query_source.go) lines 111-113).
+The rule uses the normal debounce, severity, delivery, acknowledgement and incident path. `every_seconds` is a minimum separation in seconds. Its default is 86400 for a `complete_week` field comparison, the comparison's `period_seconds` for other field comparisons, the `ddos` `period_seconds` for a DDoS rule, and 60 otherwise ([`query_source.go`](../internal/alert/query_source.go) lines 60-72, 98-104). For ordinary rules the evaluator's tick (`PROBECTL_ALERT_EVAL_INTERVAL`) sets the actual read opportunities. Fast DDoS rules run on their own lane, see [The evaluation loop](#evaluation-loop). The whole plan must pass Explorer cost admission before the rule is saved, and every scheduled read repeats admission and checks the configuring user's current grants. No bearer token, session, attribute grant or [MFA](glossary.md#mfa) assertion is stored ([`query_source.go`](../internal/alert/query_source.go) lines 111-113).
 
 A revised, deleted or private source, a revoked owner, incomplete coverage, a timeout or a cost refusal withholds evaluation, and none of them resolves a firing group. Use **Bind current revision** and save to resume. A changed view, condition, owner or credential ceiling starts a new baseline.
 

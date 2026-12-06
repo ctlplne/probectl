@@ -411,7 +411,7 @@ work.
   recovery forces a new observation even when the fingerprint is unchanged
   ([`entity_evidence.go:195-205`, `:118-123`](../../internal/device/entity_evidence.go)).
   The refresh and expiry cadence is in
-  [Canonical entity evidence](../entity-registry.md#canonical-entity-evidence-fx-2).
+  [Canonical entity evidence](../entity-registry.md#canonical-entity-evidence).
   The collector's counters are
   `interface_prefix_snapshots` and `interface_prefix_unavailable`
   ([`snmp_interface_prefix_evidence.go:15-62`](../../internal/device/snmp_interface_prefix_evidence.go),

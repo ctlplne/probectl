@@ -42,7 +42,7 @@ enforces it.
 | Children reference their parent by `(tenant_id, context_id, ...)`, so a row cannot point into another tenant or context. | [`0136_entity_registry.sql:122-124`](../migrations/0136_entity_registry.sql) and `:188-190`, `:241-245`. |
 | The [BMP](glossary.md#bmp) session table and the fault receipt table force the same policy. | [`0245_bmp_session_evidence.sql:49-54`](../migrations/0245_bmp_session_evidence.sql), [`0140_entity_fault_receipts.sql:27-32`](../migrations/0140_entity_fault_receipts.sql). |
 | A path destination binding keeps one context per tenant and destination. | [`0200_path_target_context_membership.sql:73,93-98,119`](../migrations/0200_path_target_context_membership.sql): the `entity_path_targets` primary key and unique key, the forced policy and the compound per-test foreign key. |
-| The managed-silo repair plan forces row-level security and recreates the tenant policy on each tenant-owned table. | [`planner.go:601`](../ee/silo/planner.go). |
+| The managed-silo repair plan forces [RLS](glossary.md#rls) and recreates the tenant policy on each tenant-owned table. | [`planner.go:601`](../ee/silo/planner.go). |
 | Only a prefix can hold `network_prefix`. | [`0164_entity_network_prefix.sql:11-17`](../migrations/0164_entity_network_prefix.sql), repeated for managed silos in [`entity_network_plan.go:14-22`](../ee/silo/entity_network_plan.go). |
 
 ## A worked example
@@ -447,7 +447,7 @@ and deleting an entity cascades to its links
 ### When the collector resends
 
 The snapshot cadence (12 hours, 1 hour, next poll) and the 24-hour server window
-are in [Canonical entity evidence](#canonical-entity-evidence-fx-2). The other timers are:
+are in [Canonical entity evidence](#canonical-entity-evidence). The other timers are:
 
 | Case | Interval | Evidence |
 | --- | --- | --- |
@@ -470,7 +470,7 @@ agent, context or entity. The live certificate and the assignment select
 those.
 
 The receiver records one receipt per tenant, agent and UUID, with forced
-row-level security
+[RLS](glossary.md#rls)
 ([`0140_entity_fault_receipts.sql:9-30`](../migrations/0140_entity_fault_receipts.sql)).
 See [Flow](flow.md) for exporter configuration. The agent counts faults in
 `probectl_agent_entity_faults_accepted_total` and `_errors_total`
@@ -560,7 +560,7 @@ same document; see [AI RCA](ai-rca.md).
 probectl --json ai ask --body '{"question":"Explain original path interface observations without assuming causation","subject":{"path_test_id":"00000000-0000-4000-8000-000000000001"}}'
 ```
 
-## Canonical entity evidence (FX-2)
+## Canonical entity evidence
 
 This section owns the SNMP identity snapshot cadence. A collector sends an
 unchanged identity snapshot at most once every 12 hours after an all-resolved
