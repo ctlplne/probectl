@@ -108,7 +108,6 @@
   ],
   "pending_rewrite": [
     "docs/claims/register-guide.md",
-    "docs/configuration.md",
-    "docs/pov-demo-script.md"
+    "docs/configuration.md"
   ]
 }
