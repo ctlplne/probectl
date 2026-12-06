@@ -5,7 +5,7 @@
 #
 # Exports the evidence that the merge gates and protections are real, into a
 # single dated bundle for the data room: the branch-protection ruleset, the
-# latest green verify-all summary, and the coverage report. It reads from GitHub
+# current-main green verify-all summary, and the coverage report. It reads from GitHub
 # (needs `gh` authenticated) — it does not invent receipts; it captures the
 # actual current state.
 #
@@ -44,18 +44,16 @@ with open(path, encoding="utf-8") as f:
 
 required = {"verify-all (executed-verification umbrella)", "commitlint", "dco"}
 checks = data.get("required_status_checks", {}).get("checks") or []
-names = set(data.get("required_status_checks", {}).get("contexts") or [])
-for check in checks:
-    ctx = check.get("context") or check.get("name")
-    if ctx:
-        names.add(ctx)
-missing = sorted(required - names)
+bound = {check.get("context") for check in checks
+         if check.get("app_id") == actions_app_id}
+missing = sorted(required - bound)
 if missing:
-    raise SystemExit("branch protection must require: " + ", ".join(missing))
-umbrella = "verify-all (executed-verification umbrella)"
-if not any(check.get("context") == umbrella and check.get("app_id") == actions_app_id
-           for check in checks):
-    raise SystemExit("branch protection must require the umbrella from GitHub Actions")
+    raise SystemExit("branch protection must bind these checks to GitHub Actions: " + ", ".join(missing))
+
+reviews = data.get("required_pull_request_reviews")
+count = reviews.get("required_approving_review_count") if isinstance(reviews, dict) else None
+if type(count) is not int or not 0 <= count <= 6:
+    raise SystemExit("branch protection must require pull requests with an explicit review count")
 
 enforce_admins = data.get("enforce_admins")
 if isinstance(enforce_admins, dict):
@@ -85,11 +83,16 @@ export_receipts() {
   [[ "$actions_app_id" =~ ^[1-9][0-9]*$ ]] || die "invalid GitHub Actions app id"
   validate_branch_protection "$OUT/branch-protection.json" "$actions_app_id"
 
-  # 2. Latest green ci.yml run on main. A missing successful run is a missing
-  #    receipt, not a warning: the data room must never look green by omission.
+  # 2. Bind the green receipt to the exact current main commit and a push run.
+  #    An older green run or a PR run cannot certify a newer red main head.
+  local main_sha run_id
+  main_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq .object.sha)"
+  [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]] || die "invalid main commit SHA"
   run_id="$(gh run list --repo "$REPO" --workflow ci.yml --branch main \
-    --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
-  [ -n "${run_id:-}" ] || die "no successful ci.yml run found on main"
+    --commit "$main_sha" --event push --status success --limit 1 \
+    --json databaseId --jq '.[0].databaseId')"
+  [ -n "${run_id:-}" ] && [ "$run_id" != null ] ||
+    die "no successful main-push ci.yml run found for ${main_sha}"
 
   # 3. Required receipts from that run. These names mirror ci.yml upload-artifact
   #    declarations; do not silently skip them.
@@ -100,13 +103,18 @@ export_receipts() {
   require_file "$OUT/coverage.out"
   require_file "$OUT/coverage-summary.txt"
 
+  # Do not label a completed bundle "current main" if main moved during the
+  # downloads. Re-running will bind the receipt to the new head.
+  [ "$(gh api "repos/${REPO}/git/ref/heads/main" --jq .object.sha)" = "$main_sha" ] ||
+    die "main moved while exporting receipts; retry"
+
   cat > "$OUT/README.md" <<EOF
 # Data-room receipts bundle ($(date -u +%Y-%m-%d))
 
 - branch-protection.json — the enforced ruleset on main (required checks,
   require-PR, include-admins) — TEST-001.
-- verify-all-summary.json — the per-gate green/red receipt from the latest
-  successful ci run on main — TEST-006/009.
+- verify-all-summary.json — the per-gate receipt from a successful main-push
+  ci run for ${main_sha} (run ${run_id}) — TEST-006/009.
 - coverage.out and coverage-summary.txt — the declared-floor coverage report —
   TEST-003/004.
 
@@ -132,6 +140,13 @@ printf '%s\n' "$*" >> "${GH_LOG:?}"
 if [ "$1" = "api" ]; then
   if [ "$2" = "apps/github-actions" ]; then
     printf '15368\n'
+  elif [ "$2" = "repos/example/probectl/git/ref/heads/main" ]; then
+    if [ "${GH_MOVED_MAIN:-}" = "1" ] &&
+      [ "$(grep -c '^api repos/example/probectl/git/ref/heads/main ' "$GH_LOG")" -gt 1 ]; then
+      printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n'
+    else
+      printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n'
+    fi
   elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "1" ]; then
     printf '{"required_status_checks":{"checks":[{"context":"unit"}]},"enforce_admins":{"enabled":false}}\n'
   elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "short" ]; then
@@ -140,12 +155,26 @@ if [ "$1" = "api" ]; then
     printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":42},{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
   elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "legacy" ]; then
     printf '{"required_status_checks":{"contexts":["verify-all (executed-verification umbrella)"],"checks":[{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
+  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "missing-pr" ]; then
+    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":15368},{"context":"commitlint","app_id":15368},{"context":"dco","app_id":15368}]},"enforce_admins":{"enabled":true}}\n'
+  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "wrong-app-commitlint" ]; then
+    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":15368},{"context":"commitlint","app_id":42},{"context":"dco","app_id":15368}]},"required_pull_request_reviews":{"required_approving_review_count":0},"enforce_admins":{"enabled":true}}\n'
+  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "wrong-app-dco" ]; then
+    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":15368},{"context":"commitlint","app_id":15368},{"context":"dco","app_id":42}]},"required_pull_request_reviews":{"required_approving_review_count":0},"enforce_admins":{"enabled":true}}\n'
   else
-    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":15368},{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
+    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":15368},{"context":"commitlint","app_id":15368},{"context":"dco","app_id":15368}]},"required_pull_request_reviews":{"required_approving_review_count":0},"enforce_admins":{"enabled":true}}\n'
   fi
   exit 0
 fi
 if [ "$1" = "run" ] && [ "$2" = "list" ]; then
+  if [ "${GH_STALE_RUN:-}" = "1" ] && [[ " $* " == *" --commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "* ]]; then
+    printf 'null\n'
+    exit 0
+  fi
+  if [ "${GH_PR_ONLY:-}" = "1" ] && [[ " $* " == *" --event push "* ]]; then
+    printf 'null\n'
+    exit 0
+  fi
   printf '123456\n'
   exit 0
 fi
@@ -212,10 +241,16 @@ EOF
     GH_BAD_BRANCH_PROTECTION=short SELFTEST= "$0" >/dev/null 2>&1; then
     die "selftest expected the nonexistent short verify-all check name to fail"
   fi
-  for bad in wrong-app legacy; do
+  for bad in wrong-app legacy missing-pr wrong-app-commitlint wrong-app-dco; do
     if GH_LOG="$tmp/${bad}.log" PATH="$bin:$PATH" REPO=example/probectl OUT="$tmp/${bad}" \
       GH_BAD_BRANCH_PROTECTION="$bad" SELFTEST= "$0" >/dev/null 2>&1; then
       die "selftest expected ${bad} umbrella producer to fail"
+    fi
+  done
+  for bad in GH_STALE_RUN GH_PR_ONLY GH_MOVED_MAIN; do
+    if env GH_LOG="$tmp/${bad}.log" PATH="$bin:$PATH" REPO=example/probectl OUT="$tmp/${bad}" \
+      "$bad=1" SELFTEST= "$0" >/dev/null 2>&1; then
+      die "selftest expected ${bad} to refuse a stale or PR-only CI receipt"
     fi
   done
   echo "export-receipts selftest: OK" >&2

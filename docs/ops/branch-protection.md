@@ -45,13 +45,15 @@ No CI job verifies layer 1, because a workflow cannot read GitHub's server
 settings from inside the tree. Two things in the repository come close:
 
 - `scripts/export-receipts.sh` reads the live setting with an authenticated
-  `gh` and refuses to produce its bundle unless the required contexts include
-  `verify-all`, `commitlint` and `dco`. The umbrella must be a structured check
-  bound to the GitHub Actions app; a bare legacy context or a different producer
-  is insufficient. It also requires `enforce_admins` (the field in GitHub's
-  branch-protection [API](../glossary.md#api) that says whether admins are bound by the rule) is on
+  `gh` and refuses to produce its bundle unless the displayed `verify-all`
+  context, `commitlint` and `dco` are structured checks bound to the GitHub
+  Actions app. A bare legacy context or a different producer is insufficient.
+  It also requires a pull-request rule and requires `enforce_admins` (the field
+  in GitHub's branch-protection [API](../glossary.md#api) that says whether admins
+  are bound by the rule) to be on
   ([`export-receipts.sh`](../../scripts/export-receipts.sh)). You run it by
-  hand. Its `SELFTEST=1` mode runs against a stub `gh` and needs no network.
+  hand. It binds the CI receipt to the current main SHA and a successful push
+  run. Its `SELFTEST=1` mode runs against a stub `gh` and needs no network.
 - `TestVerifyAllIsTheUmbrella` checks the workflow side: that `verify-all`
   needs every gate, and that this page names `verify-all`, `commitlint` and
   `dco`.
