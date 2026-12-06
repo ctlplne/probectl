@@ -64,7 +64,7 @@ func NewOTLPTraceConsumer(b bus.Bus, st otelstore.Store, log *slog.Logger) *OTLP
 	}
 	ledger := newIntegrityLedger("otlp_traces")
 	return &OTLPTraceConsumer{bus: b, store: st, log: log,
-		dlq:    newOTLPDLQ(b, bus.DeadLetterOTLPTracesTopic, "traces", log, ledger),
+		dlq:    newOTLPDLQ(b, "traces", log, ledger),
 		ledger: ledger}
 }
 
@@ -280,7 +280,7 @@ func NewOTLPLogConsumer(b bus.Bus, st otelstore.Store, log *slog.Logger) *OTLPLo
 	}
 	ledger := newIntegrityLedger("otlp_logs")
 	return &OTLPLogConsumer{bus: b, store: st, log: log,
-		dlq:    newOTLPDLQ(b, bus.DeadLetterOTLPLogsTopic, "logs", log, ledger),
+		dlq:    newOTLPDLQ(b, "logs", log, ledger),
 		ledger: ledger}
 }
 

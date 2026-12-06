@@ -81,7 +81,7 @@ func NewOTLPConsumer(b bus.Bus, w tsdb.Writer, log *slog.Logger) *OTLPConsumer {
 	}
 	ledger := newIntegrityLedger("otlp_metrics")
 	return &OTLPConsumer{bus: b, tsdb: w, log: log,
-		dlq:    newOTLPDLQ(b, bus.DeadLetterOTLPMetricsTopic, "metrics", log, ledger),
+		dlq:    newOTLPDLQ(b, "metrics", log, ledger),
 		ledger: ledger}
 }
 

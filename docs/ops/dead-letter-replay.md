@@ -118,6 +118,9 @@ sits after `probectl.`. The endpoint dead-letter topic of a tenant with the
 namespace `t-acme` is `probectl.t-acme.deadletter.results.endpoint`, and it
 replays onto `probectl.t-acme.endpoint.results`
 ([`replay_tenancy_test.go`](../../internal/pipeline/replay_tenancy_test.go) lines 218-240).
+The same rule applies to OTLP: `probectl.t-acme.deadletter.otlp.metrics`
+replays only to `probectl.t-acme.otlp.metrics`. An unrecognized source topic
+is left uncommitted rather than routed to a shared dead-letter topic.
 [Isolation](../isolation.md) explains the models and the lanes.
 
 The BGP lane has no dead-letter topic. The BGP [incident](../glossary.md#incident) consumer returns a

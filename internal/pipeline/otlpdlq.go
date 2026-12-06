@@ -8,6 +8,7 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"sync/atomic"
@@ -25,9 +26,8 @@ import (
 // optionally surface at /metrics (probectl_otlp_<signal>_{dead_lettered,
 // dropped}_total) when a registry is wired.
 type otlpDLQ struct {
-	bus      bus.Bus
-	dlqTopic string
-	signal   string // "metrics" | "traces" | "logs" (logs + counter names)
+	bus    bus.Bus
+	signal string // "metrics" | "traces" | "logs" (logs + counter names)
 
 	maxRetries int
 	retryBase  time.Duration
@@ -42,11 +42,11 @@ type otlpDLQ struct {
 	ledger       *integrityLedger
 }
 
-func newOTLPDLQ(b bus.Bus, dlqTopic, signal string, log *slog.Logger, ledger *integrityLedger) *otlpDLQ {
+func newOTLPDLQ(b bus.Bus, signal string, log *slog.Logger, ledger *integrityLedger) *otlpDLQ {
 	if log == nil {
 		log = slog.Default()
 	}
-	d := &otlpDLQ{bus: b, dlqTopic: dlqTopic, signal: signal, maxRetries: 3, retryBase: 50 * time.Millisecond, log: log, ledger: ledger}
+	d := &otlpDLQ{bus: b, signal: signal, maxRetries: 3, retryBase: 50 * time.Millisecond, log: log, ledger: ledger}
 	d.sleep = d.defaultSleep
 	return d
 }
@@ -93,16 +93,25 @@ func (d *otlpDLQ) process(ctx context.Context, msg bus.Message, write func(conte
 	if unknownWriteOutcome(ctx, err) {
 		return false, err
 	}
-	d.deadLetter(ctx, msg, err)
+	if routeErr := d.deadLetter(ctx, msg, err); routeErr != nil {
+		return false, routeErr
+	}
 	return false, nil
 }
 
-// deadLetter routes the ORIGINAL message bytes to the per-signal DLQ topic
-// (tenant-keyed, replayable) and accounts the outcome. A DLQ publish failure is
-// the only true loss — counted and logged at ERROR.
-func (d *otlpDLQ) deadLetter(ctx context.Context, msg bus.Message, writeErr error) {
+// deadLetter routes ORIGINAL bytes to the DLQ of the consumed source lane.
+// An unknown source lane leaves the offset uncommitted; falling back to a
+// pooled DLQ would lose the source tenant boundary on replay
+// (docs/guardrails.md G7-1).
+func (d *otlpDLQ) deadLetter(ctx context.Context, msg bus.Message, writeErr error) error {
 	tenant := string(tenantFromKey(msg.Key))
-	if perr := d.bus.Publish(ctx, d.dlqTopic, msg.Key, msg.Value); perr != nil {
+	dlqTopic, routeErr := bus.DeadLetterTopicFor(msg.Topic)
+	if routeErr != nil {
+		d.log.Error("OTLP "+d.signal+" dead-letter routing refused unknown source lane",
+			"tenant_id", tenant, "source_topic", msg.Topic, "write_error", errStr(writeErr), "route_error", routeErr.Error())
+		return fmt.Errorf("OTLP %s dead-letter source lane: %w", d.signal, routeErr)
+	}
+	if perr := d.bus.Publish(ctx, dlqTopic, msg.Key, msg.Value); perr != nil {
 		d.dropped.Add(1)
 		d.ledger.addDropped(1)
 		if d.dropMetric != nil {
@@ -111,7 +120,7 @@ func (d *otlpDLQ) deadLetter(ctx context.Context, msg bus.Message, writeErr erro
 		d.log.Error("OTLP "+d.signal+" LOST: store write exhausted retries and dead-letter publish failed",
 			"tenant_id", tenant, "write_error", errStr(writeErr), "dlq_error", perr.Error(),
 			"dropped_total", d.dropped.Load())
-		return
+		return nil
 	}
 	d.deadLettered.Add(1)
 	d.ledger.addDeadLettered(1)
@@ -119,8 +128,9 @@ func (d *otlpDLQ) deadLetter(ctx context.Context, msg bus.Message, writeErr erro
 		d.dlMetric.Inc()
 	}
 	d.log.Error("OTLP "+d.signal+" store write exhausted retries — dead-lettered (replayable)",
-		"tenant_id", tenant, "topic", d.dlqTopic, "error", errStr(writeErr),
+		"tenant_id", tenant, "topic", dlqTopic, "error", errStr(writeErr),
 		"dead_lettered_total", d.deadLettered.Load())
+	return nil
 }
 
 // DLQStats reports the cumulative retry/DLQ counters (test + observability hook).

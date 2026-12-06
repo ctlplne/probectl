@@ -77,7 +77,7 @@ func TestOTLPMetricsDeadLettersOnStoreFailure(t *testing.T) {
 
 	payload := oneGaugeRequest("t-dlq")
 	key := bus.TenantKey("t-dlq", "a")
-	if err := c.handle(context.Background(), bus.Message{Key: key, Value: payload}); err != nil {
+	if err := c.handle(context.Background(), bus.Message{Topic: bus.OTLPMetricsTopic, Key: key, Value: payload}); err != nil {
 		t.Fatalf("handle must not error the stream: %v", err)
 	}
 
@@ -106,7 +106,7 @@ func TestOTLPMetricsDeadLettersOnStoreFailure(t *testing.T) {
 func TestOTLPMetricsDropWhenDLQAlsoFails(t *testing.T) {
 	c := NewOTLPConsumer(&otlpDLQBus{failPub: true}, &otlpFailWriter{}, testLogger())
 	c.dlq.sleep = func(context.Context, time.Duration) {}
-	if err := c.handle(context.Background(), bus.Message{Key: bus.TenantKey("t", "a"), Value: oneGaugeRequest("")}); err != nil {
+	if err := c.handle(context.Background(), bus.Message{Topic: bus.OTLPMetricsTopic, Key: bus.TenantKey("t", "a"), Value: oneGaugeRequest("")}); err != nil {
 		t.Fatalf("handle must not error the stream: %v", err)
 	}
 	if st := c.dlq.stats(); st.Dropped != 1 || st.DeadLettered != 0 {
@@ -146,12 +146,16 @@ func TestOTLPDLQAccountsEverySignal(t *testing.T) {
 			ledger := newIntegrityLedger(tc.ledgerSignal)
 			ledger.withMetrics(reg)
 			dlqBus := &otlpDLQBus{}
-			dlq := newOTLPDLQ(dlqBus, tc.dlqTopic, tc.signal, testLogger(), ledger)
+			dlq := newOTLPDLQ(dlqBus, tc.signal, testLogger(), ledger)
 			dlq.withMetrics(reg)
 			dlq.maxRetries = 1
 			dlq.sleep = func(context.Context, time.Duration) {}
 
-			msg := bus.Message{Key: bus.TenantKey("tenant-"+tc.signal, "agent-a"), Value: []byte("original-" + tc.signal)}
+			source, ok := bus.SourceTopicForDeadLetter(tc.dlqTopic)
+			if !ok {
+				t.Fatalf("no source topic for %s", tc.dlqTopic)
+			}
+			msg := bus.Message{Topic: source, Key: bus.TenantKey("tenant-"+tc.signal, "agent-a"), Value: []byte("original-" + tc.signal)}
 			attempts := 0
 			stored, err := dlq.process(context.Background(), msg, func(context.Context) error {
 				attempts++
@@ -190,7 +194,7 @@ func TestOTLPDLQAccountsEverySignal(t *testing.T) {
 			dropReg := metrics.New("test", "abc")
 			dropLedger := newIntegrityLedger(tc.ledgerSignal)
 			dropLedger.withMetrics(dropReg)
-			dropDLQ := newOTLPDLQ(&otlpDLQBus{failPub: true}, tc.dlqTopic, tc.signal, testLogger(), dropLedger)
+			dropDLQ := newOTLPDLQ(&otlpDLQBus{failPub: true}, tc.signal, testLogger(), dropLedger)
 			dropDLQ.withMetrics(dropReg)
 			dropDLQ.maxRetries = 0
 			dropDLQ.sleep = func(context.Context, time.Duration) {}
@@ -215,6 +219,53 @@ func TestOTLPDLQAccountsEverySignal(t *testing.T) {
 			}
 			if got := dropReg.Counter("probectl_pipeline_"+tc.ledgerSignal+"_dropped_total", "").Value(); got != 1 {
 				t.Fatalf("pipeline drop counter = %d, want 1", got)
+			}
+		})
+	}
+}
+
+// A siloed OTLP source must never land in a pooled DLQ. The replay tool uses
+// the DLQ topic to recover the original lane, so the source namespace is part
+// of the isolation boundary (docs/guardrails.md G7-1).
+func TestOTLPDLQPreservesSourceLaneAndRefusesUnknownTopic(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, pooledDLQ string
+	}{
+		{"metrics", bus.OTLPMetricsTopic, bus.DeadLetterOTLPMetricsTopic},
+		{"traces", bus.OTLPTracesTopic, bus.DeadLetterOTLPTracesTopic},
+		{"logs", bus.OTLPLogsTopic, bus.DeadLetterOTLPLogsTopic},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source, err := bus.TopicFor("tenant-a", tc.source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := &otlpDLQBus{}
+			d := newOTLPDLQ(b, tc.name, testLogger(), newIntegrityLedger("otlp_"+tc.name))
+			d.maxRetries = 0
+			msg := bus.Message{Topic: source, Key: bus.TenantKey("tenant-a", "agent"), Value: []byte("original")}
+			stored, err := d.process(context.Background(), msg, func(context.Context) error { return errors.New("store down") })
+			if err != nil || stored || len(b.published) != 1 {
+				t.Fatalf("siloed source not dead-lettered: stored=%t err=%v published=%+v", stored, err, b.published)
+			}
+			want, err := bus.DeadLetterTopicFor(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := b.published[0].Topic
+			if got != want || got == tc.pooledDLQ {
+				t.Fatalf("siloed source %q went to %q, want %q", source, got, want)
+			}
+			if replay, ok := bus.SourceTopicForDeadLetter(got); !ok || replay != source {
+				t.Fatalf("DLQ %q replays to %q (ok=%t), want %q", got, replay, ok, source)
+			}
+
+			unknown := bus.Message{Topic: "unknown", Key: msg.Key, Value: msg.Value}
+			if _, err := d.process(context.Background(), unknown, func(context.Context) error { return errors.New("store down") }); err == nil {
+				t.Fatal("unknown source topic was accepted for DLQ routing")
+			}
+			if len(b.published) != 1 {
+				t.Fatalf("unknown source published to a DLQ: %+v", b.published)
 			}
 		})
 	}

@@ -239,14 +239,15 @@ After the receiver answers, three more things can happen to a batch:
 | Traces | `probectl.otlp.traces` | `probectl.deadletter.otlp.traces` | the trace-and-log store | `GET /v1/otlp/traces` |
 | Logs | `probectl.otlp.logs` | `probectl.deadletter.otlp.logs` | the trace-and-log store | `GET /v1/otlp/logs` |
 
-Topic names are in `internal/bus/bus.go:37-43` and `:114-116`. A [siloed tenant](isolation.md)
-has its own namespaced copy of each main topic: the receiver publishes to it
-(`bus.go:307-319`, `publishOTLPBus` at `builders.go:1305-1317`). The OTLP dead-letter
-topics are not namespaced. A siloed tenant's OTLP dead letters go to the fixed
-shared dead-letter topic named in the table (`pipeline/otlpdlq.go:45-49`, `:105`),
-unlike other planes that derive the topic with `bus.DeadLetterTopicFor`
-(`bus.go:451`). A dead-letter topic holds the original bytes of a batch whose store write
-failed, so an operator can replay them. All three sinks are required to start
+Topic names are in `internal/bus/bus.go`. A [siloed tenant](isolation.md)
+has its own namespaced copy of each main topic and its dead-letter topic. For
+example, `probectl.t-acme.otlp.metrics` dead-letters to
+`probectl.t-acme.deadletter.otlp.metrics` and replays to the original lane.
+The consumer derives the destination from the consumed source topic with
+`bus.DeadLetterTopicFor`; an unknown source topic is refused with its offset
+uncommitted rather than falling back to a pooled topic. A dead-letter topic
+holds the original bytes of a batch whose store write failed, so an operator
+can replay them. All three sinks are required to start
 the receiver (`server.go:73`), so no signal is silently unwired.
 
 Traces and logs live in a separate trace-and-log store, either in memory or in
