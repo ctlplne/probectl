@@ -186,7 +186,7 @@ need_pattern TEST-003 docs/ops/branch-protection.md 'verify-all|umbrella|require
 need_pattern TEST-004 Makefile 'go test -race|test-isolation|cover-gate|openapi-gate|fuzz-smoke'
 need_pattern TEST-004 .github/workflows/ci.yml 'PROBECTL_TEST_REQUIRE_SERVICES|fail \(not skip\)|answer_accuracy >= 0\.85|citation_precision >= 0\.85'
 need_pattern TEST-004 .github/workflows/ci.yml 'rca-eval|coverage|cross-tenant-isolation|integration|openapi-gate|dependency-scan|web'
-need_pattern TEST-004 docs/development.md 'test-go|rca-eval|coverage|openapi-gate|cross-tenant-isolation|verify-all'
+need_pattern TEST-004 docs/ci-pipeline.md 'test-go|rca-eval|coverage|openapi-gate|cross-tenant-isolation|verify-all'
 need_pattern TEST-004 scripts/check_fuzz_policy.sh 'discover targets dynamically|FuzzMCPHandle'
 need_pattern TEST-004 web/package.json 'coverage-gate'
 need_pattern TEST-006 scripts/verify_all.sh 'ALL GREEN|run_step'

@@ -34,8 +34,9 @@ template you'll fill out).
 4. Open a pull request using the template. Fill in the checklist honestly — the
    reviewer reads it as a summary of what you verified.
 
-The complete toolchain, every `make` target, and the names of the CI jobs are
-documented in [`docs/development.md`](docs/development.md); the dev-stack
+The complete toolchain and every `make` target are documented in
+[`docs/development.md`](docs/development.md), and every CI job in
+[`docs/ci-pipeline.md`](docs/ci-pipeline.md); the dev-stack
 services and ports are in [`docs/configuration.md`](docs/configuration.md).
 
 ## Commits — Conventional Commits

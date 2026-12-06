@@ -157,6 +157,7 @@ Compile, lint and spec. No services yet.
 | `test-go` | The Go unit suite across every workspace module with `-race`, the backup-encryption and erasure gate, `make fuzz-policy`, `make fuzz-smoke`, an agent-overhead bench smoke, `make build-cross` (linux amd64 and arm64) and `make endpoint-build` (Linux, macOS, Windows) | Units pass with Go's race detector on. The fuzz smoke discovers every `Fuzz*` target under `internal/`, and `make fuzz-policy` proves the nightly job is sharded so each target gets its own budget. |
 | `test-python` | `make test-python`, with dependencies from a hash-locked requirements file | The analyzer's tests pass with an 85% coverage floor (`fail_under = 85` in `analyzer/pyproject.toml`). The lock file is checked for drift against `pyproject.toml`. |
 | `coverage` | `make cover-gate`, then a summary artifact | Per-package statement-coverage floors hold on the service-free logic, parser and probe packages (`scripts/check_coverage.sh`). `coverage.out` and a summary are kept as the `coverage-receipt` artifact for 90 days. See [Frontend coverage](frontend-coverage.md) for the web side. |
+| `coverage-comment` | Posts the coverage summary on a pull request (`continue-on-error: true`) | Nothing: it is best-effort and outside `verify-all`. See [How the pipeline is built](#how-the-pipeline-is-built). |
 | `web-build` | Typecheck, production bundle, bundle budget, and a build of the [control plane](glossary.md#control-plane) with the bundle embedded | The bundle compiles and embeds. It runs early so image jobs can wait on it. |
 | `web` | `npm ci`, two audit gates, `prettier`, type-checked `eslint`, the frontend-coverage gate, and `npm run coverage` | The frontend lints, every capability has its declared web surface, and the coverage threshold holds. Audit exceptions are exact and expire. |
 | `web-rendered-a11y` | Playwright in a pinned container: `npm run a11y:browser`, then `scripts/check_web_perf_budgets.mjs` | Every native route renders under light and dark at desktop and mobile widths. Browser-computed contrast, keyboard focus, focus-obscured and target size pass, and LCP (largest contentful paint) and INP (interaction to next paint) budgets hold for the J1 to J6 landing routes. The raw samples and route JSON are kept as the `web-route-a11y-performance-receipts` artifact. |
@@ -210,7 +211,7 @@ These jobs start real [Postgres](glossary.md#postgres), Kafka, [ClickHouse](glos
 | Job | What it proves |
 | --- | --- |
 | `cross-tenant-isolation` | The [tenant isolation non-negotiable](../CONTRIBUTING.md#non-negotiables), executed (`make test-isolation`). The posture of [RLS](glossary.md#rls), the database feature in which Postgres itself filters each query by [tenant](glossary.md#tenant), so buggy handler code cannot return another tenant's rows, and cross-tenant injection against a real Postgres over TLS with `sslmode=verify-full` (the client checks the server's certificate and hostname, as in production) and a real ClickHouse, including its row-policy DDL. |
-| `integration`, `integration-merge`, `integration-prefix`, `integration-proofs`, `integration-reconcile` | The broad integration suite and the receipt proofs. See [Integration suites](#integration-suites). |
+| `integration` | The broad integration suite, in eight lanes. Its companion jobs `integration-merge`, `integration-prefix`, `integration-proofs` and `integration-reconcile` are listed under [Integration suites](#integration-suites). |
 | `e2e` | Black-box end-to-end test of the release control-plane image. It loads the verified amd64 image from `build-images`, runs it as `deploy/compose/probectl.yml` does (read-only non-root container, `verify-full` Postgres, session auth against a real Dex), signs in two tenants' admins, writes and reads tests and [alert](glossary.md#alert) rules over HTTPS, and fails on any cross-tenant visibility. Then it drives the enroll, [SVID](glossary.md#spiffe) and [mTLS](glossary.md#mtls) [canary](glossary.md#canary) path and two-tenant Kafka flow lanes. Kafka serves SASL_SSL (authenticated login over TLS) and the telemetry stores serve HTTPS ClickHouse. It sits inside `verify-all` because the nightly copy alone once went red for 19 nights unnoticed. |
 | `first-data` | Runs `make first-data`, the first command in [Getting started](getting-started.md), on a clean runner and requires a measurement from the server-side test it creates. |
 | `perf-smoke` | `make perf-smoke`: a cheap, repeatable ingest and pooled multi-tenant latency baseline. The first place a pooled-cardinality or RLS-cost regression would show. |
@@ -301,6 +302,10 @@ cannot select a package.
 | `sbom` | Emits a CycloneDX software bill of materials ([SBOM](glossary.md#sbom)) of the Go module graph with `cyclonedx-gomod`, kept for 90 days. The job comment calls it informational, but `verify-all` still requires it to succeed. |
 
 ### 8. The umbrella
+
+| Job | What it proves |
+| --- | --- |
+| `verify-all` | Every gate in its `needs:` block succeeded. [Branch protection](ops/branch-protection.md) covers which statuses a protected branch should require. |
 
 `verify-all` depends on the 50 jobs listed in its `needs:` block, writes
 `verify-all-summary.json` and uploads it as `verify-all-receipt` for 90 days.

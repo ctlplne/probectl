@@ -20,7 +20,7 @@ import (
 // release-claim-gate) that are Makefile targets, not ci.yml jobs — so the
 // contract was a fiction. This test keeps the documented set EXACTLY equal to
 // ci.yml's actual job keys, both directions, so the table can never drift from
-// what CI runs again.
+// what CI runs again. The list now lives in docs/ci-pipeline.md (ciJobsDoc).
 func TestDevelopmentDocCIJobsMatchWorkflow(t *testing.T) {
 	actual := ciWorkflowJobs(t)
 	documented := documentedCIJobs(t)
@@ -39,10 +39,10 @@ func TestDevelopmentDocCIJobsMatchWorkflow(t *testing.T) {
 	sort.Strings(missing)
 	sort.Strings(extra)
 	if len(extra) > 0 {
-		t.Errorf("docs/development.md CI-jobs table lists names that are not ci.yml jobs (TQ-08): %v", extra)
+		t.Errorf("docs/%s job tables list names that are not ci.yml jobs (TQ-08): %v", ciJobsDoc, extra)
 	}
 	if len(missing) > 0 {
-		t.Errorf("docs/development.md CI-jobs table omits real ci.yml jobs (TQ-08): %v", missing)
+		t.Errorf("docs/%s job tables omit real ci.yml jobs (TQ-08): %v", ciJobsDoc, missing)
 	}
 }
 
@@ -78,29 +78,55 @@ func ciWorkflowJobs(t *testing.T) map[string]bool {
 	return jobs
 }
 
-// documentedCIJobs returns the job names in the first column of the CI-jobs
-// table in development.md (within the "## CI jobs" section).
+// ciJobsDoc is the one page that lists every ci.yml job. The list moved here
+// from docs/development.md, which now links to it.
+const ciJobsDoc = "ci-pipeline.md"
+
+// ciJobsSection is the heading of the section whose job tables are the list.
+const ciJobsSection = "## The jobs, by stage"
+
+// documentedCIJobs returns the job names in the first column of every table
+// whose header's first cell is "Job" inside the jobs section of ci-pipeline.md.
+// Other tables in the section (the integration lanes, the eBPF kernel rows)
+// name lanes or kernels, not jobs, so their rows are not read.
 func documentedCIJobs(t *testing.T) map[string]bool {
 	t.Helper()
-	raw, err := os.ReadFile("development.md")
+	raw, err := os.ReadFile(ciJobsDoc)
 	if err != nil {
-		t.Fatalf("read development.md: %v", err)
+		t.Fatalf("read %s: %v", ciJobsDoc, err)
 	}
-	section := raw
-	if i := strings.Index(string(raw), "## CI jobs"); i >= 0 {
-		section = raw[i:]
+	text := string(raw)
+	i := strings.Index(text, ciJobsSection)
+	if i < 0 {
+		t.Fatalf("%s has no %q section", ciJobsDoc, ciJobsSection)
 	}
-	// Stop at the next top-level section so later `| `x` |` tables don't leak in.
-	if j := strings.Index(string(section[len("## CI jobs"):]), "\n## "); j >= 0 {
-		section = section[:len("## CI jobs")+j]
+	section := text[i:]
+	// Stop at the next top-level section so later tables don't leak in.
+	if j := strings.Index(section[len(ciJobsSection):], "\n## "); j >= 0 {
+		section = section[:len(ciJobsSection)+j]
 	}
-	row := regexp.MustCompile("(?m)^\\|\\s*`([A-Za-z0-9_-]+)`\\s*\\|")
+	header := regexp.MustCompile(`^\|\s*Job\s*\|`)
+	row := regexp.MustCompile("^\\|\\s*`([A-Za-z0-9_-]+)`\\s*\\|")
 	docs := map[string]bool{}
-	for _, m := range row.FindAllStringSubmatch(string(section), -1) {
-		docs[m[1]] = true
+	inJobTable := false
+	for _, line := range strings.Split(section, "\n") {
+		if !strings.HasPrefix(line, "|") {
+			inJobTable = false
+			continue
+		}
+		if header.MatchString(line) {
+			inJobTable = true
+			continue
+		}
+		if !inJobTable {
+			continue
+		}
+		if m := row.FindStringSubmatch(line); m != nil {
+			docs[m[1]] = true
+		}
 	}
 	if len(docs) == 0 {
-		t.Fatal("parsed no documented jobs from development.md")
+		t.Fatalf("parsed no documented jobs from %s", ciJobsDoc)
 	}
 	return docs
 }
