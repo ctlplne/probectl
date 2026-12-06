@@ -199,6 +199,13 @@ is set, or `partial` ([`govern.go:175-187`](../internal/govern/govern.go)).
 | `drop` | removes the value | an empty string on export and in `Redact`; the text `[redacted]` on the OpenTelemetry ingest path |
 | `none` | leaves the value as is | `203.0.113.42` |
 
+For OTLP ingest and remote OTLP export, a policy-source error applies a
+temporary `drop` strategy to all known classes. This protects a tenant whose
+stored policy is stricter than the built-in PII floor while the source is
+unavailable; a missing policy row retains the normal default. The ingest and
+export paths call the same `TelemetryPIIPolicy` function
+([`redact.go`](../internal/govern/redact.go)).
+
 `partial` depends on the category
 ([`redact.go:75-88`](../internal/govern/redact.go),
 [`redact.go:91-134`](../internal/govern/redact.go),

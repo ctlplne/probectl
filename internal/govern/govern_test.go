@@ -9,6 +9,7 @@ package govern
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -336,6 +337,31 @@ func TestTelemetryPIIPolicyKeepsFailClosedFloor(t *testing.T) {
 	}
 	if got := RedactTelemetryAttribute(pol, "client.ip", "203.0.113.42"); got != "203.0.113.0/24" {
 		t.Fatalf("client.ip telemetry attr = %q", got)
+	}
+}
+
+// A transient governance-store failure must not turn a tenant's stricter
+// internal/workload redaction back into clear OTLP attributes (G7-1, G7-6).
+func TestTelemetryPIIPolicyStoreFailureRedactsKnownAttributes(t *testing.T) {
+	t.Cleanup(Reset)
+	SetSource(l7ErrSource{err: errors.New("governance source unavailable")})
+	pol := TelemetryPIIPolicy(context.Background(), "tenant-a")
+	for key, value := range map[string]string{
+		"hostname":     "private-host-tenant-a",
+		"src_workload": "sensitive-workload-a",
+		"user_email":   "alice@example.com",
+	} {
+		if got := RedactTelemetryAttribute(pol, key, value); got == value {
+			t.Errorf("%s remained clear after governance source failure: %q", key, got)
+		}
+	}
+	SetSource(&fakeSource{ok: false})
+	if got := RedactTelemetryAttribute(TelemetryPIIPolicy(context.Background(), "tenant-a"), "hostname", "public-service"); got != "public-service" {
+		t.Fatalf("missing policy row changed the normal default: %q", got)
+	}
+	Reset()
+	if got := RedactTelemetryAttribute(TelemetryPIIPolicy(context.Background(), "tenant-a"), "hostname", "public-service"); got != "public-service" {
+		t.Fatalf("no policy source changed the normal default: %q", got)
 	}
 }
 

@@ -138,7 +138,18 @@ func redactGeneric(value string) string {
 // below the built-in PII floor: OTLP logs/traces are receipts for correlation,
 // not a raw personal-data warehouse.
 func TelemetryPIIPolicy(ctx context.Context, tenantID string) Policy {
-	pol := PolicyFor(ctx, tenantID)
+	pol, err := PolicyForStrict(ctx, tenantID)
+	if err != nil {
+		// The tenant may have required stronger masking than the built-in PII
+		// floor. A source outage cannot silently expose internal/workload
+		// attributes in OTLP persistence or export (G7-1, G7-6).
+		return Policy{RedactFrom: ClassPublic, Strategies: map[Class]Strategy{
+			ClassPublic:       StrategyDrop,
+			ClassInternal:     StrategyDrop,
+			ClassConfidential: StrategyDrop,
+			ClassPII:          StrategyDrop,
+		}}
+	}
 	if pol.RedactFrom == ClassUnset || pol.RedactFrom > ClassPII {
 		pol.RedactFrom = ClassPII
 	}

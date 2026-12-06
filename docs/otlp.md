@@ -265,6 +265,13 @@ masks identifying values by attribute key, such as `enduser.id`
 (`govern/redact.go:179-215`, `:252-262`). Trace and span IDs are kept
 as correlation keys.
 
+If the tenant governance policy source fails, ingest and export use a temporary
+drop strategy for every known data class rather than revert to the normal PII
+floor. Known attribute values and recognized identity/secret shapes become
+`[redacted]` while trace structure and correlation IDs remain. A missing
+tenant policy row still uses the ordinary built-in PII floor
+([`redact.go`](../internal/govern/redact.go)).
+
 A stored metric's name is `probectl_otlp_` followed by the incoming name, with
 each character outside ASCII letters, digits and underscore replaced by `_`
 (`pipeline/otlp.go:300`, `pipeline/convert.go:69-78`). `process.memory` becomes
