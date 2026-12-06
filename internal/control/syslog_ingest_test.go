@@ -214,3 +214,13 @@ func currentSyslog(t *testing.T, srv *Server) []device.SyslogEvent {
 	}
 	return resp.Items
 }
+
+func TestHMACSyslogRefusesNonDurableDeviceStore(t *testing.T) {
+	_, err := siem.NewSyslogReceiver(siem.SyslogReceiverConfig{
+		TenantID: tenancy.DefaultTenantID.String(),
+		Sources:  []siem.SyslogSource{{Name: "edge", HMACSecret: "test-secret"}},
+	}, NewDeviceSyslogSink(device.NewMemoryOpsStore()))
+	if err == nil {
+		t.Fatal("HMAC syslog started without a durable replay store")
+	}
+}

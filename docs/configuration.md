@@ -2202,9 +2202,11 @@ An authenticated, TLS-only listener for network devices that forward RFC 3164 or
 RFC 5424 syslog over TLS. It is off by default. Each sender is an explicit
 *source* in `PROBECTL_SYSLOG_SOURCES`. A source authenticates each message with a
 TLS client-certificate subject, which the listener verifies against
-`PROBECTL_SYSLOG_TLS_CA_FILE`, or with an HMAC-SHA256 shared secret over the
-exact line (`sha256=<hex>`; [`ingest.go`](../internal/siem/ingest.go) lines
-185-189 and 326-330). The tenant comes from the source here and never from the payload, so one
+`PROBECTL_SYSLOG_TLS_CA_FILE`, or with a versioned HMAC-SHA256 signature over
+the tenant, source, fresh timestamp, random nonce and exact line. See the
+[signed frame contract](siem.md#inbound-syslog-is-a-different-feature). HMAC
+sources require the PostgreSQL device store so replay claims survive restarts;
+the receiver refuses to start with an in-memory store. The tenant comes from the source here and never from the payload, so one
 listener can serve many tenants. A sender that matches no source is rejected and
 nothing is stored. Accepted lines are normalized and read back on
 `GET /v1/device/syslog` ([Syslog and config archive](device-telemetry.md#syslog-and-config-archive);
@@ -2233,12 +2235,12 @@ Source fields (`config.go` lines 1117-1127):
 
 | Field | Meaning |
 | --- | --- |
-| `name` | required, non-empty after trimming |
+| `name` | required, 1–128 letters, digits, `_ . : / -`; signed into the HMAC frame |
 | `tenant_id` | tenant for this source; defaults to `PROBECTL_SYSLOG_DEFAULT_TENANT_ID` |
 | `address` | optional source host to pin |
 | `tls_client_subject` | client-certificate subject, for example `CN=edge-fw,O=probectl` |
-| `hmac_secret` | shared secret; never logged and left out of support bundles |
-| `rate_limit` | lines accepted per minute; `0` or unset applies no limit ([`ingest.go`](../internal/siem/ingest.go) lines 35 and 418-437) |
+| `hmac_secret` | shared secret for v2 freshness and replay-protected frames; never logged and left out of support bundles |
+| `rate_limit` | successfully accepted lines per minute; `0` or unset applies no limit. Rejected replays and persistence errors refund the source's quota reservation |
 | `pattern_family` | `cisco_ios`, `cisco_nxos` or `frr`; empty selects no family |
 | `fault_device` | exact hostname of a directly authenticated device; enables fault signals for its recognized messages. Needs `pattern_family`. Leave it empty on a relay that authenticates for several devices |
 | `fault_routing_instance` | routing instance that BGP peer events must match; needs `fault_device` |

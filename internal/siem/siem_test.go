@@ -9,6 +9,7 @@ package siem
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +22,38 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ctlplne/probectl/internal/crypto"
 )
+
+// signedSyslogTestStore models the atomic replay contract for receiver unit
+// tests. Product memory stores intentionally do not implement that contract:
+// they cannot reject a replay after restart or across control-plane replicas.
+type signedSyslogTestStore struct {
+	*MemorySyslogStore
+	mu   sync.Mutex
+	used map[string]bool
+}
+
+func newSignedSyslogTestStore(maxPerTenant int) *signedSyslogTestStore {
+	return &signedSyslogTestStore{MemorySyslogStore: newMemorySyslogStore(maxPerTenant), used: map[string]bool{}}
+}
+
+func (s *signedSyslogTestStore) RecordSignedSyslog(ctx context.Context, ev SyslogEvent, nonce string, _ time.Time) (SyslogEvent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := ev.TenantID + "|" + ev.SourceName + "|" + nonce
+	if s.used[key] {
+		return SyslogEvent{}, ErrSyslogReplay
+	}
+	stored, err := s.RecordSyslog(ctx, ev)
+	if err == nil {
+		s.used[key] = true
+	}
+	return stored, err
+}
+
+func (s *signedSyslogTestStore) PruneSyslogReplays(context.Context, string) error { return nil }
 
 func sampleEvent() Event {
 	return Event{
@@ -269,7 +301,7 @@ func TestPreset(t *testing.T) {
 
 func TestSyslogIngestReplaysRFC5424AndRFC3164PerTenant(t *testing.T) {
 	now := time.Date(2026, 6, 30, 13, 0, 0, 0, time.UTC)
-	store := newMemorySyslogStore(10)
+	store := newSignedSyslogTestStore(10)
 	receiver, err := NewSyslogReceiver(SyslogReceiverConfig{
 		TenantID: "tenant-a",
 		Now:      func() time.Time { return now },
@@ -294,7 +326,7 @@ func TestSyslogIngestReplaysRFC5424AndRFC3164PerTenant(t *testing.T) {
 	event, err := receiver.Record(context.Background(), SyslogEnvelope{
 		Line:          rfc5424,
 		SourceAddress: "192.0.2.10:6514",
-		Signature:     syslogSignature("edge-secret", rfc5424),
+		Signature:     syslogSignature("edge-secret", "tenant-a", "edge-fw", rfc5424, now, "00000000000000000000000000000001"),
 		ReceivedAt:    now,
 	})
 	if err != nil {
@@ -312,7 +344,7 @@ func TestSyslogIngestReplaysRFC5424AndRFC3164PerTenant(t *testing.T) {
 	if event.StructuredData == "" || event.Message != "uplink down on Gi0/1" {
 		t.Fatalf("rfc5424 body normalization failed: %+v", event)
 	}
-	if event.AuthMethod != "hmac-sha256" || event.Provenance["auth.method"] != "hmac-sha256" {
+	if event.AuthMethod != "hmac-sha256-v2" || event.Provenance["auth.method"] != "hmac-sha256-v2" {
 		t.Fatalf("signature provenance missing: %+v", event)
 	}
 
@@ -348,7 +380,7 @@ func TestSyslogIngestSignatureAndRateLimit(t *testing.T) {
 	now := time.Date(2026, 6, 30, 13, 0, 0, 0, time.UTC)
 	line := []byte(`<34>1 2026-06-30T13:00:00Z edge-1 firewall - link_down - first`)
 
-	unsignedStore := newMemorySyslogStore(10)
+	unsignedStore := newSignedSyslogTestStore(10)
 	unsigned, err := NewSyslogReceiver(SyslogReceiverConfig{
 		TenantID: "tenant-a",
 		Now:      func() time.Time { return now },
@@ -364,7 +396,7 @@ func TestSyslogIngestSignatureAndRateLimit(t *testing.T) {
 		t.Fatalf("forged syslog stored %d rows", got)
 	}
 
-	store := newMemorySyslogStore(10)
+	store := newSignedSyslogTestStore(10)
 	receiver, err := NewSyslogReceiver(SyslogReceiverConfig{
 		TenantID: "tenant-a",
 		Now:      func() time.Time { return now },
@@ -381,7 +413,7 @@ func TestSyslogIngestSignatureAndRateLimit(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		if _, err := receiver.Record(context.Background(), SyslogEnvelope{
 			Line:       line,
-			Signature:  syslogSignature("edge-secret", line),
+			Signature:  syslogSignature("edge-secret", "tenant-a", "edge-fw", line, now, fmt.Sprintf("%032x", i+1)),
 			ReceivedAt: now.Add(time.Duration(i) * time.Second),
 		}); err != nil {
 			t.Fatalf("accepted syslog %d: %v", i, err)
@@ -389,7 +421,7 @@ func TestSyslogIngestSignatureAndRateLimit(t *testing.T) {
 	}
 	if _, err := receiver.Record(context.Background(), SyslogEnvelope{
 		Line:       line,
-		Signature:  syslogSignature("edge-secret", line),
+		Signature:  syslogSignature("edge-secret", "tenant-a", "edge-fw", line, now, "00000000000000000000000000000003"),
 		ReceivedAt: now.Add(2 * time.Second),
 	}); !errors.Is(err, ErrSyslogRateLimited) {
 		t.Fatalf("third syslog err = %v, want rate limited", err)
@@ -400,9 +432,11 @@ func TestSyslogIngestSignatureAndRateLimit(t *testing.T) {
 }
 
 func TestSyslogIngestRejectsMalformedAndPlainListener(t *testing.T) {
-	store := newMemorySyslogStore(10)
+	now := time.Date(2026, 6, 30, 13, 0, 0, 0, time.UTC)
+	store := newSignedSyslogTestStore(10)
 	receiver, err := NewSyslogReceiver(SyslogReceiverConfig{
 		TenantID:     "tenant-a",
+		Now:          func() time.Time { return now },
 		MaxLineBytes: 32,
 		Sources:      []SyslogSource{{Name: "edge-fw", HMACSecret: "edge-secret"}},
 	}, store)
@@ -413,14 +447,14 @@ func TestSyslogIngestRejectsMalformedAndPlainListener(t *testing.T) {
 	malformed := []byte(`<999>1 2026-06-30T13:00:00Z edge app - msg - bad`)
 	if _, err := receiver.Record(context.Background(), SyslogEnvelope{
 		Line:      malformed,
-		Signature: syslogSignature("edge-secret", malformed),
+		Signature: syslogSignature("edge-secret", "tenant-a", "edge-fw", malformed, now, "00000000000000000000000000000001"),
 	}); !errors.Is(err, ErrSyslogParse) {
 		t.Fatalf("malformed pri err = %v, want parse", err)
 	}
 	oversized := []byte(`<34>1 2026-06-30T13:00:00Z edge app - msg - too-long`)
 	if _, err := receiver.Record(context.Background(), SyslogEnvelope{
 		Line:      oversized,
-		Signature: syslogSignature("edge-secret", oversized),
+		Signature: syslogSignature("edge-secret", "tenant-a", "edge-fw", oversized, now, "00000000000000000000000000000002"),
 	}); !errors.Is(err, ErrSyslogParse) {
 		t.Fatalf("oversized err = %v, want parse", err)
 	}
@@ -456,7 +490,7 @@ func TestSyslogLiveConnectionSurfacesSafeBoundedHealth(t *testing.T) {
 		Sources: []SyslogSource{{
 			Name:             "edge-fw",
 			TLSClientSubject: "CN=edge-fw",
-			RateLimit:        3,
+			RateLimit:        2,
 			RateLimitWindow:  time.Hour,
 		}},
 	}, store)
@@ -474,15 +508,16 @@ func TestSyslogLiveConnectionSurfacesSafeBoundedHealth(t *testing.T) {
 		valid,
 		`<34>1 2026-07-26T12:00:00Z edge firewall - live - persist-private-body`,
 		`<34>1 2026-07-26T12:00:00Z edge firewall - live - limited-private-body`,
+		`<34>1 2026-07-26T12:00:00Z edge firewall - live - quota-private-body`,
 	)
 
 	got := receiver.healthSnapshot()
-	if got.Accepted != 1 || got.Rejected != 2 || got.ParseFailed != 1 ||
+	if got.Accepted != 2 || got.Rejected != 2 || got.ParseFailed != 1 ||
 		got.RateLimited != 1 || got.PersistenceFailed != 1 {
 		t.Fatalf("live syslog health = %+v", got)
 	}
-	if storeCalls != 2 {
-		t.Fatalf("store calls = %d, want 2 (accepted + persistence failure only)", storeCalls)
+	if storeCalls != 3 {
+		t.Fatalf("store calls = %d, want 3 (two accepted + persistence failure)", storeCalls)
 	}
 
 	text := logs.String()
@@ -724,21 +759,19 @@ func TestForwarderEnqueueCancel(t *testing.T) {
 }
 
 // TestSyslogLiveHMACSourceAuthenticatesOverStream proves AUD-17: an hmac_secret
-// source framing each line as "sha256=<hmac> <line>" now authenticates over the
+// source framing each line as "v2=<unix>:<nonce>:<hmac> <line>" authenticates over the
 // live listener (the stream had never populated the signature, so HMAC sources
 // could never authenticate). A line signed with the wrong secret is refused.
 func TestSyslogLiveHMACSourceAuthenticatesOverStream(t *testing.T) {
 	now := time.Date(2026, 7, 26, 12, 0, 0, 0, time.UTC)
-	var stored []SyslogEvent
-	store := syslogStoreFunc(func(_ context.Context, e SyslogEvent) (SyslogEvent, error) {
-		stored = append(stored, e)
-		return e, nil
-	})
+	store := newSignedSyslogTestStore(10)
 	const secret = "s3cr3t-hmac-key"
+	line := `<34>1 2026-07-26T12:00:00Z edge firewall - live - signed-over-stream`
 	receiver, err := NewSyslogReceiver(SyslogReceiverConfig{
-		TenantID: "tenant-a",
-		Now:      func() time.Time { return now },
-		Log:      slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		TenantID:     "tenant-a",
+		Now:          func() time.Time { return now },
+		Log:          slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		MaxLineBytes: len(line),
 		Sources: []SyslogSource{{
 			Name: "fw-hmac", HMACSecret: secret, RateLimit: 10, RateLimitWindow: time.Hour,
 		}},
@@ -747,20 +780,119 @@ func TestSyslogLiveHMACSourceAuthenticatesOverStream(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	line := `<34>1 2026-07-26T12:00:00Z edge firewall - live - signed-over-stream`
-	framed := syslogSignature(secret, []byte(line)) + " " + line
+	framed := syslogSignature(secret, "tenant-a", "fw-hmac", []byte(line), now, "00000000000000000000000000000001") + " " + line
 	consumeSyslogTestConnection(t, receiver, "", framed)
+	stored := store.listSyslogEvents("tenant-a")
 	if len(stored) != 1 {
 		t.Fatalf("an HMAC-signed line over the live stream was not accepted (AUD-17): stored %d events", len(stored))
 	}
-	if stored[0].AuthMethod != "hmac-sha256" {
-		t.Fatalf("auth method = %q, want hmac-sha256", stored[0].AuthMethod)
+	if stored[0].AuthMethod != "hmac-sha256-v2" {
+		t.Fatalf("auth method = %q, want hmac-sha256-v2", stored[0].AuthMethod)
 	}
 
-	stored = nil
-	forged := syslogSignature("wrong-secret", []byte(line)) + " " + line
+	forged := syslogSignature("wrong-secret", "tenant-a", "fw-hmac", []byte(line), now, "00000000000000000000000000000002") + " " + line
 	consumeSyslogTestConnection(t, receiver, "", forged)
-	if len(stored) != 0 {
-		t.Fatalf("a line signed with the wrong secret was accepted: stored %d events", len(stored))
+	if got := len(store.listSyslogEvents("tenant-a")); got != 1 {
+		t.Fatalf("a line signed with the wrong secret changed stored rows: %d", got)
+	}
+}
+
+func TestSyslogSignedFrameFreshnessReplayAndTenantScope(t *testing.T) {
+	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	const secret = "test-signed-syslog-secret"
+	const nonce = "0123456789abcdef0123456789abcdef"
+	line := []byte(`<34>1 2026-12-06T10:00:00Z edge firewall - link - down`)
+	store := newSignedSyslogTestStore(10)
+	cfg := SyslogReceiverConfig{Now: func() time.Time { return now }, Sources: []SyslogSource{
+		{Name: "edge", TenantID: "tenant-a", Address: "192.0.2.1", HMACSecret: secret},
+		{Name: "edge", TenantID: "tenant-b", Address: "192.0.2.2", HMACSecret: secret},
+	}}
+	r, err := NewSyslogReceiver(cfg, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := SyslogEnvelope{Line: line, SourceAddress: "192.0.2.1:6514", ReceivedAt: now,
+		Signature: syslogSignature(secret, "tenant-a", "edge", line, now, nonce)}
+	if _, err := r.Record(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
+	env.ReceivedAt = now.Add(time.Second)
+	if _, err := r.Record(context.Background(), env); !errors.Is(err, ErrSyslogReplay) {
+		t.Fatalf("identical frame replay = %v, want replay rejection", err)
+	}
+	restarted, err := NewSyslogReceiver(cfg, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restarted.Record(context.Background(), env); !errors.Is(err, ErrSyslogReplay) {
+		t.Fatalf("second receiver replay = %v, want replay rejection", err)
+	}
+	env.SourceAddress = "192.0.2.2:6514"
+	if _, err := restarted.Record(context.Background(), env); !errors.Is(err, ErrSyslogUnauthenticated) {
+		t.Fatalf("tenant-a signature on tenant-b source = %v, want unauthenticated", err)
+	}
+	env.Signature = syslogSignature(secret, "tenant-b", "edge", line, now, nonce)
+	if _, err := restarted.Record(context.Background(), env); err != nil {
+		t.Fatalf("the other tenant must have its own replay namespace: %v", err)
+	}
+	for _, at := range []time.Time{now.Add(-6 * time.Minute), now.Add(6 * time.Minute)} {
+		env.Signature = syslogSignature(secret, "tenant-b", "edge", line, at, "11111111111111111111111111111111")
+		if _, err := r.Record(context.Background(), env); !errors.Is(err, ErrSyslogUnauthenticated) {
+			t.Fatalf("out-of-window signed frame at %s = %v", at, err)
+		}
+	}
+	env.Signature = syslogSignature(secret, "tenant-b", "edge", line, now, "22222222222222222222222222222222")
+	env.Line = append([]byte(nil), line...)
+	env.Line[len(env.Line)-1] = 'X'
+	if _, err := r.Record(context.Background(), env); !errors.Is(err, ErrSyslogUnauthenticated) {
+		t.Fatalf("tampered line = %v", err)
+	}
+	env.Line = line
+	env.Signature = "sha256=" + hex.EncodeToString(crypto.Sign([]byte(secret), line))
+	if _, err := r.Record(context.Background(), env); !errors.Is(err, ErrSyslogUnauthenticated) {
+		t.Fatalf("legacy body-only signature = %v", err)
+	}
+	if len(store.listSyslogEvents("tenant-a")) != 1 || len(store.listSyslogEvents("tenant-b")) != 1 {
+		t.Fatal("replays or bad signatures changed tenant event counts")
+	}
+	if _, err := NewSyslogReceiver(cfg, syslogStoreFunc(func(_ context.Context, ev SyslogEvent) (SyslogEvent, error) { return ev, nil })); err == nil {
+		t.Fatal("HMAC source started without an atomic replay store")
+	}
+}
+
+func TestSyslogReplayCannotSpendRateBudgetOrDowngradeToClientCert(t *testing.T) {
+	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	line := []byte(`<34>1 2026-12-06T10:00:00Z edge firewall - link - down`)
+	store := newSignedSyslogTestStore(10)
+	receiver, err := NewSyslogReceiver(SyslogReceiverConfig{
+		TenantID: "tenant-a", Now: func() time.Time { return now },
+		MaxLineBytes: len(line),
+		Sources:      []SyslogSource{{Name: "edge", HMACSecret: "test-secret", TLSClientSubject: "CN=edge", RateLimit: 2}},
+	}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sign := func(nonce string) string { return syslogSignature("test-secret", "tenant-a", "edge", line, now, nonce) }
+	env := SyslogEnvelope{Line: line, Signature: sign("11111111111111111111111111111111"), TLSClientSubject: "CN=edge", ReceivedAt: now}
+	if _, err := receiver.Record(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := receiver.Record(context.Background(), env); !errors.Is(err, ErrSyslogReplay) {
+		t.Fatalf("replay = %v", err)
+	}
+	env.Signature = "v2=broken"
+	if _, err := receiver.Record(context.Background(), env); !errors.Is(err, ErrSyslogUnauthenticated) {
+		t.Fatalf("bad signed frame downgraded to TLS client certificate: %v", err)
+	}
+	env.Signature = sign("22222222222222222222222222222222")
+	if _, err := receiver.Record(context.Background(), env); err != nil {
+		t.Fatalf("replay spent fresh frame quota: %v", err)
+	}
+	env.Signature = sign("33333333333333333333333333333333")
+	if _, err := receiver.Record(context.Background(), env); !errors.Is(err, ErrSyslogRateLimited) {
+		t.Fatalf("third fresh frame = %v", err)
+	}
+	if got := len(store.listSyslogEvents("tenant-a")); got != 2 {
+		t.Fatalf("stored events = %d, want 2", got)
 	}
 }

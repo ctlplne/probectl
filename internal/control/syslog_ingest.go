@@ -8,7 +8,9 @@ package control
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"time"
 
 	"github.com/ctlplne/probectl/internal/device"
 	"github.com/ctlplne/probectl/internal/siem"
@@ -27,20 +29,48 @@ type deviceSyslogSink struct {
 	ops device.OpsStore
 }
 
+type deviceSignedSyslogSink struct{ *deviceSyslogSink }
+
 type authenticatedSyslogPatternStore interface {
 	RecordSyslogForPatternSource(context.Context, device.SyslogEvent, device.SyslogPatternSource) (device.SyslogEvent, error)
+}
+
+type authenticatedSyslogReplayStore interface {
+	RecordSignedSyslogForPatternSource(context.Context, device.SyslogEvent, device.SyslogPatternSource, string, time.Time) (device.SyslogEvent, error)
+	PruneSyslogReplays(context.Context, string) error
 }
 
 // NewDeviceSyslogSink wires the authenticated TLS syslog receiver's store onto
 // the control plane's device syslog read path (RTP-09). ops is the same
 // tenant-scoped store GET /v1/device/syslog reads (Server.DeviceOps()).
 func NewDeviceSyslogSink(ops device.OpsStore) siem.SyslogStore {
-	return &deviceSyslogSink{ops: ops}
+	base := &deviceSyslogSink{ops: ops}
+	if _, ok := ops.(authenticatedSyslogReplayStore); ok {
+		return &deviceSignedSyslogSink{base}
+	}
+	return base
 }
 
 // RecordSyslog implements siem.SyslogStore: it maps the normalized, authenticated
 // siem event onto a device.SyslogEvent and persists it tenant-scoped.
 func (s *deviceSyslogSink) RecordSyslog(ctx context.Context, ev siem.SyslogEvent) (siem.SyslogEvent, error) {
+	return s.record(ctx, ev, "", time.Time{})
+}
+
+// RecordSignedSyslog consumes a nonce in the same tenant transaction as the
+// event and fault queue. A backend without that operation fails closed.
+func (s *deviceSignedSyslogSink) RecordSignedSyslog(ctx context.Context, ev siem.SyslogEvent, nonce string, signedAt time.Time) (siem.SyslogEvent, error) {
+	if nonce == "" || signedAt.IsZero() {
+		return siem.SyslogEvent{}, errors.New("syslog signed frame has no nonce or timestamp")
+	}
+	return s.record(ctx, ev, nonce, signedAt)
+}
+
+func (s *deviceSignedSyslogSink) PruneSyslogReplays(ctx context.Context, tenant string) error {
+	return s.ops.(authenticatedSyslogReplayStore).PruneSyslogReplays(ctx, tenant)
+}
+
+func (s *deviceSyslogSink) record(ctx context.Context, ev siem.SyslogEvent, nonce string, signedAt time.Time) (siem.SyslogEvent, error) {
 	deviceName := strings.TrimSpace(ev.Hostname)
 	if deviceName == "" {
 		deviceName = strings.TrimSpace(ev.SourceName)
@@ -77,13 +107,28 @@ func (s *deviceSyslogSink) RecordSyslog(ctx context.Context, ev siem.SyslogEvent
 			return siem.SyslogEvent{}, tenancy.ErrNoTenant
 		}
 		ctx = tenancy.WithTenant(ctx, tenancy.ID(ev.TenantID))
-		stored, err = writer.RecordSyslogForPatternSource(ctx, row, device.SyslogPatternSource{
+		source := device.SyslogPatternSource{
 			Family: ev.PatternFamily, Name: ev.SourceName, FaultDevice: ev.FaultDevice, RoutingInstance: ev.FaultInstance,
-		})
+		}
+		if nonce != "" {
+			replayWriter, ok := s.ops.(authenticatedSyslogReplayStore)
+			if !ok {
+				return siem.SyslogEvent{}, errors.New("syslog store has no atomic replay protection")
+			}
+			stored, err = replayWriter.RecordSignedSyslogForPatternSource(ctx, row, source, nonce, signedAt)
+		} else {
+			stored, err = writer.RecordSyslogForPatternSource(ctx, row, source)
+		}
 	} else {
+		if nonce != "" {
+			return siem.SyslogEvent{}, errors.New("syslog store has no atomic replay protection")
+		}
 		stored, err = s.ops.RecordSyslog(ctx, row)
 	}
 	if err != nil {
+		if errors.Is(err, device.ErrSyslogReplay) {
+			return siem.SyslogEvent{}, siem.ErrSyslogReplay
+		}
 		return siem.SyslogEvent{}, err
 	}
 	ev.ID = stored.ID

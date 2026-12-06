@@ -572,13 +572,24 @@ log-search system. The receiver is a separate listener, set up in
 [Configuration](configuration.md#syslog-receiver).
 
 It is TLS-only, and a missing TLS configuration fails closed
-([`ingest.go`](../internal/siem/ingest.go) lines 267 to 278). Each sender is a
-registered source bound to one tenant, and the tenant comes from that
-registration, never from the message. A source authenticates with either
-`sha256=<hmac> over the exact line` (a `sha256=` prefix, a space, then the
-syslog line, signed with the source's shared secret) or a configured TLS client
-certificate subject. The receiver rejects malformed, oversized, unsigned,
-forged and rate-limited lines before it stores anything
-([`ingest.go`](../internal/siem/ingest.go) lines 346 to 424 and 351 to 360).
+([`ingest.go`](../internal/siem/ingest.go)). Each sender is a registered source
+bound to one tenant, and the tenant comes from that registration, never from
+the message. An [HMAC](glossary.md#hmac) sender must frame each line as
+`v2=<unix-seconds>:<32-lowercase-hex-nonce>:<64-lowercase-hex-mac> <exact-syslog-line>`.
+The MAC is HMAC-SHA256 through `internal/crypto` over the exact bytes
+`probectl-syslog-v2\n<seconds>\n<nonce>\n<tenant-uuid>\n<source-name>\n<exact-syslog-line>`.
+Generate a fresh 16-byte random nonce for every line. The receiver allows at
+most five minutes of clock skew and stores the nonce with the event in one
+tenant-scoped PostgreSQL transaction. A replay remains denied across receiver
+restarts and replicas. The old `sha256=<hmac>` body-only frame is rejected; update
+senders before enabling this receiver version. HMAC sources require the durable
+PostgreSQL device store and refuse startup with a memory store. Expired nonce
+claims are pruned per tenant outside the ingest path after 15 minutes.
+
+A source can instead authenticate with its configured TLS client certificate
+subject. If a sender presents a signature token, an invalid HMAC never falls
+back to certificate authentication. The receiver rejects malformed, oversized,
+unsigned, forged, replayed and rate-limited frames before storing an event
+([`ingest.go`](../internal/siem/ingest.go)).
 
 Each stored event records its provenance (source name, address, authentication method, wire format and client certificate subject): see [syslog and config archive](device-telemetry.md#syslog-and-config-archive).

@@ -48,6 +48,20 @@ func (s *PostgresOpsStore) RecordSyslog(ctx context.Context, ev SyslogEvent) (Sy
 // RecordSyslogForPatternSource derives a pattern using the authenticated
 // receiver's configured source family in the original write transaction.
 func (s *PostgresOpsStore) RecordSyslogForPatternSource(ctx context.Context, ev SyslogEvent, source SyslogPatternSource) (SyslogEvent, error) {
+	return s.recordSyslogForPatternSource(ctx, ev, source, "", time.Time{})
+}
+
+// RecordSignedSyslogForPatternSource consumes a source nonce and inserts its
+// event (and optional fault) in one tenant-scoped transaction. A second
+// receiver replica sees the same unique key and cannot replay the frame.
+func (s *PostgresOpsStore) RecordSignedSyslogForPatternSource(ctx context.Context, ev SyslogEvent, source SyslogPatternSource, nonce string, signedAt time.Time) (SyslogEvent, error) {
+	if source.Name == "" || nonce == "" || signedAt.IsZero() {
+		return SyslogEvent{}, errors.New("device ops: signed syslog requires source, nonce and timestamp")
+	}
+	return s.recordSyslogForPatternSource(ctx, ev, source, nonce, signedAt)
+}
+
+func (s *PostgresOpsStore) recordSyslogForPatternSource(ctx context.Context, ev SyslogEvent, source SyslogPatternSource, nonce string, signedAt time.Time) (SyslogEvent, error) {
 	if ev.TenantID == "" {
 		return SyslogEvent{}, errors.New("device ops: tenant_id is required")
 	}
@@ -78,6 +92,17 @@ func (s *PostgresOpsStore) RecordSyslogForPatternSource(ctx context.Context, ev 
 		return SyslogEvent{}, fmt.Errorf("device ops: encode labels: %w", err)
 	}
 	err = s.inTenant(ctx, ev.TenantID, func(ctx context.Context, sc tenancy.Scope) error {
+		if nonce != "" {
+			tag, err := sc.Q.Exec(ctx, `INSERT INTO device_syslog_replay
+    (tenant_id, source_name, nonce, signed_at, received_at)
+VALUES ($1, $2, $3, $4, now()) ON CONFLICT DO NOTHING`, ev.TenantID, source.Name, nonce, signedAt)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return ErrSyslogReplay
+			}
+		}
 		err := sc.Q.QueryRow(ctx, `
 INSERT INTO device_syslog
     (tenant_id, device, source_address, facility, severity, severity_text, hostname, app_name, message, raw, labels, observed_at,
@@ -95,9 +120,28 @@ VALUES ($1, $2, $3, $4, $5)`, ev.TenantID, ev.ID, fault.target, fault.subject, e
 		return err
 	})
 	if err != nil {
+		if errors.Is(err, ErrSyslogReplay) {
+			return SyslogEvent{}, ErrSyslogReplay
+		}
 		return SyslogEvent{}, fmt.Errorf("device ops: record syslog: %w", err)
 	}
 	return ev, nil
+}
+
+// PruneSyslogReplays removes expired nonce claims outside the ingest hot path.
+// The 15-minute retention exceeds twice the five-minute signature window, so
+// a frame cannot become valid again after its nonce is removed.
+func (s *PostgresOpsStore) PruneSyslogReplays(ctx context.Context, tenant string) error {
+	if tenant == "" {
+		return tenancy.ErrNoTenant
+	}
+	if bound, ok := tenancy.FromContext(ctx); ok && bound.String() != tenant {
+		return tenancy.ErrNoTenant
+	}
+	return s.inTenant(ctx, tenant, func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `SELECT public.probectl_prune_syslog_replays($1::uuid)`, tenant)
+		return err
+	})
 }
 
 func (s *PostgresOpsStore) ListSyslog(ctx context.Context, tenant string, f OpsFilter) ([]SyslogEvent, error) {

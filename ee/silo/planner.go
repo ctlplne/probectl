@@ -499,6 +499,11 @@ func tableRolePlan(quotedTable, table string) []string {
 			"REVOKE ALL ON " + quotedTable + " FROM probectl_provider",
 			"GRANT SELECT, INSERT, DELETE ON " + quotedTable + " TO probectl_provider",
 		}
+	case "device_syslog_replay":
+		return []string{
+			"REVOKE ALL ON " + quotedTable + " FROM probectl_app, probectl_provider",
+			"GRANT INSERT ON " + quotedTable + " TO probectl_app",
+		}
 	case "ir_attribution_records":
 		return []string{
 			"REVOKE ALL ON " + quotedTable + " FROM probectl_app",

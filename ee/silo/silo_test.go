@@ -65,6 +65,29 @@ func TestCloudTopologySiloCascadePlannedOnProvisionAndCatchUp(t *testing.T) {
 	}
 }
 
+func TestSyslogReplaySiloKeepsInsertOnlyAppGrant(t *testing.T) {
+	const schema = "t_3fa2bc10123456789abcdef012345678"
+	const table = `"` + schema + `"."device_syslog_replay"`
+	for _, plan := range [][]string{
+		ProvisionPlan(schema, []string{"device_syslog_replay"}),
+		CatchUpPlan(schema, Catalog{TenantTables: []string{"device_syslog_replay"}, SchemaTables: []string{"device_syslog_replay"}}),
+	} {
+		joined := strings.Join(plan, "\n")
+		for _, want := range []string{
+			"REVOKE ALL ON " + table + " FROM probectl_app, probectl_provider",
+			"GRANT INSERT ON " + table + " TO probectl_app",
+			"CREATE POLICY tenant_schema_isolation ON " + table + " AS RESTRICTIVE",
+		} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("silo replay plan missing %q", want)
+			}
+		}
+		if strings.Contains(joined, "GRANT SELECT, INSERT, UPDATE, DELETE ON "+table) {
+			t.Fatal("silo replay ledger grants mutable access to app role")
+		}
+	}
+}
+
 // TestProvisionPlan pins the schema-provisioning recipe: schema + grants,
 // then per tenant-owned table LIKE-copy + recreated RLS (defense-in-depth on
 // top of physical separation) + DML grants — and the provider-owned deny

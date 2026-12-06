@@ -25,6 +25,8 @@ import (
 
 const defaultOpsLimit = 100
 
+var ErrSyslogReplay = errors.New("device ops: signed syslog nonce already used")
+
 // SyslogEvent is one authenticated, tenant-scoped device syslog line.
 type SyslogEvent struct {
 	ID             string            `json:"id"`

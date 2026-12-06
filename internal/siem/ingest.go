@@ -34,6 +34,11 @@ const (
 	defaultMaxSyslogRowsTenant     = 1000
 	defaultSyslogRateLimitWindow   = time.Minute
 	defaultSyslogReadBufferInitial = 4096
+	signedSyslogMaxSkew            = 5 * time.Minute
+	syslogSignatureV2Prefix        = "v2="
+	// v2= + canonical Unix seconds + two separators + 32 nonce hex + 64 MAC
+	// hex + the separating space. Leave a small reserve for future framing.
+	signedSyslogFrameOverhead = 128
 )
 
 var (
@@ -41,6 +46,7 @@ var (
 	ErrSyslogRateLimited     = errors.New("siem syslog ingest: rate limited")
 	ErrSyslogParse           = errors.New("siem syslog ingest: parse")
 	ErrSyslogPersistence     = errors.New("siem syslog ingest: persistence")
+	ErrSyslogReplay          = errors.New("siem syslog ingest: signed frame replay")
 	syslogFaultBindingName   = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{1,128}$`)
 )
 
@@ -115,16 +121,25 @@ type SyslogStore interface {
 	RecordSyslog(ctx context.Context, event SyslogEvent) (SyslogEvent, error)
 }
 
+// SignedSyslogStore consumes the nonce and records the event in one durable
+// tenant-scoped transaction. HMAC sources refuse startup without this boundary.
+type SignedSyslogStore interface {
+	RecordSignedSyslog(ctx context.Context, event SyslogEvent, nonce string, signedAt time.Time) (SyslogEvent, error)
+	PruneSyslogReplays(ctx context.Context, tenant string) error
+}
+
 // SyslogReceiver authenticates, rate-limits, parses, and records inbound syslog
 // for one tenant. A receiver never trusts tenant data in the syslog body.
 type SyslogReceiver struct {
 	cfg     SyslogReceiverConfig
 	store   SyslogStore
+	signed  SignedSyslogStore
 	sources []SyslogSource
 	health  *ingesthealth.Monitor
 
-	mu   sync.Mutex
-	hits map[string][]time.Time
+	mu        sync.Mutex
+	hits      map[string][]time.Time
+	rateLocks map[string]*sync.Mutex
 }
 
 // NewSyslogReceiver validates cfg and builds a tenant-scoped receiver. cfg.TenantID
@@ -141,16 +156,24 @@ func NewSyslogReceiver(cfg SyslogReceiverConfig, store SyslogStore) (*SyslogRece
 	if cfg.MaxLineBytes <= 0 {
 		cfg.MaxLineBytes = DefaultMaxSyslogLineBytes
 	}
+	if cfg.MaxLineBytes > int(^uint(0)>>1)-signedSyslogFrameOverhead {
+		return nil, errors.New("siem syslog ingest: max line bytes exceeds scanner limit")
+	}
 	sources := append([]SyslogSource(nil), cfg.Sources...)
 	if len(sources) == 0 {
 		return nil, errors.New("siem syslog ingest: at least one authenticated source is required")
 	}
 	for i := range sources {
-		if sources[i].Name == "" {
-			return nil, errors.New("siem syslog ingest: source name is required")
+		if !syslogFaultBindingName.MatchString(sources[i].Name) {
+			return nil, errors.New("siem syslog ingest: source name must be 1-128 safe characters")
 		}
 		if sources[i].HMACSecret == "" && sources[i].TLSClientSubject == "" {
 			return nil, fmt.Errorf("siem syslog ingest: source %q requires hmac_secret or tls_client_subject", sources[i].Name)
+		}
+		if sources[i].HMACSecret != "" {
+			if _, ok := store.(SignedSyslogStore); !ok {
+				return nil, fmt.Errorf("siem syslog ingest: source %q requires an atomic signed-frame store", sources[i].Name)
+			}
 		}
 		if cfg.TenantID == "" && sources[i].TenantID == "" {
 			return nil, fmt.Errorf("siem syslog ingest: source %q needs a tenant_id (no default receiver tenant is set)", sources[i].Name)
@@ -164,12 +187,15 @@ func NewSyslogReceiver(cfg SyslogReceiverConfig, store SyslogStore) (*SyslogRece
 			return nil, fmt.Errorf("siem syslog ingest: source %q has an invalid device fault binding", sources[i].Name)
 		}
 	}
+	signed, _ := store.(SignedSyslogStore)
 	return &SyslogReceiver{
-		cfg:     cfg,
-		store:   store,
-		sources: sources,
-		health:  ingesthealth.New(cfg.TenantID, SourceSyslog, cfg.Log, cfg.Now),
-		hits:    map[string][]time.Time{},
+		cfg:       cfg,
+		store:     store,
+		signed:    signed,
+		sources:   sources,
+		health:    ingesthealth.New(cfg.TenantID, SourceSyslog, cfg.Log, cfg.Now),
+		hits:      map[string][]time.Time{},
+		rateLocks: map[string]*sync.Mutex{},
 	}, nil
 }
 
@@ -182,10 +208,17 @@ func validSyslogFaultBinding(source SyslogSource) bool {
 		(source.FaultInstance == "" || len(source.FaultInstance) <= 64 && syslogFaultBindingName.MatchString(source.FaultInstance))
 }
 
-// syslogSignature returns the canonical HMAC-SHA256 signature header value for
-// a syslog body. It routes through internal/crypto so FIPS swaps stay contained.
-func syslogSignature(secret string, line []byte) string {
-	return "sha256=" + hex.EncodeToString(crypto.Sign([]byte(secret), line))
+// syslogSignature returns the versioned HMAC token for the exact line. The
+// sender must supply a fresh 16-byte random nonce through its crypto provider.
+func syslogSignature(secret, tenantID, sourceName string, line []byte, at time.Time, nonce string) string {
+	ts := strconv.FormatInt(at.Unix(), 10)
+	mac := crypto.Sign([]byte(secret), signedSyslogPayload(ts, nonce, tenantID, sourceName, line))
+	return syslogSignatureV2Prefix + ts + ":" + nonce + ":" + hex.EncodeToString(mac)
+}
+
+func signedSyslogPayload(timestamp, nonce, tenantID, sourceName string, line []byte) []byte {
+	prefix := []byte("probectl-syslog-v2\n" + timestamp + "\n" + nonce + "\n" + tenantID + "\n" + sourceName + "\n")
+	return append(prefix, line...)
 }
 
 // Record authenticates and records one syslog envelope.
@@ -202,11 +235,8 @@ func (r *SyslogReceiver) Record(ctx context.Context, env SyslogEnvelope) (Syslog
 	} else {
 		receivedAt = receivedAt.UTC()
 	}
-	source, authMethod, err := r.authenticate(env)
+	source, authMethod, signed, err := r.authenticate(env)
 	if err != nil {
-		return SyslogEvent{}, err
-	}
-	if err := r.allow(source, receivedAt); err != nil {
 		return SyslogEvent{}, err
 	}
 	parsed, err := parseSyslog(env.Line, receivedAt)
@@ -216,6 +246,15 @@ func (r *SyslogReceiver) Record(ctx context.Context, env SyslogEnvelope) (Syslog
 	tenantID := source.TenantID
 	if tenantID == "" {
 		tenantID = r.cfg.TenantID
+	}
+	// Serialize the quota reservation and durable replay insert for this source.
+	// A replay refunds its reservation before another frame from that source
+	// can claim it, so repeated captured frames cannot starve fresh frames.
+	key := tenantID + "\x00" + source.Name
+	unlock := r.lockRateSource(key, source.RateLimit)
+	defer unlock()
+	if err := r.allow(key, source, receivedAt); err != nil {
+		return SyslogEvent{}, err
 	}
 	event := SyslogEvent{
 		TenantID:        tenantID,
@@ -252,8 +291,17 @@ func (r *SyslogReceiver) Record(ctx context.Context, env SyslogEnvelope) (Syslog
 		event.AuthPrincipal = env.TLSClientSubject
 	}
 	event.Fingerprint = syslogFingerprint(event)
-	stored, err := r.store.RecordSyslog(ctx, event)
+	var stored SyslogEvent
+	if signed != nil {
+		stored, err = r.signed.RecordSignedSyslog(ctx, event, signed.nonce, signed.at)
+	} else {
+		stored, err = r.store.RecordSyslog(ctx, event)
+	}
 	if err != nil {
+		r.refund(key, source, receivedAt)
+		if errors.Is(err, ErrSyslogReplay) {
+			return SyslogEvent{}, ErrSyslogReplay
+		}
 		return SyslogEvent{}, fmt.Errorf("%w: %w", ErrSyslogPersistence, err)
 	}
 	return stored, nil
@@ -289,6 +337,9 @@ func (r *SyslogReceiver) ListenTLS(ctx context.Context, addr string, tlsCfg *tls
 // verification): Serve authenticates each line per source and fails closed.
 func (r *SyslogReceiver) Serve(ctx context.Context, ln net.Listener) error {
 	errc := make(chan error, 1)
+	if r.signed != nil {
+		go r.pruneReplayLoop(ctx)
+	}
 	go func() {
 		<-ctx.Done()
 		_ = ln.Close()
@@ -314,6 +365,38 @@ func (r *SyslogReceiver) Serve(ctx context.Context, ln net.Listener) error {
 	}
 }
 
+func (r *SyslogReceiver) pruneReplayLoop(ctx context.Context) {
+	ticker := time.NewTicker(15 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			seen := map[string]bool{}
+			for _, source := range r.sources {
+				if source.HMACSecret == "" {
+					continue
+				}
+				tenant := source.TenantID
+				if tenant == "" {
+					tenant = r.cfg.TenantID
+				}
+				if seen[tenant] {
+					continue
+				}
+				seen[tenant] = true
+				if err := r.signed.PruneSyslogReplays(ctx, tenant); err != nil {
+					r.health.ObserveFailure(ingesthealth.ClassPersistenceFailed)
+					if r.cfg.Log != nil {
+						r.cfg.Log.Warn("syslog replay retention failed", "tenant_id", tenant, "error_class", "persistence_failed")
+					}
+				}
+			}
+		}
+	}
+}
+
 func (r *SyslogReceiver) handleConn(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
 	r.consumeConn(ctx, conn, tlsClientSubject(conn))
@@ -321,9 +404,9 @@ func (r *SyslogReceiver) handleConn(ctx context.Context, conn net.Conn) {
 
 func (r *SyslogReceiver) consumeConn(ctx context.Context, conn net.Conn, subject string) {
 	scanner := bufio.NewScanner(conn)
-	scanner.Buffer(make([]byte, defaultSyslogReadBufferInitial), r.cfg.MaxLineBytes)
+	scanner.Buffer(make([]byte, defaultSyslogReadBufferInitial), r.cfg.MaxLineBytes+signedSyslogFrameOverhead)
 	for scanner.Scan() {
-		// AUD-17: an HMAC source frames each line as "sha256=<hex> <line>"; peel
+		// An HMAC source frames each line as "v2=<unix>:<nonce>:<mac> <line>"; peel
 		// that authentication token off so the HMAC (computed over the exact
 		// line) can be verified. Without this the live listener never populated
 		// Signature, so an hmac_secret source could never authenticate over the
@@ -342,15 +425,11 @@ func (r *SyslogReceiver) consumeConn(ctx context.Context, conn net.Conn, subject
 	}
 }
 
-// splitSyslogSignature peels an optional leading "sha256=<hex> " authentication
-// token off a received line (AUD-17). The returned signature is verified against
-// the HMAC computed over the remaining line — the documented sender contract
-// (docs/siem.md: "sha256=<hmac> over the exact line"). A line with no such prefix
-// carries an empty signature, so a client-cert source still authenticates by its
-// TLS subject and an unsigned HMAC source is refused.
+// splitSyslogSignature peels the versioned authentication token. The old
+// sha256= prefix is also peeled so legacy senders fail authentication cleanly.
 func splitSyslogSignature(raw []byte) (string, []byte) {
 	sp := bytes.IndexByte(raw, ' ')
-	if sp <= 0 || !bytes.HasPrefix(raw[:sp], []byte("sha256=")) {
+	if sp <= 0 || (!bytes.HasPrefix(raw[:sp], []byte(syslogSignatureV2Prefix)) && !bytes.HasPrefix(raw[:sp], []byte("sha256="))) {
 		return "", append([]byte(nil), raw...)
 	}
 	return string(raw[:sp]), append([]byte(nil), raw[sp+1:]...)
@@ -360,7 +439,7 @@ func (r *SyslogReceiver) handleLiveEnvelope(ctx context.Context, env SyslogEnvel
 	if _, err := r.Record(ctx, env); err != nil {
 		class := ingesthealth.ClassPersistenceFailed
 		switch {
-		case errors.Is(err, ErrSyslogUnauthenticated):
+		case errors.Is(err, ErrSyslogUnauthenticated), errors.Is(err, ErrSyslogReplay):
 			class = ingesthealth.ClassRejected
 		case errors.Is(err, ErrSyslogParse):
 			class = ingesthealth.ClassParseFailed
@@ -388,33 +467,80 @@ func tlsClientSubject(conn net.Conn) string {
 	return state.PeerCertificates[0].Subject.String()
 }
 
-func (r *SyslogReceiver) authenticate(env SyslogEnvelope) (SyslogSource, string, error) {
+type signedSyslogFrame struct {
+	nonce string
+	at    time.Time
+}
+
+func (r *SyslogReceiver) authenticate(env SyslogEnvelope) (SyslogSource, string, *signedSyslogFrame, error) {
 	for _, source := range r.sources {
 		if !syslogAddressMatches(source.Address, env.SourceAddress) {
 			continue
 		}
-		if source.HMACSecret != "" && verifySyslogSignature(source.HMACSecret, env.Line, env.Signature) {
-			return source, "hmac-sha256", nil
+		if source.HMACSecret != "" {
+			tenantID := source.TenantID
+			if tenantID == "" {
+				tenantID = r.cfg.TenantID
+			}
+			if signed, ok := verifySyslogSignature(source.HMACSecret, tenantID, source.Name, env.Line, env.Signature, r.cfg.Now().UTC()); ok {
+				return source, "hmac-sha256-v2", signed, nil
+			}
 		}
-		if source.TLSClientSubject != "" && source.TLSClientSubject == env.TLSClientSubject {
-			return source, "tls-client-cert", nil
+		// A supplied signature is an explicit HMAC attempt. Never downgrade a
+		// stale, replayed, malformed or forged signed frame to certificate auth.
+		if env.Signature == "" && source.TLSClientSubject != "" && source.TLSClientSubject == env.TLSClientSubject {
+			return source, "tls-client-cert", nil, nil
 		}
 	}
-	return SyslogSource{}, "", ErrSyslogUnauthenticated
+	return SyslogSource{}, "", nil, ErrSyslogUnauthenticated
 }
 
-func verifySyslogSignature(secret string, line []byte, sigHeader string) bool {
-	if secret == "" || sigHeader == "" {
-		return false
+func verifySyslogSignature(secret, tenantID, sourceName string, line []byte, token string, now time.Time) (*signedSyslogFrame, bool) {
+	if secret == "" || !strings.HasPrefix(token, syslogSignatureV2Prefix) {
+		return nil, false
 	}
-	mac, err := hex.DecodeString(strings.TrimPrefix(strings.TrimSpace(sigHeader), "sha256="))
-	if err != nil || len(mac) == 0 {
-		return false
+	parts := strings.Split(strings.TrimPrefix(token, syslogSignatureV2Prefix), ":")
+	if len(parts) != 3 {
+		return nil, false
 	}
-	return crypto.Verify([]byte(secret), line, mac)
+	seconds, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || strconv.FormatInt(seconds, 10) != parts[0] {
+		return nil, false
+	}
+	at := time.Unix(seconds, 0).UTC()
+	if now.Sub(at) > signedSyslogMaxSkew || at.Sub(now) > signedSyslogMaxSkew {
+		return nil, false
+	}
+	nonce, err := hex.DecodeString(parts[1])
+	if err != nil || len(nonce) != 16 || hex.EncodeToString(nonce) != parts[1] {
+		return nil, false
+	}
+	mac, err := hex.DecodeString(parts[2])
+	if err != nil || len(mac) != 32 || hex.EncodeToString(mac) != parts[2] {
+		return nil, false
+	}
+	if !crypto.Verify([]byte(secret), signedSyslogPayload(parts[0], parts[1], tenantID, sourceName, line), mac) {
+		return nil, false
+	}
+	return &signedSyslogFrame{nonce: parts[1], at: at}, true
 }
 
-func (r *SyslogReceiver) allow(source SyslogSource, now time.Time) error {
+func (r *SyslogReceiver) lockRateSource(key string, limit int) func() {
+	if limit <= 0 {
+		return func() {}
+	}
+	r.mu.Lock()
+	lock := r.rateLocks[key]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		r.rateLocks[key] = lock
+	}
+	r.mu.Unlock()
+	lock.Lock()
+	return lock.Unlock
+}
+
+func (r *SyslogReceiver) allow(key string, source SyslogSource, now time.Time) error {
 	if source.RateLimit <= 0 {
 		return nil
 	}
@@ -425,7 +551,7 @@ func (r *SyslogReceiver) allow(source SyslogSource, now time.Time) error {
 	cutoff := now.Add(-window)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	hits := r.hits[source.Name]
+	hits := r.hits[key]
 	kept := hits[:0]
 	for _, hit := range hits {
 		if hit.After(cutoff) {
@@ -433,12 +559,27 @@ func (r *SyslogReceiver) allow(source SyslogSource, now time.Time) error {
 		}
 	}
 	if len(kept) >= source.RateLimit {
-		r.hits[source.Name] = kept
+		r.hits[key] = kept
 		return ErrSyslogRateLimited
 	}
 	kept = append(kept, now)
-	r.hits[source.Name] = kept
+	r.hits[key] = kept
 	return nil
+}
+
+func (r *SyslogReceiver) refund(key string, source SyslogSource, at time.Time) {
+	if source.RateLimit <= 0 {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	hits := r.hits[key]
+	for i := len(hits) - 1; i >= 0; i-- {
+		if hits[i].Equal(at) {
+			r.hits[key] = append(hits[:i], hits[i+1:]...)
+			return
+		}
+	}
 }
 
 type parsedSyslog struct {
@@ -690,6 +831,10 @@ func (s *MemorySyslogStore) RecordSyslog(_ context.Context, event SyslogEvent) (
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.recordSyslogLocked(event)
+}
+
+func (s *MemorySyslogStore) recordSyslogLocked(event SyslogEvent) (SyslogEvent, error) {
 	s.seq++
 	event.ID = fmt.Sprintf("syslog-%d", s.seq)
 	s.events[event.TenantID] = append([]SyslogEvent{event}, s.events[event.TenantID]...)
