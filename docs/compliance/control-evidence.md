@@ -1,96 +1,135 @@
 # SOC 2 / ISO 27001 control evidence
 
-*EXC-ORG-01. This maps the SOC 2 Trust Services Criteria (the "CC" common
-criteria) and ISO/IEC 27001:2022 Annex A controls that probectl's platform
-already meets to the **code that implements them** and the **test that proves
-it**. It is the auditor's starting index: every row points at a file an auditor
-can open and a test that fails if the control regresses. probectl is the
-*subject* of these controls when self-hosted; for an MSP the same evidence
-supports the tenant-facing attestation.*
+> - **Kind:** Reference
+> - **What it is:** A map from System and Organization Controls 2 (SOC 2) Trust Services Criteria and ISO/IEC 27001:2022 Annex A controls to the code and the tests or CI jobs in this repository that bear on each control.
+> - **Why it exists:** An auditor or a buyer's security team needs to know where to look in the repository for each control, and which test or CI job fails when the behaviour regresses. This page is the index, and it also states where each row stops short.
+> - **Use it when:** You prepare a SOC 2 or ISO 27001 assessment of a deployment, answer a security questionnaire, or check what a control row proves before you rely on it.
+> - **Read before:** [Compliance and segmentation validation](../compliance.md), for the signed auditor bundle and evidence signing that this page does not repeat, and [Guardrails](../guardrails.md), for the twelve rules these controls rest on.
+> - **Read after:** [FIPS evidence (record)](fips-evidence.md), for the dated record of the cryptographic module, and [Audit log](../audit.md), for the mechanics behind the logging rows.
 
-> This is an engineering evidence map, **not** a certification. A SOC 2 report or
-> ISO certificate is issued by an accredited auditor against a defined system
-> boundary and observation period; this table gives that auditor the technical
-> artifacts. Organizational controls (HR screening, vendor management, the risk
-> assessment program) live outside the codebase and are out of scope here.
+## What this page is and is not
+
+This page is an engineering evidence map. It is **not a certification**, an
+attestation or an audit opinion. It points an assessor at the repository
+artifacts that bear on each control.
+
+Two limits apply to every row.
+
+- **The control labels are engineering's own mapping.** The repository holds no
+  auditor's confirmation that a row satisfies the control it names *(unverified
+  as a mapping; the code and test citations are verified)*.
+- **A green test proves the code at one commit.** It does not prove that your
+  deployment is configured the same way. Your operator procedures, your
+  settings and your observation period are outside the repository.
+
+Organizational controls, such as staff screening, vendor management and the
+risk-assessment program, live outside the codebase and are out of scope here.
+See [Gaps and operator-owned controls](#gaps-and-operator-owned-controls).
+
+When probectl is self-hosted, the operator's own deployment is the subject of
+these controls. For an [MSP](../glossary.md#msp) (managed service provider), the same
+evidence can support an attestation, if the MSP obtains one.
 
 ## How to read a row
 
-- **Control** — the SOC 2 CC reference and/or the ISO 27001 Annex A control.
-- **What probectl does** — the implemented behavior.
-- **Code** — the file(s) that implement it.
-- **Test / gate** — the test that proves it, and the CI gate it rides.
+| Column | What it holds |
+| --- | --- |
+| Control | The SOC 2 criterion (the "CC" series is the common criteria) and the ISO 27001 Annex A control the row maps to. |
+| What probectl does | The behaviour, as the code implements it, with the limit an auditor should know. |
+| Code | The files that implement it. Paths are relative to the repository root. |
+| Proof | The test or CI job that fails when the behaviour regresses. |
 
-## Logical access — authentication & authorization
+Three kinds of proof appear in the last column.
 
-| Control | What probectl does | Code | Test / gate |
-|---|---|---|---|
-| SOC 2 **CC6.1**, ISO **A.5.15 / A.8.3** (logical access, least privilege) | RBAC baseline + ABAC overlay, evaluated tenant-boundary-first in one place (`Authorize`) | `internal/auth/abac.go`, `internal/auth/middleware.go` | `internal/auth/authz_matrix_test.go` (in-tenant grant, RBAC baseline, ABAC deny, **cross-tenant deny**, least-priv provider role) — `lint-go`/`test-go` |
-| SOC 2 **CC6.1**, ISO **A.5.16** (identity lifecycle) | SSO (OIDC, per-tenant IdP) + SCIM provisioning/deprovisioning + MFA step-up | `internal/auth/oidc.go`, `internal/scim/`, `internal/control/scim.go` | `internal/auth/oidc_test.go`, `internal/auth/oidc_mfa_test.go`, `internal/scim/scim_test.go`, `internal/control/scim_integration_test.go` |
-| SOC 2 **CC6.1**, ISO **A.5.3** (segregation of duties) | The provider/MSP plane is a separate privilege domain with **no implicit read** of tenant telemetry; access only via audited break-glass | `ee/provider/`, `internal/tenancy/` | `ee/provider/*_test.go`, provider audit stream tests |
-| SOC 2 **CC6.6** (boundary protection) | TLS on every listener; mTLS agent↔control-plane (SPIFFE-style, tenant-bound); HTTPS-by-default packaging | `internal/crypto/`, `internal/agenttransport/`, `deploy/` | `internal/agenttransport/transport_integration_test.go`, the unified-TLS lint guard (`lint-go`) |
+- **A test with no build tag** runs in the `test-go` job of
+  [`ci.yml`](../../.github/workflows/ci.yml), through `make test`.
+- **A test tagged `integration`** needs a real [Postgres](../glossary.md#postgres), [ClickHouse](../glossary.md#clickhouse) or broker.
+  It runs in the integration jobs of the same workflow.
+- **A named CI job** (CI is continuous integration, the automated checks that run on each change), such as `fips-gate` or `secret-scan`, is a job in
+  [`ci.yml`](../../.github/workflows/ci.yml) that fails the run when its check
+  fails. The `verify-all` job waits for every verification job, so one red job
+  turns `verify-all` red. The [Change management](#change-management-and-secure-development)
+  section covers what makes `verify-all` blocking.
 
-## Tenant isolation (the outermost control)
+## Logical access: authentication and authorization
 
-| Control | What probectl does | Code | Test / gate |
-|---|---|---|---|
-| SOC 2 **CC6.1 / CC6.7**, ISO **A.8.3** (data segregation) | Every data path scoped by `tenant_id` at the storage/query layer (Postgres RLS FORCE; ClickHouse partition key; tenant-bound object-store handles; tenant-bound topology graph handles) — defense-in-depth above RBAC | `internal/tenancy/`, `internal/store/`, `internal/objectstore/`, `internal/topology/`, migrations | `internal/tenancy/isolation_gate_test.go`, `internal/objectstore/objectstore_test.go`, `internal/topology/store_test.go`, `internal/pipeline/isolation_ingest_test.go` — the **cross-tenant-isolation** CI job (fail-not-skip under `PROBECTL_TEST_REQUIRE_SERVICES=1`) |
-| SOC 2 **CC6.7** (data in transit) | Datastore + bus connections support TLS in transit (default-on in mt/regulated) | `internal/store/`, `internal/bus/security.go` | `internal/bus/*_test.go`, integration TLS Postgres (`scripts/ci_pg_tls.sh`) |
+| Control | What probectl does | Code | Proof |
+| --- | --- | --- | --- |
+| SOC 2 **CC6.1**, ISO **A.5.15** and **A.8.3** (logical access, least privilege) | One evaluator, `auth.Decide`, applies the order [tenant](../glossary.md#tenant) boundary first, then [RBAC](../glossary.md#rbac-and-abac) (role-based access control, per mode), then [ABAC](../glossary.md#rbac-and-abac) (attribute-based access control, deny overrides). `Authorize` is its boolean wrapper with global RBAC. The route door is `Server.decide`. The [MCP](../glossary.md#mcp) (Model Context Protocol) tool layer and the provider consent check call `Authorize`. The AI query authorizer checks the permission first and calls `Authorize` only when a policy loader is wired. **Limit:** a resource with no tenant tag skips the boundary check, and RBAC and ABAC decide alone. | [`internal/auth/abac.go`](../../internal/auth/abac.go) (`Decide`, `Authorize`), [`internal/control/abac.go`](../../internal/control/abac.go) (`Server.decide`), [`internal/ai/engine.go`](../../internal/ai/engine.go), [`internal/ai/mcp/server.go`](../../internal/ai/mcp/server.go) | `TestAuthorizeMatrix` and `TestAuthorizeTenantBoundaryIsOutermost` in [`authz_matrix_test.go`](../../internal/auth/authz_matrix_test.go) cover an in-tenant grant, no permission, an ABAC deny, a cross-tenant deny and a provider-shaped principal with no tenant permission. `check_authz_chokepoint.sh`, run by `lint-go`, names `auth.Decide` and fails when an authorization primitive is called outside the declared chokepoint files or an MCP tool declares no permission. |
+| SOC 2 **CC6.1**, ISO **A.5.16** (identity lifecycle) | Each tenant can bring its own [OIDC](../glossary.md#sso) (OpenID Connect) identity provider. The [control plane](../glossary.md#control-plane) reads the multi-factor claim from the ID token (`amr` or `acr`) and exposes it as an ABAC attribute, so a policy can require it. It does not run multi-factor itself. [SCIM](../glossary.md#scim) (System for Cross-domain Identity Management) creates, patches and deactivates users and groups, and a deprovisioned user loses their session. | [`internal/auth/oidc.go`](../../internal/auth/oidc.go), [`internal/scim/`](../../internal/scim/), [`internal/control/scim.go`](../../internal/control/scim.go) | `TestMFAFromAuthContext` in [`oidc_mfa_test.go`](../../internal/auth/oidc_mfa_test.go), `TestApplyUserPatchDeactivation` in [`scim_test.go`](../../internal/scim/scim_test.go). Integration: `TestSCIMDeprovisionRevokesSession`, `TestSCIMAuthAndTenantIsolation` and `TestABACEnforcedOverRBAC` in [`scim_integration_test.go`](../../internal/control/scim_integration_test.go). |
+| SOC 2 **CC6.1**, ISO **A.5.3** (segregation of duties) | The [provider plane](../glossary.md#provider-plane) is a separate privilege domain, and an operator reads tenant telemetry only through a consented [break-glass](../glossary.md#break-glass) grant. [Provider plane](../provider-plane.md#break-glass-the-only-path-to-tenant-telemetry) holds the flow. This code is in the commercial `ee/` tree. | [`ee/provider/`](../../ee/provider/), [`internal/tenancy/`](../../internal/tenancy/) | `TestAudlogBreakGlassSelfConsentAndTenantRevoke` in [`breakglass_sod_test.go`](../../ee/provider/breakglass_sod_test.go). Integration: `TestBreakGlassIsSeparatelyAuditedRealStack` in [`breakglass_separation_integration_test.go`](../../ee/provider/breakglass_separation_integration_test.go). |
+| SOC 2 **CC6.6** (boundary protection) | Listener and client [TLS](../glossary.md#tls) (Transport Layer Security) settings come from one place, `internal/crypto`, with a TLS 1.3 floor on the server side. A script fails the build on a hand-built TLS configuration elsewhere. The agent [gRPC](../glossary.md#grpc) listener requires [mTLS](../glossary.md#mtls) (mutual TLS) settings, and the server takes the agent's tenant and identity from the verified client certificate. A registry-driven deny-list can refuse a revoked agent certificate at the handshake. The [Helm](../glossary.md#helm) chart renders HTTPS by default. **Limit:** the script allowlists two whole files, `internal/canary/http.go` and `internal/canary/dns.go`, because they probe third-party targets. Their request path keeps certificate validation on with a TLS 1.2 floor. `internal/canary/http.go` also holds `posturePeek`, a record-only handshake with a TLS 1.0 floor, a broad cipher set and `InsecureSkipVerify`. It records the verification result as a flag and never sends the request. | [`internal/crypto/`](../../internal/crypto/) (including [`revocation.go`](../../internal/crypto/revocation.go)), [`internal/agenttransport/`](../../internal/agenttransport/), [`scripts/check_tls_configs.sh`](../../scripts/check_tls_configs.sh), [`deploy/helm/probectl/`](../../deploy/helm/probectl/) | `lint-go` runs `check_tls_configs.sh`. `TestHelmDefaultHasNoPlaintextListener` in [`helm_metrics_transport_contract_test.go`](../../cmd/probectl-control/helm_metrics_transport_contract_test.go). `TestRevokedClientCertRefusedAtHandshake` in [`revocation_test.go`](../../internal/crypto/revocation_test.go). Integration: `TestAgentRegistersOverMTLS` and `TestRejectsNonMTLS` in [`transport_integration_test.go`](../../internal/agenttransport/transport_integration_test.go). Hardening settings are in [Hardening](../hardening.md). |
 
-## Cryptography & key management
+## Tenant isolation: the outermost control
 
-| Control | What probectl does | Code | Test / gate |
-|---|---|---|---|
-| SOC 2 **CC6.1**, ISO **A.8.24** (cryptographic controls) | All crypto through one FIPS-swappable abstraction; a FIPS 140-3 validated module compiles in; dated evidence is in `docs/compliance/fips-evidence.md` | `internal/crypto/`, `docs/compliance/fips-evidence.md` | `internal/crypto/*_test.go`; **fips-gate** (`make build-fips fips-gate` — validated module active, KATs pass) |
-| ISO **A.8.24** (key lifecycle / BYOK) | Per-tenant keys + BYOK with no-downtime rotation, bounded revocation, and cryptographic destruction (KEK zeroization) | `ee/tenantkeys/`, `internal/tenantcrypto/`, `internal/crypto/revocation.go` | `ee/tenantkeys/lifecycle_e2e_test.go` (rotate→revoke→zeroize e2e), `ee/tenantkeys/tenantkeys_test.go` |
-| SOC 2 **CC6.1**, ISO **A.8.24** (secrets at rest) | Sensitive config/credentials envelope-encrypted at rest; no plaintext private keys for managed-host flows; no secrets in logs/URLs/git | `internal/crypto/envelope.go`, `internal/secrets/` | `internal/secrets/*_test.go`; the **secret-scan** (gitleaks) CI job |
+[Guardrail G7-1](../guardrails.md#g7-1--tenant-isolation-is-the-outermost-boundary) makes
+tenant isolation the first boundary, above RBAC. The mechanics for each store
+are in [Isolation models](../isolation.md#how-each-store-enforces-isolation).
+This page does not repeat them.
 
-## Audit logging & monitoring (the evidence trail itself)
+| Control | What probectl does | Code | Proof |
+| --- | --- | --- | --- |
+| SOC 2 **CC6.1** and **CC6.7**, ISO **A.8.3** (data segregation) | Every data path is scoped by tenant at the storage or query layer, below the handler code: [RLS](../glossary.md#rls) in [Postgres](../glossary.md#postgres), the tenant in the partition key in [ClickHouse](../glossary.md#clickhouse), tenant-bound handles for the object store and the topology graph. | [`internal/tenancy/`](../../internal/tenancy/), [`internal/store/`](../../internal/store/), [`internal/objectstore/`](../../internal/objectstore/), [`internal/topology/`](../../internal/topology/), [`migrations/`](../../migrations/) | The `cross-tenant-isolation` job runs `make test-isolation` with `PROBECTL_TEST_REQUIRE_SERVICES=1`, so a missing service fails the job instead of skipping it. It covers `TestCrossTenantIsolation` in [`isolation_gate_test.go`](../../internal/tenancy/isolation_gate_test.go) and the injection tests in [`isolation_ingest_test.go`](../../internal/pipeline/isolation_ingest_test.go). Tests with no tag, run by `test-go`: `TestFSTenantStoreIsolation` in [`objectstore_test.go`](../../internal/objectstore/objectstore_test.go) and `TestTenantStoreBoundary` in [`store_test.go`](../../internal/topology/store_test.go). The suite is described in [Isolation models](../isolation.md#the-isolation-test-suite). |
+| SOC 2 **CC6.7** (data in transit) | A networked bus is refused unless TLS is on or the dev-only flag `PROBECTL_BUS_ALLOW_PLAINTEXT` is set. In the `multi-tenant` and `regulated` deployment profiles the control plane refuses a Postgres address that does not verify the server certificate (`sslmode=verify-ca` or `verify-full` with a root certificate). In the same two profiles the ClickHouse and Prometheus addresses must be `https://` with no credentials in the URL ([`config.go`](../../internal/config/config.go), lines 1938-1953). **Limit:** the `single` profile allows weaker modes for local development. | [`internal/bus/security.go`](../../internal/bus/security.go) (`Validate`, line 65), [`internal/config/config.go`](../../internal/config/config.go) (`validatePostgresURLTLS`, line 1912) | `TestKafkaPlaintextRefusedWithoutDevFlag` in [`bus_test.go`](../../internal/bus/bus_test.go), `TestPostgresTLSRequiresServerVerificationForTenantProfiles` in [`postgres_tls_verify_test.go`](../../internal/config/postgres_tls_verify_test.go), `TestDatastoreTLSRequiredForTenantProfiles` in [`config_test.go`](../../internal/config/config_test.go). CI starts Postgres with TLS and a test [CA](../glossary.md#ca) through [`scripts/ci_pg_tls.sh`](../../scripts/ci_pg_tls.sh) in the `cross-tenant-isolation` job. |
 
-| Control | What probectl does | Code | Test / gate |
-|---|---|---|---|
-| SOC 2 **CC7.2 / CC7.3**, ISO **A.8.15** (logging) | Immutable, tamper-EVIDENT, hash-chained audit log; config changes + data-access actions recorded; provider/break-glass on a **separate** stream | `internal/audit/audit.go`, migration `0005_audit.sql` (RLS, no UPDATE/DELETE) | `internal/audit/audit_integration_test.go` (tamper detection, concurrency), `internal/audit/worm_test.go` |
-| ISO **A.8.15 / A.5.28** (log protection / evidence integrity) | WORM export: provider chain exported as Ed25519-signed, append-only segments to object-locked storage; chain re-verified, gaps alert loudly | `internal/audit/worm.go` | `internal/audit/worm_test.go` |
-| SOC 2 **CC7.2**, ISO **A.8.15 / A.5.33** (log retention) | **Configurable retention** (`PROBECTL_AUDIT_RETENTION`): prune only events older than the window AND already durably exported — fail closed, chain never gapped | `internal/audit/retention.go` | `internal/audit/retention_test.go` (policy + fail-closed guards), `internal/audit/retention_integration_test.go` (real-PG prune respects watermark, kept suffix still verifies) |
-| SOC 2 **CC7.2**, ISO **A.8.16** (SIEM forwarding) | Audit + detections forwarded to the customer SIEM (syslog/CEF/OTLP), retrying, never dropping | `internal/audit/export.go`, `internal/siem/` | `internal/siem/siem_test.go`, `internal/control/siem_integration_test.go` |
-| SOC 2 **CC7.1**, ISO **A.8.16** (self-monitoring) | probectl observes probectl — RED/USE metrics on its own pipelines + self-alerts | `internal/perf/`, `internal/otel/`, alerting wiring | self-observability tests + the `perf-smoke` gate |
+## Cryptography and key management
 
-## Change management & SDLC
+| Control | What probectl does | Code | Proof |
+| --- | --- | --- | --- |
+| SOC 2 **CC6.1**, ISO **A.8.24** (cryptographic controls) | Cryptographic primitives go through `internal/crypto`, so a [FIPS](../glossary.md#fips) 140-3 validated module can be compiled in. A script fails the build when a Go file outside that package imports a low-level crypto package. The FIPS artifact is a build, not a runtime switch. The dated record of the module is in [FIPS evidence (record)](fips-evidence.md), the file `docs/compliance/fips-evidence.md`. | [`internal/crypto/`](../../internal/crypto/), [`scripts/check_crypto_imports.sh`](../../scripts/check_crypto_imports.sh) | `lint-go` runs `check_crypto_imports.sh`. The `fips-gate` job runs `make build-fips fips-gate`, which runs the power-on self-test and the swap tests with the validated module active. |
+| SOC 2 **CC6.1**, ISO **A.8.24** (secrets at rest) | Sealed tenant values, such as alert-channel secrets and integration credentials, are encrypted with [envelope encryption](../glossary.md#envelope-encryption) before they reach Postgres. The control plane refuses to start with no envelope key unless `PROBECTL_ALLOW_KEYLESS_DEV` is `true`, a development-only plaintext mode. The settings are in [Hardening](../hardening.md#0c-at-rest-encryption--who-encrypts-what). Credential references can resolve from an external secret store through `internal/secrets`. | [`internal/crypto/envelope.go`](../../internal/crypto/envelope.go), [`internal/tenantcrypto/`](../../internal/tenantcrypto/), [`internal/secrets/`](../../internal/secrets/) | `TestEnvelopeRoundTrip` and `TestEnvelopeAADMismatchFails` in [`envelope_test.go`](../../internal/crypto/envelope_test.go), `TestDV1RoundTripAndTenantBinding` in [`tenantcrypto_test.go`](../../internal/tenantcrypto/tenantcrypto_test.go). The `secret-scan` job runs gitleaks (a secret scanner) over every reachable commit, and `TestSecretScanCoversGitHistory` in [`cipolicy_test.go`](../../internal/cipolicy/cipolicy_test.go) holds that scope. |
+| ISO **A.8.24** (key lifecycle and per-tenant keys) | With the `byok` license feature, each tenant gets its own key chain, and a tenant can supply its own key ([BYOK](../glossary.md#byok), bring your own key). Rotation keeps older generations readable. A revoked customer key reference stops sealing and opening, with no fallback to a shared key. Destroying a tenant's keys makes every value sealed under them unreadable. **Limit:** how far destruction reaches into a backup depends on the key mode. [Cryptographic offboarding](../byok.md#cryptographic-offboarding) states each case. | [`ee/tenantkeys/`](../../ee/tenantkeys/), [`internal/tenantcrypto/`](../../internal/tenantcrypto/) | `TestBYOKLifecycleE2E` in [`lifecycle_e2e_test.go`](../../ee/tenantkeys/lifecycle_e2e_test.go) walks provision, rotate, adopt BYOK, revoke and destroy. `TestRotationNoDowntime`, `TestBYOKFailSafe` and `TestCryptoOffboard` in [`tenantkeys_test.go`](../../ee/tenantkeys/tenantkeys_test.go). |
 
-| Control | What probectl does | Code | Test / gate |
-|---|---|---|---|
-| SOC 2 **CC8.1**, ISO **A.8.32 / A.8.25** (change management) | Every change gates on the green **verify-all** umbrella; releases gate on `require-green-ci`; branch protection runbook | `.github/workflows/ci.yml`, `release.yml`, `docs/ops/branch-protection.md` | `internal/cipolicy/cipolicy_test.go` (backstop + umbrella assertions) |
-| SOC 2 **CC8.1**, ISO **A.8.28 / A.8.31** (secure development, supply chain) | SHA-pinned actions; SBOM + signed artifacts (cosign); dependency + image vulnerability scans; migrations idempotent + expand/contract | `.github/workflows/`, `migrations/`, `buf.*` | `action-pins`, `sbom`, `image-scan`, `dependency-scan`, `migration-gate` CI jobs |
+## Audit logging and monitoring
 
-## Availability & resilience
+The audit log keeps one hash chain per tenant and one for the provider. The
+page [Audit log](../audit.md) is the home for how the chains, the signed heads
+and the signed copy work.
 
-| Control | What probectl does | Code | Test / gate |
-|---|---|---|---|
-| SOC 2 **CC7.4 / A1.2**, ISO **A.8.13 / A.5.30** (backup, recovery, continuity) | Encrypted backups; restore drill in CI; DR runbook; multi-region metadata replication | `deploy/`, `docs/ops/dr.md`, `docs/ops/backup-restore.md` | `backup-restore-drill` / `failover-drill` CI jobs; DR-drill-on-real-infra is the operator action (see `docs/ops/dr.md`) |
-| SOC 2 **A1.1**, ISO **A.8.6** (capacity) | Scale gate (L/XL/XXL profiles) + fairness/noisy-neighbor enforcement; the full reference-HW run + 72h soak | `internal/perf/`, `internal/fairness/` | `scale-gate-m` (nightly), `make scale-fullstack` (reference HW — see `docs/scale-gate.md`) |
+| Control | What probectl does | Code | Proof |
+| --- | --- | --- | --- |
+| SOC 2 **CC7.2** and **CC7.3**, ISO **A.8.15** (logging) | The audit log is append-only and hash-chained, so a changed or removed entry is tamper-evident on verification. The application database role holds `SELECT` and `INSERT` on the tenant stream and no `UPDATE` or `DELETE`. The provider stream is separate from the tenant streams. **Limit:** the hash alone does not stop someone who can write to the database from rewriting the chain. The signed head closes that gap only when `PROBECTL_AUDIT_WORM_DIR` and a WORM signing key are both set, and a missing key is a start-up error. [Head anchoring](../audit.md#head-anchoring-what-a-database-writer-cannot-forge) explains the limits, and [Who can read and change the audit rows](../audit.md#who-can-read-and-change-the-audit-rows) gives the final grants, including the provider role's delete right on its own stream. | [`internal/audit/audit.go`](../../internal/audit/audit.go), [`internal/audit/worm.go`](../../internal/audit/worm.go) (`ResolveWormSigningKey`), [`internal/audit/headanchor.go`](../../internal/audit/headanchor.go), [`migrations/0005_audit.sql`](../../migrations/0005_audit.sql) | Integration: `TestTenantAuditTamperDetection`, `TestProviderAuditTamperDetection` and `TestAppendConcurrencySafe` in [`audit_integration_test.go`](../../internal/audit/audit_integration_test.go). |
+| ISO **A.8.15** and **A.5.28** (log protection, evidence integrity) | A background job exports the provider stream as segments signed with Ed25519 (a public-key signature scheme) and re-verifies the whole signed chain every cycle. A purge or a gap makes verification fail, and the diagnostics check `audit_worm` reports `degraded`. The files are write-once only if the operator mounts a volume or bucket with object lock at that path. Without it, a user who owns the directory can delete segments, and the next cycle reports the gap. Only the provider stream is exported this way. | [`internal/audit/worm.go`](../../internal/audit/worm.go) | `TestWormExportAndChainVerify`, `TestWormTamperedSegmentFailsVerification` and `TestWormDetectsPurgeGap` in [`worm_test.go`](../../internal/audit/worm_test.go). |
+| SOC 2 **CC7.2**, ISO **A.8.15** and **A.5.33** (log retention) | Retention prunes only rows that are older than the window and covered by a durable export position, and it fails closed otherwise. The key is `PROBECTL_AUDIT_RETENTION`, in [Configuration](../configuration.md). The prune rules, the receipts and the export positions are in [Retention and the chain](../audit.md#retention-and-the-chain). **Limit:** the Go retention runner enforces the export rule. The database function `probectl_prune_tenant_audit_prefix` trusts the cutoff and watermark its caller passes, and both the application and the provider role can call it. | [`internal/audit/retention.go`](../../internal/audit/retention.go), [`migrations/0109_audit_retention_definer_least_priv.sql`](../../migrations/0109_audit_retention_definer_least_priv.sql) | `TestPruneFailsClosedWithoutDB` and `TestRetentionPolicyLogic` in [`retention_test.go`](../../internal/audit/retention_test.go). Integration: `TestProviderRetentionPrune` and `TestRetentionRunnerPrunesExportedPrefixesAndKeepsProjection` in [`retention_integration_test.go`](../../internal/audit/retention_integration_test.go). |
+| SOC 2 **CC7.2**, ISO **A.8.16** ([SIEM](../glossary.md#siem) forwarding) | The tenant audit stream goes to your [SIEM](../glossary.md#siem) (security information and event management) system from a saved cursor. The cursor advances only after the SIEM accepts a page, and a failed page is sent again. Threat signals use a bounded in-memory buffer. **Limit:** buffered signals are lost on a restart, and the provider stream is not forwarded. The formats are syslog, CEF (Common Event Format), ECS (Elastic Common Schema) and [OTLP](../glossary.md#otlp) ([OpenTelemetry](../glossary.md#opentelemetry) Protocol). The mechanics are in [SIEM export](../siem.md#how-delivery-works). | [`internal/audit/export.go`](../../internal/audit/export.go), [`internal/siem/`](../../internal/siem/), [`internal/control/siem.go`](../../internal/control/siem.go) | `TestCEFFormat` and the other tests in [`siem_test.go`](../../internal/siem/siem_test.go). Integration: [`siem_integration_test.go`](../../internal/control/siem_integration_test.go). |
+| SOC 2 **CC7.1**, ISO **A.8.16** (self-monitoring) | The control plane exposes its own process metrics and an administrator view at `GET /v1/diagnostics`. Agent scrape targets add `probectl_agent_*` series. [Supportability](../supportability.md#self-monitoring-probectl-observes-probectl) lists them. | [`internal/metrics/`](../../internal/metrics/), [`internal/support/metrics.go`](../../internal/support/metrics.go), [`internal/control/diagnostics.go`](../../internal/control/diagnostics.go) (lines 265-275), [`internal/agent/metrics/metrics.go`](../../internal/agent/metrics/metrics.go) (lines 125-129) | `TestRegistryExposesPrometheusText` in [`metrics_test.go`](../../internal/metrics/metrics_test.go) proves only the `/metrics` text rendering. The diagnostics view and the agent series are *(not covered by a test)* in this row. |
 
-## Confidentiality & privacy (data rights)
+## Change management and secure development
 
-| Control | What probectl does | Code | Test / gate |
-|---|---|---|---|
-| SOC 2 **C1.1 / C1.2**, ISO **A.8.10** (disposal) | Verifiable per-tenant erasure incl. cryptographic offboarding (destroy the tenant's keys → ciphertext permanently unreadable) and backup coverage | `ee/tenantkeys/`, `internal/tenantlife/`, `ee/provider/erase*` | `ee/tenantkeys/tenantkeys_test.go` (`TestCryptoOffboard`), `internal/tenantlife/integration_test.go`, the erasure-covers-backups gate |
-| SOC 2 **CC6.8** (no exfiltration / sovereignty) | No phone-home; AI/MCP egress is air-gapped-by-default, per-tenant consent-gated; external feeds read-only + TLS-validated | `internal/ai/egressgate*`, `internal/opendata/` | `internal/ai/egressgate_test.go`, `internal/ai/source_test.go` |
+| Control | What probectl does | Code | Proof |
+| --- | --- | --- | --- |
+| SOC 2 **CC8.1**, ISO **A.8.32** and **A.8.25** (change management) | The `verify-all` job in [`ci.yml`](../../.github/workflows/ci.yml) needs every verification job and fails when any is red. A release run starts with `require-green-ci`, which refuses to build unless the CI workflow concluded green on the tagged commit. **Limit:** whether a red `verify-all` blocks a merge depends on branch protection, which is a GitHub setting an administrator configures. No CI job verifies it, because the setting lives outside the repository. [Branch protection](../ops/branch-protection.md) is the runbook. | [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`.github/workflows/release.yml`](../../.github/workflows/release.yml) | `TestVerifyAllIsTheUmbrella` and `TestReleaseRequiresGreenCI` in [`cipolicy_test.go`](../../internal/cipolicy/cipolicy_test.go). |
+| SOC 2 **CC8.1**, ISO **A.8.28** and **A.8.31** (secure development, supply chain) | Every workflow action is pinned to a commit SHA. `sbom` generates a CycloneDX software bill of materials (SBOM, a list of components) for the Go modules. `dependency-scan` runs `govulncheck` (Go's known-vulnerability checker) and a Trivy file-system scan (Trivy is a vulnerability scanner). `image-scan` scans each built image. A release signs each image digest with [cosign](../glossary.md#sigstore) keyless signing and attaches an SPDX (Software Package Data Exchange) SBOM attestation. `migration-gate` rejects destructive, locking or non-idempotent Postgres changes and destructive ClickHouse changes. | [`.github/workflows/`](../../.github/workflows/), [`scripts/check_action_pins.sh`](../../scripts/check_action_pins.sh), [`migrations/`](../../migrations/) | The jobs `action-pins`, `sbom`, `dependency-scan`, `image-scan` and `migration-gate` in [`ci.yml`](../../.github/workflows/ci.yml). The signing steps are in [`release.yml`](../../.github/workflows/release.yml). |
 
-## Gaps / operator-owned controls
+## Availability and resilience
 
-These are real controls an F500 auditor will ask about that are **not** evidenced
-by code because they live outside it:
+| Control | What probectl does | Code | Proof |
+| --- | --- | --- | --- |
+| SOC 2 **CC7.4** and **A1.2**, ISO **A.8.13** and **A.5.30** (backup, recovery, continuity) | Backups are encrypted at rest by default. A CI drill writes marked data, wipes the stores and restores from host-side backup copies on one CI host. A second drill promotes a Postgres replica after the primary is killed. **Limit:** both drills run on one host, and the live cross-region exercise is an operator task. [Disaster recovery](../ops/dr.md) states the scope, and the multi-region page is marked beta-provisional. | [`deploy/`](../../deploy/), [Backup and restore](../ops/backup-restore.md), [`scripts/backup_restore_drill.sh`](../../scripts/backup_restore_drill.sh), [Multi-region](../multi-region.md) | The jobs `backup-drill` and `failover-drill` in [`ci.yml`](../../.github/workflows/ci.yml). |
+| SOC 2 **A1.1**, ISO **A.8.6** (capacity) | A scale gate drives load profiles against numeric objectives, and fairness limits shed one tenant's excess load. Only the M profile runs automatically, nightly. [Scale gate](../scale-gate.md) holds the status of the larger profiles. | [`internal/perf/`](../../internal/perf/), [`internal/fairness/`](../../internal/fairness/) | The `scale-gate-m` job in [`nightly.yml`](../../.github/workflows/nightly.yml). `TestScaleGateCatchesInjectedRegression` in [`gate_integrity_test.go`](../../internal/perf/gate_integrity_test.go). `perf-smoke` in [`ci.yml`](../../.github/workflows/ci.yml) is an ingest-throughput baseline. |
 
-- **Penetration test, risk assessment, vendor management, HR controls** —
-  organizational programs (out of repo scope).
-- **DR drill on real multi-region infrastructure** — the runbook + CI failover
-  drill exist; the live cross-region exercise is an operator action
-  (`docs/ops/dr.md`), infrastructure-blocked in CI.
-- **Commercial legal paper** — the root `LICENSE` sets the BUSL-1.1 parameters
+## Confidentiality and privacy
+
+| Control | What probectl does | Code | Proof |
+| --- | --- | --- | --- |
+| SOC 2 **C1.1** and **C1.2**, ISO **A.8.10** (disposal) | A tenant erase removes the tenant's data from the live stores and writes an attestation. It destroys the tenant's keys when the `byok` feature is licensed. **Limit:** a live-store erase does not purge historical backups. The attestation records a backup-erasure deadline (the erase time plus `PROBECTL_BACKUP_RETENTION_DAYS`) and the operator's policy note, and probectl cannot confirm that a backup destination deleted its copy. [Data retention](../data-retention.md#copies-outside-the-live-stores) and [Cryptographic offboarding](../byok.md#cryptographic-offboarding) hold the detail. | [`internal/tenantlife/`](../../internal/tenantlife/), [`ee/tenantkeys/`](../../ee/tenantkeys/), [`ee/provider/erase.go`](../../ee/provider/erase.go) | `TestErasureAttestationCoversBackupsBoundedWindow` in [`backupcoverage_test.go`](../../internal/tenantlife/backupcoverage_test.go), `TestCryptoOffboard` in [`tenantkeys_test.go`](../../ee/tenantkeys/tenantkeys_test.go). Integration: [`integration_test.go`](../../internal/tenantlife/integration_test.go). The `test-go` job runs the "erasure covers backups" step. |
+| SOC 2 **CC6.8** (no exfiltration, sovereignty) | probectl has no default phone-home. The default AI model is the in-process deterministic builtin, an air-gapped component. A remote AI model is consent-gated, and the gate fails closed when the policy lookup errors or the tenant is empty. [Remote-AI egress](../ai-egress.md#the-three-gates) states the gates. Open-data fetchers take their default [HTTP](../glossary.md#http) client from `crypto.HardenedHTTPClient`. | [`internal/ai/egressgate.go`](../../internal/ai/egressgate.go), [`internal/ai/model_builtin.go`](../../internal/ai/model_builtin.go), [`internal/opendata/`](../../internal/opendata/) | `TestGatedCompleterConsentGate`, `TestEgressGateFailsClosed` and `TestNoAIClientOutsideGate` in [`egressgate_test.go`](../../internal/ai/egressgate_test.go). `TestOpenDataHTTPClientsHardened` in [`hardened_client_test.go`](../../internal/opendata/hardened_client_test.go). |
+
+## Gaps and operator-owned controls
+
+An auditor will ask about controls that the repository cannot evidence,
+because they live outside it.
+
+- **Penetration test, risk assessment, vendor management and staff controls.**
+  These are organizational programs and are out of scope here.
+- **A disaster-recovery drill on real multi-region infrastructure.** The
+  runbook and the CI drills exist. The live cross-region exercise is an
+  operator action, described in [Disaster recovery](../ops/dr.md).
+- **Commercial legal paper.** The root `LICENSE` sets the BUSL-1.1 parameters
   for the core. Its Additional Use Grant requires preserving the probectl name,
-  logos, and “Powered by probectl” attribution wherever they appear. It also
+  logos and “Powered by probectl” attribution wherever they appear. It also
   includes MPL-2.0 (without Exhibit B) for `pkg/`, `proto/` and `examples/`.
-  Counsel still owns the
-  draft `ee/LICENSE`, commercial header wording, reseller terms, DPA/MSA,
-  trademark posture, and open-data resale review; those are legal artifacts,
-  not technical controls.
+  Counsel still owns the draft `ee/LICENSE`, commercial header wording, reseller
+  terms, DPA/MSA, trademark posture and open-data resale review. Those are legal
+  artifacts, not technical controls. [Editions](../editions.md) holds the
+  licensing detail.
