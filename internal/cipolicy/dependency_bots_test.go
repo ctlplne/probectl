@@ -70,6 +70,9 @@ func TestDependencyBotsCoverEveryLockfileAndDigestLocation(t *testing.T) {
 			t.Errorf("SUP-16: .github/renovate.json digest manager must reference %q so Compose/Helm image digests are kept current", want)
 		}
 	}
+	if present["docker /deploy/docker"] && strings.Contains(rv, "deploy/docker") {
+		t.Error("SUP-16: Renovate and Dependabot both own deploy/docker Dockerfiles")
+	}
 
 	// SUP-16: the policy doc must be reconciled with the automation — it must
 	// document the numeric patch SLAs and must NOT still claim there is no

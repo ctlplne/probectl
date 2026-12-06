@@ -106,8 +106,8 @@ notes, reviews the change and merges it.
   Actions), with at most two open version-update pull requests.
 - [`.github/renovate.json`](../.github/renovate.json) tracks the digest-pinned
   image references in the Compose files, the Helm values files, the
-  Dockerfiles and the reuse script. Dependabot's docker manager does not read
-  those. Its config says the two bots never overlap.
+  reuse script. Dependabot alone owns Dockerfile FROM updates under
+  `deploy/docker` and `browser-worker`, so the two bots do not overlap.
 - `TestDependencyBotsCoverEveryLockfileAndDigestLocation`
   ([`dependency_bots_test.go`](../internal/cipolicy/dependency_bots_test.go))
   fails when a lockfile location or a digest location has no bot entry. A new
