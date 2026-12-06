@@ -1888,400 +1888,238 @@ The control process optionally loads these operator-mounted files once at startu
 
 ### Device telemetry agent (`probectl-device-agent`)
 
-This agent reads metrics straight off network gear (routers, switches). It polls
-the old way (**SNMP v2c/v3**), listens for authenticated **SNMP traps**, and
-subscribes the modern streaming way (**gNMI/OpenConfig**). Polling/subscription
-samples normalize into one `DeviceMetric` shape and publish to
-`probectl.device.metrics` (tenant-keyed). An explicitly configured SNMP target
-also publishes original typed counters to `probectl.device.counters`, including
-decreases omitted by the legacy metrics filter. This separate tenant lane keeps
-full 32/64-bit values, optional uptime/discontinuity ticks and poll bounds for
-capacity processing. Bus delivery alone does not attest the sender or qualify a
-bill check; current source verification and stored-history reads are required.
-Raw counter publication requires the existing configured evidence mTLS channel
-and its current operator-owned device-target binding. The collector persists
-its complete poll witness before publishing the original bus bytes. A missing,
-revoked or rebound source refuses that raw poll while legacy metrics continue.
-`PROBECTL_DEVICE_COUNTER_CAPTURE_STATE_BYTES` (control-plane default 64 GiB,
-positive bytes) independently bounds per-tenant retained counter witnesses;
-raise it for the intended polling workload. Erasure removes source payloads,
-retains hash-only replay tombstones and fences older polls. Certificate expiry
-alone does not rewrite accepted history; current sender/source authority is
-checked separately, and revocation still closes the witness.
-Only actual data-erasure transitions advance the poll replay cutoff, through
-completion; an unrelated report-cache generation change preserves original
-poll timestamps. An in-progress erasure cannot clear its marker early.
-Exact counter history uses the existing flow-store backend and reader isolation.
-Failed partial ClickHouse inserts stay private until the complete original poll
-has been verified and committed; retries keep its original values and clocks.
-`PROBECTL_DEVICE_COUNTER_MEMORY_BYTES` (2 GiB),
-`PROBECTL_DEVICE_COUNTER_WORK_UNITS` (4 GiB) and
-`PROBECTL_DEVICE_COUNTER_TIMEOUT` (1 minute) admit a complete operation. Raise
-them together for the intended workload; no poll, query period or export is
-silently shortened. Lightweight memory storage separately admits retained bytes
-using `PROBECTL_DEVICE_COUNTER_TENANT_MEMORY_BYTES` (1 GiB per tenant) and
-`PROBECTL_DEVICE_COUNTER_TOTAL_MEMORY_BYTES` (4 GiB total, at least the tenant
-budget). It refuses new whole polls rather than evicting prior observations.
-All resources are positive and logged at startup. History publication requires
-the existing authenticated sender witness. Publication uses a separate PostgreSQL
-verifier pool (at most four connections, no prewarmed minimum), with the same
-credentials and TLS as the main pool, so source locks cannot starve a cold
-silo-router refresh of its main-pool connection. Counter history follows the
-existing tenant flow-retention policy, falling back to
-`PROBECTL_FLOW_RETENTION_DAYS`; zero explicitly keeps history forever. Tenant
-and subject erasure verify both counter points and poll commit markers.
-Portability bundles include `device_counters.jsonl`, using decimal strings for
-integer words and nanosecond clocks so JSON consumers cannot round them.
-The device-agent YAML keys `counter_memory_bytes` and `counter_work_units`
-bound whole-poll wire validation (each defaults to 2 GiB; zero uses the default).
-Raise these positive resources when the intended complete poll needs more;
-the collector refuses an over-budget poll and never trims its population.
-An explicitly configured target
-with `neighbors: true` also publishes a bounded LLDP/CDP snapshot to
-`probectl.device.neighbors`; it never scans for devices or opens a follow-up
-session. Each LLDP/CDP attempt separately publishes a stable, non-secret
-readiness receipt to `probectl.device.collection-outcomes`, so failure,
-successful-empty, unsupported, and never-observed cannot be confused. Each
-accepted trap is published once to `probectl.device.trap-events` (tenant-keyed);
-the control plane stores it in the tenant's forced-RLS trap table and serves it
-on `GET /v1/device/traps`, `probectl device traps` and the Device page (30-day,
-10,000-row-per-tenant retention; no configuration key). The full
-device list and optional trap listener live in a YAML config, bounded to 1 MiB
-before YAML decoding (see `deploy/agent/probectl-device-agent.example.yml`); the
-env vars below override it and give a **single-device quick start** for trying
-one device fast. See
-[`device-telemetry.md`](device-telemetry.md).
+The device agent reads metrics from routers and switches. It polls with the
+Simple Network Management Protocol ([SNMP](glossary.md#snmp), version 2c or 3),
+listens for authenticated SNMP traps, and subscribes with the gRPC Network
+Management Interface ([gNMI](glossary.md#gnmi)) over OpenConfig paths. Every
+sample becomes one `DeviceMetric` on `probectl.device.metrics`, keyed by
+[tenant](glossary.md#tenant). [Device telemetry](device-telemetry.md) owns the
+behaviour: protocols, bus lanes, tenant binding, traps, neighbor evidence,
+discovery and limits. This section lists the keys.
 
-Set top-level `collection_profile` to `minimal`, `standard`, or
-`topology-rich` to expand one compiled evidence budget across the configured
-targets. The vocabulary uses only the agent's existing SNMP and gNMI
-collectors. `minimal` uses 5m SNMP / 2m gNMI cadence with no optional walks;
-`standard` uses 1m / 30s with base interface and host evidence; and
-`topology-rich` additionally enables SNMP temperature and bounded LLDP/CDP
-walks. gNMI stays on the two supported OpenConfig interface paths because the
-agent does not own a gNMI topology collector.
+The agent reads a YAML file and then applies the `PROBECTL_DEVICE_*` variables
+over it ([`config.go`](../internal/device/config.go) lines 189-205 and 259-363). The
+file may not exceed 1 MiB, and the agent refuses a larger file before it decodes
+the YAML (`config.go` lines 25, 212-213 and 229-238). The device list and the trap
+listener exist only in YAML ([`probectl-device-agent.example.yml`](../deploy/agent/probectl-device-agent.example.yml)).
+The variables below supply the tenant, the agent identity, the bus and one
+**quick-start device** for trying a single device fast
+(`config.go` lines 307-363).
 
-Profile changes belong under each target's `collection_overrides` block:
-`interval`, `sensors`, and `neighbors` for SNMP, or
-`gnmi_sample_interval` and `gnmi_paths` for gNMI. Mixing a profile with the old
-top-level collection knobs fails closed. SNMP overrides are bounded to
-15s–24h; gNMI cadence is bounded to 5s–1h; and profile-mode paths are restricted
-to the compiled counters/status paths. A config without `collection_profile`
-keeps the legacy explicit behavior. Run `probectl-device-agent config-check
--config <path>` or `probectl device config-preview --config <path>` for the
-credential- and tenant-free effective plan; neither command opens a network
-connection.
+The agent has these subcommands: `discover` (see [Discovery jobs](#discovery-jobs)),
+`config-check` and `version` ([`main.go`](../cmd/probectl-device-agent/main.go)
+lines 53-69). `config-check -config <path>` and `probectl device config-preview
+--config <path>` print the effective collection plan without a network
+connection or a credential; [Built-in evidence-budget profiles](device-telemetry.md#built-in-evidence-budget-profiles)
+describes the output.
+
+#### Collection profiles
+
+Set the top-level `collection_profile` to `minimal`, `standard` or
+`topology-rich`. [Built-in evidence-budget profiles](device-telemetry.md#built-in-evidence-budget-profiles)
+describes each profile and the `collection_overrides` block. A profile combined
+with the legacy top-level `interval`, `sensors`, `neighbors`,
+`gnmi.sample_interval` or `gnmi.paths` is refused (`config.go` lines 419-436).
+The override bounds are:
+
+| Override | Range | Error when outside |
+| --- | --- | --- |
+| `collection_overrides.interval` (SNMP) | 15 s to 24 h | `collection_overrides.interval must be between 15s and 24h` |
+| `collection_overrides.gnmi_sample_interval` | 5 s to 1 h | `collection_overrides.gnmi_sample_interval must be between 5s and 1h` |
+| `collection_overrides.gnmi_paths` | at most the two compiled paths, no duplicates | `unsupported profile gNMI path` or `duplicate profile gNMI path` |
+
+(`config.go` lines 533-591.) Without a profile, an SNMP target polls every 60 s
+on port 161, and a gNMI target samples every 30 s on port 9339
+(`config.go` lines 441-465).
 
 `probectl nms-import config-export` can write a complete single-target
-`probectl.io/device-agent/v1` YAML after an exact reviewed Zabbix SNMP
-proposal and current tenant-bound agent target have been verified. It takes
-the device credential *name* from a separate 0600 file and writes a new 0600
-config file; the NMS source credential is never reused. See
-[`nms-import.md`](nms-import.md) for the required current plan/revision flags
-and the explicit installation step. No new device-agent environment key is
-introduced by this export.
+`probectl.io/device-agent/v1` file from a reviewed Zabbix proposal. It introduces
+no device-agent variable; [NMS import](nms-import.md) has the steps.
 
-FX-2's optional top-level `evidence` block (`control_addr`, `rotate_url`,
-`cert_file`, `key_file`, `ca_file`, optional `server_name`) sends SNMP target,
-sysName, interface and LLDP/CDP observations over the existing agent mTLS
-listener. All five required fields must be set together. The evidence certificate is a
-separate `/entity/` SVID issued from a one-time enrollment token pinned to the
-same registered `agent_id`; the configured tenant and agent must equal its
-certificate identity. The private key stays on the collector. A missing
-mapping, canonical anchor or evidence service leaves the new identity join
-unresolved while the original device metrics still publish to the bus.
-Keep `cert.pem`, `key.pem` and `server-ca.pem` in one dedicated writable
-directory. The HTTPS rotation endpoint renews the 24-hour SVID at two thirds
-of its life; the independent server trust file remains stable across atomic
-certificate/key swaps.
+#### Evidence channel
 
-Set `physical_inventory: true` on an existing authorized SNMP target to
-collect physical components from its ENTITY-MIB. This bounded walk runs
-every 12 hours after a successful snapshot. It retries a failed or
-unresolved snapshot after one hour. Its latest collection and its publicly
-cited advisory flags remain separate, and both require the exact tenant
-device context, collector and configured source.
+The optional top-level `evidence` block (`control_addr`, `rotate_url`,
+`cert_file`, `key_file`, `ca_file` and optional `server_name`) sends device
+observations to the control plane over a second, evidence-only identity. Setting
+any of its fields requires `control_addr`, `rotate_url`, `cert_file`, `key_file`
+and `ca_file` together; the agent refuses to start with `device: evidence
+requires control_addr, rotate_url, cert_file, key_file and ca_file together`
+(`config.go` lines 127-139). [How a record reaches the right tenant](device-telemetry.md#how-a-record-reaches-the-right-tenant)
+explains the channel.
+
+`cert.pem`, `key.pem` and `server-ca.pem` must sit in one dedicated writable
+directory, because the renewal loop rewrites them; otherwise validation fails
+with `evidence rotation requires cert.pem, key.pem and server-ca.pem in one
+dedicated directory` ([`identity.go`](../internal/agent/identity.go) lines
+526-538). The loop checks each minute and renews the certificate once two thirds
+of its total lifetime has passed (`identity.go` lines 576-578 and 613-621).
+
+#### Exact counter history
+
+An explicitly configured SNMP target also publishes original counters to
+`probectl.device.counters`. The control plane keeps them as exact counter
+history; [Exact counter history](device-telemetry.md#exact-counter-history)
+explains the lane and its checks. These control-plane keys bound that history:
+
+| Variable | Default | Range | Meaning |
+| --- | --- | --- | --- |
+| `PROBECTL_DEVICE_COUNTER_CAPTURE_STATE_BYTES` | `68719476736` (64 GiB) | 1 or more | bytes of retained counter poll witnesses per tenant |
+| `PROBECTL_DEVICE_COUNTER_MEMORY_BYTES` | `2147483648` (2 GiB) | 65,536 or more | memory admitted for one complete counter operation |
+| `PROBECTL_DEVICE_COUNTER_WORK_UNITS` | `4294967296` (4 Gi units) | 65,536 or more | work admitted for one complete counter operation |
+| `PROBECTL_DEVICE_COUNTER_TIMEOUT` | `1m` | positive | whole-operation deadline |
+| `PROBECTL_DEVICE_COUNTER_TENANT_MEMORY_BYTES` | `1073741824` (1 GiB) | 1 or more | memory-store bytes retained per tenant; the lightweight memory store refuses a new whole poll instead of evicting an older one |
+| `PROBECTL_DEVICE_COUNTER_TOTAL_MEMORY_BYTES` | `4294967296` (4 GiB) | at least the per-tenant value | memory-store bytes retained in total |
+
+The loader reads these at [`public_routing.go`](../internal/config/public_routing.go)
+lines 23-34 and logs them at startup ([`config.go`](../internal/config/config.go)
+lines 2408-2413). A value below its range, or a total below the per-tenant value,
+stops startup. Raise the values together for a larger polling workload: the
+collector refuses an over-budget poll and never trims it.
+
+The device-agent YAML keys `counter_memory_bytes` and `counter_work_units`
+bound whole-poll validation on the collector. Each defaults to 2 GiB, `0` selects
+the default, and a negative value is refused with `counter_memory_bytes and
+counter_work_units must be positive` (`config.go` lines 370-377 and 180-182;
+[`counter_batch.go`](../internal/device/counter_batch.go) line 26).
+
+#### Device agent variables
 
 | Variable                       | Default     | Meaning                                                          |
 | ------------------------------- | ----------- | ----------------------------------------------------------------- |
 | `PROBECTL_DEVICE_CONFIG`         | (none)      | path to the YAML config (`-config` flag overrides)                |
-| `PROBECTL_DEVICE_TENANT`         | (required)  | the tenant every device metric is stamped with — refuses to start without it |
+| `PROBECTL_DEVICE_TENANT`         | (required)  | the tenant every device metric is stamped with; the agent refuses to start without it |
 | `PROBECTL_DEVICE_AGENT_ID`       | OS hostname | agent identifier                                                  |
-| `PROBECTL_DEVICE_EVIDENCE_CONTROL_ADDR` | (none) | optional existing agent gRPC listener host:port for sender-bound entity evidence; requires all evidence credential files |
-| `PROBECTL_DEVICE_EVIDENCE_ROTATE_URL` | (none) | required with evidence: HTTPS control-plane base URL for automatic renewal of its separate entity SVID |
-| `PROBECTL_DEVICE_EVIDENCE_CERT_FILE` | (none) | local evidence-only `/entity/` SVID certificate file; tenant and agent must match this collector's config |
-| `PROBECTL_DEVICE_EVIDENCE_KEY_FILE` | (none) | local evidence-only private key file, never copied to the control plane |
-| `PROBECTL_DEVICE_EVIDENCE_CA_FILE` | (none) | trusted control-plane CA bundle for the evidence mTLS connection |
-| `PROBECTL_DEVICE_EVIDENCE_SERVER_NAME` | (address host) | optional TLS server-name override; certificate verification stays required |
-| `PROBECTL_DEVICE_BUS_MODE`       | `memory`    | `memory` (volatile, dev only) \| `nats` (durable lightweight) \| `kafka`                                               |
-| `PROBECTL_DEVICE_BUS_BROKERS`    | (none)      | comma-separated Kafka brokers (kafka mode)                        |
-| `PROBECTL_DEVICE_BUS_NAMESPACE`  | (none)      | publish on this tenant's siloed bus lane instead of the shared topic (siloed deployments) |
-| `PROBECTL_DEVICE_PROFILE`        | (none)      | optional compiled profile: `minimal` \| `standard` \| `topology-rich`; empty preserves legacy explicit config |
+| `PROBECTL_DEVICE_EVIDENCE_CONTROL_ADDR` | (none) | `host:port` of the control plane's agent gRPC listener for evidence; needs the other evidence settings |
+| `PROBECTL_DEVICE_EVIDENCE_ROTATE_URL` | (none) | HTTPS control-plane base URL that renews the evidence certificate |
+| `PROBECTL_DEVICE_EVIDENCE_CERT_FILE` | (none) | evidence certificate file; its tenant and agent must match this collector |
+| `PROBECTL_DEVICE_EVIDENCE_KEY_FILE` | (none) | evidence private key file; it stays on the collector |
+| `PROBECTL_DEVICE_EVIDENCE_CA_FILE` | (none) | CA bundle that verifies the control plane for the evidence connection |
+| `PROBECTL_DEVICE_EVIDENCE_SERVER_NAME` | (address host) | TLS server-name override; certificate verification stays required |
+| `PROBECTL_DEVICE_BUS_MODE`       | `memory`    | `memory` (volatile, development only) \| `nats` \| `kafka`; any other value is refused |
+| `PROBECTL_DEVICE_BUS_BROKERS`    | (none)      | comma-separated broker list (`nats` and `kafka`)                  |
+| `PROBECTL_DEVICE_BUS_NAMESPACE`  | (none)      | publish on this tenant's siloed bus lane instead of the shared topic; a malformed value refuses start |
+| `PROBECTL_DEVICE_PROFILE`        | (none)      | `minimal` \| `standard` \| `topology-rich`; empty keeps the legacy explicit config |
 | `PROBECTL_DEVICE_TARGET`         | (none)      | quick start: add one device by address                            |
 | `PROBECTL_DEVICE_TRANSPORT`      | `snmpv2c`   | quick-start transport: `snmpv2c` \| `snmpv3` \| `gnmi`            |
-| `PROBECTL_DEVICE_CREDENTIAL`     | (none)      | quick start: credential NAME for the device (see below)           |
-| `PROBECTL_DEVICE_PORT`           | `161` (SNMP) / `9339` (gNMI) | quick start: port override (defaults to the transport's standard port) |
-| `PROBECTL_DEVICE_INTERVAL`       | profile value (`60s` legacy) | quick start: explicit poll/sample interval override               |
-| `PROBECTL_DEVICE_SENSORS`        | `false`     | quick start: explicit temperature-sensor override; with a profile this is recorded as `collection_overrides.sensors` |
-| `PROBECTL_DEVICE_NEIGHBORS`      | `false`     | quick start: opt in to bounded, read-only LLDP/CDP MIB walks on the configured SNMP target; no subnet scan |
-| `PROBECTL_DEVICE_CORRELATION_RETENTION` | `2160h` | age-retention clock for the device agent's in-process sysName/interface correlation cache; stale device labels are no longer matchable after this window. `0` disables agent-local pruning |
+| `PROBECTL_DEVICE_CREDENTIAL`     | (none)      | quick start: credential name for the device (see below)           |
+| `PROBECTL_DEVICE_PORT`           | `161` (SNMP) / `9339` (gNMI) | quick start: port override; a value that is not a port number is ignored |
+| `PROBECTL_DEVICE_INTERVAL`       | profile value, or `60s` (SNMP) / `30s` (gNMI) without a profile | quick start: poll or sample interval; without a profile a non-positive or unparsable value is ignored, with a profile it is refused |
+| `PROBECTL_DEVICE_SENSORS`        | `false`     | quick start: poll temperature sensors; with a profile it is recorded as `collection_overrides.sensors`. A value that is not true or false is ignored without a profile and refused with one |
+| `PROBECTL_DEVICE_NEIGHBORS`      | `false`     | quick start: opt in to the bounded neighbor-table walk on this SNMP target (see below); with a profile it is recorded as `collection_overrides.neighbors`. A value that is not true or false is ignored without a profile and refused with one |
+| `PROBECTL_DEVICE_CORRELATION_RETENTION` | `2160h` | age limit for the agent's in-process sysName and interface cache; `0` disables pruning, and a negative or unparsable value is ignored |
 | `PROBECTL_DEVICE_LOG_LEVEL`      | `info`      | `debug` \| `info` \| `warn` \| `error`                            |
 | `PROBECTL_DEVICE_LOG_FORMAT`     | `json`      | `json` \| `text`                                                  |
 
-**Credentials are referenced by NAME, never inlined** — no secrets in
-the device list. The default credential source resolves those names from the
-environment (the `PROBECTL_DEVICE_CRED_<NAME>_*` vars below); the secrets backends
-plug Vault/CyberArk into the same seam. An unresolvable name fails closed at
-startup. `<NAME>` is the upper-cased credential name with `-`/`.` → `_`:
+(`config.go` lines 143-182 and 259-363; `main.go` line 114.) The quick-start
+interval, sensor and neighbor settings have no effect without
+`PROBECTL_DEVICE_TARGET`.
 
-In legacy YAML without a profile, `neighbors: true` is a per-device opt-in. In
-profile mode, use `collection_overrides.neighbors: true`. Both forms are valid
-only for SNMP targets. One snapshot contains at most 256 normalized neighbors. The control
-plane retains at most 16,384 current/stale rows per tenant, returns at most 500
-rows per read, and prunes evidence more than 24 hours old. Unsupported LLDP/CDP
-MIBs remain explicit. The independent receipt store retains at most 4,096
-configured target/protocol receipts per tenant for 30 days and returns at most
-500 per read. Receipt payloads contain allowlisted states/reasons/actions, not
-raw SNMP values, credentials, discovered targets, or free-form errors. probectl
-does not infer a link from a name or management address alone.
+Set `neighbors: true` on an SNMP target (or `collection_overrides.neighbors:
+true` with a profile) to collect the Link Layer Discovery
+Protocol ([LLDP](glossary.md#lldp-and-cdp)) and Cisco Discovery Protocol (CDP)
+neighbor tables. A gNMI target with `neighbors` is refused (`config.go` lines
+451-453). The snapshot size limit, retention, read limit and receipt rules are
+in [Physical adjacency](device-telemetry.md#physical-adjacency--direct-lldpcdp-evidence).
+Set `physical_inventory: true` on an SNMP target to collect its physical
+components; a gNMI target with it is refused (`config.go` lines 448-450), and the
+collection cadence is in [Physical hardware inventory](device-telemetry.md#physical-hardware-inventory).
+The trap read model keeps 30 days and 10,000 rows per tenant, and no key changes
+either ([Trap read model](device-telemetry.md#snmp-traps--the-read-model)).
+
+#### Device credentials
+
+The configuration names a credential and never holds the secret. The default
+source resolves the name from `PROBECTL_DEVICE_CRED_<NAME>_*` variables, and a
+secrets backend can supply any value
+([Credentials](device-telemetry.md#credentials--referenced-by-name-never-stored)).
+`<NAME>` is the upper-cased credential name with `-` and `.` replaced by `_`. A
+name with no variable at all stops the agent
+(`device: credential "<name>" not found`;
+[`creds.go`](../internal/device/creds.go) lines 70-90).
 
 | Variable                                  | Used by        | Meaning                                        |
 | ------------------------------------------ | -------------- | ----------------------------------------------- |
 | `PROBECTL_DEVICE_CRED_<NAME>_COMMUNITY`     | snmpv2c        | community string                                |
-| `PROBECTL_DEVICE_CRED_<NAME>_USERNAME`      | snmpv3, gnmi   | USM user / gNMI metadata user                   |
-| `PROBECTL_DEVICE_CRED_<NAME>_AUTH_PROTO`    | snmpv3         | `sha` (default) \| `sha256` \| `sha512` \| `md5` |
-| `PROBECTL_DEVICE_CRED_<NAME>_AUTH_PASS`     | snmpv3         | auth passphrase (empty → NoAuthNoPriv)          |
-| `PROBECTL_DEVICE_CRED_<NAME>_PRIV_PROTO`    | snmpv3         | `aes` (default) \| `aes256` \| `des`            |
-| `PROBECTL_DEVICE_CRED_<NAME>_PRIV_PASS`     | snmpv3         | privacy passphrase (empty → AuthNoPriv)         |
+| `PROBECTL_DEVICE_CRED_<NAME>_USERNAME`      | snmpv3, gnmi   | SNMPv3 user-based security model (USM) user, or the gNMI metadata user |
+| `PROBECTL_DEVICE_CRED_<NAME>_AUTH_PROTO`    | snmpv3         | `sha` (default) \| `sha256` \| `sha512` \| `md5`; read only when `AUTH_PASS` is set, and then any other value fails the poll's connect |
+| `PROBECTL_DEVICE_CRED_<NAME>_AUTH_PASS`     | snmpv3         | authentication passphrase; set alone it selects authNoPriv, and with `PRIV_PASS` authPriv. Both empty selects noAuthNoPriv |
+| `PROBECTL_DEVICE_CRED_<NAME>_PRIV_PROTO`    | snmpv3         | `aes` (default) \| `aes256` \| `des`; read only when `PRIV_PASS` is set, and then any other value fails the poll's connect |
+| `PROBECTL_DEVICE_CRED_<NAME>_PRIV_PASS`     | snmpv3         | privacy passphrase; needs `AUTH_PASS` as well. Set alone, each poll fails to connect |
 | `PROBECTL_DEVICE_CRED_<NAME>_PASSWORD`      | gnmi           | gNMI metadata password                          |
 
-(USM is SNMPv3's user security model: a named user *authenticates* with the
-`AUTH_*` pair and optionally *encrypts* with the `PRIV_*` pair — leaving a
-passphrase empty steps the security level down, as the table notes.)
+(`snmp.go` lines 123-163; the SNMPv3 username is required, line 125.) A privacy
+passphrase with no authentication passphrase sets the authPriv flag but leaves
+the authentication protocol unset, so the SNMP library rejects the session. No
+loader checks this at startup: the poll logs `snmp dial failed` each cycle
+([Polling limits and error behaviour](device-telemetry.md#polling-limits-and-error-behaviour)).
 
-SNMP trap ingestion is opt-in YAML, not an unauthenticated open UDP port. A
-trap-only agent is allowed, but `traps.sources` must name at least one sender and
-credential:
+#### SNMP traps
+
+SNMP trap ingestion is opt-in in YAML. A trap-only agent is valid, but
+`traps.sources` must name at least one sender and its credential
+(`config.go` lines 654-678):
 
 ```yaml
 traps:
   enabled: true
-  listen: ":9162" # default; bind 127.0.0.1:9162 or a private interface if preferred
+  listen: ":9162" # default
   sources:
     - name: core-switches
-      address: 192.0.2.10       # optional source-IP allow-list
-      transport: snmpv2c        # snmpv2c | snmpv3
+      address: 192.0.2.10       # optional exact source IP; empty accepts any sender
+      transport: snmpv2c        # snmpv2c (default) | snmpv3
       credential: core-traps    # resolves PROBECTL_DEVICE_CRED_CORE_TRAPS_*
 ```
 
-For SNMPv3 trap sources, `USERNAME` and `AUTH_PASS` are required; NoAuthNoPriv
-traps are rejected. A published trap event, and the stored trap the API
-returns, names the source / v3 username and never carries the community or
-passphrase.
+An SNMPv3 trap source needs both `USERNAME` and `AUTH_PASS`; the sender
+rules are in [SNMP trap authentication](device-telemetry.md#snmp-trap-authentication)
+([`trap.go`](../internal/device/trap.go) lines 258-285 and 368).
 
-gNMI connections always use **TLS with certificate verification** (system roots
-or a per-device `ca_file`); there is no skip-verify or plaintext mode. A legacy
-`plaintext: true` value is rejected during validation before credentials or a
-dial attempt can occur.
+#### gNMI transport
+
+gNMI always uses TLS with certificate verification, against the system roots or
+a per-device `ca_file`. A `plaintext: true` value is refused with
+`gnmi.plaintext is forbidden; verified TLS is required` (`config.go` line
+455). [gNMI transport security](device-telemetry.md#gnmi-transport-security)
+has the channel rules.
 
 #### Discovery jobs
 
 `probectl-device-agent discover -job discovery.json -out review.json` runs a
-bounded, tenant-scoped SNMP discovery pass and writes **review candidates**. It
-does not mutate the YAML config and does not activate monitoring; accepted
-devices must be explicitly reviewed into normal `devices:` targets.
-
+bounded SNMP discovery pass inside one tenant and writes review candidates. It
+does not change the YAML config or start monitoring
+([Discovery and import review](device-telemetry.md#discovery-and-import-review)).
 The job file is JSON:
 
 | Field | Meaning |
 | --- | --- |
-| `id` | operator-chosen discovery job ID, included in audit events |
-| `tenant_id` | tenant boundary for the job, every credential, and every result |
-| `created_by` | optional actor string for audit receipts |
-| `ranges` | private, loopback, or link-local IPv4 addresses/CIDRs only; public ranges fail before probing |
+| `id` | operator-chosen job ID, carried in audit events |
+| `tenant_id` | tenant of the job, every credential and every result |
+| `created_by` | optional actor string for audit events |
+| `ranges` | IPv4 addresses or CIDR ranges that are private, loopback or link-local; a public range is refused before any probe |
 | `max_hosts` | maximum expanded targets, default `1024` |
-| `credentials[]` | tenant-owned credential references: `tenant_id`, `name`, `transport` (`snmpv2c` or `snmpv3`), optional `port` |
-| `classifier_rules[]` | optional rules using `sys_name_contains`, `sys_descr_contains`, `if_name_contains`, `min_interfaces`, `role`, and `confidence` |
+| `credentials[]` | tenant-owned credential references: `tenant_id` (must equal the job's), `name`, `transport` (`snmpv2c` or `snmpv3`) and optional `port` |
+| `classifier_rules[]` | optional rules using `sys_name_contains`, `sys_descr_contains`, `if_name_contains`, `min_interfaces`, `role` and `confidence` |
 
-The command uses the same `PROBECTL_DEVICE_CRED_<NAME>_*` variables and secrets
-resolver described above. The optional `-fixture fixture.json` flag supplies
-canned device inventories for offline demos/tests and avoids network probes.
-Both the required job and optional fixture JSON files have an 8 MiB maximum;
-larger files fail closed before JSON decoding or any discovery probe.
-
-### OTLP receiver
-
-OTLP is the OpenTelemetry protocol — the vendor-neutral standard wire format for
-metrics, traces, and logs. This receiver lets *other* systems push their OTLP
-data into probectl: anything that already speaks OpenTelemetry can send here
-without changing its exporter. It
-is **off by default** and, when on, is locked to the same posture as everything
-else: **TLS-only, token-authenticated, tenant-scoped**, on its own listeners
-separate from the `/v1` REST API. There is no anonymous-plaintext mode: setting
-a listen address without a TLS cert/key pair fails config validation. Bearer
-tokens can be DB-backed and hot-revoked through `/v1/otlp-tokens`; static
-`PROBECTL_OTLP_TOKENS` entries are legacy/bootstrap only. Because those static
-tokens never expire, each one must clear a strength floor at config load —
-**at least 32 characters** of a real random secret (e.g. `openssl rand -hex 32`);
-a short or low-entropy token fails validation and the process refuses to start
-(AUTHZ-27, fail closed). See [`otlp.md`](otlp.md).
-
-| Variable                    | Default | Description                                                  |
-| --------------------------- | ------- | ------------------------------------------------------------ |
-| `PROBECTL_OTLP_GRPC_ADDR`     | (none)  | OTLP/gRPC listen address (e.g. `:4317`)                      |
-| `PROBECTL_OTLP_HTTP_ADDR`     | (none)  | OTLP/HTTP listen address (e.g. `:4318`); accepts all three signals — `POST /v1/metrics`, `/v1/traces`, `/v1/logs` |
-| `PROBECTL_OTELSTORE_MODE`     | `memory` | where ingested OTLP traces+logs live: `memory` (lightweight) \| `clickhouse` (production; `(tenant_id, day)` partition) |
-| `PROBECTL_OTELSTORE_URL`      | (none)  | ClickHouse HTTP(S) URL for `clickhouse` mode; `multi-tenant`/`regulated` profiles require `https://` |
-| `PROBECTL_OTEL_RETENTION_DAYS` | `30`   | delete-TTL for stored OTLP traces+logs (0 disables) |
-| `PROBECTL_OTLP_TLS_CERT_FILE` | (none)  | PEM server certificate (required to enable)                  |
-| `PROBECTL_OTLP_TLS_KEY_FILE`  | (none)  | PEM server private key (required to enable)                  |
-| `PROBECTL_OTLP_TOKENS`        | (none)  | optional legacy/bootstrap bearer-token→tenant map: `token1=tenant1,token2=tenant2`; DB tokens from `/v1/otlp-tokens` can be the only token source. Each static token must be ≥ 32 characters of real randomness (AUTHZ-27 strength floor); a weak token fails config validation |
-| `PROBECTL_OTLP_FRESHNESS_HMAC_KEY` | (none) | optional hex-encoded 32-byte HMAC key for first-party OTLP replay protection. When set, every OTLP/gRPC and OTLP/HTTP request must include a signed timestamp+nonce envelope |
-| `PROBECTL_OTLP_FRESHNESS_WINDOW` | `5m` | accepted clock-skew/replay window for the OTLP freshness envelope |
-
-Setting an address without the TLS files fails config validation — the receiver
-is never anonymous plaintext. Missing, unknown, revoked, or freshness-invalid
-credentials fail per request. Ingested metrics are tenant-tagged and published
-to the `probectl.otlp.metrics` bus topic.
-
-### Syslog receiver
-
-An authenticated, TLS-only syslog listener for network devices and appliances
-that forward RFC 3164 / RFC 5424 syslog over TLS (e.g. rsyslog `omfwd` with
-`StreamDriverMode=1`). It is **off by default** and holds the same posture as the
-rest of probectl: **TLS-only, authenticated, tenant-scoped, fail closed**. Each
-sender is an explicit *source* authenticated per message by a TLS
-client-certificate subject (verified against `PROBECTL_SYSLOG_TLS_CA_FILE`) or an
-HMAC-SHA256 shared secret; the tenant is bound to the source here and never read
-from the payload, so one listener can serve many tenants. A sender that matches
-no source is rejected and nothing is stored. Accepted lines are normalized and
-land on the `GET /v1/device/syslog` read path. Setting a listen address without a
-server cert/key pair, a source without a credential, or a source without a tenant
-fails config validation — the listener is never anonymous plaintext.
-
-| Variable                          | Default | Description                                                  |
-| --------------------------------- | ------- | ------------------------------------------------------------ |
-| `PROBECTL_SYSLOG_LISTEN_ADDR`      | (none)  | syslog-over-TLS listen address (e.g. `:6514`); enables the receiver |
-| `PROBECTL_SYSLOG_TLS_CERT_FILE`    | (none)  | PEM server certificate (required to enable)                  |
-| `PROBECTL_SYSLOG_TLS_KEY_FILE`     | (none)  | PEM server private key (required to enable)                  |
-| `PROBECTL_SYSLOG_TLS_CA_FILE`      | (none)  | PEM client-certificate CA bundle; required when any source authenticates by `tls_client_subject` — the listener requests and verifies the client cert against it |
-| `PROBECTL_SYSLOG_DEFAULT_TENANT_ID`| (none)  | tenant stamped on records from a source that carries no `tenant_id` of its own |
-| `PROBECTL_SYSLOG_MAX_LINE_BYTES`   | `65536` | maximum accepted syslog line length (1 B–1 MiB; `0` uses the 64 KiB default) |
-| `PROBECTL_SYSLOG_SOURCES`          | (none)  | JSON array of authenticated senders: `[{"name":"edge-fw","tenant_id":"tenant-a","tls_client_subject":"CN=edge-fw,O=probectl","address":"192.0.2.10","hmac_secret":"","rate_limit":120}]`. Each source needs a `name`, a credential (`tls_client_subject` **or** `hmac_secret`), and a tenant (`tenant_id` or the default); `address` optionally pins the source host and `rate_limit` bounds lines per minute |
-
-For a known syslog source, set its optional `pattern_family` to
-`cisco_ios`, `cisco_nxos` or `frr`. The receiver binds the selected family
-to the same authenticated sender as the original line. Sources with an
-omitted family collect structural patterns. Syslog counts use the existing
-query memory, response and execution admission settings.
-
-Set `fault_device` to the exact hostname for a directly authenticated
-device to enable fault signals for its recognized messages. Give a BGP
-source a `fault_routing_instance` to bind peer events to the intended
-routing instance. A reported instance must match that binding. Leave
-`fault_device` empty on a relay that authenticates on behalf of several
-devices. Fault signals use the existing incident correlation window and
-notification settings.
-
-### OTLP export
-
-probectl can *export* OTLP to an upstream collector. All three signals are
-forwarded — **metrics, traces, and logs** (ARCH-003): ingested traces/logs are
-re-exported to a customer's own trace/log backend, not just queryable inside
-probectl. For OTLP/HTTP the per-signal paths are derived from the configured
-endpoint (`…/v1/metrics` → `…/v1/traces`, `…/v1/logs`). This egresses
-confidential customer telemetry (plus the bearer token), so a **remote** collector
-must be encrypted — guardrail 12. Config validation **fails closed** otherwise:
-for `http` a remote endpoint must be `https://`; for `grpc` the `INSECURE` flag is
-refused for a remote endpoint. A *loopback* collector (a co-located sidecar) may use
-plain `http://` / `INSECURE` for development.
-
-**Before egress the re-export runs the SAME redaction the storage path applies**
-(RTP-06): span names, log bodies and every attribute value pass through the
-governance telemetry masking, so an Authorization header, a URL token or a known
-secret shape that storage masks never leaves the operator's network in the clear.
-
-**Tenant isolation (RTP-06).** `PROBECTL_OTLP_EXPORT_ENDPOINT` is a *shared*
-endpoint — every tenant's telemetry is re-exported to it. That is safe only in the
-`single`/sovereign profile (one tenant). Under the `multi-tenant`/`regulated`
-profiles a shared endpoint would cross tenants (one tenant's spans reaching
-another tenant's or the provider's collector) and is **refused at startup**;
-configure a per-tenant, tenant-scoped map with `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS`
-instead. Each tenant's telemetry then reaches only that tenant's own collector,
-and a tenant with no configured endpoint is **dropped closed** (never forwarded).
-The export configuration is recorded on the provider audit stream at startup
-(tokens excluded).
-
-| Variable                        | Default | Description                                                  |
-| ------------------------------- | ------- | ------------------------------------------------------------ |
-| `PROBECTL_OTLP_EXPORT_ENDPOINT` | (none)  | **shared** upstream OTLP collector; enables export. Remote must be `https://` (HTTP) / TLS (gRPC). **Refused under `multi-tenant`/`regulated`** — use the per-tenant map. |
-| `PROBECTL_OTLP_EXPORT_PROTOCOL` | `grpc`  | `grpc` \| `http` (shared endpoint)                           |
-| `PROBECTL_OTLP_EXPORT_TOKEN`    | (none)  | bearer token sent to the shared collector                    |
-| `PROBECTL_OTLP_EXPORT_INSECURE` | `false` | disable TLS — **loopback endpoints only** (refused for a remote target) |
-| `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` | (none) | **per-tenant** export, a JSON object `{"<tenant>":{"endpoint":"https://…","token":"…","protocol":"grpc\|http","insecure":false}}`. Each tenant exports only to its own collector. Mutually exclusive with the shared endpoint; the required shape under `multi-tenant`/`regulated`. |
-
-### Ecosystem integrations
-
-The Grafana datasource API (`/v1/grafana/api/v1/*`), the federation endpoint
-(`/v1/prometheus/federate`), and the remote-write receiver
-(`/v1/prometheus/write`) ride the existing TSDB config (`PROBECTL_TSDB_MODE` /
-`PROBECTL_TSDB_URL`) and the `/v1` API listener — no extra keys. Reads need
-`metrics.read`, remote-write `metrics.write` (migration 0022). See
-[`ecosystem-integrations.md`](ecosystem-integrations.md).
-
-A CMDB (configuration management database) is an organization's IT inventory —
-a registry of *configuration items* (CIs: servers, applications, services) and
-who owns them. The ServiceNow or NetBox CMDB correlation tags probectl incidents
-and agents with the CI they belong to, so an alert arrives already knowing "this
-is the payments edge proxy, owned by team X". It is off unless configured:
-
-| Variable                  | Default   | Meaning                                                            |
-| -------------------------- | --------- | ------------------------------------------------------------------- |
-| `PROBECTL_CMDB_PROVIDER`    | (none)    | `servicenow` or `netbox` enables CI correlation (`/v1/cmdb/*`, incident/agent CIs) |
-| `PROBECTL_CMDB_URL`         | (none)    | instance URL, e.g. `https://acme.service-now.com` or `https://netbox.example.com` (https; http only for loopback test doubles; credentials, query parameters and fragments are forbidden) |
-| `PROBECTL_CMDB_SECRET`      | (none)    | ServiceNow `user:password` or NetBox token for a read-only integration user (env only — never in files/logs) |
-| `PROBECTL_CMDB_TABLE`       | `cmdb_ci` | ServiceNow CI table queried via the Table API; ignored for NetBox      |
-| `PROBECTL_CMDB_SERVICENOW_TENANT_ID` | Seeded tenant in `single` profile | Canonical UUID of the one probectl tenant authorized to use the ServiceNow credential. Required in `multi-tenant` and `regulated` profiles. Give the integration credential access only to that tenant’s source inventory. |
-| `PROBECTL_CMDB_CACHE_TTL`   | `10m`     | CI lookup cache TTL (a down CMDB serves stale entries)              |
-| `PROBECTL_CMDB_LOOKUP_TIMEOUT` | `15s` | Positive whole-operation CMDB lookup deadline, shared by pages, related CIs and selected subject facts; raise for larger complete workloads |
-| `PROBECTL_CMDB_MAX_RESPONSE_BYTES` | `4194304` | Positive cumulative CMDB response-byte admission; raise with the complete source workload |
-| `PROBECTL_CMDB_MEMORY_BYTES` | `536870912` | Positive conservative CMDB parser/result workspace admission (64 times source bytes plus record bookkeeping); an allowance, not a preallocation |
-| `PROBECTL_CMDB_NETBOX_TENANT_MAP` | (none) | Deployment-owned JSON object mapping probectl tenant UUIDs to distinct NetBox tenant ID strings; required for every tenant using NetBox correlation |
-| `PROBECTL_CMDB_CA_FILE` | (none) | PEM trust bundle that anchors validation of the CMDB's server certificate instead of the system roots — for a self-hosted NetBox or a ServiceNow endpoint behind an enterprise CA. It replaces the system roots for CMDB lookups only. Requires `PROBECTL_CMDB_PROVIDER`. Validated at startup: an unreadable or certificate-less bundle refuses to start. Certificate validation is never disabled |
-
-For NetBox, configure an explicit ownership mapping, for example
-`{"11111111-1111-4111-8111-111111111111":"7"}`. Each probectl tenant must map to
-its own NetBox tenant. Duplicate keys or source IDs and malformed IDs stop
-startup. A tenant without a binding gets no NetBox data. This applies in a
-single-tenant deployment as well as an MSP deployment. Only the deployment
-operator changes the map; restart the control plane to apply a change.
-
-Every NetBox lookup includes the mapped `tenant_id` filter and verifies that
-all returned devices, virtual machines or IP addresses attest that exact
-tenant. A matching hostname or private IP alone does not establish ownership.
-Unassigned CIs, conflicting ownership, partial pages and ambiguous responses
-are refused. Cached enrichment is scoped by both the probectl tenant and its
-NetBox tenant. An outage can serve that tenant's stale enrichment, but a known
-ownership mismatch or completed fresh-preview ownership disappearance/ambiguity
-evicts the old entry and fences older inflight responses. Reviewed tag import requires a fresh
-source read; stale enrichment never authorizes an import.
-
-The CI-only real NetBox source proof has separate
-[test harness settings and proof scope](../test/netbox/README.md).
+(`discovery.go` lines 23, 41-68, 207 and 719-722.) The command resolves
+credentials through the same `PROBECTL_DEVICE_CRED_<NAME>_*` variables. The
+optional `-fixture fixture.json` flag supplies canned device inventories and
+sends no network probe. The job file and the fixture may each be at most 8 MiB;
+the command refuses a larger file before it decodes it
+(`main.go` lines 48 and 351-357).
 
 #### Local vendor SNMP profiles
 
-In a device-agent YAML file, set `devices[].snmp_vendor_profile` to
-`auto` or a named built-in or local profile ID. Omitting the key keeps
-standard polling. With `auto`, an exact observed `sysObjectID` takes
-precedence over a matching subtree. Choose a named profile to narrow
-selection to one definition while still checking its identity.
+In a device-agent YAML file, set `devices[].snmp_vendor_profile` to `auto` or to
+the ID of a built-in or local profile. Omitting the key keeps standard polling.
+With `auto`, an exact observed `sysObjectID` takes precedence over a matching
+subtree. A named profile narrows selection to one definition and still checks its
+identity.
 
-Add local definitions under `snmp_vendor_profiles`. Each profile declares
-its ID, vendor, platform, numeric `sys_object_id` and original objects.
-Use `match_subtree: true` to include children on complete OID arc boundaries.
-Use `sys_descr_prefix` to narrow selection when the identity is shared.
-A profile and all its objects are validated during config load.
+Add local definitions under `snmp_vendor_profiles`. Each declares its unique ID (`auto` is reserved),
+vendor, platform, numeric `sys_object_id` and original objects. Set
+`match_subtree: true` to include children on complete OID arc boundaries, and
+`sys_descr_prefix` to narrow selection when the identity is shared. Config load
+validates the profile and all its objects.
 
 ```yaml
 snmp_vendor_profiles:
@@ -2298,32 +2136,209 @@ snmp_vendor_profiles:
         unit: percent
 ```
 
-Use `kind: scalar` with an explicit `.0` instance or `kind: column`
-with a table-column root. The original ASN.1 type is `integer` or
-`gauge32`. Set a positive `multiplier` for documented unit scaling,
-`zero_unavailable: true` for a documented zero sentinel, or
-`valid_values` for exact integer state codes. Use `index: if_index` only
-where the vendor documents a single IF-MIB interface index. Other columns
-retain the full numeric component index. Each read uses the same credential
-reference and target connection as its standard SNMP poll.
+Use `kind: scalar` with an explicit `.0` instance, or `kind: column` with a
+table-column root. The original ASN.1 type is `integer` or `gauge32`. Set a
+positive `multiplier` for documented unit scaling, `zero_unavailable: true` for
+a documented zero sentinel, or `valid_values` (at most 32 codes) for exact integer state codes. Use
+`index: if_index` only where the vendor documents a single IF-MIB interface
+index; other columns keep the full numeric component index. Each read uses the
+same credential reference and connection as the standard SNMP poll. The
+[built-in vendor catalogue](device-telemetry.md#vendor-snmp-object-profiles)
+lists the shipped profiles.
 
-[Built-in vendor catalogue](device-telemetry.md#vendor-snmp-object-profiles)
+### OTLP receiver
+
+The OpenTelemetry protocol ([OTLP](glossary.md#otlp)) is the vendor-neutral wire
+format for metrics, traces and logs. This receiver lets other systems push OTLP
+data into probectl. It is off by default. When it is on, it serves TLS only,
+authenticates every push with a bearer token, and binds the push to that token's
+tenant, on listeners separate from the `/v1` REST API. Setting an address
+without both TLS files stops startup
+([`config.go`](../internal/config/config.go) lines 2000-2002). The listeners,
+the authentication order, the limits and the bus topics are in
+[OTLP exposure](otlp.md).
+
+Bearer tokens can live in the database and be revoked at once through
+`/v1/otlp-tokens`. A static `PROBECTL_OTLP_TOKENS` entry is for legacy and
+bootstrap use. Static tokens never expire, so each must clear a strength floor
+when the config loads: at least 32 characters and at least 64 bits of Shannon
+entropy. A random secret such as the output of `openssl rand -hex 32` clears
+both. A shorter or repetitive token stops startup, and the error names the
+length or entropy and never the token (`config.go` lines 1774-1805).
+
+| Variable                    | Default | Description                                                  |
+| --------------------------- | ------- | ------------------------------------------------------------ |
+| `PROBECTL_OTLP_GRPC_ADDR`     | (none)  | OTLP/gRPC listen address (for example `:4317`)               |
+| `PROBECTL_OTLP_HTTP_ADDR`     | (none)  | OTLP/HTTP listen address (for example `:4318`); serves the three signal routes ([routes](otlp.md#the-two-listeners)) |
+| `PROBECTL_OTELSTORE_MODE`     | `memory` | where ingested OTLP traces and logs live: `memory` (lightweight) \| `clickhouse` (production; `(tenant_id, day)` partition) |
+| `PROBECTL_OTELSTORE_URL`      | (none)  | ClickHouse HTTP(S) URL; required in `clickhouse` mode, and the `multi-tenant` and `regulated` profiles require `https://` |
+| `PROBECTL_OTEL_RETENTION_DAYS` | `30`   | delete-TTL in days for stored OTLP traces and logs; range 0-3650, `0` disables |
+| `PROBECTL_OTLP_TLS_CERT_FILE` | (none)  | PEM server certificate; required with an address                |
+| `PROBECTL_OTLP_TLS_KEY_FILE`  | (none)  | PEM server private key; required with an address                |
+| `PROBECTL_OTLP_TOKENS`        | (none)  | optional static bearer-token to tenant map: `token1=tenant1,token2=tenant2`; each token must clear the strength floor above, and DB tokens from `/v1/otlp-tokens` can be the only token source |
+| `PROBECTL_OTLP_FRESHNESS_HMAC_KEY` | (none) | hex-encoded 32-byte key; when set, every OTLP/gRPC and OTLP/HTTP push must carry a signed timestamp and nonce ([freshness](otlp.md#freshness-and-replay-protection)) |
+| `PROBECTL_OTLP_FRESHNESS_WINDOW` | `5m` | accepted clock-skew and replay window for that envelope; must be positive when the key is set |
+
+(`config.go` lines 1294-1296, 1418-1429 and 2003-2005.) A missing, unknown,
+revoked or freshness-invalid credential fails that request.
+
+### Syslog receiver
+
+An authenticated, TLS-only listener for network devices that forward RFC 3164 or
+RFC 5424 syslog over TLS. It is off by default. Each sender is an explicit
+*source* in `PROBECTL_SYSLOG_SOURCES`. A source authenticates each message with a
+TLS client-certificate subject, which the listener verifies against
+`PROBECTL_SYSLOG_TLS_CA_FILE`, or with an HMAC-SHA256 shared secret over the
+exact line (`sha256=<hex>`; [`ingest.go`](../internal/siem/ingest.go) lines
+185-189 and 326-330). The tenant comes from the source here and never from the payload, so one
+listener can serve many tenants. A sender that matches no source is rejected and
+nothing is stored. Accepted lines are normalized and read back on
+`GET /v1/device/syslog` ([Syslog and config archive](device-telemetry.md#syslog-and-config-archive);
+[Inbound syslog](siem.md#inbound-syslog-is-a-different-feature) for how it
+differs from SIEM export).
+
+These checks stop startup (`config.go` lines 2091-2115):
+
+- An address, certificate, key or source without the others: the listener needs an
+  address, both TLS files and at least one source.
+- A source with neither `tls_client_subject` nor `hmac_secret`.
+- A source with no `tenant_id` when `PROBECTL_SYSLOG_DEFAULT_TENANT_ID` is unset.
+- A source with `tls_client_subject` while `PROBECTL_SYSLOG_TLS_CA_FILE` is unset.
+
+| Variable                          | Default | Description                                                  |
+| --------------------------------- | ------- | ------------------------------------------------------------ |
+| `PROBECTL_SYSLOG_LISTEN_ADDR`      | (none)  | syslog-over-TLS listen address (for example `:6514`); enables the receiver |
+| `PROBECTL_SYSLOG_TLS_CERT_FILE`    | (none)  | PEM server certificate; required with an address               |
+| `PROBECTL_SYSLOG_TLS_KEY_FILE`     | (none)  | PEM server private key; required with an address                |
+| `PROBECTL_SYSLOG_TLS_CA_FILE`      | (none)  | PEM CA bundle that verifies client certificates; required when any source uses `tls_client_subject` |
+| `PROBECTL_SYSLOG_DEFAULT_TENANT_ID`| (none)  | tenant stamped on records from a source that has no `tenant_id` |
+| `PROBECTL_SYSLOG_MAX_LINE_BYTES`   | `65536` | maximum line length; range 0 to 1 MiB, and `0` selects the 64 KiB default |
+| `PROBECTL_SYSLOG_SOURCES`          | (none)  | JSON array of senders, for example `[{"name":"edge-fw","tenant_id":"tenant-a","tls_client_subject":"CN=edge-fw,O=probectl"}]`; a source holds the fields below |
+
+Source fields (`config.go` lines 1117-1127):
+
+| Field | Meaning |
+| --- | --- |
+| `name` | required, non-empty after trimming |
+| `tenant_id` | tenant for this source; defaults to `PROBECTL_SYSLOG_DEFAULT_TENANT_ID` |
+| `address` | optional source host to pin |
+| `tls_client_subject` | client-certificate subject, for example `CN=edge-fw,O=probectl` |
+| `hmac_secret` | shared secret; never logged and left out of support bundles |
+| `rate_limit` | lines accepted per minute; `0` or unset applies no limit ([`ingest.go`](../internal/siem/ingest.go) lines 35 and 418-437) |
+| `pattern_family` | `cisco_ios`, `cisco_nxos` or `frr`; empty selects no family |
+| `fault_device` | exact hostname of a directly authenticated device; enables fault signals for its recognized messages. Needs `pattern_family`. Leave it empty on a relay that authenticates for several devices |
+| `fault_routing_instance` | routing instance that BGP peer events must match; needs `fault_device` |
+
+The receiver checks these fields when it is built: an unsupported family, a
+`fault_routing_instance` without a `fault_device`, or a `fault_device` without a
+`pattern_family` is refused. With a `fault_device`, the source name, the device
+and the instance may use only letters, digits and `_ . : / -`, up to 128
+characters (64 for the instance)
+([`ingest.go`](../internal/siem/ingest.go) lines 44 and 157-182).
+[Syslog and config archive](device-telemetry.md#syslog-and-config-archive)
+explains the patterns and the fault signals.
+
+### OTLP export
+
+probectl can export OTLP to an upstream collector. All three signals are
+forwarded: metrics, traces and logs. [OTLP exposure](otlp.md#export) describes what is exported, the
+redaction applied first, the audit entry written at startup and how failures are
+retried. This section lists the keys and the startup rules.
+
+- A remote endpoint must be encrypted. For `http` it must be `https://`. For
+  `grpc` the insecure flag is refused. A loopback collector, such as a local
+  sidecar, may use plain `http://` or the insecure flag
+  (`config.go` lines 2068-2086).
+- `PROBECTL_OTLP_EXPORT_ENDPOINT` is shared: every tenant's telemetry goes to it.
+  Only the `single` profile accepts it. The `multi-tenant` and `regulated`
+  profiles refuse it at startup, and per-tenant export through
+  `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` is the way to export there. A tenant
+  with no configured endpoint is dropped, never forwarded
+  ([OTLP exposure](otlp.md#export)). The two keys are mutually exclusive
+  (`config.go` lines 2046-2052).
+
+| Variable                        | Default | Description                                                  |
+| ------------------------------- | ------- | ------------------------------------------------------------ |
+| `PROBECTL_OTLP_EXPORT_ENDPOINT` | (none)  | shared upstream collector; setting it enables export. Refused under `multi-tenant` and `regulated` |
+| `PROBECTL_OTLP_EXPORT_PROTOCOL` | `grpc`  | `grpc` \| `http`                                             |
+| `PROBECTL_OTLP_EXPORT_TOKEN`    | (none)  | bearer token sent to the shared collector                    |
+| `PROBECTL_OTLP_EXPORT_INSECURE` | `false` | disable TLS; accepted for loopback endpoints only            |
+| `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` | (none) | JSON object of per-tenant targets: `{"<tenant>":{"endpoint":"https://collector.example.com","token":"example-token","protocol":"grpc\|http","insecure":false}}`. Each tenant exports only to its own collector |
+
+(`config.go` lines 1418-1422 and 1102-1107.)
+
+### Ecosystem integrations
+
+The [Grafana](glossary.md#grafana) data source API (`/v1/grafana/api/v1/*`), the
+[federation](glossary.md#federation) endpoint (`/v1/prometheus/federate`) and the
+remote-write receiver (`/v1/prometheus/write`) use the existing time-series
+database settings (`PROBECTL_TSDB_MODE` and `PROBECTL_TSDB_URL`) and the `/v1`
+API listener. They add no keys. Reads need `metrics.read` and remote-write needs
+`metrics.write`. [Ecosystem integrations](ecosystem-integrations.md) has the
+routes and the failure table.
+
+#### CMDB
+
+A configuration management database ([CMDB](glossary.md#cmdb)) is an inventory of
+configuration items (CIs). The ServiceNow or NetBox integration tags incidents
+and agents with the CI they belong to. It is off unless `PROBECTL_CMDB_PROVIDER`
+is set, and it only reads ([Link incidents to your CMDB](ecosystem-integrations.md#link-incidents-to-your-cmdb)
+has the routes, the lookup rules and the tenant checks).
+
+| Variable                  | Default   | Meaning                                                            |
+| -------------------------- | --------- | ------------------------------------------------------------------- |
+| `PROBECTL_CMDB_PROVIDER`    | (none)    | `servicenow` or `netbox`; enables CI correlation. Needs `PROBECTL_CMDB_URL` and `PROBECTL_CMDB_SECRET` |
+| `PROBECTL_CMDB_URL`         | (none)    | instance URL, for example `https://netbox.example.com`. HTTPS, or HTTP for a loopback host only; credentials, query parameters and fragments are refused |
+| `PROBECTL_CMDB_SECRET`      | (none)    | ServiceNow `user:password` or NetBox token for a read-only integration user; never logged and set by environment only; the value may be a [secret reference](secrets.md#secret-references) |
+| `PROBECTL_CMDB_TABLE`       | `cmdb_ci` | ServiceNow CI table that the Table API queries; ignored for NetBox  |
+| `PROBECTL_CMDB_SERVICENOW_TENANT_ID` | seeded tenant under the `single` profile | canonical nonzero UUID of the one probectl tenant allowed to use the ServiceNow credential. Required under `multi-tenant` and `regulated`. Give the integration user access only to that tenant's inventory |
+| `PROBECTL_CMDB_CACHE_TTL`   | `10m`     | how long a lookup result, including a miss, is cached; a CMDB outage serves the cached entry, even an expired one |
+| `PROBECTL_CMDB_LOOKUP_TIMEOUT` | `15s` | positive deadline for one whole lookup, across pages, related CIs and selected facts |
+| `PROBECTL_CMDB_MAX_RESPONSE_BYTES` | `4194304` | positive cumulative response bytes one lookup may read |
+| `PROBECTL_CMDB_MEMORY_BYTES` | `536870912` | positive parser and result workspace admission for one lookup; each source byte counts 64 bytes against it. An allowance, not a preallocation |
+| `PROBECTL_CMDB_NETBOX_TENANT_MAP` | (none) | JSON object that maps each probectl tenant UUID to its own positive-integer NetBox tenant ID, for example `{"11111111-1111-4111-8111-111111111111":"7"}`. Required for every tenant that uses NetBox correlation; a tenant with no entry gets no NetBox data |
+| `PROBECTL_CMDB_CA_FILE` | (none) | PEM bundle that replaces the system roots when validating the CMDB's server certificate, for a self-hosted NetBox or a ServiceNow endpoint behind a private CA. Needs `PROBECTL_CMDB_PROVIDER`. An unreadable bundle or one with no certificate stops startup. Certificate validation is never disabled |
+
+(`config.go` lines 1342-1355 and 1978-1986; [`cmdb.go`](../internal/config/cmdb.go)
+lines 21-77; [`lookup_budget.go`](../internal/cmdb/lookup_budget.go) lines 95 and
+109.) The map must name canonical tenant UUIDs and distinct IDs: a duplicate key,
+a duplicate NetBox ID, a malformed ID or a map over 1 MiB stops startup with
+`PROBECTL_CMDB_NETBOX_TENANT_MAP must map canonical tenant UUIDs to distinct
+positive NetBox tenant ID strings`
+([`netbox_tenancy.go`](../internal/cmdb/netbox_tenancy.go) lines 28-84). Only the
+deployment operator sets the map, and a change applies on the next control-plane
+restart. The same binding applies to a single-tenant deployment.
+
+The CI-only real NetBox source proof has its own
+[test harness settings and proof scope](../test/netbox/README.md).
 
 ### Cloud metric import
 
-`probectl-cloud-metrics` imports already-exported AWS CloudWatch, Azure Monitor,
-or Google Cloud Monitoring JSONL rows into `/v1/prometheus/write`. It never
-polls cloud APIs; the file is local input from the operator's own export
-pipeline. The API URL must be HTTPS except for loopback test instances.
+`probectl-cloud-metrics` imports AWS CloudWatch, Azure Monitor or Google Cloud
+Monitoring rows from a local JSON Lines (JSONL) file into `/v1/prometheus/write`.
+It never polls a cloud API; the file comes from your own export pipeline
+([Cloud metric import](ecosystem-integrations.md#cloud-metric-import) has the
+row shapes and a worked example). The API URL must be HTTPS, or HTTP for a
+loopback host. The importer reads no CA setting: it uses the hardened HTTP client
+with the system trust roots, and `PROBECTL_CA_FILE` does not apply to it
+([`main.go`](../cmd/probectl-cloud-metrics/main.go) lines 85 and 154-166;
+[`tls.go`](../internal/crypto/tls.go) lines 138-140). Against a control plane
+behind a private CA, certificate verification fails and nothing is imported.
 
-| Variable                              | Default                  | Meaning |
-| ------------------------------------- | ------------------------ | ------- |
-| `PROBECTL_CLOUD_METRICS_PROVIDER`      | (none)                   | `aws_cloudwatch_export`, `azure_monitor_export`, or `gcp_cloud_monitoring_export` |
-| `PROBECTL_CLOUD_METRICS_FILE`          | `-`                      | JSONL export path; `-` reads stdin |
-| `PROBECTL_CLOUD_METRICS_BATCH_SIZE`    | `1000`                   | samples per remote-write request |
-| `PROBECTL_API_URL`                     | `https://localhost:8443` | self-hosted probectl API URL |
-| `PROBECTL_CA_FILE`                     | (OS trust store) | PEM CA bundle that verifies the control plane's certificate (CLI `--ca-file`, native Terraform provider `ca_file`); required when a private CA issued it and the OS trust store does not hold that CA (DPR-077). The explicit bundle replaces system roots; invalid bundles fail closed. Verification is never disabled |
-| `PROBECTL_TENANT` / `PROBECTL_API_TOKEN` | (none)                 | tenant header and bearer token for `/v1/prometheus/write` |
+Each setting has a flag that overrides its variable (`main.go` lines 52-58):
+
+| Variable | Flag | Default | Meaning |
+| --- | --- | --- | --- |
+| `PROBECTL_CLOUD_METRICS_PROVIDER` | `-provider` | (none) | `aws_cloudwatch_export`, `azure_monitor_export` or `gcp_cloud_monitoring_export`; any other value is refused |
+| `PROBECTL_CLOUD_METRICS_FILE` | `-file` | `-` | JSONL export path; `-` reads standard input |
+| `PROBECTL_CLOUD_METRICS_BATCH_SIZE` | `-batch-size` | `1000` | samples per remote-write request; the variable ignores a value that is not a positive integer, and the flag refuses one |
+| `PROBECTL_API_URL` | `-url` | `https://localhost:8443` | probectl API base URL |
+| `PROBECTL_TENANT` | `-tenant` | (none) | tenant UUID sent as `X-Probectl-Tenant`; required, and an empty value stops the command with `cloudmetrics: tenant_id is required` |
+| `PROBECTL_API_TOKEN` | `-token` | (none) | bearer token for `/v1/prometheus/write` |
+| (none) | `-dry-run` | `false` | parse and validate without posting |
+
+(`main.go` lines 52-70 and 145-153; [`cloudmetrics.go`](../internal/cloudmetrics/cloudmetrics.go)
+line 43.)
 
 ### AI assistant
 

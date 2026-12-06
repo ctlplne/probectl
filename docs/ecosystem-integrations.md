@@ -330,10 +330,24 @@ probectl then trusts only that bundle for CMDB lookups, and it refuses to start
 when the file is unreadable
 ([`config/cmdb.go`](../internal/config/cmdb.go), `validateCMDBCAFile`).
 
+**NetBox ownership.** Each NetBox request carries the `tenant_id` filter for the
+calling tenant's mapped NetBox tenant, and the lookup refuses a result unless the
+returned [IP](glossary.md#ip) (Internet Protocol) address, device or virtual machine attests that exact tenant
+([`netbox.go`](../internal/cmdb/netbox.go) lines 89, 164 and 217 for the filter, and 124-131, 192-195 and 243-246 for the check). A
+hostname or private IP address that matches is not proof of ownership. A result with no tenant, a different tenant or duplicate ownership fields is
+refused, and a tenant with
+no map entry gets no NetBox data
+([`netbox_tenancy.go`](../internal/cmdb/netbox_tenancy.go) lines 86-95). The
+cache key holds both the probectl tenant and the NetBox tenant
+([`netbox_tenancy.go`](../internal/cmdb/netbox_tenancy.go) lines 97-104). An outage may
+serve that tenant's stale entry, but a binding error, a limit refusal or an
+incomplete result deletes the entry and rejects any older response still in
+flight ([`cmdb.go`](../internal/cmdb/cmdb.go) lines 138-186).
+
 What each provider does on a lookup:
 
 - **ServiceNow** calls the Table API with an encoded query that matches the key
-  as an [IP](glossary.md#ip) (Internet Protocol) address, a fully qualified domain name or a name:
+  as an IP address, a fully qualified domain name or a name:
   `ip_address=<k>^ORfqdn=<k>^ORname=<k>`, ordered by `sys_id`
   ([`servicenow.go`](../internal/cmdb/servicenow.go) line 82).
 - **NetBox** calls `/api/ipam/ip-addresses/`, `/api/dcim/devices/` and

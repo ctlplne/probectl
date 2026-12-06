@@ -95,7 +95,7 @@ flowchart LR
 | Path | Versions and options | Direction | Default port | Default cadence |
 | --- | --- | --- | --- | --- |
 | SNMP poll (`snmpv2c`) | SNMPv2c with a community string | agent to device | port and cadence: see [Configuration](configuration.md#device-telemetry-agent-probectl-device-agent) | |
-| SNMP poll (`snmpv3`) | SNMPv3 User-based Security Model (USM). Authentication `sha` (default), `sha256`, `sha512` or `md5`. Privacy `aes` (default), `aes256` or `des`. With no auth passphrase the session is noAuthNoPriv; with an auth passphrase only, authNoPriv; with a privacy passphrase, authPriv | agent to device | as above | as above |
+| SNMP poll (`snmpv3`) | SNMPv3 User-based Security Model (USM). Authentication `sha` (default), `sha256`, `sha512` or `md5`. Privacy `aes` (default), `aes256` or `des`. With neither passphrase the session is noAuthNoPriv; with an auth passphrase only, authNoPriv; with both, authPriv. A privacy passphrase without an auth passphrase asks for authPriv, but the session fails to connect (see [Polling limits and error behaviour](#polling-limits-and-error-behaviour)) | agent to device | as above | as above |
 | gNMI | `Subscribe` remote procedure call (RPC), one `STREAM` list of `SAMPLE` subscriptions, protobuf encoding, OpenConfig paths | agent to device | see Configuration | see Configuration |
 | SNMP traps | v2c community or v3 USM user, from configured sources only; off by default | device to agent | [UDP](glossary.md#tcp-and-udp), listen address in `traps.listen` | on arrival |
 | Syslog and config archive | Authenticated control-plane API calls from an operator or an owned collector | caller to control plane | the control plane's listener | on submit |
@@ -196,7 +196,7 @@ neighbors and collection receipts enforce the tenant at the storage layer; see
 | Situation | What the agent or control plane does | Where it is visible |
 | --- | --- | --- |
 | SNMP session | One new UDP session per cycle: timeout `5s`, one retry, at most 32 OIDs per request | [`snmp.go`](../internal/device/snmp.go) `dialSNMP` |
-| Dial or credential content error (no community, no username, unknown auth or privacy protocol) | The cycle fails. `poll_errors` rises, a `snmp dial failed` warning is logged, and the next cycle runs on the normal interval | agent log and stats line |
+| Dial or credential content error (no community, no username, unknown auth or privacy protocol, or a privacy passphrase with no auth passphrase) | The cycle fails. `poll_errors` rises, a `snmp dial failed` warning is logged, and the next cycle runs on the normal interval | agent log and stats line |
 | System group fails (device unreachable or mis-authenticated) | The whole poll fails. `poll_errors` rises and `snmp poll failed` is logged. No partial metrics are published | agent log and stats line |
 | One table walk fails (no HOST-RESOURCES, no [sensor](glossary.md#sensor) table) | That table yields no samples. The rest of the poll still publishes | metrics absent for that table |
 | Credential re-resolution fails | The agent skips the cycle, increments `cred_errors` and logs a warning. It never polls with stale material. Neighbor-enabled targets emit a `failed` receipt with reason `credential_unavailable` | agent log; [collection receipts](#physical-adjacency--direct-lldpcdp-evidence) |
@@ -568,6 +568,12 @@ observation ID and require a fresh first page when inventory changes. The
 response gives the measurement method and reports whether that poll
 completed. Inventory access is recorded in the tenant audit stream.
 
+The collector walks the component tree again about every 12 hours after a
+successful snapshot, and about one hour after a failed or unresolved one
+([`snmp_physical_inventory_evidence.go`](../internal/device/snmp_physical_inventory_evidence.go)
+lines 48-51 and 85; [`entity_evidence.go`](../internal/device/entity_evidence.go)
+lines 30-31). Neither interval is configurable.
+
 Optional [local reference files](configuration.md#local-device-inventory-reference-files)
 add cited end-of-life notices and applicable Common Vulnerabilities and Exposures (CVE) entries from the National Vulnerability Database (NVD), including the Cybersecurity and Infrastructure Security Agency (CISA) Known Exploited Vulnerabilities (KEV) status.
 Missing or stale references leave the affected coverage unknown. The
@@ -904,6 +910,23 @@ probectl-device-agent: device: credential "core-ro" not found (set PROBECTL_DEVI
 
 References already resolve through the configured secret backends; [Secrets](secrets.md) lists them and how rotation reaches the agent.
 
+## SNMP trap authentication
+
+The trap listener accepts a trap only from a configured source
+([`trap.go`](../internal/device/trap.go) lines 242-286):
+
+- **SNMPv2c.** The packet's community must equal the community of a configured
+  `snmpv2c` source, and the sender's address must match that source.
+- **SNMPv3.** The agent refuses a trap that does not carry the authentication
+  flag, that uses a security model other than the user-based security model
+  (USM), or that has an empty username or engine ID. The username must then
+  equal the username of a configured `snmpv3` source whose address matches. A
+  source needs both `USERNAME` and `AUTH_PASS` (line 368).
+- **Address.** A source `address` is one exact IP address. An empty `address`
+  accepts any sender, so set it where the sender is fixed (lines 567-575).
+
+Any other trap is refused and counted, and nothing is published.
+
 ## SNMP traps — the read model
 
 An accepted trap travels agent → the tenant's `trap-events` lane → the control
@@ -1122,6 +1145,83 @@ interval and normalizes each notification; leaves it does not map are skipped.
 It accepts unsigned, signed, double and boolean values, and the string `UP`
 (case-insensitive) for `oper-status`. A reconnect re-subscribes with the same
 paths. [`gnmi.go`](../internal/device/gnmi.go) is the source.
+
+## Exact counter history
+
+The metrics lane drops a counter sample that goes down, because a decrease looks
+like a device reboot or a counter wrap
+([`runtime.go`](../internal/device/runtime.go) lines 451-480). Capacity work
+needs the original values, so an explicitly configured SNMP target also
+publishes the original typed counters of each complete poll on the tenant's
+`probectl.device.counters` lane ([`bus.go`](../internal/bus/bus.go) lines 63-67).
+The lane keeps 32-bit and 64-bit values at their original width, and a
+publishing failure never stops the metrics lane
+([`counter_emit.go`](../internal/device/counter_emit.go) lines 11-13).
+
+Publishing needs the evidence channel. The collector writes the complete poll
+witness through the evidence connection before it publishes the original bytes
+([`counter_bus.go`](../internal/device/counter_bus.go) lines 22-24), and without
+an evidence connection it refuses with `ErrCounterWitnessUnavailable` (line 66;
+[`main.go`](../cmd/probectl-device-agent/main.go) line 182). The metrics lane
+keeps working. The consumer checks the sender witness itself, so bus delivery
+alone proves nothing
+([`device_counters.go`](../internal/pipeline/device_counters.go) line 141).
+
+On the control plane:
+
+- **Storage.** Counter history uses the same backend as the flow store: ClickHouse
+  or the in-process memory store. The memory store refuses a new whole poll when
+  its byte budget is full and never evicts an older poll
+  ([`counter_history_memory.go`](../internal/store/flowstore/counter_history_memory.go)
+  lines 47-48).
+- **Witness pool.** The consumer reads and writes witnesses through its own
+  [PostgreSQL](glossary.md#postgres) pool: the main pool's credentials and TLS, at most four connections
+  and no idle minimum. The leases then cannot starve a cold silo-router refresh
+  of its main-pool connection
+  ([`serve_device_counters.go`](../cmd/probectl-control/serve_device_counters.go)
+  lines 28-36).
+- **Retention.** The history follows the tenant's flow retention, which falls back
+  to `PROBECTL_FLOW_RETENTION_DAYS`
+  ([`serve_device_counters.go`](../cmd/probectl-control/serve_device_counters.go)
+  line 38; [Data retention](data-retention.md)).
+- **Export.** A tenant or subject export includes `device_counters.jsonl`, with
+  integer words and nanosecond clocks as decimal strings so a JSON reader cannot
+  round them ([`inventory.go`](../internal/govern/inventory.go) line 54;
+  [`device_counters.go`](../internal/tenantlife/device_counters.go) line 52).
+- **Source binding.** Raw publication needs an active operator-owned binding
+  from the sender to the device target (an unexpired `entity_source_contexts`
+  row with `source_kind` `device_target`) and a sender identity that is not
+  revoked. A missing, revoked or rebound source refuses that poll
+  ([`device_counter_capture.go`](../internal/store/device_counter_capture.go)
+  lines 100-125 and 199-238). The metrics lane is independent, so legacy metrics
+  continue ([`counter_emit.go`](../internal/device/counter_emit.go) lines 11-13).
+  [Sender-bound evidence](entity-registry.md#sender-bound-evidence) describes the
+  binding.
+- **Complete polls only.** The control plane writes the points first. It counts
+  them back, and only then writes the poll's commit marker, so a partial
+  ClickHouse insert stays private until the complete poll is verified. An exact
+  retry keeps the same point IDs
+  ([`counter_history_clickhouse.go`](../internal/store/flowstore/counter_history_clickhouse.go)
+  lines 110-155; [`counter_history_schema.go`](../internal/store/flowstore/counter_history_schema.go)
+  lines 90-96; [`device_counter_publication.go`](../internal/store/device_counter_publication.go)
+  lines 19-23; [`inventory.go`](../internal/govern/inventory.go) line 54).
+- **Age and retention.** A poll that started before the retention window at
+  publish time is refused ([`device_counter_publication.go`](../internal/store/device_counter_publication.go)
+  lines 73-98). A retention of `0` deletes nothing
+  ([`device_counters.go`](../internal/tenantlife/device_counters.go) lines 13-14
+  and 70-75).
+- **Erasure.** Erasure removes the stored payloads and keeps hash-only receipts,
+  so an identical late poll cannot rebind its old bytes to a new source
+  ([`0189_device_counter_captures.sql`](../migrations/0189_device_counter_captures.sql)
+  lines 31-38). Only a data-erasure transition advances the poll replay cutoff; a
+  report-cache generation change does not, and an erasure in progress cannot
+  clear its marker early
+  ([`0189_device_counter_captures.sql`](../migrations/0189_device_counter_captures.sql)
+  lines 7-29; [`0190_counter_observation_erasure.sql`](../migrations/0190_counter_observation_erasure.sql)
+  lines 30-65; [`device_counter_capture.go`](../internal/store/device_counter_capture.go)
+  line 87).
+- **Budgets.** [Configuration](configuration.md#exact-counter-history) lists the
+  memory, work, time and witness-state keys.
 
 ## Configuration
 
