@@ -2772,353 +2772,407 @@ one place tiers show when unlicensed ([unlicensed behavior](editions.md#unlicens
 
 ### Provider / management plane (ee/)
 
-The provider plane is the MSP operators' own console — tenant lifecycle, fleet
-view, metering — deliberately a *separate privilege domain* from tenant users.
-**Break-glass** (named for the fire-alarm cover) is its only path into tenant
-data: an explicit, tenant-consented, time-bounded, separately-audited emergency
-grant. Active only when the license grants `provider_plane`; otherwise
-`/provider/*` is a plain 404 (hidden, not locked).
+The [provider plane](glossary.md#provider-plane) is the console an
+[MSP](glossary.md#msp) (managed service provider) uses to provision, suspend and
+offboard [tenants](glossary.md#tenant). It is a separate privilege domain:
+operators have their own accounts, sessions and audit stream, and no standing
+access to tenant telemetry. [Break-glass](glossary.md#break-glass) is the only
+path to that telemetry. An operator requests a grant with a reason and a
+lifetime, a tenant administrator approves it, it expires, and the provider audit
+stream records each read. The approver holds the tenant permission
+`directory.write`. It is never the requesting operator, nor any provider
+operator who shares that identity, and a tenant administrator can also revoke a
+grant it approved. [Provider plane](provider-plane.md) owns the model, and its
+[break-glass
+section](provider-plane.md#break-glass-the-only-path-to-tenant-telemetry) owns
+the steps.
+
+The plane exists only when the license grants `provider_plane`, and the
+`tierFeatures` table in `internal/license` lists that feature under the MSP tier
+only. Without it, every `/provider/` path answers a plain `404`, the same as an
+unknown path.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` | (none) | creates the FIRST operator via `POST /provider/v1/auth/bootstrap`; single-use — inert once any operator exists |
-| `PROBECTL_PROVIDER_BREAKGLASS_MAX_TTL_MINUTES` | `240` | cap on break-glass grant lifetimes (5–1440) |
+| `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` | (none) | The secret that creates the first operator through `POST /provider/v1/auth/bootstrap`. The control plane reads it as a literal value, never as a secret reference. It refuses to start when the value is set and weak. The value must be at least 32 bytes long, and its Shannon entropy must reach 128 bits. Shannon entropy here is the average information per byte, computed from how often each byte value occurs in the token itself, multiplied by the token length. The refusal names the key, says it is "too weak" and reports the length it received. A random 32-character hex string fails the entropy test, because a perfectly uniform one would score exactly 128 bits and a random one scores less. Generate the token with `openssl rand -hex 32`, which gives 64 hex characters. Unset means bootstrap is not configured. The endpoint is single use: once any operator exists an attempt answers `403`. A throttled caller gets `429` first, a read-only license gets a `403` with a different code, and a racing second attempt gets `409`. [Provider plane](provider-plane.md#bootstrap--enrollment--login) lists the codes |
+| `PROBECTL_PROVIDER_BREAKGLASS_MAX_TTL_MINUTES` | `240` | The longest lifetime a break-glass grant may be requested for, in minutes. Range 5–1440. A request with no lifetime, or one above this cap, is refused with `400` |
 
-The provider plane additionally **requires `PROBECTL_ENVELOPE_KEY`** (operator
-TOTP secrets are envelope-sealed at rest) and a database. Operator MFA is
-mandatory; operators are a privilege domain distinct from tenant users with
-**no implicit access to tenant telemetry** — see `docs/provider-plane.md` for
-the model, the break-glass consent flow, and the storage-layer confinement
-(`probectl_provider` role). That page also records the engineering eval smoke:
-community builds must keep `/provider/*` as a plain 404, while provider evals
-must attach the licensed `ee/` plane with an envelope key and bootstrap token.
-Suspending a tenant rejects its users at the API
-(`tenant_suspended`) without touching data or ingestion.
+The plane also requires `PROBECTL_ENVELOPE_KEY`, because it seals each
+operator's [TOTP](glossary.md#totp) (time-based one-time password) secret under
+that key before storing it. It requires a database, the incident-response public
+key directory (`PROBECTL_IR_PUBLIC_KEY_DIR`) and a signed audit export
+(`PROBECTL_AUDIT_WORM_DIR`). If one is missing, startup stops. The errors for
+the key, the directory and the export name the setting. Operator multi-factor
+authentication ([MFA](glossary.md#mfa)) is mandatory. Suspending a tenant makes
+the API answer its users with `403 tenant_suspended` and leaves its data and
+ingestion untouched. [Provider plane](provider-plane.md#configuration) lists
+every key the plane reads, and [Engineering eval
+smoke](development.md#engineering-eval-smoke) states the preconditions for a
+provider evaluation.
 
 ### Siloed / hybrid isolation (ee/)
 
-Two ways to keep tenants apart: **pooled** — shared tables where every row is
-tagged and filtered by `tenant_id` (one building, locked apartments) — and
-**siloed** — physically separate stores per tenant (separate buildings);
-**hybrid** mixes the two per tenant. Pooled stays the default and needs no
-configuration. Siloed and
-hybrid tenants (per-tenant Postgres schema / ClickHouse database / bus topic
-namespace / object key namespace) require a license granting
-`siloed_isolation` and are selected per tenant at provisioning
-(`isolation_model` + optional `residency`).
+Two models keep tenants apart. A **pooled** tenant shares tables with the other
+tenants, and every row carries a `tenant_id` filter. A **siloed** tenant has its
+own Postgres schema, [ClickHouse](glossary.md#clickhouse) database, bus topic
+namespace and object key namespace. A **hybrid** deployment mixes the two per
+tenant. Pooled is the default and needs no configuration. Siloed and hybrid
+tenants need a license that grants `siloed_isolation`, and the provider picks
+the model per tenant at provisioning (`isolation_model`, plus an optional
+`residency`). [Tenant isolation models](isolation.md) owns the mechanics.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_DATAPLANES` | (none) | named residency data planes — `name=clickhouseURL[;name=clickhouseURL...]` (e.g. `eu=https://ch-eu:8443;us=https://ch-us:8443`). `multi-tenant`/`regulated` profiles require `https://` ClickHouse endpoints. A tenant's `residency` pins its ClickHouse database to that plane |
+| `PROBECTL_DATAPLANES` | (none) | Named residency data planes: `name=clickhouseURL[;name=clickhouseURL...]`, for example `eu=https://ch-eu:8443;us=https://ch-us:8443`. With a `siloed_isolation` license, a malformed entry, a repeated name or a URL that does not start with `http://` or `https://` stops startup. The `multi-tenant` and `regulated` profiles require `https://` and no credentials in the URL. Every plane except an `http://` loopback one also needs a credential file in `PROBECTL_DATAPLANE_BASIC_AUTH_FILES`: its own file, or the pooled `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE` when it shares the pooled ClickHouse origin. A tenant's `residency` names the plane that holds its ClickHouse database |
 
-Residency pins the tenant's **ClickHouse flow data** in this release;
-Postgres control state, the TSDB, object storage, and bus brokers are NOT
-region-pinned yet — `docs/isolation.md` states the exact contract, the
-catch-up/migration story for silo schemas, and the offboard-teardown
-boundary: Offboard is status-only, while retained-store reclamation requires a
-separate tombstone-aware maintenance flow.
+The pin covers a tenant's ClickHouse database only. Postgres, the metrics store,
+the object store and the bus brokers stay on the deployment's shared services
+([Isolation: residency](isolation.md#residency)). If a siloed or hybrid tenant
+names a plane that this key no longer lists, the default failure mode
+(`quarantine`, set by `PROBECTL_SILO_FAILURE_MODE`) isolates only that tenant.
+Only an explicit `stop` refuses startup ([Isolation:
+quarantine](isolation.md#quarantine-one-tenant-fails-the-rest-run)). Offboarding
+changes a tenant's status only, for every model ([Isolation:
+lifecycle](isolation.md#lifecycle)).
 
 ### Deployment theme and product identity
 
-`PROBECTL_THEME_OVERRIDES` configures one token map for the whole deployment.
-It is a JSON object because CSS color functions and font lists can contain
-commas. Startup validates token names, value grammar, the 64-entry size bound,
-and WCAG contrast against both shipped themes; malformed or unsafe config fails
-closed. The light and dark operator themes remain built in, with light as the
-default. Set color tokens to bare HSL triplets such as `28 85% 30%`.
-The deployment can also override the `--radius-control`, `--radius-panel`,
-`--radius-pill`, `--font-sans`, `--font-mono`, and `--font-display` tokens.
-The fixed probectl attribution uses its own palette and typography.
+`PROBECTL_THEME_OVERRIDES` (its row is in the Control plane table) sets one
+design-token map for the whole deployment. The value is a JSON object with
+string values, because CSS color functions and font lists can contain commas. At
+startup the control plane checks every token name, every value, the cap of 64
+entries, and the contrast of the result against both shipped themes. It refuses
+to start when a check fails. Color tokens take a bare HSL (hue, saturation,
+lightness) triplet such as `28 85% 30%`. The deployment may also override
+`--radius-control`, `--radius-panel`, `--radius-pill`, `--font-sans`,
+`--font-mono` and `--font-display`. The light and dark themes stay built in, and
+light is the default.
 
-Public `GET /branding` is intentionally available before authentication so the
-login shell and signed-in UI receive the same theme. It always returns the fixed
-`product_name: "probectl"` and may include validated `token_overrides`.
-Core and Enterprise return the deployment theme and allow caching for 60
-seconds. An MSP can override selected customer colors, set a name and logo, and
-map a custom domain using the provider plane. A customer branding response is
-private and varies by exact hostname or authenticated tenant. See
-[MSP customer branding](white-label.md).
+The public `GET /branding` route answers before authentication, so the sign-in
+page and the signed-in console read the same theme. Its `product_name` is always
+`probectl`, and it adds the validated `token_overrides` when any are set. A
+deployment with no provider plane answers with `Cache-Control: public,
+max-age=60`. A deployment with the provider plane answers `private, no-store`
+and `Vary: Host, Cookie, Authorization`, because the brand then depends on the
+host or the signed-in tenant.
+
+Per-customer white-label branding belongs to the same MSP-only `provider_plane`
+feature: the control plane attaches the brand store only inside that license
+check, and no separate feature key exists. An MSP administrator can set a
+customer's name, logo, colors and domain through the provider plane. **Powered
+by probectl** is fixed. It is a constant in the code, it has no field in the
+brand document, and the customer-facing surfaces add it themselves, so no brand
+can remove or restyle it. [MSP customer branding](white-label.md) owns the
+limits and the rendering.
 
 ### Advanced data governance (`governance`, ee/)
 
-Per-tenant data classification + redaction, composed with retention, residency,
-and BYOK. No new config keys: the classification + redaction MECHANISM is core (the
-`?redact=true` export toggle works anywhere,
-masking PII with a partial strategy); the `governance` feature adds per-tenant
-POLICY (stored in `tenant_governance`, migration 0033) set from the provider
-plane (`GET/PUT /provider/v1/tenants/{id}/governance`). IPs are PII by default.
-Full model: `docs/governance.md`. Redacted export: `GET /v1/lifecycle/export?redact=true`.
+Per-tenant data classification and redaction, composed with retention, residency
+and [BYOK](glossary.md#byok) (bring your own key). It has no keys of its own.
+The classification and masking code is core, so the `?redact=true` export option
+works on every edition and masks personal data with the `partial` strategy. The
+`governance` license feature adds a per-tenant policy, stored in
+`tenant_governance` (migration 0033) and set from the provider plane with `GET`
+and `PUT /provider/v1/tenants/{id}/governance`. IP addresses count as personal
+data by default. [Governance](governance.md) owns the model. `GET
+/v1/lifecycle/export?redact=true` is the redacted export.
 
 ### Tenant lifecycle: export, retention, erasure (core)
 
-Export + verifiable deletion are a compliance right — core in every edition.
-`GET /v1/lifecycle/export` (permission `lifecycle.export`) streams the
-portability bundle; `GET/PUT /v1/lifecycle/retention` + `POST
-/v1/lifecycle/erase` (permission `lifecycle.erase`, slug-confirmed,
-irreversible) manage retention and run the attested cross-store erasure — the
-**attestation** is the signed receipt enumerating what was deleted from which
-store, the document an auditor or a departing tenant actually gets to keep. The
-provider console adds the operator-side erase trigger. See
-`docs/runbooks/tenant-offboarding.md` for the full procedure and the
-per-store verification table.
-The data-class and purpose matrix for those clocks is
-[`data-retention.md`](data-retention.md).
+Export and verifiable deletion are core in every edition. A tenant user with the
+right permission runs them:
 
-Subject lifecycle uses the same tenant-first boundary for a narrower privacy
-request: a data subject is a person or identifier named by the tenant admin,
-for example an email address, user name, host-owned endpoint IP, or trace/log
-attribute. Use `POST /v1/lifecycle/subjects/export` with
-`{"subject":"alice@example.com","redact":true}` for a subject portability
-bundle, and `POST /v1/lifecycle/subjects/erase` with
-`{"subject":"alice@example.com","confirm":"alice@example.com","reason":"dsar"}`
-to erase that subject. Both routes require the lifecycle permissions
-(`lifecycle.export` and `lifecycle.erase`) and intentionally use POST bodies so
-the subject never appears in URLs, proxy logs, or browser history. The receipt
-stores only a tenant-scoped subject hash, deleted/remaining counts per plane,
-and the report hash. The subject manifest is complete across privacy-relevant
-surfaces: flow and OTLP planes report exported/deleted row counts; immutable
-audit reports `projected`; TSDB metrics, topology labels, eBPF workload
-aggregates, endpoint latest views, and topology device nodes report their own
-export/delete receipts when the wired backend is subject-capable. RUM reports
-`covered_by_parent` because its host/path samples live in `tsdb_metrics`.
-The encrypted IR attribution sidecar reports `retained_encrypted_evidence`:
-ordinary subject export and erasure cannot read, decrypt, or delete it, while
-the separately authorized and audited IR investigation path remains available.
-Aggregate backends that cannot locally delete one subject report `not_capable`
-with the delete-series or retention age-out basis instead of disappearing from
-the receipt.
+| Route | Permission | What it does |
+|---|---|---|
+| `GET /v1/lifecycle/export` | `lifecycle.export` | Streams the tenant's data as one archive. `?redact=true` masks personal data |
+| `POST /v1/lifecycle/subjects/export` | `lifecycle.export` | The same for one data subject, with a body such as `{"subject":"alice@example.com","redact":true}` |
+| `GET` and `PUT /v1/lifecycle/retention` | `lifecycle.erase` | Reads and sets the tenant's retention clocks |
+| `POST /v1/lifecycle/erase` | `lifecycle.erase` | Erases the whole tenant. The body `{"confirm":"<slug>"}` must name the tenant's slug (spaces trimmed, case ignored). Irreversible |
+| `POST /v1/lifecycle/subjects/erase` | `lifecycle.erase` | Erases one data subject. `confirm` must equal `subject` after trimming spaces |
 
-Audit subject erasure is layered on the append-only audit chain. A
-`privacy.subject_erase` marker and its tenant-routed
-`audit_subject_erasures` projection row store only a tenant-scoped subject hash;
-later audit reads/exports replace matching structured actor/target/data values
-with an erased token while preserving the raw chain links. The projection
-and every stable-alias marker commit atomically with all classified Postgres
-subject deletions; any alias-marker failure rolls the whole tenant transaction
-back. Audit retention also captures marker-only events from rolling old writers
-before pruning their exported prefix, so a marker never becomes a permanent
-retention barrier and redaction never expires with that event row. Subject
-portability exports match this hash directly, and both subject and full-tenant
-bundles serialize audit rows through the canonical projection while preserving
-tenant, sequence, timestamp, and chain fields. WORM provider exports are
-minimized before signing, so write-once audit evidence does not become a second
-forever-copy of personal actor/data values.
+A provider operator with the `admin` role can also start a whole-tenant erase
+with `POST /provider/v1/tenants/{id}/erase`. The provider console has no erase
+button. The subject routes take the subject in a `POST` body, so it does not
+land in a URL. [Tenant offboarding](runbooks/tenant-offboarding.md) is the
+procedure, and [Data retention](data-retention.md) is the data-class and purpose
+matrix for the clocks.
+
+The erase engine deletes from each store, counts most of them again afterwards,
+and returns an **attestation**: the deletion report. It lists each store, how
+many rows were deleted, whether the store verified at zero, the backup policy
+text, and `complete`. It ends with `report_sha256`, a
+[SHA-256](glossary.md#sha-256) digest of the report computed with that field
+empty. The report is not signed. Before the call returns, the engine appends the
+digest, the slug, `complete` and the store count (not the report) to the
+provider audit stream, a tamper-evident chain. The tenant keeps the report, and
+the digest on the provider stream lets an auditor check that the report was not
+edited later. When Prometheus's admin delete API is disabled, the metric-series
+entry reads `MANUAL STEP REQUIRED` and `complete` is `false`. [Offboarding:
+erase](runbooks/tenant-offboarding.md#3-erase-irreversible-verifiable) lists the
+per-store checks and the three entries that are not re-read.
+
+A subject erase returns a smaller receipt. It holds the tenant ID, the subject
+as a tenant-scoped hash in `subject_hash`, the actor, the `reason` text the
+caller sent, trimmed of surrounding whitespace (so keep the subject out of
+`reason`), start and finish times, one result per plane, `complete` and
+`report_sha256`. It is not a tenant deletion attestation: the audit stream keeps
+its rows and projects the subject as erased, and backups age out under the
+backup policy. [Data retention](data-retention.md#what-a-subject-erase-reports)
+lists the per-plane statuses, and [its audit
+section](data-retention.md#audit-entries-and-the-erase-boundary) explains the
+erase marker. [Offboarding: subject
+erasure](runbooks/tenant-offboarding.md#1a-subject-export--erasure-data-subject-request)
+has the requests.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_BACKUP_RETENTION_NOTE` | (empty → a generic fallback statement) | your backup-TTL statement, included VERBATIM in every deletion attestation — be explicit about when snapshots expire. When unset, a generic placeholder sentence is recorded instead |
-| `PROBECTL_BACKUP_RETENTION_DAYS` | `0` | concrete backup TTL in days. When `> 0`, the tenant-erasure attestation quantifies a bounded backup-coverage window (`backup_erasure_deadline` = erased_at + this many days); `0` = note-only |
-| `PROBECTL_ENVELOPE_KEY` / `PROBECTL_ENVELOPE_KEY_FILE` | (none) | the at-rest KEK (see the control-plane table) — also used by `probectl-control backup-seal`/`backup-open` to encrypt/restore backups. The chart's Postgres backup CronJob mounts it to seal dumps in the pipeline |
+| `PROBECTL_BACKUP_RETENTION_NOTE` | (empty) | Your backup-expiry statement. The attestation's `backup_policy` field carries it word for word. When unset, the field carries a fixed sentence that tells the reader to set this key |
+| `PROBECTL_BACKUP_RETENTION_DAYS` | `0` | The age, in days, at which your backups expire. Range 0–3650. A value above `0` adds `backup_retention_days` and `backup_erasure_deadline` (the erase's `finished_at` plus this many days) to the attestation. `0` leaves the deadline out and keeps the note only |
 
-The daily lifecycle sweeper enforces most tenant policy fields from
-`GET/PUT /v1/lifecycle/retention`: `flow_retention_days`,
-`otel_retention_days`, `ebpf_retention_days`, `path_retention_days`,
-`audit_retention_days`, `ai_answer_retention_days`,
-`object_retention_days`, and `derived_identity_retention_days`. `NULL` means
-the deployment default remains in force; a tenant value can only tighten the
-clock. An `audit_retention_days` value above a positive
-`PROBECTL_AUDIT_RETENTION` maximum is rejected with HTTP 422 before the policy
-or its audit event is written. Stores with a safe tenant+cutoff delete hook prune and append a
-`lifecycle.retention_sweep` receipt. Aggregate or externally governed stores
-append delegated/not-capable receipts that name the owning clock (object-store
-lifecycle or backend TTL) instead of over-claiming. Audit is handled by its
-hourly runner, which emits the tamper-evident `audit.retention_prune` receipt
-only with an actual exported-prefix prune and records that tenant's effective
-window.
-Prometheus-mode TSDB series deletion remains a documented manual step.
+`PROBECTL_ENVELOPE_KEY` (its row is in the Control plane table) also seals
+backups: `probectl-control backup-seal` and `backup-open` read it, and the
+chart's Postgres backup CronJob mounts it to seal each dump ([Backup and
+restore](ops/backup-restore.md)).
+
+A daily sweep applies the tenant retention policy. It runs on the cluster-wide
+background-work holder, and the first sweep follows the holder's start by 24
+hours. The policy has eight clocks, each a whole number of days of at least 1:
+`flow_retention_days`, `otel_retention_days`, `ebpf_retention_days`,
+`path_retention_days`, `audit_retention_days`, `ai_answer_retention_days`,
+`object_retention_days` and `derived_identity_retention_days`. The API stores no
+upper bound. An omitted or `null` field keeps its stored value, and `NULL` in
+the store means the deployment default applies. A tenant value tightens the
+deployment value, except `derived_identity_retention_days`, which replaces it
+and is then capped by the tenant's `flow_retention_days`. Several stores cannot
+prune one tenant, and the sweep then records a `not_capable` or `delegated`
+receipt instead of claiming a prune. The audit clock is the hourly audit
+runner's. `audit_retention_days` has floors of its own (30 days in the
+`multi-tenant` and `regulated` profiles, and `PROBECTL_AUDIT_RETENTION_MIN`) and
+a ceiling (a positive `PROBECTL_AUDIT_RETENTION` or the supported duration), and
+a value outside them is refused before anything is written. [Tenant retention
+policy](data-retention.md#tenant-retention-policy) owns the clocks and the
+receipts, and [Rules the API enforces](data-retention.md#rules-the-api-enforces)
+lists the refusals.
 
 ### Per-tenant metering & quotas (ee/)
 
-No configuration keys: metering activates with a license granting `metering`
-(provider/MSP tier). Counters flush every minute; gauge snapshots run every
-15 minutes; usage and quotas live in Postgres (migration 0026). The usage
-API, the CSV/JSONL billing-export feed, per-tenant quotas (creation-gating
-only — telemetry is never quota-dropped), and the console showback card are
-documented in `docs/metering.md`.
+Metering opens with a license that grants `metering`, which `tierFeatures` lists
+under the MSP tier only. It has no keys of its own. The recorder flushes
+counters every minute, the collector snapshots gauges every 15 minutes (the
+first snapshot runs at startup), and usage and quotas live in Postgres
+(migration
+0026). Three keys relate to it, and each has a row elsewhere on this page:
+`PROBECTL_EVIDENCE_SIGNING_KEY` and `PROBECTL_EVIDENCE_SIGNING_KEY_FILE` sign
+the usage export (without either, the control plane signs with an ephemeral key
+and logs a warning), and `PROBECTL_HALO_PSA_BILLING_CONFIG` and
+`PROBECTL_AUTOTASK_PSA_BILLING_CONFIG` start a usage sync to the MSP's own PSA
+tool. A quota gates the creation of agents and tests only. It never drops
+telemetry. [Metering](metering.md) owns the usage API, the signed export and the
+quotas.
 
 ### Per-tenant key isolation / BYOK (ee/)
 
-BYOK is *bring your own key*: a tenant supplies (and can revoke) the encryption
-key its data is sealed under, instead of trusting the operator's. Unlocked by
-the `byok` feature (Enterprise). The keyring wraps managed tenant KEKs under
-**`PROBECTL_ENVELOPE_KEY`** (required when byok is licensed — startup fails
-loudly without it) and resolves BYOK references through the secret backends.
-Surfaces: `GET/POST /v1/security/keys[...]` (permission `security.keys`) + the
-Admin → Encryption keys card. The full model — sealing formats, rotation, the
-BYOK lockout warning, crypto-offboarding — is in `docs/byok.md`.
+[BYOK](glossary.md#byok) means a tenant brings its own encryption key, and the
+tenant can revoke it. The `byok` license feature, which `tierFeatures` lists
+under the Enterprise and MSP tiers, seals each tenant's sensitive stored values
+under a key of its own. The keyring wraps managed tenant keys under
+`PROBECTL_ENVELOPE_KEY`, so the control plane refuses to start when `byok` is
+licensed and that key is not set. It resolves BYOK references through the secret
+backends on every use. The surfaces are `GET /v1/security/keys`, `POST
+/v1/security/keys/rotate` (permission `security.keys`) and the Admin
+**Encryption keys** card. [Per-tenant key isolation](byok.md) owns the sealing
+format, rotation, the lockout guard and cryptographic offboarding.
 
-A BYOK reference submitted through `POST /v1/security/keys/rotate` is
-**untrusted tenant input** that the control plane resolves with its **own**
-secret-store credentials. `PROBECTL_BYOK_REF_PREFIX` fences which references a
-tenant may bind so a tenant admin cannot aim the resolver at any secret it can
-read (confused deputy) or store literal key material in the DB (AUTHZ-10;
-`docs/guardrails.md` G7-1, G7-6):
+A tenant types the reference it submits to `POST /v1/security/keys/rotate`, and
+the control plane resolves it with the deployment's own secret-store
+credentials. `PROBECTL_BYOK_REF_PREFIX` limits which references a tenant may
+bind, so a tenant administrator cannot aim the resolver at any other secret, and
+cannot store key material in the database ([guardrails
+G7-1](guardrails.md#g7-1--tenant-isolation-is-the-outermost-boundary) and
+[G7-6](guardrails.md#g7-6--secrets)).
 
 | key | default | meaning |
 | --- | --- | --- |
-| `PROBECTL_BYOK_REF_PREFIX` | (none) | the allowed secret-reference prefix for tenant BYOK references, e.g. `vault:secret/probectl/byok/{tenant}/` (a `vault:` reference names `<mount>/<path>` — the KV path you write with `vault kv put` — and probectl adds KV v2's `data/` segment itself, so the prefix never contains it). An optional `{tenant}` token is replaced with the tenant id so each tenant is pinned to its **own** namespace. `env:` and literal/bare values are always refused (they would read the control plane's environment, or persist key material), and so is a reference whose path has an empty, `.` or `..` segment (once the path is cleaned it could walk out of the tenant's namespace). **Empty (the default) refuses every tenant BYOK reference — fail closed**; set it to the operator-owned per-tenant namespace to enable BYOK. Managed-mode rotation is unaffected. A refused reference returns one generic `422`; the specific reason is logged server-side only. |
+| `PROBECTL_BYOK_REF_PREFIX` | (none) | The reference prefix a tenant may bind, for example `vault:secret/probectl/byok/{tenant}/`. A `vault:` reference names `<mount>/<path>`, the path you write with `vault kv put`. probectl reads HashiCorp Vault's versioned key-value engine (KV v2) and adds that engine's `data/` segment itself, so leave it out. Each `{tenant}` token becomes the tenant ID, which pins each tenant to its own namespace. The match is a plain string prefix, so end the prefix with `/`. A reference is refused when it starts with `env:` (that would read the control plane's environment), when it is not a secret reference (a bare value or a `literal:` value would store key material), when it is outside the prefix, or when its path, before any `#`, has an empty, `.` or `..` segment. A reference that passes must also resolve to base64 of exactly 32 bytes. **An empty prefix refuses every tenant BYOK reference**, and startup logs a warning. Managed-mode rotation is not affected. Every refusal returns one fixed `422` message, `byok_ref is not an allowed secret reference for this tenant`, and the reason goes to the server log only |
 
 ### Tenant fairness (core)
 
-These are the per-tenant bounds that protect a *pooled* (shared) deployment, so
-one noisy tenant can't starve the others — and they are core in every edition. The
-ingest-rate and query bounds are **on by default** with conservative numbers; you
-opt *out* of a bound by setting it to an explicit **`0`** (unlimited). Unset keeps
-the default, and a negative value is a startup error — config validation rejects
-it. Per-tenant overrides are set from the provider console into
-`tenant_fairness`. Full model: `docs/fairness.md`.
+Fairness bounds each tenant's share of a pooled deployment, so one noisy tenant
+cannot starve the others. It is core in every edition. The ingest-rate and query
+bounds are on by default. An explicit **`0`** switches a bound off, with one
+exception: for `PROBECTL_FAIRNESS_INSTANT_TEST_AGENTS_PER_SEC`, `0` turns
+on-demand test dispatch off. An unset key keeps the default, and a negative
+value stops startup. The provider plane sets per-tenant overrides with `PUT
+/provider/v1/tenants/{id}/fairness`, stored in `tenant_fairness`. An override
+can set a bound for one tenant, and a `0` in it means "inherit the deployment
+value". [Fairness](fairness.md#policies-and-overrides) owns the model.
 
-These are token-bucket rate limits: the steady rate is the value below, and the
-bucket can hold a burst of `rate × PROBECTL_FAIRNESS_BURST_SECONDS`. Telemetry over
-a bound is admission-controlled (shed + counted), never silently corrupted.
+The ingest and instant-test bounds are token buckets. The steady rate is the
+value below, and the bucket holds `rate × PROBECTL_FAIRNESS_BURST_SECONDS`. The
+query budget is a bucket that holds one full minute of its rate, and the query
+concurrency cap is a count of queries in flight, not a bucket. Telemetry over an
+ingest bound is shed and counted, never silently corrupted.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `PROBECTL_FAIRNESS_RESULTS_PER_SEC` | `1000` | per-tenant result-message admission rate and separate FX-2 `entity_evidence` claim rate. Each has its own bucket and counters; evidence cannot spend result credits. Explicit `0` = unlimited |
-| `PROBECTL_FAIRNESS_FLOW_EVENTS_PER_SEC` | `10000` | per-tenant flow-record admission rate, applied independently to storage (`flow_events`) and secondary detection (`ndr_flow_events`). Explicit `0` = unlimited |
-| `PROBECTL_FAIRNESS_INGEST_BYTES_PER_SEC` | `2097152` | per-tenant ingest byte rate (2 MiB/s); entity-evidence RPCs use this numeric rate in a separate `entity_evidence_bytes` bucket, preserving raw payload credits. Explicit `0` = unlimited |
-| `PROBECTL_FAIRNESS_DEVICE_METRICS_PER_SEC` | `2000` | per-tenant SNMP/gNMI device-sample admission rate. Explicit `0` = unlimited |
-| `PROBECTL_FAIRNESS_OTLP_SERIES_PER_SEC` | `5000` | per-tenant OTLP metric/trace/log series admission rate (SCALE-003). Explicit `0` = unlimited |
-| `PROBECTL_FAIRNESS_INSTANT_TEST_AGENTS_PER_SEC` | `30` | Per-tenant rate for one-shot agent executions. The complete selection must fit in the available burst. Explicit `0` disables on-demand dispatch. |
-| `PROBECTL_FAIRNESS_BURST_SECONDS` | `10` | burst window: bucket capacity = rate × this. `0` falls back to 10 — an enforced bucket always has a burst |
-| `PROBECTL_FAIRNESS_QUERY_CONCURRENCY` | `4` | per-tenant in-flight query cap (HTTP 429 over it). Explicit `0` = unlimited |
-| `PROBECTL_FAIRNESS_QUERIES_PER_MIN` | `1200` | per-tenant query-operation budget per minute, including current source metadata reads (HTTP 429 over it). Supports complete Explorer registry/filter/matrix workflows; operator and tenant overrides remain available. Explicit `0` = unlimited |
-| `PROBECTL_FAIRNESS_TENANT_IDLE_TTL` | `24h` | evict a tenant's in-memory fairness state after it is idle this long (SCALE-002), bounding the gate's per-tenant map under tenant churn. A returning tenant's state is re-created (defaults re-enforced) on its next message. `0` falls back to 24h |
+| `PROBECTL_FAIRNESS_RESULTS_PER_SEC` | `1000` | Per-tenant result-message admission rate. Identity-evidence records have their own bucket at the same rate, so evidence cannot spend result credits. Explicit `0` = unlimited |
+| `PROBECTL_FAIRNESS_FLOW_EVENTS_PER_SEC` | `10000` | Per-tenant flow-record admission rate, applied separately to storage (`flow_events`) and to secondary detection (`ndr_flow_events`). Explicit `0` = unlimited |
+| `PROBECTL_FAIRNESS_INGEST_BYTES_PER_SEC` | `2097152` | Per-tenant ingest byte rate (2 MiB/s). Identity-evidence requests use the same rate in a separate `entity_evidence_bytes` bucket. Explicit `0` = unlimited |
+| `PROBECTL_FAIRNESS_DEVICE_METRICS_PER_SEC` | `2000` | Per-tenant device-sample (SNMP and gNMI) admission rate. Explicit `0` = unlimited |
+| `PROBECTL_FAIRNESS_OTLP_SERIES_PER_SEC` | `5000` | Per-tenant OTLP metric, trace and log series admission rate. Explicit `0` = unlimited |
+| `PROBECTL_FAIRNESS_INSTANT_TEST_AGENTS_PER_SEC` | `30` | Per-tenant rate for one-shot agent executions. A run is admitted whole, so the complete agent selection must fit in the available burst. Explicit `0` disables on-demand dispatch |
+| `PROBECTL_FAIRNESS_BURST_SECONDS` | `10` | Burst window: bucket capacity is rate × this value. `0` falls back to 10, because an enforced bucket always has a burst |
+| `PROBECTL_FAIRNESS_QUERY_CONCURRENCY` | `4` | Per-tenant in-flight query cap (HTTP 429 over it). Range 0–100000. Explicit `0` = unlimited |
+| `PROBECTL_FAIRNESS_QUERIES_PER_MIN` | `1200` | Per-tenant query-operation budget per minute, including current source metadata reads (HTTP 429 over it). It covers a complete Explorer registry, filter and matrix workflow, and per-tenant overrides remain available. Explicit `0` = unlimited |
+| `PROBECTL_FAIRNESS_TENANT_IDLE_TTL` | `24h` | Evicts a tenant's in-memory fairness state after it is idle this long, which bounds the gate's per-tenant map under tenant churn. A returning tenant's state is created again, and the defaults apply from its next message. `0` falls back to 24h |
 
 ### Multi-region / active-active HA (core)
 
-Inert unless `PROBECTL_REGION` is set (single-region deployments need none of
-these). The control plane stays stateless and active in every region; the
-split-brain fence pauses API writes during a failover when the current writer
-cannot be verified. Authentication and tenant API queries use the writer
-endpoint. **RPO** (recovery point objective) is how
-much recent data a disaster may cost you, **RTO** (recovery time objective) how
-long recovery may take — both recorded here as declared targets for humans to
-sign off, not values the software can promise. Full model + the failover
-runbook: `docs/multi-region.md`,
-`docs/runbooks/region-failover.md`.
+Everything here is inert unless `PROBECTL_REGION` is set, so a single-region
+deployment needs none of it. The control plane stays stateless and active in
+every region. A split-brain fence pauses API writes during a failover when the
+current writer cannot be verified. Authentication and tenant API queries use the
+writer endpoint, `PROBECTL_DATABASE_URL` (its row is in the Control plane
+table), which should resolve to the current primary. 
+**[RPO and RTO](glossary.md#rpo-and-rto)** mean the recovery point objective (how much
+recent data a disaster may cost) and the recovery time objective (how long
+recovery may take). Here they are declared targets for humans to sign off on,
+and the software does not promise them. [Multi-region](multi-region.md) owns the
+model, and the [region failover runbook](runbooks/region-failover.md) owns the
+procedure.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `PROBECTL_REGION` | (empty) | this replica's region; empty = single-region (fence inert) |
-| `PROBECTL_REGIONS` | (empty) | comma list of all regions in the deployment |
-| `PROBECTL_DATABASE_URL` | … | the writer `postgres://` or `postgresql://` endpoint (DNS/proxy that resolves to the current primary) |
-| `PROBECTL_DATABASE_READ_URL` | (empty) | Optional local replica `postgres://` or `postgresql://` URL for readiness and replica probes. With no replica URL, readiness pings the writer. The `multi-tenant` and `regulated` profiles require `sslmode=verify-ca` or `verify-full` with `sslrootcert`. |
-| `PROBECTL_REPLICATION_MODE` | `async` | `sync` (RPO 0) or `async` (RPO ≈ lag) — descriptive; configure Postgres to match |
-| `PROBECTL_RESIDENCY` | (empty) | default data-residency region (governance) |
-| `PROBECTL_RPO_SECONDS` | `0` | provisional RPO target (human sign-off) |
-| `PROBECTL_RTO_SECONDS` | `60` | provisional RTO target (human sign-off) |
-| `PROBECTL_SINGLETON_LEASE_INTERVAL` | `5s` | renew/retry cadence for the cluster-wide background-work advisory lock. Alert evaluation, SIEM audit polling, WORM export, and retention run only on the fenced holder; standbys retry within this interval. Minimum `250ms` |
+| `PROBECTL_REGION` | (empty) | This replica's region. Empty means single-region and the fence is inert |
+| `PROBECTL_REGIONS` | (empty) | Comma-separated list of all regions in the deployment |
+| `PROBECTL_DATABASE_READ_URL` | (empty) | Optional local replica `postgres://` or `postgresql://` URL for readiness and replica probes. With no replica URL, readiness pings the writer. The `multi-tenant` and `regulated` profiles require `sslmode=verify-ca` or `verify-full` with `sslrootcert` |
+| `PROBECTL_REPLICATION_MODE` | `async` | `sync` (RPO 0) or `async` (RPO about the replication lag). Descriptive only: configure Postgres to match |
+| `PROBECTL_RESIDENCY` | (empty) | The deployment's default residency region. The control plane records it in `topology.residency` on `/readyz` (when `PROBECTL_REGION` is set) and in the configuration summary. It moves no data and blocks none ([Multi-region: residency](multi-region.md#per-region-data-residency)) |
+| `PROBECTL_RPO_SECONDS` | `0` | Provisional RPO target, for human sign-off |
+| `PROBECTL_RTO_SECONDS` | `60` | Provisional RTO target, for human sign-off |
+| `PROBECTL_SINGLETON_LEASE_INTERVAL` | `5s` | How often the holder of the cluster-wide background-work lock renews it, and the longest normal wait before a standby takes over. Alert evaluation, SIEM audit polling, retention, WORM export and the other single-holder tasks run only on the holder. Minimum `250ms` |
 
-The writer must be reachable for API writes; `cluster_state` (migration 0032)
-holds the promotion epoch the fence reads. Promotion is `cluster_promote()` in
-the failover runbook.
+The writer must be reachable for API writes. `cluster_state` (migration 0032)
+holds the promotion epoch the fence reads, and promotion is `cluster_promote()`
+in the failover runbook.
 
 ### Supportability (core)
 
 In **Admin & Settings → Support & diagnostics**, the **Storage configuration**
 recovery action opens **Docs & API → Configuration** inside the console. That
 offline guide explains the durable Compose profile and the limits of volatile
-evaluation storage. Recovery navigation retains the console's `/ui` base path;
-support-bundle downloads continue to use the authenticated `/v1` API.
+evaluation storage. Recovery navigation keeps the console's `/ui` base path, and
+support-bundle downloads keep using the authenticated `/v1` API.
 
-Deep health + a secret-stripped support bundle for triage (CORE; the support
-org/SLA is contract). No new config keys; `diagnostics.read` (migration 0034,
-admin-seeded) gates `GET /v1/diagnostics` and `GET /v1/diagnostics/bundle`. An
-offline bundle: `probectl-control support-bundle [-o file]`. Self-monitoring
-series `probectl_self_*` + `probectl_build_info` feed the native Dashboards
-surface. `deploy/grafana/dashboards/probectl-self.json` is an optional
-operator-supplied-client example, not a bundled runtime. The bundle NEVER contains
-secrets/credentials/PII (allowlist config + anonymized topology + a final
-scrub). Full model: `docs/supportability.md`.
+Deep health and a secret-stripped support bundle serve triage. They are core,
+and they add no keys. The permission `diagnostics.read` (migration 0034, seeded
+to admins) gates `GET /v1/diagnostics` and `GET /v1/diagnostics/bundle`.
+`probectl-control support-bundle [-o file]` builds an offline bundle. The
+control plane records `probectl_self_*` series and `probectl_build_info`, which
+feed the native Dashboards surface.
+`deploy/grafana/dashboards/probectl-self.json` is an optional example for a
+client the operator supplies, not a bundled runtime. An allowlist builds the
+bundle's configuration file, and a final scrub removes the secret values the
+deployment holds. [Supportability](supportability.md) states what the scrub does
+and does not cover.
 
 ### Guarded agentic remediation (`remediation`, ee/)
 
-The assistant PROPOSES remediations; a human APPROVES; probectl NEVER executes —
-there is no executor in the codebase (remediation is human-gated by design). Approve is a recorded,
-audited, blast-radius-limited, human-only sign-off that an operator carries out
-in their own change process; ingested data (e.g. a prompt-injection routed
-through the `propose_remediation` MCP tool) can at most create a `proposed`
-proposal a human must approve via the authenticated UI. The feature is hidden
-(404) when the `remediation` Enterprise feature is unlicensed.
+The assistant proposes remediations, a human approves, and probectl never
+executes: the service has no executor, and a unit test fails if one appears.
+Approval is a recorded, audited, blast-radius-limited sign-off that an operator
+carries out in their own change process. Data the assistant reads, such as a
+prompt injection that reaches the `propose_remediation` MCP tool, can at most
+create a `proposed` proposal that a human must approve through the authenticated
+UI. The `remediation` license feature gates the routes, which answer `404` when
+it is not licensed. [Remediation](remediation.md) owns the policy.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `PROBECTL_REMEDIATION_APPROVALS_ENABLED` | `false` | advisory-only master switch — until an operator turns this on, Approve is unavailable and proposals are review-only |
-| `PROBECTL_REMEDIATION_MAX_BLAST_RADIUS` | `50` | a proposal whose simulated (topology what-if) blast radius exceeds this cannot be approved; an unknown radius (no topology available) is also blocked — fail closed |
+| `PROBECTL_REMEDIATION_APPROVALS_ENABLED` | `false` | Advisory-only master switch. Until it is on, Approve answers `409 approvals_disabled` and proposals are review-only |
+| `PROBECTL_REMEDIATION_MAX_BLAST_RADIUS` | `50` | Range 1–100000. A proposal whose simulated blast radius (a read-only topology what-if) exceeds this cannot be approved, and neither can one whose radius is unknown because no topology is available |
 
-Permissions `remediation.propose` and `remediation.approve` (migration 0035,
-admin-seeded) gate the `/v1/remediation/*` routes; the dry-run blast radius is a
-read-only topology simulation. Full policy + architecture: `docs/remediation.md`.
+The permissions `remediation.propose` and `remediation.approve` (migration 0035,
+seeded to admins) gate the `/v1/remediation/*` routes.
 
 ### NDR-lite detection
 
-NDR (network detection and response) spots attacker *behavior* in traffic
-patterns rather than matching known-bad lists. The detectors here: **DGA** —
-the algorithmically-generated throwaway domains malware uses to find its
-command server; **exfiltration** — data leaving in unusual volume or via covert
-channels (e.g. DNS); **beaconing** — the metronome-regular heartbeat of an
-implant calling home; plus unusual egress and **lateral movement** (an internal
-host suddenly exploring its neighbors). It runs entirely over locally-collected
-streams — no outbound calls — and, per the guardrails, only ever *signals*.
+[NDR](glossary.md#ndr) (network detection and response) looks for attacker
+behavior in traffic patterns, and it can also weigh a threat-intelligence match
+when a feed is configured. The detectors cover **DGA** (algorithmically
+generated domains that malware uses to find its command server),
+**exfiltration** (unusual volume or covert channels such as DNS), **beaconing**
+(the regular heartbeat of an implant calling out), unusual egress, and **lateral
+movement** (an internal host that suddenly probes its neighbors). They read
+telemetry the deployment already collects, and add no packet capture. A
+detection is a signal and never blocks traffic. [NDR-lite detection
+engine](ndr.md) owns the detectors and their tuning.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_NDR_ENABLED`   | `true` | behavioral detection engine (DGA/exfil/beaconing/egress/lateral) over local DNS/flow/eBPF streams; signals only — never blocks |
-| `PROBECTL_NDR_RULES_DIR` | (none) | detection-as-code overlay directory; rules merge by id over the embedded defaults, malformed directories fail startup, and each overlay file is capped at 1 MiB before decode |
-| `PROBECTL_DNSTAP_PRESSURE_ENABLED` | `true` | Evaluate reduced response counts from explicitly assigned resolver sources when the NDR plane is enabled. Disable to retain admitted coverage without producing new resolver pressure signals. |
-| `PROBECTL_DNSTAP_MIN_RESPONSES` | `100` | Minimum captured client responses in each of two adjacent completed minutes. Range 1–1,048,576. |
-| `PROBECTL_DNSTAP_MIN_ERRORS` | `50` | Minimum captured responses of the same error class in each minute. Range 1–1,048,576. |
-| `PROBECTL_DNSTAP_ERROR_SHARE_BP` | `5000` | Minimum share of that error class among captured client responses per minute, in basis points. Range 1–10,000. |
+| `PROBECTL_NDR_ENABLED`   | `true` | Turns on the behavioral detection engine (DGA, exfiltration, beaconing, egress, lateral movement) over local DNS, flow and eBPF streams. Signals only |
+| `PROBECTL_NDR_RULES_DIR` | (none) | A directory of `.yaml` or `.yml` rule files that overlay the embedded rules. A rule with the same `id` replaces the default and a new `id` adds a detection. With `PROBECTL_NDR_ENABLED=true`, a malformed or unreadable directory stops startup. A rule file over 1 MiB is refused, and two rules with one `id` in one file are refused |
+| `PROBECTL_DNSTAP_PRESSURE_ENABLED` | `true` | Evaluates reduced response counts from explicitly assigned resolver sources when the NDR plane is enabled. Turn it off to keep admitted coverage without producing new resolver-pressure signals |
+| `PROBECTL_DNSTAP_MIN_RESPONSES` | `100` | Minimum captured client responses in each of two adjacent completed minutes. Range 1–1,048,576 |
+| `PROBECTL_DNSTAP_MIN_ERRORS` | `50` | Minimum captured responses of the same error class in each minute. Range 1–1,048,576 |
+| `PROBECTL_DNSTAP_ERROR_SHARE_BP` | `5000` | Minimum share of that error class among captured client responses per minute, in basis points. Range 1–10,000 |
 
-Detections are confidence-scored threat-plane signals (`ndr.*`) exported to
-incidents, the Security triage surface, and the SIEM (see *SIEM export* above).
-See `docs/ndr.md` for the detector and tuning reference.
+Detections are confidence-scored threat-plane signals (`ndr.*`). They flow to
+incidents, the Security triage surface and the SIEM (see *SIEM export* above).
+[Resolver dnstap](resolver-dnstap.md) owns the resolver-pressure detector.
 
 ### Secrets integration
 
-This is the feature that lets you keep raw passwords out of your config entirely.
-Anywhere this document asks for a credential, you can instead hand it a **pointer**
-to where the real secret lives — a Vault path, a CyberArk query, an AWS/Azure/GCP
-secret id — and the control plane fetches it at boot (or per poll, for device
-creds). The settings below just tell probectl how to reach each backend; the
-references themselves go in the credential keys documented throughout this page.
+Where this page says a credential may be a reference, you can give probectl a
+**pointer** to the secret instead of the secret: `env:NAME`,
+`vault:<mount>/<path>#<field>`, `cyberark:<query>`, `aws:<id>[#<json-field>]`,
+`azure:<vault>/<name>`, `gcp:<project>/<secret>[/<version>]`, or
+`literal:<value>` as the escape hatch. Only the settings listed next resolve
+this way. `PROBECTL_ENVELOPE_KEY` and `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` do
+not: the control plane reads each as a literal value. The control plane resolves
+a pointer when it starts, and a failed resolution stops startup. The keys below
+tell probectl how to reach each backend. [Secrets](secrets.md) owns the
+reference forms, the resolver, the cache and the failure modes.
 
-Any credential value in this document may be a **secret reference** instead of
-the literal material — `env:NAME`, `vault:<mount>/<path>#<field>`,
-`cyberark:<query>`, `aws:<id>[#<json-field>]`, `azure:<vault>/<name>`,
-`gcp:<project>/<secret>[/<version>]`, or `literal:<value>` as the escape
-hatch. The control plane resolves `PROBECTL_OIDC_CLIENT_SECRET`,
-`PROBECTL_CMDB_SECRET`, `PROBECTL_AI_MODEL_TOKEN`, `PROBECTL_SIEM_TOKEN`,
-`PROBECTL_BUS_SASL_PASSWORD`, `PROBECTL_OUTAGE_RADAR_TOKEN`, and the secret
-parts of `PROBECTL_CHANGE_WEBHOOKS` / `PROBECTL_NOTIFY_CONNECTORS` /
-`PROBECTL_NOTIFY_INBOUND` at startup (fail closed); the device agent resolves
-every `PROBECTL_DEVICE_CRED_<NAME>_*` value per poll cycle. Resolved values are
-cached only encrypted, for a short lease (5 m). See `docs/secrets.md`.
+The control plane resolves these settings once, at startup:
+`PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_CMDB_SECRET`,
+`PROBECTL_AI_MODEL_TOKEN`, `PROBECTL_SIEM_TOKEN`, `PROBECTL_BUS_SASL_PASSWORD`,
+`PROBECTL_OUTAGE_RADAR_TOKEN`, `PROBECTL_OBJECTSTORE_S3_SECRET_KEY`,
+`PROBECTL_OBJECTSTORE_S3_SESSION_TOKEN`, and the secret part of each
+`PROBECTL_CHANGE_WEBHOOKS`, `PROBECTL_NOTIFY_CONNECTORS` and
+`PROBECTL_NOTIFY_INBOUND` entry. The device agent resolves every
+`PROBECTL_DEVICE_CRED_<NAME>_*` value on each poll cycle. The cache keeps a
+resolved value only in encrypted form, for a lease of 5 minutes
+(`secrets.DefaultLease`). [Secrets: where references
+resolve](secrets.md#where-references-resolve) lists the other consumers, the
+exceptions and when a rotation reaches each.
 
-Backend access settings (environment only; all remote endpoints over verified
-TLS). Vault and CyberArk base URLs must use `https://`; plaintext `http://` is
-accepted only for explicit loopback dev/test endpoints such as `127.0.0.1`,
-`::1`, or `localhost`. Two Vault terms used below: **AppRole** is Vault's login
-method for machines — a role id + secret id pair playing username/password for a
-service — and a **lease** is the expiry Vault stamps on what it issues, which
-probectl renews before it runs out:
+Backend access settings come from the environment only. A Vault or CyberArk base
+URL must use `https://`, and plain `http://` is accepted only for `localhost` or
+a loopback address. Two Vault terms appear below. **AppRole** is Vault's login
+method for machines, a role ID and secret ID pair that plays the part of a
+username and password. A **lease** is the expiry Vault stamps on what it issues,
+and probectl logs in again with AppRole once two thirds of the token's lease has
+passed.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_SECRETS_VAULT_ADDR`      | (none) | Vault base URL; enables `vault:` references; remote URLs must be `https://` |
-| `PROBECTL_SECRETS_VAULT_TOKEN`     | (none) | static Vault token (alternative to AppRole) |
-| `PROBECTL_SECRETS_VAULT_ROLE_ID` / `PROBECTL_SECRETS_VAULT_SECRET_ID` | (none) | AppRole login; the lease-aware client token is renewed at ⅔ TTL |
-| `PROBECTL_SECRETS_VAULT_NAMESPACE` | (none) | `X-Vault-Namespace` (Vault Enterprise) |
-| `PROBECTL_SECRETS_CYBERARK_URL`    | (none) | CyberArk CCP base URL; enables `cyberark:`; remote URLs must be `https://` |
-| `PROBECTL_SECRETS_CYBERARK_APP_ID` | (none) | CCP AppID |
-| `PROBECTL_SECRETS_CYBERARK_CERT_FILE` / `PROBECTL_SECRETS_CYBERARK_KEY_FILE` / `PROBECTL_SECRETS_CYBERARK_CA_FILE` | (none) | optional CCP client-certificate auth |
-| `AWS_REGION` (or `AWS_DEFAULT_REGION`), `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | (none) | enables `aws:` (Secrets Manager, SigV4) |
-| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | (none) | enables `azure:` (Key Vault) |
-| `GOOGLE_APPLICATION_CREDENTIALS` | (none) | service-account key file; enables `gcp:` (Secret Manager) |
+| `PROBECTL_SECRETS_VAULT_ADDR`      | (none) | Vault base URL. Enables `vault:` references. Remote URLs must be `https://` |
+| `PROBECTL_SECRETS_VAULT_TOKEN`     | (none) | Static Vault token, as an alternative to AppRole. It is used as is and never renewed |
+| `PROBECTL_SECRETS_VAULT_ROLE_ID` / `PROBECTL_SECRETS_VAULT_SECRET_ID` | (none) | AppRole login. probectl logs in again when two thirds of the token's lease has passed |
+| `PROBECTL_SECRETS_VAULT_NAMESPACE` | (none) | Sent as `X-Vault-Namespace` (Vault Enterprise) |
+| `PROBECTL_SECRETS_CYBERARK_URL`    | (none) | CyberArk Central Credential Provider (CCP) base URL. `cyberark:` references are enabled only when both this and the application ID are set. Remote URLs must be `https://` |
+| `PROBECTL_SECRETS_CYBERARK_APP_ID` | (none) | The CCP application ID |
+| `PROBECTL_SECRETS_CYBERARK_CERT_FILE` / `PROBECTL_SECRETS_CYBERARK_KEY_FILE` / `PROBECTL_SECRETS_CYBERARK_CA_FILE` | (none) | Optional client-certificate authentication to the CCP. It takes effect only when both the certificate file and the key file are set, and the CA file is read only then |
+| `AWS_REGION` (or `AWS_DEFAULT_REGION`), `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | (none) | Enables `aws:` references (Secrets Manager, request signing with SigV4) |
+| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | (none) | Enables `azure:` references (Key Vault) |
+| `GOOGLE_APPLICATION_CREDENTIALS` | (none) | Service-account key file. Enables `gcp:` references (Secret Manager) |
 
-Backend health (counters + redacted last error, never secret material) is
-served at `GET /v1/secrets/health` and on the Admin page.
+The code registers the CyberArk, AWS, Azure and GCP backends when their
+variables are set, but the beta supports only Vault-compatible KV v2 ([Secrets:
+which backends are supported](secrets.md#which-backends-are-supported)). Backend
+health, as counters and a redacted last error with no secret material, is at
+`GET /v1/secrets/health` and on the Admin page.
 
 ## Shipped all-in-one stack (`deploy/compose/probectl.yml`)
 

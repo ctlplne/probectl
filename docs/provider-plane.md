@@ -189,11 +189,10 @@ deployment and how every later operator enrolls.
 
 1. **Bootstrap the first admin.** Set `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` on
    the control plane, then `POST /provider/v1/auth/bootstrap` with that token.
-   The control plane refuses to start if the token is set but weak: it needs at
-   least 32 bytes and about 128 bits of entropy
+   The control plane refuses to start if the token is set but weak
    ([`config.go`](../internal/config/config.go), lines 1744-1773).
-   [Configuration](configuration.md#provider--management-plane-ee) lists the key but does not
-   state this strength rule; it is stated only here.
+   [Configuration](configuration.md#provider--management-plane-ee) owns the
+   exact rule.
    - The route is throttled per source address before the token is checked, and
      only failed attempts count; a throttled attempt gets `429 rate_limited`
      ([`handler.go`](../ee/provider/handler.go), `handleBootstrap`).
@@ -677,9 +676,9 @@ provider plane reads these:
 
 The plane also needs an MSP-tier license (`PROBECTL_LICENSE_FILE`); see
 [Editions](editions.md). If a hard requirement is missing, startup returns an
-error that names the setting: the plane needs a database pool, the license
-manager, the IR sidecar and `PROBECTL_ENVELOPE_KEY`
-([`provider.go`](../ee/provider/provider.go), lines 102-113), the IR public
+error: the plane needs a database pool, the license manager, the IR sidecar
+and `PROBECTL_ENVELOPE_KEY`. Only the last of these errors names a setting
+([`provider.go`](../ee/provider/provider.go), lines 101-113). The IR public
 keyring ([`ir_investigator.go`](../cmd/probectl-control/ir_investigator.go),
 line 42) and the signed audit export
 ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), lines 604-609).

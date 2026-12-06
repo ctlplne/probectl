@@ -244,6 +244,12 @@ and other tables, `flows.jsonl`, `otel_spans.jsonl`, `otel_logs.jsonl`,
 is the tenant's own portability bundle. It is not in the manifest, which stores the hash
 (lines 596-599).
 
+What a subject can be depends on the deployment. With a directory deployed, the
+engine resolves the subject through it. With no directory deployed, it accepts
+only an unambiguous email address, UUID, [IP](../glossary.md#ip) address or URI. Anything else leaves
+the request unmutated, and the report shows a failed `subject_validation` plane
+([`subject.go`](../../internal/tenantlife/subject.go), lines 1029-1036).
+
 Audit rows are append-only, so the engine does not rewrite them. It records a
 `privacy.subject_erase` event with the subject's hash, and later audit reads and exports
 show the matching values as `[erased-subject]`

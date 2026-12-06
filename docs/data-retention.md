@@ -298,6 +298,11 @@ erase does.
   ([`0077_audit_subject_erasures.sql`](../migrations/0077_audit_subject_erasures.sql)).
   The hash is captured before an exported marker can leave the pruned prefix,
   so later reads and exports still project the subject as erased. The
+  markers for every stable alias of the subject (each identifier the tenant
+  directory resolves the subject to) are appended inside the same tenant
+  transaction as the classified Postgres deletions, so a failed marker rolls
+  that whole transaction back
+  ([`subject.go`](../internal/tenantlife/subject.go) lines 1390-1405). The
   [offboarding runbook](runbooks/tenant-offboarding.md#1a-subject-export--erasure-data-subject-request)
   describes the projection.
 - **A tenant erase deletes the tenant's whole audit stream.**

@@ -323,6 +323,16 @@ subject erasure is requested is in
 [Tenant offboarding](runbooks/tenant-offboarding.md); where it sits in the
 retention rules is in [Data retention](data-retention.md).
 
+Retention never lets a marker block pruning. Before it deletes an exported
+prefix, the retention function captures every `privacy.subject_erase` marker in
+that prefix, including one appended by an older replica during a rolling
+upgrade, into the append-only projection table. A marker therefore never becomes
+a permanent retention barrier, and the redaction outlives the entry
+([`privacy.go`](../internal/audit/privacy.go) lines 47-48, 68-72;
+[`retention.go`](../internal/audit/retention.go) lines 818-825;
+[`0109`](../migrations/0109_audit_retention_definer_least_priv.sql) lines
+216-231).
+
 ## Who can read and change the audit rows
 
 | Question | Answer | Evidence |
