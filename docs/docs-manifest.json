@@ -107,9 +107,6 @@
     }
   ],
   "pending_rewrite": [
-    "docs/build/ci-qualification.md",
-    "docs/build/toolchain.md",
-    "docs/ci-pipeline.md",
     "docs/claims/register-guide.md",
     "docs/configuration.md",
     "docs/dependency-policy.md",
@@ -117,7 +114,6 @@
     "docs/ebpf-agent-build.md",
     "docs/frontend-coverage.md",
     "docs/pov-demo-script.md",
-    "docs/releasing.md",
     "docs/ux/cross-plane-context.md",
     "docs/ux/demo-mode.md",
     "docs/ux/design-principles.md"
