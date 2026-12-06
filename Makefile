@@ -73,7 +73,7 @@ GOLANGCI_LINT_VERSION ?= v2.12.2
 BUF_VERSION ?= v1.50.0
 PROTOC_GEN_GO_VERSION ?= v1.36.11
 PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
-GOVULNCHECK_VERSION ?= v1.1.4
+GOVULNCHECK_VERSION ?= v1.8.0
 
 # ---- meta ----------------------------------------------------------------
 .PHONY: help

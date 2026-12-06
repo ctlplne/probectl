@@ -47,7 +47,7 @@ run_step completeness make completeness-gate
 run_step delivery-audit make delivery-audit-gate
 
 note "govulncheck (BLOCKING)"
-( set -o pipefail; GOVULNCHECK_VERSION=v1.1.4 bash scripts/govulncheck_packages.sh 2>&1 | tee "$RECEIPTS/govulncheck.txt" )
+( set -o pipefail; GOVULNCHECK_VERSION=v1.8.0 bash scripts/govulncheck_packages.sh 2>&1 | tee "$RECEIPTS/govulncheck.txt" )
 
 require trivy "install from https://aquasecurity.github.io/trivy (CI uses trivy-action v0.36.0 with the same flags)"
 # vuln-only: secret scanning is gitleaks' job (the CI secret-scan gate, which owns
