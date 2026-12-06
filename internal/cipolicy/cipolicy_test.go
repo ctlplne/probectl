@@ -73,8 +73,8 @@ func jobNames(t *testing.T, wf string) []string {
 
 // TestReleaseRequiresGreenCI is the EXC-GATE-04 backstop: a v* tag must not
 // publish anything unless the full ci workflow was green on the tagged SHA. This
-// holds even for a tag cut off a side branch or by an admin who bypassed branch
-// protection — it is the second, independent layer documented in
+// holds even for a tag cut by an admin who bypassed branch protection — it
+// requires the latest main-push CI verdict as the second, independent layer in
 // docs/ops/branch-protection.md.
 func TestReleaseRequiresGreenCI(t *testing.T) {
 	rel := readWorkflow(t, "release.yml")

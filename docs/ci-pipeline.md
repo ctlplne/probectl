@@ -338,8 +338,9 @@ workflows above (CodeQL, `security-scan.yml`, `endpoint-package-standins.yml`,
 ## Release gates
 
 `release.yml` has its own gates and does not rely on branch protection. The
-first job, `require-green-ci`, refuses a tag whose commit has no green `ci.yml`
-run. The second, `completeness-release-gate`, decides what the capability
+first job, `require-green-ci`, refuses a tag unless the latest `main` push
+`ci.yml` run for that exact commit is green. PR and manual runs do not qualify.
+The second, `completeness-release-gate`, decides what the capability
 ledger allows: a `v0.*` tag with acknowledged gaps still publishes, and any
 other tag with a gap is refused. [Releasing](releasing.md#the-completeness-gate)
 is the home for both, with the full case table and the other release jobs.

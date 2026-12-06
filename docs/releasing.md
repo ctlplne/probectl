@@ -44,7 +44,7 @@ jobs it needs have passed.
 
 | Stage | Job | What it does | What it refuses |
 | --- | --- | --- | --- |
-| 1. Gates | `require-green-ci` | Looks up the `ci.yml` run for the tagged commit, polls it for up to 60 attempts of 30 seconds, then checks the builtin root-cause evaluation report from that run. | A commit whose `ci` run is red, or that has no `ci` run, or a ref that is not a tag. |
+| 1. Gates | `require-green-ci` | Looks up the latest `main` push `ci.yml` run for the exact tagged commit, polls it for up to 60 attempts of 30 seconds, then checks the builtin root-cause evaluation report from that run. | A commit whose main-push `ci` run is red or absent, or a ref that is not a tag. A green PR or manual run cannot qualify. |
 | 1. Gates | `completeness-release-gate` (shown as "capability ledger 100% complete") | Runs [`scripts/release_completeness_verdict.sh`](../scripts/release_completeness_verdict.sh). See [The completeness gate](#the-completeness-gate). | A non-0.x tag with any acknowledged gap, and any tag when the ledger itself is invalid. |
 | 1. Gates | `components-match-makefile` | Compares the Makefile `BINARIES` list plus the analyzer, browser agent and [BMP](glossary.md#bmp) ([BGP](glossary.md#bgp) Monitoring Protocol) listener images against the list this workflow publishes. | A component that the Makefile builds and the workflow does not publish. |
 | 1. Gates | `license-trust-anchor` | Runs `scripts/check_license_trust_anchor.sh --release`. | A tree with no committed license public key and no `PROBECTL_LICENSE_PUBKEYS_B64` repository variable. |
@@ -389,7 +389,7 @@ anchor](#the-license-trust-anchor).
 
 | Symptom | Cause | What to do |
 | --- | --- | --- |
-| `require-green-ci` fails with "no ci run exists" | You tagged a commit that never ran `ci`. | Push the commit to `main` first, then tag a commit that ran. |
+| `require-green-ci` fails with "no ci run exists" | You tagged a commit without a `main` push `ci` run. | Push the commit to `main` first, then tag a commit that ran. |
 | `require-green-ci` fails with "ci concluded" | The `ci` run for that commit is red. | Fix `main`, then tag a green commit. |
 | `require-green-ci` times out | `ci` was still running after 30 minutes. | Re-dispatch against the tag when `ci` finishes. |
 | The run says "release must run against a TAG ref" | You dispatched the workflow from a branch. | Dispatch against the tag: `gh workflow run release.yml --ref vX.Y.Z`. |

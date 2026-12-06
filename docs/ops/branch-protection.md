@@ -30,8 +30,9 @@ repository has two independent locks:
    the setting lives outside the repository)*.
 2. **`require-green-ci` in `release.yml`.** This job runs first when you push
    a `v*` tag. It refuses to build or publish anything unless the `ci`
-   workflow concluded green on that exact commit. It holds for a tag cut from
-   a side branch, and for a tag cut by an admin who bypassed layer 1
+   workflow's latest `main` push run concluded green on that exact commit. A
+   green PR or manual run for the same commit does not qualify. It also holds
+   for a tag cut by an admin who bypassed layer 1
    ([`release.yml`](../../.github/workflows/release.yml)). A test pins it:
    `TestReleaseRequiresGreenCI` requires the four publishing jobs (`images`,
    `binaries`, `publish-chart`, `packages`) to depend on it, directly or
@@ -187,14 +188,16 @@ release is built from. Pushing a `v*` tag does not trigger `ci`, because
 `ci.yml` runs only on pushes to `main`, pull requests and manual dispatch. The
 release workflow cannot wait for its own CI, so `require-green-ci` looks up the
 `ci` run for the tagged commit through the GitHub Actions [API](../glossary.md#api)
-(`ci.yml/runs?head_sha=<the tag's commit>`, newest run only).
+(`ci.yml/runs?head_sha=<the tag's commit>&event=push&branch=main`), then checks
+the latest matching main-push run. A green PR, branch or manual run for the
+same commit cannot authorize a release.
 
 | What it finds | What `require-green-ci` does |
 | --- | --- |
 | A run that completed with `success` | Passes, then checks the stored built-in [RCA](../glossary.md#rca) (root-cause analysis) evaluation report from that run. |
 | A run that completed with any other result | Fails before any release artifact is built. |
 | A run still in progress | Waits 30 seconds and asks again, up to 60 times (about 30 minutes). If it is still not finished, it fails with a timeout. |
-| No run for that commit | Fails and tells you to tag a commit that ran `ci`, for example by pushing it to `main` first. |
+| No main-push run for that commit | Fails and tells you to push the commit to `main` before tagging it. |
 
 It also refuses a manual dispatch against a branch: the ref must be a tag.
 
