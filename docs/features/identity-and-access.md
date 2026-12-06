@@ -134,28 +134,7 @@ token. Roles arrive in one of three ways:
 3. **`probectl-control bootstrap-admin`**, from the control host, for the first
    administrator ([Getting started, step 1](../getting-started.md#step-1-grant-the-first-admin)).
 
-Each tenant has these system roles. The seeding rule is
-[`EnsureSystemRoles`](../../internal/store/rbac.go) (line 452), and two migrations removed over-grants from existing tenants.
-[`0103`](../../migrations/0103_system_role_operator_key_exclusions.sql) removed
-`ir.investigate` from admin and `diagnostics.read` and `fairness.read` from
-viewer and editor. [`0192`](../../migrations/0192_capacity_agreement_permissions.sql)
-removed `flow.agreements.read` and `.write` from viewer and editor and granted
-both to admin; it touches only tenants that are `active` or `suspended` and not
-audit-fenced (lines 13-28).
-
-| Role | Permissions it holds |
-| --- | --- |
-| `admin` | Every permission in the catalog except `ir.investigate`. |
-| `editor` | Every `.read` permission except `diagnostics.read`, `fairness.read` and `flow.agreements.read`, plus `test.write`, `alert.write` and `incident.write`. |
-| `viewer` | The same `.read` permissions as `editor`, and nothing else. |
-| `ir-investigator` | `ir.investigate` only. The directory API refuses to bind it (403). Only SCIM can assign it ([`directoryapi.go:215-218`, `286-292`](../../internal/control/directoryapi.go)). |
-
-The rule `.read` includes `audit.read` and `directory.read`. So `viewer` and
-`editor` can read the audit trail and the directory: users, roles, SCIM token
-metadata, ABAC policies and the tenant's identity-provider settings
-([`v1.go:237`, `240-248`](../../internal/control/v1.go),
-[`0094`, lines 26-38](../../migrations/0094_system_roles_every_tenant.sql)).
-Only `admin` holds `audit.export` and the `*.write` directory permissions.
+Each tenant has the system roles `admin`, `editor` and `viewer`. [Admin](../admin.md#identity-roles-and-access-rbac) holds the permissions each role carries, how the roles are seeded and what `viewer` and `editor` can read.
 
 ## API tokens
 

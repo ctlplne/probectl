@@ -82,9 +82,9 @@ curl --cacert ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
 
 **What you should see.** While the fence blocks writes, the response is `200` with `"writes_usable": false` under `cluster`, because reads still work. Writes resume once the writer endpoint reaches the promoted primary and the fence verifies it. The fields come from `cluster.Status` ([`cluster.go`](../../internal/cluster/cluster.go) lines 108 to 119). Check an authenticated tenant read and your telemetry ingest separately, because readiness covers neither.
 
-**Run the shipped drills.** `make failover-drill-isolated` kills a Postgres primary on a single-host Docker Compose stack, promotes the streaming replica and measures the time to the first write and the acknowledged rows lost ([`failover_drill.sh`](../../scripts/failover_drill.sh), [Disaster recovery](../ops/dr.md#the-drill-executed-not-aspirational)). The recorded single-host rehearsal is not a regional recovery time ([Disaster recovery](../ops/dr.md#served-api-recovery-rehearsal)). Measure WAN, writer-endpoint repointing and fence release in your own deployment.
+**Run the shipped drills.** Run `make failover-drill-isolated`; what it does and what the recorded rehearsal does and does not prove are in [Disaster recovery](../ops/dr.md#the-drill-executed-not-aspirational) and [Served API recovery rehearsal](../ops/dr.md#served-api-recovery-rehearsal). Measure WAN, writer-endpoint repointing and fence release in your own deployment.
 
-**Know the telemetry recovery point.** The ClickHouse telemetry store does not replicate across regions by default. Its recovery point is your off-region backup cadence unless you set up telemetry-store replication ([Multi-region](../multi-region.md#metadata-vs-telemetry-the-rpo-asymmetry)). Record both numbers.
+**Know the telemetry recovery point.** The telemetry store recovers from your off-region backups, not from replication. The objectives are in [Disaster recovery](../ops/dr.md#recovery-objectives) and the backup profile is in [Backup and restore](../ops/backup-restore.md#telemetry-regional-dr-profile-off-region-clickhouse-backups). Record both numbers.
 
 ## Step 3: read the FIPS self-test result
 

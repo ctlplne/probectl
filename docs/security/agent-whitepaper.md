@@ -170,8 +170,7 @@ The test is `TestLiveHardenedLockdownIntegrity`
 ([`live_smoke_ebpf_test.go`](../../internal/ebpf/live_smoke_ebpf_test.go)). It
 raises lockdown to `integrity` and checks that load and attach still work. All
 three rows run on x86_64.
-The arm64 row was removed (decision D-13, recorded in the job's comments), so
-arm64 is compile-verified and not live-verified. The job needs KVM (kernel-based virtual machine) acceleration, and a missing
+arm64 is compile-verified, not live-verified ([CI pipeline](../ci-pipeline.md#4-ebpf) says why). The job needs KVM (kernel-based virtual machine) acceleration, and a missing
 `/dev/kvm` is a hard error, never a skipped job.
 
 Detection is a signal and never performs inline blocking: the agent is not an
@@ -244,8 +243,8 @@ outside capture. L4 flow data still covers them. The reasoning is in the
 
 Live capture needs kernel 5.8 or later and BTF at `/sys/kernel/btf/vmlinux`
 ([`capability_linux.go`](../../internal/ebpf/capability_linux.go)). CI loads the
-programs on 5.15 and 6.6 on x86_64 only, and arm64 is compile-verified (decision
-D-13). [eBPF agent](../ebpf-agent.md#kernel-and-btf-requirements) is the home
+programs on 5.15 and 6.6 on x86_64 only, and arm64 is compile-verified, not live-verified
+([CI pipeline](../ci-pipeline.md#4-ebpf)). [eBPF agent](../ebpf-agent.md#kernel-and-btf-requirements) is the home
 for the kernel table and the capability matrix by kernel.
 
 BTF (BPF Type Format) is the kernel's description of its own data structures. The

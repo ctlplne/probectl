@@ -9,9 +9,9 @@
 
 ## What the release signs
 
-A release starts when someone pushes a `v*` tag, or runs the workflow by hand
-against a tag (a branch ref is refused, `release.yml` lines 8-22). The `release` workflow
-([`release.yml`](../../.github/workflows/release.yml)) then builds the
+A release starts when someone pushes a `v*` tag. [Releasing](../releasing.md#how-the-pipeline-works)
+holds the stages and the tag-only rule. The `release` workflow
+([`release.yml`](../../.github/workflows/release.yml)) builds the
 artifacts, signs them, and verifies its own signatures before it publishes
 (each signing step is followed by a `cosign verify` or `cosign verify-blob`
 step in the same job).
@@ -56,11 +56,8 @@ only which workflow signed the bytes you hold.
 | An [SPDX](../glossary.md#spdx) (Software Package Data Exchange) SBOM of each image | `cosign attest --yes --type spdxjson` | stored in the registry beside the image | `images`, 365-375 |
 | Build provenance for everything in `dist/` | `actions/attest-build-provenance` | a GitHub attestation, not a `.sig` and `.pem` pair | `binaries`, 502-505 |
 
-The `binaries` job builds ten programs for `linux/amd64` and `linux/arm64`:
-`probectl-control`, `probectl-agent`, `probectl-ebpf-agent`,
-`probectl-endpoint`, `probectl-flow-agent`, `probectl-device-agent`,
-`probectl-cloud-metrics`, `terraform-provider-probectl`, `probectl` (the
-command-line client) and `probectl-bmp-listener`
+The `binaries` job builds the ten programs that
+[Releasing](../releasing.md#binaries-packages-and-bundles) lists
 ([`build-release-binaries.sh`](../../scripts/build-release-binaries.sh) lines
 18-19). Each file is named `<program>_<tag>_linux_<arch>` (line 151). The
 license-signing tool `probectl-license` is not on that list, so no release

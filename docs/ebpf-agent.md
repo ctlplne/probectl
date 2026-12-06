@@ -337,7 +337,8 @@ capability probe` is shown in the [example below](#try-it-without-a-kernel-the-f
 eBPF is Linux-only (`capability_other.go:14`). On macOS, run the agent inside a
 Linux VM.
 
-arm64 is compile-verified, not live-verified (decision `D-13`); see
+arm64 is compile-verified, not live-verified: see
+[CI pipeline](ci-pipeline.md#4-ebpf) and
 [Kernel-matrix CI](ebpf-agent-build.md#kernel-matrix-ci).
 
 ## Tenant binding and the path to the control plane

@@ -331,22 +331,9 @@ lines 293-326; permission `lifecycle.erase`). The request body must carry the
 tenant's slug in `confirm`; the match ignores case (line 314). The runbook has
 the full procedure: [Erase](runbooks/tenant-offboarding.md#3-erase-irreversible-verifiable).
 
-What happens inside, in the order of `tenantlife.go`:
+The engine's step order (quarantine refusal, fence, store-by-store clear and verify, key destruction, one final transaction) is in [Tenant offboarding: what happens inside](runbooks/tenant-offboarding.md#what-happens-inside).
 
-1. **Refuse a quarantined tenant** before anything is touched (line 487).
-2. **Clear the stores one by one** and verify each: flows and rollups, device
-   counters, endpoint events, object-store prefixes, metric series, path rows,
-   topology, OTLP, eBPF, then Postgres including the tenant audit stream
-   (lines 501-670).
-3. **Destroy the tenant's live keys** when a per-tenant keyring is installed.
-   [Cryptographic offboarding](byok.md#cryptographic-offboarding) explains
-   what that does and does not reach (line 673).
-4. **Finalize in one transaction**, only when every store reported success.
-   The transaction counts the remaining audit rows, deletes the provider-owned
-   tenant rows, marks the tenant `deleted`, and appends the attestation to the
-   provider audit stream (`finalizeSuccessfulErasure`, line 1126).
-
-The provider-owned rows deleted at step 4 are `break_glass_grants`,
+The provider-owned rows deleted in the final transaction are `break_glass_grants`,
 `usage_records`, `tenant_quotas`, `tenant_branding`, `tenant_retention`,
 `tenant_keys`, `tenant_fairness`, `tenant_governance`, `credential_locators`
 and `agent_identity_revocations`
@@ -355,11 +342,7 @@ and `agent_identity_revocations`
 removes `tenant_keys`, `usage_records` and the tenant's retention policy
 along with the telemetry. Break-glass grants are deleted too.
 
-You see an attestation with one entry per store (`store`, `deleted`,
-`verified_zero`, `notes`), a `complete` flag and a `report_sha256`. If any
-store fails, `complete` is false and the tenant stays behind the erasure fence set at the start (lines 765-780): the provider
-rows and the registry tombstone are recorded as not attempted, and you run the
-erase again (lines 697-716).
+The attestation fields, the `complete` flag and the re-run rule after a failed store are in [Tenant offboarding: the attestation](runbooks/tenant-offboarding.md#4-the-attestation) and [When an erase fails](runbooks/tenant-offboarding.md#when-an-erase-fails).
 
 ## What a subject erase reports
 

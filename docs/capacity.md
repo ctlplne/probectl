@@ -16,8 +16,8 @@ number is marked *(unverified)*: it is a planning estimate that the repository
 does not measure.
 
 **A sizing tier is not a license tier.** The letters S, M, L, XL and XXL on
-this page name load shapes that the performance harness drives
-([`internal/perf/scale.go`](../internal/perf/scale.go)). The license tiers are
+this page name the load shapes that the performance harness drives; the shapes and their floors are in
+[The scale gate](scale-gate.md#the-load-shapes-and-the-numeric-slos). The license tiers are
 `core`, `enterprise` and `msp`
 ([`internal/license/license.go`](../internal/license/license.go)).
 The feature table in that file lists features only. It holds no tenant, agent or

@@ -93,13 +93,16 @@ Planning fails closed. It refuses a plan when:
 - no live agent needs the target.
 
 Two checks use the skew policy, with different settings. Planning uses the
-default policy: a window of one minor version and no floor
+default policy: a window of one minor version on either side, within the same major version, and no floor
 ([`rolloutapi.go`](../../internal/control/rolloutapi.go)). Agent registration
 uses the keys `PROBECTL_AGENT_SKEW_WINDOW` and `PROBECTL_AGENT_MIN_VERSION`
 ([Configuration](../configuration.md) has their defaults). An agent outside that
-window is refused at registration with gRPC `FailedPrecondition`, which means
-"upgrade required"; retrying does not help. A development build skips the check
-([`Policy.Check`](../../internal/lifecycle/version.go)). Because the two can
+window, on a different major version, below the floor or with an unparseable
+version is refused at registration with gRPC `FailedPrecondition`, which means
+"upgrade required"; retrying does not help
+([`service.go`](../../internal/agenttransport/service.go) lines 221-230). A
+development build on either side skips the check
+([`Policy.Check`](../../internal/lifecycle/version.go) lines 128-152). Because the two can
 differ once you change the keys, planning and registration can disagree: a
 plan can pass and its agents still be refused at registration, or a plan can
 be refused that registration would accept.

@@ -214,7 +214,7 @@ HEC is Splunk's HTTP Event Collector, its token-authenticated ingest endpoint.
 With the `splunk` preset and `cef`, probectl posts plain text to the raw HEC
 endpoint. probectl treats any 2xx HTTP reply as accepted and never asks Splunk for an
 acknowledgment status, so it cannot see an acknowledgment that arrives later
-([`sender.go`](../internal/siem/sender.go) lines 205 to 207). See Splunk's
+([`sender.go`](../internal/siem/sender.go) lines 204 to 206). See Splunk's
 [raw event format](https://help.splunk.com/en/data-management/collect-http-event-data/use-hec-in-splunk-enterprise/format-events-for-http-event-collector).
 
 ## How delivery works
@@ -227,8 +227,7 @@ streams meet that rule in different ways, and each has a limit you should know.
 
 A **cursor** is a saved bookmark: "every event up to this number reached the
 SIEM." probectl keeps one per tenant in the table `siem_delivery`, protected by
-[RLS](glossary.md#rls), the [Postgres](glossary.md#postgres) feature that filters each query to the rows a
-policy allows, so a tenant's scope sees only that tenant's row ([`0019_siem_delivery.sql`](../migrations/0019_siem_delivery.sql)).
+[RLS](glossary.md#rls) on [Postgres](glossary.md#postgres), so a tenant's scope sees only that tenant's row ([`0019_siem_delivery.sql`](../migrations/0019_siem_delivery.sql)).
 
 On each timer tick the poller wakes, lists the tenants, and drains up to eight
 of them in parallel, so one slow tenant cannot starve the rest

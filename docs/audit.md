@@ -364,6 +364,13 @@ curl --cacert ./ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
 | `actor`, `action`, `target` | Case-insensitive "contains" filters, 256 characters at most |
 | `export=true` | Records one `audit.export` entry for this download |
 
+The cursor is the `seq` of an entry. `next` is the `seq` of the last entry in the page, or `0` when the page is empty, so pass it back as `after` and stop when `items` comes back empty ([`audit.go`](../internal/control/audit.go) lines 124-146; page sizes in [`export.go`](../internal/audit/export.go) lines 31-34):
+
+```sh
+curl --cacert ./ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
+  "https://probectl.example.com/v1/audit?after=<next>&limit=100"
+```
+
 The response is `{"items": [...], "next": <seq>}`. Each item has `seq`,
 `actor`, `action`, `target`, `data`, `prev_hash`, `hash` and `created_at`
 ([OpenAPI schema `AuditEvent`](../internal/control/openapi.json)). Verify the

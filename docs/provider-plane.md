@@ -139,12 +139,9 @@ migration comments say otherwise, so read the table, not the comments.
 | `agent_identity_revocations` | `SELECT`, `DELETE`, same policy shape. It holds the deployment-wide certificate deny-list (tenant, agent, [SPIFFE](glossary.md#spiffe) ID, serial, expiry). The provider needs it for the same erasure reason. | `0073`, lines 99-103 |
 | `cluster_state`, `cluster_singleton_leases` | `SELECT`, `UPDATE` | [`0032`](../migrations/0032_cluster_state.sql), [`0122`](../migrations/0122_cluster_singleton_lease_provider_grant.sql) |
 
-The audit-chain bookkeeping tables carry these final grants. Two terms
-recur in them. The **IR key** is a tenant's incident-response RSA public key,
-and the **IR sidecar** is the encrypted attribution record sealed under it
-([Audit](audit.md#encrypted-incident-response-attribution)). **[WORM](glossary.md#worm)**
-(write once, read many) is the append-only audit export directory set by
-`PROBECTL_AUDIT_WORM_DIR`.
+The audit-chain bookkeeping tables carry these final grants. The
+incident-response (IR) key, the IR sidecar and the [WORM](glossary.md#worm)
+export directory are defined in [Audit](audit.md#encrypted-incident-response-attribution).
 
 | Tables | What the role may do | Migration |
 | --- | --- | --- |

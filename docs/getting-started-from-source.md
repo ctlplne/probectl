@@ -44,15 +44,7 @@ server, which this page does not use.
 | `psql`, only for the token step | any | the command below calls it |
 | `clang`, `bpftool` and a kernel with [BTF](glossary.md#btf), only for the live eBPF build | Linux host | [`Makefile`](../Makefile) target `ebpf-agent` |
 
-The Go toolchain on the machine that wrote this page reports:
-
-```sh
-go version
-```
-
-```text
-go version go1.26.11 darwin/arm64
-```
+[Development](development.md#install-the-toolchain) lists the full toolchain, and [Where the pin is written](build/toolchain.md#where-the-pin-is-written) shows where the Go version is pinned. Run `go version` to check yours.
 
 `make help` lists every target. The ones this page uses are `build`,
 `build-devauth`, `compose-up`, `compose-down` and `ebpf-agent`.

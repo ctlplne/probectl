@@ -240,9 +240,7 @@ which also sums the `probectl_bus_memory_*` drop, lost and error series. The
 ClickHouse breaker series feed `ProbectlClickHouseWriteOrBreakerFailures`,
 which also counts the `*_insert_errors_total` series
 ([`prometheusrule.yaml`](../../deploy/helm/probectl/templates/prometheusrule.yaml)
-lines 78-111). The rule pack is off by default
-([`values.yaml`](../../deploy/helm/probectl/values.yaml) line 544 and following).
-The [alert runbook](../runbooks/probectl-self-alerts.md) describes the first
+lines 78-111). The [alert runbook](../runbooks/probectl-self-alerts.md) describes the first
 response to each alert.
 
 ClickHouse breakers are kept per endpoint, so one siloed tenant's outage does
@@ -293,7 +291,7 @@ data tier on plaintext outside a single-node development machine.
 | Symptom | Cause | What to do |
 | --- | --- | --- |
 | The control plane refuses to start on a bus with no TLS. | `kafka` or `nats` mode with TLS off and no development flag. | Turn on bus TLS, or set the development flag only on a development machine. |
-| A standalone collector publishes, and nothing reaches the stores. | The collector runs the default `memory` bus, which delivers only inside its own process. The collector counts the loss on `probectl_agent_bus_no_subscriber_total`. | Point the collector at a `nats` or `kafka` bus ([Configuration](../configuration.md)). |
+| A standalone collector publishes, and nothing reaches the stores. | The collector runs the default `memory` bus, which delivers only inside its own process. [Agent self-metrics](../configuration.md#agent-self-metrics) explains the `probectl_agent_bus_no_subscriber_total` loss counter. | Point the collector at a `nats` or `kafka` bus ([Configuration](../configuration.md)). |
 | `probectl_bus_consumer_lag_unavailable` stays at 1. | The consumer has not read anything yet, or the transport cannot report lag. | Treat a missing lag as unknown, not as healthy. |
 | Counters flatline and nothing alerts. | A consumer stopped. Throughput counters cannot show that. | Alert on `probectl_bus_consumer_lag_max`. |
 | Flow top-talker totals look doubled. | A query reads the flow table without `FINAL`. | Restore `FINAL` in the aggregation. |

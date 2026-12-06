@@ -650,7 +650,7 @@ Identity → People & roles**, `/v1/directory/users`, `/v1/directory/roles` and
 before their first login, and grant or revoke a role at tenant, org, team or
 project scope (`scope_type` and `scope_id`). All are tenant-scoped, gated by
 `directory.read` and `directory.write`, and audited. Removing the tenant's last
-administrator returns `409`. SCIM group sync and manual grants write the same
+administrator returns `409`, and so does a SCIM group change that would empty the `admin` group ([`scim.go`](../internal/control/scim.go) lines 497-509 and 527-530). SCIM group sync and manual grants write the same
 `role_bindings` rows, so a SCIM re-add restores a removed binding
 ([`directoryapi.go`](../internal/control/directoryapi.go) lines 23-90 and
 255-385). [Admin](admin.md#identity-roles-and-access-rbac) walks through it.

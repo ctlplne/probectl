@@ -224,11 +224,12 @@ After the receiver answers, three more things can happen to a batch:
   counts it and drops it (`pipeline/otlpsignals.go:110-114`).
 - **Tenant mismatch.** The consumer drops the batch and counts it
   (`pipeline/otlpsignals.go:116-125`).
-- **Store write fails.** The consumer retries three times with jittered backoff,
-  then publishes the original bytes to the signal's dead-letter topic (a holding topic for batches that could not be stored), counts it,
-  and logs at error level. If that publish also fails, the batch is lost, and the
-  error log and the `probectl_otlp_<signal>_dropped_total` counter say so
-  (`pipeline/otlpdlq.go:44-120`).
+- **Store write fails.** The consumer retries, then publishes the original bytes
+  to the signal's dead-letter topic (a holding topic for batches that could not
+  be stored). [Dead-letter replay](ops/dead-letter-replay.md#how-a-record-reaches-a-dead-letter-topic)
+  holds the retry schedule and the counters. If that publish also fails, the
+  batch is lost, and the error log and the `probectl_otlp_<signal>_dropped_total`
+  counter say so (`pipeline/otlpdlq.go:44-120`).
 
 ## Where the data goes
 

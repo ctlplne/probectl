@@ -845,7 +845,7 @@ rows a policy allows, enforced by the database rather than by application code.
 
 probectl's tenant-owned Postgres tables carry a `tenant_isolation` policy that
 matches each row's `tenant_id` to the tenant of the current session; the first
-ones are in [`0006_placeholders.sql`](../migrations/0006_placeholders.sql).
+ones are in [`0002_tenancy_core.sql`](../migrations/0002_tenancy_core.sql).
 [Tenant isolation](security/tenant-isolation.md) covers it.
 
 ### AEAD

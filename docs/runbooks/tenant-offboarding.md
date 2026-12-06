@@ -331,7 +331,7 @@ The engine runs these steps in order
    usable and the erase safe to retry.
 3. **Clear the stores** one at a time, in the order of the table below (lines 501-671).
    [Data retention: what a tenant erase removes](../data-retention.md#what-a-tenant-erase-removes)
-   describes the same sequence.
+   lists the provider-owned rows the erase also removes.
 4. **Destroy the tenant's keys** (line 676, `DestroyKeys`).
 5. **Finish the IR attribution crypto-shred** (`finalizeIRAttribution`, line 686), when
    the provider plane is composed.

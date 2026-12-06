@@ -190,15 +190,14 @@ holding its last offsets. On [Kafka](glossary.md#kafka) they stay until the brok
 expires. Because their offsets never move, consumer-lag dashboards read them as
 permanent backlogs.
 
-Every `PROBECTL_VIEW_GROUP_SWEEP` (`0` disables it), each instance asks the bus
+On the `PROBECTL_VIEW_GROUP_SWEEP` interval ([Configuration](configuration.md#control-plane-probectl-control) holds the key, its default and how to disable it), each instance asks the bus
 for groups with no members and deletes those that sit under a view name, carry an
 instance suffix and are not its own. It never touches a shared group, because
 deleting a shared group's offsets would replay its side effects. The sweep works
 on Kafka and [NATS](glossary.md#nats), skips a bus that
 cannot list groups, and logs a refusal if the broker denies group administration
 ([`viewgroupsweep.go`](../internal/control/viewgroupsweep.go)). The counter
-`probectl_view_groups_swept_total` rises by the number deleted. The default is in
-[Configuration](configuration.md).
+`probectl_view_groups_swept_total` rises by the number deleted.
 
 ## Leased singleton background loops
 

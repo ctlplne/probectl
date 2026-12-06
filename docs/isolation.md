@@ -22,7 +22,7 @@ server (a data plane) you chose.
 
 | Model | [Postgres](glossary.md#postgres) | [ClickHouse](glossary.md#clickhouse) | Bus lane | Object store |
 | --- | --- | --- | --- | --- |
-| **Pooled** (default) | shared tables, one [RLS](glossary.md#rls) policy per table (a Postgres policy that filters every row by tenant) | shared tables, `tenant_id` first in the partition key | shared topics, record keyed by tenant | shared backend, `tenant/<id>/` prefix |
+| **Pooled** (default) | shared tables, one [RLS](glossary.md#rls) policy per table | shared tables, `tenant_id` first in the partition key | shared topics, record keyed by tenant | shared backend, `tenant/<id>/` prefix |
 | **Hybrid** | shared tables (pooled) | one database per tenant | per-tenant topic namespace | `silo/<id>` prefix |
 | **Siloed** | one schema per tenant | one database per tenant | per-tenant topic namespace | `silo/<id>` prefix |
 

@@ -111,9 +111,8 @@ What to know about each card:
   agent, and 1 if the tenant is not active. Rows with a score above zero get a
   "P1 exception" badge. The triage note says it grants no tenant telemetry
   access. Reading tenant data still needs a break-glass grant. The fleet route
-  returns counts and versions only: it counts an agent online when its stored
-  status is online and its heartbeat is under five minutes old
-  ([`0131`](../migrations/0131_provider_fleet_heartbeat_freshness.sql), lines 8-11).
+  returns counts and versions only; [Fleet counts](provider-plane.md#fleet-counts)
+  defines online and stale.
 - **Quarantined tenants.** A replica quarantines a siloed or hybrid tenant whose isolation it could not prove at
   startup; see [Quarantine: one tenant fails, the rest run](isolation.md#quarantine-one-tenant-fails-the-rest-run).
   The route is at [`openapi.json`](../ee/provider/openapi.json) line 727 and the
