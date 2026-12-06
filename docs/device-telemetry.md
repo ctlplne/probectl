@@ -569,9 +569,102 @@ response gives the measurement method and reports whether that poll
 completed. Inventory access is recorded in the tenant audit stream.
 
 Optional [local reference files](configuration.md#local-device-inventory-reference-files)
-add cited end-of-life notices and applicable Common Vulnerabilities and Exposures (CVE) entries, including the Cybersecurity and Infrastructure Security Agency (CISA) Known Exploited Vulnerabilities (KEV) status.
+add cited end-of-life notices and applicable Common Vulnerabilities and Exposures (CVE) entries from the National Vulnerability Database (NVD), including the Cybersecurity and Infrastructure Security Agency (CISA) Known Exploited Vulnerabilities (KEV) status.
 Missing or stale references leave the affected coverage unknown. The
 control plane keeps model and firmware matching local.
+
+The read needs the `metrics.read` and `entities.read` permissions for the selected source
+([`v1.go`](../internal/control/v1.go) line 291; [`device_config_policy.go`](../internal/control/device_config_policy.go)
+line 204). The selection is four canonical values: `context_id` (the routing context),
+`device_entity_id`, `agent_id` and `source_ref`
+([`device_physical_inventory.go`](../internal/control/device_physical_inventory.go) lines 58-67).
+When the evidence page does not list the source, the "enter source" option in the UI takes an
+exact `agent_id` (at most 128 characters) and `source_ref` (at most 1024)
+([`DevicePhysicalInventoryCard.tsx`](../web/src/routes/DevicePhysicalInventoryCard.tsx) lines 219-250).
+
+### Local reference files for lifecycle and vulnerability data
+
+The control process loads up to five operator-mounted files once at startup
+([`device_inventory.go`](../cmd/probectl-control/device_inventory.go) lines 20-27).
+[Configuration](configuration.md#local-device-inventory-reference-files) lists the keys.
+The whole load has a 30-second limit (line 21). A file that is missing, unreadable or
+invalid makes only its own source unavailable, and the control plane logs a warning that
+names the source (lines 28-37). The warning's `source` is `lifecycle`, `kev`, `cpe_bindings`
+or `nvd`, and its `reason` is `missing`, `invalid_or_unreadable` or `deadline_or_shutdown`.
+An invalid CPE bindings file also disables the NVD source, and a failed NVD sidecar shows as
+`nvd`
+([`inventory_reference_files.go`](../internal/device/inventory_reference_files.go) lines 48-65, 77-79). Mount the files read-only and replace them through your
+approved reference-data process. The shared indexes make no external lookup
+([`inventory_reference_files.go`](../internal/device/inventory_reference_files.go) lines 32-39).
+
+Each file must be a regular file under its size limit
+([`inventory_reference_files.go`](../internal/device/inventory_reference_files.go) lines 113-139).
+
+| File | Limit | Source |
+| --- | --- | --- |
+| Lifecycle | 16 MiB, 16,384 records | [`lifecycle_catalog.go`](../internal/device/lifecycle_catalog.go) lines 21-24 |
+| CISA KEV | 16 MiB | [`kev_catalog.go`](../internal/device/kev_catalog.go) line 19 |
+| CPE bindings | 1 MiB | [`inventory_reference_flags.go`](../internal/device/inventory_reference_flags.go) line 22 |
+| NVD file on disk | 513 MiB (the 512 MiB feed limit plus 1 MiB), gzipped or not | [`inventory_reference_files.go`](../internal/device/inventory_reference_files.go) lines 94-95 |
+| NVD feed after decompression | 512 MiB | [`nvd_catalog.go`](../internal/device/nvd_catalog.go) lines 20, 87 |
+| NVD sidecar | 8 KiB | [`nvd_feed_metadata.go`](../internal/device/nvd_feed_metadata.go) line 21 |
+
+The NVD file needs both the sidecar and a non-empty CPE (Common Platform Enumeration) bindings
+file, or the NVD source is unavailable ([`inventory_reference_files.go`](../internal/device/inventory_reference_files.go) lines 60-65, 77-79).
+A snapshot older than 30 days is unavailable for a new lookup
+([`device_physical_inventory.go`](../internal/control/device_physical_inventory.go) line 32).
+CVE coverage applies to the supplied snapshot and the reviewed product bindings. KEV status
+is supplied for a CVE already matched to the exact observed component, so an absent flag can
+reflect an unavailable reference or incomplete applicability. The authorized inventory stays
+available while reference data is missing.
+
+The lifecycle file preserves separate dates for end of sale, end of security fixes and end of
+support. Each record needs an exact manufacturer and model, an `https://` notice URL, a
+publication date that is not after `observed_at`, and at least one milestone date. A record
+repeated with different content makes the whole file invalid
+([`lifecycle_catalog.go`](../internal/device/lifecycle_catalog.go) lines 63-108). Include only
+notices whose model and scope apply to your devices, and omit regional milestones whose
+applicability you cannot establish.
+
+```json
+{
+  "version": 1,
+  "observed_at": "2026-11-21",
+  "records": [{
+    "manufacturer": "Example Networks",
+    "model": "EX-100",
+    "notice_url": "https://equipment.example.com/notices/ex-100",
+    "notice_published_at": "2026-04-01",
+    "end_of_sale": "2026-10-31",
+    "end_of_security_fixes": "2027-10-31",
+    "end_of_support": "2028-10-31"
+  }]
+}
+```
+
+The sidecar is the publisher's metadata file for the NVD snapshot. It must carry a modified
+time, a size from 1 byte up to 512 MiB and a 32-byte digest
+([`nvd_feed_metadata.go`](../internal/device/nvd_feed_metadata.go) line 75). A CPE binding records the exact observed manufacturer and
+model. Set `version_field` to `firmware` or `software`, whichever field the published advisory
+covers. Set `version_order` to `exact_only` for strings without a reviewed ordering rule.
+`numeric_dot_equal_width` admits a range only when both values have the same number of numeric,
+dot-separated components. One model can carry one binding per version field
+([`inventory_reference_flags.go`](../internal/device/inventory_reference_flags.go) lines 55-82).
+
+```json
+{
+  "version": 1,
+  "bindings": [{
+    "manufacturer": "Example Networks",
+    "model": "EX-100",
+    "version_field": "firmware",
+    "cpe_part": "o",
+    "cpe_vendor": "example_networks",
+    "cpe_product": "ex_100_firmware",
+    "version_order": "numeric_dot_equal_width"
+  }]
+}
+```
 
 ## Physical adjacency — direct LLDP/CDP evidence
 

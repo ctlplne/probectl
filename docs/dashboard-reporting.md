@@ -320,6 +320,13 @@ size, memory, time and row keys (`PROBECTL_REPORT_MAX_BYTES`,
 rows, bytes, memory and time all have to fit. No limit is a promise that a
 given size has been measured.
 
+Inside, a report built from a flow source takes its memory from the flow query budget
+(`PROBECTL_FLOW_QUERY_MAX_MEMORY_BYTES`). Staging the body reserves half of it, and the
+CSV or PDF renderer gets a quarter ([`dashboard_report_output.go`](../internal/control/dashboard_report_output.go)
+line 40; [`dashboard_report_generate.go`](../internal/control/dashboard_report_generate.go)
+lines 225 and 231). The renderer's table-row limit is twice the configured CSV or PDF row
+count (lines 224 and 230).
+
 A download stages one consistent snapshot in the tenant transaction, checks
 each chunk ordinal, the total byte count and a full-body SHA-256, and sends
 nothing until all of it passes. A missing, extra or corrupt chunk produces no

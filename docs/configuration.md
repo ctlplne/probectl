@@ -1652,67 +1652,62 @@ Set all three `control` settings to use enrolled delivery. The endpoint checks `
 
 ### Flow collector (`probectl-flow-agent`)
 
-A **flow record** is a router's summary of one conversation — who talked to
-whom, on which ports/protocol, when, and how many bytes/packets — with **no
-payload**: the phone bill, not the phone call. NetFlow, IPFIX, and sFlow are the
-three export dialects devices speak; AWS VPC Flow Logs, Azure NSG and VNet Flow
-Logs, and GCP VPC Flow Logs are the equivalent cloud-export path. The collector
-listens for NetFlow v5/v9, IPFIX, and sFlow v5 datagrams from network devices,
-decodes them (template + sampling handling), and publishes normalized batches to
-`probectl.flow.events` (`flowv1.FlowBatch`, tenant-keyed). Cloud flow logs come
-from local exports or an explicitly configured, read-only object pull. The
-cloud metrics agent imports local files from the operator's export pipeline.
-It reads a YAML config (default path `PROBECTL_FLOW_CONFIG`), refusing files
-larger than 1 MiB before YAML decoding; `PROBECTL_FLOW_*` env vars override the
-file. The defaults serve all three protocols on their
-standard ports (NetFlow `:2055`, IPFIX `:4739`, sFlow `:6343`). See
-[`flow.md`](flow.md) for the security posture: flow export is plaintext UDP by
-design, so every datagram is treated as untrusted and the collector should sit
-**adjacent to its exporters** (not exposed to the wider network).
+A **flow record** is a router's summary of one conversation: who talked to whom, on which ports and protocol, when, and how many bytes and packets. It holds no payload. [NetFlow](glossary.md#netflow), IPFIX (IP Flow Information Export) and sFlow are the export formats devices speak. The collector listens for NetFlow v5 and v9, IPFIX and sFlow v5 datagrams, decodes them, and publishes normalized batches to `probectl.flow.events` (`flowv1.FlowBatch`, tenant-keyed). [Flow](flow.md) owns how decoding, tenant binding and the trust boundary work. [Cloud flow logs](flow-cloud-logs.md) owns the import path for AWS, Azure and GCP exports.
 
-For flow evidence, keep `cert.pem`, `key.pem` and `server-ca.pem` in one
-dedicated writable identity directory. The last file verifies both the gRPC
-server and the HTTPS rotation endpoint; the issuing CA bundle lands separately
-as `ca.pem` during atomic renewal. A failed renewal never delays raw flow
-batches; canonical joins expire with the old evidence SVID.
+The collector reads a YAML file and then applies the `PROBECTL_FLOW_*` environment variables over it. The default path comes from `PROBECTL_FLOW_CONFIG`, and the `-config` flag overrides it. The flow loader refuses a file over 1 MiB (1,048,576 bytes) before it decodes the YAML. The loader ignores a numeric or duration variable that does not parse, or that is zero or negative, and the YAML or default value stays. The example file [`probectl-flow-agent.example.yml`](../deploy/agent/probectl-flow-agent.example.yml) shows the listener, bus, tuning and evidence keys. It has no `cloud_import`, `bus.namespace`, `schema_version` or `prospect_collection_ends_at`; see [Cloud flow import](#cloud-flow-import) for `cloud_import`.
 
-| Variable                          | Default     | Meaning                                                        |
-| --------------------------------- | ----------- | --------------------------------------------------------------- |
-| `PROBECTL_FLOW_CONFIG`             | (none)      | path to the YAML config (`-config` flag overrides)              |
-| `PROBECTL_FLOW_TENANT`             | (required)  | the tenant every flow record is stamped with — refuses to start without it |
-| `PROBECTL_FLOW_BUS_NAMESPACE`      | (none)      | publish this agent's batches on its tenant's siloed bus lane (`probectl.<ns>.flow.events`) instead of the shared topic; a malformed value refuses start. The same key exists for the other agents: `PROBECTL_DEVICE_BUS_NAMESPACE`, `PROBECTL_EBPF_BUS_NAMESPACE`, `PROBECTL_ENDPOINT_BUS_NAMESPACE` |
-| `PROBECTL_FLOW_AGENT_ID`           | OS hostname | collector identifier                                            |
-| `PROBECTL_FLOW_EVIDENCE_CONTROL_ADDR` | (none) | existing agent mTLS listener for restricted canonical evidence; requires all evidence credentials and exact exporters |
-| `PROBECTL_FLOW_EVIDENCE_ROTATE_URL` | (none) | required with evidence: HTTPS control-plane base URL for automatic renewal of the separate 24-hour entity SVID at two thirds of its life |
-| `PROBECTL_FLOW_EVIDENCE_CERT_FILE` | (none) | entity-plane client certificate, pinned to the configured tenant and agent |
-| `PROBECTL_FLOW_EVIDENCE_KEY_FILE` | (none) | matching entity-plane private key path |
-| `PROBECTL_FLOW_EVIDENCE_CA_FILE` | (none) | trusted control-plane CA bundle; server certificate verification is mandatory |
-| `PROBECTL_FLOW_EVIDENCE_SERVER_NAME` | (none) | optional expected control-plane DNS name |
-| `PROBECTL_FLOW_EVIDENCE_EXPORTERS` | (none) | comma-separated literal unicast exporter IPs allowed to produce canonical evidence; CIDRs and duplicates are refused |
-| `PROBECTL_FLOW_BUS_MODE`           | `memory`    | `memory` (volatile, dev only) \| `nats` (durable lightweight) \| `kafka`                                             |
-| `PROBECTL_FLOW_BUS_BROKERS`        | (none)      | comma-separated Kafka brokers (kafka mode)                      |
-| `PROBECTL_FLOW_NETFLOW_ENABLED`    | `true`      | serve NetFlow v5 **and** v9 (version-sniffed) on one socket     |
-| `PROBECTL_FLOW_NETFLOW_LISTEN`     | `:2055`     | NetFlow UDP listen address                                      |
-| `PROBECTL_FLOW_NETFLOW_ALLOWED_SOURCES` | (required for non-loopback) | comma-separated exporter CIDRs/IPs admitted before decode |
-| `PROBECTL_FLOW_IPFIX_ENABLED`      | `true`      | serve IPFIX                                                     |
-| `PROBECTL_FLOW_IPFIX_LISTEN`       | `:4739`     | IPFIX UDP listen address                                        |
-| `PROBECTL_FLOW_IPFIX_ALLOWED_SOURCES` | (required for non-loopback) | comma-separated exporter CIDRs/IPs admitted before decode |
-| `PROBECTL_FLOW_SFLOW_ENABLED`      | `true`      | serve sFlow v5                                                  |
-| `PROBECTL_FLOW_SFLOW_LISTEN`       | `:6343`     | sFlow UDP listen address                                        |
-| `PROBECTL_FLOW_SFLOW_ALLOWED_SOURCES` | (required for non-loopback) | comma-separated exporter CIDRs/IPs admitted before decode |
-| `PROBECTL_FLOW_CLOUD_PROVIDER`     | (none)      | one-shot cloud-flow import provider. Use `aws_vpc_flow_logs`, `azure_nsg_flow_logs`, `azure_vnet_flow_logs`, or `gcp_vpc_flow_logs`. When set, the agent imports and exits. |
-| `PROBECTL_FLOW_CLOUD_FILE`         | (none)      | local file path for cloud-flow import, or `-` for stdin. Omit it when YAML selects `cloud_import.object` or `cloud_import.queue`. |
-| `PROBECTL_FLOW_BATCH_SIZE`         | `1000`      | records per emitted batch                                       |
-| `PROBECTL_FLOW_FLUSH_INTERVAL`     | `2s`        | max time a record waits before emission                         |
-| `PROBECTL_FLOW_TEMPLATE_TTL`       | `30m`       | v9/IPFIX template expiry                                        |
-| `PROBECTL_FLOW_MAX_TEMPLATES`      | `4096`      | template-cache size cap (untrusted-input bound)                 |
-| `PROBECTL_FLOW_READ_BUFFER_BYTES`  | `4194304`   | kernel UDP receive buffer (burst absorption)                    |
-| `PROBECTL_FLOW_QUEUE_SIZE`         | `65536`     | decode→flush channel depth (overflow drops are counted)         |
-| `PROBECTL_FLOW_WORKERS`            | `2`         | reader goroutines per socket                                    |
-| `PROBECTL_FLOW_LOG_LEVEL`          | `info`      | `debug` \| `info` \| `warn` \| `error`                          |
-| `PROBECTL_FLOW_LOG_FORMAT`         | `json`      | `json` \| `text`                                                |
+#### Flow collector keys
 
-Use this YAML to import one local export.
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PROBECTL_FLOW_CONFIG` | (none) | Path to the YAML config. The `-config` flag overrides it. |
+| `PROBECTL_FLOW_TENANT` | (required) | The [tenant](glossary.md#tenant) every record is stamped with. The collector refuses to start without it. |
+| `PROBECTL_FLOW_BUS_NAMESPACE` | (none) | Publish this agent's batches on its tenant's own bus lane, `probectl.<namespace>.flow.events`, instead of the shared topic. The collector refuses to start on a malformed value. The device, eBPF and endpoint agents have the same key: `PROBECTL_DEVICE_BUS_NAMESPACE`, `PROBECTL_EBPF_BUS_NAMESPACE`, `PROBECTL_ENDPOINT_BUS_NAMESPACE`. |
+| `PROBECTL_FLOW_AGENT_ID` | OS hostname | Collector identifier. It must be non-blank and at most 128 bytes. |
+| `PROBECTL_FLOW_BUS_MODE` | `memory` | `memory` (volatile, development only), `nats` (durable) or `kafka`. Any other value refuses start. |
+| `PROBECTL_FLOW_BUS_BROKERS` | (none) | Comma-separated brokers. `nats` and `kafka` modes refuse to start without them. |
+| `PROBECTL_FLOW_NETFLOW_ENABLED` | `true` | Serve NetFlow v5 and v9 on one socket. |
+| `PROBECTL_FLOW_NETFLOW_LISTEN` | `:2055` | NetFlow UDP listen address, `host:port`. |
+| `PROBECTL_FLOW_NETFLOW_ALLOWED_SOURCES` | (required for non-loopback) | Comma-separated exporter [CIDR](glossary.md#prefix) prefixes or IPs admitted before decode. A non-loopback listener with an empty list refuses start. |
+| `PROBECTL_FLOW_IPFIX_ENABLED` | `true` | Serve IPFIX. |
+| `PROBECTL_FLOW_IPFIX_LISTEN` | `:4739` | IPFIX UDP listen address. |
+| `PROBECTL_FLOW_IPFIX_ALLOWED_SOURCES` | (required for non-loopback) | Same rule as NetFlow. |
+| `PROBECTL_FLOW_SFLOW_ENABLED` | `true` | Serve sFlow v5. |
+| `PROBECTL_FLOW_SFLOW_LISTEN` | `:6343` | sFlow UDP listen address. |
+| `PROBECTL_FLOW_SFLOW_ALLOWED_SOURCES` | (required for non-loopback) | Same rule as NetFlow. |
+| `PROBECTL_FLOW_CLOUD_PROVIDER` | (none) | One-shot cloud import provider: `aws_vpc_flow_logs`, `azure_nsg_flow_logs`, `azure_vnet_flow_logs` or `gcp_vpc_flow_logs`. When set, the agent imports and exits. |
+| `PROBECTL_FLOW_CLOUD_FILE` | (none) | Local file for the import, or `-` for standard input. Leave it unset when the YAML selects `cloud_import.object` or `cloud_import.queue`. |
+| `PROBECTL_FLOW_BATCH_SIZE` | `1000` | Records per emitted batch. Positive. |
+| `PROBECTL_FLOW_FLUSH_INTERVAL` | `2s` | Longest time a record waits before emission. Positive duration. |
+| `PROBECTL_FLOW_TEMPLATE_TTL` | `30m` | Expiry of a learned NetFlow v9 or IPFIX template. Positive duration. |
+| `PROBECTL_FLOW_MAX_TEMPLATES` | `4096` | Template cache size cap. Positive. |
+| `PROBECTL_FLOW_READ_BUFFER_BYTES` | `4194304` | Kernel UDP receive buffer in bytes. Positive. |
+| `PROBECTL_FLOW_QUEUE_SIZE` | `65536` | Depth of the decode-to-flush queue. Overflow drops the record and counts it. Positive. |
+| `PROBECTL_FLOW_WORKERS` | `2` | Reader goroutines per socket. Positive. |
+| `PROBECTL_FLOW_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. |
+| `PROBECTL_FLOW_LOG_FORMAT` | `json` | `json` or `text`. |
+
+The collector refuses to start when no UDP listener and no cloud import is enabled, when the tenant is empty, or when an enabled listener's address is not `host:port`. A cloud import cannot run together with exporter evidence. A remote cloud import (`object` or `queue`) needs a `kafka` or `nats` bus.
+
+#### Exporter evidence
+
+The optional evidence channel lets the collector tell the control plane which exporter addresses it has seen. [Flow](flow.md#optional-exporter-evidence-channel) owns what the channel does. Setting any one evidence key requires all of the control address, rotate URL, certificate, key, CA file and exporters.
+
+Keep `cert.pem`, `key.pem` and `server-ca.pem` in one dedicated, writable identity directory. The collector refuses to start with other file names or a split directory. Renewal replaces the files and writes the new issuing CA bundle as `ca.pem`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PROBECTL_FLOW_EVIDENCE_CONTROL_ADDR` | (none) | Address of the control plane's agent [mTLS](glossary.md#mtls) listener. |
+| `PROBECTL_FLOW_EVIDENCE_ROTATE_URL` | (none) | HTTPS base URL of the control plane, used to renew the evidence certificate. The collector checks every minute and renews once two thirds of the certificate's total lifetime has passed, about 16 hours after issue for a 24-hour certificate. |
+| `PROBECTL_FLOW_EVIDENCE_CERT_FILE` | (none) | Client certificate. Its tenant and agent must equal the configured ones, or the collector refuses to start. |
+| `PROBECTL_FLOW_EVIDENCE_KEY_FILE` | (none) | Matching private key. |
+| `PROBECTL_FLOW_EVIDENCE_CA_FILE` | (none) | CA bundle that verifies the control plane. Server certificate verification is always on. |
+| `PROBECTL_FLOW_EVIDENCE_SERVER_NAME` | (none) | Optional expected control-plane DNS name. |
+| `PROBECTL_FLOW_EVIDENCE_EXPORTERS` | (none) | Comma-separated literal unicast exporter IPs. A CIDR, a duplicate, an unspecified, multicast or zoned address is refused. |
+
+#### Cloud flow import
+
+Set `cloud_import` in the YAML to import one local export or one read from cloud storage, then exit. The table below is the key list. [Cloud flow logs](flow-cloud-logs.md) owns the formats, credentials, limits and failure messages.
 
 ```yaml
 cloud_import:
@@ -1720,8 +1715,7 @@ cloud_import:
   path: /var/lib/probectl/cloud-flow/aws-vpc-flow.log
 ```
 
-For a read from cloud storage, configure Kafka or NATS and use the `object`
-fields in place of `path`. The agent accepts native provider resource names.
+A remote read replaces `path` with `object` or `queue`. The three are mutually exclusive. Turn the UDP listeners off in that case:
 
 ```yaml
 netflow: {enabled: false}
@@ -1739,263 +1733,158 @@ cloud_import:
 
 | Field | Meaning |
 | --- | --- |
-| `bucket`, `key` | Required bucket or Azure container and exact object name. The key can contain nested export paths. |
-| `version` | Optional immutable S3 version ID, Azure Blob version timestamp, or GCS generation. Omit it to request the provider's current revision. S3 can overwrite its reserved `null` version. |
-| `region`, `expected_owner` | AWS-only fields. Set the bucket region and the owner's 12-digit AWS account ID. |
-| `account` | Azure-only storage account name. The collector uses Azure's public Blob Storage HTTPS endpoint. |
-| `credential_ref` | Required reference to an existing secrets backend. For AWS the value is JSON with `access_key_id`, `secret_access_key`, and optional `session_token`. For Azure and GCP the value is the current short-lived OAuth access token for storage read. |
+| `object.bucket`, `object.key` | Bucket (or Azure container) and exact object name. Both are required. |
+| `object.version` | Optional pinned revision: an S3 version ID, an Azure Blob version timestamp or a GCS generation. AWS refuses the reserved value `null`. |
+| `object.region`, `object.expected_owner` | AWS only: the bucket region and the 12-digit owner account ID. |
+| `object.account` | Azure only: the storage account name. |
+| `object.credential_ref` | Required [secrets](secrets.md#secret-references) reference. The collector refuses a literal value at validation. |
+| `queue` | One notification poll in place of a named object. The provider fields are `account`, `region` and `name` (AWS), `account` and `name` (Azure) or `project` and `subscription` (GCP), plus the queue's own `credential_ref`. |
+| `queue.object` | The fixed storage scope: `bucket` and the storage `credential_ref`, plus the AWS or Azure fields above. Leave `key` and `version` empty, because the notice supplies them. |
+| `queue.prefix` | Required. It must end with `/` and be at most 768 bytes. Only keys below it are read. |
+| `queue.state_dir` | Required absolute path for the replay markers. Create it with a mode that has no group or other bits, such as `0700`. |
 
-Run a separate collector configuration with a narrowly scoped cloud read
-identity and broker credentials for each tenant. Use the [documented secrets
-reference formats](secrets.md) to resolve credential values at run time.
-For GCS, the collector uses the direct media download endpoint at
-`storage.googleapis.com`. It refuses redirects and keeps the configured
-generation on the request.
+If every UDP listener is off, `cloud_import` must be complete or the collector refuses to start. Cloud import publishes to the configured bus as `probectl.flow.events`, tenant-keyed. Run one collector configuration per tenant, each with its own narrowly scoped read identity.
 
-Azure Blob downloads read the native NSG or VNet JSON object with a top-level
-`records` array. Both compact and multiline exports are accepted. The collector
-validates the complete object before it publishes flows.
-[Azure NSG flow log format](https://learn.microsoft.com/en-us/azure/network-watcher/nsg-flow-logs-overview)
+Cloud metrics use the separate `probectl-cloud-metrics` importer, which has its own section below.
 
-Use `cloud_import.queue` in place of `path` or `object` for one notification
-poll. Use Kafka or NATS and create `state_dir` as an
-absolute, persistent directory writable only by the collector's operating
-system account, with directory mode `0700`.
+#### Control-plane flow, eBPF and endpoint stores
 
-```yaml
-netflow: {enabled: false}
-ipfix: {enabled: false}
-sflow: {enabled: false}
-cloud_import:
-  provider: gcp_vpc_flow_logs
-  queue:
-    project: customer-flow-project
-    subscription: vpc-flow-exports
-    credential_ref: env:GCP_FLOW_QUEUE_READ_TOKEN
-    object:
-      bucket: customer-flow-exports
-      credential_ref: env:GCP_FLOW_STORAGE_READ_TOKEN
-    prefix: vpc-flow/exports/
-    state_dir: /var/lib/probectl/flow-queue
-```
+The control plane consumes `probectl.flow.events`, optionally enriches each record, and stores it behind `/v1/flows/*`. The keys from here to the end of this section are control-plane keys, not flow-collector keys. A value that does not parse, or that falls outside its range, stops the control plane at start with an error that names the key, for example `<key>: <n> out of range [1,<max>]`.
 
-| Provider | Queue fields | Separate `object` fields |
+| Variable | Default | Meaning |
 | --- | --- | --- |
-| `aws_vpc_flow_logs` | `account`, `region`, `name`, and `credential_ref` for the SQS signing credentials | `bucket`, `region`, `expected_owner`, and the S3 signing `credential_ref` |
-| `azure_nsg_flow_logs` or `azure_vnet_flow_logs` | `account`, `name`, and a queue OAuth `credential_ref` | Blob `account`, container in `bucket`, and a storage OAuth `credential_ref` |
-| `gcp_vpc_flow_logs` | `project`, `subscription`, and a Pub/Sub OAuth `credential_ref` | `bucket` and a storage OAuth `credential_ref` |
+| `PROBECTL_FLOWSTORE_MODE` | `memory` | `memory` (single binary, volatile) or `clickhouse` (durable). |
+| `PROBECTL_FLOWSTORE_URL` | (none) | [ClickHouse](glossary.md#clickhouse) HTTP(S) endpoint. Required in `clickhouse` mode. |
+| `PROBECTL_EBPFSTORE_MODE` | `memory` | Where eBPF service-edge aggregates live: `memory` or `clickhouse`. |
+| `PROBECTL_EBPFSTORE_URL` | (none) | ClickHouse endpoint. Required in `clickhouse` mode. |
+| `PROBECTL_ENDPOINTSTORE_MODE` | `memory` | Where event-shaped endpoint observations live: `memory` or `clickhouse`. Numeric endpoint metrics always use the configured time-series store. |
+| `PROBECTL_ENDPOINTSTORE_URL` | (none) | ClickHouse endpoint. Required in `clickhouse` mode. |
+| `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE` | (none) | Strict `0600` JSON Basic-auth file used by every enabled ClickHouse store. It holds a secret, so mount it as a secret and never in a ConfigMap. It requires at least one ClickHouse-backed store. |
+| `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` | (none) | The reader login's `0600` JSON Basic-auth file. Every tenant-scoped ClickHouse read authenticates as this login. Required when a ClickHouse-backed lane has `*_TENANT_SCOPING=true`, and refused when no such lane exists. It must differ from the file in `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE`. Only the pooled ClickHouse origin uses it: siloed and hybrid data planes use `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES`. [Tenant isolation models](isolation.md#clickhouse-database-level-tenancy) explains the reader login. |
 
-`prefix` must end with `/`. The collector accepts only keys below that
-prefix and takes the object revision from the matched notification. `state_dir`
-holds tenant-scoped revision markers, capped at 65,536 per source. Each poll
-accepts up to ten queue messages and 64 notices, including skipped notices.
-An oversized batch is refused before any object is fetched.
+[Path discovery](#path-discovery) lists the path lane's own store keys. [Tenant isolation](security/tenant-isolation.md#clickhouse) owns how the reader login and its row policy work.
 
-Azure Queue Storage exposes only the first visible messages to the read-only
-collector. The queue owner manages message removal or expiry. Until earlier
-messages leave that window, a subsequent poll can see the same messages while
-later exports wait. For specific exports outside that window, use the direct
-`cloud_import.object` path with their known keys and revisions.
-[Azure Peek Messages](https://learn.microsoft.com/en-us/rest/api/storageservices/peek-messages)
+#### Deployment profile and tenant scoping
 
-If all UDP listeners are disabled, `cloud_import` must be complete; otherwise
-the flow agent refuses to start. Cloud import still publishes to the configured
-bus as `probectl.flow.events`, tenant-keyed by `tenant_id`.
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PROBECTL_DEPLOYMENT_PROFILE` | `single` | `single`, `multi-tenant` or `regulated`. The last two turn on the checks listed after this table. |
+| `PROBECTL_FLOWSTORE_TENANT_SCOPING` | by profile | Also constrain flow reads in the database: each read runs as the reader login, with a per-request tenant setting that a ClickHouse row policy on that login enforces. The ClickHouse server needs `custom_settings_prefixes=SQL_`. `false` under `single`, `true` under the other two profiles. |
+| `PROBECTL_FLOWSTORE_READER_USER` | (none) | ClickHouse reader user for this lane. It must be the user named in `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE`. |
+| `PROBECTL_OTELSTORE_TENANT_SCOPING` | by profile | The same switch for the OTLP traces and logs lane. |
+| `PROBECTL_OTELSTORE_READER_USER` | (none) | Reader user for the OTLP lane. |
+| `PROBECTL_EBPFSTORE_TENANT_SCOPING` | by profile | The same switch for the eBPF lane. |
+| `PROBECTL_EBPFSTORE_READER_USER` | (none) | Reader user for the eBPF lane. |
+| `PROBECTL_PATHSTORE_TENANT_SCOPING` | by profile | The same switch for the path lane. |
+| `PROBECTL_PATHSTORE_READER_USER` | (none) | Reader user for the path lane. |
+| `PROBECTL_ENDPOINTSTORE_TENANT_SCOPING` | by profile | The same switch for the endpoint lane. |
+| `PROBECTL_ENDPOINTSTORE_READER_USER` | (none) | Reader user for the endpoint lane. |
+| `PROBECTL_INGEST_STRICT_TENANT_LANES` | by profile | Refuse flow, eBPF, device, endpoint and BGP batches on the shared bus lane, so each tenant uses its own lane, `probectl.t-<slug>.<plane>`. Collector registration prints the namespace to set. `false` under `single`, `true` otherwise. Rejections increment `probectl_pipeline_tenant_rejected_total` on `/metrics`. |
 
-Cloud metrics use the separate `probectl-cloud-metrics` importer documented
-below. It reads operator-exported JSONL locally and sends tenant-bound remote
-write to the self-hosted control plane.
+Under `multi-tenant` or `regulated`, the control plane also refuses to start unless all of these flow-related checks hold. Other keys add further profile checks, which their own sections list:
 
-The **control plane** consumes that flow topic, optionally enriches each record
-with ASN/geo, and persists to the flow store behind `/v1/flows/*` (top-talkers /
-capacity / anomalies). These are control-plane keys (not flow-agent keys):
+- Strict tenant lanes are on.
+- No volatile mode is in use. Set `PROBECTL_BUS_MODE` to `kafka` or `nats`, `PROBECTL_TSDB_MODE` to `prometheus`, and the path, flow, OTLP, eBPF and endpoint store modes to `clickhouse`.
+- Each ClickHouse URL is `https://` with no credentials in it. The Postgres URLs use `sslmode=verify-ca` or `verify-full` with `sslrootcert` set. The server-unverified `sslmode=require` is for the `single` profile only.
+- Each ClickHouse-backed lane has its `*_TENANT_SCOPING=true` and its `*_READER_USER`, and the reader credential file is set.
 
-Native flow cost budgets are deployment settings shared by the serving process
-and standalone MCP. Every value must be positive; zero never means unlimited.
-They bound work independently of the grouping grammar and admitted paged
-table reach and retention-covered time range. A refusal returns no partial
-result. The authenticated Explorer schema reports the configured cost policy;
-query input cannot override it. Other telemetry stores retain their existing
-response allocation defaults.
+The `single` profile may run the memory modes for a lightweight lab install. [Isolation](isolation.md) explains the profiles.
 
-| Variable                        | Default  | Meaning                                                             |
-| -------------------------------- | -------- | -------------------------------------------------------------------- |
-| `PROBECTL_FLOWSTORE_MODE`         | `memory` | where flow records live: `memory` (lightweight/single-binary) \| `clickhouse` (durable, high-cardinality) |
-| `PROBECTL_FLOWSTORE_URL`          | (none)   | ClickHouse HTTP(S) endpoint; **required** in clickhouse mode. `multi-tenant`/`regulated` profiles require `https://` |
-| `PROBECTL_REPORT_CSV_ROWS` | `500000` | positive operator CSV detail/logical row allowance for source reports; publication reserves an equal additional metadata allowance and never truncates output. Configurable up to the counter representation bound. |
-| `PROBECTL_REPORT_PDF_ROWS` | `4000` | positive operator PDF detail/logical row allowance; the same additional complete metadata allowance applies. Renderer memory uses the configured query-operation quarter share. |
-| `PROBECTL_REPORT_MAX_BYTES` | `268435456` | positive complete report body admission shared by generation, schedules and verified reads. Defaults to256MiB, can be raised within integer/chunk representation. Raise `PROBECTL_FLOW_QUERY_MAX_MEMORY_BYTES` for source-backed reports or `PROBECTL_REPORT_RENDER_MEMORY_BYTES` for static documents and provision runtime/store capacity accordingly; staging reserves half that operation memory and charges all chunk overhead. Smaller active admission refuses the whole operation, without partial bytes. |
-| `PROBECTL_REPORT_RENDER_MEMORY_BYTES` | `1073741824` | Positive static report render/stage/read operation memory admission; an allowance, not preallocation. Raise with complete static PDF/CSV workload and deployment resources. |
-| `PROBECTL_REPORT_OPERATION_TIMEOUT` | `5m` | Positive complete report capture, rendering, original-source replay, publication, local delivery and verified-download deadline. Source-backed reports keep query read/memory admission and tenant fairness; interactive queries retain their separate timeout. Earlier caller cancellation/deadline wins. |
-| `PROBECTL_FLOW_QUERY_TIMEOUT` | `1m` | complete native flow operation, including current metadata and original routing references; positive and configurable, with tenant fairness and read/memory admission retained; comparison has a bounded six-pass envelope |
-| `PROBECTL_FLOW_QUERY_MAX_READ_BYTES` | `1073741824` | shared finite operation read allowance for ClickHouse and retained Postgres originals; selected sources and integrity/publication replays charge the same budget |
-| `PROBECTL_FLOW_QUERY_MAX_READ_ROWS` | `5000000` | examined source rows; tenant scope applies before reference-store accounting |
-| `PROBECTL_FLOW_QUERY_MAX_RESPONSE_BYTES` | `67108864` | authenticated ClickHouse response allocation budget; sentinel overflow refuses the entire result |
-| `PROBECTL_FLOW_QUERY_MAX_MEMORY_BYTES` | `2147483648` | Finite operation memory admission for ClickHouse/reference queries, role source snapshots, complete ordered role evaluation and complete latest device/component metric reads; not a preallocation. The default admits the complete saved 4097-rule role workload through source revalidation. Smaller explicit profiles refuse the complete operation; tenant query fairness still applies. |
-| `PROBECTL_FLOW_QUERY_MAX_INTERMEDIATE_GROUPS` | `500000` | internal aggregation/result work; overflow throws, with no partial result |
-| `PROBECTL_FLOW_QUERY_MAX_INTERFACE_ITEMS` | `10000` | tenant-local interface-name lookup admission; reference telemetry sample admission is ten times this value |
-| `PROBECTL_FLOW_QUERY_MAX_THREADS` | `2` | ClickHouse threads per native flow query; shared tenant fairness still applies |
-| `PROBECTL_FLOW_QUERY_LIBRARY_BYTES` | `268435456` | positive per-tenant byte admission, independently for each existing saved-filter library, saved-query library, preference set and capacity-agreement revision history; raise for the complete intended population, never silently evict or truncate. Financial agreement operations also use the configured flow-query execution, memory and read-work budgets; pages refuse as a whole when admission is insufficient. |
-| `PROBECTL_FLOW_SNAPSHOT_LIFETIME` | `15m` | private result-cache lifetime, further bounded by contributing input retention; expiry and lifecycle checks still apply |
-| `PROBECTL_FLOW_SNAPSHOT_TENANT_BYTES` | `536870912` | aggregate private result-cache charge per tenant |
-| `PROBECTL_FLOW_SNAPSHOT_MAX_BYTES` | `134217728` | materialization/charge admission for one frozen query or comparison |
-| `PROBECTL_FLOW_SNAPSHOT_OBJECT_BYTES` | `67108864` | admission for each encrypted result object or complete manifest; records never truncate to fit |
-| `PROBECTL_FLOW_SNAPSHOT_EXPORT_BYTES` | `268435456` | complete authenticated CSV preparation budget; a refusal publishes no partial export |
-| `PROBECTL_FLOW_MCP_SOURCE_BYTES` | `33554432` | native MCP source JSON and post-redaction byte admission; legacy tools retain their 1 MiB bound |
-| `PROBECTL_FLOW_MCP_WIRE_BYTES` | `134217728` | complete native JSON-RPC response, including text/structured copies and framing; refuses atomically |
-| `PROBECTL_FLOW_MCP_RESULT_NODES` | `4194304` | native result structural admission before JSON encoding; legacy tools retain 64 Ki nodes |
-| `PROBECTL_FLOW_MCP_CSV_PAGE_BYTES` | `2097152` | native CSV page record-encoding budget; ends between complete records and continues without reducing total export reach |
-| `PROBECTL_FLOW_QUESTION_MAX_BYTES` | `8388608` | native question/planner context and typed proposal byte admission; full encoded context is checked without truncation |
-| `PROBECTL_FLOW_QUESTION_MAX_TOKENS` | `1048576` | syntactic lexer/JSON structural tokens, distinct from model billing/output tokens |
-| `PROBECTL_FLOW_QUESTION_MAX_NESTING` | `32` | planner syntax/JSON nesting resource budget; native filter depth and field/operator guards still apply |
-| `PROBECTL_FLOW_QUESTION_MODEL_MAX_RESPONSE_BYTES` | `16777216` | complete provider HTTP success body for native plan proposals; overflow releases no partial text or plan; error-body drains remain bounded at1MiB |
-| `PROBECTL_FLOW_QUESTION_MODEL_MAX_OUTPUT_TOKENS` | `16384` | finite positive native completion output resource policy; configure within the selected model's documented capacity; no provider maximum is inferred |
-| `PROBECTL_FLOW_QUESTION_MODEL_OPENAI_TOKEN_PARAMETER` | `max_completion_tokens` | OpenAI-compatible token-limit parameter; explicitly choose legacy `max_tokens` if the endpoint requires it; no automatic unbounded retry |
-| `PROBECTL_EBPFSTORE_MODE`         | `memory` | where eBPF flow/L7 service-edge aggregates live: `memory` (lightweight/single-binary) \| `clickhouse` (durable history) |
-| `PROBECTL_EBPFSTORE_URL`          | (none)   | ClickHouse HTTP(S) endpoint; **required** when `PROBECTL_EBPFSTORE_MODE=clickhouse`. `multi-tenant`/`regulated` profiles require `https://` |
-| `PROBECTL_ENDPOINTSTORE_MODE`     | `memory` | where event-shaped endpoint/DEM observations live: `memory` (lightweight) \| `clickhouse` (production durable history and restart recovery). Numeric endpoint metrics always use the configured TSDB |
-| `PROBECTL_ENDPOINTSTORE_URL`      | (none)   | ClickHouse HTTP(S) endpoint; **required** when `PROBECTL_ENDPOINTSTORE_MODE=clickhouse`. `multi-tenant`/`regulated` profiles require `https://` |
-| `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE` | (none) | optional strict `0600` JSON Basic-auth file used by every enabled ClickHouse store; see the path-store table above. It contains secret material and belongs in a mounted secret, never a ConfigMap |
-| `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` | (none) | the reader login's strict `0600` JSON Basic-auth file every tenant-scoped ClickHouse read authenticates as (DPR-285); **required** by any lane with `*_TENANT_SCOPING=true`. See the path-store table above. Secret material: a mounted secret, never a ConfigMap |
-| `PROBECTL_DEPLOYMENT_PROFILE` | `single` | isolation posture (TENANT-004): `single` (sovereign/single-tenant — app-layer WHERE scoping is the boundary) \| `multi-tenant` \| `regulated`. The latter two default **DB-enforced ClickHouse tenant isolation ON for every telemetry plane** (flow/otel/eBPF/path/endpoint), strict tenant bus lanes, durable stores, and TLS datastore URLs — defense-in-depth above app code (guardrails 7.1/7.12). DB enforcement means every tenant read runs as the reader login the row policy binds (`PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE`, DPR-285); before DPR-285 reads ran as the control login, which no policy filtered, so only the app-layer `WHERE` scoped them. In `multi-tenant`/`regulated`, ClickHouse-backed lanes may not downgrade this: startup requires each `*_TENANT_SCOPING=true`, its matching `*_READER_USER`, and the reader credential |
-| `PROBECTL_FLOWSTORE_TENANT_SCOPING` | profile | defense-in-depth: also constrain flow reads at the **database**: every tenant read runs as the reader login (`PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE`) with a per-request tenant setting that a ClickHouse row policy on that login enforces (needs server-side `custom_settings_prefixes=SQL_`). Defaults ON under `multi-tenant`/`regulated`, off under `single` |
-| `PROBECTL_FLOWSTORE_READER_USER` | (none) | the ClickHouse reader user the setting-scoped row policy is installed on at boot, and the login every tenant read runs as; must be the username in `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` (pairs with the toggle above) |
-| `PROBECTL_OTELSTORE_TENANT_SCOPING` | profile | TENANT-003/004: DB-level reader scoping on the OTLP traces+logs plane (the PII-heaviest). Same mechanism as flow; defaults ON under `multi-tenant`/`regulated` |
-| `PROBECTL_OTELSTORE_READER_USER` | (none) | the ClickHouse reader user the otel setting-scoped row policy is installed on at boot, and the login every otel tenant read runs as; must be the username in `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` |
-| `PROBECTL_EBPFSTORE_TENANT_SCOPING` | profile | TENANT-004: DB-level reader scoping on the eBPF L7 edge plane; defaults ON under `multi-tenant`/`regulated` |
-| `PROBECTL_EBPFSTORE_READER_USER` | (none) | the ClickHouse reader user the eBPF setting-scoped row policy is installed on at boot, and the login every eBPF tenant read runs as; must be the username in `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` |
-| `PROBECTL_PATHSTORE_TENANT_SCOPING` | profile | TENANT-004: DB-level reader scoping on the path plane; defaults ON under `multi-tenant`/`regulated` |
-| `PROBECTL_PATHSTORE_READER_USER` | (none) | the ClickHouse reader user the path setting-scoped row policy is installed on at boot, and the login every path tenant read runs as; must be the username in `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` |
-| `PROBECTL_ENDPOINTSTORE_TENANT_SCOPING` | profile | DB-level reader scoping on the endpoint/DEM event plane; defaults ON under `multi-tenant`/`regulated` and fails closed when its tenant setting is absent |
-| `PROBECTL_ENDPOINTSTORE_READER_USER` | (none) | the ClickHouse reader user the endpoint setting-scoped row policy is installed on at boot, and the login every endpoint tenant read runs as; must be the username in `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` |
-| `PROBECTL_INGEST_STRICT_TENANT_LANES` | profile | WIRE-001: refuse agent-published collector planes (flow/eBPF/device/endpoint, and BGP from the analyzer bridge and BMP listener) on the **shared pooled bus lane**, forcing them onto tenant-namespaced lanes (broker-ACL isolated, forgery-proof). Every active tenant — pooled or siloed — owns the lane `probectl.t-<slug>.<plane>`, created by the control plane and printed by collector registration as `PROBECTL_<PLANE>_BUS_NAMESPACE` (DPR-049). Closes the residual shared-lane forgery surface. Defaults ON under `multi-tenant`/`regulated`, OFF under `single`. Rejections increment `probectl_pipeline_tenant_rejected_total` on `/metrics` |
-| `PROBECTL_FLOW_RETENTION_DAYS`    | `90` | delete-after-N-days TTL for the raw `probectl_flows` ClickHouse table. Hourly tenant-scoped rollups remain queryable in `probectl_flow_rollups_hour` until tenant/subject lifecycle deletion. `0` disables the raw TTL and keeps flows indefinitely; the control plane logs a loud warning because the raw flow table can then grow without bound |
-| `PROBECTL_EBPF_RETENTION_DAYS`    | `30` | delete-after-N-days TTL for the eBPF ClickHouse tables. `0` disables the TTL and keeps eBPF history indefinitely; use a finite value for high-churn L7/service-edge deployments |
-| `PROBECTL_ENDPOINT_RETENTION_DAYS` | `90` | delete-after-N-days TTL for raw endpoint/DEM event history. `0` disables the table TTL; tenant derived-identity policy can still enforce a tighter window |
-| `PROBECTL_FLOW_ENRICH_ASN`        | `false`  | opt-in Team Cymru ASN enrichment. Off by default because it makes outbound DNS lookups (the no-phone-home guardrail); AS numbers the device itself exported always pass through regardless |
-| `PROBECTL_FLOW_ENRICH_ASN_FILE`   | *(unset)* | path to an operator-supplied local IP→ASN file — the MaxMind GeoLite2-ASN CSV edition, or any compatible `network,asn,organization` CSV (ASN, AS-name, prefix). Local file — no egress, **air-gap friendly**. **Supersedes** `PROBECTL_FLOW_ENRICH_ASN`: when set, ASN enrichment reads from this file and the Team Cymru DNS source is not registered (no outbound DNS). An unreadable path degrades honestly (`unavailable` in `GET /v1/threat/intel/status`; the control plane keeps serving) |
-| `PROBECTL_FLOW_ENRICH_CACHE_MAX`  | `65536`  | hard maximum entries in the shared open-data enrichment cache. When more distinct IPs arrive, stale entries expire first and then the least-recently-used entry is evicted; cache size/hits/misses/evictions are exposed on `/metrics` |
-| `PROBECTL_FLOW_ENRICH_GEOIP_DB`   | *(unset)* | path to an operator-supplied MaxMind GeoLite2 `.mmdb` (country/city/lat-lon). probectl never ships or fetches the database (see `opendata-aup.md` for licensing). Local file — no egress, air-gap friendly. An unreadable path degrades honestly: the source shows `unavailable` in `GET /v1/threat/intel/status` and the control plane keeps serving |
-| `PROBECTL_FLOW_ENRICH_RIR_DIR`    | *(unset)* | Directory of uncompressed local delegated-extended statistics. Supply all five registries' files for a global view. The source remains `unavailable` without usable IPv4 or IPv6 records. |
-| `PROBECTL_FLOW_ENRICH_IXP`        | `false`  | opt-in PeeringDB IXP/facility enrichment. Off by default because it makes outbound HTTPS calls to the PeeringDB API (the no-phone-home guardrail). Requires `PROBECTL_FLOW_ENRICH_ASN=true` — PeeringDB keys on the ASN the Cymru source resolves, and the control plane refuses to start with an IXP source that could never contribute |
-| `PROBECTL_FLOW_ENRICH_IX_PREFIX_FILE` | *(unset)* | optional operator-supplied complete local PeeringDB `ixpfx` snapshot. No outbound lookup or ASN-source prerequisite. Loaded atomically at startup under `PROBECTL_FLOW_QUERY_MAX_MEMORY_BYTES`; invalid input remains visible as unavailable. Replace the complete file and restart to refresh or withdraw; reads never renew its clock. See [IX prefix input](features/interface-roles.md#Local IX prefix input) and [source terms](opendata-aup.md) |
-| `PROBECTL_FLOW_ENRICH_IX_PREFIX_MAX_AGE` | `24h` | positive maximum age from the snapshot's explicit `observed_at`. Expiry automatically removes IX evidence and appears in existing open-data health; file modification time or restart cannot renew it |
-| `PROBECTL_FLOW_ENRICH_IX_MEMBERSHIP_FILE` | *(unset)* | complete operator-supplied local PeeringDB `netixlan` membership manifest; no outbound requests or ASN-source prerequisite. Atomic startup load under `PROBECTL_FLOW_QUERY_MAX_MEMORY_BYTES`; invalid input stays visible as unavailable. See [membership input](flow-routing-and-peering.md#local-ix-membership-input) and [source terms](opendata-aup.md). This is a peering-estimate input, not evidence of an established session |
-| `PROBECTL_FLOW_ENRICH_IX_MEMBERSHIP_MAX_AGE` | `24h` | independent positive age from the membership snapshot's original `observed_at`; restart/read/file time cannot renew it. A disabled or expired source cannot establish current eligibility |
-| `PROBECTL_FLOW_ENRICH_RPKI_FILE` | *(unset)* | complete operator-supplied local validator JSON export (`metadata` plus `roas`, or a raw ROA array). No downloader or outbound lookup. Entire file, metadata, rows and EOF validate before publication; malformed input remains visible as unavailable. Restart loads a complete replacement. A raw array without an original generation clock is retained but unavailable for authoritative validation. Authenticated ingestion captures its original complete covering VRPs and per-path verdicts alongside tenant-scoped routing facts; later reads never substitute a newer validator generation. Missing evidence or ambiguous origins stay unknown. Source terms apply; see [RPKI input](opendata-sources.md#local-rpki-validator-input) |
-| `PROBECTL_FLOW_ENRICH_IRR_MANIFEST` | *(unset)* | Path to the local manifest for operator-authorized bulk RPSL exports. Each source entry binds the registry, original generation clock, SHA-256, terms URL and file inside the manifest directory. The control plane reads and verifies the inputs on startup. |
-| `PROBECTL_FLOW_ENRICH_IRR_MAX_AGE` | `48h` | Maximum age of a registry snapshot at assessment time. A stale source reports unavailable. |
-| `PROBECTL_FLOW_ENRICH_IRR_REVIEW_AGE` | `8760h` | Age at which an object's original modification time marks it for review. An object with an unavailable clock retains that state. |
-| `PROBECTL_FLOW_ENRICH_IRR_MEMORY_BYTES` | `1073741824` | Memory budget across configured IRR snapshots. |
-| `PROBECTL_FLOW_ENRICH_IRR_WORK_UNITS` | `8589934592` | Work budget across all configured sources, including decompression and route/index parsing. |
-| `PROBECTL_FLOW_ENRICH_RPKI_MAX_AGE` | `2h` | positive age from the validator's original `metadata.generated` Unix seconds and/or `metadata.generatedTime` RFC3339 timestamp; preserves nanoseconds when provided. Missing, conflicting, future, expired or disabled evidence cannot establish a verdict. File time, lookup and restart never renew generation |
-| `PROBECTL_FLOW_ENRICH_RPKI_MEMORY_BYTES` | `2147483648` | positive, raiseable whole-source memory admission for the complete input, decoder workspace and all VRP index entries; no row or monitored-prefix ceiling. Refuses the whole replacement if inadequate |
-| `PROBECTL_FLOW_ENRICH_RPKI_WORK_UNITS` | `8589934592` | positive, raiseable whole-source parsing work admission. Does not truncate the validator population or relax record validation |
-| `PROBECTL_FLOW_ENRICH_SERVICE_FILE` | *(unset)* | complete offline envelope containing original vendor range documents (JSON, Zoom text and Slack Huddles HTML) and explicit original fetch clocks; no outbound source is enabled. Atomic complete import on startup, visible unavailable state on error. See [published service ranges](opendata-sources.md#published-service-range-input) |
-| `PROBECTL_FLOW_ENRICH_SERVICE_MAX_AGE` | `24h` | positive age from each original `fetched_at`, never file mtime, lookup or restart; stale lists return no service attribution and retain publication/fetch clocks and expiry |
-| `PROBECTL_FLOW_ENRICH_SERVICE_MEMORY_BYTES` | `268435456` | positive, raiseable whole-envelope input/decoder/index admission, also bounding additional buffered flow-attribution strings through complete chunk flushing; no prefix/flow count ceiling, partial import or truncation. Raise it for the complete intended workload |
+#### Native flow query budgets
 
-Snapshot object-byte admission also bounds each complete encrypted object
-manifest and the retained manifest bytes in a physical reclaim batch. It is a
-positive operator resource profile, not a selected-row or history-population
-quota. The manifest also fits the per-snapshot profile and is fully charged to
-the tenant. A lower read profile refuses before loading an oversized encrypted
-metadata field. Because current context authority is inside that encrypted
-field, an unreadable existing snapshot is reported as unavailable in the same
-way as a missing snapshot, rather than disclosing its metadata size. Run a
-fresh query after changing the profile. Creation still reports resource
-admission refusals, and lifecycle/storage accounting remains enforced.
+These budgets are deployment settings. The serving process and the standalone MCP server read the same values. Every integer must be 1 or more, and zero never means unlimited. The control plane refuses a request that exceeds a budget as a whole, with no partial result. The meaning of each key is in the table below. [Explorer](explorer.md#query-budgets) owns how a refusal looks and how the Explorer schema reports the live values.
 
-`PROBECTL_PATH_RETENTION_DAYS` applies the same pattern to raw path/traceroute
-ClickHouse rows: raw hops/links age out, while hourly tenant-scoped hop/link
-rollups stay available for lower-resolution trend and RCA context until tenant
-deletion removes them.
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PROBECTL_FLOW_QUERY_TIMEOUT` | `1m` | Deadline for one native flow operation. Positive, and small enough that six passes fit. |
+| `PROBECTL_FLOW_QUERY_MAX_READ_BYTES` | `1073741824` | Bytes one operation may read from ClickHouse and retained originals. |
+| `PROBECTL_FLOW_QUERY_MAX_READ_ROWS` | `5000000` | Source rows one operation may examine. |
+| `PROBECTL_FLOW_QUERY_MAX_RESPONSE_BYTES` | `67108864` | ClickHouse response size budget. Overflow refuses the whole result. |
+| `PROBECTL_FLOW_QUERY_MAX_MEMORY_BYTES` | `2147483648` | Memory admission for one operation: ClickHouse and reference queries, role source snapshots, complete ordered role evaluation, and complete latest device and component metric reads. It is an allowance, not a preallocation. The default admits the saved 4,097-rule role workload. Tenant query fairness still applies. |
+| `PROBECTL_FLOW_QUERY_MAX_INTERMEDIATE_GROUPS` | `500000` | Intermediate aggregation groups. Overflow refuses the query. |
+| `PROBECTL_FLOW_QUERY_MAX_INTERFACE_ITEMS` | `10000` | Interface-name lookup admission for one tenant. Reference telemetry sample admission is ten times this value. The upper bound is one tenth of the largest integer. |
+| `PROBECTL_FLOW_QUERY_MAX_THREADS` | `2` | ClickHouse threads per native flow query. |
+| `PROBECTL_FLOW_QUERY_LIBRARY_BYTES` | `268435456` | Per-tenant byte admission, counted separately for each saved-filter library, saved-query library, preference set and capacity-agreement revision history. Raise it for the whole intended population: nothing is silently evicted or truncated. Capacity-agreement operations also use the flow query execution, memory and read budgets. See [Capacity agreements](flow-capacity-agreements.md). |
+| `PROBECTL_FLOW_SNAPSHOT_LIFETIME` | `15m` | Lifetime of a private result snapshot, further bounded by the earliest expiry of its inputs. Positive duration. See [Paging and snapshots](explorer.md#paging-and-snapshots). |
+| `PROBECTL_FLOW_SNAPSHOT_TENANT_BYTES` | `536870912` | Total snapshot bytes per tenant. |
+| `PROBECTL_FLOW_SNAPSHOT_MAX_BYTES` | `134217728` | Bytes for one frozen query or comparison. |
+| `PROBECTL_FLOW_SNAPSHOT_OBJECT_BYTES` | `67108864` | Bytes for each encrypted result object or manifest. |
+| `PROBECTL_FLOW_SNAPSHOT_EXPORT_BYTES` | `268435456` | Budget for preparing one CSV export. A refusal publishes nothing. |
+| `PROBECTL_FLOW_MCP_SOURCE_BYTES` | `33554432` | Native MCP source JSON bytes after redaction. |
+| `PROBECTL_FLOW_MCP_WIRE_BYTES` | `134217728` | Bytes of one complete native JSON-RPC response. |
+| `PROBECTL_FLOW_MCP_RESULT_NODES` | `4194304` | Structural node budget before JSON encoding. |
+| `PROBECTL_FLOW_MCP_CSV_PAGE_BYTES` | `2097152` | Bytes in one native CSV page. A page ends between complete records. |
+| `PROBECTL_FLOW_QUESTION_MAX_BYTES` | `8388608` | Bytes of question and planner context. |
+| `PROBECTL_FLOW_QUESTION_MAX_TOKENS` | `1048576` | Lexer and JSON structural tokens. These are not model billing tokens. |
+| `PROBECTL_FLOW_QUESTION_MAX_NESTING` | `32` | Planner syntax and JSON nesting depth. |
+| `PROBECTL_FLOW_QUESTION_MODEL_MAX_RESPONSE_BYTES` | `16777216` | Bytes of one model HTTP success body. Overflow releases no partial text. |
+| `PROBECTL_FLOW_QUESTION_MODEL_MAX_OUTPUT_TOKENS` | `16384` | Completion output token limit. Set it within the selected model's own limit. |
+| `PROBECTL_FLOW_QUESTION_MODEL_OPENAI_TOKEN_PARAMETER` | `max_completion_tokens` | Token-limit parameter name for OpenAI-compatible endpoints: `max_completion_tokens` or `max_tokens`. |
 
-`PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` and `regulated` are production-like
-profiles, so startup refuses volatile raw-ingest/serving defaults. Set
-`PROBECTL_BUS_MODE=kafka` (or `nats`, the durable JetStream bus), `PROBECTL_TSDB_MODE=prometheus`, and
-`PROBECTL_PATHSTORE_MODE`, `PROBECTL_FLOWSTORE_MODE`, `PROBECTL_OTELSTORE_MODE`,
-`PROBECTL_EBPFSTORE_MODE`, and `PROBECTL_ENDPOINTSTORE_MODE` to `clickhouse` with their required `https://`
-URLs before using those profiles. Postgres writer/read-replica URLs must verify the
-server certificate: `sslmode=verify-ca` or `verify-full` with `sslrootcert` set; the
-server-unverified `sslmode=require` is single-profile dev only (CRY-05). Each ClickHouse lane also needs the corresponding scoped
-reader user (`PROBECTL_PATHSTORE_READER_USER`, `PROBECTL_FLOWSTORE_READER_USER`,
-`PROBECTL_OTELSTORE_READER_USER`, `PROBECTL_EBPFSTORE_READER_USER`, and
-`PROBECTL_ENDPOINTSTORE_READER_USER`) so boot
-can install the database row policy, and that reader's credential
-(`PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE`), because every tenant read runs
-as it (DPR-285). The default `single` profile may still use
-memory modes for a lightweight sovereign/lab install.
+[Paging and snapshots](explorer.md#paging-and-snapshots) owns the paging rules and the snapshot expiry rule.
+
+#### Report budgets
+
+These keys bound generated reports. [Dashboard reporting](dashboard-reporting.md) owns the report behaviour.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PROBECTL_REPORT_CSV_ROWS` | `500000` | CSV detail rows allowed in one report. Range 1 to half the largest integer. |
+| `PROBECTL_REPORT_PDF_ROWS` | `4000` | PDF detail rows allowed in one report. Same range. |
+| `PROBECTL_REPORT_MAX_BYTES` | `268435456` | Largest complete report body, for generation, schedules and verified reads. Range 1 to 2^47. |
+| `PROBECTL_REPORT_RENDER_MEMORY_BYTES` | `1073741824` | Memory admission for rendering, staging and reading a static report. |
+| `PROBECTL_REPORT_OPERATION_TIMEOUT` | `5m` | Deadline for one report operation, from capture to verified download. Positive duration. |
+
+#### Retention
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PROBECTL_FLOW_RETENTION_DAYS` | `90` | Delete raw `probectl_flows` rows after this many days. Range 0 to 3650. `0` disables the TTL and keeps flows indefinitely, and the control plane logs a warning at boot. Hourly rollups stay. [Flow](flow.md#storage) and [Data retention](data-retention.md) own the rollup behaviour. |
+| `PROBECTL_EBPF_RETENTION_DAYS` | `30` | Delete eBPF history after this many days. Range 0 to 3650. `0` keeps it forever. |
+| `PROBECTL_ENDPOINT_RETENTION_DAYS` | `90` | Delete raw endpoint event history after this many days. Range 0 to 3650. `0` disables the table TTL. A tenant derived-identity policy can still apply a tighter window. |
+
+`PROBECTL_PATH_RETENTION_DAYS` follows the same pattern for raw path rows. Its row is under [Path discovery](#path-discovery).
+
+#### Flow enrichment
+
+Enrichment fills the AS number, AS name and country on a stored flow. Every source is off or unset by default. [Open-data sources](opendata-sources.md#open-data-enrichment) owns what each source reads, sends and reports. A local file source sends nothing, and an unreadable or stale file shows as `unavailable` in `GET /v1/threat/intel/status` while the control plane keeps serving.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PROBECTL_FLOW_ENRICH_ASN` | `false` | Turn on the Team Cymru [ASN](glossary.md#asn) lookup. It makes outbound DNS queries, so it is opt-in. |
+| `PROBECTL_FLOW_ENRICH_ASN_FILE` | (unset) | Path to a local `network,asn,organization` CSV. When set, it replaces the Team Cymru source, and no outbound DNS is made. |
+| `PROBECTL_FLOW_ENRICH_CACHE_MAX` | `65536` | Maximum entries in the shared enrichment cache. Range 1 to 10,000,000. Stale entries expire first, then the least recently used entry is evicted. |
+| `PROBECTL_FLOW_ENRICH_GEOIP_DB` | (unset) | Path to a MaxMind GeoLite2 `.mmdb` file. probectl never ships or fetches it. See [Open-data AUP](opendata-aup.md) for licensing. |
+| `PROBECTL_FLOW_ENRICH_RIR_DIR` | (unset) | Directory of uncompressed delegated-extended statistics. Supply all five registries for a global view. |
+| `PROBECTL_FLOW_ENRICH_IXP` | `false` | Turn on PeeringDB [IXP](glossary.md#ixp) enrichment. It makes outbound HTTPS calls, so it is opt-in. It requires `PROBECTL_FLOW_ENRICH_ASN=true`, or the control plane refuses to start. |
+| `PROBECTL_FLOW_ENRICH_IX_PREFIX_FILE` | (unset) | Local PeeringDB `ixpfx` snapshot. No outbound lookup. See [Local IX prefix input](features/interface-roles.md#local-ix-prefix-input). |
+| `PROBECTL_FLOW_ENRICH_IX_PREFIX_MAX_AGE` | `24h` | Positive maximum age, counted from the snapshot's `observed_at`. File time and restarts never renew it. |
+| `PROBECTL_FLOW_ENRICH_IX_MEMBERSHIP_FILE` | (unset) | Local PeeringDB `netixlan` membership snapshot. No outbound lookup. See [Local IX membership input](flow-routing-and-peering.md#local-ix-membership-input). It is a peering-estimate input, not proof of an established session. |
+| `PROBECTL_FLOW_ENRICH_IX_MEMBERSHIP_MAX_AGE` | `24h` | Positive maximum age for the membership snapshot, counted separately. |
+| `PROBECTL_FLOW_ENRICH_RPKI_FILE` | (unset) | Local validator JSON export (`metadata` plus `roas`, or a raw array of [ROAs](glossary.md#roa), Route Origin Authorizations). See [Local RPKI validator input](opendata-sources.md#local-rpki-validator-input). |
+| `PROBECTL_FLOW_ENRICH_RPKI_MAX_AGE` | `2h` | Positive maximum age, counted from the export's own generation time. |
+| `PROBECTL_FLOW_ENRICH_RPKI_MEMORY_BYTES` | `2147483648` | Memory admission for loading the whole export. 1 or more. |
+| `PROBECTL_FLOW_ENRICH_RPKI_WORK_UNITS` | `8589934592` | Parsing work admission. 1 or more. |
+| `PROBECTL_FLOW_ENRICH_IRR_MANIFEST` | (unset) | Path to the manifest of local Internet Routing Registry exports. See [IRR snapshots](opendata-sources.md#irr-snapshots-irr-local). |
+| `PROBECTL_FLOW_ENRICH_IRR_MAX_AGE` | `48h` | Positive maximum age of a registry snapshot. A stale source reports `unavailable`. |
+| `PROBECTL_FLOW_ENRICH_IRR_REVIEW_AGE` | `8760h` | Positive age at which an object's original modification time marks it for review. |
+| `PROBECTL_FLOW_ENRICH_IRR_MEMORY_BYTES` | `1073741824` | Memory budget across the configured snapshots. At least 131072. |
+| `PROBECTL_FLOW_ENRICH_IRR_WORK_UNITS` | `8589934592` | Work budget across all sources, including decompression and parsing. At least 131072. |
+| `PROBECTL_FLOW_ENRICH_SERVICE_FILE` | (unset) | Local envelope of vendor service-range documents with their original fetch times. See [Published service range input](opendata-sources.md#published-service-range-input). |
+| `PROBECTL_FLOW_ENRICH_SERVICE_MAX_AGE` | `24h` | Positive maximum age, counted from each document's `fetched_at`. |
+| `PROBECTL_FLOW_ENRICH_SERVICE_MEMORY_BYTES` | `268435456` | Memory admission for the whole envelope. 1 or more. |
 
 ### Local device inventory reference files
 
-The control process optionally loads these operator-mounted regular files at
-startup. Mount them read-only and replace them using your approved reference
-data process. The shared indexes perform no external lookups. Load failures
-affect only their source. A snapshot older than 30 days is unavailable for
-a new lookup.
+The control process optionally loads these operator-mounted files once at startup. [Physical hardware inventory](device-telemetry.md#local-reference-files-for-lifecycle-and-vulnerability-data) owns the file formats, the size limits, the 30-day age rule and how the reference data reaches a component row.
 
 | Environment key | Default | Optional local input |
-|---|---|---|
-| `PROBECTL_DEVICE_INVENTORY_LIFECYCLE_FILE` | unset | Version 1 JSON with exact manufacturer/model rows, source date and published vendor notices |
-| `PROBECTL_DEVICE_INVENTORY_KEV_FILE` | unset | CISA KEV JSON |
-| `PROBECTL_DEVICE_INVENTORY_NVD_FILE` | unset | One complete NVD JSON 2.0 snapshot, optionally gzipped |
-| `PROBECTL_DEVICE_INVENTORY_NVD_METADATA_FILE` | unset | Publisher sidecar for the same NVD snapshot, required with NVD |
-| `PROBECTL_DEVICE_INVENTORY_CPE_BINDINGS_FILE` | unset | Version 1 JSON with reviewed exact manufacturer/model and firmware or software CPE bindings, required with NVD |
-
-CVE coverage applies to the supplied snapshot and reviewed product bindings.
-KEV status is supplied for a CVE already independently matched to the exact
-observed component. An absent flag can reflect unavailable references or
-incomplete applicability. The original authorized inventory remains available
-while reference data is missing.
-
-The lifecycle file preserves separate dates. Include original vendor notices
-whose model and scope apply to the devices in the deployment. Omit regional
-milestones whose applicability cannot be established.
-
-```json
-{
-  "version": 1,
-  "observed_at": "2026-11-21",
-  "records": [{
-    "manufacturer": "Example Networks",
-    "model": "EX-100",
-    "notice_url": "https://equipment.example.invalid/notices/ex-100",
-    "notice_published_at": "2026-04-01",
-    "end_of_sale": "2026-10-31",
-    "end_of_security_fixes": "2027-10-31",
-    "end_of_support": "2028-10-31"
-  }]
-}
-```
-
-Record the exact observed manufacturer and model in the CPE binding. Choose
-`firmware` or `software` according to the field the published advisory covers.
-Use `exact_only` for strings without a reviewed ordering rule.
-`numeric_dot_equal_width` admits a range only when both values have the same
-number of numeric dot-separated components.
-
-```json
-{
-  "version": 1,
-  "bindings": [{
-    "manufacturer": "Example Networks",
-    "model": "EX-100",
-    "version_field": "firmware",
-    "cpe_part": "o",
-    "cpe_vendor": "example_networks",
-    "cpe_product": "ex_100_firmware",
-    "version_order": "numeric_dot_equal_width"
-  }]
-}
-```
-
-In **Planes → Device → Physical inventory**, choose the routing context,
-canonical device and inventory source. Enter the exact collector and target
-reference when the evidence page does not list the source. First-page and
-continuation responses retain the original observation ID. A newer poll may
-require opening the latest snapshot again. The current user needs both
-`metrics.read` and `entities.read` for the selected source.
+| --- | --- | --- |
+| `PROBECTL_DEVICE_INVENTORY_LIFECYCLE_FILE` | unset | Version 1 JSON of vendor end-of-life notices. |
+| `PROBECTL_DEVICE_INVENTORY_KEV_FILE` | unset | Cybersecurity and Infrastructure Security Agency (CISA) Known Exploited Vulnerabilities JSON. |
+| `PROBECTL_DEVICE_INVENTORY_NVD_FILE` | unset | One complete National Vulnerability Database (NVD) JSON 2.0 snapshot, optionally gzipped. |
+| `PROBECTL_DEVICE_INVENTORY_NVD_METADATA_FILE` | unset | Publisher sidecar for the same NVD snapshot. Required with the NVD file. |
+| `PROBECTL_DEVICE_INVENTORY_CPE_BINDINGS_FILE` | unset | Version 1 JSON of reviewed manufacturer and model bindings to CPE (Common Platform Enumeration) names. Required with the NVD file. |
 
 ### Device telemetry agent (`probectl-device-agent`)
 

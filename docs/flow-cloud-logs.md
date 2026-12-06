@@ -5,7 +5,7 @@
 > - **Why it exists:** Router flow arrives over [UDP](glossary.md#tcp-and-udp) (User Datagram Protocol) from exporters you control. Cloud flow logs sit in your own cloud account, so probectl must read them with your credentials over the internet. A cloud operator needs to know what that read can reach, what it stores and what happens when it fails.
 > - **Use it when:** You bring VPC or VNet flow logs into the flow plane, you review the security of that outbound read, or you debug an import that stopped.
 > - **Read before:** [Flow analytics](flow.md), which owns router flow export, the collector's tenant binding and the bus path.
-> - **Read after:** [Configuration](configuration.md#flow-collector-probectl-flow-agent), which lists every `cloud_import` key, and [Secrets integration](secrets.md), which owns the `credential_ref` formats.
+> - **Read after:** [Configuration](configuration.md#cloud-flow-import), which lists every `cloud_import` key, and [Secrets integration](secrets.md), which owns the `credential_ref` formats.
 
 ## Cloud flow logs
 
@@ -227,7 +227,7 @@ provider's documentation, and this repository does not test them against a real 
 ## Pull from customer object storage
 
 Set `cloud_import.object` in place of `path`. The
-[configuration page](configuration.md#flow-collector-probectl-flow-agent) lists the fields
+[configuration page](configuration.md#cloud-flow-import) lists the fields
 (`bucket`, `key`, `version`, `region`, `expected_owner`, `account`, `credential_ref`).
 
 Inside, the collector sends one GET for the configured key and applies these rules
@@ -327,8 +327,8 @@ object is fetched ([`pull_queue.go`](../internal/flow/cloudflow/pull_queue.go) l
 [`queue_aws.go`](../internal/flow/cloudflow/queue_aws.go) lines 88-90;
 [`queue_azure.go`](../internal/flow/cloudflow/queue_azure.go) lines 133-135;
 `TestCloudQueueBudgetsIncludeSkippedNotices`). The
-[configuration page](configuration.md#flow-collector-probectl-flow-agent) also states the
-queue budgets, the marker cap and the `state_dir` rules.
+[configuration page](configuration.md#cloud-flow-import) lists the `queue` fields,
+including `prefix` and `state_dir`.
 
 The replay cursor is a state directory, not a queue position. The collector requires an absolute `state_dir` whose permission
 bits allow no group or other access (`mode & 0077` must be zero,
