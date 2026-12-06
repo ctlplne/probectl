@@ -5,7 +5,7 @@
 > - **Why it exists:** A backup you have never restored is a guess. This page gives the commands for both directions, says which store each one covers, and describes the scripted drill that rehearses the whole cycle.
 > - **Use it when:** You set up backups, take one before an upgrade, restore after a failure, rotate the encryption key, or need to read a restore drill result.
 > - **Read before:** [Hardening](../hardening.md), for the encrypted-volume duty that backup staging paths rely on.
-> - **Read after:** [Disaster recovery](dr.md), for the recovery objectives and what the continuous integration (CI) drills prove, and [Data retention](../data-retention.md), for how erasure and backups interact.
+> - **Read after:** [Disaster recovery](dr.md), for the recovery objectives ([RPO and RTO](../glossary.md#rpo-and-rto)) and what the continuous integration (CI) drills prove, and [Data retention](../data-retention.md), for how erasure and backups interact.
 
 ## What gets backed up
 
@@ -18,7 +18,7 @@ working deployment. Anything that another source can rebuild is left out.
 | --- | --- | --- | --- |
 | [Postgres](../glossary.md#postgres) | [tenants](../glossary.md#tenant), tests, role-based access control ([RBAC](../glossary.md#rbac-and-abac)), audit chains, service level objectives ([SLOs](../glossary.md#slo)), [incidents](../glossary.md#incident), cluster state | [`scripts/backup_postgres.sh`](../../scripts/backup_postgres.sh), or the chart CronJob | `postgres-<db>-<ts>.dump.pbk`, a `.sha256` file, and a `.dump.pbk.roles.sql` roles file with its own `.sha256` (script only) |
 | [ClickHouse](../glossary.md#clickhouse) | every table in the telemetry database, including the `probectl_ch_migrations` ledger | [`scripts/backup_clickhouse.sh`](../../scripts/backup_clickhouse.sh), or the chart CronJob | `clickhouse-<db>-<ts>.zip.pbk` and a `.sha256` file |
-| Object store | tenant objects, support bundles, signed audit write-once-read-many (WORM) exports | [`scripts/backup_objectstore.sh`](../../scripts/backup_objectstore.sh), or the chart CronJob (filesystem mode only) | `objectstore-<ts>.tar.pbk` and a `.sha256` file, or a timestamped `s3://` prefix |
+| Object store | tenant objects, support bundles, signed audit write-once-read-many ([WORM](../glossary.md#worm)) exports | [`scripts/backup_objectstore.sh`](../../scripts/backup_objectstore.sh), or the chart CronJob (filesystem mode only) | `objectstore-<ts>.tar.pbk` and a `.sha256` file, or a timestamped `s3://` prefix |
 | Control state | the evidence-signing key, the test-bundle signing key, the audit signing key, the key id of the encryption key, the agent certificate-authority public bundle | `probectl-control backup-control-state`, run by hand | one `.pcs` file, which you checksum yourself |
 
 `<ts>` is the Coordinated Universal Time (UTC) stamp in the file name, in the form

@@ -79,7 +79,7 @@ ok  	github.com/ctlplne/probectl/internal/license	0.337s
 
 | Plan | Gated features |
 |---|---|
-| Enterprise | `fips`, `byok`, `governance`, `remediation`, `ha_support` (shown as HA support/SLA), `siloed_isolation` |
+| Enterprise | `fips`, `byok`, `governance`, `remediation`, `ha_support` (shown as [HA](glossary.md#ha) support/SLA), `siloed_isolation` |
 | MSP | Every Enterprise feature, plus `provider_plane` and `metering` |
 
 MSP is a strict superset of Enterprise. Enterprise never opens `provider_plane`

@@ -85,7 +85,7 @@ These permissions are independent of `flow.read`. The code comment reads: a term
 
 Before any read or write, the handler checks, in this order ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines 80-108):
 
-1. The server's multi-factor authentication (MFA) requirement is met, when the deployment requires it (line 90).
+1. The server's multi-factor authentication ([MFA](glossary.md#mfa)) requirement is met, when the deployment requires it (line 90).
 2. The tenant is `active` (lines 52-58).
 3. The caller is a user of the current tenant. A credential with no user is refused (line 28).
 4. The caller's current permissions, read inside the same tenant snapshot as the terms (lines 31-47).

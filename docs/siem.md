@@ -343,7 +343,7 @@ covers audit events only
 
 - **TLS out.** The sender uses the hardened HTTP client in
   [`internal/crypto`](../internal/crypto/tls.go): TLS 1.2 or later, modern
-  AEAD cipher suites, and **certificate validation always on**. No SIEM key
+  [AEAD](glossary.md#aead) cipher suites, and **certificate validation always on**. No SIEM key
   turns validation off, and no code path for this feature sets
   `InsecureSkipVerify` (guardrail
   G7-12 in [Guardrails](guardrails.md)).

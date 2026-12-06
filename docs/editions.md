@@ -89,7 +89,7 @@ or `metering`. A test asserts both directions
 | `provider_plane` | The [provider plane](glossary.md#provider-plane), which includes customer branding | [`ee_attach.go:267`](../cmd/probectl-control/ee_attach.go) |
 | `metering` | Per-tenant usage metering, quotas and signed usage export | [`ee_attach.go:71`](../cmd/probectl-control/ee_attach.go), [`ee_attach.go:881`](../cmd/probectl-control/ee_attach.go) |
 | `fips` | Names the distribution the [FIPS](glossary.md#fips) build belongs to. Not a runtime check; see [FIPS is gated by the build](#fips-is-gated-by-the-build). | No `Has` call site |
-| `ha_support` | A support entitlement, shown as "HA support/SLA" (HA is high availability, SLA is service-level agreement; `FeatureDisplayName` in [`license.go`](../internal/license/license.go)). No code path checks it. | No `Has` call site |
+| `ha_support` | A support entitlement, shown as "[HA](glossary.md#ha) support/SLA" (HA is high availability, SLA is service-level agreement; `FeatureDisplayName` in [`license.go`](../internal/license/license.go)). No code path checks it. | No `Has` call site |
 
 A search of the Go sources finds no caller of `FeatureFIPS` or
 `FeatureHASupport` outside the tier table, so those two rows grant a label, not

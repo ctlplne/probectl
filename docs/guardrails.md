@@ -377,7 +377,7 @@ second chain that they cannot edit through the tenant API closes that gap.
 | Break-glass records | `RequestBreakGlass`, `Consent`, `Revoke`, `TenantRevoke` and `BreakGlassResults` each write a provider-stream entry. The read writes it before data returns. | [`service.go`](../ee/provider/service.go), lines 945, 1106, 1138, 1190, 1298 |
 | Append-only for the application role | The application role holds `SELECT` and `INSERT` on `audit_events` and no policy for update or delete. | [Audit: who can read and change the audit rows](audit.md#who-can-read-and-change-the-audit-rows) |
 
-[Audit log](audit.md) covers the chain, the signed head, the WORM (write once,
+[Audit log](audit.md) covers the chain, the signed head, the [WORM](glossary.md#worm) (write once,
 read many) export and retention. [SIEM integration](siem.md) covers forwarding.
 
 **Known limits**

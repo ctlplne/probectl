@@ -286,7 +286,7 @@ The `cluster_singleton_leases` table comes from migration
 `0054_cluster_singleton_leases.sql`. It is not a tenant table: it holds only
 lease names, epochs, holder ids and timestamps. A replica whose database lacks
 that migration cannot take the lease, because the epoch update errors, so it
-stays on standby. Run migrations before an HA rollout.
+stays on standby. Run migrations before an [HA](glossary.md#ha) rollout.
 
 The lease holds one dedicated connection from the writer pool for its whole term.
 That is why `PROBECTL_DATABASE_MAX_CONNS` has a minimum of 2: one connection for
@@ -295,7 +295,7 @@ the lease and at least one for real work
 
 ### Audit export needs shared files and one key
 
-The lease makes the signed audit export (WORM, write once read many) a
+The lease makes the signed audit export ([WORM](glossary.md#worm), write once read many) a
 single-writer job, but after a handover the new holder must see the same files and
 sign with the same key. The chart therefore refuses a multi-replica render when
 `audit.worm.enabled` is set unless:

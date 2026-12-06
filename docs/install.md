@@ -472,7 +472,7 @@ For the MSP / provider reference sizing, add
 `probectl-provider-runtime` Secret, and set the SIEM watermark values shown in
 [`deploy/helm/README.md`](../deploy/helm/README.md#install-multi-tenant--provider-msp). The PVC must be
 `ReadWriteMany` and backed by object-lock/compliance-mode storage. The Secret
-must carry one shared `PROBECTL_WORM_SIGNING_KEY` (WORM means write once, read many: audit segments that cannot be rewritten) plus the normal runtime
+must carry one shared `PROBECTL_WORM_SIGNING_KEY` ([WORM](glossary.md#worm) means write once, read many: audit segments that cannot be rewritten) plus the normal runtime
 credentials. Provider profiles reject pod-local `emptyDir` WORM storage and
 per-replica key files, so raw audit rows cannot silently prune against missing
 or split-brain evidence. Then verify:
@@ -573,7 +573,7 @@ To see data without any of this, use the evaluation stack:
 ## First-run checklist
 
 1. **Authentication.** Outside evaluation, run with `authMode=session` and a real
-   OIDC IdP (the IdP is
+   OIDC [IdP](glossary.md#idp) (the IdP is
    your identity provider: Okta, Entra ID, Keycloak, and others). A brand-new SSO user
    is provisioned with **no roles**, so an admin must
    grant access (see [`admin.md`](admin.md)). This is intentional: access is
@@ -605,7 +605,7 @@ To see data without any of this, use the evaluation stack:
    the values *it* manages. Encrypting the bulk telemetry volumes (Postgres,
    ClickHouse, object store) at rest is the operator's job (dm-crypt/LUKS, ZFS, or
    encrypted cloud volumes).
-3. **Session HMAC key.** Set `PROBECTL_SESSION_HMAC_KEY` to a real 32-byte hex
+3. **Session [HMAC](glossary.md#hmac) key.** Set `PROBECTL_SESSION_HMAC_KEY` to a real 32-byte hex
    key (`openssl rand -hex 32`) and keep it safe. probectl stores only HMACed
    session-token digests, so a database snapshot cannot verify token guesses
    without this app secret.

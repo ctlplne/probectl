@@ -83,7 +83,7 @@ Proof: `TestSupportBundleTopologyTwoTenantIsolation` (`diagnostics_test.go` line
 | envelope opener keys, and the key part of each | yes | no |
 | [OIDC](glossary.md#sso) (OpenID Connect) client secret, [CMDB](glossary.md#cmdb) (configuration management database) secret, AI model token, outage radar token, provider bootstrap token, [SIEM](glossary.md#siem) (security information and event management) token | yes | yes |
 | database passwords, from a `postgres://` or `postgresql://` URL (userinfo, and the `password` and `sslpassword` query keys) | yes | yes |
-| session HMAC (hash-based message authentication code) key, in hex | yes | no |
+| session [HMAC](glossary.md#hmac) (hash-based message authentication code) key, in hex | yes | no |
 | [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) protocol) tokens | yes | no |
 | evidence signing key, test-sync signing key | no | yes |
 | object-store S3 secret key and session token | no | yes |
@@ -213,7 +213,7 @@ Backend probes time out after 3 seconds (`subsystemHealthProbeTimeout`). A probe
 
 ### The audit_worm check
 
-The provider's signed audit export writes to a write-once volume (WORM stands for write once, read many). The export runs after the audit row is already in the database, so a full or broken volume does not stop requests, and `/readyz` stays `200`. This check is the only place the problem shows up. [Audit log](audit.md#when-the-worm-volume-cannot-be-written) explains the export.
+The provider's signed audit export writes to a write-once volume ([WORM](glossary.md#worm) stands for write once, read many). The export runs after the audit row is already in the database, so a full or broken volume does not stop requests, and `/readyz` stays `200`. This check is the only place the problem shows up. [Audit log](audit.md#when-the-worm-volume-cannot-be-written) explains the export.
 
 `deepHealth` picks the first matching case ([`diagnostics.go`](../internal/control/diagnostics.go) lines 123-169):
 

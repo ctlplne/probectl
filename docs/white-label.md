@@ -156,7 +156,7 @@ Do these before you assign the hostname:
    reads the request's own host, not `X-Forwarded-Host`
    ([`login_quarantine_test.go`](../internal/control/login_quarantine_test.go)).
 3. In the customer's single sign-on ([SSO](glossary.md#sso)) settings, and at the customer's identity provider
-   (IdP), register `https://<customer-host>/auth/callback`. If the tenant's saved callback
+   ([IdP](glossary.md#idp)), register `https://<customer-host>/auth/callback`. If the tenant's saved callback
    uses another host, sign-in on the customer host answers 503 with `tenant SSO callback must
    use this customer host` ([`auth.go`](../internal/control/auth.go), `forHost`).
 4. Leave `PROBECTL_OIDC_REDIRECT_URL` as the shared console's callback. probectl reserves

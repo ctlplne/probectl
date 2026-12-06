@@ -18,14 +18,14 @@ mirrors it for the web interface.
 | --- | --- | --- | --- |
 | **F28**, Zero-downtime lifecycle + fleet rollout | delivered | You upgrade control-plane [replicas](../ha.md) (identical copies) one at a time while the others serve, and you move enrolled agents to a new version wave by wave. | [Zero-downtime lifecycle](../lifecycle.md), [Staged fleet rollout](../ops/fleet-rollout.md), [Upgrade notes](../upgrade-notes.md) |
 | **F32**, FIPS-mode crypto | delivered | A separate build that sends every cryptographic primitive through `internal/crypto` and operates the FIPS 140-3 validated Go Cryptographic Module. It is a build, not a runtime switch. | [Hardening, FIPS 140-3 mode](../hardening.md#1-fips-140-3-mode), [FIPS 140-3 evidence](../compliance/fips-evidence.md) |
-| **F33**, Multi-region and high availability (HA) | **partial** | Several identical control-plane replicas per region, one database writer, and a [write fence](../multi-region.md#split-brain-fencing-the-safety-core) that stops two nodes from both accepting writes. | [High availability](../ha.md), [Multi-region](../multi-region.md), [Region failover runbook](../runbooks/region-failover.md), [Disaster recovery](../ops/dr.md) |
+| **F33**, Multi-region and high availability ([HA](../glossary.md#ha)) | **partial** | Several identical control-plane replicas per region, one database writer, and a [write fence](../multi-region.md#split-brain-fencing-the-safety-core) that stops two nodes from both accepting writes. | [High availability](../ha.md), [Multi-region](../multi-region.md), [Region failover runbook](../runbooks/region-failover.md), [Disaster recovery](../ops/dr.md) |
 | **F34**, Advanced governance | **partial** | One per-tenant view of how data is classified, masked, retained, erased and keyed. | [Advanced data governance](../governance.md), [Data retention](../data-retention.md), [Per-tenant keys and BYOK](../byok.md) |
 | **F35**, Supportability | delivered | A support bundle that carries no secrets, deep health checks, and metrics that probectl publishes about itself. | [Supportability](../supportability.md) |
 
 The beta claims no high availability and no capacity tier. The multi-region
 design and its tests ship, and the claim waits for a measured reference
 deployment. [Disaster recovery](../ops/dr.md#what-disaster-recovery-covers)
-states that claim and why. Its recovery point and recovery time objectives (RPO
+states that claim and why. Its recovery point and recovery time objectives ([RPO](../glossary.md#rpo-and-rto)
 and RTO) are provisional targets until your own failover drills back them
 ([Recovery objectives](../ops/dr.md#recovery-objectives)), and the live
 cross-region drill is yours to run

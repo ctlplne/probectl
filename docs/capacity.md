@@ -116,7 +116,7 @@ and re-measure from your own retained data after the stack has run for a week.
 | Synthetic result | 1,536 B/result | No: estimate | TSDB plus result views | One result produces three TSDB series in the perf harness: success, duration and one custom metric ([`ingest.go`](../internal/perf/ingest.go) line 29; verified). |
 | Flow/eBPF record | 512 B/row | No: estimate | ClickHouse | Covers tenant, endpoints, counters, protocol, interface, sampling and enrichment headroom. |
 | Control/event row | 2,048 B/event | No: estimate | Postgres or ClickHouse | Incidents, topology, change, threat and cost events with bounded JSON context. |
-| Audit row | 4,096 B/event | No: estimate | Postgres plus a write-once-read-many (WORM) export | Hash-chain fields, actor, action, target, JSON data, indexes and export headroom. |
+| Audit row | 4,096 B/event | No: estimate | Postgres plus a write-once-read-many ([WORM](glossary.md#worm)) export | Hash-chain fields, actor, action, target, JSON data, indexes and export headroom. |
 
 If a tenant emits unusually wide labels, many custom metrics or long event
 metadata, multiply the relevant constant by 2 until you have a measured
@@ -176,7 +176,7 @@ illustrative.
 
 Keep cardinality-index memory below 10% of control-plane resident set size
 (RSS, the physical memory the process holds) in steady state. Scale when cardinality-index memory exceeds 10% of control-plane RSS for 15 minutes or two load waves; page when it exceeds 20%, when drops rise for quiet tenants, or when
-RSS keeps climbing after the idle TTL sweep window. These thresholds are
+RSS keeps climbing after the idle [TTL](glossary.md#ttl) sweep window. These thresholds are
 planning rules *(unverified)*: no shipped alert rule or metric in the
 repository encodes them. Adding replicas raises the replicas x cap worst case.
 So split high-cardinality tenants, move noisy tenants to a silo, lower

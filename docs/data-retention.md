@@ -33,7 +33,7 @@ Five mechanisms delete data. A data set can sit under more than one.
 
 | Clock | What starts it | What deletes the data | Examples |
 | --- | --- | --- | --- |
-| Store TTL | The [control plane](glossary.md#control-plane) runs `ALTER TABLE ... MODIFY TTL ... DELETE` on each [ClickHouse](glossary.md#clickhouse) raw table at boot, when the configured days are above zero | ClickHouse, in the background | Flow rows, [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) rows, [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) protocol) spans and logs, path rows, endpoint events |
+| Store [TTL](glossary.md#ttl) | The [control plane](glossary.md#control-plane) runs `ALTER TABLE ... MODIFY TTL ... DELETE` on each [ClickHouse](glossary.md#clickhouse) raw table at boot, when the configured days are above zero | ClickHouse, in the background | Flow rows, [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) rows, [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) protocol) spans and logs, path rows, endpoint events |
 | Write-time prune | A write to the same table | The code that wrote the new row | AI answers, [incident](glossary.md#incident) share snapshots, incident journal entries, LLDP and CDP (Link Layer Discovery Protocol and Cisco Discovery Protocol: the messages a switch sends to announce itself to the devices it is cabled to) neighbors, [SNMP](glossary.md#snmp) (Simple Network Management Protocol) traps, the in-memory metric buffer |
 | Daily lifecycle sweep | A 24-hour timer on one cluster leader | The lifecycle engine | Per-tenant flow, OTLP, eBPF, path and AI-answer tightening, derived identity-cache pruning, session detail, device counters |
 | Hourly audit runner | A one-hour timer on one cluster leader | The audit retention runner | Exported audit rows. [Audit log](audit.md) owns the mechanics |
@@ -237,7 +237,7 @@ and destroying the evidence key makes them unreadable (`tenantlife.go` lines
 ### Audit entries and the erase boundary
 
 `audit-evidence` covers the tenant audit stream, the provider audit stream,
-[break-glass](glossary.md#break-glass) records and signed WORM segments (WORM is write once, read many: a store that refuses changes after a write).
+[break-glass](glossary.md#break-glass) records and signed [WORM](glossary.md#worm) segments (WORM is write once, read many: a store that refuses changes after a write).
 [Audit log](audit.md) owns how rows are chained, exported and pruned. This
 section covers only the retention clock, the least-privilege grants and what an
 erase does.

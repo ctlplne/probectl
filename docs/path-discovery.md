@@ -10,7 +10,7 @@
 ## Path discovery
 
 A **traceroute** lists the routers between a source and a destination. It sends
-probes with a small hop limit, called the **time to live** (TTL). A router that
+probes with a small hop limit, called the **time to live** ([TTL](glossary.md#ttl)). A router that
 drops a probe because its TTL ran out sends back an [ICMP](glossary.md#icmp) (Internet Control Message
 Protocol) "Time Exceeded" message, and the sender learns that router's address. Raising the
 TTL one step at a time reveals the route.

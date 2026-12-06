@@ -176,7 +176,7 @@ The rules that hold for all three providers:
   provider, record counts and tenant ([`main.go`](../cmd/probectl-flow-agent/main.go)
   lines 221-234).
 - **The collector validates the server certificate.** Every request uses
-  `crypto.HardenedHTTPClient`: TLS 1.2 or later, AEAD (authenticated encryption) cipher suites, the system root
+  `crypto.HardenedHTTPClient`: TLS 1.2 or later, [AEAD](glossary.md#aead) (authenticated encryption) cipher suites, the system root
   store, and no `InsecureSkipVerify`
   ([`tls.go`](../internal/crypto/tls.go) lines 40-53, 181-198;
   [`pull_object.go`](../internal/flow/cloudflow/pull_object.go) line 50). S3 requests use the

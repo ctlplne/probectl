@@ -90,11 +90,11 @@ session on every replica, because each lookup re-reads the operator row
 successful login first revokes the token the caller presented, then issues a new
 one ([`handler.go`](../ee/provider/handler.go), `handleLogin`).
 
-**Multi-factor authentication (MFA) is mandatory.** A sign-in needs the email,
+**Multi-factor authentication ([MFA](glossary.md#mfa)) is mandatory.** A sign-in needs the email,
 the password and a time-based one-time password ([TOTP](glossary.md#totp), the six-digit code an
 authenticator app shows; RFC 6238). There is no password-only path
 ([`service.go`](../ee/provider/service.go), `Login`). The password is hashed
-with PBKDF2 (Password-Based Key Derivation Function 2, a deliberately slow, salted password hash) over HMAC-SHA-256 (HMAC: hash-based message authentication code, a keyed hash) with
+with PBKDF2 (Password-Based Key Derivation Function 2, a deliberately slow, salted password hash) over HMAC-SHA-256 ([HMAC](glossary.md#hmac): hash-based message authentication code, a keyed hash) with
 600,000 iterations and a 16-byte salt
 ([`password.go`](../internal/crypto/password.go), lines 33-37). The TOTP
 secret is sealed under the deployment's [envelope key](glossary.md#envelope-encryption) before it is stored
@@ -142,7 +142,7 @@ migration comments say otherwise, so read the table, not the comments.
 The audit-chain bookkeeping tables carry these final grants. Two terms
 recur in them. The **IR key** is a tenant's incident-response RSA public key,
 and the **IR sidecar** is the encrypted attribution record sealed under it
-([Audit](audit.md#encrypted-incident-response-attribution)). **WORM**
+([Audit](audit.md#encrypted-incident-response-attribution)). **[WORM](glossary.md#worm)**
 (write once, read many) is the append-only audit export directory set by
 `PROBECTL_AUDIT_WORM_DIR`.
 
@@ -599,7 +599,7 @@ deployment. One optional path is separate: if
 set (each must be a deployment secret reference, or the control plane refuses to
 start; [`ee_attach.go`](../cmd/probectl-control/ee_attach.go), lines 168-170), a background worker (`psa-billing-sync`, started at
 [`ee_attach.go`](../cmd/probectl-control/ee_attach.go), lines 157-193) sends
-device and agent counts to the MSP's own PSA (professional services automation)
+device and agent counts to the MSP's own [PSA](glossary.md#psa) (professional services automation)
 system every 15 minutes. It sends nothing to probectl and none of the meters;
 [Metering](metering.md#psa-billing-sync) owns the details.
 

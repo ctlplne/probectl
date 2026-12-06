@@ -10,7 +10,7 @@
 ## The idea
 
 **SCIM** (System for Cross-domain Identity Management) is the standard [API](glossary.md#api) an
-identity provider uses to push users and groups into an application. An **IdP** (identity provider) is the system that owns the user
+identity provider uses to push users and groups into an application. An **[IdP](glossary.md#idp)** (identity provider) is the system that owns the user
 directory and does the pushing: Okta, Microsoft Entra ID, Keycloak. probectl
 serves SCIM 2.0 under `/scim/v2`, outside the `/v1` [API](glossary.md#api).
 
@@ -370,7 +370,7 @@ or sends `DELETE`. Here is what happens, in order:
    [`mcptokens.go`](../internal/store/mcptokens.go) lines 152-185). It also
    revokes their locators, so the next lookup finds nothing.
 3. **Next request.** A request with the deleted session finds no session and
-   gets `401`. There is no time-to-live (TTL) to wait for. The ABAC policy cache plays no
+   gets `401`. There is no time-to-live ([TTL](glossary.md#ttl)) to wait for. The ABAC policy cache plays no
    part (`TestSCIMDeprovisionRevokesSession`).
 
 Other doors close too, independent of step 2:
@@ -482,7 +482,7 @@ value for `mfa` is overwritten. SCIM can neither forge nor downgrade it
 Examples of rules you can write:
 
 - "Contractors cannot write": deny `test.write` where `department=contractor`.
-- "Step-up multi-factor authentication (MFA) for [incidents](glossary.md#incident)": deny `incident.write` where `mfa=false`.
+- "Step-up multi-factor authentication ([MFA](glossary.md#mfa)) for [incidents](glossary.md#incident)": deny `incident.write` where `mfa=false`.
 - "Delegated admin within an org": see [Admin](admin.md#identity-roles-and-access-rbac).
   A role bound at an `org`, `team` or `project` scope administers only that
   branch, and a policy on `org` can narrow it further.

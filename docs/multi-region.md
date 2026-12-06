@@ -23,7 +23,7 @@ deployment never builds the cluster manager, the write fence is off, and
 
 ## How it works
 
-**High availability** (HA) means the service survives a machine, or here a whole
+**High availability** ([HA](glossary.md#ha)) means the service survives a machine, or here a whole
 region, dying. **Active-active** means every region serves real traffic all the
 time, not a standby region that idles. probectl is active-active in one tier
 only:
@@ -154,7 +154,7 @@ this deployment, and the [runbook](runbooks/region-failover.md) follows the same
 
 ## Replication model
 
-**RPO** (recovery point objective) is how much recently committed data a failover
+**[RPO](glossary.md#rpo-and-rto)** (recovery point objective) is how much recently committed data a failover
 can lose, measured in time. An RPO of five seconds means the last five seconds of
 writes may vanish.
 
@@ -310,7 +310,7 @@ matters more than a tidy claim.
 | Object store | tenant artifacts such as browser-test artifacts, flow snapshots and endpoint install packages | only with your bucket replication |
 | Bus and metrics store | in-flight messages, metric series | none documented *(unverified)* |
 
-Signed audit segments sit on their own WORM volume, not in the object store
+Signed audit segments sit on their own [WORM](glossary.md#worm) volume, not in the object store
 ([Disaster recovery](ops/dr.md) has the full objectives table).
 
 Metadata RPO is `0` with `sync` and about the replica lag with `async`. Telemetry

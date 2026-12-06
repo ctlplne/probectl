@@ -32,7 +32,7 @@ Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its 
 
 The verifier preserves hashes written by v0.6.5 rather than rewriting audit history. Records without durable canonical bytes can verify using the exact historical format, provided their headers contain neither newlines nor backslashes. Ambiguous historical headers fail closed and require operator investigation; the upgrade does not silently reinterpret them. Current records always use the timestamp-bound, escaped-header format, including in mixed old/new chains. Removing a current record's canonical-data marker does not make a changed timestamp valid.
 
-Historical timestamps were **not hash-bound** by v0.6.5. Compatibility does not retroactively attest them. Payload, stream identity, sequence and chain links still verify against the original hashes, with the existing signed head and WORM (write-once-read-many storage) anchors checked independently. Preserve the original database and signed artifacts when rehearsing an upgrade.
+Historical timestamps were **not hash-bound** by v0.6.5. Compatibility does not retroactively attest them. Payload, stream identity, sequence and chain links still verify against the original hashes, with the existing signed head and [WORM](glossary.md#worm) (write-once-read-many storage) anchors checked independently. Preserve the original database and signed artifacts when rehearsing an upgrade.
 
 ### 0.7.0: per-tenant quarantine by default
 

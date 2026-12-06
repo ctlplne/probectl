@@ -107,4 +107,4 @@ Three helpers produce the inputs:
 - `make load-test TIER=L` (then `XL`, `XXL`) runs the full-stack load gate.
 - `scripts/export-receipts.sh` exports the branch-protection ruleset, the latest green `verify-all` summary and the coverage report into a dated bundle. It needs an authenticated `gh` ([`export-receipts.sh`](../scripts/export-receipts.sh)).
 
-The DR recovery point and recovery time (recovery point objective, RPO, and recovery time objective, RTO) are described in [Disaster recovery](ops/dr.md) and [Multi-region](multi-region.md).
+The DR recovery point and recovery time (recovery point objective, [RPO](glossary.md#rpo-and-rto), and recovery time objective, RTO) are described in [Disaster recovery](ops/dr.md) and [Multi-region](multi-region.md).

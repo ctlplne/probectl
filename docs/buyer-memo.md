@@ -90,7 +90,7 @@ The commercial posture follows who bears the operating cost:
 - No price list or pricing model is published; commercial terms are set per
   agreement.
 - Usage counters are collected locally. The six meters leave only through an
-  operator-run export. An MSP can also turn on a PSA billing sync that writes
+  operator-run export. An MSP can also turn on a [PSA](glossary.md#psa) billing sync that writes
   agent and device counts to its own PSA, which the contract marks as a preview
   ([PSA billing sync](metering.md#psa-billing-sync)). There is no phone-home
   billing path.
@@ -111,7 +111,7 @@ the [`Makefile`](../Makefile) or from `web/package.json`.
 | Web surface coverage | `npm --prefix web run coverage-gate`, `npm --prefix web test`, `npm --prefix web run build` | The surface-coverage and i18n tests, the web unit tests, and the type-check and production build. |
 | End-to-end tenant isolation | `make e2e` | A black-box run of the release image with real Dex sign-in, two-tenant [HTTPS](glossary.md#tls) writes and reads, an [mTLS](glossary.md#mtls) canary and a flow boundary. |
 | Integration services | `make test-integration` | Integration tests against real [Postgres](glossary.md#postgres), [Kafka](glossary.md#kafka), [ClickHouse](glossary.md#clickhouse), [Prometheus](glossary.md#prometheus) and [NATS](glossary.md#nats). |
-| Failover mechanics | `make failover-drill` | A timed drill that kills the primary database, promotes the streaming replica and measures recovery time (RTO) and recovery point (RPO) on the local stack. It is destructive to the dev stack (`make failover-drill-isolated` runs it in a disposable Compose project). A regional failover also re-points [DNS](glossary.md#dns) (Domain Name System); regional WAN, DNS, proxy, fence, ClickHouse, and object-store recovery still need operator reference evidence ([Multi-region](multi-region.md#the-rporto-targets-locally-rehearsed-regional-proof-still-required)). |
+| Failover mechanics | `make failover-drill` | A timed drill that kills the primary database, promotes the streaming replica and measures recovery time (RTO) and recovery point ([RPO](glossary.md#rpo-and-rto)) on the local stack. It is destructive to the dev stack (`make failover-drill-isolated` runs it in a disposable Compose project). A regional failover also re-points [DNS](glossary.md#dns) (Domain Name System); regional WAN, DNS, proxy, fence, ClickHouse, and object-store recovery still need operator reference evidence ([Multi-region](multi-region.md#the-rporto-targets-locally-rehearsed-regional-proof-still-required)). |
 | Scale | `make scale-gate-m`; pending `make scale-gate TIER=L`, `XL`, `XXL` on `PERF-REF-CLUSTER-*` | The M profile runs at continuous integration (CI) scale. L, XL and XXL production capacity stays provisional until reference-cluster rows are recorded in [Scale gate](scale-gate.md#receipts). |
 
 Do not treat a capability as production-served until its receipt matches the

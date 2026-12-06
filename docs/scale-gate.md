@@ -301,7 +301,7 @@ with the same tier profiles and SLOs, end to end.
 **Result gate** (`TestFullStackLoadGate`):
 
 1. Synthetic agents publish through real Kafka with the async producer.
-2. The production consumer, with retry, a **dead-letter queue** (DLQ, the
+2. The production consumer, with retry, a **dead-letter queue** ([DLQ](glossary.md#dlq), the
    place a message that keeps failing is parked instead of dropped) and
    cardinality caps, pushes the samples into a real Prometheus with
    [remote-write](glossary.md#remote-write) (Prometheus's push protocol).

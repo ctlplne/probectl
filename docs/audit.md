@@ -30,7 +30,7 @@ probectl keeps two chains:
 | Hash is bound to | The tenant ID | The fixed word `provider` |
 | Read through | `GET /v1/audit` with the `audit.read` permission | `GET /provider/v1/audit`, for a provider admin |
 | Forwarded to a [SIEM](glossary.md#siem) (security information and event management) system | Yes ([SIEM integration](siem.md)) | No ([SIEM integration](siem.md#what-is-forwarded)) |
-| Signed copy outside the database | None. The signed head is a column of `audit_stream_heads` inside [Postgres](glossary.md#postgres); only the signing key sits outside it | Signed segments in the WORM directory |
+| Signed copy outside the database | None. The signed head is a column of `audit_stream_heads` inside [Postgres](glossary.md#postgres); only the signing key sits outside it | Signed segments in the [WORM](glossary.md#worm) directory |
 
 Source: the hash binding is `chainEventHash` and `providerStream` in
 [`audit.go`](../internal/audit/audit.go); the provider read route is in
@@ -605,7 +605,7 @@ with a fixed reason class and no request body:
 
 1. The tenant is resolved from the signed-in principal, never from the request.
    An offboarded tenant takes the [post-shred path](#after-the-key-is-destroyed).
-2. The session must carry **multi-factor authentication (MFA)**. An ordinary API
+2. The session must carry **multi-factor authentication ([MFA](glossary.md#mfa))**. An ordinary API
    token cannot, and is rejected.
 3. The principal needs the `ir.investigate` permission. Migration 0081 creates
    it and a dedicated `ir-investigator` role for existing tenants. A role with

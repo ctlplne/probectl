@@ -87,7 +87,7 @@ across all planes.
 | --- | --- | --- | --- | --- | --- | --- |
 | S | up to 25 | up to 2k | One Kafka broker, or one NATS server with JetStream (`PROBECTL_BUS_MODE=nats`) | 1 node, 4 vCPU, 16 GiB, 200 GiB SSD | 2 vCPU, 4 GiB | In process, or one small VM |
 | M | up to 250 | up to 20k | 3 brokers, replication factor 3 | 3 nodes, 8 vCPU, 32 GiB, 1 TiB NVMe each | 4 vCPU, 16 GiB, plus a replica | VictoriaMetrics, 1 node, 8 vCPU, 32 GiB |
-| L | up to 2.5k | up to 200k | 5 or more brokers, replication factor 3, tiered storage | Sharded, 6 or more nodes, 16 vCPU, 64 GiB, 2 TiB NVMe | 8 vCPU, 32 GiB, plus an HA replica | VictoriaMetrics cluster, 3 or more nodes |
+| L | up to 2.5k | up to 200k | 5 or more brokers, replication factor 3, tiered storage | Sharded, 6 or more nodes, 16 vCPU, 64 GiB, 2 TiB NVMe | 8 vCPU, 32 GiB, plus an [HA](../glossary.md#ha) replica | VictoriaMetrics cluster, 3 or more nodes |
 | XL | 10k or more | 1M or more | 9 or more brokers, dedicated KRaft or ZooKeeper quorum | Sharded and replicated, 12 or more nodes | 16 vCPU, 64 GiB, plus HA | VictoriaMetrics cluster, sharded |
 | XXL | 100k | 5M or more | 15 or more brokers, dedicated KRaft quorum, tiered storage | Multi-shard replicated cluster, 24 or more nodes | Horizontally sharded, silo-aware HA | VictoriaMetrics cluster, sharded |
 

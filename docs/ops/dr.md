@@ -30,7 +30,7 @@ regional deployment.
 
 Two numbers describe a recovery:
 
-- **RPO** (recovery point objective) is how much recently written data a
+- **[RPO](../glossary.md#rpo-and-rto)** (recovery point objective) is how much recently written data a
   recovery may lose, measured in time.
 - **RTO** (recovery time objective) is how long it takes until the system works
   again.

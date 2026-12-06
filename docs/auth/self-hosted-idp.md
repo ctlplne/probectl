@@ -1,7 +1,7 @@
 # Self-hosted / air-gapped OIDC IdP
 
 > - **Kind:** Reference
-> - **What it is:** How the [control plane](../glossary.md#control-plane) signs people in through an OpenID Connect ([OIDC](../glossary.md#sso)) identity provider (IdP) that you run yourself, including one inside an [air gap](../glossary.md#air-gap): the login flow, the rules the IdP and the URLs must meet, and how the control plane checks the IdP's certificate.
+> - **What it is:** How the [control plane](../glossary.md#control-plane) signs people in through an OpenID Connect ([OIDC](../glossary.md#sso)) identity provider ([IdP](../glossary.md#idp)) that you run yourself, including one inside an [air gap](../glossary.md#air-gap): the login flow, the rules the IdP and the URLs must meet, and how the control plane checks the IdP's certificate.
 > - **Why it exists:** A [single sign-on (SSO)](../glossary.md#sso) login that needs a cloud service would break an isolated install. The control plane only needs an IdP it can reach over verified [HTTPS](../glossary.md#tls), so the whole login path stays on your network. This page also records what the IdP does not decide: roles.
 > - **Use it when:** You connect probectl to Dex or another OIDC provider, you debug a failed login, or you need to know which IdP settings probectl enforces.
 > - **Read before:** [Configuration](../configuration.md) — the home of every `PROBECTL_*` key named here.
@@ -55,7 +55,7 @@ supported.
 
 ## How the login works
 
-The login is the standard OIDC authorization-code flow with PKCE (Proof Key for
+The login is the standard OIDC authorization-code flow with [PKCE](../glossary.md#pkce) (Proof Key for
 Code Exchange, defined in RFC 7636, an Internet standards document). Each step names the code that does it.
 
 1. **Start.** `GET /auth/login` resolves the [tenant](../glossary.md#tenant), creates four short-lived
@@ -226,7 +226,7 @@ probectl identity set-settings --body-file idp.json   # a 0600 file; see GET for
 
 The control plane verifies the IdP's TLS certificate. No code path sets
 `InsecureSkipVerify` for the IdP, and the client enforces TLS 1.2 or later with
-AEAD cipher suites only ([`tls.go:38-53`](../../internal/crypto/tls.go)).
+[AEAD](../glossary.md#aead) cipher suites only ([`tls.go:38-53`](../../internal/crypto/tls.go)).
 
 For a private [CA](../glossary.md#ca), set `PROBECTL_OIDC_CA_FILE` to a PEM bundle
 ([Configuration](../configuration.md)). The bundle replaces the system roots for

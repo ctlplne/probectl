@@ -84,7 +84,7 @@ Masking is deterministic per tenant and value. The same IP address becomes the
 same token every time inside one tenant, the way a court transcript calls every
 appearance of one person "Witness A": the story stays followable and the
 identity never appears. Each token is `[class:` followed by 32 hexadecimal
-characters of a keyed HMAC (hash-based message authentication code: a hash
+characters of a keyed [HMAC](glossary.md#hmac) (hash-based message authentication code: a hash
 that needs a secret key) label, computed through `internal/crypto` with a tenant-scoped key
 ([`redact.go`](../internal/ai/redact.go) lines 186 to 201). A remote model
 therefore cannot guess low-entropy values such as private IP addresses by

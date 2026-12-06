@@ -137,7 +137,7 @@ tenants reports `exceeds_cap`.
 
 The MSP plan can resell with customer branding and fixed **Powered by probectl**
 attribution. MSP usage counters stay local. The six meters leave only through an
-operator-run export, and an optional PSA billing sync writes agent and device
+operator-run export, and an optional [PSA](../glossary.md#psa) billing sync writes agent and device
 counts to the MSP's own PSA ([PSA billing sync](../metering.md#psa-billing-sync);
 [Plans and metering](../pricing.md#metering-units)). Rates,
 discounts, support commitments, reseller language and commercial license terms

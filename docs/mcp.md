@@ -259,7 +259,7 @@ The handler checks, in order ([`http.go:55-140`](../internal/ai/mcp/http.go)):
 | Method is not `POST` | `405` with `Allow: POST` |
 | No bearer token | `401` with `WWW-Authenticate: Bearer` |
 | Bad, expired or revoked token | `401` |
-| Tenant suspended or offboarded, or MFA required | `403` |
+| Tenant suspended or offboarded, or [MFA](glossary.md#mfa) required | `403` |
 | Authentication dependency or tenant quarantine | `503` |
 | Body over the limit (1 MiB for non-native tools) | `413` |
 
@@ -600,7 +600,7 @@ All four read stored history. They do not query a collector or a router.
 
 | Tool | Permission | What it does |
 | --- | --- | --- |
-| `path_history` | `test.read`; `ai.query` | Rounds for an owned `test_id`; `from`, `to`, `limit` (1 to 100) and up to two `round_id` values. Inferred [MPLS](glossary.md#mpls) entries carry the quoted time-to-live (TTL) values. |
+| `path_history` | `test.read`; `ai.query` | Rounds for an owned `test_id`; `from`, `to`, `limit` (1 to 100) and up to two `round_id` values. Inferred [MPLS](glossary.md#mpls) entries carry the quoted time-to-live ([TTL](glossary.md#ttl)) values. |
 | `path_interface_health` | `test.read`; `ai.query`, `entities.read`, `metrics.read` | Original directional interface counters for the latest path's resolved ports. |
 | `path_interface_health_explain` | same | The same, plus a required `question` (1 to 2000 characters), explained with citations. Present only when the backend supports it (`path_health.go:97`). |
 | `instant_test_status` | `test.read`; `agent.read`, `metrics.read` | `run_id`: the agent outcomes and metrics of one on-demand test run. |

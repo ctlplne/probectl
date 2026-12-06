@@ -78,7 +78,7 @@ If the primary is already unreachable, expect these, and no more:
 
 ## 1. Check how far behind the standby is
 
-On the standby, find how much it has replayed. This sets your **RPO** (recovery
+On the standby, find how much it has replayed. This sets your **[RPO](../glossary.md#rpo-and-rto)** (recovery
 point objective, the recent data you may lose):
 
 ```sh
@@ -98,7 +98,7 @@ change what Postgres does ([Multi-region](../multi-region.md#replication-model))
 
 ## 2. Promote the standby
 
-Use your Postgres failover tooling: a managed-database failover action, your HA
+Use your Postgres failover tooling: a managed-database failover action, your [HA](../glossary.md#ha)
 manager, or `pg_promote`. The shipped drill and the integration test both run
 
 ```sh
@@ -139,7 +139,7 @@ Move the name in `PROBECTL_DATABASE_URL` (the `database.url` value in the [Helm]
 profile) to the promoted primary:
 
 - **Managed database or HA manager:** the endpoint usually follows the new leader.
-- **Manual DNS:** change the record and wait out its time to live (TTL).
+- **Manual DNS:** change the record and wait out its time to live ([TTL](../glossary.md#ttl)).
 
 Keep `PROBECTL_DATABASE_READ_URL` on each region's intended local database. It
 drives the readiness check and the replica probe. Tenant API requests follow the

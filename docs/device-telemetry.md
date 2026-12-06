@@ -301,7 +301,7 @@ non-breaching assessment can resolve an episode.
 The source is configuration on the existing tenant-owned alert rule; the local
 statistical model retains no learned state. Every evaluation intersects its
 stored read-only ceiling with the owner's current user/context/source grants.
-It retains no bearer or MFA assertion. A deployment requiring MFA for these
+It retains no bearer or [MFA](glossary.md#mfa) assertion. A deployment requiring MFA for these
 source reads currently holds unattended evaluation rather than bypassing that
 policy. Source, native/served, physical sender, lifecycle and complete main CI
 acceptance remain part of preview qualification.

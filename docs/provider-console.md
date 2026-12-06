@@ -100,7 +100,7 @@ returns 403 to an `operator` role even if you reach the route.
 | Report card | Queues tenant-consented reports. Its title follows the report family you select. See the sections below. | `/tenants/{id}/...-reports` | any |
 | Usage & showback | Month-to-date meters per tenant, export links for comma-separated values (CSV) and JSON Lines (JSONL), and an admin quota form. | `GET /usage`, `GET /usage/export`, `PUT /tenants/{id}/quotas` | any; quotas admin |
 | Fairness | Shed units and query rejections per tenant, the bounds in force, and an admin policy form. | `GET /fairness`, `PUT /tenants/{id}/fairness` | any; policy admin |
-| Break-glass | Request access (tenant ID, reason, a time to live (TTL) of 30 minutes, 1 hour or 4 hours), list grants with their audited-use counts, and **Revoke** a pending or active grant. | `GET/POST /breakglass`, `POST /breakglass/{id}/revoke` | any |
+| Break-glass | Request access (tenant ID, reason, a time to live ([TTL](glossary.md#ttl)) of 30 minutes, 1 hour or 4 hours), list grants with their audited-use counts, and **Revoke** a pending or active grant. | `GET/POST /breakglass`, `POST /breakglass/{id}/revoke` | any |
 | Data governance | Load one tenant's composed view (residency, isolation, retention, [BYOK](glossary.md#byok), redaction) and, as admin, change the redaction policy. | `GET/PUT /tenants/{id}/governance` | any; edit admin |
 | Operators | Provider operators with status, and a form that creates one and shows a one-time [enrollment token](glossary.md#enrollment-token). **Dismiss** clears the token from the page. | `GET/POST /operators` | admin |
 | Activity | The provider plane's own audit stream, newest first, 50 rows a page, with an "Action contains" filter. | `GET /audit?order=desc&limit=50` | admin |

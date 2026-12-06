@@ -27,7 +27,7 @@ Severity sets the response speed: judge the impact, then read off the clock. Cro
 | Sev | Definition | Examples | Acknowledge | Mitigation target |
 |---|---|---|---|---|
 | **SEV-1** | Cross-tenant data exposure; RCE (remote code execution: an attacker running code on your machines) in an agent or the [control plane](../glossary.md#control-plane); a compromised release artifact or signing path | Tenant A reads tenant B; a malicious artifact is signed | 4h | Fix or kill-switch within 24h; advisory within 72h |
-| **SEV-2** | Authentication or role bypass within a tenant; an audit-chain integrity break; secret exposure; a bypass of the AI egress gate | A consent gate is skipped; WORM verification fails | 24h | Within 7 days |
+| **SEV-2** | Authentication or role bypass within a tenant; an audit-chain integrity break; secret exposure; a bypass of the AI egress gate | A consent gate is skipped; [WORM](../glossary.md#worm) verification fails | 24h | Within 7 days |
 | **SEV-3** | A vulnerability with significant mitigating factors; denial of service of one plane; a dependency CVE (a publicly catalogued vulnerability) in a reachable code path | A fairness bypass; an exploitable parser crash | 72h | The next patch release |
 | **SEV-4** | A hardening gap, a defence-in-depth finding, or a dependency CVE in code that no path reaches | Scanner findings | 7 days | Scheduled |
 
@@ -97,7 +97,7 @@ Do this before a fix, a restore or a restart changes state.
 
 ### Identify a break-glass operator: the `ir-investigator` role
 
-When a provider operator read tenant telemetry through break-glass, the signed WORM copy of the provider stream holds no operator identity. A second, encrypted record does. Only the `ir.investigate` permission opens it, on a session with multi-factor authentication (MFA). [Audit](../audit.md#reveal-an-attribution) owns the check order, the rate limits and the receipts.
+When a provider operator read tenant telemetry through break-glass, the signed WORM copy of the provider stream holds no operator identity. A second, encrypted record does. Only the `ir.investigate` permission opens it, on a session with multi-factor authentication ([MFA](../glossary.md#mfa)). [Audit](../audit.md#reveal-an-attribution) owns the check order, the rate limits and the receipts.
 
 What the role can do, and how to grant it:
 

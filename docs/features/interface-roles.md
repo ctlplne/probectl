@@ -215,7 +215,7 @@ Every write also passes the context's resource policy and takes the silo table
 lock in the same transaction
 ([`interface_role_api.go:83,151`](../../internal/control/interface_role_api.go)).
 
-When the deployment requires multi-factor authentication (MFA)
+When the deployment requires multi-factor authentication ([MFA](../glossary.md#mfa))
 (`PROBECTL_REQUIRE_MFA`, see [Configuration](../configuration.md)), a
 single-factor session gets 403 on **every** one of these routes, reads
 included ([`auth.go:657-659`](../../internal/control/auth.go),

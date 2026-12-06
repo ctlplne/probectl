@@ -22,7 +22,7 @@ The metrics terms [Prometheus](glossary.md#prometheus),
 - **Snappy and protobuf**: a fast compression format and a compact binary encoding; together they are the remote-write body.
 - **JSONL** (JSON Lines): a file with one JSON object per line.
 - **ServiceNow** and **NetBox**: two systems that keep an inventory of assets (a [CMDB](glossary.md#cmdb)).
-- **TTL** (time to live): how long a cached answer counts as fresh.
+- **[TTL](glossary.md#ttl)** (time to live): how long a cached answer counts as fresh.
 
 ## How the four connections fit
 

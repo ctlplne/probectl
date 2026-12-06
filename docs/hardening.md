@@ -42,7 +42,7 @@ probectl's own routes (`/v1/prometheus/federate`, `/v1/prometheus/write` and `/v
 ## 0b. Audit WORM export
 
 **What it does.** The control plane exports the provider audit chain as signed
-WORM (write once, read many) segments to a directory that you back with write-once storage. A database owner
+[WORM](glossary.md#worm) (write once, read many) segments to a directory that you back with write-once storage. A database owner
 can still delete rows in [Postgres](glossary.md#postgres). The exported copy sits where the database
 owner cannot reach it.
 
@@ -271,7 +271,7 @@ The same command also reports whether an envelope key resolves, whether any
 [telemetry plane](glossary.md#telemetry-plane) is memory-only, whether an [OIDC](glossary.md#sso) (OpenID Connect) identity provider is configured,
 whether Postgres answers, and whether the database login is least-privilege
 ([`preflight.go:104-134`](../cmd/probectl-control/preflight.go)). `--strict` exits
-non-zero on any warning, so regulated profiles and CI can gate on it. To reproduce the output below, set a placeholder `PROBECTL_DATABASE_URL` that points at an unreachable address (for example `postgres://probectl@db.example.com:5432/probectl?sslmode=verify-full`) and `PROBECTL_SESSION_HMAC_KEY="$(openssl rand -hex 32)"`. Without the HMAC key the command stops at config load, because session mode requires it. Run on a
+non-zero on any warning, so regulated profiles and CI can gate on it. To reproduce the output below, set a placeholder `PROBECTL_DATABASE_URL` that points at an unreachable address (for example `postgres://probectl@db.example.com:5432/probectl?sslmode=verify-full`) and `PROBECTL_SESSION_HMAC_KEY="$(openssl rand -hex 32)"`. Without the [HMAC](glossary.md#hmac) key the command stops at config load, because session mode requires it. Run on a
 macOS laptop with no envelope key and no stores, it prints:
 
 ```text
@@ -387,7 +387,7 @@ status indicator. FIPS is a hardening mode, not a feature.
 
 ### FIPS coverage / boundary
 
-The validated boundary is the Go Cryptographic Module. In the table, AEAD means
+The validated boundary is the Go Cryptographic Module. In the table, [AEAD](glossary.md#aead) means
 authenticated encryption with associated data: ciphertext that detects tampering.
 A KDF is a key-derivation function.
 
@@ -446,7 +446,7 @@ map to the [guardrails](guardrails.md).
 - [x] Passwords use PBKDF2-HMAC-SHA-256 with 600,000 iterations ([`password.go:36`](../internal/crypto/password.go)). TOTP multi-factor authentication is available.
 - [x] When `PROBECTL_AUTH_MODE=session`, `PROBECTL_SESSION_HMAC_KEY` (32 bytes, 64 hex characters) is required, and the config loader rejects startup without it ([`config.go:1635-1637`](../internal/config/config.go), [`config.go:2225-2237`](../internal/config/config.go)). The chart requires it too ([`secret.yaml:7-14`](../deploy/helm/probectl/templates/secret.yaml)).
 - [x] Dev auth is absent from release builds. A release binary refuses `PROBECTL_AUTH_MODE=dev` at boot ([`builders.go:130-136`](../cmd/probectl-control/builders.go)). The `devauth` build additionally needs `PROBECTL_DEV_AUTH_ACK=i-understand` and a loopback-only bind ([`builders.go:144-167`](../cmd/probectl-control/builders.go)). The `no-devauth-in-release` CI job checks the symbol absence and the boot refusal ([`ci.yml:111-122`](../.github/workflows/ci.yml)).
-- [ ] **Operator action:** configure per-tenant SSO and [SCIM](glossary.md#scim) (System for Cross-domain Identity Management, automated user provisioning from your identity provider), require MFA for admins and every provider operator, and assign least-privilege [RBAC](glossary.md#rbac-and-abac) roles.
+- [ ] **Operator action:** configure per-tenant SSO and [SCIM](glossary.md#scim) (System for Cross-domain Identity Management, automated user provisioning from your identity provider), require [MFA](glossary.md#mfa) for admins and every provider operator, and assign least-privilege [RBAC](glossary.md#rbac-and-abac) roles.
 
 ### Crypto and secrets
 

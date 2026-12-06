@@ -51,7 +51,7 @@ Every input to a formula is one of two kinds:
 | `vcpu_month` | currency per virtual CPU (vCPU) per month | your node's amortized CPU price |
 | `ram_gib_month` | currency per gibibyte (GiB, 2^30 bytes) of memory per month | your node's memory price |
 | `storage_gib_month` | currency per GiB per month | your hot block-storage price, for example NVMe (Non-Volatile Memory Express) disks |
-| `object_gib_month` | currency per GiB per month | your backup or object-lock (write-once-read-many, WORM) storage price |
+| `object_gib_month` | currency per GiB per month | your backup or object-lock (write-once-read-many, [WORM](glossary.md#worm)) storage price |
 | `input_price` | currency per 1,000,000 input tokens | your model provider's input rate |
 | `output_price` | currency per 1,000,000 output tokens | your model provider's output rate |
 

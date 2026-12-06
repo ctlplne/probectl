@@ -165,7 +165,7 @@ and how it recovers.
 The matrix is a Go table, `dependencyChaosMatrix`, in
 [`dependency_matrix.go`](../internal/chaos/dependency_matrix.go). Each row
 names the dependency, the fault, the blast radius, the expected counters or
-health signals, the retry and **dead-letter queue** (DLQ, the place a message
+health signals, the retry and **dead-letter queue** ([DLQ](glossary.md#dlq), the place a message
 that keeps failing is parked instead of dropped) behaviour, a recovery
 assertion, and the tests that prove the row. Three unit tests check the table:
 `TestDependencyChaosMatrixCoversRequiredFaults` (all nine rows exist and carry

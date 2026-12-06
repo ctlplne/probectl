@@ -162,7 +162,7 @@ every push on both listeners must carry three values (`freshness.go:26-34`):
 | --- | --- | --- |
 | `X-Probectl-OTLP-Sent-At` | `x-probectl-otlp-sent-at` | send time, RFC 3339 with nanoseconds |
 | `X-Probectl-OTLP-Nonce` | `x-probectl-otlp-nonce` | a nonce: a value the sender uses once, at most 128 bytes |
-| `X-Probectl-OTLP-Signature` | `x-probectl-otlp-signature` | `sha256=` and the hex HMAC (hash-based message authentication code) |
+| `X-Probectl-OTLP-Signature` | `x-probectl-otlp-signature` | `sha256=` and the hex [HMAC](glossary.md#hmac) (hash-based message authentication code) |
 
 The signature covers a version label, the protocol, the method or path, the
 timestamp, the nonce and the SHA-256 hash of the payload (`freshness.go:150-159`).

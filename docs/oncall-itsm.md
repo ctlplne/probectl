@@ -3,7 +3,7 @@
 > - **Kind:** Reference
 > - **What it is:** The connectors that mirror a probectl [incident](glossary.md#incident) into the paging, chat and [ITSM](glossary.md#itsm) (IT service management) tools a team already runs, and the signed webhook that lets a ticket system resolve the incident back.
 > - **Why it exists:** A team does its work in a pager, a chat room and a ticket queue, not in probectl. Connectors put each incident in those tools without making them the place where probectl keeps the incident.
-> - **Use it when:** You wire PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira or a professional services automation (PSA) tool to a [tenant](glossary.md#tenant), you need to know what data a connector sends out, or you build the inbound webhook that closes an incident from a ticket.
+> - **Use it when:** You wire PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira or a professional services automation ([PSA](glossary.md#psa)) tool to a [tenant](glossary.md#tenant), you need to know what data a connector sends out, or you build the inbound webhook that closes an incident from a ticket.
 > - **Read before:** [Alerting](alerting.md), which explains how signals become [alerts](glossary.md#alert) and feed the incident correlator.
 > - **Read after:** [Configuration](configuration.md#on-call--itsm-integration), for the keys that turn each connector on.
 
@@ -78,7 +78,7 @@ The destination is the endpoint you configure. probectl contacts no other addres
 | Slack, Teams | none; the webhook URL is the credential ([`chat.go:17-19`](../internal/notify/chat.go)) | on open: the product or customer display name, title, severity and target (or prefix, or `-`) ([`chat.go:33-36`](../internal/notify/chat.go), [`chat.go:89-97`](../internal/notify/chat.go)); on resolve: display name and title |
 | ServiceNow | HTTP Basic header from `user:password` ([`itsm.go:20-23`](../internal/notify/itsm.go)) | title, incident ID, target, signal count, urgency ([`itsm.go:43-50`](../internal/notify/itsm.go)) |
 | Jira | HTTP Basic header from `email:api_token` ([`itsm.go:20-23`](../internal/notify/itsm.go)) | title, incident ID, severity, target, signal count, project key ([`itsm.go:131-145`](../internal/notify/itsm.go)) |
-| PSA | HMAC (hash-based message authentication code) signature header; the secret itself is not sent ([`psa.go:111-115`](../internal/notify/psa.go)) | no title, no target, no raw tenant ID; see [Vendor-neutral PSA lifecycle](#vendor-neutral-psa-lifecycle) |
+| PSA | [HMAC](glossary.md#hmac) (hash-based message authentication code) signature header; the secret itself is not sent ([`psa.go:111-115`](../internal/notify/psa.go)) | no title, no target, no raw tenant ID; see [Vendor-neutral PSA lifecycle](#vendor-neutral-psa-lifecycle) |
 | Autotask | `UserName`, `Secret` and `ApiIntegrationCode` headers ([`autotask.go:53-57`](../internal/notify/autotask.go)) | `probectl incident <id>` as the title; severity, signal count and a console link; no incident title or target ([`autotask.go:224-234`](../internal/notify/autotask.go)) |
 | HaloPSA | OAuth (open authorization) bearer token, fetched with the client credentials ([`halopsa_auth.go:116-152`](../internal/notify/halopsa_auth.go)) | the same fields as Autotask ([`halopsa.go:216-221`](../internal/notify/halopsa.go)) |
 

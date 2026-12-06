@@ -30,6 +30,15 @@ state transfer) API over HTTP under `/v1` that the web user interface, the
 carries an API token that says which user, and so which tenant, is asking.
 [The OpenAPI document](../internal/control/openapi.json) lists every route.
 
+### TTL
+<!-- terms: TTL, TTLs -->
+A TTL (time to live) is how long a stored or cached item counts as valid
+before it expires.
+
+probectl uses TTLs for its CMDB lookup cache (`PROBECTL_CMDB_CACHE_TTL`, ten
+minutes by default) and for ClickHouse flow retention
+([`config.go`](../internal/config/config.go)).
+
 ### gRPC
 <!-- terms: gRPC -->
 gRPC is a remote-procedure-call framework: one program calls a named method
@@ -631,6 +640,34 @@ its target or prefix ([`internal/incident/correlate.go:18-30`](../internal/incid
 An incident is `open` or `resolved` ([`incident.go:75-78`](../internal/incident/incident.go)).
 [Incident evidence](incident-evidence.md) describes the incident view.
 
+### HA
+<!-- terms: HA -->
+HA (high availability) means a service keeps working when one of its parts
+fails.
+
+probectl runs several identical control-plane replicas over shared backends,
+and a lease decides which replica runs each background loop
+([`cluster.go`](../internal/cluster/cluster.go)).
+[High availability](ha.md) covers it.
+
+### RPO and RTO
+<!-- terms: RPO, RTO -->
+RPO (recovery point objective) is how much recent data a recovery may lose,
+measured in time. RTO (recovery time objective) is how long a recovery may
+take before the system works again.
+
+[Disaster recovery](ops/dr.md#recovery-objectives) states probectl's targets
+for each data store.
+
+### DLQ
+<!-- terms: DLQ, DLQs -->
+A DLQ (dead-letter queue) is a holding place for messages a consumer could not
+process, so they are kept for inspection and replay instead of lost.
+
+probectl's dead-letter topics are named `probectl.deadletter.<plane>`
+([`bus.go`](../internal/bus/bus.go)).
+[Dead-letter replay](ops/dead-letter-replay.md) covers it.
+
 ### SLO
 <!-- terms: SLO, SLOs, SLI, SLIs -->
 An SLI (service level indicator) is a measured signal of health, such as the
@@ -745,6 +782,35 @@ matches each row's `tenant_id` to the tenant of the current session; the first
 ones are in [`0006_placeholders.sql`](../migrations/0006_placeholders.sql).
 [Tenant isolation](security/tenant-isolation.md) covers it.
 
+### AEAD
+<!-- terms: AEAD -->
+AEAD (authenticated encryption with associated data) is encryption that also
+detects tampering: decryption fails if anyone changed the ciphertext or the
+extra data bound to it.
+
+probectl seals data with AES-GCM, an AEAD cipher, and a fresh random nonce for
+every message ([`crypto.go`](../internal/crypto/crypto.go)).
+
+### HMAC
+<!-- terms: HMAC -->
+An HMAC (hash-based message authentication code) is a short value computed
+from a message and a shared secret; only someone holding the secret can produce
+a matching one.
+
+probectl accepts inbound ticket webhooks signed with an HMAC of the request
+body ([`inbound.go`](../internal/notify/inbound.go)).
+[On-call and ITSM](oncall-itsm.md) covers it.
+
+### WORM
+<!-- terms: WORM -->
+WORM (write once, read many) storage accepts new data but refuses changes to
+data already written.
+
+probectl writes signed copies of the provider audit stream to a WORM volume
+set by `PROBECTL_AUDIT_WORM_DIR` ([`config.go`](../internal/config/config.go),
+[`export.go`](../internal/audit/export.go)).
+[Audit log](audit.md#the-signed-copy-of-the-provider-stream) covers it.
+
 ### envelope encryption
 <!-- terms: envelope encryption, KEK, DEK -->
 Envelope encryption encrypts data with a data encryption key (DEK) and then
@@ -786,6 +852,34 @@ person. It asks GitHub's OIDC issuer for a token (`id-token: write`), signs
 with it, and every verification checks that issuer,
 `https://token.actions.githubusercontent.com`
 ([`release.yml`](../.github/workflows/release.yml)).
+
+### IdP
+<!-- terms: IdP, IdPs -->
+An IdP (identity provider) is the service that knows who your people are and
+vouches for them at login, such as Okta, Microsoft Entra ID or Keycloak.
+
+probectl signs people in through an IdP over [OIDC](#sso)
+([`oidc.go`](../internal/auth/oidc.go)).
+[Self-hosted identity provider](auth/self-hosted-idp.md) covers the setup.
+
+### PKCE
+<!-- terms: PKCE -->
+PKCE (Proof Key for Code Exchange) is a login safeguard: the client sends a
+hash of a secret when the login starts and the secret itself when it finishes,
+so a stolen login code is useless to anyone else.
+
+probectl sends an S256 PKCE challenge on every OIDC login
+([`oidc.go`](../internal/auth/oidc.go), [`pkce.go`](../internal/crypto/pkce.go)).
+
+### MFA
+<!-- terms: MFA -->
+MFA (multi-factor authentication) means proving who you are with more than one
+kind of evidence, such as a password plus a code from a phone.
+
+probectl reads whether the IdP performed MFA from the ID token's `amr` and
+`acr` claims, and `PROBECTL_REQUIRE_MFA` can make it mandatory
+([`auth.go`](../internal/auth/auth.go), [`config.go`](../internal/config/config.go)).
+[Administration](admin.md) covers it.
 
 ### TOTP
 <!-- terms: TOTP -->
@@ -842,6 +936,16 @@ ITSM (IT service management) tools hold tickets for incidents and changes.
 probectl can open them in ServiceNow and Jira, and page through PagerDuty and
 Opsgenie ([`factory.go`](../internal/notify/factory.go)).
 [On-call and ITSM](oncall-itsm.md) lists every connector.
+
+### PSA
+<!-- terms: PSA, PSAs -->
+A PSA (professional services automation) system is an MSP's tool for
+customers, contracts, tickets, time and billing, such as Autotask or HaloPSA.
+
+probectl can open tickets in a PSA and, with a metering license, sync agent
+and device counts to it ([`internal/notify`](../internal/notify/notify.go)).
+[On-call and ITSM](oncall-itsm.md) and [Metering](metering.md#psa-billing-sync)
+cover it.
 
 ### CMDB
 <!-- terms: CMDB -->

@@ -63,7 +63,7 @@ scoped by tenant isolation enforced at the storage layer ([RLS](../glossary.md#r
 
 | Part | What probectl does | Detail page |
 | --- | --- | --- |
-| Single sign-on ([SSO](../glossary.md#sso)) | Runs the OpenID Connect ([OIDC](../glossary.md#sso)) authorization-code flow with PKCE (Proof Key for Code Exchange), through one identity provider per tenant. A deployment-wide provider is the fallback. | [Self-hosted / air-gapped OIDC IdP](../auth/self-hosted-idp.md), [SSO (OIDC) in the admin guide](../admin.md#sso-oidc) |
+| Single sign-on ([SSO](../glossary.md#sso)) | Runs the OpenID Connect ([OIDC](../glossary.md#sso)) authorization-code flow with [PKCE](../glossary.md#pkce) (Proof Key for Code Exchange), through one identity provider per tenant. A deployment-wide provider is the fallback. | [Self-hosted / air-gapped OIDC IdP](../auth/self-hosted-idp.md), [SSO (OIDC) in the admin guide](../admin.md#sso-oidc) |
 | Sessions | Keeps a server-side session per login. The browser holds an opaque token. The database holds a hash of it. | [SSO & RBAC in Configuration](../configuration.md#sso--rbac) |
 | API tokens | Mints bearer tokens for scripts and MCP clients. | [Mint a token](../mcp.md#mint-a-token), [Getting started, step 2](../getting-started.md#step-2-mint-the-first-api-token) |
 | Roles ([RBAC](../glossary.md#rbac-and-abac)) | Grants permissions through roles bound to users. | [Roles in the admin guide](../admin.md#identity-roles-and-access-rbac) |
@@ -88,7 +88,7 @@ does not list them.
 - **Tenant users have no password in probectl.** The only password column in
   any migration belongs to provider operators
   ([`0024_provider_plane.sql:23`](../../migrations/0024_provider_plane.sql)).
-  Tenant users sign in through OIDC. An **identity provider** (IdP) is the system
+  Tenant users sign in through OIDC. An **identity provider** ([IdP](../glossary.md#idp)) is the system
   that owns the user directory and the login page. After a login it hands
   probectl an **ID token**: a signed statement made of **claims**, which are named
   facts about the user such as `email` or `amr`. SAML (Security Assertion Markup Language)
@@ -99,7 +99,7 @@ does not list them.
   with no password-only path
   ([`service.go:473`, `503-506`](../../ee/provider/service.go)). They do not sign
   in to tenant data. [Provider plane](../provider-plane.md) is the home.
-- **For tenant users, multi-factor authentication (MFA) is the identity
+- **For tenant users, multi-factor authentication ([MFA](../glossary.md#mfa)) is the identity
   provider's claim.** The control plane reads the ID token's `amr` and `acr`
   claims and sets one flag ([`oidc.go:173`, `186-230`](../../internal/auth/oidc.go)).
   The flag becomes the `mfa` attribute that ABAC policies can test. A directory

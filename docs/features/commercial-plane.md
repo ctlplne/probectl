@@ -1,7 +1,7 @@
 # Commercial capabilities (`ee/`)
 
 > - **Kind:** Concept
-> - **What it is:** The map of probectl's commercial capabilities under `ee/`: the [provider plane](../glossary.md#provider-plane) and its console, metering, white-label branding, per-tenant keys ([BYOK](../glossary.md#byok)), data governance, guarded remediation, [FIPS](../glossary.md#fips), high-availability (HA) support and siloed isolation. For each one it says what it is, why it exists, which license tier opens it and where its code lives.
+> - **What it is:** The map of probectl's commercial capabilities under `ee/`: the [provider plane](../glossary.md#provider-plane) and its console, metering, white-label branding, per-tenant keys ([BYOK](../glossary.md#byok)), data governance, guarded remediation, [FIPS](../glossary.md#fips), high-availability ([HA](../glossary.md#ha)) support and siloed isolation. For each one it says what it is, why it exists, which license tier opens it and where its code lives.
 > - **Why it exists:** Each capability has its own detail page, and a reader who asks "what does my license open?" has to open several of them. This page answers the licensing question once, against the one table the code uses, and sends you on.
 > - **Use it when:** You are an [MSP](../glossary.md#msp) (managed service provider) or a self-hosting enterprise deciding which commercial capabilities you need, or you review which code is gated and how.
 > - **Read before:** [Tenancy and hard isolation](tenancy.md), for what a [tenant](../glossary.md#tenant) is and the isolation models.

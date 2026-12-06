@@ -27,7 +27,7 @@ The journey has five steps. Each step ends in something you can check.
 
 ### What is built and what is not
 
-The [product contract](../contract/product-contract.json) marks F33 (multi-region and high availability, HA) **partial**, and [High availability](../ha.md) says the beta claims no high availability.
+The [product contract](../contract/product-contract.json) marks F33 (multi-region and high availability, [HA](../glossary.md#ha)) **partial**, and [High availability](../ha.md) says the beta claims no high availability.
 
 The contract also marks F47 (network chaos) **partial**, and [Limitations](../limitations.md#built-not-yet-served-edges) lists what is not served.
 

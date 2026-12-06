@@ -293,7 +293,7 @@ failure or a failed audit leaves no published body.
 A schedule's background run follows the same path, with one difference: the
 scheduler rebuilds the owner's current permissions as a read-only grant. It
 refuses any permission that is not a read permission or `ai.query`, and it
-sets the multi-factor flag to false, so a deployment that requires multi-factor authentication (MFA)
+sets the multi-factor flag to false, so a deployment that requires multi-factor authentication ([MFA](glossary.md#mfa))
 cannot turn a schedule into an MFA-free grant
 ([`current_user_authority.go`](../internal/control/current_user_authority.go)
 lines 125-143).

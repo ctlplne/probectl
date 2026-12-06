@@ -206,7 +206,7 @@ cannot be decoded. The collector counts such a record as a **template miss**
 and drops it. The exporter re-sends templates, so the gap closes by itself.
 The collector keys template state by exporter address, **observation domain**
 (the exporter's own sub-source number, such as a line card) and template ID, so
-two engines in one box never mix templates. Entries expire after a TTL, and a
+two engines in one box never mix templates. Entries expire after a [TTL](glossary.md#ttl), and a
 size cap evicts the oldest entry when it is full. A template whose fields add
 up to zero bytes is refused, so a data set cannot loop or multiply into
 fabricated records ([`templates.go`](../internal/flow/templates.go)). The keys

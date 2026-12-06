@@ -3,7 +3,7 @@
 > - **Kind:** Reference
 > - **What it is:** The MSP-tier feature that counts what each [tenant](glossary.md#tenant) uses, serves the counts over the provider [API](glossary.md#api) (application programming interface), signs a comma-separated values (CSV) or JSON Lines export of them, and caps how many agents and tests a tenant may create.
 > - **Why it exists:** An [MSP](glossary.md#msp) (managed service provider) that hosts many tenants must answer "how much did each tenant use this month?" for showback, capacity planning and its own customer invoices. probectl counts and exports. It does not invoice.
-> - **Use it when:** You run an MSP deployment and need the meter definitions, the usage and export routes, the export signature, the quota rules or the PSA (professional services automation) sync boundary.
+> - **Use it when:** You run an MSP deployment and need the meter definitions, the usage and export routes, the export signature, the quota rules or the [PSA](glossary.md#psa) (professional services automation) sync boundary.
 > - **Read before:** [Editions and licensing](editions.md) — which license tier unlocks `metering`.
 > - **Read after:** [Tenant fairness](fairness.md) — the core layer that throttles ingest, which quotas never do.
 
