@@ -1,186 +1,220 @@
 # Branch protection for `main` and release gating
 
-## What this is
+> - **Kind:** Operations
+> - **What it is:** The procedure that makes the checks in `ci.yml` block a merge into `main`, the list of check names to require, and the second lock in `release.yml` that blocks a release.
+> - **Why it exists:** CI (continuous integration, the automated checks that run on every change) only reports. A report that nobody has to obey does not stop a red pull request (PR, a proposed change that is reviewed before it lands) from merging. Branch protection is the GitHub setting that makes the reports binding, and the repository cannot switch it on for you.
+> - **Use it when:** You set up a new repository or fork, you audit who can merge to `main`, you add or rename a CI job, or you need to know what stops a release.
+> - **Read before:** [CI pipeline](../ci-pipeline.md), for what each CI job proves.
+> - **Read after:** [Releasing](../releasing.md), for the tag and publish procedure that the release gate protects.
 
-CI runs a long list of checks on every **pull request** (PR — a proposed
-change, reviewed before it lands). By themselves those checks are only
-**advisory** — GitHub will happily let you click "Merge" on a red PR unless you
-tell it not to. CI is an inspector who files reports; **branch protection** is
-the rule that a red report locks the door. Without it, the reports pile up and
-the door opens anyway. This page is how you make the checks **blocking** — a
-**required status check** is one whose green result the merge button refuses to
-work without — so a change cannot land on `main` until CI is green.
+## The two layers
 
-There are two independent layers, and you want both:
+A **required status check** is a check whose green result the GitHub merge
+button demands before it merges. A **workflow** is a YAML file under
+`.github/workflows/` that GitHub Actions runs. A **job** is one unit of work
+in a workflow. Its **job key** is its identifier in the file (for example
+`verify-all:`), and its `name:` field is the label GitHub shows. A **check
+context** is the name under which a job's result is reported to the merge
+button. CI is an inspector who files reports.
+Branch protection is the rule that a red report locks the door. The
+repository has two independent locks:
 
-1. **Branch protection on `main`** — a GitHub repository **setting** (not
-   something in this repo's code), configured once in the web console. It is
-   what makes the merge button refuse a red or out-of-date PR. Because it is a
-   server-side setting, the repo cannot turn it on for you; an admin must.
-2. **`release.yml` → `require-green-ci`** — a job already in the release
-   workflow. When you push a `v*` tag, it refuses to build or publish anything
-   unless the **full `ci` workflow** concluded green on that exact commit. This
-   is a second, independent backstop: it holds even for a tag cut off a side
-   branch, or by an admin who bypassed branch protection.
+1. **Branch protection on `main`.** This is a setting in GitHub's server
+   configuration, set once in the web console by a repository admin. It is meant
+   to make the merge button refuse a red or out-of-date PR *(unverified: the
+   repository cannot show that GitHub enforces it)*. The repository holds no
+   file that declares it: `.github/` contains workflows, `CODEOWNERS` (a file
+   that maps paths to the people GitHub asks to review them), `dependabot.yml`
+   (the configuration for Dependabot, GitHub's dependency-update bot), `renovate.json` and a PR template, and no settings or
+   ruleset file. What GitHub enforces today is therefore *(unverified here:
+   the setting lives outside the repository)*.
+2. **`require-green-ci` in `release.yml`.** This job runs first when you push
+   a `v*` tag. It refuses to build or publish anything unless the `ci`
+   workflow concluded green on that exact commit. It holds for a tag cut from
+   a side branch, and for a tag cut by an admin who bypassed layer 1
+   ([`release.yml`](../../.github/workflows/release.yml)). A test pins it:
+   `TestReleaseRequiresGreenCI` requires the four publishing jobs (`images`,
+   `binaries`, `publish-chart`, `packages`) to depend on it, directly or
+   through another job ([`cipolicy_test.go`](../../internal/cipolicy/cipolicy_test.go)).
 
-Layer 1 guards the _merge_; layer 2 guards the _release_. Neither depends on
-the other.
+Layer 1 guards the merge. Layer 2 guards the release. Neither depends on the
+other.
 
-> There is **no CI job that verifies branch protection** — it cannot be checked
-> from inside the repo, because the setting lives in GitHub's server config, not
-> in the tree. Auditing it is a manual console check (below).
+No CI job verifies layer 1, because a workflow cannot read GitHub's server
+settings from inside the tree. Two things in the repository come close:
 
-## Turn on branch protection (one-time console steps, ~5 minutes)
+- `scripts/export-receipts.sh` reads the live setting with an authenticated
+  `gh` and refuses to produce its bundle unless the required contexts include
+  `verify-all`, `commitlint` and `dco`, and `enforce_admins` (the field in GitHub's
+  branch-protection [API](../glossary.md#api) that says whether admins are bound by the rule) is on
+  ([`export-receipts.sh`](../../scripts/export-receipts.sh)). You run it by
+  hand. Its `SELFTEST=1` mode runs against a stub `gh` and needs no network.
+- `TestVerifyAllIsTheUmbrella` checks the workflow side: that `verify-all`
+  needs every gate, and that this page names `verify-all`, `commitlint` and
+  `dco`.
 
-GitHub → repository → **Settings → Branches → Add branch protection rule**:
+## Turn on branch protection
 
-- **Branch name pattern:** `main`
-- Enable **Require status checks to pass before merging**
-  - Enable **Require branches to be up to date before merging** (forces a PR to
-    re-run CI against the current tip of `main` before it can merge — catches
-    "passed in isolation, breaks after someone else's merge").
-  - **Required checks** — add the check(s) from the next section. A check that
-    is _not_ listed here is advisory again, so this list is the whole point of
-    the rule.
-- Enable **Require a pull request before merging** — set the approval count to
-  fit the team (a solo maintainer can leave approvals at 0; the required status
-  checks still block the merge button).
-- Enable **Do not allow bypassing the above settings** (a.k.a. "Include
-  administrators"). Without this, every gate above is advisory _for admins_ —
-  which defeats the purpose.
-- Leave **Block force pushes** and **Block deletions** on (they are defaults of
-  the rule, and they stop history from being rewritten out from under the
-  gates).
+These are one-time console steps. They describe GitHub's own screens, which
+the repository cannot prove *(unverified: GitHub's current labels)*. Go to
+the repository, then **Settings**, **Branches**, **Add branch protection
+rule**, and set the rows below. The last column says which rows the
+repository can check:
 
-For release tags, open **Settings → Rules → Rulesets → New ruleset → New tag
-ruleset**. Set enforcement to **Active**, include the pattern `v*`, and restrict
-creation, updates, and deletion to the designated release maintainers. [GitHub tag rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)
+| Setting | Value | What it does | Checked by the repository? |
+| --- | --- | --- | --- |
+| Branch name pattern | `main` | Selects the branch. | No. |
+| **Require status checks to pass before merging** | on | Makes the listed checks block the merge. | Yes: `export-receipts.sh` needs the three contexts below. |
+| Require branches to be up to date before merging | on | Forces a PR to re-run CI against the current tip of `main`. It catches a change that passed alone and breaks after someone else's merge. | No. |
+| Required checks | the three in [Which checks to require](#which-checks-to-require) | A check not listed here stays advisory. | Yes, as above. |
+| Require a pull request before merging | on | Sends every change through a PR. Set the approval count to fit your team. A solo maintainer can leave it at 0, and the required checks still block the merge. | No. |
+| Do not allow bypassing the above settings | on | Is meant to include administrators, so that no gate is advisory for them *(unverified: the label-to-field mapping is GitHub's, not the repository's)*. | Partly: `export-receipts.sh` fails when `enforce_admins` is off. |
+| Block force pushes, block deletions | on (the rule's defaults) | Stops history from being rewritten under the gates. | No. |
+
+`.github/CODEOWNERS` names one owner for every path, including `/.github/`
+([`CODEOWNERS`](../../.github/CODEOWNERS)). If you also turn on GitHub's
+code-owner review requirement, that owner must approve changes to the
+workflows themselves. The repository does not say whether that requirement is
+on *(unverified)*.
+
+For release tags, use a **ruleset** (a GitHub rule set that can target tags as
+well as branches). Open **Settings**, **Rules**, **Rulesets**, **New ruleset**,
+**New tag ruleset**. Set enforcement to **Active**, include the pattern `v*`,
+and restrict creation, updates and deletion to your release maintainers
+([GitHub tag rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository);
+this repository cannot verify that external page).
+`release.yml` mentions a tag ruleset as one of the things between a tag and
+publication, but no file in the repository defines it *(unverified)*.
 
 ## Which checks to require
 
-The lowest-maintenance required-check set is **`verify-all` + the two PR-only
-commit-policy jobs**. `verify-all` is an **umbrella job** in `ci.yml` — it runs
-no tests itself; it `needs:` (declares a dependency on) the always-running
-verification suite and fails red if any of them is red **or skipped**. Treating
-_skipped_ as failure is deliberate fail-closed behavior: a gate that quietly
-didn't run looks exactly like a gate that passed unless something forces the
-distinction.
+The lowest-maintenance set is `verify-all` plus the two PR-only
+commit-policy jobs.
 
-The manual `ci-speed-prefix-qualification.yml` trial is outside `ci.yml` and
-does not replace any required context. It compares a separate prefix stack
-against a fully green `ci.yml` run on the same SHA. The prefix proof now runs
-in the parallel `integration-prefix` job, which `verify-all.needs` requires;
-recheck the actual configured required contexts before changing execution
-order again.
+`verify-all` is the **umbrella** job in `ci.yml`. It runs no tests itself. It
+lists every always-running gate under `needs:` (a dependency list), then reads
+each one's result and fails red unless every result is `success`
+([`ci.yml`](../../.github/workflows/ci.yml), job `verify-all`). A skipped gate
+counts as red. That is deliberate fail-closed behavior: a gate that quietly
+did not run looks exactly like a gate that passed unless something forces the
+difference. One narrow exception exists: for an advisory Dependabot PR,
+`action-pins` can narrow the run to one area, and `verify-all` then checks
+only that area. [CI pipeline](../ci-pipeline.md#when-it-runs) explains the
+scoping.
 
-Three jobs intentionally run outside the `verify-all` umbrella because they are
-PR-only: they are skipped on direct pushes to `main`, and `verify-all` would
-correctly treat that skip as red. Require the two commit-policy gates explicitly
-in branch protection; `coverage-comment` is a best-effort, no-checkout
-notification job rather than a merge gate:
+Three jobs run outside the umbrella because they run only on pull requests
+(`if: github.event_name == 'pull_request'` on `commitlint` and `dco`).
+`coverage-comment` uses a slightly different condition,
+`${{ !cancelled() && github.event_name == 'pull_request' }}`
+([`ci.yml`](../../.github/workflows/ci.yml), job `coverage-comment`), so it
+also runs after an upstream failure. On a push to `main` all three are
+skipped, and `verify-all` would correctly read that skip as red.
+`TestVerifyAllIsTheUmbrella` allows exactly these three to sit outside it.
 
-| Required check | Gate it enforces                                                 |
-| -------------- | ---------------------------------------------------------------- |
-| `verify-all`   | umbrella — fails unless every gate in its `needs:` list is green |
-| `commitlint`   | Conventional Commits on PR commits                               |
-| `dco`          | Developer Certificate of Origin sign-off                         |
+| Check | Where it runs | Require it? |
+| --- | --- | --- |
+| `verify-all` | every run | Yes. It stands for every gate in its `needs:` list. |
+| `commitlint` | PRs only | Yes. Checks the PR's commit messages against the Conventional Commits format (`type(scope): subject`). |
+| `dco` | PRs only | Yes. Checks for a DCO (Developer Certificate of Origin) sign-off line on the PR's commits. |
+| `coverage-comment` | PRs only | No. It posts a best-effort coverage comment, has `continue-on-error: true` and never gates a merge. |
 
-If your organization's policy instead requires listing every job by name (some
-auditors prefer the explicit list), the **complete** set of top-level `ci.yml`
-jobs is below — 52 specialist jobs plus the `verify-all` umbrella, for
-53 top-level jobs in the workflow. Keep the list in sync with the workflow —
-**a job you forget to list is advisory again**, so prefer the `verify-all` plus
-`commitlint`/`dco` approach unless you have a reason not to.
+### Check names are job names, not job keys
 
-| Required check           | Gate it enforces                                                                                                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `action-pins`            | every workflow action is pinned to a commit SHA                                                                                                    |
-| `secret-scan`            | no committed secrets across current files or git history (gitleaks)                                                                                 |
-| `no-devauth-in-release`  | the eval-only `dev` auth mode cannot ship in a release build                                                                                       |
-| `lint-go`                | gofmt + go vet + golangci-lint                                                                                                                     |
-| `lint-python`            | ruff + black (the BGP analyzer)                                                                                                                    |
-| `editions-gate`          | core never imports `ee/`; the core-only build stays green (see [editions.md](../editions.md))                                                      |
-| `packaging-smoke`        | install/package smoke checks                                                                                                                       |
-| `fips-gate`              | the FIPS artifact builds; the validated crypto module is active (see [hardening.md](../hardening.md))                                              |
-| `test-go`                | unit tests, fuzz smoke, cross-compile, endpoint cross-OS                                                                                           |
-| `device-live`            | live SNMP/device telemetry smoke                                                                                                                   |
-| `path-raw-live`          | live raw-socket path probe smoke                                                                                                                   |
-| `rca-eval`               | AI root-cause-analysis quality eval                                                                                                                |
-| `coverage`               | per-package coverage floor                                                                                                                         |
-| `coverage-comment`       | PR-only best-effort coverage comment; no checkout or repository-code execution                                                                    |
-| `test-python`            | BGP analyzer tests                                                                                                                                 |
-| `browser-worker`         | Playwright worker real-browser smoke                                                                                                               |
-| `openapi-gate`           | no undocumented core/provider routes and no undocumented CLI-parity gap                                                                            |
-| `completeness-gate`      | every release-catalog capability has validated end-to-end wiring evidence, an explicit none-by-design disposition, or a visible partial-evidence gap that remains outside the coverage count |
-| `delivery-audit-gate`    | signed exact-source receipt policy, out-of-band auditor trust, repository-only tool boundary, and planted fixture-only rejection                   |
-| `sdk-gate`               | generated REST SDKs are in sync with OpenAPI                                                                                                       |
-| `migration-gate`         | expand/contract (zero-downtime) migrations                                                                                                         |
-| `helm-gate`              | Helm chart lints + hardening invariants; GitOps manifests + compose config valid                                                                   |
-| `kyverno-admission`      | the agent chart's Kyverno image-integrity policy on a real kind cluster: unsigned / other-key / tag-only / mirrored images denied, signed admitted |
-| `terraform-gate`         | `terraform fmt` + `validate`                                                                                                                       |
-| `ebpf-kernel-matrix`     | eBPF programs load across the supported kernel matrix                                                                                              |
-| `ebpf-image-live`        | the shipped eBPF-agent image is the live (not fixture-replay) build                                                                                |
-| `e2e`                    | black-box e2e: the release image in session auth (real Dex OIDC) over HTTPS, its stores over TLS (verify-full Postgres, SASL_SSL Kafka, HTTPS ClickHouse with the reader login), two tenants' writes and reads, fails on any cross-tenant visibility |
-| `first-data`             | `make first-data` on a fresh runner: evaluation stack up, canary enrolled, a result from the server-side test                                    |
-| `cross-tenant-isolation` | **permanent** RLS tenant-isolation gate — never remove (cross-tenant leakage is the highest-severity failure; see [isolation.md](../isolation.md)) |
-| `integration`            | real Kafka/Postgres/ClickHouse stack                                                                                                               |
-| `integration-proofs`     | fourteen exact receipt steps on an independent TLS and required-service stack                                                                     |
-| `integration-reconcile`  | exact-SHA/run/attempt union of broad and receipt inventories; missing or failed inputs refuse green                                               |
-| `integration-merge`      | every lane ran the committed total partition; merged inventory and the eight floors on merged coverage                                              |
-| `integration-prefix`     | every interface-prefix positive and planted omission control on an independent TLS and required-service stack                                       |
-| `netbox-live`            | live NetBox connector proof over TLS                                                                                                               |
-| `nms-vendor-live`        | live NMS vendor connector proof                                                                                                                    |
-| `report-pdf`             | rendered PDF report verification                                                                                                                   |
-| `web-build`              | shipped web bundle build                                                                                                                           |
-| `perf-smoke`             | ingest-path performance floor                                                                                                                      |
-| `backup-drill`           | backup → restore drill survives (see [backup-restore.md](backup-restore.md))                                                                       |
-| `failover-drill`         | timed Postgres failover drill (see [dr.md](dr.md))                                                                                                 |
-| `chaos-dependency-drill` | dependency chaos recovery drill                                                                                                                    |
-| `load-smoke`             | load/soak smoke                                                                                                                                    |
-| `proto`                  | buf lint + breaking-change check                                                                                                                   |
-| `web`                    | typecheck, eslint, npm audit, surface-coverage + jsdom a11y + tests                                                                                |
-| `web-rendered-a11y`      | rendered route/theme/viewport accessibility plus J1–J6 LCP/INP performance gate                                                                    |
-| `dependency-scan`        | govulncheck / npm / pip advisories                                                                                                                 |
-| `build-images`           | the release Dockerfiles build                                                                                                                      |
-| `image-scan`             | Trivy image scan                                                                                                                                   |
-| `commitlint`             | Conventional Commits                                                                                                                               |
-| `dco`                    | Developer Certificate of Origin sign-off                                                                                                           |
-| `sbom`                   | release SBOM (SPDX) generates                                                                                                                      |
-| `compose-render`         | all shipped compose files render                                                                                                                   |
-| `verify-all`             | executed-verification umbrella                                                                                                                     |
+GitHub lists a check under the job's `name:` field when the job has one. The
+key in `ci.yml` and the `name:` differ for these jobs *(unverified: GitHub's
+naming rule is not provable from the repository, but the `name:` values are in
+[`ci.yml`](../../.github/workflows/ci.yml))*:
 
-If you require `verify-all`, you do **not** also need to list the jobs it
-already covers — listing them is redundant (though harmless). You **do** still
-need `commitlint` and `dco` because they are PR-only and intentionally outside
-the umbrella.
+| Job key | `name:` value, the string to require |
+| --- | --- |
+| `verify-all` | `verify-all (executed-verification umbrella)` |
+| `device-live` | `device-live (SNMP integration)` |
+| `path-raw-live` | `path-raw-live (CAP_NET_RAW)` |
+| `rca-eval` | `rca-eval (BLOCKING — floors 0.85/0.85)` |
+| `report-pdf` | `report-pdf (offline Unicode and complete output)` |
+| `kyverno-admission` | `kyverno-admission (RTO-12)` |
+| `ebpf-kernel-matrix` | `ebpf-kernel-matrix (<kernel>)`, one per entry of its `matrix` (a list that makes GitHub run the job once per value): `5.15`, `6.6`, `6.6-lockdown` |
+| `ebpf-image-live` | `ebpf-image-live (EBPF-004)` |
+| `e2e` | `e2e (release image, production auth, two tenants)` |
+| `first-data` | `first-data (evaluation stack from a clean checkout)` |
+| `nms-vendor-live` | `nms-vendor-live (LibreNMS and Zabbix)` |
+| `netbox-live` | `netbox-live (NetBox tenant mapping)` |
+| `integration` | `integration (<lane>)`, one per lane: `control-a`, `control-b`, `flow`, `bgp`, `device-flowstore`, `canary-silo`, `rest`, `test-module` |
+| `web-build` | `web-build (typecheck, production bundle and control compile)` |
+| `image-scan` | `image-scan (<component>)`, one per scanned image |
+| `compose-render` | `compose-render (OPS-006)` |
 
-## How the release gate works (`release.yml`)
+Every other job has `name:` equal to its key. `commitlint`, `dco` and
+`coverage-comment` are among them.
 
-A **tag** is a named pointer to one exact commit — `v1.2.3` names the precise
-source a release is built from. Pushing a `v*` tag does not trigger `ci` (tag
-pushes and branch pushes are different events), so the release workflow can't
-just "wait for its own CI". The `require-green-ci` job instead **looks up** the
-`ci` run for the tagged commit via the GitHub Actions API
-(`ci.yml/runs?head_sha=<the tag's commit>`):
+This matters for the umbrella. If GitHub reports the umbrella as
+`verify-all (executed-verification umbrella)`, a required context spelled
+`verify-all` never matches a running check, and the merge button waits for a
+check that never reports. Copy the exact name that GitHub shows on a recent
+PR into the required-checks box, and read
+[the exporter defect](#known-defect-the-receipt-exporter-expects-the-short-name).
 
-- **completed + success** → the tag workflow checks the capability ledger.
-  Tags at `v1.0.0` or later require 100% coverage, including when they carry
-  a prerelease suffix. A `v0.x` tag with acknowledged gaps publishes a release
-  with the gap count in its notes. A prerelease suffix marks the release as a
-  prerelease whatever the coverage. Prereleases leave `latest` where it was. A ledger failure other than acknowledged
-  gaps stops publication for every tag. [Release verdict and its tests](../../scripts/release_completeness_verdict.sh)
-- **completed + failure or cancellation** → the release gate fails before it
-  builds release artifacts.
-- **still running** → it polls for up to ~30 minutes (60 tries, 30 s apart),
-  then proceeds or fails based on the outcome.
-- **no run at all** (the commit was never pushed to `main` or a PR, so `ci`
-  never ran on it) → the release fails with instructions.
+### Listing every job instead
 
-Select the exact green commit on `main` and set `release_sha` to its full SHA.
-Create and verify a signed annotated tag before pushing it.
+Some auditors want every job named. `ci.yml` has 54 top-level jobs: 53
+specialist jobs and `verify-all`. Each job's gate is described in
+[CI pipeline](../ci-pipeline.md#the-jobs-by-stage), which is the home for that
+list. If you list jobs yourself, expand the matrix entries in the table above
+and keep the list in sync with the workflow. A job you forget to list is
+advisory again. With `verify-all` required you do not need to list the jobs
+it already covers, but you still need `commitlint` and `dco`, because they
+sit outside it.
 
-```sh
-git tag -s -m "vX.Y.Z" vX.Y.Z "$release_sha"
-git tag -v vX.Y.Z
-git push origin refs/tags/vX.Y.Z
-```
+The manual `ci-speed-prefix-qualification.yml` workflow is outside `ci.yml`,
+is not required, and never replaces `ci.yml` or `verify-all` (its own header
+says so: [`ci-speed-prefix-qualification.yml`](../../.github/workflows/ci-speed-prefix-qualification.yml)).
+The prefix proof that earlier ran there now runs in the parallel
+`integration-prefix` job, which `verify-all` requires.
+
+### Known defect: the receipt exporter expects the short name
+
+`export-receipts.sh` requires the context string `verify-all` exactly
+([`export-receipts.sh`](../../scripts/export-receipts.sh)), and
+`TestVerifyAllIsTheUmbrella` only checks that the script contains that
+string. The workflow's job name is longer. If GitHub reports the longer name,
+the script rejects a correctly configured repository. Until one of them
+changes, run the script and read its error before you trust it.
+
+## How the release gate works
+
+A **tag** is a named pointer to one exact commit: `v1.2.3` names the source a
+release is built from. Pushing a `v*` tag does not trigger `ci`, because
+`ci.yml` runs only on pushes to `main`, pull requests and manual dispatch. The
+release workflow cannot wait for its own CI, so `require-green-ci` looks up the
+`ci` run for the tagged commit through the GitHub Actions [API](../glossary.md#api)
+(`ci.yml/runs?head_sha=<the tag's commit>`, newest run only).
+
+| What it finds | What `require-green-ci` does |
+| --- | --- |
+| A run that completed with `success` | Passes, then checks the stored built-in [RCA](../glossary.md#rca) (root-cause analysis) evaluation report from that run. |
+| A run that completed with any other result | Fails before any release artifact is built. |
+| A run still in progress | Waits 30 seconds and asks again, up to 60 times (about 30 minutes). If it is still not finished, it fails with a timeout. |
+| No run for that commit | Fails and tells you to tag a commit that ran `ci`, for example by pushing it to `main` first. |
+
+It also refuses a manual dispatch against a branch: the ref must be a tag.
+
+The next job, `completeness-release-gate`, runs only after `require-green-ci`
+passes. It applies the **capability ledger** (the repository's record of which
+shipped capabilities have proof) to the tag through
+[`release_completeness_verdict.sh`](../../scripts/release_completeness_verdict.sh).
+For branch protection you need two facts: a `v0.x` tag with acknowledged gaps
+still publishes, and every other tag with gaps is refused. The `images`,
+`binaries`, `publish-chart` and `packages` jobs all depend on this chain. The
+full tag rules, pre-release handling and the tag and publish commands are in
+[Releasing](../releasing.md); this page does not repeat them.
+
+## Failure modes
+
+| You see | Why | What to do |
+| --- | --- | --- |
+| A red PR merges | Branch protection is off, `verify-all` is not required, or the required name does not match a running check. | Check the rule against [Which checks to require](#which-checks-to-require). |
+| The merge button waits forever on a required check | The required string is a job key where a `name:` exists, or the job was renamed. | Copy the name GitHub shows on a recent PR. |
+| `verify-all is RED — non-green gates: ...` in the job log | A gate failed or was skipped. | Fix the named gate. |
+| Release fails with "no ci run exists" | The tagged commit never ran `ci`. | Push the commit to `main` first, then tag it. |
+| Release fails with "timed out waiting for ci" | `ci` was still running after about 30 minutes. | Wait for it to finish, then re-run the release. |
+| Release refused on the ledger | A non-`v0.x` tag has acknowledged gaps, or the ledger is invalid. | Read the blocking rows in the job log. |
