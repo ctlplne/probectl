@@ -310,6 +310,7 @@ gitops-gate: ## GitOps (ArgoCD/Flux) manifest structural validation (S35) + the 
 .PHONY: terraform-gate
 terraform-gate: ## Check formatting, deployment roots, and tenant-owned vantage plans. Needs Terraform.
 	terraform -chdir=deploy/terraform fmt -recursive -check
+	bash scripts/check_terraform_resource_argv.sh
 	@set -e; for root in examples/kubernetes examples/two-region examples/vantage-aws examples/vantage-azure examples/vantage-gcp modules/vantage-aws modules/vantage-azure modules/vantage-gcp; do \
 		git ls-files --error-unmatch "deploy/terraform/$$root/.terraform.lock.hcl" >/dev/null || { echo "missing tracked provider lock for $$root" >&2; exit 1; }; \
 	done

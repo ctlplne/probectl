@@ -10,6 +10,11 @@ It does **not** call a probectl-managed SaaS endpoint. `api_url` must point at
 the operator's own control plane. Secrets are passed to the local `probectl`
 process as environment variables for the provisioner; as with all Terraform
 automation, protect the state backend and CI logs.
+JSON request bodies travel on stdin via `--body-file -`; bearer tokens come
+from `PROBECTL_API_TOKEN`. Neither is placed in the CLI's command line. API
+response bodies are not written to provisioner output.
+The resource state retains only a change-detection hash of the request body,
+not the raw body. Keep Terraform input files and plan artifacts private.
 
 ## Lifecycle (create, update, destroy)
 

@@ -50,7 +50,6 @@ resource "terraform_data" "probectl" {
   input = {
     method  = upper(each.value.method)
     path    = each.value.path
-    body    = try(each.value.body, null)
     api_url = var.api_url
     tenant  = var.tenant
     id_file = "${path.module}/.probectl-state/${substr(sha256(each.key), 0, 24)}.id"
@@ -65,13 +64,13 @@ resource "terraform_data" "probectl" {
     interpreter = ["/bin/sh", "-c"]
     command     = <<-EOT
       set -eu
+      [ -n "$PROBECTL_API_TOKEN" ] || { echo 'PROBECTL_API_TOKEN is required' >&2; exit 1; }
       mkdir -p "$(dirname "$PROBECTL_ID_FILE")"
       if [ "$PROBECTL_BODY" = "null" ]; then
-        OUT=$(probectl --url "$PROBECTL_API_URL" --tenant "$PROBECTL_TENANT" --token "$PROBECTL_API_TOKEN" api "$PROBECTL_METHOD" "$PROBECTL_PATH")
+        OUT=$(probectl --url "$PROBECTL_API_URL" --tenant "$PROBECTL_TENANT" api "$PROBECTL_METHOD" "$PROBECTL_PATH")
       else
-        OUT=$(probectl --url "$PROBECTL_API_URL" --tenant "$PROBECTL_TENANT" --token "$PROBECTL_API_TOKEN" api "$PROBECTL_METHOD" "$PROBECTL_PATH" --body "$PROBECTL_BODY")
+        OUT=$(printf '%s' "$PROBECTL_BODY" | probectl --url "$PROBECTL_API_URL" --tenant "$PROBECTL_TENANT" api "$PROBECTL_METHOD" "$PROBECTL_PATH" --body-file -)
       fi
-      printf '%s\n' "$OUT"
       # Record the created resource id (first "id":"..." in the JSON receipt) so
       # `terraform destroy` can DELETE it. Resource types that return no id just
       # leave an empty file and destroy skips them (best-effort cleanup).
@@ -104,7 +103,8 @@ resource "terraform_data" "probectl" {
       [ -f "$PROBECTL_ID_FILE" ] || exit 0
       ID=$(cat "$PROBECTL_ID_FILE")
       [ -n "$ID" ] || exit 0
-      probectl --url "$PROBECTL_API_URL" --tenant "$PROBECTL_TENANT" --token "$PROBECTL_API_TOKEN" api DELETE "$PROBECTL_PATH/$ID"
+      [ -n "$PROBECTL_API_TOKEN" ] || { echo 'PROBECTL_API_TOKEN is required' >&2; exit 1; }
+      probectl --url "$PROBECTL_API_URL" --tenant "$PROBECTL_TENANT" api DELETE "$PROBECTL_PATH/$ID" > /dev/null
       rm -f "$PROBECTL_ID_FILE"
     EOT
 

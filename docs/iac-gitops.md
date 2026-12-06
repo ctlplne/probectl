@@ -240,15 +240,15 @@ where you cannot install a provider, such as a restricted continuous-integration
 entry it runs:
 
 ```bash
-probectl --url "$PROBECTL_API_URL" --tenant "$PROBECTL_TENANT" --token "$PROBECTL_API_TOKEN" \
-  api POST /v1/tests --body "$PROBECTL_BODY"
+printf '%s' "$PROBECTL_BODY" | probectl --url "$PROBECTL_API_URL" \
+  --tenant "$PROBECTL_TENANT" api POST /v1/tests --body-file -
 ```
 
-**Warning.** The module passes the token as a `--token` command-line
-argument, so other users on the machine can read it from the process list. The
-CLI also reads `PROBECTL_API_TOKEN` from the environment
-([`cli.go`](../internal/cli/cli.go)), which avoids that. This is a defect in the
-module; do not run it on a shared host.
+The module gives the CLI its bearer through `PROBECTL_API_TOKEN` and any JSON
+body through stdin. Neither appears in the CLI command line. Protect the
+Terraform runner's environment, state backend and CI logs as credentials; the
+module suppresses API response bodies in provisioner output. The
+`terraform-gate` runs a stubbed create/destroy proof for these channels.
 
 It stores the new object's id under `.probectl-state/` next to the module. On
 `terraform destroy` it reads that id and runs `api DELETE <path>/<id>`. A
@@ -408,7 +408,7 @@ records the same rule.
 
 | Gate | What it runs | Source |
 | --- | --- | --- |
-| `make terraform-gate` | `terraform fmt -recursive -check`, `terraform validate` on the single-region and two-region roots, and `terraform test` on the four `vantage-*` modules | [`Makefile`](../Makefile) |
+| `make terraform-gate` | `terraform fmt -recursive -check`, a stubbed `probectl-resources` create/destroy credential-channel proof, `terraform validate` on the single-region and two-region roots, and `terraform test` on the four `vantage-*` modules | [`Makefile`](../Makefile) |
 | `make gitops-gate` | `scripts/check_gitops_manifests.sh`, run once with `SELFTEST` (plants weakened Kyverno checks and expects each to be caught) and once for real | [`Makefile`](../Makefile) |
 | `make helm-gate` | Chart hardening assertions and lint for every profile, plus the install-doc render checks. See the [chart README](../deploy/helm/README.md#reference-values) | [`Makefile`](../Makefile) |
 
