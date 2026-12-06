@@ -487,7 +487,7 @@ lint-go: ## gofmt + vet + golangci-lint + crypto-import/editions/no-stringbuilt-
 	@for d in $(GO_MODULE_DIRS); do ( cd $$d && $(GO) vet ./... ) || exit 1; done
 	@# DPR-097: integration-tagged tests (the chaos self-test, the store suite) must at least compile on every change.
 	@for d in $(GO_MODULE_DIRS); do ( cd $$d && $(GO) vet -tags integration ./... ) || exit 1; done
-	golangci-lint run
+	golangci-lint run --timeout=12m
 	./scripts/check_crypto_imports.sh
 	./scripts/check_repo_hygiene.sh SELFTEST && ./scripts/check_repo_hygiene.sh
 	./scripts/check_docs_claims.sh SELFTEST && ./scripts/check_docs_claims.sh
