@@ -66,6 +66,7 @@ var (
 	ErrBadCSR        = errors.New("enroll: invalid CSR")
 	ErrNotOurs       = errors.New("enroll: certificate was not issued by this deployment (fail closed)")
 	ErrInvalidProof  = errors.New("enroll: rotation proof invalid")
+	ErrRotationUsed  = errors.New("enroll: rotation source already used")
 	ErrIdentityFixed = errors.New("enroll: rotation cannot change identity")
 	// ErrInvalidCollectorPlane refuses ambiguous bus-collector registrations.
 	ErrInvalidCollectorPlane = errors.New("enroll: invalid collector plane")
@@ -837,6 +838,13 @@ func (s *Service) Rotate(ctx context.Context, req RotateRequest) (*Identity, err
 		}
 		return nil, err
 	}
+	used, err := store.NewAgentIdentities(s.pool).RotationUsed(ctx, id.TenantID, id.AgentID, oldSerial)
+	if err != nil {
+		return nil, err
+	}
+	if used {
+		return nil, refuseTenant(id.TenantID, ErrRotationUsed)
+	}
 	return s.issue(ctx, id.TenantID, id.AgentID, cert.Subject.CommonName, "", req.CSRPEM, id.Plane, nil, oldSerial)
 }
 
@@ -876,6 +884,15 @@ func (s *Service) issue(ctx context.Context, tenantID, agentID, hostname, versio
 
 	err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool,
 		func(ctx context.Context, sc tenancy.Scope) error {
+			if rotatedFrom != "" {
+				available, err := store.NewAgentIdentities(s.pool).LockRotationSource(ctx, sc, tenantID, agentID, rotatedFrom)
+				if err != nil {
+					return err
+				}
+				if !available {
+					return ErrRotationUsed
+				}
+			}
 			if plane == "entity" {
 				// Registration was checked before CSR signing. Lock and recheck
 				// the collector here so a concurrent DELETE cannot leave a fresh
@@ -894,7 +911,7 @@ func (s *Service) issue(ctx context.Context, tenantID, agentID, hostname, versio
 					return ErrRevoked
 				}
 			}
-			if err := store.NewAgentIdentities(s.pool).Record(ctx, tenantID, agentID, spiffe, serialHex, notAfter, rotatedFrom); err != nil {
+			if err := store.NewAgentIdentities(s.pool).RecordScoped(ctx, sc, tenantID, agentID, spiffe, serialHex, notAfter, rotatedFrom); err != nil {
 				return err
 			}
 			if rotatedFrom == "" && plane != "entity" {
@@ -920,6 +937,9 @@ func (s *Service) issue(ctx context.Context, tenantID, agentID, hostname, versio
 			return nil
 		})
 	if err != nil {
+		if errors.Is(err, ErrRotationUsed) {
+			return nil, refuseTenant(tenantID, ErrRotationUsed)
+		}
 		return nil, err
 	}
 	action := "enrolled"

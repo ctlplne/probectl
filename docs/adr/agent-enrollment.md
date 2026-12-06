@@ -125,6 +125,11 @@ recorded at issuance, and the request must prove possession of the current key
 The server checks the revocation list, then issues a fresh leaf for the PROVEN
 identity — the SAN is set server-side and CSR-requested names are ignored, so
 identity can never change on rotation — and records it.
+Each issued serial may produce one successor. A repeated or concurrent use of
+the same source serial is refused in the tenant-scoped database transaction.
+If the agent loses the rotation response, an operator must issue a fresh
+single-use enrollment token; the rotation endpoint does not store a retrievable
+copy of the issued certificate.
 `ClientMTLSConfigRotating` hot-swaps the files and connections re-handshake
 naturally.
 

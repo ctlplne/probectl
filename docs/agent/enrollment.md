@@ -461,10 +461,16 @@ verifies against its own hierarchy at the current time with the
 client-authentication key usage; the certificate carries a registered SPIFFE
 name; the proof verifies; the identity is not revoked; and the serial number
 is one this deployment recorded for that tenant and agent. Then it signs. The
-identity can never change on rotation, because the server builds the new name
-from the proven one. A failed check or a bad CSR returns `401 rotation refused`; a database or
-internal error returns `500 rotation failed`; malformed JSON returns 400, a
-throttled caller 429 and an unconfigured CA 503
+source serial must not have issued a successor already; a row lock and the
+successor insert share one tenant-scoped database transaction, so concurrent
+rotation requests cannot both succeed. A replay returns `401 rotation refused`.
+If the response is lost after the server records a successor, the operator must
+mint a fresh enrollment token for that agent; the server cannot replay the
+certificate response. The identity can never change on rotation: the server
+builds the new name from the proven one. A failed check or a bad CSR returns
+`401 rotation refused`; a database or internal error returns `500 rotation
+failed`; malformed JSON returns 400, a throttled caller 429 and an unconfigured
+CA 503
 ([`enrollapi.go`](../../internal/control/enrollapi.go) lines 387-426).
 
 The mTLS client checks the certificate file at most every 10 seconds (the

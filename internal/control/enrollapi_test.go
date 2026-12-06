@@ -107,6 +107,12 @@ func TestEnrollmentFailureEmitsBoundedForensicSignal(t *testing.T) {
 			rotateErr: enroll.ErrInvalidProof, wantStatus: http.StatusUnauthorized,
 			wantClass: enrollmentFailureInvalidRotationProof, wantSurface: enrollmentSurfaceRotation,
 		},
+		{
+			name: "replayed rotation proof", path: "/enroll/agent/rotate",
+			body:      `{"cert_pem":"` + secretCert + `","csr_pem":"` + secretCSR + `","proof":"` + secretProof + `"}`,
+			rotateErr: enroll.ErrRotationUsed, wantStatus: http.StatusUnauthorized,
+			wantClass: enrollmentFailureInvalidRotationProof, wantSurface: enrollmentSurfaceRotation,
+		},
 	}
 
 	for _, tt := range tests {

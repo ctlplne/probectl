@@ -230,16 +230,61 @@ func NewAgentIdentities(pool *pgxpool.Pool) AgentIdentities { return AgentIdenti
 func (a AgentIdentities) Record(ctx context.Context, tenantID, agentID, spiffeID, serial string, notAfter time.Time, rotatedFrom string) error {
 	// TENANT-009: known tenant => RLS-confined write under InTenant.
 	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), a.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		_, err := sc.Q.Exec(ctx,
-			`INSERT INTO agent_identities (tenant_id, agent_id, spiffe_id, serial, not_after, rotated_from)
-			 VALUES ($1, $2, $3, $4, $5, NULLIF($6,''))`,
-			tenantID, agentID, spiffeID, serial, notAfter, rotatedFrom)
-		return err
+		return a.RecordScoped(ctx, sc, tenantID, agentID, spiffeID, serial, notAfter, rotatedFrom)
 	})
 	if err != nil {
 		return mapWriteErr("agent_identity", err)
 	}
 	return nil
+}
+
+// RecordScoped keeps issuance in the caller's tenant transaction. Rotation
+// must commit the source check and successor insert in the same transaction.
+func (AgentIdentities) RecordScoped(ctx context.Context, sc tenancy.Scope, tenantID, agentID, spiffeID, serial string, notAfter time.Time, rotatedFrom string) error {
+	if sc.Tenant != tenancy.ID(tenantID) {
+		return tenancy.ErrNoTenant
+	}
+	_, err := sc.Q.Exec(ctx,
+		`INSERT INTO agent_identities (tenant_id, agent_id, spiffe_id, serial, not_after, rotated_from)
+		 VALUES ($1, $2, $3, $4, $5, NULLIF($6,''))`,
+		tenantID, agentID, spiffeID, serial, notAfter, rotatedFrom)
+	return mapWriteErr("agent_identity", err)
+}
+
+// RotationUsed checks whether an issued serial has already produced a new
+// identity. This early read avoids signing a certificate for ordinary replays;
+// LockRotationSource performs the authoritative check during the write.
+func (a AgentIdentities) RotationUsed(ctx context.Context, tenantID, agentID, serial string) (bool, error) {
+	var used bool
+	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), a.pool, func(ctx context.Context, sc tenancy.Scope) error {
+		return sc.Q.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM agent_identities
+			WHERE tenant_id=$1 AND agent_id=$2 AND rotated_from=$3)`, tenantID, agentID, serial).Scan(&used)
+	})
+	return used, err
+}
+
+// LockRotationSource serializes rotations from one tenant-owned serial. The
+// caller must insert the successor through the same Scope before committing.
+func (AgentIdentities) LockRotationSource(ctx context.Context, sc tenancy.Scope, tenantID, agentID, serial string) (bool, error) {
+	if sc.Tenant != tenancy.ID(tenantID) {
+		return false, tenancy.ErrNoTenant
+	}
+	var found string
+	err := sc.Q.QueryRow(ctx, `SELECT serial FROM agent_identities
+		WHERE tenant_id=$1 AND agent_id=$2 AND serial=$3 AND revoked_at IS NULL
+		FOR UPDATE`, tenantID, agentID, serial).Scan(&found)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var used bool
+	err = sc.Q.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM agent_identities
+		WHERE tenant_id=$1 AND agent_id=$2 AND rotated_from=$3)`, tenantID, agentID, serial).Scan(&used)
+	return !used, err
 }
 
 // AgentIdentityWindow is the lifetime of ONE issued SVID: when this deployment

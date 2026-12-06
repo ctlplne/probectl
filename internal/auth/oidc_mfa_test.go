@@ -9,8 +9,8 @@ package auth
 import "testing"
 
 // SEC-005: MFA is derived from the ID token's amr/acr. A single password is
-// NOT MFA; an explicit "mfa" or any strong second factor (otp/hwk/sms/...) is,
-// as is an acr naming mfa / aal2+ / loa2+.
+// NOT MFA; an explicit "mfa", methods from two factor categories, or an acr
+// naming mfa / aal2+ / loa2+ is.
 func TestMFAFromAuthContext(t *testing.T) {
 	cases := []struct {
 		name string
@@ -21,11 +21,16 @@ func TestMFAFromAuthContext(t *testing.T) {
 		{"password only", []string{"pwd"}, "", false},
 		{"explicit mfa", []string{"pwd", "mfa"}, "", true},
 		{"otp second factor", []string{"pwd", "otp"}, "", true},
-		{"hardware key", []string{"hwk"}, "", true},
+		{"hardware key alone", []string{"hwk"}, "", false},
+		{"otp alone", []string{"otp"}, "", false},
+		{"biometric alone", []string{"face"}, "", false},
+		{"two possession methods", []string{"hwk", "otp"}, "", false},
+		{"hardware key and biometric", []string{"hwk", "face"}, "", true},
+		{"password and hardware key", []string{"pwd", "hwk"}, "", true},
 		{"sms", []string{"pwd", "sms"}, "", true},
 		{"pin only is not mfa", []string{"pin"}, "", false},
 		{"kba only is not mfa", []string{"kba"}, "", false},
-		{"case-insensitive", []string{"OTP"}, "", true},
+		{"case-insensitive", []string{"PWD", "OTP"}, "", true},
 		{"acr aal2", nil, "urn:example:aal2", true},
 		{"acr loa3", nil, "loa3", true},
 		{"acr names mfa", nil, "http://schemas.example/claims/mfa", true},

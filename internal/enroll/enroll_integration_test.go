@@ -279,7 +279,7 @@ func TestRotationKeepsIdentityAndRecordsNewSerial(t *testing.T) {
 	}
 
 	// Rotate: new key, proof signed by the CURRENT key.
-	csr2, _, _ := crypto.CreateCSR("host-r")
+	csr2, key2, _ := crypto.CreateCSR("host-r")
 	proof, err := crypto.ECDSASignPEM(key1, csr2)
 	if err != nil {
 		t.Fatal(err)
@@ -294,6 +294,49 @@ func TestRotationKeepsIdentityAndRecordsNewSerial(t *testing.T) {
 	}
 	if second.Serial == first.Serial {
 		t.Fatal("rotation did not issue a new serial")
+	}
+	// A signed rotation request is not a reusable enrollment credential.
+	if replay, err := svc.Rotate(ctx, enroll.RotateRequest{
+		CertPEM: leafOnly(first.CertPEM), CSRPEM: string(csr2), ProofHex: fmt.Sprintf("%x", proof),
+	}); err == nil {
+		t.Fatalf("replayed rotation minted another serial %q", replay.Serial)
+	}
+	other, err := store.NewTenants(pool).Create(ctx, fmt.Sprintf("enr-isolation-%d", time.Now().UnixNano()), "Other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if used, err := store.NewAgentIdentities(pool).RotationUsed(ctx, other.ID, agentID, first.Serial); err != nil || used {
+		t.Fatalf("other tenant saw rotation state: used=%v err=%v", used, err)
+	}
+
+	// Two concurrent requests with the next valid source must serialize at the
+	// tenant-owned row, leaving exactly one successor.
+	csrConcurrent, _, _ := crypto.CreateCSR("host-r")
+	proofConcurrent, err := crypto.ECDSASignPEM(key2, csrConcurrent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	concurrentRequest := enroll.RotateRequest{
+		CertPEM: leafOnly(second.CertPEM), CSRPEM: string(csrConcurrent),
+		ProofHex: fmt.Sprintf("%x", proofConcurrent),
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { _, err := svc.Rotate(ctx, concurrentRequest); results <- err }()
+	}
+	successes, replays := 0, 0
+	for range 2 {
+		switch err := <-results; {
+		case err == nil:
+			successes++
+		case errors.Is(err, enroll.ErrRotationUsed):
+			replays++
+		default:
+			t.Fatalf("concurrent rotation failed unexpectedly: %v", err)
+		}
+	}
+	if successes != 1 || replays != 1 {
+		t.Fatalf("concurrent rotations: successes=%d replays=%d, want 1 each", successes, replays)
 	}
 
 	// A FOREIGN cert (different hierarchy) must be refused.

@@ -396,7 +396,7 @@ func (s *Server) handleAgentRotate(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		tenantID, _ := enroll.RefusalTenant(err)
 		switch {
-		case errors.Is(err, enroll.ErrInvalidProof):
+		case errors.Is(err, enroll.ErrInvalidProof), errors.Is(err, enroll.ErrRotationUsed):
 			s.authLimiter.Fail("ip:" + s.clientIP(r))
 			s.recordEnrollmentFailure(r, enrollmentFailureInvalidRotationProof, enrollmentSurfaceRotation, tenantID)
 			return apierror.Unauthorized("rotation refused")

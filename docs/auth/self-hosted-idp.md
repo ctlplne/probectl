@@ -128,9 +128,11 @@ covers it. A deactivated account is refused with 401 even after a valid login
 The control plane sets the session's `mfa` flag from the token
 ([`mfaFromAuthContext`](../../internal/auth/oidc.go)):
 
-- `amr` (RFC 8176) wins. Any of `mfa`, `otp`, `hwk`, `swk`, `sms`, `tel`, `phr`,
-  `phrh`, `fpt`, `face`, `iris`, `retina`, `vbm`, `pop`, `mca`, `sc` sets it,
-  case-insensitively. `pwd`, `pin`, `kba`, `geo`, `rba` and `user` do not.
+- An explicit `mfa` `amr` value sets the flag. Otherwise, `amr` methods must
+  cover two different factor categories: knowledge (`pwd`, `pin`, `kba`),
+  possession (`otp`, `hwk`, `swk`, `sms`, `tel`, `pop`, `sc`), or inherence
+  (`face`, `fpt`, `iris`, `retina`, `vbm`). A lone method or two methods in
+  the same category do not assert [MFA](../glossary.md#mfa). Values are case-insensitive.
 - Otherwise `acr` must be exactly one of `mfa`, `aal2`, `aal3`, `loa2`, `loa3`
   (case-sensitive). The class can be a bare name, the last path segment of an
   [HTTP](../glossary.md#http)(S) URL with no query or fragment, or the last colon-separated part of a
@@ -138,7 +140,7 @@ The control plane sets the session's `mfa` flag from the token
 
 The table of accepted and refused values is
 [`TestMFAFromAuthContext`](../../internal/auth/oidc_mfa_test.go). Configure the IdP
-to assert a class only after it has checked the factors. The
+to assert `mfa` or an assurance class only after it has checked the factors. The
 `PROBECTL_REQUIRE_MFA` key makes the control plane answer 403 to a permission-checked
 request from a session without the flag ([`auth.go:653-658`](../../internal/control/auth.go)); see [Configuration](../configuration.md).
 

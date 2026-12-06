@@ -175,25 +175,28 @@ func (p *oidcProvider) Exchange(ctx context.Context, code, codeVerifier string) 
 	}, nil
 }
 
-// secondFactorAMR is the set of RFC 8176 amr values that assert a SECOND factor
-// (SEC-005) — "mfa" itself, plus the strong-factor methods (a one-time code,
-// hardware/software key, biometric, SMS/phone, proof-of-possession). "pwd",
-// "pin", "kba", "geo", "rba", "user" alone are NOT a second factor.
-var secondFactorAMR = map[string]bool{
-	"mfa": true, "otp": true, "hwk": true, "swk": true, "sms": true, "tel": true,
-	"phr": true, "phrh": true, "fpt": true, "face": true, "iris": true, "retina": true,
-	"vbm": true, "pop": true, "mca": true, "sc": true,
-}
-
 // mfaFromAuthContext reports whether the ID token's authentication-context
-// claims assert multi-factor authentication. amr (RFC 8176) is authoritative:
-// any second-factor method (or the explicit "mfa") satisfies it. acr is a
-// fallback for an exact, recognized class name.
+// claims assert multi-factor authentication. RFC 8176 method values describe
+// individual methods, not their position in an authentication sequence. A
+// single hardware key, OTP, or biometric therefore cannot assert MFA. Only an
+// explicit MFA assertion or methods from two different factor categories do.
+// See docs/guardrails.md G7-5.
 func mfaFromAuthContext(amr []string, acr string) bool {
+	var knowledge, possession, inherence bool
 	for _, m := range amr {
-		if secondFactorAMR[strings.ToLower(strings.TrimSpace(m))] {
+		switch strings.ToLower(strings.TrimSpace(m)) {
+		case "mfa":
 			return true
+		case "pwd", "pin", "kba":
+			knowledge = true
+		case "otp", "hwk", "swk", "sms", "tel", "pop", "sc":
+			possession = true
+		case "face", "fpt", "iris", "retina", "vbm":
+			inherence = true
 		}
+	}
+	if (knowledge && possession) || (knowledge && inherence) || (possession && inherence) {
+		return true
 	}
 	acr = strings.TrimSpace(acr)
 	if strings.ContainsAny(acr, "?#") {
