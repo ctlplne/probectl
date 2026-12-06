@@ -124,7 +124,6 @@
     "docs/features/integrations.md",
     "docs/features/operations.md",
     "docs/frontend-coverage.md",
-    "docs/lifecycle.md",
     "docs/ops/branch-protection.md",
     "docs/perf-baseline.md",
     "docs/perf-hotpaths.md",
@@ -135,7 +134,6 @@
     "docs/repository-layout.md",
     "docs/runbooks/probectl-self-alerts.md",
     "docs/scale-gate.md",
-    "docs/upgrade-notes.md",
     "docs/ux/cross-plane-context.md",
     "docs/ux/demo-mode.md",
     "docs/ux/design-principles.md"

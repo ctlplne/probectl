@@ -1,156 +1,114 @@
 # Upgrade notes by release
 
+> - **Kind:** Reference
+> - **What it is:** The list of probectl releases that need an operator step during an upgrade, newest first, with the step, who it affects and the repository file that requires it.
+> - **Why it exists:** Most releases upgrade by the rules in [Zero-downtime lifecycle](lifecycle.md) and nothing else. A few add a startup check that refuses to start without a new credential or setting. This page lists those, so you read only the releases you cross.
+> - **Use it when:** You upgrade from one release to another and need to know what to prepare before the new pods start.
+> - **Read before:** [Zero-downtime lifecycle](lifecycle.md), for the rolling upgrade, the migration rules and rollback, and [Backup and restore](ops/backup-restore.md), because you back up before you upgrade.
+> - **Read after:** [Configuration](configuration.md), for every key named below, and [Verifying release artifacts](ops/verify-artifacts.md), for which releases exist.
+
 ## Release upgrade notes
 
-Most releases upgrade by the rules above and nothing else. A release that needs
-an operator step before its pods can start is listed here, newest first.
+Read every entry between the release you run and the release you install. An entry applies to you only if its **Who this affects** line does.
+
+The repository keeps no changelog. The release for each entry below comes from the git history: the tag in which the entry's code first appears. The only dates the history gives are tag dates: the commit that tag `v0.7.0` points at is dated 2026-12-02, and the one for `v0.5.0` is dated 2026-06-14.
+
+v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.md#what-each-published-release-carries)). Its version bump (commit `28dd7b0`) came before some of the work below and after the rest. Every entry that mentions 0.6.6 was developed under the 0.6.6 version string and first published in v0.7.0. An install that goes from v0.6.5 to v0.7.0 meets all of them in one upgrade.
+
+| First published in | Entry | Applies when | Required by |
+| --- | --- | --- | --- |
+| v0.7.0 | [Historical audit records](#historical-audit-records-during-upgrade) | Upgrading from v0.6.5 | [`audit.go`](../internal/audit/audit.go) |
+| v0.7.0 | [Per-tenant quarantine by default](#070-per-tenant-quarantine-by-default) | `siloed_isolation` license with a siloed or hybrid [tenant](glossary.md#tenant) | [`config.go`](../internal/config/config.go), [`0130_tenant_quarantine.sql`](../migrations/0130_tenant_quarantine.sql) |
+| v0.7.0 | [Per-tenant ClickHouse databases](#066-first-published-in-070-per-tenant-clickhouse-databases-are-read-as-the-reader-too) | Scoping on, and a siloed or hybrid tenant | [`config.go`](../internal/config/config.go), [`siloscope.go`](../internal/store/chclient/siloscope.go) |
+| v0.7.0 | [ClickHouse reader credential](#066-first-published-in-070-the-clickhouse-reader-credential) | A [ClickHouse](glossary.md#clickhouse) lane has `*_TENANT_SCOPING=true` | [`config.go`](../internal/config/config.go) |
+| v0.7.0 | [Central test distribution](#central-test-distribution) | You set a test-bundle signing key | [`testsync.go`](../internal/agent/testsync.go) |
+| v0.5.0 | [Path-discovery history](#path-discovery-history) | You cross the path-store v1 to v2 boundary | [`clickhouse.go`](../internal/store/pathstore/clickhouse.go) |
+
+Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its own database rather than in the shared pooled one ([Isolation](isolation.md#how-you-choose-a-model)). A **residency plane** is a ClickHouse server that holds data in one region ([Isolation](isolation.md#residency)). The **control login** is the ClickHouse account the [control plane](glossary.md#control-plane) uses to write and to manage schema. The **reader login** is a second, SELECT-only account. A **row policy** is a ClickHouse rule that filters every query by the tenant named in the session setting, so the reader sees only that tenant's rows.
 
 ### Historical audit records during upgrade
 
-The verifier preserves hashes written by v0.6.5 rather than rewriting audit
-history. Records without durable canonical bytes can verify using the exact
-historical format, provided their headers contain neither newlines nor
-backslashes. Ambiguous historical headers fail closed and require operator
-investigation; the upgrade does not silently reinterpret them. Current records
-always use the timestamp-bound, escaped-header format, including in mixed
-old/new chains. Removing a current record's canonical-data marker does not
-make a changed timestamp valid.
+**Release:** commit `c9caaa1` (2026-10-26) landed after the 0.6.6 version bump and is first in tag v0.7.0. It concerns records written by v0.6.5. Evidence: [`audit.go`](../internal/audit/audit.go) (the comment on historical hashing) and `TestV065ProviderEventSurvivesUpgrade` in [`audit_upgrade_v065_test.go`](../internal/audit/audit_upgrade_v065_test.go).
 
-Historical timestamps were **not hash-bound** by v0.6.5. Compatibility does not
-retroactively attest them. Payload, stream identity, sequence and chain links
-still verify against the original hashes, with the existing signed head/WORM
-anchors checked independently. Preserve the original database and signed
-artifacts when rehearsing an upgrade.
+The verifier preserves hashes written by v0.6.5 rather than rewriting audit history. Records without durable canonical bytes can verify using the exact historical format, provided their headers contain neither newlines nor backslashes. Ambiguous historical headers fail closed and require operator investigation; the upgrade does not silently reinterpret them. Current records always use the timestamp-bound, escaped-header format, including in mixed old/new chains. Removing a current record's canonical-data marker does not make a changed timestamp valid.
 
-### 0.6.6: the ClickHouse reader credential (DPR-285)
+Historical timestamps were **not hash-bound** by v0.6.5. Compatibility does not retroactively attest them. Payload, stream identity, sequence and chain links still verify against the original hashes, with the existing signed head and WORM (write-once-read-many storage) anchors checked independently. Preserve the original database and signed artifacts when rehearsing an upgrade.
 
-**Who this affects:** any install where a ClickHouse lane has
-`PROBECTL_*STORE_TENANT_SCOPING=true` — the default under
-`PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` or `regulated`, and therefore under
-the Helm `values-multitenant.yaml` and `values-strict.yaml` profiles. A `single`
-profile install without tenant scoping is unaffected.
+### 0.7.0: per-tenant quarantine by default
 
-**What changed:** before 0.6.6 every ClickHouse read authenticated as the
-control login, which no row policy filtered, so only the application's
-`WHERE tenant_id = …` kept tenants apart. From 0.6.6 every tenant-scoped read
-runs as the SELECT-only reader login the row policy binds, so the database
-itself refuses another tenant's rows. Think of it as the difference between a
-librarian promising to fetch only your books and a reading room whose door
-only opens onto your shelf.
+**Release:** v0.7.0. The quarantine commit (`defa843`) is first in tag v0.7.0. Evidence: [`config.go`](../internal/config/config.go) (`DefaultSiloFailureMode`), [`0130_tenant_quarantine.sql`](../migrations/0130_tenant_quarantine.sql).
 
-**What happens if you skip it:** the 0.6.6 control plane fails config
-validation at start and never becomes ready; it does not fall back to reading
-as the control login. Under the Helm chart's default rolling
-update the 0.6.5 pods keep serving until the credential is supplied.
+**Who this affects:** an install with the `siloed_isolation` license and at least one siloed or hybrid [tenant](glossary.md#tenant). After the upgrade an unprovable tenant is quarantined by default.
+
+**What changed:** the startup checks in the two entries below (residency plane configured, reader credential, reader-scope proof, [Postgres](glossary.md#postgres) silo catch-up) used to refuse startup for every tenant when one tenant failed them. The default `PROBECTL_SILO_FAILURE_MODE=quarantine` quarantines only the affected tenant instead. Its reads and writes are refused with [HTTP](glossary.md#http) 503 `tenant_quarantined`, and every other tenant starts. Set `PROBECTL_SILO_FAILURE_MODE=stop` to keep the earlier all-tenant refusal. The config comment calls the default part of the "v0.7.0 beta" ([`config.go`](../internal/config/config.go)). [Isolation](isolation.md#quarantine-one-tenant-fails-the-rest-run) owns how quarantine works, and [Configuration](configuration.md) owns the keys.
+
+Migration `0130_tenant_quarantine` adds the provider-domain table behind the provider console's quarantine list. It only adds a table, so release N−1 never reads it and the rolling upgrade rules hold.
 
 **Before upgrading:**
 
-1. Create the reader in ClickHouse and grant it `SELECT` on the control login's
-   default database only:
-   `CREATE USER probectl_reader IDENTIFIED WITH sha256_password BY '…'`, then
-   `GRANT SELECT ON <database>.* TO probectl_reader`.
-2. Stage its owner-only (`0600`) credential file,
-   `{"username":"probectl_reader","password":"…"}` — in Helm, add it to the
-   `control.credentialFiles` Secret.
-3. Set `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` to that file's path. Its
-   username must equal every scoped lane's `PROBECTL_*STORE_READER_USER`.
+1. Turn on the [alert](glossary.md#alert) rule. Set `metrics.prometheusRule.enabled` in the [Helm](glossary.md#helm) chart (off by default), or add the `ProbectlTenantQuarantined` rule to your own Prometheus. In quarantine mode a broken plane no longer stops the rollout, so the alert is how you learn of it ([`values.yaml`](../deploy/helm/probectl/values.yaml), [`prometheusrule.yaml`](../deploy/helm/probectl/templates/prometheusrule.yaml)).
+2. Keep the [Kafka](glossary.md#kafka) broker's `offsets.retention.minutes` well above how long a quarantine may last. A quarantined tenant's lanes wait unconsumed, and their committed offsets expire after that window. The runbook gives the broker default as 7 days ([`probectl-self-alerts.md`](runbooks/probectl-self-alerts.md#probectltenantquarantined)).
+3. Know how each cause clears. A configuration cause (a plane removed from `PROBECTL_DATAPLANES`, a missing `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES` entry) clears when you roll out the fixed configuration. A runtime cause (an unreachable plane, a missing `GRANT`, a schema catch-up precondition) clears without a restart within one `PROBECTL_SILO_QUARANTINE_RECHECK_INTERVAL` of the fix ([`configuration.md`](configuration.md), `PROBECTL_SILO_FAILURE_MODE`).
 
-At boot the control plane refuses to start unless that login is not the
-control login, resolves the same default database, is denied `INSERT` and
-`CREATE`, holds no grant beyond `SELECT` on that database and on individual
-tables (no `SELECT ON *.*`, no role, no grant option; DPR-328), and sees no row
-outside the tenant it is scoped to. The Helm commands
-are in [`deploy/helm/README.md`](../deploy/helm/README.md) ("Upgrading a
-tenant-scoped install"); the key is documented in
-[`configuration.md`](configuration.md). The durable Compose profile
-(`deploy/compose/probectl.prod.yml`, new in 0.6.6) provisions the reader from
-`CLICKHOUSE_READER_PASSWORD` in `.env`, so a fresh Compose install needs no
-extra step.
+### 0.6.6 (first published in 0.7.0): per-tenant ClickHouse databases are read as the reader too
 
-### 0.6.6: per-tenant ClickHouse databases are read as the reader too (DPR-323)
+**Release:** commit `ed7f2b3` landed after the 0.6.6 version bump and is first in tag v0.7.0. Evidence: [`config.go`](../internal/config/config.go), [`siloscope.go`](../internal/store/chclient/siloscope.go).
 
-**Who this affects:** an install with the `siloed_isolation` license, tenant
-scoping on (as above) and at least one siloed or hybrid tenant, or that will
-provision one. A pooled-only install is unaffected.
+**Who this affects:** an install with the `siloed_isolation` license, tenant scoping on (see the next entry) and at least one siloed or hybrid tenant, or that will provision one. A pooled-only install is unaffected.
 
-**What changed:** a siloed or hybrid tenant's own ClickHouse database used to
-be read as the control login, so the database name the router chose was the
-only boundary. From 0.6.6 those reads run as the reader login with the
-tenant's setting, and every per-tenant table carries the same row policy as the
-pooled tables, so a read the router sends to the wrong tenant's database finds
-nothing. Back to the reading room: each shelf now checks your card too, not
-just the room's door.
+**What changed:** a siloed or hybrid tenant's own ClickHouse database used to be read as the control login, so the database name the router chose was the only boundary. Those reads now run as the reader login with the tenant's setting, and every per-tenant table carries the same row policy as the pooled tables. A read the router sends to the wrong tenant's database finds nothing.
 
 **What happens if you skip it:**
 
-- If the control login cannot grant the reader its per-tenant tables, startup
-  refuses at the silo reader-scope catch-up (the error names
-  `SELECT ON *.* WITH GRANT OPTION`), and new siloed/hybrid provisioning is
-  refused the same way. It never falls back to reading as the control login.
-- If a siloed or hybrid tenant lives on a residency plane off the pooled
-  ClickHouse origin and `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES` has no
-  entry for that plane, startup refuses at the reader-scope catch-up, naming
-  the entry, and provisioning onto that plane is refused the same way. A plane
-  that hosts no siloed or hybrid tenant needs nothing new.
+- If the control login cannot grant the reader its per-tenant tables, startup refuses at the silo reader-scope catch-up and the error names `SELECT ON *.* WITH GRANT OPTION`. New siloed or hybrid provisioning is refused the same way. It never falls back to reading as the control login ([`siloscope.go`](../internal/store/chclient/siloscope.go)).
+- If a siloed or hybrid tenant lives on a residency plane off the pooled ClickHouse origin and `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES` has no entry for that plane, startup refuses at the reader-scope catch-up and names the entry. Provisioning onto that plane is refused the same way. A plane that hosts no siloed or hybrid tenant needs nothing new ([`config.go`](../internal/config/config.go)).
 
-Under the Helm chart's default rolling update the 0.6.5 pods keep serving
-until the steps below are done.
+Since v0.7.0 the default is to quarantine the affected tenant instead of refusing startup (see the entry above).
 
 **Before upgrading:**
 
-1. On every ClickHouse server that hosts per-tenant databases (the default
-   server and each residency plane), let the control login grant `SELECT`:
-   `GRANT SELECT ON *.* TO <control login> WITH GRANT OPTION`. The durable
-   Compose profile's `clickhouse-init` does this on the next `up`.
-2. On each residency plane, create the same reader user as on the default
-   server (same name; `SQL_probectl_tenant` defaulting to `''`, as in
-   `deploy/compose/prod/clickhouse/users.xml`). It needs no grant of its own:
-   the control plane grants it each per-tenant table. The reader must be a
-   SQL-created user (`CREATE USER`), not one defined in `users.xml`, whose
-   read-only storage refuses grants.
-3. For each plane that hosts a siloed or hybrid tenant, stage that plane
-   reader's owner-only credential file and list it in
-   `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES` (`eu=/etc/probectl/credentials/ch-eu-reader.json`).
-   A plane on the pooled ClickHouse origin, or one with no such tenant, needs
-   no entry.
+1. On every ClickHouse server that hosts per-tenant databases (the default server and each residency plane), let the control login grant `SELECT`: `GRANT SELECT ON *.* TO <control login> WITH GRANT OPTION`. The durable Compose profile's `clickhouse-init` does this on the next `up` ([`clickhouse-init.sh`](../deploy/compose/prod/clickhouse-init.sh)).
+2. On each residency plane, create the same reader user as on the default server: same name, with `SQL_probectl_tenant` defaulting to `''`, as in [`users.xml`](../deploy/compose/prod/clickhouse/users.xml). It needs no grant of its own, because the control plane grants it each per-tenant table. Create the reader with SQL (`CREATE USER`), not in `users.xml`. ClickHouse treats a user defined in `users.xml` as read-only to SQL such as `ALTER USER` ([`completeness-audit.yml`](../deploy/compose/completeness-audit.yml), comment on the `probectl` user; [`run_completeness_audit.sh`](../scripts/run_completeness_audit.sh)).
+3. For each plane that hosts a siloed or hybrid tenant, stage that plane reader's owner-only credential file and list it in `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES` (`eu=/etc/probectl/credentials/ch-eu-reader.json`). A plane on the pooled ClickHouse origin, or one with no such tenant, needs no entry.
 
-At boot, before the silo router is published, the control plane installs the
-reader scope on every existing siloed and hybrid tenant's database and proves
-it per plane: the reader authenticates as the configured reader user, is not
-the control login, is denied `INSERT` and `CREATE`, and sees no row of a
-per-tenant table under another tenant's setting. A scope that fails the proof
-is withdrawn and startup is refused. The key is documented in
-[`configuration.md`](configuration.md); the mechanism in
-[`security/tenant-isolation.md`](security/tenant-isolation.md).
+At boot, before the silo router is published, the control plane installs the reader scope on every existing siloed and hybrid tenant's database and proves it per plane. A scope that fails the proof is withdrawn and startup is refused (or the tenant is quarantined; see above). [Tenant isolation](security/tenant-isolation.md) owns the checks.
 
-### 0.7.0: per-tenant quarantine by default (D-62, D-66)
+### 0.6.6 (first published in 0.7.0): the ClickHouse reader credential
 
-**Who this affects:** an install with the `siloed_isolation` license and at
-least one siloed or hybrid tenant. On upgrade, an unprovable tenant is
-quarantined by default; set `PROBECTL_SILO_FAILURE_MODE=stop` to retain the
-earlier all-tenant startup refusal.
+**Release:** commit `96aba55` (2026-10-22) landed before the 0.6.6 version bump, and v0.6.5 has no reader setting. It is first in tag v0.7.0. Evidence: [`config.go`](../internal/config/config.go).
 
-**What changed:** the startup preconditions of the notes above (residency
-plane configured, reader credential, reader-scope proof, Postgres silo
-catch-up) previously refused startup for every tenant when one tenant failed
-them. The v0.7.0 default `PROBECTL_SILO_FAILURE_MODE=quarantine` quarantines
-only the affected tenant: its reads and writes are refused with HTTP 503
-`tenant_quarantined`, every other tenant starts and runs, the quarantine is
-audited, alerted (`ProbectlTenantQuarantined`) and listed in the provider
-console, and the tenant is released by itself once the check passes. Migration
-`0130_tenant_quarantine` adds the provider-domain table behind that list
-(expand-only; release N-1 never reads it).
+**Who this affects:** any install where a ClickHouse lane has `PROBECTL_*STORE_TENANT_SCOPING=true`. That is the default under `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` or `regulated`, and so under the Helm `values-multitenant.yaml` and `values-strict.yaml` profiles ([`config.go`](../internal/config/config.go), `chScopeDefault`). A `single` profile install without tenant scoping is unaffected.
+
+**What changed:** before this change every ClickHouse read authenticated as the control login, which no row policy filtered, so only the application's `WHERE tenant_id = …` kept tenants apart. Every tenant-scoped read now runs as a SELECT-only reader login that a row policy binds, so the database refuses another tenant's rows.
+
+**What happens if you skip it:** the control plane fails configuration validation at start and never becomes ready. It does not fall back to reading as the control login. The error has this shape, where `<VARIABLE>` is one concrete name such as `PROBECTL_FLOWSTORE_TENANT_SCOPING` ([`config.go`](../internal/config/config.go)):
+
+```text
+<VARIABLE>=true requires PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE: tenant-scoped ClickHouse reads run only as the reader login the row policy binds, never as the control login (…)
+```
+
+The Helm README states that under its default rolling update the old pods keep serving until you supply the credential ([`deploy/helm/README.md`](../deploy/helm/README.md), "Upgrading a tenant-scoped install").
 
 **Before upgrading:**
 
-1. Enable `metrics.prometheusRule` (or add the `ProbectlTenantQuarantined`
-   rule to your own Prometheus): in quarantine mode a broken plane no longer
-   stops the rollout, so the alert is how you learn of it.
-2. Keep Kafka's `offsets.retention.minutes` (7 days by default) well above how
-   long a quarantine may last: a quarantined tenant's lanes wait unconsumed,
-   and their committed offsets expire after that window.
-3. A configuration cause (a plane removed from `PROBECTL_DATAPLANES`, a missing
-   `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES` entry) clears when the fixed
-   configuration is rolled out; a runtime cause (an unreachable plane, a
-   missing `GRANT`, a schema catch-up precondition) clears without a restart
-   within one `PROBECTL_SILO_QUARANTINE_RECHECK_INTERVAL` of the fix.
+1. Create the reader in ClickHouse and grant it `SELECT` on the control login's default database only: `CREATE USER probectl_reader IDENTIFIED WITH sha256_password BY '…'`, then `GRANT SELECT ON <database>.* TO probectl_reader`.
+2. Stage its owner-only (`0600`) credential file, `{"username":"probectl_reader","password":"…"}`. In Helm, add it to the `control.credentialFiles` Secret.
+3. Set `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` to that file's path. Its username must equal every scoped lane's `PROBECTL_*STORE_READER_USER`.
+
+At boot the control plane refuses to start if the reader holds more than `SELECT` on that database and on individual tables, or if it can write. The checks are in [`reader.go`](../internal/store/chclient/reader.go), and [Tenant isolation](security/tenant-isolation.md#clickhouse) owns the explanation. The Helm commands are in [`deploy/helm/README.md`](../deploy/helm/README.md). The durable Compose profile provisions the reader from `CLICKHOUSE_READER_PASSWORD` in `.env`, so a fresh Compose install needs no extra step ([`probectl.prod.yml`](../deploy/compose/probectl.prod.yml), [`clickhouse-init.sh`](../deploy/compose/prod/clickhouse-init.sh)).
+
+### Central test distribution
+
+**Release:** commit `1d10ebb` (2026-10-22) landed before the 0.6.6 version bump and v0.6.5 has no `testsync.go`. It is first in tag v0.7.0. The decision record is dated 2026-10-21 ([`central-test-distribution.md`](adr/central-test-distribution.md)). Evidence: [`testsync.go`](../internal/agent/testsync.go), [`config.go`](../internal/agent/config.go) and [`identity.go`](../internal/agent/identity.go).
+
+**Who this affects:** an install that sets `PROBECTL_TESTSYNC_SIGNING_KEY_FILE` or `PROBECTL_TESTSYNC_SIGNING_KEY`. Central test distribution needs agents of v0.7.0 or later. An older agent never calls `FetchTestBundle`, keeps running its local tests, and the fleet view shows its tests as `none applied` ([`output.go`](../internal/cli/output.go)).
+
+**What to do:** an agent enrolled before the key existed receives the public key at its next identity rotation. The agent writes it as `testsync.pub` beside `cert.pem` ([`identity.go`](../internal/agent/identity.go)), and starts pulling on its test-sync interval. Run `probectl-agent rotate --server <control-plane URL> --dir <identity directory>` to rotate now ([`enroll.go`](../cmd/probectl-agent/enroll.go)). For an agent that never rotates, copy the output of `probectl-control testsync public-key` into its identity directory ([`testsync_cmd.go`](../cmd/probectl-control/testsync_cmd.go)). The pull interval default is in [Configuration](configuration.md#central-tests-test_sync).
+
+### Path-discovery history
+
+**Release:** the path-store v2 migration (`path_tables_day_partitioned`) first appears in tag v0.5.0 and not in v0.4.0. Evidence: [`clickhouse.go`](../internal/store/pathstore/clickhouse.go) and [`migrations/README.md`](../migrations/README.md) ("Upgrade note").
+
+**Who this affects:** an install that crosses the path-store v1 to v2 boundary, which means an upgrade from before v0.5.0.
+
+**What changes:** ClickHouse cannot change a table's partitioning in place, so v2 creates new tables and drops the v1 path tables. The code calls path snapshots a re-discoverable cache that probes rebuild, so path-discovery history is recreated as probectl re-probes. The migration is annotated `Destructive: true` with that justification, which is how the ClickHouse migration gate allows it ([lifecycle](lifecycle.md#what-the-migration-gate-rejects)). Nothing needs configuring.
