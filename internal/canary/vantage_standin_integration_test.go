@@ -204,6 +204,5 @@ canaries:
 	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stack.StartProcess(t, "vantage-"+name, stack.Agent, []string{"--config", path},
-		[]string{"PROBECTL_AGENT_METRICS_ADDR=127.0.0.1:0"})
+	stack.StartProcess(t, "vantage-"+name, stack.Agent, []string{"--config", path}, nil)
 }

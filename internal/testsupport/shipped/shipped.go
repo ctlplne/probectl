@@ -633,9 +633,7 @@ buffer:
 %s`, s.AgentAddr, filepath.Join(identityDir, "cert.pem"), filepath.Join(identityDir, "key.pem"), s.CAFile,
 		name, strings.Join(capabilities, ", "), labels, filepath.Join(s.Dir, "buffer-"+name), config)
 	cfg := s.write(t, "agent-"+name+".yaml", []byte(full), 0o600)
-	// Each agent's metrics listener gets its own port (the default is shared).
-	return s.start(t, "agent-"+name, s.Agent, []string{"-config", cfg},
-		[]string{"PROBECTL_AGENT_METRICS_ADDR=127.0.0.1:0"})
+	return s.start(t, "agent-"+name, s.Agent, []string{"-config", cfg}, nil)
 }
 
 // BuildAgentRelease builds the agent from this tree stamped with version, the
@@ -663,15 +661,13 @@ func (s *Stack) Binary(t *testing.T, name string) string {
 
 // StartCollector runs a shipped collector that publishes straight to the bus
 // with config as its YAML config file. envPrefix is its environment prefix
-// (PROBECTL_FLOW, PROBECTL_EBPF, PROBECTL_ENDPOINT): its metrics listener gets
-// its own kernel-assigned port, and it may use the dev stack's plaintext Kafka.
-// Do not choose then release a metrics port before the child binds it: another
-// collector or outgoing connection can claim that port in the startup gap.
+// (PROBECTL_FLOW, PROBECTL_EBPF, PROBECTL_ENDPOINT). Process metrics remain
+// disabled unless a test supplies both a TLS identity and an explicit address.
+// Collectors may use the dev stack's plaintext Kafka.
 func (s *Stack) StartCollector(t *testing.T, binary, name, envPrefix, config string) string {
 	t.Helper()
 	cfg := s.write(t, name+".yaml", []byte(config), 0o600)
 	return s.start(t, name, s.Binary(t, binary), []string{"-config", cfg}, []string{
-		envPrefix + "_METRICS_ADDR=127.0.0.1:0",
 		envPrefix + "_BUS_ALLOW_PLAINTEXT=true",
 	})
 }

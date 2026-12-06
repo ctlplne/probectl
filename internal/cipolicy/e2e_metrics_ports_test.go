@@ -14,14 +14,10 @@ import (
 	"testing"
 )
 
-// TestE2EProcessesGetTheirOwnMetricsPort pins DPR-321: every collector binary
-// listens for metrics on a fixed default port unless PREFIX_METRICS_ADDR says
-// otherwise, and the black-box e2e runs two eBPF agents (and several canaries)
-// on one runner. Tenant B's agent lost the bind race, exited before its first
-// flush, and the e2e timed out on its topology edge (CI run 40103763025). The
-// e2e's startProc must hand every collector it could start a kernel-picked
-// loopback port, for each prefix a cmd/*/main.go reads.
-func TestE2EProcessesGetTheirOwnMetricsPort(t *testing.T) {
+// TestE2EProcessesDoNotEnableUnsecuredMetrics pins the HTTPS-by-default
+// agent metrics posture: black-box collectors leave the listener disabled
+// unless a fixture supplies an address and TLS certificate/key together.
+func TestE2EProcessesDoNotEnableUnsecuredMetrics(t *testing.T) {
 	root := repoRoot(t)
 	mains, err := filepath.Glob(filepath.Join(root, "cmd", "*", "main.go"))
 	if err != nil {
@@ -46,12 +42,12 @@ func TestE2EProcessesGetTheirOwnMetricsPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	e2e := string(raw)
-	if !strings.Contains(e2e, "cmd.Env = append(append(os.Environ(), ownMetricsAddr...), env...)") {
-		t.Error("DPR-321: test/e2e startProc must start every process with ownMetricsAddr")
+	if !strings.Contains(e2e, "cmd.Env = append(os.Environ(), env...)") {
+		t.Error("test/e2e startProc must not inject an unsecured metrics listener")
 	}
 	for _, p := range prefixes {
-		if want := `"` + p + `_METRICS_ADDR=127.0.0.1:0"`; !strings.Contains(e2e, want) {
-			t.Errorf("DPR-321: test/e2e ownMetricsAddr must give %s its own port (%s missing)", p, want)
+		if want := p + `_METRICS_ADDR=`; strings.Contains(e2e, want) {
+			t.Errorf("test/e2e startProc must not inject %s without TLS files", want)
 		}
 	}
 }

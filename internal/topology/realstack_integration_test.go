@@ -656,7 +656,6 @@ func (tn *topoTenant) startDeviceAgent(t *testing.T, st *shipped.Stack) {
 		"PROBECTL_DEVICE_BUS_MODE=kafka",
 		"PROBECTL_DEVICE_BUS_BROKERS=" + strings.Join(testsupport.KafkaBrokers(), ","),
 		"PROBECTL_DEVICE_BUS_ALLOW_PLAINTEXT=true", // the dev stack's Kafka is plaintext
-		"PROBECTL_DEVICE_METRICS_ADDR=" + shipped.FreeAddr(t),
 		cred + "COMMUNITY=env:" + secretVar, secretVar + "=" + tn.community,
 	}
 	tn.agentLog = st.StartProcess(t, "device-agent-"+tn.slug, st.Binary(t, "probectl-device-agent"), []string{"-config", path}, env)

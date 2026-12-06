@@ -541,7 +541,6 @@ func startShippedEdgeSNMP(t *testing.T, st *shipped.Stack, reg edgeFlowRegistrat
 	env["PROBECTL_DEVICE_BUS_MODE"] = "kafka"
 	env["PROBECTL_DEVICE_BUS_BROKERS"] = strings.Join(testsupport.KafkaBrokers(), ",")
 	env["PROBECTL_DEVICE_BUS_ALLOW_PLAINTEXT"] = "true" // CI-only development broker
-	env["PROBECTL_DEVICE_METRICS_ADDR"] = shipped.FreeAddr(t)
 	env["PROBECTL_DEVICE_TARGET"] = address
 	env["PROBECTL_DEVICE_TRANSPORT"] = "snmpv2c"
 	env["PROBECTL_DEVICE_PORT"] = "161"
@@ -1208,7 +1207,6 @@ func startRouterBMPEvidenceListenerNamed(t *testing.T, st *shipped.Stack, lab *r
 			"PROBECTL_BMP_BUS_MODE=kafka",
 			"PROBECTL_BMP_BUS_BROKERS=" + strings.Join(testsupport.KafkaBrokers(), ","),
 			"PROBECTL_BMP_BUS_ALLOW_PLAINTEXT=true", // CI-only development broker
-			"PROBECTL_BMP_METRICS_ADDR=127.0.0.1:0",
 			"PROBECTL_BMP_EVIDENCE_CONTROL_ADDR=" + st.AgentAddr,
 			"PROBECTL_BMP_EVIDENCE_ROTATE_URL=" + st.BaseURL + "/enroll/agent/rotate",
 			"PROBECTL_BMP_EVIDENCE_CERT_FILE=" + certFile,

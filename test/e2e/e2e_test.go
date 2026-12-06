@@ -691,22 +691,6 @@ func mintEnrollTokenTTL(t *testing.T, cli func(...string) string, tenant, agentI
 // stop func, and exited, which is nil while the process runs and its exit
 // error once it has ended, so a wait can stop at once instead of spending its
 // whole budget on a process that is already gone.
-// ownMetricsAddr gives every process startProc runs its own loopback metrics
-// port, picked by the kernel. Each collector binary otherwise listens on its
-// fixed default (internal/agent/metrics), so two of one kind on one runner
-// collide: tenant B's eBPF agent exited on "bind: address already in use"
-// before its first flush and the topology wait timed out (CI run 40103763025,
-// DPR-321). One entry per collector's PREFIX_METRICS_ADDR; a caller's env
-// still wins.
-var ownMetricsAddr = []string{
-	"PROBECTL_AGENT_METRICS_ADDR=127.0.0.1:0",
-	"PROBECTL_FLOW_METRICS_ADDR=127.0.0.1:0",
-	"PROBECTL_DEVICE_METRICS_ADDR=127.0.0.1:0",
-	"PROBECTL_EBPF_METRICS_ADDR=127.0.0.1:0",
-	"PROBECTL_ENDPOINT_METRICS_ADDR=127.0.0.1:0",
-	"PROBECTL_BMP_METRICS_ADDR=127.0.0.1:0",
-}
-
 func startProc(t *testing.T, work, name, bin string, args, env []string) (string, func(), func() error) {
 	t.Helper()
 	logPath := filepath.Join(work, name+".log")
@@ -716,7 +700,7 @@ func startProc(t *testing.T, work, name, bin string, args, env []string) (string
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.Stdout, cmd.Stderr = logf, logf
-	cmd.Env = append(append(os.Environ(), ownMetricsAddr...), env...)
+	cmd.Env = append(os.Environ(), env...)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start %s: %v", name, err)
 	}

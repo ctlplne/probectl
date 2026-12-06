@@ -92,7 +92,7 @@ evidence:
 	if err := os.WriteFile(file, []byte(configuration), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	st.StartProcess(t, name, st.Agent, []string{"-config", file}, []string{"PROBECTL_AGENT_METRICS_ADDR=127.0.0.1:0"})
+	st.StartProcess(t, name, st.Agent, []string{"-config", file}, nil)
 	enrolled.process = name
 	return enrolled.routerChangeProbe
 }

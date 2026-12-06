@@ -345,7 +345,6 @@ health_state_dir: %q
 		t.Fatal(err)
 	}
 	logPath := stack.StartProcess(t, label, agentBinary, []string{"-config", config}, []string{
-		"PROBECTL_EBPF_METRICS_ADDR=127.0.0.1:0",
 		"PROBECTL_EBPF_BUS_ALLOW_PLAINTEXT=true", // the dev stack's Kafka is plaintext
 	})
 	shipped.Await(t, label+" live eBPF agent readiness", 90*time.Second, func() bool {

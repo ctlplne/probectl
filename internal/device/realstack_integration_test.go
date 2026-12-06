@@ -410,7 +410,6 @@ func (tn *deviceTenant) startAgent(t *testing.T, st *shipped.Stack, lab *snmpLab
 		"PROBECTL_DEVICE_BUS_MODE=kafka",
 		"PROBECTL_DEVICE_BUS_BROKERS=" + strings.Join(testsupport.KafkaBrokers(), ","),
 		"PROBECTL_DEVICE_BUS_ALLOW_PLAINTEXT=true", // the dev stack's Kafka is plaintext
-		"PROBECTL_DEVICE_METRICS_ADDR=" + shipped.FreeAddr(t),
 		"PROBECTL_DEVICE_LOG_LEVEL=debug",
 	}
 	switch tn.transport {

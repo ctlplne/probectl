@@ -407,7 +407,6 @@ func (tn *bgpTenant) startListener(t *testing.T, st *shipped.Stack, logins bmpDS
 		"PROBECTL_BMP_BUS_MODE=kafka",
 		"PROBECTL_BMP_BUS_BROKERS=" + strings.Join(testsupport.KafkaBrokers(), ","),
 		"PROBECTL_BMP_BUS_ALLOW_PLAINTEXT=true", // the dev stack's Kafka is plaintext
-		"PROBECTL_BMP_METRICS_ADDR=127.0.0.1:0",
 	})
 }
 
