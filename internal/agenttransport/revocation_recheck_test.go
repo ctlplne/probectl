@@ -20,9 +20,11 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/ctlplne/probectl/internal/crypto"
 	agentv1 "github.com/ctlplne/probectl/internal/gen/probectl/agent/v1"
+	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
 )
 
 // CRY-01: mTLS consults the registry deny-list only ONCE, at the handshake
@@ -153,6 +155,31 @@ func TestAgentRevokedByIdentityRefusedOnNextCall(t *testing.T) {
 	srv.RevocationList().RevokeID(spiffeID)
 	_, err = srv.svc.Attest(ctx, &agentv1.AttestRequest{})
 	assertRevoked(t, err)
+}
+
+func TestAgentRevokedOnAlreadyOpenResultsStreamCannotPublishNextFrame(t *testing.T) {
+	ca, err := crypto.GenerateCA("open-stream-ca", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM, _, err := ca.IssueClientCert("agent", crypto.AgentSPIFFEID("tenant-a", "agent-a"), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := peerContextForLeaf(leafFromPEM(t, certPEM))
+	broker := &captureFlushBus{}
+	svc := &service{bus: broker, log: discardLogger(), revocations: crypto.NewRevocationList()}
+	payload, err := proto.Marshal(&resultv1.Result{CanaryType: "icmp", ServerAddress: "192.0.2.1", StartTimeUnixNano: 1, Success: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := &streamResultsTestStream{ctx: ctx, reqs: []*agentv1.StreamResultsRequest{{Payload: payload}},
+		onRecv: func() { svc.revocations.RevokeID(crypto.AgentSPIFFEID("tenant-a", "agent-a")) },
+	}
+	err = svc.StreamResults(stream)
+	if status.Code(err) != codes.Unauthenticated || broker.topic != "" || stream.ack != nil {
+		t.Fatalf("revoked agent reached bus on an open stream: error=%v topic=%q ack=%v", err, broker.topic, stream.ack)
+	}
 }
 
 func discardLogger() *slog.Logger {

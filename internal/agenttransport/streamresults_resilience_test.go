@@ -216,6 +216,7 @@ type streamResultsTestStream struct {
 	ctx            context.Context
 	reqs           []*agentv1.StreamResultsRequest
 	ack            *agentv1.StreamResultsResponse
+	onRecv         func()
 	onSendAndClose func() error
 }
 
@@ -227,6 +228,9 @@ func (s *streamResultsTestStream) Recv() (*agentv1.StreamResultsRequest, error) 
 	}
 	req := s.reqs[0]
 	s.reqs = s.reqs[1:]
+	if s.onRecv != nil {
+		s.onRecv()
+	}
 	return req, nil
 }
 

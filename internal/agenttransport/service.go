@@ -507,6 +507,13 @@ func (svc *service) StreamResults(stream grpc.ClientStreamingServer[agentv1.Stre
 			svc.accepted.Add(accepted)
 			return err
 		}
+		// A client stream can remain open after its certificate is revoked or
+		// expires. Recheck the verified peer before every frame reaches the bus.
+		current, authErr := svc.authenticate(ctx)
+		if authErr != nil || current != id {
+			svc.accepted.Add(accepted)
+			return status.Error(codes.Unauthenticated, "agent identity revoked, expired or changed during results stream")
+		}
 		if endpointStream != (req.GetType() == EndpointResultsCapability) {
 			return status.Error(codes.InvalidArgument, "result frame does not match the stream capability")
 		}

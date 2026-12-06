@@ -247,7 +247,7 @@ a [CSR](glossary.md#csr) (certificate signing request)
 | Mutual TLS handshake | The agent [gRPC](glossary.md#grpc) server uses a configuration that requires and verifies a client certificate. A connection with no certificate fails at the handshake. | [`server.go`](../internal/agenttransport/server.go), lines 131, 168; [`mtls.go`](../internal/crypto/mtls.go), lines 112-129 |
 | Tenant from the certificate | The `authenticate` wrappers read the identity from the verified certificate, and the A2A mesh handler sets the tenant with `tenancy.WithTenant` from `id.TenantID`. | [`peer.go`](../internal/agenttransport/peer.go), lines 87-102; [`a2a_mesh.go`](../internal/agenttransport/a2a_mesh.go), line 40; [`spiffe.go`](../internal/crypto/spiffe.go), line 138 |
 | No session resumption | The server turns session tickets off, so the identity checks run on every handshake and a revoked agent cannot resume. | [`tls.go`](../internal/crypto/tls.go), lines 59-70 |
-| Revocation | A revoked certificate is refused mid-stream, by serial number or by SPIFFE identity. | [`peer.go`](../internal/agenttransport/peer.go), lines 104-135 |
+| Revocation | A revoked certificate is refused by serial number or SPIFFE identity; an already-open results stream rechecks before each frame reaches the bus. | [`peer.go`](../internal/agenttransport/peer.go), lines 104-135; [`service.go`](../internal/agenttransport/service.go) |
 | No plaintext client | The agent dials with TLS credentials only, and its setting that skips certificate checks is rejected at load. | [`client.go`](../internal/agent/client.go), line 48; [`config.go`](../internal/agent/config.go), lines 580-582 |
 
 Enrollment is in [Agent enrollment](agent/enrollment.md).

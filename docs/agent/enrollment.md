@@ -617,8 +617,8 @@ What happens inside
    list on that 30-second cycle.
 4. From the next call, handshakes with those serials or that SPIFFE name are
    refused. Denying the name means a re-issued certificate for the same
-   identity is refused too. Calls on a stream that was already open are
-   refused at the next call.
+   identity is refused too. An already-open results stream is refused before
+   its next frame reaches the bus.
 5. Enrollment with a token pinned to that agent, and rotation, refuse the
    identity.
 
