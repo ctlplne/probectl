@@ -427,11 +427,13 @@ of the web bundle defaults to the `ee` edition unless
 There are three source-license zones, chosen by directory
 ([`LICENSE`](../LICENSE), [`LICENSING.md`](../LICENSING.md)):
 
+<!-- REUSE-IgnoreStart -->
 | Zone | Directories | License | Marker in each file |
 | --- | --- | --- | --- |
 | Core | Every file outside the top-level `ee/`, `pkg/`, `proto/` and `examples/` directories ([`LICENSE:58-60`](../LICENSE)) | BUSL-1.1 | `SPDX-License-Identifier: BUSL-1.1` ([`license.go:1`](../internal/license/license.go)) |
 | Client tree | `pkg/`, `proto/`, `examples/` | MPL-2.0 (Mozilla Public License 2.0) | `SPDX-License-Identifier: MPL-2.0` ([`alert_query_test.go:1`](../pkg/sdk/alert_query_test.go)) |
 | Commercial | `ee/` | The separate commercial license, [`ee/LICENSE`](../ee/LICENSE) | `SPDX-License-Identifier: LicenseRef-Probectl-Commercial` ([`service.go:1`](../ee/provider/service.go)) |
+<!-- REUSE-IgnoreEnd -->
 
 For the core, the BUSL-1.1 parameters are in [`LICENSE`](../LICENSE): the
 Licensor is certctl LLC, and the Change License is MPL-2.0 on a Change Date
@@ -660,6 +662,7 @@ file takes effect on the next start.
   or on telemetry, which stay available
   ([`license.go:217-220`](../internal/license/license.go)).
 - It is not final commercial legal text. [`ee/LICENSE`](../ee/LICENSE) is a
-  draft for counsel. The core [`LICENSE`](../LICENSE) is the BUSL-1.1 text with
-  the Additional Use Grant above, and the MPL-2.0 text applies to `pkg/`,
-  `proto/` and `examples/`.
+  draft for counsel. The core [`LICENSE`](../LICENSE) is final.
+  It uses the BUSL-1.1 text with the core's Additional Use Grant, which requires
+  preserving the probectl name, logos, and “Powered by probectl” attribution.
+  The MPL-2.0 text applies to `pkg/`, `proto/` and `examples/`.
