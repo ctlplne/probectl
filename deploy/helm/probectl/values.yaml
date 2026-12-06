@@ -541,9 +541,9 @@ tolerations: []
 affinity: {}
 
 # OPS-005: Prometheus self-metrics (/metrics on the control plane). The
-# endpoint is process/aggregate health only — never tenant data — so it is
-# served unauthenticated like /healthz; scrape access is scoped at the
-# NetworkPolicy + ServiceMonitor layer (see values-strict.yaml).
+# endpoint is process/aggregate health only — never tenant data. The control
+# plane requires a bearer token; an enabled ServiceMonitor must reference an
+# operator-supplied Secret containing the same token.
 metrics:
   serviceMonitor:
     # Requires the Prometheus Operator CRDs. Off by default (no CRDs ⇒ the
@@ -552,6 +552,9 @@ metrics:
     interval: 30s
     # Must match the rendered HTTPS Service target.
     scheme: https
+    authorizationSecret:
+      name: ""
+      key: ""
     labels: {}
     tlsConfig: {}
   prometheusRule:

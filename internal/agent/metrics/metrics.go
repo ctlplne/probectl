@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	// Default ports are distinct so several collectors can coexist on one host.
+	// Default TLS ports are distinct so several configured collectors can coexist.
 	DefaultCanaryAddr   = "127.0.0.1:9464"
 	DefaultFlowAddr     = "127.0.0.1:9465"
 	DefaultDeviceAddr   = "127.0.0.1:9466"
@@ -48,8 +48,8 @@ var Components = []string{
 	"probectl-bmp-listener",
 }
 
-// Config controls one agent's metrics listener. Plain HTTP is accepted only on
-// loopback. A bind reachable from another host requires a TLS certificate/key.
+// Config controls one agent's metrics listener. An empty configuration collects
+// counters internally without opening a socket. Every enabled listener uses TLS.
 type Config struct {
 	Addr        string
 	TLSCertFile string
@@ -62,13 +62,15 @@ func ConfigFromEnv(getenv func(string) string, prefix, defaultAddr string) Confi
 		getenv = func(string) string { return "" }
 	}
 	addr := strings.TrimSpace(getenv(prefix + "_METRICS_ADDR"))
-	if addr == "" {
+	cert := strings.TrimSpace(getenv(prefix + "_METRICS_TLS_CERT_FILE"))
+	key := strings.TrimSpace(getenv(prefix + "_METRICS_TLS_KEY_FILE"))
+	if addr == "" && (cert != "" || key != "") {
 		addr = defaultAddr
 	}
 	return Config{
 		Addr:        addr,
-		TLSCertFile: strings.TrimSpace(getenv(prefix + "_METRICS_TLS_CERT_FILE")),
-		TLSKeyFile:  strings.TrimSpace(getenv(prefix + "_METRICS_TLS_KEY_FILE")),
+		TLSCertFile: cert,
+		TLSKeyFile:  key,
 	}
 }
 
@@ -153,7 +155,7 @@ func New(component, version, commit string, cfg Config) (*Runtime, error) {
 	reg.Gauge("probectl_agent_active_sessions", "Inbound collector sessions currently admitted by this process.", func() float64 {
 		return float64(r.active.Load())
 	})
-	reg.Gauge("probectl_agent_metrics_tls", "Whether this agent metrics listener uses TLS (1 yes, 0 loopback-only HTTP).", func() float64 {
+	reg.Gauge("probectl_agent_metrics_tls", "Whether this agent metrics listener uses TLS (1 configured, 0 disabled).", func() float64 {
 		if r.usesTLS() {
 			return 1
 		}
@@ -170,7 +172,7 @@ func New(component, version, commit string, cfg Config) (*Runtime, error) {
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}
-	if r.usesTLS() {
+	if cfg.Addr != "" {
 		if err := crypto.ConfigureServerTLS(r.srv, cfg.TLSCertFile, cfg.TLSKeyFile); err != nil {
 			return nil, fmt.Errorf("agent metrics: configure TLS: %w", err)
 		}
@@ -188,30 +190,21 @@ func knownComponent(component string) bool {
 }
 
 func (c Config) validate() error {
+	hasCert, hasKey := c.TLSCertFile != "", c.TLSKeyFile != ""
+	if c.Addr == "" && !hasCert && !hasKey {
+		return nil
+	}
 	if c.Addr == "" {
 		return errors.New("agent metrics: listen address is required")
 	}
-	host, _, err := net.SplitHostPort(c.Addr)
+	_, _, err := net.SplitHostPort(c.Addr)
 	if err != nil {
 		return fmt.Errorf("agent metrics: invalid listen address %q: %w", c.Addr, err)
 	}
-	hasCert, hasKey := c.TLSCertFile != "", c.TLSKeyFile != ""
-	if hasCert != hasKey {
-		return errors.New("agent metrics: TLS certificate and key must be configured together")
-	}
-	if !hasCert && !isLoopbackHost(host) {
-		return fmt.Errorf("agent metrics: non-loopback address %q requires TLS certificate and key", c.Addr)
+	if !hasCert || !hasKey {
+		return fmt.Errorf("agent metrics: address %q requires both TLS certificate and key", c.Addr)
 	}
 	return nil
-}
-
-func isLoopbackHost(host string) bool {
-	host = strings.Trim(host, "[]")
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 // WatchGauge publishes a component-specific signal on this agent's /metrics
@@ -402,6 +395,9 @@ func (r *Runtime) Serve(ctx context.Context) error {
 	if r == nil {
 		return errors.New("agent metrics: nil runtime")
 	}
+	if r.cfg.Addr == "" {
+		return errors.New("agent metrics: listener is disabled")
+	}
 	ln, err := net.Listen("tcp", r.cfg.Addr)
 	if err != nil {
 		return fmt.Errorf("agent metrics: listen %s: %w", r.cfg.Addr, err)
@@ -417,11 +413,7 @@ func (r *Runtime) Serve(ctx context.Context) error {
 		defer cancel()
 		_ = r.srv.Shutdown(shutdownCtx)
 	}()
-	if r.usesTLS() {
-		err = r.srv.ServeTLS(ln, "", "")
-	} else {
-		err = r.srv.Serve(ln)
-	}
+	err = r.srv.ServeTLS(ln, "", "")
 	if err == nil || errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -445,6 +437,13 @@ func (r *Runtime) boundAddr() string {
 func (r *Runtime) RunTogether(ctx context.Context, workload func(context.Context) error) error {
 	if workload == nil {
 		return errors.New("agent metrics: workload is required")
+	}
+	if r == nil || r.cfg.Addr == "" {
+		err := workload(ctx)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			r.Error()
+		}
+		return err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

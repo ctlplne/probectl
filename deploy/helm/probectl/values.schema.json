@@ -161,6 +161,14 @@
             "enabled": { "type": "boolean" },
             "interval": { "type": "string" },
             "scheme": { "type": "string", "enum": ["http", "https"] },
+            "authorizationSecret": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "key": { "type": "string" }
+              }
+            },
             "labels": { "type": "object" },
             "tlsConfig": { "type": "object" }
           }

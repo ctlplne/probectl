@@ -261,7 +261,7 @@ The product needs no external dashboard runtime. `/metrics` and the example dash
 
 ### Agents
 
-Each agent binary serves its own `/metrics`. The component, environment prefix and default listen address are in [Configuration](configuration.md#agent-self-metrics). The listener binds to loopback by default, except in the enrolled `probectl-endpoint`: it has no default listener, and when you set one it requires a [TLS](glossary.md#tls) certificate and key even on loopback ([`main.go`](../cmd/probectl-endpoint/main.go) lines 150-165). An address that is not loopback must have a TLS certificate and key, or the agent refuses to start ([`metrics.go`](../internal/agent/metrics/metrics.go) lines 190-206).
+Each agent binary can serve its own `/metrics`. The component, environment prefix and default address after [TLS](glossary.md#tls) opt-in are in [Configuration](configuration.md#agent-self-metrics). Without a certificate and key, no metrics listener opens. Any explicit address requires both TLS files, including loopback ([`metrics.go`](../internal/agent/metrics/metrics.go)). The endpoint permits an OS-assigned loopback port for concurrent launchers ([`main.go`](../cmd/probectl-endpoint/main.go)).
 
 The series below are RED (rate, errors, duration) and USE (utilization, saturation, errors) signals. They carry no tenant, target or device label. The only label is `reason`, on `probectl_agent_testsync_refused_total`.
 
@@ -276,14 +276,14 @@ The series below are RED (rate, errors, duration) and USE (utilization, saturati
 | `probectl_agent_session_timeouts_total` | counter | inbound sessions closed on a handshake or read timeout |
 | `probectl_agent_session_rejections_total` | counter | inbound sessions refused because the concurrency bound was full |
 | `probectl_agent_quarantined_total` | counter | undecodable buffered frames set aside so draining can continue |
-| `probectl_agent_metrics_tls` | gauge | 1 when this listener uses TLS, 0 for loopback [HTTP](glossary.md#http) |
+| `probectl_agent_metrics_tls` | gauge | 1 when the TLS listener is configured; 0 when it is disabled |
 | `probectl_agent_testsync_version` | gauge | the central test-set version applied (0 for none) |
 | `probectl_agent_testsync_fetch_failures_total` | counter | failed pulls of the central test bundle |
 | `probectl_agent_testsync_refused_total{reason}` | counter | bundles or tests refused, by a fixed reason |
 
 The agent also exports `probectl_agent_bmp_unsupported_updates_total` and six `probectl_agent_entity_*` counters ([`metrics.go`](../internal/agent/metrics/metrics.go) lines 131-137).
 
-`TestMetricsEveryAgentComponentExposesCoreSeries` ([`metrics_test.go`](../internal/agent/metrics/metrics_test.go) line 25) starts each of the six components' metrics runtime and checks every series in the table above except `probectl_agent_quarantined_total`. It runs on a loopback listener and does not test a deployed agent.
+`TestMetricsEveryAgentComponentExposesCoreSeries` ([`metrics_test.go`](../internal/agent/metrics/metrics_test.go) line 25) starts each of the six components' metrics runtime and checks every series in the table above except `probectl_agent_quarantined_total`. It runs on a TLS loopback listener and does not test a deployed agent.
 
 ### Alerts that ship
 

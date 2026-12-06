@@ -5,6 +5,9 @@
 {{- if and (ne .Values.metrics.serviceMonitor.scheme "https") .Values.metrics.serviceMonitor.tlsConfig }}
 {{- fail "metrics.serviceMonitor.tlsConfig requires metrics.serviceMonitor.scheme=https" }}
 {{- end }}
+{{- if or (not .Values.metrics.serviceMonitor.authorizationSecret.name) (not .Values.metrics.serviceMonitor.authorizationSecret.key) }}
+{{- fail "metrics.serviceMonitor.authorizationSecret.name and key are required when the ServiceMonitor is enabled" }}
+{{- end }}
 # OPS-005/RUNOPS-004: scrape probectl's /metrics with the Prometheus Operator.
 # The ServiceMonitor endpoint must match the app-terminated HTTPS listener.
 apiVersion: monitoring.coreos.com/v1
@@ -25,6 +28,11 @@ spec:
       path: /metrics
       interval: {{ .Values.metrics.serviceMonitor.interval }}
       scheme: {{ .Values.metrics.serviceMonitor.scheme }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ .Values.metrics.serviceMonitor.authorizationSecret.name | quote }}
+          key: {{ .Values.metrics.serviceMonitor.authorizationSecret.key | quote }}
       {{- with .Values.metrics.serviceMonitor.tlsConfig }}
       tlsConfig:
         {{- toYaml . | nindent 8 }}

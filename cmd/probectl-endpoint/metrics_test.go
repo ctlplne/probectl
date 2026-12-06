@@ -25,12 +25,15 @@ func TestEnrolledEndpointMetricsRequireTLSAndAllowConcurrentSessions(t *testing.
 	if cfg, err := endpointMetricsConfig(true); err != nil || cfg.Addr != "" {
 		t.Fatalf("an enrolled endpoint opened metrics by default: %+v, %v", cfg, err)
 	}
-	if cfg, err := endpointMetricsConfig(false); err != nil || cfg.Addr != agentmetrics.DefaultEndpointAddr {
-		t.Fatalf("standalone endpoint metrics configuration = %+v, %v", cfg, err)
+	if cfg, err := endpointMetricsConfig(false); err != nil || cfg != (agentmetrics.Config{}) {
+		t.Fatalf("standalone endpoint opened plaintext metrics by default: %+v, %v", cfg, err)
 	}
 	t.Setenv(addressKey, "127.0.0.1:19468")
 	if cfg, err := endpointMetricsConfig(true); err == nil || cfg.Addr != "" {
 		t.Fatal("enrolled endpoint accepted a plaintext metrics address")
+	}
+	if cfg, err := endpointMetricsConfig(false); err == nil || cfg.Addr != "" {
+		t.Fatal("standalone endpoint accepted a plaintext metrics address")
 	}
 	t.Setenv(certKey, "metrics-cert.pem")
 	if cfg, err := endpointMetricsConfig(true); err == nil || cfg.Addr != "" {

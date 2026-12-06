@@ -737,6 +737,10 @@ need "PROBECTL_TLS_KEY_FILE" "$strict_cm" "strict ConfigMap missing TLS key env 
 need "control-tls" "$strict_dep" "strict Deployment does not mount the control TLS secret (RUNOPS-004)"
 need "port: https" "$strict_sm" "strict ServiceMonitor endpoint does not select the https Service port (RUNOPS-004)"
 need "scheme: https" "$strict_sm" "strict ServiceMonitor endpoint does not scrape with HTTPS (RUNOPS-004)"
+need "type: Bearer" "$strict_sm" "strict ServiceMonitor lacks bearer authorization (AUTHZ-25)"
+need 'name: "probectl-metrics-scrape"' "$strict_sm" "strict ServiceMonitor does not read the scrape Secret (AUTHZ-25)"
+need 'key: "token"' "$strict_sm" "strict ServiceMonitor lacks the scrape Secret key (AUTHZ-25)"
+need "PROBECTL_METRICS_SCRAPE_TOKEN" "$strict_dep" "strict control container lacks the scrape token (AUTHZ-25)"
 if grep -qE '^[[:space:]]*scheme:[[:space:]]*http[[:space:]]*$' <<<"$strict_sm"; then
   fail "strict/regulated ServiceMonitor rendered scheme=http (WIRE-003)"
 fi
@@ -855,11 +859,20 @@ need ".dump" "$plaintext_backup" "plaintext break-glass render must write .dump 
 need "WARNING writing PLAINTEXT tenant backup" "$plaintext_backup" "plaintext break-glass render must emit warning (RUNOPS-002)"
 need "WARNING writing PLAINTEXT object-store/WORM backup" "$plaintext_backup" "plaintext object-store break-glass render must emit warning (H8)"
 need "backup.plaintextAck=allow-plaintext-tenant-backup" "$plaintext_backup" "plaintext break-glass render must be searchable by exact ack (RUNOPS-002)"
-default_sm="$(render --set metrics.serviceMonitor.enabled=true)"
+if render --set metrics.serviceMonitor.enabled=true >/dev/null 2>&1; then
+  fail "ServiceMonitor enabled without an authorization Secret (AUTHZ-25)"
+fi
+default_sm="$(render --set metrics.serviceMonitor.enabled=true \
+  --set metrics.serviceMonitor.authorizationSecret.name=probectl-metrics-scrape \
+  --set metrics.serviceMonitor.authorizationSecret.key=token)"
 need "kind: ServiceMonitor" "$default_sm" "metrics.serviceMonitor.enabled=true must render the ServiceMonitor (OPS-005)"
 need "port: https" "$default_sm" "default ServiceMonitor must target the default https Service port (CONFIG-aa08042e)"
 need "scheme: https" "$default_sm" "default ServiceMonitor must scrape the HTTPS control listener (CONFIG-aa08042e)"
-if render --set metrics.serviceMonitor.enabled=true --set metrics.serviceMonitor.scheme=http >/dev/null 2>&1; then
+need "type: Bearer" "$default_sm" "default ServiceMonitor lacks bearer authorization (AUTHZ-25)"
+need "PROBECTL_METRICS_SCRAPE_TOKEN" "$default_sm" "control container lacks the scrape token (AUTHZ-25)"
+if render --set metrics.serviceMonitor.enabled=true --set metrics.serviceMonitor.scheme=http \
+  --set metrics.serviceMonitor.authorizationSecret.name=probectl-metrics-scrape \
+  --set metrics.serviceMonitor.authorizationSecret.key=token >/dev/null 2>&1; then
   fail "chart rendered an HTTP ServiceMonitor against the default HTTPS listener (CONFIG-aa08042e)"
 fi
 need "alert: ProbectlHighGoroutines" "$(render --set metrics.prometheusRule.enabled=true)" "metrics.prometheusRule.enabled=true must render self-alert rules (OPS-004)"

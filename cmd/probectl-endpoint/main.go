@@ -153,11 +153,11 @@ func endpointMetricsConfig(enrolled bool) (agentmetrics.Config, error) {
 		defaultAddr = agentmetrics.DefaultEndpointAddr
 	}
 	cfg := agentmetrics.ConfigFromEnv(os.Getenv, "PROBECTL_ENDPOINT", defaultAddr)
-	if !enrolled || cfg == (agentmetrics.Config{}) {
+	if cfg == (agentmetrics.Config{}) {
 		return cfg, nil
 	}
 	if cfg.TLSCertFile == "" || cfg.TLSKeyFile == "" {
-		return agentmetrics.Config{}, errors.New("enrolled endpoint metrics require both a TLS certificate and key")
+		return agentmetrics.Config{}, errors.New("endpoint metrics require both a TLS certificate and key")
 	}
 	if cfg.Addr == "" {
 		// Per-user launchers can run at the same time on one device.

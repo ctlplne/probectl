@@ -168,8 +168,18 @@ spec:
                 name: {{ include "probectl.fullname" . }}-config
             - secretRef:
                 name: {{ include "probectl.secretName" . }}
-          {{- if or .Values.license.existingSecret .Values.control.trustBundle.existingConfigMap (.Values.control.slo | default dict).existingConfigMap }}
+          {{- if or .Values.license.existingSecret .Values.control.trustBundle.existingConfigMap (.Values.control.slo | default dict).existingConfigMap .Values.metrics.serviceMonitor.enabled }}
           env:
+            {{- if .Values.metrics.serviceMonitor.enabled }}
+            # The same Secret supplies the app's expected token and the
+            # Prometheus Operator's authorization header. No token enters a
+            # ConfigMap or chart value.
+            - name: PROBECTL_METRICS_SCRAPE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.metrics.serviceMonitor.authorizationSecret.name | quote }}
+                  key: {{ .Values.metrics.serviceMonitor.authorizationSecret.key | quote }}
+            {{- end }}
             {{- if (.Values.control.slo | default dict).existingConfigMap }}
             # DPR-064: OpenSLO definitions, mounted from the operator's ConfigMap.
             # The path defaults here too: a --reuse-values upgrade from a release

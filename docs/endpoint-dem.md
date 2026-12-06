@@ -126,8 +126,8 @@ Read the `endpoint sample` line closely. The verdict is `none`, but the confiden
 0.5 and the summary lists three **unmeasured** layers. With no target there is
 no path and no session to measure, so "nothing is wrong" only covers the layers
 that were seen. [Attribution](#attribution--is-it-wi-fi-isp-or-the-network)
-explains the rule. A bus-route agent also opens a metrics listener on loopback
-(`127.0.0.1:9468` by default,
+explains the rule. A bus-route agent can open a TLS metrics listener on loopback
+(`127.0.0.1:9468` when both metrics TLS files are configured,
 [`main.go`](../cmd/probectl-endpoint/main.go), lines 150-154, and
 [`metrics.go`](../internal/agent/metrics/metrics.go), line 37); its keys are in
 [Configuration](configuration.md).

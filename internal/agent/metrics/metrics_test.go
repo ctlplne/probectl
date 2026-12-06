@@ -26,7 +26,8 @@ func TestMetricsEveryAgentComponentExposesCoreSeries(t *testing.T) {
 	for _, component := range Components {
 		component := component
 		t.Run(component, func(t *testing.T) {
-			r, err := New(component, "v-test", "abc123", Config{Addr: "127.0.0.1:0"})
+			cfg, client := metricsTLSFixture(t)
+			r, err := New(component, "v-test", "abc123", cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -46,7 +47,7 @@ func TestMetricsEveryAgentComponentExposesCoreSeries(t *testing.T) {
 			errCh := make(chan error, 1)
 			go func() { errCh <- r.Serve(ctx) }()
 			waitReady(t, r)
-			resp, err := http.Get("http://" + r.boundAddr() + "/metrics") // #nosec G107 -- loopback-only test listener
+			resp, err := client.Get("https://" + r.boundAddr() + "/metrics") // #nosec G107 -- generated test CA is trusted
 			if err != nil {
 				cancel()
 				t.Fatal(err)
@@ -62,7 +63,7 @@ func TestMetricsEveryAgentComponentExposesCoreSeries(t *testing.T) {
 				"probectl_agent_session_timeouts_total 1",
 				"probectl_agent_session_rejections_total 1",
 				"probectl_agent_active_sessions 2",
-				"probectl_agent_metrics_tls 0",
+				"probectl_agent_metrics_tls 1",
 				"probectl_agent_testsync_version 7",
 				"probectl_agent_testsync_fetch_failures_total 1",
 				`probectl_agent_testsync_refused_total{reason="bad_signature"} 1`,
@@ -83,15 +84,82 @@ func TestMetricsEveryAgentComponentExposesCoreSeries(t *testing.T) {
 	}
 }
 
-func TestMetricsNonLoopbackRequiresTLS(t *testing.T) {
-	for _, addr := range []string{":9464", "0.0.0.0:9464", "192.0.2.1:9464"} {
-		if _, err := New("probectl-agent", "test", "test", Config{Addr: addr}); err == nil || !strings.Contains(err.Error(), "requires TLS") {
-			t.Fatalf("New(%q) error = %v, want non-loopback TLS refusal", addr, err)
+func TestMetricsEveryEnabledListenerRequiresTLS(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:9464", "[::1]:9464", ":9464", "0.0.0.0:9464", "192.0.2.1:9464"} {
+		if _, err := New("probectl-agent", "test", "test", Config{Addr: addr}); err == nil || !strings.Contains(err.Error(), "requires both TLS") {
+			t.Fatalf("New(%q) error = %v, want TLS refusal", addr, err)
 		}
 	}
 	if _, err := New("probectl-agent", "test", "test", Config{Addr: "127.0.0.1:9464", TLSCertFile: "cert-only"}); err == nil {
 		t.Fatal("one-sided TLS configuration must fail closed")
 	}
+}
+
+func TestMetricsDisabledWithoutTLSFiles(t *testing.T) {
+	const prefix = "PROBECTL_AGENT"
+	getenv := func(string) string { return "" }
+	cfg := ConfigFromEnv(getenv, prefix, DefaultCanaryAddr)
+	if cfg != (Config{}) {
+		t.Fatalf("default metrics config opened a listener: %+v", cfg)
+	}
+	r, err := New("probectl-agent", "test", "test", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	if err := r.RunTogether(t.Context(), func(context.Context) error { called = true; return nil }); err != nil || !called {
+		t.Fatalf("disabled metrics blocked workload: called=%t err=%v", called, err)
+	}
+	if r.boundAddr() != "" {
+		t.Fatalf("disabled metrics bound %q", r.boundAddr())
+	}
+	var absent *Runtime // the standalone endpoint does not create a runtime
+	called = false
+	if err := absent.RunTogether(t.Context(), func(context.Context) error { called = true; return nil }); err != nil || !called {
+		t.Fatalf("absent metrics blocked workload: called=%t err=%v", called, err)
+	}
+	if err := r.Serve(t.Context()); err == nil {
+		t.Fatal("disabled metrics served a socket")
+	}
+	if got := ConfigFromEnv(func(key string) string {
+		if strings.HasSuffix(key, "_TLS_CERT_FILE") {
+			return "cert.pem"
+		}
+		if strings.HasSuffix(key, "_TLS_KEY_FILE") {
+			return "key.pem"
+		}
+		return ""
+	}, prefix, DefaultCanaryAddr); got.Addr != DefaultCanaryAddr {
+		t.Fatalf("TLS files did not select the default address: %+v", got)
+	}
+}
+
+func metricsTLSFixture(t *testing.T) (Config, *http.Client) {
+	t.Helper()
+	ca, err := crypto.GenerateCA("agent-metrics-test", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM, keyPEM, err := ca.IssueServerCert("agent-metrics", []string{"127.0.0.1"}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")
+	if err := os.WriteFile(certFile, certPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, keyPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca.CertPEM()) {
+		t.Fatal("append test CA")
+	}
+	tlsCfg := crypto.InternalClientTLSConfig()
+	tlsCfg.RootCAs = pool
+	return Config{Addr: "127.0.0.1:0", TLSCertFile: certFile, TLSKeyFile: keyFile},
+		&http.Client{Transport: &http.Transport{TLSClientConfig: tlsCfg}}
 }
 
 func TestMetricsTLS13Listener(t *testing.T) {
@@ -193,7 +261,7 @@ func (p plainBus) Close() error { return p.inner.Close() }
 // DPR-071: the metrics wrapper must not hide the wrapped bus's asynchronous
 // failure counters from the agent that reads them after each flush.
 func TestObservedBusForwardsPublishFailures(t *testing.T) {
-	rt, err := New("probectl-ebpf-agent", "test", "test", Config{Addr: "127.0.0.1:0"})
+	rt, err := New("probectl-ebpf-agent", "test", "test", Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +285,8 @@ func TestObservedBusForwardsPublishFailures(t *testing.T) {
 // records must expose that on its own endpoint, or "delivering nothing" is
 // indistinguishable from "idle".
 func TestObservedBusExposesUndeliveredOnTheEndpoint(t *testing.T) {
-	rt, err := New("probectl-flow-agent", "v-test", "abc123", Config{Addr: "127.0.0.1:0"})
+	cfg, client := metricsTLSFixture(t)
+	rt, err := New("probectl-flow-agent", "v-test", "abc123", cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +297,7 @@ func TestObservedBusExposesUndeliveredOnTheEndpoint(t *testing.T) {
 	errCh := make(chan error, 1)
 	go func() { errCh <- rt.Serve(ctx) }()
 	waitReady(t, rt)
-	resp, err := http.Get("http://" + rt.boundAddr() + "/metrics") // #nosec G107 -- loopback-only test listener
+	resp, err := client.Get("https://" + rt.boundAddr() + "/metrics") // #nosec G107 -- generated test CA is trusted
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +322,8 @@ func TestObservedBusExposesUndeliveredOnTheEndpoint(t *testing.T) {
 // A transport that cannot report undelivered records must not grow empty series
 // that look like a healthy zero.
 func TestObservedBusOmitsUndeliveredSeriesWithoutTheCapability(t *testing.T) {
-	rt, err := New("probectl-device-agent", "v-test", "abc123", Config{Addr: "127.0.0.1:0"})
+	cfg, client := metricsTLSFixture(t)
+	rt, err := New("probectl-device-agent", "v-test", "abc123", cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +332,7 @@ func TestObservedBusOmitsUndeliveredSeriesWithoutTheCapability(t *testing.T) {
 	defer cancel()
 	go func() { _ = rt.Serve(ctx) }()
 	waitReady(t, rt)
-	resp, err := http.Get("http://" + rt.boundAddr() + "/metrics") // #nosec G107 -- loopback-only test listener
+	resp, err := client.Get("https://" + rt.boundAddr() + "/metrics") // #nosec G107 -- generated test CA is trusted
 	if err != nil {
 		t.Fatal(err)
 	}

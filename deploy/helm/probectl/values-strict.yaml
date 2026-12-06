@@ -123,6 +123,11 @@ metrics:
     enabled: true
     interval: 30s
     scheme: https
+    # Create this Secret in the ServiceMonitor namespace with a random token.
+    # Prometheus Operator must be permitted to read it.
+    authorizationSecret:
+      name: probectl-metrics-scrape
+      key: token
     tlsConfig:
       # The CA the control listener's serving cert chains to. Provide this
       # secret out-of-band for Prometheus; insecureSkipVerify MUST stay false

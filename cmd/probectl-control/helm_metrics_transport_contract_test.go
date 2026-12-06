@@ -98,6 +98,9 @@ func TestHelmMetricsTransportMatchesRenderedControlListener(t *testing.T) {
 				`metrics.serviceMonitor.tlsConfig requires metrics.serviceMonitor.scheme=https`,
 				`port: {{ include "probectl.servicePortName" . }}`,
 				`scheme: {{ .Values.metrics.serviceMonitor.scheme }}`,
+				`authorization:`,
+				`type: Bearer`,
+				`credentials:`,
 			},
 		},
 		{
@@ -109,6 +112,7 @@ func TestHelmMetricsTransportMatchesRenderedControlListener(t *testing.T) {
 				"mountPath: /etc/probectl/http-tls",
 				"allowPlaintextHTTP: false",
 				"scheme: https",
+				"authorizationSecret:",
 				"backendTLS:",
 				"trustSecret: \"\"",
 				"serverName: \"\"",
@@ -122,6 +126,7 @@ func TestHelmMetricsTransportMatchesRenderedControlListener(t *testing.T) {
 				"scheme: https",
 				"tls:\n    enabled: true",
 				"existingSecret: probectl-metrics-tls",
+				"name: probectl-metrics-scrape",
 			},
 		},
 		{

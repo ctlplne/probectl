@@ -214,8 +214,8 @@ The device is working when `GET /v1/endpoints` lists it with an attribution
 verdict, not when the process starts. [Endpoint DEM](endpoint-dem.md#the-fleet-surface)
 describes that route. The caller needs the `agent.read` permission.
 
-The agent logs as JSON (JavaScript Object Notation) at `info` by default. Metrics are off on an enrolled
-device unless you set `PROBECTL_ENDPOINT_METRICS_*`, and then both a TLS
+The agent logs as JSON (JavaScript Object Notation) at `info` by default. Metrics are off in both endpoint modes
+unless you set `PROBECTL_ENDPOINT_METRICS_*`, and then both a TLS
 certificate and key are required ([Configuration](configuration.md)). With no address
 set, the metrics listener takes an operating-system-assigned port on `127.0.0.1`, so each
 signed-in user's launcher can run on the same device at once

@@ -259,7 +259,7 @@ HTTPS directly, including behind an ingress.
 | `PROBECTL_OIDC_REDIRECT_URL`       | (none)                                                           | the control plane's `/auth/callback` URL registered with the IdP |
 | `PROBECTL_OIDC_CA_FILE`            | (none)                                                           | PEM trust bundle for the deployment IdP (`PROBECTL_OIDC_ISSUER`) behind a private CA — a self-hosted IdP on the operator's network. It replaces the system roots for that connection; certificate validation is never disabled, and a missing or certificate-less bundle refuses startup. Unset means the system trust store. Tenant-configured IdPs never use it |
 | `PROBECTL_REQUIRE_MFA`             | `false`                                                         | require multi-factor auth. The session's multi-factor authentication ([MFA](glossary.md#mfa)) state comes from the ID token's `amr`/`acr` claims. Supported `acr` class names are listed in [identity provider configuration](auth/self-hosted-idp.md). When `true`, every authenticated `/v1` request from a principal without a satisfied second factor gets 403, enforced at request time. Bearer, API and MCP tokens carry no second factor, so they are refused too. Off by default |
-| `PROBECTL_METRICS_SCRAPE_TOKEN`    | (none)                                                         | Scrape credential for the control-plane `GET /metrics` exposition. The Prometheus text carries build provenance (`probectl_build_info{version,commit}`) and pipeline counters — a fingerprinting surface — so on the public API listener an anonymous scrape is refused `401`. Set this to a high-entropy secret and have the ServiceMonitor present it as `Authorization: Bearer <token>`; a mismatched or absent credential gets `401`. Empty on a non-dev deployment means `/metrics` fails closed (no anonymous exposition). Kept out of logs and the support bundle. A local `dev`-auth build (loopback-only) serves `/metrics` without it |
+| `PROBECTL_METRICS_SCRAPE_TOKEN`    | (none)                                                         | Scrape credential for the control-plane `GET /metrics` exposition. The Prometheus text carries build provenance (`probectl_build_info{version,commit}`) and pipeline counters — a fingerprinting surface — so on the public API listener an anonymous scrape is refused `401`. Set this to a high-entropy secret; when Helm enables its ServiceMonitor, `metrics.serviceMonitor.authorizationSecret.name/key` reference one Secret used by both the control container and Prometheus Operator. A mismatched or absent credential gets `401`. Empty on a non-dev deployment means `/metrics` fails closed (no anonymous exposition). Kept out of logs and the support bundle. A local `dev`-auth build (loopback-only) serves `/metrics` without it |
 
 Invalid values fail fast: `probectl-control` reports **all** configuration problems
 at once and exits non-zero. The database password is redacted from logs.
@@ -430,17 +430,17 @@ Every shipped collector process serves [Prometheus](glossary.md#prometheus) text
 time) are process-wide and carry no tenant id, probe target, device address or
 payload field. The series list is in [Supportability](supportability.md#agents).
 
-Each process has its own loopback-only default address, so the collectors can
-share one host. Replace `<PREFIX>` with `PROBECTL_AGENT`, `PROBECTL_FLOW`,
+Each process has its own default address after TLS opt-in, so the collectors can
+share one host. Without TLS files, no metrics socket opens. Replace `<PREFIX>` with `PROBECTL_AGENT`, `PROBECTL_FLOW`,
 `PROBECTL_DEVICE`, `PROBECTL_EBPF`, `PROBECTL_ENDPOINT` or `PROBECTL_BMP`:
 
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
-| `<PREFIX>_METRICS_ADDR` | `127.0.0.1:9464` through `127.0.0.1:9469`, in the binary order above | metrics listen address. Plain HTTP is accepted only for a loopback address; a wildcard or remote bind fails startup unless both TLS files are configured |
-| `<PREFIX>_METRICS_TLS_CERT_FILE` | (none) | HTTPS server certificate. Set together with the key; probectl's TLS 1.3 listener policy is applied through `internal/crypto` |
+| `<PREFIX>_METRICS_ADDR` | no listener; with both TLS files, `127.0.0.1:9464` through `127.0.0.1:9469` in the binary order above | metrics listen address. An explicit address without both TLS files fails startup, including loopback |
+| `<PREFIX>_METRICS_TLS_CERT_FILE` | (none) | HTTPS server certificate. Set together with the key to enable a listener; probectl's TLS 1.3 listener policy is applied through `internal/crypto` |
 | `<PREFIX>_METRICS_TLS_KEY_FILE` | (none) | HTTPS server private key. A one-sided certificate/key configuration fails startup |
 
-An enrolled endpoint leaves its metrics listener off by default. To enable
+An endpoint in either mode leaves its metrics listener off by default. To enable
 HTTPS metrics, set `PROBECTL_ENDPOINT_METRICS_TLS_CERT_FILE` and
 `PROBECTL_ENDPOINT_METRICS_TLS_KEY_FILE`. The OS assigns a loopback port unless
 you set `PROBECTL_ENDPOINT_METRICS_ADDR` to a fixed scrape address. See [Endpoint deployment](endpoint-deploy.md).

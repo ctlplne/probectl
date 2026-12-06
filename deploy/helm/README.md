@@ -585,8 +585,8 @@ DaemonSet from opening a plaintext health port. The old HTTP probe listener
 has been removed; `health.mode=http` and `health.allowPlaintextHTTP=true`
 fail validation. Migrate to the state directory and exec probes.
 
-The eBPF agent also owns a loopback-only `/metrics` listener by default. Set
-`metrics.enabled=true` to make that listener scrapeable on the pod network. The
+The eBPF agent opens no `/metrics` listener by default. Set
+`metrics.enabled=true` to make it scrapeable on the pod network. The
 chart then requires `metrics.tls.existingSecret` (keys `tls.crt` and `tls.key`),
 configures the agent's TLS 1.3 listener, opens the named `metrics` container
 port, and adds `prometheus.io/{scrape,path,port,scheme}` pod annotations with
@@ -689,7 +689,11 @@ credentials;
 ServiceMonitor; `metrics.prometheusRule.enabled=true` renders the
 PrometheusRule self-alert pack with runbook annotations. Every profile targets
 the control process's named `https` listener. The strict profile additionally
-supplies a reference Prometheus CA configuration.
+supplies a reference Prometheus CA configuration. An enabled ServiceMonitor
+requires `metrics.serviceMonitor.authorizationSecret.name/key`: create that
+Secret with a random token in the ServiceMonitor namespace and permit the
+Prometheus Operator to read it. The chart gives the same Secret key to the
+control process and the scrape authorization header; no token goes in values.
 
 **NetworkPolicy is ON by default** in every profile. API ingress is already
 restricted to the named ingress-controller namespace, and that path uses TLS
