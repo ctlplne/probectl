@@ -382,10 +382,29 @@
         },
         "tls": {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "existingSecret": {
               "type": "string"
             }
+          }
+        },
+        "podMonitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "interval": { "type": "string", "minLength": 1 },
+            "labels": { "type": "object" },
+            "caConfigMap": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "key": { "type": "string" }
+              }
+            },
+            "serverName": { "type": "string" }
           }
         },
         "prometheusRule": {

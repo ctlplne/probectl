@@ -326,9 +326,10 @@ health:
   # Legacy value retained only so true fails clearly during upgrades.
   allowPlaintextHTTP: false
 
-# H6: tenant-agnostic agent RED/USE metrics. The process always has a
-# loopback-only listener; enabling chart scraping moves it onto the pod network
-# and therefore requires TLS. The secret must contain tls.crt and tls.key.
+# H6: tenant-agnostic agent RED/USE metrics. No listener opens by default.
+# Enabling pod-network scraping requires a TLS serving Secret (tls.crt/tls.key).
+# The opt-in PodMonitor verifies the serving cert against a CA-only ConfigMap
+# and the DNS SAN, without giving Prometheus Operator the agent's private key.
 metrics:
   enabled: false
   bindAddress: "0.0.0.0"
@@ -336,6 +337,14 @@ metrics:
   path: /metrics
   tls:
     existingSecret: ""
+  podMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+    caConfigMap:
+      name: ""
+      key: ca.crt
+    serverName: ""
   # D-43 R3: opt-in alert pack (a Prometheus Operator PrometheusRule) for the
   # agent's own metrics; requires metrics.enabled.
   prometheusRule:

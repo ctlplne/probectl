@@ -263,6 +263,8 @@ The product needs no external dashboard runtime. `/metrics` and the example dash
 
 Each agent binary can serve its own `/metrics`. The component, environment prefix and default address after [TLS](glossary.md#tls) opt-in are in [Configuration](configuration.md#agent-self-metrics). Without a certificate and key, no metrics listener opens. Any explicit address requires both TLS files, including loopback ([`metrics.go`](../internal/agent/metrics/metrics.go)). The endpoint permits an OS-assigned loopback port for concurrent launchers ([`main.go`](../cmd/probectl-endpoint/main.go)).
 
+The eBPF [Helm](glossary.md#helm) chart can render an opt-in [PodMonitor](../deploy/helm/probectl-agent/templates/podmonitor.yaml) that scrapes HTTPS with a separate public [CA](glossary.md#ca) ConfigMap and serving-certificate [DNS](glossary.md#dns) name. This is the chart's verified scrape path for private-CA certificates; the Helm gate checks its CA reference, name verification, and refusal of incomplete settings. The scraper does not need access to the serving private key.
+
 The series below are RED (rate, errors, duration) and USE (utilization, saturation, errors) signals. They carry no tenant, target or device label. The only label is `reason`, on `probectl_agent_testsync_refused_total`.
 
 | Series | Kind | Meaning |

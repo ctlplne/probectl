@@ -507,7 +507,19 @@ so `kubectl get pods` shows `0/1 READY` on a host whose flows are not arriving
 `metrics.enabled` serves a tenant-agnostic [Prometheus](glossary.md#prometheus) endpoint over TLS (tenant ids never become labels, `internal/agent/metrics/metrics.go:7-10`) (the
 chart requires `metrics.tls.existingSecret`, `daemonset.yaml:19`). These gauges
 say whether the agent is delivering, not merely running
-(`cmd/probectl-ebpf-agent/main.go:132-191`):
+(`cmd/probectl-ebpf-agent/main.go:132-191`).
+
+For private-CA scraping, the agent Helm chart's optional PodMonitor reads the
+public CA from `metrics.podMonitor.caConfigMap.name/key` and verifies the pod-IP
+HTTPS target against `metrics.podMonitor.serverName`, which must be a
+[DNS](glossary.md#dns) SAN in the serving certificate. Set
+`metrics.podMonitor.enabled=true` and supply the CA-only ConfigMap and name;
+the chart disables legacy scrape annotations in this mode. Prometheus Operator
+must be installed and allowed to read that ConfigMap in the PodMonitor
+namespace. It does not need access to the serving Secret or its private key.
+The rendered endpoint keeps `insecureSkipVerify: false`.
+
+The emitted gauges are:
 
 | Metric | Meaning |
 |---|---|

@@ -1219,10 +1219,13 @@ fi
 if arender --set health.allowPlaintextHTTP=true >/dev/null 2>&1; then
   fail "agent chart accepted removed plaintext health acknowledgment (WIRE-004)"
 fi
-# H6: /metrics stays loopback-only unless an operator explicitly enables pod
+# H6: /metrics stays disabled unless an operator explicitly enables pod
 # scraping with a TLS Secret. A remote plaintext metrics port must never render.
 if grep -q "prometheus.io/scrape" <<<"$agent"; then
   fail "agent: default chart advertises a pod-network metrics scrape without TLS opt-in (H6/WIRE-004)"
+fi
+if grep -q 'kind: PodMonitor' <<<"$agent"; then
+  fail "agent: default chart renders an unconfigured PodMonitor"
 fi
 if helm template agent "$AGENT" --set tenantID=gate --set agentID=gate --set 'bus.brokers={kafka:9093}' \
      --set-string image.tag="$AGENT_IMAGE_TAG" --set metrics.enabled=true >/dev/null 2>&1; then
@@ -1236,6 +1239,42 @@ need 'PROBECTL_EBPF_METRICS_ADDR'         "$metrics_agent" "agent: metrics bind 
 need 'PROBECTL_EBPF_METRICS_TLS_CERT_FILE' "$metrics_agent" "agent: metrics TLS certificate not wired (H6)"
 need 'PROBECTL_EBPF_METRICS_TLS_KEY_FILE' "$metrics_agent" "agent: metrics TLS key not wired (H6)"
 need 'secretName: agent-metrics-tls'      "$metrics_agent" "agent: metrics TLS Secret not mounted (H6)"
+if arender --set metrics.podMonitor.enabled=true >/dev/null 2>&1; then
+  fail "agent chart rendered a PodMonitor without metrics.enabled"
+fi
+if arender --set metrics.enabled=true --set metrics.podMonitor.enabled=true >/dev/null 2>&1; then
+  fail "agent chart rendered a PodMonitor without the TLS Secret"
+fi
+if arender --set metrics.enabled=true --set metrics.tls.existingSecret=agent-metrics-tls \
+     --set metrics.podMonitor.enabled=true >/dev/null 2>&1; then
+  fail "agent chart rendered a PodMonitor without a CA ConfigMap"
+fi
+if arender --set metrics.enabled=true --set metrics.tls.existingSecret=agent-metrics-tls \
+     --set metrics.podMonitor.enabled=true --set metrics.podMonitor.caConfigMap.name=agent-metrics-ca \
+     --set metrics.podMonitor.caConfigMap.key= >/dev/null 2>&1; then
+  fail "agent chart rendered a PodMonitor without a CA ConfigMap key"
+fi
+if arender --set metrics.enabled=true --set metrics.tls.existingSecret=agent-metrics-tls \
+     --set metrics.podMonitor.enabled=true --set metrics.podMonitor.caConfigMap.name=agent-metrics-ca >/dev/null 2>&1; then
+  fail "agent chart rendered a PodMonitor without a certificate server name"
+fi
+monitored_agent="$(arender --set metrics.enabled=true --set metrics.tls.existingSecret=agent-metrics-tls \
+  --set metrics.podMonitor.enabled=true --set metrics.podMonitor.caConfigMap.name=agent-metrics-ca \
+  --set metrics.podMonitor.serverName=agent-metrics.example.internal)"
+need 'kind: PodMonitor' "$monitored_agent" "agent: configured PodMonitor missing"
+need 'port: metrics' "$monitored_agent" "agent: PodMonitor must use the named TLS port"
+need 'scheme: https' "$monitored_agent" "agent: PodMonitor must scrape over HTTPS"
+need 'name: "agent-metrics-ca"' "$monitored_agent" "agent: PodMonitor CA ConfigMap missing"
+need 'key: "ca.crt"' "$monitored_agent" "agent: PodMonitor CA key missing"
+need 'configMap:' "$monitored_agent" "agent: PodMonitor must not read the private-key Secret"
+need 'serverName: "agent-metrics.example.internal"' "$monitored_agent" "agent: PodMonitor certificate name missing"
+need 'insecureSkipVerify: false' "$monitored_agent" "agent: PodMonitor must verify the server certificate"
+if grep -q 'prometheus.io/scrape' <<<"$monitored_agent"; then
+  fail "agent: PodMonitor and legacy annotation would cause duplicate scrapes"
+fi
+if grep -q 'insecureSkipVerify: true\|scheme: http$' <<<"$monitored_agent"; then
+  fail "agent: PodMonitor weakened TLS verification"
+fi
 # D-43 R3: the opt-in agent alert pack watches the channel certificate's expiry;
 # it is off by default and needs the agent's scraped metrics.
 grep -q "kind: PrometheusRule" <<<"$agent" && fail "agent: default render ships a PrometheusRule nobody enabled (D-43 R3)"

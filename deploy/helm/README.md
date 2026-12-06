@@ -593,6 +593,18 @@ port, and adds `prometheus.io/{scrape,path,port,scheme}` pod annotations with
 `scheme=https`. In other words, enabling fleet scraping cannot accidentally
 turn a local HTTP endpoint into a cluster-wide plaintext endpoint.
 
+For a private-CA serving certificate, enable `metrics.podMonitor.enabled`,
+put the public CA in a separate ConfigMap named by
+`metrics.podMonitor.caConfigMap.name/key`, and set
+`metrics.podMonitor.serverName` to a DNS SAN in `tls.crt`. The optional
+Prometheus Operator PodMonitor scrapes the named pod port over HTTPS and
+verifies the CA and SAN. It suppresses legacy scrape annotations to avoid
+duplicate targets. Prometheus Operator must be installed and allowed to read
+the CA ConfigMap in the PodMonitor namespace; it needs no access to the
+serving Secret or its `tls.key`. With PodMonitor
+off, annotation discovery needs equivalent CA and server-name verification in
+the operator's Prometheus configuration; never disable TLS verification.
+
 The chart renders two Kyverno ClusterPolicies by default. The image-integrity
 policy enforces digest + keyless signature admission, and
 `probectl-agent-capability-posture` (EBPF-007) runs in background Audit mode so

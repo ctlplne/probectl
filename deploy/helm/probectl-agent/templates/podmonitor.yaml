@@ -1,0 +1,42 @@
+{{- if .Values.metrics.podMonitor.enabled }}
+{{- if not .Values.metrics.enabled }}
+{{- fail "metrics.podMonitor.enabled requires metrics.enabled" }}
+{{- end }}
+{{- if not .Values.metrics.tls.existingSecret }}
+{{- fail "metrics.podMonitor.enabled requires metrics.tls.existingSecret" }}
+{{- end }}
+{{- if or (not .Values.metrics.podMonitor.caConfigMap.name) (not .Values.metrics.podMonitor.caConfigMap.key) }}
+{{- fail "metrics.podMonitor.enabled requires metrics.podMonitor.caConfigMap.name and key" }}
+{{- end }}
+{{- if not .Values.metrics.podMonitor.serverName }}
+{{- fail "metrics.podMonitor.enabled requires metrics.podMonitor.serverName (a DNS SAN in tls.crt)" }}
+{{- end }}
+# G7-12: the PodMonitor connects to pod IPs but verifies the serving cert's
+# stable DNS SAN against a CA-only ConfigMap. The Prometheus Operator never
+# needs to read the serving Secret containing tls.key.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "probectl-agent.fullname" . }}
+  labels:
+    {{- include "probectl-agent.labels" . | nindent 4 }}
+    {{- with .Values.metrics.podMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "probectl-agent.selectorLabels" . | nindent 6 }}
+  podMetricsEndpoints:
+    - port: metrics
+      path: {{ .Values.metrics.path | quote }}
+      interval: {{ .Values.metrics.podMonitor.interval | quote }}
+      scheme: https
+      tlsConfig:
+        ca:
+          configMap:
+            name: {{ .Values.metrics.podMonitor.caConfigMap.name | quote }}
+            key: {{ .Values.metrics.podMonitor.caConfigMap.key | quote }}
+        serverName: {{ .Values.metrics.podMonitor.serverName | quote }}
+        insecureSkipVerify: false
+{{- end }}

@@ -70,7 +70,7 @@ spec:
         {{- include "probectl-agent.selectorLabels" . | nindent 8 }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
-        {{- if .Values.metrics.enabled }}
+        {{- if and .Values.metrics.enabled (not .Values.metrics.podMonitor.enabled) }}
         prometheus.io/scrape: "true"
         prometheus.io/path: {{ .Values.metrics.path | quote }}
         prometheus.io/port: {{ .Values.metrics.port | quote }}
