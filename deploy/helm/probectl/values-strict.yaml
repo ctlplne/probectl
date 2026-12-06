@@ -87,7 +87,7 @@ networkPolicy:
     - to:
         - ipBlock: { cidr: 10.0.0.0/8 } # in-cluster / private datastore range
       ports:
-        - { protocol: TCP, port: 5432 } # PostgreSQL with sslmode=require/verify-* on the same port
+        - { protocol: TCP, port: 5432 } # PostgreSQL with verified TLS on the same port
         - { protocol: TCP, port: 8443 } # ClickHouse HTTPS
         - { protocol: TCP, port: 9440 } # ClickHouse native TLS
         - { protocol: TCP, port: 9093 } # Kafka TLS

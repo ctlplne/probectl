@@ -13,8 +13,9 @@ trusted_proxies    = ["10.244.0.0/16"]
 ingress_tls_secret = "probectl-tls"
 image_digest       = "sha256:REPLACE_WITH_64_HEX_RELEASE_DIGEST"
 
-# Point at your managed Postgres.
-database_url = "postgres://probectl:CHANGEME@db.internal:5432/probectl?sslmode=require"
+# Point at your managed Postgres. For a private CA, mount its bundle through
+# control.trustBundle.existingConfigMap and use that mounted path instead.
+database_url = "postgres://probectl:CHANGEME@db.internal:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt"
 
 # openssl rand -base64 32
 envelope_key = "REPLACE_WITH_BASE64_32_BYTE_KEK"

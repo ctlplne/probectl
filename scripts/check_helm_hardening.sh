@@ -1034,8 +1034,35 @@ if helm template probectl "$CHART" -f "$CHART/values-multitenant.yaml" \
   fail "chart rendered plaintext multi-tenant database.url (WIRE-001)"
 fi
 if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
+     --set replicaCount=1 --set secrets.existingSecret= \
+     --set secrets.envelopeKey="$KEY" --set secrets.sessionHMACKey="$SESSION_KEY" \
+     --set-string control.extraEnv.PROBECTL_WORM_SIGNING_KEY_FILE=/tmp/render-only.key \
+     --set database.url="postgres://probectl:s3cret-not-default@db:5432/probectl?sslmode=require" >/dev/null 2>&1; then
+  fail "chart rendered unverified multi-tenant database.url (WIRE-001)"
+fi
+if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
+     --set replicaCount=1 --set secrets.existingSecret= \
+     --set secrets.envelopeKey="$KEY" --set secrets.sessionHMACKey="$SESSION_KEY" \
+     --set-string control.extraEnv.PROBECTL_WORM_SIGNING_KEY_FILE=/tmp/render-only.key \
+     --set database.url="postgres://probectl:s3cret-not-default@db:5432/probectl?sslmode=verify-full" >/dev/null 2>&1; then
+  fail "chart rendered multi-tenant database.url without sslrootcert (WIRE-001)"
+fi
+render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
+  --set replicaCount=1 --set secrets.existingSecret= \
+  --set secrets.envelopeKey="$KEY" --set secrets.sessionHMACKey="$SESSION_KEY" \
+  --set-string control.extraEnv.PROBECTL_WORM_SIGNING_KEY_FILE=/tmp/render-only.key \
+  --set database.url="postgres://probectl:s3cret-not-default@db:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt" >/dev/null
+if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
      --set-string control.extraEnv.PROBECTL_DATABASE_READ_URL="postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=prefer" >/dev/null 2>&1; then
   fail "chart rendered plaintext multi-tenant PROBECTL_DATABASE_READ_URL (WIRE-001)"
+fi
+if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
+     --set-string control.extraEnv.PROBECTL_DATABASE_READ_URL="postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=require" >/dev/null 2>&1; then
+  fail "chart rendered unverified multi-tenant PROBECTL_DATABASE_READ_URL (WIRE-001)"
+fi
+if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
+     --set-string control.extraEnv.PROBECTL_DATABASE_READ_URL="postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=verify-full" >/dev/null 2>&1; then
+  fail "chart rendered multi-tenant PROBECTL_DATABASE_READ_URL without sslrootcert (WIRE-001)"
 fi
 if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
      --set-string control.extraEnv.PROBECTL_FLOWSTORE_URL="http://clickhouse:8123" >/dev/null 2>&1; then
@@ -1046,10 +1073,10 @@ if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
   fail "chart rendered plaintext multi-tenant PROBECTL_DATAPLANES (WIRE-001)"
 fi
 multitenant_tls="$(render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
-  --set-string control.extraEnv.PROBECTL_DATABASE_READ_URL="postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=verify-full" \
+  --set-string control.extraEnv.PROBECTL_DATABASE_READ_URL="postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt" \
   --set-string control.extraEnv.PROBECTL_FLOWSTORE_URL="https://clickhouse:8443" \
   --set-string control.extraEnv.PROBECTL_DATAPLANES="us=https://clickhouse-us:8443")"
-need_fixed 'PROBECTL_DATABASE_READ_URL: "postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=verify-full"' "$multitenant_tls" "multi-tenant profile rejected/rendered wrong TLS read-replica DSN (WIRE-001)"
+need_fixed 'PROBECTL_DATABASE_READ_URL: "postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt"' "$multitenant_tls" "multi-tenant profile rejected/rendered wrong TLS read-replica DSN (WIRE-001)"
 need_fixed 'PROBECTL_FLOWSTORE_URL: "https://clickhouse:8443"' "$multitenant_tls" "multi-tenant profile rejected/rendered wrong TLS ClickHouse URL (WIRE-001)"
 need_fixed 'PROBECTL_DATAPLANES: "us=https://clickhouse-us:8443"' "$multitenant_tls" "multi-tenant profile rejected/rendered wrong TLS dataplane URL (WIRE-001)"
 

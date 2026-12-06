@@ -124,7 +124,7 @@ helm install probectl deploy/helm/probectl \
   --set 'control.trustedProxies={10.244.0.0/16}' \
   --set control.tls.existingSecret=probectl-tls \
   --set-string image.digest='sha256:<release-digest>' \
-  --set database.url='postgres://probectl:...@db:5432/probectl?sslmode=require' \
+  --set database.url='postgres://probectl:...@db:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt' \
   --set secrets.envelopeKey="$(openssl rand -base64 32)" \
   --set control.authMode=session \
   --set oidc.issuer=https://idp.example.com \

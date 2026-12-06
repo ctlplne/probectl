@@ -1,7 +1,7 @@
 # Copy outside Git, replace every value, and provide via your secret-safe CI.
 image_repository = "registry.example.com/probectl/control"
 image_digest     = "sha256:REPLACE_WITH_64_LOWERCASE_HEX"
-database_writer_url = "postgres://probectl:REDACTED@pg-writer.example:5432/probectl?sslmode=verify-full"
+database_writer_url = "postgres://probectl:REDACTED@pg-writer.example:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt"
 envelope_key     = "REDACTED_BASE64_32_BYTES"
 session_hmac_key = "REDACTED_64_HEX"
 
@@ -12,7 +12,7 @@ region_a = {
   ingress_host         = "us-east.probectl.example"
   tls_secret           = "probectl-us-east-tls"
   backend_trust_secret = "probectl-us-east-backend-ca"
-  database_read_url    = "postgres://probectl:REDACTED@pg-read-us-east.example:5432/probectl?sslmode=verify-full"
+  database_read_url    = "postgres://probectl:REDACTED@pg-read-us-east.example:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt"
 }
 
 region_b = {
@@ -22,5 +22,5 @@ region_b = {
   ingress_host         = "us-west.probectl.example"
   tls_secret           = "probectl-us-west-tls"
   backend_trust_secret = "probectl-us-west-backend-ca"
-  database_read_url    = "postgres://probectl:REDACTED@pg-read-us-west.example:5432/probectl?sslmode=verify-full"
+  database_read_url    = "postgres://probectl:REDACTED@pg-read-us-west.example:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt"
 }

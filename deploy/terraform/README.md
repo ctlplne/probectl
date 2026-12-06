@@ -136,8 +136,8 @@ assigning canaries. [Agent enrollment and rotation](../../docs/agent/enrollment.
 | Variable | Type | Default | Description |
 | -------- | ---- | ------- | ----------- |
 | `ingress_host` | string | — (required) | External hostname for the HTTPS ingress |
-| `database_url` | string (sensitive) | — (required) | TLS Postgres writer DSN (`sslmode=require`, `verify-ca`, or `verify-full`) |
-| `database_read_url` | string (sensitive) | `""` | optional region-local TLS read-replica DSN, injected only through the Secret |
+| `database_url` | string (sensitive) | — (required) | Postgres writer DSN (`sslmode=verify-full` or `verify-ca` plus `sslrootcert`) |
+| `database_read_url` | string (sensitive) | `""` | optional region-local verified TLS read-replica DSN, injected only through the Secret |
 | `envelope_key` | string (sensitive) | — (required) | base64 32-byte KEK (`openssl rand -base64 32`) |
 | `session_hmac_key` | string (sensitive) | — (required) | hex 32-byte session HMAC key (`openssl rand -hex 32`) |
 | `size` | string | `medium` | `small`/`medium`/`large`/`multiregion` reference profile (or `""` for chart defaults) |
@@ -160,6 +160,16 @@ assigning canaries. [Agent enrollment and rotation](../../docs/agent/enrollment.
 
 `namespace`, `release_name`, `release_status`, `chart_version`, `app_version`,
 `secret_name`.
+
+The writer and optional read-replica DSNs must use `sslmode=verify-full` (or
+`verify-ca`) and a nonempty `sslrootcert`. The examples use the image's public
+CA bundle at `/etc/ssl/certs/ca-certificates.crt`. For a private PostgreSQL CA,
+create a ConfigMap containing `ca-bundle.crt`, set
+`control.trustBundle.existingConfigMap` through `set_values`, and use
+`sslrootcert=/etc/probectl/trust/ca-bundle.crt` in both DSNs. The chart mounts
+that bundle in the control and migration containers. A runtime Secret can hide
+the DSN from Helm, so the control-plane config loader also enforces this rule
+at startup for multi-tenant and regulated profiles.
 
 ### How secrets are handled
 

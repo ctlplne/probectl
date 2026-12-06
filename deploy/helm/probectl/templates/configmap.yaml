@@ -162,13 +162,13 @@
 {{- /* RTO-14: skip when the DSN comes from secrets.existingSecret — the chart
        cannot read a Secret's contents, so the DSN's sslmode is validated at
        startup (internal/config validateDatastoreTLS) instead. */ -}}
-{{- if and (not .Values.secrets.existingSecret) (not (regexMatch "[?&]sslmode=(require|verify-ca|verify-full)(&|$)" $databaseURL)) -}}
-{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires database.url with PostgreSQL TLS sslmode=require, verify-ca, or verify-full (WIRE-001)" $profile) -}}
+{{- if and (not .Values.secrets.existingSecret) (not (and (regexMatch "[?&]sslmode=(verify-ca|verify-full)(&|$)" $databaseURL) (regexMatch "[?&]sslrootcert=[^&]+(&|$)" $databaseURL))) -}}
+{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires database.url with PostgreSQL TLS sslmode=verify-ca or verify-full and a nonempty sslrootcert (WIRE-001)" $profile) -}}
 {{- end -}}
 {{- with (get $extraEnv "PROBECTL_DATABASE_READ_URL") -}}
 {{- $readURL := printf "%v" . -}}
-{{- if and $readURL (not (regexMatch "[?&]sslmode=(require|verify-ca|verify-full)(&|$)" $readURL)) -}}
-{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_DATABASE_READ_URL with PostgreSQL TLS sslmode=require, verify-ca, or verify-full (WIRE-001)" $profile) -}}
+{{- if and $readURL (not (and (regexMatch "[?&]sslmode=(verify-ca|verify-full)(&|$)" $readURL) (regexMatch "[?&]sslrootcert=[^&]+(&|$)" $readURL))) -}}
+{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_DATABASE_READ_URL with PostgreSQL TLS sslmode=verify-ca or verify-full and a nonempty sslrootcert (WIRE-001)" $profile) -}}
 {{- end -}}
 {{- end -}}
 {{- range $envName := list "PROBECTL_PATHSTORE_URL" "PROBECTL_FLOWSTORE_URL" "PROBECTL_OTELSTORE_URL" "PROBECTL_EBPFSTORE_URL" "PROBECTL_ENDPOINTSTORE_URL" -}}

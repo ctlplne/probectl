@@ -38,7 +38,7 @@ variable "image_digest" {
 }
 
 variable "database_url" {
-  description = "Postgres DSN (use sslmode=require)."
+  description = "Postgres DSN (use sslmode=verify-full with sslrootcert)."
   type        = string
   sensitive   = true
 }

@@ -119,13 +119,16 @@ variable "image_tag" {
 }
 
 variable "database_url" {
-  description = "Postgres DSN. Use sslmode=require in production."
+  description = "Postgres DSN. Use sslmode=verify-full (or verify-ca) with sslrootcert in production."
   type        = string
   sensitive   = true
 
   validation {
-    condition     = can(regex("[?&]sslmode=(require|verify-ca|verify-full)(&|$)", var.database_url))
-    error_message = "database_url must require PostgreSQL TLS with sslmode=require, verify-ca, or verify-full."
+    condition = (
+      can(regex("[?&]sslmode=(verify-ca|verify-full)(&|$)", var.database_url)) &&
+      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.database_url))
+    )
+    error_message = "database_url must verify PostgreSQL TLS with sslmode=verify-ca or verify-full and a nonempty sslrootcert."
   }
 }
 
@@ -138,9 +141,10 @@ variable "database_read_url" {
   validation {
     condition = (
       var.database_read_url == "" ||
-      can(regex("[?&]sslmode=(require|verify-ca|verify-full)(&|$)", var.database_read_url))
+      (can(regex("[?&]sslmode=(verify-ca|verify-full)(&|$)", var.database_read_url)) &&
+      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.database_read_url)))
     )
-    error_message = "database_read_url must be empty or require PostgreSQL TLS with sslmode=require, verify-ca, or verify-full."
+    error_message = "database_read_url must be empty or verify PostgreSQL TLS with sslmode=verify-ca or verify-full and a nonempty sslrootcert."
   }
 }
 

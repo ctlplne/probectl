@@ -12,8 +12,11 @@ variable "region_a" {
   sensitive = true
 
   validation {
-    condition     = can(regex("[?&]sslmode=(require|verify-ca|verify-full)(&|$)", var.region_a.database_read_url))
-    error_message = "region_a.database_read_url must require PostgreSQL TLS."
+    condition = (
+      can(regex("[?&]sslmode=(verify-ca|verify-full)(&|$)", var.region_a.database_read_url)) &&
+      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.region_a.database_read_url))
+    )
+    error_message = "region_a.database_read_url must verify PostgreSQL TLS and set sslrootcert."
   }
 }
 
@@ -31,8 +34,11 @@ variable "region_b" {
   sensitive = true
 
   validation {
-    condition     = can(regex("[?&]sslmode=(require|verify-ca|verify-full)(&|$)", var.region_b.database_read_url))
-    error_message = "region_b.database_read_url must require PostgreSQL TLS."
+    condition = (
+      can(regex("[?&]sslmode=(verify-ca|verify-full)(&|$)", var.region_b.database_read_url)) &&
+      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.region_b.database_read_url))
+    )
+    error_message = "region_b.database_read_url must verify PostgreSQL TLS and set sslrootcert."
   }
 }
 
@@ -42,8 +48,11 @@ variable "database_writer_url" {
   sensitive   = true
 
   validation {
-    condition     = can(regex("[?&]sslmode=(require|verify-ca|verify-full)(&|$)", var.database_writer_url))
-    error_message = "database_writer_url must require PostgreSQL TLS."
+    condition = (
+      can(regex("[?&]sslmode=(verify-ca|verify-full)(&|$)", var.database_writer_url)) &&
+      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.database_writer_url))
+    )
+    error_message = "database_writer_url must verify PostgreSQL TLS and set sslrootcert."
   }
 }
 
