@@ -24,10 +24,9 @@ import (
 	"github.com/ctlplne/probectl/internal/crypto"
 )
 
-// Security is the Kafka transport policy (U-010): telemetry on the broker hop
-// is TLS by default. A kafka-mode bus WITHOUT TLS is refused unless the
-// operator sets the explicit AllowPlaintext dev flag — production profiles
-// never set it.
+// Security is the network bus transport policy (U-010): telemetry on the
+// broker hop requires TLS and a broker identity. The explicit AllowPlaintext
+// flag permits an anonymous plaintext broker only for local development.
 type Security struct {
 	// TLSEnabled turns on TLS to the brokers (hardened policy: TLS 1.2+,
 	// AEAD-only, verification always on — internal/crypto).
@@ -76,8 +75,37 @@ func (s Security) Validate() error {
 	if s.SASLMechanism != "" && (s.SASLUser == "" || s.SASLPassword == "") {
 		return errors.New("bus: SASL mechanism set without user/password")
 	}
+	if (s.SASLUser == "") != (s.SASLPassword == "") {
+		return errors.New("bus: broker user and password must be set together")
+	}
 	if (s.CertFile == "") != (s.KeyFile == "") {
 		return errors.New("bus: client cert and key must be set together")
+	}
+	if !s.TLSEnabled && (s.CAFile != "" || s.CertFile != "") {
+		return errors.New("bus: broker CA and client certificate require TLS")
+	}
+	if s.TLSEnabled && s.CertFile == "" && s.SASLUser == "" {
+		return errors.New("bus: TLS broker connection requires a client certificate or broker user/password")
+	}
+	return nil
+}
+
+// ValidateForMode rejects credentials the selected broker protocol would
+// silently ignore. Kafka requires a SASL mechanism; NATS user/password can
+// use an empty mechanism or "plain". Both can use broker mTLS alone.
+func (s Security) ValidateForMode(mode string) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	switch mode {
+	case "kafka":
+		if s.SASLUser != "" && s.SASLMechanism == "" {
+			return errors.New("bus: Kafka broker user/password require a SASL mechanism")
+		}
+	case "nats":
+		if s.SASLMechanism != "" && !strings.EqualFold(s.SASLMechanism, "plain") {
+			return errors.New("bus: NATS broker user/password require plain, not a Kafka SCRAM mechanism")
+		}
 	}
 	return nil
 }

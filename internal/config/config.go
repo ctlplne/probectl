@@ -255,7 +255,8 @@ type Config struct {
 	BusMemoryBuffer   int
 	BusMemoryOverflow string
 	// Kafka transport policy (U-010): TLS by default in kafka mode; plaintext
-	// requires the explicit dev-only BusAllowPlaintext flag. SASL optional.
+	// requires the explicit dev-only BusAllowPlaintext flag. Network modes
+	// require a broker identity (mTLS or protocol-appropriate user/password).
 	BusTLSEnabled     bool
 	BusTLSCAFile      string
 	BusTLSCertFile    string
@@ -1615,7 +1616,10 @@ func validateBusTransport(l *loader, cfg *Config) {
 	default:
 		return
 	}
-	if err := cfg.BusSecurity().Validate(); err != nil {
+	if cfg.DeploymentProfile != "single" && cfg.BusAllowPlaintext {
+		l.errf("PROBECTL_BUS_ALLOW_PLAINTEXT is only supported by the local single-profile development stack; %s requires authenticated TLS", cfg.DeploymentProfile)
+	}
+	if err := cfg.BusSecurity().ValidateForMode(cfg.BusMode); err != nil {
 		l.errf("%s", err.Error())
 	}
 }

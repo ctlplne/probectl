@@ -85,6 +85,9 @@ func durableTenantProfileEnv(profile string) map[string]string {
 		"PROBECTL_BUS_MODE":                  "kafka",
 		"PROBECTL_BUS_BROKERS":               "kafka.example:9093",
 		"PROBECTL_BUS_TLS_ENABLED":           "true",
+		"PROBECTL_BUS_SASL_MECHANISM":        "plain",
+		"PROBECTL_BUS_SASL_USER":             "fixture-broker-user",
+		"PROBECTL_BUS_SASL_PASSWORD":         "fixture-only-password",
 		"PROBECTL_TSDB_MODE":                 "prometheus",
 		"PROBECTL_TSDB_URL":                  "https://prometheus.example",
 		"PROBECTL_PATHSTORE_MODE":            "clickhouse",
@@ -678,6 +681,9 @@ func TestResultPipelineConfig(t *testing.T) {
 		"PROBECTL_BUS_MODE":             "kafka",
 		"PROBECTL_BUS_BROKERS":          "b1:9092, b2:9092",
 		"PROBECTL_BUS_TLS_ENABLED":      "true",
+		"PROBECTL_BUS_SASL_MECHANISM":   "plain",
+		"PROBECTL_BUS_SASL_USER":        "fixture-broker-user",
+		"PROBECTL_BUS_SASL_PASSWORD":    "fixture-only-password",
 		"PROBECTL_TSDB_MODE":            "prometheus",
 		"PROBECTL_TSDB_URL":             "http://prom:9090",
 		"PROBECTL_INGEST_WRITE_WORKERS": "12",
@@ -723,9 +729,11 @@ func TestResultPipelineConfig(t *testing.T) {
 		t.Errorf("nats without servers should be refused, got %v", err)
 	}
 	if cfg, err := Load(envFunc(map[string]string{
-		"PROBECTL_BUS_MODE":        "nats",
-		"PROBECTL_BUS_BROKERS":     "tls://b1:4222,tls://b2:4222",
-		"PROBECTL_BUS_TLS_ENABLED": "true",
+		"PROBECTL_BUS_MODE":          "nats",
+		"PROBECTL_BUS_BROKERS":       "tls://b1:4222,tls://b2:4222",
+		"PROBECTL_BUS_TLS_ENABLED":   "true",
+		"PROBECTL_BUS_SASL_USER":     "fixture-broker-user",
+		"PROBECTL_BUS_SASL_PASSWORD": "fixture-only-password",
 	})); err != nil || cfg.BusMode != "nats" || len(cfg.BusBrokers) != 2 {
 		t.Errorf("nats with TLS should load, got cfg=%v err=%v", cfg, err)
 	}
@@ -735,6 +743,16 @@ func TestResultPipelineConfig(t *testing.T) {
 		"PROBECTL_BUS_ALLOW_PLAINTEXT": "true",
 	})); err != nil {
 		t.Errorf("explicit dev plaintext flag should load, got %v", err)
+	}
+}
+
+func TestProductionBusRefusesPlaintextEscape(t *testing.T) {
+	for _, profile := range []string{"multi-tenant", "regulated"} {
+		env := durableTenantProfileEnv(profile)
+		env["PROBECTL_BUS_ALLOW_PLAINTEXT"] = "true"
+		if _, err := Load(envFunc(env)); err == nil || !strings.Contains(err.Error(), "PROBECTL_BUS_ALLOW_PLAINTEXT") {
+			t.Fatalf("profile %s accepted the dev broker escape: %v", profile, err)
+		}
 	}
 }
 

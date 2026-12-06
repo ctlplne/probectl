@@ -108,3 +108,59 @@ func TestKgoOptsTLSAndSASL(t *testing.T) {
 		t.Errorf("opts = %d, want 3 (maxbuffered + tls + sasl)", len(opts))
 	}
 }
+
+func TestNetworkBusRequiresBrokerIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sec  Security
+	}{
+		{name: "TLS alone", sec: Security{TLSEnabled: true}},
+		{name: "TLS with CA only", sec: Security{TLSEnabled: true, CAFile: "/ca.pem"}},
+		{name: "orphan user", sec: Security{TLSEnabled: true, SASLUser: "u"}},
+		{name: "orphan password", sec: Security{TLSEnabled: true, SASLPassword: "p"}},
+		{name: "plaintext with unused certificate", sec: Security{AllowPlaintext: true, CertFile: "c", KeyFile: "k"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.sec.Validate(); err == nil {
+				t.Fatalf("Validate(%s) accepted a network bus without a usable authenticated transport", tc.name)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		sec  Security
+	}{
+		{name: "mTLS", sec: Security{TLSEnabled: true, CertFile: "c", KeyFile: "k"}},
+		{name: "SASL over TLS", sec: Security{TLSEnabled: true, SASLMechanism: "plain", SASLUser: "u", SASLPassword: "p"}},
+		{name: "explicit plaintext dev", sec: Security{AllowPlaintext: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.sec.Validate(); err != nil {
+				t.Fatalf("Validate(%s) = %v", tc.name, err)
+			}
+		})
+	}
+}
+
+func TestNetworkBusDoesNotIgnoreModeCredentials(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		mode    string
+		sec     Security
+		wantErr bool
+	}{
+		{name: "Kafka user without mechanism", mode: "kafka", sec: Security{TLSEnabled: true, SASLUser: "u", SASLPassword: "p"}, wantErr: true},
+		{name: "NATS SCRAM", mode: "nats", sec: Security{TLSEnabled: true, SASLMechanism: "scram-sha-256", SASLUser: "u", SASLPassword: "p"}, wantErr: true},
+		{name: "Kafka SASL", mode: "kafka", sec: Security{TLSEnabled: true, SASLMechanism: "scram-sha-512", SASLUser: "u", SASLPassword: "p"}},
+		{name: "Kafka mTLS", mode: "kafka", sec: Security{TLSEnabled: true, CertFile: "c", KeyFile: "k"}},
+		{name: "NATS user password", mode: "nats", sec: Security{TLSEnabled: true, SASLUser: "u", SASLPassword: "p"}},
+		{name: "NATS mTLS", mode: "nats", sec: Security{TLSEnabled: true, CertFile: "c", KeyFile: "k"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.sec.ValidateForMode(tc.mode)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("ValidateForMode(%q) error = %v, wantErr=%t", tc.mode, err, tc.wantErr)
+			}
+		})
+	}
+}

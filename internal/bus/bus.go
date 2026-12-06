@@ -344,7 +344,7 @@ func New(mode string, brokers []string, sec Security, memOpts ...MemoryOption) (
 		if len(brokers) == 0 {
 			return nil, errors.New("bus: nats mode requires PROBECTL_BUS_BROKERS (one or more nats:// or tls:// server URLs)")
 		}
-		if err := sec.Validate(); err != nil {
+		if err := sec.ValidateForMode("nats"); err != nil {
 			return nil, err
 		}
 		opts, err := sec.natsOpts()
@@ -356,7 +356,7 @@ func New(mode string, brokers []string, sec Security, memOpts ...MemoryOption) (
 		if len(brokers) == 0 {
 			return nil, errors.New("bus: kafka mode requires PROBECTL_BUS_BROKERS")
 		}
-		if err := sec.Validate(); err != nil {
+		if err := sec.ValidateForMode("kafka"); err != nil {
 			return nil, err
 		}
 		opts, err := sec.kgoOpts()
@@ -390,7 +390,7 @@ func NewTenantProducer(mode string, brokers []string, sec Security, tenantID, na
 	if sec.SASLUser != user || sec.SASLPassword == "" || (sec.SASLMechanism != "" && sec.SASLMechanism != "plain") {
 		return nil, fmt.Errorf("bus: nats tenant producer requires the tenant-%s broker principal and a password", namespace)
 	}
-	if err := sec.Validate(); err != nil {
+	if err := sec.ValidateForMode("nats"); err != nil {
 		return nil, err
 	}
 	opts, err := sec.natsOpts()

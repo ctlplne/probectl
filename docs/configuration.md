@@ -179,12 +179,12 @@ HTTPS directly, including behind an ingress.
 | `PROBECTL_BUS_MEMORY_OVERFLOW`      | `block`                                                          | in-memory bus overflow policy: `block` (default — back-pressure the publisher so an agent is not ACKed after a known in-process drop) \| `drop` (explicit isolation mode; drops are counted at `probectl_bus_memory_dropped` and `Publish` returns an error so upstream retries) |
 | `PROBECTL_BUS_TLS_ENABLED`          | `false`     | TLS to the Kafka brokers or the NATS server. **Required in both `kafka` and `nats` modes** unless the explicit dev flag below is set |
 | `PROBECTL_BUS_TLS_CA_FILE`          | (none)      | private CA bundle for the brokers |
-| `PROBECTL_BUS_TLS_CERT_FILE`        | (none)      | client certificate (broker mTLS; with `_KEY_FILE`) |
+| `PROBECTL_BUS_TLS_CERT_FILE`        | (none)      | client certificate (broker mTLS; with `_KEY_FILE`). A network bus requires this pair or usable broker user/password; TLS alone is refused |
 | `PROBECTL_BUS_TLS_KEY_FILE`         | (none)      | client key (broker mTLS) |
-| `PROBECTL_BUS_SASL_MECHANISM`       | (none)      | Simple Authentication and Security Layer (SASL) mechanism: `plain` \| `scram-sha-256` \| `scram-sha-512`. `nats` accepts only `plain`, with a user and password |
+| `PROBECTL_BUS_SASL_MECHANISM`       | (none)      | Simple Authentication and Security Layer (SASL) mechanism: `plain` \| `scram-sha-256` \| `scram-sha-512`. Kafka requires a mechanism when user/password are set; `nats` accepts only `plain` or empty with a complete user/password pair |
 | `PROBECTL_BUS_SASL_USER`            | (none)      | SASL username |
 | `PROBECTL_BUS_SASL_PASSWORD`        | (none)      | SASL password (secret references supported; never logged) |
-| `PROBECTL_BUS_ALLOW_PLAINTEXT`      | `false`     | **dev only**: allow a plaintext broker (the dev compose stack). Production never sets this |
+| `PROBECTL_BUS_ALLOW_PLAINTEXT`      | `false`     | **local development only**: allow a plaintext, possibly anonymous broker in the single-profile dev stack. Multi-tenant and regulated profiles reject this flag |
 | `PROBECTL_BUS_MAX_BUFFERED`         | `0` (= built-in bound `65536`) | bound on the async Kafka producer's in-flight records; a full buffer SHEDS new records (counted, never blocking ingest). `0`/unset keeps the built-in 65536-record bound — there is deliberately no unbounded mode. Range 0–10,000,000 |
 | `PROBECTL_BUS_MAX_MESSAGE_BYTES`    | `1048576` (1 MiB) | the broker's configured max message size — the largest single record the bus will accept (0–1 GiB). The [OpenTelemetry](glossary.md#opentelemetry) Protocol ([OTLP](glossary.md#otlp)) receiver rejects a marshaled batch over this BEFORE publish with a retryable **503/UNAVAILABLE** so the client retries, instead of the async producer acking the push `200` and the broker dropping the oversized record afterwards (telemetry loss is never silent). The default matches Kafka's out-of-the-box `message.max.bytes`; raise it to match a broker tuned higher. `0` = unbounded (no pre-publish cap) |
 | `PROBECTL_BUS_CREATE_TOPICS`        | `true`      | the control plane creates the bus topics it publishes and consumes — the shared lanes at startup and a siloed tenant's namespaced lanes when that tenant appears — instead of relying on broker auto-creation, which production brokers usually disable. `false` = you pre-create them (list in [`docs/deploying-agents.md`](deploying-agents.md#bus-topics)); startup then verifies and fails closed naming any missing topic |
@@ -1088,7 +1088,7 @@ The `http` canary measures HTTP(S) availability with a response-time breakdown a
 | `ca_file` | path to a PEM (Privacy-Enhanced Mail) bundle | (none) | extra trust anchor for a private CA. It must sit under `PROBECTL_AGENT_CANARY_CA_DIR` (`tls.canary_ca_dir`). With no directory set, the agent refuses the parameter |
 | `body` | string | (none) | request body, for example for `POST` |
 | `max_body_bytes` | integer, 0 or more | `10485760` | bytes read per probe (10 MiB). The read only times the transfer |
-| `allow_private_targets` | `true`, `false` | `false` | **Private-target guard override.** Every canary (http, tcp, udp, icmp, dns, voice, browser) refuses loopback, RFC 1918 and ULA (unique local address), link-local (including the `169.254.169.254` cloud metadata address), carrier-grade NAT (network address translation), multicast and numeric-encoded targets by default. It checks the **resolved** address at dial time, so a name that later resolves to an internal address is caught. `true` lifts the guard for that one test. It needs the admin-only `test.allow_private` permission, remains subject to tenant [ABAC](glossary.md#rbac-and-abac) deny policies and is written to the tenant audit trail |
+| `allow_private_targets` | `true`, `false` | `false` | **Private-target guard override.** Every canary (http, tcp, udp, icmp, dns, voice, browser) refuses loopback, RFC 1918 and ULA (unique local address), link-local (including the `169.254.169.254` cloud metadata address), carrier-grade NAT (network address translation), special-use IPv4 (`192.0.0.0/24`, `198.18.0.0/15`, `240.0.0.0/4`), multicast and numeric-encoded targets by default. It checks the **resolved** address at dial time, so a name that later resolves to an internal address is caught. `true` lifts the guard for that one test. It needs the admin-only `test.allow_private` permission, remains subject to tenant [ABAC](glossary.md#rbac-and-abac) deny policies and is written to the tenant audit trail |
 
 The guard blocks SSRF (server-side request forgery): a test that makes your agent fetch an internal-only address. Lifting it is a per-test, admin-only, audited act. [When to set `allow_private_targets: true`](#when-to-set-allow_private_targets-true) says when to use it.
 
@@ -1233,8 +1233,8 @@ The JSON config is **per tenant**. `tenant_id` is required: every event carries 
 | `monitored_prefixes[].no_transit` | ASNs that must not transit this prefix; a mid-path appearance raises `possible_leak` |
 | `collector` | collector label recorded on events (for example `rrc00`) |
 | `ris_message_memory_bytes` | positive integer, default `67108864` (64 MiB); the normalization workspace for one whole RIS message, including complete AS segments and each prefix's path copy, for replay and live input. A refusal emits no partial routes |
-| `rpki_vrp_file` / `rpki_vrp_url` | a `rpki-client` or Routinator VRP (validated prefix-to-origin record) JSON export for RFC 6811 validation; absent means every event carries [RPKI](glossary.md#rpki) status `unknown`. `rpki_vrp_url` must be `https` unless `rpki_vrp_allow_insecure` is set |
-| `rpki_vrp_allow_insecure` | boolean, default `false`; `true` allows `http` and `file` URLs for `rpki_vrp_url`, for local development only |
+| `rpki_vrp_file` / `rpki_vrp_url` | a `rpki-client` or Routinator VRP (validated prefix-to-origin record) JSON export for RFC 6811 validation; absent means every event carries [RPKI](glossary.md#rpki) status `unknown`. `rpki_vrp_url` must be `https` unless `rpki_vrp_allow_insecure` is set; redirects are refused, including same-origin redirects |
+| `rpki_vrp_allow_insecure` | JSON boolean, default `false`; only literal `true` allows `http` and `file` URLs for `rpki_vrp_url`, for local development. Strings such as `"false"` are rejected |
 | `event_suppression_seconds` | number, default `300`; the analyzer emits one event per prefix, kind and origin in this window. `0` turns suppression off; a negative value is refused |
 | `log_level` | string, default `"INFO"`; log level of the Python process |
 
@@ -1633,8 +1633,8 @@ The policy fails closed. A `kafka` or `nats` bus without TLS refuses to start un
 | --- | --- | --- |
 | `_BUS_TLS_ENABLED` | `false` | TLS to the brokers. **Required** in `kafka` and `nats` mode unless `_BUS_ALLOW_PLAINTEXT` is set. Only the exact value `true` enables it |
 | `_BUS_TLS_CA_FILE` | (none) | private CA bundle for the brokers |
-| `_BUS_TLS_CERT_FILE` / `_BUS_TLS_KEY_FILE` | (none) | client certificate and key (broker mTLS); set both or neither |
-| `_BUS_SASL_MECHANISM` | (none) | `plain` \| `scram-sha-256` \| `scram-sha-512` |
+| `_BUS_TLS_CERT_FILE` / `_BUS_TLS_KEY_FILE` | (none) | client certificate and key (broker mTLS); set both or neither. A network bus needs this pair or usable broker user/password |
+| `_BUS_SASL_MECHANISM` | (none) | `plain` \| `scram-sha-256` \| `scram-sha-512`; Kafka requires a mechanism for user/password, while NATS accepts `plain` or empty |
 | `_BUS_SASL_USER` / `_BUS_SASL_PASSWORD` | (none) | SASL credentials. The agents read these as literal environment values; the secret-reference schemes are a control-plane feature |
 | `_BUS_ALLOW_PLAINTEXT` | `false` | **dev only**: allow a plaintext broker (the dev compose stack). Production never sets this. Only the exact value `true` enables it |
 | `_BUS_MAX_BUFFERED` | `0` (= built-in bound `65536`) | async-producer in-flight bound. A full buffer sheds and counts new records and never blocks. A non-numeric value means the default, and the maximum is `10000000` |
