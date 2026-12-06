@@ -1,76 +1,118 @@
-# Backup & restore runbook
+# Backup and restore
 
-## What this is
+> - **Kind:** Operations
+> - **What it is:** The procedure to back up probectl's durable state, restore it onto a clean machine, and check that the restore worked, with the scripts and chart jobs that do each step.
+> - **Why it exists:** A backup you have never restored is a guess. This page gives the commands for both directions, says which store each one covers, and describes the scripted drill that rehearses the whole cycle.
+> - **Use it when:** You set up backups, take one before an upgrade, restore after a failure, rotate the encryption key, or need to read a restore drill result.
+> - **Read before:** [Hardening](../hardening.md), for the encrypted-volume duty that backup staging paths rely on.
+> - **Read after:** [Disaster recovery](dr.md), for the recovery objectives and what the continuous integration (CI) drills prove, and [Data retention](../data-retention.md), for how erasure and backups interact.
 
-probectl keeps durable state in two databases plus an object store. A **backup** is a copy of
-that state placed where a failure can't reach it; a **restore** is putting the
-copy back and getting a working deployment out of it. This runbook is how you
-take the copy, how you put it back, how long each takes, and the automated
-**drill** — a scheduled rehearsal that performs a real restore and checks the
-result — that proves the restore path actually works. The drill matters
-because an untested backup is a fire escape you've never walked down: it looks
-fine on the wall map right up until the night you need it. Read this page
-before you need it — a restore is the kind of thing you do under stress.
+## What gets backed up
 
-## What is stateful (and what is deliberately not backed up)
+probectl keeps its durable state in two databases, an object store and a few key
+files. A **backup** is a copy of that state kept where the failure that destroys
+the original cannot reach it. A **restore** puts the copy back and gives you a
+working deployment. Anything that another source can rebuild is left out.
 
-**Stateful** means the data lives nowhere else — lose the store and it's gone,
-which is what makes it worth copying. Anything rebuildable from another source
-is deliberately left out: backing it up would only slow down a restore you'll
-one day be running under pressure.
+| Store | Holds | Backed up by | Artifact |
+| --- | --- | --- | --- |
+| [Postgres](../glossary.md#postgres) | [tenants](../glossary.md#tenant), tests, role-based access control ([RBAC](../glossary.md#rbac-and-abac)), audit chains, service level objectives ([SLOs](../glossary.md#slo)), [incidents](../glossary.md#incident), cluster state | [`scripts/backup_postgres.sh`](../../scripts/backup_postgres.sh), or the chart CronJob | `postgres-<db>-<ts>.dump.pbk`, a `.sha256` file, and a `.dump.pbk.roles.sql` roles file with its own `.sha256` (script only) |
+| [ClickHouse](../glossary.md#clickhouse) | every table in the telemetry database, including the `probectl_ch_migrations` ledger | [`scripts/backup_clickhouse.sh`](../../scripts/backup_clickhouse.sh), or the chart CronJob | `clickhouse-<db>-<ts>.zip.pbk` and a `.sha256` file |
+| Object store | tenant objects, support bundles, signed audit write-once-read-many (WORM) exports | [`scripts/backup_objectstore.sh`](../../scripts/backup_objectstore.sh), or the chart CronJob (filesystem mode only) | `objectstore-<ts>.tar.pbk` and a `.sha256` file, or a timestamped `s3://` prefix |
+| Control state | the evidence-signing key, the test-bundle signing key, the audit signing key, the key id of the encryption key, the agent certificate-authority public bundle | `probectl-control backup-control-state`, run by hand | one `.pcs` file, which you checksum yourself |
 
-| Store | Holds | Backup? |
-|---|---|---|
-| **Postgres** | tenants, config/state, RBAC, audit chains, SLOs, incidents | **Yes** — logical `pg_dump` (custom format), nightly |
-| **ClickHouse** | flow/path/threat/change/cost events + the `probectl_ch_migrations` ledger | **Yes** — native `BACKUP DATABASE … TO File()`, nightly |
-| Prometheus/VictoriaMetrics | metric series | Optional — operational telemetry, rebuildable by re-ingesting the retention window. Use the snapshot API if your org requires it. |
-| **Object store** | tenant objects, support bundles, Ed25519-signed WORM audit exports | **Yes** — encrypted filesystem archive or verified S3/MinIO copy into a COMPLIANCE Object Lock destination. WORM = write-once-read-many: appendable, never rewritable during retention. |
-| **Control-state** (controldata volume) | deployment KEK + its key-id sidecar, incident evidence-signing key, agent-CA public trust bundle | **Yes** — the KEK is the one secret you carry out of band; the rest is a single sealed artifact from `probectl-control backup-control-state`. Without it a fresh-host restore boots WRONG: a new evidence-signing key (previously signed evidence stops verifying), a renumbered KEK id (restored secrets stop opening), and a missing agent-CA export. |
-| Kafka | results/events in transit | No — it's transit, not a system of record. Consumers drain it into the stores above. |
+`<ts>` is the Coordinated Universal Time (UTC) stamp in the file name, in the form
+`20261206T021500Z`. For how the signed WORM audit segments work, see
+[the signed copy of the provider stream](../audit.md#the-signed-copy-of-the-provider-stream). [Multi-region](../multi-region.md#metadata-vs-telemetry-the-rpo-asymmetry)
+lists what each database holds.
 
-**Backups contain tenant data**, so they are **encrypted at rest by default.**
-The Postgres backup paths pipe the dump through `probectl-control backup-seal`,
-so plaintext never touches the backups volume — the artifact is a `.dump.pbk`
-envelope-encrypted container. The ClickHouse script, compose overlay, and chart
-CronJob first create the native server-side `.zip` in the encrypted ClickHouse
-backup staging path, then stream that zip through the same `backup-seal` filter,
-delete the raw staging zip, and keep only `.zip.pbk` plus its checksum for
-off-box custody. Filesystem object-store backup streams `tar` directly through
-`backup-seal` to `.tar.pbk`, so no plaintext archive lands on disk. All three
-local artifacts are sealed with the deployment's at-rest key (the
-**same** `PROBECTL_ENVELOPE_KEY` as live storage).
-**Envelope encryption** means the data is encrypted under a one-off data key,
-and that data key is itself wrapped by the deployment's master key (the KEK,
-key-encryption key) — so an attacker holding the artifact but not the KEK
-holds nothing readable, and a restore on a fresh machine needs exactly one
-secret.
+**Not backed up.**
 
-### Container integrity (format `PBK2`)
+- The metrics store (Prometheus or VictoriaMetrics). No shipped script covers it.
+  Use your metrics store's own tooling if your policy requires a copy.
+- The [message bus](../glossary.md#message-bus). It is a transport buffer that
+  consumers drain into the stores above, not a store
+  ([Data retention](../data-retention.md#copies-outside-the-live-stores)).
+- The encryption key itself. It is the one secret you carry out of band, and a
+  restore on a fresh machine needs exactly that one secret.
 
-The `.pbk` container is **tamper-evident end to end**, not just encrypted. Each
-1 MiB chunk is sealed with its position bound in, a DEK-keyed running MAC chains
-the header and every ordered chunk, and a final **sealed trailer** fixes the
-exact chunk count and that chain. On restore, `backup-open` verifies the trailer
-before it reports success, so a container that was **truncated** (at or between
-chunk boundaries), had its **chunks reordered**, had its **header substituted**,
-or had **bytes appended** fails closed with a clear error — an incomplete or
-altered backup can never open as if it were whole (PLAT-14, guardrail
-[G7-6](../guardrails.md)). This is in addition to, not a replacement for, the
-`.sha256` sidecar operators verify before `backup-open`.
+**Why the control state matters.** Without the `.pcs` artifact, a restore onto a
+fresh host boots with three faults. It has a new evidence-signing key, so evidence signed
+before the loss stops verifying. It has a renumbered key id, so sealed values
+stop opening. It also lacks the agent certificate-authority bundle. The test-bundle
+signing key matters for the same reason: every enrolled agent verifies its
+tenant's test bundles against that key's public half, so a restore that minted a
+new one would leave every agent rejecting every bundle until each agent received
+the new public key. A deployment that injects the evidence key
+(`PROBECTL_EVIDENCE_SIGNING_KEY`) or the test-bundle key
+(`PROBECTL_TESTSYNC_SIGNING_KEY`) from a secret manager re-injects it on the
+restored host and has nothing to capture for that key
+([`control_state.go`](../../cmd/probectl-control/control_state.go)).
 
-> **Format bump — `PBK2` supersedes `PBK1`.** The authenticated trailer is a
-> deliberate on-disk format change. Legacy `PBK1` containers predate it and
-> cannot be made truncation-evident after the fact, so `backup-open`,
-> `backup-rewrap`, and control-state restore on this build **reject** them with
-> an actionable error rather than silently accepting an unverifiable backup.
-> New backups are written as `PBK2`. If you still hold pre-release `PBK1`
-> artifacts, take a fresh `PBK2` backup from the live data; where that is not
-> possible, open the `PBK1` container with a pre-`PBK2` build (with the original
-> KEK) and pipe it straight into `backup-seal` on this build, then retire the
-> `PBK1` copy under retention.
+## How backups are protected
 
-When rotating the deployment envelope key, long-lived `.pbk` files must either
-expire under retention or be rewrapped before the old opener key is removed:
+Backups hold tenant data, so every shipped path encrypts them before anything
+lands on the backup volume.
+
+1. A **backup filter**, `probectl-control backup-seal`, reads plaintext on
+   standard input and writes an encrypted container on standard output. Its
+   counterpart, `backup-open`, reverses it. Neither has input or output file
+   flags. You use shell redirection ([`backup.go`](../../cmd/probectl-control/backup.go)).
+2. The Postgres script pipes `pg_dump` straight into `backup-seal`, and the
+   object-store script pipes `tar` into it, so no plaintext dump or archive is
+   written. ClickHouse differs: its `BACKUP` statement runs inside the ClickHouse
+   server and first writes a plain `.zip` to the server's backup path. The script
+   then seals that zip, deletes the raw zip and keeps only `.zip.pbk` for
+   off-box custody ([`backup_clickhouse.sh`](../../scripts/backup_clickhouse.sh)).
+3. The key is the deployment's [envelope encryption](../glossary.md#envelope-encryption)
+   key-encryption key (KEK), the same one that protects live data. Data is
+   encrypted under a one-off data key (DEK), and the KEK wraps that data key. An
+   attacker who holds a backup but not the KEK holds nothing readable.
+
+The ClickHouse staging path is the one place raw telemetry exists briefly, so it
+must sit on an encrypted volume you control. That is the operator duty described
+in [Hardening](../hardening.md#0c-at-rest-encryption--who-encrypts-what), which
+`probectl-control preflight --strict` checks. The ClickHouse script fails closed unless a key is available for the
+`.zip.pbk` output or you acknowledge a raw fallback with
+`PROBECTL_CLICKHOUSE_BACKUP_ACK=encrypted-clickhouse-backup-target`
+(`backup_clickhouse.sh:59-69`). The chart is stricter: with `backup.enabled` and
+ClickHouse backup on, `backup.clickhouse.encryptedTargetAck` must equal
+`encrypted-clickhouse-backup-target` even when a key is set, or the chart refuses
+to render ([`backup-cronjobs.yaml`](../../deploy/helm/probectl/templates/backup-cronjobs.yaml),
+lines 7-8). Use the fallback only when both the staging path and the off-box target are
+encrypted storage you control.
+
+Keep every backup path inside your own network: telemetry never leaves it (one
+of the project's [non-negotiables](../../CONTRIBUTING.md#non-negotiables)).
+
+### Container integrity
+
+The `.pbk` container is **tamper-evident end to end**, not only encrypted. The
+format is named `PBK2`. It works in four ways
+([`internal/backup/backup.go`](../../internal/backup/backup.go)):
+
+- Each 1 MiB chunk is sealed with its position bound in.
+- A running message authentication code, keyed by the data key, chains the header
+  and every chunk in order.
+- A final sealed trailer fixes the exact chunk count and that chain.
+- `backup-open` verifies the trailer before it reports success.
+
+A container that was truncated, had its chunks reordered, had its header
+substituted or had bytes appended therefore fails closed with an error. An
+incomplete backup cannot open as if it were whole. The `.sha256` file is a
+separate check that catches corruption before you start a restore.
+
+The earlier `PBK1` format had no trailer and cannot be made truncation-evident
+afterwards. `backup-open`, `backup-rewrap` and `restore-control-state` reject it
+with an error that says to re-seal. If you hold `PBK1` artifacts, take a fresh
+backup from the live data. If you cannot, open the old container with a build
+that predates `PBK2` and the original KEK, and pipe the output straight into
+`backup-seal` on this build.
+
+### Rotating the key
+
+When you rotate the deployment key, a long-lived `.pbk` file must either expire
+under your retention policy or be re-wrapped before you remove the old key:
 
 ```sh
 PROBECTL_ENVELOPE_KEY=<new base64 KEK> \
@@ -79,235 +121,237 @@ PROBECTL_ENVELOPE_OPENER_KEYS=old-id=<old base64 KEK> \
   probectl-control backup-rewrap < old.dump.pbk > new.dump.pbk
 ```
 
-The old container is opened through the opener ring and the new container is
-sealed under the active key; no plaintext dump is written between those steps.
+`backup-rewrap` opens the container with the old key from the opener list
+(`PROBECTL_ENVELOPE_OPENER_KEYS` takes `id=base64` pairs, comma separated) and
+seals it under the active key. No plaintext is written between the two steps. The
+key names are in [Configuration](../configuration.md).
 
-ClickHouse's `BACKUP TO File` still runs *inside* the ClickHouse server, so the
-server-visible staging path must be an encrypted operator-controlled volume (the
-encrypted-volume operator duty in [hardening.md](../hardening.md) §0c, which
-`probectl-control preflight --strict` checks). Because the staging zip contains
-tenant telemetry before it is sealed, the script and Helm CronJob fail closed
-unless either a KEK is available for `.zip.pbk` output or you explicitly
-acknowledge a raw encrypted-target fallback:
-`PROBECTL_CLICKHOUSE_BACKUP_ACK=encrypted-clickhouse-backup-target` for the
-script/compose paths, or
-`backup.clickhouse.encryptedTargetAck=encrypted-clickhouse-backup-target` for
-Helm. The fallback is for operator-owned encrypted backup targets only. Keep all
-backup paths inside the operator's network — telemetry never leaves it (one of
-the project's [non-negotiables](../../CONTRIBUTING.md#non-negotiables)).
+## Take a backup
 
-## Taking backups
+The running example is a single-host Docker Compose deployment, backed up into
+`/srv/probectl-backups`. The scripts run `pg_dump` and `clickhouse-client` inside
+the Compose containers, so the host needs neither client. They do need
+`probectl-control` on the host, because that binary seals the stream.
 
-One-shot (any time — e.g. right before an upgrade):
+First put the key in the environment without echoing it:
 
 ```sh
-./scripts/backup_postgres.sh   /srv/probectl-backups   # → postgres-<db>-<ts>.dump.pbk + .sha256
-PROBECTL_ENVELOPE_KEY=<base64 KEK> \
-  ./scripts/backup_clickhouse.sh /srv/probectl-backups # → clickhouse-<db>-<ts>.zip.pbk + .sha256
-
-PROBECTL_OBJECTSTORE_DIR=/var/lib/probectl/objects \
-PROBECTL_ENVELOPE_KEY=<base64 KEK> \
-  ./scripts/backup_objectstore.sh /srv/probectl-backups # → objectstore-<ts>.tar.pbk + .sha256
-
-# Control-state: the evidence-signing key, the central test-bundle signing key,
-# the KEK id, and the agent-CA public bundle that live on the controldata
-# volume beside the stores. One sealed
-# artifact; run it against a live control plane (it reads the agent CA from the
-# database). Keep it off-box with the others.
-  probectl-control backup-control-state > /srv/probectl-backups/controlstate-<ts>.pcs
-(cd /srv/probectl-backups && sha256sum controlstate-<ts>.pcs > controlstate-<ts>.pcs.sha256)
-
-# Raw fallback only when both the ClickHouse staging path and off-box target are encrypted:
-PROBECTL_CLICKHOUSE_BACKUP_ACK=encrypted-clickhouse-backup-target \
-  ./scripts/backup_clickhouse.sh /srv/probectl-backups # → clickhouse-<db>-<ts>.zip + .sha256
+printf 'Paste the deployment envelope key, then press Enter: ' >&2
+read -rs PROBECTL_ENVELOPE_KEY; printf '\n'; export PROBECTL_ENVELOPE_KEY
 ```
 
-`backup-control-state` reads the same `PROBECTL_*` config the control plane
-serves with (it is a one-shot of the same binary and image), so it finds the
-deployment KEK, the evidence-signing key file, and the database automatically.
-The `.pcs` artifact is envelope-encrypted under the deployment KEK — the
-evidence PRIVATE key is never written in the clear — so it is opened on restore
-with the same single secret the database and object backups need. A deployment
-that injects `PROBECTL_EVIDENCE_SIGNING_KEY` from a secret manager (rather than
-the file) re-injects it on the restored host and does not need this artifact;
-`backup-control-state` says so and exits.
+Then take the four artifacts:
 
-The artifact also carries the **test-bundle signing key**
-(`PROBECTL_TESTSYNC_SIGNING_KEY_FILE`) when central test distribution is on.
-Every enrolled agent verifies its tenant's test bundles against that key's
-public half (`testsync.pub`), so a restore that let the control plane mint a
-new one would leave every agent refusing every bundle until each was given the
-new public key. A deployment that injects `PROBECTL_TESTSYNC_SIGNING_KEY`
-(Helm's `secrets.testSyncSigningKey`) re-injects the same value instead, and
-the file is not captured.
+```sh
+./scripts/backup_postgres.sh   /srv/probectl-backups
+./scripts/backup_clickhouse.sh /srv/probectl-backups
+PROBECTL_OBJECTSTORE_DIR=/var/lib/probectl/objects \
+  ./scripts/backup_objectstore.sh /srv/probectl-backups
 
-The artifact also preserves the file-backed **WORM audit signing key**
-(`PROBECTL_WORM_SIGNING_KEY_FILE`). This key anchors tenant audit heads and
-signs provider WORM exports. Set the same variable, or `--worm-key-out`, during
-restore; a carried key without a destination is rejected. The restored file is
-0600 and an existing key is never overwritten. If `PROBECTL_WORM_SIGNING_KEY`
-is injected, it takes precedence over the file: re-inject that same secret on
-the restored host. Backups created before WORM-key capture was supported lack
-this key; recover the original separately before booting against restored audit
-data. Generating a replacement does not repair the old signatures. Use the
-current restore binary for artifacts containing the WORM key; older binaries
-do not restore this field.
+ts="$(date -u +%Y%m%dT%H%M%SZ)"
+probectl-control backup-control-state > "/srv/probectl-backups/controlstate-${ts}.pcs"
+(cd /srv/probectl-backups && sha256sum "controlstate-${ts}.pcs" > "controlstate-${ts}.pcs.sha256")
+```
 
-The database scripts run the dump *inside* the running compose container (so you need
-no Postgres/ClickHouse client on the host), write a SHA-256 manifest next to
-the artifact (a **checksum** — a fingerprint that changes if even one byte of
-the artifact does, so corruption is caught before a restore starts), and copy
-the artifact **off-box** into the output directory you pass — that off-box file
-is exactly what the restore scripts consume. Postgres also needs
-`probectl-control` on the host so `backup-seal` can encrypt the stream:
-`PROBECTL_CONTROL_BIN` defaults to `probectl-control`, and the key comes from
-`PROBECTL_ENVELOPE_KEY` or
-`PROBECTL_BACKUP_KEY_FILE`/`PROBECTL_ENVELOPE_KEY_FILE`. Off-box is the point: a
-backup that lives on the same disk as the database shares the database's fate.
-For a non-dev deployment, override the env vars the scripts read:
-`COMPOSE_FILE` (default `deploy/compose/dev.yml`),
-`PG_SERVICE`/`PGUSER`/`PGDATABASE`, and
-`CH_SERVICE`/`CH_USER`/`CH_PASSWORD`/`CH_DB`.
+**What each command does.**
 
-For the TLS-only durable production Compose profile, both ClickHouse scripts
-also require `CH_SECURE=true CH_HOST=clickhouse` (native port `9440`; override
-with `CH_PORT` if needed). Set `CH_DB=default` for the pooled database in the
-shipped production profile; back up each silo database separately as well.
-Use `CH_USER=probectl_admin` and supply its existing
-password through `CH_PASSWORD`. The client uses the profile's mounted
-`/etc/clickhouse-client/config.xml`, which verifies the CA and server name.
-The production overlay mounts `chbackups:/backups` and the native backup-path
-allowlist; back that staging volume with encrypted storage as described above.
-The scripts retain `CH_SECURE=false`, host `localhost`, port `9000` only for
-their default dev-stack invocation. Do not use that transport for production.
-`CH_SECURE` accepts only `true` or `false` and never falls back after a TLS error.
+- The Postgres script dumps the database in custom format, seals it, checks the
+  result is not empty, renames it into place and writes the `.sha256` file. It
+  then writes the roles file: a `pg_dumpall --roles-only --no-role-passwords`
+  extract of the `probectl*` roles, because a logical dump does not carry cluster
+  roles. No password hash leaves the source.
+- The ClickHouse script runs `BACKUP DATABASE <db> TO File('/backups/<name>')` on
+  the server, streams the zip through `backup-seal`, deletes the raw zip from the
+  server and writes the `.sha256` file.
+- The object-store script, in its default `filesystem` mode, refuses a destination
+  inside the source, refuses symbolic links and special files, then streams `tar`
+  through `backup-seal`.
+- `backup-control-state` is a one-shot of the control-plane binary. It reads the
+  same `PROBECTL_*` configuration the [control plane](../glossary.md#control-plane) serves with and reads the
+  agent certificate authority ([CA](../glossary.md#ca)) bundle from the database, so run it against a live control plane. The
+  artifact is sealed under the deployment KEK, so the evidence private key is
+  never written in the clear. If no evidence-signing key file is configured,
+  because the deployment injects that key instead, the command stops with an
+  error that says so.
 
-The object-store script has two modes. `filesystem` is the default shown above:
-it refuses symlinks/special files and a destination nested under the source,
-then writes only the authenticated `.tar.pbk`. `s3` copies
-`PROBECTL_OBJECTSTORE_S3_URI` to a timestamped destination prefix using the AWS
-CLI credential chain/workload identity. Custom MinIO endpoints must use verified
-HTTPS (provide an internal CA with `AWS_CA_BUNDLE`), SSE defaults to `AES256`,
-and the destination bucket must report default Object Lock retention mode
-`COMPLIANCE`. This is defense in depth: Ed25519 detects changed audit evidence;
-Object Lock prevents changing or deleting it during retention.
+**What you should see.** The scripts print one line per artifact, in these forms
+(`<n>` is a count and the angle-bracket names are filled in by the script):
 
-Plaintext Postgres dumps are break-glass only. The backup script and shipped
-cron examples refuse to write `.dump` unless
-`PROBECTL_PLAINTEXT_BACKUP_ACK=allow-plaintext-tenant-backup` is set exactly.
-The Helm chart uses the same exact acknowledgment:
-`backup.plaintextAck=allow-plaintext-tenant-backup` when
-`backup.encryption.enabled=false`. That path exists for disaster debugging, not
-normal operation; handle the file as raw tenant data and seal or destroy it
-immediately.
+```text
+backup_postgres: wrote /srv/probectl-backups/postgres-probectl-<ts>.dump.pbk (<n> bytes)
+backup_postgres: wrote /srv/probectl-backups/postgres-probectl-<ts>.dump.pbk.roles.sql (<n> roles)
+backup_clickhouse: wrote /srv/probectl-backups/clickhouse-probectl-<ts>.zip.pbk (<n> bytes)
+backup_objectstore: wrote sealed /srv/probectl-backups/objectstore-<ts>.tar.pbk (<n> bytes)
+```
 
-Scheduled backups: `deploy/backup/` has a compose overlay for host cron and k8s
-CronJob examples (digest-pinned images, credentials sourced from a secret).
-Their Postgres jobs also produce `.dump.pbk` by default; the standalone
-Kubernetes manifest reads the envelope key from the `probectl-envelope-key`
-secret and expects a `probectl-backup-tools` PVC with the `probectl-control`
-sealing binary.
-A reasonable cadence: nightly, retain 7 daily + 4 weekly, and stagger all three
-so they don't contend (the shipped chart schedules Postgres at 02:00,
-ClickHouse at 02:30, and the object store at 02:45).
+These are the `echo` lines in the scripts (`backup_postgres.sh:67,94`,
+`backup_clickhouse.sh:104-105`, `backup_objectstore.sh:58`). ClickHouse also prints
+`wrote sealed ClickHouse artifact ... via backup-seal` to standard error. If a key
+is missing, a script stops before it writes any tenant data, for example
+`backup_postgres: refusing to write plaintext tenant backup; set PROBECTL_ENVELOPE_KEY ...`.
 
-A failed backup fails loudly. Every chart CronJob and standalone manifest runs
-its script under `bash -euo pipefail`, so a producer that fails — a refused
-`pg_dump`, a ClickHouse `BACKUP` error, a `tar` error — fails the job, and
-`backup-seal` refuses to seal empty input. An empty artifact is never published
-as a successful backup; a failed job is the signal to act on.
+Copy the whole directory off the machine that runs the stores. A backup on the
+same disk as the database shares its fate.
 
-When the chart creates the backups claim (`backup.persistence.create=true`), a
-one-shot `<release>-backups-bind-<revision>` Job mounts it in the same release
-so it binds immediately. Most storage classes (GKE, EKS, AKS, kind) bind a
-volume on its first consumer, and a CronJob is no consumer until it first
-fires, so `helm install/upgrade --wait` would otherwise wait on a Pending claim
-and fail the release. Set `backup.persistence.bind=false` on a class that binds
-immediately.
+### Settings the scripts read
+
+These are variables of the scripts, not control plane configuration keys. The
+exceptions are `PROBECTL_ENVELOPE_KEY`, `PROBECTL_ENVELOPE_KEY_FILE`,
+`PROBECTL_ENVELOPE_KEY_ID`, `PROBECTL_ENVELOPE_OPENER_KEYS` and
+`PROBECTL_OBJECTSTORE_DIR`, which are documented in [Configuration](../configuration.md).
+
+| Variable | Used by | Meaning |
+| --- | --- | --- |
+| `PROBECTL_ENVELOPE_KEY`, or `PROBECTL_BACKUP_KEY_FILE` / `PROBECTL_ENVELOPE_KEY_FILE` | all sealing and opening | The KEK as base64 in the environment, or the path of a key file. The environment value wins. A missing key file stops the command rather than creating a key. |
+| `PROBECTL_CONTROL_BIN` | `backup_postgres.sh:25`, `backup_clickhouse.sh`, `backup_objectstore.sh:26`, `restore_clickhouse.sh:30`, `restore_objectstore.sh:27` (not `restore_postgres.sh`) | The `probectl-control` binary. Default: `probectl-control` on `PATH`. |
+| `COMPOSE_FILE` | the Postgres and ClickHouse backup and restore scripts (for example `backup_postgres.sh:21`, `restore_postgres.sh:44`, `restore_clickhouse.sh:14`); not the object-store scripts | The Compose file. Default `deploy/compose/dev.yml`. |
+| `PG_SERVICE`, `PGUSER`, `PGDATABASE` | Postgres | Compose service, role and database. |
+| `CH_SERVICE`, `CH_USER`, `CH_PASSWORD`, `CH_DB` | ClickHouse | Compose service, login and database. |
+| `CH_SECURE`, `CH_HOST`, `CH_PORT` | ClickHouse | `CH_SECURE` is `true` or `false`; any other value exits. `true` uses the Transport Layer Security ([TLS](../glossary.md#tls)) port 9440 and verifies the certificate with the client's configured trust. The defaults, `false`, `localhost` and 9000, suit only the development stack. |
+| `PROBECTL_PLAINTEXT_BACKUP_ACK` | Postgres | Must equal `allow-plaintext-tenant-backup` to write an unsealed `.dump`. |
+| `PROBECTL_CLICKHOUSE_BACKUP_ACK` | ClickHouse | Must equal `encrypted-clickhouse-backup-target` to write a raw `.zip`. |
+| `PROBECTL_OBJECTSTORE_MODE` | both object-store scripts | `filesystem` (default) or `s3`. |
+| `PROBECTL_OBJECTSTORE_S3_URI`, `PROBECTL_OBJECTSTORE_S3_ENDPOINT`, `PROBECTL_OBJECTSTORE_S3_SSE`, `PROBECTL_OBJECTSTORE_S3_KMS_KEY_ID` | `backup_objectstore.sh:62-65`, `restore_objectstore.sh` (s3 mode) | Source URI, custom `https://` endpoint, encryption mode (default `AES256`) and the KMS key id. |
+| `PROBECTL_OBJECTSTORE_BACKUP_ENCRYPTION_ACK` | `backup_objectstore.sh:96`, `restore_objectstore.sh:106` | Must equal `encrypted-objectstore-target` when the encryption mode is `none`. |
+| `PGSUPERUSER`, `PGAPPPASSWORD` | `restore_postgres.sh:48-49` | The bootstrap superuser (defaults to `PGUSER`) and the password set on the login role (defaults to `PGUSER`). |
+| `PROBECTL_RESTORE_ROLES_SQL` | `restore_postgres.sh:83` | Path of the roles file. Default `<dump>.roles.sql`. |
+| `PROBECTL_OBJECTSTORE_RESTORE_ACK` | `restore_objectstore.sh:19,22` | Must equal `replace-objectstore`. |
+
+For the production Compose profile, both ClickHouse scripts also need
+`CH_SECURE=true` and `CH_HOST=clickhouse`, with `CH_USER=probectl_admin` and its
+password in `CH_PASSWORD`
+([`probectl.prod.yml`](../../deploy/compose/probectl.prod.yml), lines 139-158).
+Set `CH_DB` to the database your deployment uses, and back up each siloed
+database separately. Back the backup volume with encrypted storage.
+
+**Plaintext Postgres dumps** are [break-glass](../glossary.md#break-glass) only. The script writes a `.dump`
+only when the acknowledgment variable is set exactly. The chart refuses to
+render with `backup.encryption.enabled=false` unless
+`backup.plaintextAck=allow-plaintext-tenant-backup` is set. Treat the file as raw tenant data and seal or
+destroy it at once.
+
+### Object-store modes
+
+In `s3` mode (Amazon S3, or the S3-compatible application programming interface ([API](../glossary.md#api)) of MinIO) the script copies
+`PROBECTL_OBJECTSTORE_S3_URI` to a timestamped prefix under the destination you
+pass, with the credential chain of the Amazon Web Services (AWS) command-line tool. It
+refuses the copy unless:
+
+- a custom endpoint (`PROBECTL_OBJECTSTORE_S3_ENDPOINT`) uses `https://`, (for an internal CA, the AWS command-line tool reads `AWS_CA_BUNDLE`; the scripts
+  never read it *(not exercised by the scripts)*);
+- the destination bucket reports a default Object Lock retention mode of
+  `COMPLIANCE`;
+- the encryption setting is valid: `AES256` by default, `aws:kms` with
+  `PROBECTL_OBJECTSTORE_S3_KMS_KEY_ID`, or `none` with
+  `PROBECTL_OBJECTSTORE_BACKUP_ENCRYPTION_ACK=encrypted-objectstore-target`.
+
+It then repeats the sync with `--dryrun --delete` and fails if anything differs.
+The signed audit evidence has two protections: the Ed25519 signature detects a
+change, and Object Lock prevents a change or deletion during retention. The S3
+copy is not sealed with `backup-seal`.
+
+### Schedule backups
+
+[`deploy/backup/`](../../deploy/backup/README.md) holds the scheduled forms: a
+Compose overlay for host cron, standalone [Kubernetes](../glossary.md#kubernetes) CronJobs and the chart.
+Set `backup.enabled=true` in the [Helm](../glossary.md#helm) chart to render
+Postgres, ClickHouse and filesystem object-store CronJobs. The chart default is
+off, and the [strict profile](../../deploy/helm/probectl/values-strict.yaml) turns
+it on. The chart's schedules are staggered so the jobs do not contend:
+Postgres at 02:00, ClickHouse at 02:30 and the object store at 02:45
+([`values.yaml`](../../deploy/helm/probectl/values.yaml)).
+
+Three behaviours matter in operation:
+
+- **A failed job fails.** Every chart CronJob and standalone manifest runs its
+  script under `bash -euo pipefail`. A failed `pg_dump`, a ClickHouse `BACKUP`
+  error or a `tar` error fails the job, and `backup-seal` refuses to seal empty
+  input. A failed job is the signal to act on.
+- **Nothing prunes.** No script or CronJob deletes old artifacts. Delete them
+  from the backup volume by your own policy, and record that policy as described
+  in [Backups and tenant erasure](#backups-and-tenant-erasure).
+- **The chart does not schedule the control state or the roles file.** Only the
+  scripts write the roles file, and `backup-control-state` is always a manual
+  run.
+
+When the chart creates the backups volume claim (`backup.persistence.create=true`),
+a one-shot job named `<release>-backups-bind-<revision>` mounts it so it binds at
+once. Most storage classes bind on first use, and a CronJob is no consumer until
+it first fires, so `helm install --wait` would otherwise wait on a pending claim.
+Set `backup.persistence.bind=false` for a storage class that binds immediately.
 
 ## Telemetry regional DR profile: off-region ClickHouse backups
 
-The shipped, default telemetry DR profile is **off-region ClickHouse backups**,
-not cross-region ClickHouse replication. The baseline profile is deliberately
-plain:
+The shipped telemetry recovery profile is **off-region ClickHouse backups**. It
+is not cross-region ClickHouse replication.
 
 | Property | Baseline value |
-|---|---|
-| Scope | ClickHouse telemetry database (`flow`, `path`, `eBPF`, `OTLP`, `threat`, `change`, `cost`, and the migration ledger) |
-| Backup mechanism | `BACKUP DATABASE ... TO File()` via `scripts/backup_clickhouse.sh` / the Helm `backup.clickhouse` CronJob, then `backup-seal` to `.zip.pbk` |
-| Off-region copy | Required: copy the `.zip.pbk` plus `.sha256` out of the failed region to encrypted object storage or an equivalent operator-controlled backup vault |
-| Default RPO | **≤ 24 h** with the shipped nightly `backup.clickhouse.schedule: "30 2 * * *"` plus your off-region copy lag |
-| How to tighten RPO | Run the CronJob more often, or move to ClickHouse incremental `BACKUP ... SETTINGS base_backup = ...` in the same off-region vault |
-| Restore proof | `make backup-restore-drill` writes tenant-scoped telemetry markers, destroys the local database, restores from the off-box artifact, and verifies `tenant_id`-scoped rows return with the same nonce |
+| --- | --- |
+| Scope | The ClickHouse telemetry database (`flow`, `path`, `eBPF`, `OTLP`, `threat`, `change`, `cost`, and the migration ledger) |
+| Backup mechanism | `BACKUP DATABASE ... TO File()` via `scripts/backup_clickhouse.sh` or the Helm `backup.clickhouse` CronJob, then `backup-seal` to `.zip.pbk` |
+| Off-region copy | Required: copy the `.zip.pbk` and its `.sha256` out of the failed region to encrypted object storage or another vault you control |
+| Default RPO | **≤ 24 h**. [Disaster recovery](dr.md#recovery-objectives) defines the recovery point objective (RPO) and holds the figure. The schedule is `backup.clickhouse.schedule` in [`values.yaml`](../../deploy/helm/probectl/values.yaml) (line 639) |
+| Restore proof | `make backup-restore-drill` writes tenant-scoped telemetry markers, destroys the local database, restores from the off-box artifact, and checks that `tenant_id`-scoped rows return with the same nonce |
 
-Treat the ClickHouse server's `/backups` path as a staging area, not the DR
-destination. A backup that remains only on the primary-region ClickHouse disk
-has the same regional fate as the database it protects. For a tighter RPO than
-24 h, set `backup.clickhouse.schedule` to the required interval and record that
-numeric telemetry RPO separately from the Postgres metadata RPO in
-[`multi-region.md`](../multi-region.md).
+The ClickHouse server's `/backups` path is a staging area, not the recovery
+destination. A backup that stays on the primary region's ClickHouse disk shares
+that region's fate. [Disaster recovery](dr.md#recovery-objectives) holds the
+telemetry recovery objective and how to tighten it, and
+[Multi-region](../multi-region.md#telemetry-store-regional-dr-clickhouse)
+describes the topology.
 
-**ClickHouse prerequisites.** The server must (1) allow writing backups to its
-`/backups` path — `deploy/compose/clickhouse-backups.xml` (mounted by the dev
-stack) is the `<backups><allowed_path>` drop-in; mount the equivalent plus a
-`/backups` volume in production — and (2) be able to **write** that volume as the
-`clickhouse` user (uid 101). A fresh volume mounts root-owned, so the dev/compose
-scripts `chmod 1777 /backups` via a best-effort root exec; in Kubernetes set the
-ClickHouse server pod's `securityContext.fsGroup: 101` (or pre-chown the PVC)
-instead.
-
-At larger scale, move Postgres to pgBackRest / WAL archiving for point-in-time
-recovery — the **WAL** (write-ahead log) is Postgres's journal of every change,
-so where a nightly dump is a midnight photograph of the house, an archived WAL
-is the diary that lets you replay the day and stop at any minute you choose —
-and move ClickHouse to incremental `BACKUP … SETTINGS base_backup = …`. The
-scripts here are the supported baseline and the contract the drill verifies.
+**ClickHouse prerequisites.** The server must allow backups to its `/backups`
+path and must be able to write that volume as the `clickhouse` user (uid 101).
+[`deploy/compose/clickhouse-backups.xml`](../../deploy/compose/clickhouse-backups.xml)
+is the allowed-path drop-in for the development stack. In production, mount the
+equivalent plus a `/backups` volume. A fresh volume mounts owned by root, so the
+Compose scripts run a best-effort `chmod 1777 /backups` as root. In Kubernetes,
+set the ClickHouse pod's `securityContext.fsGroup: 101` or pre-set the ownership
+of the claim.
 
 ## Restoring
 
 **Both restore scripts are destructive: they drop and recreate the database.**
-Stop the control plane first — agents **store-and-forward** (buffer results on
-their own disk and replay them once the control plane returns), so no probe
-results are lost while it is down.
+Stop the control plane first. Agents keep measuring while it is down and buffer
+their results on disk, then send them when it returns. The buffer is bounded by a
+record count and a byte count. A long enough outage sheds the newest results
+([Configuration](../configuration.md#probectl-agent)).
+
+`restore_postgres.sh`, `restore_clickhouse.sh` and `restore_objectstore.sh` in
+`filesystem` mode verify the artifact's `.sha256` before they open, copy, drop or
+restore anything. The `s3` mode of `restore_objectstore.sh` has no checksum step.
+It syncs the backup prefix and then checks for drift (`restore_objectstore.sh:70-121`). **Checksum sidecars are required restore inputs**:
+the artifact and its `.sha256` file travel together.
+
+The steps below continue the running example. You need the same KEK as for the
+backup and the artifacts from `/srv/probectl-backups`.
 
 ```sh
 # 1. Stop probectl-control. Agents buffer; the UI is down from here.
 
-# 2a. If the Postgres backup is ENCRYPTED (.dump.pbk), verify the sealed
-#     artifact first, then decrypt it. This needs the ORIGINAL envelope key —
-#     a fresh node only needs that one key:
+# 2a. Verify the sealed Postgres dump, then decrypt it. This needs the ORIGINAL KEK.
 (cd /srv/probectl-backups && sha256sum -c postgres-probectl-<ts>.dump.pbk.sha256)
-PROBECTL_ENVELOPE_KEY=<base64 KEK> \
-  probectl-control backup-open < postgres-probectl-<ts>.dump.pbk > postgres-probectl-<ts>.dump
+probectl-control backup-open \
+  < /srv/probectl-backups/postgres-probectl-<ts>.dump.pbk \
+  > /srv/probectl-backups/postgres-probectl-<ts>.dump
 (cd /srv/probectl-backups && sha256sum postgres-probectl-<ts>.dump > postgres-probectl-<ts>.dump.sha256)
 
-# 2b. Verify + restore Postgres (drops + recreates, pg_restore from stdin):
-./scripts/restore_postgres.sh   /srv/probectl-backups/postgres-probectl-<ts>.dump
+# 2b. Restore Postgres. The roles file travels with the sealed dump, not the
+#     decrypted one, so name it explicitly.
+PROBECTL_RESTORE_ROLES_SQL=/srv/probectl-backups/postgres-probectl-<ts>.dump.pbk.roles.sql \
+  ./scripts/restore_postgres.sh /srv/probectl-backups/postgres-probectl-<ts>.dump
 
-# 3. Verify + restore ClickHouse (opens .zip.pbk, copies the zip back into the server, drops, RESTORE):
-PROBECTL_ENVELOPE_KEY=<base64 KEK> \
-  ./scripts/restore_clickhouse.sh /srv/probectl-backups/clickhouse-probectl-<ts>.zip.pbk
+# 3. Restore ClickHouse from the sealed zip.
+./scripts/restore_clickhouse.sh /srv/probectl-backups/clickhouse-probectl-<ts>.zip.pbk
 
-# 4. Restore the object tree. This verifies the checksum, opens directly into
-#    a staging directory, preserves the old target, then atomically publishes:
+# 4. Restore the object tree.
 PROBECTL_OBJECTSTORE_RESTORE_ACK=replace-objectstore \
-PROBECTL_ENVELOPE_KEY=<base64 KEK> \
   ./scripts/restore_objectstore.sh \
     /srv/probectl-backups/objectstore-<ts>.tar.pbk \
     /var/lib/probectl/objects
 
-# 5. Restore the control-state onto the FRESH controldata volume BEFORE boot.
-#    This verifies the checksum, opens the sealed artifact with the KEK, and
-#    writes the evidence-signing key, test-bundle key, WORM audit key, KEK-id
-#    sidecar, and the agent-CA trust bundle into place. The paths default to
-#    the deployment's own PROBECTL_EVIDENCE_SIGNING_KEY_FILE /
-#    PROBECTL_TESTSYNC_SIGNING_KEY_FILE / PROBECTL_WORM_SIGNING_KEY_FILE /
-#    PROBECTL_AGENT_TLS_CA_FILE /
-#    PROBECTL_ENVELOPE_KEY_FILE env, so inside the shipped compose image you
-#    pass nothing but the KEK. It writes NO database — only files — so it runs
-#    before the control plane does, and it refuses to overwrite a live key.
+# 5. Restore the control state onto the fresh controldata volume BEFORE boot.
 (cd /srv/probectl-backups && sha256sum -c controlstate-<ts>.pcs.sha256)
-PROBECTL_ENVELOPE_KEY=<base64 KEK> \
 PROBECTL_EVIDENCE_SIGNING_KEY_FILE=/var/lib/probectl/evidence-signing-ed25519.pem \
 PROBECTL_TESTSYNC_SIGNING_KEY_FILE=/var/lib/probectl/testsync-signing-ed25519.pem \
 PROBECTL_WORM_SIGNING_KEY_FILE=/var/lib/probectl/worm-signing-ed25519.pem \
@@ -315,175 +359,215 @@ PROBECTL_AGENT_TLS_CA_FILE=/var/lib/probectl/agent-ca.crt \
 PROBECTL_ENVELOPE_KEY_FILE=/var/lib/probectl/envelope.key \
   probectl-control restore-control-state < /srv/probectl-backups/controlstate-<ts>.pcs
 
-# 6. Start probectl-control. On boot it re-runs the Postgres migrations
-#    idempotently; the restored probectl_ch_migrations ledger keeps the
-#    ClickHouse schema state consistent with the restored data. It RELOADS the
-#    control-state restored in step 5 — the same evidence-signing key (unchanged
-#    public fingerprint), the same KEK id (restored dv1 values keep opening),
-#    the same test-bundle signing key (agents keep verifying their tenant's
-#    tests), and the agent-CA bundle — instead of generating fresh. No manual
-#    step.
-
-# 7. Sanity-check: /readyz is green; a tenant-scoped query returns pre-incident
-#    data; the audit chain verifies (the WORM verify job also re-checks the
-#    exported provider chain against object storage); an incident evidence
-#    export verifies against the SAME public fingerprint as before the restore.
+# 6. Start probectl-control.
 ```
 
-The KEK-id sidecar (`<PROBECTL_ENVELOPE_KEY_FILE>.id`) is why a restore cannot
-silently renumber the key id: the id that sealed the at-rest data is pinned
-beside the key and is authoritative on every boot, so even a restore that omits
-`PROBECTL_ENVELOPE_KEY_ID` opens the restored database's `dv1` values. Rotate
-the id through `envelope-rewrap`, never by editing env in place. If the original
-deployment used a custom id and you restore the KEK via `PROBECTL_ENVELOPE_KEY`,
-pass that id to `restore-control-state` with `--key-id` (the same contract as
-`backup-open`); the shipped default id is `file` and needs no flag.
+The key stays in the environment from the backup step, so the commands above do
+not repeat it.
 
-The `backup-open` step is the normal restore path because shipped Postgres and
-ClickHouse backups are `.pbk` by default. Checksum sidecars are required restore inputs:
-the artifact and its `.sha256` file travel together, and restore refuses to
-decrypt, copy, drop, or restore until the checksum passes. `restore_clickhouse.sh`
-accepts a sealed `.zip.pbk`, verifies its checksum sidecar, opens it into an
-ephemeral `.zip`, copies that zip back to the ClickHouse server backup path, and
-then runs the destructive restore. Plain `.dump` or `.zip` artifacts should
-exist only from explicit raw-backup acknowledgments; treat them as exposed
-tenant data.
+**What each step does.**
 
-### One database user, all the way through
+- **Step 2.** `backup-open` writes the plaintext dump to disk. Delete that file
+  after the restore. `restore_postgres.sh` then checks the checksum, applies the
+  roles file as the bootstrap superuser, sets the login role's password from
+  `PGAPPPASSWORD`, force-drops and recreates the database, and runs `pg_restore`
+  from standard input. It prints `restore_postgres: checksum verified`,
+  `restore_postgres: applied carried roles from <path>` and
+  `restore_postgres: restored <db> from <dump>`. See
+  [Restoring onto a new cluster](#restoring-onto-a-brand-new-cluster-roles).
+- **Step 3.** `restore_clickhouse.sh` checks the checksum, opens the `.zip.pbk` into
+  a temporary directory, copies the zip into the server's `/backups`, drops the
+  database and runs `RESTORE DATABASE ... FROM File(...)`. That restores schema,
+  data and the migration ledger.
+- **Step 4.** `restore_objectstore.sh` refuses to run without the acknowledgment
+  variable. It checks the checksum, opens the archive straight into a staging
+  directory beside the target, moves the old target aside as
+  `<target>.pre-restore-<time>`, then moves the staging directory into place. If
+  the final move fails, it moves the old tree back. It prints
+  `restore_objectstore: previous target preserved at <path>`.
+- **Step 5.** `restore-control-state` needs only the KEK and no database. It
+  writes the evidence-signing key, the test-bundle key, the audit signing key, the
+  agent CA bundle and the key-id sidecar to the paths in the variables, and it
+  refuses to overwrite an existing key file. It does not write the KEK. Put the
+  KEK where the control plane reads it. The command prints the restored
+  evidence-signing fingerprint and each path to standard error
+  ([`control_state.go`](../../cmd/probectl-control/control_state.go)).
+- **Step 6.** On boot the control plane re-runs the Postgres migrations, which are
+  idempotent. The restored `probectl_ch_migrations` ledger keeps the ClickHouse
+  schema consistent with the data. The control plane reloads the key material from
+  step 5 instead of generating new keys.
 
-Run every migration as the SAME database user that bootstrapped the schema.
-Migration 0007 grants the application role DML on future tables through
-`ALTER DEFAULT PRIVILEGES`, and Postgres records that for the role that
-executed it: tables created later by a DIFFERENT user carry their row-level
-policies without the grant behind them. Nothing complains at migration time —
-the control plane refuses to start afterward and names the tables (DPR-122).
-This bites most easily in a restore into a scratch database under another
-login, or after a migration-user rotation.
+The key-id sidecar is `<PROBECTL_ENVELOPE_KEY_FILE>.id`. It pins the id that
+sealed the at-rest data and is authoritative on every boot, so a restore that
+omits `PROBECTL_ENVELOPE_KEY_ID` still opens the restored sealed values. Rotate
+the id with `envelope-rewrap`, never by editing the environment. If the original
+deployment used a custom id and you supply the KEK through `PROBECTL_ENVELOPE_KEY`,
+pass that id to `restore-control-state --key-id`. The shipped default id is `file`
+and needs no flag. The audit signing key follows the same rule: if the artifact
+carries one and no destination is set, the command stops. Backups made before the
+audit key was captured lack it. Recover the original separately before booting
+against restored audit data, because a replacement key does not repair the old
+signatures. If `PROBECTL_WORM_SIGNING_KEY` is injected, it takes precedence over
+the file, so re-inject the same secret on the restored host.
 
-### How the Jobs reach the datastores (TLS)
+### Check the restore
 
-The backup CronJobs and the restore Jobs carry the entire tenant metadata
-database and all tenant telemetry across the pod network, so they connect at
-least as strictly as the control plane does (§7.12):
+Before you let traffic back in:
 
-* **Postgres** — `backup.postgres.sslmode` and `restore.sslmode`. Left empty
-  they resolve to `verify-full` when `control.trustBundle.existingConfigMap` is
-  set (that bundle is mounted into the Job and used as `PGSSLROOTCERT`), and to
-  `require` otherwise — encrypted, but with no CA there is nothing to verify
-  against. The connection host must match a name in the server certificate.
-* **ClickHouse** — `backup.clickhouse.secure` / `restore.clickhouse.secure`
-  (default on) use the native TLS port 9440 with a verified certificate.
-  `clickhouse-client` takes TLS settings from a config file rather than flags,
-  so the chart mounts one that sets strict verification against the same trust
-  bundle. A hardened ClickHouse does not listen on plaintext 9000 at all; set
-  `secure=false` and `port=9000` only for a deliberately plaintext server.
+1. `GET /readyz` on the control plane answers ready.
+2. A tenant-scoped query returns data from before the incident.
+3. `GET /v1/audit/verify` answers `{"ok": true}` for the tenant
+   ([Audit log](../audit.md#read-and-verify-the-log)).
+4. The evidence-signing fingerprint that `restore-control-state` printed equals the
+   fingerprint you recorded before the loss, so earlier evidence still verifies.
 
-### Restoring on Kubernetes (chart-managed restore Jobs)
+### Restoring on Kubernetes
 
-The compose scripts above are the host/dev path. On Kubernetes the chart ships
-one-shot restore Jobs so the restore is reproducible and audited, NOT a manual
-`kubectl exec` (OPS-001 for Postgres, OPS-007 for ClickHouse). Postgres reads
-its sealed `.pbk` from the chart backups PVC inside the restore Job. ClickHouse
-is different: `RESTORE ... FROM File(...)` runs inside the ClickHouse server, so
-the `.zip` must already be visible on the ClickHouse server's configured backup
-path (`restore.clickhouse.serverBackupPath`, default `/backups`). A PVC mounted
-only into the restore Job pod is the wrong filesystem.
+On Kubernetes the chart ships one-shot restore Jobs, so a restore is repeatable
+and recorded rather than a manual `kubectl exec`. Both Jobs have
+`backoffLimit: 0`: a restore that fails stops instead of retrying over a
+half-restored database.
 
 ```sh
-# Postgres — verifies .pbk.sha256, decrypts into an ephemeral work volume, then pg_restore:
+# Postgres: verifies the .pbk.sha256, decrypts into an ephemeral work volume,
+# runs pg_restore --clean --if-exists, then runs the migrations.
 helm upgrade probectl deploy/helm/probectl --reuse-values \
   --set restore.enabled=true \
   --set restore.backupFile=postgres-probectl-<ts>.dump.pbk
 
-# ClickHouse — sealed .zip.pbk is opened into the same server-visible CH backup
-# path, then RESTORE DATABASE ... FROM File(...) runs server-side:
+# ClickHouse: opens the sealed .zip.pbk into the server-visible backup path,
+# then runs RESTORE DATABASE ... FROM File(...) on the server.
 helm upgrade probectl deploy/helm/probectl --reuse-values \
   --set restore.clickhouse.enabled=true \
   --set restore.clickhouse.backupFile=clickhouse-probectl-<ts>.zip.pbk \
   --set restore.clickhouse.serverBackupPath=/backups
 
-# Rehearse without touching the live database: restore into a scratch database
-# on the same server (create it first). The Job restores AND migrates that
-# database — restore.host/restore.port/restore.database are the single target
-# for both steps, so a drill can never migrate production (DPR-107):
-helm upgrade probectl deploy/helm/probectl --reuse-values \
-  --set restore.enabled=true \
-  --set restore.backupFile=postgres-probectl-<ts>.dump.pbk \
-  --set restore.database=probectl_restore_drill
-
-# Each is a Job with backoffLimit 0 (fail loud, never silently retry-and-clobber).
-# Watch it to completion, then DISABLE it again so a later upgrade doesn't re-run it:
 kubectl logs -f job/probectl-clickhouse-restore
+
+# Turn it off again so a later upgrade does not re-run it.
 helm upgrade probectl deploy/helm/probectl --reuse-values \
   --set restore.clickhouse.enabled=false
 ```
 
-## RPO / RTO expectations
+Know these differences from the script path
+([`restore-job.yaml`](../../deploy/helm/probectl/templates/restore-job.yaml)):
 
-- **RPO** (recovery point objective — how much data you can lose): Postgres
-  dump RPO follows the Postgres backup cadence unless you enable WAL archiving;
-  ClickHouse telemetry RPO follows the off-region ClickHouse backup cadence.
-  With the shipped nightly chart schedules that is **≤ 24 h** plus off-region
-  copy lag. Tighten the schedules, add WAL archiving for Postgres, and use
-  ClickHouse incrementals for less. The WORM audit exports run on their own
-  interval, but their regional RPO follows the object-store snapshot/copy
-  cadence. The default object CronJob is nightly at 02:45.
-- **RTO** (recovery time objective — how long a restore takes):
-  - *Small / dev-sized:* minutes — usually single-digit seconds at drill size.
-    The CI drill measures the real number on every run and prints
-    `backup Ns, restore Ms`.
-  - *Medium / large:* dominated by the ClickHouse volume — budget roughly
-    `artifact size ÷ disk throughput` plus ~2 min of orchestration. Run a
-    production-shaped drill and record the number below.
+- The Postgres Job restores into the existing database with `pg_restore --clean
+  --if-exists`. It does not drop and recreate the database, and it does not apply
+  a roles file. The roles must already exist.
+- `RESTORE ... FROM File(...)` runs inside the ClickHouse server, so the zip must
+  be visible on the server's own backup path. A claim mounted only into the Job
+  pod is the wrong filesystem. The Job stops if it cannot read
+  `<serverBackupPath>/<backupFile>` and its `.sha256`.
+- To rehearse a restore without touching production, create a scratch database and
+  set `restore.database` to it, for example `probectl_restore_drill`. The Job
+  restores into that database and runs the migrations against it. `restore.host`,
+  `restore.port` and `restore.database` are the single target for both steps.
+- The Job names above assume a release named `probectl`.
 
-| Date (UTC) | Profile / environment | Data size | Backup time | Restore time | Notes |
-|---|---|---|---|---|---|
-| 2026-07-14 | `ci-marker` / dev compose | 137 PG rows; 251 tenant CH rows; 3-event signed WORM chain + tenant object; 249,638 B artifacts | 1 s | 2 s | First three-store H8 drill; object `.tar.pbk` 20,590 B; all signed evidence bytes matched after restore |
-| 2026-07-01 | `small` / dev compose | 137 PG rows; 251 tenant CH rows; 345,746 B artifacts | 1 s | 2 s | RPO `86,400` s; CH zip 7,379 B; transcript row in `docs/ops/backup-restore-results.csv` |
-| 2026-07-01 | `medium` / dev compose | 5,000 PG rows; 50,000 tenant CH rows; 470,028 B artifacts | 1 s | 2 s | RPO `86,400` s; CH zip 118,806 B; transcript row in `docs/ops/backup-restore-results.csv` |
-| 2026-07-01 | `large` / dev compose | 20,000 PG rows; 250,000 tenant CH rows; 1,004,783 B artifacts | 0 s | 1 s | RPO `86,400` s; CH zip 611,640 B; archived log `docs/ops/drill-logs/backup-restore-large-20260701.log`; transcript row in `docs/ops/backup-restore-results.csv` |
-| 2026-11-20 | `local-three-store-10gb` / isolated arm64 Docker Desktop on Apple M1 Max | 917,504 bulk rows in each database, 56 tenant objects, 3 signed WORM events, 11,816,997,111 B of sealed artifacts | 328 s | 123 s | Both tenant populations and every bulk digest matched after restore. [Archived measurement](drill-logs/backup-restore-large-20261120.log) |
+### Restoring onto a brand-new cluster (roles)
 
-The local run measured off-box artifact recovery in disposable Compose
-volumes from `d33b0459c64d`. The RPO field records the configured
-24-hour backup cadence. Production capacity, regional failover and API
-recovery have separate qualification.
+A logical `pg_dump` does not carry cluster roles. `backup_postgres.sh` therefore
+writes the roles file, and `restore_postgres.sh` applies it as the bootstrap
+superuser before it restores any data. It recreates `probectl`, `probectl_app`
+and the other roles that cannot log in, with their attributes. It then sets the
+login role's password from `PGAPPPASSWORD`. Without that variable the password
+defaults to the role name, so set it. Each `CREATE ROLE` tolerates an existing
+role, so re-running the restore is safe.
 
-The committed transcript is a release artifact seed; CI's `backup-drill` job
-publishes the same CSV shape as a downloadable `backup-restore-results`
-artifact on every run. For stricter hardware sign-off, run the same command on
-the loaded reference stack and keep the emitted `BACKUP_RESTORE_RESULT` row with
-the release evidence.
+`PGSUPERUSER` defaults to `PGUSER`. probectl's own Compose and chart Postgres are
+initialised with `probectl` as the cluster superuser and have no separate
+`postgres` role, so the default is right there. Set it to the real bootstrap role
+only when your target cluster's superuser differs.
+
+By default the script looks for `<dump>.roles.sql` beside the file you pass it.
+A sealed backup is decrypted to a different name, so that path does not exist and
+the script falls back to creating only the login role. On a fresh cluster the
+restore then stops at the first object that needs another role. Set
+`PROBECTL_RESTORE_ROLES_SQL` to the file that travelled with the `.pbk`, as in
+step 2b. The script verifies that file's checksum when its `.sha256` sits beside
+it.
+
+### One database user, all the way through
+
+Run every migration as the same database user that created the schema. Migration
+0007 grants the application role access to future tables with
+`ALTER DEFAULT PRIVILEGES`, and Postgres records that grant for the role that ran
+it. A table created later by a different user carries its row-filter
+([RLS](../glossary.md#rls)) policies without the grant behind them. Nothing complains
+at migration time. The control plane then refuses to start and names the tables.
+This happens most easily when you restore into a scratch database under another
+login, or after you rotate the migration user
+([`posture.go`](../../internal/tenancy/posture.go), lines 558-572).
+
+### How the jobs reach the datastores
+
+The backup and restore jobs carry the whole metadata database and all telemetry
+over the pod network, so they connect at least as strictly as the control plane.
+
+- **Postgres:** `backup.postgres.sslmode` and `restore.sslmode`. Left empty, they
+  resolve to `verify-full` when `control.trustBundle.existingConfigMap` is set, and
+  to `require` otherwise. That bundle is mounted into the job as `PGSSLROOTCERT`.
+  With `require` the connection is encrypted but there is no CA to verify against.
+  The connection host must match a name in the server certificate.
+- **ClickHouse:** `backup.clickhouse.secure` and `restore.clickhouse.secure`, on by
+  default, use the native TLS port 9440 with a verified certificate. The chart
+  mounts a client configuration file that sets strict verification against the same
+  trust bundle. A hardened ClickHouse does not listen on plaintext 9000, so set
+  `secure=false` and `port=9000` only for a server that is deliberately plaintext.
 
 ## The drill (executed, not aspirational)
 
 ```sh
-make backup-restore-drill
+make backup-restore-drill-isolated
 ```
 
-This seeds nonce-marked rows in both databases (137 rows in Postgres, 251
-tenant-scoped rows in ClickHouse plus a second-tenant control) and generates a
-cryptographically valid three-event Ed25519-signed provider WORM segment plus a
-tenant object. It backs up all three stores, **drops both databases and removes
-the object tree**, restores only from the off-box artifacts, then asserts every
-database marker survived and the WORM segment, signature, public key, and tenant
-object are byte-for-byte identical. It prints the
-measured backup/restore times. The **nonce** (a one-time random marker) is what
-makes the check honest: a row count alone could pass on leftovers from an
-earlier run, but only *this* run's rows carry this run's nonce, so a pass proves
-the restore really round-tripped today's data. The ClickHouse leg is also a
-regional-loss proof for the default telemetry profile: after restore, it queries
-the marker table by `tenant_id`, so the drill proves tenant-scoped telemetry
-comes back from the off-box artifact within the documented RPO window. It runs
-against the dev compose stack, exits non-zero on any divergence, and runs in CI
-on every run (the `backup-drill` job), so the restore path cannot silently rot.
-Run it against staging after any storage-layer change.
+The drill rehearses the full cycle against the development Compose stack. The
+`-isolated` target runs it in a disposable Compose project of its own, so it
+cannot wipe the shared development stack
+([`run_isolated_drill.sh`](../../scripts/run_isolated_drill.sh)). `make backup-restore-drill`
+runs the same script against the shared stack, and wipes its databases.
 
-### Production-shaped restore drill
+[`backup_restore_drill.sh`](../../scripts/backup_restore_drill.sh) does this, in
+order:
 
-The CI drill proves the restore mechanism, but it is intentionally tiny. The
-M/L evidence row above must come from a loaded stack whose backup artifacts are
-large enough to represent the environment under review. Use the large target:
+1. Generates a random key and builds `probectl-control` if it is not on `PATH`.
+2. Generates a signed three-event WORM audit segment and a tenant object.
+3. Seeds nonce-marked rows: 137 in Postgres, 251 for one tenant in ClickHouse and
+   17 for a second tenant as a control. A **nonce** is a one-time random marker.
+   Only this run's rows carry this run's nonce, so a pass proves today's data
+   round-tripped and not leftovers from an earlier run.
+4. Creates a role and a table with a row policy that references it, so the restore
+   succeeds only if the roles file recreated the role.
+5. Backs up all three stores, checks the checksums, and fails if a plaintext
+   artifact was left behind.
+6. **Wipes** both databases, drops the application role and moves the object tree
+   aside.
+7. Restores from the sealed artifacts with the same commands as the steps above.
+8. Checks every marker and nonce, the second tenant's row count, the restored
+   role, and that the WORM segment, its signature, its public key and the tenant
+   object are byte-for-byte identical.
+
+It prints each step as `== drill: <step> ==`. The closing lines include (the list
+is partial) `roles-companion drill: PASS` (`backup_restore_drill.sh:217`),
+`clickhouse regional-loss drill: PASS`, `object-store/WORM drill: PASS`, a
+`BACKUP_RESTORE_RESULT` line and a final `backup-restore drill: PASS (backup <n>s,
+restore <n>s ...)` (lines 240-243). A divergence exits non-zero. The CI
+`backup-drill` job runs it ([Disaster recovery](dr.md#what-the-ci-drills-prove-and-what-they-do-not)
+lists when and what it proves). If you set `PROBECTL_DRILL_RESULT_FILE`, the
+script appends the row to that comma-separated values (CSV) file, and CI publishes the same shape as a
+`backup-restore-results` artifact.
+
+**What it does not prove.** The "off-box" artifacts are host-side copies on the
+same machine as the stores. [Disaster recovery](dr.md#what-the-ci-drills-prove-and-what-they-do-not)
+owns the full list of limits. This page adds that the drill does not run
+`backup-control-state` or `restore-control-state` and does not exercise the chart's
+restore Jobs.
+
+### Production-shaped drill
+
+The CI drill is intentionally tiny. To produce evidence at the size of your
+environment, run it on a loaded stack with the large target:
 
 ```sh
 PROBECTL_DRILL_MIN_ARTIFACT_BYTES=<minimum bytes for the loaded dataset> \
@@ -493,81 +577,124 @@ PROBECTL_DRILL_RESULT_FILE=backup-restore-results.csv \
   make backup-restore-drill-large
 ```
 
-`backup-restore-drill-large` runs the same destructive backup → wipe → restore
-→ verify loop, but refuses to pass when the summed Postgres + ClickHouse + object-store backup
-artifacts are below `PROBECTL_DRILL_MIN_ARTIFACT_BYTES` or when restore time
-exceeds `PROBECTL_DRILL_RTO_BUDGET_SECONDS`. That keeps the production-shaped
-row honest: a marker-sized dev database cannot accidentally satisfy the
-reference-hardware acceptance line. `PROBECTL_DRILL_RPO_SECONDS` records the
-numeric backup-cadence RPO in the transcript; the shipped nightly profile uses
-`86400` seconds.
+`backup-restore-drill-large` stops at once unless both
+`PROBECTL_DRILL_MIN_ARTIFACT_BYTES` and `PROBECTL_DRILL_RTO_BUDGET_SECONDS` are set
+(Makefile `backup-restore-drill-large`). It runs the same loop. It fails when the
+summed Postgres, ClickHouse and object-store artifacts are smaller than the
+minimum, or when the restore takes longer than the budget. A marker-sized
+database therefore cannot pass as production-shaped evidence.
+`PROBECTL_DRILL_RPO_SECONDS` only records the cadence in the row: the script
+defaults it to `86400`, which matches the shipped nightly schedule. Keep the
+emitted `BACKUP_RESTORE_RESULT` row with your release evidence.
 
-## Point-in-time recovery (PITR) — WAL archiving (OPS-008)
+## How long a restore takes
 
-The nightly logical dump above gives you a daily restore point. For tighter
-RPO — recovering to *any* moment, not just the last dump — enable Postgres
-continuous WAL archiving. This is a tested recipe, not just a pointer.
+The restore time you can rely on is the one you measure. The table records the
+drill rows kept in the repository
+([`backup-restore-results.csv`](backup-restore-results.csv)).
 
-What PITR buys you: with a base backup plus the WAL stream, you can replay to a
-chosen timestamp (e.g. "the instant before the bad migration"), so your recovery
-point objective drops from "up to 24h of loss" to "seconds".
+| Date (UTC) | Profile | Data | Backup | Restore | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 2026-07-14 | `ci-marker`, development Compose | 137 Postgres rows, 251 tenant ClickHouse rows, a three-event signed WORM chain and a tenant object; 249,638 B of artifacts | 1 s | 2 s | The object `.tar.pbk` is 20,590 B. |
+| 2026-07-01 | `small`, development Compose | 137 Postgres rows, 251 ClickHouse rows; 345,746 B | 1 s | 2 s | ClickHouse zip 7,379 B. |
+| 2026-07-01 | `medium`, development Compose | 5,000 Postgres rows, 50,000 ClickHouse rows; 470,028 B | 1 s | 2 s | ClickHouse zip 118,806 B. |
+| 2026-07-01 | `large`, development Compose | 20,000 Postgres rows, 250,000 ClickHouse rows; 1,004,783 B | 0 s | 1 s | ClickHouse zip 611,640 B. [Archived log](drill-logs/backup-restore-large-20260701.log). |
+| 2026-11-20 | `local-three-store-10gb`, isolated arm64 Docker Desktop on an Apple M1 Max | CSV row: 137 Postgres rows, 251 ClickHouse rows, 3 WORM events, 11,816,997,111 B. Log header: two tenant populations of 458,752 bulk rows each in Postgres and in ClickHouse. Log: 56 tenant object digests matched | 328 s | 123 s | Every ordered row digest and object digest matched after restore. [Archived log](drill-logs/backup-restore-large-20261120.log). |
 
-Postgres server settings (set, then restart):
+All rows use an RPO field of `86400` s, which records the configured nightly
+cadence, not a measured loss. The 2026-11-20 run was local, in disposable Compose
+volumes, from commit `d33b0459c64d`. It is not a production capacity, regional
+failover or served-API measurement. The restore time grows with the artifact
+size: the 11.8 GB run took 123 s where the megabyte-sized runs took seconds. The
+repository states no formula for larger sizes, so run the large target on your own
+data.
 
-```
+## Point-in-time recovery with WAL archiving
+
+The nightly dump gives one restore point a day. To recover to any moment, enable
+Postgres write-ahead log (WAL) archiving. The WAL is Postgres's journal of every
+change, so a base backup plus the archived journal lets you replay to a chosen
+time, such as the instant before a bad migration.
+
+**This recipe is not exercised by the repository.** The only check is a unit test
+that the commands use the real `backup-seal` and `backup-open` syntax
+([`backup_cli_contract_test.go`](../../cmd/probectl-control/backup_cli_contract_test.go)).
+No drill and no chart value configures or checks WAL archiving, so test it on your
+own cluster before you rely on it.
+
+Set these Postgres server settings and restart:
+
+```text
 wal_level = replica
 archive_mode = on
-# Archive each completed WAL segment to durable, OFF-host storage. The archive
-# MUST be encrypted at rest (it contains tenant data) and MUST NOT live on the
-# same volume as the data directory — a disk loss would take both.
-# backup-seal is a stdin→stdout encryption filter (it has NO --in/--out flags):
-# feed the WAL segment %p on stdin via shell redirection, pipe the sealed bytes
-# to durable storage. The KEK comes from PROBECTL_ENVELOPE_KEY (or --key-file).
+# Archive each completed WAL segment to durable, off-host, encrypted storage.
+# backup-seal reads the segment on stdin; feed it with shell redirection.
+# The key comes from PROBECTL_ENVELOPE_KEY or --key-file.
 archive_command = 'probectl-control backup-seal < %p | aws s3 cp - s3://YOUR-BUCKET/wal/%f'
-archive_timeout = 60   # force a segment at least every 60s, bounding RPO
+archive_timeout = 60   # force a segment at least every 60 s, which bounds the RPO
 ```
 
-Take a base backup (also sealed) on a schedule:
+The archive holds tenant data. It must be encrypted and must not share a volume
+with the data directory. Take a sealed base backup on a schedule:
 
-```
+```sh
 pg_basebackup -D - -Ft -z -Xnone | probectl-control backup-seal \
   | aws s3 cp - s3://YOUR-BUCKET/base/$(date -u +%Y%m%dT%H%M%SZ).tar.gz.sealed
 ```
 
-Restore to a point in time:
+To restore to a point in time:
 
 1. Provision a fresh Postgres data directory.
-2. `backup-open` the most recent base backup taken *before* your target time and
-   unpack it into the data directory.
+2. Open the most recent base backup taken before your target time with
+   `backup-open` and unpack it into the data directory.
 3. Create `recovery.signal` and set the recovery target:
-   ```
+
+   ```text
    restore_command = 'aws s3 cp s3://YOUR-BUCKET/wal/%f - | probectl-control backup-open > %p'
    recovery_target_time = '2026-06-12 09:14:00+00'
    recovery_target_action = 'promote'
    ```
-4. Start Postgres; it replays WAL up to the target and promotes.
-5. Run `probectl-control migrate` (idempotent) and verify `/readyz`, then run the
-   backup-restore drill's verify pass against the recovered instance.
 
-**Strict profile:** in regulated deployments WAL archiving is required, not
-optional — `archive_mode = on` with a sealed, off-host, encrypted archive and an
-`archive_timeout` that meets your RPO. ClickHouse PITR uses its native
-`BACKUP ... TO` incrementals to the same off-host, encrypted store (see OPS-011).
+4. Start Postgres. It replays the archive up to the target and promotes.
+5. Run `probectl-control migrate`, which is idempotent, check `/readyz`, then run
+   the checks in [Check the restore](#check-the-restore).
 
-## Restoring onto a brand-new cluster (roles)
+ClickHouse has no equivalent recipe here. Its native incremental
+`BACKUP ... SETTINGS base_backup = ...` into the same off-host store is the
+route named in [the telemetry profile](#telemetry-regional-dr-profile-off-region-clickhouse-backups).
 
-A logical `pg_dump` does not carry cluster **roles**. `backup_postgres.sh` therefore
-writes a `<dump>.roles.sql` companion (`pg_dumpall --roles-only
---no-role-passwords`, `probectl*` roles only — no password hashes leave the
-source). When restoring onto a fresh Postgres cluster, keep that companion next
-to the dump and set **`PGAPPPASSWORD`** to the application role's password:
-`restore_postgres.sh` recreates `probectl` + `probectl_app` + the NOLOGIN
-RLS/auth roles (as the bootstrap **`PGSUPERUSER`**, which defaults to `PGUSER` —
-probectl's own compose/Helm Postgres is `initdb`'d with `probectl` as the cluster
-superuser and has no separate `postgres` role, so the default is correct there;
-set `PGSUPERUSER` to the real bootstrap role, e.g. `postgres`, only when the DR
-target cluster's superuser differs) and sets the login role's password from
-`PGAPPPASSWORD` before restoring the data, so the owners / GRANTs / RLS policies
-in the dump apply and the control plane can boot. Each carried `CREATE ROLE` is
-duplicate-tolerant, so re-running the restore (or restoring in place, where the
-roles already exist) is safe (RTO-15).
+## Backups and tenant erasure
+
+Erasing a tenant deletes its live data. It does not rewrite old backups, because
+probectl cannot reach into your backup destinations. Instead the erase attestation
+records a deadline by which every backup that contains the tenant has aged out.
+Set `PROBECTL_BACKUP_RETENTION_DAYS` to your backup lifetime in days. The
+attestation then records `backup_erasure_deadline` as the erase finish time plus
+that many days ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go),
+lines 451-458). `PROBECTL_BACKUP_RETENTION_NOTE` records your own policy
+statement. Both keys are in [Configuration](../configuration.md), and
+[Data retention](../data-retention.md#copies-outside-the-live-stores) explains the
+rule. The [offboarding runbook](../runbooks/tenant-offboarding.md#3-erase-irreversible-verifiable)
+covers the erase itself.
+
+The `test-go` CI job runs a step named "Backup-encryption + erasure-covers-backups
+gate" ([`ci.yml`](../../.github/workflows/ci.yml), lines 378-379). It runs the unit
+tests in `internal/backup` and `internal/tenantlife` that match
+`Backup|Restore|Erasure|Retention|Coverage|SealOpen|Tamper`. It is a unit test of
+the seal format and the attestation fields. It does not take or restore a backup.
+
+## When something fails
+
+| You see | Cause and fix |
+| --- | --- |
+| `backup_postgres: refusing to write plaintext tenant backup` | No key is set. Set `PROBECTL_ENVELOPE_KEY` or `PROBECTL_BACKUP_KEY_FILE`. |
+| `backup_postgres: <bin> not found; set PROBECTL_CONTROL_BIN` | `probectl-control` is not on `PATH` on the host. |
+| `backup_clickhouse: refusing to write an off-box raw ClickHouse .zip` | No key and no `PROBECTL_CLICKHOUSE_BACKUP_ACK`. Provide a key. |
+| `backup-seal: refusing to seal empty input` | The producer (`pg_dump`, ClickHouse `BACKUP` or `tar`) wrote nothing. The job fails instead of publishing an empty artifact. |
+| `backup key file "<path>" did not exist` | A key file that does not exist is never created for a backup. Supply the original key. |
+| `restore_postgres: missing checksum sidecar` (and the same for the other restore scripts) | The `.sha256` file is not beside the artifact. For a decrypted dump, create it as in step 2a. |
+| `restore_objectstore: set PROBECTL_OBJECTSTORE_RESTORE_ACK=replace-objectstore` | The replacement acknowledgment is missing. |
+| `backup: legacy "PBK1" container ... no longer accepted` | An old container. See [Container integrity](#container-integrity). |
+| `... already exists — restore populates a fresh host, it does not overwrite a live key` | `restore-control-state` found a key file at the destination. Restore onto a fresh volume. |
+| `CH_SECURE must be true or false` | `CH_SECURE` has another value. |
+| Control plane refuses to start after a restore and names tables | The migrations ran under a different database user. See [One database user](#one-database-user-all-the-way-through). |
