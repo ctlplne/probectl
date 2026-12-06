@@ -3156,6 +3156,8 @@ jobs:
           # deployments (operators must set these in .env).
           export POSTGRES_PASSWORD="ci-render-only"
           export POSTGRES_APP_PASSWORD="ci-render-only"  # TEN-01 pg-appuser one-shot
+          export POSTGRES_AUDIT_MAINTENANCE_PASSWORD="ci-render-only"  # render-only placeholder
+          export POSTGRES_ENVELOPE_MAINTENANCE_PASSWORD="ci-render-only"  # render-only placeholder
           export PROBECTL_JOIN_TOKEN="pjt_ci-render-only"
           export PROBECTL_SESSION_HMAC_KEY="0000000000000000000000000000000000000000000000000000000000000000"
           export PROBECTL_IMAGE="ghcr.io/ctlplne/probectl-control:v0.4.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

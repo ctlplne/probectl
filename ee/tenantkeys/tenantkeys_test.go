@@ -54,6 +54,33 @@ func newRing(t *testing.T, resolve RefResolver) (*Keyring, *MemStore) {
 	return k, store
 }
 
+func TestDeploymentKeyringWithoutResolverKeepsManagedKeysButRefusesBYOK(t *testing.T) {
+	st := newMemStore()
+	ring, err := NewDeploymentKeyring(st, testMaster(t), nil, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	sealed, err := ring.Seal(ctx, "tenant-a", []byte("managed-secret"), []byte("scope"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := ring.Open(ctx, "tenant-a", sealed, []byte("scope"))
+	if err != nil || string(plain) != "managed-secret" {
+		t.Fatalf("managed key must remain usable: %q %v", plain, err)
+	}
+	if _, err := ring.RotateAudited(ctx, "tenant-a", "admin", ModeBYOK, "vault:kv/tenant-a/key"); !errors.Is(err, tenantcrypto.ErrBYOKRefRejected) {
+		t.Fatalf("deployment with no BYOK policy/resolver accepted a reference: %v", err)
+	}
+	chain, err := st.Chain(ctx, "tenant-a")
+	if err != nil || len(chain) != 1 || chain[0].Mode != ModeManaged {
+		t.Fatalf("BYOK rejection changed the managed chain: %+v %v", chain, err)
+	}
+	if _, err := NewDeploymentKeyring(nil, testMaster(t), nil, "", nil); err == nil {
+		t.Fatal("deployment keyring accepted no store")
+	}
+}
+
 func byokMaterial(material string) ([]byte, func()) {
 	b := []byte(material)
 	return b, func() { crypto.Zeroize(b) }
