@@ -506,9 +506,8 @@ lookup in the dynamic and then the static table, with a refusal for an undefined
 ([`source_live_l7_linux.go:58-59`](../internal/ebpf/source_live_l7_linux.go), [eBPF design](adr/ebpf-design.md)). The
 repository has no BoringSSL fixture, so the BoringSSL row rests on the shared API, not on a recorded attach *(unverified)*.
 
-**Go's `crypto/tls`.** The L7 capture uprobes attach to the system TLS libraries (OpenSSL-compatible and GnuTLS). Go programs don't use
-libssl: they ship their own TLS, so a Go process's L7 plaintext is not captured. This is post-GA / out of scope for GA, and the reasons are in
-[eBPF design](adr/ebpf-design.md). L4 flow and the service map still see Go processes; only their L7 plaintext is out of scope. Do not count Go
+**Go's `crypto/tls`.** The L7 capture uprobes attach to the system TLS libraries (OpenSSL-compatible and GnuTLS), so a Go
+process's L7 plaintext is not captured; [Capture limits](ebpf-agent.md#capture-limits) states why and its scope. L4 flow and the service map still see Go processes; only their L7 plaintext is out of scope. Do not count Go
 `crypto/tls` plaintext as delivered L7 coverage. Stripped or statically linked binaries without resolvable symbols have no live L7 capture.
 
 ### Where the agent looks for those libraries (`l7_capture_host_root`)

@@ -2319,11 +2319,9 @@ Monitoring rows from a local JSON Lines (JSONL) file into `/v1/prometheus/write`
 It never polls a cloud API; the file comes from your own export pipeline
 ([Cloud metric import](ecosystem-integrations.md#cloud-metric-import) has the
 row shapes and a worked example). The API URL must be HTTPS, or HTTP for a
-loopback host. The importer reads no CA setting: it uses the hardened HTTP client
-with the system trust roots, and `PROBECTL_CA_FILE` does not apply to it
-([`main.go`](../cmd/probectl-cloud-metrics/main.go) lines 85 and 154-166;
-[`tls.go`](../internal/crypto/tls.go) lines 138-140). Against a control plane
-behind a private CA, certificate verification fails and nothing is imported.
+loopback host. The importer reads no CA setting, so `PROBECTL_CA_FILE` does not
+apply to it; [Ecosystem integrations](ecosystem-integrations.md#cloud-metric-import)
+states what happens behind a private CA.
 
 Each setting has a flag that overrides its variable (`main.go` lines 52-58):
 
