@@ -102,8 +102,6 @@ A rule delivers through zero or more channels. The notifier tries each channel o
 
 Per-rule channels are only half of notification. Incident-level paging, chat and ticketing connectors (PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira) ride the incident pipeline, not alert rules: see [On-call and ticketing connectors](oncall-itsm.md).
 
-<a id="evaluation-loop"></a>
-
 <a id="alerting-engine"></a>
 
 ## Evaluation loop

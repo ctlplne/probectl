@@ -1,248 +1,274 @@
 # Configuration
 
-This is the full reference for every knob probectl reads at startup. The short
-version: **the control plane and every server-side feature read environment
-variables** (all prefixed `PROBECTL_`); **the agents read a YAML file** (with the
-same env vars as overrides). An environment variable is a named string the
-operating system hands a process at launch — and because the control plane is
-stateless, these variables are the *only* place its behavior comes from. This
-page lists each variable, its default, and what it does — and it is the
-contract, so every row here is checked against the code.
+> - **Kind:** Reference
+> - **What it is:** Every setting the [control plane](glossary.md#control-plane) and the agents read at startup, with its environment variable, default, range and one-line meaning.
+> - **Why it exists:** The control plane keeps no state of its own, so these values are the only place its behavior comes from. A reader needs one place to look up any value without reading code.
+> - **Use it when:** You deploy or tune probectl, a startup error names a variable, or you review what a deployment can be told to do.
+> - **Read before:** [Install probectl: start here](ops/install-front-door.md) — it gets a control plane running with the defaults below.
+> - **Read after:** [Hardening](hardening.md) — it lists which values to change for production; [Deploying agents](deploying-agents.md) — it covers the agent side.
 
-How to read this page:
+## How this page works
 
-- A variable's **default** is what you get if you set nothing. The defaults are
-  chosen so a fresh install boots in a safe, sovereign posture (no outbound calls,
-  fail-closed on missing TLS/secrets) — probectl's standing security guardrails
-  (see [`security/threat-model.md`](security/threat-model.md)).
-- A default of **`(none)`** means the value is empty/unset; the feature usually
-  stays off until you give it one.
-- **Where it's read:** the control plane resolves its config in
-  `internal/config/config.go` (one `Load` function that reports *every* bad value
-  at once and exits non-zero — a preflight checklist that reads all the gauges
-  before refusing takeoff, so you never chase config errors one at a time). Each
-  agent has its own loader (`internal/agent`, `internal/ebpf`, `internal/flow`,
-  `internal/device`, `internal/endpoint`).
+The control plane and every server-side feature read **environment variables**,
+all prefixed `PROBECTL_`. An environment variable is a named string the
+operating system hands a process when it starts. The agents read a **YAML file**
+instead, and the same `PROBECTL_*` variables override single fields in it.
+
+How to read the tables:
+
+- A variable's **default** is what you get if you set nothing. The defaults give
+  a fresh install a safe posture: it refuses to start without Transport Layer
+  Security ([TLS](glossary.md#tls)) or the secrets it needs. The standing rules behind that posture
+  are in the [threat model](security/threat-model.md).
+- A default of **`(none)`** means the value is empty. The feature it controls
+  usually stays off until you set it.
+- **Where each value is read:** the control plane resolves its settings in
+  `internal/config/config.go`. Its `Load` function checks every value, reports
+  all the bad ones at once and exits non-zero, so you fix a bad configuration in
+  one pass instead of one error at a time. Each agent has its own loader in
+  `internal/agent`, `internal/ebpf`, `internal/flow`, `internal/device` or
+  `internal/endpoint`.
+- **This page is checked against the code.** A test fails if a variable the
+  loaders read has no row here, or if a row names a variable they do not read.
 
 ## Conventions
 
-- **Control plane (`probectl-control`):** environment variables, `PROBECTL_`
-  prefix. Listed in the next section.
-- **Agents:** a YAML config file is the source of truth; the matching `PROBECTL_*`
-  env vars override individual fields (handy for containers). Each agent's keys
-  are in its own section below.
-- **Agent YAML schema:** every agent config file starts with a top-level
-  `apiVersion` (`probectl.io/agent/v1`, `probectl.io/ebpf-agent/v1`,
-  `probectl.io/flow-agent/v1`, `probectl.io/device-agent/v1`, or
-  `probectl.io/endpoint/v1`). `schema_version: 1` is accepted as a compatibility
-  alias. Unknown YAML keys fail startup, so a misspelled or retired safety knob is
-  loud instead of silently ignored.
-- **Secrets** are never hardcoded, logged, or placed in URLs/query strings.
-  Sensitive values at rest are sealed with **envelope encryption** — each value is
-  encrypted with its own data key, and all those data keys are encrypted by one
-  master key (the *envelope key*): individual lockboxes whose keys live in a
-  single safe. Any credential in this document may be a *secret reference* (e.g.
-  `vault:…`) instead of the raw value — see
+- **Control plane (`probectl-control`):** environment variables with the
+  `PROBECTL_` prefix, listed in the next section.
+- **Agents:** a YAML file is the source of truth. The matching `PROBECTL_*`
+  variables override single fields, which suits containers. Each agent's keys are
+  in its own section below.
+- **Agent YAML schema:** every agent file starts with a top-level `apiVersion`:
+  `probectl.io/agent/v1`, `probectl.io/ebpf-agent/v1`,
+  `probectl.io/flow-agent/v1`, `probectl.io/device-agent/v1` or
+  `probectl.io/endpoint/v1`. `schema_version: 1` is accepted as a compatibility
+  alias. An unknown YAML key stops startup, so a misspelled or retired safety
+  setting is loud instead of silently ignored.
+- **Secrets** are never hardcoded, logged, or placed in URLs or query strings.
+  Sensitive values at rest are sealed with [envelope encryption](glossary.md#envelope-encryption):
+  each value is encrypted with its own data key, and one master key (the
+  *envelope key*) encrypts all the data keys. These fields accept a
+  *secret reference* such as `vault:…` or `env:NAME` instead of the raw value:
+  `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_CMDB_SECRET`, `PROBECTL_AI_MODEL_TOKEN`,
+  `PROBECTL_SIEM_TOKEN`, `PROBECTL_BUS_SASL_PASSWORD`,
+  `PROBECTL_OUTAGE_RADAR_TOKEN`, `PROBECTL_OBJECTSTORE_S3_SECRET_KEY`,
+  `PROBECTL_OBJECTSTORE_S3_SESSION_TOKEN`, `PROBECTL_ALERT_SMTP_PASSWORD`, and
+  the secrets of notify connectors, change webhooks and inbound notify
+  endpoints. Other values, such as `PROBECTL_SESSION_HMAC_KEY` and the IR unlock
+  key, are read as written. Recognised schemes are `env`, `vault`, `cyberark`,
+  `aws`, `azure` and `gcp`; any other prefix is a literal value. See
   [Secrets integration](#secrets-integration).
 
 ## Control plane (`probectl-control`)
 
-The control plane is the brain: it serves the API/UI, accepts agent connections,
-runs the alerting/incident/correlation engines, and talks to the datastores. It is
-**stateless** — all durable state lives in Postgres/ClickHouse/the TSDB — so every
-behavioral choice it makes comes from these environment variables, read once at
-boot. The table below is the base set every deployment uses; the feature-specific
-sections that follow add more.
+The control plane serves the application programming interface ([API](glossary.md#api)) and the web UI, accepts agent
+connections, runs the alerting, [incident](glossary.md#incident) and correlation engines, and talks to
+the datastores. It is **stateless**: all durable state lives in
+[Postgres](glossary.md#postgres), [ClickHouse](glossary.md#clickhouse) and the
+[TSDB](glossary.md#tsdb) (time-series database). Every behavioral choice therefore comes from these
+variables, read once at boot. The table is the base set every deployment uses;
+the feature sections that follow add more.
 
-Subcommands: `probectl-control [serve]` (default), `probectl-control migrate` (apply
-database migrations and exit), `probectl-control version`, and
-`probectl-control gen-cert [--if-missing] [dir]` — a convenience that writes a
-self-signed `tls.crt`/`tls.key`/`ca.crt` for an HTTPS quickstart
-(`PROBECTL_CERT_HOSTS`, default `localhost,127.0.0.1`, sets the certificate's host
-names; `--if-missing` preserves a complete existing bundle and rejects a partial
-one rather than rotating it; production brings its own CA-issued cert).
-`probectl-control stage-binary <destination>` is the internal, shell-free
-distroless init-container helper used by the Helm backup/restore Jobs. The other
-subcommands are covered with their features:
-`agent-ca init|renew|export`, `enroll-token`, and `revoke-agent` (agent transport and
-enrollment — [`agent/enrollment.md`](agent/enrollment.md)), `scim-token`
-(SCIM, below), `mcp-stdio` and `mcp-token` (MCP server, below), `preflight`
-(the storage-encryption preflight — [`hardening.md`](hardening.md)),
-`support-bundle` (supportability, below), `backup-seal` / `backup-open`
-(sealed backups — *Tenant lifecycle*, below), `backup-rewrap` and
-`envelope-rewrap` (deployment-envelope key rotation — [hardening.md](hardening.md)),
-`bgp-analyzer` (the optional Python analyzer bridge — *BGP routing
-intelligence*, below), and `replay-deadletter`
-(re-ingest dead-lettered records — [`ops/dead-letter-replay.md`](ops/dead-letter-replay.md)).
+### Subcommands
 
-A note on the defaults: the listen address is `:8080`, but the database URL —
-the one `postgres://` or `postgresql://` connection string carrying host, user,
-password, database, and TLS mode — is required and has no default credential.
-PostgreSQL keyword/value strings are rejected so credentials can never bypass
-config-log and support-bundle redaction. Production URLs should verify the
-server certificate with **`sslmode=verify-full`** and an `sslrootcert` trust
-anchor; the `multi-tenant`/`regulated` profiles require it. HSTS — the response header
-that tells browsers to only ever reach this host over HTTPS — is on. Shipped
-Helm and Compose deployments set the TLS cert/key pair below so the process
-serves HTTPS directly, including behind an ingress.
+`probectl-control [serve]` is the default. The others run once and exit:
+
+| Subcommand | What it does | Home |
+| ---------- | ------------ | ---- |
+| `migrate` | applies database migrations | — |
+| `version` | prints the build version and the number of license trust anchors | — |
+| `gen-cert [--if-missing] [dir]` | writes a self-signed `tls.crt`, `tls.key` and `ca.crt` for an HTTPS quickstart. `PROBECTL_CERT_HOSTS` (default `localhost,127.0.0.1`) sets the certificate's host names. `--if-missing` keeps a complete existing bundle and rejects a partial one instead of rotating it. Production brings its own CA-issued certificate | — |
+| `stage-binary <destination>` | internal, shell-free helper that the [Helm](glossary.md#helm) backup and restore Jobs run in a distroless init container | — |
+| `agent-ca init\|renew\|export`, `enroll-token`, `revoke-agent` | agent transport and enrollment | [Agent enrollment](agent/enrollment.md) |
+| `scim-token` | System for Cross-domain Identity Management ([SCIM](glossary.md#scim)) provisioning token | [SSO & RBAC](#sso--rbac) |
+| `mcp-stdio`, `mcp-token` | Model Context Protocol ([MCP](glossary.md#mcp)) server | [MCP server](#mcp-server) |
+| `preflight` | storage-encryption preflight | [Hardening](hardening.md) |
+| `support-bundle` | offline, secret-stripped diagnostics bundle | [Supportability](supportability.md) |
+| `backup-seal`, `backup-open` | sealed backups | [Tenant lifecycle](#tenant-lifecycle-export-retention-erasure-core) |
+| `backup-rewrap`, `envelope-rewrap` | deployment envelope-key rotation | [Hardening](hardening.md) |
+| `bgp-analyzer` | optional Python analyzer bridge | [BGP routing intelligence](#bgp-routing-intelligence) |
+| `replay-deadletter` | re-ingests dead-lettered records | [Dead-letter replay](ops/dead-letter-replay.md) |
+| `bootstrap-admin` | seeds the first explicit role grants for a [tenant](glossary.md#tenant) | [Admin](admin.md) |
+| `stage-credentials` | internal, shell-free init-container helper that turns a projected Secret volume into private `0600` credential files | — |
+| `ir-key-install <tenant-id>` | installs a tenant's incident-response public key into the [break-glass](glossary.md#break-glass) keyring from stdin | [Audit log](audit.md) |
+| `backup-control-state`, `restore-control-state` | seal the control-state key material the store backups do not carry, and write it onto a fresh volume before boot | [Backup and restore](ops/backup-restore.md) |
+| `public-mrt-fetch` | fetches one public [MRT](glossary.md#mrt) archive into the cache | [BGP prefix visibility](bgp-prefix-visibility.md) |
+| `testsync public-key` | prints the test-bundle public key agents verify with | [Central test distribution](adr/central-test-distribution.md) |
+| `revoke-enroll-token` | voids an unredeemed join token at once | [Agent enrollment](agent/enrollment.md) |
+| `register-collector` | registers a bus-publishing collector ([eBPF](glossary.md#ebpf), flow, device) and prints its UUID identity | [Deploying agents](deploying-agents.md) |
+| `sync-cloud-topology` | one-shot cloud topology sync for a tenant | [Cloud inventory](cloud-inventory.md) |
+
+### Core settings
+
+The listen address defaults to `:8080`. The database URL is required and has no
+default credential: it is one `postgres://` or `postgresql://` connection string
+that carries host, user, password, database and TLS mode. PostgreSQL
+keyword/value strings are rejected, so a credential can never bypass the
+redaction applied to config logs and support bundles. A production URL should
+verify the server certificate with **`sslmode=verify-full`** and an `sslrootcert`
+trust anchor; the `multi-tenant` and `regulated` deployment profiles require it.
+HSTS ([HTTP](glossary.md#http) Strict Transport Security) is a response header that tells browsers to
+reach this host only over [HTTPS](glossary.md#tls). It is on by default. The shipped [Helm](glossary.md#helm) and Compose
+deployments set the TLS certificate and key pair below, so the process serves
+HTTPS directly, including behind an ingress.
 
 | Variable                          | Default                                                              | Description                                  |
 | --------------------------------- | ------------------------------------------------------------------- | -------------------------------------------- |
 | `PROBECTL_HOP_GEO_FILE`             | *(empty)*                                                           | Optional operator-supplied JSON table (`[{"cidr","lat","lon","city","country"}]`) locating path responders for the geographic path view (maximum 1 MiB). Longest prefix wins; private ranges are the operator's to map. Nothing is ever fetched from a geolocation service; a malformed or oversized file disables enrichment (fail closed) with a warning. |
-| `PROBECTL_NMS_IMPORT_APPROVED_CIDRS` | *(empty)* | Comma-separated deployment-approved CIDRs for opt-in LibreNMS HTTPS import. Empty disables live source configuration and outbound fetch. The pinned client checks every DNS answer against these CIDRs immediately before dialing; the tenant request cannot widen them. |
-| `PROBECTL_NMS_IMPORT_REF_PREFIX` | *(empty)* | Deployment-owned secret reference namespace ending in `/` with exactly one `{tenant}` token, for example `vault:probectl/nms/{tenant}/`. Only references under the authenticated tenant's namespace are stored; `env:` and literal values are refused. Must be set together with approved CIDRs. |
-| `PROBECTL_NMS_IMPORT_CA_FILE` | *(empty; system roots)* | Optional PEM trust bundle for the approved LibreNMS HTTPS origin. An unreadable or certificate-less bundle refuses startup. TLS verification is never disabled. |
+| `PROBECTL_NMS_IMPORT_APPROVED_CIDRS` | *(empty)* | Comma-separated deployment-approved CIDRs for opt-in LibreNMS HTTPS import. Empty disables live source configuration and outbound fetch. The pinned client checks every Domain Name System ([DNS](glossary.md#dns)) answer against these CIDRs immediately before dialing; the [tenant](glossary.md#tenant) request cannot widen them. |
+| `PROBECTL_NMS_IMPORT_REF_PREFIX` | *(empty)* | Deployment-owned secret reference namespace ending in `/` with exactly one `{tenant}` token, for example `vault:probectl/nms/{tenant}/`. It must start with `vault:`, `cyberark:`, `aws:`, `azure:` or `gcp:`. Only references under the authenticated tenant's namespace are stored; `env:` and literal values are refused. Must be set together with approved CIDRs. |
+| `PROBECTL_NMS_IMPORT_CA_FILE` | *(empty; system roots)* | Optional Privacy-Enhanced Mail (PEM) trust bundle for the approved LibreNMS HTTPS origin. An unreadable or certificate-less bundle refuses startup. Setting only this key also activates the import and then requires both the approved CIDRs and the ref prefix. TLS verification is never disabled. |
 | `PROBECTL_NMS_IMPORT_TIMEOUT` | `10s` | Whole-request timeout for each opt-in source fetch, positive and at most 30 seconds. The authenticated `advance` route caps each endpoint at 10 seconds to leave time for tenant page/audit writes inside the listener deadline. This does not cap total inventory; capture streams bounded pages. |
 | `PROBECTL_HTTP_ADDR`                | `:8080`                                                             | API listen address                           |
 | `PROBECTL_HTTP_READ_TIMEOUT`        | `15s`                                                              | HTTP read timeout                            |
 | `PROBECTL_HTTP_WRITE_TIMEOUT`       | `15s`                                                              | HTTP write timeout                           |
 | `PROBECTL_HTTP_IDLE_TIMEOUT`        | `60s`                                                              | HTTP idle (keep-alive) timeout               |
 | `PROBECTL_SHUTDOWN_TIMEOUT`         | `15s`                                                              | graceful-shutdown drain timeout              |
-| `PROBECTL_DRAIN_GRACE`             | `5s`                                                               | drain window at shutdown: readiness answers `503` while the listener stays open, so probes and load balancers stop routing before connections are refused; capped at half `PROBECTL_SHUTDOWN_TIMEOUT`; `0` disables (DPR-103) |
-| `PROBECTL_VIEW_GROUP_SWEEP`        | `15m`                                                              | how often this instance deletes the per-replica view consumer groups left behind by control-plane processes that are gone (every restart and rolling upgrade abandons a set); shared durable groups are never touched; `0` disables (DPR-109) |
-| `PROBECTL_CLUSTER_PROBE_TIMEOUT`   | `5s`                                                               | bound on each multi-region role probe, so one unreachable endpoint cannot stall the refresh loop that drives the write fence (DPR-095) |
-| `PROBECTL_COMPLIANCE_REALERT`      | `24h`                                                              | how long a segmentation violation stays claimed before the (policy, rule) pair re-arms: inside the window every replica and replay collapses to one incident/SIEM export, the next window reports it again (DPR-110) |
-| `PROBECTL_DATABASE_URL`             | *(required; no default)*                                             | PostgreSQL URL (`postgres://` or `postgresql://`; keyword/value DSNs are rejected). Direct binary startup fails closed when it is absent; Compose and Helm supply it explicitly. `multi-tenant`/`regulated` profiles require server-certificate verification on writer and read-replica URLs: `sslmode=verify-ca` or `verify-full` **with** `sslrootcert` set (a trust anchor); server-unverified or plaintext modes (`require`, `prefer`, `allow`, `disable`, or omitted) are rejected because `require` encrypts but trusts any presented certificate (CRY-05). These profiles also reject query-string `host=` overrides so pgx cannot replace the TLS-checked authority. Explicit dev-only `sslmode=require`/`disable` remains accepted under the `single` profile |
-| `PROBECTL_MIGRATE_DATABASE_URL`     | *(empty = use `PROBECTL_DATABASE_URL`)*                              | TEN-01: separate PRIVILEGED DSN used ONLY to apply schema migrations (which `CREATE SCHEMA`/`ROLE`/`EXTENSION`). The serving control plane connects with the least-privilege runtime login in `PROBECTL_DATABASE_URL` (NOSUPERUSER, NOBYPASSRLS) and never serves a request through this one, so a superuser serve login cannot silently disable tenant RLS. With siloed isolation licensed it also runs the silo schemas' DDL (provisioning and the startup catch-up), which the serve login cannot; without it a siloed tenant is refused. Empty keeps the single-login behaviour (migrations use `PROBECTL_DATABASE_URL`) |
-| `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB` | `false`                                                          | TEN-01 escape hatch: by default the control plane REFUSES to serve as a SUPERUSER/BYPASSRLS Postgres login, because such a login silently disables the storage-layer tenant isolation (guardrail 7.1). Set `true` ONLY to override that fail-closed posture check (dangerous; never in production) |
-| `PROBECTL_DATABASE_MAX_CONNS`       | `25`                                                               | max pool connections (2–1000). One session is reserved by the singleton advisory-lock lease. Flow Explorer result snapshots and their coordinated retention/erasure require at least `4` total connections (the singleton plus three workers); smaller pools receive an explicit resource refusal. Snapshot instances sharing a pool share admission before acquiring leases. Per-tier sizing (SCALE-009): small/single-node `25`; medium `50`; large/multi-tenant `100+` — size to `instances × max_conns ≤ Postgres max_connections` with headroom for migrations/admin |
-| `PROBECTL_DATABASE_MIN_CONNS`       | `2`                                                                | min (warm) pool connections — keeps a couple of conns open so the first request after idle skips the connect+TLS cold start. Production profiles may raise this |
+| `PROBECTL_DRAIN_GRACE`             | `5s`                                                               | drain window at shutdown: readiness answers `503` while the listener stays open, so probes and load balancers stop routing before connections are refused; capped at half `PROBECTL_SHUTDOWN_TIMEOUT`; `0` disables |
+| `PROBECTL_VIEW_GROUP_SWEEP`        | `15m`                                                              | how often this instance deletes the per-replica view consumer groups left behind by control-plane processes that are gone (every restart and rolling upgrade abandons a set); shared durable groups are never touched; `0` disables |
+| `PROBECTL_CLUSTER_PROBE_TIMEOUT`   | `5s`                                                               | bound on each multi-region role probe, so one unreachable endpoint cannot stall the refresh loop that drives the write fence |
+| `PROBECTL_COMPLIANCE_REALERT`      | `24h`                                                              | how long a segmentation violation stays claimed before the (policy, rule) pair re-arms: inside the window every replica and replay collapses to one incident/security information and event management ([SIEM](glossary.md#siem)) export, the next window reports it again |
+| `PROBECTL_DATABASE_URL`             | *(required; no default)*                                             | PostgreSQL URL (`postgres://` or `postgresql://`; keyword/value DSNs are rejected). Direct binary startup fails closed when it is absent; Compose and Helm supply it explicitly. `multi-tenant`/`regulated` profiles require server-certificate verification on writer and read-replica URLs: `sslmode=verify-ca` or `verify-full` **with** `sslrootcert` set (a trust anchor); server-unverified or plaintext modes (`require`, `prefer`, `allow`, `disable`, or omitted) are rejected because `require` encrypts but trusts any presented certificate. These profiles also reject query-string `host=` overrides so pgx cannot replace the TLS-checked authority. Explicit dev-only `sslmode=require`/`disable` remains accepted under the `single` profile |
+| `PROBECTL_MIGRATE_DATABASE_URL`     | *(empty = use `PROBECTL_DATABASE_URL`)*                              | A separate, privileged connection string used only to apply schema migrations (which `CREATE SCHEMA`/`ROLE`/`EXTENSION`). The serving control plane connects with the least-privilege runtime login in `PROBECTL_DATABASE_URL` (NOSUPERUSER, NOBYPASSRLS) and never serves a request through this one, so a superuser serve login cannot silently disable tenant [RLS](glossary.md#rls). With siloed isolation licensed it also runs the silo schemas' DDL (provisioning and the startup catch-up), which the serve login cannot; without it a siloed tenant is refused. Empty keeps the single-login behaviour (migrations use `PROBECTL_DATABASE_URL`) |
+| `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB` | `false`                                                          | By default the control plane refuses to serve as a `SUPERUSER` or `BYPASSRLS` Postgres login, because such a login silently disables the storage-layer [tenant](glossary.md#tenant) isolation ([guardrail G7-1](guardrails.md)). Set `true` only to override that check. Dangerous; never set it in production |
+| `PROBECTL_DATABASE_MAX_CONNS`       | `25`                                                               | max pool connections (2–1000). One session is reserved by the singleton advisory-lock lease. Flow Explorer result snapshots and their coordinated retention/erasure require at least `4` total connections (the singleton plus three workers); smaller pools receive an explicit resource refusal. Snapshot instances sharing a pool share admission before acquiring leases. Per-tier sizing: small/single-node `25`; medium `50`; large/multi-tenant `100+` — size to `instances × max_conns ≤ Postgres max_connections` with headroom for migrations/admin |
+| `PROBECTL_DATABASE_MIN_CONNS`       | `2`                                                                | min (warm) pool connections — keeps a couple of conns open so the first request after idle skips the connect+TLS cold start. Range 0–1000, and not above `PROBECTL_DATABASE_MAX_CONNS`. Production profiles may raise this |
 | `PROBECTL_DATABASE_CONNECT_TIMEOUT` | `5s`                                                              | per-connection connect timeout               |
 | `PROBECTL_MIGRATE_ON_BOOT`          | `false`                                                            | apply migrations during `serve` startup      |
 | `PROBECTL_LOG_LEVEL`                | `info`                                                             | `debug` \| `info` \| `warn` \| `error`       |
 | `PROBECTL_LOG_FORMAT`               | `json`                                                             | `json` \| `text`                             |
-| `PROBECTL_THEME_OVERRIDES`          | (none)                                                             | JSON object of deployment-wide design-token overrides, for example `{"--radius-panel":"10px"}`. Only shipped color tokens plus `--radius-control\|panel\|pill` and `--font-sans\|mono\|display` are accepted. A color value must be the bare HSL triplet the stylesheet consumes (`"28 85% 30%"`, optionally `"28 85% 30% / 0.12"`) — a hex or `rgb()` value is refused because the stylesheet reads the token as `hsl(var(--token) / <alpha>)`. Unsafe values, unknown token names, or any set that breaks WCAG contrast in either shipped theme fails startup. Sets the deployment defaults for all tenants. The fixed probectl attribution has its own styling |
+| `PROBECTL_THEME_OVERRIDES`          | (none)                                                             | JSON object of deployment-wide design-token overrides, for example `{"--radius-panel":"10px"}`. Only shipped color tokens plus `--radius-control\|panel\|pill` and `--font-sans\|mono\|display` are accepted. A color value must be the bare hue-saturation-lightness (HSL) triplet the stylesheet consumes (`"28 85% 30%"`, optionally `"28 85% 30% / 0.12"`) — a hex or `rgb()` value is refused because the stylesheet reads the token as `hsl(var(--token) / <alpha>)`. Unsafe values, unknown token names, or any set that breaks Web Content Accessibility Guidelines (WCAG) contrast in either shipped theme fails startup. Sets the deployment defaults for all tenants. The fixed probectl attribution has its own styling |
 | `PROBECTL_HSTS_ENABLED`             | `true`                                                             | send `Strict-Transport-Security`             |
 | `PROBECTL_HSTS_MAX_AGE`             | `8760h`                                                            | HSTS `max-age`                               |
 | `PROBECTL_TLS_CERT_FILE`            | (none)                                                            | PEM server certificate; the process serves HTTPS directly when set together with the key |
 | `PROBECTL_TLS_KEY_FILE`             | (none)                                                            | PEM server private key (set together with the cert)        |
 | `PROBECTL_PUBLIC_TLS`               | `false`                                                          | tells the app its public origin is TLS so browser cookies are `Secure`. Shipped Helm and Compose paths also serve TLS on the application listener |
 | `PROBECTL_ALLOW_PLAINTEXT_HTTP`     | `false`                                                          | explicit, loud compatibility opt-in for a **non-loopback** plaintext control listener. Shipped Helm and Compose paths leave it false; without TLS files, plaintext + a non-loopback bind refuses to start |
-| `PROBECTL_SECURITY_CONTACT`         | (none)                                                          | your vulnerability-disclosure mailbox; published in the served `/.well-known/security.txt` (left as a template comment when unset) |
+| `PROBECTL_SECURITY_CONTACT`         | (none)                                                          | your vulnerability-disclosure mailbox; published in the served `/.well-known/security.txt` (when unset, `Contact:` is the probectl `SECURITY.md` URL and a comment tells you to set this key) |
 | `PROBECTL_ENVELOPE_KEY`             | (none)                                                            | base64-encoded 32-byte key-encryption key (KEK) for at-rest envelope encryption. The single root secret behind sealed credentials and backups — **back it up** |
-| `PROBECTL_ENVELOPE_KEY_FILE`        | (none)                                                            | path to the KEK file — loaded, or GENERATED+persisted (0600) on first boot if absent; an explicit `PROBECTL_ENVELOPE_KEY` wins over it. Shipped compose mounts it on the `controldata` volume. The resolved key id is pinned in a `<file>.id` sidecar beside it (RTO-16) so a fresh-host restore reloads the SAME id instead of renumbering — back up the sidecar with the key, or let `backup-control-state` carry it |
+| `PROBECTL_ENVELOPE_KEY_FILE`        | (none)                                                            | path to the KEK file — loaded, or GENERATED+persisted (0600) on first boot if absent; an explicit `PROBECTL_ENVELOPE_KEY` wins over it. Shipped compose mounts it on the `controldata` volume. The resolved key id is pinned in a `<file>.id` sidecar beside it so a fresh-host restore reloads the SAME id instead of renumbering — back up the sidecar with the key, or let `backup-control-state` carry it |
 | `PROBECTL_ENVELOPE_KEY_ID`          | `dev`                                                             | identifier recorded alongside each sealed value and backup container header. For a file-based KEK the `<PROBECTL_ENVELOPE_KEY_FILE>.id` sidecar is authoritative once written (it names the id that sealed the data); change the active id through `envelope-rewrap`, not by editing this in place |
 | `PROBECTL_ENVELOPE_OPENER_KEYS`     | (none)                                                            | comma-separated `oldKeyID=base64KEK` opener keyring for envelope-key rotation overlap. New values use only `PROBECTL_ENVELOPE_KEY`; old `dv1` values and `.pbk` backups can still open by their stored key ID. Treat this like key material; remove a retired entry only after `probectl-control envelope-rewrap --verify-retired-key-id=<oldKeyID>` and backup rewrap/expiry prove it is no longer needed |
-| `PROBECTL_SESSION_HMAC_KEY`         | (none)                                                            | hex-encoded 32-byte session-token HMAC key (`openssl rand -hex 32`). Browser/operator session tokens are random, but this server-side pepper means a DB snapshot cannot verify guesses without the app secret. Required whenever `PROBECTL_AUTH_MODE=session`, in every profile and with or without `PROBECTL_OIDC_*`; startup refuses a missing or wrong-length key (`internal/config/config.go`, `productionSessionCookiesEnabled`) |
+| `PROBECTL_SESSION_HMAC_KEY`         | (none)                                                            | hex-encoded 32-byte session-token hash-based message authentication code ([HMAC](glossary.md#hmac)) key (`openssl rand -hex 32`). Browser/operator session tokens are random, but this server-side pepper means a DB snapshot cannot verify guesses without the app secret. Required whenever `PROBECTL_AUTH_MODE=session`, in every profile and with or without `PROBECTL_OIDC_*`; startup refuses a missing or wrong-length key (`internal/config/config.go`, `productionSessionCookiesEnabled`) |
 | `PROBECTL_REQUIRE_AT_REST_ENCRYPTION` | `true`                                                         | records the desired at-rest posture. The serve path refuses to start without an envelope key by default; setting this `false` alone does **not** allow plaintext |
 | `PROBECTL_ALLOW_KEYLESS_DEV`        | `false`                                                           | explicit local-dev-only escape hatch for no envelope key. When `true`, sensitive-value sealing falls back to plaintext passthrough; never set it in production/provider profiles |
 | `PROBECTL_STORAGE_ENCRYPTION_ATTESTED` | `false`                                                       | operator attestation that the bulk-store volumes are encrypted *below* the host (e.g. encrypted cloud volumes the startup preflight can't see); logged, and downgrades the preflight warning |
-| `PROBECTL_AGENT_GRPC_ADDR`          | (none)                                                            | agent gRPC listen address; enables the transport when set together with the agent mTLS files below |
+| `PROBECTL_AGENT_GRPC_ADDR`          | (none)                                                            | agent [gRPC](glossary.md#grpc) listen address; enables the transport when set together with the agent [mTLS](glossary.md#mtls) files below |
 | `PROBECTL_AGENT_TLS_CERT_FILE`      | (none)                                                            | agent-transport server certificate (PEM)                   |
 | `PROBECTL_AGENT_TLS_KEY_FILE`       | (none)                                                            | agent-transport server private key (PEM)                   |
-| `PROBECTL_AGENT_TLS_CA_FILE`        | (none)                                                            | CA bundle that signs agent client certificates (PEM)       |
-| `PROBECTL_AGENT_MAX_RECEIVE_BYTES` | `16777216` | Positive, operator-raiseable gRPC message byte admission, up to the protobuf implementation's representable size. The default admits a complete 100000-probe ICMP network-error population, including IPv6 responders. Increase together with public routing operation budgets for larger original MRT records. Per-tenant evidence byte admission still applies. |
+| `PROBECTL_AGENT_TLS_CA_FILE`        | (none)                                                            | certificate authority ([CA](glossary.md#ca)) bundle that signs agent client certificates (PEM)       |
+| `PROBECTL_AGENT_MAX_RECEIVE_BYTES` | `16777216` | Positive, operator-raiseable [gRPC](glossary.md#grpc) message byte admission, range 1–2147483647. The default admits a complete 100000-probe Internet Control Message Protocol ([ICMP](glossary.md#icmp)) network-error population, including IPv6 responders. Increase together with public routing operation budgets for larger original Multi-threaded Routing Toolkit ([MRT](glossary.md#mrt)) records. Per-tenant evidence byte admission still applies. |
 | `PROBECTL_BGP_VISIBILITY_CACHE_DIR` | empty | Absolute opt-in path to the shared [public MRT archive cache](bgp-prefix-visibility.md). The control plane opens local files. |
-| `PROBECTL_BGP_VISIBILITY_COLLECTORS` | empty | Comma-separated list of one to three published RouteViews collectors. Both visibility settings enable the supervisor. |
+| `PROBECTL_BGP_VISIBILITY_COLLECTORS` | empty | Comma-separated list of one to three published [RouteViews](glossary.md#ris-and-routeviews) collectors. Setting either visibility key starts the supervisor, and it needs both. Collectors must be 1–3 unique entries; otherwise startup fails with `configure BGP visibility: …`. |
 | `PROBECTL_BMP_SESSION_SIGNALS_ENABLED` | `true` | Enable observed session-loss and flap findings from [authorized BMP session history](bgp-session-history.md). |
-| `PROBECTL_BMP_SESSION_FLAP_THRESHOLD` | `2` | Confirmed peer losses on the same continuous BMP source required for a flap finding. Range 2–100. |
+| `PROBECTL_BMP_SESSION_FLAP_THRESHOLD` | `2` | Confirmed peer losses on the same continuous Border Gateway Protocol ([BGP](glossary.md#bgp)) Monitoring Protocol ([BMP](glossary.md#bmp)) source required for a flap finding. Range 2–100. |
 | `PROBECTL_BMP_SESSION_FLAP_WINDOW_MINUTES` | `5` | Window for those confirmed losses. Range 1–1440 minutes. |
 | `PROBECTL_PUBLIC_ROUTING_MEMORY_BYTES` | `2147483648` | Positive whole-operation memory admission for complete raw public peer tables/RIB records and raw/authenticated flow routing capture. Both capture writers share this policy. Refusal invalidates a known uncertain public source instead of truncating it. |
 | `PROBECTL_PUBLIC_ROUTING_WORK_UNITS` | `2147483648` | Positive whole-operation work admission for public-source decoding and raw/authenticated flow routing capture. Raising it never changes source/tenant authority. |
 | `PROBECTL_BGP_ROUTING_STATE_BYTES` | `68719476736` | Positive per-tenant retained routing-state admission shared by BMP and public writers. All writers account against the same allowance. |
 | `PROBECTL_BGP_CAPTURE_STATE_BYTES` | `68719476736` | Separate positive per-tenant allowance for immutable routing capture facts, observation clocks and private first-ingestion intents. Both raw and authenticated writers use it; repeated facts remain content-shared. No state is preallocated. |
 | `PROBECTL_PUBLIC_ROUTING_MAX_AGE` | `12h` | Positive original-file age and private capture lease. Clamped by current collector/assignment expiry. Retries and reception do not renew the original file clock. These settings enable no downloads or listener by themselves. |
-| `PROBECTL_BUS_MODE`                 | `memory`                                                         | result bus: `memory` (**volatile** lightweight — in-process, nothing survives a restart; development and tests only) \| `nats` (**durable** lightweight — one NATS server with JetStream; records on disk, consumer positions survive a restart and a rolling upgrade; production-supportable for small deployments, DPR-119) \| `kafka` (the default at scale) |
-| `PROBECTL_BUS_BROKERS`              | (none)                                                           | comma-separated `host:port` Kafka brokers, or `nats://`/`tls://` server URLs for `nats`. Required for both networked modes |
+| `PROBECTL_BUS_MODE`                 | `memory`                                                         | result bus: `memory` (**volatile** lightweight — in-process, nothing survives a restart; development and tests only) \| `nats` (**durable** lightweight — one [NATS](glossary.md#nats) server with JetStream, its built-in persistence layer; records on disk, consumer positions survive a restart and a rolling upgrade; suited to small deployments; see [Data plane](ops/data-plane.md)) \| `kafka` (the default at scale) |
+| `PROBECTL_BUS_BROKERS`              | (none)                                                           | comma-separated `host:port` [Kafka](glossary.md#kafka) brokers, or `nats://`/`tls://` server URLs for `nats`. Required for both networked modes |
 | `PROBECTL_BUS_STREAM_MAX_AGE`       | `168h`                                                           | `nats` only: how long a record stays on the broker (JetStream stream `MaxAge`, the equivalent of Kafka's retention) |
-| `PROBECTL_BUS_STREAM_REPLICAS`      | `1`                                                              | `nats` only: JetStream replica count. `1` is the single-broker lightweight shape; raise it on a NATS cluster |
-| `PROBECTL_BUS_CONSUMER_IDLE`        | `168h`                                                           | `nats` only: a durable consumer nobody has used for this long is retired by the server — the server-side half of the abandoned-view-group sweep (DPR-109) |
-| `PROBECTL_BUS_MEMORY_BUFFER`        | `1024`                                                           | in-memory bus: per-subscriber channel depth (lightweight mode) |
-| `PROBECTL_BUS_MEMORY_OVERFLOW`      | `block`                                                          | in-memory bus overflow policy (RESIL-002): `block` (default — back-pressure the publisher so an agent is not ACKed after a known in-process drop) \| `drop` (explicit isolation mode; drops are counted at `probectl_bus_memory_dropped` and `Publish` returns an error so upstream retries) |
-| `PROBECTL_BUS_TLS_ENABLED`          | `false`     | TLS to the Kafka brokers. **Required in kafka mode** unless the explicit dev flag below is set |
+| `PROBECTL_BUS_STREAM_REPLICAS`      | `1`                                                              | `nats` only: JetStream replica count. `1` is the single-broker lightweight shape; raise it on a NATS cluster. Range 1–5 |
+| `PROBECTL_BUS_CONSUMER_IDLE`        | `168h`                                                           | `nats` only: a durable consumer nobody has used for this long is retired by the server — the server-side half of the abandoned-view-group sweep |
+| `PROBECTL_BUS_MEMORY_BUFFER`        | `1024`                                                           | in-memory bus: per-subscriber channel depth (lightweight mode). Range 1–1048576 |
+| `PROBECTL_BUS_MEMORY_OVERFLOW`      | `block`                                                          | in-memory bus overflow policy: `block` (default — back-pressure the publisher so an agent is not ACKed after a known in-process drop) \| `drop` (explicit isolation mode; drops are counted at `probectl_bus_memory_dropped` and `Publish` returns an error so upstream retries) |
+| `PROBECTL_BUS_TLS_ENABLED`          | `false`     | TLS to the Kafka brokers or the NATS server. **Required in both `kafka` and `nats` modes** unless the explicit dev flag below is set |
 | `PROBECTL_BUS_TLS_CA_FILE`          | (none)      | private CA bundle for the brokers |
 | `PROBECTL_BUS_TLS_CERT_FILE`        | (none)      | client certificate (broker mTLS; with `_KEY_FILE`) |
 | `PROBECTL_BUS_TLS_KEY_FILE`         | (none)      | client key (broker mTLS) |
-| `PROBECTL_BUS_SASL_MECHANISM`       | (none)      | `plain` \| `scram-sha-256` \| `scram-sha-512` |
+| `PROBECTL_BUS_SASL_MECHANISM`       | (none)      | Simple Authentication and Security Layer (SASL) mechanism: `plain` \| `scram-sha-256` \| `scram-sha-512`. `nats` accepts only `plain`, with a user and password |
 | `PROBECTL_BUS_SASL_USER`            | (none)      | SASL username |
 | `PROBECTL_BUS_SASL_PASSWORD`        | (none)      | SASL password (secret references supported; never logged) |
 | `PROBECTL_BUS_ALLOW_PLAINTEXT`      | `false`     | **dev only**: allow a plaintext broker (the dev compose stack). Production never sets this |
-| `PROBECTL_BUS_MAX_BUFFERED`         | `0` (= built-in bound `65536`) | bound on the async Kafka producer's in-flight records; a full buffer SHEDS new records (counted, never blocking ingest). `0`/unset keeps the built-in 65536-record bound — there is deliberately no unbounded mode |
-| `PROBECTL_BUS_MAX_MESSAGE_BYTES`    | `1048576` (1 MiB) | the broker's configured max message size — the largest single record the bus will accept (0–1 GiB). The OTLP receiver rejects a marshaled batch over this BEFORE publish with a retryable **503/UNAVAILABLE** so the client retries, instead of the async producer acking the push `200` and the broker dropping the oversized record afterwards (ING-13; telemetry loss is never silent). The default matches Kafka's out-of-the-box `message.max.bytes`; raise it to match a broker tuned higher. `0` = unbounded (no pre-publish cap) |
-| `PROBECTL_BUS_CREATE_TOPICS`        | `true`      | the control plane creates the bus topics it publishes and consumes — the shared lanes at startup and a siloed tenant's namespaced lanes when that tenant appears — instead of relying on broker auto-creation (production brokers usually disable it, and before DPR-047 the client never even asked for it, so the first agent's results were refused with "publish not durable"). `false` = you pre-create them (list in [`docs/deploying-agents.md`](deploying-agents.md#bus-topics)); startup then verifies and fails closed naming any missing topic |
-| `PROBECTL_BUS_TOPIC_PARTITIONS`     | `3`         | partitions for a topic the plane creates (1–1024; existing topics are left as they are) |
-| `PROBECTL_BUS_TOPIC_REPLICATION`    | `-1`        | replication factor for a topic the plane creates; `-1` = the broker's `default.replication.factor` |
-| `PROBECTL_BUS_WORKERS`              | `4`         | per-subscription consume parallelism — each Kafka poll batch is fanned out across this many key-sharded workers (per-key ordering preserved). `0`/`1` = serial |
-| `PROBECTL_INGEST_MAX_SERIES_PER_AGENT`  | `0` (= built-in admission `16384`) | active metric-series identities per agent, including device fleets. The default admits a complete512-component/channel optical population of5632 series alongside interface measurements. Raise for the intended fleet; new identities exceeding configured admission are counted and rejected while known series keep flowing. Idle identities release their charge after1h. `0`/unset selects the finite default; it never disables admission. Both result and device consumers use this setting and the tenant setting below. |
-| `PROBECTL_INGEST_MAX_SERIES_PER_TENANT` | `0` (= built-in cap `50000`) | tenant-wide active-series wall, so one tenant's cardinality explosion never bleeds into others. `0`/unset keeps the built-in 50000 cap |
-| `PROBECTL_INGEST_WRITE_WORKERS`     | `4`         | result-pipeline TSDB write-stage worker count. This is separate from `PROBECTL_BUS_WORKERS`: bus workers decode/verify records, write workers perform durable store writes plus retry/DLQ before offsets ACK |
-| `PROBECTL_INGEST_WRITE_QUEUE`       | `0` (= workers × `16`) | bounded queue between decode/verify and TSDB writes. A full queue increments `probectl_pipeline_results_write_queue_saturated_total` and back-pressures the bus consumer instead of growing memory without bound |
+| `PROBECTL_BUS_MAX_BUFFERED`         | `0` (= built-in bound `65536`) | bound on the async Kafka producer's in-flight records; a full buffer SHEDS new records (counted, never blocking ingest). `0`/unset keeps the built-in 65536-record bound — there is deliberately no unbounded mode. Range 0–10,000,000 |
+| `PROBECTL_BUS_MAX_MESSAGE_BYTES`    | `1048576` (1 MiB) | the broker's configured max message size — the largest single record the bus will accept (0–1 GiB). The [OpenTelemetry](glossary.md#opentelemetry) Protocol ([OTLP](glossary.md#otlp)) receiver rejects a marshaled batch over this BEFORE publish with a retryable **503/UNAVAILABLE** so the client retries, instead of the async producer acking the push `200` and the broker dropping the oversized record afterwards (telemetry loss is never silent). The default matches Kafka's out-of-the-box `message.max.bytes`; raise it to match a broker tuned higher. `0` = unbounded (no pre-publish cap) |
+| `PROBECTL_BUS_CREATE_TOPICS`        | `true`      | the control plane creates the bus topics it publishes and consumes — the shared lanes at startup and a siloed tenant's namespaced lanes when that tenant appears — instead of relying on broker auto-creation, which production brokers usually disable. `false` = you pre-create them (list in [`docs/deploying-agents.md`](deploying-agents.md#bus-topics)); startup then verifies and fails closed naming any missing topic |
+| `PROBECTL_BUS_TOPIC_PARTITIONS`     | `3`         | partitions for a topic the plane creates (range 1–1024; existing topics are left as they are) |
+| `PROBECTL_BUS_TOPIC_REPLICATION`    | `-1`        | replication factor for a topic the plane creates; `-1` = the broker's `default.replication.factor`. Range −1 to 32 |
+| `PROBECTL_BUS_WORKERS`              | `4`         | per-subscription consume parallelism — each Kafka poll batch is fanned out across this many key-sharded workers (per-key ordering preserved). `0`/`1` = serial. Range 0–256 |
+| `PROBECTL_INGEST_MAX_SERIES_PER_AGENT`  | `0` (= built-in admission `16384`) | active metric-series identities per agent, including device fleets. The default admits a complete 512-component/channel optical population of 5632 series alongside interface measurements. Raise for the intended fleet; new identities exceeding configured admission are counted and rejected while known series keep flowing. Idle identities release their charge after 1h. `0`/unset selects the finite default; it never disables admission. Range 0–10,000,000. Both result and device consumers use this setting and the tenant setting below. |
+| `PROBECTL_INGEST_MAX_SERIES_PER_TENANT` | `0` (= built-in cap `50000`) | tenant-wide active-series wall, so one tenant's cardinality explosion never bleeds into others. `0`/unset keeps the built-in 50000 cap. Range 0–100,000,000 |
+| `PROBECTL_INGEST_WRITE_WORKERS`     | `4`         | result-pipeline TSDB write-stage worker count (range 0–4096). This is separate from `PROBECTL_BUS_WORKERS`: bus workers decode/verify records, write workers perform durable store writes plus retry/dead-letter queue ([DLQ](glossary.md#dlq)) before offsets ACK |
+| `PROBECTL_INGEST_WRITE_QUEUE`       | `0` (= workers × `16`) | bounded queue between decode/verify and TSDB writes. A full queue increments `probectl_pipeline_results_write_queue_saturated_total` and back-pressures the bus consumer instead of growing memory without bound. Range 0–10,000,000 |
 | `PROBECTL_TSDB_MEMORY_RETENTION` | `0` (= built-in window `1h`) | lightweight-mode (in-memory) TSDB retention window, aged by ARRIVAL time (backfilled or clock-skewed sample timestamps are never swept early). `0`/unset keeps the built-in 1h window — the buffer never grows forever |
-| `PROBECTL_TSDB_MEMORY_MAX_BYTES` | `0` (= built-in wall 256 MiB) | byte ceiling for the in-memory TSDB; oldest-first eviction once exceeded, with usage + eviction counters exposed. `0`/unset keeps the built-in 256 MiB wall |
-| `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS` | `90` | age-retention clock for derived topology and endpoint identity labels (hop IP labels, device labels, SSIDs, gateway/session targets). The daily lifecycle sweeper prunes stale labels from tenant query surfaces and appends `lifecycle.retention_sweep` receipts; `0` disables this derived-cache TTL. A tenant's tighter `flow_retention_days` shortens this clock too |
-| `PROBECTL_AUDIT_WORM_DIR` | (none) | enable write-once audit export — the provider audit chain is exported as Ed25519-signed segments into this directory (mount an S3/MinIO **object-lock** bucket for true write-once-read-many) and chain-verified each cycle. Set it through the chart's `audit.worm.*` values, not by hand: `audit.worm.enabled=true` with `audit.worm.existingClaim` pointed at an object-lock volume, and optionally `audit.worm.mountPath`. WORM segments are a durability requirement of their own — they do **not** live in the tenant artifact store, so a deployment can keep artifacts on S3/MinIO and still write signed segments (DPR-116). WORM never renders onto `emptyDir` |
-| `PROBECTL_AUDIT_WORM_INTERVAL` | `1h` | bounded catch-up + chain-verify cadence. Each cycle exports up to eight 1,000-event pages, then performs a read-only lag probe. A fully drained and verified cycle advances `probectl_audit_worm_last_success_unix_seconds`; remaining work sets `probectl_audit_worm_lagging=1` and increments `probectl_audit_worm_lagged_cycles_total` immediately instead of reporting a false success |
-| `PROBECTL_AUDIT_RETENTION` | `0` in `single`; `8760h` in `multi-tenant` / `regulated` | deployment maximum for local audit-log retention. `0` keeps provider history indefinitely in the single profile; a tenant may still set a finite `audit_retention_days` tightening. With a positive deployment value, tenant settings above it are rejected and `NULL` inherits it. The hourly runner resolves each tenant's effective window, but tenant rows prune only at or below their durable SIEM cursor; provider rows use the lower of the verified signed-WORM watermark and, when encrypted IR attribution is active, the independently signed IR companion-coverage watermark. `multi-tenant` / `regulated` reject disabled retention and missing `PROBECTL_AUDIT_WORM_DIR`, WORM signing key, or SIEM endpoint so raw audit PII cannot silently keep forever. The runner deletes only a contiguous eligible prefix, appends `audit.retention_prune` receipts carrying the effective window, atomically persists subject-erasure marker hashes before their exported rows age out, and fails closed on unexported, uncovered, tampered, or in-window evidence. `/readyz.audit_retention` and `probectl_audit_retention_*` metrics expose the deployment-level provider posture. Set per the org's SOC2 CC7 / ISO 27001 A.12.4 evidence-retention requirement |
+| `PROBECTL_TSDB_MEMORY_MAX_BYTES` | `0` (= built-in wall 256 MiB) | byte ceiling for the in-memory TSDB; oldest-first eviction once exceeded, with usage + eviction counters exposed. `0`/unset keeps the built-in 256 MiB wall. Range 0–2147483647 |
+| `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS` | `90` | age-retention clock for derived topology and endpoint identity labels (hop Internet Protocol ([IP](glossary.md#ip)) labels, device labels, SSIDs, gateway/session targets). The daily lifecycle sweeper prunes stale labels from tenant query surfaces and appends `lifecycle.retention_sweep` receipts; `0` disables this derived-cache time to live ([TTL](glossary.md#ttl)). Range 0–3650. A tenant's tighter `flow_retention_days` shortens this clock too |
+| `PROBECTL_AUDIT_WORM_DIR` | (none) | enables write-once audit export: the provider audit chain is exported as Ed25519-signed segments into this directory and chain-verified each cycle. Set it through the chart's `audit.worm.*` values, not by hand. Segments never live in the tenant artifact store, and the export never renders onto `emptyDir`. Details: [Audit log](audit.md) |
+| `PROBECTL_AUDIT_WORM_INTERVAL` | `1h` | catch-up and chain-verify cadence. Each cycle exports up to eight 1,000-event pages, then probes for lag. Lag and success metrics: [Audit log](audit.md) |
+| `PROBECTL_AUDIT_RETENTION` | `0` in `single`; `8760h` in `multi-tenant` / `regulated` | deployment maximum for local audit-log retention. `0` keeps provider history indefinitely in the single profile. A positive value caps every tenant's `audit_retention_days`; `multi-tenant` / `regulated` reject `0` and require `PROBECTL_AUDIT_WORM_DIR`, a [WORM](glossary.md#worm) signing key and a SIEM endpoint. Pruning, receipts and readiness fields: [Audit log](audit.md#retention-and-the-chain) |
 | `PROBECTL_AUDIT_RETENTION_MIN` | `720h` (30 days) | floor for a tenant's `audit_retention_days`: the API rejects a tenant setting below this many days, so no tenant can shrink its audit evidence window beneath the deployment's minimum. `0` removes the floor |
 | `PROBECTL_WORM_SIGNING_KEY_FILE` | (none) | single-replica path to the Ed25519 audit-export signing key (PKCS#8 PEM) — loaded, or GENERATED+persisted (0600) on first boot, so the key is **stable across restarts** (an ephemeral per-boot key would break cross-restart chain verification). Keep it on the persistent WORM claim. Helm rejects this setting when `replicaCount > 1` or HPA can scale above one. **Back it up like the envelope key** |
 | `PROBECTL_WORM_SIGNING_KEY` | (none) | base64-encoded Ed25519 private-key PEM (KMS/secret-manager injection) — wins over `PROBECTL_WORM_SIGNING_KEY_FILE`. Enabling audit export with neither set **fails closed** (no silent ephemeral key). Multi-replica Helm installs require one shared value in `secrets.existingSecret` |
-| `PROBECTL_IR_PUBLIC_KEY_DIR` | (none) | absolute path to the operator-owned, local-only IR wrapping-key directory. Each tenant has `<tenant-uuid>.pem`, an RSA-3072 public key: mint the pair with `probectl audit ir-keygen <tenant-id>` and install the public half with `probectl-control ir-key-install <tenant-id>` (stdin). The real provider break-glass transaction envelope-seals attribution with that public key and fails closed (`409 ir_key_unavailable`) if it is missing; the routine runtime cannot unseal because no private key is loaded. This is a distinct key domain from `PROBECTL_ENVELOPE_KEY`, makes no network calls, and remains air-gap capable. The same persisted WORM signing key signs the opaque sidecar chain; licensed provider-plane admission therefore also requires `PROBECTL_AUDIT_WORM_DIR` so deleting all stage rows can never look like an unused sidecar. |
-| `PROBECTL_IR_PRIVATE_KEY_DIR` | (none) | investigation-only absolute path to an owner-only local directory of envelope-encrypted `<tenant-uuid>.<sha256-of-key-id>.pem.enc` RSA private-key artifacts. Create them offline with `probectl audit seal-private-key`; no custom code or network access is required. Retain old versioned artifacts after public-key rotation so historical records remain revealable. The directory must not be a symlink and must deny group/other access; each artifact must be a real mode-`0600` file. Configuring it also requires `PROBECTL_IR_PUBLIC_KEY_DIR` and both unlock settings below. Leave it unmounted during routine operation; mount it for an authorized reveal or verifiable tenant deletion. Deletion first commits a signed, WORM-covered exact-artifact plan, then removes only that tenant's planned local files after all other stores succeed; missing capability or incomplete coverage fails before deletion. Reveal stays unavailable while the directory is absent. Operator backups/snapshots/escrow or external KMS handles remain the operator's destruction responsibility; the signed tombstone prevents a restored local artifact from reactivating probectl access. |
-| `PROBECTL_IR_UNLOCK_KEY_ID` | (none) | non-secret identity for the distinct operator-owned KEK that encrypts the IR private-key artifacts. Required only with `PROBECTL_IR_PRIVATE_KEY_DIR`. It is separate from the steady-state IR wrapping key and deployment envelope domain. |
-| `PROBECTL_IR_UNLOCK_KEY` | (none) | base64-encoded 32-byte investigation-artifact KEK supplied through the local secret-injection mechanism. Required only with `PROBECTL_IR_PRIVATE_KEY_DIR`; never bake it into an image, values file, or repository. It is consumed through `internal/crypto`, is omitted from logs/support bundles, and makes no external call. Destroying or withholding it keeps the encrypted private artifacts—and therefore attribution—unavailable. |
-| `PROBECTL_OBJECTSTORE_MODE` | `filesystem` | `filesystem` local/dev backend or durable `s3`/MinIO-compatible backend. No backend is contacted unless its mode and required fields are explicitly configured. |
+| `PROBECTL_IR_PUBLIC_KEY_DIR` | (none) | absolute path to the operator-owned directory of per-tenant incident-response (IR) wrapping public keys (`<tenant-uuid>.pem`, Rivest–Shamir–Adleman (RSA) 3072-bit). Break-glass attribution is sealed with them; a missing key returns `409 ir_key_unavailable`. Licensed provider-plane admission also requires `PROBECTL_AUDIT_WORM_DIR`. Install and rotate: [Audit log](audit.md#install-the-keys) |
+| `PROBECTL_IR_PRIVATE_KEY_DIR` | (none) | investigation-only absolute path to an owner-only directory of envelope-encrypted RSA private-key artifacts (`<tenant-uuid>.<sha256-of-key-id>.pem.enc`, mode `0600`, directory not a symlink). Requires `PROBECTL_IR_PUBLIC_KEY_DIR` and both unlock settings below. Leave it unmounted in routine operation. Reveal and deletion: [Audit log](audit.md#reveal-an-attribution) |
+| `PROBECTL_IR_UNLOCK_KEY_ID` | (none) | non-secret identity of the operator-owned key-encryption key (KEK) that encrypts the IR private-key artifacts. Required only with `PROBECTL_IR_PRIVATE_KEY_DIR` |
+| `PROBECTL_IR_UNLOCK_KEY` | (none) | base64-encoded 32-byte KEK for the IR private-key artifacts, injected through your secret mechanism. Required only with `PROBECTL_IR_PRIVATE_KEY_DIR`; never bake it into an image, values file or repository. Omitted from logs and support bundles |
+| `PROBECTL_OBJECTSTORE_MODE` | `filesystem` | `filesystem` local/dev backend or durable `s3` backend (Amazon S3 or an S3-compatible store such as MinIO). No backend is contacted unless its mode and required fields are explicitly configured. |
 | `PROBECTL_OBJECTSTORE_DIR` | (none) | filesystem-mode tenant artifact directory. Tenant lifecycle export/erase inventories/deletes the same namespace. Use this as the local/single-node fallback. |
 | `PROBECTL_OBJECTSTORE_S3_ENDPOINT` | (none) | S3/MinIO base endpoint for `s3` mode; remote endpoints must use verified HTTPS (loopback HTTP is test-only). |
 | `PROBECTL_OBJECTSTORE_S3_BUCKET` | (none) | operator-owned artifact bucket. |
-| `PROBECTL_OBJECTSTORE_S3_REGION` | `us-east-1` | SigV4 region. |
+| `PROBECTL_OBJECTSTORE_S3_REGION` | `us-east-1` | Amazon Web Services Signature Version 4 (SigV4) region. |
 | `PROBECTL_OBJECTSTORE_S3_ACCESS_KEY` | (none) | SigV4 access-key id; required with `s3` mode. |
 | `PROBECTL_OBJECTSTORE_S3_SECRET_KEY` | (none) | SigV4 secret; required with `s3` mode and secret-reference capable. Never place it in a ConfigMap. |
 | `PROBECTL_OBJECTSTORE_S3_SESSION_TOKEN` | (none) | optional temporary-credential token; secret-reference capable. |
 | `PROBECTL_OBJECTSTORE_S3_PREFIX` | `probectl` | traversal-free bucket prefix shared by control plane and artifact-writing agents. |
-| `PROBECTL_TESTSYNC_SIGNING_KEY_FILE` | (none) | path to the Ed25519 test-bundle signing key (PKCS#8 PEM) — loaded, or GENERATED+persisted (0600) on first boot. When set, central test distribution is on: each agent pulls its tenant's enabled tests as a signed bundle over its mTLS channel and verifies it with the public half it received at enrollment (`testsync.pub`; print it with `probectl-control testsync public-key`), and `GET /v1/tests/bundle` serves the same bundle. When unset, agents run only their local tests and that route returns 503. Every replica must load the same key ([ADR](adr/central-test-distribution.md)) |
-| `PROBECTL_TESTSYNC_SIGNING_KEY` | (none) | the same test-bundle signing key as a base64-encoded PKCS#8 PEM Ed25519 private key, for secret-manager / Kubernetes Secret injection (`openssl genpkey -algorithm ed25519 \| base64 \| tr -d '\n'`). Use the same value on every HA replica: a per-replica key file would give each pod its own signing identity and agents would refuse the bundles of all but one. Wins over `PROBECTL_TESTSYNC_SIGNING_KEY_FILE`; malformed refuses to start. The Helm chart sets it from `secrets.testSyncSigningKey`. This secret is omitted from support bundles and logs |
+| `PROBECTL_TESTSYNC_SIGNING_KEY_FILE` | (none) | path to the Ed25519 test-bundle signing key (Public-Key Cryptography Standards #8, PKCS#8, PEM), loaded or generated at mode `0600` on first boot. When set, central test distribution is on and `GET /v1/tests/bundle` serves the bundle; when unset that route returns 503 and agents run only local tests. Every replica must load the same key: [Central test distribution](adr/central-test-distribution.md) |
+| `PROBECTL_TESTSYNC_SIGNING_KEY` | (none) | the same key as a base64-encoded PKCS#8 PEM Ed25519 private key, for secret-manager or [Kubernetes](glossary.md#kubernetes) Secret injection. Use one value on every high availability ([HA](glossary.md#ha)) replica. Wins over `PROBECTL_TESTSYNC_SIGNING_KEY_FILE`; malformed refuses to start. Helm sets it from `secrets.testSyncSigningKey`. Omitted from support bundles and logs |
 | `PROBECTL_EVIDENCE_SIGNING_KEY_FILE` | (none) | single-replica path to the stable Ed25519 incident-evidence signing key (PKCS#8 PEM). The file is generated once at mode 0600 and reused across restarts. If no evidence key resolves, `POST /v1/incidents/{id}/exports` fails closed with 503; it never mints an ephemeral per-export identity |
 | `PROBECTL_EVIDENCE_SIGNING_KEY` | (none) | base64-encoded PKCS#8 PEM Ed25519 private key for shared secret-manager injection. Use the same value on every HA replica. The package embeds the public half and fingerprint for offline integrity verification; publish/pin that fingerprint out of band to establish operator identity. This secret is omitted from support bundles and logs |
 | `PROBECTL_TSDB_MODE`                | `memory`                                                         | time-series writer: `memory` (in-process) \| `prometheus`  |
-| `PROBECTL_TSDB_URL`                 | (none)                                                           | Prometheus/VictoriaMetrics base URL for remote-write (required for `prometheus`) |
+| `PROBECTL_TSDB_URL`                 | (none)                                                           | [Prometheus](glossary.md#prometheus)/VictoriaMetrics base URL for [remote-write](glossary.md#remote-write) (required for `prometheus`) |
 | `PROBECTL_TSDB_BASIC_AUTH_FILE`     | (none)                                                           | optional owner-only (`0600`), regular non-symlink JSON credential file for the configured Prometheus URL namespace: `{"username":"...","password":"..."}`. The strict parser rejects unknown/duplicate/empty fields; the client never places the secret in URL userinfo, env values, arguments, or logs, refuses to forward it across an origin or configured path-prefix change, and requires HTTPS except for loopback development |
-| `PROBECTL_REMOTE_WRITE_BATCH_ENABLED` | **`true` in `prometheus` mode** (else `false`)                | SCALE-001: coalesce concurrent results into one remote-write POST instead of one POST per result. Defaults ON for `prometheus` so the production ingest path is batched by default; set explicitly to override |
-| `PROBECTL_REMOTE_WRITE_BATCH_SERIES`  | `500`                                                          | flush when this many series have accumulated |
+| `PROBECTL_REMOTE_WRITE_BATCH_ENABLED` | **`true` in `prometheus` mode** (else `false`)                | Coalesce concurrent results into one remote-write POST instead of one POST per result. Defaults ON for `prometheus` so the production ingest path is batched by default; set explicitly to override |
+| `PROBECTL_REMOTE_WRITE_BATCH_SERIES`  | `500`                                                          | flush when this many series have accumulated. Range 1–100000 |
 | `PROBECTL_REMOTE_WRITE_BATCH_WAIT`    | `50ms`                                                         | max time a batch waits before flushing |
 | `PROBECTL_ALERT_EVAL_INTERVAL`      | `30s`                                                            | how often the alerting engine evaluates metric, trap and saved-query sources |
 | `PROBECTL_ALERT_DEPENDENCY_PUBLICATION_TIMEOUT` | `5m` | Positive complete dependency-notification publication deadline, including current source/graph authority, original observed health and atomic incident/notification storage. Tune for the complete intended population. Shared memory/fairness admission and policy freshness still apply; expired source evidence or a failed batch rolls back the whole publication. This does not change the flow-query request timeout. |
-| `PROBECTL_ALERT_SMTP_ADDR`          | (none)                                                           | SMTP endpoint (`host:port`) for the rule-level **email** channel. Unset keeps email off: rules with an email channel are skipped with a logged warning and the channel-test endpoint reports the failure |
-| `PROBECTL_ALERT_SMTP_FROM`          | (none)                                                           | envelope sender address; required with `_ADDR` |
-| `PROBECTL_ALERT_SMTP_TLS_MODE`      | `starttls`                                                       | `starttls` (server MUST advertise STARTTLS — a plaintext-only server is refused) \| `implicit` (SMTPS from the first byte, usually :465). There is no plaintext mode (§7 guardrail 12); certificates are always validated |
-| `PROBECTL_ALERT_SMTP_USERNAME`      | (none)                                                           | SMTP AUTH username; set together with `_PASSWORD`. Authentication happens only after the session is TLS-secured |
-| `PROBECTL_ALERT_SMTP_PASSWORD`      | (none)                                                           | SMTP AUTH password; a secret reference (`secret://…`) is resolved through the secrets backend at boot, and an unresolvable configured credential refuses to start. Never logged |
-| `PROBECTL_ALERT_SMTP_CA_FILE`       | (none)                                                           | PEM trust bundle that anchors validation of the SMTP relay's certificate instead of the system roots — for an internal relay behind an enterprise CA (Helm: mount it with `control.trustBundle.existingConfigMap` and point this at the mounted path). Requires `_ADDR`. Validated at startup: an unreadable or certificate-less bundle refuses to start. Certificate validation is never disabled |
-| `PROBECTL_ALERT_WEBHOOK_CA_FILE`    | (none)                                                           | PEM trust bundle that anchors validation of webhook receivers' certificates instead of the system roots — for receivers behind an enterprise CA, or a TLS-inspecting egress proxy that re-signs every connection. It replaces the system roots for webhook delivery, so include the public roots too if tenants also deliver to public receivers. The SSRF guard is unchanged (`docs/alerting.md`). Validated at startup; certificate validation is never disabled |
+| `PROBECTL_ALERT_SMTP_ADDR`          | (none)                                                           | Simple Mail Transfer Protocol (SMTP) endpoint (`host:port`) for the rule-level **email** channel. Unset keeps email off: rules with an email channel are skipped with a logged warning and the channel-test endpoint reports the failure |
+| `PROBECTL_ALERT_SMTP_FROM`          | (none)                                                           | envelope sender address; required with `_ADDR`. Setting it without `_ADDR` refuses startup |
+| `PROBECTL_ALERT_SMTP_TLS_MODE`      | `starttls`                                                       | `starttls` (the server MUST advertise STARTTLS, the command that upgrades a plain connection to TLS; a plaintext-only server is refused) \| `implicit` (SMTPS from the first byte, usually :465). There is no plaintext mode ([guardrail G7-12](guardrails.md)); certificates are always validated |
+| `PROBECTL_ALERT_SMTP_USERNAME`      | (none)                                                           | SMTP AUTH username; set together with `_PASSWORD` (one without the other refuses startup), and `_ADDR` must be set. Authentication happens only after the session is TLS-secured |
+| `PROBECTL_ALERT_SMTP_PASSWORD`      | (none)                                                           | SMTP AUTH password; a [secret reference](#secrets-integration) (`env:`, `vault:`, `cyberark:`, `aws:`, `azure:` or `gcp:`) is resolved at boot, and an unresolvable configured credential refuses to start. Any other prefix is a literal value. Never logged |
+| `PROBECTL_ALERT_SMTP_CA_FILE`       | (none)                                                           | PEM trust bundle that anchors validation of the SMTP relay's certificate instead of the system roots — for an internal relay behind an enterprise CA (Helm: mount it with `control.trustBundle.existingConfigMap` and point this at the mounted path). Requires `_ADDR`; without it startup is refused. Validated at startup: an unreadable or certificate-less bundle refuses to start. Certificate validation is never disabled |
+| `PROBECTL_ALERT_WEBHOOK_CA_FILE`    | (none)                                                           | PEM trust bundle that anchors validation of webhook receivers' certificates instead of the system roots — for receivers behind an enterprise CA, or a TLS-inspecting egress proxy that re-signs every connection. It replaces the system roots for webhook delivery, so include the public roots too if tenants also deliver to public receivers. The server-side request forgery (SSRF) guard is unchanged ([alerting](alerting.md)). Validated at startup; certificate validation is never disabled |
 | `PROBECTL_INCIDENT_WINDOW`          | `10m`                                                            | time window within which related signals correlate into one incident |
 | `PROBECTL_PROVISION_REAP_INTERVAL` | `15m`  | how often one elected replica sweeps stranded tenant-provisioning attempts. An attempt is a staging row created before the external silo legs run: it holds no routable tenant and no licensed band slot, and provisioning is now **compensating** (a failed leg drops the databases the earlier legs created), so a stranded row means the attempt was abandoned, not that data is orphaned |
 | `PROBECTL_PROVISION_REAP_AFTER`    | `24h`  | how old an attempt's LAST try must be before the sweep abandons it. Abandoning tears the external silo down **first**, then removes the staging row |
-| `PROBECTL_PROVISION_REAP_MAX`      | `25`   | how many attempts one sweep may abandon — the sweep is destructive, so it is bounded per run |
-| `PROBECTL_TOPOLOGY_WHATIF_MAX_AGENTS` | `2000`                                                         | how many agents one what-if simulation expands routes for. What-if runs a breadth-first search per agent plus two whole-graph reachability passes on a **synchronous** handler, so it is bounded: exceeding a bound returns an **honest partial result** (`partial: true` plus a note naming the bound), never an unbounded run |
-| `PROBECTL_TOPOLOGY_WHATIF_MAX_VISITS` | `2000000`                                                      | total nodes one simulation may visit across every traversal — the bound that tracks real cost on a dense graph |
+| `PROBECTL_PROVISION_REAP_MAX`      | `25`   | how many attempts one sweep may abandon — the sweep is destructive, so it is bounded per run. Range 1–1000 |
+| `PROBECTL_TOPOLOGY_WHATIF_MAX_AGENTS` | `2000`                                                         | how many agents one what-if simulation expands routes for. What-if runs a breadth-first search per agent plus two whole-graph reachability passes on a **synchronous** handler, so it is bounded: exceeding a bound returns an **honest partial result** (`partial: true` plus a note naming the bound), never an unbounded run. Range 1–1,000,000 |
+| `PROBECTL_TOPOLOGY_WHATIF_MAX_VISITS` | `2000000`                                                      | total nodes one simulation may visit across every traversal — the bound that tracks real cost on a dense graph. Range 1000–1,000,000,000 |
 | `PROBECTL_TOPOLOGY_WHATIF_TIMEOUT`    | `5s`                                                           | wall-clock bound on one simulation, applied on both `POST /v1/topology/whatif` and the export GET |
-| `PROBECTL_AUTH_MODE`                | `session`                                                          | identity mode: `session` (real OIDC SSO + session cookies) \| `dev` (LOCAL EVALUATION ONLY — exists only in `-tags devauth` builds; release binaries refuse it at boot) |
+| `PROBECTL_AUTH_MODE`                | `session`                                                          | identity mode: `session` (real OpenID Connect (OIDC) single sign-on ([SSO](glossary.md#sso)) + session cookies) \| `dev` (LOCAL EVALUATION ONLY — exists only in `-tags devauth` builds; release binaries refuse it at boot) |
 | `PROBECTL_DEV_AUTH_ACK`             | (none)                                                             | must be `i-understand` to start in dev auth mode (tagged builds only, loopback bind required) |
 | `PROBECTL_SESSION_TTL`              | `12h`                                                            | server-side absolute session lifetime and the minimum authenticated-callback replay/detail-retention horizon. The daily tenant lifecycle leader deletes expired session identity detail and predecessor detail older than this horizon; the hash-only locator tombstone remains so cleanup cannot reopen a multiple-successor race |
 | `PROBECTL_SESSION_IDLE_TIMEOUT`     | `30m`                                                            | default-on inactivity limit for tenant and provider sessions; `0` keeps the safe 30m default rather than disabling it |
-| `PROBECTL_AUTH_RATE_MAX_FAILURES`   | `5`         | auth brute-force guard: failures per window before lockout |
+| `PROBECTL_AUTH_RATE_MAX_FAILURES`   | `5`         | auth brute-force guard: failures per window before lockout. Range 1–1000 |
 | `PROBECTL_AUTH_RATE_WINDOW`         | `1m`        | failure-counting window for the auth throttle |
 | `PROBECTL_AUTH_RATE_LOCKOUT`        | `1m`        | base lockout; doubles per consecutive lockout, capped at 1h; lockouts are audited |
-| `PROBECTL_TRUSTED_PROXIES`          | (none)      | comma-separated CIDRs or addresses of the proxies in front of the control plane (ingress controller, load balancer). When the TCP peer is one of them, the tenant SSO and provider login limiters key on the nearest untrusted `X-Forwarded-For` hop (or `X-Real-IP`) instead of the peer; forwarded headers from any other peer stay ignored. Without it, every user behind an ingress shares the ingress pod's address, so five failed logins by anyone lock SSO for the whole deployment (DPR-039). The Helm chart therefore **refuses to render** when the bundled ingress is enabled (the default) and `control.trustedProxies` is empty — set it to the ingress controller's pod CIDR, or disable the bundled ingress if you front probectl yourself (AUTHZ-04). Helm: `control.trustedProxies`. |
+| `PROBECTL_TRUSTED_PROXIES`          | (none)      | comma-separated CIDRs or addresses of the proxies in front of the control plane (ingress controller, load balancer). When the Transmission Control Protocol ([TCP](glossary.md#tcp-and-udp)) peer is one of them, the tenant SSO and provider login limiters key on the nearest untrusted `X-Forwarded-For` hop (or `X-Real-IP`) instead of the peer; forwarded headers from any other peer stay ignored. Without it, every user behind an ingress shares the ingress pod's address, so five failed logins by anyone lock SSO for the whole deployment. The Helm chart therefore **refuses to render** when the bundled ingress is enabled (the default) and `control.trustedProxies` is empty — set it to the ingress controller's pod Classless Inter-Domain Routing ([CIDR](glossary.md#prefix)), or disable the bundled ingress if you front probectl yourself. Helm: `control.trustedProxies`. |
 | `PROBECTL_OIDC_ISSUER`              | (none)                                                           | OIDC issuer URL; SSO discovery is performed against it |
-| `PROBECTL_OIDC_CLIENT_ID`          | (none)                                                           | OIDC client ID registered with the IdP               |
+| `PROBECTL_OIDC_CLIENT_ID`          | (none)                                                           | OIDC client ID registered with the identity provider ([IdP](glossary.md#idp))               |
 | `PROBECTL_OIDC_CLIENT_SECRET`      | (none)                                                           | OIDC client secret (kept out of logs/URLs)            |
 | `PROBECTL_OIDC_REDIRECT_URL`       | (none)                                                           | the control plane's `/auth/callback` URL registered with the IdP |
 | `PROBECTL_OIDC_CA_FILE`            | (none)                                                           | PEM trust bundle for the deployment IdP (`PROBECTL_OIDC_ISSUER`) behind a private CA — a self-hosted IdP on the operator's network. It replaces the system roots for that connection; certificate validation is never disabled, and a missing or certificate-less bundle refuses startup. Unset means the system trust store. Tenant-configured IdPs never use it |
-| `PROBECTL_REQUIRE_MFA`             | `false`                                                         | require multi-factor auth. The session's MFA state comes from the ID token's `amr`/`acr` claims. Supported `acr` class names are listed in [identity provider configuration](auth/self-hosted-idp.md). When `true`, every authenticated `/v1` request from a single-factor session gets 403 (enforced at request time). Off by default |
-| `PROBECTL_METRICS_SCRAPE_TOKEN`    | (none)                                                         | AUTHZ-25: scrape credential for the control-plane `GET /metrics` exposition. The Prometheus text carries build provenance (`probectl_build_info{version,commit}`) and pipeline counters — a fingerprinting surface — so on the public API listener an anonymous scrape is refused `401`. Set this to a high-entropy secret and have the ServiceMonitor present it as `Authorization: Bearer <token>`; a mismatched or absent credential gets `401`. Empty on a non-dev deployment means `/metrics` fails closed (no anonymous exposition). Kept out of logs and the support bundle. A local `dev`-auth build (loopback-only) serves `/metrics` without it |
+| `PROBECTL_REQUIRE_MFA`             | `false`                                                         | require multi-factor auth. The session's multi-factor authentication ([MFA](glossary.md#mfa)) state comes from the ID token's `amr`/`acr` claims. Supported `acr` class names are listed in [identity provider configuration](auth/self-hosted-idp.md). When `true`, every authenticated `/v1` request from a principal without a satisfied second factor gets 403, enforced at request time. Bearer, API and MCP tokens carry no second factor, so they are refused too. Off by default |
+| `PROBECTL_METRICS_SCRAPE_TOKEN`    | (none)                                                         | Scrape credential for the control-plane `GET /metrics` exposition. The Prometheus text carries build provenance (`probectl_build_info{version,commit}`) and pipeline counters — a fingerprinting surface — so on the public API listener an anonymous scrape is refused `401`. Set this to a high-entropy secret and have the ServiceMonitor present it as `Authorization: Bearer <token>`; a mismatched or absent credential gets `401`. Empty on a non-dev deployment means `/metrics` fails closed (no anonymous exposition). Kept out of logs and the support bundle. A local `dev`-auth build (loopback-only) serves `/metrics` without it |
 
 Invalid values fail fast: `probectl-control` reports **all** configuration problems
 at once and exits non-zero. The database password is redacted from logs.
 
-Tenant-owned tables are protected by Postgres Row-Level Security (RLS): the
+Tenant-owned tables are protected by Postgres Row-Level Security ([RLS](glossary.md#rls)): the
 *database itself* filters every row by the requesting tenant, so even a buggy or
-hostile SQL query cannot read another tenant's rows — the isolation does not
+hostile SQL query cannot read another tenant's rows. The isolation does not
 depend on application code getting a `WHERE` clause right. The
 `PROBECTL_DATABASE_URL` role must be able to assume the least-privilege `probectl_app`
 role (a superuser always can; otherwise run `GRANT probectl_app TO <login_role>`),
 which `internal/tenancy` assumes per transaction so isolation holds regardless of
 how the control plane authenticated. It must also be able to *assume* — never
-inherit — `probectl_provider`, the role the provider plane, the audit and WORM
+inherit — `probectl_provider`, the role the [provider plane](glossary.md#provider-plane), the audit and WORM
 streams, agent enrollment and tenant lifecycle run as:
 `GRANT probectl_provider TO <login_role> WITH INHERIT FALSE, SET TRUE`. Boot
 refuses a login that cannot assume it, or that inherits it (its provider-only
@@ -254,15 +280,15 @@ policies would then apply outside a provider transaction). See
 | Method & path      | Purpose                                                  |
 | ------------------ | -------------------------------------------------------- |
 | `GET /healthz`     | Liveness — `200` while the process is serving            |
-| `GET /readyz`      | Readiness — `200` when the database is reachable, else `503`. An anonymous probe (the load balancer / uptime check) gets `status` only; an **authenticated** caller additionally gets the aggregate `audit_retention` + `alerting` posture, the multi-region `cluster` view, and any `volatile_stores` (AUTHZ-25 — the detailed posture is operator reconnaissance, so it is not exposed without credentials, mirroring `/version`) |
-| `GET /version`     | Build and runtime metadata — full detail only for an authenticated caller; an anonymous caller gets the service name (SEC-008) |
-| `GET /metrics`     | Prometheus self-metrics (process/aggregate health; no tenant data). Gated by `PROBECTL_METRICS_SCRAPE_TOKEN` as a bearer on the public listener — an anonymous scrape gets `401` (AUTHZ-25) |
+| `GET /readyz`      | Readiness — `200` when the database is reachable, else `503`; also `503` while the process drains at shutdown. An anonymous probe (the load balancer / uptime check) gets `status` only; an **authenticated** caller additionally gets the aggregate `audit_retention` + `alerting` posture, the multi-region `cluster` view, and any `volatile_stores` (the detailed posture is operator reconnaissance, so it is not exposed without credentials, mirroring `/version`) |
+| `GET /version`     | Build and runtime metadata — full detail only for an authenticated caller; an anonymous caller gets the service name |
+| `GET /metrics`     | Prometheus self-metrics (process/aggregate health; no tenant data). Gated by `PROBECTL_METRICS_SCRAPE_TOKEN` as a bearer on the public listener — an anonymous scrape gets `401` |
 | `GET /openapi.json`| The OpenAPI 3.1 document                                 |
 
 Every response carries an `X-Request-Id` (honoring an inbound one) and the
 security headers `Strict-Transport-Security` (when enabled) and
 `X-Content-Type-Options: nosniff`. The versioned resource routes under `/v1` are
-documented in *Resource API & CLI* below.
+documented in [Resource API & CLI](#resource-api--cli) below.
 
 ### Error envelope
 
@@ -289,13 +315,16 @@ join a user-facing failure to server logs.
 | TooLarge      | `too_large`    | 413  |
 | Internal      | `internal`     | 500  |
 | Unavailable   | `unavailable`  | 503  |
+| UnsupportedMediaType | `unsupported_media_type` | 415 |
 
 Specialized stable codes include `writer_unavailable`, `quota_exceeded`,
 `tenant_suspended`, `tenant_offboarded`, `license_read_only`, `approvals_disabled`,
-`blast_radius_exceeded`, `blast_radius_unknown`, `not_proposed`, and
-`tenant_quarantined` (503: the tenant's isolated data plane failed a startup
-proof and the control plane quarantined it, see `PROBECTL_SILO_FAILURE_MODE`);
-the OpenAPI `ErrorCode` enum is the authoritative list.
+`blast_radius_exceeded`, `blast_radius_unknown`, `not_proposed`,
+`private_target_denied`, `cross_origin_denied`, `flow_query_budget_exceeded`,
+`flow_query_coverage_unavailable`, and `tenant_quarantined` (503: the tenant's
+isolated data plane failed a startup proof and the control plane quarantined it,
+see `PROBECTL_SILO_FAILURE_MODE`). The OpenAPI `ErrorCode` enum is the
+authoritative list.
 
 ### Transport security
 
@@ -303,7 +332,7 @@ probectl never wants a plaintext channel exposed to the network. The shipped
 deployment path uses app-terminated TLS:
 
 - **App-terminated TLS** — set `PROBECTL_TLS_CERT_FILE` + `PROBECTL_TLS_KEY_FILE`, and
-  the control plane serves **HTTPS only** (TLS 1.2+, prefer 1.3; plaintext is
+  the control plane serves **HTTPS only** (TLS 1.3 minimum; plaintext is
   refused).
 - **Ingress compatibility mode** — a legacy/operator-owned deployment can leave
   them unset only with the explicit `PROBECTL_ALLOW_PLAINTEXT_HTTP=true`
@@ -312,29 +341,32 @@ deployment path uses app-terminated TLS:
 
 All TLS and crypto policy lives in `internal/crypto`; a CI guard
 (`scripts/check_crypto_imports.sh`) forbids crypto-primitive imports elsewhere so
-a FIPS 140-3 validated module can be swapped in. At-rest secrets use the envelope
-helper (a per-record data key wrapped by a KMS/HSM-pluggable KEK; the dev
+a Federal Information Processing Standards ([FIPS](glossary.md#fips)) 140-3 validated module can be swapped in. At-rest secrets use the envelope
+helper (a per-record data key wrapped by a key-encryption key behind a provider interface; the dev
 `StaticKeyProvider` reads `PROBECTL_ENVELOPE_KEY`).
 
 ### Agent transport
 
-This is how agents talk to the control plane, and it is locked down by design.
-The transport is gRPC — a binary remote-procedure-call protocol over HTTP/2,
-carrying Protobuf (compact, typed) messages — and it runs only when
-`PROBECTL_AGENT_GRPC_ADDR` **and** all three `PROBECTL_AGENT_TLS_*` files are set
-(address + server cert + server key + the CA that signs client certs). The
-service is `probectl.agent.v1.AgentService`, and it is **mutual-TLS only**
-(`RequireAndVerifyClientCert`): in mutual TLS *both* sides prove their identity
-with certificates — the server to the agent, and the agent back to the server —
-so the agent must present a client certificate, and its tenant and id are read
-**out of that certificate's identity**
-(`spiffe://probectl/tenant/<t>/agent/<a>`), never from the request body. So even a
-misbehaving or malicious agent can only ever write to its own tenant — the identity
-is cryptographic, not self-asserted. Populate `PROBECTL_AGENT_TLS_CA_FILE` (the
-client-cert CA pool) with `probectl-control agent-ca export <file>`, which writes the
-public agent-CA bundle (root + intermediate, no key). Generate dev mTLS material with the
-`internal/crypto` CA helpers. The `.proto` lives under `proto/probectl/agent/v1/`;
-regenerate Go with `make proto` (tools via `make proto-tools`).
+Agents reach the control plane over [gRPC](glossary.md#grpc), a binary
+remote-procedure-call protocol on HTTP/2 that carries Protobuf messages. The
+transport runs only when `PROBECTL_AGENT_GRPC_ADDR` **and** all three
+`PROBECTL_AGENT_TLS_*` files are set: the address, the server certificate, the
+server key, and the [CA](glossary.md#ca) that signs client certificates. Setting the address without the
+files stops startup with `PROBECTL_AGENT_GRPC_ADDR requires mTLS: also set
+PROBECTL_AGENT_TLS_CERT_FILE, PROBECTL_AGENT_TLS_KEY_FILE, and
+PROBECTL_AGENT_TLS_CA_FILE`.
+
+The service is `probectl.agent.v1.AgentService`, and it accepts
+[mutual TLS](glossary.md#mtls) only (`RequireAndVerifyClientCert`). In mutual TLS both
+sides prove who they are with certificates, so the agent must present a client
+certificate. The control plane reads the agent's tenant and id **out of that
+certificate's identity**, a [SPIFFE](glossary.md#spiffe) URI of the form
+`spiffe://probectl/tenant/<tenant>/agent/<agent>`, and never from the request
+body. A misbehaving agent can therefore write only to its own tenant. Fill
+`PROBECTL_AGENT_TLS_CA_FILE` with `probectl-control agent-ca export <file>`,
+which writes the public agent-CA bundle (root and intermediate, no key). The
+`.proto` files live under `proto/probectl/agent/v1/`; `make proto` regenerates
+the Go code. Enrollment and certificates: [Agent enrollment](agent/enrollment.md).
 
 **Version-skew policy.** At registration the control plane rejects agents outside
 the supported version window, so a rolling upgrade never admits an incompatible
@@ -342,15 +374,15 @@ agent. See [`lifecycle.md`](lifecycle.md).
 
 | Variable | Default | Description |
 | -------- | ------- | ----------- |
-| `PROBECTL_AGENT_SKEW_WINDOW` | `1` | allowed minor-version skew on either side (N/N-1); the control plane at minor N accepts agents at N-1…N+1. A value of `0` or less is treated as `1`, so an exact minor match cannot be configured ([`version.go`](../internal/lifecycle/version.go) lines 123-126) |
+| `PROBECTL_AGENT_SKEW_WINDOW` | `1` | allowed minor-version skew on either side (N/N-1); the control plane at minor N accepts agents at N-1…N+1. Range 0–100; a value outside it refuses startup (`out of range [0,100]`). `0` is treated as `1`, so an exact minor match cannot be configured ([`version.go`](../internal/lifecycle/version.go), `Policy.window`) |
 | `PROBECTL_AGENT_MIN_VERSION` | (none) | an explicit floor — agents older than this are rejected regardless of the window (force-retire a known-bad version) |
 
-A rejected agent gets a gRPC `FailedPrecondition` whose message reads `agent version "<agent>" incompatible with control plane "<control>": <reason>` ([`service.go`](../internal/agenttransport/service.go) line 229); a dev/unpinned
+A rejected agent gets a gRPC `FailedPrecondition` whose message reads `agent version "<agent>" incompatible with control plane "<control>": <reason>` ([`service.go`](../internal/agenttransport/service.go)); a dev/unpinned
 build (`0.0.0-dev`) on either side skips the check.
 
 ### One-shot public MRT import
 
-`probectl-agent import-mrt` streams an explicitly supplied local regular MRT,
+`probectl-agent import-mrt` streams an explicitly supplied local regular [MRT](glossary.md#mrt),
 gzip or bzip2 file through the existing evidence mTLS listener. It downloads
 nothing. Enroll a dedicated evidence-purpose identity and assign its exact
 `public_bgp` source reference to the intended context first; the server derives
@@ -387,16 +419,16 @@ not attest that the operator's input came from a live upstream collector.
 
 ### Agent self-metrics
 
-Every shipped collector process exposes Prometheus text at `GET /metrics`:
-`probectl-agent`, `probectl-flow-agent`, `probectl-device-agent`,
-`probectl-ebpf-agent`, `probectl-endpoint`, and `probectl-bmp-listener`. These are
-process-wide RED/USE signals only—counts, errors, bounded queue depth, and
-publish time. They never contain tenant ids, probe targets, device addresses,
-or telemetry payload fields.
+Every shipped collector process serves [Prometheus](glossary.md#prometheus) text at
+`GET /metrics`: `probectl-agent`, `probectl-flow-agent`,
+`probectl-device-agent`, `probectl-ebpf-agent`, `probectl-endpoint` and
+`probectl-bmp-listener`. The series (counts, errors, queue depth and publish
+time) are process-wide and carry no tenant id, probe target, device address or
+payload field. The series list is in [Supportability](supportability.md#agents).
 
-Each process uses a distinct loopback-only default so the collectors can share
-one host. Replace `<PREFIX>` below with `PROBECTL_AGENT`, `PROBECTL_FLOW`,
-`PROBECTL_DEVICE`, `PROBECTL_EBPF`, `PROBECTL_ENDPOINT`, or `PROBECTL_BMP`:
+Each process has its own loopback-only default address, so the collectors can
+share one host. Replace `<PREFIX>` with `PROBECTL_AGENT`, `PROBECTL_FLOW`,
+`PROBECTL_DEVICE`, `PROBECTL_EBPF`, `PROBECTL_ENDPOINT` or `PROBECTL_BMP`:
 
 | Variable | Default | Meaning |
 | -------- | ------- | ------- |
@@ -407,102 +439,66 @@ one host. Replace `<PREFIX>` below with `PROBECTL_AGENT`, `PROBECTL_FLOW`,
 An enrolled endpoint leaves its metrics listener off by default. To enable
 HTTPS metrics, set `PROBECTL_ENDPOINT_METRICS_TLS_CERT_FILE` and
 `PROBECTL_ENDPOINT_METRICS_TLS_KEY_FILE`. The OS assigns a loopback port unless
-you set `PROBECTL_ENDPOINT_METRICS_ADDR` to a fixed scrape address. Each
-signed-in user can run the collector on the same device with a separate port.
+you set `PROBECTL_ENDPOINT_METRICS_ADDR` to a fixed scrape address. See [Endpoint deployment](endpoint-deploy.md).
 
-Core series are `probectl_agent_collections_total` (probe or collector batches),
-`probectl_agent_published_total` (results/batches accepted by the output transport),
-`probectl_agent_errors_total`, `probectl_agent_buffer_depth`, and
-`probectl_agent_publish_latency_seconds`. Build, uptime, Go-runtime, and process
-series come from the same dependency-free registry.
-
-**`published_total` is acceptance, not delivery.** An asynchronous producer
-returns from `Publish` long before the broker answers, so on the agents that
-publish onto a bus that counter means "the transport took it". Where the
-transport can report what it then failed to deliver, two more series appear and
-an operator should alert on them:
+**`probectl_agent_published_total` counts acceptance, not delivery.** An
+asynchronous producer returns from `Publish` long before the broker answers, so
+on an agent that publishes onto a bus the counter means "the transport took it".
+Where the transport can report what it then failed to deliver, three more series
+appear. Alert on them:
 
 | Series | Meaning |
 | ------ | ------- |
 | `probectl_agent_bus_publish_failed_total` | records the transport accepted that never reached the broker, after its own retries |
 | `probectl_agent_bus_publish_shed_total` | records dropped at a full in-flight buffer under broker-degraded backpressure |
-| `probectl_agent_bus_no_subscriber_total` | records dropped because the **volatile in-process memory bus** had no subscriber at publish time — in a standalone collector that is every batch (ING-19), since memory mode only delivers to a consumer in the same process |
+| `probectl_agent_bus_no_subscriber_total` | records dropped because the **volatile in-process memory bus** had no subscriber at publish time. In a standalone collector that is every batch, because memory mode delivers only to a consumer in the same process |
 
-All three describe records that `published_total` has **already counted**, which
-is why a climbing `published_total` alongside a climbing `failed_total` or
-`no_subscriber_total` is data loss rather than throughput. A transport that cannot report undelivered records
-exposes neither series, rather than a zero that would read as healthy. The
-canary agent needs neither: it removes a result from its buffer only after the
-control plane's accepted count, so its `published_total` is verified delivery.
-The eBPF agent additionally ties readiness to it (`probectl_ebpf_publish_degraded`). Prometheus's `job` and
-`instance` target labels identify the binary/host; tenant identity is
-intentionally absent.
+All three describe records that `published_total` has **already counted**: a
+climbing `published_total` beside a climbing `failed_total` or
+`no_subscriber_total` is data loss, not throughput. A transport that cannot
+report undelivered records exposes none of them. The [canary](glossary.md#canary) agent needs none: its
+`published_total` is verified delivery. Series reference:
+[Supportability](supportability.md#agents).
 
 ### probectl-agent
 
-The canary agent is the worker that actually runs the probes (ping, TCP, DNS,
-HTTP, …). Unlike the control plane, its primary config is a **YAML file**
-(`-config`, or the path in `PROBECTL_AGENT_CONFIG`), bounded to 1 MiB before
-YAML decoding — see
+The canary agent, `probectl-agent`, runs the probes (ping, TCP, DNS, HTTP and
+the others). Unlike the control plane, it reads a **YAML file**. Pass the path
+with `-config` or `PROBECTL_AGENT_CONFIG`; the flag wins. A full example is
 [`deploy/agent/probectl-agent.example.yml`](../deploy/agent/probectl-agent.example.yml).
-Crucially, the agent does **not** configure its own tenant or id: those come from
-its mTLS client certificate (above), so you can't accidentally point an agent at
-the wrong tenant by editing a file.
 
-`agent.labels` is a bounded map of operator-declared local placement metadata.
-Set at least `region` and `site` when you want the native Targets coverage
-cockpit to group the vantage. Labels travel only on the authenticated mTLS
-registration RPC and are stored inside the agent's forced-RLS tenant row; they
-never select a tenant. Keys are normalized to lower case (maximum 32 labels,
-63-byte keys, 128-byte values). probectl never infers these values from an IP
-address and never calls a geolocation service.
+The loader reads at most 1 MiB, and it refuses the file when:
 
-FX-2 can optionally attest the `site` label as source evidence over the
-existing agent gRPC listener. Configure the separate `evidence` block with
-`control_addr`, an evidence-only `/entity/` certificate and key, a trusted CA
-file and optional `server_name`. Keep those three identity files in their own
-directory, separate from the ordinary agent identity: atomic certificate
-rotation switches one directory's current version at a time. Use
-`cert.pem`, `key.pem` and `server-ca.pem` there; rotation stores the issuing
-agent CA bundle separately as `ca.pem` and must never replace the server
-trust bundle. Set `identity.server` for automatic evidence renewal. The four
-required fields must be supplied
-together, and `agent.labels.site` must be set. The evidence SVID must name the
-same tenant and registered agent as the ordinary agent certificate; an
-operator must assign that `agent_site` source (source reference = agent ID)
-to one context and site anchor before it becomes canonical. Missing or
-unresolved evidence does not stop tests, heartbeat or raw results. Accepted
-site identity refreshes after 12 hours; failures retry after one minute.
-The same `evidence` credentials also enable background ICMP measurement and
-non-ICMP configured-test outcome attestation for explicitly bound `path_agent`
-test sources. The server verifies
-the current enabled test definition, test/context binding, certificate and
-canonical source anchor; metrics or a matching address do not supply that
-authority. The background queue reuses `buffer.max_records` and positive
-`buffer.max_bytes` as memory admission, retaining the normal 256 MiB memory
-budget when disk bytes are unbounded. Queue admission failures are observable
-and leave ordinary probes/result delivery running. See
-[ICMP collector facts](entity-registry.md#icmp-collector-facts-preview).
-Evidence delivery has a one-minute finite RPC deadline, including background
-queue delivery, so complete admitted outcome documents can finish verified
-persistence. Earlier caller deadlines and cancellation still take precedence;
-the wire, queue-memory and per-tenant byte admissions remain independent.
-Non-ICMP outcomes retain each observed success, failure or cancellation separately;
-they do not imply packet loss or authorize dependency holds. See
-[configured-test outcomes](entity-registry.md#configured-test-outcomes-preview).
+- it holds a key the schema does not know;
+- `control_plane.grpc_addr` is empty (`config: control_plane.grpc_addr is
+  required`);
+- `tls.cert_file`, `tls.key_file` or `tls.ca_file` is empty (the error ends
+  "(mTLS)");
+- a canary has no `type`;
+- `security.allow_insecure_skip_verify` is set. That key survives only to give
+  an old file a clear error: outbound certificate checks cannot be turned off.
 
-The same optional worker also collects the process namespace's complete local
-IP set once a minute. It sends address metadata only on a change, certificate
-rotation or that pre-expiry refresh. Private, loopback and link-local host IPs
-are observations only, never dial targets or routing-context selectors. A
-successful empty collection explicitly clears old addresses; collection failure
-sends an unavailable-address fence rather than inventing a successful empty
-set. No hostname is parsed as an address. The existing 24-hour evidence lease,
-current source assignment and both ordinary/evidence identity checks apply.
-RPCs use a separate evidence-byte bucket at the existing ingestion-byte rate,
-as well as evidence-record admission. They never spend raw payload credits or
-add a billable usage meter. Oversized snapshots are refused completely. No new configuration
-key or default network egress is introduced.
+([`config.go:32`, `:326-373`, `:579-587`](../internal/agent/config.go).)
+
+The agent does **not** configure its own tenant or ID. Both come from its mTLS
+client certificate (see [Agent transport](#agent-transport)), so editing the file
+cannot point an agent at another tenant ([`config.go:181-183`](../internal/agent/config.go)).
+
+#### Labels
+
+`agent.labels` is a map of placement metadata that you declare, for example
+`region` and `site`. Set both if you want the Targets coverage view to group
+this agent. Labels travel only on the authenticated mTLS registration call and
+never select a tenant. probectl never guesses a label from an IP address and
+never calls a geolocation service.
+
+| Limit | Value |
+| ----- | ----- |
+| Labels per agent | 32 |
+| Key | 1 to 63 bytes: letters, digits, `.`, `_`, `-` and `/`. Normalized to lower case; two keys that match after that are refused |
+| Value | 1 to 128 bytes, after trimming |
+
+([`labels.go:19-60`](../internal/agentlabel/labels.go).)
 
 ```yaml
 agent:
@@ -512,17 +508,78 @@ agent:
     site: dub-1
 ```
 
-Temporary prospect installations of `probectl-agent`, `probectl-device-agent`
-and `probectl-flow-agent` accept the top-level YAML key
-`prospect_collection_ends_at`. Copy the engagement's exact end into this key as
-an RFC 3339 timestamp with a time zone, such as `2027-05-01T17:00:00Z`. The local
-workload stops at that instant, including during a control-plane outage. An
-installation started after its deadline exits before starting collection. If
-the prospect converts, redeploy the temporary collectors with the key removed
-to use them as ordinary collectors. See [prospect engagement consent](provider-console.md#prospect-engagement-consent).
+#### Optional site and ICMP evidence
 
-A handful of env vars override individual YAML fields — useful in containers where
-mounting a full file is awkward:
+The optional `evidence` block lets the agent attest its `site` label, its local
+address list and its ICMP and configured-test outcomes to the control plane over
+a second, evidence-only mTLS identity. The registry rules, the accepted claims
+and the failure modes are in [Sender-bound evidence](entity-registry.md#sender-bound-evidence).
+This page holds the keys and the checks the loader makes.
+
+| YAML key | Environment variable | Rule |
+| -------- | -------------------- | ---- |
+| `evidence.control_addr` | `PROBECTL_AGENT_EVIDENCE_CONTROL_ADDR` | The control plane's existing agent gRPC listener |
+| `evidence.cert_file`, `evidence.key_file` | `PROBECTL_AGENT_EVIDENCE_CERT_FILE`, `PROBECTL_AGENT_EVIDENCE_KEY_FILE` | The evidence-only `/entity/` certificate and its key |
+| `evidence.ca_file` | `PROBECTL_AGENT_EVIDENCE_CA_FILE` | The CA that signed the control plane's server certificate |
+| `evidence.server_name` | `PROBECTL_AGENT_EVIDENCE_SERVER_NAME` | Optional TLS name override |
+
+Setting any evidence key turns the block on. The loader then requires all of
+these, and refuses the file with a `config:` error when one is missing
+([`config.go:217-235`, `:603-627`](../internal/agent/config.go),
+[`identity.go:526-537`](../internal/agent/identity.go)):
+
+- `control_addr`, `cert_file`, `key_file` and `ca_file` together;
+- the three files in one dedicated directory, named `cert.pem`, `key.pem` and
+  `server-ca.pem`, and that directory differs from the ordinary identity
+  directory. Rotation swaps one directory's current version at a time, and it
+  keeps the issuing CA bundle in a separate `ca.pem`;
+- `agent.labels.site`, which must be usable as a site alias;
+- `identity.server` set and `identity.auto_rotate` not `false`, so the
+  certificate renews itself.
+
+The evidence certificate must name the same tenant and agent as the ordinary
+certificate ([`main.go:200-219`](../cmd/probectl-agent/main.go)). Missing or
+unresolved evidence never stops tests, heartbeats or raw results
+([`entity_site.go:115-118`](../internal/agent/entity_site.go)).
+
+| Behavior | Value |
+| -------- | ----- |
+| Site attestation refresh | every 12 hours |
+| Retry after a failed attempt | 1 minute |
+| Local address list | read about once a minute; sent only on a change, a certificate rotation or the 12-hour refresh |
+| Deadline on each evidence call, queue delivery included | 1 minute (a caller's earlier deadline or cancellation wins) |
+| Memory for queued ICMP and outcome evidence | the same `buffer.max_records` and `buffer.max_bytes`; when `max_bytes` is negative (unbounded on disk), 256 MiB |
+
+([`entity_site.go:67-69`, `:118-125`](../internal/agent/entity_site.go),
+[`entity_client.go:45`](../internal/agent/entity_client.go),
+[`probe_evidence.go:48-58`](../internal/agent/probe_evidence.go).)
+
+A full evidence queue refuses the new item, logs `probe evidence refused;
+ordinary collection continues` and counts an agent error. Probes and result
+delivery keep running ([`probe_evidence.go:82-92`](../internal/agent/probe_evidence.go)).
+The ICMP and outcome rules are in
+[ICMP collector facts](entity-registry.md#icmp-collector-facts-preview) and
+[configured-test outcomes](entity-registry.md#configured-test-outcomes-preview).
+
+#### Temporary prospect collectors
+
+The `probectl-agent`, `probectl-device-agent` and `probectl-flow-agent`
+installations made for a prospect engagement accept the top-level YAML key
+`prospect_collection_ends_at`. Set it to the engagement's exact end as an
+timestamp in Request for Comments (RFC) 3339 format, a date and time with a time zone, for example `2027-05-01T17:00:00Z`.
+The loader refuses any other form
+([`prospect_collection.go:23-36`](../internal/configschema/prospect_collection.go)).
+The local workload stops at that instant, even while the control plane is down,
+and an installation started after the deadline exits before it collects. To
+keep the collector after the prospect converts, redeploy it with the key
+removed. The consent record is in
+[Prospect engagement consent](provider-console.md#prospect-engagement-consent).
+
+#### Environment overrides
+
+A few environment variables override single YAML fields. They suit containers,
+where mounting a whole file is awkward. A variable overrides the file only when
+it is non-empty ([`config.go:412-447`](../internal/agent/config.go)).
 
 | Variable | Overrides (YAML) | Meaning |
 | -------- | ---------------- | ------- |
@@ -532,58 +589,92 @@ mounting a full file is awkward:
 | `PROBECTL_AGENT_TLS_KEY_FILE` | `tls.key_file` | the agent's mTLS client key (PEM) |
 | `PROBECTL_AGENT_TLS_CA_FILE` | `tls.ca_file` | the CA that signed the control plane's server cert (PEM) |
 | `PROBECTL_AGENT_EVIDENCE_CONTROL_ADDR` | `evidence.control_addr` | optional existing agent gRPC listener for sender-bound site evidence |
-| `PROBECTL_AGENT_EVIDENCE_CERT_FILE` | `evidence.cert_file` | separate evidence-only `/entity/` SVID certificate for this registered agent |
+| `PROBECTL_AGENT_EVIDENCE_CERT_FILE` | `evidence.cert_file` | separate evidence-only `/entity/` SPIFFE Verifiable Identity Document ([SVID](glossary.md#spiffe)) certificate for this registered agent |
 | `PROBECTL_AGENT_EVIDENCE_KEY_FILE` | `evidence.key_file` | local evidence-only private key, never sent to the control plane |
 | `PROBECTL_AGENT_EVIDENCE_CA_FILE` | `evidence.ca_file` | trusted control-plane CA for the evidence mTLS connection |
 | `PROBECTL_AGENT_EVIDENCE_SERVER_NAME` | `evidence.server_name` | optional TLS DNS name override for that connection |
-| `PROBECTL_AGENT_BUFFER_DIR` | `buffer.dir` | on-disk store-and-forward directory (see below) |
-| `PROBECTL_AGENT_OBJECTSTORE_MODE` | `artifact_store.mode` (`filesystem`) | `filesystem` fallback or durable `s3`/MinIO mode. |
-| `PROBECTL_AGENT_OBJECTSTORE_DIR` | `artifact_store.dir` | optional filesystem-mode directory for browser artifacts. |
-| `PROBECTL_AGENT_OBJECTSTORE_S3_ENDPOINT` | `artifact_store.endpoint` | verified-HTTPS S3/MinIO endpoint. |
-| `PROBECTL_AGENT_OBJECTSTORE_S3_BUCKET` | `artifact_store.bucket` | artifact bucket; match the control-plane configuration. |
-| `PROBECTL_AGENT_OBJECTSTORE_S3_REGION` | `artifact_store.region` (`us-east-1`) | SigV4 region. |
-| `PROBECTL_AGENT_OBJECTSTORE_S3_ACCESS_KEY` | `artifact_store.access_key` | SigV4 access-key id. |
-| `PROBECTL_AGENT_OBJECTSTORE_S3_SECRET_KEY` | `artifact_store.secret_key` | SigV4 secret; inject through a runtime Secret, never commit it. |
-| `PROBECTL_AGENT_OBJECTSTORE_S3_SESSION_TOKEN` | `artifact_store.session_token` | optional temporary-credential token. |
-| `PROBECTL_AGENT_OBJECTSTORE_S3_PREFIX` | `artifact_store.prefix` (`probectl`) | bucket prefix; match the control-plane configuration so lifecycle export/erase sees agent artifacts. |
-| `PROBECTL_AGENT_OBJECTSTORE_ISOLATION` | `artifact_store.isolation` (`pooled`) | the agent's tenant isolation model as provisioned: `pooled`, `hybrid` or `siloed`. A hybrid or siloed tenant's agents write artifacts under `silo/<tenant-id>/`, the namespace the tenant's `GET /v1/isolation/status` names; the agent cannot learn the model from the control plane (no config push). Any other value refuses startup. |
-| `PROBECTL_AGENT_BROWSER_DRIVER` | `browser.driver` | `http` for a non-rendering HTTP transaction or `browser` for rendered Playwright; rendered mode fails startup unless its worker is usable |
-| — | `browser.api.max_bytes` (`31457280`) | cumulative request, response and capture admission for one HTTP API transaction |
-| — | `browser.api.ca_file` | PEM trust bundle for private HTTPS APIs. Hostname verification remains active. |
-| — | `browser.api.secrets` | agent-local bindings of `tenant_id`, `origin`, `alias` and an existing secret `ref`. See [API transactions](browser-synthetic.md#api-transaction-preview). |
-| `PROBECTL_AGENT_BROWSER_WORKER_COMMAND` | `browser.worker.command` | executable used for the listener-free rendered worker (the shipped browser-agent image uses `node`) |
-| `PROBECTL_AGENT_BROWSER_WORKER_PATH` | `browser.worker.path` | worker program passed to the command (the shipped browser-agent image uses `/worker/worker.mjs`) |
-| `PROBECTL_AGENT_BROWSER_WORKER_SOCKET` | `browser.worker.socket` | UNIX socket of a browser-worker running in a SEPARATE sidecar container (SUP-02/D-36). When set, the agent drives the renderer over this socket instead of spawning it as a child, so the agent's mTLS identity need not share a container with Chromium; mutually exclusive with `browser.worker.command`/`path` |
-| `PROBECTL_AGENT_IDENTITY_SERVER` | `identity.server` | control-plane HTTPS base URL enabling automatic certificate rotation — the agent rotates its mTLS identity at ~2/3 of its lifetime via `/enroll/agent/rotate`. See [`agent/enrollment.md`](agent/enrollment.md) |
-| `PROBECTL_AGENT_JOIN_TOKEN` | — | a one-time join token for **first-boot enrollment**: with no identity present yet, the agent redeems it, writes its identity, then runs. Idempotent (a present identity is never overwritten) and fail-closed. See [`agent/enrollment.md`](agent/enrollment.md) |
-| `PROBECTL_AGENT_ENROLL_TOKEN_FILE` | `enroll.token_file` | a file holding the join token (a mounted secret, read once, maximum 64 KiB); oversized files fail closed without exposing token bytes; `PROBECTL_AGENT_JOIN_TOKEN` takes precedence |
+| `PROBECTL_AGENT_BUFFER_DIR` | `buffer.dir` | on-disk store-and-forward directory; default `/var/lib/probectl-agent/buffer`, inside the packaged unit's state directory (see [Result buffer](#result-buffer)) |
+| `PROBECTL_AGENT_OBJECTSTORE_MODE` | `artifact_store.mode` (`filesystem`) | `filesystem` (default) or `s3`. Any other value refuses startup (`artifact_store.mode must be filesystem or s3`). `s3` cannot be combined with a directory and needs an endpoint, bucket, access key and secret key |
+| `PROBECTL_AGENT_OBJECTSTORE_DIR` | `artifact_store.dir` | optional filesystem-mode directory for browser artifacts |
+| `PROBECTL_AGENT_OBJECTSTORE_S3_ENDPOINT` | `artifact_store.endpoint` | S3 or MinIO endpoint. It must be verified HTTPS; plain HTTP is accepted only for a loopback host |
+| `PROBECTL_AGENT_OBJECTSTORE_S3_BUCKET` | `artifact_store.bucket` | artifact bucket; match the control-plane configuration |
+| `PROBECTL_AGENT_OBJECTSTORE_S3_REGION` | `artifact_store.region` (`us-east-1`) | SigV4 (AWS request-signing) region |
+| `PROBECTL_AGENT_OBJECTSTORE_S3_ACCESS_KEY` | `artifact_store.access_key` | SigV4 access-key id |
+| `PROBECTL_AGENT_OBJECTSTORE_S3_SECRET_KEY` | `artifact_store.secret_key` | SigV4 secret; inject it through a runtime Secret and never commit it |
+| `PROBECTL_AGENT_OBJECTSTORE_S3_SESSION_TOKEN` | `artifact_store.session_token` | optional temporary-credential token |
+| `PROBECTL_AGENT_OBJECTSTORE_S3_PREFIX` | `artifact_store.prefix` (`probectl`) | bucket prefix; match the control-plane configuration so tenant export and erase find the agent's artifacts |
+| `PROBECTL_AGENT_OBJECTSTORE_ISOLATION` | `artifact_store.isolation` (empty, which means `pooled`) | the isolation model your tenant was provisioned with: `pooled`, `hybrid` or `siloed`. A hybrid or siloed tenant's agent writes artifacts under `silo/<tenant-id>/`, the namespace the tenant's `GET /v1/isolation/status` names. The agent cannot learn the model from the control plane, because the control plane pushes no configuration. Any other value refuses startup |
+| `PROBECTL_AGENT_BROWSER_DRIVER` | `browser.driver` (`http`) | `http` runs a non-rendering HTTP transaction; `browser` runs the rendered Playwright worker. Any other value refuses startup, and `browser` refuses startup unless its worker is usable |
+| — | `browser.api.max_bytes` (`31457280`, 30 MiB) | cumulative request, response and capture size admitted for one HTTP API transaction; negative is refused |
+| — | `browser.api.ca_file` | PEM trust bundle for private HTTPS APIs. Hostname verification stays on |
+| — | `browser.api.secrets` | agent-local bindings of `tenant_id`, `origin`, `alias` and an existing secret `ref`. See [API transactions](browser-synthetic.md#api-transaction-preview) |
+| — | `browser.worker.step_timeout` (`15s`) | time one browser step may take; must be positive in `browser` mode |
+| `PROBECTL_AGENT_BROWSER_WORKER_COMMAND` | `browser.worker.command` (`node`) | executable that runs the worker. The shipped browser-agent image uses `node` |
+| `PROBECTL_AGENT_BROWSER_WORKER_PATH` | `browser.worker.path` | worker program passed to the command. Required in `browser` mode; the shipped browser-agent image uses `/worker/worker.mjs` |
+| `PROBECTL_AGENT_BROWSER_WORKER_SOCKET` | `browser.worker.socket` | UNIX socket of a browser worker in a separate sidecar container. The browser driver is built to drive the renderer over the socket and refuses a socket together with a command or path. *(unverified: through this agent loader the socket mode may not start. The loader fills `browser.worker.command` with `node` when it is empty and requires `browser.worker.path` when `browser.driver` is `browser`, and both reach the driver.)* |
+| `PROBECTL_AGENT_IDENTITY_SERVER` | `identity.server` | control-plane HTTPS base URL that turns on automatic certificate rotation: the agent rotates its mTLS identity at about two thirds of its lifetime through `/enroll/agent/rotate`. See [Agent enrollment](agent/enrollment.md) |
+| `PROBECTL_AGENT_JOIN_TOKEN` | — | a one-time join token for **first-boot enrollment**: with no identity yet, the agent redeems it, writes its identity and then runs. A present identity is never overwritten. See [Agent enrollment](agent/enrollment.md) |
+| `PROBECTL_AGENT_ENROLL_TOKEN_FILE` | `enroll.token_file` | a file that holds the join token (a mounted secret, read once, at most 64 KiB). A larger file is refused without exposing token bytes, and `PROBECTL_AGENT_JOIN_TOKEN` takes precedence |
 | `PROBECTL_AGENT_ENROLL_SERVER` | `enroll.server` | enrollment target for first-boot enrollment; defaults to `identity.server` |
-| `PROBECTL_AGENT_ENROLL_CA_PIN` | `enroll.ca_pin` | optional hex sha256 pin of the server cert for first contact; otherwise `tls.ca_file` verifies the server |
-| — | `enroll.allow_plaintext_loopback` | dev/test-only escape hatch for `http://localhost` enrollment. Default `false`; non-loopback plaintext is always refused |
-| `PROBECTL_AGENT_CANARY_CA_DIR` | `tls.canary_ca_dir` | the **one** directory that probe `ca_file:` parameters may reference (a trust-anchor allowlist for HTTP/DNS-over-TLS probes); empty = the `ca_file` parameter is refused |
-| `PROBECTL_AGENT_LOG_LEVEL` | — | `debug` \| `info` (default) \| `warn` \| `error` |
-| `PROBECTL_AGENT_LOG_FORMAT` | — | `json` (default) \| `text` |
+| `PROBECTL_AGENT_ENROLL_CA_PIN` | `enroll.ca_pin` | optional hex [SHA-256](glossary.md#sha-256) pin of the server certificate for first contact; without it `tls.ca_file` verifies the server |
+| — | `enroll.allow_plaintext_loopback` | development and test escape hatch for `http://localhost` enrollment. Default `false`; plaintext to any other host is always refused |
+| `PROBECTL_AGENT_CANARY_CA_DIR` | `tls.canary_ca_dir` | the one directory that a probe's `ca_file` parameter may reference (an allowlist of trust anchors for HTTP and DNS-over-TLS probes). Empty means the `ca_file` parameter is refused |
+| `PROBECTL_AGENT_LOG_LEVEL` | — | `debug`, `info` (default), `warn` or `error` |
+| `PROBECTL_AGENT_LOG_FORMAT` | — | `json` (default) or `text` |
 
-Results buffer to disk (`buffer.dir`, bounded by `max_records`, default `10000`)
-while the control plane is unreachable and drain on reconnect (at-least-once
-delivery). Probing keeps running regardless of connectivity, so a control-plane
-outage never blocks measurement — the agent just queues and catches up.
+([`config.go:26-34`, `:270-289`, `:457-511`, `:638-662`](../internal/agent/config.go),
+[`main.go:78-91`](../cmd/probectl-agent/main.go),
+[`s3.go:63-64`](../internal/objectstore/s3.go),
+[`api_transaction_run.go:19`](../internal/browser/api_transaction_run.go).)
 
-The buffer is also bounded by **on-disk bytes** (`buffer.max_bytes`, RESIL-009) to
-pre-empt ENOSPC: `0`/unset uses the built-in default of 256 MiB; a negative value
-disables the byte bound (records-only). Each frame costs `4` header bytes plus the
-payload, so the footprint of a full record-capped buffer is roughly
-`max_records × (4 + avg_payload_bytes)`. `Enqueue` fails closed (sheds the newest
-result, counted as `dropped`) when **either** the record or byte cap would be
-exceeded, and the agent logs a WARN when the buffer crosses 90% of either bound.
+These YAML keys have no environment variable:
 
-Reconnect drains are also chunked (`buffer.drain_max_records`, default `500`;
-`buffer.drain_max_bytes`, default `8388608`; `buffer.drain_pace`, default
-`150ms`). In plain English: after an outage, the agent does not pick up a full
-10,000-record / 256 MiB queue and shove it through one long stream. It lifts a
-bounded FIFO prefix, streams that prefix, removes only the accepted prefix, logs
-backlog records/bytes plus oldest result age, then jitters the next catch-up
-chunk so a fleet does not stampede the control plane in lockstep.
+| YAML key | Default | Meaning |
+| -------- | ------- | ------- |
+| `agent.hostname` | the host's name | name the agent reports |
+| `agent.capabilities` | (none) | probe types the agent advertises at registration. Unless `test_sync.enabled` is `false`, the agent adds the instant-test capability itself |
+| `agent.heartbeat_interval` | `30s` | heartbeat cadence |
+| `tls.server_name` | (none) | overrides the name checked against the control plane's server certificate |
+| `identity.auto_rotate` | `true` when `identity.server` is set | `false` enrolls only and never rotates |
+
+([`config.go:193-199`, `:457-466`](../internal/agent/config.go),
+[`agent.go:197-204`](../internal/agent/agent.go),
+[`client.go:35-43`](../internal/agent/client.go).)
+
+#### Result buffer
+
+While the control plane is unreachable, the agent keeps measuring and writes
+results to a buffer on disk. When the control plane returns, the agent drains
+the buffer. Delivery is at least once. A control-plane outage never blocks
+measurement: the agent queues and catches up.
+
+| YAML key | Default | Meaning |
+| -------- | ------- | ------- |
+| `buffer.dir` | `/var/lib/probectl-agent/buffer` | where results queue. The default sits under the packaged unit's state directory, the one path that unit may write ([`probectl-agent.service`](../deploy/packaging/systemd/probectl-agent.service)) |
+| `buffer.max_records` | `10000` | most records held |
+| `buffer.max_bytes` | `0`, which uses 256 MiB | most on-disk bytes held; a negative value removes the byte bound and keeps only the record cap |
+| `buffer.drain_max_records` | `500` | most records sent in one drain chunk |
+| `buffer.drain_max_bytes` | `8388608` (8 MiB) | most bytes sent in one drain chunk |
+| `buffer.drain_pace` | `150ms` | pause between drain chunks |
+
+The three `drain_*` keys refuse a negative value. A `0` selects the default.
+Each stored frame costs 4 header bytes plus its payload, so a buffer full to the
+record cap holds about `max_records × (4 + average payload bytes)`.
+
+When either cap would be exceeded, `Enqueue` refuses the new result: the buffer
+keeps the old results, drops the newest and counts it as `dropped`. The agent
+logs a warning when the buffer passes 90% of either cap. After an outage the
+agent does not push a full 10,000-record, 256 MiB queue through one stream. It
+takes a first-in, first-out (FIFO) prefix of one chunk, sends it, removes only
+what the control plane accepted, and waits a jittered pause before the next chunk. A fleet therefore does not
+hit the control plane in lockstep. The agent also logs the backlog size and the
+age of the oldest result, at debug level only; the default log level is `info`,
+so set `PROBECTL_AGENT_LOG_LEVEL=debug` to see them.
+
+([`buffer.go:21-24`, `:57-91`](../internal/agent/buffer.go),
+[`host.go:309-316`](../internal/agent/host.go),
+[`agent.go:400-470`](../internal/agent/agent.go),
+[`config.go:237-247`, `:589-597`](../internal/agent/config.go).)
 
 ### Scheduled canary identity and cadence evidence
 
@@ -598,220 +689,312 @@ Every entry under `canaries:` accepts these common fields:
 | `params` | no | Probe-specific string parameters |
 | `test_id` | no | Stable server definition ID copied from `probectl test list`; 1–128 characters from letters, digits, `.`, `_`, `:`, and `-`, unique inside this agent file |
 
-`test_id` is evidence attribution, not remote control. When present, the agent
-stamps `probectl.test.id` and its effective
+([`config.go:316-324`, `:499-503`, `:670-704`](../internal/agent/config.go).)
+
+`test_id` is evidence attribution, not remote control. When it is present, the
+agent stamps `probectl.test.id` and its effective
 `probectl.test.interval_seconds` onto every result after the probe returns. The
-control plane can then compare exact observed rounds with the server definition
-on Targets → Owned-vantage coverage. Duplicate or malformed IDs fail agent
-startup; an absent ID remains valid for older/local-only configurations but its
-cadence receipt stays `unknown` rather than guessing from a shared type/target.
+control plane can then compare the rounds it observed with the server
+definition on Targets → Owned-vantage coverage. A duplicate or malformed ID
+refuses agent startup. An absent ID is valid for older or local-only
+configurations, but its cadence receipt then stays `unknown` instead of guessing
+from a shared type and target.
 
-The control plane does not read, push, rebalance, or verify the current local
-YAML. Even after an exact result, the receipt therefore says current assignment
-is unverified. Server-driven config remains deliberately unimplemented under
-[`adr/config-push.md`](adr/config-push.md); central tests (below) are pulled by
-the agent and stamp their own `test_id`.
+The control plane does not read, push, rebalance or verify the current local
+YAML. Even after an exact result, the receipt therefore says that the current
+assignment is unverified. Server-driven configuration stays deliberately
+unimplemented ([`adr/config-push.md`](adr/config-push.md)); the agent pulls
+central tests (next section) and stamps their own `test_id`.
 
-For a centrally assigned ICMP test with an operator-provisioned upstream,
-add an entry under `test_sync.icmp_egress` keyed by the registered test UUID.
-The entry takes `target`, `handoff_id`, `peer_address`, `interface`,
-`source`, and `peer_mac`. Use the test's literal destination, the canonical
-handoff interface UUID and BGP peer IP, plus the local Linux Ethernet
-interface, its source address and the expected first-hop MAC. The agent
-requires sender-bound evidence and a Linux process with `CAP_NET_RAW`. Keep
-the operator's route to that target scoped to the intended handoff.
+#### ICMP egress pins
 
-Set the corresponding keys in the registered test's `params`.
+A centrally assigned ICMP test can be pinned to an upstream link that you
+provisioned on the agent. Add an entry under `test_sync.icmp_egress`, keyed by
+the registered test's UUID. The entry takes six keys, and the registered test's
+`params` must carry the matching `routing_probe_*` keys:
 
-| Test parameter | Local agent key |
-| --- | --- |
-| `routing_probe_handoff_id` | `handoff_id` |
-| `routing_probe_peer_address` | `peer_address` |
-| `routing_probe_interface` | `interface` |
-| `routing_probe_source_address` | `source` |
-| `routing_probe_peer_mac` | `peer_mac` |
+| Local agent key | Test parameter | Value |
+| --- | --- | --- |
+| `target` | (the test's target) | the test's literal destination |
+| `handoff_id` | `routing_probe_handoff_id` | the canonical handoff interface UUID (universally unique identifier) |
+| `peer_address` | `routing_probe_peer_address` | the BGP peer IP |
+| `interface` | `routing_probe_interface` | the local Linux Ethernet interface |
+| `source` | `routing_probe_source_address` | the interface's source address |
+| `peer_mac` | `routing_probe_peer_mac` | the expected first-hop media access control (MAC) address |
 
-The agent runs the bound test when the signed definition's full binding
-and literal target match its local configuration.
+The loader refuses an entry on a non-Linux host, a key that is not a registered
+test UUID, or an entry without central tests and the `evidence` block
+([`config.go:551-554`, `:667-669`](../internal/agent/config.go),
+[`probe_egress_config.go:33-47`](../internal/agent/probe_egress_config.go)).
+The agent runs the test only when the signed definition's full binding and its
+literal target equal the local entry; otherwise it refuses the test
+([`probe_egress_config.go:49-70`](../internal/agent/probe_egress_config.go)).
 
-The test still goes through central bundle signature and tenant checks and
-the agent's normal target policy. Bound tests support up to 32 requests with
-up to 1200 payload bytes. A run can provide egress evidence only when the
-kernel observes every request on the intended interface with the configured
-first-hop MAC. The witness retains the matching request headers and challenges
-in memory during the run.
+A bound test still passes the bundle signature and tenant checks and the
+agent's normal target policy. It allows at most 32 requests and 1200 payload
+bytes ([`icmp_egress.go:80-81`](../internal/canary/icmp_egress.go)). The test
+yields egress evidence only when the kernel saw every request leave the chosen
+interface with the configured first-hop MAC. The witness opens a raw packet
+socket and keeps the matching request headers in memory for the run
+([`icmp_egress_linux.go:62`](../internal/canary/icmp_egress_linux.go)). That
+socket needs `CAP_NET_RAW` *(unverified: the repository names the socket type
+but not the capability)*. Keep your route to the target scoped to the intended
+handoff.
 
 ### Central tests (`test_sync`)
 
-Tests created in the console, the API or the CLI reach the tenant's agents
-without editing any YAML: every agent **pulls** its tenant's enabled tests as a
-signed bundle over its existing mTLS connection, verifies the signature against
-the deployment's test-bundle public key, checks that the bundle names its own
-certificate's tenant, filters it through the local policy below, and runs what
-it admits next to its local `canaries:` (which are unaffected). The bundle's
-version only increases; an older or replayed bundle is refused, and a heartbeat
-tells the agent at once when its tenant's set changed. Each central test stamps
-its server `test_id` on every result. See
+Tests that you create in the console, the API or the CLI reach the tenant's
+agents without any YAML edit. Each agent **pulls** its tenant's enabled tests as
+a signed bundle over its existing mTLS connection. The agent then:
+
+1. verifies the bundle's signature against the deployment's test-bundle public
+   key;
+2. checks that the bundle names the tenant of its own certificate;
+3. filters the tests through the local policy below;
+4. runs what it admits next to its local `canaries:`, which are unaffected.
+
+The bundle's version only increases, so an older or replayed bundle is refused.
+A heartbeat tells the agent at once when its tenant's set has changed. Each
+central test stamps its server `test_id` on every result. The design is in
 [`adr/central-test-distribution.md`](adr/central-test-distribution.md).
 
-`probectl-agent enroll` (and first-boot enrollment) writes the public key as
-`testsync.pub` beside `cert.pem`, and so does every identity rotation: an agent
-enrolled before central test distribution was on receives the key at its next
-renewal (automatic when `identity.server` is set, or `probectl-agent rotate`)
-and turns central tests on within 30 seconds, without a restart. For an agent
-provisioned by hand (no rotation), write the output of
-`probectl-control testsync public-key` there. With no key the agent runs local
-canaries only. The control plane needs
-`PROBECTL_TESTSYNC_SIGNING_KEY_FILE`.
+([`testsync.go:238-262`](../internal/agent/testsync.go),
+[`bundle.go:80-116`](../internal/testsync/bundle.go).)
+
+`probectl-agent enroll` and first-boot enrollment write the public key as
+`testsync.pub` beside `cert.pem`, and so does every identity rotation. An agent
+enrolled before central test distribution was on gets the key at its next
+renewal (automatic when `identity.server` is set, or run `probectl-agent
+rotate`). It then turns central tests on within 30 seconds, without a restart,
+unless `test_sync.enabled` is `false`
+([`agent.go:305-330`](../internal/agent/agent.go)). For an agent that you
+provisioned by hand, write the output of `probectl-control testsync
+public-key` there. With no key, the agent runs local canaries only. The control
+plane needs `PROBECTL_TESTSYNC_SIGNING_KEY_FILE`.
 
 | YAML key | Default | Meaning |
 | --- | --- | --- |
-| `test_sync.enabled` | on when the public key file exists | `false` keeps the agent on local canaries; `true` without a readable key refuses to start (fail closed) |
-| `test_sync.public_key_file` | `<dir of tls.cert_file>/testsync.pub` | the deployment's test-bundle public key (PEM) every bundle must verify against |
+| `test_sync.enabled` | on when the public key file exists | `false` keeps the agent on local canaries. `true` without a readable key refuses startup (fail closed) |
+| `test_sync.public_key_file` | `<dir of tls.cert_file>/testsync.pub` | the deployment's test-bundle public key (PEM) that every bundle must verify against |
 | `test_sync.interval` | `30s` | pull cadence; a heartbeat that reports a newer set pulls sooner |
-| `test_sync.allowed_types` | every compiled-in canary type | central tests of any other type are refused (`type_not_allowed`) |
-| `test_sync.allow_private_targets` | `false` | when `false`, central tests with a literal private/loopback/link-local/`localhost` target or the per-test `allow_private_targets` override are refused (`private_target`); when `true`, the audited per-test override is honored as for local tests, and a private target without it is still refused (`private_target`). See "When to set `allow_private_targets: true`" below |
-| `test_sync.min_interval` | `10s` | central tests scheduled more often are refused (`interval_below_floor`) |
+| `test_sync.allowed_types` | every canary type compiled into the agent | central tests of any other type are refused (`type_not_allowed`); an empty entry refuses startup |
+| `test_sync.allow_private_targets` | `false` | `false` refuses a central test with a literal private, loopback, link-local or `localhost` target, and a test that carries the per-test `allow_private_targets` override (`private_target`). `true` honors the audited per-test override as for local tests; a private target without the override is still refused (`private_target`). See [When to set `allow_private_targets: true`](#when-to-set-allow_private_targets-true) |
+| `test_sync.min_interval` | `10s` | central tests scheduled more often, or with an interval of zero or less, are refused (`interval_below_floor`) |
 | `test_sync.max_tests` | `200` | a bundle with more tests is refused whole (`over_cap`); the agent keeps its last verified set |
-| `test_sync.state_dir` | `<buffer.dir>/testsync` | where the last verified bundle is kept (0600); it is re-verified at start, so central tests survive restarts and control-plane outages |
+| `test_sync.state_dir` | `<buffer.dir>/testsync` | where the last verified bundle is kept (mode 0600). The agent verifies it again at start, so central tests survive restarts and control-plane outages |
+
+A negative `test_sync.interval`, `min_interval` or `max_tests` refuses startup
+([`config.go:84-113`, `:513-577`](../internal/agent/config.go)).
 
 #### When to set `allow_private_targets: true`
 
-The agent's default stays `false`, and the control plane can never change it:
-the value is the agent operator's own bound on what a bundle may make the agent
-probe. Set it to `true` only where the operator owns both ends:
+The agent's default stays `false`, and the control plane can never change it.
+The value is the agent operator's own limit on what a bundle may make the agent
+probe. Set it to `true` only where one operator owns both ends:
 
-- **Single-tenant / sovereign installs** (`PROBECTL_DEPLOYMENT_PROFILE=single`,
+- **Single-tenant (sovereign) installs** (`PROBECTL_DEPLOYMENT_PROFILE=single`,
   the default). You run the control plane and the agent, so letting the agent
-  run audited private-target tests (such as onboarding's `127.0.0.1` first test)
+  run audited private-target tests, such as onboarding's `127.0.0.1` first test,
   gives no one else reach into your network. The shipped evaluation canaries
-  (`deploy/compose/eval-agent.yml`, `deploy/compose/eval-browser-agent.yml`)
-  set it, with a comment saying why, and the First-run setup page hands out a
-  `test_sync:` block with `true` when the server reports `deployment_profile:
-  single` in `GET /v1/onboarding/progress`.
-- **MSP-hosted installs** (`multi-tenant` or `regulated`) keep `false` in every
-  agent config probectl hands out: there the agent-side guard is what stops the
+  ([`eval-agent.yml`](../deploy/compose/eval-agent.yml),
+  [`eval-browser-agent.yml`](../deploy/compose/eval-browser-agent.yml)) set it
+  and say why. The First-run setup page hands out a `test_sync:` block with
+  `true` when `GET /v1/onboarding/progress` reports `deployment_profile:
+  single` ([`onboardingapi.go:67-73`](../internal/control/onboardingapi.go),
+  [`agentTestSync.ts`](../web/src/routes/agentTestSync.ts)).
+- **Hosted installs run by a managed service provider
+  ([MSP](glossary.md#msp))** (`multi-tenant` or `regulated`) keep `false` in
+  every agent config probectl hands out. There, the agent-side guard stops the
   MSP's control plane from making a customer's agent probe that customer's
   internal network. First-run setup shows `false` for these profiles, and also
-  whenever the profile is unknown (fail closed). A customer who owns an agent's
-  network may still set `true` in that agent's own config.
+  when the profile is unknown. A customer who owns an agent's network may still
+  set `true` in that agent's own config.
 
-The generic agent configs (`deploy/agent/probectl-agent.example.yml`, the
-deb/rpm conffile, cloud-init and the Ansible role) keep the default.
-`internal/cipolicy` fails the build if any shipped agent config outside the two
-evaluation canaries turns it on, or if those lose the value or its comment.
+The generic agent configs keep the default: the example file, the deb and rpm
+config file, cloud-init and the [Ansible](glossary.md#ansible) role. A CI test
+in [`internal/cipolicy`](../internal/cipolicy/agent_private_targets_test.go)
+refuses any shipped agent config, other than the two evaluation canaries, that
+turns it on.
 
-Refusals are counted on the agent's metrics endpoint as
-`probectl_agent_testsync_refused_total{reason}` (`bad_signature`, `malformed`,
-`stale_version`, `foreign_tenant`, `over_cap`, `type_not_allowed`,
-`private_target`, `interval_below_floor`, `invalid_test`), failed pulls as
-`probectl_agent_testsync_fetch_failures_total`, and the applied version as
-`probectl_agent_testsync_version`. If the control-plane database is restored
-from a backup older than the version an agent runs, the agent refuses the
-older bundles and keeps its set until the version passes it again (or until
-its `test_sync.state_dir` is cleared).
+#### Refusals
+
+The agent counts refusals on its metrics endpoint as
+`probectl_agent_testsync_refused_total{reason}`, with these reasons:
+
+| Reason | Scope | Meaning |
+| ------ | ----- | ------- |
+| `bad_signature` | whole bundle | the signature does not verify against `testsync.pub` |
+| `malformed` | whole bundle | the bundle cannot be decoded |
+| `stale_version` | whole bundle | the version is not newer than the applied one (replay or rollback) |
+| `foreign_tenant` | whole bundle | the bundle names another tenant than the certificate does |
+| `over_cap` | whole bundle | more tests than `test_sync.max_tests` |
+| `type_not_allowed` | one test | the type is not compiled in or not in `allowed_types` |
+| `private_target` | one test | a private target that this agent does not allow |
+| `interval_below_floor` | one test | an interval of zero or less, or under `test_sync.min_interval` |
+| `invalid_test` | one test | the canary refused its definition, or the ID is malformed or repeated |
+
+A whole-bundle refusal keeps the last verified set. A per-test refusal drops
+that test and applies the rest of the bundle. Failed pulls count in
+`probectl_agent_testsync_fetch_failures_total`, and the applied version is
+`probectl_agent_testsync_version`
+([`metrics.go:138-144`, `:345-360`](../internal/agent/metrics/metrics.go)).
+If you restore the control-plane database from a backup older than the version
+an agent runs, the agent refuses the older bundles and keeps its set until the
+version passes it again, or until its `test_sync.state_dir` is cleared.
 
 ### Result pipeline
 
-This is the path every measurement takes from an agent to a queryable metric, and
-two env vars decide how heavy that pipeline is: `PROBECTL_BUS_MODE` (the message
-bus — the queue that decouples ingest from storage, so a slow consumer never
-stalls an agent) and `PROBECTL_TSDB_MODE` (the time-series writer; a TSDB is a
-database specialized for timestamped measurements and the range queries
-dashboards make over them). The `memory` defaults make a single binary work with
-zero external dependencies; switch them to `kafka` / `prometheus` when you
-outgrow that.
+This is the path every measurement takes from an agent to a queryable metric.
+Two keys decide how heavy the pipeline is. `PROBECTL_BUS_MODE` selects the
+[message bus](glossary.md#message-bus), the queue that decouples ingest from storage so a slow consumer
+never stalls an agent. `PROBECTL_TSDB_MODE` selects the time-series writer; a
+TSDB is a database specialized for timestamped measurements and the range
+queries that dashboards make over them. Both default to `memory`, so a single
+binary works with no external dependency. Switch them to `kafka` (or `nats`) and
+`prometheus` when you outgrow that. Their rows are in [Core settings](#core-settings),
+and [Data plane](ops/data-plane.md) holds the sizing for the bus and the stores.
 
-A streamed result flows agent → gRPC `StreamResults` → control-plane ingest →
-result bus (`probectl.network.results`, Protobuf) → consumer → time-series writer.
-The agent sends the canonical OTel-aligned result (`proto/probectl/result/v1`); the
-control plane **re-stamps the tenant and agent id from the verified mTLS
-certificate** before publishing, so a result is always attributed to the sending
-agent's tenant regardless of payload contents — the tenant boundary is
-cryptographic, never self-asserted. The bus key is the `tenant_id`.
+A streamed result flows in this order:
 
-`PROBECTL_BUS_MODE` selects the bus, and there are **three** of them. Two of
-them used to be described by one word, "lightweight", which is how a deployment
-could end up on a transport that loses everything it holds when the process
-exits (DPR-119). They are named separately now:
+1. The agent sends the canonical OpenTelemetry-aligned result
+   (`proto/probectl/result/v1`) over gRPC `StreamResults`.
+2. The control plane's ingest **re-stamps the tenant and the agent ID from the
+   verified mTLS certificate**, so a result is attributed to the sending
+   agent's tenant whatever the payload says. The tenant boundary is
+   cryptographic, never self-asserted.
+3. Ingest publishes the result to the result bus, topic
+   `probectl.network.results`, as Protobuf. The bus key is the `tenant_id`.
+4. A consumer reads the topic and writes to the time-series writer.
 
-| Mode | What it is | Survives a restart? | Use it for |
-|---|---|---|---|
-| `memory` | **volatile lightweight** — in-process pub/sub, no broker | **No.** Everything in flight is gone | development, tests, single-binary runs |
-| `nats` | **durable lightweight** — one NATS server with JetStream | **Yes** — records are on disk and each consumer's position lives on the server | small production deployments that do not want Kafka |
-| `kafka` | the default at scale | Yes | everything larger |
+([`service.go:527-560`](../internal/agenttransport/service.go),
+[`bus.go:21`](../internal/bus/bus.go).)
 
-In `memory` mode, `Flush` waits for current subscriber handlers to finish before
-the agent stream is ACKed. That makes the volatile path at-least-once with
-respect to the in-process store/DLQ handlers, but it is still not a broker log:
-a crash loses what it held, which is why it is not a production transport.
+#### The three bus modes
 
-The memory bus is also a **live, in-process-only** pub/sub: it delivers only to
-a consumer running in the *same* process and keeps no backlog. The standalone
-collector binaries — `probectl-flow-agent`, `probectl-device-agent`,
-`probectl-ebpf-agent`, `probectl-endpoint` and `probectl-bmp-listener` — have no
-such consumer, so a collector left on `memory` mode (the shipped default) would
-discard **every** batch it publishes. Each therefore logs a loud `WARN` at boot
-when its `PROBECTL_*_BUS_MODE` is `memory`/unset, and any batch dropped for want
-of a subscriber is counted at `probectl_agent_bus_no_subscriber_total` (and, on
-the control plane's own in-process bus, `probectl_bus_memory_no_subscriber`)
-rather than reported as a silent publish success (ING-19). Memory mode stays
-valid for the embedded single-process/test case; point a standalone collector at
-a durable `nats`/`kafka` bus (with `PROBECTL_*_BUS_BROKERS`).
+`PROBECTL_BUS_MODE` accepts `memory`, `nats` or `kafka`; the default is
+`memory` ([`config.go:1228`](../internal/config/config.go)). The word
+"lightweight" once covered two of them, which let a deployment end up on a
+transport that loses everything when the process exits. They now have separate
+names: `memory` is the **volatile lightweight** bus (in-process publish and
+subscribe, no broker), and `nats` is the **durable lightweight** bus (one NATS
+server with JetStream). `kafka` is the broker for larger deployments. What each
+mode keeps across a restart, and which to pick by size, is in
+[Data plane: the three bus modes](ops/data-plane.md#the-three-bus-modes).
 
-In `nats` mode each topic is a JetStream stream of its own (so a siloed tenant's
-lane stays its own lane), each consumer group is a durable consumer whose
-position survives restarts and rolling upgrades, a message is acknowledged only
-after its handler returns nil, and `Flush` waits for the server's
-acknowledgment — the same delivery contract Kafka carries. Set
-`PROBECTL_BUS_BROKERS` to one or more `nats://`/`tls://` URLs. The transport
-policy is identical to Kafka's: TLS and credentials are required, and a bus
-without TLS is refused unless the explicit dev-only
-`PROBECTL_BUS_ALLOW_PLAINTEXT=true` flag is set. "Lightweight" never meant
+In `memory` mode, `Flush` waits for the current subscriber handlers to finish
+before the agent stream is acknowledged. The volatile path is therefore
+at-least-once with respect to the in-process store and dead-letter handlers, but
+it is not a broker log, and a crash loses what it held
+([`memory.go:368-372`](../internal/bus/memory.go)).
+
+The memory bus is also a live, in-process-only publish and subscribe. It
+delivers only to a consumer in the *same* process and keeps no backlog. The
+standalone collectors (`probectl-flow-agent`, `probectl-device-agent`,
+`probectl-ebpf-agent`, `probectl-endpoint` and `probectl-bmp-listener`) have no
+such consumer. A collector left on `memory`, the shipped default, therefore
+discards **every** batch it publishes. Each collector logs a loud `WARN` at boot
+when its `PROBECTL_*_BUS_MODE` is `memory` or unset. A batch dropped for want of
+a subscriber is counted at `probectl_agent_bus_no_subscriber_total` and, on the
+control plane's own in-process bus, at `probectl_bus_memory_no_subscriber`,
+instead of reading as a silent publish success. Memory mode stays valid for the
+embedded single-process and test case. For a standalone collector, use a
+durable `nats` or `kafka` bus with `PROBECTL_*_BUS_BROKERS`
+([`bus.go:364-380`](../internal/bus/bus.go),
+[`builders.go:1595`](../cmd/probectl-control/builders.go)).
+
+In `nats` mode:
+
+- each topic is a JetStream stream of its own, so a siloed tenant's lane stays
+  its own lane;
+- each consumer group is a durable consumer, and its position survives restarts
+  and rolling upgrades;
+- a message is acknowledged only after its handler returns nil;
+- `Flush` waits for the server's acknowledgment, the same delivery contract that
+  Kafka carries.
+
+Set `PROBECTL_BUS_BROKERS` to one or more `nats://` or `tls://` URLs. The
+transport policy equals Kafka's: the control plane refuses a networked bus
+without TLS unless the explicit development-only
+`PROBECTL_BUS_ALLOW_PLAINTEXT=true` is set. It checks a SASL user and password
+only when a SASL mechanism is set, and a client certificate and key only as a
+pair
+([`nats.go:25-57`](../internal/bus/nats.go),
+[`security.go:65-82`, `:107-111`](../internal/bus/security.go)). "Lightweight" never meant
 "plaintext".
-`PROBECTL_TSDB_MODE` selects the writer: `memory` (default; in-process) or
-`prometheus` remote-write to `PROBECTL_TSDB_URL` (Prometheus with
-`--web.enable-remote-write-receiver`, or VictoriaMetrics; use an `https://` URL
-for TLS in transit). Each probe emits `probectl_probe_success`,
-`probectl_probe_duration_seconds`, and one `probectl_probe_<metric>` per custom
-metric, labeled `tenant_id`, `agent_id`, `canary_type`, `server_address` and,
-when the canary carries a server definition id, `test_id` (DPR-066: the
-address is the host, so two definitions against one host need the id to stay
-separate series). The
-canonical signal→OTel mapping is in [`otel-mapping.md`](otel-mapping.md).
 
-### Volatile stores lose all telemetry on restart (PLAT-01/RTO-04)
+#### The time-series writer
 
-The `memory` modes above — the shipped defaults for the bus, the TSDB and every
-telemetry store (`PROBECTL_PATHSTORE_MODE`, `PROBECTL_FLOWSTORE_MODE`,
-`PROBECTL_OTELSTORE_MODE`, `PROBECTL_EBPFSTORE_MODE`,
-`PROBECTL_ENDPOINTSTORE_MODE`) — keep their data in process memory only. **Every
-synthetic result, metric series, path, flow, OTLP trace/log, eBPF edge and
-endpoint event is erased on any restart, upgrade, OOM or node drain**, and
-alerts then evaluate only data since the last restart. The default single-binary
-install runs this way so a cold start needs zero external dependencies; it is a
-**development/test posture, not a durable one**.
+`PROBECTL_TSDB_MODE` selects the writer: `memory` (default, in-process) or
+`prometheus`. In `prometheus` mode the control plane remote-writes to
+`PROBECTL_TSDB_URL`: Prometheus with `--web.enable-remote-write-receiver`, or
+VictoriaMetrics. Use an `https://` URL so the write is encrypted in transit.
 
-The control plane never runs volatile silently:
+Each probe result becomes these series:
 
-- it logs a `WARN` at boot naming every memory-backed plane;
-- `/readyz` lists them under `volatile_stores` for an authenticated caller (the
-  node stays ready — the request path is up; an anonymous probe gets `status`
-  only, AUTHZ-25);
-- `/v1/diagnostics` reports **degraded** with the named finding
-  `readiness.volatile_stores`;
-- `probectl-control preflight --strict` exits non-zero.
+- `probectl_probe_success`;
+- `probectl_probe_duration_seconds`;
+- one `probectl_probe_<metric>` per custom metric, with characters outside
+  letters, digits and `_` replaced by `_`.
 
-For any deployment whose history must survive, configure durable modes: a `nats`
-(JetStream) or `kafka` bus, `prometheus` TSDB, and ClickHouse-backed stores.
+Every series carries the labels `tenant_id`, `agent_id`, `canary_type` and
+`server_address`. When the canary carries a server definition ID, it also
+carries `test_id`. `server_address` is the host, so two definitions against one
+host need the ID to stay separate series
+([`convert.go:18-64`](../internal/pipeline/convert.go)). The mapping from each
+signal to OpenTelemetry is in [`otel-mapping.md`](otel-mapping.md).
+
+### Volatile stores lose all telemetry on restart
+
+The `memory` modes above are the shipped defaults for the bus, the TSDB and
+every telemetry store. They keep data in process memory only. The telemetry
+stores are set by these keys:
+
+- `PROBECTL_PATHSTORE_MODE`
+- `PROBECTL_FLOWSTORE_MODE`
+- `PROBECTL_OTELSTORE_MODE`
+- `PROBECTL_EBPFSTORE_MODE`
+- `PROBECTL_ENDPOINTSTORE_MODE`
+
+Each accepts `memory` (default) or `clickhouse`
+([`config.go:1285-1301`](../internal/config/config.go)).
+
+**Every synthetic result, metric series, path, flow, OTLP trace and log, eBPF
+edge and endpoint event is erased on any restart, upgrade, out-of-memory (OOM) kill or
+node drain.** [Alerts](glossary.md#alert) then evaluate only the data since the
+last restart. The default single-binary install runs this way so that a cold
+start needs no external dependency. It is a development and test posture, not a
+durable one.
+
+The control plane never runs volatile silently
+([`builders.go:207-237`](../cmd/probectl-control/builders.go)):
+
+- it logs a `WARN` at boot that names every memory-backed plane;
+- `/readyz` lists them under `volatile_stores` for an authenticated caller. The
+  node stays ready, because the request path is up, and an anonymous probe gets
+  `status` only ([`handlers.go:68-95`](../internal/control/handlers.go));
+- `/v1/diagnostics` reports **degraded** with the finding
+  `readiness.volatile_stores`
+  ([`diagnostics.go:596-630`](../internal/control/diagnostics.go));
+- `probectl-control preflight --strict` exits non-zero
+  ([`preflight.go:115-116`](../cmd/probectl-control/preflight.go),
+  [`preflight.go:136-145`](../internal/preflight/preflight.go)).
+
+For a deployment whose history must survive, configure durable modes: a `nats`
+(JetStream) or `kafka` bus, the `prometheus` TSDB and ClickHouse-backed stores.
 Production-like profiles (`PROBECTL_DEPLOYMENT_PROFILE` other than `single`)
-**refuse** memory modes outright. To run volatile deliberately on a dev/test
-single-binary deployment and mark the data-loss behavior as understood — which
-downgrades the diagnostics finding and lets `preflight --strict` pass — set:
+**refuse** memory modes outright, with the error `requires durable bus/store
+modes; volatile lightweight modes are not allowed`
+([`config.go:1691-1693`, `:2213-2222`](../internal/config/config.go)).
+
+To run volatile on purpose on a development or test single-binary deployment,
+set the acknowledgment below. It records that you understand the trade-off. It
+downgrades the diagnostics finding to OK and turns the preflight finding into
+information, so `preflight --strict` passes. It never makes storage durable, and
+the boot `WARN` still fires.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PROBECTL_ALLOW_VOLATILE` | (none) | Set to `i-understand-data-is-not-durable` to acknowledge that this deployment keeps telemetry in volatile memory and loses it on restart. Acknowledgment never makes storage durable and the boot `WARN` still fires; it only records that the tradeoff was a deliberate dev/test choice. Ignored by production-like profiles, which refuse memory modes. |
+| `PROBECTL_ALLOW_VOLATILE` | (none) | Set to `i-understand-data-is-not-durable` to acknowledge that this deployment keeps telemetry in volatile memory and loses it on restart. Any other value is not an acknowledgment. Production-like profiles ignore it, because they refuse memory modes |
 
 ### ICMP test
 
