@@ -403,7 +403,7 @@ jobs:
           cosign sign --yes "${IMAGE_REF}"
           cosign verify \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
             "${IMAGE_REF}"
       # G1/TQ-07: the BuildKit SBOM rides inside the image index, where only a
       # tool that knows BuildKit's layout finds it. Attach an SPDX SBOM to the
@@ -445,7 +445,7 @@ jobs:
           cosign attest --yes --type spdxjson --predicate image-sbom-arm64.spdx.json "${IMAGE_REF}"
           cosign verify-attestation --type spdxjson \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
             "${IMAGE_REF}" >/dev/null
           echo "SBOM attestation verifies for ${IMAGE_REF}"
 
@@ -597,7 +597,7 @@ jobs:
           cd dist
           for f in *; do
             case "$f" in *.sig|*.pem) continue;; esac
-            cosign verify-blob               --certificate "${f}.pem"               --signature "${f}.sig"               --certificate-oidc-issuer "https://token.actions.githubusercontent.com"               --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/"               "$f"
+            cosign verify-blob               --certificate "${f}.pem"               --signature "${f}.sig"               --certificate-oidc-issuer "https://token.actions.githubusercontent.com"               --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}"               "$f"
           done
           echo "all artifacts verify"
       # CLM-EBPF-INTEGRITY: the eBPF agent this job just signed is proven, as
@@ -730,7 +730,7 @@ jobs:
             --certificate "${chart_pkg}.pem" \
             --signature "${chart_pkg}.sig" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
             "${chart_pkg}"
           # DPR-258: helm writes "Pushed:" and "Digest:" to STDERR, so the
           # stdout-only capture that used to be here left the digest unparseable
@@ -747,7 +747,7 @@ jobs:
           cosign sign --yes "$chart_ref"
           cosign verify \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
             "$chart_ref"
           echo "chart package and OCI digest verify"
       - name: Package, sign and push the probectl-agent chart (SUP-20)
@@ -763,7 +763,7 @@ jobs:
           cosign verify-blob \
             --certificate "${agent_pkg}.pem" --signature "${agent_pkg}.sig" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
             "${agent_pkg}"
           agent_digest="$(bash scripts/helm_push_digest.sh "${agent_pkg}" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts")"
           case "$agent_digest" in sha256:*) ;; *) echo "::error::agent chart push reported no immutable digest"; exit 1 ;; esac
@@ -772,7 +772,7 @@ jobs:
           cosign sign --yes "$agent_ref"
           cosign verify \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
             "$agent_ref"
           echo "agent chart package and OCI digest verify"
       - name: Attach signed chart package evidence to the release
@@ -837,7 +837,7 @@ jobs:
             --certificate "${binary}.pem" \
             --signature "${binary}.sig" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
             "${binary}"
       - name: Install nfpm
         run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.0
@@ -900,7 +900,7 @@ jobs:
               --certificate "${f}.pem" \
               --signature "${f}.sig" \
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-              --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
+              --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
               "$f"
           done
           echo "all packages verify"
@@ -964,7 +964,7 @@ jobs:
             DEPLOY_OUT="probectl-deploy-${version}" \
             PROBECTL_BUNDLE_SIGN=1 \
             IMAGE_PREFIX="${IMAGE_PREFIX}" \
-            PROBECTL_COSIGN_IDENTITY_REGEXP="^https://github.com/${GITHUB_REPOSITORY}/\\.github/workflows/release\\.yml@refs/tags/" \
+            PROBECTL_COSIGN_IDENTITY="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
             bash scripts/airgap-bundle.sh
           test -s "probectl-airgap-${version}.tar.gz"
           test -s "probectl-deploy-${version}.tar.gz"
@@ -981,7 +981,7 @@ jobs:
             PROBECTL_AIRGAP_IMAGE_ARCH=arm64 \
             PROBECTL_BUNDLE_SIGN=1 \
             IMAGE_PREFIX="${IMAGE_PREFIX}" \
-            PROBECTL_COSIGN_IDENTITY_REGEXP="^https://github.com/${GITHUB_REPOSITORY}/\\.github/workflows/release\\.yml@refs/tags/" \
+            PROBECTL_COSIGN_IDENTITY="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
             bash scripts/airgap-bundle.sh
           test -s "probectl-airgap-${version}-arm64.tar.gz"
           rm -rf "probectl-airgap-${version}-arm64"
@@ -998,7 +998,7 @@ jobs:
               --certificate "${archive}.pem" \
               --signature "${archive}.sig" \
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-              --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
+              --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
               "$archive"
           done
       - name: Prove the published deployment bundle opens with its own installer

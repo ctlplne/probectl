@@ -41,7 +41,7 @@ done
 
 if [ -z "${COSIGN_VERIFY_FLAGS:-}" ]; then
   repo="${GITHUB_REPOSITORY:-ctlplne/probectl}"
-  COSIGN_VERIFY_FLAGS="--certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp ^https://github.com/${repo}/\.github/workflows/release\.yml@refs/tags/"
+  COSIGN_VERIFY_FLAGS="--certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity https://github.com/${repo}/.github/workflows/release.yml@refs/tags/v${version#v}"
 fi
 PRIVATE_IMAGES="${PRIVATE_IMAGES:-probectl-control-ee}"
 

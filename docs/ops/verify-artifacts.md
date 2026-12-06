@@ -33,12 +33,12 @@ You therefore check two values, not a key:
 | Issuer | `https://token.actions.githubusercontent.com` | [`release.yml`](../../.github/workflows/release.yml) line 525; [`install_bundle.go`](../../internal/cli/install_bundle.go) line 38 |
 | Identity | `https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/<tag>` | [`install_bundle.go`](../../internal/cli/install_bundle.go) lines 63-67 |
 
-The workflow's own checks use `--certificate-identity-regexp` with
-`^https://github.com/<repository>/\.github/workflows/release\.yml@refs/tags/`,
-which accepts any tag of this workflow (line 525). The recipes below pin the
-exact tag instead, so a signature from a different release does not verify.
-A fork, a different workflow in the same repository, or a re-signed file fails
-the identity check.
+The workflow's own checks and the recipes below use `--certificate-identity`
+with the exact release tag. A signature from another tag of the same workflow
+does not verify.
+A fork or a different workflow in the same repository fails the identity
+check. Changed bytes fail the detached signature unless the trusted workflow
+signs those new bytes under the same tag identity.
 
 A passing check is no guarantee that the software is free of defects. It shows
 only which workflow signed the bytes you hold.

@@ -36,7 +36,11 @@ CI: the `terraform-gate` job runs `make terraform-gate` — `terraform fmt
 `terraform init` plus validation of the shipped Kubernetes roots and vantage
 module tests. The checked-in root locks pin provider versions and official
 package hashes for Darwin ARM64 and Linux AMD64/ARM64; reusable child modules
-do not own a lock.
+do not own a lock. The `provider-data-sources` and `trap-alert-rules` examples
+use a locally mirrored probectl provider whose `ctlplne/probectl` registry
+entry is not published yet; they cannot obtain a registry lock at present.
+Use only the signed provider binary from the matching release as described
+below. Pinning that local mirror remains a separate release-provenance gap.
 
 ## Quickstart
 

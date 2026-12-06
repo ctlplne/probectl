@@ -280,6 +280,8 @@ grep -q 'docker save --platform linux/amd64 registry.invalid/probectl/probectl-c
 grep -q "probectl_${tag}_linux_amd64" "$bundle/MANIFEST.txt"
 grep -q "probectl-endpoint-${version}-1.aarch64.rpm" "$bundle/MANIFEST.txt"
 grep -q 'cosign verify-blob' "$log"
+grep -Fq -- '--certificate-identity https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/v9.9.9' "$log" || {
+  echo "airgap gate: constituent signatures are not pinned to the exact release tag" >&2; exit 1; }
 grep -q 'cosign verify-blob --offline --new-bundle-format' "$log"
 grep -q 'cosign verify --certificate-oidc-issuer' "$log"
 grep -q 'docker pull registry.invalid/probectl/probectl-control:9.9.9' "$log"

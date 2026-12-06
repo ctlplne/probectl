@@ -49,7 +49,13 @@ EXPECTED_PACKAGE_COUNT=20 # 5 packaged agents × 2 architectures × deb+rpm.
 VERIFY_COSIGN="${PROBECTL_AIRGAP_VERIFY_COSIGN:-1}"
 UNVERIFIED_ACK_VALUE="allow-unverified-airgap-artifacts"
 COSIGN_ISSUER="${PROBECTL_COSIGN_ISSUER:-https://token.actions.githubusercontent.com}"
-COSIGN_IDENTITY_REGEXP="${PROBECTL_COSIGN_IDENTITY_REGEXP:-^https://github.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/${TAG}$}"
+# A certificate from another release of the same workflow must not authorize
+# bytes named for this tag. Exact identity wins when release.yml passes it.
+COSIGN_IDENTITY="${PROBECTL_COSIGN_IDENTITY:-https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/${TAG}}"
+COSIGN_IDENTITY_FLAGS=(--certificate-identity "${COSIGN_IDENTITY}")
+if [ -z "${PROBECTL_COSIGN_IDENTITY:-}" ] && [ -n "${PROBECTL_COSIGN_IDENTITY_REGEXP:-}" ]; then
+  COSIGN_IDENTITY_FLAGS=(--certificate-identity-regexp "${PROBECTL_COSIGN_IDENTITY_REGEXP}")
+fi
 
 case "${VERIFY_COSIGN}" in
   1|true|TRUE|yes|YES) VERIFY_COSIGN=1 ;;
@@ -82,7 +88,7 @@ verify_blob() {
     --certificate "${file}.pem" \
     --signature "${file}.sig" \
     --certificate-oidc-issuer "${COSIGN_ISSUER}" \
-    --certificate-identity-regexp "${COSIGN_IDENTITY_REGEXP}" \
+    "${COSIGN_IDENTITY_FLAGS[@]}" \
     "$file" >/dev/null
 }
 
@@ -103,7 +109,7 @@ copy_signed() {
     cosign verify-blob --offline --new-bundle-format \
       --trusted-root "$OUT/trusted-root.json" --bundle "$bundle" \
       --certificate-oidc-issuer "${COSIGN_ISSUER}" \
-      --certificate-identity-regexp "${COSIGN_IDENTITY_REGEXP}" \
+      "${COSIGN_IDENTITY_FLAGS[@]}" \
       "$src" >/dev/null
   fi
 }
@@ -116,7 +122,7 @@ verify_image() {
   [ "${VERIFY_COSIGN}" = "1" ] || return 0
   cosign verify \
     --certificate-oidc-issuer "${COSIGN_ISSUER}" \
-    --certificate-identity-regexp "${COSIGN_IDENTITY_REGEXP}" \
+    "${COSIGN_IDENTITY_FLAGS[@]}" \
     "$verify_ref" >/dev/null
 }
 

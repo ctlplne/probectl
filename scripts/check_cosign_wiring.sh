@@ -65,7 +65,7 @@ check_package_binary_verification() {
     { echo "${label}: verification does not bind the downloaded signature" >&2; section_failed=1; }
   grep -Fq -- '--certificate-oidc-issuer "https://token.actions.githubusercontent.com"' <<<"$section" ||
     { echo "${label}: verification does not pin the GitHub OIDC issuer" >&2; section_failed=1; }
-  grep -Fq -- '--certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/"' <<<"$section" ||
+  grep -Fq -- '--certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}"' <<<"$section" ||
     { echo "${label}: verification does not pin this repository release workflow" >&2; section_failed=1; }
 
   installer_line="$(grep -nF 'sigstore/cosign-installer@' <<<"$section" | head -n1 | cut -d: -f1 || true)"
@@ -151,7 +151,7 @@ if [[ "${1:-}" == "SELFTEST" ]]; then
             --certificate "${binary}.pem" \
             --signature "${binary}.sig" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/tags/" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
             "${binary}"
       - name: Install nfpm
         run: go install example.invalid/nfpm
@@ -165,6 +165,11 @@ YAML
   planted_packages_fixture="${valid_packages_fixture/cosign verify-blob/cosign skipped-blob}"
   if check_package_binary_verification "$planted_packages_fixture" "cosign-wiring SELFTEST planted regression" >/dev/null 2>&1; then
     echo "cosign-wiring SELFTEST: package input without cosign verify-blob was accepted" >&2
+    exit 1
+  fi
+  planted_tag_fixture="$(sed 's|refs/tags/${GITHUB_REF_NAME}|refs/tags/v0.0.1|' <<<"$valid_packages_fixture")"
+  if check_package_binary_verification "$planted_tag_fixture" "cosign-wiring SELFTEST wrong tag" >/dev/null 2>&1; then
+    echo "cosign-wiring SELFTEST: package input accepted another release tag" >&2
     exit 1
   fi
   planted_order_fixture="$(awk '
@@ -286,7 +291,7 @@ airgap_release_section="$(awk '/^  airgap-bundle:/{in_airgap=1} in_airgap{print}
 grep -Fq 'needs: [images, binaries, publish-chart, packages]' <<<"$airgap_release_section" || { echo "release: air-gap job does not wait for every signed constituent"; fail=1; }
 grep -q 'gh release download' <<<"$airgap_release_section" || { echo "release: air-gap job does not acquire signed release inputs"; fail=1; }
 grep -q 'bash scripts/airgap-bundle.sh' <<<"$airgap_release_section" || { echo "release: air-gap builder is not executed"; fail=1; }
-grep -q 'PROBECTL_COSIGN_IDENTITY_REGEXP=.*GITHUB_REPOSITORY' <<<"$airgap_release_section" || { echo "release: air-gap constituent verification is not pinned to this repository"; fail=1; }
+grep -Fq 'PROBECTL_COSIGN_IDENTITY="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}"' <<<"$airgap_release_section" || { echo "release: air-gap constituent verification is not pinned to the exact tag"; fail=1; }
 grep -q 'cosign sign-blob --yes' <<<"$airgap_release_section" || { echo "release: outer air-gap archive is not signed"; fail=1; }
 grep -q 'cosign verify-blob' <<<"$airgap_release_section" || { echo "release: outer air-gap archive signature is not self-verified"; fail=1; }
 grep -Fq 'probectl-airgap-*.tar.gz' <<<"$airgap_release_section" || { echo "release: air-gap archive is not attached to the GitHub release"; fail=1; }
