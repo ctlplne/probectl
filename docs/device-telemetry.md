@@ -922,6 +922,8 @@ The trap listener accepts a trap only from a configured source
   (USM), or that has an empty username or engine ID. The username must then
   equal the username of a configured `snmpv3` source whose address matches. A
   source needs both `USERNAME` and `AUTH_PASS` (line 368).
+  If that source also has `PRIV_PASS`, the trap must carry authPriv; an
+  authenticated but plaintext authNoPriv packet is refused.
 - **Address.** A source `address` is one exact IP address. An empty `address`
   accepts any sender, so set it where the sender is fixed (lines 567-575).
 

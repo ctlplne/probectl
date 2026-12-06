@@ -2089,6 +2089,10 @@ traps:
 ```
 
 An SNMPv3 trap source needs both `USERNAME` and `AUTH_PASS`; the sender
+must use authPriv when that source also has `PRIV_PASS`. Authenticated plaintext
+authNoPriv traps from that source are refused instead of silently downgrading
+the configured privacy policy. SNMPv2c traps remain plaintext on UDP; use
+SNMPv3 authPriv for sensitive varbinds. The sender
 rules are in [SNMP trap authentication](device-telemetry.md#snmp-trap-authentication)
 ([`trap.go`](../internal/device/trap.go) lines 258-285 and 368).
 

@@ -289,6 +289,9 @@ func (r *TrapReceiver) authenticate(pkt *gosnmp.SnmpPacket, remote *net.UDPAddr)
 				continue
 			}
 			if src.Credential.Username == user {
+				if src.Credential.PrivPass != "" && pkt.MsgFlags&gosnmp.AuthPriv != gosnmp.AuthPriv {
+					return TrapSource{}, "", errors.New("device trap: snmpv3 authPriv source refused plaintext trap")
+				}
 				return src, user, nil
 			}
 		}

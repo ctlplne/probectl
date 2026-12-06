@@ -48,6 +48,35 @@ func TestSNMPv3LiveListenerVerifiesHMAC(t *testing.T) {
 	}
 }
 
+func TestSNMPv3TrapRequiresConfiguredPrivacy(t *testing.T) {
+	store := NewMemoryTrapStore(16)
+	r, err := NewTrapReceiver(TrapReceiverConfig{
+		TenantID: "tenant-a",
+		Sources: []TrapSource{{
+			Name: "private-core", Transport: TransportSNMPv3, Address: "127.0.0.1",
+			Credential: Credential{Username: "trap-user", AuthProto: "sha", AuthPass: "auth-password",
+				PrivProto: "aes", PrivPass: "privacy-password"},
+		}},
+	}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This is a correctly HMAC-authenticated packet, but its varbinds are
+	// plaintext. An authPriv source must not silently accept the downgrade.
+	plaintext := snmpTrapFixtureV3(t, "trap-user", "auth-password", oidSNMPColdStart, 0)
+	remote := &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 41002}
+	if _, _, _, err := r.decodeAndRecord(t.Context(), plaintext, remote); !errors.Is(err, ErrTrapRejected) {
+		t.Fatalf("authPriv source accepted authNoPriv trap: %v", err)
+	}
+	if got := len(store.listTrapEvents("tenant-a")); got != 0 {
+		t.Fatalf("plaintext trap inserted %d events", got)
+	}
+	encrypted := snmpTrapFixtureV3WithPrivacy(t, "trap-user", "auth-password", "privacy-password", oidSNMPColdStart, 0)
+	if _, _, inserted, err := r.decodeAndRecord(t.Context(), encrypted, remote); err != nil || !inserted {
+		t.Fatalf("valid authPriv trap rejected: inserted=%t err=%v", inserted, err)
+	}
+}
+
 // ING-04: every configured source has auth credentials, so a noAuthNoPriv trap
 // (whose HMAC gosnmp never verifies) must be refused outright by the receiver.
 func TestSNMPv3TrapReceiverRejectsNoAuthNoPriv(t *testing.T) {

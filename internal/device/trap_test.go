@@ -261,6 +261,10 @@ func snmpTrapFixtureV2C(t *testing.T, community, trapOID string, ifIndex uint32)
 const snmpTrapFixtureEngineID = "\x80\x00\x1f\x88\x80\xde\xad\xbe\xef"
 
 func snmpTrapFixtureV3(t *testing.T, user, authPass, trapOID string, ifIndex uint32) []byte {
+	return snmpTrapFixtureV3WithPrivacy(t, user, authPass, "", trapOID, ifIndex)
+}
+
+func snmpTrapFixtureV3WithPrivacy(t *testing.T, user, authPass, privPass, trapOID string, ifIndex uint32) []byte {
 	t.Helper()
 	capture, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
 	if err != nil {
@@ -276,10 +280,16 @@ func snmpTrapFixtureV3(t *testing.T, user, authPass, trapOID string, ifIndex uin
 		// A real router trap is the authoritative engine and carries its own
 		// engine id; without one gosnmp emits an UNauthenticated datagram (flags
 		// noAuthNoPriv) whose HMAC nothing verifies. Set it so the fixture is a
-		// genuinely signed AuthNoPriv trap (ING-04).
+		// genuinely signed AuthNoPriv or AuthPriv trap (ING-04).
 		AuthoritativeEngineID:    snmpTrapFixtureEngineID,
 		AuthoritativeEngineBoots: 1,
 		AuthoritativeEngineTime:  1,
+	}
+	flags := gosnmp.AuthNoPriv
+	if privPass != "" {
+		sp.PrivacyProtocol = gosnmp.AES
+		sp.PrivacyPassphrase = privPass
+		flags = gosnmp.AuthPriv
 	}
 	sender := &gosnmp.GoSNMP{
 		Target:             "127.0.0.1",
@@ -289,7 +299,7 @@ func snmpTrapFixtureV3(t *testing.T, user, authPass, trapOID string, ifIndex uin
 		Retries:            0,
 		SecurityModel:      gosnmp.UserSecurityModel,
 		SecurityParameters: sp,
-		MsgFlags:           gosnmp.AuthNoPriv,
+		MsgFlags:           flags,
 	}
 	if err := sender.Connect(); err != nil {
 		t.Fatal(err)
