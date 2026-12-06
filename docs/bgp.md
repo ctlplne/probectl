@@ -171,7 +171,7 @@ How each guarantee is met:
   Choose a collector to bound the feed.
 - **Each live event names its collector.** The `host` field of the RIS message
   becomes the event's `collector` field, for example `rrc00.ripe.net`
-  (`rislive.py:169`, [`monitor.py:234`](../analyzer/probectl_analyzer/monitor.py)).
+  (`rislive.py:169`, [`monitor.py:266-268`](../analyzer/probectl_analyzer/monitor.py)).
 
 ### The seam between Python and Go
 
@@ -311,7 +311,7 @@ one ROA for `AS64496`:
 the first announces the prefix with path `64500 64496`, the second with path
 `64500 64511`. The host becomes each event's `collector`
 ([`rislive.py:169`](../analyzer/probectl_analyzer/rislive.py),
-[`monitor.py:234`](../analyzer/probectl_analyzer/monitor.py)).
+[`monitor.py:266-268`](../analyzer/probectl_analyzer/monitor.py)).
 
 Put the three files in one directory and make that your working directory.
 The config names `vrp.json` by a relative path, so the analyzer reads it from
@@ -360,23 +360,31 @@ The run then emits only `origin_change` and `possible_hijack`, both with
 
 Detection is a signal, not an action. Each event carries a confidence and a
 severity, and probectl never acts on routing. The analyzer applies these rules
-in [`monitor.py:108-203`](../analyzer/probectl_analyzer/monitor.py):
+in [`monitor.py:115-225`](../analyzer/probectl_analyzer/monitor.py):
 
 | Event type | Rule | Severity | Confidence |
 | --- | --- | --- | --- |
 | `origin_change` | The origin differs from the last sighting of that prefix; carries old and new origin and AS path | warning | 0.7 |
-| `possible_hijack` | An allow-list is set and the origin is outside it. A more-specific prefix is the higher-confidence sub-prefix case | critical | 0.9 for a sub-prefix, 0.85 for the exact prefix (`monitor.py:156`) |
+| `possible_hijack` | An allow-list is set and the origin is outside it. A more-specific prefix is the higher-confidence sub-prefix case | critical | 0.9 for a sub-prefix, 0.85 for the exact prefix (`monitor.py:177`) |
 | `possible_leak` | A network listed in `no_transit` appears mid-path | warning | 0.6 |
 | `rpki_invalid` | The announcement is invalid under RFC 6811 | warning | 0.8 |
 | `route_observation` | BMP listener only: a plain announcement, not a detection | info | 0 |
 
 An announcement with no provable single origin (an empty path; a path that is only an AS_SET, an unordered group of ASNs; a path that is only a confederation segment, an internal grouping of a large network; or an unreconstructed AS_TRANS, the placeholder 23456 that stands in for a four-byte ASN in older messages) emits nothing and does
-not change the baseline (`monitor.py:113-117`).
+not change the baseline (`monitor.py:120-124`).
+
+The analyzer also refuses an observation older than that prefix's latest dated
+observation. Once a dated baseline exists, an undated record cannot replace it;
+a record more than five minutes ahead of the local clock is refused. This stops
+out-of-order replay from rolling the baseline backward and an implausible future
+timestamp from freezing it. Discards are counted in bounded structured warnings.
+Equal timestamps are still processed in arrival order, so differing peer views
+at the same instant can produce separate signals.
 
 Events are suppressible. The analyzer emits one event per prefix, kind and
 origin per `event_suppression_seconds` window, because a real anomaly is
 otherwise re-announced by every collector peer on every update
-(`monitor.py:65-88`; [`config.py:48-51`](../analyzer/probectl_analyzer/config.py)).
+(`monitor.py:72-95`; [`config.py:48-51`](../analyzer/probectl_analyzer/config.py)).
 The analyzer key `event_suppression_seconds` and its default are documented
 in [Deploying BGP monitoring](bgp-deploy.md). The BMP listener suppresses an
 unchanged route from the same peer; its key `PROBECTL_BMP_EVENT_SUPPRESSION`
@@ -453,10 +461,10 @@ it)*.
 - **RPKI "unknown" is not "safe."** Many legitimate prefixes still have no ROA;
   an unknown verdict raises no `rpki_invalid` event, so you tune what you
   monitor (the allowed origins and no-transit lists) to your own address space. With no VRP source configured,
-  every verdict is `unknown` (`monitor.py:121`); a prefix with no covering ROA
+  every verdict is `unknown` (`monitor.py:142`); a prefix with no covering ROA
   is `not_found` ([`rpki.py:377-378`](../analyzer/probectl_analyzer/rpki.py)).
 - **Anomaly events are not a public RIB.** The analyzer emits events only for
-  monitored prefixes (`monitor.py:109-111`), so the events alone are not a
+  monitored prefixes (`monitor.py:115-118`), so the events alone are not a
   complete picture of what a public collector sees. The
   [prefix visibility preview](bgp-prefix-visibility.md) measures each public
   collector's eligible peer coverage and origins over time from shared

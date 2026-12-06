@@ -166,3 +166,66 @@ def test_rejects_negative_suppression_window():
 
     with pytest.raises(ValueError):
         AnalyzerConfig.from_dict({"tenant_id": "t1", "event_suppression_seconds": -1})
+
+
+def test_old_route_cannot_roll_back_origin_baseline():
+    mon = make_suppressing_monitor(0)
+    assert mon.observe(hijack(64511, 200, origin=64496)) == []
+    assert [e.event_type for e in mon.observe(hijack(64511, 300, origin=64500))] == [
+        EventType.ORIGIN_CHANGE,
+        EventType.POSSIBLE_HIJACK,
+    ]
+    # An old feed frame must neither emit a current alarm nor replace AS64500.
+    assert mon.observe(hijack(64511, 100, origin=64496)) == []
+    assert [e.event_type for e in mon.observe(hijack(64511, 301, origin=64500))] == [
+        EventType.POSSIBLE_HIJACK
+    ]
+    assert mon.discarded_stale == 1
+
+
+def test_missing_timestamp_cannot_replace_a_timestamped_baseline():
+    mon = make_suppressing_monitor(0)
+    assert mon.observe(hijack(64511, 200, origin=64496)) == []
+    assert mon.observe(hijack(64511, 0, origin=64500)) == []
+    assert mon.observe(hijack(64511, 201, origin=64496)) == []
+    assert mon.discarded_stale == 1
+
+
+def test_future_timestamp_cannot_pin_the_baseline(monkeypatch):
+    monkeypatch.setattr("probectl_analyzer.monitor.time.time_ns", lambda: 1000 * 1_000_000_000)
+    mon = make_suppressing_monitor(0)
+    assert mon.observe(hijack(64511, 900, origin=64496)) == []
+    assert mon.observe(hijack(64511, 2000, origin=64500)) == []
+    assert mon.observe(hijack(64511, 901, origin=64496)) == []
+    assert mon.discarded_future == 1
+
+
+def test_route_freshness_is_tenant_local():
+    tenant_one = make_suppressing_monitor(0)
+    tenant_two = PrefixMonitor(
+        AnalyzerConfig.from_dict(
+            {
+                "tenant_id": "t2",
+                "event_suppression_seconds": 0,
+                "monitored_prefixes": [{"prefix": "192.0.2.0/24", "expected_origins": [64496]}],
+            }
+        )
+    )
+    assert tenant_one.observe(hijack(64511, 300, origin=64496)) == []
+    assert tenant_one.observe(hijack(64511, 100, origin=64500)) == []
+    events = tenant_two.observe(hijack(64511, 100, origin=64500))
+    assert [event.event_type for event in events] == [EventType.POSSIBLE_HIJACK]
+    assert all(event.tenant_id == "t2" for event in events)
+
+
+def test_undated_first_route_and_equal_timestamps_keep_existing_semantics():
+    mon = make_suppressing_monitor(0)
+    assert mon.observe(hijack(64511, 0, origin=64496)) == []
+    assert [e.event_type for e in mon.observe(hijack(64511, 200, origin=64500))] == [
+        EventType.ORIGIN_CHANGE,
+        EventType.POSSIBLE_HIJACK,
+    ]
+    assert [e.event_type for e in mon.observe(hijack(64511, 200, origin=64501))] == [
+        EventType.ORIGIN_CHANGE,
+        EventType.POSSIBLE_HIJACK,
+    ]

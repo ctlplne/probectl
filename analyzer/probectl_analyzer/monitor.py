@@ -19,11 +19,14 @@ import time
 
 from .config import AnalyzerConfig, MonitoredPrefix
 from .events import BGPEvent, EventType, RPKIStatus, Severity
+from .log import get_logger
 from .mrt import BGPRoute
 from .rpki import VRPSet
 
 # Upper bound on remembered (prefix, kind, detail) keys for repeat suppression.
 _MAX_SUPPRESSION_KEYS = 100_000
+# A forged future timestamp must not freeze a prefix's baseline indefinitely.
+_MAX_FUTURE_SKEW_NS = 5 * 60 * 1_000_000_000
 
 _Net = ipaddress.IPv4Network | ipaddress.IPv6Network
 
@@ -34,12 +37,16 @@ class PrefixMonitor:
 
     def __init__(self, config: AnalyzerConfig, vrp: VRPSet | None = None):
         self._config = config
+        self._log = get_logger("probectl.analyzer.monitor")
         self._vrp = vrp
         self._monitored: list[tuple[_Net, MonitoredPrefix]] = [
             (mp.network, mp) for mp in config.monitored_prefixes
         ]
         self._origin: dict[str, int] = {}
         self._path: dict[str, list[int]] = {}
+        self._latest_timestamp_ns: dict[str, int] = {}
+        self.discarded_stale = 0
+        self.discarded_future = 0
         # DPR-056: repeat suppression. Keyed by (prefix, kind, detail); the
         # value is the data time (ns) of the last emitted event for that key.
         self._suppress_ns = int(config.event_suppression_seconds * 1_000_000_000)
@@ -67,8 +74,8 @@ class PrefixMonitor:
 
         The window is measured in data time (the route's timestamp), so MRT
         replays and live streams behave the same. A first sighting, a sighting
-        after the window, or a sighting with an earlier timestamp (out-of-order
-        data) is emitted and resets the window.
+        after the window is emitted. Older observations are discarded before
+        this suppression gate so they cannot reset the window or baseline.
         """
         if self._suppress_ns <= 0:
             return False
@@ -114,6 +121,20 @@ class PrefixMonitor:
         # unreconstructed AS_TRANS. Preserve the observation in its adapter,
         # but never poison the baseline or claim an origin/RPKI verdict.
         if not route.origin_known:
+            return []
+
+        stamp = route.event_time_unix_nano
+        latest = self._latest_timestamp_ns.get(route.prefix)
+        # A missing timestamp is usable until this prefix has a dated baseline;
+        # after that it cannot prove that it is newer. Equal timestamps retain
+        # the existing arrival-order behavior for simultaneous peer reports.
+        if stamp < 0 or (latest is not None and (stamp == 0 or stamp < latest)):
+            self.discarded_stale += 1
+            self._log_discard("stale", route.prefix, self.discarded_stale)
+            return []
+        if stamp > time.time_ns() + _MAX_FUTURE_SKEW_NS:
+            self.discarded_future += 1
+            self._log_discard("future", route.prefix, self.discarded_future)
             return []
 
         origin = route.origin_asn
@@ -200,7 +221,20 @@ class PrefixMonitor:
 
         self._origin[route.prefix] = origin
         self._path[route.prefix] = path
+        if stamp > 0:
+            self._latest_timestamp_ns[route.prefix] = stamp
         return events
+
+    def _log_discard(self, reason: str, prefix: str, count: int) -> None:
+        # Hostile feeds must not turn a refusal into unbounded log volume.
+        if count & (count - 1) == 0:
+            self._log.warning(
+                "discarded BGP route with untrusted timestamp",
+                tenant_id=self._config.tenant_id,
+                prefix=prefix,
+                reason=reason,
+                discarded=count,
+            )
 
     def _event(
         self,

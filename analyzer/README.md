@@ -82,7 +82,13 @@ guessed). `event_suppression_seconds` (default `300`, `0` disables) emits one
 event per (prefix, event type, observed origin) per window instead of one per
 BGP update — a real anomaly is re-announced by every collector peer on every
 update, thousands of times per five minutes (DPR-056); the run summary logs
-how many repeats were suppressed. `rpki_vrp_file` (or `rpki_vrp_url`) points at a `rpki-client` /
+how many repeats were suppressed. A timestamped observation cannot move a
+prefix baseline backward; after a dated observation, undated records are also
+discarded. A timestamp more than five minutes ahead of the analyzer clock is
+discarded so a forged future record cannot pin the baseline. The analyzer logs
+discard counts at powers of two to bound log volume. Observations with the
+same timestamp retain arrival order and may disagree across peers.
+`rpki_vrp_file` (or `rpki_vrp_url`) points at a `rpki-client` /
 Routinator VRP JSON export (a **VRP**, Validated ROA Payload, is one
 prefix→origin-AS authorization an RPKI validator has verified); omit it and
 RPKI status degrades to `unknown` rather than blocking analysis. Either source
