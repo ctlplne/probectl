@@ -284,7 +284,7 @@ One example follows both features. A control plane at `https://control.example:8
 serves tenant `example`. Enrichment uses the local-file ASN key so addresses stay
 inside your network. The outage feeds come from a mirror you host. The CLI reads
 `PROBECTL_API_URL`, `PROBECTL_API_TOKEN`, `PROBECTL_TENANT` and `PROBECTL_CA_FILE`
-([Configuration: Resource API and CLI](../configuration.md#resource-api--cli)). The outage keys are in
+([Configuration: CLI environment](../configuration.md#cli-environment)). The outage keys are in
 [Configuration](../configuration.md#collective-internet-outage-view).
 
 ```sh

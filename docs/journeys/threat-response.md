@@ -48,7 +48,7 @@ detection on a host inside it join. Unrelated signals open separate incidents.
 
 - A running [control plane](../glossary.md#control-plane) and a token, with `PROBECTL_API_URL`, `PROBECTL_API_TOKEN`,
   `PROBECTL_TENANT` and `PROBECTL_CA_FILE` set for the command-line interface (CLI)
-  ([Configuration](../configuration.md#resource-api--cli)). Journey
+  ([Configuration](../configuration.md#cli-environment)). Journey
   [J1](onboarding.md) sets this up.
 - A role that holds the permissions below. Each route's permission comes from
   [`openapi.json`](../../internal/control/openapi.json) and `v1.go`.

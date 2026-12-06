@@ -97,7 +97,7 @@ Flags, defaults, the exact output and the container wrapper are in
 [Getting started, step 1](../getting-started.md#step-1-grant-the-first-admin)
 and [step 2](../getting-started.md#step-2-mint-the-first-api-token). Check the
 token with the CLI, which reads `PROBECTL_API_URL`, `PROBECTL_API_TOKEN`,
-`PROBECTL_TENANT` and `PROBECTL_CA_FILE` ([Configuration](../configuration.md#resource-api--cli)):
+`PROBECTL_TENANT` and `PROBECTL_CA_FILE` ([Configuration](../configuration.md#cli-environment)):
 
 ```sh
 probectl me show

@@ -30,6 +30,14 @@ state transfer) API over HTTP under `/v1` that the web user interface, the
 carries an API token that says which user, and so which tenant, is asking.
 [The OpenAPI document](../internal/control/openapi.json) lists every route.
 
+### OpenAPI
+OpenAPI is a machine-readable format that describes an HTTP API's routes,
+parameters and responses. probectl's control plane describes `/v1` in an
+OpenAPI 3.1 document, [`openapi.json`](../internal/control/openapi.json), and
+serves the same document at `/openapi.json`.
+[Configuration](configuration.md#api-lifecycle) explains the lifecycle fields it
+carries.
+
 ### TTL
 <!-- terms: TTL, TTLs -->
 A TTL (time to live) is how long a stored or cached item counts as valid
@@ -787,6 +795,20 @@ checked against the caller's roles and policies
 TLS (Transport Layer Security) encrypts a network connection and proves the
 server's identity with a certificate; HTTPS is HTTP sent over TLS.
 [Hardening](hardening.md) covers probectl's TLS settings.
+
+### PEM
+PEM (Privacy-Enhanced Mail) is a text format that stores a certificate or key
+as base64 between `-----BEGIN …-----` and `-----END …-----` lines. probectl reads
+certificates, private keys and certificate authority bundles as PEM files, for
+example the CLI's `--ca-file` bundle ([`cli.go`](../internal/cli/cli.go)).
+
+### SASL
+SASL (Simple Authentication and Security Layer) is a framework a client uses to
+prove its identity to a server, such as a [Kafka](#kafka) broker. probectl's bus
+clients accept the SASL mechanisms `plain`, `scram-sha-256` and `scram-sha-512`;
+SCRAM is the Salted Challenge Response Authentication Mechanism
+([`security.go`](../internal/bus/security.go)). [Configuration](configuration.md)
+lists the bus keys that set them.
 
 ### mTLS
 <!-- terms: mTLS -->

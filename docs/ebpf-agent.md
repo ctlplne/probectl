@@ -407,7 +407,7 @@ in, the agent's capture posture out. Flows still go to the bus
 its SPIFFE id names the tenant and the collector `agent_id`, and the control
 plane reads the tenant from the certificate, never from a request
 (`config.go:162-166`). The certificate is short-lived, so the agent renews it at
-two thirds of its lifetime (`rotate.go:91-97`, `config.go:172-176`). The agent
+two thirds of its lifetime (`rotate.go:91-97`, `config.go:172-176`). The renewal proves possession of the current key over a certificate signing request for a new key generated on the host. The agent installs the new certificate and key, with the reply's CA bundle kept beside them as `ca.pem`, into a versioned, fsynced directory behind one atomically swapped `current` link, so a kill, a power loss or a full disk leaves the previous pair or the new one (`rotate.go:177-187`). It refuses a renewed certificate that names a different identity (`rotate.go:173-176`). The agent
 rejects a half-configured channel at start: a missing `agent_id`, a missing or
 non-`https://` `rotate_url`, a missing certificate, key or certificate authority
 (CA) file, a certificate and key in different directories (or

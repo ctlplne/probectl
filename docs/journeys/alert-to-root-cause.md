@@ -77,7 +77,7 @@ A caller needs each one to reach its step. The permission model is in
   table above. [Onboarding step 3](onboarding.md#step-3-grant-the-first-admin-and-mint-an-api-token)
   mints one.
 - The command-line interface (CLI) configured through its environment, as in Onboarding. The
-  [Configuration](../configuration.md#resource-api--cli) page lists the
+  [Configuration](../configuration.md#cli-environment) page lists the
   variables.
 
 The running example uses the tenant `00000000-0000-0000-0000-000000000001`,

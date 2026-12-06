@@ -48,7 +48,7 @@ The [product contract](../contract/product-contract.json) marks F41 (FinOps/egre
 - An [API](../glossary.md#api) token with `metrics.read` for steps 1 to 3 and 5, `lifecycle.erase` for the retention call and `lifecycle.export` for the export ([`v1.go`](../../internal/control/v1.go) lines 181 and 184 to 185).
 - Operator access to the control plane's environment and directory. SLO definitions, zone rules, budgets and grid intensity are control-plane settings, not API calls.
 
-The running example uses tenant `00000000-0000-0000-0000-000000000001`, the API at `https://control.example:8443`, and the CLI environment from [Onboarding](onboarding.md#step-3-grant-the-first-admin-and-mint-an-api-token): `PROBECTL_API_URL`, `PROBECTL_API_TOKEN`, `PROBECTL_TENANT` and `PROBECTL_CA_FILE` ([Configuration](../configuration.md#resource-api--cli)). The page shows commands without sample output where this repository has no recorded output to link.
+The running example uses tenant `00000000-0000-0000-0000-000000000001`, the API at `https://control.example:8443`, and the CLI environment from [Onboarding](onboarding.md#step-3-grant-the-first-admin-and-mint-an-api-token): `PROBECTL_API_URL`, `PROBECTL_API_TOKEN`, `PROBECTL_TENANT` and `PROBECTL_CA_FILE` ([Configuration](../configuration.md#cli-environment)). The page shows commands without sample output where this repository has no recorded output to link.
 
 ## Step 1: define an SLO and read its burn rate
 

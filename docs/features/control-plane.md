@@ -21,9 +21,9 @@ organization.
 
 | Surface | What it is | Credential | Home page |
 | --- | --- | --- | --- |
-| REST API under `/v1` | The resource API. [`openapi.json`](../../internal/control/openapi.json) describes it in the OpenAPI 3.1 specification, and the server serves the same document at `GET /openapi.json` ([`server.go:691`](../../internal/control/server.go)). | A browser session cookie, or an `Authorization: Bearer` token | [Configuration, Resource API & CLI](../configuration.md#resource-api--cli) |
+| REST API under `/v1` | The resource API. [`openapi.json`](../../internal/control/openapi.json) describes it in the OpenAPI 3.1 specification, and the server serves the same document at `GET /openapi.json` ([`server.go:691`](../../internal/control/server.go)). | A browser session cookie, or an `Authorization: Bearer` token | [Configuration, CLI environment](../configuration.md#cli-environment) |
 | Agent channel | The gRPC service `probectl.agent.v1.AgentService` over [mTLS](../glossary.md#mtls) (mutual [TLS](../glossary.md#tls), Transport Layer Security). Agents stream observations in. It is not a general-purpose API. | A client certificate that names the agent's tenant | [Agent enrollment](../agent/enrollment.md), [Configuration, Agent transport](../configuration.md#agent-transport) |
-| `probectl` CLI | A client of the `/v1` API for the operations in its command table. | A bearer token: `--token` or `PROBECTL_API_TOKEN` | [Configuration, Resource API & CLI](../configuration.md#resource-api--cli) |
+| `probectl` CLI | A client of the `/v1` API for the operations in its command table. | A bearer token: `--token` or `PROBECTL_API_TOKEN` | [Configuration, CLI environment](../configuration.md#cli-environment) |
 | Health probes | `GET /healthz` and `GET /readyz`, for a load balancer. | None | [Health probes](#health-probes) |
 
 The spec changes in the same change as the route it describes

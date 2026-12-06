@@ -72,7 +72,7 @@ period.
   ([`config.go`](../../internal/config/config.go) lines 2321 to 2325,
   [`service.go`](../../ee/provider/service.go) lines 751 to 767). The simpler fix is
   `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant`, which turns those on. The keys are in
-  [Configuration](../configuration.md#resource-api--cli) under the deployment profile and
+  [Configuration](../configuration.md#cli-environment) under the deployment profile and
   `*_TENANT_SCOPING` rows.
 - For a `siloed` tenant, the migration login `PROBECTL_MIGRATE_DATABASE_URL`.
   Without it siloed provisioning answers `409 silo_ddl_login_required`
@@ -90,7 +90,7 @@ customer administrator `alice@example.com`.
 ## Step 1: sign in as an operator
 
 The CLI reads the control plane's address and CA from `PROBECTL_API_URL` and
-`PROBECTL_CA_FILE` ([Configuration](../configuration.md#resource-api--cli)).
+`PROBECTL_CA_FILE` ([Configuration](../configuration.md#cli-environment)).
 Login carries a password, so the CLI refuses an inline `--body`. Put the three
 fields in a file only you can read:
 

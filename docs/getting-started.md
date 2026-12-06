@@ -400,7 +400,7 @@ private. Once an admin can sign in, `POST /v1/api-tokens` (permission
 
 Check the token with the CLI. The CLI reads `PROBECTL_API_URL`,
 `PROBECTL_API_TOKEN`, `PROBECTL_TENANT` and `PROBECTL_CA_FILE`
-([Configuration](configuration.md#resource-api--cli) lists them):
+([Configuration](configuration.md#cli-environment) lists them):
 
 ```sh
 export PROBECTL_API_URL=https://control.example:8443

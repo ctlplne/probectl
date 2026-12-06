@@ -1415,130 +1415,93 @@ The `probectl` CLI environment keys (`PROBECTL_API_URL`, `PROBECTL_API_TOKEN`, `
 
 ### API lifecycle
 
-`/v1` is the LTS compatibility line. A compatible field or route can be added at
-any time, but a removal or incompatible semantic change must first be marked in
-OpenAPI with `deprecated: true` and `x-probectl-lifecycle` metadata:
-`deprecated_at`, `sunset`, `lts_until`, `replacement`, and `policy`. Deprecated
-operations stay served for at least **12 months** after `deprecated_at`.
+`/v1` is the long-term-support (LTS) compatibility line. A compatible field or route can be added at any time. Before an operation is removed, or its meaning changes in an incompatible way, [`openapi.json`](../internal/control/openapi.json) marks it with `deprecated: true` and an `x-probectl-lifecycle` object. The object holds `stage`, `deprecated_at`, `sunset`, `lts_until`, `replacement` and `policy`. The policy text in the object says a deprecated operation stays served for at least **12 months** after `deprecated_at`. `TestDeprecatedOperationsDeclareLifecycle` ([`openapi_test.go`](../internal/control/openapi_test.go)) requires every deprecated operation to carry the object, to match the runtime table, and to keep its dates in order. No test stops a removal that skipped the deprecation step *(unverified: the 12-month rule is policy text, not a gate)*.
 
-Every deprecated operation also emits machine-readable response headers on live
-requests: `Deprecation` (structured-field date), `Sunset` (HTTP date),
-`X-Probectl-API-Replacement`, `X-Probectl-API-LTS-Until`, and `Link` entries for
-the successor operation plus `/openapi.json`. This lets clients discover both the
-retirement date and the replacement path without scraping release notes.
+The lifecycle wrapper is the outermost layer on a deprecated route, so every answer carries machine-readable headers, including the 401 and 403 the permission check returns, so clients find the retirement date and the replacement without reading release notes:
 
-Current deprecated operation: `DELETE /v1/agents/{id}` is retained for metadata
-deregistration compatibility through `2027-06-19`; prefer `POST
-/v1/agents/{id}/revoke` for security offboarding because it persists identity
-revocation and feeds the live mTLS deny-list.
+| Header | Value |
+| --- | --- |
+| `Deprecation` | the `deprecated_at` date as a structured-field date (`@` and Unix seconds) |
+| `Sunset` | the `sunset` date as an HTTP date |
+| `X-Probectl-API-Replacement` | the replacement, for example `POST /v1/agents/{id}/revoke` |
+| `X-Probectl-API-LTS-Until` | the `lts_until` date |
+| `Link` | one entry for the successor operation (`rel="successor-version"`) and one for `/openapi.json` (`rel="deprecation"`) |
 
-Every `/v1` route is **tenant-scoped** through `internal/tenancy` + Postgres RLS,
-so a request can never read or write across tenants. **Authentication and RBAC are
-real** (see *SSO & RBAC* below): the caller's tenant and effective permissions come
-from an authenticated session, and each route requires a permission. The "no
-undocumented routes" rule is enforced by a test that matches the route table
-against `openapi.json`.
+Today one operation is deprecated: `DELETE /v1/agents/{id}`. It stays served for metadata deregistration through `2027-06-19`. Use `POST /v1/agents/{id}/revoke` for security offboarding, because that call persists the identity revocation and feeds the live [mTLS](glossary.md#mtls) deny-list ([`apilifecycle.go`](../internal/control/apilifecycle.go)).
 
-The **`probectl` CLI** is the web-parity client. Configure it with flags or
-environment: `PROBECTL_API_URL` (default `https://localhost:8443`),
-`PROBECTL_CA_FILE` (a PEM bundle that verifies the control plane's certificate
-when it is issued by a private CA — `--ca-file`; Go on macOS ignores
-`SSL_CERT_FILE`, and verification is never switched off),
-`PROBECTL_API_TOKEN` (sent as Bearer), `PROBECTL_TENANT` (sent as
-`X-Probectl-Tenant`), `PROBECTL_SESSION_COOKIE_FILE` (owner-only file containing
-an MFA-bearing OIDC session for `audit reveal` and the tenant-admin break-glass
-consent commands `provider consent|decide-consent|revoke-consent`; it takes
-precedence over the bearer token for those requests), and `PROBECTL_LOCALE` (default `en`; accepts
-shipped language tags such as `es`/`es-MX` for CLI help and API error messages). API
-error `code` values stay stable and machine-readable; only the human message is
-localized. In `en` the CLI prints the server's own message — what to fix, as the
-console shows it — and in other locales the localized message for the `code`.
-When an API error includes `request_id`, the CLI includes it in the
-terminal error output for support/debugging.
+Every `/v1` route is **tenant-scoped** through `internal/tenancy` and Postgres [RLS](glossary.md#rls), so a request reads and writes only its own tenant's rows. Authentication and RBAC are real (see [SSO & RBAC](#sso--rbac)): the caller's tenant and effective permissions come from an authenticated session, and each route requires a permission. A test matches the route table against `openapi.json`, so a route without a documented operation fails the build ([`route_coverage_test.go`](../internal/control/route_coverage_test.go)).
 
-For `probectl install`, `PROBECTL_TENANT` must equal the generated plan's
-tenant and `PROBECTL_API_TOKEN` must permit tenant-local agent token minting,
-agent reads, and reads of the telemetry it deploys. `install run` passes the
-owner-only token directory to its Ansible child process and strips every
-other `PROBECTL_*` variable from it. This directory is outside the deployment
-plan and contains one mode-0600 single-use enrollment token file per sensor.
-The tokens are read at execution time and passed to the sensor's `enroll` on
-standard input. `PROBECTL_INSTALL_BUNDLE` names the extracted deployment
-bundle; the bundle's `./probectl` launcher sets it, and `--bundle DIR`
-overrides it. See [Install probectl](ops/install-front-door.md).
+#### CLI environment
 
-By default, a CLI request gives up after 15 seconds, except where the server itself runs
-longer and lifts its write timeout for the route: export and other downloads
-get 15 minutes, a tenant or subject erasure 15 minutes, a tenant provisioning
-(`provider create-tenant`, `tenant create`) 5 minutes, a path discovery
-(`test path <id> --body`) 150 seconds, and `ai ask` 90 seconds.
-Counter-backed `capacity-agreements check`, `capacity forecast`, incident
-`impact`, `verdict`, evidence exports and `dashboard-report generate` get 75 seconds
-by default: the server's default one-minute calculation admission plus 15 seconds
-for delivery. Their server write deadline follows the actual admitted execution
-deadline plus 15 seconds. If the operator raises the server execution budget,
-raise the CLI request timeout to cover that budget and delivery as well.
-`PROBECTL_HTTP_WRITE_TIMEOUT` sets the server's ordinary write timeout; the
-long routes keep their own budgets above it.
+The `probectl` CLI is the web-parity client. Each setting comes from a flag or from the environment, and a flag wins. The global flags are `--url`, `--token`, `--tenant`, `--ca-file`, `--request-timeout`, `--download-timeout` and `--max-response-bytes`. Put them before the command name. `--session-cookie-file` and `--bundle` are not global: put each after its command, as the table says ([`cli.go`](../internal/cli/cli.go)).
 
-Size client admission for the workload configured on the server. Global
-`--request-timeout` (`PROBECTL_CLI_REQUEST_TIMEOUT`) supplies a positive finite
-request deadline; unset preserves the route defaults above. `--download-timeout`
-(`PROBECTL_CLI_DOWNLOAD_TIMEOUT`) independently sizes streamed downloads,
-default15m. `--max-response-bytes` (`PROBECTL_CLI_MAX_RESPONSE_BYTES`) sizes the
-complete buffered success response, default33554432bytes; positive values may
-be raised within the host's sentinel-safe allocation representation. Flags
-precede the command and override environment values. Zero is refused rather
-than interpreted as unlimited. Configure sufficient client memory for buffered
-responses. Report download streams its body and does not inherit the JSON
-buffer ceiling; error envelopes retain their separate1MiB admission. TLS,
-authentication, tenant scope, redirect and signed-export checks still apply.
-Offline help/version does not need a usable server or HTTP capacity profile.
-For example, a report operation admitted for120seconds can use
-`probectl --request-timeout 150s --json dashboard-report generate --body-file report.json`.
+| Variable | Flag | Default | Meaning |
+| --- | --- | --- | --- |
+| `PROBECTL_API_URL` | `--url` (global) | `https://localhost:8443` | Control plane base URL. Plain `http` is accepted only for a loopback host, and the URL carries no credentials, query or fragment. |
+| `PROBECTL_API_TOKEN` | `--token` (global) | (none) | API token, sent as `Authorization: Bearer`. Prefer the variable to `--token` so the token stays out of process arguments. |
+| `PROBECTL_TENANT` | `--tenant` (global) | (none) | Tenant UUID, sent as `X-Probectl-Tenant`. |
+| `PROBECTL_CA_FILE` | `--ca-file` (global) | the operating system trust store | PEM bundle that verifies the control plane's certificate when a private CA issued it. Verification is never switched off. Go on macOS ignores `SSL_CERT_FILE`, so without this setting the CLI reaches only a control plane whose issuer is in the operating system trust store ([`cli.go`](../internal/cli/cli.go)). An unreadable or non-PEM bundle fails the first request with the reason. |
+| `PROBECTL_SESSION_COOKIE_FILE` | `--session-cookie-file` (after the command) | (none) | Owner-only file that holds the tenant user's session cookie from an OIDC sign-in; the server checks further authority such as MFA. Every command that needs a tenant user session reads it: `audit reveal`; `provider consent`, `decide-consent` and `revoke-consent`; `routing-transfer propose`, `approve` and `withdraw`; and the `remediation` commands `flowspec-propose`, `flowspec-approve`, `flowspec-withdraw`, `diversion-propose` and `diversion-approve`. It takes precedence over the bearer token for those requests, and the command refuses to send the request without it. The file must be a regular file, not a symlink, with mode `0600` and 1 to 4096 bytes, and the cookie must hold no whitespace or control characters ([`audit.go`](../internal/cli/audit.go)). |
+| `PROBECTL_LOCALE` | (none) | `en` | Language tag for CLI help and API error messages, such as `es` or `es-MX`. An unsupported tag falls back to `en`. |
+| `PROBECTL_CLI_REQUEST_TIMEOUT` | `--request-timeout` (global) | unset: the route default | Positive duration for one request; see [Request time limits](#request-time-limits). |
+| `PROBECTL_CLI_DOWNLOAD_TIMEOUT` | `--download-timeout` (global) | `15m` | Positive duration for a streamed download. |
+| `PROBECTL_CLI_MAX_RESPONSE_BYTES` | `--max-response-bytes` (global) | `33554432` | Positive byte limit for one buffered success response. |
+| `PROBECTL_INSTALL_BUNDLE` | `--bundle` (after `install`) | (none) | Directory of the extracted deployment bundle, for `probectl install`. The bundle's `./probectl` launcher sets it. |
 
-The terminal-native product surface is the CLI. There is no separate committed
-TUI mode today; if one is added later it must be declared in the surface catalog
-and backed by its own parity tests. For automation, use `--json`. The OpenAPI
-gate checks both tenant `/v1` and provider `/provider/v1` JSON APIs; every
-operation requires either a named CLI command or a documented none-by-design
-exception. Provider bootstrap, enrollment, and login payloads are
-credential-bearing and therefore require `--body-file <0600-file|->`; inline
-`--body` is rejected before any request. Use `PROBECTL_API_TOKEN` rather than
-`--token` for the resulting provider bearer token so it stays out of process
-arguments.
+API error `code` values stay stable and machine-readable; only the human message is localized. In `en` the CLI prints the server's own message, which says what to fix, as the console shows it. In other locales it prints the localized message for the `code`. When the error carries a `request_id`, the CLI prints it too, for support and debugging.
 
-Journey-critical parity is currently served by the CLI:
+For `probectl install`, `PROBECTL_TENANT` must equal the tenant in the generated plan. `PROBECTL_API_TOKEN` must permit minting tenant-local agent tokens, reading agents, and reading the telemetry the install deploys. `install run` writes one mode-0600, single-use [enrollment token](glossary.md#enrollment-token) file per sensor into an owner-only directory outside the plan. It passes that directory to its Ansible child process and strips every other `PROBECTL_*` variable from the child's environment. The installer reads the token at execution time and hands it to the sensor's `enroll` command on standard input. `--bundle DIR` overrides `PROBECTL_INSTALL_BUNDLE`. See [Install probectl](ops/install-front-door.md).
+
+#### Request time limits
+
+A CLI request gives up after 15 seconds by default. The server runs some routes longer and lifts its own write deadline for them, and the CLI gives each of those routes the same budget ([`cli.go`](../internal/cli/cli.go), `longRequests`):
+
+| Operation | CLI budget |
+| --- | --- |
+| Any other request | 15 seconds |
+| Export and other streamed downloads | 15 minutes (`--download-timeout`) |
+| Tenant or subject erasure (`POST /v1/lifecycle/erase`, `POST /v1/lifecycle/subjects/erase`, `tenant erase`) | 15 minutes |
+| Tenant provisioning (`provider create-tenant`, `tenant create`) | 5 minutes |
+| Path discovery (`test path <id> --body`) | 150 seconds |
+| `ai ask` | 90 seconds |
+| Counter-backed `capacity-agreements check`, `capacity forecast`, incident `impact`, `verdict` and evidence `export`, and the change-effects read (`GET /v1/changes/{id}/effects`) | 75 seconds |
+| `dashboard-report generate`, incident `draft` | 5 minutes 15 seconds |
+
+The 75-second budget is the server's default one-minute calculation admission plus 15 seconds for delivery. The 5 minute 15 second budget is the default report operation timeout (`PROBECTL_REPORT_OPERATION_TIMEOUT`, `5m`) plus 15 seconds. For the counter-backed routes, the server's write deadline follows the admitted execution deadline plus 15 seconds. If you raise a server execution budget, raise the CLI request timeout to cover that budget and delivery. `PROBECTL_HTTP_WRITE_TIMEOUT` sets the server's ordinary write timeout; the long routes keep their own budgets above it.
+
+Size the client limits for the workload the server runs:
+
+- `--request-timeout` (`PROBECTL_CLI_REQUEST_TIMEOUT`) sets one positive finite deadline for every request. Unset keeps the route budgets above.
+- `--download-timeout` (`PROBECTL_CLI_DOWNLOAD_TIMEOUT`) sizes streamed downloads on their own. A streamed download writes its body straight to the output and does not use the response buffer limit.
+- `--max-response-bytes` (`PROBECTL_CLI_MAX_RESPONSE_BYTES`) sizes the complete buffered success response. Raise it only as far as the client has memory to buffer. The CLI refuses a value larger than the host can represent.
+- The CLI refuses zero or a negative value and never reads it as unlimited. Error envelopes keep a separate 1 MiB limit.
+
+TLS, authentication, tenant scope, redirect and signed-export checks still apply. Offline `help` and `version` need no usable server and no valid limit settings. For example, a report operation the server admitted for 120 seconds can run with `probectl --request-timeout 150s --json dashboard-report generate --body-file report.json`.
+
+#### Terminal surface and credential-bearing bodies
+
+The terminal-native product surface is the CLI. There is no separate committed TUI mode today; if one is added later it must be declared in the surface catalog and backed by its own parity tests. For automation, use `--json`. A parity test checks both the tenant `/v1` and the provider `/provider/v1` JSON APIs: every operation needs a named CLI command or a documented none-by-design exception ([`parity_test.go`](../internal/cli/parity_test.go)).
+
+Credential-bearing payloads need `--body-file <0600-file|->`, and the CLI rejects inline `--body` before it sends any request. That covers provider bootstrap, enrollment and login, NMS source configuration (`nms-import configure-source`) and NMS export page capture (`nms-import export-page`), including when you call them through `probectl api` (`POST /v1/nms-imports/sources` and `POST /v1/nms-imports/{id}/export-pages`). Use `PROBECTL_API_TOKEN` rather than `--token` for the provider bearer token that results, so it stays out of process arguments.
+
+#### Journey commands
+
+These journeys have CLI coverage today:
 
 | Operator journey | CLI command family | Primary API path |
 | ---------------- | ------------------ | ---------------- |
-| Incident triage, cited sharing, and tenant-local journal | `probectl incident list|get|changes|journal|journal-append|cis|share|shared` | `/v1/incidents*`, `/v1/incident-shares/*` |
-| Alert review and response | `probectl alert active|ack|silence` | `/v1/alerts*` |
-| Topology and path investigation | `probectl topology show|whatif` plus `probectl test path <id>` | `/v1/topology*`, `/v1/tests/{id}/path` |
-| Ask/RCA answer and local Markdown handoff | `probectl ai ask --body JSON`; add `--handoff` for the versioned point-in-time artifact | `/v1/ai/ask` |
-| Human-gated remediation review | `probectl remediation list|get|create|approve|reject` | `/v1/remediation/proposals*` |
+| Incident triage, cited sharing, and tenant-local journal | `probectl incident list\|get\|changes\|journal\|journal-append\|cis\|share\|shared` | `/v1/incidents*`, `/v1/incident-shares/*` |
+| Alert review and response | `probectl alert active\|ack\|silence` | `/v1/alerts*` |
+| Topology and path investigation | `probectl topology show\|whatif` plus `probectl test path <id>` | `/v1/topology*`, `/v1/tests/{id}/path` |
+| Ask and [RCA](glossary.md#rca) (root cause analysis) answer, with a local Markdown handoff | `probectl ai ask --body JSON`; add `--handoff` for the versioned point-in-time artifact | `/v1/ai/ask` |
+| Human-gated remediation review | `probectl remediation list\|get\|create\|approve\|reject` | `/v1/remediation/proposals*` |
 | Live detection rules (defaults + overlay) | `probectl threat rules` | `/v1/threat/rules` |
-| SLO and cost posture | `probectl slo list|export`, `probectl cost summary` | `/v1/slos*`, `/v1/cost/summary` |
+| SLO and cost posture | `probectl slo list\|export`, `probectl cost summary` | `/v1/slos*`, `/v1/cost/summary` |
 | Tenant lifecycle portability and erasure | `probectl lifecycle export --redact`, `probectl lifecycle erase --body JSON` | `/v1/lifecycle*` |
-| Tenant identity-provider settings | `probectl identity settings|set-settings` | `/v1/identity/settings` |
-| Incumbent NMS import capture and review | `probectl nms-import configure-source|disable-source|start-live|advance|rows|dry-run|poll-proposals|poll-target-preview|alert-target-preview|alert-target-apply|review-choices|finalize-review|verify-before-apply|apply|config-export` | `/v1/nms-imports/*` |
+| Tenant identity-provider settings | `probectl identity settings\|set-settings` | `/v1/identity/settings` |
+| Incumbent NMS import capture and review | `probectl nms-import configure-source\|disable-source\|start-live\|advance\|rows\|dry-run\|poll-proposals\|poll-target-preview\|alert-target-preview\|alert-target-apply\|review-choices\|finalize-review\|verify-before-apply\|apply\|config-export` | `/v1/nms-imports/*` |
 
-The NMS import routes bind a configured LibreNMS source to a tenant routing
-context. `configure-source` requires a `0600` JSON body file containing
-`context_id`, `instance_ref`, `https_origin`, and a tenant-scoped
-`credential_ref`; the CLI refuses inline `--body` for this operation, including
-through `probectl api`. `start-live` accepts `context_id` and `instance_ref` and
-returns an inert capture plan without fetching the source or writing a device.
-`advance <plan-id> --body '{"context_id":"<context-id>"}'` fetches exactly one
-server-selected LibreNMS endpoint. Repeat until `next_stage` is `sealed`; a
-second pass verifies the same redacted page hashes before the plan seals.
-An interrupted read can be retried from the same stage. Changed source content
-returns a conflict and leaves the plan inert. Capture does not assign actions,
-write destination entities, or enable imported alerts.
-`rows <plan-id> --query context_id=<context-id>` pages only redacted rows of a
-sealed plan. Source configuration, plan start, and row read require the
-corresponding `nms.import.write` or `nms.import.read` permission in the stored
-context. An empty deployment egress policy disables live source configuration.
+The NMS import commands bind a configured LibreNMS source to a tenant [routing context](glossary.md#routing-context). [NMS import](nms-import.md) owns the whole flow: the source body file and its fields, the inert capture plan, the `advance` stages up to `sealed`, the redacted rows, the `409` and `503` answers, the permissions and the 100-row apply limit.
 
 ```bash
 probectl test list
@@ -1561,104 +1524,67 @@ probectl api GET /v1/fairness     # raw escape hatch for JSON APIs
 
 ### eBPF host agent
 
-The eBPF agent watches a host's network from inside the Linux kernel — it sees
-which processes talk to which services without you instrumenting anything. It is
-**observe-only**: it never blocks or modifies traffic. Like the canary agent, its
-real config is a **YAML file** (`-config` / `PROBECTL_EBPF_CONFIG`), bounded to
-1 MiB before YAML decoding; see
-[`deploy/agent/probectl-ebpf-agent.example.yml`](../deploy/agent/probectl-ebpf-agent.example.yml)
-and [`ebpf-agent.md`](ebpf-agent.md), with `PROBECTL_EBPF_*` env vars overriding
-individual fields. The in-kernel loader is compiled in only with the `ebpf` build
-tag; without it (or for tests), point `fixture_path` at a recording to replay.
+The eBPF agent watches a host's network from inside the Linux kernel. It sees which processes talk to which services without you instrumenting anything. It is **observe-only**: it never blocks or modifies traffic. Like the canary agent, its real config is a **YAML file** (`-config` or `PROBECTL_EBPF_CONFIG`), limited to 1 MiB before YAML decoding. `PROBECTL_EBPF_*` environment variables override single fields, and the agent ignores an environment number or duration that does not parse. See [`deploy/agent/probectl-ebpf-agent.example.yml`](../deploy/agent/probectl-ebpf-agent.example.yml) and [`ebpf-agent.md`](ebpf-agent.md). The build includes the in-kernel loader only with the `ebpf` build tag. Without it, or in tests, point `fixture_path` at a recording to replay.
 
-The big idea in the keys below: **layer-7 plaintext capture is off, and stays off
-until you prove three separate intents** — turn it on (`L7_CAPTURE`), name the
-tenant that consents (`L7_CONSENT_TENANT`), and list the exact workloads
-(`L7_SCOPE`). Miss any one and the kernel copies no payload. That is the
-fail-closed posture for the most sensitive thing this agent can do.
+The central idea in the keys below: **capture of [L7](glossary.md#l4-and-l7) (application-layer) plaintext is off, and it stays off until three separate statements are made**. Turn it on (`L7_CAPTURE`), name the tenant that consents (`L7_CONSENT_TENANT`), and list the exact workloads (`L7_SCOPE`). If any one is missing, the kernel copies no payload. This is the fail-closed posture for the most sensitive thing the agent can do. [Reading TLS plaintext is off by default and triple-gated](ebpf-l7-capture.md#reading-tls-plaintext-is-off-by-default-and-triple-gated) owns how the three gates work. With `L7_CAPTURE=true`, an empty consent tenant or an empty scope makes the agent refuse to start. A consent tenant that differs from `TENANT_ID` starts the agent with capture off.
 
 | Variable                     | Default     | Description                                                     |
 | ---------------------------- | ----------- | -------------------------------------------------------------- |
 | `PROBECTL_EBPF_CONFIG`         | (none)      | path to the YAML config (`-config` flag overrides)             |
-| `PROBECTL_EBPF_TENANT_ID`      | (required)  | the tenant every flow is stamped with — the agent refuses to start without it |
-| `PROBECTL_EBPF_HOST`           | OS hostname | observing host name — each record's `host`; also the `agent_id` fallback when no collector identity is set (single-node lightweight mode only) |
-| `PROBECTL_EBPF_AGENT_ID`       | (none)      | the registered collector identity every record carries as `agent_id` (DPR-051): the id minted by `register-collector -plane ebpf` / `POST /v1/collectors/register`. The control plane verifies the (tenant, agent_id) pair against the tenant's registry before accepting a batch (TENANT-101), so an unregistered identity means every batch is rejected. Printable, no whitespace, at most 128 bytes |
-| `PROBECTL_EBPF_BUS_MODE`       | `memory`    | `memory` (volatile, dev only) \| `kafka`. Any other value is refused at startup ([`config.go`](../internal/ebpf/config.go)). |
+| `PROBECTL_EBPF_TENANT_ID`      | (required)  | the tenant the agent stamps on every flow. The agent refuses to start without it |
+| `PROBECTL_EBPF_HOST`           | OS hostname | observing host name, carried as each record's `host`. Also the `agent_id` fallback when no collector identity is set (single-node lightweight mode only) |
+| `PROBECTL_EBPF_AGENT_ID`       | (none)      | the registered collector identity every record carries as `agent_id`: the ID minted by `register-collector -plane ebpf` or `POST /v1/collectors/register`. The control plane checks the (tenant, `agent_id`) pair against the tenant's registry before it accepts a batch, so the control plane rejects every batch from an unregistered identity ([Tenant binding](ebpf-agent.md#tenant-binding-and-the-path-to-the-control-plane)). Printable, no whitespace, at most 128 bytes. Required with `PROBECTL_EBPF_CONTROL_PLANE_GRPC_ADDR` |
+| `PROBECTL_EBPF_BUS_MODE`       | `memory`    | `memory` (volatile, dev only) \| `kafka`. The agent refuses any other value at startup ([`config.go`](../internal/ebpf/config.go)). Kafka mode needs brokers. |
 | `PROBECTL_EBPF_BUS_BROKERS`    | (none)      | comma-separated Kafka brokers (kafka mode)                     |
-| `PROBECTL_EBPF_BUS_NAMESPACE`  | (none)      | publish on this tenant's siloed bus lane (`probectl.<ns>.ebpf.flows`) instead of the shared topic; for per-tenant-namespaced (siloed) deployments |
-| `PROBECTL_EBPF_CONTROL_PLANE_GRPC_ADDR` | (none) | the control plane's agent gRPC listener (`host:port`) — the agent's mTLS **policy channel** (D-43): it fetches its tenant's L7 capture redaction floor and reports its capture posture there. Policy only; flows still go to the bus. **Required for consented live L7 capture** (D-43): unset, the agent refuses consented live capture (`probectl_ebpf_l7_capture_channel_refused` = 1), and the chart refuses `l7Capture.enabled` without `controlPlane.grpcAddr`. The recorded fixture replay needs no channel |
-| `PROBECTL_EBPF_CONTROL_PLANE_CERT_FILE` | (none) | the agent's client certificate (its registered eBPF-collector identity; SPIFFE `spiffe://probectl/tenant/<t>/ebpf/<agent_id>`, which the agent listener admits to the L7 policy calls only — never as a synthetic agent). Required with `GRPC_ADDR`; its tenant and agent id must equal `TENANT_ID` and `AGENT_ID`. Issued by `POST /v1/collectors/register` (or `register-collector`) with `plane=ebpf` and a `csr_pem`; an agent-plane SVID is refused on the policy calls. Reloaded on every handshake, so an in-place renewal needs no restart |
-| `PROBECTL_EBPF_CONTROL_PLANE_KEY_FILE` | (none) | the private key for that certificate; generated on the agent host, never sent anywhere. Required with `GRPC_ADDR` |
-| `PROBECTL_EBPF_CONTROL_PLANE_CA_FILE` | (none) | the CA bundle the agent verifies the control plane's listener certificate against. Required with `GRPC_ADDR` — there is no plaintext or unverified agent channel |
-| `PROBECTL_EBPF_CONTROL_PLANE_ROTATE_URL` | (none) | the control plane's `https://` API base URL. **Required with `GRPC_ADDR`** (D-43 R2): the channel certificate is short-lived (the enrollment leaf TTL, 24 h), so the agent renews it at two thirds of its lifetime through `POST /enroll/agent/rotate` — proving possession of the current key over a CSR for a new one generated on the host — and replaces `CERT_FILE`/`KEY_FILE` as one unit — a versioned, fsynced directory behind one atomically swapped `current` link, the reply's agent-CA bundle kept beside them as `ca.pem` — so the two must be writable and in one directory (R3). The API is verified against `CA_FILE`; the renewed certificate must carry the same eBPF identity or it is refused. A failed renewal is retried every minute and counted in `probectl_ebpf_control_plane_cert_rotation_failures_total` |
-| `PROBECTL_EBPF_CONTROL_PLANE_IDENTITY_SEED_DIR` | (none) | optional directory holding the registered identity (`cert.pem`, `key.pem`), e.g. a read-only Secret mount. At start the agent installs it as `CERT_FILE`/`KEY_FILE` when those are missing, do not load as one pair (a torn write), name another identity, or expire sooner than the seed — so a fresh registration takes effect and a rotated certificate is never replaced by its older seed. The chart sets it |
+| `PROBECTL_EBPF_BUS_NAMESPACE`  | (none)      | publish on this tenant's siloed bus lane (`probectl.<ns>.ebpf.flows`) instead of the shared topic; for per-tenant-namespaced (siloed) deployments. A malformed value refuses agent start |
+| `PROBECTL_EBPF_CONTROL_PLANE_GRPC_ADDR` | (none) | the control plane's agent gRPC listener (`host:port`): the agent's mTLS **policy channel**. Over it the agent fetches its tenant's L7 capture redaction floor and reports its capture posture. It carries policy only; flows still go to the bus. **Required for consented live L7 capture.** When it is unset, the agent refuses consented live capture (`probectl_ebpf_l7_capture_channel_refused` = 1), and the chart refuses `l7Capture.enabled` without `controlPlane.grpcAddr`. Setting it also requires `AGENT_ID`, `ROTATE_URL`, `CERT_FILE`, `KEY_FILE` and `CA_FILE`, or the agent refuses to start. The recorded fixture replay needs no channel |
+| `PROBECTL_EBPF_CONTROL_PLANE_CERT_FILE` | (none) | the agent's client certificate, which is its registered eBPF-collector identity: [SPIFFE](glossary.md#spiffe) `spiffe://probectl/tenant/<t>/ebpf/<agent_id>`. The agent listener admits that identity to the L7 policy calls only, never as a synthetic agent. Required with `GRPC_ADDR`; its tenant and agent ID must equal `TENANT_ID` and `AGENT_ID`. Issued by `POST /v1/collectors/register` (or `register-collector`) with `plane=ebpf` and a `csr_pem`; the listener refuses an agent-plane SVID on the policy calls. The agent reloads it on every handshake, so an in-place renewal needs no restart |
+| `PROBECTL_EBPF_CONTROL_PLANE_KEY_FILE` | (none) | the private key for that certificate. You generate it on the agent host, and the agent never sends it anywhere. Required with `GRPC_ADDR`. It must sit in the same directory as `CERT_FILE` under a different file name, because the agent rotates the two as one unit |
+| `PROBECTL_EBPF_CONTROL_PLANE_CA_FILE` | (none) | the CA bundle the agent verifies the control plane's listener certificate against. Required with `GRPC_ADDR`; there is no plaintext or unverified agent channel |
+| `PROBECTL_EBPF_CONTROL_PLANE_ROTATE_URL` | (none) | the control plane's `https://` API base URL. **Required with `GRPC_ADDR`.** The channel certificate is short-lived (the enrollment leaf lifetime, 24 h), so the agent renews it at two thirds of its lifetime through `POST /enroll/agent/rotate`, proving possession of the current key over a [CSR](glossary.md#csr) (certificate signing request) for a new key it generates on the host. The agent replaces `CERT_FILE` and `KEY_FILE` as one unit and keeps the reply's agent-CA bundle beside them as `ca.pem`, so the two files must be writable and in one directory ([how the swap works](ebpf-agent.md#tenant-binding-and-the-path-to-the-control-plane)). The agent verifies the API against `CA_FILE`, and refuses a renewed certificate that does not carry the same eBPF identity. It retries a failed renewal every minute and counts it in `probectl_ebpf_control_plane_cert_rotation_failures_total` |
+| `PROBECTL_EBPF_CONTROL_PLANE_IDENTITY_SEED_DIR` | (none) | optional directory that holds the registered identity (`cert.pem`, `key.pem`), for example a read-only Secret mount. At start the agent installs it as `CERT_FILE` and `KEY_FILE` when those are missing, do not load as one pair (a torn write), name another identity, or expire sooner than the seed. A fresh registration therefore takes effect, and the seed never overwrites a rotated certificate. The chart sets it |
 | `PROBECTL_EBPF_CONTROL_PLANE_SERVER_NAME` | (none) | the TLS server name to verify, when it differs from the host in `GRPC_ADDR` |
-| `PROBECTL_EBPF_CONTROL_PLANE_POLICY_INTERVAL` | `5m` | how often the agent re-reads the floor and re-reports its posture: `0` (the 5-minute default) or at least `30s`. A floor that tightened past the running mode stops capture at once; a loosened floor never widens a running agent; three failed checks in a row fall a looser mode back to `metadata`. The control plane rate-limits posture reports per agent (a burst of 5, one more per 10 s) and caches each tenant's floor for 30 s |
-| `PROBECTL_EBPF_FIXTURE_PATH`   | (none)      | replay recorded flows instead of loading eBPF (no-kernel path); maximum 8 MiB, with oversized fixtures rejected at startup |
-| `PROBECTL_EBPF_L7_FIXTURE_PATH` | (none)     | replay recorded layer-7 events (no-kernel L7 path); maximum 8 MiB, with oversized fixtures rejected at startup |
-| `PROBECTL_EBPF_RING_BUFFER_BYTES` | `16777216` | size of the L4 flow kernel→userspace ring buffer (16 MiB; live loader only). Bigger absorbs bigger flow bursts at the cost of memory. Rounded up to the next power of two at load; **capped at 268435456 (256 MiB)** — a larger value fails validation (EBPF-005) |
-| `PROBECTL_EBPF_L7_RING_BUFFER_BYTES` | `16777216` | size of the TLS/plaintext L7 chunk ring buffer (`tls_chunks`, 16 MiB default; live `ebpf` build only). This is separate from the L4 flow ring because L7 chunk bursts and flow bursts are different queues. Rounded/capped like `PROBECTL_EBPF_RING_BUFFER_BYTES`; **capped at 268435456 (256 MiB)** |
-| `PROBECTL_EBPF_LIBSSL`         | (auto)      | explicit OpenSSL/BoringSSL-compatible `libssl` path for TLS-plaintext (uprobe) L7 capture; when unset, the live loader auto-discovers installed `libssl.so.*` and `libgnutls.so.*` libraries (`ebpf` build) |
-| `PROBECTL_EBPF_L7_CAPTURE`     | `false`     | master switch — live TLS-plaintext capture is OFF by default. `true` alone is **not** enough; consent AND scope below are also required |
-| `PROBECTL_EBPF_L7_CONSENT_TENANT` | (none)   | the explicit per-tenant consent: must equal this agent's bound tenant id exactly, else capture stays off |
-| `PROBECTL_EBPF_L7_SCOPE`       | (none)      | the explicit workload opt-in — comma-separated `pid:<n>`, `exe:/abs/path`, `cgroup:/abs/cgroup-dir` entries. The kernel program drops every other process BEFORE copying a byte; empty = capture refuses to start. Host-wide capture is deliberately not expressible. Container/pod scoping is the `cgroup:` form (a container IS a cgroup); `exe:` entries are re-resolved every 10s so restarts stay in scope |
-| `PROBECTL_EBPF_L7_REDACTION`   | `metadata`  | how much of a payload may survive capture (D-43). `metadata` (the default whenever capture is consented, on every profile) lets only the method, the route with its query string removed and identifier segments templated to `{id}` (numeric, UUID, hex, long token-like and mixed ids such as contract numbers), the status, latency, byte counts, protocol and 5-tuple leave the agent — every header value except `Content-Length`/`Transfer-Encoding` and the whole body are zeroed in the parse window, and SQL statement text is dropped; a DNS question name is templated left of its registered domain (only the registered domain under the regulated profile, D-65). `headers` keeps literal route segments and non-sensitive header values in the parse window (it still zeroes bodies plus secret-bearing and identity-like header values: `Authorization`, cookies, `api-key`, `token`, `secret`, `credential`, `x-amz-*`, `user`, `email`, `subject`, `employee`, `account`, `customer`, `session`, `person`); `length` captures NO payload bytes (traffic shape only, no parsed calls); `full` (consented debugging) disables masking. `headers` and `full` are opt-ins: the agent refuses to start capture when this is looser than the tenant's redaction floor delivered by the control plane, and applies `metadata` when a configured channel returned no floor. Empty means `metadata` |
-| `PROBECTL_EBPF_L7_KERNEL_WINDOW` | `1024`    | max plaintext bytes per chunk that may cross from kernel into userspace under `metadata` and `headers` redaction (128–4095); bytes past the window never leave the kernel. `length` forces 0, `full` forces 4095. An unprogrammed kernel defaults to length-only, so it ships no plaintext |
-| `PROBECTL_EBPF_L7_IDENTITY_HEADER_FRAGMENTS` | built-ins | comma-separated extra header-name fragments whose values are identity-like and zeroed in `headers` mode (`metadata` zeroes every non-framing header value regardless). Built-ins already cover `user`, `email`, `subject`, `employee`, `account`, `customer`, `session`, and `person`; use this for local names such as `member`, `viewer`, or `operator` |
-| `PROBECTL_EBPF_L7_HASH_ALL_HEADER_VALUES` | `false` | when `true`, every non-denied header value in `headers` mode (ignored under `metadata`, which zeroes them) is replaced with a length-preserving `sha256:` fingerprint. Secret and identity-like header values are still zeroed, so this is for correlation without raw header-value retention |
-| `PROBECTL_EBPF_PROC_ROOT`      | `/proc`     | procfs root for process/cgroup enrichment                      |
-| `PROBECTL_EBPF_L7_HOST_ROOT`   | (none)      | where the NODE's filesystem is mounted inside the agent container, when TLS capture must attach a uprobe to the node's own libssl rather than the container's. Must be an absolute path (the chart mounts `/host`). Discovery looks under it for the library and accepts any regular file, executable or not; when the default uprobe attach refuses a library without an execute bit, the agent falls back to a tracefs uprobe ([TLS library uprobe coverage](ebpf-l7-capture.md#tls-library-uprobe-coverage), `libssl_probe_linux.go`, `source_live_l7_linux.go`). Empty means look only inside the container |
-| `PROBECTL_EBPF_FLUSH_INTERVAL` | `10s`       | how often flows + the service map are emitted (also the idle-prune cadence) |
-| `PROBECTL_EBPF_MAX_SERVICE_EDGES` | `50000`  | cap on live service-map edges (EBPF-001/SCALE-003); least-recently-seen evicted past the cap. `0` = unbounded (lightweight/test only) |
-| `PROBECTL_EBPF_MAX_BATCH_BYTES` | `786432`  | per-record bound for one published `FlowBatch` (DPR-071). The service map is a cumulative snapshot that travels with every flush, so an unbounded record outgrows the bus's per-message limit (Kafka: 1,000,012 bytes client-side, 1 MiB broker `message.max.bytes`) on a busy host — after which every flush is rejected asynchronously. A flush above the bound is split into several records that together carry exactly the flush. `0` = unbounded (lightweight/test only). Undelivered records are logged at ERROR (`ebpf publish FAILED`, with the bus's reason), counted in `publish_failures_total`, and take the readiness probe down until a flush delivers cleanly |
-| `PROBECTL_EBPF_MAX_L7_CONNS`   | `8192`      | cap on live L7 per-connection trackers (FUZZ-001); oldest-seen connection evicted past the cap. `0` = unbounded |
-| `PROBECTL_EBPF_L7_CONN_IDLE_TTL` | `5m`      | a connection/edge idle longer than this is abandoned on the flush ticker (FUZZ-001) — connIDs have no socket-close signal yet, so this sweep bounds the maps |
-| `PROBECTL_EBPF_HEALTH_STATE_DIR` | (none)    | write `live.json` and `ready.json` health state files for exec probes. The Helm DaemonSet sets this from `health.stateDir` by default so probes work without opening a plaintext listener; each state file is limited to 16 KiB and oversized files fail closed before decoding |
-| `PROBECTL_EBPF_HEALTH_ADDR`    | (none)      | compatibility-only liveness/readiness HTTP probe server (e.g. `:9090`; `/healthz` = process up, `/readyz` = flow source attached). Empty disables it. The Helm chart renders this only with `health.mode=http` and `health.allowPlaintextHTTP=true` |
+| `PROBECTL_EBPF_CONTROL_PLANE_POLICY_INTERVAL` | `5m` | how often the agent re-reads the floor and re-reports its posture: `0` (the 5-minute default) or at least `30s`. The agent enforces the 30-second minimum only when `GRPC_ADDR` is set. What the agent does when the floor tightens, loosens or cannot be read is in [The tenant's redaction floor](ebpf-l7-capture.md#the-tenants-redaction-floor). The control plane rate-limits posture reports per agent (a burst of 5, one more per 10 s) and caches each tenant's floor for 30 s |
+| `PROBECTL_EBPF_FIXTURE_PATH`   | (none)      | replay recorded flows instead of loading eBPF (no-kernel path). Maximum 8 MiB; the agent rejects an oversized fixture at startup |
+| `PROBECTL_EBPF_L7_FIXTURE_PATH` | (none)     | replay recorded L7 events (no-kernel L7 path). Maximum 8 MiB; the agent rejects an oversized fixture at startup |
+| `PROBECTL_EBPF_RING_BUFFER_BYTES` | `16777216` | size of the L4 flow kernel-to-userspace ring buffer (the fixed-size queue the kernel fills and the agent drains; 16 MiB; live loader only). `0` means the default. A bigger buffer absorbs bigger flow bursts at the cost of memory. The agent rounds it up to the next power of two at load. **Capped at 268435456 (256 MiB)**; a larger value fails validation |
+| `PROBECTL_EBPF_L7_RING_BUFFER_BYTES` | `16777216` | size of the TLS/plaintext L7 chunk ring buffer (`tls_chunks`, 16 MiB default; live `ebpf` build only). It is separate from the L4 flow ring because L7 chunk bursts and flow bursts are different queues. Rounded and capped like `PROBECTL_EBPF_RING_BUFFER_BYTES` (**capped at 268435456 (256 MiB)**) |
+| `PROBECTL_EBPF_LIBSSL`         | (auto)      | explicit OpenSSL/BoringSSL-compatible `libssl` path for TLS-plaintext L7 capture. A uprobe is a kernel hook the agent attaches to a library function. When unset, the live loader auto-discovers installed `libssl.so.*` and `libgnutls.so.*` libraries (`ebpf` build) |
+| `PROBECTL_EBPF_L7_CAPTURE`     | `false`     | master switch: live TLS-plaintext capture is off by default. Only the exact value `true` turns it on, and `true` alone is **not** enough; the consent tenant and scope below are also required |
+| `PROBECTL_EBPF_L7_CONSENT_TENANT` | (none)   | the explicit per-tenant consent. It must equal this agent's bound tenant ID exactly, or capture stays off |
+| `PROBECTL_EBPF_L7_SCOPE`       | (none)      | the explicit workload opt-in: comma-separated `pid:<n>`, `exe:/abs/path` and `cgroup:/abs/cgroup-dir` entries (a cgroup is the Linux control group that holds a container's processes). The kernel program drops every other process before it copies a byte. Host-wide capture is deliberately not expressible. Container and pod scoping is the `cgroup:` form, because a container is a cgroup. The agent re-resolves `exe:` entries every 10 s, so restarts stay in scope |
+| `PROBECTL_EBPF_L7_REDACTION` | `metadata` | how much of a payload survives capture: `metadata`, `headers`, `length` or `full`; empty means `metadata`. `metadata` is the default whenever capture is consented, on every profile. `headers` and `full` are opt-ins: the agent refuses to start capture when this is looser than the tenant's redaction floor, and applies `metadata` when a configured channel returned no floor. The regulated profile refuses `full`. What each mode keeps, the identifier rules and the header lists are in [Redaction is layered, and defaults closed](ebpf-l7-capture.md#redaction-is-layered-and-defaults-closed) and [The tenant's redaction floor](ebpf-l7-capture.md#the-tenants-redaction-floor) |
+| `PROBECTL_EBPF_L7_KERNEL_WINDOW` | `1024`    | maximum plaintext bytes per chunk that may cross from kernel into userspace under `metadata` and `headers` redaction (128 to 4095; `0` means the default). Bytes past the window never leave the kernel. `length` forces 0, and `full` forces 4095. An unprogrammed kernel defaults to length-only, so it ships no plaintext |
+| `PROBECTL_EBPF_L7_IDENTITY_HEADER_FRAGMENTS` | built-ins | comma-separated extra header-name fragments whose values are identity-like and that the agent zeroes in `headers` mode (`metadata` zeroes every non-framing header value regardless). The built-ins already cover `user`, `email`, `subject`, `employee`, `account`, `customer`, `session` and `person`; use this key for local names such as `member`, `viewer` or `operator` |
+| `PROBECTL_EBPF_L7_HASH_ALL_HEADER_VALUES` | `false` | when `true`, the agent replaces every non-denied header value in `headers` mode (ignored under `metadata`, which zeroes them) with a length-preserving `sha256:` fingerprint. The agent still zeroes secret and identity-like header values, so this is for correlation without raw header-value retention |
+| `PROBECTL_EBPF_PROC_ROOT`      | `/proc`     | procfs root for process and cgroup enrichment                  |
+| `PROBECTL_EBPF_L7_HOST_ROOT`   | (none)      | where the node's filesystem appears inside the agent container, when TLS capture must attach a uprobe to the node's own libssl rather than the container's. It must be an absolute path (the chart mounts `/host`). Discovery looks under it for the library and accepts any regular file, executable or not; when the default uprobe attach refuses a library without an execute bit, the agent falls back to a tracefs uprobe ([TLS library uprobe coverage](ebpf-l7-capture.md#tls-library-uprobe-coverage)). Empty means look only inside the container |
+| `PROBECTL_EBPF_FLUSH_INTERVAL` | `10s`       | how often the agent emits flows and the service map (also the idle-prune cadence). It must be greater than zero |
+| `PROBECTL_EBPF_MAX_SERVICE_EDGES` | `50000`  | cap on live service-map edges; the agent evicts the least recently seen edge past the cap. `0` = unbounded (lightweight and test only) |
+| `PROBECTL_EBPF_MAX_BATCH_BYTES` | `786432` | per-record bound for one published `FlowBatch`. The service map is a cumulative snapshot that travels with every flush, so an unbounded record outgrows the bus's per-message limit on a busy host. A code comment gives the Kafka limits as 1,000,012 bytes client-side and 1 MiB at the broker *(unverified here: no test proves them)*, after which the bus rejects every flush asynchronously. A flush above the bound splits into several records that together carry exactly the flush. `0` = unbounded (lightweight and test only). The agent logs undelivered records at ERROR (`ebpf publish FAILED`, with the bus's reason) and counts them in `publish_failures_total`. They also take the readiness probe down until a flush delivers cleanly |
+| `PROBECTL_EBPF_MAX_L7_CONNS`   | `8192`      | cap on live L7 per-connection trackers; the agent evicts the oldest-seen connection past the cap. `0` = unbounded |
+| `PROBECTL_EBPF_L7_CONN_IDLE_TTL` | `5m`      | the agent abandons a connection or edge idle longer than this on the flush ticker. Connection IDs have no socket-close signal yet, so this sweep bounds the maps |
+| `PROBECTL_EBPF_HEALTH_STATE_DIR` | (none)    | write `live.json` and `ready.json` health state files for exec probes. The Helm [DaemonSet](glossary.md#daemonset) sets this from `health.stateDir` by default, so probes work without opening a plaintext listener. Each state file is limited to 16 KiB, and the agent fails closed on an oversized file before decoding |
+| `PROBECTL_EBPF_HEALTH_ADDR`    | (none)      | compatibility-only liveness and readiness HTTP probe server (for example `:9090`; `/healthz` = process up, `/readyz` = flow source attached). Empty disables it. The Helm chart renders this only with `health.mode=http` and `health.allowPlaintextHTTP=true` |
 | `PROBECTL_EBPF_LOG_LEVEL`      | `info`      | `debug` \| `info` \| `warn` \| `error`                         |
 | `PROBECTL_EBPF_LOG_FORMAT`     | `json`      | `json` \| `text`                                               |
 
-Flows + service edges are published to `probectl.ebpf.flows` (`ebpfv1.FlowBatch`,
-tenant-keyed). The live loader needs a BTF Linux kernel (≥5.8; BTF is the type
-metadata modern kernels embed, which lets one compiled eBPF program adapt itself
-to many kernel versions instead of being rebuilt per machine) and
-`CAP_BPF`/`CAP_PERFMON`; see [`ebpf-agent.md`](ebpf-agent.md).
+The agent publishes flows and service edges to `probectl.ebpf.flows` (`ebpfv1.FlowBatch`, tenant-keyed). The live loader needs a Linux kernel with [BTF](glossary.md#btf) (version 5.8 or later; BTF is the type metadata that modern kernels embed, which lets one compiled eBPF program adapt itself to many kernel versions instead of being rebuilt per machine) and `CAP_BPF` and `CAP_PERFMON`. See [`ebpf-agent.md`](ebpf-agent.md).
 
 #### Kubernetes inventory collector
 
-The optional `kubernetes_inventory` YAML block enables one authorized namespace
-per collector. Bind the collector to its routing context, then create the
-cluster and namespace assignment with
-`POST /v1/entity-contexts/{context_id}/kubernetes-inventory-sources`.
-Use the returned source ID as `binding_id`. The evidence certificate must name
-the same `tenant_id` and registered `agent_id` as the eBPF configuration.
-The collector submits stable ownership intervals through the agent evidence
-listener. To revoke the assignment, send
-`DELETE /v1/entity-contexts/{context_id}/kubernetes-inventory-sources/{id}`.
+The optional `kubernetes_inventory` YAML block enables one authorized namespace per collector. Bind the collector to its routing context, then create the cluster and namespace assignment with `POST /v1/entity-contexts/{context_id}/kubernetes-inventory-sources`. Use the returned source ID as `binding_id`. The evidence certificate must name the same `tenant_id` and registered `agent_id` as the eBPF configuration. The collector submits stable ownership intervals through the agent evidence listener. To revoke the assignment, send `DELETE /v1/entity-contexts/{context_id}/kubernetes-inventory-sources/{id}`.
 
-Use one collector process per source binding. Run
-`probectl-ebpf-agent --inventory-only --config /etc/probectl/ebpf-agent.yaml`
-in an unprivileged, single-replica Deployment with the `Recreate` strategy.
-Use a namespace service account and mount the evidence client certificate,
-private key and listener CA from a read-only Secret. The [entity evidence enrollment](entity-registry.md)
-instructions describe issuing the separate `plane=entity` identity.
+Use one collector process per source binding. Run `probectl-ebpf-agent --inventory-only --config /etc/probectl/ebpf-agent.yaml` in an unprivileged, single-replica Deployment with the `Recreate` strategy. `--inventory-only` refuses to start without a `kubernetes_inventory` block. Use a namespace service account, and mount the evidence client certificate, private key and listener CA from a read-only Secret. The [entity evidence enrollment](entity-registry.md) instructions describe issuing the separate `plane=entity` identity.
 
-The same source operations are available as
-`probectl entities kubernetes-source-assign <context-id> --body-file source.json`
-and `probectl entities kubernetes-source-revoke <context-id> <source-id>`.
-Use the same stable `cluster_id` for every source in a cluster. OpenTelemetry
-uses the UID of the `kube-system` namespace for `k8s.cluster.uid`. An operator
-can supply that value while granting collectors access only to their own
-namespaces. [OpenTelemetry Kubernetes attributes](https://opentelemetry.io/docs/specs/semconv/registry/attributes/k8s/)
+The same source operations are available as `probectl entities kubernetes-source-assign <context-id> --body-file source.json` and `probectl entities kubernetes-source-revoke <context-id> <source-id>`. Use the same stable `cluster_id` for every source in a cluster. OpenTelemetry uses the UID of the `kube-system` namespace for `k8s.cluster.uid`; an operator can supply that value while granting collectors access only to their own namespaces ([OpenTelemetry Kubernetes attributes](https://opentelemetry.io/docs/specs/semconv/registry/attributes/k8s/)).
 
-Grant the Kubernetes service account `list` and `watch` within that namespace
-for Pods, Services, EndpointSlices, Deployments, ReplicaSets, DaemonSets,
-StatefulSets, Jobs, CronJobs and ReplicationControllers.
+Grant the Kubernetes service account `list` and `watch` within that namespace for Pods, Services, EndpointSlices, Deployments, ReplicaSets, DaemonSets, StatefulSets, Jobs, CronJobs and ReplicationControllers.
 
 | YAML key | Default | Description |
 | --- | --- | --- |
 | `namespace` | Required | Kubernetes namespace authorized by the inventory binding. |
-| `binding_id` | Required | ID of the operator's Kubernetes inventory source assignment. |
+| `binding_id` | Required | ID (a UUID) of the operator's Kubernetes inventory source assignment. |
 | `api_server` | In-cluster API | HTTPS API origin. Uses `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT` when empty. |
 | `token_file` | Service-account volume | Path to the projected bearer token, read again for each request. |
 | `ca_file` | Service-account volume | CA bundle for verifying the Kubernetes API. |
@@ -1669,105 +1595,60 @@ StatefulSets, Jobs, CronJobs and ReplicationControllers.
 | `evidence_ca_file` | Required | CA bundle for verifying the evidence listener. |
 | `evidence_server_name` | Host in `evidence_grpc_addr` | TLS hostname override when needed. |
 
-An incomplete watch or a disputed Pod address leaves a coverage gap. Ordinary
-flow collection continues independently of the inventory capture.
+The block also requires `agent_id` at the top level of the eBPF configuration. A block without a registered collector, a valid namespace, a binding ID and the evidence address, certificate, key and CA refuses to start.
 
-For Flow Explorer, set `flow_clock_error_ms` in the source assignment to
-the measured upper bound on the difference between the flow exporter's event
-clock and the inventory collector's clock. Leave it unset if the bound is
-unknown. Use a new assignment if the bound changes. Explorer uses the
-largest configured bound among the current inventory sources in the routing
-context and requires the exporter to have an authenticated capture for the
-original flow. The entire flow event interval, including clock uncertainty,
-must fit inside a proven ownership interval.
-[Flow exporter capture configuration](flow-routing-and-peering.md#original-routing-capture-references--implementation-preview)
+An incomplete watch or a disputed Pod address leaves a coverage gap. Ordinary flow collection continues independently of the inventory capture.
 
-The `src_k8s_*` and `dst_k8s_*` fields expose cluster, namespace, Pod,
-workload and Service identity in Flow Explorer. They require current
-`entities.read` and `flow.read` access to the contributing sources. A Service
-VIP can identify the Service. A Pod IP can identify the Pod and its proven
-controller chain. Missing original timing, conflicting assignments and
-uncovered intervals produce blank dimensions. Rollups cannot recover these
-raw event-time dimensions.
-Kubernetes evidence ages out with the derived identity retention policy.
+For Flow Explorer, set `flow_clock_error_ms` in the source assignment to the measured upper bound on the difference between the flow exporter's event clock and the inventory collector's clock. Leave it unset if the bound is unknown. Use a new assignment if the bound changes. Explorer uses the largest configured bound among the current inventory sources in the routing context, and it requires the exporter to have an authenticated capture for the original flow. The entire flow event interval, including clock uncertainty, must fit inside a proven ownership interval ([Flow exporter capture configuration](flow-routing-and-peering.md#original-routing-capture-references--implementation-preview)).
 
-In Topology, select the collector's routing context and enable **Show Kubernetes
-inventory**. Nodes carry the observed cluster, namespace and time. Controller
-ownership and Service backend edges describe Kubernetes inventory at that time.
-The CLI accepts the same options with
-`probectl topology show --query context_id=<uuid> --query include_kubernetes=true`.
-Use `--query at=<RFC3339>` for a historical instant. The native MCP
-`topology_kubernetes` tool takes `context_id` and an optional `at` under the
-same current tenant, collector and source authorization.
+The `src_k8s_*` and `dst_k8s_*` fields expose cluster, namespace, Pod, workload and Service identity in Flow Explorer. They require current `entities.read` and `flow.read` access to the contributing sources. A Service VIP can identify the Service. A Pod IP can identify the Pod and its proven controller chain. Missing original timing, conflicting assignments and uncovered intervals produce blank dimensions. Rollups cannot recover these raw event-time dimensions. Kubernetes evidence ages out with the derived identity retention policy.
+
+In Topology, select the collector's routing context and enable **Show Kubernetes inventory**. Nodes carry the observed cluster, namespace and time. Controller ownership and Service backend edges describe Kubernetes inventory at that time. The CLI accepts the same options with `probectl topology show --query context_id=<uuid> --query include_kubernetes=true`. Use `--query at=<RFC3339>` for a historical instant. The native MCP `topology_kubernetes` tool takes `context_id` and an optional `at` under the same current tenant, collector and source authorization.
 
 #### Agent→bus TLS/SASL (eBPF, endpoint, flow, and device agents)
 
-When a telemetry agent publishes straight to Kafka, its broker connection takes
-the same hardening keys as the control plane's `PROBECTL_BUS_*` set, under the
-agent's own prefix: `PROBECTL_EBPF_BUS_*` here, and likewise
-`PROBECTL_ENDPOINT_BUS_*`, `PROBECTL_FLOW_BUS_*`, and `PROBECTL_DEVICE_BUS_*`
-for the agents below. TLS encrypts the broker hop; SASL is Kafka's
-authentication layer on top of it — a username/password proven either directly
-(`plain`, safe only inside TLS) or via a challenge that never sends the
-password (`scram-sha-256`/`-512`). The policy is the same fail-closed one: kafka
-mode without TLS refuses to start unless the explicit dev-only plaintext flag is
-set. (The canary agent has no bus keys — it talks gRPC/mTLS to the control
-plane, which publishes on its behalf.)
+When a telemetry agent publishes straight to the bus, its broker connection takes the same hardening keys as the control plane's `PROBECTL_BUS_*` set, under the agent's own prefix: `PROBECTL_EBPF_BUS_*` here, and likewise `PROBECTL_ENDPOINT_BUS_*`, `PROBECTL_FLOW_BUS_*` and `PROBECTL_DEVICE_BUS_*` for the agents below. TLS encrypts the broker hop. SASL (Simple Authentication and Security Layer) is Kafka's authentication layer on top of it: a username and password proven either directly (`plain`, safe only inside TLS) or through SCRAM (Salted Challenge Response Authentication Mechanism: `scram-sha-256` or `scram-sha-512`).
+
+The policy fails closed. A `kafka` or `nats` bus without TLS refuses to start unless the explicit dev-only plaintext flag is set ([`security.go`](../internal/bus/security.go)). With an empty mechanism, Kafka ignores any SASL user and password ([`security.go`](../internal/bus/security.go)). The agent refuses an unknown SASL mechanism, a mechanism without both user and password, and a client certificate without its key (or the reverse). A `nats` bus cannot use SCRAM: leave the mechanism empty or `plain` with a user and password, or use a client certificate. The canary agent has no bus keys: it talks gRPC with mTLS to the control plane, which publishes on its behalf.
 
 | Suffix (append to the agent's prefix) | Default | Meaning |
 | --- | --- | --- |
-| `_BUS_TLS_ENABLED` | `false` | TLS to the brokers — **required in kafka mode** unless `_BUS_ALLOW_PLAINTEXT` is set |
+| `_BUS_TLS_ENABLED` | `false` | TLS to the brokers. **Required** in `kafka` and `nats` mode unless `_BUS_ALLOW_PLAINTEXT` is set. Only the exact value `true` enables it |
 | `_BUS_TLS_CA_FILE` | (none) | private CA bundle for the brokers |
-| `_BUS_TLS_CERT_FILE` / `_BUS_TLS_KEY_FILE` | (none) | client certificate + key (broker mTLS) |
+| `_BUS_TLS_CERT_FILE` / `_BUS_TLS_KEY_FILE` | (none) | client certificate and key (broker mTLS); set both or neither |
 | `_BUS_SASL_MECHANISM` | (none) | `plain` \| `scram-sha-256` \| `scram-sha-512` |
-| `_BUS_SASL_USER` / `_BUS_SASL_PASSWORD` | (none) | SASL credentials (the agents read these as literal env values — the secret-reference schemes are a control-plane feature) |
-| `_BUS_ALLOW_PLAINTEXT` | `false` | **dev only**: allow a plaintext broker (the dev compose stack). Production never sets this |
-| `_BUS_MAX_BUFFERED` | `0` (= built-in bound `65536`) | async-producer in-flight bound; a full buffer sheds + counts, never blocks |
+| `_BUS_SASL_USER` / `_BUS_SASL_PASSWORD` | (none) | SASL credentials. The agents read these as literal environment values; the secret-reference schemes are a control-plane feature |
+| `_BUS_ALLOW_PLAINTEXT` | `false` | **dev only**: allow a plaintext broker (the dev compose stack). Production never sets this. Only the exact value `true` enables it |
+| `_BUS_MAX_BUFFERED` | `0` (= built-in bound `65536`) | async-producer in-flight bound. A full buffer sheds and counts new records and never blocks. A non-numeric value means the default, and the maximum is `10000000` |
 
 ### Endpoint / DEM agent (`probectl-endpoint`)
 
-"DEM" is digital experience monitoring: this agent runs on an end-user's laptop
-(Linux/macOS/Windows), measures their actual last-mile experience, and figures out
-whether a slowdown is the WiFi, the ISP, or the network. Because it sits on a
-personal device, its defaults are **privacy-first** — it collects the WiFi name
-and gateway (useful, low-risk) but **not** the AP MAC or public hop IPs (which can
-geolocate a person), and it discloses exactly what it collects on startup. It reads
-a YAML config (default path `PROBECTL_ENDPOINT_CONFIG`), bounded to 1 MiB before
-YAML decoding; `PROBECTL_ENDPOINT_*` env vars override it. See
-[`endpoint-dem.md`](endpoint-dem.md).
+[DEM](glossary.md#dem) (digital experience monitoring) means measuring the experience from a person's own device. This agent runs on an end-user's laptop (Linux, macOS or Windows), measures their actual last-mile experience, and works out whether a slowdown is the WiFi, the ISP or the network. Because it sits on a personal device, its defaults are **privacy-first**. It collects the WiFi name and the gateway (useful, low-risk) but **not** the access-point MAC or public hop IPs, which can geolocate a person, and it discloses exactly what it collects on every start. It reads a YAML config (default path `PROBECTL_ENDPOINT_CONFIG`), limited to 1 MiB before YAML decoding, and `PROBECTL_ENDPOINT_*` environment variables override it. See [`endpoint-dem.md`](endpoint-dem.md).
 
 | Variable                              | Default        | Meaning                                                          |
 | ------------------------------------- | -------------- | ---------------------------------------------------------------- |
 | `PROBECTL_ENDPOINT_CONFIG`              | (none)         | path to the YAML config (`-config` flag overrides)               |
-| `PROBECTL_ENDPOINT_TENANT_ID`           | (required)     | the tenant every result is stamped with — refuses to start without it |
+| `PROBECTL_ENDPOINT_TENANT_ID`           | (required)     | the tenant the agent stamps on every result. The agent refuses to start without it |
 | `PROBECTL_ENDPOINT_AGENT_ID`            | OS hostname    | device identifier in the fleet                                   |
-| `PROBECTL_ENDPOINT_BUS_MODE`            | `memory`       | `memory` (volatile, dev only) \| `nats` (durable lightweight) \| `kafka`                                              |
-| `PROBECTL_ENDPOINT_BUS_BROKERS`         | (none)         | comma-separated Kafka brokers (kafka mode)                       |
-| `PROBECTL_ENDPOINT_BUS_NAMESPACE`       | (none)         | publish on this tenant's siloed bus lane instead of the shared topic (siloed deployments) |
+| `PROBECTL_ENDPOINT_BUS_MODE`            | `memory`       | `memory` (volatile, dev only) \| `nats` (durable lightweight) \| `kafka`. A `nats` or `kafka` bus needs brokers                                              |
+| `PROBECTL_ENDPOINT_BUS_BROKERS`         | (none)         | comma-separated brokers (`nats` and `kafka` modes)               |
+| `PROBECTL_ENDPOINT_BUS_NAMESPACE`       | (none)         | publish on this tenant's siloed bus lane instead of the shared topic (siloed deployments). A malformed value refuses start |
 | `PROBECTL_ENDPOINT_CONTROL_ADDR`         | (none)         | `control.address`, the operator's mTLS agent listener as `host:port` |
-| `PROBECTL_ENDPOINT_ENROLLMENT_URL`      | (none)         | `control.enrollment_url`, the operator's HTTPS API origin used for device certificate rotation |
+| `PROBECTL_ENDPOINT_ENROLLMENT_URL`      | (none)         | `control.enrollment_url`, the operator's HTTPS API origin (no path, query or credentials) used for device certificate rotation |
 | `PROBECTL_ENDPOINT_IDENTITY_DIR`         | (none)         | `control.identity_dir`, the device's pre-enrolled certificate, key and server CA directory |
-| `PROBECTL_ENDPOINT_INTERVAL`            | `60s`          | how often a sample is collected                                  |
-| `PROBECTL_ENDPOINT_TARGETS`             | (none)         | comma-separated targets (the first target's host drives the last-mile trace — a URL is reduced to its host (DPR-061); all = session probes). **No external hosts ship by default** (no-phone-home, G7-2) — an agent with no configured targets probes nothing off-device (local Wi-Fi/gateway only) until you set your own |
+| `PROBECTL_ENDPOINT_INTERVAL`            | `60s`          | how often a sample is collected. It must be greater than zero    |
+| `PROBECTL_ENDPOINT_TARGETS`             | (none)         | comma-separated targets. The first target's host drives the last-mile trace (a URL is reduced to its host); all targets drive the session probes. **No external hosts ship by default.** An agent with no configured targets probes nothing off the device (local Wi-Fi and gateway only) until you set your own |
 | `PROBECTL_ENDPOINT_MAX_HOPS`            | `20`           | last-mile trace hop cap                                          |
 | `PROBECTL_ENDPOINT_COLLECT_SSID`        | `true`         | retain the WiFi network name (SSID)                              |
-| `PROBECTL_ENDPOINT_COLLECT_BSSID`       | `false`        | retain the access-point MAC (BSSID) — geolocatable PII, off by default |
+| `PROBECTL_ENDPOINT_COLLECT_BSSID`       | `false`        | retain the access-point MAC (BSSID), which is geolocatable personal data; off by default |
 | `PROBECTL_ENDPOINT_COLLECT_GATEWAY_IP`  | `true`         | retain the (private) default-gateway address                    |
-| `PROBECTL_ENDPOINT_COLLECT_PUBLIC_HOPS` | `false`        | retain PUBLIC last-mile hop IPs (which reveal ISP/geo), off by default |
+| `PROBECTL_ENDPOINT_COLLECT_PUBLIC_HOPS` | `false`        | retain public last-mile hop IPs (which reveal ISP and geography); off by default |
 | `PROBECTL_ENDPOINT_LOG_LEVEL`           | `info`         | `debug` \| `info` \| `warn` \| `error`                           |
 | `PROBECTL_ENDPOINT_LOG_FORMAT`          | `json`         | `json` \| `text`                                                 |
 
-Results (WiFi / gateway / last-mile / session signals + the attribution verdict)
-are published to `probectl.endpoint.results` (`resultv1.Result`, tenant-keyed),
-flowing through the same pipeline as every other canary. The agent **discloses
-exactly what it collects at startup** and never phones home.
+The agent publishes results (WiFi, gateway, last-mile and session signals, plus the attribution verdict) to `probectl.endpoint.results` (`resultv1.Result`, tenant-keyed), and they flow through the same pipeline as every other canary. The agent **discloses exactly what it collects at startup** and never phones home.
 
-Set all three `control` settings to use enrolled delivery. The endpoint checks
-`tenant_id` against the certificate before dialing, and the control plane routes
-each result using the verified certificate identity. The endpoint waits for
-the control plane to accept endpoint routing on the stream before sending
-samples. Upgrade every control replica before rolling out this transport.
-Leave the direct-bus settings unset in enrolled mode.
+Set all three `control` settings to use enrolled delivery. The endpoint checks `tenant_id` against the certificate before it dials, and the control plane routes each result using the verified certificate identity. The endpoint waits for the control plane to accept endpoint routing on the stream before it sends samples. Upgrade every control replica before you roll out this transport. Leave the direct-bus settings unset in enrolled mode: the agent refuses to start when `control` is set together with a non-`memory` bus mode, brokers or a bus namespace, or without `identity_dir`.
 
 ### Flow collector (`probectl-flow-agent`)
 

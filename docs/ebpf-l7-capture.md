@@ -239,8 +239,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   `ca_file` is never overwritten, a renewal that names a different identity is refused, `rotate_url` is required with `grpc_addr`, and a seed
   that is unloadable as a pair is repaired from `identity_seed_dir`
   ([`rotate.go:31-44,174-187`](../internal/ebpf/rotate.go), [`identitystore.go:32,217-219`](../internal/crypto/identitystore.go),
-  [`config.go:416-423`](../internal/ebpf/config.go)). [Configuration](configuration.md#ebpf-host-agent) already holds the CSR, `ca.pem`, versioned
-  directory, same-identity and seed rules (its `ROTATE_URL` and `IDENTITY_SEED_DIR` rows); this page adds the previous-version retention and the
+  [`config.go:416-423`](../internal/ebpf/config.go)). [Configuration](configuration.md#ebpf-host-agent) holds the `ROTATE_URL` and `IDENTITY_SEED_DIR` rows, and [Tenant binding](ebpf-agent.md#tenant-binding-and-the-path-to-the-control-plane) holds the swap; this page adds the previous-version retention and the
   `ca_file` rule. The certificate's expiry is exported as
   `probectl_ebpf_control_plane_cert_not_after_unix_seconds` (0 without a channel). The chart's opt-in [alert](glossary.md#alert) pack
   (`metrics.prometheusRule.enabled`) fires `ProbectlEBPFChannelCertExpiring` when less than 6 hours remain for 10 minutes

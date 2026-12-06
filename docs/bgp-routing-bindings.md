@@ -427,7 +427,7 @@ identity or source format taken from packet metadata
 `TestBGPRoutingBindingsNamedAndRawCLIKeepWholeTenantConfiguration`). The
 body comes from `--body-file` (an owner-only file, or `-` for standard input) or `--body`.
 Global flags such as `--json`, `--tenant` and `--url` and their environment
-variables are in [Configuration](configuration.md#api-lifecycle).
+variables are in [Configuration](configuration.md#cli-environment).
 
 ### MCP tools
 

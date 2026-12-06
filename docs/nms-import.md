@@ -252,7 +252,7 @@ stage re-reads the endpoint and compares its normalized page hashes with the
 first pass
 ([`live_advance.go`](../internal/nmsimport/live_advance.go) lines 58-59,
 [`live_verify.go`](../internal/nmsimport/live_verify.go) lines 27-29). A
-failed or changed response returns `409` and leaves the plan inert. An
+failed or changed response returns `409` and leaves the plan inert. You can retry an interrupted read from the same stage: a retry that finds changed content leaves every written page inert ([`live_advance.go`](../internal/nmsimport/live_advance.go) line 34). Capture assigns no action, writes no destination entity and enables no imported alert. An
 unreachable source returns `503`.
 
 LibreNMS v0 device lists have no documented page token. A source that cannot
