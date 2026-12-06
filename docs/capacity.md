@@ -4,7 +4,7 @@
 > - **What it is:** The planning worksheet for sizing a probectl deployment: the per-tier budgets for [tenants](glossary.md#tenant), agents and events, the bytes to reserve per stored row, the memory the series limiter can use, the disk that retention consumes, and the signals that say "add capacity".
 > - **Why it exists:** Operators must buy disks, brokers and database nodes before the data arrives. This page turns your tenant count, agent count, event rate and retention window into a first estimate, and it says which numbers the repository proves and which are estimates only.
 > - **Use it when:** You are sizing a new deployment, reserving disk for a retention window, setting scale-out [alerts](glossary.md#alert), or deciding whether to split a shard.
-> - **Read before:** [Data-plane reference manifests and sizing](ops/data-plane.md), for the starter stack that each tier maps to.
+> - **Read before:** [Data plane: sizing and day-2 operation](ops/data-plane.md), for the starter stack that each tier maps to.
 > - **Read after:** [The L/XL/XXL scale gate](scale-gate.md), for how the tier shapes are tested and which receipts are recorded, and [Operating cost](operating-cost.md), to turn these sizes into money.
 
 ## What this page is, and is not
@@ -57,7 +57,7 @@ sizing target, not a guarantee.
 | Max tenants | The profile for each tier drives this many tenants: 1, 8, 32, 64 and 100. | [`scale.go`](../internal/perf/scale.go) lines 94, 103, 112, 121 and 130 |
 | Max agents | Tenants times agents per tenant: 1 x 25, 8 x 40, 32 x 100, 64 x 300 and 100 x 1,000. | the same lines; asserted by [`capacity_test.go`](capacity_test.go) |
 | Result ingest floor | The minimum end-to-end results per second the gate arms at full scale. These are engineering estimates, not measured results. | [`scale.go`](../internal/perf/scale.go) lines 97, 106, 115, 124 and 133; [`scale-gate.md`](scale-gate.md) lines 103-106 |
-| All-plane event budget | **Not established.** No harness, test or recorded run in the repository measures an all-plane event rate. The one event-rate floor in the repository is per agent, not per tier: the eBPF agent's userspace pipeline must sustain 20,000 events/s ([`bench_test.go`](../internal/ebpf/bench_test.go) lines 62-64; see [`agent-overhead.md`](agent-overhead.md)). The nearest evidence is that the flow-plane test sends four times the tier's result count as flow records ([`flowplane.go`](../internal/perf/flowplane.go) line 53). That is a test volume, not a budget. The data-plane page carries the same event numbers ([`ops/data-plane.md`](ops/data-plane.md) lines 16-22). | read |
+| All-plane event budget | **Not established.** No harness, test or recorded run in the repository measures an all-plane event rate. The one event-rate floor in the repository is per agent, not per tier: the eBPF agent's userspace pipeline must sustain 20,000 events/s ([`bench_test.go`](../internal/ebpf/bench_test.go) lines 62-64; see [`agent-overhead.md`](agent-overhead.md)). The nearest evidence is that the flow-plane test sends four times the tier's result count as flow records ([`flowplane.go`](../internal/perf/flowplane.go) line 53). That is a test volume, not a budget. The data-plane page carries the same event numbers ([Sizing by tier](ops/data-plane.md#sizing-by-tier)). | read |
 | Full-stack receipt state | The L, XL and XXL receipt rows in the scale-gate page are all `_pending_`. | [`scale-gate.md`](scale-gate.md) lines 152-154, 214-216 and 220-222 |
 
 Three things follow.
@@ -76,7 +76,7 @@ Three things follow.
   replace it with your own measured event rate.
 - The data-plane page keys its starter stacks to the same tier letters, but its
   agent column reads "up to 250", "up to 2.5k" and "10k+" for M, L and XL
-  ([`ops/data-plane.md`](ops/data-plane.md) lines 19-21). The table above is the
+  ([Sizing by tier](ops/data-plane.md#sizing-by-tier)). The table above is the
   one tied to the gate profiles.
 
 For the percentile ceilings, the noisy-neighbor scenario and the receipt tables,
@@ -259,7 +259,7 @@ security boundary, where tenant scope is checked before [RBAC](glossary.md#rbac-
 
 | Store | Split key | Rule |
 | --- | --- | --- |
-| Kafka | Tenant bucket and topic namespace | Keep enough partitions that large tenants do not serialize onto one partition. For L, XL and XXL, pre-create tenant-bucketed topics and keep replication factor 3 with `min.insync.replicas=2`. The data-plane page recommends the same setting ([`ops/data-plane.md`](ops/data-plane.md) line 50). |
+| Kafka | Tenant bucket and topic namespace | Keep enough partitions that large tenants do not serialize onto one partition. For L, XL and XXL, pre-create tenant-bucketed topics and keep replication factor 3 with `min.insync.replicas=2`. The data-plane page recommends the same setting ([Kafka partitions](ops/data-plane.md#kafka-partitions)), where it is marked as a recommendation the repository does not test. |
 | ClickHouse pooled | `tenant_id`, then month or day partition | Move the largest tenants to their own shard or database when one tenant accounts for more than 25% of write volume or query cost *(25% is unverified)*. Keep `tenant_id` leading the order key. |
 | ClickHouse siloed or hybrid | Tenant database or data-plane residency | Assign regulated or noisy tenants to their own database or cluster. Their circuit breaker and row policies stay independent from the pooled plane. |
 | TSDB | Tenant label and series hash | Put high-cardinality tenants into their own tenant-label shard before raising global series limits. Do not add replicas blindly: replicas multiply the limiter worst case. |

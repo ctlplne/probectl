@@ -111,7 +111,7 @@ sources:
   The repository does not map these names to the tiers S to XXL
   ([`capacity.md`](capacity.md) lines 87-91).
 - **Data stores.** The node sizes for each tier are on the
-  [data-plane page](ops/data-plane.md) (lines 18-22): the
+  [data-plane page](ops/data-plane.md#sizing-by-tier), which marks them unverified: the
   [ClickHouse](glossary.md#clickhouse) nodes, the
   [Postgres](glossary.md#postgres) host and the time-series database (TSDB).
 - **The bus.** The data-plane page gives broker counts but no broker CPU or
@@ -130,7 +130,7 @@ give.
 The two sources do not agree on what "M" means. The 320 monitored hosts come
 from [`capacity.md`](capacity.md), which follows the scale-gate profile (8
 tenants, 40 agents each). The hardware comes from the data-plane page, which
-sizes M for up to 250 agents ([`ops/data-plane.md`](ops/data-plane.md) line 19).
+sizes M for up to 250 agents ([Sizing by tier](ops/data-plane.md#sizing-by-tier)).
 The example pairs data-plane hardware with the scale-gate host count, so
 `host_month` here is a planning figure, not the cost of a tested 320-host
 deployment.
@@ -138,7 +138,7 @@ deployment.
 | Component | vCPU | RAM (GiB) | Source |
 | --- | ---: | ---: | --- |
 | Control plane, 3 replicas at 500m and 512Mi | 3 x 0.5 = 1.5 | 3 x 0.5 = 1.5 | [`values-medium.yaml`](../deploy/helm/probectl/values-medium.yaml) lines 33-38 |
-| ClickHouse, 3 nodes at 8 vCPU / 32 GiB | 3 x 8 = 24 | 3 x 32 = 96 | [`ops/data-plane.md`](ops/data-plane.md) line 19 |
+| ClickHouse, 3 nodes at 8 vCPU / 32 GiB | 3 x 8 = 24 | 3 x 32 = 96 | [Sizing by tier](ops/data-plane.md#sizing-by-tier) |
 | Postgres primary, 4 vCPU / 16 GiB | 4 | 16 | same line |
 | TSDB, 1 node at 8 vCPU / 32 GiB | 8 | 32 | same line |
 | **Total** | 1.5 + 24 + 4 + 8 = **37.5** | 1.5 + 96 + 16 + 32 = **145.5** | |
@@ -150,7 +150,7 @@ compute_month = 37.5 * vcpu_month + 145.5 * ram_gib_month
 ```
 
 The ClickHouse nodes also carry 1 TiB of NVMe each, so 3 x 1,024 GiB = 3,072
-GiB of provisioned hot disk (same data-plane line):
+GiB of provisioned hot disk (same data-plane table):
 
 ```text
 hot_storage_month = 3,072 * storage_gib_month * replicas
