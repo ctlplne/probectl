@@ -7,9 +7,70 @@
 package l7
 
 import (
+	"bytes"
+	"fmt"
+	"math"
+	"strconv"
 	"testing"
 	"time"
 )
+
+func TestHTTP1RejectsOverflowAndMalformedContentLength(t *testing.T) {
+	for _, value := range []string{
+		strconv.Itoa(math.MaxInt),
+		strconv.Itoa(math.MaxInt - 16),
+		"+1", "-1", "1, 1", "not-a-number",
+	} {
+		t.Run(value, func(t *testing.T) {
+			p := newHTTP1Parser()
+			bad := "GET /bad HTTP/1.1\r\nContent-Length: " + value + "\r\n\r\n"
+			p.OnData(DataEvent{Kind: Request, Time: time.Unix(1, 0), Payload: []byte(bad)})
+			if len(p.reqBuf) != 0 || len(p.pending) != 0 {
+				t.Fatalf("malformed message retained bytes or request: buf=%d pending=%d", len(p.reqBuf), len(p.pending))
+			}
+			p.OnData(DataEvent{Kind: Request, Time: time.Unix(2, 0), Payload: []byte("GET /ok HTTP/1.1\r\nContent-Length: 0\r\n\r\n")})
+			calls := p.OnData(DataEvent{Kind: Response, Time: time.Unix(3, 0), Payload: []byte("HTTP/1.1 204 No Content\r\n\r\n")})
+			if len(calls) != 1 || calls[0].Resource != "/ok" {
+				t.Fatalf("parser did not resume after malformed frame: %+v", calls)
+			}
+		})
+	}
+	for _, raw := range []string{
+		"GET /bad HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nxy",
+		"GET /bad HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\nx",
+	} {
+		p := newHTTP1Parser()
+		p.OnData(DataEvent{Kind: Request, Payload: []byte(raw)})
+		if len(p.reqBuf) != 0 || len(p.pending) != 0 {
+			t.Fatalf("duplicate Content-Length retained state: buf=%d pending=%d", len(p.reqBuf), len(p.pending))
+		}
+	}
+}
+
+func TestHTTP1AcceptsBodyAtBufferLimit(t *testing.T) {
+	length := l7MaxBufBytes
+	var header string
+	for {
+		header = fmt.Sprintf("POST /edge HTTP/1.1\r\nContent-Length: %d\r\n\r\n", length)
+		next := l7MaxBufBytes - len(header)
+		if next == length {
+			break
+		}
+		length = next
+	}
+	frame := append([]byte(header), bytes.Repeat([]byte{'x'}, length)...)
+	if len(frame) != l7MaxBufBytes {
+		t.Fatalf("boundary fixture has %d bytes", len(frame))
+	}
+	msg, rest, ok := scanHTTP1Message(frame)
+	if !ok || len(msg) != l7MaxBufBytes || len(rest) != 0 {
+		t.Fatalf("valid message at buffer limit rejected: ok=%v msg=%d rest=%d", ok, len(msg), len(rest))
+	}
+	oversized := []byte(fmt.Sprintf("POST /edge HTTP/1.1\r\nContent-Length: %d\r\n\r\n", length+1))
+	if _, rest, ok := scanHTTP1Message(oversized); ok || rest != nil {
+		t.Fatal("message beyond the buffer limit was not rejected as malformed")
+	}
+}
 
 func TestHTTP1MethodPathStatusLatency(t *testing.T) {
 	p := newHTTP1Parser()

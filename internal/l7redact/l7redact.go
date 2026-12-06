@@ -22,6 +22,7 @@
 //	           capture is consented, on every deployment profile.
 //	headers  — header names and non-sensitive header values survive in the
 //	           agent's parse window; the route keeps its literal segments.
+//	           SQL statement text is still dropped.
 //	           An explicit, audited opt-in (tenant governance policy).
 //	full     — consented debugging only; refused under the regulated profile.
 package l7redact
@@ -271,11 +272,12 @@ func (s Strip) Fields() []string {
 //
 // Under every mode a query string or fragment never survives in an HTTP or gRPC
 // route (ING-16). Under metadata (and length, which normally has no calls at
-// all) the route is templated, the method and status are reduced to tokens, SQL
-// statement text is dropped, an unrecognized protocol keeps no resource, and a
+// all) the route is templated, the method and status are reduced to tokens, an
+// unrecognized protocol keeps no resource, and a
 // DNS question name is templated left of its registered domain (D-65; the NDR
 // detectors score on in-agent features, never on the stored name). Minimize is
-// idempotent: Minimize(Minimize(c)) == Minimize(c).
+// idempotent: Minimize(Minimize(c)) == Minimize(c). SQL statement text is
+// dropped in every mode except explicit full capture.
 // opt carries the deployment's choices (the regulated profile's
 // registered-domain-only DNS names, D-65).
 func MinimizeWith(c Call, mode string, opt Options) (Call, Strip) {
@@ -298,10 +300,10 @@ func MinimizeWith(c Call, mode string, opt Options) (Call, Strip) {
 			}
 		}
 	case protoPostgres, protoMySQL:
+		if known(mode) != ModeFull && c.Resource != "" {
+			c.Resource, strip = "", strip|StripStatement
+		}
 		if minimize {
-			if c.Resource != "" {
-				c.Resource, strip = "", strip|StripStatement
-			}
 			if m := tokenOr(c.Method, 24); m != c.Method {
 				c.Method, strip = m, strip|StripMethod
 			}

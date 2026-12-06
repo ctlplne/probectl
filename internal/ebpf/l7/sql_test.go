@@ -8,9 +8,40 @@ package l7
 
 import (
 	"encoding/binary"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/ctlplne/probectl/internal/l7redact"
 )
+
+func TestSQLSecretsDoNotSurviveHeadersMode(t *testing.T) {
+	for _, query := range []string{
+		"SELECT $$api-secret$$",
+		"SELECT $tag$api-secret$tag$",
+		"SELECT E'api-secret'",
+		"SELECT 0x6170692d736563726574",
+	} {
+		t.Run(query, func(t *testing.T) {
+			p := newPostgresParser()
+			p.OnData(DataEvent{Kind: Request, Payload: postgresMsg('Q', []byte(query+"\x00"))})
+			calls := p.OnData(DataEvent{Kind: Response, Payload: postgresMsg('C', []byte("SELECT 1\x00"))})
+			if len(calls) != 1 {
+				t.Fatalf("calls = %d, want 1", len(calls))
+			}
+			minimized, strip := l7redact.MinimizeWith(l7redact.Call{
+				Protocol: calls[0].Protocol, Method: calls[0].Method,
+				Resource: calls[0].Resource, Status: calls[0].Status,
+			}, l7redact.ModeHeaders, l7redact.Options{})
+			if minimized.Resource != "" || strip&l7redact.StripStatement == 0 {
+				t.Fatalf("SQL text survived headers mode: %q (strip=%v)", minimized.Resource, strip.Fields())
+			}
+			if strings.Contains(minimized.Resource, "api-secret") {
+				t.Fatal("secret survived headers mode")
+			}
+		})
+	}
+}
 
 func postgresMsg(kind byte, payload []byte) []byte {
 	out := make([]byte, 5+len(payload))

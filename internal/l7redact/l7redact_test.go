@@ -176,10 +176,24 @@ func TestMinimize(t *testing.T) {
 			fields: []string{"statement"},
 		},
 		{
-			name: "sql statement fingerprint survives under headers",
+			name:   "sql statement text is dropped under headers",
+			in:     Call{Protocol: "postgresql", Method: "SELECT", Resource: "SELECT * FROM t WHERE id = ?", Status: "SELECT 1"},
+			mode:   ModeHeaders,
+			want:   Call{Protocol: "postgresql", Method: "SELECT", Resource: "", Status: "SELECT 1"},
+			fields: []string{"statement"},
+		},
+		{
+			name: "sql statement text survives only under full",
 			in:   Call{Protocol: "postgresql", Method: "SELECT", Resource: "SELECT * FROM t WHERE id = ?", Status: "SELECT 1"},
-			mode: ModeHeaders,
+			mode: ModeFull,
 			want: Call{Protocol: "postgresql", Method: "SELECT", Resource: "SELECT * FROM t WHERE id = ?", Status: "SELECT 1"},
+		},
+		{
+			name:   "mysql literal syntax is dropped under headers",
+			in:     Call{Protocol: "mysql", Method: "SELECT", Resource: "SELECT 0x6170692d736563726574", Status: "OK"},
+			mode:   ModeHeaders,
+			want:   Call{Protocol: "mysql", Method: "SELECT", Resource: "", Status: "OK"},
+			fields: []string{"statement"},
 		},
 		{
 			name: "dns qname is the dns route and survives",

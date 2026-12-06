@@ -102,6 +102,8 @@ func FuzzHTTP1Scan(f *testing.F) {
 	f.Add([]byte("POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello"))
 	f.Add([]byte("HTTP/1.1 204 No Content\r\nContent-Length: -1\r\n\r\n"))
 	f.Add([]byte("X\r\nContent-Length: 99999999999999999999\r\n\r\n"))
+	f.Add([]byte("GET / HTTP/1.1\r\nContent-Length: 9223372036854775807\r\n\r\n"))
+	f.Add([]byte("GET / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n"))
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, buf []byte) {
 		msg, rest, ok := scanHTTP1Message(buf)

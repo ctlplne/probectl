@@ -45,6 +45,10 @@ func (p *http1Parser) OnData(d DataEvent) []Call {
 		for {
 			msg, rest, ok := scanHTTP1Message(p.reqBuf)
 			if !ok {
+				if rest == nil && len(p.reqBuf) > 0 {
+					p.reqBuf = nil
+					p.pending = nil // a later response cannot pair with a discarded request
+				}
 				break
 			}
 			p.reqBuf = rest
@@ -68,6 +72,10 @@ func (p *http1Parser) OnData(d DataEvent) []Call {
 	for {
 		msg, rest, ok := scanHTTP1Message(p.respBuf)
 		if !ok {
+			if rest == nil && len(p.respBuf) > 0 {
+				p.respBuf = nil
+				p.pending = nil
+			}
 			break
 		}
 		p.respBuf = rest
@@ -98,15 +106,23 @@ func (p *http1Parser) OnData(d DataEvent) []Call {
 func (p *http1Parser) Flush() []Call { return nil }
 
 // scanHTTP1Message returns the next complete HTTP/1 message (headers + body) in
-// buf, or ok=false if not fully captured yet. The body length comes from
-// Content-Length; chunked/close-delimited bodies are a documented limit.
+// buf, or ok=false if not fully captured yet. Nil rest with nonempty input
+// marks a malformed frame that the caller discards and resynchronizes.
+// Chunked/close-delimited bodies are a documented limit.
 func scanHTTP1Message(buf []byte) (msg, rest []byte, ok bool) {
 	idx := bytes.Index(buf, []byte("\r\n\r\n"))
 	if idx < 0 {
 		return nil, buf, false
 	}
 	headerEnd := idx + 4
-	total := headerEnd + contentLength(buf[:headerEnd])
+	if headerEnd > l7MaxBufBytes {
+		return nil, nil, false
+	}
+	bodyLength := contentLength(buf[:headerEnd])
+	if bodyLength < 0 || bodyLength > l7MaxBufBytes-headerEnd {
+		return nil, nil, false
+	}
+	total := headerEnd + bodyLength
 	if total > len(buf) {
 		return nil, buf, false
 	}
@@ -115,6 +131,8 @@ func scanHTTP1Message(buf []byte) (msg, rest []byte, ok bool) {
 
 func contentLength(header []byte) int {
 	lines := bytes.Split(header, []byte("\r\n"))
+	seen := false
+	length := 0
 	for _, ln := range lines[1:] { // skip the request/status line
 		if len(ln) == 0 {
 			break
@@ -124,12 +142,27 @@ func contentLength(header []byte) int {
 			continue
 		}
 		if strings.EqualFold(strings.TrimSpace(string(ln[:colon])), "content-length") {
-			if n, err := strconv.Atoi(strings.TrimSpace(string(ln[colon+1:]))); err == nil && n >= 0 {
-				return n
+			if seen { // ambiguous framing is never a safe observation
+				return -1
 			}
+			seen = true
+			raw := strings.TrimSpace(string(ln[colon+1:]))
+			if raw == "" {
+				return -1
+			}
+			for i := 0; i < len(raw); i++ {
+				if raw[i] < '0' || raw[i] > '9' {
+					return -1
+				}
+			}
+			n, err := strconv.ParseUint(raw, 10, 64)
+			if err != nil || n > l7MaxBufBytes {
+				return -1
+			}
+			length = int(n)
 		}
 	}
-	return 0
+	return length
 }
 
 func parseRequestLine(msg []byte) (method, path string, ok bool) {

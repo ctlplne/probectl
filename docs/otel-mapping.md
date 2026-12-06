@@ -187,7 +187,7 @@ One application-protocol call, captured before encryption. A **layer-7** ([L7](g
 | `grpc` | `rpc.system=grpc`, `rpc.method`, `rpc.grpc.status_code` | `method`, `status` |
 | `dns` | `dns.question.name`, `dns.response.code` | `resource`, `status` |
 | `kafka` | `messaging.system=kafka`, `messaging.operation.name`, `messaging.destination.name` | `method`, `resource` |
-| `postgresql`, `mysql` | `db.system.name` (the protocol), `db.operation.name`, `db.query.text`, `db.response.status_code` | `method`, `resource`, `status` |
+| `postgresql`, `mysql` | `db.system.name` (the protocol), `db.operation.name`, `db.response.status_code`; `db.query.text` only when the resource is retained under explicit `full` capture | `method`, `resource`, `status` |
 
 Every call also carries `probectl.tenant.id`, `probectl.agent.id` and `network.protocol.name` (the protocol itself). `probectl.l7.encrypted=true` is added when the call was captured through a library hook (a probe on a function of a userspace TLS library) that reads the plaintext before the library encrypts it. The converter would add `probectl.l7.duration` (`ns`) and `probectl.l7.error` as gauges.
 

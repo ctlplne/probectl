@@ -25,6 +25,9 @@ live L7 source in the code is the uprobe source, built on Linux with `-tags ebpf
 cleartext messages; that does not prove a live capture path. Complete L7 5-tuple correlation and full HTTP/1 message coverage are outside beta
 scope and remain unverified: a live uprobe event carries the process id (PID) and no destination address
 ([`l7chunk.go:71-72`](../internal/ebpf/l7chunk.go)). Layer 3 and 4 (network and transport, [L4](glossary.md#l4-and-l7)) capture and its connection tuples are separate.
+The HTTP/1 scanner drops a buffered stream on malformed, signed, duplicate or
+over-limit `Content-Length` instead of trying to pair later messages with a
+possibly wrong request; that call may be absent from the beta output.
 
 **TLS traffic.** The **TLS plaintext** is the readable bytes that exist inside the application immediately before encryption and immediately after
 decryption. The agent captures it with **uprobes** (user-space probes: breakpoint-like hooks placed on a named function in an ordinary
@@ -47,11 +50,12 @@ encrypted ([`l7.go:59-61`](../internal/otel/l7.go)):
 | `grpc` | `rpc.system`, `rpc.method`, `rpc.grpc.status_code` |
 | `dns` | `dns.question.name`, `dns.response.code` |
 | `kafka` | `messaging.system`, `messaging.operation.name`, `messaging.destination.name` |
-| `postgresql`, `mysql` | `db.system.name`, `db.operation.name`, `db.query.text`, `db.response.status_code` |
+| `postgresql`, `mysql` | `db.system.name`, `db.operation.name`, `db.response.status_code`; `db.query.text` only under explicit `full` capture |
 
-The SQL (Structured Query Language) parser normalizes query text before it leaves the parser: string literals, quoted identifiers and numeric literals become `?`
-([`l7/sql.go:235-282`](../internal/ebpf/l7/sql.go)). Under the default `metadata` mode the statement text is dropped altogether, and `db.query.text`
-is empty ([`l7redact.go:300-307`](../internal/l7redact/l7redact.go)). Only the opt-in `headers` and `full` modes carry the normalized text. The
+The SQL (Structured Query Language) parser normalizes common string, identifier and numeric literals to `?`
+([`l7/sql.go:235-282`](../internal/ebpf/l7/sql.go)). Dialect forms such as PostgreSQL dollar quotes can survive that normalization. The shared
+redaction gate drops all SQL statement text under `metadata` and `headers`, so `db.query.text` is empty in both modes
+([`l7redact.go:300-307`](../internal/l7redact/l7redact.go)). Only explicit `full` capture carries normalized text, which may contain secrets. The
 agent attributes a call to the connection's **client→server** edge, whichever direction completed it
 ([`l7source.go:19-21`](../internal/ebpf/l7source.go), [`runtime.go:625-676`](../internal/ebpf/runtime.go)).
 
@@ -154,7 +158,7 @@ The four redaction modes, from strictest to loosest ([`l7redact.go:16-27,53-67`]
 |---|---|---|
 | `length` | **No payload bytes.** The kernel window is forced to 0; only the chunk's direction and its true size (`DataEvent.Size`) cross. The agent publishes no L7 call at all. | Traffic *shape* only; no parsed L7 calls. |
 | `metadata` (default) | The request or status line and the framing header values; every other header value and the body are zeroed. The emitted call carries only the method, the templated route, the status, latency, byte counts and the protocol (and the endpoints where known). A DNS call carries its question name templated left of the registered domain (`{id}.patients.example.com`; only `example.com` under the regulated profile) plus the raw name's detector features. | L7 calls with templated routes (`/patients/{id}`); no SQL statement text; HTTP/2 and gRPC degraded as under `headers`. |
-| `headers` (opt-in) | Metadata up to the header terminator; the body is zeroed. Credential- and identity-like header **values** are also zeroed, and their names survive: `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, the `api-key`, `apikey`, `token`, `secret`, `credential` and `x-amz-*` families, and the `user`, `email`, `subject`, `employee`, `account`, `customer`, `session` and `person` families. | Full L7 calls; HTTP/2 and gRPC bodies degraded. |
+| `headers` (opt-in) | Metadata up to the header terminator; the body is zeroed. Credential- and identity-like header **values** are also zeroed, and their names survive: `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, the `api-key`, `apikey`, `token`, `secret`, `credential` and `x-amz-*` families, and the `user`, `email`, `subject`, `employee`, `account`, `customer`, `session` and `person` families. | L7 calls without SQL statement text; HTTP/2 and gRPC bodies degraded. |
 | `full` (opt-in) | Everything. For consented debugging only, and still behind the enable, consent and scope gates. The regulated deployment profile refuses it. | Full L7 calls including bodies. |
 
 The kernel window is `0` for `length` and its maximum for `full`
@@ -580,5 +584,5 @@ in the DaemonSet a `cgroup:` entry names the path under that mount *(unverified:
 | `ebpf L7 TLS capture NOT attached`; posture `attach_failed`; `probectl_ebpf_l7_attach_failures_total` rises | No TLS library was found or attachable, or the symbols did not resolve ([`runtime.go:430-438`](../internal/ebpf/runtime.go)). | See [TLS library uprobe coverage](#tls-library-uprobe-coverage). |
 | `requested` 1 and `active` 0 | Capture was asked for and is not running, for any reason above ([`main.go:143-147`](../cmd/probectl-ebpf-agent/main.go)). | Read the agent log and the posture state. |
 | The agent refuses L7 for an `exe:` scope entry | The agent lacks `CAP_SYS_PTRACE` ([`l7scope.go:88-99`](../internal/ebpf/l7scope.go)). | Use `pid:` or `cgroup:`, or run on the consented Helm path. |
-| No `db.query.text`, literal routes missing, HTTP/2 calls thin | `metadata` is working as designed, or `headers` degrades HTTP/2 and gRPC ([`l7redact.go:300-307`](../internal/l7redact/l7redact.go), [`l7policy.go:102-108`](../internal/ebpf/l7policy.go)). | Choose the mode the tenant's floor allows; see [Redaction is layered, and defaults closed](#redaction-is-layered-and-defaults-closed). |
+| No `db.query.text`, literal routes missing, HTTP/2 calls thin | `metadata` and `headers` both drop SQL text; `metadata` also templates routes, while `headers` degrades HTTP/2 and gRPC ([`l7redact.go:300-307`](../internal/l7redact/l7redact.go), [`l7policy.go:102-108`](../internal/ebpf/l7policy.go)). | SQL text requires explicit `full` capture where allowed; see [Redaction is layered, and defaults closed](#redaction-is-layered-and-defaults-closed). |
 | A `helm upgrade` refuses to render | `l7Capture.enabled` without the channel values ([`configmap.yaml:62-64`](../deploy/helm/probectl-agent/templates/configmap.yaml)). | Add `controlPlane.*` or disable `l7Capture` for the upgrade. |

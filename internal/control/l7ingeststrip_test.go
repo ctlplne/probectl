@@ -80,6 +80,25 @@ func TestL7IngestStripAppliesEachTenantsFloor(t *testing.T) {
 	}
 }
 
+func TestL7IngestStripDropsSQLTextUnderHeadersFloor(t *testing.T) {
+	st := newL7IngestStrip(&fakeFloors{floors: map[string]string{"tenant-a": "headers", "tenant-b": "full"}}, false, nil).
+		WithTenantBinding(stripBinding{})
+	batch := &ebpfv1.FlowBatch{L7Calls: []*ebpfv1.L7Call{
+		{TenantId: "tenant-a", AgentId: "agent-a", Protocol: "postgresql", Method: "SELECT", Resource: "SELECT $$api-secret$$", Status: "SELECT 1"},
+		{TenantId: "tenant-b", AgentId: "agent-b", Protocol: "postgresql", Method: "SELECT", Resource: "SELECT $$consented-debug$$", Status: "SELECT 1"},
+	}}
+	st.Apply(context.Background(), batch, "", true)
+	if got := batch.L7Calls[0].GetResource(); got != "" {
+		t.Fatalf("tenant A's headers floor retained SQL text: %q", got)
+	}
+	if got := batch.L7Calls[1].GetResource(); got != "SELECT $$consented-debug$$" {
+		t.Fatalf("tenant B's explicit full floor was unexpectedly changed: %q", got)
+	}
+	if got := st.Counts()["statement"]; got != 1 {
+		t.Fatalf("statement strip count = %d, want 1", got)
+	}
+}
+
 func TestL7IngestStripRegulatedAndFailClosed(t *testing.T) {
 	regulated := newL7IngestStrip(&fakeFloors{floors: map[string]string{"t": "headers"}}, true, nil).WithTenantBinding(stripBinding{})
 	b := &ebpfv1.FlowBatch{L7Calls: []*ebpfv1.L7Call{rawCall("t")}}
