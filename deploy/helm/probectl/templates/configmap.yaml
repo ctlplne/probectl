@@ -188,6 +188,9 @@
 {{- if eq (printf "%v" (get $extraEnv "PROBECTL_AUDIT_RETENTION")) "0" -}}
 {{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires finite PROBECTL_AUDIT_RETENTION; omit it for the 8760h default or set a positive duration (PRIVACY-001)" $profile) -}}
 {{- end -}}
+{{- if not .Values.audit.maintenance.enabled -}}
+{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires audit.maintenance.enabled=true with a separate maintenance login" $profile) -}}
+{{- end -}}
 {{- if not ((.Values.audit | default dict).worm | default dict).enabled -}}
 {{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires audit.worm.enabled=true (with audit.worm.existingClaim) so provider audit retention has a WORM export watermark (PRIVACY-001)" $profile) -}}
 {{- end -}}
@@ -199,6 +202,25 @@
 {{- end -}}
 {{- if not (get $extraEnv "PROBECTL_SIEM_ENDPOINT") -}}
 {{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_SIEM_ENDPOINT so tenant audit retention has SIEM delivery watermarks (PRIVACY-001)" $profile) -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.audit.maintenance.enabled -}}
+{{- if or (not .Values.audit.maintenance.passwordExistingSecret) (not (regexMatch "^postgres(ql)?://probectl_audit_maintenance@[^?]+[?].*sslmode=verify-full" .Values.audit.maintenance.databaseURL)) -}}
+{{- fail "audit.maintenance requires a separate password Secret and passwordless verify-full databaseURL for probectl_audit_maintenance" -}}
+{{- end -}}
+{{- if not (or .Values.audit.maintenance.signingKeyExistingSecret .Values.secrets.existingSecret) -}}
+{{- fail "audit.maintenance requires a signing-key Secret with PROBECTL_WORM_SIGNING_KEY; the worker receives only that key" -}}
+{{- end -}}
+{{- if not .Values.audit.worm.enabled -}}
+{{- fail "audit.maintenance requires audit.worm.enabled=true and durable WORM storage" -}}
+{{- end -}}
+{{- if and .Values.networkPolicy.enabled (not .Values.audit.maintenance.egressTo) -}}
+{{- fail "audit.maintenance with networkPolicy.enabled requires explicit audit.maintenance.egressTo for PostgreSQL" -}}
+{{- end -}}
+{{- if .Values.audit.maintenance.irPublicKeySubPath -}}
+{{- if or (not .Values.objectStore.existingClaim) (not (regexMatch "^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$" .Values.audit.maintenance.irPublicKeySubPath)) -}}
+{{- fail "audit.maintenance.irPublicKeySubPath requires objectStore.existingClaim and a safe relative directory" -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 apiVersion: v1

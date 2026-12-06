@@ -163,6 +163,7 @@ Scanners catch a new advisory against a pin that did not change.
 | Trivy filesystem scan | the same two places | a fixable High or Critical finding in a lockfile |
 | `npm audit`, through the policy checker | the `web` CI job; weekly in `security-scan.yml` (web and `browser-worker`) | a Critical advisory, or a High advisory the policy does not accept |
 | Trivy image scan | the image-scan CI job | fixable High and Critical findings; the browser-agent image fails on Critical only |
+| Trivy release image scan | each release image job, on the exact OCI archive before version tags are published | the same severity policy on both amd64 and arm64 |
 
 `security-scan.yml` runs on pushes to `main`, on a Monday schedule and on
 demand. It uploads each scanner's raw output as a build artifact. It also runs

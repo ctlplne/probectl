@@ -162,6 +162,7 @@ symbol github.com/ctlplne/probectl/internal/topology.MemoryStore.Latest — pre-
 symbol github.com/ctlplne/probectl/internal/ebpf.TransportUDP — OTel network.transport wire vocabulary: documents the value set result.proto carries; the TCP sibling is produced today
 
 # ---- test seams -------------------------------------------------------------
+symbol github.com/ctlplne/probectl/internal/audit.WormExporter.ExportedWatermark — legacy provider WORM watermark test oracle; shipping retention uses the stronger segment proof
 symbol github.com/ctlplne/probectl/internal/control.Server.WithListener — DPR-103 drain seam: lets a test hand the server a listener on a known port so the drain window can be observed deterministically; production always binds from config
 symbol github.com/ctlplne/probectl/internal/control.CarbonConsumer.RejectedFlowBatches — observability accessor: the RTP-02 strict-lane test asserts the carbon consumer's rejected-flow-batch counter via this getter
 symbol github.com/ctlplne/probectl/internal/store.EnrollTokens.Revoke — enrollment test fixture: the bool-returning revoke variant exercised by the enroll suite; production uses RevokeReturningTenant

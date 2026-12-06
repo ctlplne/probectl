@@ -7,6 +7,7 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -38,7 +39,9 @@ func authz25Server(scrapeToken string) *Server {
 		SIEMEnabled:    true,
 		SIEMEndpoint:   "https://siem.example/ingest",
 	}
-	return New(cfg, logging.New(io.Discard, "error", "json"), fakePinger{}, nil, nil, nil)
+	srv := New(cfg, logging.New(io.Discard, "error", "json"), fakePinger{}, nil, nil, nil)
+	srv.auditRetentionWorkerCheck = func(context.Context) error { return nil }
+	return srv
 }
 
 // TestAUTHZ25_ReadyzAnonymousOmitsOperatorPosture (AUTHZ-25/RTO-07): an

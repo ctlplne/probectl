@@ -289,6 +289,19 @@ requireAtRestEncryption: true
 # object-lock filesystem, and the two used to be one switch — turning on S3
 # made the chart refuse to render at all.
 audit:
+  maintenance:
+    enabled: false
+    # Passwordless verify-full DSN for the dedicated maintenance login.
+    databaseURL: ""
+    # Separate Secret containing only PROBECTL_AUDIT_MAINTENANCE_PASSWORD.
+    passwordExistingSecret: ""
+    # Secret containing PROBECTL_WORM_SIGNING_KEY; defaults to the runtime
+    # Secret when empty. Only this key is projected into the worker.
+    signingKeyExistingSecret: ""
+    # Optional IR public key directory relative to objectStore.existingClaim.
+    # The worker mounts only this subdirectory, read-only.
+    irPublicKeySubPath: ""
+    egressTo: []
   worm:
     enabled: false
     mountPath: /var/lib/probectl/audit-worm

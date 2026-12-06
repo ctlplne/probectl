@@ -198,9 +198,11 @@ HTTPS directly, including behind an ingress.
 | `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS` | `90` | age-retention clock for derived topology and endpoint identity labels (hop Internet Protocol ([IP](glossary.md#ip)) labels, device labels, SSIDs, gateway/session targets). The daily lifecycle sweeper prunes stale labels from tenant query surfaces and appends `lifecycle.retention_sweep` receipts; `0` disables this derived-cache time to live ([TTL](glossary.md#ttl)). Range 0–3650. A tenant's tighter `flow_retention_days` shortens this clock too |
 | `PROBECTL_AUDIT_WORM_DIR` | (none) | enables write-once audit export: the provider audit chain is exported as Ed25519-signed segments into this directory and chain-verified each cycle. Set it through the chart's `audit.worm.*` values, not by hand. Segments never live in the tenant artifact store, and the export never renders onto `emptyDir`. Details: [Audit log](audit.md) |
 | `PROBECTL_AUDIT_WORM_INTERVAL` | `1h` | catch-up and chain-verify cadence. Each cycle exports up to eight 1,000-event pages, then probes for lag. Lag and success metrics: [Hardening](hardening.md#0b-audit-worm-export) |
-| `PROBECTL_AUDIT_RETENTION` | `0` in `single`; `8760h` in `multi-tenant` / `regulated` | deployment maximum for local audit-log retention. `0` keeps provider history indefinitely in the single profile. A positive value caps every tenant's `audit_retention_days`; `multi-tenant` / `regulated` reject `0` and require `PROBECTL_AUDIT_WORM_DIR`, a [WORM](glossary.md#worm) signing key and a SIEM endpoint. Pruning, receipts and readiness fields: [Audit log](audit.md#retention-and-the-chain) |
+| `PROBECTL_AUDIT_RETENTION` | `0` in `single`; `8760h` in `multi-tenant` / `regulated` | deployment maximum for local audit-log retention. `0` keeps provider history indefinitely in the single profile. A positive value requires a separate audit-maintenance login and worker with a fresh matching heartbeat; request-serving startup fails closed otherwise. It caps every tenant's `audit_retention_days`; `multi-tenant` / `regulated` also require [WORM](glossary.md#worm) and SIEM watermarks. Pruning and receipts: [Audit log](audit.md#retention-and-the-chain) |
 | `PROBECTL_AUDIT_RETENTION_MIN` | `720h` (30 days) | floor for a tenant's `audit_retention_days`: the API rejects a tenant setting below this many days, so no tenant can shrink its audit evidence window beneath the deployment's minimum. `0` removes the floor |
-| `PROBECTL_WORM_SIGNING_KEY_FILE` | (none) | single-replica path to the Ed25519 audit-export signing key (PKCS#8 PEM) — loaded, or GENERATED+persisted (0600) on first boot, so the key is **stable across restarts** (an ephemeral per-boot key would break cross-restart chain verification). Keep it on the persistent WORM claim. Helm rejects this setting when `replicaCount > 1` or HPA can scale above one. **Back it up like the envelope key** |
+| `PROBECTL_AUDIT_MAINTENANCE_DATABASE_URL` | (none) | worker only: passwordless PostgreSQL URL for login `probectl_audit_maintenance` with `sslmode=verify-full`. Never supply it to the API process. |
+| `PROBECTL_AUDIT_MAINTENANCE_PASSWORD` | (none) | worker only: separate database password, injected by Compose or a dedicated Helm Secret. Keep it out of the control runtime Secret. |
+| `PROBECTL_WORM_SIGNING_KEY_FILE` | (none) | single-replica path to the Ed25519 audit-export signing key (PKCS#8 PEM) — loaded, or GENERATED+persisted (0600) on first boot, so the key is **stable across restarts**. Keep it on a persistent key volume (`auditkeys` in durable Compose), separate from WORM segments. Helm rejects this setting when more than one replica can run. **Back it up like the envelope key** |
 | `PROBECTL_WORM_SIGNING_KEY` | (none) | base64-encoded Ed25519 private-key PEM (KMS/secret-manager injection) — wins over `PROBECTL_WORM_SIGNING_KEY_FILE`. Enabling audit export with neither set **fails closed** (no silent ephemeral key). Multi-replica Helm installs require one shared value in `secrets.existingSecret` |
 | `PROBECTL_IR_PUBLIC_KEY_DIR` | (none) | absolute path to the operator-owned directory of per-tenant incident-response (IR) wrapping public keys (`<tenant-uuid>.pem`, Rivest–Shamir–Adleman (RSA) 3072-bit). Break-glass attribution is sealed with them; a missing key returns `409 ir_key_unavailable`. Licensed provider-plane admission also requires `PROBECTL_AUDIT_WORM_DIR`. Install and rotate: [Audit log](audit.md#install-the-keys) |
 | `PROBECTL_IR_PRIVATE_KEY_DIR` | (none) | investigation-only absolute path to an owner-only directory of envelope-encrypted RSA private-key artifacts (`<tenant-uuid>.<sha256-of-key-id>.pem.enc`, mode `0600`, directory not a symlink). Requires `PROBECTL_IR_PUBLIC_KEY_DIR` and both unlock settings below. Leave it unmounted in routine operation. Reveal and deletion: [Audit log](audit.md#reveal-an-attribution) |
@@ -280,7 +282,7 @@ policies would then apply outside a provider transaction). See
 | Method & path      | Purpose                                                  |
 | ------------------ | -------------------------------------------------------- |
 | `GET /healthz`     | Liveness — `200` while the process is serving            |
-| `GET /readyz`      | Readiness — `200` when the database is reachable, else `503`; also `503` while the process drains at shutdown. An anonymous probe (the load balancer / uptime check) gets `status` only; an **authenticated** caller additionally gets the aggregate `audit_retention` + `alerting` posture, the multi-region `cluster` view, and any `volatile_stores` (the detailed posture is operator reconnaissance, so it is not exposed without credentials, mirroring `/version`) |
+| `GET /readyz`      | Readiness — `200` when the database is reachable and, with positive audit retention, the maintenance worker has a fresh matching heartbeat; otherwise `503`. Also `503` while the process drains at shutdown. An anonymous probe gets `status` only; an **authenticated** caller additionally gets aggregate `audit_retention` + `alerting` posture, the multi-region `cluster` view, and any `volatile_stores` |
 | `GET /version`     | Build and runtime metadata — full detail only for an authenticated caller; an anonymous caller gets the service name |
 | `GET /metrics`     | Prometheus self-metrics (process/aggregate health; no tenant data). Gated by `PROBECTL_METRICS_SCRAPE_TOKEN` as a bearer on the public listener — an anonymous scrape gets `401` |
 | `GET /openapi.json`| The OpenAPI 3.1 document                                 |
@@ -2213,6 +2215,11 @@ nothing is stored. Accepted lines are normalized and read back on
 [Inbound syslog](siem.md#inbound-syslog-is-a-different-feature) for how it
 differs from SIEM export).
 
+The listener admits at most 128 simultaneous connections. It closes excess
+connections, ends incomplete TLS handshakes after 10 seconds, and closes a
+connection that sends no complete line for five minutes. A sender may reconnect
+after a slot becomes free.
+
 These checks stop startup (`config.go` lines 2091-2115):
 
 - An address, certificate, key or source without the others: the listener needs an
@@ -3255,8 +3262,11 @@ scoping and a reader user (lines 2260 and 2263), all in
 `PROBECTL_AUDIT_WORM_DIR`, a WORM signing key and a SIEM export (`config.go`
 lines 1835-1844). The overlay mounts the `auditworm` volume at
 `/var/lib/probectl/audit-worm`, points `PROBECTL_WORM_SIGNING_KEY_FILE` at
-`/var/lib/probectl/worm-signing-ed25519.pem` on `controldata`, where the control plane
-generates it on first boot, and requires `PROBECTL_SIEM_ENDPOINT` in `.env`
+`/var/lib/probectl/audit-keys/worm-signing-ed25519.pem` on `auditkeys`, where the
+`audit-key-init` one-shot generates it before the control and retention worker
+start. The worker receives only its dedicated database password, the WORM key,
+the IR public keys and read-only WORM storage; it does not receive the session
+HMAC or envelope key. The profile also requires `PROBECTL_SIEM_ENDPOINT` in `.env`
 (`PROBECTL_SIEM_PRESET` defaults to `generic`; `PROBECTL_SIEM_TOKEN` is optional).
 
 The overlay sets `SSL_CERT_FILE=/certs/ca.crt`. Its comment says this adds the

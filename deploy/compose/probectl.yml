@@ -238,6 +238,10 @@ services:
       # its public half. Back it up like key material: a new key means every
       # agent must be given the new public key.
       PROBECTL_TESTSYNC_SIGNING_KEY_FILE: ${PROBECTL_TESTSYNC_SIGNING_KEY_FILE:-/var/lib/probectl/testsync-signing-ed25519.pem}
+      # The provider evaluation overlay uses the historical controldata paths.
+      # The durable overlay overrides both to its separated auditkeys volume.
+      PROBECTL_WORM_SIGNING_KEY_FILE: /var/lib/probectl/worm-signing-ed25519.pem
+      PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/ir-keys
       # Fail closed (TENANT-106): refuse to start rather than silently write
       # plaintext if no key resolves.
       PROBECTL_REQUIRE_AT_REST_ENCRYPTION: ${PROBECTL_REQUIRE_AT_REST_ENCRYPTION:-true}

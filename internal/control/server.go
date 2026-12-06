@@ -399,6 +399,9 @@ type Server struct {
 	// with a cfg-only view (volatile warnings still fire; external backends read
 	// as configured-but-not-probed).
 	subsystemProbes SubsystemProbes
+	// Test seam for the worker-only audit retention heartbeat. Production reads
+	// the protected database row through audit.RetentionWorkerHealthy.
+	auditRetentionWorkerCheck func(context.Context) error
 
 	// listener, when set, is served instead of binding cfg.HTTPAddr (tests).
 	listener net.Listener

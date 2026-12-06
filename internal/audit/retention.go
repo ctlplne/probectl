@@ -31,8 +31,8 @@ import (
 // where every pruned event is BOTH older than the retention window AND already
 // exported (seq <= exportedWatermark). The kept rows still form an unbroken chain
 // from the new head onward; the pruned history lives on in the signed WORM
-// segments. Pruning runs as the table owner (this is a maintenance path, not the
-// app role) so RLS append-only still blocks the application from deleting.
+// segments. A separate maintenance login assumes the audit-pruner role only
+// for the delete; request-serving app/provider roles cannot delete audit rows.
 
 // RetentionPolicy configures how long audit events are kept before pruning.
 type RetentionPolicy struct {
@@ -192,25 +192,6 @@ func (r *RetentionRunner) WithNowForTest(fn func() time.Time) *RetentionRunner {
 	return r
 }
 
-// Run executes Tick immediately, then at interval until ctx is canceled.
-func (r *RetentionRunner) Run(ctx context.Context, interval time.Duration) {
-	if interval <= 0 {
-		interval = time.Hour
-	}
-	t := time.NewTicker(interval)
-	defer t.Stop()
-	for {
-		if _, err := r.Tick(ctx); err != nil && ctx.Err() == nil {
-			r.log.Warn("audit retention prune failed", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
-}
-
 // Tick runs one prune pass. Disabled retention is a no-op.
 func (r *RetentionRunner) Tick(ctx context.Context) (RetentionSummary, error) {
 	var sum RetentionSummary
@@ -259,12 +240,14 @@ func (r *RetentionRunner) Tick(ctx context.Context) (RetentionSummary, error) {
 		return sum, fmt.Errorf("list tenants for audit retention: %w", err)
 	}
 	sum.TenantsChecked = len(tenants)
+	var tenantErrors []error
 	for _, tenantID := range tenants {
 		policy := r.policy
 		if r.tenantWindow != nil {
 			requested, err := r.tenantWindow(ctx, tenantID)
 			if err != nil {
 				r.log.Warn("tenant audit retention policy failed", "tenant", tenantID, "error", err)
+				tenantErrors = append(tenantErrors, fmt.Errorf("tenant %s retention policy: %w", tenantID, err))
 				continue
 			}
 			policy = effectiveTenantRetentionPolicy(r.policy, requested, r.floor)
@@ -275,11 +258,13 @@ func (r *RetentionRunner) Tick(ctx context.Context) (RetentionSummary, error) {
 		watermark, err := r.tenantWatermark(ctx, tenantID)
 		if err != nil {
 			r.log.Warn("tenant audit watermark failed", "tenant", tenantID, "error", err)
+			tenantErrors = append(tenantErrors, fmt.Errorf("tenant %s audit watermark: %w", tenantID, err))
 			continue
 		}
 		pruned, err := PruneTenant(ctx, r.pool, tenantID, policy, watermark, now)
 		if err != nil {
 			r.log.Warn("tenant audit prune failed", "tenant", tenantID, "error", err)
+			tenantErrors = append(tenantErrors, fmt.Errorf("tenant %s audit prune: %w", tenantID, err))
 			continue
 		}
 		sum.TenantPruned += pruned
@@ -291,7 +276,7 @@ func (r *RetentionRunner) Tick(ctx context.Context) (RetentionSummary, error) {
 			"tenants_checked", sum.TenantsChecked,
 			"provider_retention", r.policy.Window.String())
 	}
-	return sum, nil
+	return sum, errors.Join(tenantErrors...)
 }
 
 func effectiveTenantRetentionPolicy(deployment RetentionPolicy, requested, floor time.Duration) RetentionPolicy {
@@ -568,6 +553,9 @@ func pruneProviderWithProofReceipt(
 		return 0, fmt.Errorf("verify provider audit before prune: %w", err)
 	}
 
+	if _, err := tx.Exec(ctx, `SET LOCAL ROLE probectl_audit_pruner`); err != nil {
+		return 0, fmt.Errorf("assume audit-pruner role for provider prefix: %w", err)
+	}
 	cutSeq, cutHash, pruned, err := deleteProviderPrefix(
 		ctx,
 		tx,
@@ -576,6 +564,9 @@ func pruneProviderWithProofReceipt(
 	)
 	if err != nil {
 		return 0, err
+	}
+	if _, restoreErr := tx.Exec(ctx, `SET LOCAL ROLE probectl_provider`); restoreErr != nil {
+		return 0, fmt.Errorf("restore provider role after audit prune: %w", restoreErr)
 	}
 	if pruned == 0 {
 		if err := tx.Commit(ctx); err != nil {
@@ -608,11 +599,12 @@ func pruneProviderWithProofReceipt(
 
 // PruneTenant applies the same atomic retention transition to one tenant. The
 // transaction runs as the least-privilege app role: verification reads use the
-// app's GUC-scoped SELECT, while the three privileged mutations (prefix delete,
-// head advance, prune-anchor advance) go through SECURITY DEFINER functions
-// that take the tenant id as an argument and enforce prefix-only, monotonic
-// semantics (AUD-04). No role holds a caller-settable-GUC path to mutate a
-// tenant audit row directly (docs/guardrails.md G7-1, G7-7).
+// app's GUC-scoped SELECT. The prefix delete temporarily assumes the dedicated
+// audit-pruner role; head/anchor advances use constrained definers that take
+// the tenant id as an argument and enforce prefix-only, monotonic semantics
+// (AUD-04). The maintenance login is an explicitly privileged trust boundary;
+// request-serving roles cannot call the delete definer (docs/guardrails.md
+// G7-1, G7-7).
 func PruneTenant(
 	ctx context.Context,
 	pool *pgxpool.Pool,
@@ -689,6 +681,11 @@ func pruneTenantWithReceipt(
 				return fmt.Errorf("verify tenant audit before prune: %w", err)
 			}
 
+			// A request-serving login has no membership in this role. Switching
+			// fails closed before any delete without the maintenance credential.
+			if _, err := scope.Q.Exec(ctx, `SET LOCAL ROLE probectl_audit_pruner`); err != nil {
+				return fmt.Errorf("assume audit-pruner role: %w", err)
+			}
 			cutSeq, cutHash, deleted, err := deleteTenantPrefix(
 				ctx,
 				scope.Q,
@@ -698,6 +695,9 @@ func pruneTenantWithReceipt(
 			)
 			if err != nil {
 				return err
+			}
+			if _, restoreErr := scope.Q.Exec(ctx, `SET LOCAL ROLE probectl_app`); restoreErr != nil {
+				return fmt.Errorf("restore tenant app role after audit prune: %w", restoreErr)
 			}
 			if deleted == 0 {
 				return nil
@@ -820,8 +820,8 @@ func deleteProviderPrefix(
 // eligible (exported AND aged) prefix, projects any subject-erasure markers in
 // it into the append-only projection table, and deletes ONLY that prefix — the
 // retained tail is unreachable even if the caller supplies an arbitrary
-// watermark. The app/provider roles hold no direct DELETE on audit_events; they
-// may only invoke this function. Subject-erasure capture inside the function
+// watermark. The app/provider roles hold neither direct DELETE on audit_events
+// nor EXECUTE on this function. Subject-erasure capture inside the function
 // rolls the whole retention transaction back on a malformed marker.
 func deleteTenantPrefix(
 	ctx context.Context,

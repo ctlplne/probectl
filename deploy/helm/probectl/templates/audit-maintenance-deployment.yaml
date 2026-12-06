@@ -1,0 +1,103 @@
+{{- if .Values.audit.maintenance.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "probectl.fullname" . }}-audit-maintenance
+  labels:
+    {{- include "probectl.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "probectl.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: audit-maintenance
+  template:
+    metadata:
+      labels:
+        {{- include "probectl.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: audit-maintenance
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "probectl.scrubUIDs" (dict "root" $ "sc" .Values.podSecurityContext) | nindent 8 }}
+      containers:
+        - name: audit-maintenance
+          image: {{ include "probectl.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["audit-retention"]
+          env:
+            - name: PROBECTL_AUDIT_MAINTENANCE_DATABASE_URL
+              value: {{ .Values.audit.maintenance.databaseURL | quote }}
+            - name: PROBECTL_AUDIT_MAINTENANCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.audit.maintenance.passwordExistingSecret | quote }}
+                  key: PROBECTL_AUDIT_MAINTENANCE_PASSWORD
+            - name: PROBECTL_WORM_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default .Values.secrets.existingSecret .Values.audit.maintenance.signingKeyExistingSecret | quote }}
+                  key: PROBECTL_WORM_SIGNING_KEY
+            - name: PROBECTL_AUDIT_WORM_DIR
+              value: {{ .Values.audit.worm.mountPath | quote }}
+            - name: PROBECTL_AUDIT_RETENTION
+              value: {{ default "8760h" (get .Values.control.extraEnv "PROBECTL_AUDIT_RETENTION") | quote }}
+            - name: PROBECTL_AUDIT_RETENTION_MIN
+              value: {{ default "720h" (get .Values.control.extraEnv "PROBECTL_AUDIT_RETENTION_MIN") | quote }}
+            - name: PROBECTL_SIEM_AUDIT_IDENTITY
+              value: {{ default "clear" (get .Values.control.extraEnv "PROBECTL_SIEM_AUDIT_IDENTITY") | quote }}
+            - name: PROBECTL_SIEM_AUDIT_PRUNE_MASKED
+              value: {{ default "false" (get .Values.control.extraEnv "PROBECTL_SIEM_AUDIT_PRUNE_MASKED") | quote }}
+            {{- if .Values.audit.maintenance.irPublicKeySubPath }}
+            - name: PROBECTL_IR_PUBLIC_KEY_DIR
+              value: /var/lib/probectl/ir-public-keys
+            {{- end }}
+            {{- if .Values.control.trustBundle.existingConfigMap }}
+            - name: SSL_CERT_FILE
+              value: {{ include "probectl.trustBundlePath" . | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{- include "probectl.scrubUIDs" (dict "root" $ "sc" .Values.securityContext) | nindent 12 }}
+          readinessProbe:
+            exec:
+              command: ["/usr/local/bin/app", "audit-retention-check"]
+            periodSeconds: 30
+            timeoutSeconds: 10
+          volumeMounts:
+            - name: audit-worm
+              mountPath: {{ .Values.audit.worm.mountPath | quote }}
+              readOnly: true
+            {{- if .Values.audit.maintenance.irPublicKeySubPath }}
+            - name: ir-public-keys
+              mountPath: /var/lib/probectl/ir-public-keys
+              subPath: {{ .Values.audit.maintenance.irPublicKeySubPath | quote }}
+              readOnly: true
+            {{- end }}
+            {{- if .Values.control.trustBundle.existingConfigMap }}
+            - name: trust-bundle
+              mountPath: {{ .Values.control.trustBundle.mountPath | quote }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: audit-worm
+          persistentVolumeClaim:
+            claimName: {{ .Values.audit.worm.existingClaim | quote }}
+        {{- if .Values.audit.maintenance.irPublicKeySubPath }}
+        - name: ir-public-keys
+          persistentVolumeClaim:
+            claimName: {{ .Values.objectStore.existingClaim | quote }}
+        {{- end }}
+        {{- if .Values.control.trustBundle.existingConfigMap }}
+        - name: trust-bundle
+          configMap:
+            name: {{ .Values.control.trustBundle.existingConfigMap | quote }}
+        {{- end }}
+{{- end }}

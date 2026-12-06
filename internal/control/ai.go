@@ -446,23 +446,12 @@ func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 		s.log.Warn("ai analyze failed", "error", err)
 		return apierror.Unavailable("the AI assistant is temporarily unavailable")
 	}
-	// U-093: optionally persist the artifact (full answer + model/config hash)
-	// for reproducibility/disputes; best-effort, never blocks the answer.
-	// Path evidence remains on the live/stateless path with its current sources.
-	if prepared == nil && len(configScope.selected()) == 0 {
-		s.persistAnswer(r, ans)
-	}
-	// RCA is a data-access action — audit it (guardrail 7); a best-effort write
-	// that never blocks the answer.
-	if s.pool != nil {
-		if auditErr := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-			return s.recordAudit(ctx, sc, r, "ai.ask", ans.ID, s.aiAskAuditData(q, p))
-		}); auditErr != nil {
-			s.log.Warn("audit ai.ask failed", "error", auditErr)
-		}
-	}
+	// Validate the complete answer and its live evidence before recording that
+	// access. The audit append must succeed before the answer is persisted or
+	// disclosed; otherwise a failed audit store becomes an unaudited read.
+	var body []byte
 	if prepared != nil {
-		body, err := json.Marshal(ans)
+		body, err = json.Marshal(ans)
 		if err != nil {
 			return apierror.Unavailable("complete path RCA output is unavailable")
 		}
@@ -472,15 +461,25 @@ func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 		if err := ai.CheckCurrentEvidence(analysisCtx); err != nil {
 			return pathHealthError(err)
 		}
-		writeJSON(w, http.StatusOK, json.RawMessage(body))
-		return nil
+	} else {
+		body, err = json.Marshal(ans)
+		if err != nil {
+			return apierror.Unavailable("complete RCA output is unavailable")
+		}
+		if err := configScope.check(analysisCtx); err != nil {
+			return err
+		}
 	}
-	body, err := json.Marshal(ans)
-	if err != nil {
-		return apierror.Unavailable("complete RCA output is unavailable")
+	if s.pool != nil || s.routeAudit != nil {
+		if auditErr := s.appendRouteAudit(r, "ai.ask", ans.ID, s.aiAskAuditData(q, p)); auditErr != nil {
+			s.log.Warn("audit ai.ask failed", "error", auditErr)
+			return apierror.Unavailable("the AI audit trail is temporarily unavailable")
+		}
 	}
-	if err := configScope.check(analysisCtx); err != nil {
-		return err
+	// U-093: best-effort persistence follows the durable audit append. Path
+	// evidence remains on the live/stateless path with its current sources.
+	if prepared == nil && len(configScope.selected()) == 0 {
+		s.persistAnswer(r, ans)
 	}
 	writeJSON(w, http.StatusOK, json.RawMessage(body))
 	return nil

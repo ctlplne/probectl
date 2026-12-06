@@ -10,6 +10,9 @@
 //
 //	probectl-control [serve]              run the stateless HTTP API server (default)
 //	probectl-control migrate              apply database migrations and exit
+//	probectl-control audit-retention      prune audit rows using the separate maintenance login
+//	probectl-control audit-retention-check verify the worker heartbeat and exit
+//	probectl-control audit-key-init       initialize the durable Compose WORM signing key
 //	probectl-control gen-cert             write/preserve a self-signed TLS cert (HTTPS quickstart)
 //	probectl-control stage-binary         copy this binary into a shared deployment volume
 //	probectl-control agent-ca             init/export the agent-enrollment CA
@@ -92,6 +95,11 @@ func run(cmd string) error {
 	// anything else being set correctly.
 	if err := refuseDevAuthOnReleaseBuild(os.Getenv); err != nil {
 		return err
+	}
+	// The audit worker has its own narrow configuration and database password.
+	// Dispatch before loading request-serving session/envelope secrets.
+	if cmd == "audit-retention" || cmd == "audit-retention-check" {
+		return runAuditMaintenanceCommand(cmd, os.Getenv)
 	}
 	cfg, err := config.LoadFromEnv()
 	if err != nil {

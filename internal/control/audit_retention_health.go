@@ -6,6 +6,13 @@
 
 package control
 
+import (
+	"context"
+	"time"
+
+	"github.com/ctlplne/probectl/internal/audit"
+)
+
 type auditRetentionHealth struct {
 	Status                          string   `json:"status"`
 	Enabled                         bool     `json:"enabled"`
@@ -16,6 +23,7 @@ type auditRetentionHealth struct {
 	WindowSeconds                   int64    `json:"window_seconds,omitempty"`
 	TenantSIEMWatermarkConfigured   bool     `json:"tenant_siem_watermark_configured"`
 	ProviderWORMWatermarkConfigured bool     `json:"provider_worm_watermark_configured"`
+	WorkerHealthy                   bool     `json:"worker_healthy"`
 	Notes                           []string `json:"notes,omitempty"`
 }
 
@@ -31,8 +39,23 @@ func (s *Server) auditRetentionHealth() auditRetentionHealth {
 	h.WindowSeconds = int64(s.cfg.AuditRetention.Seconds())
 	h.TenantSIEMWatermarkConfigured = s.cfg.SIEMEnabled && s.cfg.SIEMEndpoint != ""
 	h.ProviderWORMWatermarkConfigured = s.cfg.AuditWORMDir != ""
+	check := s.auditRetentionWorkerCheck
+	if check == nil {
+		check = func(ctx context.Context) error {
+			return audit.RetentionWorkerHealthy(ctx, s.pool, s.cfg.AuditRetention,
+				s.cfg.AuditRetentionMin, s.cfg.SIEMAuditIdentity, s.cfg.SIEMAuditPruneMasked)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	h.WorkerHealthy = check(ctx) == nil
 	h.TenantRowsAgingOut = h.TenantSIEMWatermarkConfigured
 	h.ProviderRowsAgingOut = h.ProviderWORMWatermarkConfigured
+	if !h.WorkerHealthy {
+		h.TenantRowsAgingOut = false
+		h.ProviderRowsAgingOut = false
+		h.Notes = append(h.Notes, "audit retention worker is unavailable, stale or configured differently; raw audit rows are not aging out")
+	}
 	h.RawRowsAgingOut = h.TenantRowsAgingOut && h.ProviderRowsAgingOut
 
 	switch {

@@ -185,6 +185,24 @@ func verifyServePosture(ctx context.Context, cfg *config.Config, db *store.DB, l
 		return fmt.Errorf("tenant isolation self-check failed: %w", err)
 	}
 	log.Info("tenant isolation posture verified (RLS forced, serve login + app role non-bypass)")
+	if cfg.AuditRetention > 0 {
+		var canAssumePruner, canExecutePrune, canDeleteProviderAudit bool
+		if err := db.Pool().QueryRow(ctx, `SELECT
+			pg_has_role(session_user, 'probectl_audit_pruner', 'SET'),
+			has_function_privilege(session_user,
+			'public.probectl_prune_tenant_audit_prefix(uuid,bigint,timestamptz,text)', 'EXECUTE'),
+			has_table_privilege(session_user, 'public.provider_audit_events', 'DELETE')`).
+			Scan(&canAssumePruner, &canExecutePrune, &canDeleteProviderAudit); err != nil {
+			return fmt.Errorf("audit retention serve-login posture: %w", err)
+		}
+		if canAssumePruner || canExecutePrune || canDeleteProviderAudit {
+			return fmt.Errorf("request-serving database login can invoke audit retention prune; use the separate maintenance login")
+		}
+		if err := audit.RetentionWorkerHealthy(ctx, db.Pool(), cfg.AuditRetention,
+			cfg.AuditRetentionMin, cfg.SIEMAuditIdentity, cfg.SIEMAuditPruneMasked); err != nil {
+			return fmt.Errorf("audit retention maintenance unavailable: %w", err)
+		}
+	}
 
 	chScoped := cfg.TenantScopingComplete()
 	// The tenant registry is readable only as the provider role; the serve
@@ -794,14 +812,21 @@ func dispatchEarlyCommand(cmd string) (handled bool, err error) {
 		return true, runBGPAnalyzer(os.Getenv)
 	case "public-mrt-fetch":
 		return true, runPublicMRTFetch(context.Background(), os.Args[2:], os.Stdout)
+	case "audit-key-init":
+		path := os.Getenv("PROBECTL_WORM_SIGNING_KEY_FILE")
+		if path == "" {
+			return true, fmt.Errorf("audit-key-init requires PROBECTL_WORM_SIGNING_KEY_FILE")
+		}
+		_, _, _, err := audit.ResolveWormSigningKey("", path, true)
+		return true, err
 	case "testsync":
 		// G9: print the test-bundle public key agents verify with.
 		return true, runTestSync(os.Args[2:], os.Getenv, os.Stdout)
-	case "serve", "migrate", "mcp-stdio", "mcp-token", "scim-token", "bootstrap-admin", "agent-ca", "enroll-token", "revoke-agent", "revoke-enroll-token", "register-collector", "replay-deadletter", "envelope-rewrap", "backup-control-state", "sync-cloud-topology":
+	case "serve", "migrate", "audit-retention", "audit-retention-check", "mcp-stdio", "mcp-token", "scim-token", "bootstrap-admin", "agent-ca", "enroll-token", "revoke-agent", "revoke-enroll-token", "register-collector", "replay-deadletter", "envelope-rewrap", "backup-control-state", "sync-cloud-topology":
 		// fall through to the configured path in run()
 		return false, nil
 	default:
-		return true, fmt.Errorf("unknown command %q (want: serve | migrate | mcp-stdio | mcp-token | scim-token | bootstrap-admin | agent-ca | enroll-token | revoke-agent | revoke-enroll-token | register-collector | replay-deadletter | envelope-rewrap | bgp-analyzer | public-mrt-fetch | testsync | gen-cert | stage-binary | stage-credentials | ir-key-install | support-bundle | preflight | backup-seal | backup-open | backup-rewrap | backup-control-state | restore-control-state | sync-cloud-topology | version)", cmd)
+		return true, fmt.Errorf("unknown command %q (want: serve | migrate | audit-retention | audit-retention-check | audit-key-init | mcp-stdio | mcp-token | scim-token | bootstrap-admin | agent-ca | enroll-token | revoke-agent | revoke-enroll-token | register-collector | replay-deadletter | envelope-rewrap | bgp-analyzer | public-mrt-fetch | testsync | gen-cert | stage-binary | stage-credentials | ir-key-install | support-bundle | preflight | backup-seal | backup-open | backup-rewrap | backup-control-state | restore-control-state | sync-cloud-topology | version)", cmd)
 	}
 }
 
@@ -1392,8 +1417,6 @@ func startHAAndTenantLifecycle(
 		return nil, nil, err
 	}
 
-	var providerAuditWatermark audit.ProviderWatermarkFunc
-	var providerAuditProof audit.ProviderRetentionProofFunc
 	var worm *audit.WormExporter
 	if cfg.AuditWORMDir != "" {
 		builtWORM, werr := buildReconciledAuditWORM(ctx, cfg, db, log)
@@ -1402,8 +1425,6 @@ func startHAAndTenantLifecycle(
 		}
 		worm = builtWORM
 		worm.WithMetrics(srv.Metrics())
-		providerAuditWatermark = worm.ExportedWatermark
-		providerAuditProof = worm.RetentionProof
 		if err := singletons.Register("audit-worm-export", func(ctx context.Context, token cluster.LeaseToken) error {
 			worm.Run(tenancy.WithTxGuard(ctx, cluster.LeaseGuard(token)), cfg.AuditWORMInterval)
 			return nil
@@ -1412,29 +1433,6 @@ func startHAAndTenantLifecycle(
 		}
 		log.Info("audit WORM export enabled", "dir", cfg.AuditWORMDir, "interval", cfg.AuditWORMInterval.String())
 	}
-	retention := audit.NewRetentionRunnerPG(
-		db.Pool(),
-		audit.RetentionPolicy{Window: cfg.AuditRetention},
-		providerAuditWatermark,
-		log,
-	).WithProviderRetentionProof(providerAuditProof).
-		WithTenantRetentionWindow(lifeEngine.ProviderAuditRetentionWindowFor).
-		WithRetentionFloor(cfg.AuditRetentionMin).
-		// AUD-06: a pseudonymized SIEM copy is lossy, so it must not authorize
-		// pruning the local attributable rows unless the operator opted in.
-		WithTenantExportAttributable(cfg.SIEMAuditIdentity != "pseudonymize" || cfg.SIEMAuditPruneMasked)
-	if err := singletons.Register("audit-retention", func(ctx context.Context, token cluster.LeaseToken) error {
-		retention.Run(tenancy.WithTxGuard(ctx, cluster.LeaseGuard(token)), time.Hour)
-		return nil
-	}); err != nil {
-		return nil, nil, err
-	}
-	log.Info("audit retention runner enabled",
-		"provider_retention", cfg.AuditRetention.String(),
-		"tenant_overrides", true,
-		"interval", time.Hour.String(),
-		"provider_watermark", providerAuditWatermark != nil)
-
 	srv.WithTenantStatus(control.NewTenantStatusCache(db.Pool(), 0))
 	return lifeEngine, worm, nil
 }

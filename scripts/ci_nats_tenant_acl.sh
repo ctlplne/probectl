@@ -15,8 +15,6 @@ cd "$(dirname "$0")/.."
 RUNNER_TEMP="${RUNNER_TEMP:-/tmp}"
 state_dir="$RUNNER_TEMP/probectl-nats-acl-state-$UID"
 state_file="$state_dir/state"
-pg_image="postgres:16@sha256:4b7183ac05f8ef417db21fd72d71047a4238340c261d3cc3ddb6d579ab5071ae"
-nats_image="nats:2.11-alpine@sha256:e4bf19f15fd3218814a4e3c9e0064e1334bd8aa20d5984b9f1a0afd084f8cc00"
 
 die() { echo "nats tenant ACL fixture: $*" >&2; exit 1; }
 
@@ -31,7 +29,7 @@ stop_fixture() {
   docker rm -f "$name" >/dev/null 2>&1 || true
   # Linux Docker writes root-owned 0600 files. Hand only this fixture back to
   # the current user before removing it; no other host path is touched.
-  docker run --rm -v "$fixture:/fixture" --entrypoint chown "$pg_image" \
+  docker run --rm -v "$fixture:/fixture" --entrypoint chown postgres:16@sha256:4b7183ac05f8ef417db21fd72d71047a4238340c261d3cc3ddb6d579ab5071ae \
     -R "$(id -u):$(id -g)" /fixture >/dev/null 2>&1 || true
   rm -rf "$fixture"
   rm -f "$state_file"
@@ -46,7 +44,7 @@ run_init() {
     -e CLICKHOUSE_CONTROL_PASSWORD="$ch_control_pass" \
     -e CLICKHOUSE_READER_PASSWORD="$ch_reader_pass" \
     -e PROMETHEUS_CONTROL_PASSWORD="$prom_pass" \
-    "$pg_image" bash /prod/secrets-init.sh >/dev/null
+    postgres:16@sha256:4b7183ac05f8ef417db21fd72d71047a4238340c261d3cc3ddb6d579ab5071ae bash /prod/secrets-init.sh >/dev/null
 }
 
 start_fixture() {
@@ -92,12 +90,12 @@ start_fixture() {
     -v "$PWD/deploy/compose/prod/nats.conf:/etc/nats/probectl.conf:ro" \
     -v "$fixture/out/nats:/run/probectl-nats:ro" \
     -v "$fixture/out/nats:/etc/nats/secrets:ro" \
-    "$nats_image" --config /etc/nats/probectl.conf -t >/dev/null
+    nats:2.11-alpine@sha256:e4bf19f15fd3218814a4e3c9e0064e1334bd8aa20d5984b9f1a0afd084f8cc00 --config /etc/nats/probectl.conf -t >/dev/null
   docker run -d --rm --name "$name" -p 127.0.0.1::4222 \
     -v "$PWD/deploy/compose/prod/nats.conf:/etc/nats/probectl.conf:ro" \
     -v "$fixture/out/nats:/run/probectl-nats:ro" \
     -v "$fixture/out/nats:/etc/nats/secrets:ro" \
-    "$nats_image" --config /etc/nats/probectl.conf >/dev/null
+    nats:2.11-alpine@sha256:e4bf19f15fd3218814a4e3c9e0064e1334bd8aa20d5984b9f1a0afd084f8cc00 --config /etc/nats/probectl.conf >/dev/null
   local ready=0
   for _ in $(seq 1 30); do
     if docker exec "$name" wget -qO- http://127.0.0.1:8222/healthz >/dev/null 2>&1; then

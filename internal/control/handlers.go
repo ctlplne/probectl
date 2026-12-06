@@ -68,6 +68,17 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 	}
+	retention := s.auditRetentionHealth()
+	if retention.Enabled && !retention.WorkerHealthy {
+		if !authed {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "not_ready"})
+			return nil
+		}
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"status": "not_ready", "audit_retention": retention,
+		})
+		return nil
+	}
 	if !authed {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ready"})
 		return nil
@@ -79,7 +90,7 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) error {
 	// writes_usable flag tells operators/automation when writes paused.
 	body := map[string]any{
 		"status":          "ready",
-		"audit_retention": s.auditRetentionHealth(),
+		"audit_retention": retention,
 		"alerting":        s.alertingHealth(),
 	}
 	if cs := s.clusterStatus(); cs != nil {

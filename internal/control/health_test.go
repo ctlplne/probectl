@@ -82,6 +82,7 @@ func TestReadyzReportsAuditRetentionHealth(t *testing.T) {
 	srv.cfg.AuditWORMDir = "/var/lib/probectl/audit-worm"
 	srv.cfg.SIEMEnabled = true
 	srv.cfg.SIEMEndpoint = "https://siem.example/ingest"
+	srv.auditRetentionWorkerCheck = func(context.Context) error { return nil }
 
 	rec := do(srv, http.MethodGet, "/readyz")
 	if rec.Code != http.StatusOK {
@@ -99,6 +100,31 @@ func TestReadyzReportsAuditRetentionHealth(t *testing.T) {
 	if !body.AuditRetention.TenantSIEMWatermarkConfigured || !body.AuditRetention.ProviderWORMWatermarkConfigured {
 		t.Fatalf("audit retention watermarks not visible: %+v", body.AuditRetention)
 	}
+	if !body.AuditRetention.WorkerHealthy {
+		t.Fatal("fresh maintenance worker must be visible in retention health")
+	}
+}
+
+func TestReadyzBlocksStaleAuditRetentionWorker(t *testing.T) {
+	srv := testServer(fakePinger{})
+	srv.cfg.AuditRetention = 365 * 24 * time.Hour
+	srv.cfg.AuditWORMDir = "/var/lib/probectl/audit-worm"
+	srv.cfg.SIEMEnabled = true
+	srv.cfg.SIEMEndpoint = "https://siem.example/ingest"
+	srv.auditRetentionWorkerCheck = func(context.Context) error { return errors.New("stale") }
+	rec := do(srv, http.MethodGet, "/readyz")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("stale worker readiness = %d, want 503", rec.Code)
+	}
+	var body struct {
+		AuditRetention auditRetentionHealth `json:"audit_retention"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.AuditRetention.Status != "blocked" || body.AuditRetention.RawRowsAgingOut || body.AuditRetention.WorkerHealthy {
+		t.Fatalf("stale worker reported healthy: %+v", body.AuditRetention)
+	}
 }
 
 func TestReadyzReportsBlockedAuditRetention(t *testing.T) {
@@ -106,8 +132,8 @@ func TestReadyzReportsBlockedAuditRetention(t *testing.T) {
 	srv.cfg.AuditRetention = 365 * 24 * time.Hour
 
 	rec := do(srv, http.MethodGet, "/readyz")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", rec.Code)
 	}
 	var body struct {
 		AuditRetention auditRetentionHealth `json:"audit_retention"`

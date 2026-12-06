@@ -105,6 +105,18 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "maintenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "databaseURL": { "type": "string" },
+            "passwordExistingSecret": { "type": "string" },
+            "signingKeyExistingSecret": { "type": "string" },
+            "irPublicKeySubPath": { "type": "string" },
+            "egressTo": { "type": "array" }
+          }
+        },
         "worm": {
           "type": "object",
           "additionalProperties": false,

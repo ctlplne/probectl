@@ -294,8 +294,8 @@ produced these bytes. Images get it from the build step (`provenance: true`).
 The files in `dist/` get a GitHub build-provenance attestation
 (`actions/attest-build-provenance`). An **attestation** is a signed statement
 attached to an artifact, so a cluster or an auditor can demand it before it
-trusts the artifact. The image SBOM attestation is made with `syft` over the
-`linux/amd64` image and attached with `cosign attest --type spdxjson`, so
+trusts the artifact. Image SBOM attestations are made with `syft` over both
+`linux/amd64` and `linux/arm64` and attached with `cosign attest --type spdxjson`, so
 `cosign verify-attestation --type spdxjson` checks it without knowing the
 BuildKit layout. BuildKit is the Docker build engine that makes the image and its
 build-time attestations.
@@ -306,7 +306,11 @@ Each signing step is followed, in the same job, by a verify step that pins
 identity values, the file-by-file table of what is signed, and the commands a
 downloader runs.
 
-Dependency and image vulnerability scans run in CI on every pull request
+The release job builds a local multi-architecture OCI archive, scans both
+architectures with Trivy, then copies that exact archive to each public tag
+with digest preservation. A finding blocks publication before any release tag
+is pushed to the registry. Dependency and image vulnerability scans also run in
+CI on every pull request
 (`dependency-scan`, `image-scan`) and weekly, Mondays 05:17 UTC, in
 [`security-scan.yml`](../.github/workflows/security-scan.yml), so a vulnerable
 pin shows up when no release is in flight.

@@ -106,7 +106,8 @@ keep history. The production path layers the durable overlay:
 # deploy/compose/.env: the base keys above, plus the durable-profile section —
 # NATS_PASSWORD, optional NATS_TENANT_CREDENTIALS for direct collectors,
 # CLICKHOUSE_ADMIN_PASSWORD, CLICKHOUSE_CONTROL_PASSWORD,
-# CLICKHOUSE_READER_PASSWORD, PROMETHEUS_CONTROL_PASSWORD (each: openssl rand -hex 24)
+# CLICKHOUSE_READER_PASSWORD, PROMETHEUS_CONTROL_PASSWORD,
+# POSTGRES_AUDIT_MAINTENANCE_PASSWORD (each: openssl rand -hex 24)
 # and PROBECTL_SIEM_ENDPOINT (your SIEM's HTTPS ingest URL).
 make compose-prod-durable-up
 # = the same preflights, then
@@ -121,6 +122,17 @@ make compose-prod-durable-up
 | `prometheus` | TSDB (remote-write receiver) | `promdata` | HTTPS 9090 with bcrypt basic auth |
 | `secrets-init` | one-shot (root, `CHOWN`/`DAC_OVERRIDE`/`FOWNER` only): per-service TLS key copies, NATS ACLs, Prometheus web config, the control plane's 0600 credential files, WORM volume ownership | — | — |
 | `clickhouse-init` | one-shot: the `probectl` service login and SELECT-only `probectl_reader`, plus a fail-closed tenant-setting proof | — | — |
+| `pg-audituser` | one-shot: provision an audit-only database login after migration | — | — |
+| `audit-key-init` | one-shot: load or generate the persistent WORM signing key on `auditkeys` | `auditkeys` | — |
+| `audit-retention` | separate login and worker; prunes only below signed WORM/SIEM watermarks and reports a heartbeat | `auditworm` read-only | no listener |
+
+The request-serving control gets no audit-maintenance password. Its login cannot
+execute the tenant prefix-delete function or delete provider audit rows. A
+failed worker tick stops its heartbeat; the control refuses startup when
+retention is enabled and the heartbeat is missing or stale. On upgrade,
+`secrets-init` copies the old WORM key and IR public keys from `controldata`
+to `auditkeys`, rejecting mismatches so the audit signing identity cannot
+change silently. Back up `auditkeys` alongside the WORM volume.
 
 None of the backing services publishes a host port. The control plane runs
 `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant`: strict tenant lanes, a ClickHouse

@@ -180,4 +180,33 @@ printf '{"username":"probectl","password":"%s"}\n' "$PROMETHEUS_CONTROL_PASSWORD
 # named volume; the read-only, capability-free control plane must own it.
 own_dir "$OUT/audit-worm" "$CONTROL_UID" "$CONTROL_UID"
 
+# Keep only WORM/IR material in the worker's shared volume. Existing
+# installations used controldata for these files; copy once before key-init
+# so an upgrade cannot silently rotate the signing identity.
+own_dir "$OUT/audit-keys" "$CONTROL_UID" "$CONTROL_UID"
+legacy_worm_key=/legacy-control/worm-signing-ed25519.pem
+new_worm_key="$OUT/audit-keys/worm-signing-ed25519.pem"
+[ ! -L "$legacy_worm_key" ] && [ ! -L "$new_worm_key" ] || die "WORM signing key path must not be a symlink"
+if [ -f "$legacy_worm_key" ]; then
+  if [ -f "$new_worm_key" ]; then
+    cmp -s "$legacy_worm_key" "$new_worm_key" || die "legacy and audit-keys WORM signing keys differ"
+  else
+    install -o "$CONTROL_UID" -g "$CONTROL_UID" -m 0600 "$legacy_worm_key" "$new_worm_key"
+  fi
+fi
+own_dir "$OUT/audit-keys/ir-keys" "$CONTROL_UID" "$CONTROL_UID"
+if [ -d /legacy-control/ir-keys ]; then
+  for legacy_ir_key in /legacy-control/ir-keys/*.pem; do
+    [ -f "$legacy_ir_key" ] || continue
+    [ ! -L "$legacy_ir_key" ] || die "IR public key path must not be a symlink"
+    key_name="${legacy_ir_key##*/}"
+    new_ir_key="$OUT/audit-keys/ir-keys/$key_name"
+    if [ -f "$new_ir_key" ]; then
+      cmp -s "$legacy_ir_key" "$new_ir_key" || die "legacy and audit-keys IR public keys differ"
+    else
+      install -o "$CONTROL_UID" -g "$CONTROL_UID" -m 0600 "$legacy_ir_key" "$new_ir_key"
+    fi
+  done
+fi
+
 echo "secrets-init: service TLS bundles, NATS ACLs, Prometheus web config and control credentials installed"

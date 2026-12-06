@@ -28,6 +28,9 @@
 #     --set secrets.existingSecret=probectl-runtime \
 #     --set audit.worm.enabled=true \
 #     --set-string audit.worm.existingClaim=probectl-audit-worm \
+#     --set audit.maintenance.enabled=true \
+#     --set audit.maintenance.passwordExistingSecret=probectl-audit-maintenance \
+#     --set-string 'audit.maintenance.databaseURL=postgres://probectl_audit_maintenance@postgres.probectl.svc:5432/probectl?sslmode=verify-full&sslrootcert=/etc/probectl/trust/ca-bundle.crt' \
 #     --set-string control.extraEnv.PROBECTL_SIEM_ENABLED=true \
 #     --set-string control.extraEnv.PROBECTL_SIEM_ENDPOINT=https://siem.example/ingest \
 #     --set-string control.extraEnv.PROBECTL_BUS_MODE=kafka \
@@ -65,6 +68,18 @@
 # namespace, datastore CIDRs/ports). A wrong selector fails CLOSED — the API
 # becomes unreachable — which is the safe direction for this profile.
 # Referenced from docs/hardening.md as the regulated-profile recommendation.
+
+audit:
+  maintenance:
+    enabled: true
+    databaseURL: "postgres://probectl_audit_maintenance@postgres.probectl.svc:5432/probectl?sslmode=verify-full&sslrootcert=/etc/probectl/trust/ca-bundle.crt"
+    passwordExistingSecret: probectl-audit-maintenance
+    signingKeyExistingSecret: probectl-runtime
+    egressTo:
+      - to:
+          - ipBlock: { cidr: 10.0.0.0/8 }
+        ports:
+          - { protocol: TCP, port: 5432 }
 
 allowPlaintextHTTP: false
 
@@ -155,6 +170,8 @@ control:
   tls:
     enabled: true
     existingSecret: probectl-metrics-tls
+  trustBundle:
+    existingConfigMap: probectl-private-ca
   extraEnv:
     # RUNOPS-003: this profile is the regulated reference profile, so the
     # control plane must boot with the production-like tenant, datastore, audit,

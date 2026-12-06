@@ -39,6 +39,9 @@ const (
 	// v2= + canonical Unix seconds + two separators + 32 nonce hex + 64 MAC
 	// hex + the separating space. Leave a small reserve for future framing.
 	signedSyslogFrameOverhead = 128
+	maxSyslogConnections      = 128
+	syslogHandshakeTimeout    = 10 * time.Second
+	syslogReadTimeout         = 5 * time.Minute
 )
 
 var (
@@ -131,11 +134,14 @@ type SignedSyslogStore interface {
 // SyslogReceiver authenticates, rate-limits, parses, and records inbound syslog
 // for one tenant. A receiver never trusts tenant data in the syslog body.
 type SyslogReceiver struct {
-	cfg     SyslogReceiverConfig
-	store   SyslogStore
-	signed  SignedSyslogStore
-	sources []SyslogSource
-	health  *ingesthealth.Monitor
+	cfg              SyslogReceiverConfig
+	store            SyslogStore
+	signed           SignedSyslogStore
+	sources          []SyslogSource
+	health           *ingesthealth.Monitor
+	slots            chan struct{}
+	handshakeTimeout time.Duration
+	readTimeout      time.Duration
 
 	mu        sync.Mutex
 	hits      map[string][]time.Time
@@ -189,13 +195,16 @@ func NewSyslogReceiver(cfg SyslogReceiverConfig, store SyslogStore) (*SyslogRece
 	}
 	signed, _ := store.(SignedSyslogStore)
 	return &SyslogReceiver{
-		cfg:       cfg,
-		store:     store,
-		signed:    signed,
-		sources:   sources,
-		health:    ingesthealth.New(cfg.TenantID, SourceSyslog, cfg.Log, cfg.Now),
-		hits:      map[string][]time.Time{},
-		rateLocks: map[string]*sync.Mutex{},
+		cfg:              cfg,
+		store:            store,
+		signed:           signed,
+		sources:          sources,
+		health:           ingesthealth.New(cfg.TenantID, SourceSyslog, cfg.Log, cfg.Now),
+		slots:            make(chan struct{}, maxSyslogConnections),
+		handshakeTimeout: syslogHandshakeTimeout,
+		readTimeout:      syslogReadTimeout,
+		hits:             map[string][]time.Time{},
+		rateLocks:        map[string]*sync.Mutex{},
 	}, nil
 }
 
@@ -351,7 +360,16 @@ func (r *SyslogReceiver) Serve(ctx context.Context, ln net.Listener) error {
 				errc <- err
 				return
 			}
-			go r.handleConn(ctx, conn)
+			select {
+			case r.slots <- struct{}{}:
+				go func() {
+					defer func() { <-r.slots }()
+					r.handleConn(ctx, conn)
+				}()
+			default:
+				r.health.ObserveFailure(ingesthealth.ClassRateLimited)
+				closeSyslogConn(conn)
+			}
 		}
 	}()
 	select {
@@ -398,14 +416,37 @@ func (r *SyslogReceiver) pruneReplayLoop(ctx context.Context) {
 }
 
 func (r *SyslogReceiver) handleConn(ctx context.Context, conn net.Conn) {
-	defer conn.Close()
-	r.consumeConn(ctx, conn, tlsClientSubject(conn))
+	defer closeSyslogConn(conn)
+	stopClose := context.AfterFunc(ctx, func() { closeSyslogConn(conn) })
+	defer stopClose()
+	subject, err := tlsClientSubject(conn, r.handshakeTimeout)
+	if err != nil {
+		r.health.ObserveFailure(ingesthealth.ClassRejected)
+		return
+	}
+	r.consumeConn(ctx, conn, subject)
+}
+
+// A peer that stops reading can block tls.Conn.Close on close_notify. Release
+// the underlying socket directly so an idle peer cannot retain its slot.
+func closeSyslogConn(conn net.Conn) {
+	if tlsConn, ok := conn.(*tls.Conn); ok {
+		_ = tlsConn.NetConn().Close()
+		return
+	}
+	_ = conn.Close()
 }
 
 func (r *SyslogReceiver) consumeConn(ctx context.Context, conn net.Conn, subject string) {
 	scanner := bufio.NewScanner(conn)
 	scanner.Buffer(make([]byte, defaultSyslogReadBufferInitial), r.cfg.MaxLineBytes+signedSyslogFrameOverhead)
-	for scanner.Scan() {
+	for {
+		if err := conn.SetReadDeadline(time.Now().Add(r.readTimeout)); err != nil {
+			return
+		}
+		if !scanner.Scan() {
+			break
+		}
 		// An HMAC source frames each line as "v2=<unix>:<nonce>:<mac> <line>"; peel
 		// that authentication token off so the HMAC (computed over the exact
 		// line) can be verified. Without this the live listener never populated
@@ -420,8 +461,13 @@ func (r *SyslogReceiver) consumeConn(ctx context.Context, conn net.Conn, subject
 			ReceivedAt:       r.cfg.Now().UTC(),
 		})
 	}
-	if scanner.Err() != nil {
-		r.health.ObserveFailure(ingesthealth.ClassParseFailed)
+	if err := scanner.Err(); err != nil {
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			r.health.ObserveFailure(ingesthealth.ClassRejected)
+		} else {
+			r.health.ObserveFailure(ingesthealth.ClassParseFailed)
+		}
 	}
 }
 
@@ -452,19 +498,25 @@ func (r *SyslogReceiver) handleLiveEnvelope(ctx context.Context, env SyslogEnvel
 	r.health.ObserveAccepted()
 }
 
-func tlsClientSubject(conn net.Conn) string {
+func tlsClientSubject(conn net.Conn, timeout time.Duration) (string, error) {
 	tlsConn, ok := conn.(*tls.Conn)
 	if !ok {
-		return ""
+		return "", errors.New("syslog listener requires TLS")
+	}
+	if err := tlsConn.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return "", err
 	}
 	if err := tlsConn.Handshake(); err != nil {
-		return ""
+		return "", err
+	}
+	if err := tlsConn.SetDeadline(time.Time{}); err != nil {
+		return "", err
 	}
 	state := tlsConn.ConnectionState()
 	if len(state.PeerCertificates) == 0 {
-		return ""
+		return "", nil
 	}
-	return state.PeerCertificates[0].Subject.String()
+	return state.PeerCertificates[0].Subject.String(), nil
 }
 
 type signedSyslogFrame struct {

@@ -173,7 +173,8 @@ Use the separate `probectl-migrations` Secret described above and pass
 `--set database.migrationExistingSecret=probectl-migrations`. The provider runtime
 Secret below carries only the restricted runtime database login.
 
-Before installing, pre-create two shared resources (three with the license),
+Before installing, pre-create the shared PVCs, runtime and maintenance Secrets,
+the private-CA ConfigMap, and the license Secret when licensed,
 and have your SIEM endpoint ready — the multi-tenant profile refuses to render
 without `PROBECTL_SIEM_ENABLED=true` and `PROBECTL_SIEM_ENDPOINT` (PRIVACY-001:
 tenant audit rows are pruned only below the SIEM delivery watermark):
@@ -204,6 +205,25 @@ tenant audit rows are pruned only below the SIEM delivery watermark):
   `PROBECTL_DATABASE_URL`, `PROBECTL_OIDC_CLIENT_SECRET` when OIDC needs one,
   and `PROBECTL_WORM_SIGNING_KEY`. The last value is the base64-encoded PKCS#8
   PEM signing key. Every replica must receive the same value.
+- `probectl-audit-maintenance`: a separate Secret containing only
+  `PROBECTL_AUDIT_MAINTENANCE_PASSWORD`. The control Deployment never mounts
+  this Secret. The worker receives the WORM signing key through one
+  `secretKeyRef`, not the full runtime Secret.
+- `probectl-private-ca`: a ConfigMap with `ca-bundle.crt` for the verified
+  PostgreSQL connection and other private TLS peers. The maintenance URL in
+  `values-multitenant.yaml` uses this exact mounted path.
+
+Provision the separate `probectl_audit_maintenance` PostgreSQL LOGIN through
+your database secret manager after migrations 0272/0273. Set
+`NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB`; grant it
+`probectl_app`, `probectl_provider` and `probectl_audit_pruner` with
+`INHERIT FALSE, SET TRUE`. Give the API login no pruner membership. Set
+`audit.maintenance.databaseURL` to a **passwordless** `verify-full` URL and
+`audit.maintenance.passwordExistingSecret` to the dedicated Secret. The
+reference `irPublicKeySubPath` mounts only `ir-keys` from the tenant-object
+claim, read-only. Change the reference PostgreSQL host, CIDR and CA name for
+your cluster. Readiness returns 503 until the worker completes a verified tick
+and writes its heartbeat.
 
 The names are the reference defaults below; override
 `objectStore.existingClaim` and `secrets.existingSecret` when your operators
@@ -319,9 +339,8 @@ multi-tenant profile; the actual credential is read from
 control process independently fails closed if the runtime DSN violates the
 production TLS policy.
 
-The chart rejects a WORM directory unless it is an absolute, canonical path at
-or below `objectStore.mountPath`, and that mount uses a non-empty
-`objectStore.existingClaim`. It also rejects
+The chart requires a dedicated durable `audit.worm.existingClaim` whenever
+WORM export is on. It also rejects
 `PROBECTL_WORM_SIGNING_KEY_FILE` whenever more than one replica can run: a file
 generated independently by each pod would create competing signing identities.
 For a one-replica sovereign install, a stable key file remains supported when

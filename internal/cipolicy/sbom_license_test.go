@@ -38,11 +38,15 @@ func TestReleaseSBOMsDeclareFirstPartyLicenses(t *testing.T) {
 			last = i
 		}
 	}
-	// Image SBOMs: scan, declare, then attest.
-	order("image SBOM",
-		`scan --platform linux/amd64 "registry:${IMAGE_REF}" -o spdx-json=image-sbom.spdx.json`,
-		`bash scripts/sbom_declare_licenses.sh image-sbom.spdx.json image "${IMAGE_REF}" linux/amd64`,
-		`cosign attest --yes --type spdxjson --predicate image-sbom.spdx.json`)
+	// Each shipped architecture gets its own scan, license declaration and
+	// attestation bound to the same immutable image-index digest.
+	for _, arch := range []string{"amd64", "arm64"} {
+		name := "image-sbom-" + arch + ".spdx.json"
+		order("image SBOM "+arch,
+			`scan --platform linux/`+arch+` "registry:${IMAGE_REF}" -o spdx-json=`+name,
+			`bash scripts/sbom_declare_licenses.sh `+name+` image "${IMAGE_REF}" linux/`+arch,
+			`cosign attest --yes --type spdxjson --predicate `+name)
+	}
 	// Release SBOM over dist/: generate, declare, then attest and sign dist/*.
 	order("release SBOM",
 		"output-file: dist/probectl_${{ github.ref_name }}_sbom.spdx.json",

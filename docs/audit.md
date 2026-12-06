@@ -439,17 +439,12 @@ clock, `audit_retention_days` and the inventory of what is kept where are in
 - Pruning deletes only a contiguous prefix of rows that are both older than the
   window and already covered by a durable export position: the tenant's SIEM
   cursor, or for the provider stream the verified WORM watermark.
-- That export rule is enforced by the Go retention runner, which passes the
-  cursor in. The database function itself,
-  `probectl_prune_tenant_audit_prefix`, trusts the tenant, watermark and cutoff
-  its caller supplies: it does not check them against the session's tenant or
-  the stored export cursor, and both the application and provider roles may call
-  it ([`0109`](../migrations/0109_audit_retention_definer_least_priv.sql) lines
-  158-256). A session holding either role can therefore delete an older prefix
-  of any tenant's chain. The function only deletes rows: it does not move the
-  prune anchor or write the receipt, which the runner does in separate calls, so
-  a direct call leaves the chain starting above the anchor, which the next
-  verification should report *(not covered by a test)*.
+- The Go retention runner verifies the export position before pruning. The
+  database function accepts a caller-supplied tenant, watermark and cutoff,
+  so migration [`0272`](../migrations/0272_audit_retention_maintenance_role.sql)
+  removes execute permission from the request-serving app/provider roles.
+  Only the separate maintenance login can assume its prune role. The same
+  migration removes the provider role's direct `DELETE` on its audit stream.
 - The prefix delete, the prune-anchor move and an append-only
   `audit.retention_prune` receipt (counts and cursors, no deleted payload)
   commit in one database transaction. The tenant chain is verified before the
@@ -458,10 +453,11 @@ clock, `audit_retention_days` and the inventory of what is kept where are in
   usual. A deletion beyond the anchor still shows as a gap or a missing tail.
 - `/readyz` returns an `audit_retention` object to an authenticated caller, and
   the `probectl_audit_retention_*` gauges report whether rows are aging out.
-  The status comes from configuration, not from an export position: `armed`
-  when the SIEM is enabled with an endpoint and the WORM directory is set,
-  `partial` when only one of the two is, `blocked` when neither is, and
-  `disabled` when retention is off.
+  The status includes the worker heartbeat and export configuration: `armed`
+  when the worker is healthy and both SIEM and WORM watermarks are configured,
+  `partial` when only one export is configured, `blocked` when the worker is
+  stale or neither export is configured, and `disabled` when retention is off.
+  A stale or missing worker makes `/readyz` return `503`.
 - The SIEM and WORM exporters refuse to run if their cursor is behind the
   prune anchor or above the durable head, instead of exporting a gap.
 
@@ -756,6 +752,16 @@ removed.
 | `probectl provider audit` | Any machine that reaches the provider API | Read the provider stream |
 
 ### Configuration keys
+
+Positive retention runs in a separate `probectl-control audit-retention`
+process with the `probectl_audit_maintenance` database login. The API login
+cannot invoke the tenant prefix-delete function or delete provider audit rows.
+The worker writes a database heartbeat only after a fully successful tick;
+missing, stale or configuration-mismatched heartbeats make the API refuse
+startup and mark readiness unhealthy. Compose wires the separate password and
+shared signing key automatically. Helm uses `audit.maintenance.*` values and
+a dedicated password Secret; the worker receives a single WORM-key Secret key,
+not the control process's full runtime Secret.
 
 Defaults and full descriptions are in [Configuration](configuration.md). The
 keys this page uses are `PROBECTL_AUDIT_WORM_DIR`, `PROBECTL_AUDIT_WORM_INTERVAL`,

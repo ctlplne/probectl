@@ -70,11 +70,10 @@ func (s *Server) handleAIAuthor(w http.ResponseWriter, r *http.Request) error {
 		// ErrCannotAuthor (or an invalid generated config) → a 422 with guidance.
 		return apierror.Validation(err.Error())
 	}
-	if s.pool != nil {
-		if auditErr := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-			return s.recordAudit(ctx, sc, r, "ai.author", "", map[string]any{"type": proposal.Spec.Type, "target": proposal.Spec.Target})
-		}); auditErr != nil {
+	if s.pool != nil || s.routeAudit != nil {
+		if auditErr := s.appendRouteAudit(r, "ai.author", "", map[string]any{"type": proposal.Spec.Type, "target": proposal.Spec.Target}); auditErr != nil {
 			s.log.Warn("audit ai.author failed", "error", auditErr)
+			return apierror.Unavailable("the AI audit trail is temporarily unavailable")
 		}
 	}
 	writeJSON(w, http.StatusOK, proposal)

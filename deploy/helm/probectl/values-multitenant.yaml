@@ -92,6 +92,21 @@ objectStore:
 # existingClaim at a WORM/object-lock volume. The signing key comes only from
 # secrets.existingSecret in this HA profile.
 audit:
+  maintenance:
+    enabled: true
+    # Reference endpoint and Secret names: replace them for your cluster.
+    # No maintenance password is stored in values or the control Secret.
+    databaseURL: "postgres://probectl_audit_maintenance@postgres.probectl.svc:5432/probectl?sslmode=verify-full&sslrootcert=/etc/probectl/trust/ca-bundle.crt"
+    passwordExistingSecret: probectl-audit-maintenance
+    signingKeyExistingSecret: probectl-provider-runtime
+    # Mount only operator IR public keys, not the whole tenant object claim.
+    irPublicKeySubPath: ir-keys
+    # Replace this reference CIDR with the cluster's PostgreSQL peer.
+    egressTo:
+      - to:
+          - ipBlock: { cidr: 10.0.0.0/8 }
+        ports:
+          - { protocol: TCP, port: 5432 }
   worm:
     enabled: true
     mountPath: /var/lib/probectl/audit-worm
@@ -99,6 +114,8 @@ audit:
 
 control:
   authMode: session      # provider deployments always use real SSO
+  trustBundle:
+    existingConfigMap: probectl-private-ca
   # AIRCA-003: in a multi-tenant/MSP deployment, mask hostnames before any
   # prompt egresses to a remote LLM (a tenant's internal hostnames are
   # sensitive across the shared platform). Single-tenant keeps the default

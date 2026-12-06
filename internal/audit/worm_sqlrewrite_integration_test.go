@@ -26,7 +26,11 @@ import (
 // next restart (recordSuccess, not a chain failure).
 func TestWormCycleDetectsSQLRewriteOfExportedRowWithoutNewEvents(t *testing.T) {
 	ctx := context.Background()
-	pool := setup(ctx, t)
+	admin := setup(ctx, t)
+	defer admin.Close()
+	// Retention tests advance the shared provider prune anchor. This test needs
+	// its own stream so an empty in-memory WORM export can start at sequence 1.
+	pool := isolatedProviderRetentionPool(t, admin)
 	defer pool.Close()
 
 	priv, pub, err := crypto.GenerateEd25519KeyPEM()

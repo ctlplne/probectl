@@ -1845,8 +1845,10 @@ func isolatedProviderRetentionPool(t *testing.T, admin *pgxpool.Pool) *pgxpool.P
 		`CREATE TABLE ` + quoted + `.provider_audit_stream_head
 			(LIKE public.provider_audit_stream_head INCLUDING ALL)`,
 		`GRANT USAGE ON SCHEMA ` + quoted + ` TO probectl_provider`,
-		// The production grants: 0024, plus 0124's DELETE for the prune.
-		`GRANT SELECT, INSERT, DELETE ON ` + quoted + `.provider_audit_events TO probectl_provider`,
+		`GRANT USAGE ON SCHEMA ` + quoted + ` TO probectl_audit_pruner`,
+		// The production grants after 0272 reserve DELETE for maintenance.
+		`GRANT SELECT, INSERT ON ` + quoted + `.provider_audit_events TO probectl_provider`,
+		`GRANT SELECT, DELETE ON ` + quoted + `.provider_audit_events TO probectl_audit_pruner`,
 		`GRANT SELECT, INSERT, UPDATE ON ` + quoted + `.provider_audit_stream_head TO probectl_provider`,
 	} {
 		if _, err := admin.Exec(ctx, stmt); err != nil {

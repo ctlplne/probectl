@@ -167,10 +167,17 @@ run_checks() {
   # DPR-011: an MSP license must be startable on the shipped stack.
   [ -f "$root/deploy/compose/provider.yml" ] \
     || err "deploy/compose/provider.yml (provider-plane overlay) must exist"
-  for key in PROBECTL_AUDIT_WORM_DIR PROBECTL_IR_PUBLIC_KEY_DIR; do
-    grep -Fq "$key:" "$root/deploy/compose/provider.yml" \
-      || err "deploy/compose/provider.yml must set $key (provider-plane admission requirement)"
-  done
+  grep -Fq 'PROBECTL_AUDIT_WORM_DIR:' "$root/deploy/compose/provider.yml" \
+    || err "provider overlay must enable the signed WORM audit directory"
+  # The base supplies the single-host evaluation keyring. The durable overlay
+  # overrides it to auditkeys; requiring the provider overlay to set it would
+  # overwrite that safer path when operators compose all three files.
+  grep -Fq 'PROBECTL_IR_PUBLIC_KEY_DIR:' "$root/deploy/compose/probectl.yml" \
+    || err "base Compose must provide the provider IR public-key path"
+  if [ -f "$root/deploy/compose/probectl.prod.yml" ]; then
+    grep -Fq 'PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/audit-keys/ir-keys' "$root/deploy/compose/probectl.prod.yml" \
+      || err "durable overlay must isolate the provider IR public keys on auditkeys"
+  fi
   grep -Fq 'PROBECTL_COMPOSE_OVERLAYS' "$root/Makefile" \
     || err "Makefile compose-prod-up must accept PROBECTL_COMPOSE_OVERLAYS (license.yml)"
   grep -Fq 'license.yml' "$root/docs/install.md" \
@@ -262,6 +269,8 @@ services:
       - ${PROBECTL_TLS_DIR:-certs}:/certs
   control:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE}"
+    environment:
+      PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/ir-keys
     env_file:
       - path: ./control.env
         required: false
@@ -290,7 +299,6 @@ services:
   control:
     environment:
       PROBECTL_AUDIT_WORM_DIR: /var/lib/probectl/audit-worm
-      PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/ir-keys
 YAML
   cat > "$tmp/deploy/compose/agents.yml" <<'YAML'
 services:
@@ -383,6 +391,8 @@ services:
       - ${PROBECTL_TLS_DIR:-certs}:/certs
   control:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE}"
+    environment:
+      PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/ir-keys
     env_file:
       - path: ./control.env
         required: false
@@ -426,6 +436,8 @@ services:
       - certs:/certs
   control:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE}"
+    environment:
+      PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/ir-keys
     env_file:
       - path: ./control.env
         required: false
@@ -449,6 +461,8 @@ services:
       - ${PROBECTL_TLS_DIR:-certs}:/certs
   control:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE}"
+    environment:
+      PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/ir-keys
     env_file:
       - path: ./control.env
         required: false

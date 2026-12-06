@@ -264,7 +264,8 @@ if grep -q 'helm package deploy/helm/probectl' "$AIRGAP"; then
 fi
 
 grep -q 'cosign sign --yes "${IMAGE_REF}"' "$RELEASE" || { echo "release: image digest cosign signing is missing"; fail=1; }
-grep -q 'steps.build.outputs.digest' "$RELEASE" || { echo "release: image signing is not tied to the immutable build digest"; fail=1; }
+grep -q 'steps.publish.outputs.digest' "$RELEASE" || { echo "release: image signing is not tied to the scanned immutable digest"; fail=1; }
+grep -q 'skopeo copy --all --preserve-digests' "$RELEASE" || { echo "release: scanned OCI archive is not copied without mutation"; fail=1; }
 grep -q 'cosign verify' "$RELEASE" || { echo "release: image signature self-verify step is missing"; fail=1; }
 grep -q 'chart_pkg="probectl-${tag}.tgz"' "$RELEASE" || { echo "release: chart package path is not explicit"; fail=1; }
 grep -q 'cosign sign-blob --yes' "$RELEASE" || { echo "release: chart package sign-blob is missing"; fail=1; }

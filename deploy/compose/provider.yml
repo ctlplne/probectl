@@ -20,13 +20,12 @@ services:
     environment:
       # Signed WORM export of provider/break-glass audit rows.
       PROBECTL_AUDIT_WORM_DIR: /var/lib/probectl/audit-worm
-      # Generated once at 0600 on the persistent volume; back it up like key
-      # material (losing it forfeits cross-restart chain verification).
-      PROBECTL_WORM_SIGNING_KEY_FILE: /var/lib/probectl/worm-signing-ed25519.pem
+      # Base Compose supplies the historical controldata signing-key path;
+      # the durable overlay selects the dedicated auditkeys volume instead.
       # Operator-owned IR public keyring: <tenant-uuid>.pem per tenant. Created
       # empty on first start; break-glass fails closed per tenant (409
       # ir_key_unavailable) until its key is present. Mint and install one with
       #   probectl audit ir-keygen <tenant-id> --public-key-dir ... --private-key-file ...
       #   docker compose exec -T control /usr/local/bin/app ir-key-install <tenant-id> < <tenant-id>.pem
+      # The public-key path follows the base/durable overlay in the same way.
       # (docs/audit.md, docs/configuration.md).
-      PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/ir-keys
