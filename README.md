@@ -151,7 +151,7 @@ and [Plans and metering](docs/pricing.md#plan-boundary) state the boundary.
 probectl is source-available. The path of a file decides its license
 ([`LICENSING.md`](LICENSING.md), [`LICENSE`](LICENSE)):
 
-| Where | License | SPDX (Software Package Data Exchange) identifier in the file header |
+| Where | License | [SPDX](docs/glossary.md#spdx) (Software Package Data Exchange) identifier in the file header |
 | --- | --- | --- |
 | Everything outside `ee/`, `pkg/`, `proto/` and `examples/` | Business Source License 1.1. Production use is allowed under the Additional Use Grant's four conditions: do not offer it to third parties as a hosted or managed service (running a customer's own deployment as their service provider is allowed), do not embed it in a competing product, do not circumvent the license-key functionality, and keep the probectl name, logos and “Powered by probectl” attribution. Each version converts to MPL-2.0 four years after publication. | `BUSL-1.1` |
 | `pkg/`, `proto/`, `examples/` | Mozilla Public License 2.0 | `MPL-2.0` |

@@ -24,7 +24,7 @@ so its "preview" label comes from the UI source alone.
 collect new traffic to do it. For an address in a flow record or a test result,
 it looks up the owning network's [ASN](../glossary.md#asn) (autonomous system
 number) and name, the country and city, the internet exchange (IX, a shared facility where networks interconnect) where that
-network is present, and the regional internet registry (RIR, the body that
+network is present, and the regional internet registry ([RIR](../glossary.md#rir), the body that
 allocates address blocks) that allocated the
 block ([`source.go`](../../internal/opendata/source.go), the `Enrichment` struct,
 line 111).
@@ -360,7 +360,7 @@ source in an MSP deployment.
 | Enrichment keys | The ten keys that enable enrichment, listed under [How enrichment works](#how-enrichment-works), plus `PROBECTL_FLOW_ENRICH_CACHE_MAX` | [`enrichment.go`](../../internal/control/enrichment.go) line 32; [`config.go`](../../internal/config/config.go), line 1308; [Configuration](../configuration.md#open-data-enrichment) |
 | Outage keys | `PROBECTL_OUTAGE_ENABLED`, `_FEEDS_ENABLED`, `_FEEDS`, `_REFRESH`, `_RETENTION`, `_RADAR_TOKEN`, `_MIRROR` | [`config.go`](../../internal/config/config.go), lines 1504-1510; [Configuration](../configuration.md#collective-internet-outage-view) |
 | Event shape | `source`, `scope` (kind and code), `severity`, `confidence`, `start`, `end`, `evidence_url` | [`outage.go`](../../internal/outage/outage.go), lines 51-62 |
-| Attribute names | The flow five-tuple reuses [OpenTelemetry](../glossary.md#opentelemetry) names; AS and geography use Elastic Common Schema (ECS) names such as `source.as.number`, because OpenTelemetry has none | [`otel/netflow.go`](../../internal/otel/netflow.go), line 28; [OpenTelemetry mapping](../otel-mapping.md) |
+| Attribute names | The flow five-tuple reuses [OpenTelemetry](../glossary.md#opentelemetry) names; AS and geography use Elastic Common Schema ([ECS](../glossary.md#cef-and-ecs)) names such as `source.as.number`, because OpenTelemetry has none | [`otel/netflow.go`](../../internal/otel/netflow.go), line 28; [OpenTelemetry mapping](../otel-mapping.md) |
 | Terms | [ASN](../glossary.md#asn), [tenant](../glossary.md#tenant), [IPS](../glossary.md#ips) | [Glossary](../glossary.md) |
 
 **Covers:** F7, F19

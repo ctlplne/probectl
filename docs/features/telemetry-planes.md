@@ -149,7 +149,7 @@ its config. A name that resolves to nothing is an error at start
 ([`runtime.go`](../../internal/device/runtime.go)).
 
 **What it sends.** Metrics on `probectl.device.metrics`. Further lanes carry
-LLDP/CDP neighbor snapshots, collection outcomes and authenticated SNMP
+[LLDP](../glossary.md#lldp-and-cdp)/CDP neighbor snapshots, collection outcomes and authenticated SNMP
 traps. Neighbor reads and traps are opt-in per target or per config.
 
 **What you get.** `probectl_device_*` series next to every other series, a

@@ -312,7 +312,7 @@ probectl threat detections
 ## Feeds and acceptable-use matrix
 
 Each feed carries machine-readable **provenance** (where the data came from)
-and **acceptable-use policy** (AUP, what its publisher lets you do with it) in
+and **acceptable-use policy** ([AUP](glossary.md#aup), what its publisher lets you do with it) in
 its descriptor ([`feeds.go:32-164`](../internal/opendata/feeds.go)). The terms
 apply to every use. Resale by an MSP is the higher-risk case, because an
 internal-use grant may not cover showing the data, or detections derived from

@@ -10,7 +10,7 @@
 ## 1. What it is, in one paragraph
 
 probectl ships two host agents. The **eBPF agent** (`probectl-ebpf-agent`) is a
-static Go binary that loads CO-RE (Compile Once, Run
+static Go binary that loads [CO-RE](../glossary.md#co-re) (Compile Once, Run
 Everywhere) [eBPF](../glossary.md#ebpf) programs into the Linux kernel. Those
 programs observe network flows at the transport layer (L3/L4: who talked to
 whom, on which ports, how many bytes) and, only after explicit consent,
@@ -423,7 +423,7 @@ refuses an artifact whose recorded verification method is not `cosign verify` or
 - signs every released file with cosign keyless signing, producing a `.sig` and a
   `.pem` per file. The signature binds to the workflow's identity in a public
   transparency log, so no long-lived signing key exists;
-- publishes an SPDX software bill of materials for the shipped artifacts, and a
+- publishes an [SPDX](../glossary.md#spdx) software bill of materials for the shipped artifacts, and a
   build-provenance attestation for every file;
 - signs each container image by digest and attaches an SPDX bill of materials to
   that digest as a cosign attestation.

@@ -260,6 +260,26 @@ probectl's release workflow signs its archives, packages and images with
 Sigstore. You check a download with `cosign verify-blob`.
 [Verify release artifacts](ops/verify-artifacts.md) shows how.
 
+### SBOM
+<!-- terms: SBOM, SBOMs -->
+An SBOM (software bill of materials) is a list of every component and version
+inside a piece of software, so you can check it against known
+vulnerabilities and licenses.
+
+probectl's release workflow generates an SBOM for each image it publishes
+([`release.yml`](../.github/workflows/release.yml)).
+[Releasing](releasing.md) covers it.
+
+### SPDX
+<!-- terms: SPDX -->
+SPDX (Software Package Data Exchange) is a standard for naming licenses and
+describing software packages, such as the one-line license tag at the top of
+a source file that names its license, for example `BUSL-1.1`.
+
+Every probectl source file carries an SPDX license tag for its directory's
+license ([`apply_license_headers.sh`](../scripts/apply_license_headers.sh)).
+[Editions and licensing](editions.md) covers which license applies where.
+
 ### SHA-256
 <!-- terms: SHA-256 -->
 SHA-256 is a hash function: it turns any file into a 64-character fingerprint,
@@ -478,6 +498,32 @@ probectl reads both as public data: RIS Live as a stream and RouteViews
 archives as files. [Open data sources](opendata-sources.md) lists every
 external source.
 
+### IXP
+<!-- terms: IXP, IXPs -->
+An IXP (internet exchange point) is a shared facility where many networks
+connect to swap traffic directly.
+
+probectl reads IXP prefixes and memberships from PeeringDB data to label paths
+that cross an exchange ([`peeringdb_prefixes.go`](../internal/opendata/peeringdb_prefixes.go)).
+[Open-data sources](opendata-sources.md) covers it.
+
+### RIR
+<!-- terms: RIR, RIRs -->
+An RIR (regional internet registry) is one of the five organizations that
+hand out IP address blocks and AS numbers for a region of the world.
+
+probectl records which RIR registered a prefix when its open-data lookups
+return one ([`cymru.go`](../internal/opendata/cymru.go)).
+
+### AUP
+<!-- terms: AUP, AUPs -->
+An AUP (acceptable use policy) is the set of terms a data provider attaches to
+its data, such as whether it may be used commercially.
+
+probectl tracks each open-data source's AUP and can turn off a source whose
+terms forbid your use ([`enricher.go`](../internal/opendata/enricher.go)).
+[Open-data sources](opendata-sources.md) covers it.
+
 ## Telemetry
 
 ### NetFlow
@@ -499,6 +545,17 @@ counters and health from network devices by polling them.
 probectl's device sensor polls SNMP v2c and v3 and can receive SNMP traps
 ([`snmp.go`](../internal/device/snmp.go)). [Device telemetry](device-telemetry.md)
 covers it.
+
+### LLDP and CDP
+<!-- terms: LLDP, CDP -->
+LLDP (Link Layer Discovery Protocol) and CDP (Cisco Discovery Protocol) let a
+network device tell its directly connected neighbors who it is and which port
+links them.
+
+probectl can read a device's LLDP and CDP neighbor tables over SNMP, read-only,
+when neighbor collection is enabled for that device
+([`config.go`](../internal/device/config.go)).
+[Device telemetry](device-telemetry.md) covers it.
 
 ### gNMI
 <!-- terms: gNMI -->
@@ -522,6 +579,15 @@ BTF (BPF Type Format) is type information the Linux kernel publishes about its
 own data structures. probectl's eBPF programs need it to run unchanged on
 different kernel versions, so preflight checks for it before it installs the
 eBPF sensor ([`prerequisites.yml`](../deploy/ansible/playbooks/tasks/prerequisites.yml)).
+
+### CO-RE
+<!-- terms: CO-RE -->
+CO-RE (compile once, run everywhere) is the eBPF technique that lets one
+compiled program run on many kernel versions by adjusting it to each kernel's
+BTF at load time.
+
+probectl's eBPF sensor needs kernel BTF for CO-RE and reports itself
+unavailable without it ([`capability_linux.go`](../internal/ebpf/capability_linux.go)).
 
 ### OpenTelemetry
 <!-- terms: OpenTelemetry, OTel -->
@@ -912,6 +978,15 @@ searches security events for a security team.
 probectl sends its detections and audit events to a SIEM as syslog (the
 standard Unix log message format), CEF (Common Event Format), ECS (Elastic
 Common Schema) or OTLP ([`format.go`](../internal/siem/format.go)). [SIEM](siem.md) covers it.
+
+### CEF and ECS
+<!-- terms: CEF, ECS -->
+CEF (Common Event Format) and ECS (Elastic Common Schema) are two standard
+layouts for security events, so a SIEM can read events from many tools.
+
+probectl's SIEM export can format events as CEF or ECS, among others
+([`format.go`](../internal/siem/format.go)).
+[SIEM export](siem.md#wire-formats) covers it.
 
 ### NDR
 <!-- terms: NDR -->

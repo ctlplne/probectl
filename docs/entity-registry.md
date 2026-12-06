@@ -435,7 +435,7 @@ administrative state (1 to 3), each optional
 These facts come from the sender-authenticated channel, not an ordinary bus
 metric.
 
-LLDP (Link Layer Discovery Protocol) and CDP (Cisco Discovery Protocol) neighbor claims from the same poll use the same channel. A
+[LLDP](glossary.md#lldp-and-cdp) (Link Layer Discovery Protocol) and CDP (Cisco Discovery Protocol) neighbor claims from the same poll use the same channel. A
 `physical` link joins two entities through compound `(tenant_id, context_id, ...)`
 foreign keys, so both ends sit in the same tenant and context
 ([`0136_entity_registry.sql:230-245`](../migrations/0136_entity_registry.sql)).

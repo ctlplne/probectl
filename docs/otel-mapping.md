@@ -22,7 +22,7 @@ probectl modeled its signal schemas on these conventions from their first field,
 
 Each signal has one mapping function in [`internal/otel`](../internal/otel/) that turns a protobuf message into a map of attribute names to string values. Three rules apply to every function:
 
-1. **Name rule.** An attribute is an OpenTelemetry standard name, an ECS (Elastic Common Schema) name where OpenTelemetry has none, or a name in the `probectl.*` namespace. OpenTelemetry defines no tenancy attribute, so tenant and agent identity are `probectl.tenant.id` and `probectl.agent.id`.
+1. **Name rule.** An attribute is an OpenTelemetry standard name, an [ECS](glossary.md#cef-and-ecs) (Elastic Common Schema) name where OpenTelemetry has none, or a name in the `probectl.*` namespace. OpenTelemetry defines no tenancy attribute, so tenant and agent identity are `probectl.tenant.id` and `probectl.agent.id`.
 2. **Tenant rule.** Every mapping writes `probectl.tenant.id`. The tenant is the outermost scope ([tenant isolation](isolation.md)).
 3. **Omit rule.** An empty string or a zero number is left out, not written as an empty attribute. The exceptions are in the tables below.
 

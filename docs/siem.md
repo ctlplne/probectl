@@ -138,7 +138,7 @@ A **wire format** is the exact byte layout your SIEM expects. Set it with
 | Format | Standard | Layout | Where the tenant goes |
 | --- | --- | --- | --- |
 | `syslog` | RFC (Request for Comments) 5424 | One line: priority, timestamp, message ID, then structured data `[probectl@32473 tenant="…" category="…" …]` | the `tenant` parameter |
-| `cef` | ArcSight Common Event Format (CEF) | `CEF:0\|probectl\|probectl\|1.0\|<action>\|<message>\|<severity 3, 6 or 9>\|<key=value extension>` | `cs1`, with `cs1Label=tenant` |
+| `cef` | ArcSight Common Event Format ([CEF](glossary.md#cef-and-ecs)) | `CEF:0\|probectl\|probectl\|1.0\|<action>\|<message>\|<severity 3, 6 or 9>\|<key=value extension>` | `cs1`, with `cs1Label=tenant` |
 | `ecs` | Elastic Common Schema (ECS) 8.11.0, JSON | `event.*`, `user.name`, `labels.*`, `observer.*` | `organization.id` |
 | `otlp` | [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) logs, JSON | `resourceLogs`, one resource per tenant | resource attribute `probectl.tenant_id` |
 

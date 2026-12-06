@@ -26,7 +26,7 @@ operator-owned paths:
   published catalogs of what a device can answer), and each question has an
   **OID** — its numeric address in that catalog (sysUpTime lives at
   `.1.3.6.1.2.1.1.3.0`). A configured SNMP target may separately opt in to
-  bounded Link Layer Discovery Protocol (LLDP) and Cisco Discovery Protocol (CDP) physical-neighbor table walks.
+  bounded Link Layer Discovery Protocol ([LLDP](glossary.md#lldp-and-cdp)) and Cisco Discovery Protocol (CDP) physical-neighbor table walks.
 - **gNMI / OpenConfig** (the [gRPC](glossary.md#grpc) Network Management Interface, speaking the
   vendor-neutral OpenConfig path schema) — the agent *subscribes*: it opens one
   gRPC stream per device and the device *streams* a sample of every subscribed

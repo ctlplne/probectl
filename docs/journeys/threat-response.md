@@ -224,7 +224,7 @@ message (the title) and the signal's attributes plus `plane`, `prefix` and
 `summary`. A formatter then renders it. The preset picks the format and the
 `Authorization` scheme: Splunk and the generic preset send `cef`, Elastic sends
 `ecs`, Chronicle sends `otlp` ([OTLP](../glossary.md#otlp), the [OpenTelemetry](../glossary.md#opentelemetry) Protocol). `PROBECTL_SIEM_FORMAT` overrides it with `syslog`,
-`cef`, `ecs` or `otlp`. The tenant rides in Common Event Format (CEF) field `cs1` and in Elastic Common Schema (ECS)
+`cef`, `ecs` or `otlp`. The tenant rides in Common Event Format ([CEF](../glossary.md#cef-and-ecs)) field `cs1` and in Elastic Common Schema (ECS)
 `organization.id`. The unit test that pins the CEF shape uses this sample event
 (`203.0.113.7`, confidence 90):
 

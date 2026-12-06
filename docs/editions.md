@@ -25,7 +25,7 @@ Two layers decide what a deployment may do. They are separate on purpose.
 
 | Layer | What it controls | Where it lives |
 | --- | --- | --- |
-| **Source license** | What you may do with a file once you can read it. It depends only on the directory the file sits in. | [`LICENSE`](../LICENSE), [`LICENSING.md`](../LICENSING.md), the SPDX (Software Package Data Exchange) header of each file |
+| **Source license** | What you may do with a file once you can read it. It depends only on the directory the file sits in. | [`LICENSE`](../LICENSE), [`LICENSING.md`](../LICENSING.md), the [SPDX](glossary.md#spdx) (Software Package Data Exchange) header of each file |
 | **Runtime license** | Which commercial features switch on in a running [control plane](glossary.md#control-plane). It depends only on a signed license file. | [`internal/license`](../internal/license/license.go) |
 
 Removing a runtime check does not change the source license

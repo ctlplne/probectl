@@ -19,7 +19,7 @@ A network has a shape. Agents reach targets through a chain of router hops, serv
 | [eBPF](glossary.md#ebpf) service map | service-to-service call edges | `probectl.ebpf.flows` |
 | [BGP](glossary.md#bgp) routing events | autonomous system to prefix origin edges | `probectl.bgp.events` |
 | Device telemetry | device nodes, and device-to-hop links when interface addresses are known | `probectl.device.metrics` |
-| LLDP/CDP neighbor snapshots (Link Layer Discovery Protocol, Cisco Discovery Protocol) | direct device and port `physical` edges | `probectl.device.neighbors` |
+| [LLDP](glossary.md#lldp-and-cdp)/CDP neighbor snapshots (Link Layer Discovery Protocol, Cisco Discovery Protocol) | direct device and port `physical` edges | `probectl.device.neighbors` |
 
 Path discovery runs on the control-plane host, not on agents. The graph therefore records the vantage as one agent node, `agent:control` ([`paths.go:237`](../internal/control/paths.go) passes the vantage `"control"`).
 

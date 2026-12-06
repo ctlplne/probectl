@@ -625,7 +625,7 @@ security score, link speed, continuous uptime or complete scheduled coverage.
 canonical registry. It is current registry metadata at the capture clock, not
 a reconstruction of past discovery or proof of present reachability. The
 physical topology section holds the current authorized
-LLDP and CDP (Link Layer Discovery Protocol and Cisco Discovery Protocol) adjacency receipts at capture, and needs
+[LLDP](glossary.md#lldp-and-cdp) and CDP (Link Layer Discovery Protocol and Cisco Discovery Protocol) adjacency receipts at capture, and needs
 `topology.read` on the tenant, and `topology.read`, `entities.read` and
 `metrics.read` for both endpoints
 ([`client_assessment_topology.go`](../internal/control/client_assessment_topology.go)

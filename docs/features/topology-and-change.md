@@ -47,7 +47,7 @@ The graph and the change timeline are separate stores. They meet at the incident
 
 Each node and edge has a kind and an id derived from the thing's identity, so the same router seen by two planes becomes one vertex. Every node and edge also records when it was first and last seen. You can read the graph as it is now or as it was at a past time. [Topology graph](../topology.md#model) lists the node kinds, edge kinds and ids, and [versioning](../topology.md#versioning--temporal-designed-in-not-bolted-on) explains the validity intervals.
 
-Five sources feed the graph (paths, the [eBPF](../glossary.md#ebpf) service map, [BGP](../glossary.md#bgp) routing, device telemetry and Link Layer Discovery Protocol and Cisco Discovery Protocol (LLDP/CDP) neighbor snapshots), and [Topology graph](../topology.md#all-planes-feed-the-live-graph) names the stream behind each. The graph links only what the planes emit. It reports the gaps instead of hiding them.
+Five sources feed the graph (paths, the [eBPF](../glossary.md#ebpf) service map, [BGP](../glossary.md#bgp) routing, device telemetry and Link Layer Discovery Protocol and Cisco Discovery Protocol ([LLDP](../glossary.md#lldp-and-cdp)/CDP) neighbor snapshots), and [Topology graph](../topology.md#all-planes-feed-the-live-graph) names the stream behind each. The graph links only what the planes emit. It reports the gaps instead of hiding them.
 
 ### What-if
 

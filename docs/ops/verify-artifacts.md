@@ -1,7 +1,7 @@
 # Verify release artifacts
 
 > - **Kind:** How-to
-> - **What it is:** The procedure for checking, by hand with [cosign](../glossary.md#sigstore) (the command-line tool of [Sigstore](../glossary.md#sigstore)), that a probectl binary, checksum list, [Helm](../glossary.md#helm) chart, container image or software bill of materials (SBOM) was signed by this repository's release workflow.
+> - **What it is:** The procedure for checking, by hand with [cosign](../glossary.md#sigstore) (the command-line tool of [Sigstore](../glossary.md#sigstore)), that a probectl binary, checksum list, [Helm](../glossary.md#helm) chart, container image or software bill of materials ([SBOM](../glossary.md#sbom)) was signed by this repository's release workflow.
 > - **Why it exists:** A download's file name proves nothing. A signature pinned to the release workflow's identity shows who produced the bytes, and a missing signature tells you not to trust them. Older releases carry no signatures, so this page also records what each published release holds.
 > - **Use it when:** You are about to run a probectl binary, install a chart or an image, or approve a download for your estate, and you want proof of where it came from.
 > - **Read before:** [Install probectl: start here](install-front-door.md) — the installer checks these signatures for you; read it first if you install through the deployment bundle.
@@ -53,7 +53,7 @@ only which workflow signed the bytes you hold.
 | `.deb` and `.rpm` (Debian and Red Hat package formats) [sensor](../glossary.md#sensor) packages | `cosign sign-blob --yes` | `.sig` and `.pem` beside each package | `packages`, 810-817 |
 | The deployment bundle and the two air-gap bundles | `cosign sign-blob --yes` | `.sig` and `.pem` beside each `.tar.gz` | `airgap-bundle`, 913-926 |
 | Container images, by digest | `cosign sign --yes` | stored in the registry beside the image | `images`, 332 |
-| An SPDX (Software Package Data Exchange) SBOM of each image | `cosign attest --yes --type spdxjson` | stored in the registry beside the image | `images`, 365-375 |
+| An [SPDX](../glossary.md#spdx) (Software Package Data Exchange) SBOM of each image | `cosign attest --yes --type spdxjson` | stored in the registry beside the image | `images`, 365-375 |
 | Build provenance for everything in `dist/` | `actions/attest-build-provenance` | a GitHub attestation, not a `.sig` and `.pem` pair | `binaries`, 502-505 |
 
 The `binaries` job builds ten programs for `linux/amd64` and `linux/arm64`:

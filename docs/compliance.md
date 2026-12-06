@@ -352,7 +352,7 @@ export. A deployment without the signing key gets HTTP 409
 | `audit-chain-verification` | `verified`, `failed`, `unavailable` | The tenant's audit chain, checked again at export time, with `head_sequence`, `pruned_through` and `retained_events`. See [Audit log](audit.md). |
 | `retention-receipts` | `verified`, `unavailable` | The tenant's retention policy values, isolation model and residency. It does not carry the results of any prune. |
 | `deletion-proofs` | `verified`, `unavailable` | The tenant's subject-erasure receipts: up to 1,000, newest first, each a hashed subject and a time. The hash is a tenant-scoped SHA-256 with a fixed domain prefix and no secret key. |
-| `build-provenance` | `verified`, `failed` | The version, the commit and the name of the release artifact that holds the software bill of materials (SBOM). |
+| `build-provenance` | `verified`, `failed` | The version, the commit and the name of the release artifact that holds the software bill of materials ([SBOM](glossary.md#sbom)). |
 | `crypto-self-test` | `verified`, `failed` | The cryptographic module status the process recorded. |
 
 What each status means in this bundle:

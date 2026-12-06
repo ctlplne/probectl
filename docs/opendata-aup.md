@@ -21,12 +21,12 @@ adds four kinds of context to an address:
 - an [ASN](glossary.md#asn) (autonomous system number: the ID of the network
   that announces the address), with the network's prefix and name;
 - a country, city and coordinates;
-- internet exchange point (IXP) presence. An IXP is a facility where networks connect to each other directly;
-- allocation: which regional internet registry (RIR) handed the address space
+- internet exchange point ([IXP](glossary.md#ixp)) presence. An IXP is a facility where networks connect to each other directly;
+- allocation: which regional internet registry ([RIR](glossary.md#rir)) handed the address space
   out, and when. An RIR is one of the five bodies that hand out address space and publish what they gave out.
 
 Each source also declares **provenance** (where its data came from) and an
-**acceptable-use policy** (AUP: what its publisher lets you do with it). Team Cymru is a security
+**acceptable-use policy** ([AUP](glossary.md#aup): what its publisher lets you do with it). Team Cymru is a security
 research group that runs a free IP-to-ASN lookup service. PeeringDB is a
 public database of networks and the exchanges they join. Think of
 it as a label printed on the dataset. The label is the `AUP` struct in

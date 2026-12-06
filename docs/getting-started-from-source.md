@@ -586,7 +586,7 @@ make ebpf-agent      # builds ./bin/probectl-ebpf-agent WITH the live CO-RE load
 sudo PROBECTL_EBPF_BUS_ALLOW_PLAINTEXT=true ./bin/probectl-ebpf-agent -config ebpf.yml
 ```
 
-CO-RE means compile once, run everywhere: the compiled program carries
+[CO-RE](glossary.md#co-re) means compile once, run everywhere: the compiled program carries
 relocation information and adapts to the running kernel at load time. The
 target dumps the kernel's BTF into a header, generates the BPF objects, writes a
 [SHA-256](glossary.md#sha-256) manifest of them that the agent verifies before

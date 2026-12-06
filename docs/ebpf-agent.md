@@ -51,7 +51,7 @@ flowchart LR
   AGG -. drops .-> DROPS["dropped_total metric"]
 ```
 
-1. **Kernel hook.** A CO-RE (Compile Once, Run Everywhere) program attaches to
+1. **Kernel hook.** A [CO-RE](glossary.md#co-re) (Compile Once, Run Everywhere) program attaches to
    the `inet_sock_set_state` tracepoint (`internal/ebpf/bpf/l4flow.bpf.c:315`,
    `internal/ebpf/source_live_linux.go:52`). A tracepoint is a named hook point
    the kernel exposes with a documented argument layout. The agent attaches it

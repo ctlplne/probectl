@@ -241,7 +241,7 @@ five-tuple uses `source.address`, `destination.port`, `network.transport` and
 the other standard keys. Flow-specific detail with no OpenTelemetry home, such
 as the exporter address, the protocol, the interfaces and the sampling rate,
 uses the `probectl.flow.*` namespace. Enrichment uses the
-Elastic Common Schema (ECS) names for autonomous-system (AS) number and
+Elastic Common Schema ([ECS](glossary.md#cef-and-ecs)) names for autonomous-system (AS) number and
 country. [OpenTelemetry mapping](otel-mapping.md#device-and-cloud-flow--netflow--ipfix--sflow--cloud-flow-logs-probectlflowv1flowrecord)
 owns the field-by-field table.
 
