@@ -94,7 +94,7 @@ This is the file the Compose evaluation profile uses
 | --- | --- | --- |
 | `log_level` | `INFO` | Log level of the Python process. |
 | `event_suppression_seconds` | `300` | The analyzer emits one event per prefix, kind and origin in this window. `0` turns suppression off; a negative value is refused. |
-| `rpki_vrp_allow_insecure` | `false` | By default `rpki_vrp_url` must be `https`. Setting this to `true` allows `http` and `file` URLs, for local development only. |
+| `rpki_vrp_allow_insecure` | `false` | By default `rpki_vrp_url` must be `https`. Only the JSON boolean `true` permits `http` and `file` URLs for local development; strings are rejected. Redirects are refused even when this flag is true. |
 
 With no RPKI source, every event carries `rpki_status` `unknown`. A VRP
 (a validated prefix-to-origin record, the form an RPKI validator exports) source that cannot be read gives the same result and a

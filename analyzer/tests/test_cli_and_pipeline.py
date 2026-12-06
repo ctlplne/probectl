@@ -14,7 +14,9 @@ from __future__ import annotations
 import io
 import json
 import sys
+import threading
 import types
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
@@ -106,8 +108,12 @@ def test_cli_requires_a_source(tmp_path):
 
 
 class _FakeResponse:
-    def __init__(self, body: bytes):
+    def __init__(self, body: bytes, final_url: str | None = None):
         self._body = body
+        self._final_url = final_url
+
+    def geturl(self) -> str | None:
+        return self._final_url
 
     def read(self, amt: int | None = -1) -> bytes:
         # http.client.HTTPResponse.read(amt): the streaming loader reads in chunks.
@@ -129,7 +135,7 @@ def test_load_vrp_from_url(monkeypatch, tmp_path):
         {"roas": [{"prefix": "192.0.2.0/24", "asn": "AS64496", "maxLength": 24}]}
     ).encode()
     monkeypatch.setattr(
-        "probectl_analyzer.pipeline.urllib.request.urlopen",
+        "probectl_analyzer.pipeline._open_vrp",
         lambda req, timeout, context: _FakeResponse(body),
     )
     cfg = AnalyzerConfig.from_file(write_config(tmp_path, rpki_vrp_url="https://rpki.example/vrp"))
@@ -141,7 +147,7 @@ def test_load_vrp_url_failure_degrades_to_none(monkeypatch, tmp_path):
     def boom(req, timeout, context):
         raise OSError("validator unreachable")
 
-    monkeypatch.setattr("probectl_analyzer.pipeline.urllib.request.urlopen", boom)
+    monkeypatch.setattr("probectl_analyzer.pipeline._open_vrp", boom)
     cfg = AnalyzerConfig.from_file(write_config(tmp_path, rpki_vrp_url="https://rpki.example/vrp"))
     assert load_vrp(cfg) is None, "a down validator must degrade to unknown, not break analysis"
 
@@ -166,9 +172,7 @@ def test_load_vrp_refuses_file_url_without_fetching(monkeypatch, tmp_path):
     # ING-26: a file:// "URL" would read a local path through the fetcher — it
     # must be refused BEFORE any urlopen (not merely degrade after a failed read).
     calls: list[str] = []
-    monkeypatch.setattr(
-        "probectl_analyzer.pipeline.urllib.request.urlopen", _recording_urlopen(calls)
-    )
+    monkeypatch.setattr("probectl_analyzer.pipeline._open_vrp", _recording_urlopen(calls))
     cfg = AnalyzerConfig.from_file(write_config(tmp_path, rpki_vrp_url="file:///etc/passwd"))
     assert load_vrp(cfg) is None
     assert calls == [], "a file:// source must be refused without opening it"
@@ -177,9 +181,7 @@ def test_load_vrp_refuses_file_url_without_fetching(monkeypatch, tmp_path):
 def test_load_vrp_refuses_http_url_without_fetching(monkeypatch, tmp_path):
     # ING-26: plaintext http:// is refused (only https by default), never fetched.
     calls: list[str] = []
-    monkeypatch.setattr(
-        "probectl_analyzer.pipeline.urllib.request.urlopen", _recording_urlopen(calls)
-    )
+    monkeypatch.setattr("probectl_analyzer.pipeline._open_vrp", _recording_urlopen(calls))
     cfg = AnalyzerConfig.from_file(write_config(tmp_path, rpki_vrp_url="http://rpki.example/vrp"))
     assert load_vrp(cfg) is None
     assert calls == [], "a plaintext http:// source must be refused without opening it"
@@ -191,7 +193,7 @@ def test_load_vrp_allows_insecure_only_with_flag(monkeypatch, tmp_path):
         {"roas": [{"prefix": "192.0.2.0/24", "asn": "AS64496", "maxLength": 24}]}
     ).encode()
     monkeypatch.setattr(
-        "probectl_analyzer.pipeline.urllib.request.urlopen",
+        "probectl_analyzer.pipeline._open_vrp",
         lambda req, timeout, context: _FakeResponse(body),
     )
     cfg = AnalyzerConfig.from_file(
@@ -199,6 +201,86 @@ def test_load_vrp_allows_insecure_only_with_flag(monkeypatch, tmp_path):
     )
     vrp = load_vrp(cfg)
     assert vrp is not None and len(vrp) == 1
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["false", "0", 0, 1, None, [], {}],
+)
+def test_rpki_insecure_override_requires_json_boolean(value):
+    with pytest.raises(ValueError, match="rpki_vrp_allow_insecure"):
+        AnalyzerConfig.from_dict({"tenant_id": "t-test", "rpki_vrp_allow_insecure": value})
+
+
+def test_rpki_insecure_override_accepts_json_booleans():
+    for value in (True, False):
+        cfg = AnalyzerConfig.from_dict({"tenant_id": "t-test", "rpki_vrp_allow_insecure": value})
+        assert cfg.rpki_vrp_allow_insecure is value
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        "http://169.254.169.254/latest/meta-data",
+        "file:///etc/passwd",
+        "https://127.0.0.1/private",
+        "https://other.example/vrp.json",
+    ],
+)
+def test_load_vrp_rejects_redirected_final_source(monkeypatch, tmp_path, destination):
+    body = json.dumps(
+        {"roas": [{"prefix": "192.0.2.0/24", "asn": "AS64496", "maxLength": 24}]}
+    ).encode()
+
+    def fake(req, timeout, context):
+        return _FakeResponse(body, destination)
+
+    # The baseline calls urlopen directly; the fixed version uses a private
+    # opener. Patching both keeps this proof local and network-free either way.
+    monkeypatch.setattr("probectl_analyzer.pipeline.urllib.request.urlopen", fake)
+    monkeypatch.setattr("probectl_analyzer.pipeline._open_vrp", fake, raising=False)
+    cfg = AnalyzerConfig.from_file(write_config(tmp_path, rpki_vrp_url="https://rpki.example/vrp"))
+    assert load_vrp(cfg) is None
+
+
+def test_load_vrp_does_not_follow_local_redirect(tmp_path):
+    paths: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            paths.append(self.path)
+            if self.path == "/vrp":
+                self.send_response(307)
+                self.send_header("Location", "/private")
+                self.end_headers()
+                return
+            body = b'{"roas":[{"prefix":"192.0.2.0/24","asn":"AS64496","maxLength":24}]}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        port = server.server_address[1]
+        cfg = AnalyzerConfig.from_file(
+            write_config(
+                tmp_path,
+                rpki_vrp_url=f"http://127.0.0.1:{port}/vrp",
+                rpki_vrp_allow_insecure=True,
+            )
+        )
+        assert load_vrp(cfg) is None
+        assert paths == ["/vrp"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=2)
 
 
 # ── JSONL sink contract (one event per line, flushed) ───────────────────────

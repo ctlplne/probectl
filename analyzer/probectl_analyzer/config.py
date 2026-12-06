@@ -62,6 +62,9 @@ class AnalyzerConfig:
         ris_memory = d.get("ris_message_memory_bytes", DEFAULT_RIS_MEMORY_BYTES)
         if isinstance(ris_memory, bool) or not isinstance(ris_memory, int) or ris_memory <= 0:
             raise ValueError("config: ris_message_memory_bytes must be a positive integer")
+        allow_insecure = d.get("rpki_vrp_allow_insecure", False)
+        if type(allow_insecure) is not bool:
+            raise ValueError("config: rpki_vrp_allow_insecure must be a JSON boolean")
         prefixes = [
             MonitoredPrefix(
                 prefix=p["prefix"],
@@ -76,7 +79,7 @@ class AnalyzerConfig:
             collector=str(d.get("collector", "")),
             rpki_vrp_file=d.get("rpki_vrp_file"),
             rpki_vrp_url=d.get("rpki_vrp_url"),
-            rpki_vrp_allow_insecure=bool(d.get("rpki_vrp_allow_insecure", False)),
+            rpki_vrp_allow_insecure=allow_insecure,
             log_level=str(d.get("log_level", "INFO")),
             event_suppression_seconds=suppression,
             ris_message_memory_bytes=ris_memory,

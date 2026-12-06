@@ -26,6 +26,22 @@ from .rpki import VRPSet, overlapping
 _log = get_logger("probectl.analyzer.pipeline")
 
 
+class _NoVRPRedirect(urllib.request.HTTPRedirectHandler):
+    """An RPKI export is pinned to its configured endpoint, even on 30x."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open_vrp(req: urllib.request.Request, timeout: float, context: ssl.SSLContext):
+    # A private opener avoids mutating urllib's process-global opener. Supplying
+    # our own HTTPSHandler preserves certificate verification through context.
+    opener = urllib.request.build_opener(
+        _NoVRPRedirect(), urllib.request.HTTPSHandler(context=context)
+    )
+    return opener.open(req, timeout=timeout)
+
+
 def load_vrp(config: AnalyzerConfig) -> VRPSet | None:
     """Load the RPKI VRP set from a file or (optionally) a validator URL.
 
@@ -64,7 +80,10 @@ def load_vrp(config: AnalyzerConfig) -> VRPSet | None:
                 return None
             ctx = ssl.create_default_context()
             req = urllib.request.Request(source, headers={"Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=30, context=ctx) as resp:
+            with _open_vrp(req, timeout=30, context=ctx) as resp:
+                final_url = resp.geturl()
+                if final_url is not None and final_url != req.full_url:
+                    raise ValueError("RPKI VRP endpoint redirected; refusing untrusted destination")
                 vrp = VRPSet.from_stream(resp, keep=keep)
     except Exception as err:  # degrade gracefully on any fetch/parse failure
         _log.warning("RPKI VRP load failed; degrading to unknown", source=source, error=str(err))

@@ -89,6 +89,10 @@ loads (a full public export such as `https://rpki.cloudflare.com/rpki.json`,
 ~100 MB, stays at a few MB of memory; exports over 1 GiB are refused and
 degrade to `unknown`; DPR-055). The load logs `loading RPKI VRP export` /
 `RPKI VRP export loaded` with the scanned and kept counts.
+URL redirects are refused before a second destination is contacted, so a
+validator cannot steer the analyzer to a private address or plaintext URL.
+The development-only `rpki_vrp_allow_insecure` setting must be a JSON boolean;
+the string `"false"` is rejected rather than treated as true.
 
 The source adapters retain complete AS segments, repeated ASNs and full
 unsigned four-byte values. MRT reconstruction uses the record's declared ASN
