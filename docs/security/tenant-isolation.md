@@ -1,343 +1,169 @@
 # Tenant isolation at the storage layer
 
-Tenant isolation is probectl's outermost security boundary — the first of the
-project's [non-negotiables](../../CONTRIBUTING.md): one tenant (one isolated
-customer or organization sharing the deployment) must never read another
-tenant's data, full stop.
+> - **Kind:** Concept
+> - **What it is:** The security-review view of [tenant](../glossary.md#tenant) isolation: what stops one tenant reading another's data when application code is wrong, which privileged accounts can still cross tenants, and which tests prove it.
+> - **Why it exists:** A buyer or auditor asks one question: "If a handler forgets its tenant filter, what then?" The mechanics are in [Isolation](../isolation.md). This page answers the review question: the failure each layer absorbs, the reach each account keeps, and the evidence you can rerun.
+> - **Use it when:** You are assessing probectl for a procurement or an audit, or you need the list of residual cross-tenant reach and where each item is owned.
+> - **Read before:** [Isolation](../isolation.md), for the pooled, siloed and hybrid models and how each store enforces them.
+> - **Read after:** [Threat model](threat-model.md), for the same residual risks set against attackers, and [Hardening](../hardening.md), for the deployment settings that close them.
 
-Most apps enforce that kind of rule in handler code — a `WHERE tenant_id = ?`
-on every query. That works right up until the day someone forgets the `WHERE`,
-an injection slips through (crafted input that escapes its quoted slot and
-becomes SQL syntax), or a bug routes a query to the wrong place. probectl
-treats that day as inevitable and pushes the boundary **down into the database
-itself**, so the data store refuses to hand over another tenant's rows even when
-the application code above it is wrong. This is **defense-in-depth**: stacked,
-independent layers, each built on the assumption that the layer above it has
-already failed.
+## The review question
 
-This page documents that database-layer defense store by store, and — because
-honesty is the whole point of a security doc — exactly what each store's
-privileged accounts can still do.
+[Guardrail G7-1](../guardrails.md#g7-1--tenant-isolation-is-the-outermost-boundary)
+says tenant isolation is enforced at the storage layer, never in handler code
+alone. A handler that forgets a `WHERE tenant_id = ...` filter is the failure
+the design assumes will happen. The database then refuses to return another
+tenant's rows, because the policy sits below the handler.
 
-> **Scope note.** This is the storage-layer *threat model* — the mechanism and
-> its residual risk. For the three deployment shapes (pooled / siloed / hybrid)
-> and how to choose between them, see [../isolation.md](../isolation.md). The
-> two docs are complementary; if anything here disagrees with the code, the code
-> wins and that is a bug to file.
+This page does not repeat how each store does that. It records, for each store,
+what stops a query that lost its tenant filter and what does not.
 
-## Postgres — durable state (tenants, agents, incidents, RBAC, audit, SLOs)
+Terms used below, each defined where [Isolation](../isolation.md) explains it:
+a **pooled** tenant shares tables with other tenants, a **siloed** tenant has
+its own [Postgres](../glossary.md#postgres) schema and [ClickHouse](../glossary.md#clickhouse) database (a **silo**), and a **hybrid**
+tenant is pooled in Postgres and siloed in ClickHouse
+([the three models](../isolation.md#the-idea)). A **row policy** is a database
+rule that filters the rows a query may see. The **reader login** is the
+ClickHouse account that runs tenant reads under such a policy, and the
+**control login** is the account that inserts, migrates and erases. The
+**deployment profile** (`single`, `multi-tenant` or `regulated`) sets whether
+ClickHouse tenant scoping is on by default. The **provider role**
+(`probectl_provider`) is the Postgres role the [provider plane](../glossary.md#provider-plane)
+uses for cross-tenant operations.
 
-**What:** every tenant-owned table is invisible across tenants at the row level,
-enforced by Postgres itself, not by probectl.
+| Store | What stops a query that lost its filter | What it does not stop |
+| --- | --- | --- |
+| Postgres | An [RLS](../glossary.md#rls) policy on every table with a `tenant_id` column. `FORCE` makes the policy bind the table's owner too; without it the owner bypasses the policy. The policy matches rows to the tenant that `tenancy.InTenant` bound to the transaction, and matches no row when none is bound ([`0002_tenancy_core.sql:84-107`](../../migrations/0002_tenancy_core.sql), [`tenancy.go:143-199`](../../internal/tenancy/tenancy.go)). The role the transaction assumes, `probectl_app`, is `NOLOGIN NOSUPERUSER NOBYPASSRLS` ([`0007_app_role.sql:14`](../../migrations/0007_app_role.sql)). | A login role that bypasses RLS, on paths that never assume `probectl_app`. The provider role and two grants on the audit retention function keep cross-tenant reach on purpose. See [Residual reach](#residual-reach). |
+| ClickHouse | The reader-scope row policy `probectl_reader_scope`, when tenant scoping is on. See [ClickHouse](#clickhouse). Tenant-keyed calls with no tenant fail with `ErrNoTenant` ([`flowstore/clickhouse.go:616-618`](../../internal/store/flowstore/clickhouse.go), [`pathstore/clickhouse.go:564`](../../internal/store/pathstore/clickhouse.go), [`ebpfstore/clickhouse.go:304`](../../internal/store/ebpfstore/clickhouse.go)). | The control login, which no row policy filters. With scoping off, the application filter is the only boundary. |
+| Metrics store, object store | A label or a key prefix added by code ([`selector.go:203-214`](../../internal/promapi/selector.go), [`objectstore.go:285-288`](../../internal/objectstore/objectstore.go)). | A defect in that code. These stores have no database policy behind it. |
+| [Message bus](../glossary.md#message-bus) | Topic and lane routing by tenant, in code. The bus has no database-level filter. See [Isolation](../isolation.md#the-message-bus). | A defect in that routing. |
 
-**How — Row-Level Security, forced.** **Row-Level Security** (RLS) is a
-Postgres feature: a *policy* attached to a table filters every row a query may
-see or change, inside the database engine itself — below any application code.
-Each tenant-owned table carries a non-null `tenant_id` and a `tenant_isolation`
-policy keyed to a per-transaction session variable, the `probectl.tenant_id`
-GUC ("Grand Unified Configuration" — Postgres's name for a runtime setting).
-`tenancy.InTenant` (in `internal/tenancy/tenancy.go`) opens a transaction, runs
-`SET LOCAL ROLE probectl_app`, sets that variable to the caller's tenant, and
-only then runs the repository code. The effect: even a predicate-free
-`SELECT * FROM incidents` returns only the caller's rows, because the policy
-silently `AND`s `tenant_id = current_setting('probectl.tenant_id')` onto every
-query. Picture a wristband at a venue: the transaction is banded with one
-tenant at the door, and the database hands out only rows wearing the matching
-band — no matter how broad the question asked upstairs was.
+The mechanics of each store are in [Isolation](../isolation.md#how-each-store-enforces-isolation).
 
-Session, MCP, SCIM, OTLP, and agent-enrollment authentication must first turn
-an unguessable token hash into a tenant. Siloed tenants make this a two-step
-operation: a forced-RLS `public.credential_locators` row holds only the
-credential kind, detailed-row UUID, opaque hash, tenant UUID, and inactive
-timestamps; after that exact hash resolves, `tenancy.InTenant` selects the
-tenant's physical schema and reads or touches the detailed row there. Email,
-display name, MFA, preferences, user identity, and credential labels never move
-to the global locator. Pooled tenants use the identical path, with their detail
-table in `public`.
+## Postgres: what refuses to start
 
-Direct `probectl_app` access still matches zero locator or detail rows without
-the tenant GUC. Locator register/resolve/consume/rotation goes through narrowly
-shaped `SECURITY DEFINER` functions owned by the non-login,
-`NOBYPASSRLS` `probectl_pretenant_auth` role. The role has no general runtime
-entry point, and the application receives only `EXECUTE` on those functions.
-An authenticated-login replacement locks and tombstones the predecessor's
-global locator, so concurrent callbacks still produce at most one successor
-even when predecessor and successor detail rows live in different silos.
+Before the [control plane](../glossary.md#control-plane) accepts traffic, it checks its own database
+configuration and exits when a check fails
+([`builders.go:180-195`](../../cmd/probectl-control/builders.go)). The checks
+exist because RLS binds only a role that cannot bypass it. A superuser
+connection ignores every policy.
 
-Deployment-wide certificate denial uses the same split:
-`agent_identity_revocations` contains only the serial/SPIFFE revocation metadata
-needed before a tenant transaction exists; full issuance history remains in the
-tenant schema. Existing silos are backfilled by migration 0073 and by silo
-CatchUp. Deployment-wide deny-list reads remain a separate provider operation,
-executable only after `tenancy.InProvider` assumes `probectl_provider`.
+| Check | What makes the control plane refuse to start | Code |
+| --- | --- | --- |
+| Login role | The login is a superuser or has `BYPASSRLS`, or it inherits `probectl_provider` instead of being allowed only to assume it, or it cannot assume it. | [`posture.go:59-102`](../../internal/tenancy/posture.go) |
+| Assumed role | After `SET LOCAL ROLE probectl_app`, the role is a superuser or has `BYPASSRLS`. | [`posture.go:123-128`](../../internal/tenancy/posture.go) |
+| `FORCE` on every tenant table | Any table in any non-system schema, silo schemas included, has a `tenant_id` column without RLS enabled and forced. Finding no tenant table at all also refuses. | [`posture.go:205-207, 219-221, 228-231`](../../internal/tenancy/posture.go) |
+| Silo guard | A silo table has no `tenant_id uuid NOT NULL`, or lacks the `RESTRICTIVE` policy that binds rows to the tenant in the schema name. | [`posture.go:187-200, 281-330`](../../internal/tenancy/posture.go) |
+| Pre-tenant tables | One of eight tables that resolve authentication or provider metadata before a tenant is bound does not have exactly one strict application policy, so an unset tenant could match rows. | [`posture.go:378-387`](../../internal/tenancy/posture.go) |
+| Provider reads | The provider role holds an unscoped read policy on a table that carries tenant data, other than the tables classified as provider-managed. A classified table that no longer carries a provider policy also refuses. | [`posture.go:453-466, 480-556`](../../internal/tenancy/posture.go) |
+| Provider-owned settings | `probectl_app` can write one of five provider-owned configuration tables, or holds any privilege on one of four provider-domain tables. | [`posture.go:638-645, 716-721`](../../internal/tenancy/posture.go) |
+| Grants match policies | A permissive `ALL` or `SELECT` policy names `probectl_app` and the role lacks `SELECT` on the table. Provider-managed tables are exempt. | [`posture.go:582-606`](../../internal/tenancy/posture.go) |
+| Profile | `PROBECTL_DEPLOYMENT_PROFILE=single` with more than one tenant in the registry, while ClickHouse tenant scoping or strict lanes are incomplete. | [`posture.go:877-899`](../../internal/tenancy/posture.go) |
 
-**Why it actually holds — the three things that make RLS more than a suggestion:**
+The checks are real, not decorative. The `cross-tenant-isolation` continuous integration (CI) job runs
+tests that pass on a correctly migrated database and reject a deliberately
+unforced table ([`posture_isolation_test.go:59`](../../internal/tenancy/posture_isolation_test.go)).
 
-- **The app role cannot bypass it.** `probectl_app` is created
-  `NOSUPERUSER NOBYPASSRLS` (migration `0007_app_role.sql`). RLS in Postgres is
-  ignored by superusers and by any role with the `BYPASSRLS` attribute — so if
-  probectl connected as one of those, every policy would be decorative. It does
-  not.
-- **Even the table owner is bound.** Tenant tables use `FORCE ROW LEVEL SECURITY`,
-  not just `ENABLE`. Plain `ENABLE` exempts the table's *owner* from its own
-  policies — a subtle gap a security audit named. `FORCE` closes it.
-- **A misconfigured deployment refuses to serve.** Before the control plane
-  accepts traffic, `main` calls `tenancy.AssertIsolationPosture`
-  (`internal/tenancy/posture.go`). Inside a real `probectl_app`-scoped
-  transaction it checks that the effective role is non-super and non-bypass-RLS,
-  that **every** table with a `tenant_id` column has `FORCE` row security, and
-  that the pre-tenant auth/provider tables have exactly one strict application
-  policy rather than an unset-GUC allowance. If any check fails — RLS silently
-  off, permissive policy semantics, migrations not applied, the wrong role — it
-  is a fatal startup error. The control plane will not start. The
-  `cross-tenant-isolation` CI job proves this check passes on a correctly
-  migrated database *and* rejects a deliberately unforced table, so the check is
-  not a no-op.
 
-**The provider plane is a separate, weaker role.** MSP operators (MSP — managed
-service provider, the team running the platform for many customer tenants) run
-as `probectl_provider` (also `NOBYPASSRLS`), granted only operational-metadata
-tables (fleet, lifecycle) and **never** telemetry — see `tenancy.InProvider`. It
-sets no tenant variable, so the per-tenant policies match nothing for it and only
-the explicit provider grants and role-specific policies apply. Break-glass grant
-metadata uses one such provider-only policy; it is never opened by an unset
-tenant GUC. An operator literally cannot `SELECT` a tenant's flows through this
-path.
+## Residual reach
 
-## ClickHouse — high-volume telemetry (flow, path, endpoint, threat, change, cost)
+Each row is one place where a privileged account or a code path can still
+cross tenants. Each has one owner page. This page does not restate that page.
+The table is not exhaustive: [Provider plane](../provider-plane.md#the-database-role-holds-no-grant-on-telemetry)
+holds the full grant list, including `SELECT` and `INSERT` on
+`ir_attribution_records` ([`0079:150`](../../migrations/0079_ir_attribution_sidecar.sql))
+and, in each silo, the provider grants on `audit_subject_erasures`
+([`planner.go:496-501`](../../ee/silo/planner.go)).
 
-ClickHouse holds the firehose: flows, L7 events, threat signals. It gets a
-layered defense because the pooled service account that ingests data is, by
-necessity, powerful.
+| Residual reach | Guardrail | Owner |
+| --- | --- | --- |
+| With `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB=true`, the login check returns success for a superuser or `BYPASSRLS` login ([`posture.go:59-82`](../../internal/tenancy/posture.go)). Paths on the bare pool, which never assume `probectl_app`, then read across tenants ([`posture.go:50-58`](../../internal/tenancy/posture.go)). | [G7-1](../guardrails.md#g7-1--tenant-isolation-is-the-outermost-boundary) | [Configuration](../configuration.md) |
+| The provider role reads and deletes every row of `credential_locators` (credential kind, credential id, token hash, tenant id and timestamps) and of `agent_identity_revocations`, under policies that are `USING (true)` ([`0073:83-85, 98-103`](../../migrations/0073_silo_pretenant_credential_locators.sql)). It has no grant on `agents` or on tenant `audit_events`. | G7-1 | [Provider plane](../provider-plane.md#the-database-role-holds-no-grant-on-telemetry) |
+| [BYOK](../glossary.md#byok) (bring your own key) key lookups run in provider scope ([`tenantkeys/store.go:50`](../../ee/tenantkeys/store.go), `InProvider`), so the only tenant fence on them is a Go `WHERE tenant_id` clause. Rotation runs under the tenant's own scope. The provider role holds `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `tenant_keys` ([`0030_tenant_keys.sql:54-59`](../../migrations/0030_tenant_keys.sql)). | G7-1, [G7-6](../guardrails.md#g7-6--secrets) | [BYOK](../byok.md#who-can-read-the-key-table) |
+| The audit retention function `probectl_prune_tenant_audit_prefix` trusts the tenant, watermark and cutoff its caller passes in. `EXECUTE` is granted to `probectl_app` as well as the provider role, so a session holding either role can delete an older prefix of any tenant's chain ([`0109:158-246, 254-256`](../../migrations/0109_audit_retention_definer_least_priv.sql)). | [G7-7](../guardrails.md#g7-7--audit-everything) | [Audit](../audit.md#retention-and-the-chain) |
+| The ClickHouse control login is not filtered by any row policy ([`siloscope.go:25-27`](../../internal/store/chclient/siloscope.go), [`clickhouse-init.sh:15-19`](../../deploy/compose/prod/clickhouse-init.sh)). It inserts, migrates, erases and counts, and holds `INSERT` on every database ([`clickhouse-init.sh:68`](../../deploy/compose/prod/clickhouse-init.sh)), so it can write into any tenant's partition. | G7-1 | [Configuration](../configuration.md) |
+| The control login serves tenant reads only when tenant scoping is off, which is the `single` profile default ([`config.go:1139-1140`](../../internal/config/config.go), [`reader.go:119-122`](../../internal/store/chclient/reader.go)). The application filter is then the only boundary. With scoping on, reads use the reader lane. The profile check above refuses `single` with more than one tenant. | G7-1 | [Isolation](../isolation.md#clickhouse-database-level-tenancy) |
 
-**Layer 1 — application scoping (always on).** Every tenant-scoped query leads
-with `WHERE tenant_id = {tenant:String}`, and an unscoped call is refused in code
-with `ErrNoTenant` (`internal/store/pathstore/clickhouse.go`). This is the
-primary boundary in a default deployment.
+## ClickHouse
 
-**Layer 2 — values are server-bound, never string-concatenated.** Every value in
-a ClickHouse query travels as a bound parameter: a `{name:Type}` placeholder in
-the SQL plus a matching HTTP `param_name` that the **server** substitutes
-(ClickHouse's native parameterized-query mechanism — not client-side escaping).
-A tenant id shaped like `x' OR '1'='1` arrives as *data*, never as syntax, so it
-cannot break out of the `WHERE` clause. The old hand-rolled escaping helpers were
-deleted; the few things SQL cannot bind — table names, ClickHouse user names —
-are validated against a strict regex and refused on mismatch. A CI gate
-(`scripts/check_stringbuilt_sql.sh`, the `no-stringbuilt-sql` check) fails the
-build if string-built ClickHouse SQL ever reappears.
+Production installs one row policy, `probectl_reader_scope`, through
+`installCHReaderPolicy` and `EnsureReaderRowPolicy`, and the control plane
+exits if the live proof of the reader fails
+([`builders.go:646-672`](../../cmd/probectl-control/builders.go)). The policy,
+the per-tenant silo scope, the reader's boot proof and the scoping defaults are
+described in [Isolation](../isolation.md#clickhouse-database-level-tenancy), and
+the keys are in [Configuration](../configuration.md). The review points are:
 
-**Layer 3 — a DB-level row policy for direct access.** A **row policy** is
-ClickHouse's equivalent of RLS — a server-side row filter attached to the
-table. `EnsureRowPolicies` installs a `probectl_tenant_isolation` policy
-(`USING tenant_id = currentUser()`) so that an operator connecting with a
-**per-tenant ClickHouse credential** (the siloed / direct-access convention;
-see [../isolation.md](../isolation.md)) is constrained by ClickHouse itself and
-cannot cross tenants — independent of probectl's code.
+- A read with no tenant setting matches no row and fails closed, because the
+  compose ClickHouse `default` profile sets the setting to the empty string
+  ([`users.xml:10-12`](../../deploy/compose/prod/clickhouse/users.xml)).
+- With scoping on and no reader credential, a read fails. It never falls back
+  to the control login ([`reader.go:119-138`](../../internal/store/chclient/reader.go)).
+- `probectl_tenant_isolation`, keyed on `currentUser()`, has no production
+  installer: `ensureRowPolicies` is unexported and only test files call it
+  ([`flowstore/clickhouse.go:655`](../../internal/store/flowstore/clickhouse.go)).
+  The repository ships no installer for a per-tenant ClickHouse login.
+- Values in flow and path store queries are server-bound parameters, so a tenant
+  id such as `x' OR '1'='1` arrives as data. The CI check `no-stringbuilt-sql`
+  scans value interpolation only in `flowstore`, `pathstore` and `chmigrate`
+  ([`check_stringbuilt_sql.sh:25`](../../scripts/check_stringbuilt_sql.sh)).
+  Repository-wide it bans only the old `chStr`, `chTime` and `sqlStr` helpers
+  (`:31-33`). The [OTLP](../glossary.md#otlp) ([OpenTelemetry](../glossary.md#opentelemetry) protocol), [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter), endpoint and silo code are not scanned.
+- Names that SQL cannot bind are matched against a strict pattern first: reader
+  and service user names in the stores (`chUserRe`, for example
+  [`flowstore/clickhouse.go:678`](../../internal/store/flowstore/clickhouse.go))
+  and silo database, table and user names ([`siloscope.go:39-45`](../../internal/store/chclient/siloscope.go)).
 
-Setting-scoped runtime reader policies are converged in two steps,
-`CREATE ROW POLICY IF NOT EXISTS …` and then `ALTER ROW POLICY …`, at every
-boot and on every per-tenant table (DPR-325). The `ALTER` matters: when a
-reader credential rotates, the fixed policy name must move its `TO` binding to
-the new validated user; `IF NOT EXISTS` alone would leave the new reader
-without the intended filter. The policy is never replaced: ClickHouse runs
-`CREATE ROW POLICY OR REPLACE` as remove-then-insert, and a reader query that
-started in between found no policy and read every row (measured on the pinned
-24.8 image: 291 of 17,685 concurrent foreign-tenant reads unfiltered while one
-replica re-applied the policy; zero with create-then-alter). That is like
-changing a lock by taking the old one out first: for a moment the door is
-open. The real-ClickHouse proof is
-`TestReaderRowPolicyReapplyNeverOpensTheTable` (`internal/store/chclient`,
-`-tags isolation`).
+### What the policy does not contain
 
-**The honest gap (and its opt-in fix).** probectl's own *pooled* deployment holds
-**one** service credential, and that account is deliberately policy-exempt
-(`probectl_service_access USING 1`) because it must insert, migrate, and run
-admin counts across all tenants. So if Layer 1's `WHERE` scoping were ever
-bypassed — a code bug, an injection that defeated Layer 2 — that single account
-could read across tenants. Stated plainly so it is never a surprise.
-
-The backstop, opt-in in `single` deployments and required in `multi-tenant` /
-`regulated` ClickHouse deployments, removes that residual reach from the read
-path entirely:
-
-1. Every tenant-scoped **read** attaches a per-request custom setting,
-   `SQL_probectl_tenant=<tenant>`. (Admin / cross-tenant reads — migrations,
-   global counts — pass no setting, by design.)
-2. A dedicated **reader user** (for example `PROBECTL_FLOWSTORE_READER_USER`;
-   the same pattern exists for path, OTLP, eBPF, and endpoint/DEM events) gets
-   `EnsureReaderRowPolicy`: a policy
-   `probectl_reader_scope ... FOR SELECT USING tenant_id =
-   getSetting('SQL_probectl_tenant')`, with no permissive escape. Because the
-   reader user's setting **defaults to `''`** server-side, an unset or dropped
-   setting matches **no rows** — **fail closed** (when the scope is missing,
-   the answer is nothing, never everything).
-3. Every tenant-scoped **read** — queries, tenant exports and DSAR subject
-   exports, of the pooled tables and (DPR-323) of a siloed or hybrid tenant's
-   own database — is sent **as the reader user**, over its own connection
-   authenticated with the reader's credential
-   (`PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE`; DPR-285). The write/service
-   (control) login keeps inserts, migrations, row-policy DDL, retention TTLs and
-   erasure, with erasure's verification counts, so a policy can never hide
-   surviving rows from a deletion attestation. A query path that omits the
-   `WHERE` still cannot cross tenants: ClickHouse returns only the rows the
-   reader policy admits. With scoping on and no reader credential, the read
-   fails; it never falls back to the control login.
-4. At boot, the control plane proves the reader against the live server and
-   refuses to start otherwise: the credential authenticates as the configured
-   `*_READER_USER`, is not the control login, resolves the control login's
-   default database, is refused `INSERT` and `CREATE` (`ACCESS_DENIED`), holds
-   no grant broader than the proof can vouch for (DPR-328: its own
-   `SHOW GRANTS` may list only `SELECT` on its default database and `SELECT` on
-   individual tables; a global or other database-wide grant, any other
-   privilege, a grant option, a role or a partial revoke is refused, because
-   such a reader would read, unfiltered, any table created after the proof
-   ran), and, on every policy table that holds rows, sees none of them under a
-   tenant that owns none (so the policy really binds it).
-
-Before DPR-285 step 3 was not true: the control plane sent every read as its
-single control login, the policy bound a reader user it never logged in as,
-and ClickHouse's default `users_without_row_policies_can_read_rows=true` let the
-control login read every row. The `WHERE` clause was the only thing scoping
-reads, whatever the profile said.
-
-**Per-tenant databases (siloed/hybrid, DPR-323).** A siloed or hybrid tenant's
-telemetry lives in its own ClickHouse database, optionally on a residency data
-plane. Until DPR-323 those reads ran as the control login, on the argument that
-the database holds only one tenant's rows. That made the database *name* the
-whole boundary: a routing bug that sent tenant X's read to tenant Y's database,
-together with a read that lost its `WHERE`, would have served Y's rows. Now:
-
-- the silo provisioner (`ee/silo`) installs the same setting-scoped policy,
-  `probectl_reader_scope … USING tenant_id = getSetting('SQL_probectl_tenant')
-  TO <reader>`, on **every** table of the per-tenant database and only then
-  grants the reader `SELECT` on that table — policy first, grant second, one
-  table at a time, never `db.*`, never a view. A table created later is
-  unreadable by the reader until it is scoped too; a data table without a
-  `tenant_id` column is refused, never granted;
-- the read goes to the reader lane (`chclient.RouteRead`) with the tenant
-  setting, on the tenant's residency plane when it has one, using the reader's
-  credential pinned to that plane's origin
-  (`PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES`);
-- the proof runs when the silo is provisioned (before the call returns) and
-  again at **every boot for every siloed and hybrid tenant, before the silo
-  router is published**: on each plane the reader authenticates as the
-  configured reader user and is not the control login, is refused `INSERT`
-  and `CREATE`, and on every per-tenant table that holds rows sees none of them
-  under a tenant setting that owns none. A scope that cannot be proven is
-  withdrawn (its grants revoked), and startup is refused;
-- teardown revokes the reader's grants (before the database is dropped) and
-  drops the policies.
-
-**What the setting-scoped policy contains, and what it does not.** It
-contains a *lost or misrouted query*: a read that dropped its `WHERE`, or that
-the router sent to the wrong tenant's database, still carries the
-authenticated tenant's `SQL_probectl_tenant`, so ClickHouse returns only that
-tenant's rows. It is not a boundary against *injected SQL*. The reader is not
-`readonly`, so SQL text that ends in `SETTINGS SQL_probectl_tenant='<other>'`
-overrides the request's setting, and since DPR-323 the reader also sees every
-per-tenant database's *name* in `system.databases` (names only: the tables
-stay behind their policies). Neither is reachable from a request: the store
-appends the tenant setting itself from the authenticated tenant, every value
-is a server-bound `param_*`, and no request input can name a ClickHouse
-setting or add SQL text. Injection is held off by those, not by the policy.
-
-**Stores on different ClickHouse servers.** Each tenant-scoped store's reader
-client sends the reader's credential only to that store's own origin and to
-the planes pinned in `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES`. A residency
-plane that shares one store's origin but not another's is therefore reachable
-by the first store's reader only; the boot catch-up and provisioning check
-each scoped store and, for a plane that hosts a tenant, refuse naming the
-store whose reader cannot reach it (`Config.DataPlaneReaderGap`, DPR-327).
-List such a plane in `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES`.
-
-Granting the reader its per-tenant tables needs the control login to hold
-`SELECT ON *.* WITH GRANT OPTION` on each ClickHouse server that hosts silos
-(the default plane and every residency plane); without it provisioning and the
-boot catch-up fail closed with that instruction. Grants name the reader user;
-when you **rename** the reader (not just rotate its password), drop the old
-user, because the replaced policies no longer bind it and its old per-table
-grants would let it read unfiltered.
-
-Operator prerequisites (documented, not auto-configured): allow the custom
-setting prefix (`<custom_settings_prefixes>SQL_</custom_settings_prefixes>`),
-create the reader user with a default `SQL_probectl_tenant = ''`, grant it
-`SELECT` on the control login's default database only, and give the control
-plane its credential file. With siloed/hybrid tenants, also give the control
-login `SELECT ON *.* WITH GRANT OPTION` (so it can grant the reader each
-per-tenant table) and, on every residency plane, create the same reader user
-and stage its credential in `PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES`. Under `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` or
-`regulated`, the control plane refuses to start unless every ClickHouse-backed
-lane keeps tenant scoping on, names its scoped reader user and has the reader
-credential; the serve path then refuses to start if row-policy installation or
-the reader proof fails. In the `single` profile, not enabling
-this means Layer 1 is the boundary and the service account remains read-capable
-across tenants.
-
-**What the service/write account can still do (residual, by design):** insert
-into any tenant's partition, run cross-tenant counts (erasure verification,
-part pressure), and — without the reader split, that is with tenant scoping
-off — read across tenants. This is required for ingest, migrations, and
-retention. It is bounded by three things: the application never issuing an
-unscoped read, the secret-management of that one credential, and — when enabled —
-the reader split taking it off the read path entirely.
+The reader policy contains a lost or misrouted query. It is not proven against
+injected SQL. The reader is created without `READONLY`
+([`clickhouse-init.sh:73-75`](../../deploy/compose/prod/clickhouse-init.sh)), and
+no test in the repository sends SQL that sets `SQL_probectl_tenant` itself.
+*(Unverified: ClickHouse would let such text override the request's setting,
+and let the reader list other tenants' database names. The repository neither
+shows nor tests either. Treat the policy as a guard against a lost filter, not
+against injection.)* The store adds the setting itself from the authenticated
+tenant.
 
 ## At-rest encryption of sensitive tenant values
 
-Sensitive columns (alert-channel secrets, integration tokens, ...) are sealed
-through `internal/tenantcrypto` — either the deployment-wide envelope key
-(**envelope encryption**: the value is encrypted under a data key, and data
-keys are themselves encrypted under one master key — so the master unlocks
-keys, never data directly), or, on the licensed tier, a per-tenant keyring /
-BYOK ("Bring Your Own Key" — the tenant's key lives in *their* secret manager;
-see [../byok.md](../byok.md)). Keyless development runs pass the value through
-in the clear, but the stored format is self-describing, so a sealed value can
-never be silently misread as plaintext.
+Sealed values (for example the secrets in [alert](../glossary.md#alert) rules and tenant identity-provider settings, sealed in [`alertrules.go`](../../internal/store/alertrules.go) and [`tenantidp.go`](../../internal/store/tenantidp.go)) use the deployment
+envelope key, or a per-tenant key on the licensed tier. The home for this is
+[Hardening](../hardening.md#0c-at-rest-encryption--who-encrypts-what), and the
+per-tenant case is in [BYOK](../byok.md). Two behaviours matter to a reviewer:
 
-**Fail closed by default.** The serve path refuses keyless passthrough unless an
-operator explicitly sets `PROBECTL_ALLOW_KEYLESS_DEV=true`. In other words:
-without `PROBECTL_ENVELOPE_KEY`, `PROBECTL_ENVELOPE_KEY_FILE`, or the licensed
-per-tenant keyring, the control plane fails closed rather than silently writing
-tenant secrets in plaintext. The dev escape hatch is for throwaway local runs
-only. (See [../hardening.md](../hardening.md) §0c.)
+- Without an envelope key, the control plane refuses to start unless the
+  keyless development flag is set. The flag is in
+  [Configuration](../configuration.md) and stores tenant secrets in plaintext
+  ([`builders.go:937-943`](../../cmd/probectl-control/builders.go)).
+- A stored value with a sealed prefix (`dv1` or `tk1`) and no registered sealer
+  fails to open. It is never returned as text
+  ([`tenantcrypto.go:106-120, 191-209`](../../internal/tenantcrypto/tenantcrypto.go)).
+  A value with no known prefix is read as legacy plaintext.
 
-## How this is verified
+## Evidence you can rerun
 
-These are the test suites that hold the claims above honest; most run on every CI
-pass against real datastores.
+The isolation lane and the CI job `cross-tenant-isolation` that runs it are
+described in [Isolation](../isolation.md#the-isolation-test-suite), with the
+posture, silo and reader-lane tests. These are also in the isolation lane:
 
-- **`internal/tenancy` (`-tags isolation`):** the RLS posture check passes on a
-  migrated DB and *rejects* an unforced table (non-vacuous — the suite proves
-  the check can actually fail, so a green run means something); a cross-tenant
-  query returns nothing. This is the standing `cross-tenant-isolation` CI gate.
-- **`internal/store/flowstore`:** the read-path setting attach, the reader-policy
-  DDL shape (no permissive escape), the empty-reader rejection; and
-  (`-tags isolation`) a non-service ClickHouse reader issuing a
-  **predicate-free** read sees only its own tenant's rows — proving the row
-  policy, not the app `WHERE`, is what scopes it.
-- **`ee/silo` (`-tags integration` and `-tags isolation`,
-  `TestSiloReaderLaneEnforcesTenantIsolationAtTheDB`):** two siloed tenants on
-  a live Postgres and ClickHouse, one on a residency plane reached with
-  origin-pinned credentials; a predicate-free read as the reader under X's
-  setting against Y's database counts zero rows, a routed read misdirected to
-  Y's database returns X nothing, a later table is refused to the reader until
-  scoped, and teardown revokes every grant. Skipping the row policy turns it
-  red (DPR-323).
-- **`internal/store/pathstore` (`-tags isolation`,
-  `TestPathSiloReadOfAnotherTenantsDatabaseFindsNothing`):** the store's own
-  tenant read path, misrouted to another tenant's database with no `WHERE`,
-  finds nothing; the same read as the control login finds the rows.
-- **`internal/store/endpointstore`:** the first migration puts `tenant_id`
-  first in both partition and order keys; restart reads require a non-empty
-  tenant and use a server-bound tenant predicate plus the setting-scoped row
-  policy. Unit and real-ClickHouse tests seed a decoy tenant and prove it is not
-  returned.
-- **`internal/pipeline` (`-tags isolation`):** end-to-end ingest injection — a
-  payload claiming another tenant is rejected and never lands in the victim's
-  partition, against real ClickHouse and the RLS-scoped registry on real
-  Postgres. Plus (no infra) siloed records route only to namespaced topics, with
-  fail-closed construction.
-- **`internal/otel/otlp` (`-tags isolation`):** an OTLP push authenticated as one
-  tenant but naming another is rejected; the sink only ever sees the
-  authenticated tenant.
-- **`internal/config`:** the at-rest-required and ClickHouse-scoping knobs parse
-  and default off.
+
+| Test | What it proves |
+| --- | --- |
+| `TestAssertLoginRolePosture` ([`login_posture_isolation_test.go:28`](../../internal/tenancy/login_posture_isolation_test.go)) | A superuser login is refused, the override allows it, and a least-privilege login passes. |
+| `TestClickHouseSettingScopedReaderPolicy` ([`query_scoping_isolation_test.go:123`](../../internal/store/flowstore/query_scoping_isolation_test.go)) | A reader issuing a predicate-free read sees only its tenant's rows, and sees none when the setting is absent. |
+| `TestFlowIngestCrossTenantInjectionRealStores` ([`isolation_ingest_test.go:152`](../../internal/pipeline/isolation_ingest_test.go)) | A flow batch that claims another tenant does not land in that tenant's data. |
+| `TestOTLPIngestCrossTenantInjection` ([`isolation_test.go:31`](../../internal/otel/otlp/isolation_test.go)) | An [OTLP](../glossary.md#otlp) ([OpenTelemetry](../glossary.md#opentelemetry) protocol) push authenticated as one tenant and naming another is rejected. |
+
+## Measured result: re-applying the reader policy
+
+The reader policy is converged in two steps, `CREATE ROW POLICY IF NOT EXISTS …`
+and then `ALTER ROW POLICY …`, at every boot and on every per-tenant table. The
+policy is never replaced: ClickHouse runs `CREATE ROW POLICY OR REPLACE` as
+remove-then-insert, and a reader query that started in between found no policy
+and read every row (measured on the pinned 24.8 image: 291 of 17,685 concurrent
+foreign-tenant reads unfiltered while one replica re-applied the policy; zero
+with create-then-alter). The real-ClickHouse proof is
+`TestReaderRowPolicyReapplyNeverOpensTheTable` (`internal/store/chclient`,
+`-tags isolation`).
