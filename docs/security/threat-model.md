@@ -1,208 +1,242 @@
 # probectl threat model
 
-This is the system-wide **threat model** — the security design written from the
-attacker's side of the table: what probectl protects, who might attack it, and —
-boundary by boundary — what stops them and what honestly does not yet. It is
-versioned with the code and should be reviewed on any change to a trust boundary
-and at each release. Every mitigation cites the code, CI gate, or document that
-enforces it, so you can verify rather than trust.
+> - **Kind:** Concept
+> - **What it is:** The system-wide threat model of probectl: what the product protects, who might attack it, and, boundary by boundary, what stops each attacker and what does not.
+> - **Why it exists:** A security reviewer needs one page written from the attacker's side. It names each mitigation with its evidence, and it names each residual risk instead of leaving the reader to find it.
+> - **Use it when:** You are reviewing probectl before a deployment, changing a trust boundary, or deciding which controls you must add around the product.
+> - **Read before:** [Guardrails](../guardrails.md), for the twelve rules this page tests, and [Glossary](../glossary.md), for the terms used here.
+> - **Read after:** [Tenant isolation at the storage layer](tenant-isolation.md), for the database-level mechanism and its residual risk, and [Incident response plan](incident-response.md), for what happens when a control fails.
 
-Companion docs: [agent-whitepaper.md](agent-whitepaper.md) (the agent in depth),
-[incident-response.md](incident-response.md) (what happens when something breaks),
-[../hardening.md](../hardening.md), [../isolation.md](../isolation.md), and the
-project [non-negotiables](../../CONTRIBUTING.md).
+## How to read this page
 
-## 1. What we protect (assets)
+A **threat model** describes a system from the attacker's side. This page lists
+the assets, the places where trust changes (the **trust boundaries**), and the
+attackers. For each boundary it states two things: what stops the attacker, and
+what does not.
 
-| Asset | Why it matters | Where it lives |
-|---|---|---|
-| **Tenant telemetry** (flows, probe results, paths, device/BGP/L7 events) | The product's reason to exist; cross-tenant leakage is the declared highest-severity failure | Kafka (transit), ClickHouse, Postgres, TSDB, object store |
-| **Tenant / config state** (tenants, RBAC, SSO config, SLOs, incidents) | Controls who sees what | Postgres (RLS) |
-| **Audit chains** (tenant + provider streams) | The forensic record; targeted by any competent attacker | Postgres hash chains + signed WORM exports to object storage (`internal/audit/worm.go`) |
-| **Secrets** (DB/bus creds, SNMP/API credentials, license keys) | Lateral-movement fuel | envelope encryption via `internal/crypto`; reference-based resolution (`internal/secrets`) |
-| **The agent fleet** | Privileged (`CAP_BPF`) code on customer hosts — the scariest asset to lose | operator-managed hosts; no self-update by design |
-| **AI prompts / evidence** | The one place tenant data may *deliberately* leave the network | air-gapped built-in model by default (air-gapped — needs no network egress at all); remote only behind three gates ([../ai-egress.md](../ai-egress.md)) |
-| **The supply chain** (source → CI → artifacts) | A compromise here multiplies into every deployment | GitHub + cosign-signed releases, SHA-pinned CI actions, digest-pinned base images |
+The mechanics of each control live on one home page, and this page links to
+it instead of repeating it. A residual risk is one sentence and a link. Where
+the code is weaker than a promise a reader might assume, the page says what the
+code does.
 
-## 2. Trust boundaries
+**STRIDE** is the checklist the tables below follow: **S**poofing (pretending to
+be someone else), **T**ampering (altering data or traffic), **R**epudiation
+(denying an action because no trustworthy record exists), **I**nformation
+disclosure (reading what you should not), **D**enial of service (making the
+system unavailable) and **E**levation of privilege (gaining power you were not
+granted).
 
-A **trust boundary** is a line in the architecture where the level of trust
-changes — whatever crosses it must be authenticated, tenant-scoped, and treated
-as possibly hostile, because the thing on the other side may lie. The diagram
-is a map of border crossings: B1–B8 name the checkpoints, and §4 inspects each
-one.
+## What probectl protects
+
+| Asset | Why it matters | Where it lives | Home page |
+| --- | --- | --- | --- |
+| Tenant telemetry: flows, probe results, paths, device, [BGP](../glossary.md#bgp) (Border Gateway Protocol) and host events | Cross-tenant leakage is the failure the project ranks highest ([G7-1](../guardrails.md#g7-1--tenant-isolation-is-the-outermost-boundary)) | The [message bus](../glossary.md#message-bus) in transit, then [ClickHouse](../glossary.md#clickhouse), [Postgres](../glossary.md#postgres), the metrics store and the object store | [Isolation](../isolation.md) |
+| Tenant and configuration state: [tenants](../glossary.md#tenant), roles, single sign-on settings, [incidents](../glossary.md#incident) | It decides who sees what | Postgres | [Isolation](../isolation.md) |
+| Audit streams: one per tenant and one for the provider | The forensic record. Each stream is hash-chained and tamper-evident only to the extent [Audit](../audit.md#head-anchoring-what-a-database-writer-cannot-forge) states: the tenant head signature exists only when `PROBECTL_AUDIT_WORM_DIR` is set. The `multi-tenant` and `regulated` profiles refuse to start without that directory, a signing key, a finite retention window and a [SIEM](../glossary.md#siem) endpoint ([`config.go`](../../internal/config/config.go), lines 1830-1846) | Postgres, plus signed provider-stream segments in the [WORM](../hardening.md#0b-audit-worm-export) (write once, read many) directory | [Audit](../audit.md) |
+| Secrets: database and bus credentials, device and [API](../glossary.md#api) (application programming interface) credentials, per-tenant keys | An attacker uses them to move sideways | Sealed through `internal/crypto`; referenced through `internal/secrets` | [Secrets](../secrets.md), [BYOK](../byok.md) |
+| The agent fleet | It runs privileged code on customer hosts | Hosts the operator manages | [Agent whitepaper](agent-whitepaper.md) |
+| AI prompts and evidence | The one path where tenant data may leave the network on purpose | The built-in model runs inside the [control plane](../glossary.md#control-plane); a remote model sits behind three gates | [Remote-AI egress](../ai-egress.md) |
+| The supply chain: source, continuous integration (CI), release artifacts | A compromise reaches every deployment | GitHub, the CI workflows, signed releases | [Verify artifacts](../ops/verify-artifacts.md) |
+
+## Trust boundaries
+
+A trust boundary is a line where the level of trust changes. Whatever crosses
+it must be authenticated, scoped to a [tenant](../glossary.md#tenant), and
+treated as possibly hostile. The diagram shows where the lines run.
 
 ```text
 [tenant user] --TLS/session--> [control plane] <--mTLS+SPIFFE--> [agents]
-      |                          |       ^  ^                      (CAP_BPF hosts)
+      |                          |       ^  ^                     (host privileges)
  [provider operator]             |       |  +--TLS/auth-- [OTLP/webhook senders]
   (separate domain,              v       |
-   break-glass only)        [bus (Kafka, TLS)]--> [stores: PG(RLS)/CH(row policy)/TSDB]
+   break-glass only)        [bus (Kafka, TLS)]--> [stores: Postgres, ClickHouse, metrics, objects]
                                  |
-                            [AI adapter] --three-gated TLS--> (optional remote LLM)
-                            [MCP server] --tenant-then-RBAC--> callers
+                            [AI adapter] --three gates--> (optional remote LLM)
+                            [MCP server] --tenant, then RBAC--> callers
 ```
 
-B1 tenant↔tenant (inside every shared component) · B2 agent↔control plane ·
-B3 ingest surfaces (bus, OTLP, webhooks) · B4 control plane↔stores ·
-B5 operator/provider plane↔tenant data · B6 AI/MCP↔models and callers ·
-B7 build/release↔deployments · B8 agent↔monitored host ·
-**B9 direct-bus endpoint/DEM agent↔bus (a deliberately distinct, lower trust tier)**.
+| ID | Boundary |
+| --- | --- |
+| B1 | tenant to tenant, inside every shared component |
+| B2 | agent to control plane |
+| B3 | ingest surfaces: the bus, [OTLP](../glossary.md#otlp) ([OpenTelemetry](../glossary.md#opentelemetry) protocol) and webhooks |
+| B4 | control plane to stores |
+| B5 | [provider plane](../glossary.md#provider-plane) to tenant data |
+| B6 | AI and [MCP](../glossary.md#mcp) (Model Context Protocol) to models and callers |
+| B7 | build and release to deployments |
+| B8 | agent to the monitored host |
+| B9 | direct-bus endpoint agent to the bus, a deliberately lower trust tier |
 
-## 3. Attacker profiles
+## Attackers
 
-1. **External unauthenticated** — internet/intranet reach to exposed listeners.
-2. **Malicious tenant** (the defining multi-tenant adversary) — valid
-   credentials, hostile intent, aims at B1.
-3. **On-path network attacker** — can intercept/inject between components.
-4. **Compromised monitored host** — controls traffic the agent observes and
-   the local TLS libraries the L7 probe attaches to.
-5. **Compromised agent node** — has the agent's identity and CAP_BPF.
-6. **Malicious/compelled provider operator** — legitimate provider-plane
-   access, wants silent tenant-data reach (B5).
-7. **Supply-chain attacker** — targets deps, CI, artifacts (B7).
-8. **Prompt-injection attacker** — plants payloads in telemetry that the AI
-   layer will read (B6); needs no credentials at all.
+1. **External, unauthenticated.** Reaches the exposed listeners.
+2. **Malicious tenant.** Holds valid credentials and aims at B1. This is the
+   defining attacker of a multi-tenant system.
+3. **On-path network attacker.** Reads or injects traffic between components.
+4. **Compromised monitored host.** Controls the traffic the agent observes.
+5. **Compromised agent node.** Holds the agent's identity and its host privileges.
+6. **Malicious or compelled provider operator.** Holds legitimate provider-plane
+   access and wants silent reach into tenant data (B5).
+7. **Supply-chain attacker.** Targets dependencies, CI and release artifacts (B7).
+8. **Prompt-injection attacker.** Plants text in telemetry that the AI layer reads
+   (B6). This attacker needs no credentials.
 
-## 4. STRIDE by boundary — mitigations (evidence) and gaps (register IDs)
+## Boundaries, mitigations and residual risks
 
-**STRIDE** is the standard checklist of ways a system can be attacked:
-**S**poofing (pretending to be someone else), **T**ampering (altering data or
-traffic), **R**epudiation (denying an action because no trustworthy record
-exists), **I**nformation disclosure (reading what you shouldn't),
-**D**enial of service (making it unavailable), and **E**levation of privilege
-(gaining power you weren't granted). Each boundary below lists the STRIDE
-threats that apply to it and the code or CI gate that answers each one.
+### B1: tenant to tenant
 
-### B1 — Tenant ↔ tenant (the outermost boundary)
+A malicious tenant with valid credentials tries to reach another tenant's data.
+The mechanism is in [Isolation](../isolation.md#how-each-store-enforces-isolation)
+and [Tenant isolation at the storage layer](tenant-isolation.md).
 
-This is the boundary that matters most: a malicious tenant with valid credentials
-trying to reach another tenant's data. The full storage-layer mechanism is in
-[tenant-isolation.md](tenant-isolation.md); the summary by threat:
+| Threat | What stops it | What does not |
+| --- | --- | --- |
+| **Information disclosure:** cross-tenant read | Pooled tenants are confined in Postgres by `FORCE RLS` on `tenant_id` ([RLS](../glossary.md#rls) is the Postgres per-row filter), which is enforced at the storage layer, not in handler code. The `cross-tenant-isolation` CI job runs the isolation suite against real Postgres and ClickHouse ([`ci.yml`](../../.github/workflows/ci.yml), line 1363). The metrics query proxy refuses a forward whose selector has no single `tenant_id` pin ([`upstream.go`](../../internal/promapi/upstream.go), line 27) | The control plane's Postgres login must not be a superuser. `AssertLoginRolePosture` refuses to start for one, but returns success when `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB=true` ([`posture.go`](../../internal/tenancy/posture.go), lines 59-82). The metrics store has no database policy, so its isolation is a label ([Isolation](../isolation.md#metrics-store)) |
+| **Information disclosure:** ClickHouse reads | The control plane installs one ClickHouse row policy, `probectl_reader_scope`, and refuses to start if the reader check fails ([`builders.go`](../../cmd/probectl-control/builders.go), lines 646-672) | The policy is installed only when tenant scoping is on, and the profile decides the default ([Isolation](../isolation.md#clickhouse-database-level-tenancy)). With scoping off, the application `WHERE tenant_id` clause is the only filter. The per-tenant `probectl_tenant_isolation` policy is not installed by any production code path |
+| **Tampering:** writing into another tenant | The tenant comes from a verified credential, never from a request body. A tenant lane overwrites a payload that names a different tenant ([Isolation](../isolation.md#how-a-request-gets-its-tenant)) | None found beyond the rows above |
+| **Denial of service:** a noisy neighbor | A per-tenant fairness gate ahead of the pipeline ([`fairness.go`](../../internal/fairness/fairness.go)); per-agent and per-tenant series caps ([`cardinality.go`](../../internal/pipeline/cardinality.go)); in [Kafka](../glossary.md#kafka) and [NATS](../glossary.md#nats) modes a full producer buffer sheds new records and counts them ([`kafka.go`](../../internal/bus/kafka.go), lines 32-34, 154; [`nats.go`](../../internal/bus/nats.go), line 318) | The consumer treats the fairness gate as optional: with no gate wired, ingest is unbounded ([`consumer.go`](../../internal/pipeline/consumer.go), line 54). The CI scale gate proves the gate's machinery at CI scale, not the platform's absolute numbers ([`scale.go`](../../internal/perf/scale.go), lines 14-28) |
+| **Elevation:** tenant to another tenant through AI or MCP | An MCP call checks the tenant first, then the caller's [RBAC](../glossary.md#rbac-and-abac) (role-based access control), then tenant-scoped ABAC (attribute-based access control) deny policies, and `tools/call` re-checks the same decision ([`doc.go`](../../internal/ai/mcp/doc.go), lines 12-18). The black-box `e2e` job asserts no tenant bleed on REST routes only (`/v1/topology`, `/v1/results/latest`, `/v1/agents`; [`e2e_test.go`](../../test/e2e/e2e_test.go), lines 409-410, 508-510); it is not MCP or AI proof | A scoped token is narrowed to its own scopes before the route check ([`auth.go`](../../internal/control/auth.go), line 535), but `POST /v1/api-tokens` never bounds the requested scopes by the caller's ([`apitokensapi.go`](../../internal/control/apitokensapi.go), lines 118-165). A token whose own scopes include `security.keys`, or an unscoped session or token of a user who holds it, can mint a token with no scopes, which carries the owner's full RBAC. Read-only tokens cannot, because `isReadPermission` accepts only `.read`, `.list` and `.view` (lines 44-97) |
+| **Repudiation:** denying an action | Each tenant has a hash-chained audit stream, tamper-evident only as far as [Audit](../audit.md#head-anchoring-what-a-database-writer-cannot-forge) states. Offboarding erasure produces attestations ([Tenant offboarding](../runbooks/tenant-offboarding.md#4-the-attestation)) | See the audit rows in B4 |
 
-| Threat (STRIDE) | Mitigation — evidence |
-|---|---|
-| **Info disclosure:** cross-tenant read | RLS (Row-Level Security — Postgres itself filters every row by tenant; [tenant-isolation.md](tenant-isolation.md)) forced at the storage layer (`internal/tenancy`, migrations); the **cross-tenant-isolation** CI job runs the suite against real Postgres on every pass. ClickHouse adds `tenant_id` partition keys, `ErrNoTenant` pre-flight refusals, and DB-level row policies, gated against real ClickHouse (`internal/store/*/isolation_clickhouse_test.go`). For the TSDB (the time-series metric store), the query proxy forces the tenant label and **refuses any unscoped forward** (`internal/promapi/upstream.go`) |
-| **Tampering:** writing into another tenant | tenant resolved at the edge and propagated API → bus → store; bus messages are tenant-keyed; consumers stamp and verify |
-| **DoS:** noisy neighbor (one tenant's load starving everyone else's) | per-tenant fairness gate ahead of the pipeline (`internal/fairness`); per-agent and per-tenant cardinality caps (`internal/pipeline/cardinality.go`); bounded async publish that sheds load with a counter, never silently (`internal/bus/kafka.go`); a noisy-neighbor SLO gate runs every CI pass at the documented latency floor (`internal/perf/scale.go`) |
-| **Elevation:** tenant → other tenant via AI/MCP | the AI/MCP query layer enforces tenant **first**, then RBAC, on every call; an end-to-end tenancy assertion runs over the public API (`test/e2e`) |
-| **Repudiation** | per-tenant tamper-evident audit chains; erasure produces store-by-store attestations |
+### B2: agent to control plane
 
-### B2 — Agent ↔ control plane
+Agents hold a short-lived [mTLS](../glossary.md#mtls) (mutual Transport Layer Security) certificate whose
+[SPIFFE](../glossary.md#spiffe) (Secure Production Identity Framework for Everyone) name carries the tenant. The enrollment steps are
+in [Agent enrollment](../agent/enrollment.md).
 
-| Threat | Mitigation — evidence |
-|---|---|
-| Spoofed agent / spoofed control plane | mTLS (mutual TLS — both ends present certificates, so each proves its identity to the other) with a SPIFFE-style tenant-bound identity (SPIFFE — a standard for naming workloads inside certificates as `spiffe://` URIs; no plaintext agent transport exists) and a **mandatory trust-domain pin** — wrong trust domain, rejected handshake |
-| Tampering in transit | TLS 1.2+/1.3 via the hardened configs in `internal/crypto`; no plaintext agent transport |
-| Fleet takeover via updates | **No self-update channel exists**; upgrades are operator-driven waves of **cosign-signed artifacts** with registry verification and halt-on-error (`internal/agent/rollout.go`) |
-| Forged or cross-tenant test definitions (central test pull) | the agent pulls its tenant's test set (`FetchTestBundle`; tenant from the client certificate, never the request), verifies the Ed25519 signature against the enrollment-delivered key, refuses a foreign-tenant or non-newer bundle, and admits tests only within its local policy (allowed types, private targets denied by default, interval/count floors); refusals are counted by reason (`internal/agent/testsync.go`, [ADR](../adr/central-test-distribution.md)). Residual: a compromised control plane can make agents probe public targets within those bounds |
-| Rogue agent floods | fairness + cardinality caps as in B1; per-agent registry identity, version-skew-gated handshake (`internal/lifecycle/version.go`) |
+| Threat | What stops it | What does not |
+| --- | --- | --- |
+| **Spoofing** an agent or the control plane | The agent listener requires and verifies a client certificate, then requires a SPIFFE identity in the pinned trust domain. A valid chain from a foreign trust domain fails the handshake ([`mtls.go`](../../internal/crypto/mtls.go), lines 115-160). A revoked certificate fails the handshake, and session resumption is off so the check runs every time ([`mtls.go`](../../internal/crypto/mtls.go), lines 126-129; [`revocation.go`](../../internal/crypto/revocation.go), lines 186-188). The tenant comes from the certificate ([Isolation](../isolation.md#how-a-request-gets-its-tenant)) | The listener's own certificate does not hot-rotate. `ServerMTLSConfigRevocable` loads the key pair once when the listener starts ([`tls.go`](../../internal/crypto/tls.go), lines 74-83), so replacing the files needs a restart of the control plane |
+| **Tampering** in transit | Every probectl listener that serves [TLS](../glossary.md#tls) accepts TLS 1.3 only. Outbound clients that reach third-party targets accept TLS 1.2 and later, with certificate checks on ([`tls.go`](../../internal/crypto/tls.go), lines 26-65) | Not every listener serves TLS. The control plane may serve plaintext on loopback or with `PROBECTL_ALLOW_PLAINTEXT_HTTP` ([`server.go`](../../internal/control/server.go), lines 814-823, 855). The [eBPF](../glossary.md#ebpf) agent's optional health server and the agent metrics listener serve plain [HTTP](../glossary.md#http) (see [Open items](#open-items)). [G7-12](../guardrails.md#g7-12--tls-everywhere-fail-closed) says "1.2 minimum, 1.3 preferred"; the TLS listeners are stricter than that text |
+| Outbound certificate checks are switched off | The agent refuses `security.allow_insecure_skip_verify` at start ([`config.go`](../../internal/agent/config.go), lines 579-581). The shared outbound TLS policy never sets `InsecureSkipVerify` ([`tls.go`](../../internal/crypto/tls.go), lines 98-101) | Three code paths set `InsecureSkipVerify` on purpose. The TLS posture probe only records what a server offers, with a TLS 1.0 floor ([`http.go`](../../internal/canary/http.go), lines 378-386). The HTTP [canary](../glossary.md#canary) request path verifies the chain itself in `VerifyConnection` ([`http.go`](../../internal/canary/http.go), lines 333-346). The agent enrollment client with `--ca-pin` replaces chain verification with a certificate authority ([CA](../glossary.md#ca)) pin ([`identity.go`](../../internal/agent/identity.go), line 720) |
+| **Elevation:** takeover through an update | The agent has no self-update channel. A rollout plan refuses an artifact whose signature verification is not a recognized method, and a wave completes only when every member reports the exact deployed digest ([`rollout.go`](../../internal/agent/rollout.go), lines 14-35; [Fleet rollout](../ops/fleet-rollout.md)) | The operator's orchestrator and registry are outside this boundary |
+| **Tampering:** forged or cross-tenant test definitions | The agent verifies the bundle's Ed25519 signature against the key it received at enrollment, refuses a bundle for another tenant or a bundle that is not newer, and admits tests only within its local policy ([`testsync.go`](../../internal/agent/testsync.go), lines 35-52, 241-257; [decision record](../adr/central-test-distribution.md)) | At start the persisted bundle is checked for signature and tenant only, so a correctly signed older bundle in the state directory applies until the first pull ([`testsync.go`](../../internal/agent/testsync.go), lines 44-50). A compromised control plane can still make agents probe public targets within those bounds ([Agent whitepaper](agent-whitepaper.md#8-updates-and-signing--deliberately-boring)) |
+| **Denial of service:** a rogue agent floods | Fairness and series caps as in B1; a version-skew check that rejects an agent outside the supported window before it joins the registry ([`service.go`](../../internal/agenttransport/service.go), lines 221-224) | See B1 for the fairness gate limit |
 
-### B9 — Direct-bus endpoint/DEM agent ↔ bus
+### B3: ingest surfaces
 
-probectl has **two** agent trust models, and this section exists so the second
-one is a decision rather than an oversight.
+| Threat | What stops it | What does not |
+| --- | --- | --- |
+| On-path read or injection on the bus | A networked bus without TLS is refused unless a dev-only flag is set ([`security.go`](../../internal/bus/security.go), lines 62-68). The agent [Helm](../glossary.md#helm) chart refuses to render plaintext [Kafka](../glossary.md#kafka) ([`daemonset.yaml`](../../deploy/helm/probectl-agent/templates/daemonset.yaml), lines 5-6) | The dev-only flag exists. Datastore TLS checks apply only to the `multi-tenant` and `regulated` profiles ([`config.go`](../../internal/config/config.go), lines 1874-1877) |
+| Spoofed OTLP or webhook senders | The OTLP receiver serves TLS only, maps a bearer token to one tenant, refuses a cross-tenant push and bounds the body ([OTLP](../otlp.md)). A GitHub webhook is checked against its HMAC (hash-based message authentication code) signature, and an empty secret or missing signature header is refused ([`provider.go`](../../internal/change/provider.go), lines 86-97) | OTLP asks for no client certificate; the bearer token alone authenticates the sender ([OTLP](../otlp.md)) |
+| Malformed or poison input | The `make fuzz-smoke` target runs in the `test-go` CI job ([`ci.yml`](../../.github/workflows/ci.yml), lines 282, 389). A consumer retries a failed store write, then dead-letters the record and counts it, and a malformed sample is dropped as terminal ([`consumer.go`](../../internal/pipeline/consumer.go), lines 40-68) | Fuzzing finds crashes within its budget, not every parser flaw |
+| **SSRF** (server-side request forgery): a probe target that points the agent at an internal address | The [canary](../glossary.md#canary) denies private and internal destinations by default, on literal addresses and again on every resolved address at dial time ([`ssrf.go`](../../internal/canary/ssrf.go), lines 17-35) | A per-test override exists. It is tenant-scoped, admin-gated and audited ([`ssrf.go`](../../internal/canary/ssrf.go), lines 33-35) |
 
-Canary agents and enrolled endpoints (B2) hold an mTLS client certificate with a SPIFFE-style
-identity; its tenant comes from the certificate, never from the payload, and the
-control plane re-stamps the identity before publishing to the bus. The
-**direct-bus endpoint/DEM agent** asserts its `tenant_id` from local YAML and
-publishes directly to `probectl.endpoint.results`.
+### B4: control plane to stores
 
-That is a real reduction in trust, and it is accepted deliberately: DEM's value
-is coverage of the actual end-user fleet, and requiring per-device certificate
-enrollment on every laptop is the reason most DEM deployments never reach
-meaningful coverage. The tier is **declared, not hidden**, and it is contained by
-one rule:
+| Threat | What stops it | What does not |
+| --- | --- | --- |
+| On-path database read | Under the `multi-tenant` and `regulated` profiles the control plane refuses to start unless its Postgres URLs verify the server certificate and its ClickHouse and Prometheus URLs use HTTPS ([`config.go`](../../internal/config/config.go), lines 1874-1952; profile rules in [Configuration](../configuration.md)) | Under the `single` profile the check is skipped. The Helm chart accepts `sslmode=require` where the binary does not (see [Open items](#open-items)) |
+| Audit rewrite or purge by a database owner | The provider stream is exported as Ed25519-signed segments to the WORM directory and re-verified every cycle. Each tenant chain's head is signed with the same key ([Audit](../audit.md#the-signed-copy-of-the-provider-stream)) | Only the provider stream goes to WORM. A tenant stream relies on its signed head in Postgres, and that anchor exists only when `PROBECTL_AUDIT_WORM_DIR` is set. A signed older head with its matching rows verifies clean ([Audit](../audit.md#head-anchoring-what-a-database-writer-cannot-forge)). The directory is write-once only if you mount object lock there. |
+| Audit deletion through the retention function | The `SECURITY DEFINER` function `probectl_prune_tenant_audit_prefix` deletes only the contiguous prefix that is both at or below the watermark and older than the cutoff ([`0109`](../../migrations/0109_audit_retention_definer_least_priv.sql), lines 150-249) | The function trusts its caller's tenant, watermark and cutoff, and `EXECUTE` is granted to both `probectl_app` and `probectl_provider` (lines 251-256) |
+| Schema drift | The `migration-gate` CI job rejects destructive Postgres migrations ([`ci.yml`](../../.github/workflows/ci.yml), lines 820-838). ClickHouse migrations keep a checksummed ledger, and an edited shipped version is refused ([`chmigrate`](../../internal/store/chmigrate)) | None found |
+| Crypto misuse | Cryptographic primitives sit behind `internal/crypto`, and `scripts/check_crypto_imports.sh`, run by the `lint-go` job, blocks a direct primitive import elsewhere ([G7-3](../guardrails.md#g7-3--crypto-only-through-internalcrypto)) | The guard checks imports, not how a caller uses the primitives |
 
-> **The endpoint payload's tenant is never authoritative.** Every endpoint lane
-> is a VERIFYING lane: the claimed `(tenant, agent)` is checked against the agent
-> registry before a single sample is stored, and a claim that does not verify is
-> refused and counted — never stored, never re-attributed.
+### B5: provider plane to tenant data
 
-| Threat | Mitigation — evidence |
-|---|---|
-| A tampered config claims another tenant | the endpoint lane verifies the claimed `(tenant, agent)` against the registry (`internal/pipeline` `resultTopics`, `verify: true`) and refuses what does not bind (TENANT-101, fail closed) |
-| A siloed tenant's lane is used to smuggle another tenant's data | a namespaced lane's tenant is authoritative and OVERWRITES the payload's claim; the disagreement is logged |
-| Verification is skipped on the recovery path | dead-letter replay re-enters through the SAME lane it left (`bus.SourceTopicForDeadLetter`), so a replayed endpoint record is verified again — replay is not a bypass (S-f02d4e59) |
-| A future lane forgets to verify | `TestEndpointLanesAlwaysVerify` asserts the PROPERTY over every lane `resultTopics` produces, base or namespaced, so a new lane cannot opt out by omission |
-| A compromised laptop floods the bus | per-tenant fairness admission runs before decode on the cheapest available identity; shed work is counted, never another tenant's problem |
+A provider operator is a separate privilege domain. The grants, the session
+rules and the [break-glass](../glossary.md#break-glass) steps are in [Provider plane](../provider-plane.md).
 
-What this tier does **not** protect against, stated plainly: an attacker with
-code execution on an enrolled laptop can emit **plausible but false measurements
-for that laptop's own tenant**. Registry verification binds the claim to a
-registered agent; it does not attest that the numbers are real. Treat DEM
-samples as fleet-experience telemetry, not as evidence in a dispute.
+| Threat | What stops it | What does not |
+| --- | --- | --- |
+| Silent operator read of tenant telemetry | The `probectl_provider` database role holds no grant on telemetry tables, on `agents`, or on tenant `audit_events` ([`0024`](../../migrations/0024_provider_plane.sql), lines 60-68; [`0088`](../../migrations/0088_provider_agent_fleet_aggregate_only.sql), lines 47-48; [`0109`](../../migrations/0109_audit_retention_definer_least_priv.sql), line 372). [Break-glass](../glossary.md#break-glass) is the only path to tenant telemetry. `TestNoImplicitTelemetryAccess` covers it ([`provider_test.go`](../../ee/provider/provider_test.go), line 795) | The role still has full read and write on per-tenant key and settings tables and `SELECT` and `DELETE` on `credential_locators` (the full grant list is in [Provider plane](../provider-plane.md#the-database-role-holds-no-grant-on-telemetry)) |
+| Key theft through the provider role | Nothing beyond the provider role boundary. The role holds `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `tenant_keys` ([`0030`](../../migrations/0030_tenant_keys.sql), line 59), where each tenant's wrapped key or [BYOK](../glossary.md#byok) reference lives ([BYOK](../byok.md#who-can-read-the-key-table)) | Every key operation except rotation runs in provider scope. The only tenant fence on those queries is a Go `WHERE tenant_id` clause, not a database policy. Anyone who can run queries as the role reads every tenant's wrapped managed keys and BYOK references ([BYOK](../byok.md#who-can-read-the-key-table)) |
+| Operator credential abuse | Provider sign-in needs a password and a one-time code, and failed logins trigger an exponential lockout that is audited to the provider stream ([Provider plane](../provider-plane.md#the-privilege-model); [`handler.go`](../../ee/provider/handler.go), lines 66, 155-159) | A valid operator with a stolen password and code holds that operator's role |
+| Operator erases the evidence | The provider stream has its own signed WORM copy ([Audit](../audit.md#the-signed-copy-of-the-provider-stream)) | The provider role holds `SELECT`, `INSERT` and `DELETE` on `provider_audit_events` with no row policy ([Audit](../audit.md#who-can-read-and-change-the-audit-rows)). The WORM copy is the only safeguard |
 
-### B3 — Ingest surfaces (bus, OTLP, webhooks)
+### B6: AI and MCP
 
-| Threat | Mitigation — evidence |
-|---|---|
-| On-path read/inject | Kafka requires TLS unless explicitly dev-flagged; plaintext is *refused*, both in code and at chart render (`internal/bus/security.go`; the agent chart fails closed) |
-| Spoofed OTLP/webhook senders | the OTLP receiver is TLS-only, authenticates a bearer token to a tenant, rejects cross-tenant payloads, and treats the payload as untrusted with a bounded size (`internal/otel/otlp`, [../otlp.md](../otlp.md)); webhooks are HMAC-verified where the sender signs (HMAC — a keyed hash computed with a shared secret, proving the sender held it; `internal/change`) — a missing required signature fails closed |
-| Malformed / poison input | fuzz smoke (feeding the parsers machine-generated malformed input until something breaks) runs on the untrusted parsers every CI pass (`make fuzz-smoke`); malformed results are dropped, never panicked on; store-write failures are retried then dead-lettered with the original bytes — counted, never silently lost |
-| SSRF via probe targets (Server-Side Request Forgery — tricking the server into probing addresses only *it* can reach) | a canary/probe target guard blocks probes aimed at internal metadata endpoints and the like (`internal/canary/ssrf.go`) |
+| Threat | What stops it | What does not |
+| --- | --- | --- |
+| Tenant data leaves through the model | The default model is the in-process builtin, which runs in an air-gap deployment and sends nothing out. A remote model needs an operator acknowledgment at boot, per-tenant consent that defaults to deny, and a durable per-call audit record. A missing or failing audit store blocks the call ([Remote-AI egress](../ai-egress.md#the-three-gates)) | Once all three gates pass, redacted tenant data does go to the remote provider ([Remote-AI egress](../ai-egress.md#exactly-what-is-sent-per-remote-call)) |
+| Sensitive values in prompts | A redaction pass runs before a remote prompt; secrets are always masked ([Remote-AI egress](../ai-egress.md#what-redaction-masks)) | The [IP](../glossary.md#ip) address, hostname and personal-data tiers are settings, so an operator can relax them |
+| Prompt injection through telemetry | Evidence IDs carry a per-session random nonce, prompt records are one framed line with delimiters defanged, and a claim that cites an ID outside the gathered evidence is dropped. The adversarial suite includes a model that obeys the injected text, and its answer degrades to insufficient evidence ([`injection_test.go`](../../internal/ai/injection_test.go), lines 15-100; [`rca.go`](../../internal/ai/rca.go), lines 202-210, 278-298) | Citation checks prove that a cited item was gathered, and that the headline shares salient terms with the cited evidence ([`rca.go`](../../internal/ai/rca.go), lines 417-425); they do not prove the text is true. Attacker-controlled telemetry text still reaches the model as evidence |
+| MCP caller over-reach | Tenant first, then RBAC, then ABAC, for every tool ([`doc.go`](../../internal/ai/mcp/doc.go), lines 12-18). The catalog also holds write tools, each gated by RBAC, and the remediation tool only files a human-gated proposal ([`tools.go`](../../internal/ai/mcp/tools.go), line 160; [MCP](../mcp.md)) | A caller whose role holds a write permission can use the matching write tool |
+| The model acts on the network | Detection is a signal and never does inline blocking, so it is not an [IPS](../glossary.md#ips) (intrusion prevention system) ([G7-9](../guardrails.md#g7-9--detection-is-a-signal-never-an-ips)). Remediation is observe-only or human-gated ([G7-8](../guardrails.md#g7-8--remediation-is-observe-only-or-human-gated)) | The remediation tool files a proposal only ([`results.go`](../../internal/ai/mcp/results.go), line 140; [Remediation](../remediation.md)). The agent's eBPF programs are covered by the observe-only test in B8. The detection layer is described in [NDR](../ndr.md) |
 
-### B4 — Control plane ↔ stores
+### B7: supply chain
 
-| Threat | Mitigation — evidence |
-|---|---|
-| On-path DB read | `sslmode=require` by default; ClickHouse/TSDB TLS via `https` URLs and a hardened client (`crypto.HardenedHTTPClient`) |
-| Audit purge by DB owner | the provider audit chain is exported as Ed25519-**signed WORM segments** to object storage with continuous chain verification (`internal/audit/worm.go`; see [../hardening.md](../hardening.md) §0b) |
-| Schema drift | sequential idempotent Postgres migrations + an expand/contract CI gate (expand/contract — the zero-downtime pattern: add the new shape first, migrate, only then remove the old); ClickHouse migrations are versioned with a checksummed ledger — an edited shipped version is refused (`internal/store/chmigrate`) |
-| Crypto misuse | all primitives sit behind `internal/crypto` (FIPS-swappable); a crypto-import CI guard (`scripts/check_crypto_imports.sh`) blocks direct primitive imports anywhere else |
+| Threat | What stops it | What does not |
+| --- | --- | --- |
+| A malicious dependency or CI action | Every workflow action is pinned to a commit SHA and `scripts/check_action_pins.sh` refuses a floating reference. The `security-scan` workflow runs on a weekly schedule, on push to main and on demand ([`security-scan.yml`](../../.github/workflows/security-scan.yml), lines 10-15), and archives the reports from `govulncheck` (line 58), `npm audit` (line 102) and Trivy (line 139). The Dockerfiles pin base images by digest ([`Dockerfile`](../../deploy/docker/Dockerfile), lines 17, 58, 153) | A scanner reports known flaws only |
+| A tampered release artifact | The release workflow signs images and binaries with [cosign](../glossary.md#sigstore) keyless signing, publishes SBOMs (software bills of materials), and refuses to release a commit whose CI run is not green ([`release.yml`](../../.github/workflows/release.yml), lines 40-87, 306-333, 517) | You must run the verification yourself ([Verify artifacts](../ops/verify-artifacts.md)) |
+| A tampered [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter) object at load time | The loader checks each embedded object against a build-time [SHA-256](../glossary.md#sha-256) (Secure Hash Algorithm, 256-bit) manifest and refuses an object that mismatches or has no entry ([`integrity.go`](../../internal/ebpf/integrity.go), lines 19-34) | The manifest comes from the same build, so it catches a mismatch, not a forged build. The cosign release signature covers that case |
+| Unsigned artifacts reach the fleet | See the rollout row in B2 | See the B2 row |
 
-### B5 — Provider/operator plane ↔ tenant data
+### B8: agent to monitored host
 
-| Threat | Mitigation — evidence |
-|---|---|
-| Silent operator read of tenant telemetry | **no implicit read access**; break-glass (emergency access that must be explicitly granted, expires on a clock, and is recorded apart from normal activity) is explicit, time-bounded, tenant-consented, and lands in a *separate* tamper-evident provider audit stream (proven by the `ee/provider` no-implicit-access test suite) |
-| Operator-side credential abuse | auth fails closed by default; rate-limit + lockout + audit on auth; outbound certificate verification cannot be disabled, even with the historical `test.insecure_tls` permission |
-| Disgruntled-insider erasure | WORM export survives a DB purge (see B4); offboarding erasure is attested store-by-store |
+The privilege posture, the observe-only proof and the data categories are in the
+[Agent whitepaper](agent-whitepaper.md).
 
-### B6 — AI / MCP
+| Threat | What stops it | What does not |
+| --- | --- | --- |
+| The agent becomes an attack tool | A static test refuses enforcing eBPF program types, so the programs observe only ([`observeonly_test.go`](../../internal/ebpf/observeonly_test.go), lines 15-30). The `ebpf-kernel-matrix` CI job loads and attaches the programs on real long-term-support kernels ([`ci.yml`](../../.github/workflows/ci.yml), lines 1072-1076) | The agent still runs with host privileges ([Agent whitepaper](agent-whitepaper.md#2-privilege-posture--exact-declared-enforced)) |
+| Privilege escalation from the agent | By default the chart and the [systemd](../glossary.md#systemd) unit drop all capabilities except the minimal pair (`BPF` and `PERFMON`), ship a default-deny seccomp profile (a kernel filter that refuses unlisted system calls) and a read-only root filesystem ([Agent whitepaper](agent-whitepaper.md#2-privilege-posture--exact-declared-enforced)) | The chart adds `SYS_PTRACE` when `l7Capture.enabled` is set, and `SYS_ADMIN` when `capabilityMode` is `legacy` ([`daemonset.yaml`](../../deploy/helm/probectl-agent/templates/daemonset.yaml), lines 207-239). On [Kubernetes](../glossary.md#kubernetes) the container runs as user ID 0 ([Agent whitepaper](agent-whitepaper.md#2-privilege-posture--exact-declared-enforced)) |
+| Capture of sensitive payloads | Layer-7 capture is off by default. It needs the enable flag, consent that names the agent's tenant, and a capture scope ([`l7policy.go`](../../internal/ebpf/l7policy.go), lines 23-31, 347-350) | Payload bodies are zeroed at the redaction boundary by default; the `full` mode exists for consented debugging ([`l7policy.go`](../../internal/ebpf/l7policy.go), lines 26-31, 60-63). Once enabled and consented, the configured mode applies |
+| Host resource exhaustion | Chart resource limits and a measured overhead budget ([Agent overhead](../agent-overhead.md)) | The live kernel [ring buffer](../agent-overhead.md) (the fixed-size queue the kernel fills for the agent) row is still pending ([Agent overhead](../agent-overhead.md)) |
 
-| Threat | Mitigation — evidence |
-|---|---|
-| Tenant data exfiltration via the model | the built-in model is **air-gapped by default**; remote egress requires three gates — a boot-time operator acknowledgment env var, per-tenant default-deny consent, and a durably committed per-call audit event recording exactly which data categories left; a missing/failed audit store blocks dispatch or output ([../ai-egress.md](../ai-egress.md)) |
-| PII leaving in prompts | a redaction pass runs before any remote prompt (`internal/ai/redact.go`): IPs and secrets masked, hostnames per policy |
-| Prompt injection via telemetry | per-session random evidence IDs, structured delimiter framing with defanged escapes, and fail-closed citation grounding — a fully injected answer degrades to "insufficient evidence" rather than obeying the injection; the adversarial test suite includes a deliberately compromised model stand-in (`internal/ai/rca.go`) |
-| MCP caller over-reach | tenant **first**, then RBAC, on every tool — enforced at the MCP layer and again at the stores |
-| Model-as-actor | detection is a signal, never an IPS; remediation is observe-only / human-gated by default — both hard product guardrails |
+### B9: direct-bus endpoint agent to the bus
 
-### B7 — Supply chain (build → release → deploy)
+probectl has two agent trust models, and this section records the second one as
+a decision. Canary agents and enrolled endpoints hold an mTLS certificate, and
+the tenant comes from it. The **direct-bus endpoint agent** writes its
+`tenant_id` and `agent_id` from its own configuration file and publishes straight to
+`probectl.endpoint.results` ([Endpoint DEM](../endpoint-dem.md)).
 
-| Threat | Mitigation — evidence |
-|---|---|
-| Malicious dependency / action | every workflow action is SHA-pinned (referenced by exact commit hash, so a hijacked tag cannot swap the code) and a CI gate enforces it (`scripts/check_action_pins.sh`); every PR runs the `dependency-scan` and `image-scan` CI jobs, and the weekly `security-scan` workflow re-runs govulncheck / npm audit / trivy on a schedule and archives the raw reports as evidence; base images are digest-pinned (referenced by content hash, not a movable tag) |
-| Tampered release artifact | cosign keyless signing of binaries and images (cosign — the artifact-signing tool; *keyless* binds the signature to the CI build's identity in a public transparency log, so there is no long-lived private key to steal), with SPDX SBOMs (software bills of materials — the parts list of each release; [../ops/verify-artifacts.md](../ops/verify-artifacts.md)); releases refuse to cut from a red CI run |
-| Tampered eBPF object at run time | a SHA-256 manifest is baked in at build; loaders verify the embedded bytes before any kernel load and **fail closed** (`internal/ebpf/integrity.go`) |
-| Unsigned bits reaching the fleet | rollout planning *refuses* any artifact without a recorded digest, verification method, and verifier |
+The tier is accepted on purpose. Requiring a certificate on every laptop is the
+reason most end-user monitoring deployments never reach useful coverage. The tier
+is declared, and one rule contains it:
 
-### B8 — Agent ↔ monitored host
+> The endpoint payload's tenant is never authoritative. Every endpoint lane
+> verifies the claimed tenant and agent against the agent registry before a
+> sample is stored. A claim that does not verify is refused and counted.
 
-| Threat | Mitigation — evidence |
-|---|---|
-| Agent as an enforcement / attack tool | observe-only is **CI-enforced**: a static gate forbids enforcing eBPF program types (`internal/ebpf/observeonly_test.go`), and programs are additionally load-and-attach tested on real LTS kernels (the `ebpf-kernel-matrix` job). See [agent-whitepaper.md](agent-whitepaper.md) §3 |
-| Privilege escalation from the agent | the minimal capability pair `CAP_BPF`+`CAP_PERFMON` (capabilities — fine-grained slices of root's power), a default-deny seccomp profile (a kernel filter that errors any system call not on the allowlist), a read-only root, and a non-root systemd unit with ambient caps (`deploy/agent/`, `deploy/helm/probectl-agent`) |
-| Sensitive payload capture | TLS-plaintext (L7) capture is **off by default** and requires explicit enable **plus** per-tenant consent naming the agent's tenant; bodies are zeroed at the redaction boundary by default (`internal/ebpf/l7policy.go`) |
-| Host resource exhaustion | chart resource limits; ring-buffer drops are counted, never silent; overhead is benchmarked with a CI tripwire ([../agent-overhead.md](../agent-overhead.md)) |
+| Threat | What stops it | What does not |
+| --- | --- | --- |
+| A tampered config claims another tenant | Every endpoint lane runs with `verify: true` ([`consumer.go`](../../internal/pipeline/consumer.go), line 272); a record that does not verify is dropped and counted ([`tenantverify.go`](../../internal/pipeline/tenantverify.go), lines 25-37) | The registry proves the agent is registered, not that its numbers are real |
+| A siloed tenant's lane smuggles another tenant's data | A namespaced lane's tenant overwrites the payload's claim ([`tenantverify.go`](../../internal/pipeline/tenantverify.go), lines 363-404) | None found |
+| Replay skips verification | Dead-letter replay re-enters through the lane the record left, so the same verification runs ([`replay.go`](../../internal/pipeline/replay.go), lines 37-61) | None found |
+| A future lane forgets to verify | `TestEndpointLanesAlwaysVerify` asserts the property over every lane the consumer builds, base or namespaced ([`endpoint_trust_test.go`](../../internal/pipeline/endpoint_trust_test.go), lines 38-62) | None found |
+| A compromised laptop floods the bus | Fairness admission runs before decode on the cheapest identity, and shed work is counted ([`consumer.go`](../../internal/pipeline/consumer.go), lines 517-519, 584-585) | Admission applies only when a fairness gate is wired (see B1) |
 
-## 5. Known gaps (the honest list — tracked, not hidden)
+What this tier does not protect against: an attacker with code execution on an
+enrolled laptop can emit plausible but false measurements for that laptop's own
+tenant. Treat endpoint samples as fleet-experience telemetry, not as evidence in
+a dispute.
 
-A threat model that claims no gaps is not honest. These are the open items as of
-this revision:
+## Residual risks
 
-| Gap | Status |
-|---|---|
-| Large / extra-large full-stack load numbers + SLO sign-off | the load harness and a CI smoke test have landed; the reference-hardware run is human-scheduled |
-| Multi-region RTO/RPO at representative scale | the CI failover drill runs continuously; a representative-scale run and sign-off are pending |
-| Reference-host agent overhead (live kernel ring buffer) | the userspace pipeline is measured; the on-host live row is pending |
-| Core `LICENSE` is BUSL-1.1 with MPL-2.0 for `pkg/`, `proto/` and `examples/`; bespoke `ee/`/reseller terms await counsel | commercial motion remains gated on counsel-approved terms, without making the core grant provisional |
-| A direct-bus endpoint/DEM agent has no certificate identity (B9) | mandatory lane verification contains this trust tier (`TestEndpointLanesAlwaysVerify`). Enrolled endpoints use the existing B2 mTLS transport and the control plane publishes their results to the certificate tenant's lane |
+The rows below are the residual risks above, collected in one place. Each links
+to the page that owns the mechanism.
 
-## 6. Review log
+| Residual risk | Guardrail | Where the detail lives |
+| --- | --- | --- |
+| A superuser login for the control plane bypasses Postgres RLS when `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB=true` | [G7-1](../guardrails.md#g7-1--tenant-isolation-is-the-outermost-boundary) | [Tenant isolation at the storage layer](tenant-isolation.md) |
+| ClickHouse reads are policy-scoped only when tenant scoping is on | [G7-1](../guardrails.md#g7-1--tenant-isolation-is-the-outermost-boundary) | [Isolation](../isolation.md#clickhouse-database-level-tenancy) |
+| The provider role reads and writes every tenant's key table and holds `SELECT` and `DELETE` on `credential_locators` | [G7-1](../guardrails.md#g7-1--tenant-isolation-is-the-outermost-boundary) | [Provider plane](../provider-plane.md#the-database-role-holds-no-grant-on-telemetry) |
+| BYOK key operations other than rotation run in provider scope, fenced only by a Go `WHERE tenant_id` clause | [G7-1](../guardrails.md#g7-1--tenant-isolation-is-the-outermost-boundary), [G7-6](../guardrails.md#g7-6--secrets) | [BYOK](../byok.md#who-can-read-the-key-table) |
+| The audit prune function trusts its caller's tenant, watermark and cutoff | [G7-7](../guardrails.md#g7-7--audit-everything) | [Audit](../audit.md#who-can-read-and-change-the-audit-rows) |
+| Only the tenant head signature is in Postgres, and only the provider stream goes to WORM | [G7-7](../guardrails.md#g7-7--audit-everything) | [Audit](../audit.md#head-anchoring-what-a-database-writer-cannot-forge), [Hardening](../hardening.md#0b-audit-worm-export) |
+| A token whose own scopes include `security.keys` can mint a token with no scopes, which carries the owner's full RBAC | [G7-5](../guardrails.md#g7-5--tenant-boundary-plus-rbacabac-on-every-path) | [`apitokensapi.go`](../../internal/control/apitokensapi.go) |
+| The agent listener certificate does not hot-rotate | [G7-4](../guardrails.md#g7-4--mtls-between-agents-and-the-control-plane) | [`tls.go`](../../internal/crypto/tls.go) |
+
+## Open items
+
+These items are open at this revision.
+
+| Item | Status |
+| --- | --- |
+| Large and extra-large full-stack load numbers and their service-level sign-off | The load harness and a CI smoke test exist. The reference-hardware run is scheduled by a person ([Scale gate](../scale-gate.md)) |
+| Multi-region recovery time and recovery point at representative scale | The CI failover drill runs, and the regional proof is still required ([Multi-region](../multi-region.md#the-rporto-targets-locally-rehearsed-regional-proof-still-required)) |
+| Agent overhead on a reference host, live kernel ring buffer | The userspace pipeline is measured and the on-host row is pending ([Agent overhead](../agent-overhead.md)) |
+| Commercial terms for `ee/` and resellers | The core [`LICENSE`](../../LICENSE) is BUSL-1.1 and the `ee/` terms are a draft for counsel ([Editions](../editions.md)) |
+| Plaintext health and metrics listeners | The eBPF agent's optional compatibility health server serves plain HTTP when `health_addr` is set ([`health.go`](../../internal/ebpf/health.go), lines 56-79; [`config.go`](../../internal/ebpf/config.go), lines 97-100), and Kubernetes uses the health state directory by default. The agent metrics listener serves plain HTTP on loopback ([`metrics.go`](../../internal/agent/metrics/metrics.go), lines 173-177, 203). Both sit against [G7-12](../guardrails.md#g7-12--tls-everywhere-fail-closed) |
+| Helm chart and binary disagree on Postgres TLS | The chart accepts `sslmode=require` for the `multi-tenant` and `regulated` profiles ([`configmap.yaml`](../../deploy/helm/probectl/templates/configmap.yaml), lines 165-171). The control plane then refuses to start, because it accepts only `verify-ca` or `verify-full` ([`config.go`](../../internal/config/config.go), lines 1932-1935) |
+
+## Review log
 
 | Version | Date | Change | Reviewer |
-|---|---|---|---|
-| 1.0 | 2026-06-07 | Initial model; mitigations cross-checked against code and CI at commit time | maintainer (solo); external review welcome via SECURITY.md |
+| --- | --- | --- | --- |
+| 1.0 | 2026-06-07 | Initial model | maintainer (solo); external review welcome via SECURITY.md |
+
+Last reviewed against the repository: see the git history of this file.
