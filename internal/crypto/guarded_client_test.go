@@ -9,13 +9,10 @@ package crypto
 import (
 	"bufio"
 	"context"
-	"crypto/x509"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -64,50 +61,18 @@ func TestGuardedHTTPClientBlocksReservedDestinationsPreConnect(t *testing.T) {
 	}
 }
 
-// TestGuardedHTTPClientDialsTheOperatorsEgressProxy is the DPR-289 regression:
-// an egress proxy almost always sits on a private or loopback address, and the
-// SSRF guard refused that dial, so a guarded client (alert webhooks, OIDC
-// discovery) with HTTPS_PROXY set could reach nothing. The operator's proxy is
-// now dialed without the guard; every other dial stays guarded.
-func TestGuardedHTTPClientDialsTheOperatorsEgressProxy(t *testing.T) {
-	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	defer target.Close()
-	proxy, tunnels := connectProxy(t, target.Listener.Addr().String())
-	pool := x509.NewCertPool()
-	pool.AddCert(target.Certificate())
-
-	client := func(exempt map[string]bool) *http.Client {
-		tlsCfg := hardenedTLS()
-		tlsCfg.RootCAs = pool
-		c := guardedHTTPClient(3*time.Second, tlsCfg, exempt, publicResolver)
-		c.Transport.(*http.Transport).Proxy = guardedProxy(http.ProxyURL(&url.URL{Scheme: "http", Host: proxy}), publicResolver)
-		return c
+// A configured private egress proxy cannot safely resolve a tenant hostname:
+// its DNS view may point to private or metadata space despite our own answer.
+func TestGuardedHTTPClientRefusesHostnameThroughEgressProxy(t *testing.T) {
+	proxy, tunnels := connectProxy(t, "127.0.0.1:1")
+	c := guardedHTTPClient(3*time.Second, hardenedTLS(), envProxyAddrs(&httpproxy.Config{HTTPSProxy: proxy}))
+	c.Transport.(*http.Transport).Proxy = guardedProxy(http.ProxyURL(&url.URL{Scheme: "http", Host: proxy}))
+	resp, err := c.Post("https://example.com/hook", "application/json", strings.NewReader("{}"))
+	if resp != nil {
+		_ = resp.Body.Close()
 	}
-	post := func(c *http.Client) error {
-		resp, err := c.Post("https://example.com/hook", "application/json", strings.NewReader("{}"))
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusAccepted {
-			return fmt.Errorf("status %d", resp.StatusCode)
-		}
-		return nil
-	}
-
-	if err := post(client(map[string]bool{})); err == nil {
-		t.Fatal("a loopback proxy that is not the operator's configured proxy was dialed past the SSRF guard")
-	}
-	if n := tunnels.Load(); n != 0 {
-		t.Fatalf("the guard let %d CONNECTs reach an unconfigured proxy", n)
-	}
-	if err := post(client(envProxyAddrs(&httpproxy.Config{HTTPSProxy: proxy}))); err != nil {
-		t.Fatalf("delivery through the operator's loopback egress proxy failed: %v", err)
-	}
-	if n := tunnels.Load(); n != 1 {
-		t.Fatalf("the proxy carried %d tunnels, want 1", n)
+	if err == nil || tunnels.Load() != 0 {
+		t.Fatalf("tenant hostname reached proxy: err=%v tunnels=%d", err, tunnels.Load())
 	}
 }
 
@@ -177,39 +142,13 @@ func connectProxy(t *testing.T, upstream string) (string, *atomic.Int64) {
 	return ln.Addr().String(), &tunnels
 }
 
-// fixedResolver answers LookupNetIP from a table, so proxied-destination tests
-// never touch real DNS.
-type fixedResolver map[string][]netip.Addr
-
-func (f fixedResolver) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
-	if a, ok := f[host]; ok {
-		return a, nil
-	}
-	return nil, fmt.Errorf("no such host %q", host)
-}
-
-var publicResolver = fixedResolver{
-	"example.com":         {netip.MustParseAddr("93.184.215.14")},
-	"internal.corp.test":  {netip.MustParseAddr("10.20.30.40")},
-	"rebind.example.test": {netip.MustParseAddr("93.184.215.14"), netip.MustParseAddr("169.254.169.254")},
-}
-
-// DPR-292: through the operator's proxy the transport dials only the proxy,
-// so the dial-time guard never sees the destination. A proxied request whose
-// host is, or resolves (in any answer) to, a reserved address must fail
-// before the proxy is asked to open it; a public destination still goes.
+// Through a proxy the dial-time guard sees only the proxy's address. A
+// destination must be a public literal IP; hostnames can resolve differently
+// at the proxy, so even a public local DNS answer is insufficient.
 func TestGuardedProxyRefusesReservedDestinations(t *testing.T) {
-	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	defer target.Close()
-	proxy, tunnels := connectProxy(t, target.Listener.Addr().String())
-	pool := x509.NewCertPool()
-	pool.AddCert(target.Certificate())
-	tlsCfg := hardenedTLS()
-	tlsCfg.RootCAs = pool
-	c := guardedHTTPClient(3*time.Second, tlsCfg, envProxyAddrs(&httpproxy.Config{HTTPSProxy: proxy}), publicResolver)
-	c.Transport.(*http.Transport).Proxy = guardedProxy(http.ProxyURL(&url.URL{Scheme: "http", Host: proxy}), publicResolver)
+	proxy, tunnels := connectProxy(t, "127.0.0.1:1")
+	c := guardedHTTPClient(3*time.Second, hardenedTLS(), envProxyAddrs(&httpproxy.Config{HTTPSProxy: proxy}))
+	c.Transport.(*http.Transport).Proxy = guardedProxy(http.ProxyURL(&url.URL{Scheme: "http", Host: proxy}))
 
 	for _, dest := range []string{
 		"https://127.0.0.1:8443/hook",
@@ -217,6 +156,8 @@ func TestGuardedProxyRefusesReservedDestinations(t *testing.T) {
 		"https://169.254.169.254/latest/meta-data",
 		"https://internal.corp.test/hook",
 		"https://rebind.example.test/hook",
+		"https://example.com/hook",
+		"https://only-the-proxy-resolves.example.com/hook",
 	} {
 		resp, err := c.Post(dest, "application/json", strings.NewReader("{}"))
 		if err == nil {
@@ -225,18 +166,39 @@ func TestGuardedProxyRefusesReservedDestinations(t *testing.T) {
 		}
 	}
 	if n := tunnels.Load(); n != 0 {
-		t.Fatalf("the proxy opened %d tunnels for reserved destinations", n)
+		t.Fatalf("the proxy opened %d tunnels for unsafe destinations", n)
 	}
-	// A public name, and a name only the proxy can resolve (egress networks
-	// often have no local DNS for outside names), both go to the proxy.
-	for _, dest := range []string{"https://example.com/hook", "https://only-the-proxy-resolves.example.com/hook"} {
-		resp, err := c.Post(dest, "application/json", strings.NewReader("{}"))
-		if err != nil {
-			t.Fatalf("%s through the proxy failed: %v", dest, err)
-		}
-		_ = resp.Body.Close()
+}
+
+func TestGuardedProxyRefusesUnresolvedNames(t *testing.T) {
+	proxyURL := &url.URL{Scheme: "http", Host: "proxy.example:3128"}
+	for _, host := range []string{"tenant.example", "only-proxy-resolves.example", "example.com"} {
+		t.Run(host, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "https://"+host+"/hook", nil)
+			got, err := guardedProxy(http.ProxyURL(proxyURL))(req)
+			if err == nil || got != nil {
+				t.Fatalf("tenant hostname delegated to proxy: proxy=%v err=%v", got, err)
+			}
+		})
 	}
-	if n := tunnels.Load(); n != 2 {
-		t.Fatalf("the proxy carried %d tunnels, want 2", n)
+}
+
+// Local public DNS cannot prove what a proxy's independent resolver will
+// connect to. A proxy may map this same name to RFC1918 or metadata space.
+func TestGuardedProxyRejectsSplitHorizonPublicName(t *testing.T) {
+	proxyURL := &url.URL{Scheme: "http", Host: "proxy.example:3128"}
+	req := httptest.NewRequest(http.MethodGet, "https://example.com/hook", nil)
+	got, err := guardedProxy(http.ProxyURL(proxyURL))(req)
+	if err == nil || got != nil {
+		t.Fatalf("public local DNS delegated tenant host to independently resolving proxy: proxy=%v err=%v", got, err)
+	}
+}
+
+func TestGuardedProxyAllowsOnlyPublicIPLiteral(t *testing.T) {
+	proxyURL := &url.URL{Scheme: "http", Host: "proxy.example:3128"}
+	req := httptest.NewRequest(http.MethodGet, "https://93.184.215.14/hook", nil)
+	got, err := guardedProxy(http.ProxyURL(proxyURL))(req)
+	if err != nil || got == nil || got.String() != proxyURL.String() {
+		t.Fatalf("public literal rejected: proxy=%v err=%v", got, err)
 	}
 }

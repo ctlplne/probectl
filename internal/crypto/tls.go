@@ -300,7 +300,7 @@ func reservedAddr(addr netip.Addr) error {
 // re-checked by the hardened policy. Use it for requests to destinations a
 // tenant or other untrusted caller controls (webhooks, notification channels).
 func GuardedHTTPClient(timeout time.Duration) *http.Client {
-	return guardedHTTPClient(timeout, hardenedTLS(), envProxyAddrs(httpproxy.FromEnvironment()), net.DefaultResolver)
+	return guardedHTTPClient(timeout, hardenedTLS(), envProxyAddrs(httpproxy.FromEnvironment()))
 }
 
 // GuardedHTTPClientWithCAFile is GuardedHTTPClient whose server-certificate
@@ -315,7 +315,7 @@ func GuardedHTTPClientWithCAFile(timeout time.Duration, caFile string) (*http.Cl
 	if err != nil {
 		return nil, err
 	}
-	return guardedHTTPClient(timeout, tlsCfg, envProxyAddrs(httpproxy.FromEnvironment()), net.DefaultResolver), nil
+	return guardedHTTPClient(timeout, tlsCfg, envProxyAddrs(httpproxy.FromEnvironment())), nil
 }
 
 // guardedHTTPClient builds the SSRF-guarded client. proxyAddrs are the
@@ -324,12 +324,10 @@ func GuardedHTTPClientWithCAFile(timeout time.Duration, caFile string) (*http.Cl
 // caller-supplied destination, so they skip the reserved-range check. Every
 // other dial is guarded.
 //
-// DPR-289: an egress proxy almost always sits on a private or loopback address
-// (a corporate Squid on 10.x, a sidecar on 127.0.0.1). The guard refused that
-// dial, so a guarded client with HTTPS_PROXY set could reach nothing at all:
-// PLAT-07 held for the hardened clients but not for webhook delivery or OIDC
-// discovery.
-func guardedHTTPClient(timeout time.Duration, tlsCfg *tls.Config, proxyAddrs map[string]bool, res destinationResolver) *http.Client {
+// An operator egress proxy may sit on a private or loopback address. Its own
+// dial is exempt, but guardedProxy only allows a public literal-IP target:
+// proxy DNS for tenant-controlled hostnames cannot be verified here (G7-1).
+func guardedHTTPClient(timeout time.Duration, tlsCfg *tls.Config, proxyAddrs map[string]bool) *http.Client {
 	direct := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	guarded := &net.Dialer{
 		Timeout:   10 * time.Second,
@@ -357,11 +355,10 @@ func guardedHTTPClient(timeout time.Duration, tlsCfg *tls.Config, proxyAddrs map
 		CheckRedirect: hardenedHTTPRedirectPolicy,
 		Transport: &http.Transport{
 			DialContext: dial,
-			// PLAT-07: honor a configured egress proxy. When no proxy is set (the
-			// default) this is a no-op and the dial-time SSRF guard above runs on
-			// the real target. When a proxy is set, the transport dials only the
-			// proxy, so guardedProxy checks the destination itself first (DPR-292).
-			Proxy:               guardedProxy(guardedProxySource, res),
+			// A selected proxy is permitted only for public literal-IP targets.
+			// For direct requests the dial-time SSRF guard checks the real target;
+			// a proxied hostname fails before CONNECT (G7-1, DPR-292).
+			Proxy:               guardedProxy(guardedProxySource),
 			TLSClientConfig:     tlsCfg,
 			ForceAttemptHTTP2:   true,
 			MaxIdleConns:        10,
@@ -377,23 +374,15 @@ func guardedHTTPClient(timeout time.Duration, tlsCfg *tls.Config, proxyAddrs map
 // it structurally.
 var guardedProxySource = http.ProxyFromEnvironment
 
-// destinationResolver is the lookup guardedProxy uses (net.Resolver in
-// production; a fixed table in tests).
-type destinationResolver interface {
-	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
-}
-
 // guardedProxy wraps the transport's proxy selection so a proxied request is
 // still SSRF-checked. Through a proxy the transport dials only the proxy and
 // the proxy opens the destination, so the dial-time guard never sees the
-// tenant-supplied host. Before a request is handed to a proxy, its host
-// (a literal IP, or every address the name resolves to here) must clear the
-// same reserved-range check; otherwise the request fails closed. A name that
-// does not resolve here is left to the proxy (PLAT-07). Direct requests
-// (no proxy) are left to the dial-time guard. DPR-292: DPR-289 made proxied
-// delivery work, which without this would have let a webhook reach an internal
-// address through the operator's proxy.
-func guardedProxy(proxy func(*http.Request) (*url.URL, error), res destinationResolver) func(*http.Request) (*url.URL, error) {
+// tenant-supplied host. Only a literal public IP can be verified here. A
+// hostname's local DNS answer cannot constrain the proxy's independent DNS
+// view, even when it resolves publicly here. Refuse proxied hostnames rather
+// than allow split-horizon SSRF (docs/guardrails.md G7-1, G7-12). Direct
+// requests are still checked at dial time.
+func guardedProxy(proxy func(*http.Request) (*url.URL, error)) func(*http.Request) (*url.URL, error) {
 	return func(req *http.Request) (*url.URL, error) {
 		u, err := proxy(req)
 		if err != nil || u == nil {
@@ -406,20 +395,7 @@ func guardedProxy(proxy func(*http.Request) (*url.URL, error), res destinationRe
 			}
 			return u, nil
 		}
-		addrs, lerr := res.LookupNetIP(req.Context(), "ip", host)
-		if lerr != nil {
-			// A name this host cannot resolve is the proxy's to resolve: egress
-			// networks often have no local DNS for outside names, and a name that
-			// does not resolve here cannot be one of this host's internal names.
-			// Its policy is the proxy's (PLAT-07).
-			return u, nil
-		}
-		for _, a := range addrs {
-			if rerr := reservedAddr(a); rerr != nil {
-				return nil, rerr
-			}
-		}
-		return u, nil
+		return nil, errors.New("crypto: proxied destination hostname cannot be verified")
 	}
 }
 

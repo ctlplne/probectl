@@ -85,7 +85,11 @@ func TestMirrorClientRefusesPlaintextTransport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewMirror("http://mirror.example").Client(net).Do(req); err == nil || net.calls != 0 {
+	resp, err := NewMirror("http://mirror.example").Client(net).Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil || net.calls != 0 {
 		t.Fatalf("plaintext mirror reached network: err=%v calls=%d", err, net.calls)
 	}
 }

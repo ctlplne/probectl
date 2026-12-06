@@ -177,7 +177,9 @@ The tenant IdP is tenant input, so every call to it (discovery, keys, code
 exchange) goes through the guarded client. The guard blocks server-side request
 forgery (SSRF): a tenant-supplied URL steering the server at internal addresses. That client refuses a connection whose
 resolved address is loopback, link-local, metadata, private, carrier-grade NAT
-(CGNAT), unspecified or multicast, and it re-checks every redirect hop
+(CGNAT), unspecified or multicast, and it re-checks every redirect hop. If a
+proxy is selected, tenant IdP hostnames fail closed because the proxy can
+resolve them differently; a direct `NO_PROXY` route stays dial-guarded
 ([`oidc.go:27-39`](../../internal/auth/oidc.go)). The proof is
 [`oidc_ssrf_test.go`](../../internal/auth/oidc_ssrf_test.go). The control plane
 resolves the tenant row first, then falls back
