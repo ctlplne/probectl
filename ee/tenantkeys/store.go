@@ -28,13 +28,15 @@ type rotationAuditFunc func(context.Context, tenancy.Scope, string, KeyVersion) 
 // PGStore persists key chains. Ordinary key operations use tenant RLS;
 // fenced offboarding uses a narrow provider-executable definer.
 type PGStore struct {
-	pool  *pgxpool.Pool
-	audit rotationAuditFunc
+	pool         *pgxpool.Pool
+	providerPool *pgxpool.Pool
+	audit        rotationAuditFunc
 }
 
-// NewPGStore wraps a pool.
-func NewPGStore(pool *pgxpool.Pool) *PGStore {
-	return &PGStore{pool: pool, audit: appendRotationAudit}
+// NewPGStoreWithProviderPool separates online key SQL from the fenced
+// offboarding function. The ordinary request login has no raw key grants.
+func NewPGStoreWithProviderPool(online, provider *pgxpool.Pool) *PGStore {
+	return &PGStore{pool: online, providerPool: provider, audit: appendRotationAudit}
 }
 
 func appendRotationAudit(ctx context.Context, sc tenancy.Scope, actor string, kv KeyVersion) error {
@@ -46,6 +48,12 @@ func appendRotationAudit(ctx context.Context, sc tenancy.Scope, actor string, kv
 }
 
 func (s *PGStore) inTenant(ctx context.Context, tenantID string, fn func(context.Context, tenancy.Querier) error) error {
+	return s.inTenantScope(ctx, tenantID, func(ctx context.Context, sc tenancy.Scope) error {
+		return fn(ctx, sc.Q)
+	})
+}
+
+func (s *PGStore) inTenantScope(ctx context.Context, tenantID string, fn func(context.Context, tenancy.Scope) error) error {
 	if tenantID == "" {
 		return tenancy.ErrNoTenant
 	}
@@ -53,7 +61,10 @@ func (s *PGStore) inTenant(ctx context.Context, tenantID string, fn func(context
 		return errors.New("tenantkeys: key tenant does not match request scope")
 	}
 	return tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		return fn(ctx, sc.Q)
+		if _, err := sc.Q.Exec(ctx, `SET LOCAL ROLE probectl_key_online`); err != nil {
+			return fmt.Errorf("tenantkeys: assume online key role: %w", err)
+		}
+		return fn(ctx, sc)
 	})
 }
 
@@ -78,7 +89,7 @@ func (s *PGStore) ActiveVersion(ctx context.Context, tenantID string) (*KeyVersi
 	err := s.inTenant(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
 		var e error
 		kv, e = scanKey(q.QueryRow(ctx,
-			`SELECT `+keyCols+` FROM tenant_keys WHERE tenant_id = $1 AND state = 'active'`, tenantID))
+			`SELECT `+keyCols+` FROM public.tenant_keys WHERE tenant_id = $1 AND state = 'active'`, tenantID))
 		return e
 	})
 	return kv, err
@@ -89,7 +100,7 @@ func (s *PGStore) Version(ctx context.Context, tenantID string, version int) (*K
 	err := s.inTenant(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
 		var e error
 		kv, e = scanKey(q.QueryRow(ctx,
-			`SELECT `+keyCols+` FROM tenant_keys WHERE tenant_id = $1 AND version = $2`, tenantID, version))
+			`SELECT `+keyCols+` FROM public.tenant_keys WHERE tenant_id = $1 AND version = $2`, tenantID, version))
 		return e
 	})
 	return kv, err
@@ -98,7 +109,7 @@ func (s *PGStore) Version(ctx context.Context, tenantID string, version int) (*K
 func (s *PGStore) Insert(ctx context.Context, kv KeyVersion) error {
 	return s.inTenant(ctx, kv.TenantID, func(ctx context.Context, q tenancy.Querier) error {
 		_, err := q.Exec(ctx, `
-			INSERT INTO tenant_keys (tenant_id, version, mode, state, wrapped_kek, byok_ref, created_at)
+			INSERT INTO public.tenant_keys (tenant_id, version, mode, state, wrapped_kek, byok_ref, created_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 			kv.TenantID, kv.Version, kv.Mode, kv.State, kv.WrappedKEK, kv.BYOKRef, kv.CreatedAt)
 		return err
@@ -108,7 +119,7 @@ func (s *PGStore) Insert(ctx context.Context, kv KeyVersion) error {
 func (s *PGStore) Retire(ctx context.Context, tenantID string, at time.Time) error {
 	return s.inTenant(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
 		_, err := q.Exec(ctx, `
-			UPDATE tenant_keys SET state = 'retired', retired_at = $2
+			UPDATE public.tenant_keys SET state = 'retired', retired_at = $2
 			 WHERE tenant_id = $1 AND state = 'active'`, tenantID, at)
 		return err
 	})
@@ -116,7 +127,7 @@ func (s *PGStore) Retire(ctx context.Context, tenantID string, at time.Time) err
 
 func (s *PGStore) DestroyAll(ctx context.Context, tenantID, by string, at time.Time) (int, error) {
 	var n int
-	err := tenancy.InProvider(ctx, s.pool, func(ctx context.Context, q tenancy.Querier) error {
+	err := tenancy.InProvider(ctx, s.providerPool, func(ctx context.Context, q tenancy.Querier) error {
 		return q.QueryRow(ctx,
 			`SELECT public.probectl_destroy_fenced_tenant_keys($1::uuid, $2, $3)`,
 			tenantID, at, by).Scan(&n)
@@ -128,7 +139,7 @@ func (s *PGStore) Chain(ctx context.Context, tenantID string) ([]KeyVersion, err
 	var out []KeyVersion
 	err := s.inTenant(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
 		rows, err := q.Query(ctx,
-			`SELECT `+keyCols+` FROM tenant_keys WHERE tenant_id = $1 ORDER BY version DESC`, tenantID)
+			`SELECT `+keyCols+` FROM public.tenant_keys WHERE tenant_id = $1 ORDER BY version DESC`, tenantID)
 		if err != nil {
 			return err
 		}
@@ -166,8 +177,7 @@ func (s *PGStore) RotateAtomic(
 	}
 
 	var out KeyVersion
-	scoped := tenancy.WithTenant(ctx, tenancy.ID(tenantID))
-	err := tenancy.InTenant(scoped, s.pool, func(ctx context.Context, sc tenancy.Scope) error {
+	err := s.inTenantScope(ctx, tenantID, func(ctx context.Context, sc tenancy.Scope) error {
 		if _, err := sc.Q.Exec(ctx,
 			`SELECT pg_advisory_xact_lock(hashtextextended('tenant-key-rotate:'||$1::text, 0))`,
 			tenantID); err != nil {
@@ -207,6 +217,12 @@ func (s *PGStore) RotateAtomic(
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 			kv.TenantID, kv.Version, kv.Mode, kv.State, kv.WrappedKEK, kv.BYOKRef, kv.CreatedAt); err != nil {
 			return fmt.Errorf("insert successor: %w", err)
+		}
+		// The online key login has assume-only app authority for this audit
+		// phase. Both the key mutation and its tenant audit event share the
+		// transaction and rollback together on any failure.
+		if _, err := sc.Q.Exec(ctx, `SET LOCAL ROLE probectl_app`); err != nil {
+			return fmt.Errorf("restore app role for key rotation audit: %w", err)
 		}
 		if err := s.audit(ctx, sc, actor, kv); err != nil {
 			return fmt.Errorf("append rotation audit: %w", err)

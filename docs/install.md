@@ -32,6 +32,13 @@ Both paths start the same program in the same order.
    superuser bypasses the per-tenant row policies that keep
    [tenants](glossary.md#tenant) apart. In Compose the `pg-appuser` one-shot
    creates that login.
+   The `pg-keyuser` one-shot creates a separate online key login for licensed
+   per-tenant keys. For a hand-installed Helm deployment, provision that login
+   with `deploy/compose/provision-key-online-login.sql` after migrations, then
+   set `database.keyOnline.url` to a passwordless `verify-full` writer URL and
+   `database.keyOnline.passwordExistingSecret` to a Secret containing
+   `PROBECTL_KEY_DATABASE_PASSWORD`. A licensed control process refuses to
+   start without the login and credential.
 4. **Control plane.** It serves HTTPS on port 8443 (Compose) with the
    runtime login.
 
@@ -44,6 +51,7 @@ The Compose stack runs these services in this order
 | `postgres` | long-running | The bundled [Postgres](glossary.md#postgres) 16, serving TLS with the `certgen` certificate. Publishes no host port. |
 | `migrate` | one-shot | Applies migrations as the privileged `probectl` login over `sslmode=verify-full`. |
 | `pg-appuser` | one-shot | Creates the `probectl_runtime` login (no superuser, no policy bypass) from `provision-app-login.sql`. |
+| `pg-keyuser` | one-shot | Creates the separate `probectl_key_online_login` with assume-only app and key roles from `provision-key-online-login.sql`. |
 | `control` | long-running | Serves the API on `:8443`. Runs with `PROBECTL_MIGRATE_ON_BOOT=false`, a read-only root filesystem and every [Linux capability](glossary.md#linux-capability) dropped. |
 
 Because the control plane connects with `sslmode=verify-full`, the
@@ -122,6 +130,7 @@ Edit `deploy/compose/.env`. The keys below are required
 | `PROBECTL_IMAGE` | a digest-pinned ref (see [What you need](#what-you-need)) | Compose refuses to start without it. |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24` | The privileged login that runs migrations. It is spliced into a database URL, so it must be URL-safe: letters, digits, `.`, `_`, `~`, `-`. |
 | `POSTGRES_APP_PASSWORD` | `openssl rand -hex 24` | The `probectl_runtime` login the control plane serves as. It must be URL-safe because Compose splices it into the database URL, and no script checks it (see Step 2). |
+| `POSTGRES_KEY_PASSWORD` | `openssl rand -hex 24` | Separate online key login for licensed per-tenant keys. Required by the shipped Compose stack, even before a license is attached; do not reuse either other database password. |
 | `PROBECTL_ENVELOPE_KEY` | `openssl rand -base64 32` | The at-rest encryption key (a [KEK](glossary.md#envelope-encryption), explained below). |
 | `PROBECTL_SESSION_HMAC_KEY` | `openssl rand -hex 32` | Keys the hash of each session token before it is stored. |
 | `PROBECTL_TLS_HOSTS` | `probectl.example.com,localhost,127.0.0.1` | The names the self-signed certificate covers. [`.env.example`](../deploy/compose/.env.example) holds the default. |

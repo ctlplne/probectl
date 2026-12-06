@@ -24,12 +24,14 @@ func TestProviderSensitiveTablesHaveNoRawGrantOrPolicy(t *testing.T) {
 	ctx := context.Background()
 	pool := setup(ctx, t)
 	defer pool.Close()
-	var appCanDeleteKeys bool
-	if err := pool.QueryRow(ctx, `SELECT has_table_privilege('probectl_app', 'public.tenant_keys', 'DELETE')`).Scan(&appCanDeleteKeys); err != nil {
-		t.Fatal(err)
-	}
-	if appCanDeleteKeys {
-		t.Fatal("request role can directly delete a tenant key chain")
+	for _, privilege := range []string{"SELECT", "INSERT", "UPDATE", "DELETE"} {
+		var appRaw bool
+		if err := pool.QueryRow(ctx, `SELECT has_table_privilege('probectl_app', 'public.tenant_keys', $1)`, privilege).Scan(&appRaw); err != nil {
+			t.Fatal(err)
+		}
+		if appRaw {
+			t.Fatalf("request role retained raw %s on tenant keys", privilege)
+		}
 	}
 
 	for _, table := range []string{

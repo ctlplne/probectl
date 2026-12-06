@@ -73,6 +73,11 @@ type Config struct {
 	// so they run as a separate owner/superuser login. Empty = migrations reuse
 	// DatabaseURL (the legacy single-DSN behavior).
 	MigrateDatabaseURL string
+	// KeyDatabaseURL and KeyDatabasePassword are the independently credentialed
+	// writer connection for licensed per-tenant KEKs. The password never goes in
+	// the URL, and the ordinary request login cannot assume the online key role.
+	KeyDatabaseURL      string
+	KeyDatabasePassword string
 	// AllowSuperuserDB is the explicit, dangerous override that lets the serve
 	// path run as a SUPERUSER/BYPASSRLS Postgres login (TEN-01). Default false:
 	// such a login bypasses RLS on bare-pool paths, so boot fails closed. For
@@ -1172,6 +1177,8 @@ func loadCoreRuntimeConfig(l *loader, cfg *Config) {
 	cfg.ComplianceRealert = l.dur("PROBECTL_COMPLIANCE_REALERT", 24*time.Hour)
 	cfg.DatabaseURL = strings.TrimSpace(l.getenv("PROBECTL_DATABASE_URL"))
 	cfg.MigrateDatabaseURL = strings.TrimSpace(l.getenv("PROBECTL_MIGRATE_DATABASE_URL"))
+	cfg.KeyDatabaseURL = strings.TrimSpace(l.getenv("PROBECTL_KEY_DATABASE_URL"))
+	cfg.KeyDatabasePassword = l.getenv("PROBECTL_KEY_DATABASE_PASSWORD")
 	cfg.AllowSuperuserDB = l.boolean("PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB", false)
 	cfg.DatabaseReadURL = l.str("PROBECTL_DATABASE_READ_URL", "")
 	cfg.HopGeoFile = l.str("PROBECTL_HOP_GEO_FILE", "")

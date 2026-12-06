@@ -342,6 +342,12 @@ allowPlaintextHTTP: false
 #   PROBECTL_BUS_SASL_PASSWORD: vault:kafka/probectl#password  # S41 secret ref
 
 database:
+  keyOnline:
+    # Passwordless verify-full writer DSN for probectl_key_online_login.
+    # Required when the offline license opens per-tenant keys/BYOK.
+    url: ""
+    # Separate Secret with PROBECTL_KEY_DATABASE_PASSWORD. Only control gets it.
+    passwordExistingSecret: ""
   # Optional separate schema-owner DSN, used ONLY by the migrate init container.
   # Secret key: PROBECTL_DATABASE_URL. Keep the normal runtime DSN restricted.
   # Empty preserves the existing shared-DSN behavior. Alternatively, run reviewed

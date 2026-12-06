@@ -334,7 +334,7 @@ func newKeysStack(t *testing.T, vault *vaultStandIn) *keysStack {
 		t.Fatal(err)
 	}
 	log := logging.New(io.Discard, "error", "json")
-	ring, err := tenantkeys.NewDeploymentKeyring(tenantkeys.NewPGStore(db.Pool()), crypto.NewEnvelope(kp), resolver, cfg.BYOKRefPrefix, log)
+	ring, err := tenantkeys.NewDeploymentKeyring(tenantkeys.NewPGStoreWithProviderPool(db.Pool(), db.Pool()), crypto.NewEnvelope(kp), resolver, cfg.BYOKRefPrefix, log)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -186,6 +186,31 @@ services:
     pids_limit: 128
     restart: "no"
 
+  # Separately credentialed online KEK pool. The key login assumes app only
+  # while appending the mandatory rotation audit in the same transaction; the
+  # ordinary runtime login cannot assume probectl_key_online.
+  pg-keyuser:
+    image: postgres:16@sha256:4b7183ac05f8ef417db21fd72d71047a4238340c261d3cc3ddb6d579ab5071ae
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_KEY_PASSWORD: ${POSTGRES_KEY_PASSWORD:?POSTGRES_KEY_PASSWORD must be set in .env for the online tenant-key login}
+    entrypoint:
+      - bash
+      - -c
+      - exec psql "host=postgres user=probectl dbname=probectl sslmode=verify-full sslrootcert=/certs/ca.crt" -v ON_ERROR_STOP=1 -f /provision-key-online-login.sql
+    volumes:
+      - ./provision-key-online-login.sql:/provision-key-online-login.sql:ro
+      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+    networks: [probectl]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
+    restart: "no"
+
   control:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE to a digest-pinned probectl-control image ref}" # SUPPLY-001: digest required, never a mutable default
     # DPR-010: any other PROBECTL_* key from docs/configuration.md (provider
@@ -204,6 +229,8 @@ services:
       # the one-shots above before the control plane serves as the least-priv role.
       pg-appuser:
         condition: service_completed_successfully
+      pg-keyuser:
+        condition: service_completed_successfully
     environment:
       # HTTPS only. TLS cert/key make the listener serve TLS; HSTS is on.
       PROBECTL_HTTP_ADDR: ":8443"
@@ -217,6 +244,8 @@ services:
       # boot. SUP-12: sslmode=verify-full — encrypt AND verify the DB server cert
       # (CA + `postgres` hostname) against the certgen CA, not just encrypt.
       PROBECTL_DATABASE_URL: postgres://probectl_runtime:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set in .env (openssl rand -hex 24, URL-safe) — the least-privilege runtime DB login (TEN-01)}@postgres:5432/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      PROBECTL_KEY_DATABASE_URL: postgres://probectl_key_online_login@postgres:5432/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      PROBECTL_KEY_DATABASE_PASSWORD: ${POSTGRES_KEY_PASSWORD:?POSTGRES_KEY_PASSWORD must be set in .env for the online tenant-key login}
       PROBECTL_MIGRATE_ON_BOOT: "false"
       # At-rest encryption is ON BY DEFAULT (SEC-002): when PROBECTL_ENVELOPE_KEY
       # is unset, the control plane GENERATES a KEK at the key-file path on

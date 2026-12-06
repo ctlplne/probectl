@@ -43,6 +43,8 @@
   "PROBECTL_ENVELOPE_KEY"
   "PROBECTL_SESSION_HMAC_KEY"
   "PROBECTL_DATABASE_URL"
+  "PROBECTL_KEY_DATABASE_URL"
+  "PROBECTL_KEY_DATABASE_PASSWORD"
   "PROBECTL_OIDC_CLIENT_SECRET"
   "PROBECTL_WORM_SIGNING_KEY"
   "PROBECTL_EVIDENCE_SIGNING_KEY"
@@ -157,6 +159,18 @@
 {{- end -}}
 {{- end -}}
 {{- $profile := default "single" (get $extraEnv "PROBECTL_DEPLOYMENT_PROFILE") -}}
+{{- $keyOnline := .Values.database.keyOnline | default dict -}}
+{{- $keyURL := default "" $keyOnline.url -}}
+{{- $keySecret := default "" $keyOnline.passwordExistingSecret -}}
+{{- if ne (not (empty $keyURL)) (not (empty $keySecret)) -}}
+{{- fail "database.keyOnline requires both a passwordless verify-full URL and a separate passwordExistingSecret" -}}
+{{- end -}}
+{{- if and $keyURL (not (regexMatch "^postgres(ql)?://probectl_key_online_login@[^?]+[?].*sslmode=verify-full" $keyURL)) -}}
+{{- fail "database.keyOnline.url must use probectl_key_online_login without an embedded password and sslmode=verify-full" -}}
+{{- end -}}
+{{- if and $keyURL (not (regexMatch "[?&]sslrootcert=[^&]+(&|$)" $keyURL)) -}}
+{{- fail "database.keyOnline.url requires sslrootcert" -}}
+{{- end -}}
 {{- if or (eq $profile "multi-tenant") (eq $profile "regulated") -}}
 {{- $databaseURL := default "" .Values.database.url -}}
 {{- /* RTO-14: skip when the DSN comes from secrets.existingSecret — the chart
@@ -293,6 +307,9 @@ data:
   PROBECTL_TRUSTED_PROXIES: {{ join "," . | quote }}
   {{- end }}
   PROBECTL_SECURITY_CONTACT: {{ .Values.control.securityContact | quote }}
+  {{- if $keyURL }}
+  PROBECTL_KEY_DATABASE_URL: {{ $keyURL | quote }}
+  {{- end }}
   {{- if .Values.objectStore.enabled }}
   PROBECTL_OBJECTSTORE_MODE: {{ .Values.objectStore.mode | quote }}
   {{- if eq .Values.objectStore.mode "s3" }}

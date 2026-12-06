@@ -77,7 +77,7 @@ func TestKeyChainPersistencePG(t *testing.T) {
 	suffix := time.Now().UnixNano()
 	tnA := itTenant(t, pool, fmt.Sprintf("it-keys-a-%d", suffix))
 	tnB := itTenant(t, pool, fmt.Sprintf("it-keys-b-%d", suffix))
-	store := NewPGStore(pool)
+	store := NewPGStoreWithProviderPool(pool, pool)
 	// Reset any prior run's chains (test idempotence).
 	if _, err := pool.Exec(ctx, `DELETE FROM tenant_keys WHERE tenant_id IN ($1, $2)`, tnA, tnB); err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestKeyChainPersistencePG(t *testing.T) {
 
 	// A FRESH keyring (control-plane restart) opens both generations purely
 	// from persisted state.
-	ring2, err := NewKeyring(NewPGStore(pool), itMaster(t), nil)
+	ring2, err := NewKeyring(NewPGStoreWithProviderPool(pool, pool), itMaster(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestKeyChainPersistencePG(t *testing.T) {
 	if n, err := ring2.DestroyKeys(ctx, tnA); err != nil || n != 2 {
 		t.Fatalf("destroy: n=%d err=%v", n, err)
 	}
-	ring3, err := NewKeyring(NewPGStore(pool), itMaster(t), nil)
+	ring3, err := NewKeyring(NewPGStoreWithProviderPool(pool, pool), itMaster(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestTenantKeyReadsUseTenantRLS(t *testing.T) {
 	run := strconv.FormatInt(time.Now().UnixNano(), 36)
 	a := itTenant(t, pool, "it-keys-rls-a-"+run)
 	b := itTenant(t, pool, "it-keys-rls-b-"+run)
-	st := NewPGStore(pool)
+	st := NewPGStoreWithProviderPool(pool, pool)
 	for _, tenant := range []string{a, b} {
 		if err := st.Insert(context.Background(), KeyVersion{TenantID: tenant, Version: 1, Mode: ModeManaged, State: StateActive, WrappedKEK: []byte("sealed-test-placeholder"), CreatedAt: time.Now()}); err != nil {
 			t.Fatal(err)
@@ -177,11 +177,20 @@ func TestTenantKeyReadsUseTenantRLS(t *testing.T) {
 	}
 	if err := tenancy.InTenant(aCtx, pool, func(ctx context.Context, sc tenancy.Scope) error {
 		var visible int
+		return sc.Q.QueryRow(ctx, `SELECT count(*) FROM public.tenant_keys WHERE tenant_id=$1`, b).Scan(&visible)
+	}); err == nil {
+		t.Fatal("request app role retained raw tenant-key read access")
+	}
+	if err := tenancy.InTenant(aCtx, pool, func(ctx context.Context, sc tenancy.Scope) error {
+		if _, err := sc.Q.Exec(ctx, `SET LOCAL ROLE probectl_key_online`); err != nil {
+			return err
+		}
+		var visible int
 		if err := sc.Q.QueryRow(ctx, `SELECT count(*) FROM public.tenant_keys WHERE tenant_id=$1`, b).Scan(&visible); err != nil {
 			return err
 		}
 		if visible != 0 {
-			t.Fatalf("raw app-role RLS exposed %d tenant B key rows", visible)
+			t.Fatalf("online key-role RLS exposed %d tenant B key rows", visible)
 		}
 		return nil
 	}); err != nil {
@@ -215,7 +224,7 @@ func TestKeyRotationMutationAndAuditAtomicPG(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store := NewPGStore(pool)
+	store := NewPGStoreWithProviderPool(pool, pool)
 	ring, err := NewKeyring(store, itMaster(t), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +256,7 @@ func TestKeyRotationMutationAndAuditAtomicPG(t *testing.T) {
 	if failedAuditRows != 0 {
 		t.Fatalf("failed rotation committed %d audit rows", failedAuditRows)
 	}
-	fresh, err := NewKeyring(NewPGStore(pool), itMaster(t), nil)
+	fresh, err := NewKeyring(NewPGStoreWithProviderPool(pool, pool), itMaster(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

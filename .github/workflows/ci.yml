@@ -998,6 +998,7 @@ jobs:
           POSTGRES_PASSWORD: ci-validate-only
           # TEN-01: the pg-appuser one-shot requires the runtime login password.
           POSTGRES_APP_PASSWORD: ci-validate-only
+          POSTGRES_KEY_PASSWORD: ci-validate-only
           PROBECTL_SESSION_HMAC_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
           PROBECTL_IMAGE: ghcr.io/ctlplne/probectl-control:v0.4.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         run: docker compose -f deploy/compose/probectl.yml config >/dev/null
@@ -1475,6 +1476,26 @@ jobs:
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
         run: make test-isolation
+      - name: Provision distinct request and online-key test logins
+        # The isolation suite above applied all migrations. Exercise real
+        # PostgreSQL login memberships, not a schema owner that can SET ROLE.
+        run: |
+          docker cp deploy/compose/provision-app-login.sql ci-postgres:/tmp/provision-app-login.sql
+          docker cp deploy/compose/provision-key-online-login.sql ci-postgres:/tmp/provision-key-online-login.sql
+          docker exec ci-postgres psql -U probectl -d probectl -v ON_ERROR_STOP=1 \
+            -v app_password=ci-request-test-only -f /tmp/provision-app-login.sql
+          docker exec -e POSTGRES_KEY_PASSWORD=ci-online-key-test-only ci-postgres \
+            psql -U probectl -d probectl -v ON_ERROR_STOP=1 -f /tmp/provision-key-online-login.sql
+          echo "PROBECTL_KEY_TEST_APP_DATABASE_URL=postgres://probectl_runtime@localhost:5432/probectl?sslmode=verify-full&sslrootcert=$(pwd)/.ci-pg-tls/ca.crt" >> "$GITHUB_ENV"
+          echo "PROBECTL_KEY_TEST_DATABASE_URL=postgres://probectl_key_online_login@localhost:5432/probectl?sslmode=verify-full&sslrootcert=$(pwd)/.ci-pg-tls/ca.crt" >> "$GITHUB_ENV"
+          echo "PROBECTL_KEY_TEST_APP_DATABASE_PASSWORD=ci-request-test-only" >> "$GITHUB_ENV"
+          echo "PROBECTL_KEY_TEST_DATABASE_PASSWORD=ci-online-key-test-only" >> "$GITHUB_ENV"
+      - name: Actual-login tenant key isolation and atomic rotation
+        env:
+          PROBECTL_TEST_REQUIRE_SERVICES: "1"
+        run: |
+          go test -tags integration -count=1 -run '^TestOnlineKeySeparateLoginPosturePG$' ./cmd/probectl-control
+          go test -tags integration -count=1 -run '^TestOnlineKeySeparateLoginAndAtomicRotationPG$' ./ee/tenantkeys
 
   nms-vendor-live:
     needs: action-pins
@@ -3170,6 +3191,7 @@ jobs:
           # deployments (operators must set these in .env).
           export POSTGRES_PASSWORD="ci-render-only"
           export POSTGRES_APP_PASSWORD="ci-render-only"  # TEN-01 pg-appuser one-shot
+          export POSTGRES_KEY_PASSWORD="ci-render-only"  # online key login one-shot
           export POSTGRES_AUDIT_MAINTENANCE_PASSWORD="ci-render-only"  # render-only placeholder
           export POSTGRES_ENVELOPE_MAINTENANCE_PASSWORD="ci-render-only"  # render-only placeholder
           export PROBECTL_JOIN_TOKEN="pjt_ci-render-only"

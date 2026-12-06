@@ -244,6 +244,9 @@ func AssertPostureTx(ctx context.Context, q postureQuerier) error {
 	if err := assertAppRoleWriteFence(ctx, q); err != nil {
 		return err
 	}
+	if err := assertKeyTablePosture(ctx, q); err != nil {
+		return err
+	}
 	if err := assertProviderDomainTablesNoAppAccess(ctx, q); err != nil {
 		return err
 	}
@@ -625,13 +628,9 @@ func assertAppGrantsMatchPolicies(ctx context.Context, q postureQuerier) error {
 // these tables silently inherited from 0007's ALTER DEFAULT PRIVILEGES; this
 // check fails closed at boot if it ever comes back.
 //
-// Deliberately NOT listed (and so not fenced): tenant_retention and tenant_keys.
-// Both are provider-owned for silo/erasure purposes (tables.go) yet carry a
-// LEGITIMATE app-role tenant self-service write — the tenant sets its own
-// retention/erasure policy (PUT /v1/lifecycle/retention, lifecycle.erase, a core
-// compliance right) and rotates its own at-rest keys/BYOK (POST
-// /v1/security/keys/rotate, security.keys). Both write under tenancy.InTenant,
-// RLS-confined to the tenant's own row, so the app role keeps write there.
+// tenant_retention stays writable by the app role: tenant self-service controls
+// its retention/erasure policy. tenant_keys is separately checked below: the
+// ordinary app role must have no raw grant; the online key login owns rotation.
 var appWriteFencedTables = map[string]string{
 	"tenant_branding":   "deployment theming the provider console sets per tenant; the app role renders it read-only",
 	"tenant_fairness":   "per-tenant admission bounds the provider sets; the app role reads only its own self-view",
@@ -690,6 +689,31 @@ func assertAppRoleWriteFence(ctx context.Context, q postureQuerier) error {
 		return fmt.Errorf("isolation posture: the tenant app role %q holds write (INSERT/UPDATE/DELETE) on provider-owned config table(s): %s — "+
 			"these are provider-plane settings the probectl_provider role writes; REVOKE INSERT, UPDATE, DELETE ON <table> FROM probectl_app (keep SELECT for the self-view), the way migrations 0111/0075/0109 do (refusing to start; TEN-02, guardrail 1, fail closed)",
 			AppRole, strings.Join(offenders, ", "))
+	}
+	return nil
+}
+
+// The app's tenant GUC is caller-settable SQL state. Its role must hold no raw
+// key-table privilege, and no permissive PUBLIC policy may OR around the
+// online key role's lifecycle fence (docs/guardrails.md G7-1/G7-6).
+func assertKeyTablePosture(ctx context.Context, q postureQuerier) error {
+	var appRaw, providerRaw, publicPolicy bool
+	if err := q.QueryRow(ctx, `SELECT
+		has_table_privilege('probectl_app', 'public.tenant_keys', 'SELECT') OR
+		has_table_privilege('probectl_app', 'public.tenant_keys', 'INSERT') OR
+		has_table_privilege('probectl_app', 'public.tenant_keys', 'UPDATE') OR
+		has_table_privilege('probectl_app', 'public.tenant_keys', 'DELETE'),
+		has_table_privilege('probectl_provider', 'public.tenant_keys', 'SELECT') OR
+		has_table_privilege('probectl_provider', 'public.tenant_keys', 'INSERT') OR
+		has_table_privilege('probectl_provider', 'public.tenant_keys', 'UPDATE') OR
+		has_table_privilege('probectl_provider', 'public.tenant_keys', 'DELETE'),
+		EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public'
+			AND tablename = 'tenant_keys' AND permissive = 'PERMISSIVE'
+			AND 'public' = ANY(roles))`).Scan(&appRaw, &providerRaw, &publicPolicy); err != nil {
+		return fmt.Errorf("isolation posture: inspect tenant key privilege: %w", err)
+	}
+	if appRaw || providerRaw || publicPolicy {
+		return fmt.Errorf("isolation posture: tenant_keys has app raw=%t, provider raw=%t, permissive PUBLIC policy=%t; the dedicated online key role is the only raw reader/writer (refusing to start)", appRaw, providerRaw, publicPolicy)
 	}
 	return nil
 }

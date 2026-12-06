@@ -52,7 +52,7 @@ for name in CONTROL_IMAGE:
     if "ALL" not in cap_drop:
         problems.append(f"{name}: control-image service must cap_drop:[ALL]")
 
-for name in ("postgres", "pg-appuser"):
+for name in ("postgres", "pg-appuser", "pg-keyuser"):
     svc = services.get(name, {})
     # compose config renders mem_limit as mem_limit (bytes) and pids_limit as pids_limit
     if not svc.get("mem_limit"):
@@ -87,6 +87,15 @@ appcmd = " ".join(str(x) for x in (services.get("pg-appuser", {}).get("entrypoin
                                     or services.get("pg-appuser", {}).get("command") or []))
 if "sslmode=verify-full" not in appcmd:
     problems.append("pg-appuser: provisioning psql must use sslmode=verify-full")
+keycmd = " ".join(str(x) for x in (services.get("pg-keyuser", {}).get("entrypoint")
+                                    or services.get("pg-keyuser", {}).get("command") or []))
+if "sslmode=verify-full" not in keycmd:
+    problems.append("pg-keyuser: provisioning psql must use sslmode=verify-full")
+keyenv = env_of(services.get("control", {}))
+if "sslmode=verify-full" not in str(keyenv.get("PROBECTL_KEY_DATABASE_URL", "")):
+    problems.append("control: online key database URL must use sslmode=verify-full")
+if not keyenv.get("PROBECTL_KEY_DATABASE_PASSWORD"):
+    problems.append("control: online key database password must be supplied")
 
 if problems:
     print("::error::SUP-12: compose hardening/verify-full violations:", file=sys.stderr)
@@ -102,6 +111,7 @@ run_gate() {
   local tmp; tmp="$(mktemp)"; trap "rm -f '$tmp'" RETURN
   POSTGRES_PASSWORD=ci-validate-only \
   POSTGRES_APP_PASSWORD=ci-validate-only \
+  POSTGRES_KEY_PASSWORD=ci-validate-only \
   PROBECTL_SESSION_HMAC_KEY=session-hmac-ci-validate-only \
   PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:v0.4.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
     docker compose -f "$COMPOSE_FILE" config --format json > "$tmp"
@@ -115,9 +125,10 @@ selftest() {
 {"services":{
  "postgres":{"security_opt":["no-new-privileges:true"],"mem_limit":"1g","pids_limit":512,"logging":{"driver":"json-file","options":{"max-size":"10m"}}},
  "pg-appuser":{"security_opt":["no-new-privileges:true"],"mem_limit":"256m","pids_limit":128,"entrypoint":["bash","-c","psql host=postgres sslmode=verify-full sslrootcert=/certs/ca.crt"]},
+ "pg-keyuser":{"security_opt":["no-new-privileges:true"],"mem_limit":"256m","pids_limit":128,"entrypoint":["bash","-c","psql host=postgres sslmode=verify-full sslrootcert=/certs/ca.crt"]},
  "certgen":{"security_opt":["no-new-privileges:true"],"read_only":true,"cap_drop":["ALL"]},
  "migrate":{"security_opt":["no-new-privileges:true"],"read_only":true,"cap_drop":["ALL"],"environment":{"PROBECTL_DATABASE_URL":"postgres://x@postgres/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt"}},
- "control":{"security_opt":["no-new-privileges:true"],"read_only":true,"cap_drop":["ALL"],"logging":{"driver":"json-file","options":{"max-size":"10m"}},"environment":{"PROBECTL_DATABASE_URL":"postgres://x@postgres/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt"}}
+ "control":{"security_opt":["no-new-privileges:true"],"read_only":true,"cap_drop":["ALL"],"logging":{"driver":"json-file","options":{"max-size":"10m"}},"environment":{"PROBECTL_DATABASE_URL":"postgres://x@postgres/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt","PROBECTL_KEY_DATABASE_URL":"postgres://probectl_key_online_login@postgres/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt","PROBECTL_KEY_DATABASE_PASSWORD":"fixture-secret"}}
 }}
 JSON
   judge "$tmp" >/dev/null || { echo "selftest: a compliant config must pass" >&2; exit 1; }
@@ -140,6 +151,8 @@ PY
   planted no-caps            'c["services"]["certgen"]["cap_drop"]=[]'
   planted no-logcap          'c["services"]["postgres"]["logging"]={}'
   planted appuser-require    'c["services"]["pg-appuser"]["entrypoint"]=["bash","-c","psql host=postgres sslmode=require"]'
+  planted keyuser-require    'c["services"]["pg-keyuser"]["entrypoint"]=["bash","-c","psql host=postgres sslmode=require"]'
+  planted key-dsn-require    'c["services"]["control"]["environment"]["PROBECTL_KEY_DATABASE_URL"]="postgres://probectl_key_online_login@postgres/probectl?sslmode=require"'
   echo "compose-hardening gate self-test OK"
 }
 

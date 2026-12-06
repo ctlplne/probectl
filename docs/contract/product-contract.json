@@ -488,7 +488,7 @@
     }
   ],
   "verification": {
-    "workflow_jobs": 79,
+    "workflow_jobs": 80,
     "workflow_jobs_source": "scripts/count_workflow_jobs.py --total",
     "rca_eval": {
       "blocking": true,

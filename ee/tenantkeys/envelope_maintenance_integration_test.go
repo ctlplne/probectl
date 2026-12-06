@@ -56,7 +56,7 @@ func TestMaintenancePGStoreSeparateLogin(t *testing.T) {
 		_, _ = owner.Exec(context.Background(), `DELETE FROM public.tenant_keys WHERE tenant_id=$1::uuid`, tenant)
 		_, _ = owner.Exec(context.Background(), `DELETE FROM public.tenants WHERE id=$1::uuid`, tenant)
 	}()
-	if err := NewPGStore(owner).Insert(ctx, KeyVersion{
+	if err := NewPGStoreWithProviderPool(owner, owner).Insert(ctx, KeyVersion{
 		TenantID: tenant, Version: 1, Mode: ModeManaged, State: StateActive,
 		WrappedKEK: []byte("old-ciphertext"), CreatedAt: time.Now(),
 	}); err != nil {

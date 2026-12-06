@@ -87,9 +87,10 @@ app role holds any write privilege on it
 provider-role model is in
 [Provider plane](provider-plane.md#the-database-role-holds-no-grant-on-telemetry).
 
-Two sibling tables, `tenant_retention` and `tenant_keys`, stay writable by the
-app role, because a tenant sets its own retention and rotates its own keys
-([`0111:24-34`](../migrations/0111_tenant_app_role_provider_write_fence.sql)).
+The sibling `tenant_retention` table stays writable by the app role because a
+tenant sets its own retention. `tenant_keys` uses the separately credentialed
+`probectl_key_online` role; the request login has no raw key-table privilege
+([`0276`](../migrations/0276_online_tenant_key_role.sql)).
 
 ### How a tenant edit reaches a row it cannot write
 

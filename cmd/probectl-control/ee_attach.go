@@ -209,13 +209,23 @@ func attachEE(ctx context.Context, srv *control.Server, cfg *config.Config, log 
 		if merr != nil {
 			return merr
 		}
+		keyPool, err := openOnlineKeyPool(ctx, cfg, pool)
+		if err != nil {
+			return fmt.Errorf("per-tenant key database: %w", err)
+		}
 		// AUTHZ-10: tenant-supplied BYOK references are fenced to the operator-
 		// configured per-tenant namespace. Empty prefix = BYOK refs refused
 		// (fail closed); managed rotation is unaffected.
-		ring, err := tenantkeys.NewDeploymentKeyring(tenantkeys.NewPGStore(pool), master, secretsResolver, cfg.BYOKRefPrefix, log)
+		ring, err := tenantkeys.NewDeploymentKeyring(
+			tenantkeys.NewPGStoreWithProviderPool(keyPool, pool), master, secretsResolver, cfg.BYOKRefPrefix, log)
 		if err != nil {
+			keyPool.Close()
 			return err
 		}
+		go func() {
+			<-ctx.Done()
+			keyPool.Close()
+		}()
 		if cfg.BYOKRefPrefix == "" {
 			log.Warn("byok licensed but PROBECTL_BYOK_REF_PREFIX is unset: tenant BYOK references are refused (fail closed); set the allowed per-tenant reference namespace to enable BYOK (docs/configuration.md, AUTHZ-10)")
 		}

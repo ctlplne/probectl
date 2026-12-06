@@ -12,6 +12,7 @@
 # Rules (each one mirrors a real first-boot failure):
 #   POSTGRES_PASSWORD          required; URL-safe only ([A-Za-z0-9._~-]) because
 #                              probectl.yml splices it raw into PROBECTL_DATABASE_URL
+#   POSTGRES_KEY_PASSWORD      required; separate from the app and owner login
 #   PROBECTL_SESSION_HMAC_KEY  required; exactly 64 hex chars (openssl rand -hex 32)
 #   PROBECTL_ENVELOPE_KEY      empty (generated on first boot) or base64 of 32 bytes
 #   PROBECTL_TLS_HOSTS         must not be blank when set (the cert would have no SANs)
@@ -61,6 +62,15 @@ check_env() { # check_env <file> -> 0 ok, 2 on any failure; messages on stderr
     echo "compose env preflight: POSTGRES_PASSWORD is empty (openssl rand -hex 24)" >&2; fail=1
   elif ! printf '%s' "$v" | grep -Eq '^[A-Za-z0-9._~-]+$'; then
     echo "compose env preflight: POSTGRES_PASSWORD contains characters that are not URL-safe; it is spliced into PROBECTL_DATABASE_URL, so a '/', '+', '=', '@', ':', '?', '#', '%' or space would make the control plane refuse to start. Use only letters, digits, '.', '_', '~', '-' (openssl rand -hex 24)." >&2; fail=1
+  fi
+
+  local owner_password="$v" key_password app_password
+  key_password="$(env_value "$file" POSTGRES_KEY_PASSWORD)"
+  app_password="$(env_value "$file" POSTGRES_APP_PASSWORD)"
+  if [ -z "$key_password" ]; then
+    echo "compose env preflight: POSTGRES_KEY_PASSWORD is empty (openssl rand -hex 24)" >&2; fail=1
+  elif [ "$key_password" = "$owner_password" ] || { [ -n "$app_password" ] && [ "$key_password" = "$app_password" ]; }; then
+    echo "compose env preflight: POSTGRES_KEY_PASSWORD must differ from the owner and request login passwords" >&2; fail=1
   fi
 
   v="$(env_value "$file" PROBECTL_SESSION_HMAC_KEY)"
@@ -148,6 +158,8 @@ selftest() {
   good="$tmp/good.env"
   cat >"$good" <<GOOD
 POSTGRES_PASSWORD=selftest-not-a-secret
+POSTGRES_APP_PASSWORD=selftest-app-secret
+POSTGRES_KEY_PASSWORD=selftest-key-secret
 PROBECTL_ENVELOPE_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 PROBECTL_SESSION_HMAC_KEY=0123456701234567012345670123456701234567012345670123456701234567
 PROBECTL_TLS_HOSTS=localhost,127.0.0.1
@@ -167,6 +179,8 @@ GOOD
   expect_fail base64-password 's|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=abc/def+ghi=|'
   expect_fail at-in-password 's|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=p@ss|'
   expect_fail empty-password 's|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=|'
+  expect_fail empty-key-password 's|^POSTGRES_KEY_PASSWORD=.*|POSTGRES_KEY_PASSWORD=|'
+  expect_fail reused-key-password 's|^POSTGRES_KEY_PASSWORD=.*|POSTGRES_KEY_PASSWORD=selftest-app-secret|'
   expect_fail short-hmac 's|^PROBECTL_SESSION_HMAC_KEY=.*|PROBECTL_SESSION_HMAC_KEY=0123abcd|'
   expect_fail non-hex-hmac 's|^PROBECTL_SESSION_HMAC_KEY=.*|PROBECTL_SESSION_HMAC_KEY=zz23456701234567012345670123456701234567012345670123456701234567|'
   expect_fail short-envelope 's|^PROBECTL_ENVELOPE_KEY=.*|PROBECTL_ENVELOPE_KEY=c2hvcnQ=|'

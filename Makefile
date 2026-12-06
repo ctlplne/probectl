@@ -289,6 +289,7 @@ migration-gate: ## Migration gate (S34/SCHEMA-001/003): reject destructive, lock
 helm-gate: ## Helm chart lint + secure-by-default hardening assertions (S35). Needs helm.
 	bash scripts/check_helm_hardening.sh
 	bash scripts/check_helm_audit_maintenance.sh
+	bash scripts/check_helm_key_online.sh
 	bash scripts/check_helm_migration_credentials.sh
 	@# RTO-09: the copy-paste install command in docs/install.md must satisfy
 	@# values.schema.json and render — the hardening gate above uses its own value

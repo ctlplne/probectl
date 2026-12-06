@@ -87,11 +87,10 @@ them is in [Hardening](hardening.md#0c-at-rest-encryption--who-encrypts-what).
 - While a chain has destroyed rows, the keyring refuses new seals and does not
   provision a fresh version 1 (`ensureActive`). After a completed erase those
   rows are deleted (see [Cryptographic offboarding](#cryptographic-offboarding)),
-  and the keyring would then provision a fresh managed version 1 for a later
-  seal. What stops a later write for an erased tenant is not established here
-  *(unverified: [`writefence.go`](../internal/tenancy/writefence.go) fences
-  external-store writes for an offboarding or deleted tenant, and this page has
-  not traced the alert, identity-provider and flow-snapshot paths to it)*.
+  and a later seal would try to provision a fresh managed version 1. The
+  `tenant_keys` INSERT policy then rejects it while the tenant is offboarding,
+  fenced or deleted ([`0276`](../migrations/0276_online_tenant_key_role.sql));
+  the keyring returns an error instead of restoring a destroyed key.
 
 ### The key chain
 
@@ -326,12 +325,15 @@ restored beside a live deployment key is where the difference shows.
 
 State the grants, because key material sits behind them. The original grants
 come from [`0030`](../migrations/0030_tenant_keys.sql); [`0274`](../migrations/0274_sensitive_provider_function_boundary.sql)
-replaces the provider table policy and grant with fixed functions.
+replaces the provider table policy and grant with fixed functions, and
+[`0276`](../migrations/0276_online_tenant_key_role.sql) moves online reads and
+writes to a separate login.
 
 | Principal | What it can do on `tenant_keys` |
 | --- | --- |
-| The tenant's own session | The `tenant_isolation` [RLS](glossary.md#rls) policy limits it to rows where `tenant_id` equals the session's tenant. The table has `FORCE` row security on. |
-| `probectl_app` | `SELECT`, `INSERT`, `UPDATE` under tenant RLS. Migration 0007's default privileges once also granted `DELETE`; migration 0274 revokes it. Only the fenced offboarding function can delete a key chain. |
+| The tenant's own session | The online key pool assumes `probectl_key_online` in a tenant-scoped transaction. Its [RLS](glossary.md#rls) policies match `tenant_id` and check the shared offboarding write fence before inserts or updates. The table has `FORCE` row security on. |
+| `probectl_app` | No raw table grant and cannot assume `probectl_key_online`. It appends the rotation audit event in the same transaction after the online key pool switches roles. |
+| `probectl_key_online_login` | Dedicated online pool login with assume-only `probectl_key_online` and `probectl_app` memberships. Its credential lives in the licensed control process because key reads and rotation are online operations. A compromise of this credential can select another tenant by setting the tenant GUC; protect the credential and process as a cross-tenant secret. |
 | `probectl_provider` | No raw table grant or permissive policy. A narrow function returns only the requested tenant's active mode; separate functions destroy or erase rows only after an offboarding write fence ([`0274`](../migrations/0274_sensitive_provider_function_boundary.sql)). |
 | `probectl_envelope_maintenance` | One-shot login with assume-only `probectl_key_rewrap` membership. It can list managed wrapped KEKs and compare-and-swap an unchanged wrapped value through functions; it cannot read BYOK references or query the table directly. Never mount this credential in the [API](glossary.md#api) process. |
 
@@ -339,9 +341,10 @@ The table lives only in the shared `public` schema. A silo never receives a
 copy of it ([`tables.go`](../internal/tenancy/tables.go)).
 
 Ordinary key reads, inserts, retirement and rotation
-run in a tenant transaction under `probectl_app`, with the table's RLS policy
+run in a tenant transaction under `probectl_key_online`, with the table's RLS policy
 enforcing the tenant boundary. A request context already bound to another
-tenant is refused before the transaction. Global managed-key rewrap inventory
+tenant is refused before the transaction. The write policy shares the erasure
+lease until commit and refuses writes after offboarding is fenced. Global managed-key rewrap inventory
 runs only under the separate one-shot maintenance login; verified offboarding
 uses fenced provider-executable functions. The provider role's grants on other tables are in
 [Provider plane](provider-plane.md#the-database-role-holds-no-grant-on-telemetry);
