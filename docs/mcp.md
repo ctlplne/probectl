@@ -291,7 +291,7 @@ in-process pipes ([`protocol_test.go`](../internal/ai/mcp/protocol_test.go),
 
 Cancellation. Over `2026-07-28` HTTP the tool runs under the HTTP request's own context, so a client that
 disconnects cancels it and no response is written (`http.go:162`, `189-191`). Over `2025-11-25` HTTP a disconnect is
-not a cancellation; only the protocol's cancel notice cancels (`http_legacy.go:64-65`). On versioned stdio, a
+not a cancellation; only the protocol's cancel notice cancels (`http_legacy.go:64-65`). A cancel notice targets the authenticated tenant, user and credential and the exact active request ID (`http_legacy.go:21-26`, `http_legacy_work.go:39-41,84-90`). On versioned stdio, queued work reloads the credential before it executes (`stdio_modern.go:329-336`). On versioned stdio, a
 `notifications/cancelled` cancels the active request with that ID, except a legacy `initialize`
 (`stdio_modern.go:163-171`), and when the stream ends or the credential stops validating, all active work is
 cancelled (`stdio_modern.go:71-73`, `148-151`). A request ID or progress token that is already active is refused

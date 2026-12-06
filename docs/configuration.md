@@ -127,7 +127,7 @@ HTTPS directly, including behind an ingress.
 | `PROBECTL_DRAIN_GRACE`             | `5s`                                                               | drain window at shutdown: readiness answers `503` while the listener stays open, so probes and load balancers stop routing before connections are refused; capped at half `PROBECTL_SHUTDOWN_TIMEOUT`; `0` disables |
 | `PROBECTL_VIEW_GROUP_SWEEP`        | `15m`                                                              | how often this instance deletes the per-replica view consumer groups left behind by control-plane processes that are gone (every restart and rolling upgrade abandons a set); shared durable groups are never touched; `0` disables |
 | `PROBECTL_CLUSTER_PROBE_TIMEOUT`   | `5s`                                                               | bound on each multi-region role probe, so one unreachable endpoint cannot stall the refresh loop that drives the write fence |
-| `PROBECTL_COMPLIANCE_REALERT`      | `24h`                                                              | how long a segmentation violation stays claimed before the (policy, rule) pair re-arms: inside the window every replica and replay collapses to one incident/security information and event management ([SIEM](glossary.md#siem)) export, the next window reports it again |
+| `PROBECTL_COMPLIANCE_REALERT`      | `24h`                                                              | how long a segmentation violation stays claimed before the (policy, rule) pair re-arms: inside the window every replica and replay collapses to one incident/security information and event management ([SIEM](glossary.md#siem)) export, the next window reports it again. A value below `24h` does not repeat a violation sooner ([re-alert window](compliance.md#the-re-alert-window)) |
 | `PROBECTL_DATABASE_URL`             | *(required; no default)*                                             | PostgreSQL URL (`postgres://` or `postgresql://`; keyword/value DSNs are rejected). Direct binary startup fails closed when it is absent; Compose and Helm supply it explicitly. `multi-tenant`/`regulated` profiles require server-certificate verification on writer and read-replica URLs: `sslmode=verify-ca` or `verify-full` **with** `sslrootcert` set (a trust anchor); server-unverified or plaintext modes (`require`, `prefer`, `allow`, `disable`, or omitted) are rejected because `require` encrypts but trusts any presented certificate. These profiles also reject query-string `host=` overrides so pgx cannot replace the TLS-checked authority. Explicit dev-only `sslmode=require`/`disable` remains accepted under the `single` profile |
 | `PROBECTL_MIGRATE_DATABASE_URL`     | *(empty = use `PROBECTL_DATABASE_URL`)*                              | A separate, privileged connection string used only to apply schema migrations (which `CREATE SCHEMA`/`ROLE`/`EXTENSION`). The serving control plane connects with the least-privilege runtime login in `PROBECTL_DATABASE_URL` (NOSUPERUSER, NOBYPASSRLS) and never serves a request through this one, so a superuser serve login cannot silently disable tenant [RLS](glossary.md#rls). With siloed isolation licensed it also runs the silo schemas' DDL (provisioning and the startup catch-up), which the serve login cannot; without it a siloed tenant is refused. Empty keeps the single-login behaviour (migrations use `PROBECTL_DATABASE_URL`) |
 | `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB` | `false`                                                          | By default the control plane refuses to serve as a `SUPERUSER` or `BYPASSRLS` Postgres login, because such a login silently disables the storage-layer [tenant](glossary.md#tenant) isolation ([guardrail G7-1](guardrails.md)). Set `true` only to override that check. Dangerous; never set it in production |
@@ -2342,443 +2342,433 @@ line 43.)
 
 ### AI assistant
 
-Worked per-provider setups (Ollama, vLLM, OpenAI, Anthropic, Azure) are in
-[`ai-rca.md`](ai-rca.md) → *Copy-paste recipes*; the remote-egress enablement
-chain (operator ack + per-tenant consent) is in [`ai-egress.md`](ai-egress.md).
+The AI assistant answers root-cause and natural-language questions about one
+tenant's telemetry. Its default provider, `builtin`, is an in-process
+synthesizer that makes no network call. Any other `PROBECTL_AI_MODEL_PROVIDER`
+sends prompts to a model endpoint over HTTP. [Remote-AI egress](ai-egress.md)
+owns the consent, redaction and audit rules, and
+[AI root-cause analysis](ai-rca.md#copy-paste-recipes) has a worked setup for each provider.
 
-The assistant (root-cause analysis + natural-language query) works **out of the
-box with zero network access** — the default `builtin` provider is an in-process
-synthesizer that writes its answers locally. You only point it at a real language
-model if you want nicer prose, and doing so is treated as data egress: a remote
-endpoint must be `https`, and you have to explicitly acknowledge that tenant data
-will leave (`PROBECTL_AI_EGRESS_ACK`). A loopback endpoint may be `http` (for a
-local model on the same box). The redaction keys below mask sensitive values
-*before* anything reaches an external model. Redaction tokens are tenant-scoped
-keyed-HMAC labels; `PROBECTL_SESSION_HMAC_KEY` makes those labels stable across
-restarts, while an unset key falls back to process-local random labels that
-rotate on restart. See [`ai-rca.md`](ai-rca.md).
+The control plane treats a model endpoint as **remote** unless its host is
+`localhost` or a loopback IP address. A private-network address such as
+`10.0.0.5`, or a name such as `llm.internal`, counts as remote. The configuration
+loader enforces three rules and refuses to start when one fails:
 
-| Variable                   | Default   | Description                                                         |
-| -------------------------- | --------- | ------------------------------------------------------------------ |
-| `PROBECTL_AI_MODEL_PROVIDER` | `builtin` | `builtin` (air-gapped, the default) \| `ollama` \| `openai` \| `anthropic` |
-| `PROBECTL_AI_EGRESS_ACK` | (none) | **required to use a REMOTE model**: must equal `yes-send-tenant-data-to-the-remote-model`, or the server refuses to start. This is a deliberate "yes, I know data leaves" gate, on top of per-tenant consent + audit — see [`docs/ai-egress.md`](ai-egress.md) |
-| `PROBECTL_AI_REDACT_IPS` | `true` | mask IP addresses in anything sent to an external model (stable per-tenant tokens, so correlation survives without public hash dictionaries; local file paths are never redacted) |
-| `PROBECTL_AI_REDACT_HOSTNAMES` | `true` | also mask hostnames before remote egress — internal FQDNs are a service inventory; set `false` to deliberately opt out (secrets are masked unconditionally regardless of this) |
-| `PROBECTL_AI_REDACT_PII` | `true` | mask free-text PII — emails, phone numbers, MAC addresses — in anything sent to an external model (RCA prompts, MCP tool results, authoring prompts) |
-| `PROBECTL_AI_REDACT_PATTERNS` | (none) | your own regexes (`;;`-separated), masked as `[custom:<token>]` — for org-specific identifiers (employee IDs, ticket refs). A bad pattern refuses start (fail closed) |
-| `PROBECTL_AI_MODEL_ENDPOINT` | (none)    | base URL of the model (required for a non-`builtin` provider)      |
-| `PROBECTL_AI_MODEL_NAME`     | (none)    | model name (e.g. `llama3.1`, `gpt-4o-mini`)                        |
-| `PROBECTL_AI_MODEL_TOKEN`    | (none)    | API key / bearer token (optional for a local Ollama)              |
-| `PROBECTL_AI_MODEL_CA_FILE`  | (none)    | PEM trust bundle that anchors validation of the model endpoint's certificate instead of the system roots — for an enterprise LLM gateway behind a private/corporate CA (Helm: mount it with `control.trustBundle.existingConfigMap` and point this at the mounted path). Validated at startup: an unreadable or certificate-less bundle refuses to start. Certificate validation is never disabled |
-| `PROBECTL_AI_MODEL_TIMEOUT`  | `60s`     | per-request timeout for the model endpoint                         |
-| `PROBECTL_AI_MAX_EVIDENCE`   | `50`      | cost guard: the most signals one answer may gather                 |
-| `PROBECTL_AI_MAX_CONCURRENT` | `8`       | process-wide cap on concurrent analyzes (HTTP 429 when exceeded); a backstop beneath the per-tenant fairness gate |
-| `PROBECTL_AI_PERSIST_ANSWERS` | `false`  | persist privacy-minimized answer artifacts (tokenized prompt/cited JSON + model + config hash) for reproducibility/disputes |
-| `PROBECTL_AI_ANSWER_RETENTION` | `2160h` (90 days) | prune persisted answers older than this (enforced opportunistically on write) |
+- A remote endpoint must use `https`. A loopback endpoint may use `http`, for a
+  model on the same host.
+- A remote endpoint needs `PROBECTL_AI_EGRESS_ACK` set to the exact phrase in the
+  table below. The phrase is a deliberate "yes, tenant data leaves" decision.
+- An endpoint must be an `http` or `https` URL with a host and no embedded
+  credentials.
 
-A non-`builtin` provider without an endpoint fails config validation. Whatever the
-backend, every answer is tenant- and RBAC-scoped by the query layer and every claim
-is citation-checked before it reaches the user — a model can never see out-of-scope
-data or inject an ungrounded claim.
+The acknowledgment is the first of three gates. Per-tenant consent (denied by
+default) and the audit record apply on every remote call. Builtin and loopback
+calls are exempt: [the three gates](ai-egress.md#the-three-gates).
+
+#### Redaction
+
+Before a prompt leaves for a remote model, probectl masks sensitive values. One
+gate with four doors applies the masks: the remote RCA model, MCP tool results,
+the test-authoring model and native flow plan proposals
+([one gate, four doors](ai-egress.md#one-gate-four-doors)). MCP tool results are
+always gated, whatever the provider, including the builtin model. What is always
+masked, what the keys below control and how masked labels stay stable are in
+[what redaction masks](ai-egress.md#what-redaction-masks).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PROBECTL_AI_MODEL_PROVIDER` | `builtin` | `builtin`, `ollama`, `openai` or `anthropic`. Any other value refuses start. `builtin` needs no network. |
+| `PROBECTL_AI_EGRESS_ACK` | (none) | Must equal `yes-send-tenant-data-to-the-remote-model` whenever the endpoint is remote; any other value refuses start. The builtin provider and a loopback endpoint do not need it. |
+| `PROBECTL_AI_REDACT_IPS` | `true` | Mask IP addresses in text sent to a remote model. |
+| `PROBECTL_AI_REDACT_HOSTNAMES` | `true` | Mask hostnames. Internal names reveal a service inventory, so `false` is a deliberate opt-out. Secrets stay masked either way. |
+| `PROBECTL_AI_REDACT_PII` | `true` | Mask email addresses, phone numbers and MAC addresses. |
+| `PROBECTL_AI_REDACT_PATTERNS` | (none) | Your own regular expressions, separated by `;;`, masked as `[custom:<token>]` after the built-in masks. A pattern that does not compile refuses start. |
+| `PROBECTL_AI_MODEL_ENDPOINT` | (none) | Base URL of the model. Required for any provider except `builtin`. |
+| `PROBECTL_AI_MODEL_NAME` | (none) | Model name sent to the provider, for example `llama3.1`. |
+| `PROBECTL_AI_MODEL_TOKEN` | (none) | API key or bearer token. Optional for a local Ollama. Accepts a [secret reference](secrets.md). |
+| `PROBECTL_AI_MODEL_CA_FILE` | (none) | PEM trust bundle that replaces the system roots when validating the model endpoint's certificate, for a gateway behind a private certificate authority (Helm: mount it with `control.trustBundle.existingConfigMap` and point this key at the mounted path). An unreadable bundle, or one with no certificate, refuses start. Certificate validation is never turned off. |
+| `PROBECTL_AI_MODEL_TIMEOUT` | `60s` | Per-request timeout for the model endpoint. |
+| `PROBECTL_AI_MAX_EVIDENCE` | `50` | Most signals one answer may gather. Range 1 to 1000. |
+| `PROBECTL_AI_MAX_CONCURRENT` | `8` | Process-wide cap on concurrent analyses; a request over the cap gets HTTP `429`. Range 1 to 1024. It sits beneath the per-tenant [fairness](fairness.md) gate. |
+| `PROBECTL_AI_PERSIST_ANSWERS` | `false` | Store a redacted copy of each answer with its model name and a hash of the AI settings. See [audit, limits and persistence](ai-rca.md#audit-limits-and-persistence). |
+| `PROBECTL_AI_ANSWER_RETENTION` | `2160h` (90 days) | Age after which stored answers are deleted. Pruning runs only when a new answer is written, for that answer's tenant, in the same transaction as the save. A negative value refuses start. `0` deletes every stored answer of the tenant on the next write, including the answer that write stored. Separately, a tenant's own `ai_answer_retention_days` policy deletes stored answers in the daily lifecycle sweep ([data retention](data-retention.md)). |
 
 ### MCP server
 
-MCP — the Model Context Protocol — is the standard by which AI applications
-(Claude Desktop, IDE assistants, agent frameworks) call external tools. The MCP
-server exposes read-only, tenant- + RBAC-scoped probectl tools to such clients,
-which means an MCP caller is an *external AI* reading tenant data — so tool
-results ride the same egress gate as the RCA model
-([`ai-egress.md`](ai-egress.md)). The
-**HTTP** transport is off by default and is **TLS-only + bearer-authenticated**;
-the **stdio** transport is local (the client launches `probectl-control mcp-stdio`
-as a subprocess and talks over stdin/stdout — no listener at all; the
-token comes from `PROBECTL_MCP_TOKEN`). Mint a token with
-`probectl-control mcp-token --user <user-uuid> [--tenant <uuid>] [--name <label>]` —
-the token prints once and only its hash is stored, so a database read can never
-recover it. See [`mcp.md`](mcp.md).
+The Model Context Protocol ([MCP](glossary.md#mcp)) lets AI applications such as
+Claude Desktop call external tools. The MCP server exposes tenant- and
+role-scoped probectl tools. Most read; a few write records inside the caller's
+tenant; none changes a network device ([write tools](mcp.md#what-the-write-tools-can-and-cannot-do)). An MCP caller is an external AI reading tenant data,
+so its tool results pass the same egress gate as the RCA model
+([Remote-AI egress](ai-egress.md)). Two transports exist:
 
-| Variable                   | Default | Description                                                   |
-| -------------------------- | ------- | ------------------------------------------------------------- |
-| `PROBECTL_MCP_HTTP_ADDR`     | (none)  | MCP HTTP listen address (e.g. `:8090`) — enables the transport |
-| `PROBECTL_MCP_TLS_CERT_FILE` | (none)  | PEM server certificate (required to enable HTTP)              |
-| `PROBECTL_MCP_TLS_KEY_FILE`  | (none)  | PEM server private key (required to enable HTTP)              |
-| `PROBECTL_MCP_RATE_PER_MIN`  | `120`   | per-tenant tool-call rate limit (0 disables)                  |
-| `PROBECTL_MCP_ALLOWED_ORIGINS` | empty | comma-separated trusted serialized HTTP(S) browser origins, e.g. `https://mcp-client.example`; absent Origin remains valid for authenticated native clients, every present Origin is refused by default. Exact scheme/host/port policy; no wildcard, userinfo, paths, queries, fragments or opaque/null origins. Listener TLS and bearer authorization remain required. |
-| `PROBECTL_MCP_STDIO_WORKERS` | `2` | Versioned2025/2026 stdio requests executing per stream; operator cost policy, positive integer within worker-counter/channel representation bounds. Queued work reloads credentials before execution; request metadata cannot change this setting. |
-| `PROBECTL_MCP_STDIO_QUEUED` | `8` | Versioned2025/2026 stdio requests waiting per stream; operator cost policy, positive integer within worker-counter/channel representation bounds. A full queue refuses new requests while the reader continues to process cancellation. Closing stdin cancels active and queued work. |
-| `PROBECTL_MCP_HTTP_WORK_TIMEOUT` | `3m` | Positive finite operator deadline for legacy2025 HTTP work, including complete large-result encoding; any duration representable by Go is supported. Legacy disconnect does not cancel its request; explicit cancellation or this deadline does. Native source time/read/memory limits and fairness remain unchanged. Modern2026 work still cancels directly on disconnect. |
-| `PROBECTL_MCP_HTTP_ACTIVE_REQUESTS` | `1024` | Live legacy2025 HTTP requests admitted per process, any positive representable integer. A full pool refuses new work; cancellation targets the authenticated tenant/user/credential and exact active request ID. No result-row or query-retention reach change. |
+- **HTTP** is off by default. It needs an address and a TLS certificate and key,
+  and every request needs a bearer token.
+- **stdio** has no listener. The client starts `probectl-control mcp-stdio` as a
+  subprocess and talks over stdin and stdout. The token comes from
+  `PROBECTL_MCP_TOKEN` in that process's environment.
 
-Setting `PROBECTL_MCP_HTTP_ADDR` without the TLS files fails config validation — the
-MCP endpoint is never anonymous plaintext.
+Mint a token with `probectl-control mcp-token --user <user-uuid>`. The command
+prints the token once and stores only its hash. The flags, the authentication
+steps and the tool catalog are in [MCP server](mcp.md#mint-a-token).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PROBECTL_MCP_HTTP_ADDR` | (none) | Listen address, for example `:8090`. Setting it enables the HTTP transport. Without both TLS files below, startup is refused, so the endpoint is never plaintext. |
+| `PROBECTL_MCP_TLS_CERT_FILE` | (none) | PEM server certificate. Required with the address. |
+| `PROBECTL_MCP_TLS_KEY_FILE` | (none) | PEM server private key. Required with the address. |
+| `PROBECTL_MCP_RATE_PER_MIN` | `120` | Tool calls per minute for each tenant. Range 0 to 100000; `0` disables the limit. Each control-plane replica counts separately ([rate limit](mcp.md#the-per-tenant-rate-limit)). |
+| `PROBECTL_MCP_ALLOWED_ORIGINS` | empty | Comma-separated browser origins that may call the HTTP transport, for example `https://mcp-client.example`. Each entry is one `http` or `https` origin: scheme, host and optional port, with no wildcard, user information, path, query or fragment. A request without an `Origin` header (a native client) passes. A request whose `Origin` is not listed is refused with `403`, so an empty list refuses every browser origin. An invalid entry refuses start. Listener TLS and the bearer token stay required. |
+| `PROBECTL_MCP_STDIO_WORKERS` | `2` | Requests that run at once per stream on the `2025-11-25` and `2026-07-28` protocol revisions. Positive integer. |
+| `PROBECTL_MCP_STDIO_QUEUED` | `8` | Requests that wait per stream on those revisions. A full queue refuses new requests while cancellations still process. Closing stdin cancels active and queued work. Positive integer. |
+| `PROBECTL_MCP_HTTP_WORK_TIMEOUT` | `3m` | Deadline for the work of one `2025-11-25` HTTP request, including encoding a large result. Must be positive. On that revision a client disconnect does not cancel the work; an explicit cancel or this deadline does. A `2026-07-28` request is cancelled when the client disconnects. |
+| `PROBECTL_MCP_HTTP_ACTIVE_REQUESTS` | `1024` | `2025-11-25` HTTP requests admitted at once per process. A full pool refuses new work. Positive integer. |
 
 ### TLS / certificate observability
 
-The control plane analyzes TLS/cert posture from **TLS handshakes the HTTP and
-eBPF-L7 probes already captured** — it never re-handshakes a target itself — and
-correlates the findings into threat-plane incidents. See
-[`tls-observability.md`](tls-observability.md).
+The control plane analyzes TLS and certificate posture from handshakes that probes
+already captured: the HTTPS test and the eBPF layer-7 lane. It never dials a
+target itself. The probe makes one narrow exception, a second record-only
+handshake for servers that speak only legacy TLS; see
+[the legacy-TLS peek](tls-observability.md#one-extra-handshake-the-legacy-tls-peek).
+Findings become threat-plane incident signals. [TLS observability](tls-observability.md)
+has the checks and the lanes.
 
-| Variable                    | Default        | Description                                                       |
-| --------------------------- | -------------- | ----------------------------------------------------------------- |
-| `PROBECTL_TRUSTCTL_URL`        | (none)         | trustctl base URL; enables a one-click renewal deep-link on findings |
-| `PROBECTL_TLS_EXPIRY_WARNING` | `504h` (21d)   | expiring-soon window                                              |
-| `PROBECTL_CT_ENABLED`         | `false`        | opt in to Certificate Transparency correlation (external fetch)   |
-| `PROBECTL_CT_ENDPOINT`        | `https://crt.sh` | CT log API endpoint                                             |
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PROBECTL_TRUSTCTL_URL` | (none) | Base URL of [trustctl](glossary.md#trustctl). When set, certificate findings carry a renewal link under it. It must be `https`, or `http` on loopback, or startup is refused ([handoff](tls-observability.md#trustctl-handoff)). |
+| `PROBECTL_TLS_EXPIRY_WARNING` | `504h` (21 days) | How far ahead of expiry a certificate is flagged as expiring soon. A zero value falls back to 21 days. A negative value refuses start. |
+| `PROBECTL_CT_ENABLED` | `false` | Opt in to Certificate Transparency correlation. This is an outbound fetch to the configured [CT](glossary.md#ct) endpoint. |
+| `PROBECTL_CT_ENDPOINT` | `https://crt.sh` | CT search endpoint. Checked only when CT is enabled; it must be `https`, or `http` on loopback, or startup is refused. |
 
-CT logs are Certificate Transparency's public, append-only ledgers of every
-certificate publicly issued — correlation against them answers "was a cert for
-*my* name issued that I don't know about?" (a rogue or mis-issued certificate).
-It is **off by default** (an external fetch — sovereignty / AUP /
-rate limits) and degrades gracefully when the CT source is down. Responses are
-read through a bounded 1 MiB sentinel: a larger or trailing-garbage body is
-rejected before JSON decoding and degrades closed — never accepted as a
-silently truncated prefix.
+Certificate Transparency (CT) logs are public, append-only records of issued
+certificates. With CT on, the analyzer looks up the serial number of each
+uncached leaf certificate. A serial that no log lists becomes an info-severity
+`ct_not_logged` finding, a prompt to look closer and not proof of a rogue
+certificate. A CT service that is down, throttled or returns bad JSON produces no
+finding, and posture analysis continues. The checker discards a response body over 1 MiB, or one with
+trailing data after the JSON, before decoding. Request spacing,
+caching and counters are in [CT correlation](tls-observability.md#ct-correlation-opt-in).
 
 ### Threat-intel enrichment
 
-Threat-intel feeds are public lists of **IOCs** — indicators of compromise:
-known-bad IPs, certificates, URLs. A **JA3** is a fingerprint of *how* a client
-performs its TLS handshake, which identifies malware families even when their
-server IPs rotate. The control plane can match peer IPs / hostnames / certs /
-JA3 seen in your own telemetry against these feeds, surfacing
-**confidence-scored, source-attributed** threat-plane
-signals (a **signal, not an IPS** — never blocks). See
-[`threat-intel.md`](threat-intel.md) for the feed/AUP matrix and caveats.
+Threat-intel feeds are public lists of **indicators of compromise** (IOCs):
+known-bad IP addresses, certificates and URLs. The control plane matches values
+seen in your own telemetry against them and raises confidence-scored,
+source-attributed threat-plane signals. A signal is not an [IPS](glossary.md#ips) (intrusion prevention system): detection
+never does inline blocking, and nothing is blocked. [Threat-intel enrichment](threat-intel.md) has the feed and
+acceptable-use table and the caveats.
 
-| Variable                     | Default | Description                                                       |
-| ---------------------------- | ------- | ----------------------------------------------------------------- |
-| `PROBECTL_THREATINTEL_ENABLED` | `false` | master switch (outbound feed fetches); off ⇒ no IOC code runs     |
-| `PROBECTL_THREATINTEL_REFRESH` | `6h`    | feed refresh cadence                                              |
-| `PROBECTL_THREATINTEL_FEEDS`   | (all)   | comma-separated feed names (`spamhaus_drop`, `feodo_tracker`, `sslbl`, `sslbl_ja3`, `urlhaus`, `tor_exit`, `firehol_level1`); empty ⇒ all |
-| `PROBECTL_THREATINTEL_MIRROR`  | *(unset)* | operator-hosted/offline mirror base for **all** feeds — a local directory or `file://` URL (fully offline, **air-gap**) or an operator-hosted `https://` base URL. Each feed loads from `<base>/<feed-name>` (e.g. `<base>/spamhaus_drop`) instead of its public URL, so no hardcoded internet URL is contacted. Mirrored bodies stay untrusted (parsed defensively), cached, and graceful-degrading; an `https://` mirror validates TLS |
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PROBECTL_THREATINTEL_ENABLED` | `false` | Master switch. Enabling it makes outbound feed fetches; while it is off, no feed code runs ([status](threat-intel.md#status-off-by-default)). |
+| `PROBECTL_THREATINTEL_REFRESH` | `6h` | How often each process refetches every selected feed. |
+| `PROBECTL_THREATINTEL_FEEDS` | (all) | Comma-separated feed names from `spamhaus_drop`, `feodo_tracker`, `sslbl`, `sslbl_ja3`, `urlhaus`, `tor_exit`, `firehol_level1`. Empty selects all. An unknown name is skipped; if no name is known, a warning is logged and threat-intel stays off. |
+| `PROBECTL_THREATINTEL_MIRROR` | (unset) | Base location that replaces every feed's public URL. Each feed loads from `<base>/<feed-name>`, for example `<base>/spamhaus_drop`. The base is a local directory, a `file://` URL (read from disk, no connection, so no internet call is needed), or an `https://` URL, which is fetched with certificate validation. An `http://` base is accepted and fetched without TLS, so use `https://` or `file://`. A `file://` path that climbs out of the directory is refused. The mirror takes effect only while `PROBECTL_THREATINTEL_ENABLED` is `true`. |
 
-**Off by default** (an outbound fetch — sovereignty / no-phone-home). The
-refresher keeps each source's **last-good** indicators, so a feed outage degrades
-gracefully and never breaks a core path.
+Mirrored and public bodies are untrusted: the refresher reads at most 32 MiB per
+body and parses it line by line. The refresher keeps each source's last good indicators, so a feed
+outage degrades the feature and never breaks a core path.
 
 ### Enterprise identity: SCIM + ABAC
 
-SCIM is the standard API identity providers use to *push* user lifecycle into
-applications — a joiner appears, a leaver is deactivated, without anyone touching
-probectl. ABAC (attribute-based access control) layers policy *conditions* on
-top of RBAC roles — "editors may write tests only in project X". Both have
-**no environment keys** — the SCIM bearer token
-an IdP presents is minted in **Admin & Settings → Identity administration** or
-with the control-plane CLI, and ABAC policies are managed from the same Admin
-surface or over the API. See [`scim-abac.md`](scim-abac.md).
+SCIM is the standard API an identity provider uses to push user lifecycle into
+applications: a joiner appears and a leaver is deactivated without anyone
+touching probectl. ABAC (attribute-based access control) adds policy conditions
+on top of RBAC roles, such as "editors may write tests only in project X". Both
+have **no environment keys**. [SCIM and ABAC](scim-abac.md) has the routes and the
+policy language.
+
+An operator with `directory.write` mints a per-tenant SCIM token for the identity
+provider in **Admin & Settings → Identity administration**, with
+`POST /v1/directory/scim-tokens`, or with the control-plane command below. The
+token prints once ([mint a token](scim-abac.md#mint-a-token)). ABAC policies are
+managed in the same Admin surface or at `/v1/abac/policies`. The directory-admin
+APIs need `directory.read` or `directory.write`, and `/scim/v2/*` answers `401`
+without a valid SCIM token.
 
 ```sh
-# mint a per-tenant SCIM token for an IdP (shown once)
 probectl-control scim-token --tenant <tenant-uuid> --name okta
 ```
 
-The `/scim/v2/*` surface is gated by a valid SCIM token (no token ⇒ `401`), and the
-directory-admin APIs (`/v1/directory/scim-tokens`, `/v1/abac/policies`) require
-`directory.read`/`directory.write`.
+SCIM provisioning is bounded per tenant by built-in constants, because it has no
+environment keys:
 
-SCIM provisioning is bounded per tenant even though it has no environment knobs:
-each tenant may hold up to 10,000 SCIM users and 2,000 SCIM groups, list calls
-are SQL-paged with a maximum `count` of 200, and each tenant has one
-600-request/minute bucket that all of its SCIM tokens share. The limiter is keyed
-by the tenant the token resolves to, after authentication, so an unknown token
-gets `401` and never touches a bucket. A noisy or compromised IdP token therefore
-burns only its own tenant's budget; it cannot force an unbounded directory scan
-or grow a tenant directory forever.
+| Limit | Value |
+| --- | --- |
+| SCIM users per tenant | 10,000 |
+| SCIM groups per tenant | 2,000 |
+| List `count` | default 100, maximum 200 |
+| Request rate | 600 requests a minute, one bucket shared by all of a tenant's SCIM tokens |
+
+The caps count every user and role row in the tenant, including rows SCIM did
+not create. The rate limiter runs after the token resolves to a tenant, so an
+unknown token gets `401` and never touches a bucket. A noisy or compromised token
+therefore burns only its own tenant's budget.
 
 ### Change intelligence
 
-Most outages follow a change. This feature ingests change webhooks — deploys,
-config pushes, route changes, IaC (infrastructure-as-code) applies, commits —
-each cryptographically signed by its provider, into a change timeline, and
-correlates them with incidents ("this incident started 4 minutes after that
-deploy"), feeding the AI RCA. See
-[`change-intel.md`](change-intel.md) for the webhook contract + provider/signature
-table.
+Most outages follow a change. This feature accepts signed change webhooks
+(deploys, configuration pushes, route changes, infrastructure-as-code applies,
+commits) into a change timeline and correlates them with incidents. See
+[change intelligence](change-intel.md) for the webhook contract, the providers
+and signatures, and the replay handling.
 
 | Variable | Default | Description |
-| -------- | ------- | ----------- |
-| `PROBECTL_CHANGE_WEBHOOKS` | (none) | comma-separated `id:tenant:provider:secret` webhook credentials (`provider` ∈ `generic`/`github`/`gitlab`). The secret is the last field, so it may contain `:` but not `,` — use URL-safe (hex/base64) secrets. |
-| `PROBECTL_CHANGE_CORRELATION_WINDOW` | `24h` | how far before an incident a change is treated as a candidate cause |
+| --- | --- | --- |
+| `PROBECTL_CHANGE_WEBHOOKS` | (none) | Comma-separated `id:tenant:provider:secret` credentials. `provider` is `generic`, `github` or `gitlab`. The secret is the last field, so it may contain `:` but not `,`, and it must be at least 32 bytes. The loader measures the text as written before it resolves secret references, so a reference must itself be 32 characters or longer. Use URL-safe (hex or base64) secrets. Accepts [secret references](secrets.md). A malformed entry, an unknown provider or a short secret refuses start. |
+| `PROBECTL_CHANGE_CORRELATION_WINDOW` | `24h` | How far before an incident a change counts as a candidate cause. |
 
-Each inbound delivery is **TLS + signature-verified (HMAC/token, constant-time) +
-tenant-bound to the credential + replay-deduplicated by provider delivery ID**;
-an unsigned, stale, forged, or duplicate event is rejected before a second
-mutation, and one tenant cannot inject another's changes. Generic webhooks sign
-`<unix-timestamp>.<body>` and include `X-Probectl-Delivery`,
-`X-Probectl-Timestamp`, and `X-Probectl-Signature`; GitHub/GitLab use their
-provider delivery UUID headers. Webhook secrets are
-runtime config — inject them from a secret manager, never commit them.
+The `id` is a non-secret URL selector for `POST /ingest/changes/{provider}/{id}`.
+The credential, not the payload, decides the tenant. Inject secrets from a secret
+manager and never commit them.
 
 ### SIEM export
 
-A SIEM (security information and event management system — Splunk, Microsoft
-Sentinel, Elastic, Google Chronicle, …) is the SOC's central platform where an
-organization's security events converge for detection and investigation. This
-feature forwards the **audit stream** and **threat-plane signals** there over
-hardened TLS. probectl is the **forwarder, not a SIEM** — events are rendered into a
-standard format and pushed; nothing is auto-blocked. See [`siem.md`](siem.md) for
-formats, delivery guarantees, and per-SIEM setup.
+A SIEM (security information and event management system, such as Splunk,
+Microsoft Sentinel, Elastic or Google Chronicle) is where a security team
+collects events. This feature forwards the **audit stream** and **threat-plane
+signals** there. probectl is the forwarder and not a SIEM: events are rendered in
+a standard format and pushed. [SIEM export](siem.md) has the formats, the delivery
+guarantees and their limits, and per-SIEM setup.
 
 | Variable | Default | Description |
-| -------- | ------- | ----------- |
-| `PROBECTL_SIEM_ENABLED` | `false` | master switch (an outbound connection to your SIEM); off ⇒ no SIEM code runs |
-| `PROBECTL_SIEM_PRESET` | `generic` | SIEM adapter: `generic`, `splunk`, `sentinel`, `elastic`, `chronicle` (sets the auth scheme + default format) |
-| `PROBECTL_SIEM_FORMAT` | (preset) | wire format: `syslog` (RFC 5424), `cef`, `ecs`, `otlp`; empty ⇒ the preset's native default (Elastic⇒ecs, Chronicle⇒otlp, else cef) |
-| `PROBECTL_SIEM_ENDPOINT` | (none) | HTTPS ingest URL (e.g. the Splunk HEC / Sentinel / Chronicle / Elasticsearch endpoint). Enabled without it ⇒ a startup warning and the export stays disabled (the control plane still runs) |
-| `PROBECTL_SIEM_TOKEN` | (none) | ingest credential (Splunk ⇒ `Splunk <tok>`, Elastic ⇒ `ApiKey <tok>`, others ⇒ `Bearer <tok>`). Inject from a secret manager |
-| `PROBECTL_SIEM_AUTH_SCHEME` | (preset) | pins the `Authorization` scheme when your target does not use the preset's default: `apikey`, `bearer`, `basic` (the token is `user:password`, encoded for you), `splunk`, or `none`. OpenSearch — the self-hosted Elastic-compatible target most operators run — authenticates with Basic where Elasticsearch takes ApiKey, so `PROBECTL_SIEM_PRESET=elastic` with `_AUTH_SCHEME=basic` is the OpenSearch combination (DPR-115) |
-| `PROBECTL_SIEM_POLL_INTERVAL` | `30s` | audit-stream drain cadence |
-| `PROBECTL_SIEM_BUFFER` | `1024` | threat-signal buffer; full ⇒ producers block (backpressure, never drop) |
-| `PROBECTL_SIEM_REDACT_KEYS` | (none) | extra audit `data` keys to scrub (on top of the built-in secret/PII denylist) |
-| `PROBECTL_SIEM_AUDIT_IDENTITY` | `clear` | AUD-06: identity fidelity of audit events mirrored to the operator's SIEM. `clear` (default) carries the real actor — the SIEM is the operator's own SOC, which must attribute who did what; `pseudonymize` masks actor identities in the SIEM copy |
-| `PROBECTL_SIEM_AUDIT_PRUNE_MASKED` | `false` | AUD-06: when `PROBECTL_SIEM_AUDIT_IDENTITY=pseudonymize`, local full-fidelity audit rows are NOT pruned past the tenant's SIEM-delivery watermark by default, because the masked SIEM copy would be the only surviving record and could not attribute actions. Set `true` to opt into pruning even though the exported copy is identity-masked |
+| --- | --- | --- |
+| `PROBECTL_SIEM_ENABLED` | `false` | Master switch. Enabling it opens an outbound connection to your SIEM. The `multi-tenant` and `regulated` deployment profiles refuse to start without it and an endpoint, because local audit rows are pruned only up to the SIEM cursor. |
+| `PROBECTL_SIEM_PRESET` | `generic` | `generic`, `splunk`, `sentinel`, `elastic` or `chronicle`. The preset sets the authorization scheme and the default format. |
+| `PROBECTL_SIEM_FORMAT` | (preset) | `syslog` (RFC 5424), `cef`, `ecs` or `otlp`. Empty uses the preset's format: `ecs` for Elastic, `otlp` for Chronicle, `cef` otherwise. |
+| `PROBECTL_SIEM_ENDPOINT` | (none) | HTTPS ingest URL; `http` is allowed only on loopback. Enabled without it, the control plane logs a warning, leaves export off and keeps running. |
+| `PROBECTL_SIEM_TOKEN` | (none) | Ingest credential. Splunk sends `Splunk <token>`, Elastic `ApiKey <token>`, other presets `Bearer <token>`. Accepts a [secret reference](secrets.md). |
+| `PROBECTL_SIEM_AUTH_SCHEME` | (preset) | Pins the `Authorization` scheme: `apikey`, `bearer`, `basic` (the token is `user:password`, encoded for you), `splunk` or `none`. OpenSearch takes Basic where Elasticsearch takes ApiKey, so `PROBECTL_SIEM_PRESET=elastic` with this key set to `basic` is the OpenSearch combination. |
+| `PROBECTL_SIEM_POLL_INTERVAL` | `30s` | How often the audit-stream poller wakes. |
+| `PROBECTL_SIEM_BUFFER` | `1024` | Threat-signal buffer size, 1 to 1,000,000. When full, producers wait instead of dropping events. The buffer is in memory, so a restart loses what it holds ([threat stream](siem.md#threat-stream-a-bounded-buffer)). |
+| `PROBECTL_SIEM_REDACT_KEYS` | (none) | Extra audit `data` keys to scrub, on top of the built-in secret and personal-data key list. |
+| `PROBECTL_SIEM_AUDIT_IDENTITY` | `clear` | `clear` or `pseudonymize`. `clear` sends the real actor, because the SIEM is your own security team's system and must say who did what. `pseudonymize` masks actor identities in the SIEM copy. |
+| `PROBECTL_SIEM_AUDIT_PRUNE_MASKED` | `false` | With `pseudonymize`, local audit rows are not pruned past the SIEM delivery cursor, because the masked copy cannot replace them. `true` prunes anyway. |
 
-The wire formats are the SIEM world's lingua francas: `syslog` (RFC 5424
-structured syslog), `cef` (ArcSight's Common Event Format), `ecs` (the Elastic
-Common Schema), and `otlp` (OpenTelemetry logs). **Off by default** (an outbound
-connection — sovereignty / no-phone-home). Audit
-forwarding resumes from a **durable per-tenant cursor** — a saved bookmark in the
-audit stream, so a restart or SIEM outage picks up exactly where delivery
-stopped — and delivery **retries
-without dropping** under a SIEM outage. Exported audit events are **PII/secret
-redacted** (built-in denylist + `PROBECTL_SIEM_REDACT_KEYS`, followed by the
-core governance PII scanner over actor/action/target/outcome and
-non-denylisted values).
+Audit forwarding resumes from a saved per-tenant cursor, so a restart or a SIEM
+outage continues where delivery stopped, and failed sends retry. Audit events are
+redacted before they leave: a key list first, then a text scrubber. In `clear`
+identity mode the scrubber masks only secrets, payment-card numbers and US Social
+Security numbers; `pseudonymize` also masks personal data
+([redaction](siem.md#redaction)). Threat signals are forwarded without that
+scrubbing; the same section says so.
 
-Inbound syslog collection is a separate input path, not SIEM export. A deployment
-profile that enables it registers tenant-bound sources with a source name,
-optional address allow-list, either an HMAC secret or TLS client-certificate
-subject, a per-source rate limit, and a max line size. The receiver accepts RFC
-5424 and RFC 3164 over TLS only, rejects malformed or oversized lines, stamps the
-tenant from the registered source instead of trusting the payload, and records
-event provenance (`source.name`, `auth.method`, wire format, source address) for
-incident correlation.
+Inbound syslog collection is a separate feature, not SIEM export. Its keys are
+under [Syslog receiver](#syslog-receiver).
 
 ### MSP device inventory from RMM
 
-RMM discovery brings device candidates into the owning tenant and routing
-context for operator review. Agent deployment uses the enrollment token for
-that same site mapping.
+A remote monitoring and management ([RMM](glossary.md#rmm)) tool discovers device candidates. This
+key brings them into the owning tenant for operator review, and agent deployment
+reuses the same site mapping.
 
 | Variable | Default | Description |
-| -------- | ------- | ----------- |
-| `PROBECTL_RMM_INVENTORY_CONFIG` | (none) | MSP-only RMM inventory review. Deployment secret reference to an array of site mappings and inventory credential references. See [MSP deployment from RMM](ops/rmm-deployment.md#msp-deployment-from-rmm). |
+| --- | --- | --- |
+| `PROBECTL_RMM_INVENTORY_CONFIG` | (none) | MSP-only. A deployment [secret reference](secrets.md) to an array of site mappings and inventory credential references. The control plane reads it only when the license grants the `provider_plane` feature; then a value that is not a secret reference refuses start. See [MSP deployment from RMM](ops/rmm-deployment.md#msp-deployment-from-rmm). |
 
 ### On-call + ITSM integration
 
-ITSM (IT service management) tooling is where operations work is tracked —
-ticketing systems like ServiceNow and Jira; on-call platforms like PagerDuty and
-Opsgenie are what wake the right human. This feature mirrors incidents into that
-tooling: page on-call, post
-to chat (Slack/Teams), and open + **bidirectionally sync** tickets (ServiceNow/Jira)
-— resolve it there and probectl hears about it, resolve it here and the ticket
-closes. probectl is the forwarder, not the system of record — it never auto-blocks
-anything.
-See [`oncall-itsm.md`](oncall-itsm.md) for the connector matrix, mapping, and the
-inbound webhook contract.
-Use `GET /v1/oncall/status` or `probectl oncall status` to inspect the
-tenant-scoped posture; the response is redacted and never returns connector
-secrets or endpoint path/query values.
+[ITSM](glossary.md#itsm) (IT service management) tools such as ServiceNow and Jira track operations
+work, and on-call tools such as PagerDuty and Opsgenie page the right person.
+This feature mirrors incidents into them: it pages on-call, posts to chat, and
+opens tickets that sync both ways. probectl is the forwarder and not the system
+of record. [On-call + ITSM](oncall-itsm.md) has the connector matrix, the ticket
+mapping and the inbound webhook contract. `GET /v1/oncall/status` and
+`probectl oncall status` show the tenant-scoped posture. The response is
+redacted and never returns connector secrets.
 
 | Variable | Default | Description |
-| -------- | ------- | ----------- |
-| `PROBECTL_NOTIFY_CONNECTORS` | (none) | Outbound connectors in comma-separated `tenant\|provider\|endpoint\|secret` entries. Providers include `pagerduty`, `opsgenie`, `slack`, `teams`, `servicenow`, `jira`, `psa`, `autotask` and `halopsa`. `psa` uses the signed `probectl-psa-ticket/v1` contract with an HMAC secret. `autotask` uses an HTTPS zone URL and a secret reference for its [JSON connection settings](oncall-itsm.md#autotask-ticket-mapping). `halopsa` uses the HTTPS instance origin and a secret reference for its [JSON connection settings](oncall-itsm.md#halopsa-ticket-mapping). Remote endpoints require HTTPS. The existing local dev connectors also accept HTTP on loopback. |
-| `PROBECTL_HALO_PSA_BILLING_CONFIG` | (none) | MSP-only HaloPSA usage sync. Provide a deployment secret reference to an array of tenant-to-subscription mappings. The sync sends only aggregate counts to the operator's configured Halo instance. See [HaloPSA usage billing](oncall-itsm.md#halopsa-usage-billing-msp). |
-| `PROBECTL_AUTOTASK_PSA_BILLING_CONFIG` | (none) | MSP-only Autotask usage sync. Provide a deployment secret reference to an array of tenant-to-contract-service mappings. The worker journals each additive adjustment before transmission. See [Autotask usage billing](oncall-itsm.md#autotask-usage-billing-msp). |
-| `PROBECTL_NOTIFY_CA_FILE` | (none) | PEM trust bundle that anchors validation of every on-call/ITSM connector's server certificate instead of the system roots — for a self-hosted Jira, ServiceNow or PSA behind an enterprise CA, or a TLS-inspecting egress proxy. It replaces the system roots for connector delivery and `POST /v1/oncall/test`, so include the public roots too when other connectors reach public providers. Requires `PROBECTL_NOTIFY_CONNECTORS`. Validated at startup: an unreadable or certificate-less bundle refuses to start. Certificate validation is never disabled |
-| `PROBECTL_NOTIFY_INBOUND` | (none) | inbound status-sync credentials, comma-separated, each `id:tenant:provider:secret` (the `id` is the URL selector for `POST /ingest/itsm/{provider}/{id}`; `secret` verifies the delivery). |
+| --- | --- | --- |
+| `PROBECTL_NOTIFY_CONNECTORS` | (none) | Outbound connectors, comma-separated, each `tenant\|provider\|endpoint\|secret`. The secret is the last field, so it may contain `\|` but not `,`. Providers: `pagerduty`, `opsgenie`, `slack`, `teams`, `servicenow`, `jira`, `psa`, `autotask`, `halopsa`. `psa` needs a non-empty HMAC secret. `autotask` and `halopsa` need a non-empty connection secret and allow one connector per tenant. Remote endpoints must be `https`; plain `http` is allowed only on loopback. Examples per provider: [configure a connector](oncall-itsm.md#configure-a-connector). |
+| `PROBECTL_NOTIFY_INBOUND` | (none) | Inbound status-sync credentials, comma-separated, each `id:tenant:provider:secret`. The `id` selects the credential in `POST /ingest/itsm/{provider}/{id}`. The secret may contain `:` but not `,`, and it must be at least 32 bytes. The loader measures the text as written before it resolves secret references, so a reference such as `env:NAME` must itself be 32 characters or longer. See [inbound status sync](oncall-itsm.md#inbound-status-sync). |
+| `PROBECTL_NOTIFY_CA_FILE` | (none) | PEM trust bundle that replaces the system roots for every connector's server certificate and for `POST /v1/oncall/test`, for a self-hosted Jira, ServiceNow or professional services automation ([PSA](glossary.md#psa)) tool behind a private certificate authority. Include the public roots too when other connectors reach public providers. Requires `PROBECTL_NOTIFY_CONNECTORS`. An unreadable or certificate-less bundle refuses start. Certificate validation is never turned off. |
+| `PROBECTL_HALO_PSA_BILLING_CONFIG` | (none) | MSP-only HaloPSA usage sync: a deployment secret reference to an array of tenant-to-subscription mappings. Read only when the license grants `metering`; then a value that is not a secret reference refuses start. See [HaloPSA usage billing](oncall-itsm.md#halopsa-usage-billing-msp). |
+| `PROBECTL_AUTOTASK_PSA_BILLING_CONFIG` | (none) | MSP-only Autotask usage sync: a deployment secret reference to an array of tenant-to-contract-service mappings. Read only when the license grants `metering`; then a value that is not a secret reference refuses start. See [Autotask usage billing](oncall-itsm.md#autotask-usage-billing-msp). |
 
-**Off by default** (each connector is an outbound connection to the operator's
-tooling). Paging + ticket creation are **idempotent** (an incident opens at most
-once per connector — a retry/restart never double-pages), status sync is
-**bidirectional** with **loop protection** (an inbound resolve from one system is
-never echoed back to it), and routing is **per-tenant** (a connector only fires for
-its own tenant). Endpoint specifics: a Slack/Teams endpoint is the incoming-webhook
-URL; a Jira endpoint carries the project (and optional resolve transition) as query
-params, e.g. `…/rest/api/2/issue?project=OPS&resolve_transition=31`; a ServiceNow
-endpoint is the `…/api/now/table/incident` URL. Inbound deliveries must include
-`X-Probectl-Signature: sha256=<hmac>` or `X-Probectl-Token: <secret>` over TLS; an
-unsigned or forged delivery is rejected (`401`). Secrets are runtime config —
-inject them from a secret manager, never commit them.
-
-The Alerts page renders the same tenant-scoped connector posture: provider
-choices (`pagerduty`, `opsgenie`, `slack`, `teams`, `servicenow`, `jira`, `psa`),
-sanitized endpoint host, TLS posture, credential presence, inbound webhook path,
-and redaction state. `POST /v1/oncall/test` sends an operator-triggered test
-incident through an already-configured connector id for the caller's tenant; the
-browser never supplies ad-hoc endpoints or secrets.
+Connectors are off until you configure them, and each is an outbound connection
+to your tooling. A connector fires only for its own tenant. Paging and ticket
+creation are idempotent, so a retry or a restart never double-pages, and an
+inbound resolve is never echoed back to the system it came from. Inbound
+deliveries must be signed or carry the shared token over TLS; an unsigned or
+forged delivery gets `401`. Inject secrets from a secret manager and never commit
+them. `POST /v1/oncall/test` sends a test incident through an already-configured
+connector for the caller's tenant; the browser never supplies endpoints or
+secrets.
 
 ### Topology graph + what-if
 
-The topology graph is the live map probectl assembles from everything it
-observes — nodes (hosts, services, devices, prefixes) and the edges between
-them — and *what-if* is simulation over that map: "if this link or node
-disappeared, what would be cut off?".
+The topology graph is the live map probectl assembles from eBPF, BGP and device
+streams and path discoveries: nodes (hosts, services, devices, prefixes) and the
+edges between them. What-if is a simulation over that map: "if this link or node
+disappeared, what would be cut off?". `GET /v1/topology` returns the graph,
+and `POST /v1/topology/whatif` runs the simulation. See [topology](topology.md). The
+simulation bounds are `PROBECTL_TOPOLOGY_WHATIF_*` in the control-plane table
+earlier on this page.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_TOPOLOGY_ENGINE` | `indexed` | graph engine: `indexed` (adjacency-indexed, for large/extra-large graphs) or `memory` (the simpler reference implementation). Both sit behind the same query API. Any value other than `memory` selects the indexed engine (the key is not validated as an enum) |
-
-The graph feeds from eBPF/BGP/device streams + path discoveries; served at
-`GET /v1/topology` with what-if simulation at `POST /v1/topology/whatif`.
-See `docs/topology.md`.
+| `PROBECTL_TOPOLOGY_ENGINE` | `indexed` | Graph engine: `indexed` (adjacency-indexed, for large graphs) or `memory` (the simpler reference engine). Both sit behind the same query API. The key is not validated: any value other than `memory` selects the indexed engine ([engines](topology.md#engine-in-memory-vs-indexed)). |
 
 ### FinOps / egress cost
 
-Cloud providers bill for **egress** — bytes leaving a zone, region, or cloud —
-and those line items are notoriously hard to attribute. This engine prices the
-flow volume probectl *already observes* (bytes × the provider's public list
-rates), entirely locally: it never calls a billing API, so the sovereignty
-posture holds and the numbers are explicitly estimates with stated provenance.
+Cloud providers bill for **egress**: bytes that leave a zone, region or cloud.
+This engine prices the flow volume probectl already observes (bytes times public
+list rates) entirely locally. It never calls a billing API, so the numbers are
+estimates with stated provenance. See [FinOps](finops.md).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_COST_ENABLED`     | `true` | cost engine over the local flow stream (volume × public pricing; no billing-API calls) |
-| `PROBECTL_COST_ZONES`       | (none) | CIDR→zone rules, e.g. `10.0.1.0/24=us-east-1a,…` (locality classification) |
-| `PROBECTL_COST_SERVICES`    | (none) | CIDR→`service:team` attribution rules (showback) |
-| `PROBECTL_COST_BUDGETS`     | (none) | one positive finite USD budget per team or service, e.g. `team:payments=500`. A breach produces one cost-plane signal per UTC calendar month. |
-| `PROBECTL_COST_PRICES_FILE` | (none) | JSON price-table override (maximum 1 MiB; oversized files fail startup closed); embedded public list rates otherwise (provenance + as-of surfaced) |
-| `PROBECTL_COST_PRICED`      | `true` | `false` = volume-only mode (bytes attributed, dollars never invented) |
+| `PROBECTL_COST_ENABLED` | `true` | Run the cost engine over the local flow stream. |
+| `PROBECTL_COST_ZONES` | (none) | Comma-separated `cidr=zone` or `cidr=zone/region` rules, for example `10.0.1.0/24=us-east-1a`. A zone without a region drops one trailing lowercase letter to get it, so `us-east-1a` gives `us-east-1`. |
+| `PROBECTL_COST_SERVICES` | (none) | Comma-separated `cidr=service:team` rules for showback. |
+| `PROBECTL_COST_BUDGETS` | (none) | Comma-separated `team:<name>=<usd>` or `service:<name>=<usd>` monthly budgets, for example `team:payments=500`. Each amount is a positive finite number and each target appears once. A breach produces one cost-plane signal per UTC calendar month. |
+| `PROBECTL_COST_PRICES_FILE` | (none) | JSON price table that overrides the embedded public list rates. Read only while `PROBECTL_COST_PRICED` is `true`. Maximum 1 MiB; an oversized or malformed file fails startup. |
+| `PROBECTL_COST_PRICED` | `true` | `false` selects volume-only mode: bytes are attributed and no dollar figure is invented. |
 
-`PROBECTL_COST_ZONES`, `PROBECTL_COST_SERVICES`, and `PROBECTL_COST_BUDGETS` are
-**deployment-wide and single-tenant-only** (AI-09, guardrail 7.1): one map is
-applied to every tenant, so in a pooled deployment two tenants that share a
-prefix would be cross-attributed (one tenant's bytes booked to the other's
-service/team) and cross-alerted (a budget keyed on a shared owner fires for
-every tenant). Under `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant`/`regulated` these
-keys are therefore **refused at startup** (fail closed); leave them unset and
-cost runs per-tenant in volume-only mode. Pricing (`PROBECTL_COST_PRICES_FILE` /
-`PROBECTL_COST_PRICED`) is list rates that are the same for every tenant and
-stays allowed in all profiles.
+`PROBECTL_COST_ZONES`, `PROBECTL_COST_SERVICES` and `PROBECTL_COST_BUDGETS` are
+**deployment-wide**: one map applies to every tenant. In a pooled deployment two
+tenants that share a prefix would be cross-attributed, and a budget keyed on a
+shared owner would fire for every tenant. The `multi-tenant` and `regulated`
+values of `PROBECTL_DEPLOYMENT_PROFILE` therefore refuse these three keys at
+startup while the cost engine is enabled. Leave them unset there, and cost runs
+per tenant in volume-only terms. The price table is the same for every tenant and
+stays allowed in every profile ([classification and pricing](finops.md#how-traffic-is-classified-and-priced)).
 
-Summary at `GET /v1/cost/summary` and the Cost page; deeper cross-plane and
-ad-hoc views are native at `/dashboards` and `/explore`. The
-Prometheus-compatible API is optional interoperability, not a dashboard
-dependency. See `docs/finops.md`.
+`GET /v1/cost/summary` returns the summary, and the Cost page shows it.
 
 ### SLO engine
 
-An **SLO** (service-level objective) is a reliability target — "99.9% of probes
-to this service succeed over 30 days"; the **SLI** is the measured indicator
-behind it, and the **error budget** is the failure allowance the target leaves
-(0.1% here): spend it slowly and you're fine, burn it fast and you get paged
-*before* the month is lost. OpenSLO is the vendor-neutral YAML standard for
-declaring these.
+An **SLO** (service-level objective) is a reliability target, such as "99.9% of
+probes to this service succeed over 30 days". The **SLI** is the measured
+indicator behind it, and the **error budget** is the failure the target allows.
+OpenSLO is the vendor-neutral YAML format for declaring SLOs. The engine reads
+synthetic-probe results and emits error budgets and multi-window burn-rate
+signals. See [SLOs](slo.md).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_SLO_ENABLED` | `true` | OpenSLO SLI/SLO engine over the synthetic-result stream (error budgets + multi-window burn-rate signals) |
-| `PROBECTL_SLO_DIR`     | (none) | directory of OpenSLO v1 YAML definitions (strictly validated; malformed, duplicate, or over-1-MiB definitions fail startup) |
+| `PROBECTL_SLO_ENABLED` | `true` | Run the SLO engine over synthetic results. |
+| `PROBECTL_SLO_DIR` | (none) | Directory of OpenSLO v1 `.yaml` or `.yml` files, several documents per file allowed. Each file is limited to 1 MiB. A missing directory, a malformed or oversized file, or a duplicate name within a tenant fails startup. |
 
-Statuses at `GET /v1/slos`, OpenSLO export at `GET /v1/slos/openslo`, and the
-SLOs page. See `docs/slo.md`.
+Under the `multi-tenant` and `regulated` profiles every definition must carry
+`metadata.labels.tenant`, or startup fails ([tenant binding](slo.md#tenant-binding)).
+`GET /v1/slos` returns statuses, `GET /v1/slos/openslo` exports OpenSLO, and the
+SLOs page shows both.
 
 ### Compliance / segmentation validation
 
-**Segmentation** is the declared rule set of who may talk to whom on your
-network ("only the app tier may reach the database tier"). Firewalls *enforce*
-such rules; this validator *checks* them against the traffic probectl actually
-observed, producing audit-grade evidence that the declared boundaries hold — or
-a verdict naming the flow that crossed one. It never blocks anything.
+**Segmentation** is the declared rule set of who may talk to whom, for example
+"only the app tier may reach the database tier". Firewalls enforce such rules.
+This validator checks them against the traffic probectl observed and produces
+evidence that the boundaries hold, or a verdict that names the flow that crossed
+one. It validates only; it never enforces. See [compliance](compliance.md).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_COMPLIANCE_ENABLED`    | `true` | segmentation validator over observed flow/eBPF traffic (validation only — never enforcement) |
-| `PROBECTL_COMPLIANCE_POLICY_DIR` | (none) | segmentation policy YAML directory (strictly validated; malformed or over-1-MiB files fail startup) |
+| `PROBECTL_COMPLIANCE_ENABLED` | `true` | Run the segmentation validator over observed flow and eBPF traffic. |
+| `PROBECTL_COMPLIANCE_POLICY_DIR` | (none) | Directory of segmentation policy `.yaml` or `.yml` files. Each file is limited to 1 MiB. A malformed or oversized file, or a duplicate policy name, fails startup. |
 
-A segmentation policy's zones are CIDR→zone maps applied to **every** tenant, so
-the policy directory is **deployment-wide and single-tenant-only** (AI-09,
-guardrail 7.1): in a pooled deployment two tenants that share a prefix would be
-cross-validated and cross-alerted off one tenant's zone definitions. Under
-`PROBECTL_DEPLOYMENT_PROFILE=multi-tenant`/`regulated` the directory is therefore
-**refused at startup** (fail closed); leave it unset in those profiles.
+A policy's zones are CIDR-to-zone maps that apply to **every** tenant, so the
+directory is deployment-wide. The `multi-tenant` and `regulated` profiles refuse
+it at startup while the validator is enabled; leave it unset there. Re-alerting is
+set by `PROBECTL_COMPLIANCE_REALERT` in the control-plane table earlier on this
+page. A value below `24h` does not make a violation repeat sooner, because the
+engine's own 24-hour latch is a constant ([re-alert window](compliance.md#the-re-alert-window)).
 
-Verdicts at `GET /v1/compliance`, hash-chained audit evidence at
-`GET /v1/compliance/evidence`, and the Compliance page. See
-`docs/compliance.md`.
+`GET /v1/compliance` returns verdicts, `GET /v1/compliance/evidence` returns signed
+evidence, and the Compliance page shows both.
 
 ### Collective internet-outage view
 
-"Is it us, or is it the internet?" This view answers that: a local engine
-detects outages from your own vantage points (many tests failing toward the
-same provider at once), and — only if you opt in — correlates them with public
-internet-outage feeds (IODA, Cloudflare Radar) reporting trouble in the same
-networks or countries.
+"Is it us, or is it the internet?" A local engine detects outages from your own
+vantage points (many tests failing toward one provider at once). Only if you opt
+in, it also correlates them with public outage feeds (IODA, the Georgia Tech Internet Outage Detection and Analysis service, and Cloudflare Radar)
+that report trouble in the same networks or countries. See [outage view](outage.md).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_OUTAGE_ENABLED`       | `true`  | the local engine: vantage detection over your own results + correlation with external events (no outbound calls) |
-| `PROBECTL_OUTAGE_FEEDS_ENABLED` | `false` | **opt-in** public outage feeds (IODA, Cloudflare Radar) — enabling makes outbound fetches (sovereignty / no-phone-home) |
-| `PROBECTL_OUTAGE_FEEDS`         | (all)   | feeds to load: `ioda`, `cloudflare_radar` |
-| `PROBECTL_OUTAGE_REFRESH`       | `10m`   | feed refresh cadence (last-good kept on failure) |
-| `PROBECTL_OUTAGE_RETENTION`     | `48h`   | event window kept/queried |
-| `PROBECTL_OUTAGE_RADAR_TOKEN`   | (none)  | Cloudflare API token the radar feed requires (a secret reference is accepted); the feed is omitted without it |
-| `PROBECTL_OUTAGE_MIRROR`        | *(unset)* | operator-hosted/offline mirror base for the outage feeds — a local directory or `file://` URL (fully offline, **air-gap**) or an operator-hosted `https://` base URL. Each feed loads from `<base>/<feed-name>` (`<base>/ioda`, `<base>/cloudflare_radar`) instead of its public API. Mirrored bodies stay untrusted, cached, and graceful-degrading; an `https://` mirror validates TLS |
+| `PROBECTL_OUTAGE_ENABLED` | `true` | Run the local engine: vantage detection over your own results, plus correlation with any loaded feed events. The engine makes no outbound call. |
+| `PROBECTL_OUTAGE_FEEDS_ENABLED` | `false` | Opt in to the public feeds. Enabling it makes outbound fetches ([what leaves your network](outage.md#what-leaves-your-network)). |
+| `PROBECTL_OUTAGE_FEEDS` | (all) | Feeds to load: `ioda`, `cloudflare_radar`. Unknown names are skipped. |
+| `PROBECTL_OUTAGE_REFRESH` | `10m` | Feed refresh interval. Last good data is kept on failure. |
+| `PROBECTL_OUTAGE_RETENTION` | `48h` | How long events are kept and queried. |
+| `PROBECTL_OUTAGE_RADAR_TOKEN` | (none) | Cloudflare API token that the Radar feed requires. Accepts a [secret reference](secrets.md). Without it the Radar feed is omitted and the control plane logs that. |
+| `PROBECTL_OUTAGE_MIRROR` | (unset) | Base location that replaces the feeds' public URLs. Each feed loads from `<base>/<feed-name>`, for example `<base>/ioda`. The forms of the base and their TLS behavior are the same as `PROBECTL_THREATINTEL_MIRROR`, including that an `http://` base is fetched without TLS. The mirror takes effect only while `PROBECTL_OUTAGE_FEEDS_ENABLED` is `true`. |
 
-The collective view at `GET /v1/outages` (events + the caller-tenant's
-affected tests + vantage detections + feed AUP/health + coverage notes) and
-the Internet outages page. Scope resolution (IP→ASN/country) rides the open-data
-enricher (`PROBECTL_FLOW_ENRICH_ASN`); without it the response reports the
-degradation honestly. See `docs/outage.md`.
+`GET /v1/outages` returns the view, and the Internet outages page shows it. Resolving an
+IP address to an AS number or country uses the open-data enricher, which any
+`PROBECTL_FLOW_ENRICH_*` source switches on (see
+[Open-data enrichment](#open-data-enrichment)). Without an enricher the response
+reports the degradation.
 
 ### RUM convergence
 
-**RUM** (real-user monitoring) is timing data real browsers report from real
-visits — page-load vitals sent home as small *beacons* — the complement to
-synthetic probes: synthetics tell you a path is broken before users arrive; RUM
-tells you what users actually experienced. *Convergence* is laying the two over
-each other for the same service.
+**[RUM](glossary.md#rum)** (real-user monitoring) is timing data that real browsers report from real
+visits, sent as small beacons. It complements synthetic probes: synthetics show a
+path is broken before users arrive, and RUM shows what users experienced.
+*Convergence* lays the two over each other for the same service. See [RUM](rum.md).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_RUM_ENABLED`      | `false` | the browser-beacon ingest + synthetic↔RUM convergence engine (an inbound surface — opt-in) |
-| `PROBECTL_RUM_APPS`         | (none)  | public app-key registry `pk_key=tenant/app;origins=https://shop.example\|https://www.shop.example;hosts=shop.example\|www.shop.example,...` — origins are required under `multi-tenant`/`regulated`, optional in `single`; the optional `hosts=` list refuses a beacon reporting any other host (403); each beacon binds to its KEY's tenant; enabled-but-empty fails startup |
-| `PROBECTL_RUM_RATE_PER_MIN` | `300`   | per-key beacon rate limit (429 + Retry-After above it; 0 = unlimited) |
+| `PROBECTL_RUM_ENABLED` | `false` | Enable the browser-beacon ingest and the convergence engine. This is an inbound surface, so it is opt-in. Enabled with an empty app registry fails startup. |
+| `PROBECTL_RUM_APPS` | (none) | Comma-separated registry entries `key=tenant/app` with optional `;origins=<origin>\|<origin>` and `;hosts=<host>\|<host>` options, for example `pk_shop=<tenant-id>/shop;origins=https://shop.example;hosts=shop.example`. `origins` is required under `multi-tenant` and `regulated` and optional under `single`. An origin must be `https`, or `http` on loopback. A beacon from another origin or reporting another host is refused with `403`. Each beacon binds to its key's tenant. |
+| `PROBECTL_RUM_RATE_PER_MIN` | `300` | Beacons per minute for each app key. Range 0 to 1,000,000; `0` is unlimited. Above the limit the answer is `429` with `Retry-After`. |
 
-Beacons ingest at `POST /ingest/rum` (public-key routed, optional origin
-allow-listed, consent-gated, URL-redacted, no IP stored — privacy is enforced
-server-side, fail closed);
-the convergence view serves at `GET /v1/rum` and folds into the Endpoints
-surface; `rum.*` vitals flow to the TSDB for dashboards. The SDK is
-`web/public/probectl-rum.js`. See `docs/rum.md`.
+Browsers send beacons to `POST /ingest/rum`, and `GET /v1/rum` returns the convergence view.
+Beacons are consent-gated: one without explicit consent is rejected. The privacy rules and ingest checks are in [RUM](rum.md#ingest-hardening-guardrail-12). The
+browser snippet is `web/public/probectl-rum.js`.
 
 ### Carbon / power observability
 
-Moving bytes costs energy; energy has a carbon intensity. This engine multiplies
-observed traffic volume by published energy coefficients and your grid's
-intensity to produce **estimates** — always labeled as such, with the
-methodology attached to every response — entirely locally.
+Moving bytes costs energy, and energy has a carbon intensity. This engine
+multiplies observed traffic volume by published energy coefficients and your
+grid's intensity to produce **estimates**, always labeled as such, entirely
+locally. See [carbon](carbon.md).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_CARBON_ENABLED`    | `true` | coefficient-based energy/carbon ESTIMATES over the local flow stream (local-only; methodology served with every response) |
-| `PROBECTL_CARBON_GRID_GCO2E` | `436`  | your grid's carbon intensity in gCO2e/kWh (defaults to the world average — set yours). Accepted range 1 to 5000; a value outside it, or a non-integer, is a config error and the control plane refuses to start (`internal/config/config.go` lines 1520 and 2741-2756) |
+| `PROBECTL_CARBON_ENABLED` | `true` | Run the estimate over the local flow stream. The methodology is served with every response. |
+| `PROBECTL_CARBON_GRID_GCO2E` | `436` | Your grid's carbon intensity in gCO2e per kWh; the default is a world average, so set yours. Integer from 1 to 5000. A value outside the range, or a non-integer, refuses start. |
 
-Attribution reuses `PROBECTL_COST_ZONES` / `PROBECTL_COST_SERVICES`. The
-estimate serves at `GET /v1/carbon` and folds into the Cost page. See
-`docs/carbon.md`. The chaos injector and the large/extra-large scale gate are
-test-harness tools — see `docs/chaos.md` and `docs/scale-gate.md`.
+Attribution reuses `PROBECTL_COST_ZONES` and `PROBECTL_COST_SERVICES`. The carbon
+engine parses those maps with no profile check, and it is on by default. The
+`multi-tenant` and `regulated` refusal exists only in the cost engine and applies
+only while cost is enabled. With cost disabled under those profiles, carbon still
+uses the deployment-wide maps, and two tenants that share a prefix are
+cross-attributed. Leave both maps unset under `multi-tenant` and `regulated`.
+`GET /v1/carbon` returns the estimate, and the Cost page shows it. The chaos
+injector and the large-scale gate are test-harness tools; see
+[chaos](chaos.md) and [scale gate](scale-gate.md).
 
 ### Editions / license
 
-A license file is a small signed document stating what was bought: the tier,
-the feature list, the expiry, the customer. Ed25519 is the signature scheme —
-verifying needs only the *public* key, which is baked into the binary, which is
-precisely why verification works with the network cable unplugged.
+A license file is a small signed document that states the tier, the feature list,
+the expiry and the customer. Verification is offline: the control plane checks an
+Ed25519 signature against public keys compiled into the binary, so it makes no
+network call. [Editions and licensing](editions.md)
+owns the file format, the signing command (`probectl-license`) and the gating
+pattern.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PROBECTL_LICENSE_FILE` | (none) | path to the Ed25519-signed license file (maximum 1 MiB). Unset = Community (the full core, default-open). Set-but-missing/invalid/oversized = **startup error** (fail closed on configuration) |
-| `PROBECTL_LICENSE_PUBKEYS_B64` | (none) | **build-time**, not runtime: comma-separated base64 Ed25519 public keys linked into `probectl-control` and `probectl-license` as the license trust anchors (`make` variable / Docker `LICENSE_PUBKEYS_B64` build-arg / `scripts/build-release-binaries.sh`). Release builds ship the production anchors; an evaluation build links the evaluation signer instead. A binary built without any anchor cannot verify a license and says so at `version` and `probectl-license verify` (DPR-001); the runtime never reads this variable from the environment. |
+| `PROBECTL_LICENSE_FILE` | (none) | Path to the license file (at most 1 MiB). Unset means no license: the full free core runs. A path that is missing, oversized, forged, corrupt or signed by an untrusted key refuses start ([invalid versus expired](editions.md#invalid-is-a-startup-error-expired-is-not)). A license issued more than 24 hours in the future also refuses start. |
+| `PROBECTL_LICENSE_PUBKEYS_B64` | (none) | **Build-time, not runtime.** Comma-separated base64 PEM Ed25519 public keys linked into `probectl-control` and `probectl-license` as extra trust anchors. The Makefile variable, the Docker build argument `LICENSE_PUBKEYS_B64` and `scripts/build-release-binaries.sh` carry it. The anchors also include every `internal/license/trusted_keys/*.pub` file in the source tree. The running program never reads this variable from its environment. A build with no anchor runs the free core and refuses any license file; `probectl-control version` prints the anchor count ([trust anchors](editions.md#trust-anchor-build-time-only)). |
 
-Verification is **offline** — local signature math against public keys baked
-into the binary at build time (never an env var; never phone-home). Expiry
-runs the 30-day-grace → read-only ladder and **never breaks running
-telemetry**. License state + the feature→tier map serve at
-`GET /v1/editions` and render on **Admin → Editions** — the one place tiers
-appear when unlicensed. See `docs/editions.md` for the file format, the
-signing CLI (`probectl-license`), and the gating pattern.
+An expired license is not an error. For 30 days after `expires_at` every granted
+feature keeps working and the web UI shows a banner. After that, commercial
+features become read-only: they keep serving reads and refuse writes, and
+telemetry pipelines are unaffected ([expiry ladder](editions.md#runtime-states-the-expiry-ladder)).
+The control plane also records the latest clock reading it has seen in a state
+file beside the license file, so setting the host clock back does not revive an
+expired license. Writing that file is best effort: on a read-only license
+directory the protection is off ([clock rollback](editions.md#the-ladder-resists-a-rolled-back-clock)).
+
+Commercial features are built only at the `Build*` seams in
+`cmd/probectl-control`, and the check is in `internal/license`; an unlicensed
+feature is hidden, and its routes answer `404`. License state and the
+feature-to-tier map come from `GET /v1/editions` and appear on **Admin → Editions**, the
+one place tiers show when unlicensed ([unlicensed behavior](editions.md#unlicensed-ux)).
 
 ### Provider / management plane (ee/)
 

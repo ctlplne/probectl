@@ -580,3 +580,5 @@ syslog line, signed with the source's shared secret) or a configured TLS client
 certificate subject. The receiver rejects malformed, oversized, unsigned,
 forged and rate-limited lines before it stores anything
 ([`ingest.go`](../internal/siem/ingest.go) lines 346 to 424 and 351 to 360).
+
+Each stored event records its provenance (source name, address, authentication method, wire format and client certificate subject): see [syslog and config archive](device-telemetry.md#syslog-and-config-archive).

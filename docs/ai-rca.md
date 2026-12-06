@@ -667,7 +667,12 @@ persistence off there is no ledger of issued IDs, so that check does not run.
   enters Postgres ([`redact.go`](../internal/ai/redact.go) lines 232-265).
   [`PROBECTL_AI_ANSWER_RETENTION`](configuration.md#ai-assistant) prunes old
   copies, and it runs only when a new answer is written
-  ([`ai.go`](../internal/control/ai.go) lines 493-513). Persistence is
+  ([`ai.go`](../internal/control/ai.go) lines 493-513). It prunes only the
+  tenant that wrote the answer, in the same transaction as the save, with a
+  cutoff taken at statement time
+  ([`aianswers.go`](../internal/store/aianswers.go) lines 66-79). The values, including
+  `0` and negative, are in [Configuration](configuration.md#ai-assistant).
+  Persistence is
   best-effort and never blocks or alters the answer. Answers that read path-health or
   current configuration evidence are not persisted
   ([`ai.go`](../internal/control/ai.go) line 452).

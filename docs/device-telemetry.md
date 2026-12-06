@@ -1030,6 +1030,11 @@ window appear in one incident. Each signal retains the original syslog
 event ID and receiver clock. A source with a pattern family alone provides
 pattern counts.
 
+Each stored inbound syslog event records its provenance: `source.name`,
+`source.address`, `auth.method` and the wire `format`, plus `tls.client_subject`
+when the sender presented a client certificate
+([`ingest.go`](../internal/siem/ingest.go) lines 241-251).
+
 The device operations surface covers two basic network management system (NMS) and network configuration management (NCM) workflows without
 turning probectl into a vendor-managed collector:
 
