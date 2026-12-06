@@ -1,309 +1,106 @@
 # Running probectl in production
 
-## What it is
+> - **Kind:** Index
+> - **What it is:** The map of the five capabilities that keep a probectl deployment running after install: zero-downtime upgrades and fleet rollout, the [FIPS](../glossary.md#fips) (Federal Information Processing Standards) build, multi-region high availability, data governance, and supportability. Each row says what the capability is, its delivery status in the product contract, and which page owns it.
+> - **Why it exists:** An observability tool must stay up when the network is in trouble. These capabilities are spread over many pages, and a reader who wants to upgrade, fail over, delete data or send a diagnostic file needs the right page first.
+> - **Use it when:** You operate a probectl deployment and need the page for an upgrade, a rollout, a hardened build, a regional failure, a retention or erasure rule, or a support ticket.
+> - **Read before:** [Architecture](../architecture.md), for the [control plane](../glossary.md#control-plane), the stores and the [tenant](../glossary.md#tenant) boundary that these procedures act on.
+> - **Read after:** [Zero-downtime lifecycle](../lifecycle.md), the page you need first for any upgrade.
 
-This page covers the work of keeping a probectl deployment alive and healthy over
-its whole life: upgrading it without taking it offline, rolling a new agent
-version across a fleet a slice at a time, running it in a hardened cryptographic
-mode for regulated environments, surviving the loss of a whole region, governing
-how long data lives and how it is masked or deleted, and handing a diagnostician
-a single file that explains a problem without leaking a single secret.
+The feature statuses on this page come from the `features` list in
+[`product-contract.json`](../contract/product-contract.json). The contract wins
+over any other page, and [`featureCatalog.ts`](../../web/src/featureCatalog.ts)
+mirrors it for the web interface.
 
-Think of it as the difference between *building* a car and *operating a fleet of
-them*: the engine is the same, but now you care about oil changes you can do
-without stopping the car, swapping a part across the whole fleet in waves,
-running on certified fuel, and a black-box recorder that captures the instruments
-but never the passengers' conversations.
+## The five capabilities
 
-Five capabilities live here:
+| Contract row | Status | What it is | Owner pages |
+| --- | --- | --- | --- |
+| **F28**, Zero-downtime lifecycle + fleet rollout | delivered | You upgrade control-plane [replicas](../ha.md) (identical copies) one at a time while the others serve, and you move enrolled agents to a new version wave by wave. | [Zero-downtime lifecycle](../lifecycle.md), [Staged fleet rollout](../ops/fleet-rollout.md), [Upgrade notes](../upgrade-notes.md) |
+| **F32**, FIPS-mode crypto | delivered | A separate build that sends every cryptographic primitive through `internal/crypto` and operates the FIPS 140-3 validated Go Cryptographic Module. It is a build, not a runtime switch. | [Hardening, FIPS 140-3 mode](../hardening.md#1-fips-140-3-mode), [FIPS 140-3 evidence](../compliance/fips-evidence.md) |
+| **F33**, Multi-region and high availability (HA) | **partial** | Several identical control-plane replicas per region, one database writer, and a [write fence](../multi-region.md#split-brain-fencing-the-safety-core) that stops two nodes from both accepting writes. | [High availability](../ha.md), [Multi-region](../multi-region.md), [Region failover runbook](../runbooks/region-failover.md), [Disaster recovery](../ops/dr.md) |
+| **F34**, Advanced governance | **partial** | One per-tenant view of how data is classified, masked, retained, erased and keyed. | [Advanced data governance](../governance.md), [Data retention](../data-retention.md), [Per-tenant keys and BYOK](../byok.md) |
+| **F35**, Supportability | delivered | A support bundle that carries no secrets, deep health checks, and metrics that probectl publishes about itself. | [Supportability](../supportability.md) |
 
-- **Zero-downtime lifecycle** — upgrade and roll back at every step, with no outage.
-- **Fleet rollout** — promote a new agent version ring by ring, watching health.
-- **Hardened cryptographic mode** — a build that operates a government-validated
-  cryptographic module (the Federal Information Processing Standards mode, FIPS).
-- **Multi-region high availability (HA)** — survive a region failure with no data
-  corruption. *Provisional in the beta: the design and its tests ship, but the
-  beta makes no HA claim until it is measured on stated hardware.*
-- **Governance and supportability** — control data retention, masking, erasure,
-  and per-customer keys; produce a secret-free support bundle on demand.
+The beta claims no high availability and no capacity tier. The multi-region
+design and its tests ship, and the claim waits for a measured reference
+deployment. [Disaster recovery](../ops/dr.md#what-disaster-recovery-covers)
+states that claim and why. Its recovery point and recovery time objectives (RPO
+and RTO) are provisional targets until your own failover drills back them
+([Recovery objectives](../ops/dr.md#recovery-objectives)), and the live
+cross-region drill is yours to run
+([The drill](../ops/dr.md#the-drill-executed-not-aspirational)).
 
-Terms of art ([glossary](../glossary.md)) such as TLS, mTLS, RLS, BYOK, FIPS, and
-KEK are defined there.
+## What each capability is
 
-## Why it exists
+- **Lifecycle and rollout.** Old and new releases run side by side, so
+  schema and agent protocol must serve both. The skew window and
+  `PROBECTL_AGENT_MIN_VERSION` are in [Configuration](../configuration.md#agent-transport)
+  and [Agent version skew](../lifecycle.md#agent-version-skew). Cohorts are in
+  [Staged fleet rollout](../ops/fleet-rollout.md#waves-and-cohorts).
+- **FIPS.** A build, `GOFIPS140=v1.0.0` with `-tags probectl_fips`. probectl
+  has no separate certificate from the Cryptographic Module Validation Program
+  (CMVP); the validated module does ([FIPS 140-3 evidence](../compliance/fips-evidence.md#what-probectl-claims)).
+  The control plane and each agent binary run a power-on self-test, and it
+  fails closed ([Power-on self-test](../hardening.md#power-on-self-test-post)).
+- **Multi-region and high availability (HA).** Inert unless `PROBECTL_REGION`
+  is set ([Multi-region](../multi-region.md#what-the-repository-claims)). The write
+  fence stops two nodes accepting writes.
+  The telemetry store does not replicate across regions by default
+  ([Metadata vs telemetry](../multi-region.md#metadata-vs-telemetry-the-rpo-asymmetry)).
+- **Governance.** Classification, masking, retention, erasure, residency and
+  keys; see [Data retention](../data-retention.md) and [Editions](../editions.md)
+  for the `governance` and `byok` license features.
+- **Supportability.** A secret-free support bundle, from the [API](../glossary.md#api) or offline
+  from the binary ([Supportability](../supportability.md#support-bundle)).
 
-A monitoring platform is itself a service somebody has to operate at 3 a.m. The
-worst time to discover your observability tool needs a maintenance window is the
-moment you most need to watch the network. So probectl is built so that the boring
-operational tasks — upgrades, failovers, key rotations — happen *without* a gap
-in observability.
+## Where each capability is delivered
 
-Each capability answers a concrete fear:
+The surfaces below are the entries that [`capabilities.yaml`](../../capabilities.yaml)
+records for each row. "None" means the catalog declares the surface
+none-by-design, with its reason.
 
-- **"Will the upgrade take us down?"** No. The control plane runs as
-  interchangeable copies (replicas) behind a traffic distributor (a load
-  balancer), and you replace them one at a time while the rest keep serving.
-- **"Will a bad agent release break the whole fleet at once?"** No. A new agent
-  version reaches a small canary slice first, so a regression hurts a few percent,
-  not everyone.
-- **"Can we satisfy a regulator who demands a validated crypto module?"** Yes —
-  there is a build that operates one.
-- **"What happens if a region dies?"** The control plane fences writes while
-  it verifies the new primary. Tenant API reads depend on the writer endpoint.
-  Availability of the telemetry lanes depends on their backing services.
-- **"Can we honor a deletion or residency obligation, and prove it?"** Yes —
-  erasure produces a proof document anyone can re-derive.
-- **"Can we get a diagnostic file to support without leaking credentials?"** Yes —
-  the support bundle is structurally secret-free.
+| Row | REST (representational state transfer) route | CLI | Web |
+| --- | --- | --- | --- |
+| F28 | `GET /v1/rollouts`, `POST /v1/rollouts/{id}/advance` | `probectl rollout list`, `probectl rollout advance` | Admin ([`RolloutCard.tsx`](../../web/src/routes/admin/RolloutCard.tsx)) |
+| F32 | `GET /v1/editions` | `probectl editions status` | Admin |
+| F33 | None: posture rides `GET /readyz` | None: failover is an operator runbook | Federated |
+| F34 | `GET /v1/lifecycle/retention`, `GET /provider/v1/tenants/{id}/governance` | `probectl lifecycle retention`, `probectl governance tenant` | Admin, Provider console |
+| F35 | `GET /v1/diagnostics`, `GET /v1/diagnostics/bundle` | `probectl diagnostics status`, `probectl diagnostics bundle`, and the offline `probectl-control support-bundle` | Admin |
 
-## How it works
+The health probes `GET /healthz` and `GET /readyz` are described in
+[Control plane](control-plane.md#health-probes).
 
-### Zero-downtime upgrades (the one rule)
+## Example: first look at a running deployment
 
-During a rolling upgrade the old release and the new release run *side by side*,
-so everything they share — the database schema, the agent protocol — must work
-for both at once. It is like resurfacing a bridge one lane at a time: traffic
-keeps flowing in both lanes, so every intermediate state must carry both.
-
-Two mechanisms make that safe:
-
-- **The control plane holds no durable state of its own.** All state lives in the
-  databases, so any replica can serve any request and killing one loses nothing.
-  On a polite shutdown signal a replica immediately reports *not ready* to the
-  load balancer (so new traffic stops), finishes the requests it already accepted,
-  then exits. A replacement starts serving only once it reports *ready*.
-- **Schema changes are additive (expand, then contract).** A destructive change
-  is never done in one step. First you *expand*: add the new column or table,
-  backfill it, write both shapes. Later, once nothing reads the old shape, a
-  separate release *contracts*: drops the old one. A standing check rejects any
-  migration that would break the previous release mid-upgrade — drops, renames,
-  type changes, or adding a non-null column with no default. Because the schema
-  only ever *added*, rollback is trivial: the previous release still works against
-  it.
-
-### Agent version skew and staged rollout
-
-The control plane is the authority on whether an agent is compatible. It accepts
-an agent within a one-version window in *both* directions — an older agent
-talking to a newer control plane works, and vice versa — so a fleet can run a mix
-during a rollout. An agent too far behind is rejected with a clear "upgrade
-required" message, distinct from a transient error, so it surfaces to an operator
-instead of looping forever.
-
-You promote a new agent version *ring by ring*. Each agent lands in a stable
-cohort by a hash of its identity (stable so it never flaps between rings): a small
-**canary** ring first, then **early**, then the **main** fleet. You advance one
-ring at a time, watching health between rings.
-
-### Hardened cryptographic (FIPS) mode
-
-Every cryptographic operation in probectl flows through one internal choke point,
-and a build-time guard blocks any other code from calling a crypto primitive
-directly. That single choke point is what makes a validated-module build possible:
-a FIPS 140-3 validated cryptographic module is compiled in transparently, swapping
-the implementation underneath while every output stays byte-for-byte identical.
-
-The honest, auditable claim: the FIPS build operates the FIPS 140-3 *validated Go
-Cryptographic Module* (you verify its certificate number with the validating body
-yourself). probectl as a product does not hold its own module certificate — the
-*module* does. Both the control plane and the agent run a power-on self-test
-before serving any traffic and **fail closed** (refuse to start) if it errors, and
-in the FIPS build the self-test also asserts the validated module is actually
-active.
-
-### Multi-region high availability
-
-> **Beta: provisional.** The beta claims no high availability and no capacity
-> tier. What follows is the shipped design; the claim waits for a measured
-> reference deployment.
-
-probectl runs **active-active** across regions for the parts that can: every
-region runs stateless control-plane and ingest replicas, all serving at once.
-Durable state is a single-writer database with streaming read replicas in the
-other regions. There is exactly one writable primary at any instant.
-
-The safety core is **split-brain fencing**. "Split-brain" is the nightmare where
-two nodes both believe they are the primary and both accept writes, silently
-diverging. probectl refuses to write unless the target is *provably* the current
-primary: it probes the writer endpoint every few seconds and **fails writes
-closed** (returning a retry-after) whenever it cannot prove that. A monotonic
-promotion counter catches a stale ex-primary. A lower counter can never
-reclaim the writer role.
-
-Be precise about one asymmetry: the durable state database carries over with a
-seconds-scale recovery point. The high-volume telemetry store does **not**
-replicate cross-region by default — its regional recovery point equals your
-off-region backup cadence unless you opt into telemetry-store replication
-yourself. Record both numbers in your disaster-recovery plan so the gap is visible
-to whoever is on call.
-
-### Governance: retention, masking, erasure, residency, keys
-
-Governance is one coherent view per customer over five concerns:
-
-- **Classification.** Every sensitive data category gets a sensitivity class. The
-  headline: an IP address defaults to personally identifiable information (PII),
-  because under privacy law an IP address *is* personal data.
-- **Redaction.** When masking is active, every category at or above a configurable
-  floor (PII by default) is masked. The default strategy keeps a coarse,
-  non-identifying prefix — "blur the house number, keep the street" — so analytics
-  still group by network while no value points at one host. Credentials always
-  drop entirely. Masking is best-effort pseudonymization, **not** anonymization:
-  for irreversible removal, use erasure.
-- **Retention.** Each store has its own deletion clock; you set how long flow,
-  path, host-level, and trace/log telemetry live.
-- **Erasure.** Customer-erase and subject-erase are the wide brooms: they remove
-  or project data across every *live* store and produce a recomputable
-  attestation — a proof anyone can re-derive to confirm the deletion happened.
-  Backups keep their own clock; a governed deletion records your backup-retention
-  deadline rather than reaching into a backup.
-- **Per-customer keys / BYOK.** On the licensed tier, each customer's sensitive
-  at-rest values can be sealed under that customer's own key, so offboarding
-  becomes a key-destruction event. An unavailable or destroyed key is an error,
-  never a silent fallback to a shared key.
-
-### Supportability
-
-A support bundle is a single archive of diagnostic files — version, redacted
-config, deep-health report, self-metrics, an anonymized topology summary, and a
-runtime snapshot. **The non-negotiable property: it never contains secrets,
-credentials, or PII**, kept true by three independent layers: the config snapshot
-is built from an *allowlist* of known-non-secret keys (so a secret added in a
-later release cannot leak, because it simply is not on the list), the topology
-file is counts only, and a final scrub replaces this deployment's actual secret
-values anywhere in the bytes.
-
-## Use it
-
-**Roll the control plane.** Apply migrations first (they are additive, safe for
-the still-running release), then replace replicas one at a time. Health and
-readiness are separate on purpose:
+These commands read state, except the last, which writes one file. They need
+`PROBECTL_API_URL`, `PROBECTL_API_TOKEN` and `PROBECTL_TENANT` set. The tenant
+is a UUID, the same one the token belongs to; a different one gets `401`
+([`cli.go:92`](../../internal/cli/cli.go),
+[`auth.go:506`](../../internal/control/auth.go)). The first two need the
+`diagnostics.read` permission ([`v1.go:180-205`](../../internal/control/v1.go)).
 
 ```sh
-# liveness: is the process alive at all?
-curl https://control.example/healthz
-# readiness: should the load balancer send it traffic right now?
-curl https://control.example/readyz
+export PROBECTL_TENANT=<tenant-uuid>
+probectl diagnostics status   # deep health: one status per component
+probectl editions status      # license state
+probectl rollout list         # staged agent rollouts, if any
+probectl-control support-bundle -o ./probectl-support.tar.gz   # writes a file; run on the control-plane host
 ```
 
-What you should observe: during a graceful shutdown, `/healthz` stays `200`
-(the process is still serving what it accepted) while `/readyz` flips to `503`
-(draining — stop sending new traffic). The replacement serves only once `/readyz`
-returns `200`.
+This page shows no output. [Control plane](control-plane.md) shows how to set
+the environment, and the recorded results live in
+[Supportability](../supportability.md#getting-a-bundle) and
+[Staged fleet rollout](../ops/fleet-rollout.md#run-a-rollout).
 
-**Build and verify the hardened crypto mode.** A status field reports the live
-posture (build tag, module active, enforced, self-test passed):
+## Failure modes
 
-```json
-{
-  "fips": {
-    "build_tag": true,
-    "module_active": true,
-    "enforced": false,
-    "self_test_passed": true
-  }
-}
-```
-
-What you should observe: `self_test_passed: true` means the power-on self-test
-ran and the validated module is live. If the self-test had failed, the process
-would not have started at all.
-
-**Watch the cluster during a failover.** An authenticated readiness response
-can show a reachable database and a paused writer:
-
-```json
-{
-  "status": "ready",
-  "cluster": { "topology": { "region": "eu" }, "writer": { "role": "reader" }, "writes_usable": false }
-}
-```
-
-`writes_usable: false` indicates the write fence is active. Check that
-`GET /v1/tests` succeeds with a tenant session to verify authenticated
-read access. Writes resume automatically once the writer endpoint resolves to
-the promoted primary and the fence verifies it.
-
-**Produce a support bundle.** Either live from the API or offline straight from
-the binary with no running server:
-
-```sh
-probectl-control support-bundle -o /tmp/probectl-support.tar.gz
-```
-
-What you should observe: a gzipped archive of JSON files. Database URLs have their
-passwords stripped; the encryption key shows up only as a boolean
-`envelope_key_configured`, never the key itself.
-
-**Take a governed, masked export of a customer's data:**
-
-```sh
-curl 'https://control.example/v1/lifecycle/export?redact=true' -o tenant-export.tar.gz
-```
-
-What you should observe: the export manifest carries `"redacted": true`; IP
-addresses appear as a coarse prefix (for example `203.0.113.0/24`), emails as
-`a***@domain`, and credentials are gone entirely, while counts and protocol names
-survive.
-
-## Pitfalls & limits
-
-- **The telemetry store does not replicate cross-region by default.** The durable
-  state database recovers in seconds; the high-volume telemetry store recovers to
-  your last off-region backup unless you run telemetry-store replication yourself.
-  This is a deliberate trade — replicating high-cardinality telemetry globally is
-  expensive and often residency-restricted — but never paper over it: record the
-  telemetry recovery point next to the state recovery point.
-- **Recovery-point and recovery-time targets are provisional until you validate
-  them.** The shipped numbers are engineering estimates; they become committed
-  numbers only once your own failover drills back them on real infrastructure.
-- **The hardened crypto mode is a build, not a runtime toggle to a feature.** The
-  binary you run *is* the gate — there is no license switch that turns FIPS on. It
-  is a hardening posture, not a feature surface.
-- **Some at-rest encryption is the operator's job, by design.** probectl seals
-  sensitive *values* itself, but it does not re-encrypt the bulk telemetry stores'
-  data files at scale — that is your storage layer's responsibility (encrypted
-  volumes). A bundled preflight check reports which of your data paths are
-  detectably encrypted so this duty is never silently skipped.
-- **Lose the encryption key and sealed values become unreadable.** Back up the
-  key material like you back up the data. A keyless production startup is a fatal
-  error, never a silent fallthrough to plaintext.
-- **Masking is not anonymization.** The default strategy keeps a network prefix
-  and the hash strategy is correlatable. You cannot promise a masked value
-  identifies nobody. For that, erase.
-- **Erasure clears live stores, not backups.** A governed deletion attests the
-  live-store removal and records your backup-erasure deadline; the backup
-  destination owns its own clock.
-- **The live cross-region disaster-recovery exercise is yours to run.** The
-  runbook and an automated drill exist, but the real exercise needs real
-  infrastructure and is an operator action.
-
-## Reference
-
-- **Upgrade:** apply additive migrations first, then replace control-plane
-  replicas one at a time; roll back by replacing them with the prior release.
-- **Health probes:** `GET /healthz` (liveness), `GET /readyz` (readiness, carrying
-  the cluster view: region, writer role, `writes_usable`, replica lag). Deep
-  per-component health is at `GET /v1/diagnostics` (admin only); the aggregate
-  equals the worst component, and every unhealthy check includes a stable,
-  redacted finding with a safe local next action. The native Admin card and
-  `probectl diagnostics status` consume the same contract.
-- **Agent rollout:** one-version compatibility window in both directions; staged
-  cohorts (canary → early → main), advanced one ring at a time.
-- **Hardened crypto posture:** reported under `fips` on `GET /v1/editions`
-  (`build_tag`, `module_active`, `enforced`, `self_test_passed`); a power-on
-  self-test gates startup and fails closed.
-- **Multi-region:** active-active stateless control plane; single-writer database
-  with streaming replicas; write fencing during failover; telemetry-store
-  cross-region replication is an operator opt-in, not a built-in.
-- **Governance:** masked export via `GET /v1/lifecycle/export?redact=true`;
-  subject export/erase via `POST /v1/lifecycle/subjects/export` and
-  `POST /v1/lifecycle/subjects/erase`; erasure produces a recomputable
-  attestation; per-customer keys / BYOK on the licensed tier.
-- **Support:** `GET /v1/diagnostics/bundle` (live, admin only) or
-  `probectl-control support-bundle` (offline); the bundle is structurally
-  secret-free.
-- **Related capabilities (separate pages):** Tenancy & isolation; the Provider /
-  MSP plane (break-glass, metering, probectl-banner resale, residency, per-tenant keys).
+| Symptom | Cause | Where to go |
+| --- | --- | --- |
+| A new replica receives no traffic | It has not reported ready yet. | [Zero-downtime lifecycle](../lifecycle.md#3-the-replacement-becomes-ready) |
+| A write returns `503 writer_unavailable` | The write fence cannot prove the target is the primary. | [Multi-region](../multi-region.md#split-brain-fencing-the-safety-core) |
+| A binary refuses to start in the FIPS build | The power-on self-test failed. | [Hardening](../hardening.md#power-on-self-test-post) |
+| An agent is rejected as too old | It is outside the version window. | [Agent version skew](../lifecycle.md#agent-version-skew) |
+| An erase leaves data in a backup | Backups keep their own clock. | [Data retention](../data-retention.md#copies-outside-the-live-stores) |
 
 **Covers:** F28, F32, F33, F34, F35

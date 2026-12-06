@@ -1,377 +1,454 @@
 # Administering probectl
 
-Day-2 operation of an installed deployment: identity and roles, the audit trail,
-SSO, and the fleet of **agents** that actually feed the control plane. For
-installation see [install.md](install.md); for every config key see
-[configuration.md](configuration.md).
+> - **Kind:** Operations
+> - **What it is:** The day-2 guide for the person who runs a probectl [tenant](glossary.md#tenant): which roles exist and what each can read, how people get access, how single sign-on is configured, where the audit trail is, and how to keep the agents that feed the [control plane](glossary.md#control-plane) enrolled and healthy.
+> - **Why it exists:** A new tenant has no administrator, a new single-sign-on user has no role, and a control plane with no enrolled agent is healthy but empty. Each gap closes through a different command, screen or route. This page names them in one place and links the page that owns each detail.
+> - **Use it when:** You grant or remove access, connect an identity provider, check what a role can read, review the audit trail, decide a [break-glass](glossary.md#break-glass) request, or enroll or revoke an agent.
+> - **Read before:** [Install](install.md), for a running control plane and its first-run checklist.
+> - **Read after:** [Identity & access](features/identity-and-access.md), for the order in which every request is authorized; [SCIM and ABAC](scim-abac.md), for directory sync and attribute rules; and [Audit log](audit.md), for the trail itself.
 
-> **Consumer vs. producer.** The control plane is a *consumer* — it stores,
-> correlates, and serves, but it observes nothing on its own. The **agents and
-> collectors** are the *producers* that watch the network and ship what they see.
-> A control plane with no producers is a healthy, empty database. So "operating
-> the fleet" — enrolling, revoking, rotating, and upgrading agents — *is* a core
-> day-2 job, covered in [Operating the agent fleet](#operating-the-agent-fleet-day-2)
-> below. To stand up your first producer end-to-end, start with the
-> [getting-started guide](getting-started.md); for the full catalog of producers
-> and how to deploy each, see [deploying-agents.md](deploying-agents.md).
+## The two halves of a deployment
+
+The control plane stores, correlates and serves telemetry. **Agents and
+collectors** produce it. A control plane with no producers is a healthy, empty
+database, so enrolling and revoking agents is day-2 work (see
+[Operating the agent fleet](#operating-the-agent-fleet-day-2)). To stand up the
+first producer, follow [Getting started](getting-started.md). [Deploying
+agents](deploying-agents.md) lists every kind.
+
+## How a request is decided
+
+A request carries one credential, and the credential names exactly one tenant.
+Isolation between tenants is enforced at the storage layer, not in handler code
+([Tenant isolation models](isolation.md),
+[Tenant isolation at the storage layer](security/tenant-isolation.md)). On top
+of that, every `/v1` route except one runs these checks in order, and the first
+refusal ends the request
+([`requirePermissionMode`](../internal/control/auth.go) lines 641-674):
+
+| Order | Check | A refusal |
+| --- | --- | --- |
+| 1 | The caller's tenant is not suspended, offboarded or quarantined. | `403` for suspended or offboarded, and `503` for quarantined. `503` "tenant lifecycle state is temporarily unavailable" when the state cannot be read. |
+| 2 | Only when `PROBECTL_REQUIRE_MFA` is on: the session carries a second factor. | `403`, "multi-factor authentication required". |
+| 3 | Role-based access control ([RBAC](glossary.md#rbac-and-abac)): the caller holds the permission the route names. | `403`. |
+| 4 | Attribute-based access control ([ABAC](glossary.md#rbac-and-abac)): no tenant policy denies that permission. | `403`. |
+
+The control plane loads permissions on every request, so a grant or removal
+takes effect on the person's next request
+([`middleware.go`](../internal/auth/middleware.go) lines 66-90).
+[Identity & access](features/identity-and-access.md) explains the order.
+
+**The exception.** `POST /v1/audit/ir/{event_ref}/reveal` runs the tenant check,
+then requires a second factor whatever `PROBECTL_REQUIRE_MFA` says, then the
+`ir.investigate` permission
+([`server.go`](../internal/control/server.go) lines 765-767,
+[`irattribution.go`](../internal/control/irattribution.go) lines 93-140).
+Without a license that opens the [provider plane](glossary.md#provider-plane), the route answers `404`,
+because no investigator is attached
+([`irattribution.go`](../internal/control/irattribution.go) lines 99-100,
+[`ee_attach.go`](../cmd/probectl-control/ee_attach.go) lines 267-294).
 
 ## Identity, roles, and access (RBAC)
 
-probectl enforces a **two-level boundary** on every API path: the request first
-resolves to exactly one tenant (one isolated customer/organization in the
-deployment), then RBAC — role-based access control, the caller's permission set
-— decides whether the caller may perform
-that route's action. Tenant first, permissions second, always in that order: a
-permission can never widen a request beyond its tenant. Authentication is
-**OIDC SSO** (`PROBECTL_AUTH_MODE=session`) — SSO is single sign-on through
-your existing identity provider (IdP: Okta, Entra ID, Keycloak, …), and OIDC
-(OpenID Connect) is the standard protocol it speaks — so probectl never stores
-or even sees a user password. The `dev` mode grants every request all access
-with no authentication and is for local evaluation only — release binaries do
-not even contain it (setting it makes the control plane refuse to start; see
-[getting-started.md](getting-started.md) for the fenced evaluation path).
+RBAC gives each user roles, and each role a set
+of permission keys such as `audit.read`.
 
-Seeded system roles (one set per tenant):
+### How people sign in
 
-| Role     | Capability |
-| -------- | ---------- |
-| `admin`  | Full access within the tenant, including reading/exporting the audit trail. |
-| `editor` | Read everything; manage tests, alerts, and incidents. |
-| `viewer` | Read-only across the planes (no audit access). |
+The default mode, `PROBECTL_AUTH_MODE=session`, signs people in through your
+identity provider with OpenID Connect ([OIDC](glossary.md#sso)) single sign-on
+([SSO](glossary.md#sso)). Tenant users have no password in probectl: the only
+password column in any migration belongs to the operators of the [provider plane](glossary.md#provider-plane)
+([`0024`](../migrations/0024_provider_plane.sql) line 23). Mode `dev` gives every
+request every permission with no authentication. Release binaries refuse to
+start with it, and a `devauth` build also needs `PROBECTL_DEV_AUTH_ACK` and a
+loopback bind ([`builders.go`](../cmd/probectl-control/builders.go) lines
+135-165). Both keys are in [Configuration](configuration.md#sso--rbac).
 
-Every tenant carries these three system roles from the moment it is published
-(the provider plane seeds them; `bootstrap-admin` re-seeds an older tenant that
-lacks them, DPR-035).
+A login grants no role. Where first-login provisioning is allowed, a new SSO
+user is created with no roles, and every scoped route answers `403` until an
+administrator grants one. First-login provisioning is allowed under the
+`single` deployment profile, when no profile is set, or when the login used the
+tenant's own identity provider. Otherwise the login returns `403`, "identity is not provisioned in
+this tenant", and the person must exist first
+([`auth.go`](../internal/control/auth.go) lines 887-897 and 949-953). How a login
+is matched to an account is in [Self-hosted identity
+provider](auth/self-hosted-idp.md#how-a-login-is-matched-to-an-account). Two
+more refusals are `401`: linking a pre-existing account needs the provider to
+report `email_verified` as true ("sso identity binding refused"), and an account
+that is not active gets "account is not active" (lines 782-805, 931-935 and 972).
+`GET /v1/me`, or `probectl me show`, returns the caller's tenant and effective
+permissions. The name is shown only to a user with a tenant-wide permission. A user with no
+permission, or with only scoped grants, sees the tenant ID but not its name
+([`auth.go`](../internal/control/auth.go) lines 1085-1100).
 
-A **new SSO user is created with no roles** (the secure default) and is denied
-scoped resources until an admin grants one; the shell tells them so and names
-the way out. Inspect your own effective access at `GET /v1/me`. Role bindings
-live in the `role_bindings` table. The very first admin of a deployment (or of
-a new tenant with no directory sync yet) is granted from the control host with
-`probectl-control bootstrap-admin -tenant <uuid> -email <sso-email>
-[-role admin|editor|viewer]` — idempotent, audited as `rbac.bind`, and it
-creates the user row if the person has not logged in yet (see the first-run
-checklist in [`install.md`](install.md)).
+### The system roles
 
-From then on a tenant administrator (`directory.write`) manages **people and
-roles inside the product** (DPR-027) — no SCIM, no control-host access, no SQL:
+Every tenant has `admin`, `editor` and `viewer`. The [provider
+plane](glossary.md#provider-plane) seeds them when it publishes a tenant
+([`provider.go`](../ee/provider/provider.go) lines 155-160),
+`probectl-control bootstrap-admin` seeds them again for an older tenant
+([`EnsureSystemRoles`](../internal/store/rbac.go) lines 452-483), and
+migration [`0094`](../migrations/0094_system_roles_every_tenant.sql) backfilled
+tenants that already existed. `ir-investigator` is not seeded for every tenant.
+It exists only in a tenant that existed when migration
+[`0081`](../migrations/0081_ir_investigator_permission.sql) ran, or where a [SCIM](glossary.md#scim)
+group with that slug has been created. The table is the state after the last migration
+that touches these grants
+([`rbac.go`](../internal/store/rbac.go) lines 452-503,
+[`0103`](../migrations/0103_system_role_operator_key_exclusions.sql),
+[`0192`](../migrations/0192_capacity_agreement_permissions.sql)).
 
-| Surface | What |
-|---|---|
-| UI | **Admin → Identity → People & roles**: list users with their roles; grant a role to an existing person or to a new email (the person is created before their first login), tenant-wide or delegated to one org, team or project (**Scope**); remove a role |
-| API | `GET/POST /v1/directory/users`, `GET /v1/directory/roles`, `POST /v1/directory/users/{id}/roles` (`scope_type`/`scope_id` delegate it), `DELETE /v1/directory/users/{id}/roles/{role}` (`?scope_type=&scope_id=` removes a delegation) |
-| CLI | `probectl directory users` · `roles` · `create-user` · `grant <id>` · `revoke <id> <role>` |
+| Role | Permissions it holds |
+| --- | --- |
+| `admin` | Every permission in the catalog except `ir.investigate`. |
+| `editor` | Every `.read` permission except `diagnostics.read`, `fairness.read` and `flow.agreements.read`, plus `test.write`, `alert.write` and `incident.write`. |
+| `viewer` | The same `.read` permissions as `editor`, and nothing else. |
+| `ir-investigator` | `ir.investigate` only, where the role exists. The directory [API](glossary.md#api) (application programming interface) refuses to create or bind it (`403`). It is granted through [SCIM](glossary.md#scim) (System for Cross-domain Identity Management) group membership, or with `bootstrap-admin -role ir-investigator` (lines 94-100 of `bootstrap_admin.go`). |
 
-**Delegated administration.** A role granted with a scope — `{"role":"admin",
-"scope_type":"org","scope_id":"<org id>"}` — applies to that branch of the
-hierarchy only: its holder can administer that org's teams and projects and
-sees no other org, and it never satisfies a tenant-wide permission (the
-directory, SCIM tokens and keys stay with tenant administrators). The branch
-must exist in the caller's tenant. Delegations are listed per person under
-`scoped_roles`, and a delegated administrator does not count as one of the
-tenant's administrators.
+What that means in practice:
 
-Every grant and revocation is written to the tenant audit stream
-(`directory.user_create`, `directory.role_bind`, `directory.role_unbind`, with
-the scope when there is one), the tenant's **last administrator cannot be
-removed** (a locked-out tenant would need the control host to recover), and
-RBAC stays deny-by-default: a person whose last role is removed can read
-nothing. Manual bindings and SCIM group
-sync coexist — a SCIM group re-add restores a role a SCIM-managed deployment
-removed by hand. Users and roles within a tenant can also be provisioned by
-your IdP over **SCIM 2.0** — the standard
-user-provisioning protocol, where the IdP *pushes* user create/update/delete to
-probectl instead of probectl polling the IdP (the `/scim/v2/...`
-endpoints, authenticated by a per-tenant SCIM bearer token — a secret string
-presented in the `Authorization` header; whoever holds it bears the access);
-deprovisioning a user revokes their access.
+- **`viewer` and `editor` can read the audit trail and the directory.** The rule
+  "every `.read` key" includes `audit.read` and `directory.read`
+  ([`0094`](../migrations/0094_system_roles_every_tenant.sql) lines 26-38). They
+  can list every person and role, the SCIM token metadata, the ABAC policies and
+  the tenant's identity-provider settings
+  ([`v1.go`](../internal/control/v1.go) lines 211-212 and 237-250), and the
+  audit trail shows every actor's email and client address. Weigh that when you
+  assign these roles.
+- **Only `admin` holds the administrative writes:** `directory.write`,
+  `security.keys`, `lifecycle.export`, `lifecycle.erase`, `org.write`,
+  `agent.write` and `audit.export`. `editor` adds only `test.write`,
+  `alert.write` and `incident.write`.
+- **Two seeded keys have no route behind them.** No handler checks `audit.export`
+  or `tenant.write`. The audit read route needs `audit.read`, and `?export=true`
+  only records an `audit.export` entry
+  ([`audit.go`](../internal/control/audit.go) lines 145-158).
+- **The default tenant differs.** In tenant
+  `00000000-0000-0000-0000-000000000001`, migrations 0015 and 0022 also gave
+  `viewer` and `editor` `ai.query`, and `editor` `metrics.write`. Other tenants,
+  backfilled by 0094 or seeded by `EnsureSystemRoles`, do not get them, because
+  neither key ends in `.read`.
+  Migration 0116 likewise grants `governance.write` only to the default tenant's
+  `admin` ([Governance](governance.md)). A tenant created afterwards gets it
+  through `EnsureSystemRoles`. The `admin` of an older non-default tenant lacks it
+  until you run `probectl-control bootstrap-admin` for that tenant, which re-seeds
+  the system roles.
+- **A custom role holds nothing.** A SCIM group creates a role with no
+  permissions. The exception is a group whose slug is `ir-investigator`: a
+  database trigger ([`0081`](../migrations/0081_ir_investigator_permission.sql)
+  lines 83-100, which also creates the role) and the group-create handler
+  ([`scim.go`](../internal/control/scim.go) lines 357-365) both give it
+  `ir.investigate`. No route grants a permission to a role.
+- **A siloed tenant keeps its role tables in its own schema.** Migrations 0081,
+  0103 and 0192 loop over those schemas. Migrations 0116, 0132, 0134, 0142 and
+  0157 do not. For a siloed tenant that existed before them, read the live role
+  with `probectl directory roles` instead of trusting this table.
 
-Tenant admins manage that identity wiring in **Admin & Settings → Identity
-administration**. The page configures the tenant's OIDC provider, shows the
-SSO/SCIM endpoints, mints/revokes
-per-tenant SCIM bearer tokens (plaintext shown once; only the hash is stored),
-and manages ABAC policies through `/v1/abac/policies`.
+### Grant the first administrator
+
+An SSO user starts with no role, so you grant the first administrator from the
+control host, which has database access. The example tenant is
+`11111111-1111-4111-8111-111111111111`:
+
+```sh
+probectl-control bootstrap-admin -tenant 11111111-1111-4111-8111-111111111111 \
+  -email ada@example.com
+```
+
+The flags are `-tenant` (default: the default tenant), `-email` (required),
+`-role` (default `admin`) and `-display-name`. In one tenant transaction the
+command creates the user row if the person has not logged in yet, seeds the
+system roles, binds the role at tenant scope and appends an `rbac.bind` audit
+event with the actor `system:bootstrap-admin`
+([`bootstrap_admin.go`](../cmd/probectl-control/bootstrap_admin.go) lines
+51-110). The bind is idempotent, but each run appends one more audit event. The
+command accepts any role slug that exists in the tenant, `ir-investigator`
+included, because it is a control-host action and the directory API's refusal
+(`directoryapi.go` lines 191-195, 210-221 and 268-274) does not apply to it. Like
+every `probectl-control` subcommand it loads the control plane configuration
+first. Without that configuration you see this real output:
+
+```text
+probectl-control: load config: PROBECTL_SESSION_HMAC_KEY is required and must be exactly 32 bytes (64 hex chars) for production session-cookie deployments (PROBECTL_AUTH_MODE=session under the single deployment profile)
+PROBECTL_DATABASE_URL is required (postgres:// or postgresql:// URL); no default credential ships
+```
+
+The first-run checklist is in [Install](install.md#first-run-checklist).
+
+### People and roles inside the product
+
+A tenant administrator (`directory.write`) manages people and roles with no
+SCIM, no control-host access and no SQL:
+
+| Surface | How |
+| --- | --- |
+| UI | **Admin & Settings**, the **Identity administration** card. The **Grant a role** form takes an email, a role and a scope. The **People & roles** table lists each person, and each role on a person has a remove button ([`IdentityCard.tsx`](../web/src/routes/admin/IdentityCard.tsx) lines 533-600). |
+| API | `GET` and `POST /v1/directory/users`, `GET /v1/directory/roles`, `POST /v1/directory/users/{id}/roles`, `DELETE /v1/directory/users/{id}/roles/{role}` |
+| CLI | `probectl directory users`, `roles`, `create-user`, `grant <id>`, `revoke <id> <role>` |
+
+The CLI reads `PROBECTL_API_URL`, `PROBECTL_API_TOKEN` and `PROBECTL_TENANT`.
+Against a control plane that is not running, the real output is:
+
+```text
+$ probectl directory users
+error: request failed: Get "https://localhost:8443/v1/directory/users": dial tcp [::1]:8443: connect: connection refused
+```
+
+Create a person who has not logged in yet, then grant an existing person a role:
+
+```sh
+probectl directory create-user --body '{"email":"grace@example.com","role":"viewer"}'
+probectl directory grant <user-id> --body '{"role":"editor"}'
+```
+
+What the code does ([`directoryapi.go`](../internal/control/directoryapi.go)):
+
+- **Lists return at most 500 rows** (line 27). The user response also carries the
+  `total`.
+- **Every change is audited** as `directory.user_create`, `directory.role_bind`
+  or `directory.role_unbind`, in the same tenant transaction as the change.
+- **The last administrator cannot be removed.** Removing the only tenant-wide
+  `admin` binding returns `409`. A delegated `admin` does not count
+  (lines 373-381; [`rbac.go`](../internal/store/rbac.go) lines 382-385).
+- **RBAC stays deny-by-default.** A person whose last role is removed can read
+  nothing.
+- **Manual grants and SCIM group sync write the same `role_bindings` rows.** A
+  SCIM re-add restores a role that someone removed by hand.
+
+**Delegated administration.** Add `scope_type` (`org`, `team` or `project`) and
+`scope_id` to a grant, for example `{"role":"admin","scope_type":"org","scope_id":"<org id>"}`.
+The branch must exist in the caller's tenant (`404` otherwise). Delegations
+appear per person under `scoped_roles`. Only three routes accept a scoped grant
+at the route edge: `GET /v1/hierarchy` and the two that create a team or a
+project ([`hierarchyapi.go`](../internal/control/hierarchyapi.go) lines 45-55).
+Every other route, the directory and SCIM tokens included, needs the permission
+tenant-wide. The hierarchy is in [Identity &
+access](features/identity-and-access.md#hierarchy-and-delegated-administration).
+
+### Directory sync, SCIM tokens and attribute rules
+
+An identity provider can create and remove users and map groups to roles over
+[SCIM](glossary.md#scim) 2.0 at `/scim/v2/...`, authenticated by a per-tenant
+bearer token. The **Identity administration** card creates and revokes those
+tokens: `/v1/directory/scim-tokens`, or `probectl scim tokens`, `create-token`
+and `revoke-token <id>`. The control plane shows the plaintext once and stores
+only its hash. The token and its `directory.scim_token_create` audit event
+commit together ([`scimtokensapi.go`](../internal/control/scimtokensapi.go) lines
+66-123). ABAC policies are at `/v1/abac/policies` and `probectl abac list`,
+`create` and `delete <id>`. Both need `directory.read` to read and
+`directory.write` to change. Routes, filters, the deprovision path and the
+policy fields are in [SCIM and ABAC](scim-abac.md).
+
+The last-administrator check runs on the directory API and on a SCIM group
+`PATCH`. Two SCIM user paths skip it: `DELETE /scim/v2/Users/{id}`, and a user
+`PATCH` or `PUT` with `active:false`. The second deprovisions the person and
+revokes their sessions, but the `admin` binding stays
+([`scim.go`](../internal/control/scim.go) lines 221-320). Either path on the only
+administrator leaves the tenant with no working one.
+
+### API tokens
+
+`POST`, `GET` and `DELETE /v1/api-tokens`, or `probectl api-tokens create`,
+`list` and `revoke <id>`, mint, list and revoke bearer tokens for scripts. They
+need `security.keys`, which only `admin` holds
+([`v1.go`](../internal/control/v1.go) lines 194-196). The secret is returned
+once. The lifetime is 90 days unless the request sets `expires_in_hours`, and
+365 days at most ([`apitokensapi.go`](../internal/control/apitokensapi.go) lines
+28-33 and 131-141). Creating and revoking a token append `apitoken.create` and
+`apitoken.revoke` after the change commits. If that append fails, the control
+plane logs a warning and the change stands (lines 154-157 and 205-208). Scopes
+are in [Identity & access](features/identity-and-access.md#api-tokens). With
+`PROBECTL_REQUIRE_MFA` on, a bearer token carries no second factor, so every
+`/v1` call that uses one returns `403`
+([`mcp.go`](../internal/control/mcp.go) lines 784-786,
+[`auth.go`](../internal/control/auth.go) lines 657-659).
 
 ## Break-glass requests (MSP-hosted tenants)
 
-If your probectl is hosted by an MSP, its operators have **no standing access**
-to your telemetry. When one of them needs to look — an incident you asked for
-help with, say — they request a time-bounded, read-only grant, and *you*
-decide. **Admin → Break-glass requests** lists every pending request with the
-operator's email, their stated reason, the scope (`read`), when it was
-requested and when it would expire; **Approve** or **Deny** records your
-decision on the provider's tamper-evident audit stream and on the encrypted
-attribution sidecar. An approved grant only ever reaches the latest-results
-read model, every read is written to the audit trail *before* data is returned,
-and it ends on expiry or when the operator revokes it. Deciding needs the
-`directory.write` permission (administrators hold it); the card does not appear
-at all on a deployment without a provider plane. The API behind it is
-`GET /provider/v1/consent` and `POST /provider/v1/consent/{id}` with
-`{"decision":"approve"|"deny"}`, authenticated by your tenant session — see
-[provider-plane.md](provider-plane.md#break-glass-the-only-path-to-tenant-telemetry).
+If a managed service provider ([MSP](glossary.md#msp)) hosts your probectl, its
+operators have no standing access to your telemetry. When one needs to look, they
+request a time-bounded grant, and you decide. The **Break-glass requests** card
+on **Admin & Settings** lists each request with its state, and has **Approve**,
+**Deny** and **Revoke** ([`ConsentCard.tsx`](../ee/web/provider/ConsentCard.tsx)).
+The card hides itself on a deployment with no [provider
+plane](glossary.md#provider-plane).
+
+The three routes behind it, `GET /provider/v1/consent`, `POST
+/provider/v1/consent/{id}` and `POST /provider/v1/consent/{id}/revoke`, all need
+`directory.write` and pass the ABAC check, with your tenant session
+([`handler.go`](../ee/provider/handler.go) lines 49-51 and 225-230). What a grant
+can reach and how it is audited is in [Provider
+plane](provider-plane.md#break-glass-the-only-path-to-tenant-telemetry).
 
 ## The audit trail
 
-Every configuration change (creating, updating, or deleting a test, agent,
-alert, or incident) and every authentication (the `auth.login` action) is
-written to an **immutable, hash-chained, tamper-evident** audit log — in the
-*same database transaction* as the action it records (so an action and its
-audit record commit together or not at all — there is no window where one
-exists without the other), and scoped to the tenant by
-RLS (row-level security — the Postgres feature where the database itself
-filters every row by tenant, beneath the application code). Provider-plane and
-break-glass actions go to a **separate** provider audit
-stream.
+Configuration changes and logins go to a **hash-chained, tamper-evident** audit
+log scoped to your tenant. [Audit log](audit.md) is the home for how the chain
+works, what is recorded, and how to read and verify it. Provider and
+break-glass actions go to a separate provider stream. As an administrator:
 
-**Hash-chained** means each record carries a hash of the record before it —
-like a chain where every link is engraved with the previous link's serial
-number: remove, alter, or reorder one link and every engraving after it stops
-matching. That is what makes the log tamper-*evident* rather than merely
-append-only.
+- Open **Audit** in the console to filter events and select **Verify chain**.
+  The read and verify routes, `audit.read` and the CLI are in [Audit log](audit.md).
+- A fetch with `?export=true` appends one `audit.export` entry, and returns no
+  data if it cannot record it
+  ([`audit.go`](../internal/control/audit.go) lines 145-158).
 
-In the console, open **Audit** to filter events and select **Verify chain**.
-Wide evidence scrolls inside the events table, keeping the page heading,
-filters, and verification controls in view. **Export JSON** exports the
-currently selected filters and page limit.
-
-Read and verify it (requires the `audit.read` permission — `admin` by default):
-
-```sh
-# A page of the tenant's audit trail; the newest cursor is returned as "next".
-curl --cacert ca.crt "https://HOST/v1/audit?after=0&limit=100"
-
-# Verify chain integrity (returns ok=false with a detail if any record was altered).
-curl --cacert ca.crt "https://HOST/v1/audit/verify"
-```
-
-Each event carries `seq`, `actor`, `action`, `target`, an optional `data`
-object, and the `prev_hash` / `hash` chain links. Re-computing the chain detects
-any insertion, deletion, reordering, or tampering — that's what `/v1/audit/verify`
-does.
-
-Subject erasure does **not** rewrite old audit rows, because rewriting them
-would break the evidence chain. Instead, probectl appends a
-`privacy.subject_erase` marker that stores only a tenant-scoped hash of the
-subject. The same transaction stores that one-way hash in the tenant-routed
-`audit_subject_erasures` projection table. Normal audit reads and exports then
-project matching structured `actor`, `target`, and `data` values as
-`[erased-subject]` while preserving the original `seq`, `prev_hash`, and `hash`
-fields. Once the marker event is old and durably exported, ordinary audit
-retention may prune it; the hash-only projection remains until full tenant
-erasure. A rolling older control-plane writer that emits only the marker is
-safe too: the retention transaction captures its hash before deleting the
-event. ELI5: the sealed evidence bag stays sealed, while a durable tenant-only
-index tells every later viewing window where to put privacy tape. The lifecycle
-API resolves every stable directory alias and writes all matching Postgres
-deletions, projections, and markers in one tenant transaction as part of `POST
-/v1/lifecycle/subjects/erase`; one failed alias marker rolls the whole Postgres
-change back. Both subject and full-tenant portability bundles serialize
-`audit_events` through this same projection while retaining tenant, sequence,
-timestamp, and chain fields. Use `POST /v1/lifecycle/subjects/export` first when
-the request is for a subject portability bundle instead of deletion.
+**Erased subjects.** Erasing a person does not rewrite old rows. It appends a
+`privacy.subject_erase` marker, and the same transaction stores a one-way hash
+of the subject in `audit_subject_erasures`. Reads then replace matching
+identifiers with `[erased-subject]` and keep `seq`, `prev_hash` and `hash`
+([`privacy.go`](../internal/audit/privacy.go) lines 41-66,
+[`0077`](../migrations/0077_audit_subject_erasures.sql)). Request one with `POST
+/v1/lifecycle/subjects/erase` (`lifecycle.erase`). See
+[Audit log](audit.md#erased-subjects).
 
 ### Exporting to a SIEM
 
-The audit log is built for export. `GET /v1/audit?after=<cursor>` is a pull
-cursor: advance `after` to the last `seq` you've consumed. For programmatic
-delivery, the engine exposes the `audit.Sink` hook plus `audit.Drain` (read a
-page → deliver it → advance the cursor) — the stable contract the SIEM
-connectors build on. (A SIEM — security information and event management — is
-the SOC's central log-collection and alerting system.) probectl ships
-connectors for **syslog, CEF, ECS, and OTLP** — respectively the classic Unix
-log-line format, ArcSight's Common Event Format, the Elastic Common Schema, and
-the OpenTelemetry protocol
-(select the wire format with `PROBECTL_SIEM_FORMAT`). The `audit.export`
-permission gates streaming export. Export uses the same subject-erasure
-projection as the API reader, so a post-erasure cursor replay does not re-expose
-the erased subject.
+`GET /v1/audit?after=<cursor>` is a pull cursor: advance `after` to the last
+`seq` you consumed. For push delivery to a security information and event management ([SIEM](glossary.md#siem)) system, the formats
+(`syslog`, `cef`, `ecs` and `otlp`, chosen with `PROBECTL_SIEM_FORMAT`), the
+cursor and the failure modes are in [SIEM export](siem.md); each format name is
+defined there. Export applies the
+same subject-erasure projection as the API reader.
 
 ## SSO (OIDC)
 
-Configure the deployment fallback IdP with `PROBECTL_OIDC_ISSUER`,
-`PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`, and
-`PROBECTL_OIDC_REDIRECT_URL` (`https://HOST/auth/callback`). A tenant admin can
-override it at **Admin & Settings → Identity administration** or with `PUT
-/v1/identity/settings`. The write accepts `issuer`, `client_id`, a write-only
-`client_secret`, `redirect_url`, `scopes`, `enabled`, and optional boolean
-`flags`; `GET /v1/identity/settings` never returns the secret or its sealed
-ciphertext. Register the callback with each IdP. Login begins at `GET
-/auth/login`; the session cookie is
-`Secure + HttpOnly + SameSite=Lax` — sent only over HTTPS, unreadable to page
-scripts, and not attached to cross-site requests — with lifetime
-`PROBECTL_SESSION_TTL`
-(default 12 h) and inactivity wall `PROBECTL_SESSION_IDLE_TIMEOUT` (default 30
-minutes). Login and role changes rotate its opaque ID.
+Configure the deployment fallback identity provider with
+`PROBECTL_OIDC_ISSUER`, `PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`
+and `PROBECTL_OIDC_REDIRECT_URL` (`https://HOST/auth/callback`), and add
+`PROBECTL_OIDC_CA_FILE` for a private certificate authority. Register the
+callback with the provider. Login begins at `GET /auth/login`, the callback is
+`GET /auth/callback` and logout is `POST /auth/logout`
+([`server.go`](../internal/control/server.go) lines 708-710). Every key and
+default, including `PROBECTL_SESSION_TTL` and `PROBECTL_SESSION_IDLE_TIMEOUT`,
+is in [Configuration](configuration.md#sso--rbac).
 
-The database stores one IdP row per tenant behind forced Postgres RLS. The
-client secret is envelope-encrypted through `internal/crypto`, with tenant-bound
-authenticated data: copying another tenant's ciphertext does not make it
-decryptable. An enabled tenant row wins over the environment fallback; an
-absent or disabled row uses that fallback. A present enabled row that is invalid
-or cannot be decrypted fails login closed instead of silently crossing over to
-the shared IdP. Saving settings and its `identity.idp_update` audit event happens
-in one tenant-scoped transaction.
+**A tenant can use its own provider.** A tenant administrator
+(`directory.write`) sets it in the **Identity administration** card, with `PUT
+/v1/identity/settings`, or with `probectl identity settings` and `set-settings`
+([`tenantidpapi.go`](../internal/control/tenantidpapi.go)):
+
+| Field | Rule |
+| --- | --- |
+| `issuer`, `redirect_url` | Absolute `https` URLs with no credentials and no fragment. |
+| `client_id` | Required. |
+| `client_secret` | Write-only. Required when you create the override, and again when you change the issuer. A blank value keeps the stored secret. |
+| `scopes` | At most 16, and `openid` must be one. Omitted means `openid`, `email`, `profile`. |
+| `enabled` | Defaults to true. |
+| `flags` | At most 32 boolean entries. |
+
+- **The secret is sealed.** The store seals it per tenant with [envelope encryption](glossary.md#envelope-encryption) and refuses to
+  save a secret it could not seal (`503`)
+  ([`tenantidp.go`](../internal/store/tenantidp.go) lines 105-135). `GET
+  /v1/identity/settings` returns `client_secret_configured` and never the
+  secret. With no tenant row it describes the deployment fallback.
+- **The row is tenant-isolated.** The `tenant_idp` table has forced
+  [RLS](glossary.md#rls) (the database filters each row by tenant) from its first migration
+  ([`0055`](../migrations/0055_tenant_idp.sql) lines 22-23). Saving the settings
+  and the `identity.idp_update` audit event happen in one tenant transaction.
+- **Which provider wins.** An enabled tenant row wins. An absent or disabled row
+  uses the deployment fallback. An enabled row that fails validation refuses
+  the login with `503` "tenant SSO configuration is invalid", and one that cannot
+  be read gives `503` "tenant SSO configuration is unavailable". Neither falls
+  back to the shared provider
+  ([`auth.go`](../internal/control/auth.go) lines 208-251).
+- **A tenant issuer must resolve to a public address.** The deployment issuer
+  may sit on a private network. See [Self-hosted identity
+  provider](auth/self-hosted-idp.md#where-the-idp-may-live).
+
+**Sessions.** The session cookie is `probectl_session`, `HttpOnly`,
+`SameSite=Lax`, and `Secure` when the process or its edge serves Transport Layer Security ([TLS](glossary.md#tls))
+([`manager.go`](../internal/auth/manager.go) lines 226-236,
+[`config.go`](../internal/config/config.go) line 2311). The browser holds an
+opaque token and the database holds a keyed hash. A session rotates when the
+person's permissions change.
+
+**Multi-factor authentication** comes from the provider. The control plane reads
+the ID token (the signed proof of login that the provider returns) and its `amr`
+and `acr` claims (the authentication-method and authentication-context claims, which say how the person proved who they are), and sets one flag
+([`oidc.go`](../internal/auth/oidc.go) lines 173 and 192-232). It runs no second
+factor of its own for tenant users. `PROBECTL_REQUIRE_MFA` refuses sessions
+without the flag. Failed logins count against `PROBECTL_AUTH_RATE_*`.
+
+## Other tenant settings
+
+| Setting | UI card, API, permission, CLI | Home |
+| --- | --- | --- |
+| Organizations, teams, projects | **Organizations, teams and projects**; `GET /v1/hierarchy`, `POST /v1/hierarchy/orgs`; `org.read`, `org.write`; `probectl hierarchy` | [Identity & access](features/identity-and-access.md#hierarchy-and-delegated-administration) |
+| Data governance policy | `GET` and `PUT /v1/governance/policy`; `governance.read`, `governance.write`; `probectl governance` | [Governance](governance.md) |
+| Retention, export, erasure | **Data lifecycle**; `/v1/lifecycle/...`; `lifecycle.export`, `lifecycle.erase`; `probectl lifecycle` | [Data retention](data-retention.md) |
+| Encryption keys | **Encryption keys**; `/v1/security/keys`; `security.keys`; `probectl key` | [BYOK](byok.md), [Secrets](secrets.md) |
+| Isolation posture (read) | `GET /v1/isolation/status`; `tenant.read`; `probectl isolation status` | [Tenant isolation models](isolation.md) |
+| Create, suspend, offboard a tenant | Provider plane: `/provider/v1/tenants`; `probectl tenant` | [Provider plane](provider-plane.md#tenant-lifecycle), [Provider console](provider-console.md) |
+
+The routes and keys are in [`v1.go`](../internal/control/v1.go) lines 83-87 and
+181-206.
 
 ## Operating the agent fleet (day-2)
 
-Agents are the producers; the control plane is the consumer. Keeping the fleet
-healthy is the other half of day-2. The lifecycle has four operator touchpoints:
-**enroll** an agent (give it an identity), **revoke** one that's compromised,
-let the runtime **rotate** identities forever after, and **roll out** new
-versions in waves. Each is detailed below; the deep walkthrough with the threat
-model lives in [agent/enrollment.md](agent/enrollment.md).
+An agent is useless until it holds a short-lived mutual TLS
+([mTLS](glossary.md#mtls)) client certificate, called an
+**[SVID](glossary.md#spiffe)** (a verifiable identity document). Its Secure
+Production Identity Framework For Everyone ([SPIFFE](glossary.md#spiffe)) name
+holds both its tenant and its agent ID. Without the certificate, the control
+plane refuses the connection at the TLS handshake (the opening exchange that sets up the encrypted connection)
+([`mtls.go`](../internal/crypto/mtls.go) lines 111 and 125). The agent generates
+its private key on its own host and sends only a certificate request, so the
+key never leaves that host
+([`identity.go`](../internal/agent/identity.go) lines 169-190).
+[Agent enrollment](agent/enrollment.md) is the home for the full lifecycle.
 
-The one idea underneath all of it: an agent is useless until it holds an
-**SVID** — a short-lived mTLS client certificate whose identity names *both* its
-tenant and its agent id (mTLS is mutual TLS: not only does the agent verify the
-server, the server demands and verifies the agent's certificate too). No SVID,
-no transport: the control plane refuses the
-connection at the TLS handshake, so nothing the agent sends lands anywhere. You
-never hand-copy certificates around; agents *earn* an identity by redeeming a
-one-time token, and the runtime keeps it fresh on its own. The whole lifecycle
-behaves like a hotel keycard system: a card that expires every 24 hours, a
-runtime that re-issues it before checkout, and a front desk that can put any
-card — or any *guest* — on the deny-list instantly.
+**What the fleet status means.** `online` is a claim about now. An agent reads
+`online` only while its last heartbeat, or for a bus collector its last
+tenant-verified batch, is inside a five-minute window. A longer gap reads
+`offline`, and an agent that never checked in after enrollment reads
+`registered`. [gRPC](glossary.md#grpc) agents heartbeat every 30 seconds by
+default. A collector's verified batch counts as its heartbeat, recorded at most
+once a minute ([`agents.go`](../internal/store/agents.go) lines 213-235,
+[`tenantverify.go`](../internal/pipeline/tenantverify.go) lines 225-232,
+[`config.go`](../internal/agent/config.go) line 464).
 
-**What the fleet view's `status` means (DPR-082).** `online` is a claim about
-*now*: an agent reads `online` only while its last heartbeat — or, for a bus
-collector (eBPF, flow, device, endpoint, BMP), its last tenant-verified batch —
-is inside a five-minute window; an agent seen longer ago reads `offline`, and one
-that never checked in after enrollment reads `registered`. gRPC agents heartbeat
-every 30 s; a collector's verified batches count as its heartbeat (touched at
-most once a minute by the ingest path). Before DPR-082 the stored status froze at
-whatever the agent last set, so one-off enrollment probes read `online` for hours
-and collectors publishing every 10 s showed a `last_seen` equal to their
-registration time.
+The **Agents** card on **Admin & Settings** shows per agent its health, version
+state, identity state and expiry, test-set sync, capabilities, rollout cohort,
+last failure and a next safe action. The **Enroll agent** and **Register
+collector** buttons need `agent.write`
+([`AdminPage.tsx`](../web/src/routes/admin/AdminPage.tsx)). The operator
+touchpoints:
 
-### Enrolling an agent
+| Task | Command or route | Needs | Home |
+| --- | --- | --- | --- |
+| Mint a one-time [enrollment token](glossary.md#enrollment-token) | `probectl-control enroll-token -tenant <uuid> [-agent <id>] [-name <label>] [-ttl 1h]`, or `POST /v1/agents/enroll-tokens`, or `probectl agent enroll-token` | database access, or `agent.write` | [Step 1](agent/enrollment.md#step-1-mint-an-enrollment-token) |
+| Redeem it on the agent host | `probectl-agent enroll --server ... --token-stdin --expected-tenant <uuid> --dir ...` with `--ca-pin` or `--ca-file` | the token | [Step 2](agent/enrollment.md#step-2-redeem-the-token-on-the-sensor-host) |
+| Register a collector (flow, device and other planes) | **Register collector** button, or `POST /v1/collectors/register` | `agent.write` | [Deploying agents](deploying-agents.md) |
+| Revoke a compromised agent | `probectl-control revoke-agent -tenant <uuid> -agent <id>` (a running control plane refuses its handshakes within 30 seconds), or `POST /v1/agents/{id}/revoke` or `probectl agent revoke <id>` (the push is immediate only on the replica that handles the call; the others reload within 30 seconds) | database access, or `agent.write` | [Revoking an agent](agent/enrollment.md#revoking-an-agent) |
+| Roll a new version out in waves | `probectl rollout create`, `advance`, `verify`, `halt`, `resume` | `agent.write` | [Staged fleet rollout](ops/fleet-rollout.md) |
 
-Two steps, on two different hosts.
-
-**1. Mint a join token on the control host.** This is an operator action; the
-mint is audited and only a *hash* of the token is stored.
-
-```sh
-probectl-control enroll-token -tenant <tenant-uuid> [-agent <id>] [-name <label>] [-ttl 1h]
-```
-
-It prints — **once** — a single-use `pjt_…` token (default validity 1 hour), a
-**token id** for your records, and the server-certificate **pin** (a hex SHA-256
-of the control plane's serving cert) that the agent can use to trust the server
-on first contact. The token is **tenant-scoped: the token, not the agent, names
-the tenant**, which is why `-tenant` is required. `-agent` optionally nails the
-token to one specific agent id; `-name` is a human label; `-ttl` shortens or
-lengthens the window.
-
-> The same mint is available over the admin API
-> (`POST /v1/agents/enroll-tokens`, requires the `agent.write` permission) for
-> automated provisioning — both surfaces go through the identical service path.
-
-**2. Redeem the token on the agent host.** The agent generates its private key
-**locally** (the key never leaves that host), sends a certificate request, and
-receives its SVID, the issuing intermediate, and the trust bundle — all written
-`0600` into `--dir`:
-
-```sh
-probectl-agent enroll \
-  --server https://<control-host>:8443 \
-  --token-stdin \
-  --expected-tenant <tenant-uuid> \
-  --dir /var/lib/probectl-agent/identity \
-  --ca-pin <hex-sha256>          # the pin printed at mint, for self-signed deployments
-  # …or, for a CA-issued control-plane cert:
-  # --ca-file ca.crt
-```
-
-Run this on the agent host and paste the token on standard input, followed by
-Enter and Ctrl-D. For automation, pipe it from a secret store. The token stays
-out of shell history and the agent's process command line; the expected tenant
-check rejects a token for a different customer.
-
-You must give the agent exactly one way to trust the server: `--ca-pin` (the pin
-from step 1 — there is **no** trust-on-first-use fallback, so a mismatched pin
-**refuses** the connection) or `--ca-file` (a CA bundle). On success it prints
-the SVID's identity and expiry and the config snippet to point the agent at its
-new identity files. Setting `identity.server` in that config is what enables the
-automatic rotation described next.
-
-### Revoking a compromised agent
-
-If an agent, a registry-issued BMP router, or its key is compromised, revoke
-that existing registry id:
-
-```sh
-probectl-control revoke-agent -tenant <uuid> -agent <id>
-```
-
-(A leaked join token that nobody has redeemed yet is the smaller case — void
-the invitation itself with `probectl-control revoke-enroll-token -id
-<token-id>`; the id prints at mint time, and single-use + the ~1h expiry
-already bound the exposure.)
-
-This **persists** the revocation (so it survives a control-plane restart) and
-feeds the mTLS handshake **deny-list**. A *running* control plane reloads that
-persisted list every **30 seconds**, so from its next connection the agent's
-handshakes are refused, its live certificate serials are denied, and its
-identity is denied outright — meaning even a re-issued certificate is rejected,
-and both **enrollment and rotation refuse that identity** going forward. There
-is no resurrection path short of an operator un-revoking it in the database.
-(The admin API equivalent, `POST /v1/agents/{id}/revoke`, pushes the denial
-**live immediately** rather than waiting for the 30-second refresh.)
-BMP router SVIDs use the same endpoint and stored identity rows; there is no
-BMP-only revocation command or database.
-
-### Certificate rotation — and what you watch
-
-SVIDs are deliberately short-lived (24 hours), so a stolen one is only useful
-briefly. With `identity.server` set, the agent runtime rotates **automatically
-at roughly 2/3 of the certificate's lifetime**: it generates a fresh key, proves
-possession of the current one, and asks the control plane to re-issue. The
-**identity can never change on rotation** — only the key and expiry do. New
-files are swapped in atomically and the mTLS client hot-reloads them on the next
-handshake, so there is **no restart and no gap in data** as long as rotation
-keeps succeeding.
-
-Rotation is self-healing: a failed attempt retries every minute while the
-current SVID is still valid, logging loudly. As an operator you mostly watch for
-two things in the agent logs:
-
-- `agent SVID rotated` — the healthy steady-state heartbeat of rotation working.
-- On the control plane, the first SVID and every rotation are audited in the
-  agent's tenant stream as `agent.enrolled` and `agent.identity.rotated`
-  (actor `agent:<id>`, with the serial and expiry, never key material), so a
-  credential's issuance history is tamper-evident.
-- `identity rotation FAILED (will retry; ingest stops if the SVID expires)` —
-  the warning that matters. If you see this persisting, fix it (reachability to
-  `identity.server`, a not-yet-revoked identity) **before** the 24-hour SVID
-  expires, because once it does the agent's transport stops and its data dries
-  up.
-
-The full rotation protocol and security properties are in
-[agent/enrollment.md](agent/enrollment.md).
-
-### Staged fleet rollout
-
-Upgrading the whole fleet at once is how one bad version takes everything down.
-probectl instead moves a fleet to a new version in **waves** — a small canary
-first, then early, then the rest — from **signed** artifacts, with the agent
-registry **verifying** each wave and any failure **halting the train**.
-Every agent reports its own build version for that verification — the gRPC
-agent at enrollment, bus collectors (flow, device, eBPF, endpoint) in every
-batch they publish, the BMP listener in its heartbeat — so the fleet view
-shows the version each producer actually runs, not one an operator typed.
-Crucially, there is **no agent self-update**: agents never fetch or run new code
-on their own (that would be a fleet-wide remote-code-execution primitive); the
-control plane only *plans* and *verifies* waves while your orchestrator (Helm /
-`install.sh` / config management) does the actual pushing. The full operator
-runbook — `probectl rollout create`, advance one wave, verify from the registry,
-halt-on-error, and the explicit resume-with-a-note step — is in
-[ops/fleet-rollout.md](ops/fleet-rollout.md).
+Rotation runs on its own once `identity.server` is set in the agent
+configuration ([Rotation](agent/enrollment.md#rotation)). Watch the agent log
+for `agent SVID rotated` and for `identity rotation FAILED`, which means the
+agent retries and its identity is refused once it expires
+([`identity.go`](../internal/agent/identity.go) lines 602-606). Each renewal
+appends the audit action `agent.identity.rotated`. There is no agent
+self-update: the control plane plans and verifies waves, and your orchestrator
+pushes the new version.
 
 ## Transport posture
 
 The shipped deployments serve HTTPS at the application listener and public
-edge, with HSTS and no plaintext API hop. The agent transport is mTLS with a
-SPIFFE-style, tenant-bound identity. Helm mounts an operator-managed serving
-certificate behind its HTTPS ingress; Compose generates its local certificate.
-See [install.md](install.md).
+edge, and the agent transport is mTLS with a tenant-bound identity. See
+[Install](install.md) and [Hardening](hardening.md).
+
+## Failure modes
+
+| You see | Cause | Fix |
+| --- | --- | --- |
+| `403` "identity is not provisioned in this tenant" | The login used the deployment provider, the deployment profile is not `single`, and the person has no row. | Create the person with `probectl directory create-user`, or push them over SCIM, then log in again. |
+| A new user is denied everything | A first-login user has no role. | Grant one. `probectl me show` lists the effective permissions. |
+| `409` "cannot remove the last administrator of the tenant" | The directory API protects the only tenant-wide `admin`. | Grant `admin` to another person first. |
+| `403` "the ir-investigator role is a separation-of-duty group" | The directory API never creates or binds that role. | Assign it through a SCIM group, or `bootstrap-admin -role ir-investigator`. |
+| Every API call returns `403` "multi-factor authentication required" | `PROBECTL_REQUIRE_MFA` is on, and the caller is a bearer token or a single-factor session. | Sign in through a provider that asserts a second factor. A bearer token cannot satisfy it. |
+| Login returns `503` "tenant SSO configuration is invalid" | The tenant's enabled provider row fails validation. | Fix it with `PUT /v1/identity/settings`, or disable it to use the deployment fallback. |
+| Login returns `503` "tenant SSO configuration is unavailable" | The enabled row exists but the store could not read it. | Retry. If it persists, check the database and the control plane log. |
+| Login returns `401` "sso identity binding refused" or "account is not active" | The provider did not verify the email, a second subject claims a bound account, or the account is deprovisioned. | Have the provider assert `email_verified`, or reactivate the person. See [Self-hosted identity provider](auth/self-hosted-idp.md#how-a-login-is-matched-to-an-account). |
+| `PUT /v1/identity/settings` returns `503` | The deployment has no envelope encryption, so the secret cannot be sealed. | Configure at-rest encryption ([Secrets](secrets.md#envelope-encryption-at-rest)). |

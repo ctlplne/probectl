@@ -107,7 +107,6 @@
     }
   ],
   "pending_rewrite": [
-    "docs/admin.md",
     "docs/build/ci-qualification.md",
     "docs/build/toolchain.md",
     "docs/buyer-memo.md",
@@ -119,9 +118,7 @@
     "docs/ebpf-agent-build.md",
     "docs/ecosystem-integrations.md",
     "docs/evidence-receipts.md",
-    "docs/features/control-plane.md",
     "docs/features/integrations.md",
-    "docs/features/operations.md",
     "docs/frontend-coverage.md",
     "docs/pov-demo-script.md",
     "docs/pricing.md",
