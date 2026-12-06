@@ -9,8 +9,10 @@ package tenantcrypto
 import (
 	"encoding/base64"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/ctlplne/probectl/internal/crypto"
@@ -31,7 +33,7 @@ func LoadOrGenerateKeyFile(path string) (kekB64 string, generated bool, err erro
 	if path == "" {
 		return "", false, fmt.Errorf("tenantcrypto: empty key file path")
 	}
-	if b, rerr := os.ReadFile(path); rerr == nil {
+	if b, rerr := readPrivateKeyFile(path); rerr == nil {
 		kek := strings.TrimSpace(string(b))
 		if derr := validKEK(kek); derr != nil {
 			return "", false, fmt.Errorf("tenantcrypto: key file %s: %w", path, derr)
@@ -68,7 +70,7 @@ func LoadExistingKeyFile(path string) (string, error) {
 	if path == "" {
 		return "", fmt.Errorf("tenantcrypto: empty key file path")
 	}
-	b, err := os.ReadFile(path)
+	b, err := readPrivateKeyFile(path)
 	if err != nil {
 		return "", fmt.Errorf("tenantcrypto: read key file: %w", err)
 	}
@@ -77,6 +79,33 @@ func LoadExistingKeyFile(path string) (string, error) {
 		return "", fmt.Errorf("tenantcrypto: key file %s: %w", path, derr)
 	}
 	return kek, nil
+}
+
+// readPrivateKeyFile checks the actual opened file as well as the path. An
+// existing deployment KEK must never be loaded from a link or a file readable
+// by another local account (docs/guardrails.md G7-6).
+func readPrivateKeyFile(path string) ([]byte, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() || (runtime.GOOS != "windows" && before.Mode().Perm()&0o077 != 0) {
+		return nil, fmt.Errorf("tenantcrypto: key file must be regular and deny group and other access")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	after, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !after.Mode().IsRegular() || !os.SameFile(before, after) ||
+		(runtime.GOOS != "windows" && after.Mode().Perm()&0o077 != 0) {
+		return nil, fmt.Errorf("tenantcrypto: key file changed or has unsafe permissions")
+	}
+	return io.ReadAll(f)
 }
 
 // EnvelopeKeyIDSuffix is the sidecar extension beside a file-based deployment

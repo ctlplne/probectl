@@ -244,11 +244,13 @@ requires all of the following, and re-checks them after it opens the file:
 | Request body of a credential-bearing CLI (command-line interface) call (provider login, enrollment and bootstrap, NMS import sources and export pages) | `--body-file` | `readOwnerOnlyCLIFile`, limit 1 MiB unless the operation sets its own ([`generic.go:28`](../internal/cli/generic.go)). `--body-file -` reads standard input and skips the mode check. |
 | Session cookie for CLI calls that need an interactive session | `--session-cookie-file`, `PROBECTL_SESSION_COOKIE_FILE` | `readOwnerOnlyCLIFile`, limit 4096 bytes ([`audit.go:161`](../internal/cli/audit.go)). |
 | Prometheus and ClickHouse basic-auth files | `PROBECTL_TSDB_BASIC_AUTH_FILE`, `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE`, `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` | Regular non-symlink file, mode `0600` on every platform except Windows ([`basic_auth.go:262-285`](../internal/crypto/basic_auth.go)). |
+| Deployment envelope key file | `PROBECTL_ENVELOPE_KEY_FILE` | Existing file must be regular, not a symlink, and deny group/other access on POSIX systems ([`keyfile.go`](../internal/tenantcrypto/keyfile.go)). |
+| GCP service-account key file | `GOOGLE_APPLICATION_CREDENTIALS` | Existing file must be regular, not a symlink, and deny group/other access on POSIX systems ([`fromenv.go`](../internal/secrets/fromenv.go)). |
 | Credential files staged for a [Helm](glossary.md#helm) pod | `probectl-control stage-credentials` | Copies each file as an owner-only `0600` file, because a [Kubernetes](glossary.md#kubernetes) Secret volume cannot supply that shape ([`stage_credentials.go:39`](../cmd/probectl-control/stage_credentials.go)). |
 | Keys and files probectl writes | root key, `--key-out`, device-agent exports, install plans | Written with mode `0600` (for example [`enroll.go:78`](../cmd/probectl-control/enroll.go), [`install_paths.go:236`](../internal/cli/install_paths.go)). |
 
-Two readers do not check the mode of what they read. Both are logged as
-defects below: the envelope key file, and the GCP service-account key file.
+The deployment envelope key and GCP service-account readers also compare the
+named path with the opened file before reading, so a file swap fails closed.
 
 ## Running example
 
@@ -381,14 +383,6 @@ The agent transport listener loads its certificate once at startup
 
 ## Known limits
 
-- **The envelope key file is read without a mode check** ([G7-6](guardrails.md#g7-6--secrets)). `LoadOrGenerateKeyFile` writes
-  the file as 0600, but it reads an existing file with `os.ReadFile` and never checks
-  the mode, owner or type ([`keyfile.go:34`](../internal/tenantcrypto/keyfile.go)).
-  `probectl-control preflight` only reports that the file exists and is readable
-  ([`posture.go:44`](../internal/preflight/posture.go)). A 0644 key file starts
-  without a warning.
-- **The GCP service-account key file is read without a mode check** ([G7-6](guardrails.md#g7-6--secrets))
-  ([`fromenv.go:41`](../internal/secrets/fromenv.go), [`cloud.go:312`](../internal/secrets/cloud.go)).
 - **Control-plane references do not rotate while the process runs.** The settings
   resolved at startup are held until the process exits. A rotation reaches them at the
   next restart. The device agent and the per-use consumers in the table above pick up a rotation sooner.

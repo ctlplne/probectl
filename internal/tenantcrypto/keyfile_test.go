@@ -90,6 +90,45 @@ func TestLoadExistingKeyFileReadsValidKey(t *testing.T) {
 	}
 }
 
+func TestExistingKeyFileRejectsBroadPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file permissions are unavailable")
+	}
+	path := filepath.Join(t.TempDir(), "envelope.key")
+	kek := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	if err := os.WriteFile(path, []byte(kek+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadOrGenerateKeyFile(path); err == nil {
+		t.Fatal("existing 0644 deployment KEK was accepted at startup")
+	}
+	if _, err := LoadExistingKeyFile(path); err == nil {
+		t.Fatal("existing 0644 deployment KEK was accepted on restore")
+	}
+}
+
+func TestExistingKeyFileRejectsSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation is not reliably available")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.key")
+	link := filepath.Join(dir, "envelope.key")
+	kek := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	if err := os.WriteFile(target, []byte(kek+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadOrGenerateKeyFile(link); err == nil {
+		t.Fatal("symlinked deployment KEK was accepted at startup")
+	}
+	if _, err := LoadExistingKeyFile(link); err == nil {
+		t.Fatal("symlinked deployment KEK was accepted on restore")
+	}
+}
+
 func TestLoadKeyFileRejectsEmptyPath(t *testing.T) {
 	if _, _, err := LoadOrGenerateKeyFile(""); err == nil {
 		t.Fatal("LoadOrGenerateKeyFile must reject an empty path")

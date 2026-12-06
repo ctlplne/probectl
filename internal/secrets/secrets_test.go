@@ -13,6 +13,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +30,53 @@ func ctxT(t *testing.T) context.Context {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
 	return ctx
+}
+
+func TestFromEnvRejectsBroadGCPServiceAccountFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file permissions are unavailable")
+	}
+	path := filepath.Join(t.TempDir(), "service-account.json")
+	if err := os.WriteFile(path, []byte(`{"client_email":"test@example.invalid","private_key":"test-only-key"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", path)
+	resolver, err := FromEnv(time.Minute)
+	if resolver != nil {
+		resolver.Close()
+	}
+	if err == nil {
+		t.Fatal("world-readable GCP service-account file was accepted")
+	}
+}
+
+func TestFromEnvGCPServiceAccountFileMustBeRegularAndPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file permissions and symlinks are unavailable")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "service-account.json")
+	if err := os.WriteFile(target, []byte(`{"client_email":"test@example.invalid","private_key":"test-only-key"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", target)
+	resolver, err := FromEnv(time.Minute)
+	if err != nil {
+		t.Fatalf("private regular GCP file rejected: %v", err)
+	}
+	resolver.Close()
+	link := filepath.Join(dir, "linked-service-account.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", link)
+	resolver, err = FromEnv(time.Minute)
+	if resolver != nil {
+		resolver.Close()
+	}
+	if err == nil {
+		t.Fatal("symlinked GCP service-account file was accepted")
+	}
 }
 
 func TestRemoteSecretBackendHTTPURLsFailClosed(t *testing.T) {

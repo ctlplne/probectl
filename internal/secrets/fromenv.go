@@ -8,7 +8,9 @@ package secrets
 
 import (
 	"fmt"
+	"io"
 	"os"
+	"runtime"
 	"time"
 )
 
@@ -38,7 +40,7 @@ func FromEnv(lease time.Duration) (*Resolver, error) {
 	if az := NewAzureSource(getenv); az != nil {
 		backends = append(backends, az)
 	}
-	g, err := NewGCPSource(getenv, os.ReadFile)
+	g, err := NewGCPSource(getenv, readOwnerOnlyCredentialFile)
 	if err != nil {
 		return nil, fmt.Errorf("secrets: %w", err)
 	}
@@ -46,4 +48,31 @@ func FromEnv(lease time.Duration) (*Resolver, error) {
 		backends = append(backends, g)
 	}
 	return NewResolver(lease, backends...)
+}
+
+// readOwnerOnlyCredentialFile is the production GCP key reader. It checks
+// both the named path and the opened inode so a link or a permissive file does
+// not load service-account private key material (docs/guardrails.md G7-6).
+func readOwnerOnlyCredentialFile(path string) ([]byte, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() || (runtime.GOOS != "windows" && before.Mode().Perm()&0o077 != 0) {
+		return nil, fmt.Errorf("credential file must be regular and deny group and other access")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	after, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !after.Mode().IsRegular() || !os.SameFile(before, after) ||
+		(runtime.GOOS != "windows" && after.Mode().Perm()&0o077 != 0) {
+		return nil, fmt.Errorf("credential file changed or has unsafe permissions")
+	}
+	return io.ReadAll(f)
 }
