@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os/exec"
@@ -32,8 +33,10 @@ func proveReleaseReportSurfaces(t *testing.T, root string, cli func(...string) s
 		}
 		p.api.json(t, http.StatusOK, http.MethodGet, "/v1/me", nil, &me)
 		output := cli("mcp-token", "--tenant", p.tenant, "--user", me.UserID, "--scope", "read,ai.query", "--expires-days", "1")
-		lines := strings.Split(strings.TrimSpace(output), "\n")
-		token := lines[len(lines)-1]
+		token, err := oneShotMCPToken(output)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !p.mcpReportLink(t, mcpBase, token, reports[1-i].tenant, p.artifact) {
 			t.Fatal("release reporting native tool bypassed explicit tenant consent")
 		}
@@ -58,6 +61,31 @@ func proveReleaseReportSurfaces(t *testing.T, root string, cli func(...string) s
 		}
 	}
 	t.Log("release image reporting surfaces: real Dex cookies, actual API/native services, TLS MCP consent/credential/foreign controls and pinned Chromium source selection, complete CSV generation and destination-bound native import in both tenant/theme lanes passed")
+}
+
+// Docker multiplexes stdout and stderr from one-shot commands. The token is
+// the only whole 16-byte lowercase hex line; a trailing structured log line
+// must never be sent as the bearer credential.
+func oneShotMCPToken(output string) (string, error) {
+	var token string
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(raw)
+		if len(line) != 32 || strings.ToLower(line) != line {
+			continue
+		}
+		decoded, err := hex.DecodeString(line)
+		if err != nil || len(decoded) != 16 {
+			continue
+		}
+		if token != "" {
+			return "", errors.New("one-shot output contained multiple MCP tokens")
+		}
+		token = line
+	}
+	if token == "" {
+		return "", errors.New("one-shot output did not contain an MCP token")
+	}
+	return token, nil
 }
 
 func (p *releaseFlowReport) mcpReportLink(t *testing.T, base, token, hint, id string) bool {

@@ -132,12 +132,13 @@ func TestDeviceTelemetryRealStack(t *testing.T) {
 	lab := startSNMPLab(t)
 	run := strconv.FormatInt(time.Now().UnixNano(), 36)
 	// Trap-alert delivery the way an MSP deploys it (the F8 shape): each
-	// tenant's webhook names a public host only the egress proxy can resolve,
-	// behind the receipt's own CA.
+	// Tenant webhooks use test-only non-private IP literals. The egress proxy
+	// maps each to a local receiver behind the receipt's own CA; hostnames are
+	// refused through proxies by the SSRF guard.
 	pki := newReceiptPKI(t)
 	hooks := map[string]*hookReceiver{}
 	routes := map[string]string{}
-	for _, host := range []string{"hooks.acme-traps.example", "hooks.globex-traps.example"} {
+	for _, host := range []string{"198.51.100.30", "203.0.113.40"} {
 		hooks[host] = startHookReceiver(t, pki, host)
 		routes[net.JoinHostPort(host, "443")] = hooks[host].addr
 	}
@@ -155,11 +156,11 @@ func TestDeviceTelemetryRealStack(t *testing.T) {
 		profile: "topology-rich", sysName: "acme-core-sw1", sysDescr: "Acme firmware v1 Unicode 🌐 é", neighbor: "acme-dist-sw2", neighborPort: "Gi0/48",
 		transport: "snmpv3", credential: "acme-core-ro", user: "acme-ro",
 		authPass: "acme-auth-words-" + run, privPass: "acme-priv-words-" + run,
-		hookHost: "hooks.acme-traps.example", hookSecret: "acme-trap-hook-word-" + run}
+		hookHost: "198.51.100.30", hookSecret: "acme-trap-hook-word-" + run}
 	B := &deviceTenant{slug: "dev-globex-" + run, name: "Device Globex", model: "hybrid", admin: "bob@globex.example",
 		profile: "standard", sysName: "globex-edge-r1", sysDescr: "Globex firmware v1 Unicode 🌐 é", neighbor: "globex-core-r9", neighborPort: "xe-0/0/1",
 		transport: "snmpv2c", credential: "globex-edge-ro", community: "globex-community-words-" + run,
-		hookHost: "hooks.globex-traps.example", hookSecret: "globex-trap-hook-word-" + run}
+		hookHost: "203.0.113.40", hookSecret: "globex-trap-hook-word-" + run}
 	tenants := []*deviceTenant{A, B}
 	for _, tn := range tenants {
 		var row struct{ ID string }
@@ -219,7 +220,7 @@ func TestDeviceTelemetryRealStack(t *testing.T) {
 		tn.checkTrapSurfaces(t, st, tenants)
 		tn.checkTrapDeliveries(t, tenants)
 	}
-	if got := proxy.tunneled(); strings.Join(got, ",") != "hooks.acme-traps.example,hooks.globex-traps.example" {
+	if got := proxy.tunneled(); strings.Join(got, ",") != "198.51.100.30,203.0.113.40" {
 		t.Errorf("the egress proxy tunneled %v, want exactly the two tenants' receivers", got)
 	}
 

@@ -69,8 +69,9 @@ const (
 // egress proxy on loopback (DPR-289), the webhook receivers and the relay sit
 // behind the receipt's own CA (PROBECTL_ALERT_WEBHOOK_CA_FILE and
 // PROBECTL_ALERT_SMTP_CA_FILE, DPR-290), and the relay requires AUTH. Each
-// tenant's webhook names a public hostname; the proxy is the only thing that
-// knows where it lives, as a real egress proxy resolves it.
+// tenant's webhook uses a test-only non-private IP literal; the local proxy
+// maps it to the receipt receiver. Hostnames are intentionally refused through
+// a proxy because its independent DNS view cannot be checked by the SSRF guard.
 //
 //  1. Each tenant's agent runs a TCP test against the tenant's own loopback
 //     target, and Prometheus holds probectl_probe_success = 1 for it.
@@ -103,16 +104,16 @@ const (
 //     the tenant's rule and series, its signature verifies with the tenant's
 //     own secret and not the other's, and no secret travels in it. Every
 //     mail went TLS-secured and authenticated to the tenant's own recipient
-//     only. The proxy tunneled only the two receivers' names. Each rule's
+//     only. The proxy tunneled only the two receiver IPs. Each rule's
 //     evaluation ledger (API, and the CLI for B) holds normal, firing and
 //     resolved. No secret reaches the control plane's log.
 func TestAlertingRealStack(t *testing.T) {
 	run := strconv.FormatInt(time.Now().UnixNano(), 36)
 	pki := newReceiptPKI(t)
 	A := &alertTenant{slug: "alert-acme-" + run, name: "Alert Acme", model: "pooled", admin: "ada@acme.example",
-		hookHost: "hooks.acme-alerts.example", mail: "oncall@acme.example", secret: "acme-hook-signing-word-" + run}
+		hookHost: "198.51.100.10", mail: "oncall@acme.example", secret: "acme-hook-signing-word-" + run}
 	B := &alertTenant{slug: "alert-globex-" + run, name: "Alert Globex", model: "hybrid", admin: "bob@globex.example",
-		hookHost: "hooks.globex-alerts.example", mail: "noc@globex.example", secret: "globex-hook-signing-word-" + run}
+		hookHost: "203.0.113.20", mail: "noc@globex.example", secret: "globex-hook-signing-word-" + run}
 	tenants := []*alertTenant{A, B}
 	routes := map[string]string{}
 	for _, tn := range tenants {
@@ -967,7 +968,7 @@ type hookDelivery struct {
 }
 
 // hookReceiver is one tenant's webhook endpoint: HTTPS with a certificate for
-// its public name under the receipt's CA, recording every delivery.
+// its test-only non-private IP under the receipt's CA, recording every delivery.
 type hookReceiver struct {
 	addr string
 	mu   sync.Mutex
@@ -1003,8 +1004,8 @@ func (h *hookReceiver) all() []hookDelivery {
 	return append([]hookDelivery(nil), h.got...)
 }
 
-// egressProxy is the deployment's HTTP CONNECT egress proxy: it resolves the
-// receivers' public names to where they live and refuses everything else.
+// egressProxy maps the two test-only IP literals to local HTTPS receivers and
+// refuses everything else. probectl opens no connection to these IPs directly.
 type egressProxy struct {
 	addr    string
 	mu      sync.Mutex
