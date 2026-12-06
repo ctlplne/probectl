@@ -95,6 +95,7 @@ func ProvisionPlan(schema string, tenantTables []string) []string {
 		"CREATE SCHEMA IF NOT EXISTS " + q,
 		"GRANT USAGE ON SCHEMA " + q + " TO probectl_app",
 		"GRANT USAGE ON SCHEMA " + q + " TO probectl_provider",
+		"GRANT USAGE ON SCHEMA " + q + " TO probectl_syslog_replay_eraser",
 	}
 	for _, t := range TenantOwned(tenantTables) {
 		plan = append(plan, provisionTablePlan(schema, t)...)
@@ -503,6 +504,7 @@ func tableRolePlan(quotedTable, table string) []string {
 		return []string{
 			"REVOKE ALL ON " + quotedTable + " FROM probectl_app, probectl_provider",
 			"GRANT INSERT ON " + quotedTable + " TO probectl_app",
+			"GRANT SELECT, DELETE ON " + quotedTable + " TO probectl_syslog_replay_eraser",
 		}
 	case "ir_attribution_records":
 		return []string{
@@ -652,6 +654,9 @@ func CatchUpPlan(schema string, cat Catalog) []string {
 	var plan []string
 	tenantTables := TenantOwned(cat.TenantTables)
 	for _, t := range tenantTables {
+		if t == "device_syslog_replay" {
+			plan = append(plan, "GRANT USAGE ON SCHEMA "+q+" TO probectl_syslog_replay_eraser")
+		}
 		if providerMaintainedTable(t) {
 			// Provider maintenance tables need schema access whether catch-up
 			// creates them or repairs an existing/restored copy.

@@ -980,8 +980,8 @@ func (a Attestation) hash() string {
 var appendOnlyTables = map[string]bool{
 	"audit_events":           true,
 	"audit_subject_erasures": true,
-	// Insert-only replay claims are erased and verified by a fence-checked
-	// function before the ordinary app-role table pass.
+	// Insert-only replay claims are erased and verified atomically by the
+	// provider-authorized tenant fence trigger before the app-role table pass.
 	"device_syslog_replay": true,
 }
 
@@ -1022,19 +1022,9 @@ func (e *Engine) erasePostgres(ctx context.Context, tenantID string) (StoreResul
 	}
 	tctx := tenancy.WithTenant(ctx, tenancy.ID(tenantID))
 	var deleted int64
-	// The app role cannot SELECT or DELETE replay claims. The definer verifies
-	// the tenant's durable offboarding fence and routes pooled/siloed storage.
-	if err := tenancy.InTenant(tctx, e.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		var n int64
-		if err := sc.Q.QueryRow(ctx,
-			`SELECT public.probectl_erase_fenced_syslog_replays($1::uuid)`, tenantID).Scan(&n); err != nil {
-			return err
-		}
-		deleted += n
-		return nil
-	}); err != nil {
-		return StoreResult{}, fmt.Errorf("tenantlife: erase signed syslog replay claims: %w", err)
-	}
+	// The provider-authorized fence update already erased and count-verified
+	// replay claims in its own transaction. The app role has no replay read or
+	// delete grant; its former eraser function is an inert rollback shim.
 	for pass := 0; pass < maxDeletePasses; pass++ {
 		var passDeleted int64
 		for _, t := range tables {

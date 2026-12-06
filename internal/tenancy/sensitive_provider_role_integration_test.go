@@ -92,6 +92,46 @@ func TestProviderSensitiveTablesHaveNoRawGrantOrPolicy(t *testing.T) {
 	}
 }
 
+func TestReplayEraserIsNotAnAppAuthority(t *testing.T) {
+	ctx := context.Background()
+	pool := setup(ctx, t)
+	defer pool.Close()
+	var appUpdatesTenants, appExecutesTrigger, appAssumesEraser bool
+	var owner string
+	err := pool.QueryRow(ctx, `SELECT
+		has_table_privilege('probectl_app', 'public.tenants', 'UPDATE'),
+		has_function_privilege('probectl_app', 'public.probectl_erase_syslog_replays_on_fence()', 'EXECUTE'),
+		pg_has_role('probectl_app', 'probectl_syslog_replay_eraser', 'SET'),
+		pg_get_userbyid(p.proowner)
+		FROM pg_proc p
+		WHERE p.oid = 'public.probectl_erase_syslog_replays_on_fence()'::regprocedure`).
+		Scan(&appUpdatesTenants, &appExecutesTrigger, &appAssumesEraser, &owner)
+	if err != nil {
+		t.Fatalf("inspect replay eraser role boundary: %v", err)
+	}
+	if appUpdatesTenants || appExecutesTrigger || appAssumesEraser || owner != "probectl_syslog_replay_eraser" {
+		t.Fatalf("app can control replay eraser: tenants_update=%t trigger_execute=%t assume=%t owner=%q",
+			appUpdatesTenants, appExecutesTrigger, appAssumesEraser, owner)
+	}
+	var canLogin, bypassRLS bool
+	if err := pool.QueryRow(ctx,
+		`SELECT rolcanlogin, rolbypassrls FROM pg_roles WHERE rolname='probectl_syslog_replay_eraser'`,
+	).Scan(&canLogin, &bypassRLS); err != nil || canLogin || bypassRLS {
+		t.Fatalf("eraser role must be no-login and subject to RLS: login=%t bypass=%t err=%v",
+			canLogin, bypassRLS, err)
+	}
+	for _, table := range []string{"results", "audit_events", "tenant_keys"} {
+		var canRead, canDelete bool
+		if err := pool.QueryRow(ctx, `SELECT
+			has_table_privilege('probectl_syslog_replay_eraser', $1, 'SELECT'),
+			has_table_privilege('probectl_syslog_replay_eraser', $1, 'DELETE')`,
+			"public."+table).Scan(&canRead, &canDelete); err != nil || canRead || canDelete {
+			t.Fatalf("eraser role can access unrelated %s: read=%t delete=%t err=%v",
+				table, canRead, canDelete, err)
+		}
+	}
+}
+
 // The provider can erase only after the tenant is fenced. The separate rewrap
 // role can see managed ciphertext and replace it only when the old bytes match.
 // All fixtures roll back, including role changes and function mutations.
@@ -165,14 +205,8 @@ func TestSensitiveProviderFunctionsFenceAndRewrap(t *testing.T) {
 	if _, err := tx.Exec(ctx, `SET LOCAL ROLE probectl_app`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `SAVEPOINT before_replay_fence`); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.QueryRow(ctx, `SELECT public.probectl_erase_fenced_syslog_replays($1::uuid)`, a).Scan(&n); err == nil {
-		t.Fatal("active tenant syslog replay erasure accepted")
-	}
-	if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT before_replay_fence`); err != nil {
-		t.Fatal(err)
+	if err := tx.QueryRow(ctx, `SELECT public.probectl_erase_fenced_syslog_replays($1::uuid)`, a).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("legacy active-tenant replay shim must be inert: %d, %v", n, err)
 	}
 	if _, err := tx.Exec(ctx, `RESET ROLE`); err != nil {
 		t.Fatal(err)
@@ -180,11 +214,23 @@ func TestSensitiveProviderFunctionsFenceAndRewrap(t *testing.T) {
 	if _, err := tx.Exec(ctx, `UPDATE public.tenants SET status='offboarding', audit_write_fenced_at=now() WHERE id=$1::uuid`, a); err != nil {
 		t.Fatal(err)
 	}
+	// The authorized provider fence must erase replay claims atomically; an
+	// ordinary app connection must not choose a fenced sibling for deletion.
+	var replayAfterFence int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.device_syslog_replay WHERE tenant_id=$1::uuid`, a).Scan(&replayAfterFence); err != nil || replayAfterFence != 0 {
+		t.Fatalf("fence replay erasure: %d, %v", replayAfterFence, err)
+	}
 	if _, err := tx.Exec(ctx, `SET LOCAL ROLE probectl_app`); err != nil {
 		t.Fatal(err)
 	}
-	if err := tx.QueryRow(ctx, `SELECT public.probectl_erase_fenced_syslog_replays($1::uuid)`, a).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("fenced syslog replay erasure: %d, %v", n, err)
+	if _, err := tx.Exec(ctx, `SELECT set_config('probectl.tenant_id', $1, true)`, b); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRow(ctx, `SELECT public.probectl_erase_fenced_syslog_replays($1::uuid)`, a).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("legacy app replay eraser with sibling scope must be inert: %d, %v", n, err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('probectl.tenant_id', '', true)`); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := tx.Exec(ctx, `RESET ROLE`); err != nil {
 		t.Fatal(err)

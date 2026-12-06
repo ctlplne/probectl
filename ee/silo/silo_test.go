@@ -76,6 +76,8 @@ func TestSyslogReplaySiloKeepsInsertOnlyAppGrant(t *testing.T) {
 		for _, want := range []string{
 			"REVOKE ALL ON " + table + " FROM probectl_app, probectl_provider",
 			"GRANT INSERT ON " + table + " TO probectl_app",
+			"GRANT USAGE ON SCHEMA \"" + schema + "\" TO probectl_syslog_replay_eraser",
+			"GRANT SELECT, DELETE ON " + table + " TO probectl_syslog_replay_eraser",
 			"CREATE POLICY tenant_schema_isolation ON " + table + " AS RESTRICTIVE",
 		} {
 			if !strings.Contains(joined, want) {

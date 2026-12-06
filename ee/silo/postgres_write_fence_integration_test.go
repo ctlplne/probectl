@@ -107,6 +107,19 @@ func TestSiloTenantErasePostgresWriteFenceTwoTenant(t *testing.T) {
 	})
 
 	schema := SchemaName(tenantA)
+	for _, fixture := range []struct {
+		qualified string
+		tenantID  string
+	}{
+		{pgx.Identifier{schema, "device_syslog_replay"}.Sanitize(), tenantA},
+		{"public.device_syslog_replay", tenantB},
+	} {
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO `+fixture.qualified+` (tenant_id, source_name, nonce, signed_at)
+			 VALUES ($1::uuid, 'silo-fence-test', md5($1::text), now())`, fixture.tenantID); err != nil {
+			t.Fatalf("seed replay claim for %s: %v", fixture.tenantID, err)
+		}
+	}
 	inflight, inflightPID, resultA := beginSiloResultWrite(
 		ctx,
 		t,
@@ -187,6 +200,22 @@ func TestSiloTenantErasePostgresWriteFenceTwoTenant(t *testing.T) {
 	case <-flows.entered:
 	}
 	assertSiloBarrierStatus(ctx, t, pool, tenantA, "offboarding")
+	for _, fixture := range []struct {
+		qualified string
+		tenantID  string
+		want      int
+	}{
+		{pgx.Identifier{schema, "device_syslog_replay"}.Sanitize(), tenantA, 0},
+		{"public.device_syslog_replay", tenantB, 1},
+	} {
+		var count int
+		if err := pool.QueryRow(ctx,
+			`SELECT count(*) FROM `+fixture.qualified+` WHERE tenant_id=$1::uuid`, fixture.tenantID,
+		).Scan(&count); err != nil || count != fixture.want {
+			t.Fatalf("replay claims for %s after sibling fence = %d, want %d: %v",
+				fixture.tenantID, count, fixture.want, err)
+		}
+	}
 
 	if _, err := appendSiloFenceResult(ctx, pool, tenantA); err == nil {
 		t.Fatal("silo tenant A INSERT succeeded after the durable PostgreSQL fence")

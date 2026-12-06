@@ -42,13 +42,11 @@ var ten02FencedTables = []string{
 	"usage_records",
 }
 
-// ten02TenantWritableTables are provider-owned-for-silo tables that nonetheless
-// carry a legitimate app-role tenant self-service write (retention/erasure is a
-// core compliance right; BYOK key rotation is tenant-driven). The fence must NOT
-// touch these — this guards against over-revoking.
+// Tenant retention remains app-writable. Since migration 0276, tenant_keys
+// instead belongs to the separately credentialed online key role; granting
+// it to the app would break the outer tenant boundary.
 var ten02TenantWritableTables = []string{
 	"tenant_retention",
-	"tenant_keys",
 }
 
 func ten02DSN() string {
@@ -103,7 +101,7 @@ func appHasTablePrivilege(ctx context.Context, t *testing.T, pool *pgxpool.Pool,
 // TestTEN02AppRoleWriteFenceOnProviderTables is the regression lock for the
 // finding: on a fresh migrated DB the app role holds NO write on any
 // provider-owned config table, still holds SELECT for the self-view, and still
-// holds write on the two genuinely tenant-writable tables.
+// holds write on the genuinely tenant-writable retention table.
 func TestTEN02AppRoleWriteFenceOnProviderTables(t *testing.T) {
 	ctx := context.Background()
 	pool := ten02Setup(ctx, t)
@@ -121,8 +119,8 @@ func TestTEN02AppRoleWriteFenceOnProviderTables(t *testing.T) {
 		}
 	}
 
-	// Guard against over-revoking: the tenant's own retention policy and key
-	// rotation legitimately write these under the app role.
+	// Guard against over-revoking: tenant retention remains a core compliance
+	// right that legitimately writes under the app role.
 	for _, table := range ten02TenantWritableTables {
 		for _, priv := range []string{"INSERT", "UPDATE"} {
 			if !appHasTablePrivilege(ctx, t, pool, table, priv) {
