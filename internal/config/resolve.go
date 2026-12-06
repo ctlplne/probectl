@@ -81,6 +81,9 @@ func (c *Config) ResolveSecretRefs(ctx context.Context, resolve func(context.Con
 		if err != nil {
 			return fmt.Errorf("config: PROBECTL_CHANGE_WEBHOOKS[%s]: %w", id, err)
 		}
+		if err := validateResolvedInboundSecret("PROBECTL_CHANGE_WEBHOOKS["+id+"]", v); err != nil {
+			return err
+		}
 		wh.Secret = v
 		c.ChangeWebhooks[id] = wh
 	}
@@ -92,8 +95,20 @@ func (c *Config) ResolveSecretRefs(ctx context.Context, resolve func(context.Con
 		if err != nil {
 			return fmt.Errorf("config: PROBECTL_NOTIFY_INBOUND[%s]: %w", id, err)
 		}
+		if err := validateResolvedInboundSecret("PROBECTL_NOTIFY_INBOUND["+id+"]", v); err != nil {
+			return err
+		}
 		in.Secret = v
 		c.NotifyInbound[id] = in
+	}
+	return nil
+}
+
+// Validate the material rather than the reference's spelling. Never include
+// the secret or locator in an error (docs/guardrails.md G7-6).
+func validateResolvedInboundSecret(field, value string) error {
+	if len(value) < minWebhookSecretBytes {
+		return fmt.Errorf("config: %s: inbound webhook secret must resolve to at least %d bytes", field, minWebhookSecretBytes)
 	}
 	return nil
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/cluster"
 	"github.com/ctlplne/probectl/internal/crypto"
+	"github.com/ctlplne/probectl/internal/secrets"
 	"github.com/ctlplne/probectl/internal/siem"
 )
 
@@ -2989,9 +2990,10 @@ func (l *loader) changeWebhooks(key string) map[string]ChangeWebhook {
 			l.errf("%s: unknown provider %q (want generic|github|gitlab)", key, provider)
 			continue
 		}
-		if len(secret) < minWebhookSecretBytes {
+		if len(secret) < minWebhookSecretBytes && !secrets.IsRef(secret) {
 			// AUTHZ-19: fail closed at load — a short HMAC/token secret is online
-			// brute-forceable on an unauthenticated ingress.
+			// brute-forceable on an unauthenticated ingress. References are
+			// checked against the resolved bytes at startup.
 			l.errf("%s: secret for webhook %q must be at least %d bytes", key, id, minWebhookSecretBytes)
 			continue
 		}
@@ -3101,9 +3103,10 @@ func (l *loader) notifyInbound(key string) map[string]NotifyInbound {
 			l.errf("%s entry %d: unknown provider", key, i+1)
 			continue
 		}
-		if len(secret) < minWebhookSecretBytes {
+		if len(secret) < minWebhookSecretBytes && !secrets.IsRef(secret) {
 			// AUTHZ-19: fail closed at load — a short HMAC/token secret is online
-			// brute-forceable on an unauthenticated ingress.
+			// brute-forceable on an unauthenticated ingress. References are
+			// checked against the resolved bytes at startup.
 			l.errf("%s entry %d: inbound webhook secret must be at least %d bytes", key, i+1, minWebhookSecretBytes)
 			continue
 		}
