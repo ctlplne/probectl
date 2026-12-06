@@ -259,6 +259,8 @@ leak or RPKI rules. The incident consumer drops `route_observation` events, so
 a router re-sending its whole table cannot open incidents
 ([`incidents.go:560-567`](../internal/control/incidents.go)).
 
+A complete physical Peer Up frame also gives the listener the neighbour's address and [ASN](glossary.md#asn) as evidence. That evidence does not depend on the route-UPDATE decoder, so it works even when that decoder cannot read the UPDATE encoding ([`bmp_peer_up_evidence.go:16-18`](../internal/bgp/bmp_peer_up_evidence.go)). The parser validates both OPEN messages and every information tail before it returns any metadata ([`peer_up.go:46`](../internal/bgp/peer_up.go)). One evidence worker decodes the frame, using the router identity from the verified SVID (SPIFFE Verifiable Identity Document, the [SPIFFE](glossary.md#spiffe) certificate identity) and not from the BMP frame ([`bmp_entity_evidence.go:23,31-35`](../internal/bgp/bmp_entity_evidence.go)). A non-global view, such as Loc-RIB, is skipped and never becomes a physical-neighbour claim ([`bmp_peer_up_evidence.go:36-39`](../internal/bgp/bmp_peer_up_evidence.go)). The result is an observed relationship: the code comment says it says nothing about forwarding, selected routes or continuing session health (`bmp_peer_up_evidence.go:16-18`).
+
 ### How the control plane re-checks the tenant
 
 Both sources publish to the bus, and the control plane does not trust either

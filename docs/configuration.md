@@ -1193,20 +1193,11 @@ ClickHouse pooled-store policy usernames keep their validated account-name shape
 
 ### BGP routing intelligence
 
-Router-local selected-RIB source ownership and explicit serializer configuration
-are described in [Router-local selected-RIB bindings](bgp-routing-bindings.md).
+The BGP plane watches for announcements that put your prefixes at risk, in two ways. A Python analyzer (`analyzer/`) with a Go bridge (`internal/bgp`) reads public collector data. A direct BMP listener serves routers that stream their own BGP view. [BGP and routing monitoring](bgp.md) explains the model, [Deploying BGP monitoring](bgp-deploy.md) gives the steps, and [Router-local selected-RIB bindings](bgp-routing-bindings.md) covers source ownership and the serializer settings. [Architecture](architecture.md) places the plane among the others. This section holds the keys and defaults.
 
+#### Analyzer and its bridge
 
-BGP is the protocol networks use to tell each other which IP blocks (prefixes)
-they can reach — the internet's routing gossip — so a wrong announcement
-elsewhere can silently hijack or blackhole *your* traffic without touching your
-equipment. The BGP plane watches for exactly that in two ways: a Python analyzer
-(`analyzer/`) plus a Go bridge (`internal/bgp`) for public collectors, and a
-direct BMP listener for routers that can stream their own BGP view; see
-[`architecture.md`](architecture.md). The analyzer ingests **public** collector
-data — MRT files (the archive format for routing-table dumps, e.g.
-RouteViews/RIPE RIS) and RIS Live (RIPE's websocket firehose of route updates as
-they happen) — and emits `probectl.bgp.events`:
+The analyzer reads **public** collector data: MRT files (the archive format for routing-table dumps from RouteViews and RIPE RIS) and RIS Live (RIPE's websocket stream of route updates). It emits `probectl.bgp.events`:
 
 ```sh
 python -m probectl_analyzer --config config.json --mrt rib.mrt        # RouteViews/RIS dump
@@ -1214,125 +1205,54 @@ python -m probectl_analyzer --config config.json --replay cap.jsonl   # recorded
 python -m probectl_analyzer --config config.json --ris-live           # live RIS Live websocket
 ```
 
-The JSON config is **per tenant** (`tenant_id` is required — every event carries
-it, and the bridge rejects any event without one):
+The JSON config is **per tenant**. `tenant_id` is required: every event carries it, and the bridge rejects any event without one.
 
 | Key | Meaning |
 | --- | ------- |
 | `tenant_id` | the owning tenant (outermost scope) |
 | `monitored_prefixes[].prefix` | a prefix to watch (a more-specific announcement is matched too) |
-| `monitored_prefixes[].expected_origins` | allowed origin ASNs — an origin outside this set raises `possible_hijack` |
-| `monitored_prefixes[].no_transit` | ASNs that must not transit this prefix — mid-path appearance raises `possible_leak` |
-| `collector` | collector label recorded on events (e.g. `rrc00`) |
-| `ris_message_memory_bytes` | positive integer, default `67108864` (64 MiB); whole RIS message normalization workspace, including complete AS segments and each prefix's path copy, for replay and live input; refusal emits no partial routes |
-| `rpki_vrp_file` / `rpki_vrp_url` | a `rpki-client`/Routinator VRP JSON export for RFC 6811 validation (absent → `unknown`) |
+| `monitored_prefixes[].expected_origins` | allowed origin [ASNs](glossary.md#asn); an origin outside this set raises `possible_hijack` |
+| `monitored_prefixes[].no_transit` | ASNs that must not transit this prefix; a mid-path appearance raises `possible_leak` |
+| `collector` | collector label recorded on events (for example `rrc00`) |
+| `ris_message_memory_bytes` | positive integer, default `67108864` (64 MiB); the normalization workspace for one whole RIS message, including complete AS segments and each prefix's path copy, for replay and live input. A refusal emits no partial routes |
+| `rpki_vrp_file` / `rpki_vrp_url` | a `rpki-client` or Routinator VRP (validated prefix-to-origin record) JSON export for RFC 6811 validation; absent means every event carries [RPKI](glossary.md#rpki) status `unknown`. `rpki_vrp_url` must be `https` unless `rpki_vrp_allow_insecure` is set |
+| `rpki_vrp_allow_insecure` | boolean, default `false`; `true` allows `http` and `file` URLs for `rpki_vrp_url`, for local development only |
+| `event_suppression_seconds` | number, default `300`; the analyzer emits one event per prefix, kind and origin in this window. `0` turns suppression off; a negative value is refused |
+| `log_level` | string, default `"INFO"`; log level of the Python process |
 
-RPKI is the cryptographic registry recording which network is *allowed* to
-originate which prefix; a validator (`rpki-client`, Routinator) distills its
-signed objects into VRPs — validated prefix→origin records — and RFC 6811
-validation compares each seen announcement against them, labeling it `valid`,
-`invalid`, or `not_found`. With no VRP source configured, everything is
-honestly `unknown`.
+The analyzer emits `origin_change`, `possible_hijack`, `possible_leak` and `rpki_invalid` events. Each carries an RPKI status (`valid`, `invalid`, `not_found` or `unknown`), a severity and a confidence. They are signals: probectl never acts on routing. [BGP and routing monitoring](bgp.md#detections) lists the rules, severities and confidences. A missing or unreadable RPKI export degrades the run to RPKI `unknown` and analysis continues ([`rpki.py`](../analyzer/probectl_analyzer/rpki.py)). A dropped RIS Live connection reconnects with a doubling backoff ([`rislive.py`](../analyzer/probectl_analyzer/rislive.py)), and the Go runner restarts a stopped analyzer process ([`runner.go`](../internal/bgp/runner.go)). RouteViews and RIS are open data, and their acceptable-use terms matter for MSP and commercial resale ([Open-data provenance](opendata-aup.md)).
 
-The shipped `probectl-control bgp-analyzer` sidecar starts that Python command,
-tails its **JSON Lines**, checks every payload tenant against the trusted
-`tenant_id` in the mounted config, and republishes each as the canonical
-`probectl.bgp.v1.BGPEvent` protobuf onto the bus (topic `probectl.bgp.events`, keyed by
-tenant). Event types: `origin_change` (old/new origin + AS path), `possible_hijack`,
-`possible_leak`, `rpki_invalid`; each carries an RPKI status (`valid` / `invalid` /
-`not_found` / `unknown`), a severity, and a confidence — they are **signals**, not
-actions — probectl never acts on routing. MRT dumps are **stream-processed** (no
-full RIB in memory); a down RPKI/collector source degrades gracefully rather
-than breaking the plane.
-The analyzer bridge admits complete JSON Lines up to 16 MiB, including both
-old/new AS paths; oversized lines fail the stream without partial publication.
-RouteViews/RIS are open data — their AUP/provenance matters for MSP/commercial
-resale, not for private development or single-tenant OSS use.
-
-The sidecar is off by default and requires Kafka or durable NATS because a separate process
-cannot share the control plane's in-memory bus. It has no listener. Live mode
-restarts after crashes with exponential backoff capped at 30 seconds; finite
-MRT/replay jobs exit after one successful run. The child Python process does
-not receive Kafka/DB credentials — the Go bridge alone owns the bus connection.
+The shipped `probectl-control bgp-analyzer` sidecar starts that Python command, reads its JSON Lines, checks every payload tenant against the `tenant_id` in the mounted config, and publishes each event as the `probectl.bgp.v1.BGPEvent` protobuf on `probectl.bgp.events`. The bus key is the tenant plus partition entropy derived from the event ([`bridge.go`](../internal/bgp/bridge.go)). The sidecar is off unless you run it. It has no listener. It needs Kafka or NATS because a separate process cannot share the control plane's in-memory bus ([`bgp_analyzer.go`](../cmd/probectl-control/bgp_analyzer.go)). The bridge accepts one JSON line of up to 16 MiB. A longer line ends the stream and publishes nothing partial. A live source restarts after a crash with a backoff that doubles up to 30 seconds. A finite `mrt` or `replay` run exits after one clean pass. The child Python process never receives your bus credentials. [Step 3 of the deployment page](bgp-deploy.md#step-3-run-the-bridge-that-publishes-to-the-bus) walks through the sequence and shows the refusal messages.
 
 | Variable | Default | Description |
 | -------- | ------- | ----------- |
 | `PROBECTL_BGP_ANALYZER_CONFIG` | (none) | analyzer JSON path (maximum 1 MiB); required; its `tenant_id` becomes the trusted output binding |
 | `PROBECTL_BGP_ANALYZER_SOURCE` | (none) | required: `ris-live` \| `mrt` \| `replay`; the stock image supports all three (its hash-locked runtime pins the `websockets` package live mode needs); a source install outside the image adds it with the analyzer's `rislive` extra |
 | `PROBECTL_BGP_ANALYZER_SOURCE_FILE` | (none) | required input path for `mrt` and `replay` |
-| `PROBECTL_BGP_ANALYZER_BUS_NAMESPACE` | (none) | publish on the config tenant's own lane, `probectl.<ns>.bgp.events` (`t-<slug>`, the value collector registration prints for every plane). Required wherever `PROBECTL_INGEST_STRICT_TENANT_LANES` is on — the multi-tenant and regulated profiles refuse BGP events on the shared lane; a malformed value refuses start. Empty = route through the isolation router (the shared lane for a pooled tenant), which suits only the `single` profile |
-| `PROBECTL_BGP_ANALYZER_RESTART` | `true` for live; `false` for files | restart the subprocess after it exits; backoff is always bounded |
+| `PROBECTL_BGP_ANALYZER_BUS_NAMESPACE` | (none) | publish on the config tenant's own lane, `probectl.<ns>.bgp.events` (`t-<slug>`, the value collector registration prints for every plane). Required wherever `PROBECTL_INGEST_STRICT_TENANT_LANES` is on: the multi-tenant and regulated profiles refuse BGP events on the shared lane. A malformed value refuses start. Empty routes through the isolation router (the shared lane for a pooled tenant), which suits only the `single` profile |
+| `PROBECTL_BGP_ANALYZER_RESTART` | `true` for `ris-live`; `false` for `mrt` and `replay` | restart the subprocess after it exits; backoff is always bounded |
 | `PROBECTL_BGP_ANALYZER_PYTHON` | `python3` | Python executable path |
 | `PROBECTL_BGP_ANALYZER_MODULE` | `probectl_analyzer` | Python module passed to `python -m` |
 | `PROBECTL_BGP_ANALYZER_WORKDIR` | (none; image uses `/opt/probectl/analyzer`) | child working directory |
-| `PROBECTL_BUS_*` | see result-bus table | must select Kafka; the same TLS/mTLS/SASL fail-closed policy applies |
+| `PROBECTL_BUS_*` | see result-bus table | `PROBECTL_BUS_MODE` must be `kafka` or `nats`, and `PROBECTL_BUS_BROKERS` must be set; the same TLS, mTLS and SASL policy applies |
 
-Helm renders this with no Service and an explicit egress NetworkPolicy: a
-one-replica Deployment for `ris-live`, and — because an MRT dump or a recorded
-replay is a finite artifact that must not be re-processed on every container
-restart — a one-shot Job per analyzer configuration for `mrt`/`replay` — its name
-carries a digest of the image, source, config and bus settings, so an unrelated
-upgrade does not re-run the artifact and a new one gets a new Job
-(`bgpAnalyzer.job.*`, DPR-059). Compose's `bgp-analyzer` profile replays a
-recorded RIS fixture end to end for evaluation.
+The Helm chart renders the sidecar through the `bgpAnalyzer.*` values, with no Service and an explicit egress NetworkPolicy. It renders a one-replica Deployment for `ris-live` and a one-shot Job for `mrt` and `replay`. The Job name carries a digest of the image digest, source, source file, config Secret name, bus Secret name, `extraEnv` and chart version, so an upgrade that changes none of them does not re-run the artifact. The chart's `bgpAnalyzer.restart` defaults to `true`, so set it to `false` for `mrt` and `replay`, or the Job never finishes. [Run the analyzer on Kubernetes or Compose](bgp-deploy.md#run-the-analyzer-on-kubernetes-or-compose) lists every value. The Compose `bgp-analyzer` profile replays a recorded RIS fixture end to end for evaluation.
 
-For operators who run routers that export **BMP** (BGP Monitoring Protocol), run
-`probectl-bmp-listener` next to the routing fabric. It serves **mTLS only**:
-every router/collector peer presents a SPIFFE-style client certificate
-(`spiffe://probectl/tenant/<tenant>/bmp/<router-id>`) issued through the existing
-collector/agent registry. The listener derives the tenant from that verified
-certificate and checks its exact tenant/router/SPIFFE/serial tuple against the
-local registry instead of trusting any BMP payload field. A CA-valid
-self-issued or agent-plane certificate is refused. Route-monitoring updates are decoded, the peer is recorded in an
-in-process tenant-scoped peer inventory, and each observed prefix is published to
-the same `probectl.bgp.events` topic as the public-collector analyzer.
-The setup on-ramp is the same tenant-bound collector registration used by the
-other bus publishers: **Admin & Settings > Agents > Register collector > BGP**
-or `probectl bgp setup --body '{"token":"pjt_...","plane":"bgp","hostname":"rrc00"}'`.
-The response includes `source_type: bmp`, `PROBECTL_BMP_COLLECTOR`, and the
-startup command `probectl-bmp-listener`.
+#### BMP listener
 
-Each router is registered through the same `/v1/collectors/register` endpoint
-with `plane=bmp` and a router-owned `csr_pem`. The returned SVID is stored in the
-same identity tables and uses the existing rotation and agent-revocation API.
-This is entirely operator-local: no external identity service or phone-home
-path is introduced.
+For routers that export **BMP** (BGP Monitoring Protocol), run `probectl-bmp-listener` next to the routing fabric. It serves **mTLS only**. Every router presents a SPIFFE-style client certificate, `spiffe://probectl/tenant/<tenant>/bmp/<router-id>`, issued through the collector registry. The listener derives the tenant from that verified certificate and checks the exact tenant, router, SPIFFE ID and serial against the local registry. It trusts no BMP payload field. A certificate that your CA signed but the registry never recorded, and an agent-plane certificate, are both refused. Each observed prefix is published to the same `probectl.bgp.events` topic as the analyzer. The peer is recorded in an in-process, tenant-scoped peer inventory.
 
-The BMP evidence certificate and key must be `cert.pem` and `key.pem` in a
-dedicated identity directory, separate from the BMP listener's TLS certificate
-directory. The evidence `ca_file` is that directory's `server-ca.pem`; it
-verifies the HTTPS rotation endpoint and the gRPC server. Rotation atomically
-swaps only the evidence SVID and writes its issuing CA to `ca.pem`. A failed
-renewal leaves raw BMP events on their tenant lane; canonical evidence stops
-resolving when the old SVID expires.
+Registration is the tenant-bound collector registration the other bus publishers use: **Admin & Settings > Agents > Register collector > BGP**, or `probectl bgp setup --body '{"token":"pjt_...","plane":"bgp","hostname":"rrc00"}'`. The response carries `source_type: bmp`, the `PROBECTL_BMP_*` hints and the startup command `probectl-bmp-listener`. Each router registers through `/v1/collectors/register` with `plane=bmp` and a router-owned `csr_pem`; the returned certificate uses the existing rotation and revocation APIs. Everything stays operator-local. [Deploying BGP monitoring, Part 2](bgp-deploy.md#part-2-your-own-routers-through-the-bmp-listener) gives the steps and [BGP and routing monitoring](bgp.md#what-the-bmp-listener-accepts-and-who-it-trusts) lists what the listener checks.
 
-Complete global physical Peer Up frames supply independent IPv4/IPv6 neighbour
-address and ASN evidence even when the legacy route-event decoder cannot read
-the UPDATE encoding. Both OPENs and the complete metadata tail are validated;
-the received OPEN's ASN must agree with the peer header. The single evidence
-worker preserves the original receipt clock and router SVID, so queued frames
-cannot become newer authority. Loc-RIB and unbound non-global views never
-become physical-neighbour claims. This is an observed relationship, not proof
-of session health or forwarding. Whole Peer Up decoding uses 128 bytes of
-memory admission per wire byte under `PROBECTL_BMP_ROUTING_STATE_BYTES`;
-increase that existing budget for larger complete metadata.
+The optional entity-evidence channel uses a separate certificate. Its `cert.pem` and `key.pem` must sit in a dedicated identity directory, apart from the listener's TLS directory, and that directory's `server-ca.pem` is the `ca_file` that verifies the HTTPS rotation endpoint and the gRPC server. Rotation swaps only the evidence certificate and writes its issuing CA to `ca.pem` ([`identity.go`](../internal/agent/identity.go)). A failed renewal leaves raw BMP events on their tenant lane, and canonical evidence stops resolving when the old certificate expires. [Optional: canonical peer evidence](bgp-deploy.md#optional-canonical-peer-evidence) describes what the listener sends, and [Original physical BMP session observations](entity-registry.md#original-physical-bmp-session-observations-preview) describes the Peer Up and Peer Down records.
 
-The same restricted evidence connection also carries complete BMP routing
-messages in preview. Source bytes never select a canonical tenant, router or
-context. Initial IPv4 and IPv6 views stay private until each family's explicit
-End-of-RIB; updates advance both family sequences atomically. Refused frames,
-sequence gaps and source closure invalidate that source generation. A routing
-lease lasts one minute and renews only from a complete source statistics frame;
-configure the router's statistics interval below that lease. An idle socket or
-collector timer does not renew it. Unbound non-global views are refused until
-an explicit operator context selector is supported; staging receipts are not
-forwarding-table evidence or a completed flow-attribution feature.
+Whole Peer Up decoding costs 128 bytes of memory admission per wire byte against `PROBECTL_BMP_ROUTING_STATE_BYTES` ([`bmp_peer_up_evidence.go`](../internal/bgp/bmp_peer_up_evidence.go)). Raise that existing budget for larger complete metadata. The same evidence connection also carries complete BMP routing messages in preview. A routing lease lasts one minute and renews only from a complete source statistics frame, so set the router's statistics interval below that lease. [Keep a quiet source alive](bgp-routing-bindings.md#keep-a-quiet-source-alive) shows the router setting.
 
 | Variable | Default | Description |
 | -------- | ------- | ----------- |
 | `PROBECTL_BMP_LISTEN_ADDR` | (none) | BMP TCP listen address, for example `:1179`; required |
-| `PROBECTL_BMP_AGENT_ID` | (none) | this listener's registered collector id (`register-collector -plane bmp` output). With `PROBECTL_BMP_TENANT_ID` the listener heartbeats its own fleet entry once a minute through its registry connection, so the fleet view says `online`/`offline` about it instead of freezing at registration time (DPR-084). Empty = no heartbeat |
-| `PROBECTL_BMP_TENANT_ID` | (none) | the tenant that registered the listener as a collector; required together with `PROBECTL_BMP_AGENT_ID`. The registry login must be able to update `agents.last_seen_at` under that tenant's row-level security (the `probectl_app` membership the registry role already needs) |
+| `PROBECTL_BMP_AGENT_ID` | (none) | this listener's registered collector id (`register-collector -plane bmp` output). With `PROBECTL_BMP_TENANT_ID` the listener heartbeats its own fleet entry once a minute through its registry connection, so the fleet view reports `online` or `offline` instead of freezing at registration time. Empty means no heartbeat |
+| `PROBECTL_BMP_TENANT_ID` | (none) | the tenant that registered the listener as a collector; required together with `PROBECTL_BMP_AGENT_ID`. The registry login must be able to update `agents.last_seen_at` under that tenant's [RLS](glossary.md#rls) policy (the `probectl_app` membership the registry role already needs) |
 | `PROBECTL_BMP_EVIDENCE_CONTROL_ADDR` | (none) | optional restricted entity evidence RPC on the existing agent mTLS listener; requires all evidence paths, registered listener ID, tenant ID and exact bus lane |
 | `PROBECTL_BMP_EVIDENCE_ROTATE_URL` | (none) | required with evidence: HTTPS control-plane base URL for automatic renewal of the separate 24-hour entity SVID at two thirds of its life |
 | `PROBECTL_BMP_EVIDENCE_CERT_FILE` | (none) | separately enrolled entity-plane certificate for this listener's tenant and agent |
@@ -1347,16 +1267,16 @@ forwarding-table evidence or a completed flow-attribution feature.
 | `PROBECTL_BMP_REVOCATION_REFRESH` | `30s` | bounded interval between complete revocation snapshots; must be positive |
 | `PROBECTL_BMP_REVOCATION_TIMEOUT` | `5s` | deadline for initial and periodic revocation snapshot reads; must be positive |
 | `PROBECTL_BMP_COLLECTOR` | `bmp` | collector label written on published BGP events |
-| `PROBECTL_BMP_BUS_NAMESPACE` | (none) | bind the listener to `PROBECTL_BMP_TENANT_ID`'s lane: every event is published on `probectl.<ns>.bgp.events`, and a router registered to any other tenant is refused after authentication. Printed by `plane=bgp` collector registration; requires `PROBECTL_BMP_TENANT_ID`; a malformed value refuses to serve. Required wherever `PROBECTL_INGEST_STRICT_TENANT_LANES` is on (multi-tenant / regulated), since those profiles refuse BGP events on the shared lane — run one listener per tenant there. Empty = one listener for every tenant's routers on the shared lane (`single` profile) |
+| `PROBECTL_BMP_BUS_NAMESPACE` | (none) | bind the listener to `PROBECTL_BMP_TENANT_ID`'s lane: every event is published on `probectl.<ns>.bgp.events`, and a router registered to any other tenant is refused after authentication. Printed by `plane=bgp` collector registration; requires `PROBECTL_BMP_TENANT_ID`; a malformed value refuses to serve. Required wherever `PROBECTL_INGEST_STRICT_TENANT_LANES` is on (multi-tenant and regulated), since those profiles refuse BGP events on the shared lane, so run one listener per tenant there. Empty means one listener for every tenant's routers on the shared lane (`single` profile) |
 | `PROBECTL_BMP_HANDSHAKE_TIMEOUT` | `10s` | maximum time for an unauthenticated mTLS handshake; must be positive |
-| `PROBECTL_BMP_READ_TIMEOUT` | `2m` | maximum for a BMP frame in progress: once its first byte arrived, the rest of the header and the payload must complete within this; must be positive. Idle time between frames is governed by `PROBECTL_BMP_IDLE_TIMEOUT` (DPR-060) |
-| `PROBECTL_BMP_IDLE_TIMEOUT` | `0` | how long an authenticated router session may wait for its next frame; `0` = unbounded (BGP tables are quiet most of the time; TCP keepalive every 30 s detects a dead peer). The earlier behavior — dropping a quiet session after the read timeout, which made the router reconnect and re-dump its table — is `PROBECTL_BMP_IDLE_TIMEOUT=2m` (DPR-060) |
-| `PROBECTL_BMP_EVENT_SUPPRESSION` | `5m` | an unchanged route observation from the same peer of the same router is published at most once per window (a reconnecting router re-sends its whole Adj-RIB-In); `0` publishes every observation. The peer inventory still counts every announcement (DPR-060) |
-| `PROBECTL_BMP_MAX_SESSIONS` | `256` | process-wide concurrent POST-AUTH BMP session limit; excess sockets are refused |
-| `PROBECTL_BMP_ROUTING_STATE_BYTES` | `67108864` (64 MiB) | positive byte admission for complete per-selector routing generation metadata in this listener's tenant lane; also `--routing-state-bytes`. No fixed selector-count limit. Increase for larger source manifests. Refusals increment evidence-loss metrics and log retained/budget bytes; known affected generations reset, siblings and raw collection continue. Wire queue and server-side routing storage have separate admission. |
-| `PROBECTL_BMP_MAX_PREAUTH_HANDSHAKES` | `64` | concurrent UNAUTHENTICATED mTLS handshakes; kept smaller than `PROBECTL_BMP_MAX_SESSIONS` so idle or slow-dripping sockets that never authenticate can occupy at most this many slots (for at most the handshake timeout) and can never consume a post-auth session slot (ING-11); must be positive |
-| `PROBECTL_BMP_MAX_SESSIONS_PER_SOURCE` | `32` | concurrent connections (pre-auth + admitted) allowed from one remote IP, so one noisy source cannot monopolize the pools (ING-11); must be positive |
-| `PROBECTL_BMP_MAX_SESSIONS_PER_IDENTITY` | `4` | concurrent admitted sessions allowed for one registered router identity, so one compromised credential cannot monopolize the post-auth pool (ING-11); must be positive |
+| `PROBECTL_BMP_READ_TIMEOUT` | `2m` | maximum for a BMP frame in progress: once its first byte arrived, the rest of the header and the payload must complete within this; must be positive. Idle time between frames is governed by `PROBECTL_BMP_IDLE_TIMEOUT` |
+| `PROBECTL_BMP_IDLE_TIMEOUT` | `0` | how long an authenticated router session may wait for its next frame; `0` means unbounded (BGP tables are quiet most of the time, and TCP keepalive every 30 s detects a dead peer). Set `2m` to drop a quiet session after the read timeout, which makes the router reconnect and re-dump its table |
+| `PROBECTL_BMP_EVENT_SUPPRESSION` | `5m` | an unchanged route observation from the same peer of the same router is published at most once per window (a reconnecting router re-sends its whole Adj-RIB-In); `0` publishes every observation. The peer inventory still counts every announcement |
+| `PROBECTL_BMP_MAX_SESSIONS` | `256` | process-wide concurrent post-authentication BMP session limit; excess sockets are refused |
+| `PROBECTL_BMP_ROUTING_STATE_BYTES` | `67108864` (64 MiB) | positive byte admission for complete per-selector routing generation metadata in this listener's tenant lane; also `--routing-state-bytes`. No fixed selector-count limit. Increase for larger source manifests. Refusals increment evidence-loss metrics and log retained and budget bytes; known affected generations reset, while siblings and raw collection continue. The wire queue and the server-side routing storage have separate admission |
+| `PROBECTL_BMP_MAX_PREAUTH_HANDSHAKES` | `64` | concurrent unauthenticated mTLS handshakes; kept smaller than `PROBECTL_BMP_MAX_SESSIONS` so idle or slow-dripping sockets that never authenticate occupy at most this many slots (for at most the handshake timeout) and never consume a post-authentication session slot; must be positive |
+| `PROBECTL_BMP_MAX_SESSIONS_PER_SOURCE` | `32` | concurrent connections (pre-authentication plus admitted) allowed from one remote IP, so one noisy source cannot monopolize the pools; must be positive |
+| `PROBECTL_BMP_MAX_SESSIONS_PER_IDENTITY` | `4` | concurrent admitted sessions allowed for one registered router identity, so one compromised credential cannot monopolize the post-authentication pool; must be positive |
 | `PROBECTL_BMP_BUS_MODE` | `memory` | `memory` (volatile, dev only) \| `nats` (durable lightweight) \| `kafka` |
 | `PROBECTL_BMP_BUS_BROKERS` | (none) | comma-separated Kafka brokers (required for kafka mode) |
 | `PROBECTL_BMP_BUS_TLS_ENABLED` | `false` | TLS to Kafka brokers; required in kafka mode unless the explicit dev-only plaintext flag is set |
@@ -1368,10 +1288,7 @@ forwarding-table evidence or a completed flow-attribution feature.
 | `PROBECTL_BMP_LOG_LEVEL` | `info` | `debug` \| `info` \| `warn` \| `error` |
 | `PROBECTL_BMP_LOG_FORMAT` | `json` | `json` \| `text` |
 
-For both BMP PostgreSQL URLs, the URL authority is the canonical database host.
-A query-string `host=` override is rejected before either pool opens: PostgreSQL
-clients may otherwise replace the checked authority, and Unix-socket overrides
-do not carry TLS even when the URL also says `sslmode=verify-full`.
+For both BMP PostgreSQL URLs, the URL authority is the canonical database host. The listener rejects a query-string `host=` override before either pool opens. PostgreSQL clients may otherwise replace the checked authority, and Unix-socket overrides carry no TLS even when the URL also says `sslmode=verify-full`.
 
 Example:
 
@@ -1388,12 +1305,7 @@ PROBECTL_BMP_BUS_TLS_ENABLED=true \
   probectl-bmp-listener
 ```
 
-Create both logins in the operator's own PostgreSQL credential/key domain
-(DPR-058). The registry login verifies a router's issued identity through the
-same tenant-scoped lookup the control plane uses — the query runs after
-`SET LOCAL ROLE probectl_app` under forced row-level security — so it must be a
-member of the migration-created `probectl_app` role. The revocation login is
-granted only the execute-only role:
+Create both logins in the operator's own PostgreSQL credential domain. The registry login verifies a router's issued identity through the same tenant-scoped lookup the control plane uses. That query runs after `SET LOCAL ROLE probectl_app` under forced [RLS](glossary.md#rls), so the login must be a member of the migration-created `probectl_app` role. The revocation login is granted only the execute-only role:
 
 ```sql
 CREATE ROLE bmp_registry LOGIN NOSUPERUSER NOBYPASSRLS;
@@ -1403,297 +1315,103 @@ GRANT probectl_bmp_revocation_reader TO bmp_revocation;
 GRANT CONNECT ON DATABASE probectl TO bmp_registry, bmp_revocation;
 ```
 
-Both URLs take the usual libpq TLS parameters, e.g.
-`?sslmode=verify-full&sslrootcert=/etc/probectl/trust/ca-bundle.crt` for a
-private PostgreSQL CA.
+Both URLs take the usual libpq TLS parameters, for example `?sslmode=verify-full&sslrootcert=/etc/probectl/trust/ca-bundle.crt` for a private PostgreSQL CA. Set each login's password or client-certificate authentication outside probectl.
 
-Set its password or client-certificate authentication outside probectl. The
-listener assumes `probectl_bmp_revocation_reader`, which can execute only
-`provider_list_revoked_agent_identities()` and cannot select
-`agent_identities` or tenant telemetry. Startup fails closed before binding if
-the initial complete snapshot is unavailable. Later bounded refresh failures
-retain the last valid snapshot; they never replace it with an empty or partial
-list. This is an intra-deployment PostgreSQL connection only—no Internet
-service, vendor dependency, or phone-home path.
+The listener assumes `probectl_bmp_revocation_reader`, which can execute only `provider_list_revoked_agent_identities()` and cannot select `agent_identities` or tenant telemetry. Startup refuses to bind if the initial complete revocation snapshot is unavailable. Later refresh failures keep the last valid snapshot and never replace it with an empty or partial list. Both connections stay inside the deployment: no Internet service, vendor dependency or phone-home path is involved.
 
 ### Open-data enrichment
 
-`internal/opendata` annotates IPs with context from public datasets: the **ASN**
-(the numbered autonomous system — i.e. which network organization an IP belongs
-to), geolocation, **IXP** presence (internet exchange points, the shared
-facilities where networks interconnect), and registry allocation data. A bare
-address like `203.0.113.7` becomes "AS64500, ExampleNet, DE, allocated 2014" —
-the difference between a number and a story. See
-[`architecture.md`](architecture.md) and the source provenance/AUP matrix in
-[`opendata-aup.md`](opendata-aup.md). The framework is a library (the flow and
-test pipelines consume it where enrichment is enabled); each source is
-pluggable and individually enable-able:
+`internal/opendata` annotates IP addresses with context from public datasets: the [ASN](glossary.md#asn) (which network organization an address belongs to), geolocation, [IXP](glossary.md#ixp) presence (the shared facilities where networks interconnect) and registry allocation data. A bare address such as `203.0.113.7` becomes a network name, a country and an allocation date. The framework is a library that the flow and test pipelines consume where enrichment is enabled, and each source is pluggable and enabled on its own. [Open-data enrichment and the internet-outage view](features/open-data-and-outage.md) explains the model, [Open-data sources](opendata-sources.md) describes each source, and the provenance and acceptable-use matrix is in [Open-data provenance](opendata-aup.md). [Architecture](architecture.md) places the library.
 
 | Source | Kind | Enable with | Notes |
 | ------ | ---- | ----------- | ----- |
 | Team Cymru | `asn` | `PROBECTL_FLOW_ENRICH_ASN=true` | IP→ASN/prefix/registry/AS-name via the Cymru IP-to-ASN DNS service (outbound DNS) |
 | ASN local file | `asn` | `PROBECTL_FLOW_ENRICH_ASN_FILE=<path>` | IP→ASN/AS-name/prefix from an **operator-supplied** MaxMind GeoLite2-ASN CSV (or any compatible `network,asn,organization` CSV). Local file, no egress — **air-gap friendly**. **Supersedes** `PROBECTL_FLOW_ENRICH_ASN`: when set, the Team Cymru DNS source is not registered, so no outbound DNS is issued |
 | MaxMind GeoLite2 | `geo` | `PROBECTL_FLOW_ENRICH_GEOIP_DB=<path>` | country/city/lat-lon from an **operator-supplied** `.mmdb` (not shipped); local file, no egress |
-| RIR delegated-stats | `allocation` | `PROBECTL_FLOW_ENRICH_RIR_DIR=<dir>` | RIR, allocation country, status and date from uncompressed local delegated-extended statistics. Files are parsed once with no egress. A directory without usable IPv4 or IPv6 records leaves the source unavailable. |
+| [RIR](glossary.md#rir) delegated-stats | `allocation` | `PROBECTL_FLOW_ENRICH_RIR_DIR=<dir>` | RIR, allocation country, status and date from uncompressed local delegated-extended statistics. Files are parsed once with no egress. A directory without usable IPv4 or IPv6 records leaves the source unavailable |
 | PeeringDB | `ixp` | `PROBECTL_FLOW_ENRICH_IXP=true` | IXP/facility presence via the PeeringDB REST API (outbound HTTPS); cached per ASN; requires `PROBECTL_FLOW_ENRICH_ASN` |
 
-The `Enricher` runs every **enabled** source over an IP and merges the results,
-**caching per IP** and **degrading gracefully**: a disabled / failing / slow /
-panicking source is logged, marked `degraded` or `disabled` in `Enricher.Status()`,
-and skipped — a partial enrichment is returned and a down dataset never breaks a
-core path. A source whose configured local data cannot be loaded (a missing
-`.mmdb`, an empty stats directory) is registered `unavailable` with the load
-error and never invoked, so a broken path is visible in
-`GET /v1/threat/intel/status` instead of silently absent. Sources run in
-registration order — local files first (geo, then RIR), the Cymru DNS fallback
-after them, PeeringDB last because it keys on the ASN Cymru resolves.
-`GET /v1/opendata/enrichment?ip=<addr>` (CLI: `probectl opendata enrich
---query ip=<addr>`) serves the merged context for one IP with per-source
-provenance. Each contribution records `Provenance` (source + license + attribution
-+ fields); a source's AUP (license, commercial-use permission, attribution) is on
-its `Descriptor` — the matrix that gates MSP/commercial resale (not private or
-single-tenant OSS use). All fetches are over TLS with certificate validation and
-treated as untrusted — external content never gets implicit trust. Open data is ingested
-**once and shared**; enrichment is scoped per tenant by the consuming record.
+The table lists the primary switch for each source. The remaining `PROBECTL_FLOW_ENRICH_*` keys (cache size, the IX prefix and membership files, the RPKI, IRR and service-range files, and their age and budget limits) are in the [Flow collector](#flow-collector-probectl-flow-agent) table.
+
+The `Enricher` runs every enabled source over an IP and merges the results. It caches per IP and degrades gracefully: a source that is disabled, failing, slow or panicking is logged, marked `degraded` or `disabled`, and skipped, so a partial enrichment is returned and a down dataset never breaks a core path. A source whose configured local data cannot be loaded (a missing `.mmdb`, an empty statistics directory) is registered `unavailable` with the load error and never invoked, so a broken path shows in `GET /v1/threat/intel/status` instead of vanishing. Sources run in registration order: the geo, RIR and ASN local files, then the Cymru DNS fallback, then the local IX prefix and membership files, and PeeringDB last because it keys on the ASN that Cymru resolves ([`enrichment.go`](../internal/control/enrichment.go)). `GET /v1/opendata/enrichment?ip=<addr>` (CLI: `probectl opendata enrich --query ip=<addr>`) returns the merged context for one IP with per-source provenance. Each source's descriptor records its license, commercial-use rating and attribution so that the operator or MSP can check them. probectl does not enforce the rating, and [Open-data provenance](opendata-aup.md) explains how to read it ([`source.go`](../internal/opendata/source.go)). All fetches use TLS with certificate validation, and fetched content is untrusted. Open data is loaded once and shared across tenants; the consuming record scopes enrichment per tenant.
 
 ### Alerting
 
-The alerting engine (`internal/alert`) evaluates rules over the TSDB and notifies
-channels; see [`architecture.md`](architecture.md). Rules are CRUD'd via
-**`/v1/alerts`** (tenant-scoped) and the engine runs in the control plane, ticking
-every `PROBECTL_ALERT_EVAL_INTERVAL` (default `30s`).
+The alerting engine (`internal/alert`) evaluates rules over the time-series database (TSDB) and notifies channels. A cluster singleton runs it in the control plane and ticks every `PROBECTL_ALERT_EVAL_INTERVAL` (default `30s`). Rules are created, read, updated and deleted through **`/v1/alerts`**, which is tenant-scoped. [Alerting](alerting.md) is the home for rule types, rule fields, channels, the evaluation loop and the active-alert API; [Alerting and incidents](features/alerting-and-incidents.md) gives the overview. The `PROBECTL_ALERT_SMTP_*` and `PROBECTL_ALERT_WEBHOOK_CA_FILE` keys are in [Core settings](#core-settings). [probectl self-alerts](runbooks/probectl-self-alerts.md) covers the alert rules probectl ships to watch itself.
 
-A rule targets a metric series and is either a **threshold** or a **baseline**
-rule:
+A rule targets a metric series and is either a **threshold** rule or a **baseline** rule:
 
 | Field | Applies | Meaning |
 | ----- | ------- | ------- |
-| `metric` + `match` | both | the TSDB metric (e.g. `probectl_probe_loss_ratio`) and label matchers |
+| `metric` + `match` | both | the TSDB metric (for example `probectl_probe_loss_ratio`) and label matchers |
 | `type` | both | `threshold` \| `baseline` |
-| `comparison` + `threshold` | threshold | `gt`/`lt`/`gte`/`lte`/`eq`/`neq` vs a bound |
-| `window` + `sensitivity` | baseline | rolling-history size and deviation (in std-devs); warms up until the window fills |
-| `for_n` | both | consecutive breaching evals before firing (debounce) |
-| `renotify_seconds` | both | re-notify cadence while firing (`0` = notify once) |
+| `comparison` + `threshold` | threshold | `gt`/`lt`/`gte`/`lte`/`eq`/`neq` against a bound |
+| `window` + `sensitivity` | baseline | rolling-history size and deviation (in standard deviations); warms up until the window fills |
+| `for_n` | both | consecutive breaching evaluations before firing (debounce) |
+| `renotify_seconds` | both | re-notify cadence while firing (`0` notifies once) |
 | `severity` | both | `info` \| `warning` \| `critical` |
-| `channels` | both | webhook / email destinations |
+| `channels` | both | webhook and email destinations |
 
-A `channels` entry is `{"type":"webhook","url":...,"secret":...}` or
-`{"type":"email","recipients":[...]}`. The webhook **secret** is the HMAC key; it
-is **redacted (`***`) from API responses** and never returned. SMTP for email is
-configured at the deployment level (a follow-up exposes it as config). The Alerts
-page exposes these rule channels, shows the redacted/signed state, and can send a
-tenant-scoped test delivery through `POST /v1/alerts/test-channel` before a rule
-is saved.
+A `channels` entry is `{"type":"webhook","url":...,"secret":...}` or `{"type":"email","recipients":[...]}`. The webhook secret is the HMAC key. The API redacts it to `***` in responses and never returns it. `POST /v1/alerts/test-channel` sends a tenant-scoped test delivery before you save a rule. [Channels](alerting.md#channels) lists the `probectl.alert.v1` payload fields, the `X-Probectl-Signature` header and the email transport. Each channel delivers on its own: a failing channel is logged and skipped and never blocks the others. Alerts are signals: probectl notifies and does not act on the network.
 
-An original path-error rule supplies `path_health_source` instead of a raw
-metric or `query_source`: required `test_id` and `interface_id`, plus `metric`
-(one supported error/discard category), `lookback_seconds` (default `86400`) and
-`poll_gap_seconds` (default `300`). Both durations must be positive whole seconds
-that fit the server's duration representation. Complete reads still use the
-configured query byte/memory/deadline and tenant fairness admission. The source
-does not impose a fixed row population or truncate a health window.
-`GET|PUT|DELETE /v1/alerts/rules/{id}/path-health-source` inspect, replace or
-clear it. Clearing disables the rule. Configuration derives the owner and read
-ceiling from the actual credential; public responses never expose that ceiling.
-The existing MFA source policy remains enforced for unattended evaluations.
-
-**Webhook payload (`probectl.alert.v1`).** On fire/resolve the webhook channel POSTs:
-
-```json
-{
-  "version": "probectl.alert.v1",
-  "state": "firing",
-  "rule": { "id": "…", "name": "loss-high" },
-  "tenant_id": "…",
-  "severity": "critical",
-  "metric": "probectl_probe_loss_ratio",
-  "labels": { "server_address": "1.1.1.1" },
-  "value": 0.9,
-  "threshold": 0.5,
-  "comparison": "gt",
-  "reason": "probectl_probe_loss_ratio=0.9 gt 0.5",
-  "fired_at": "2026-01-02T15:04:05Z"
-}
-```
-
-When the channel has a secret, the request carries
-`X-Probectl-Signature: sha256=<hex>` — the HMAC-SHA256 of the exact body. An
-HMAC is a keyed checksum: only a holder of the shared secret can compute it, so
-the receiver can verify both *who sent this* and *that nothing was altered*
-before acting on the alert. Each channel delivers independently: a failing
-channel is logged and skipped, never blocking the others. Alerts are **signals**;
-probectl notifies and does not act on the network (on-call/ITSM routing and
-detection-as-code are their own features below).
+An original path-error rule supplies `path_health_source` instead of a raw metric or `query_source`. It needs `test_id` and `interface_id`, plus `metric` (one supported error or discard category), `lookback_seconds` (default `86400`) and `poll_gap_seconds` (default `300`). Both durations must be positive whole seconds that fit the server's duration type ([`path_health_source.go`](../internal/alert/path_health_source.go)). Reads still use the configured query byte, memory and deadline limits and tenant fairness admission, and the source imposes no fixed row population and truncates no health window. `GET`, `PUT` and `DELETE /v1/alerts/rules/{id}/path-health-source` inspect, replace or clear the source. The configuration derives the owner and the read ceiling from the actual credential, and public responses never expose that ceiling. A scheduled rule read uses the rule's retained read ceiling intersected with the owner's current grants. It carries no bearer, session or MFA assertion, and interactive requests keep their MFA checks ([`alert_path_health_source.go`](../internal/control/alert_path_health_source.go), [`query_source.go`](../internal/alert/query_source.go)). Clearing the source disables the rule. [Owned interface path-health alerts](alerting.md#owned-interface-path-health-alerts) describes the rule.
 
 ### Incidents
 
-The incident correlator (`internal/incident`) groups related signals across planes
-into one **Incident** with a unified **timeline**; see [`architecture.md`](architecture.md).
-It runs in the control plane, fed by the alert engine (network plane) and a
-`probectl.bgp.events` consumer (BGP plane), and is exposed at **`/v1/incidents`**
-(tenant-scoped):
+The incident correlator (`internal/incident`) groups related signals across planes into one **Incident** with a unified **timeline**. It runs in the control plane, fed by the alert engine (network plane) and a `probectl.bgp.events` consumer (BGP plane), and is exposed at **`/v1/incidents`**, tenant-scoped. [Alerting and incidents](features/alerting-and-incidents.md) gives the overview and [Incident evidence](incident-evidence.md) is the home for correlation, shares and exports.
 
-- `GET /v1/incidents` — the tenant's incidents, most-recently-active first.
-- `GET /v1/incidents/{id}` — an incident with its time-ordered signal timeline.
-- `PATCH /v1/incidents/{id}` with `{"status":"resolved"}` — resolve an incident.
-- `POST /v1/incidents/{id}/shares` — create an audited, redacted cited snapshot
-  (also requires `ai.query`). The default seven-day expiry is capped by the
-  tenant's `object_retention_days` policy.
-- `GET /v1/incident-shares/{id}` — replay a live snapshot through the current
-  authenticated tenant's RLS scope. Missing, expired, revoked, and foreign IDs
-  deliberately return the same not-found response.
+- `GET /v1/incidents` lists the tenant's incidents, most recently active first.
+- `GET /v1/incidents/{id}` returns an incident with its time-ordered signal timeline.
+- `PATCH /v1/incidents/{id}` with `{"status":"resolved"}` resolves an incident.
+- `POST /v1/incidents/{id}/shares` creates an audited, redacted, cited snapshot. It also requires `ai.query`. The default seven-day expiry is capped by the tenant's `object_retention_days` policy.
+- `GET /v1/incident-shares/{id}` replays a live snapshot through the calling tenant's [RLS](glossary.md#rls) scope. A missing, expired, revoked or foreign ID returns the same not-found response.
 
-Signals correlate into one incident when they are **close in time**
-(within `PROBECTL_INCIDENT_WINDOW`, default `10m`) **and related in target** — the
-same target, an IP inside the other's prefix (either direction), or overlapping
-prefixes (so a network alert on `192.0.2.10` and a BGP event on `192.0.2.0/24`
-land together). An incident's severity is the **max** of its signals; a signal
-without a tenant is rejected (fail closed).
-
-The model is **extensible without schema churn**: a `Signal` carries a free-form
-`plane`/`kind` and an arbitrary `attributes` map, so the change, threat, cost, and
-SLO planes attach as additional signal types onto the same `Incident`/timeline
-without schema changes. AI root-cause analysis runs over the timeline.
+Signals correlate into one incident when they are **close in time** (within `PROBECTL_INCIDENT_WINDOW`, default `10m`) **and related in target**: the same target, an IP inside the other's prefix (either direction), or overlapping prefixes. A network alert on `192.0.2.10` and a BGP event on `192.0.2.0/24` therefore land together. An incident's severity is the highest severity among its signals. A signal without a tenant is rejected. A `Signal` carries a free-form `plane`, `kind` and an `attributes` map, so the change, threat, cost and [SLO](glossary.md#slo) planes attach as more signal types without a schema change. AI root-cause analysis runs over the timeline.
 
 ### SSO & RBAC
 
-probectl authenticates users with **OIDC SSO** — OIDC (OpenID Connect) is the
-standard login handshake built on OAuth 2.0, and SSO (single sign-on) means
-users sign in at their organization's identity provider (the IdP: Okta, Entra,
-Keycloak, …) rather than holding a probectl-local password — and authorizes them
-with **role-based access control (RBAC)**: every action requires a permission,
-and permissions come from roles. The security order is the **two-level
-boundary**: a request resolves to **exactly one
-tenant first**, then RBAC decides whether the caller may perform the route's action
-within that tenant.
+probectl authenticates users with **OIDC SSO**. OIDC (OpenID Connect) is the standard login handshake built on OAuth 2.0. SSO (single sign-on) means users sign in at their organization's identity provider (the IdP: Okta, Entra, Keycloak) and hold no probectl-local password. probectl authorizes them with **role-based access control (RBAC)**: every action requires a permission, and permissions come from roles. The security order is the **two-level boundary**. A request resolves to exactly one tenant first, then RBAC decides whether the caller may perform the route's action within that tenant. [Identity and access](features/identity-and-access.md) maps the parts, and [Self-hosted OIDC IdP](auth/self-hosted-idp.md) is the home for IdP setup.
 
-**Login flow.** `GET /auth/login` (optionally `?tenant=<uuid>`) starts the OIDC
-authorization-code flow: it sets a short-lived, HttpOnly CSRF `state` cookie and
-separate nonce and PKCE-verifier cookies, then redirects to the tenant's identity
-provider with the PKCE S256 `code_challenge`. The IdP redirects back to
-`GET /auth/callback`, which verifies the `state`, supplies the matching
-`code_verifier` directly to the token endpoint, verifies the ID token and nonce,
-**just-in-time provisions** the user within the tenant (a brand-new user gets
-**no roles** — a secure default; an admin grants access), mints a server-side
-session, and sets the session cookie. Missing or mismatched transient values fail
-closed. `POST /auth/logout` revokes the session. `GET /v1/me` returns the caller's
-tenant, identity, and effective permissions.
+**Login flow.** `GET /auth/login` (optionally `?tenant=<uuid>`) starts the OIDC authorization-code flow with [PKCE](glossary.md#pkce) (S256). The IdP redirects back to `GET /auth/callback`, which verifies the state, the PKCE verifier and the ID token's nonce, provisions the user within the tenant, mints a server-side session and sets the session cookie. A missing or mismatched transient value refuses the login. `POST /auth/logout` revokes the session. `GET /v1/me` returns the caller's tenant, identity and effective permissions. [How the login works](auth/self-hosted-idp.md#how-the-login-works) walks through each step and names the tests. A brand-new user gets **no roles**, so an admin grants access. [How a login is matched to an account](auth/self-hosted-idp.md#how-a-login-is-matched-to-an-account) explains when first-login provisioning is allowed: under the `multi-tenant` and `regulated` profiles, a login through the deployment IdP must match an account that SCIM or an admin already created. [Multi-factor flag](auth/self-hosted-idp.md#multi-factor-flag) explains how the ID token sets the session's MFA state, and the `PROBECTL_REQUIRE_MFA` row in [Core settings](#core-settings) states what the key enforces.
 
-**Sessions.** A session is a random, high-entropy opaque token. Only its
-server-keyed **HMAC hash** is stored (table `sessions`), so a database read
-cannot mint or cheaply test a session without `PROBECTL_SESSION_HMAC_KEY`.
-Production session-cookie deployments fail closed without that key: all
-`multi-tenant` / `regulated` session auth, and `single` profile session auth once
-OIDC is configured. The cookie is **HttpOnly + SameSite=Lax**, and **Secure**
-whenever the API serves HTTPS. `PROBECTL_SESSION_TTL` (default `12h`) is the
-absolute lifetime; activity never extends it. `PROBECTL_SESSION_IDLE_TIMEOUT`
-(default `30m`) is a second, database-enforced inactivity wall. A successful
-lookup atomically advances `last_activity_at`; an idle or absolutely expired
-token returns no session. Setting the idle value to `0` keeps the safe default
-rather than creating an unlimited session.
+**Sessions.** A session is a random, high-entropy opaque token. The database stores only its server-keyed **HMAC hash** (table `sessions`), so a database read cannot mint or cheaply test a session without `PROBECTL_SESSION_HMAC_KEY`. Startup refuses a missing or wrong-length key whenever `PROBECTL_AUTH_MODE` is `session`, in every deployment profile and with or without OIDC ([`config.go`](../internal/config/config.go), `productionSessionCookiesEnabled`). The cookie is HttpOnly and SameSite=Lax, and Secure whenever the API serves HTTPS ([`manager.go`](../internal/auth/manager.go)). `PROBECTL_SESSION_TTL` sets the absolute lifetime, and activity never extends it. `PROBECTL_SESSION_IDLE_TIMEOUT` sets a second, database-enforced inactivity limit: each successful lookup atomically advances `last_activity_at`, and an idle or expired token returns no session. An idle value of `0` keeps the default and creates no unlimited session. [Core settings](#core-settings) lists both defaults.
 
-Every successful login replaces the browser's previous session ID. Each session
-also stores a deterministic digest of its effective permission keys. When a
-role grant or revoke changes that digest, the next request atomically consumes
-the old token, sets a newly random cookie, and only then serves the request.
-Two racing requests cannot create two successors. The session table also has a
-composite `(tenant_id, user_id)` foreign key, so the database rejects a session
-that pairs one tenant with another tenant's user.
+Every successful login replaces the browser's previous session ID. Each session also stores a deterministic digest of its effective permission grants. When a role grant or revoke changes that digest, the next request atomically consumes the old token, sets a new random cookie, and only then serves the request. Two racing requests cannot create two successors. The `sessions` table also has a composite `(tenant_id, user_id)` foreign key, so the database rejects a session that pairs one tenant with another tenant's user ([`0060_session_idle_rotation.sql`](../migrations/0060_session_idle_rotation.sql)).
 
-The cluster-wide daily lifecycle leader is the cleanup owner for session
-identity detail. Under each tenant's storage scope it deletes absolutely
-expired rows on the next sweep and deletes replaced predecessor detail after
-one `PROBECTL_SESSION_TTL` replay horizon (there is no separate retention
-setting). The global `credential_locators` row contains only the keyed token
-hash, credential UUID, tenant UUID, and state timestamps; that hash-only
-tombstone is intentionally retained after detail cleanup. It remains the
-database lock for authenticated callbacks, so a cleanup/callback race still
-commits at most one successor. In practice, identity detail therefore ages out
-within the session TTL plus the daily sweep interval. Tenant erasure removes
-the locator by its tenant key; subject erasure removes one while its detail row
-still supplies the credential ID. Once detail cleanup has intentionally
-unlinked that hash-only tombstone from a subject, it remains only as
-replay-protection metadata until tenant erasure.
+The cluster-wide daily lifecycle leader owns cleanup of session identity detail. Under each tenant's storage scope it deletes absolutely expired rows on the next sweep, and it deletes replaced predecessor detail after one `PROBECTL_SESSION_TTL` replay horizon. probectl has no separate retention setting. The global `credential_locators` row holds only the keyed token hash, the credential UUID, the tenant UUID and state timestamps. The cleanup keeps that hash-only tombstone on purpose: it stays the database lock for authenticated callbacks, so a cleanup and callback race still commits at most one successor. Identity detail therefore ages out within the session TTL plus the daily sweep interval. Tenant erasure removes the locator by its tenant key. Subject erasure removes one while its detail row still supplies the credential ID. After detail cleanup has unlinked a tombstone from a subject, it remains only as replay-protection metadata until tenant erasure.
 
-**Per-tenant IdP.** Providers are resolved per tenant through a provider factory.
-The environment configuration (`PROBECTL_OIDC_*`) is the deployment fallback;
-an enabled row saved through **Admin & Settings → Identity administration** or
-`PUT /v1/identity/settings` overrides it for that tenant. The two are reached
-differently on purpose. The deployment IdP is the operator's own
-configuration, so it may live on the operator's network — loopback, RFC1918 or
-in-cluster DNS — behind the CA in `PROBECTL_OIDC_CA_FILE`. A tenant-configured
-issuer is tenant input, so its discovery, keys and code exchange go through the
-SSRF-guarded client (INJ-04): it must resolve to a public address, and one that
-resolves into private, loopback or link-local space is refused. `GET
-/v1/identity/settings` returns public metadata plus
-`client_secret_configured`, never plaintext or ciphertext. Sending an empty
-`client_secret` on an update preserves the existing secret.
+**Per-tenant IdP.** A provider factory resolves the IdP per tenant. The environment configuration (`PROBECTL_OIDC_*`) is the deployment fallback. An enabled row saved through **Admin & Settings → Identity administration** or `PUT /v1/identity/settings` overrides it for that tenant. The two are reached differently on purpose: the deployment IdP is the operator's own, so it may sit on the operator's network (loopback, RFC 1918 private ranges or in-cluster DNS) behind the CA in `PROBECTL_OIDC_CA_FILE`. A tenant-configured issuer is tenant input, so its discovery, keys and code exchange go through the SSRF-guarded client and must resolve to a public address. [Where the IdP may live](auth/self-hosted-idp.md#where-the-idp-may-live) lists the refused address classes. `GET /v1/identity/settings` returns public metadata plus `client_secret_configured`, never plaintext or ciphertext. An update with an empty `client_secret` keeps the stored secret.
 
-The `tenant_idp` row is protected by forced Postgres RLS from its first
-migration. Its client secret is envelope-encrypted through `internal/crypto`
-using tenant-bound authenticated data, so even copied ciphertext cannot be
-opened under another tenant. This requires `PROBECTL_ENVELOPE_KEY` (or the
-configured enterprise key provider); writes fail closed if encryption is not
-available. Missing or disabled tenant settings use the environment fallback,
-but a present enabled configuration that is malformed, cannot be read, or
-cannot be decrypted fails login closed instead of falling through. A login
-always resolves to one tenant before provider selection. Provider/MSP operators
-authenticate into the **provider domain** (the management plane), not into
-tenant data.
+The `tenant_idp` table has forced [RLS](glossary.md#rls) from its first migration ([`0055_tenant_idp.sql`](../migrations/0055_tenant_idp.sql)). Its client secret is envelope-encrypted through `internal/crypto` with tenant-bound authenticated data, so copied ciphertext cannot be opened under another tenant. That needs `PROBECTL_ENVELOPE_KEY` (or the configured enterprise key provider), and a write refuses when encryption is unavailable. A missing or disabled tenant row uses the environment fallback. A present, enabled row that is malformed, unreadable or undecryptable refuses the login and never falls through to another IdP. A login always resolves to one tenant before provider selection. Provider and MSP operators authenticate into the **provider domain** (the management plane), not into tenant data.
 
-**RBAC.** Every `/v1` route declares a required **permission key**; the wrapped
-handler returns **401** when unauthenticated and **403** when the principal lacks
-the permission — checked *before* the handler runs. Effective permissions are
-loaded per request from the user's role bindings (RLS-scoped to the tenant), so a
-role grant or revoke takes effect immediately. The permission catalog:
+**RBAC.** Every `/v1` route declares a required permission key. The wrapped handler returns **401** when the caller is unauthenticated and **403** when the principal lacks the permission, and it checks before the handler runs. The control plane loads effective permissions on every request from the user's role bindings, scoped to the tenant by [RLS](glossary.md#rls), so a role grant or revoke takes effect at once. These permissions guard the routes this page describes:
 
 | Permission        | Granted to (seeded roles)   | Guards |
 | ----------------- | --------------------------- | ------ |
 | `test.read`       | viewer, editor, admin       | `GET /v1/tests*`, `GET /v1/tests/{id}/path` |
-| `test.write`      | editor, admin               | `POST/PUT/DELETE /v1/tests*`, `POST .../path` |
+| `test.write`      | editor, admin               | `POST/PUT/DELETE /v1/tests*`, `POST /v1/tests/{id}/path` |
 | `agent.read`      | viewer, editor, admin       | `GET /v1/agents*` |
-| `agent.write`     | admin                       | `PATCH/DELETE /v1/agents/{id}` |
+| `agent.write`     | admin                       | `PATCH/DELETE /v1/agents/{id}`, `POST /v1/agents/{id}/revoke` |
 | `alert.read`      | viewer, editor, admin       | `GET /v1/alerts*` |
 | `alert.write`     | editor, admin               | `POST/PUT/DELETE /v1/alerts*` |
 | `incident.read`   | viewer, editor, admin       | `GET /v1/incidents*`, `GET /v1/incident-shares/*`, `POST /v1/incidents/*/shares` |
 | `incident.write`  | editor, admin               | `PATCH /v1/incidents/{id}` |
 
-The seeded system roles for the default tenant are **admin** (all permissions),
-**editor** (read everything + manage tests/alerts/incidents), and **viewer**
-(read-only). `GET /v1/me` requires only authentication (no specific permission).
+The seeded system roles are **admin**, **editor** and **viewer**. [The system roles](admin.md#the-system-roles) in the admin guide holds the full permission list for each, including the differences for the default tenant. `GET /v1/me` requires only authentication, with no specific permission ([`v1.go`](../internal/control/v1.go)).
 
-**Programmatic bearer tokens.** Browser users authenticate with the session cookie;
-scripts and the `probectl` CLI can instead send `Authorization: Bearer <token>`.
-Mint that token with `probectl-control mcp-token --tenant <tenant-uuid> --user
-<user-uuid> --name <label>` after the user exists through OIDC login or SCIM. The
-token is stored only as a hash in `mcp_tokens`, resolves to exactly that user's
-tenant and effective RBAC permissions, and can be sent with
-`X-Probectl-Tenant: <tenant-uuid>` as a tenant assertion. A mismatched tenant
-assertion fails closed; the header does not let a token switch tenants. Do not use
-SCIM, OTLP, or agent-enrollment tokens for normal `/v1` API calls: those tokens
-authenticate only their own subsystem.
+**Programmatic bearer tokens.** Browser users authenticate with the session cookie. Scripts and the `probectl` CLI can send `Authorization: Bearer <token>` instead. Mint the token with `probectl-control mcp-token --tenant <tenant-uuid> --user <user-uuid> --name <label>` after the user exists through OIDC login or SCIM. The command also takes `--expires-days` (default 90; `0` never expires) and `--scope` ([`mcp.go`](../cmd/probectl-control/mcp.go)). The database stores only a hash of the token (`mcp_tokens`). The token resolves to exactly that user's tenant and effective RBAC permissions. A client can send `X-Probectl-Tenant: <tenant-uuid>` as a tenant assertion, but a mismatched assertion rejects the token and the header never switches tenants ([`auth.go`](../internal/control/auth.go)). Do not use SCIM, OTLP or agent-enrollment tokens for ordinary `/v1` calls: those tokens authenticate only their own subsystem. The `PROBECTL_REQUIRE_MFA` row in [Core settings](#core-settings) states how that key treats bearer tokens.
 
-**Dev mode.** `PROBECTL_AUTH_MODE=dev` bypasses SSO and synthesizes an
-all-permissions principal for the default tenant, with the
-`X-Probectl-Tenant: <uuid>` override for multi-tenant dev. It is
-**triple-gated**: (1) the code path exists only in binaries built with
-`-tags devauth` (`make build-devauth`) — a release binary **refuses to start**
-in this mode; (2) `PROBECTL_DEV_AUTH_ACK=i-understand` must be set; (3) the
-listener must bind loopback (`PROBECTL_HTTP_ADDR=127.0.0.1:…`). When active it
-logs at error level and writes an `auth.dev_mode_active` audit event. The CI
-gate `no-devauth-in-release` proves release binaries contain neither the
-symbols nor the dev-principal literal. The test suite installs its own hook
-in `_test.go` files, which never ship.
+**Dev mode.** `PROBECTL_AUTH_MODE=dev` bypasses SSO and gives every request an all-permissions principal for the default tenant, with the `X-Probectl-Tenant: <uuid>` override for multi-tenant development. It has three gates. First, the code path exists only in binaries built with `-tags devauth` (`make build-devauth`), and a release binary refuses to start in this mode. Second, `PROBECTL_DEV_AUTH_ACK=i-understand` must be set. Third, the listener must bind loopback (`PROBECTL_HTTP_ADDR=127.0.0.1:…`). When active, the control plane logs at error level and writes an `auth.dev_mode_active` audit event ([`builders.go`](../cmd/probectl-control/builders.go), [`server.go`](../internal/control/server.go)). The CI job `no-devauth-in-release` proves that release binaries contain neither the symbols nor the dev-principal literal ([`ci.yml`](../.github/workflows/ci.yml)), and [Hardening](hardening.md) lists the posture. The test suite installs its own hook in `_test.go` files, which never ship.
 
 ### Resource API & CLI
 
-The versioned resource API lives under **`/v1`** (full schema at `/openapi.json`):
+The versioned resource API lives under **`/v1`**, and the full schema is served at `/openapi.json`:
 
-- `GET/POST /v1/tests`, `GET/PUT/DELETE /v1/tests/{id}` — synthetic-test CRUD.
-- `GET /v1/agents`, `GET/PATCH/DELETE /v1/agents/{id}` — agents register over
-  mTLS; the API lists, renames, and deregisters them.
-- `GET/POST /v1/tests/{id}/path` — the latest discovered network path for a test,
-  and a trigger to discover it now. The Path & Topology UI consumes this.
+- `GET/POST /v1/tests` and `GET/PUT/DELETE /v1/tests/{id}` create, read, update and delete synthetic tests.
+- `GET /v1/agents` and `GET/PATCH/DELETE /v1/agents/{id}`: agents register over mTLS, and the API lists, renames and deregisters them.
+- `GET/POST /v1/tests/{id}/path` returns the latest discovered network path for a test and triggers a new discovery. The Path & Topology UI consumes it.
+
+The `probectl` CLI environment keys (`PROBECTL_API_URL`, `PROBECTL_API_TOKEN`, `PROBECTL_TENANT`, `PROBECTL_CA_FILE` and the rest) are in [API lifecycle](#api-lifecycle).
 
 ### API lifecycle
 

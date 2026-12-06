@@ -528,6 +528,8 @@ calls the existing mTLS `AgentService.SubmitEntityEvidence` call with a
 ([`agent.proto:441-447`](../proto/probectl/agent/v1/agent.proto),
 [`agent.proto:613-616`](../proto/probectl/agent/v1/agent.proto)).
 
+A Peer Up or routing message for a non-global view that has no complete operator-bound source key is refused with `InvalidArgument` ([`bgp_routing_stage.go:36-39`](../internal/agenttransport/bgp_routing_stage.go), [`bgp_routing_message.go:41-44`](../internal/agenttransport/bgp_routing_message.go)). The listener sends no Peer Up evidence for such a view ([`bmp_peer_up_evidence.go:36-39`](../internal/bgp/bmp_peer_up_evidence.go)).
+
 What the call carries: the complete original Peer Up message, a retry UUID
 (`observation_id`), the operator-configured source reference, the router's
 certificate serial and the collector's observation time. It carries no tenant,
