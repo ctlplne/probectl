@@ -110,8 +110,6 @@
     "docs/claims/register-guide.md",
     "docs/configuration.md",
     "docs/development.md",
-    "docs/ebpf-agent-build.md",
-    "docs/frontend-coverage.md",
     "docs/pov-demo-script.md"
   ]
 }
