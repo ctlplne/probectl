@@ -107,7 +107,6 @@
     }
   ],
   "pending_rewrite": [
-    "docs/claims/register-guide.md",
     "docs/configuration.md"
   ]
 }
