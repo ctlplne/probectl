@@ -84,8 +84,7 @@ run_checks() { # run_checks <root>
 
   # DOCS-S06: performance/scale numbers stay labeled as smoke/reference/
   # illustrative, never as measured customer SLAs or invoice-accurate numbers.
-  if [ -f "$r/docs/agent-overhead.md" ] \
-     && ! grep -qiE 'illustrative|reference hardware|smoke' "$r/docs/agent-overhead.md"; then
+  if ! grep -qiE 'illustrative|reference hardware|smoke' "$r/docs/agent-overhead.md" 2>/dev/null; then
     echo "DOCS-S06: docs/agent-overhead.md no longer frames its numbers as illustrative/reference/smoke" >&2; f=1
   fi
   if ! grep -qi 'illustrative, not guarantees' "$r/docs/perf-baseline.md" 2>/dev/null \
@@ -122,8 +121,7 @@ run_checks() { # run_checks <root>
   fi
 
   # DOCS-S10: eval dev-auth stays build-tag-gated.
-  if [ -f "$r/internal/control/devauth.go" ] \
-     && ! grep -q '//go:build devauth' "$r/internal/control/devauth.go"; then
+  if ! grep -q '//go:build devauth' "$r/internal/control/devauth.go" 2>/dev/null; then
     echo "DOCS-S10: internal/control/devauth.go lost its //go:build devauth tag" >&2; f=1
   fi
 
@@ -153,7 +151,7 @@ run_checks() { # run_checks <root>
   fi
 
   # DOCS-S14: README keeps an explicit "What probectl is not" section.
-  if [ -f "$r/README.md" ] && ! grep -qi 'What probectl is not' "$r/README.md"; then
+  if ! grep -qi 'What probectl is not' "$r/README.md" 2>/dev/null; then
     echo "DOCS-S14: README lost its 'What probectl is not' section" >&2; f=1
   fi
 
@@ -267,8 +265,7 @@ run_checks() { # run_checks <root>
   fi
 
   # SEC-004: SECURITY.md scopes provider-operator break-glass abuse as in-scope.
-  if [ -f "$r/SECURITY.md" ] \
-     && ! grep -qi 'break-glass-gate bypass' "$r/SECURITY.md"; then
+  if ! grep -qi 'break-glass-gate bypass' "$r/SECURITY.md" 2>/dev/null; then
     echo "SEC-004: SECURITY.md no longer names provider-operator break-glass abuse as in-scope" >&2; f=1
   fi
 
@@ -685,6 +682,30 @@ expect_label_failure() { # expect_label_failure <label>
   rm -rf "$tmp"
 }
 
+expect_deleted_file_failure() { # expect_deleted_file_failure <label> <path>
+  local label="$1"
+  local path="$2"
+  local tmp out
+  tmp="$(mktemp -d)"
+  out="$tmp/out"
+  write_good_fixture "$tmp"
+  rm "$tmp/$path"
+  # Check the property itself. The register also rejects missing surfaces,
+  # but that separate error must not mask a vacuous legacy-property check.
+  if run_checks "$tmp" >"$out" 2>&1; then
+    echo "SELFTEST FAILED: $label passed after deleting $path" >&2
+    rm -rf "$tmp"
+    return 1
+  fi
+  if ! grep -q "^$label:" "$out"; then
+    echo "SELFTEST FAILED: $label did not reject deleted $path" >&2
+    cat "$out" >&2
+    rm -rf "$tmp"
+    return 1
+  fi
+  rm -rf "$tmp"
+}
+
 if [ "${1:-}" = "SELFTEST" ]; then
   # 0) Anti-vacuous harness: the good fixture must PASS before planted
   #    failures prove anything — a gate that fails on everything would
@@ -708,6 +729,10 @@ if [ "${1:-}" = "SELFTEST" ]; then
   for label in $labels; do
     expect_label_failure "$label"
   done
+  expect_deleted_file_failure DOCS-S06 docs/agent-overhead.md
+  expect_deleted_file_failure DOCS-S10 internal/control/devauth.go
+  expect_deleted_file_failure DOCS-S14 README.md
+  expect_deleted_file_failure SEC-004 SECURITY.md
   echo "check_docs_claims SELFTEST OK (good fixture passes; planted failures rejected: $(echo $labels | tr '\n' ' '))"
   exit 0
 fi

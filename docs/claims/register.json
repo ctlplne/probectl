@@ -1093,6 +1093,21 @@
    "proof": [
     "test:internal/agenttransport/probe_outcome_wire_test.go#TestProbeOutcomeWireRefusesUnknownMetadataFields"
    ]
+  },
+  {
+   "id": "CLM-TENANT-IDP-PROXY-SSRF",
+   "kind": "capability",
+   "statement": "Tenant IdP hostnames are rejected when an egress proxy is selected, because the proxy could resolve the same name to an internal address after the direct-path guard checks it.",
+   "pattern": "tenant IdP hostnames fail closed",
+   "surfaces": [
+    "docs/auth/self-hosted-idp.md"
+   ],
+   "code": [
+    "internal/crypto/tls.go"
+   ],
+   "proof": [
+    "test:internal/crypto/guarded_client_test.go#TestGuardedProxyRejectsSplitHorizonPublicName"
+   ]
   }
  ]
 }

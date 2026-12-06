@@ -938,6 +938,11 @@
       "id": "CLM-ENTITY-TYPED-HTTP-DOCUMENT",
       "kind": "governed-claim",
       "owner": "release/docs"
+    },
+    {
+      "id": "CLM-TENANT-IDP-PROXY-SSRF",
+      "kind": "governed-claim",
+      "owner": "release/docs"
     }
   ]
 }

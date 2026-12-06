@@ -288,12 +288,15 @@ The release gate reads [`release-catalog.json`](release-catalog.json), the
 product contract and the register. It requires that every id in the contract's
 feature list, `N1` to `N13`, `BL-001` to `BL-048` and every register claim id
 appears once in the catalog, that each catalog row has a non-empty `id`,
-`owner` and `kind`, and that no catalog id is extra
-(`check_release_claim_catalog.py:34-60`). It does not compare a claim's `kind`
-in the register with its `kind` in the catalog. The completeness validator
-reads the catalog and two sibling policy files in this folder, not the
-register (`internal/completeness/registry.go:21-31`). No Go test reads
-`register.json`.
+`owner` and `kind`, and that no catalog id is extra. For register claims, the
+gate also checks the catalog kind against
+[`completeness-denominator.json`](completeness-denominator.json): a claim in
+that independent denominator is `capability` in the catalog; any other
+register `capability` is `governed-claim` there; `legacy-property` keeps the
+same kind. The release gate plants all three types of kind drift before
+checking the live files (`scripts/test_release_claim_catalog.py`). The
+completeness validator reads the catalog and two sibling policy files in this
+folder, not the register (`internal/completeness/registry.go:21-31`).
 
 ## Reach limits
 

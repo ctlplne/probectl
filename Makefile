@@ -457,6 +457,7 @@ evidence-receipt-gate: ## Require exact-source receipt sealing, stale-SHA demoti
 
 .PHONY: release-claim-gate
 release-claim-gate: ## Require one owner and one strict-status catalog entry for every audited capability, need, backlog row, and governed claim.
+	python3 scripts/test_release_claim_catalog.py
 	python3 scripts/check_release_claim_catalog.py
 
 .PHONY: web-supply-policy-gate

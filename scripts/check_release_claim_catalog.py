@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "docs" / "claims" / "release-catalog.json"
 REGISTER = ROOT / "docs" / "claims" / "register.json"
 CONTRACT = ROOT / "docs" / "contract" / "product-contract.json"
+DENOMINATOR = ROOT / "docs" / "claims" / "completeness-denominator.json"
 
 
 def fail(message: str) -> None:
@@ -27,6 +28,7 @@ def main() -> None:
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     register = json.loads(REGISTER.read_text(encoding="utf-8"))
     contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
+    denominator = json.loads(DENOMINATOR.read_text(encoding="utf-8"))
     rows = catalog.get("claims")
     if not isinstance(rows, list):
         fail("claims must be an array")
@@ -58,6 +60,31 @@ def main() -> None:
     extra = sorted(set(ids) - required)
     if missing or extra:
         fail(f"coverage drift; missing={missing}, extra={extra}")
+
+    catalog_kinds = {row["id"]: row["kind"] for row in rows}
+    denominator_claims = set(denominator["governed_claims"])
+    register_kinds = {row["id"]: row["kind"] for row in register["claims"]}
+    if orphaned := sorted(denominator_claims - register_kinds.keys()):
+        fail(f"denominator claims missing from register: {orphaned}")
+    for claim, register_kind in register_kinds.items():
+        if register_kind not in {"capability", "legacy-property"}:
+            fail(f"unknown register kind for {claim}: {register_kind!r}")
+        # The catalog's `capability` means an independently verified
+        # completeness-denominator entry. Other prose capabilities have the
+        # catalog kind `governed-claim`; legacy properties keep their kind.
+        expected_kind = (
+            "capability"
+            if claim in denominator_claims
+            else "governed-claim"
+            if register_kind == "capability"
+            else "legacy-property"
+        )
+        if catalog_kinds[claim] != expected_kind:
+            fail(
+                f"kind drift: {claim}: register={register_kind!r}, "
+                f"denominator={claim in denominator_claims}, "
+                f"catalog={catalog_kinds[claim]!r}; expected {expected_kind!r}"
+            )
 
     print(
         "release-claim-catalog: OK "
