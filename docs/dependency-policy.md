@@ -163,7 +163,7 @@ Scanners catch a new advisory against a pin that did not change.
 | `pip-audit==2.10.1` with a complete-lock receipt checker | the `dependency-scan` CI job on each pull request and main push; also weekly and on demand in `security-scan.yml` | any advisory in either hash-locked Python analyzer dependency set, or an incomplete/changed scan receipt; both raw JSON reports are retained |
 | Trivy filesystem scan | the same two places | a fixable High or Critical finding in a lockfile |
 | `npm audit`, through the policy checker | the `web` CI job; weekly in `security-scan.yml` (web and `browser-worker`) | a Critical advisory, or a High advisory the policy does not accept |
-| Trivy image scan | the image-scan CI job | fixable High and Critical findings; the browser-agent image fails on Critical only |
+| Trivy image scan | the image-scan CI job | fixable High and Critical findings, including the browser-agent image |
 | Trivy release image scan | each release image job, on the exact OCI archive before version tags are published | the same severity policy on both amd64 and arm64 |
 
 `security-scan.yml` runs on pushes to `main`, on a Monday schedule and on
