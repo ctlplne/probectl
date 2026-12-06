@@ -149,7 +149,7 @@ parameter, because the shared helper `intParam` has that prefix hard-coded (see
 [Known limits](#known-limits)). Interval, scheduling and the other test
 fields are in [Active testing](features/active-testing.md).
 
-By default the SSRF guard refuses loopback, private (RFC 1918 and ULA), link-local (including cloud metadata), multicast, unspecified, `0.0.0.0/8`, carrier-grade NAT (`100.64.0.0/10`) and broadcast addresses. It also refuses ambiguous numeric hosts such as `2130706433` or `0x7f000001` when the test is built, and re-checks the resolved addresses when it dials ([`ssrf.go`](../internal/canary/ssrf.go)).
+By default the SSRF guard refuses loopback, private (RFC 1918 and ULA), link-local (including cloud metadata), multicast, unspecified, `0.0.0.0/8`, carrier-grade NAT (`100.64.0.0/10`), special-use IPv4 (`192.0.0.0/24`, `198.18.0.0/15`, `240.0.0.0/4`) and broadcast addresses. It also refuses ambiguous numeric hosts such as `2130706433` or `0x7f000001` when the test is built, and re-checks the resolved addresses when it dials ([`ssrf.go`](../internal/canary/ssrf.go)).
 [Configuration](configuration.md#when-to-set-allow_private_targets-true) explains
 the Server-Side Request Forgery (SSRF) guard, the sensor setting and the
 per-test override.

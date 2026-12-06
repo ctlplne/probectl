@@ -28,6 +28,9 @@ func TestTargetGuardDeniesInternalClasses(t *testing.T) {
 		{"192.168.1.1", "rfc1918"}, {"192.168.255.255", "rfc1918"},
 		{"169.254.169.254", "link-local/metadata"}, {"169.254.0.1", "link-local"}, {"169.254.255.255", "link-local"},
 		{"100.64.0.1", "cgnat"}, {"100.127.255.255", "cgnat"},
+		{"192.0.0.1", "protocol assignment"}, {"192.0.0.254", "protocol assignment"},
+		{"198.18.0.1", "benchmarking"}, {"198.19.255.254", "benchmarking"},
+		{"240.0.0.1", "reserved"}, {"254.255.255.254", "reserved"},
 		{"0.0.0.0", "unspecified"},
 		// SEC-007: the WHOLE 0.0.0.0/8 block (Linux routes 0.x.y.z to
 		// localhost), not just the exact unspecified address.

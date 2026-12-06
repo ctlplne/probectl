@@ -79,6 +79,10 @@ func (g *TargetGuard) CheckIP(ip netip.Addr) error {
 		return deniedErr(a, "this-network (0.0.0.0/8)")
 	case a.Is4() && cgnat.Contains(a):
 		return deniedErr(a, "carrier-grade NAT (RFC6598)")
+	case a.Is4() && (protocolAssignments.Contains(a) || benchmarking.Contains(a) || reservedFuture.Contains(a)):
+		// IANA marks these ranges non-globally reachable. Some operators
+		// route them internally, so probes need the audited override.
+		return deniedErr(a, "special-use IPv4")
 	case a.Is4() && a == netip.AddrFrom4([4]byte{255, 255, 255, 255}):
 		return deniedErr(a, "broadcast")
 	}
@@ -86,8 +90,11 @@ func (g *TargetGuard) CheckIP(ip netip.Addr) error {
 }
 
 var (
-	cgnat   = netip.MustParsePrefix("100.64.0.0/10")
-	zeroNet = netip.MustParsePrefix("0.0.0.0/8") // SEC-007
+	cgnat               = netip.MustParsePrefix("100.64.0.0/10")
+	zeroNet             = netip.MustParsePrefix("0.0.0.0/8") // SEC-007
+	protocolAssignments = netip.MustParsePrefix("192.0.0.0/24")
+	benchmarking        = netip.MustParsePrefix("198.18.0.0/15")
+	reservedFuture      = netip.MustParsePrefix("240.0.0.0/4")
 )
 
 func deniedErr(a netip.Addr, class string) error {

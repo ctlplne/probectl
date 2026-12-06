@@ -12,7 +12,7 @@ WORKDIR /worker
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
-COPY worker.mjs ./
+COPY worker.mjs address-policy.mjs timings.mjs web-vitals.mjs ./
 
 # Run as the image's non-root user (the Playwright image provides "pwuser").
 USER pwuser
