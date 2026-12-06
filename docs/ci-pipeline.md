@@ -298,7 +298,7 @@ cannot select a package.
 | --- | --- |
 | `dependency-scan` | `govulncheck` over the Go dependencies, a current third-party license inventory, and a Trivy filesystem scan. Receipts are kept as `dependency-scan-receipts`. |
 | `build-images` | Builds 13 images (the control plane in core and `ee` editions, the agents, the CLI, the Terraform provider, the BGP analyzer and the browser agent) for linux/amd64 and linux/arm64, and exports an Open Container Initiative (OCI) archive and a cached amd64 Docker archive for the jobs below. [CI qualification](build/ci-qualification.md#image-producers-and-consumers) holds the artifact contract. |
-| `image-scan` | Trivy scans each built image for known vulnerabilities. Most images block on fixable CRITICAL and HIGH findings. The browser-agent image blocks on fixable CRITICAL only, because its Ubuntu base carries HIGH findings that change faster than the base can be bumped. The job loads the exact amd64 archive that `build-images` produced and never rebuilds. It also runs the shipped browser worker's success and failure screenshot smoke. |
+| `image-scan` | Trivy scans each built image for known vulnerabilities and blocks on fixable CRITICAL and HIGH findings, including the browser-agent. The job loads the exact amd64 archive that `build-images` produced and never rebuilds. It also runs the shipped browser worker's success and failure screenshot smoke. |
 | `sbom` | Emits a CycloneDX software bill of materials ([SBOM](glossary.md#sbom)) of the Go module graph with `cyclonedx-gomod`, kept for 90 days. The job comment calls it informational, but `verify-all` still requires it to succeed. |
 
 ### 8. The umbrella

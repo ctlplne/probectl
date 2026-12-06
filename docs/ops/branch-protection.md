@@ -46,7 +46,9 @@ settings from inside the tree. Two things in the repository come close:
 
 - `scripts/export-receipts.sh` reads the live setting with an authenticated
   `gh` and refuses to produce its bundle unless the required contexts include
-  `verify-all`, `commitlint` and `dco`, and `enforce_admins` (the field in GitHub's
+  `verify-all`, `commitlint` and `dco`. The umbrella must be a structured check
+  bound to the GitHub Actions app; a bare legacy context or a different producer
+  is insufficient. It also requires `enforce_admins` (the field in GitHub's
   branch-protection [API](../glossary.md#api) that says whether admins are bound by the rule) is on
   ([`export-receipts.sh`](../../scripts/export-receipts.sh)). You run it by
   hand. Its `SELFTEST=1` mode runs against a stub `gh` and needs no network.
@@ -67,7 +69,7 @@ repository can check:
 | Branch name pattern | `main` | Selects the branch. | No. |
 | **Require status checks to pass before merging** | on | Makes the listed checks block the merge. | Yes: `export-receipts.sh` needs the three contexts below. |
 | Require branches to be up to date before merging | on | Forces a PR to re-run CI against the current tip of `main`. It catches a change that passed alone and breaks after someone else's merge. | No. |
-| Required checks | the three in [Which checks to require](#which-checks-to-require) | A check not listed here stays advisory. | Yes, as above. |
+| Required checks | the three in [Which checks to require](#which-checks-to-require); select GitHub Actions as the expected source for the umbrella | A check not listed here stays advisory; an unrestricted source can impersonate its name. | Yes, as above. |
 | Require a pull request before merging | on | Sends every change through a PR. Set the approval count to fit your team. A solo maintainer can leave it at 0, and the required checks still block the merge. | No. |
 | Do not allow bypassing the above settings | on | Is meant to include administrators, so that no gate is advisory for them *(unverified: the label-to-field mapping is GitHub's, not the repository's)*. | Partly: `export-receipts.sh` fails when `enforce_admins` is off. |
 | Block force pushes, block deletions | on (the rule's defaults) | Stops history from being rewritten under the gates. | No. |

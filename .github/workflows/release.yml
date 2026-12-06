@@ -338,7 +338,7 @@ jobs:
           scan-type: image
           input: ${{ runner.temp }}/release-oci-layout
           scanners: vuln
-          severity: ${{ matrix.component == 'probectl-browser-agent' && 'CRITICAL' || 'CRITICAL,HIGH' }}
+          severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
       - name: Scan exact release archive (arm64)
@@ -349,7 +349,7 @@ jobs:
           scan-type: image
           input: ${{ runner.temp }}/release-oci-layout
           scanners: vuln
-          severity: ${{ matrix.component == 'probectl-browser-agent' && 'CRITICAL' || 'CRITICAL,HIGH' }}
+          severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
       - id: publish

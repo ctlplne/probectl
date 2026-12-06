@@ -32,23 +32,30 @@ require_file() {
 
 validate_branch_protection() {
   local path="$1"
-  python3 - "$path" <<'PY'
+  local actions_app_id="$2"
+  python3 - "$path" "$actions_app_id" <<'PY'
 import json
 import sys
 
 path = sys.argv[1]
+actions_app_id = int(sys.argv[2])
 with open(path, encoding="utf-8") as f:
     data = json.load(f)
 
 required = {"verify-all (executed-verification umbrella)", "commitlint", "dco"}
-checks = set(data.get("required_status_checks", {}).get("contexts") or [])
-for check in data.get("required_status_checks", {}).get("checks") or []:
+checks = data.get("required_status_checks", {}).get("checks") or []
+names = set(data.get("required_status_checks", {}).get("contexts") or [])
+for check in checks:
     ctx = check.get("context") or check.get("name")
     if ctx:
-        checks.add(ctx)
-missing = sorted(required - checks)
+        names.add(ctx)
+missing = sorted(required - names)
 if missing:
     raise SystemExit("branch protection must require: " + ", ".join(missing))
+umbrella = "verify-all (executed-verification umbrella)"
+if not any(check.get("context") == umbrella and check.get("app_id") == actions_app_id
+           for check in checks):
+    raise SystemExit("branch protection must require the umbrella from GitHub Actions")
 
 enforce_admins = data.get("enforce_admins")
 if isinstance(enforce_admins, dict):
@@ -71,7 +78,12 @@ export_receipts() {
   #    require-PR, include-admins are actually enforced on main.
   gh api "repos/${REPO}/branches/main/protection" > "$OUT/branch-protection.json"
   require_file "$OUT/branch-protection.json"
-  validate_branch_protection "$OUT/branch-protection.json"
+  # Resolve the GitHub Actions app identity from GitHub, then require its
+  # structured check binding. A bare legacy context accepts any producer.
+  local actions_app_id
+  actions_app_id="$(gh api apps/github-actions --jq .id)"
+  [[ "$actions_app_id" =~ ^[1-9][0-9]*$ ]] || die "invalid GitHub Actions app id"
+  validate_branch_protection "$OUT/branch-protection.json" "$actions_app_id"
 
   # 2. Latest green ci.yml run on main. A missing successful run is a missing
   #    receipt, not a warning: the data room must never look green by omission.
@@ -118,12 +130,18 @@ selftest() {
 set -euo pipefail
 printf '%s\n' "$*" >> "${GH_LOG:?}"
 if [ "$1" = "api" ]; then
-  if [ "${GH_BAD_BRANCH_PROTECTION:-}" = "1" ]; then
+  if [ "$2" = "apps/github-actions" ]; then
+    printf '15368\n'
+  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "1" ]; then
     printf '{"required_status_checks":{"checks":[{"context":"unit"}]},"enforce_admins":{"enabled":false}}\n'
   elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "short" ]; then
     printf '{"required_status_checks":{"checks":[{"context":"verify-all"},{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
+  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "wrong-app" ]; then
+    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":42},{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
+  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "legacy" ]; then
+    printf '{"required_status_checks":{"contexts":["verify-all (executed-verification umbrella)"],"checks":[{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
   else
-    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)"},{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
+    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":15368},{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
   fi
   exit 0
 fi
@@ -194,6 +212,12 @@ EOF
     GH_BAD_BRANCH_PROTECTION=short SELFTEST= "$0" >/dev/null 2>&1; then
     die "selftest expected the nonexistent short verify-all check name to fail"
   fi
+  for bad in wrong-app legacy; do
+    if GH_LOG="$tmp/${bad}.log" PATH="$bin:$PATH" REPO=example/probectl OUT="$tmp/${bad}" \
+      GH_BAD_BRANCH_PROTECTION="$bad" SELFTEST= "$0" >/dev/null 2>&1; then
+      die "selftest expected ${bad} umbrella producer to fail"
+    fi
+  done
   echo "export-receipts selftest: OK" >&2
 }
 

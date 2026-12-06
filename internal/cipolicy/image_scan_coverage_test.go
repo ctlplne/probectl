@@ -85,9 +85,7 @@ func matrixComponents(t *testing.T, wf, job string) []string {
 }
 
 // TestEveryImageScanBlocks pins PD-13 (D-49): every image-scan row fails the job
-// on a finding at its severity. The browser-agent row used to be report-only
-// (exit_code "0"), so a fixable CRITICAL in its playwright base could ship; it now
-// blocks on CRITICAL, and every other row on CRITICAL and HIGH.
+// on a fixable CRITICAL or HIGH finding, including the browser agent.
 func TestEveryImageScanBlocks(t *testing.T) {
 	ci := readWorkflow(t, "ci.yml")
 	lines := strings.Split(ci, "\n")
@@ -113,8 +111,8 @@ func TestEveryImageScanBlocks(t *testing.T) {
 		if !strings.Contains(ln, `exit_code: "1"`) {
 			t.Errorf("image-scan row does not block on its findings (PD-13): %s", strings.TrimSpace(ln))
 		}
-		if strings.Contains(ln, "probectl-browser-agent") && !strings.Contains(ln, "severity: CRITICAL") {
-			t.Errorf("the browser-agent scan must block on CRITICAL (PD-13/D-49): %s", strings.TrimSpace(ln))
+		if strings.Contains(ln, "probectl-browser-agent") && !strings.Contains(ln, `severity: "CRITICAL,HIGH"`) {
+			t.Errorf("the browser-agent scan must block on CRITICAL and HIGH: %s", strings.TrimSpace(ln))
 		}
 	}
 	if rows < 10 {
@@ -122,6 +120,11 @@ func TestEveryImageScanBlocks(t *testing.T) {
 	}
 	if !strings.Contains(ci, "severity: ${{ matrix.severity || 'CRITICAL,HIGH' }}") {
 		t.Error("the Trivy step no longer takes its severity from the row (PD-13)")
+	}
+	release := readWorkflow(t, "release.yml")
+	if strings.Count(release, "severity: CRITICAL,HIGH") < 2 ||
+		strings.Contains(release, "matrix.component == 'probectl-browser-agent' && 'CRITICAL'") {
+		t.Error("both release-platform image scans must block on CRITICAL and HIGH for every component")
 	}
 }
 
