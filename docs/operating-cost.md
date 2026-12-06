@@ -18,17 +18,16 @@ Two pages answer "what does it cost me to run this?". They split the work.
 | Page | Owns | Form |
 | --- | --- | --- |
 | This page | The by-hand formulas for the cost lines (compute, storage, retention, query load and remote model calls), and where each input comes from in the repository | Formulas you apply with your own rates |
-| [TCO calculator](pricing/tco-calculator.md) | The runnable worksheet: a versioned JSON input, 10, 100 and 1,000 tenant scenarios, lean, baseline and high sensitivity cases, operator labor, support, migration and plan caps, with provenance on every input and an `UNKNOWN` total where an input is unknown ([`tco-calculator.md`](pricing/tco-calculator.md), sections "License-fee inputs are unknown on purpose" and "Sensitivity and honest unknowns", lines 35-48 and 86-100) | A command, `go run ./ee/cmd/probectl-tco` |
+| [TCO calculator](pricing/tco-calculator.md) | The runnable worksheet: a versioned JSON input, 10, 100 and 1,000 tenant scenarios, lean, baseline and high sensitivity cases, operator labor, support, migration and plan caps, with provenance on every input and an `UNKNOWN` total where an input is unknown ([License-fee inputs are unknown on purpose](pricing/tco-calculator.md#license-fee-inputs-are-unknown-on-purpose), [Sensitivity and honest unknowns](pricing/tco-calculator.md#sensitivity-and-honest-unknowns)) | A command, `go run ./ee/cmd/probectl-tco` |
 
 Use this page to understand and check one cost line. Use the calculator for a
 full total. The calculator's formulas are close to the ones here but not
 identical: it works in decimal terabytes, applies sampling and compression
-factors, and adds labor ([`tco-calculator.md`](pricing/tco-calculator.md) lines
-58-80). So a number from this page and a number from the calculator will not
+factors, and adds labor ([Formula map](pricing/tco-calculator.md#formula-map)). So a number from this page and a number from the calculator will not
 match to the dollar.
 
 This repository publishes no price list or pricing model for probectl itself
-([`pricing.md`](pricing.md) line 16). The page has no license fee line. Every
+([Plan boundary](pricing.md#plan-boundary)). The page has no license fee line. Every
 rate below is a symbol that you replace with your own.
 
 ## How the worksheet works
@@ -208,9 +207,10 @@ For a comparison between deployments, the calculator reports
 One logical retained terabyte is the compressed, sampled data volume before
 replicas. Hot and backup copies are costed separately, so replication cannot
 disappear from the denominator
-([`tco-calculator.md`](pricing/tco-calculator.md) lines 76 and 82-84). The
+([Formula map](pricing/tco-calculator.md#formula-map)). The
 calculator marks ingest volume and compression as engineering assumptions until
-the L, XL and XXL receipts replace them (lines 96-100).
+the L, XL and XXL receipts replace them
+([Sensitivity and honest unknowns](pricing/tco-calculator.md#sensitivity-and-honest-unknowns)).
 
 ## Query load cost
 

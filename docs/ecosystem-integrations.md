@@ -1,112 +1,159 @@
-# Ecosystem integrations — Grafana, Prometheus, CMDB, cloud metrics
+# Ecosystem integrations: Grafana, Prometheus, CMDB and cloud metrics
 
-## What this is
+> - **Kind:** How-to
+> - **What it is:** The steps to connect probectl to four tools you may already run: Grafana (as a Prometheus data source), Prometheus (scraping probectl, or pushing metrics into it), a ServiceNow or NetBox [CMDB](glossary.md#cmdb), and local exports of cloud metrics.
+> - **Why it exists:** A metrics query interface can read anyone's data if it trusts the caller. These four connections each cross the [tenant](glossary.md#tenant) boundary in a different way, so each needs its own steps and its own list of what can fail.
+> - **Use it when:** You point Grafana or Prometheus at probectl, push Prometheus metrics into it, link [incidents](glossary.md#incident) to configuration items in your CMDB, or load AWS, Azure or Google metric exports.
+> - **Read before:** [Integrations overview](features/integrations.md), for the full map of what probectl connects to, and [Configuration](configuration.md#ecosystem-integrations), for the keys these steps name.
+> - **Read after:** [Tenant isolation](isolation.md), for the storage rules that sit underneath the checks on this page.
 
-probectl is built to **slot into the observability stack you already run**, not
-to demand you rip it out and start over. Three integrations make that real:
+Every step below uses the same example: the [tenant](glossary.md#tenant) is the
+seeded tenant `00000000-0000-0000-0000-000000000001`, and the [control plane](glossary.md#control-plane) is
+`probectl.example.com`.
 
-- **Optional Grafana compatibility** lets an operator who already runs Grafana
-  query probectl as if it were a Prometheus. probectl does not bundle, require,
-  or pin a Grafana runtime; native Dashboards and Explorer remain the complete
-  product surfaces.
-- **Prometheus** (the de-facto open-source metrics database, which collects by
-  *scraping* — periodically fetching metrics over HTTP) either scrapes metrics
-  out of probectl (**federation** — one metrics system serving selected series
-  for another to scrape) or pushes metrics into it (**remote-write** —
-  Prometheus's standard push protocol).
-- **ServiceNow or NetBox CMDB** correlation links probectl incidents and assets
-  to your existing configuration items (a **CMDB** is a configuration
-  management database — the organization's asset inventory; a **CI**,
-  configuration item, is one tracked asset in it).
-- **Cloud metric import** turns local/exported AWS CloudWatch, Azure Monitor,
-  and Google Cloud Monitoring rows into tenant-scoped probectl metrics without
-  polling cloud APIs.
+## Terms on this page
 
-The metrics surfaces live in `internal/promapi`; the CMDB clients live in
-`internal/cmdb`; the local cloud metric importer lives in
-`cmd/probectl-cloud-metrics` and `internal/cloudmetrics`. The native Terraform
-provider lives in `cmd/terraform-provider-probectl` and
-`internal/terraformprovider`.
+- **Prometheus**: an open-source metrics database that collects metrics by
+  fetching ("scraping") them over [HTTP](glossary.md#http).
+- **Grafana**: a dashboard tool that reads metrics from data sources such as Prometheus.
+- **Federation**: one Prometheus-style server exposing selected series so
+  another Prometheus can scrape them.
+- **Remote-write**: Prometheus's push protocol: a sender posts batches of samples to a receiver.
+- **TSDB** (time-series database): the store that holds metric samples over time.
+- **`promtool`**: Prometheus's own command-line tool, which can query a Prometheus-compatible [API](glossary.md#api).
+- **Snappy and protobuf**: a fast compression format and a compact binary encoding; together they are the remote-write body.
+- **JSONL** (JSON Lines): a file with one JSON object per line.
+- **ServiceNow** and **NetBox**: two systems that keep an inventory of assets (a CMDB).
+- **TTL** (time to live): how long a cached answer counts as fresh.
+
+## How the four connections fit
 
 ```mermaid
-%%{init: {'theme':'base','themeVariables':{'background':'#0d1117','primaryColor':'#161b22','primaryTextColor':'#e6edf3','primaryBorderColor':'#3b82f6','lineColor':'#8b949e','secondaryColor':'#21262d','tertiaryColor':'#0d1117','clusterBkg':'#161b22','clusterBorder':'#30363d','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'},'flowchart':{'curve':'basis','nodeSpacing':55,'rankSpacing':55,'padding':12}}}%%
 flowchart LR
-  G[Grafana] -- "Prometheus datasource API\n/v1/grafana/api/v1/*" --> P[probectl control plane]
+  G[Grafana] -- "Prometheus data source API" --> P[probectl control plane]
   Prom[Prometheus] -- "scrape /v1/prometheus/federate" --> P
-  Ext[external Prometheus / agents] -- "remote-write /v1/prometheus/write" --> P
-  Cloud[local cloud metric exports] -- "probectl-cloud-metrics\nremote-write" --> P
-  P -- "read-only CMDB lookups (TLS)" --> SN[ServiceNow / NetBox CMDB]
-  P --- T[(TSDB: probectl_* series)]
+  Ext[vmagent, Alloy or Prometheus] -- "remote-write /v1/prometheus/write" --> P
+  Cloud[probectl-cloud-metrics] -- "remote-write" --> P
+  P -- "read-only lookups over TLS" --> SN[ServiceNow or NetBox]
 ```
 
-## The tenant boundary (read this first)
+| Connection | Direction | What carries it | Permission the caller needs | Keys |
+| --- | --- | --- | --- | --- |
+| Grafana data source | Grafana reads from probectl | `/v1/grafana/api/v1/*` | `metrics.read` | none: [Configuration](configuration.md#ecosystem-integrations) |
+| Prometheus federation | Prometheus scrapes probectl | `GET /v1/prometheus/federate` | `metrics.read` | none |
+| Prometheus remote-write | A sender pushes into probectl | `POST /v1/prometheus/write` | `metrics.write` | none |
+| Cloud metric import | A local file is pushed into probectl | the `probectl-cloud-metrics` command, then remote-write | `metrics.write` | [Configuration](configuration.md#cloud-metric-import) |
+| CMDB correlation | probectl reads from your CMDB | `/v1/cmdb/lookup`, `/v1/incidents/{id}/cis`, `/v1/agents/{id}/ci` | `cmdb.read`, `incident.read` or `agent.read` (per route) | [Configuration](configuration.md#ecosystem-integrations) |
 
-The dangerous part of exposing a metrics query API is that a query language is
-powerful enough to ask for *anyone's* data. probectl closes that hole by
-enforcing **tenant first, then RBAC** (role-based access control — the caller's
-permission set) on every surface here (the tenant-isolation
-rule in the [Non-negotiables](../CONTRIBUTING.md#non-negotiables)):
+The three metric surfaces are the [HTTP](glossary.md#http) (Hypertext Transfer Protocol) handlers in
+[`internal/control/prometheus.go`](../internal/control/prometheus.go), with the
+parser and renderers in [`internal/promapi`](../internal/promapi/doc.go). The
+route table that attaches each permission is
+[`internal/control/v1.go`](../internal/control/v1.go) lines 141 to 166 and
+209 to 210. The migration that created `metrics.write` and `cmdb.read` is
+[`0022_metrics_cmdb_permissions.sql`](../migrations/0022_metrics_cmdb_permissions.sql).
+`metrics.read` already existed (migration `0015`, per the comment in that file).
+None of these connections needs a commercial license: the license table in
+[Editions and licensing](editions.md#tiers-and-the-featuretier-table) gates
+other features.
 
-- **Only plain series selectors are accepted** — `metric{label="value",...}`, a
-  metric name plus label filters. The rest of PromQL (Prometheus's full query
-  language) — functions and operators — is rejected outright, because *a query
-  probectl cannot fully parse is a query it cannot tenant-scope.* (The parser in
-  `internal/promapi/selector.go` returns an explicit error for anything beyond a
-  selector.)
-- **The tenant is forced, not trusted.** Whatever `tenant_id` matcher the caller
-  wrote is **removed**, and a single `tenant_id="<caller's tenant>"` equality is
-  injected (`ForceTenant`) — the bank teller ignores whatever account number you
-  wrote on the slip and uses the one on your ID. In `PROBECTL_TSDB_MODE=prometheus`
-  mode, only the
-  canonical reconstructed selector is forwarded upstream — never the caller's
-  raw text.
-- **Remote-write payloads are untrusted:** size/series/sample/label caps apply,
-  and every incoming sample's `tenant_id` label is **forced** to the caller's
-  tenant.
-- **RBAC** sits on top: reads need `metrics.read`, remote-write needs
-  `metrics.write`, CMDB lookups need `cmdb.read` (permissions added in migration
-  `0022_metrics_cmdb_permissions.sql`).
+## How probectl keeps each caller inside its tenant
 
-## Grafana datasource
+A query language is powerful enough to ask for anyone's data. probectl closes
+that hole before it evaluates anything. The control plane checks the
+[tenant](glossary.md#tenant) first and the permission second, as
+[Tenant isolation](isolation.md) and the [guardrails](guardrails.md) require.
+Four rules apply to the metric surfaces:
 
-probectl exposes a Prometheus-compatible API subset at `/v1/grafana`, so you add
-it to an existing, operator-owned Grafana **as a Prometheus datasource** — no
-plugin to install. This is optional interoperability. It is not part of the
-probectl deployment, release artifact, or commercial license:
+1. **Only plain series selectors parse.** A selector is a metric name plus label
+   filters, such as `probectl_probe_loss_ratio{agent="a1"}`. Functions,
+   operators, offsets and subqueries return a `400 bad_data` error, because a
+   query probectl cannot fully parse is a query it cannot scope to a tenant
+   ([`selector.go`](../internal/promapi/selector.go), `ParseSelector`).
+2. **The tenant is forced, not trusted.** `ForceTenant` deletes every
+   `tenant_id` matcher the caller wrote and adds one `tenant_id="<caller's
+   tenant>"` equality
+   ([`selector.go`](../internal/promapi/selector.go), `ForceTenant`). The
+   caller's tenant comes from the credential, never from the query.
+3. **Only the rebuilt selector goes upstream.** When the control plane runs with
+   `PROBECTL_TSDB_MODE=prometheus`, it forwards the selector it rebuilt from the
+   parsed form, never the caller's text. It then drops any returned series whose
+   `tenant_id` differs from the caller's
+   ([`upstream.go`](../internal/promapi/upstream.go),
+   `tenantFilteredSeries` in `prometheus.go`).
+4. **Remote-write payloads are untrusted.** The decoder overwrites every
+   series' `tenant_id` with the caller's tenant and enforces size caps (see
+   [Push metrics in](#push-metrics-in-with-remote-write)).
 
-1. Connections → Data sources → Add → Prometheus.
-2. URL: `https://<probectl>/v1/grafana`. Set the HTTP method to POST.
-3. Attach credentials for a probectl principal holding `metrics.read` (in dev
-   mode, none needed). The durable form is an **API token** (a long-lived
-   credential you mint once, like a key card) scoped to `metrics.read`, sent as
-   the custom header `Authorization: Bearer <token>`. If the control plane's
-   certificate comes from a private CA, paste that CA under "TLS/SSL Auth
-   Details → With CA Cert" — never turn certificate checking off.
-4. "Save & test" — probectl answers Grafana's `buildinfo` and `1+1` health
-   probes.
+Each route then checks one permission. Only `GET /v1/cmdb/lookup` needs
+`cmdb.read`. The incident and agent CMDB routes need the permission to read
+that incident or agent
+([`v1.go`](../internal/control/v1.go) lines 166, 209 and 210). The Grafana and
+federation routes need `metrics.read`, and remote-write needs `metrics.write`.
 
-Provisioning-as-code lives at
-`deploy/grafana/provisioning/datasources/probectl.yml`.
+## Connect Grafana
 
-The available endpoints, all under `/v1/grafana/api/v1/`: `query`, `query_range`
-(GET and form-POST, the way Grafana actually sends them), `series`, `labels`,
-`label/{name}/values`, `status/buildinfo`, `metadata`. Range queries return the
-**raw stored samples** in the window (no step interpolation) — use Grafana
-transformations for any client-side math. The metric catalog is the
-`probectl_*` namespace (results, devices, flows, BGP, threat — whatever the
-pipelines land in the TSDB).
+probectl does not bundle, require or pin Grafana. `/v1/grafana` is probectl's
+own Prometheus-compatible wire [API](glossary.md#api) (application programming interface), so an operator who already runs Grafana adds
+it as a Prometheus data source with no plugin. The
+[dependency policy](dependency-policy.md) states the boundary.
 
-**Two modes:** with the in-memory TSDB (lightweight mode) queries evaluate
-in-process; with `PROBECTL_TSDB_MODE=prometheus` the canonical selector is
-forwarded to the backing Prometheus/VictoriaMetrics and the response passes
-through.
+1. In Grafana, add a data source of type Prometheus.
+2. Set the URL to `https://probectl.example.com/v1/grafana`. Set the HTTP method
+   to `POST`.
+3. Attach credentials for a probectl principal that holds `metrics.read`. The
+   durable form is an API token, which you mint once at `POST /v1/api-tokens`
+   (it needs the `security.keys` permission; see [Mint a
+   token](mcp.md#mint-a-token) and [Getting started, step 2](getting-started.md#step-2-mint-the-first-api-token)).
+   Pass the permission key `metrics.read` as the token's scope to narrow it.
+   Send it as the header `Authorization` with the value `Bearer <token>`.
+4. If a private [CA](glossary.md#ca) (certificate authority) issued the control plane's certificate,
+   configure Grafana to trust that CA in the data source's [TLS](glossary.md#tls) (Transport Layer Security)
+   settings. Do not turn certificate checking off. The location of that setting
+   is Grafana's *(unverified: Grafana is outside this repository)*.
+5. Save and test the data source.
 
-## Prometheus federation (probectl → Prometheus)
+The control plane answers `status/buildinfo` and the constant query `1+1`
+itself; the code comment says Grafana's data source health check sends that
+query ([`prometheus.go`](../internal/control/prometheus.go) lines 140 to 144).
+You should see Grafana report that the data source works. If it reports an
+error, see [What fails and what you see](#what-fails-and-what-you-see).
 
-`GET /v1/prometheus/federate?match[]=<selector>` serves the **latest sample**
-of every matching series in the Prometheus text exposition format (the
-plain-text `name{labels} value` lines a Prometheus scrape expects) — drop it
-into a Prometheus scrape config:
+The same settings, as provisioning-as-code, are in
+[`deploy/grafana/provisioning/datasources/probectl.yml`](../deploy/grafana/provisioning/datasources/probectl.yml).
+Under a local evaluation build with `PROBECTL_AUTH_MODE=dev`, requests carry the
+default tenant and need no credential; see that file's comments and
+[Configuration](configuration.md) for the key.
+
+The data source API under `/v1/grafana/api/v1/`:
+
+| Endpoint | Methods | Behaviour |
+| --- | --- | --- |
+| `query` | GET, POST | Instant query: the latest sample of each match within a 5-minute lookback |
+| `query_range` | GET, POST | Samples between `start` and `end`; a window over 31 days returns `400` |
+| `series` | GET, POST | Series that match `match[]` selectors |
+| `labels` | GET, POST | Label names in your tenant |
+| `label/{name}/values` | GET | Values of one label in your tenant |
+| `status/buildinfo` | GET | Version information for Grafana's health probe |
+| `metadata` | GET | Always an empty object |
+
+([`v1.go`](../internal/control/v1.go) lines 141 to 151; the 5-minute lookback is
+`DefaultLookback` in [`eval.go`](../internal/promapi/eval.go); the 31-day cap is
+in `handlePromQueryRange`.)
+
+With the in-memory TSDB (time-series database; the lightweight default),
+`query_range` returns the **raw stored samples** in the window, with no step
+interpolation, so use Grafana transformations for client-side math. With
+`PROBECTL_TSDB_MODE=prometheus`, the control plane forwards the rebuilt selector
+and the `step` (default `15s`) to the backing Prometheus or VictoriaMetrics, and
+that server's step rules apply. Both modes read the `probectl_*` series that the
+pipelines write.
+
+## Let Prometheus scrape probectl
+
+`GET /v1/prometheus/federate?match[]=<selector>` returns the latest sample of
+every matching series in the Prometheus text exposition format: one
+`name{labels} value` line per series. Add it to a scrape config:
 
 ```yaml
 scrape_configs:
@@ -123,23 +170,42 @@ scrape_configs:
     static_configs: [{ targets: ["probectl.example.com"] }]
 ```
 
-The scrape holds **only the token's tenant**: a `tenant_id` matcher in `match[]`
-is replaced with the caller's own, and a series that satisfies several
-`match[]` selectors appears once.
+The scrape sees only the token's tenant. A `tenant_id` matcher in `match[]` is
+replaced with the caller's own. A series that satisfies several `match[]`
+selectors appears once; the code comment says a scraper would drop or reject a
+repeated line *(unverified: Prometheus behaviour)*
+([`handlePromFederate`](../internal/control/prometheus.go)). A request with no
+`match[]` selects everything in the caller's tenant.
 
-**Cardinality guard:** cardinality is the number of distinct series — every
-unique label combination is one more. A scrape matching more than the series cap
-(`DefaultMaxSeries`, 5000) **fails closed** with an explicit error rather than
-melting the scraper — narrow the selector. This is the thing to watch for when
-federating: an over-broad `match[]` is rejected on purpose, not silently
-truncated.
+**Series cap (in-memory TSDB only).** Cardinality is the number of distinct
+series: every unique label combination adds one. With the in-memory TSDB, a
+scrape that matches more than 5000 series (`DefaultMaxSeries` in
+[`eval.go`](../internal/promapi/eval.go)) fails closed with a `422` error that
+reads "query matches more than 5000 series (cardinality cap); narrow the
+selector". The control plane rejects an over-broad selector and never truncates
+it. Narrow `match[]` until the error stops. With `PROBECTL_TSDB_MODE=prometheus`
+the control plane adds no such cap: it forwards the selector upstream
+([`prometheus.go`](../internal/control/prometheus.go) lines 410 to 423), so the
+backing server's own limits apply.
 
-## Prometheus remote-write (external → probectl)
+To check the same endpoint from the command line, use `probectl metric
+federate`. Its usage line, from `probectl metric federate -h`, is:
 
-`POST /v1/prometheus/write` accepts the standard snappy-compressed protobuf
-`WriteRequest` (snappy — a fast compression format; protobuf — a compact binary
-encoding; together, the remote-write wire format), so an existing Prometheus
-(or vmagent / Grafana Alloy) can push metrics **into** probectl:
+```text
+usage: GET /v1/prometheus/federate [--query k=v] [--body JSON | --body-file <0600-file|->]
+```
+
+Repeat `--query` to send several selectors: a test passes
+`--query 'match[]={__name__=~"probectl_.*"}' --query 'match[]=up'` and the server
+receives both
+([`metric_federate_test.go`](../internal/cli/metric_federate_test.go) lines 32 to 41).
+The command needs a live control plane, so this page shows no output for it.
+
+## Push metrics in with remote-write
+
+`POST /v1/prometheus/write` accepts the standard Prometheus remote-write
+version 1 body: a protobuf `WriteRequest` compressed with snappy. An existing
+Prometheus, vmagent or Grafana Alloy can push into probectl:
 
 ```yaml
 remote_write:
@@ -147,126 +213,227 @@ remote_write:
     # credentials for a principal holding metrics.write
 ```
 
-Ingested samples land in probectl's TSDB tenant-tagged (the `tenant_id` is forced
-to the caller's tenant on decode) and immediately become queryable and alertable
-just like native series.
+Inside, the handler works in this order
+([`handlePromWrite`](../internal/control/prometheus.go)):
+
+1. It reads at most 8 MiB of compressed body, else `413`.
+2. It charges the byte count to the tenant's fairness budget, else `429` with
+   `Retry-After: 1`.
+3. It decodes the body and applies the limits below, else `400`.
+4. It charges the number of decoded entries to the fairness budget, else `429`.
+   The decoder makes one entry per sample, so this is the sample count, not the
+   series count ([`remotewrite.go`](../internal/promapi/remotewrite.go) lines 101 to 108).
+5. It writes the entries to the TSDB with `tenant_id` forced to the caller's
+   tenant and answers `204`. If the write fails it answers `500` "tsdb write
+   failed" and logs the error.
+
+| Limit | Value |
+| --- | --- |
+| Decoded size | 64 MiB |
+| Series per request | 20000 |
+| Samples per request | 100000 |
+| Labels per series | 64 |
+| Bytes per label name or value | 2048 |
+
+([`remotewrite.go`](../internal/promapi/remotewrite.go).) A series without a
+`__name__` label is rejected. Samples keep the sender's metric names, so the
+`probectl_.*` selector in the scrape example does not match a metric you pushed
+under another name. Pushed series are then queryable through the routes above.
+The fairness budgets are described in [Fairness](fairness.md).
 
 ## Cloud metric import
 
-`probectl-cloud-metrics` is the local connector for cloud metric exports. It
-accepts newline-delimited JSON records from the operator's own export pipeline
-and posts snappy-compressed Prometheus remote-write to the self-hosted control
-plane:
+`probectl-cloud-metrics` reads newline-delimited JSON that you exported from
+your own cloud pipeline and posts it to `/v1/prometheus/write` on your
+control plane. It never calls an AWS, Azure or Google API. The credential
+decides the tenant. The importer sends `--tenant` (or `PROBECTL_TENANT`) as the
+`X-Probectl-Tenant` header, but with a bearer token that header is only an
+assertion: if it differs from the token's tenant, the control plane rejects the
+request as an invalid token (`401`)
+([`auth.go`](../internal/control/auth.go) lines 505 to 507). Set the header to
+the token's own tenant. A `tenant_id` field inside the file is ignored, and the
+control plane forces the tenant again when it decodes the write
+([`cmd/probectl-cloud-metrics/main.go`](../cmd/probectl-cloud-metrics/main.go),
+[`cloudmetrics.go`](../internal/cloudmetrics/cloudmetrics.go)).
 
-```bash
-export PROBECTL_API_URL=https://probectl.example.com
-export PROBECTL_TENANT=00000000-0000-0000-0000-000000000001
-export PROBECTL_API_TOKEN="$TOKEN"
+Check a file first with `-dry-run`, which parses and validates without posting.
+This is the real output at this commit, for the one CloudWatch Metric Streams
+row below. `cw.jsonl` holds exactly this line:
 
-probectl-cloud-metrics \
-  -provider aws_cloudwatch_export \
-  -file /var/lib/probectl/imports/cloudwatch.jsonl
+```json
+{"namespace":"AWS/EC2","metric_name":"CPUUtilization","timestamp":1765000000000,"value":{"max":42,"min":10,"sum":120,"count":6},"unit":"Percent","region":"us-east-1","dimensions":{"InstanceId":"i-0example"}}
 ```
 
-Provider values are `aws_cloudwatch_export`, `azure_monitor_export`, and
-`gcp_cloud_monitoring_export`. The importer never fetches AWS, Azure, or Google
-APIs by itself. Any `tenant_id` field in the input file is ignored; the emitted
-remote-write request is authenticated and tenant-bound by the API header, and
-the control plane forces `tenant_id` again when decoding remote-write.
+```bash
+export PROBECTL_TENANT=00000000-0000-0000-0000-000000000001
+export PROBECTL_API_URL=https://probectl.example.com
 
-For `aws_cloudwatch_export` the importer accepts both the native **CloudWatch
-Metric Streams** JSON that Kinesis Firehose delivers — a numeric
-epoch-millisecond `timestamp` and a statistic-set `value` object
-(`{"max","min","sum","count"}`) — and the simpler hand-shaped form (a quoted
-RFC3339 or numeric-string `timestamp` and a scalar `value`). A statistic set is
-reduced to a single sample: by default the **average** (`sum / count`), the
-representative central value over the aggregation window and the same
-first-choice aggregation the Azure decoder uses; it falls back to `sum`, then
-`maximum`, `minimum`, and `count` for a partial set. The statistic actually used
-is recorded on the `aggregation` label of the emitted series.
+probectl-cloud-metrics -provider aws_cloudwatch_export -file cw.jsonl -dry-run
+# validated 1 cloud metric samples for tenant 00000000-0000-0000-0000-000000000001
+```
 
-## CMDB correlation
+An unknown provider stops with
+`probectl-cloud-metrics: cloudmetrics: unknown provider "bogus"` and exit
+status 1. Drop `-dry-run` and set `PROBECTL_API_TOKEN` to import. The command
+prints `imported N cloud metric samples for tenant <id>` when every batch posts.
+The API URL must be HTTPS; plain `http` is allowed only for a loopback host.
+The importer has no CA option: it uses the hardened HTTP client with the system
+trust roots ([`main.go`](../cmd/probectl-cloud-metrics/main.go) line 85), and
+`PROBECTL_CA_FILE` does not apply to this binary. Against a control plane behind
+a private CA, certificate verification fails and nothing is imported. It posts
+batches one after another (`PROBECTL_CLOUD_METRICS_BATCH_SIZE`), so a failure
+midway leaves the earlier batches imported.
+The flags and their environment variables are in
+[Configuration](configuration.md#cloud-metric-import).
 
-This links probectl's view of the network to your system of record for assets.
-It is **read-only**: probectl looks up CIs and never writes to the CMDB.
-Configure either provider via environment variables:
+The provider values are `aws_cloudwatch_export`, `azure_monitor_export` and
+`gcp_cloud_monitoring_export`. Each row becomes a series named
+`probectl_cloud_<aws|azure|gcp>_<metric>` with labels such as `cloud_provider`,
+`source_metric` and `cloud_namespace`.
+
+For `aws_cloudwatch_export` the importer accepts the native CloudWatch Metric
+Streams shape that Kinesis Firehose delivers: a numeric epoch-millisecond
+`timestamp` and a statistic-set `value` of `{"max","min","sum","count"}`. It also
+accepts the hand-shaped form: a quoted RFC 3339 or numeric-string `timestamp`
+and a scalar `value`. A statistic set becomes one sample. The importer uses
+`sum / count` as the average when `count` is not zero, then falls back to
+`sum`, `maximum`, `minimum` and `count`. The statistic it used is in the
+`aggregation` label of the series
+([`parseAWSValue`](../internal/cloudmetrics/cloudmetrics.go)).
+
+The Azure Monitor and Google Cloud Monitoring row shapes are defined by
+`decodeAzure` and `decodeGCP` in
+[`cloudmetrics.go`](../internal/cloudmetrics/cloudmetrics.go) and exercised in
+[`cloudmetrics_test.go`](../internal/cloudmetrics/cloudmetrics_test.go).
+
+## Link incidents to your CMDB
+
+A [CMDB](glossary.md#cmdb) is your asset inventory. A CI (configuration item) is
+one tracked asset in it. probectl reads your CMDB and never writes to it
+([`cmdb.go`](../internal/cmdb/cmdb.go)). Set the provider with environment
+variables. These are the two minimal sets; every key, default and the
+ServiceNow tenant-binding rule is in [Configuration](configuration.md#ecosystem-integrations):
 
 ```bash
 export PROBECTL_CMDB_PROVIDER=servicenow
 export PROBECTL_CMDB_URL=https://acme.service-now.com
-export PROBECTL_CMDB_SECRET='integration-user:password'   # env only, never logged
-# optional: PROBECTL_CMDB_TABLE=cmdb_ci  PROBECTL_CMDB_CACHE_TTL=10m
+export PROBECTL_CMDB_SECRET='integration-user:example-password'   # env only
 ```
 
 ```bash
 export PROBECTL_CMDB_PROVIDER=netbox
 export PROBECTL_CMDB_URL=https://netbox.example.com
-export PROBECTL_CMDB_SECRET="$NETBOX_READ_TOKEN"           # env only, never logged
+export PROBECTL_CMDB_SECRET="$NETBOX_READ_TOKEN"                  # env only
 export PROBECTL_CMDB_NETBOX_TENANT_MAP='{"<probectl tenant UUID>":"<NetBox tenant id>"}'
-# optional, for a NetBox behind a private CA: PROBECTL_CMDB_CA_FILE=/etc/probectl/netbox-ca.pem
 ```
 
-`PROBECTL_CMDB_CA_FILE` is a PEM (text-encoded certificate) bundle. When it is
-set, probectl trusts **only** that bundle for CMDB lookups — like telling the
-doorman exactly whose ID to accept — and it refuses to start if the file is
-unreadable. Certificate checking is never switched off.
+If your CMDB uses a private CA, set `PROBECTL_CMDB_CA_FILE` to a PEM (text-encoded certificate) bundle.
+probectl then trusts only that bundle for CMDB lookups, and it refuses to start
+when the file is unreadable
+([`config/cmdb.go`](../internal/config/cmdb.go), `validateCMDBCAFile`).
 
-Surfaces:
+What each provider does on a lookup:
 
-- `GET /v1/cmdb/lookup?key=<ip|hostname>` — direct lookup.
-- `GET /v1/incidents/{id}/cis` — the incident's target plus its signal targets,
-  resolved tenant-scoped and correlated to CIs with deep links.
-- `GET /v1/agents/{id}/ci` — asset correlation by agent hostname.
+- **ServiceNow** calls the Table API with an encoded query that matches the key
+  as an [IP](glossary.md#ip) (Internet Protocol) address, a fully qualified domain name or a name:
+  `ip_address=<k>^ORfqdn=<k>^ORname=<k>`, ordered by `sys_id`
+  ([`servicenow.go`](../internal/cmdb/servicenow.go) line 82).
+- **NetBox** calls `/api/ipam/ip-addresses/`, `/api/dcim/devices/` and
+  `/api/virtualization/virtual-machines/`
+  ([`netbox.go`](../internal/cmdb/netbox.go) lines 116, 183 and 234).
+- Both read the whole result in pages of 100. If the complete answer would exceed
+  the lookup limits, the lookup is refused and not returned partially
+  ([`netbox_pages.go`](../internal/cmdb/netbox_pages.go),
+  [`lookup_budget.go`](../internal/cmdb/lookup_budget.go)).
 
-**Behavior:** ServiceNow lookups hit the Table API with an encoded disjunction
-query (`ip_address=<k>^ORfqdn=<k>^ORname=<k>` — "match the key as an IP, *or* a
-fully-qualified domain name, *or* a name"). NetBox lookups hit the IPAM,
-device, and VM API endpoints for the same canonical key. Both providers are
-capped at 10 CIs per lookup (`maxCIsPerLookup`) over verified TLS (the
-`PROBECTL_CMDB_URL` must be HTTPS; plain `http` is allowed only for loopback test
-instances).
-Results — including misses — are TTL-cached (each cache entry expires after its
-time-to-live), so **a down CMDB serves stale cache
-and never breaks core function** — the same read-only, cached, degrade-gracefully
-discipline probectl applies to every external source. Keys are canonicalized
-(case, ports, schemes), and non-keys (CIDR prefixes, free text) are dropped
-before a query is ever made.
+Three routes use the CMDB:
 
-A ServiceNow Table API credential is bound to one probectl tenant. The
-`single` profile defaults to the seeded tenant. Set
-`PROBECTL_CMDB_SERVICENOW_TENANT_ID` before upgrading a `multi-tenant` or
-`regulated` deployment with ServiceNow enabled. Set it to select another
-tenant in the `single` profile. Use a
-read-only ServiceNow account restricted to that tenant’s inventory. Lookups by
-other probectl tenants fail before the adapter consults its cache or the
-source. NetBox correlation uses the deployment-owned mapping to each tenant’s
-distinct NetBox source ID.
+| Route | What it returns |
+| --- | --- |
+| `GET /v1/cmdb/lookup?key=<ip or hostname>` | The CIs for one key |
+| `GET /v1/incidents/{id}/cis` | CIs matched to the incident's target and its signals' targets |
+| `GET /v1/agents/{id}/ci` | CIs matched to the agent's hostname and name |
 
+The CMDB is one system for the whole deployment, so `GET /v1/cmdb/lookup`
+answers only for keys your tenant already owns: an agent hostname or name, an
+incident or signal target, or a device target it collects
+([`cmdbkeys.go`](../internal/store/cmdbkeys.go), `TenantOwns`). Any other key,
+including a key that exists in the CMDB, returns `404` with "no configuration
+item for that key in this tenant", so the answer never confirms that the item
+exists elsewhere. Owning the key is necessary but not sufficient: when tenants
+reuse private IP addresses or hostnames, the key alone cannot prove which CI is
+theirs ([`cmdbkeys.go`](../internal/store/cmdbkeys.go) comment). The other
+controls are the ServiceNow credential-to-tenant binding
+(`PROBECTL_CMDB_SERVICENOW_TENANT_ID`) and the NetBox tenant map
+(`PROBECTL_CMDB_NETBOX_TENANT_MAP`); their rules and defaults are in
+[Configuration](configuration.md#ecosystem-integrations). Set them before you
+serve more than one tenant. The lookup canonicalizes the key first: it lowercases it and
+strips a scheme and port, and it drops [CIDR](glossary.md#prefix) (classless inter-domain routing) prefixes and free text before any
+query leaves probectl ([`CanonicalKey`](../internal/cmdb/cmdb.go)). From the
+command line, `probectl cmdb lookup --query key=192.0.2.10` calls the route
+*(command not run here: it needs a live control plane)*.
 
-## Testing
+**Cache and outages.** Results, including misses, are cached for
+`PROBECTL_CMDB_CACHE_TTL`. When the CMDB is unreachable and a cached entry
+exists, probectl serves that entry even if it has expired. When no entry exists,
+`/v1/cmdb/lookup` answers `503` "CMDB lookup failed (provider unreachable)". The
+incident and agent routes skip the key and return no match for it. A tenant
+binding failure, a limit refusal or an incomplete result removes the cached entry
+instead of serving it ([`Lookup`](../internal/cmdb/cmdb.go)). The control
+plane calls the CMDB only from the three routes above and from the NetBox tag
+paths: the preview ([`tag_import.go`](../internal/control/tag_import.go)), the
+native [MCP](glossary.md#mcp) tool ([`mcp_tag_netbox.go`](../internal/control/mcp_tag_netbox.go)
+line 21) and the recheck when a tag import is applied
+([`tag_import_apply.go`](../internal/control/tag_import_apply.go) line 82). These
+are described in [Tenant tags](tenant-tags.md). A CMDB outage does not touch
+telemetry ingest.
 
-`go test ./internal/promapi ./internal/cmdb ./internal/cloudmetrics ./internal/terraformprovider ./internal/control ./cmd/probectl-cloud-metrics ./cmd/terraform-provider-probectl` covers the
-strict selector grammar (including injection attempts), tenant forcing,
-instant/range/labels/series evaluation, cardinality caps, federation exposition,
-remote-write decode limits plus tenant forcing, the full Grafana request
-sequence against a seeded TSDB (renders plus cross-tenant leak canaries), the
-RBAC route declarations and their 401s, the ServiceNow and NetBox
-client/resolver paths against `httptest` doubles (cache, stale-serve, negative
-cache, correlation), the cloud metric importer through the same remote-write
-decoder served by `/v1/prometheus/write`, and the Terraform provider's
-tenant-scoped CRUD/header behavior against `httptest` doubles.
+## What fails and what you see
+
+| You see | Cause | Fix |
+| --- | --- | --- |
+| `503` "metrics store not configured", or "metrics queries need the in-memory TSDB or PROBECTL_TSDB_MODE=prometheus with PROBECTL_TSDB_URL" | No TSDB is attached, or no upstream is configured | Configure the TSDB; see [Configuration](configuration.md) |
+| `502` `upstream` | `PROBECTL_TSDB_MODE=prometheus` and the upstream is unreachable, fails, or returns a body the control plane cannot decode | Check the upstream server and `PROBECTL_TSDB_URL` |
+| `400 bad_data` with a selector error | The query holds a function, operator or offset | Send a plain selector; do the math in Grafana |
+| `422` "query matches more than 5000 series" | In-memory TSDB only: a scrape or query matched too many series | Narrow the selector |
+| `400` "query range exceeds the 31-day maximum" | `query_range` spans over 31 days | Narrow `start` and `end` |
+| `401` or `403` | The token is missing, expired, or lacks the route's permission; or the `X-Probectl-Tenant` header names a tenant other than the token's | Mint a token whose scope includes the permission |
+| `413` on remote-write | The compressed body is over 8 MiB | Lower the sender's batch size |
+| `429` with `Retry-After` on remote-write | The tenant's fairness budget is spent | Let the sender back off; see [Fairness](fairness.md) |
+| `500` "tsdb write failed" on remote-write | The TSDB write failed (the control plane logs the error) | Check the TSDB and the control plane log |
+| `400` "key must be an IP address or hostname" | The CMDB lookup key is not an IP address or a plausible hostname | Send an address or hostname |
+| `503` "CMDB complete lookup exceeded deployment capacity", or "CMDB source returned an incomplete result" | The complete answer is over the lookup limits, or the source gave inconsistent pages | Narrow the source data or raise the limits in [Configuration](configuration.md#ecosystem-integrations) |
+| `503` "no CMDB provider configured" | `PROBECTL_CMDB_PROVIDER` is empty | Set the provider keys above |
+| `404` from `/v1/cmdb/lookup` | The tenant does not own that key | Look up a key that appears on your own agents, devices or incidents |
+| `unknown provider` from `probectl-cloud-metrics` | `-provider` is not one of the three values | Use `aws_cloudwatch_export`, `azure_monitor_export` or `gcp_cloud_monitoring_export` |
+
+## How this is proven
+
+The unit and handler tests are in `internal/promapi`, `internal/cmdb`,
+`internal/cloudmetrics`, `internal/control` and `cmd/probectl-cloud-metrics`.
+They cover the selector grammar, tenant forcing, the series cap, federation
+output, remote-write limits, the Grafana request sequence against a seeded
+store, the CMDB clients against `httptest` doubles and the cloud importer
+through the same decoder that `/v1/prometheus/write` uses.
 
 The real-stack proof is
-`TestShippedFederationDatasourceAndCMDBServeOnlyTheirTenant`
-(`internal/promapi`, run by `make test-integration`). It runs the shipped
-control plane and agents for two tenants and starts the other side of each
-integration itself, as stock software: one Prometheus per tenant scraping
-`/v1/prometheus/federate` over TLS with that tenant's API token; `promtool`
-(Prometheus's own command-line API client) querying `/v1/grafana`; and a
-NetBox behind HTTPS under a private CA trusted through `PROBECTL_CMDB_CA_FILE`.
-Each tenant's Prometheus, queries and CMDB lookups return only that tenant's
-series and NetBox records, even when they ask for the other tenant by name.
-The same test starts a stock Grafana, provisions a datasource per tenant and
-queries through Grafana's own `/api/ds/query`. Grafana runs there as a separate
-test container only (see the [dependency policy](dependency-policy.md)); set
-`PROBECTL_TEST_GRAFANA_IMAGE` to run that leg against an image you supply.
+[`TestShippedFederationDatasourceAndCMDBServeOnlyTheirTenant`](../internal/promapi/shipped_ecosystem_integration_test.go)
+(an `integration`-tagged test that `make test-integration` runs). It starts the
+shipped control plane and agents for two tenants, and starts the other side of
+each connection as stock software: one Prometheus per tenant that scrapes the
+federation route over TLS with that tenant's token, `promtool` against
+`/v1/grafana`, and a NetBox behind a private CA. Each tenant sees only its own
+series and records, even when it names the other tenant. The same test starts a
+stock Grafana as a separate test container, provisions one data source per
+tenant and queries through Grafana's `/api/ds/query`. The
+[dependency policy](dependency-policy.md#test-counterparties) allows that
+container in tests only. By default that leg runs the digest-pinned image in
+[`test/grafana/compose.yml`](../test/grafana/compose.yml); `PROBECTL_TEST_GRAFANA_IMAGE` selects another image for
+that leg (declared in
+[`ecosystem_counterparties_integration_test.go`](../internal/promapi/ecosystem_counterparties_integration_test.go)).
+
+## Where the other integrations are
+
+[SIEM](glossary.md#siem) (security information and event management) export, on-call and [ITSM](glossary.md#itsm) (IT service management) connectors, the [Terraform](glossary.md#terraform) provider and GitOps,
+secret references, [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol), [MCP](glossary.md#mcp) (Model Context Protocol) and single sign-on are not covered on this page.
+[Integrations overview](features/integrations.md) maps each to its page.
