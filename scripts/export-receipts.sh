@@ -40,7 +40,7 @@ path = sys.argv[1]
 with open(path, encoding="utf-8") as f:
     data = json.load(f)
 
-required = {"verify-all", "commitlint", "dco"}
+required = {"verify-all (executed-verification umbrella)", "commitlint", "dco"}
 checks = set(data.get("required_status_checks", {}).get("contexts") or [])
 for check in data.get("required_status_checks", {}).get("checks") or []:
     ctx = check.get("context") or check.get("name")
@@ -120,8 +120,10 @@ printf '%s\n' "$*" >> "${GH_LOG:?}"
 if [ "$1" = "api" ]; then
   if [ "${GH_BAD_BRANCH_PROTECTION:-}" = "1" ]; then
     printf '{"required_status_checks":{"checks":[{"context":"unit"}]},"enforce_admins":{"enabled":false}}\n'
-  else
+  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "short" ]; then
     printf '{"required_status_checks":{"checks":[{"context":"verify-all"},{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
+  else
+    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)"},{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
   fi
   exit 0
 fi
@@ -187,6 +189,10 @@ EOF
   if GH_LOG="$tmp/branch-fail.log" PATH="$bin:$PATH" REPO=example/probectl OUT="$tmp/branch-fail" \
     GH_BAD_BRANCH_PROTECTION=1 SELFTEST= "$0" >/dev/null 2>&1; then
     die "selftest expected invalid branch protection to fail"
+  fi
+  if GH_LOG="$tmp/short-name.log" PATH="$bin:$PATH" REPO=example/probectl OUT="$tmp/short-name" \
+    GH_BAD_BRANCH_PROTECTION=short SELFTEST= "$0" >/dev/null 2>&1; then
+    die "selftest expected the nonexistent short verify-all check name to fail"
   fi
   echo "export-receipts selftest: OK" >&2
 }

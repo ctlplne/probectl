@@ -152,8 +152,9 @@ This matters for the umbrella. If GitHub reports the umbrella as
 `verify-all (executed-verification umbrella)`, a required context spelled
 `verify-all` never matches a running check, and the merge button waits for a
 check that never reports. Copy the exact name that GitHub shows on a recent
-PR into the required-checks box, and read
-[the exporter defect](#known-defect-the-receipt-exporter-expects-the-short-name).
+PR into the required-checks box. The
+[receipt exporter](#receipt-exporter-checks-the-displayed-name) checks this
+same display name.
 
 ### Listing every job instead
 
@@ -172,14 +173,14 @@ says so: [`ci-speed-prefix-qualification.yml`](../../.github/workflows/ci-speed-
 The prefix proof that earlier ran there now runs in the parallel
 `integration-prefix` job, which `verify-all` requires.
 
-### Known defect: the receipt exporter expects the short name
+### Receipt exporter checks the displayed name
 
-`export-receipts.sh` requires the context string `verify-all` exactly
-([`export-receipts.sh`](../../scripts/export-receipts.sh)), and
-`TestVerifyAllIsTheUmbrella` only checks that the script contains that
-string. The workflow's job name is longer. If GitHub reports the longer name,
-the script rejects a correctly configured repository. Until one of them
-changes, run the script and read its error before you trust it.
+`export-receipts.sh` requires
+`verify-all (executed-verification umbrella)` together with `commitlint`
+and `dco` ([`export-receipts.sh`](../../scripts/export-receipts.sh)). Its
+offline self-test accepts the displayed name and rejects the short job key
+`verify-all`. The receipt remains a record of the live GitHub setting; run
+the exporter with authenticated `gh` before treating that setting as verified.
 
 ## How the release gate works
 

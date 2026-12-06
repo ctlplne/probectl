@@ -316,8 +316,13 @@ func TestVerifyAllIsTheUmbrella(t *testing.T) {
 		}
 	}
 	exporter := readRepoFile(t, "scripts", "export-receipts.sh")
-	for _, want := range []string{`"verify-all"`, `"commitlint"`, `"dco"`} {
-		if !strings.Contains(exporter, want) {
+	verifyName, ok := scalarKey(jobBlock(t, ci, "verify-all"), "name")
+	if !ok {
+		t.Fatal("verify-all job has no displayed name")
+	}
+	requiredLine := regexp.MustCompile(`(?m)^required = \{[^}]+\}`).FindString(exporter)
+	for _, want := range []string{`"` + verifyName + `"`, `"commitlint"`, `"dco"`} {
+		if !strings.Contains(requiredLine, want) {
 			t.Errorf("receipt exporter must validate required branch-protection check %s", want)
 		}
 	}
