@@ -584,6 +584,12 @@ func loadSubjectAttributesWith(
 		if err != nil {
 			return err
 		}
+		// A failed post-deprovision session/token cleanup must not leave a
+		// usable principal. Recheck mutable directory status on every request
+		// under the authenticated tenant's storage scope.
+		if u.Status != "active" {
+			return store.ErrInvalidToken
+		}
 		directoryAttributes = u.Attributes
 		return nil
 	}); err != nil {

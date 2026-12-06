@@ -105,9 +105,12 @@ func run(cmd string) error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	// mcp-stdio uses stdout for its JSON-RPC channel, so its logs go to stderr.
+	// One-shot commands reserve stdout for their machine-readable output
+	// (including one-time credentials); mcp-stdio reserves it for JSON-RPC.
+	// Keep structured logs on stderr so captured tokens are never mixed with
+	// startup or audit messages.
 	logOut := os.Stdout
-	if cmd == "mcp-stdio" {
+	if cmd != "serve" {
 		logOut = os.Stderr
 	}
 	log := logging.New(logOut, cfg.LogLevel, cfg.LogFormat)

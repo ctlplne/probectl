@@ -277,8 +277,9 @@ func (Users) ListPage(ctx context.Context, s tenancy.Scope, filter UserFilter, s
 	return out, total, rows.Err()
 }
 
-// Delete removes a user (SCIM DELETE → the resource is gone). Sessions/tokens are
-// revoked by the caller first.
+// Delete removes a user (SCIM DELETE → the resource is gone). Foreign keys
+// cascade to owned sessions/tokens; the caller also attempts explicit cleanup
+// and reports a retryable error if that cleanup fails.
 func (Users) Delete(ctx context.Context, s tenancy.Scope, id string) error {
 	_, err := s.Q.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
 	return err

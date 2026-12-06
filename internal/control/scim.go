@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -22,6 +23,8 @@ import (
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
+
+var errSCIMReactivationCleanupUnavailable = errors.New("scim: credential cleanup required before reactivation")
 
 // auditSCIM records a SCIM provisioning action; the actor is the directory service.
 func auditSCIM(ctx context.Context, sc tenancy.Scope, action, target string, data map[string]any) error {
@@ -252,8 +255,9 @@ func (s *Server) scimPatchUser(w http.ResponseWriter, r *http.Request, tenantID 
 	})
 }
 
-// applyUserWrite loads the user, computes the next state via mutate, persists it,
-// and — if the user is now inactive — revokes the user's sessions + tokens at once.
+// applyUserWrite loads the user, computes the next state via mutate and persists
+// it. Deactivation revokes sessions and tokens after commit; reactivation first
+// retries cleanup while the user is still inactive.
 func (s *Server) applyUserWrite(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -271,6 +275,14 @@ func (s *Server) applyUserWrite(
 		if e != nil {
 			return e
 		}
+		// A deprovision cleanup may have returned 503 after the directory
+		// mutation committed. Before reactivation, retry cleanup while the user
+		// is still inactive so a surviving credential cannot spring back to life.
+		if cur.Status != "active" && next.Status == "active" {
+			if e := s.revokeUserAccess(ctx, tenantID, id); e != nil {
+				return errSCIMReactivationCleanupUnavailable
+			}
+		}
 		u, e := store.Users{}.Update(ctx, sc, id, next)
 		if e != nil {
 			return e
@@ -284,6 +296,10 @@ func (s *Server) applyUserWrite(
 		return auditSCIM(ctx, sc, action, u.ID, map[string]any{"active": !deactivated})
 	})
 	if err != nil {
+		if errors.Is(err, errSCIMReactivationCleanupUnavailable) {
+			writeSCIMError(w, http.StatusServiceUnavailable, "", "credential cleanup is unavailable; reactivation must retry")
+			return
+		}
 		if errors.Is(err, errSCIMUnsupportedPatchPath) {
 			writeSCIMError(w, http.StatusBadRequest, "invalidPath", "unsupported PATCH path")
 			return
@@ -296,7 +312,10 @@ func (s *Server) applyUserWrite(
 		return
 	}
 	if deactivated {
-		s.revokeUserAccess(r.Context(), tenantID, out.ID)
+		if err := s.revokeUserAccess(r.Context(), tenantID, out.ID); err != nil {
+			writeSCIMError(w, http.StatusServiceUnavailable, "", "deprovisioned user access cleanup is unavailable; retry")
+			return
+		}
 	}
 	writeSCIM(w, http.StatusOK, userToSCIM(*out, scimBase(r)))
 }
@@ -315,21 +334,41 @@ func (s *Server) scimDeleteUser(w http.ResponseWriter, r *http.Request, tenantID
 		writeSCIMError(w, http.StatusNotFound, "", "user not found")
 		return
 	}
-	s.revokeUserAccess(r.Context(), tenantID, id)
+	if err := s.revokeUserAccess(r.Context(), tenantID, id); err != nil {
+		writeSCIMError(w, http.StatusServiceUnavailable, "", "deprovisioned user access cleanup is unavailable; retry")
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // revokeUserAccess is the immediate-revocation path: a deprovisioned user's
-// sessions and bearer tokens are killed at once, so their next request fails.
-func (s *Server) revokeUserAccess(ctx context.Context, tenantID, userID string) {
-	if n, err := store.NewSessions(s.pool).DeleteAllForUser(ctx, tenantID, userID); err != nil {
-		s.log.Warn("revoke sessions on deprovision failed", "error", err, "user", userID)
+// sessions and bearer tokens are killed at once. An inactive directory user is
+// also rejected at principal lookup if this cleanup fails. Returning a 503 to
+// SCIM keeps the IdP's retry path open instead of claiming success.
+func (s *Server) revokeUserAccess(ctx context.Context, tenantID, userID string) error {
+	return revokeUserAccessWith(ctx, tenantID, userID,
+		store.NewSessions(s.pool).DeleteAllForUser,
+		store.NewMCPTokens(s.pool).RevokeForUser,
+		s.log)
+}
+
+func revokeUserAccessWith(ctx context.Context, tenantID, userID string,
+	deleteSessions func(context.Context, string, string) (int64, error),
+	revokeTokens func(context.Context, string, string) error,
+	log *slog.Logger,
+) error {
+	var cleanupErr error
+	if n, err := deleteSessions(ctx, tenantID, userID); err != nil {
+		log.Warn("revoke sessions on deprovision failed", "error", err, "user", userID)
+		cleanupErr = errors.Join(cleanupErr, err)
 	} else if n > 0 {
-		s.log.Info("revoked sessions on deprovision", "user", userID, "tenant_id", tenantID, "count", n)
+		log.Info("revoked sessions on deprovision", "user", userID, "tenant_id", tenantID, "count", n)
 	}
-	if err := store.NewMCPTokens(s.pool).RevokeForUser(ctx, tenantID, userID); err != nil {
-		s.log.Warn("revoke mcp tokens on deprovision failed", "error", err, "user", userID)
+	if err := revokeTokens(ctx, tenantID, userID); err != nil {
+		log.Warn("revoke mcp tokens on deprovision failed", "error", err, "user", userID)
+		cleanupErr = errors.Join(cleanupErr, err)
 	}
+	return cleanupErr
 }
 
 // --- SCIM Groups (mapped to roles; members = role bindings) ---

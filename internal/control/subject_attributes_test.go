@@ -116,6 +116,18 @@ func TestSubjectAttributeLoadFailureFailsClosed(t *testing.T) {
 					})
 			},
 		},
+		{
+			name: "inactive_user",
+			load: func(ctx context.Context, p *auth.Principal) error {
+				return loadSubjectAttributesWith(ctx, p,
+					func(ctx context.Context, tenantID string, fn func(context.Context, tenancy.Scope) error) error {
+						return fn(ctx, tenancy.Scope{Tenant: tenancy.ID(tenantID)})
+					},
+					func(context.Context, tenancy.Scope, string) (*store.User, error) {
+						return &store.User{Status: "inactive"}, nil
+					})
+			},
+		},
 	}
 
 	tests := []struct {
@@ -210,6 +222,29 @@ func TestSubjectAttributeLoadFailureFailsClosed(t *testing.T) {
 
 	if got := logs.String(); strings.Contains(got, "fixture-bearer-secret") {
 		t.Fatalf("authentication failure log contained bearer material: %s", got)
+	}
+}
+
+func TestInactiveDirectoryUserCannotReuseSessionOrBearer(t *testing.T) {
+	const tenantID = "00000000-0000-0000-0000-0000000000a1"
+	principal := &auth.Principal{TenantID: tenantID, UserID: "00000000-0000-0000-0000-0000000000b1"}
+	for _, status := range []string{"inactive", "suspended", "deleted"} {
+		t.Run(status, func(t *testing.T) {
+			principal.Attributes = nil
+			err := loadSubjectAttributesWith(context.Background(), principal,
+				func(ctx context.Context, gotTenant string, fn func(context.Context, tenancy.Scope) error) error {
+					if gotTenant != tenantID {
+						t.Fatalf("user lookup escaped authenticated tenant: %q", gotTenant)
+					}
+					return fn(ctx, tenancy.Scope{Tenant: tenancy.ID(gotTenant)})
+				},
+				func(context.Context, tenancy.Scope, string) (*store.User, error) {
+					return &store.User{Status: status, Attributes: map[string]string{"department": "operations"}}, nil
+				})
+			if err == nil || principal.Attributes != nil {
+				t.Fatalf("%s user retained an authenticated principal: err=%v attributes=%v", status, err, principal.Attributes)
+			}
+		})
 	}
 }
 

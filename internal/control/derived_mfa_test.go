@@ -49,7 +49,7 @@ func TestDerivedMFAAttributeCannotBeOverridden(t *testing.T) {
 					return fn(ctx, tenancy.Scope{Tenant: tenancy.ID(tenantID)})
 				},
 				func(context.Context, tenancy.Scope, string) (*store.User, error) {
-					return &store.User{Attributes: map[string]string{
+					return &store.User{Status: "active", Attributes: map[string]string{
 						"department": "network-operations",
 						"mfa":        tt.directoryMFA,
 					}}, nil

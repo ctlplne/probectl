@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -389,6 +390,57 @@ func TestSCIMDeprovisionRevokesSession(t *testing.T) {
 	// the session is revoked at once → 401
 	if rec := withCookie(t, h, http.MethodGet, "/v1/me", cookie); rec.Code != http.StatusUnauthorized {
 		t.Errorf("session must be revoked immediately on deprovision: %d", rec.Code)
+	}
+}
+
+func TestSCIMReactivationClearsSurvivingCredentialBeforeEnablingUser(t *testing.T) {
+	srv, db := setupSessionAPI(t, auth.Identity{})
+	h := srv.Handler()
+	tenant := freshTenant(t, db, "scimreactivate")
+	scimBearer := scimToken(t, db, tenant, "okta")
+	id := scimID(t, scimReq(t, h, http.MethodPost, "/scim/v2/Users", scimBearer,
+		scimUserBody("reactivate@x.com", "reactivate-1", "x")))
+	patch := func(active bool) *httptest.ResponseRecorder {
+		value := "false"
+		if active {
+			value = "true"
+		}
+		body := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":` + value + `}]}`
+		return scimReq(t, h, http.MethodPatch, "/scim/v2/Users/"+id, scimBearer, body)
+	}
+	if rec := patch(false); rec.Code != http.StatusOK {
+		t.Fatalf("deactivate: %d %s", rec.Code, rec.Body)
+	}
+	// Simulate a credential that cleanup failed to remove. The inactive user
+	// cannot use it, and reactivation must revoke it before status becomes active.
+	staleToken, err := auth.RandomToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleHash := crypto.Hash([]byte(staleToken))
+	if _, err := store.NewMCPTokens(db.Pool()).Create(context.Background(), tenant, id, "stale-after-failed-cleanup", staleHash); err != nil {
+		t.Fatal(err)
+	}
+	sibling := freshTenant(t, db, "scimreactivate-sibling")
+	siblingBearer := scimToken(t, db, sibling, "okta")
+	siblingID := scimID(t, scimReq(t, h, http.MethodPost, "/scim/v2/Users", siblingBearer,
+		scimUserBody("sibling-reactivate@x.com", "sibling-reactivate-1", "x")))
+	siblingToken, err := auth.RandomToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	siblingHash := crypto.Hash([]byte(siblingToken))
+	if _, err := store.NewMCPTokens(db.Pool()).Create(context.Background(), sibling, siblingID, "sibling-untouched", siblingHash); err != nil {
+		t.Fatal(err)
+	}
+	if rec := patch(true); rec.Code != http.StatusOK {
+		t.Fatalf("reactivate: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := store.NewMCPTokens(db.Pool()).AuthenticateFull(context.Background(), staleHash); !errors.Is(err, store.ErrInvalidToken) {
+		t.Fatalf("reactivation restored a surviving credential: %v", err)
+	}
+	if result, err := store.NewMCPTokens(db.Pool()).AuthenticateFull(context.Background(), siblingHash); err != nil || result.TenantID != sibling {
+		t.Fatalf("tenant A reactivation changed tenant B's credential: result=%+v err=%v", result, err)
 	}
 }
 

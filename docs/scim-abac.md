@@ -150,7 +150,7 @@ token once:
 | --- | --- | --- |
 | Console | **Admin & Settings → Identity administration** | Needs `directory.write`. |
 | API | `POST /v1/directory/scim-tokens` with `{"name":"okta"}` | Returns `id`, `name` and `token`. Writes audit event `directory.scim_token_create`. |
-| Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta` | Prints the token to standard output, as its last line. Default tenant is the default tenant id. The mint is audited as `directory.scim_token_create` ([`scim.go`](../cmd/probectl-control/scim.go) lines 25-47). The command's log lines also go to standard output; see below. |
+| Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta` | Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The mint is audited as `directory.scim_token_create` ([`scim.go`](../cmd/probectl-control/scim.go)). |
 | CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 610-614). |
 
 `GET /v1/directory/scim-tokens` lists metadata only: `id`, `tenant_id`,
@@ -162,24 +162,14 @@ another tenant's token, returns `404`
 Revocation and its audit row (`directory.scim_token_revoke`) share one
 transaction.
 
-**Keep the token and drop the log lines.** `probectl-control` writes its logs to
-standard output for every command except `mcp-stdio`
-([`main.go`](../cmd/probectl-control/main.go) lines 100-105). At the default
-`info` level the command also prints a JSON `created scim token` line
-([`scim.go`](../cmd/probectl-control/scim.go) line 45), and it prints the token
-last ([`scim.go`](../cmd/probectl-control/scim.go) line 46). To capture only the
-token, raise the level so that line is not written, or take the last line:
+**Capture the token.** One-shot command logs go to standard error while the
+token alone goes to standard output ([`main.go`](../cmd/probectl-control/main.go),
+[`scim.go`](../cmd/probectl-control/scim.go)). Check the command's exit status
+before installing the token:
 
 ```sh
-PROBECTL_LOG_LEVEL=error probectl-control scim-token --tenant "$PROBECTL_TENANT" --name okta
-probectl-control scim-token --tenant "$PROBECTL_TENANT" --name okta | tail -n 1
+token="$(probectl-control scim-token --tenant "$PROBECTL_TENANT" --name okta)" || exit 1
 ```
-
-The accepted levels are `debug`, `info`, `warn` and `error`
-([`config.go`](../internal/config/config.go) line 1201). A level of `warn` or
-`error` can still print a warning line from startup, so `tail -n 1` is the safer
-capture. Piping hides the command's exit status, so check it before you use the
-token.
 
 The API token is 64 hex characters (32 bytes). The command-line token is 32 hex
 characters (16 bytes) ([`manager.go`](../internal/auth/manager.go) lines
@@ -369,9 +359,11 @@ or sends `DELETE`. Here is what happens, in order:
    user_id`) and marks every MCP token of the user revoked
    ([`sessions.go`](../internal/store/sessions.go) lines 349-384;
    [`mcptokens.go`](../internal/store/mcptokens.go) lines 152-185). It also
-   revokes their locators, so the next lookup finds nothing.
-3. **Next request.** A request with the deleted session finds no session and
-   gets `401`. There is no time-to-live ([TTL](glossary.md#ttl)) to wait for. The ABAC policy cache plays no
+   revokes their locators, so the next lookup finds nothing. If either cleanup
+   fails, the IdP gets a retryable `503` instead of a success response.
+3. **Next request.** A request with the deleted session finds no session; any
+   surviving session is rejected when its tenant-scoped user lookup finds an
+   inactive or missing user. It gets `401`. There is no time-to-live ([TTL](glossary.md#ttl)) to wait for. The ABAC policy cache plays no
    part (`TestSCIMDeprovisionRevokesSession`).
 
 Other doors close too, independent of step 2:
@@ -388,8 +380,10 @@ Other doors close too, independent of step 2:
   lines 23-37; [`0016`](../migrations/0016_mcp_tokens.sql) line 12).
 
 **After reactivation.** Setting `active=true` makes the status `active` again.
-It restores nothing: deleted sessions stay deleted and revoked MCP tokens stay
-revoked. The user logs in again through the IdP. Starting that login drops a
+Before the status changes, probectl retries session and MCP-token cleanup while
+the user is still inactive. If cleanup fails, reactivation returns `503` and
+the user stays inactive. Deleted sessions stay deleted and revoked MCP tokens
+stay revoked. The user logs in again through the IdP. Starting that login drops a
 dead session cookie from the browser. A live predecessor cookie is kept, so two
 concurrent callbacks still create exactly one successor
 ([`auth.go`](../internal/control/auth.go) lines 723-735).
@@ -397,14 +391,11 @@ concurrent callbacks still create exactly one successor
 **What deprovision does not touch.** SCIM tokens belong to the tenant, not to a
 user, so they stay valid. User-owned credentials are sessions and MCP tokens.
 
-**One gap.** Step 2 runs after the commit, and a failure there is only logged
-as a warning. The response is still `200` or `204`. The session cookie path
-does not check the user's status (only the bearer-token and login paths do),
-so after a failed revoke the session still resolves until it expires. It
-holds no permissions, because the permission query skips a user whose status
-is not `active` ([`permissions.go`](../internal/store/permissions.go) lines
-22-45), so only routes that need no permission answer. See
-[Known limits](#known-limits).
+**Cleanup failure.** Step 2 runs after the directory mutation commits. A failed
+session or MCP-token cleanup returns `503` and is logged for retry; the stored
+user status still blocks surviving sessions and bearer tokens on their next
+request. A later reactivation retries cleanup while the user is inactive and
+returns `503` until it succeeds.
 
 A badge analogy: the safe design takes the badge at the desk when HR ends the
 job, not at the printed expiry date.
@@ -693,10 +684,10 @@ real output of the commands shown above them. The others are labelled
 illustrative.
 
 **1. Mint the token.** Run it where the control plane's database is reachable.
-The token is the last line printed (see [Mint a token](#mint-a-token)).
+The token is the only standard-output line (see [Mint a token](#mint-a-token)).
 
 ```sh
-probectl-control scim-token --tenant 11111111-1111-4111-8111-111111111111 --name okta | tail -n 1
+probectl-control scim-token --tenant 11111111-1111-4111-8111-111111111111 --name okta
 ```
 
 Give the value to the identity provider as the bearer token for
@@ -785,12 +776,10 @@ These are facts about the code, not promises.
   group cannot end empty. Treat a SCIM token like a tenant administrator's
   credential. Store it as one and revoke it when the integration ends
   ([G7-5](guardrails.md#g7-5--tenant-boundary-plus-rbacabac-on-every-path)).
-- **Revocation can fail quietly.** A failed session delete or MCP revoke in a
-  deprovision is logged and the IdP still gets a success. The session cookie path
-  does not check `users.status`, so the session still resolves until it expires.
-  It holds no permissions, because the permission query returns nothing for an
-  inactive user ([`permissions.go`](../internal/store/permissions.go) lines
-  28-45).
+- **Cleanup remains a separate transaction.** Directory deactivation and audit
+  commit before session/MCP-token cleanup. A cleanup failure returns `503` and
+  the inactive user's next request is refused. Reactivation retries cleanup
+  before changing status, so a surviving token cannot become usable again.
 - **An empty filter value lists everything.** `userName eq ""` and
   `displayName eq ""` pass the filter parser and become the unfiltered list.
 - **Group `PATCH` ignores what it does not understand.** An unknown path or
