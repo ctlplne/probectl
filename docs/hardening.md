@@ -630,10 +630,11 @@ front probectl with your own ingress, set `ingress.enabled=false` and point
 - **Metrics.** `/metrics` carries process and aggregate series only, never per-tenant values ([`metrics.go:10-13`](../internal/metrics/metrics.go)). The ServiceMonitor scrapes it
   (`metrics.serviceMonitor.enabled`) over the same HTTPS listener
   ([`servicemonitor.yaml:25`](../deploy/helm/probectl/templates/servicemonitor.yaml)).
-- **Self-alerts.** `metrics.prometheusRule.enabled` installs alerts for missing
-  self-metrics, goroutine and memory pressure, paused writes, replica lag, dead
-  letters, WORM export gaps and verification failures
+- **Self-alerts.** `metrics.prometheusRule.enabled` installs probectl's alerts
+  about itself
   ([`prometheusrule.yaml`](../deploy/helm/probectl/templates/prometheusrule.yaml)).
+  [Runbook: probectl self-alerts](runbooks/probectl-self-alerts.md) lists each
+  alert and what to do when it fires.
 - **Backups.** Postgres and ClickHouse backup CronJobs sit behind `backup.enabled`,
   which is `false` by default ([`values.yaml:584-585`](../deploy/helm/probectl/values.yaml)).
 

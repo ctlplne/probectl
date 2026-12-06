@@ -138,7 +138,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | [Tenant isolation models](isolation.md) | Pooled, siloed and hybrid tenant isolation. | F52 delivered |
 | [Tenant fairness / noisy-neighbor isolation](fairness.md) | Limits that keep one tenant from starving others. | F57 delivered |
 | [Editions & licensing](editions.md) | How the commercial boundary is enforced: one repository, no edition branches, a license file and a directory fence. | no contract row |
-| [The provider / MSP plane](features/commercial-plane.md) | Overview of the [provider plane](glossary.md#provider-plane), metering, branding, export and per-tenant keys. | F51, F53, F54, F55, F56 delivered |
+| [Commercial capabilities (`ee/`)](features/commercial-plane.md) | Which license tier opens the [provider plane](glossary.md#provider-plane), metering, white-label, [BYOK](glossary.md#byok), governance, remediation, [FIPS](glossary.md#fips), [HA](glossary.md#ha) support and siloed isolation. | F51, F53, F54, F55, F56 delivered |
 | [Provider / management plane](provider-plane.md) | The operator surface a [MSP](glossary.md#msp) (managed service provider) uses across its tenants. | F51 delivered |
 | [Provider console: MSP operator workflows](provider-console.md) | The provider console at /provider. | F51 delivered |
 | [MSP customer branding](white-label.md) | MSP customer branding with fixed attribution. | F54 delivered |
@@ -156,7 +156,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | [Hardening and FIPS 140-3 guide](hardening.md) | Running probectl in a hardened or regulated posture: the [FIPS](glossary.md#fips) (Federal Information Processing Standards) 140-3 build, a hardening checklist and a secure-defaults review. | F32 delivered |
 | [Audit log](audit.md) | The permanent, ordered record of every action that changes configuration or touches data: who did it, to what, from where and when. | F23 delivered |
 | [Advanced data governance (Enterprise: `governance`)](governance.md) | One place to control how a tenant's data is classified, redacted, retained, located and encrypted. | F34 partial |
-| [Data Retention Matrix](data-retention.md) | What data probectl keeps and for how long. | no contract row |
+| [Data retention](data-retention.md) | What data probectl keeps and for how long. | no contract row |
 | [Compliance / segmentation validation](compliance.md) | Segmentation validation and the audit evidence it produces. | F43 partial |
 | [SOC 2 / ISO 27001 control evidence](compliance/control-evidence.md) | Map from SOC 2 and ISO 27001 audit criteria to probectl evidence. | no contract row |
 | [FIPS 140-3 Evidence](compliance/fips-evidence.md) | Dated record of FIPS 140-3 evidence. | part of F32 (delivered) |
@@ -164,7 +164,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | [probectl threat model](security/threat-model.md) | The system-wide threat model. | no contract row |
 | [Tenant isolation at the storage layer](security/tenant-isolation.md) | How tenant isolation is enforced. | no contract row |
 | [The probectl eBPF agent — security whitepaper](security/agent-whitepaper.md) | The eBPF agent's security whitepaper, for a security team to review before privileged code runs on its hosts. | no contract row |
-| [Incident response plan](security/incident-response.md) | How a probectl security incident is detected, triaged, handled and evidenced. | no contract row |
+| [Incident response plan](security/incident-response.md) | How the maintainer rates, contains, evidences, announces and reviews a security flaw in probectl, and the steps an operator takes inside one deployment. | no contract row |
 | [Guardrails](guardrails.md) | The twelve invariants probectl treats as non-negotiable, each enforced by a CI gate, a test or a build constraint. | no contract row |
 
 ## Run in production
@@ -175,15 +175,15 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | [Administering probectl](admin.md) | Day-2 administration of an installed deployment. | no contract row |
 | [Zero-downtime lifecycle](lifecycle.md) | Zero-downtime upgrades and fleet rollout. | F28 delivered |
 | [Upgrade notes by release](upgrade-notes.md) | Operator steps that a release needs before its pods can start, newest first. | no contract row |
-| [High availability and read-view coherence (RESIL-004)](ha.md) | Why the shipped references can run more than one control-plane replica without split-brain read views. The beta claims no high availability. | F33 partial |
-| [Multi-region / active-active HA](multi-region.md) | Multi-region deployment. | F33 partial |
-| [Data-plane reference manifests and sizing (OPS-011)](ops/data-plane.md) | Sizing the data tier. | no contract row |
-| [Backup & restore runbook](ops/backup-restore.md) | Backing up and restoring state. | no contract row |
-| [Disaster recovery: timed failover drill + RTO/RPO](ops/dr.md) | The plan and timed drill for losing a whole region. | no contract row |
+| [High availability: replicas and leased singletons](ha.md) | Why the shipped references can run more than one control-plane replica without split-brain read views. The beta claims no high availability. | F33 partial |
+| [Multi-region and active-active HA](multi-region.md) | Multi-region deployment. | F33 partial |
+| [Data plane: sizing and day-2 operation](ops/data-plane.md) | Sizing the data tier. | no contract row |
+| [Backup and restore](ops/backup-restore.md) | Backing up and restoring state. | no contract row |
+| [Disaster recovery: objectives and the failover drill](ops/dr.md) | The plan and timed drill for losing a whole region. | no contract row |
 | [Runbook: region failover](runbooks/region-failover.md) | Runbook: move the writer to a new region. | no contract row |
 | [Runbook: tenant offboarding (export → erase → attest)](runbooks/tenant-offboarding.md) | Runbook: export and delete a tenant. | no contract row |
-| [Runbook: probectl Self-Alerts](runbooks/probectl-self-alerts.md) | Runbook: alerts that watch probectl itself. | no contract row |
-| [Dead-letter replay (runbook)](ops/dead-letter-replay.md) | Replaying messages that a consumer could not store. | no contract row |
+| [Runbook: probectl self-alerts](runbooks/probectl-self-alerts.md) | Runbook: alerts that watch probectl itself. | no contract row |
+| [Dead-letter replay](ops/dead-letter-replay.md) | Replaying messages that a consumer could not store. | no contract row |
 | [Supportability](supportability.md) | A one-command support bundle, deep health checks and readiness findings for a misbehaving deployment. | F35 delivered |
 | [Network chaos / fault injection](chaos.md) | Injects a known fault to check that probectl's detection and SLO alerts surface it. | F47 partial |
 | [The L/XL/XXL scale gate](scale-gate.md) | The test that checks probectl at scale. | no contract row |
@@ -194,8 +194,8 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | Page | What it does | Contract status |
 | --- | --- | --- |
 | [Control plane](features/control-plane.md) | The [control plane](glossary.md#control-plane)'s interfaces (the contract's “F10 — Control plane (REST/gRPC + CLI)”): the [REST](glossary.md#api) (representational state transfer) [API](glossary.md#api) (application programming interface), the gRPC interface agents use, and the `probectl` command-line interface (CLI). | F10 delivered |
-| [Ecosystem integrations](features/integrations.md) | Overview of SIEM, on-call, infrastructure-as-code (IaC), [CMDB](glossary.md#cmdb) (configuration management database), [federation](glossary.md#federation) and secrets integrations. | F26, F27, F29, F30, F31 delivered |
-| [Ecosystem integrations — Grafana, Prometheus, CMDB, cloud metrics](ecosystem-integrations.md) | Fitting probectl into the [Grafana](glossary.md#grafana), [Prometheus](glossary.md#prometheus), CMDB and cloud-metrics tools you already run. | no contract row |
+| [Integrations overview](features/integrations.md) | Overview of SIEM, on-call, infrastructure-as-code (IaC), [CMDB](glossary.md#cmdb) (configuration management database), [federation](glossary.md#federation) and secrets integrations. | F26, F27, F29, F30, F31 delivered |
+| [Ecosystem integrations: Grafana, Prometheus, CMDB and cloud metrics](ecosystem-integrations.md) | Fitting probectl into the [Grafana](glossary.md#grafana), [Prometheus](glossary.md#prometheus), CMDB and cloud-metrics tools you already run. | F30 delivered |
 
 ## Capabilities that are not built
 
