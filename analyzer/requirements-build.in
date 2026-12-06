@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: BUSL-1.1
+#
+# Use of this source code is governed by the Business Source License 1.1
+# in the LICENSE file at the root of this repository; on its Change Date
+# each version converts to the Mozilla Public License 2.0.
+# Exact build dependency set for editable analyzer installs.
+editables==0.6
+hatchling==1.33.0
+packaging==26.3
+pathspec==1.1.1
+pluggy==1.7.0
+tomlkit==0.15.3
+trove-classifiers==2026.9.21.13

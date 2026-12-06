@@ -148,8 +148,11 @@ def append_npm(rows: list[dict], workspace: str) -> int:
 
 def append_python(rows: list[dict]) -> int:
     pyproject_path = REPO / "analyzer" / "pyproject.toml"
-    lock_path = REPO / "analyzer" / "requirements-dev.lock"
-    if not pyproject_path.exists() or not lock_path.exists():
+    lock_paths = [
+        REPO / "analyzer" / "requirements-dev.lock",
+        REPO / "analyzer" / "requirements-build.lock",
+    ]
+    if not pyproject_path.exists() or any(not path.exists() for path in lock_paths):
         return 0
 
     project = tomllib.loads(pyproject_path.read_text())
@@ -159,28 +162,33 @@ def append_python(rows: list[dict]) -> int:
         if (name := requirement_name(dep))
     }
 
-    count = 0
-    for line in lock_path.read_text().splitlines():
-        match = re.match(r"^([A-Za-z0-9_.-]+)==([^\\\s]+)", line)
-        if not match:
-            continue
-        raw_name, version = match.groups()
-        name = normalize_name(raw_name)
-        scope = "runtime" if name in runtime_names else "dev/build-only"
-        rows.append(
-            {
-                "ecosystem": "python:analyzer",
-                "name": name,
-                "version": version,
-                "scope": scope,
-                "license": PYTHON_LICENSE_HINTS.get(
-                    name, "UNKNOWN (uv lock lacks license metadata)"
-                ),
-                "evidence": "analyzer/requirements-dev.lock; analyzer/pyproject.toml scope pins",
-            }
-        )
-        count += 1
-    return count
+    versions: dict[str, str] = {}
+    for lock_path in lock_paths:
+        for line in lock_path.read_text().splitlines():
+            match = re.match(r"^([A-Za-z0-9_.-]+)==([^\\\s]+)", line)
+            if not match:
+                continue
+            raw_name, version = match.groups()
+            name = normalize_name(raw_name)
+            if name in versions:
+                if versions[name] != version:
+                    raise SystemExit(f"Python lock version conflict: {name}")
+                continue
+            versions[name] = version
+            scope = "runtime" if name in runtime_names else "dev/build-only"
+            rows.append(
+                {
+                    "ecosystem": "python:analyzer",
+                    "name": name,
+                    "version": version,
+                    "scope": scope,
+                    "license": PYTHON_LICENSE_HINTS.get(
+                        name, "UNKNOWN (uv lock lacks license metadata)"
+                    ),
+                    "evidence": f"{lock_path}; analyzer/pyproject.toml scope pins",
+                }
+            )
+    return len(versions)
 
 
 def append_vendored_assets(rows: list[dict]) -> int:
@@ -356,7 +364,7 @@ inventory_lines = [
     "- `go list -deps ./...` plus cached Go module `LICENSE`/`COPYING` files;",
     "- `web/package-lock.json` for the browser UI;",
     "- `browser-worker/package-lock.json` for the Playwright worker;",
-    "- `analyzer/pyproject.toml` and `analyzer/requirements-dev.lock` for the BGP analyzer.",
+    "- `analyzer/pyproject.toml`, `analyzer/requirements-dev.lock`, and `analyzer/requirements-build.lock` for the BGP analyzer.",
     "- `third_party/vendored-assets.json` for shipped data/font assets, including source and SHA-256 provenance.",
     "",
     "The License column is a keyword heuristic over checked-in or cached",

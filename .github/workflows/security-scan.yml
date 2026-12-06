@@ -49,6 +49,9 @@ jobs:
       - name: Scan Python development lock
         if: always()
         run: bash scripts/python_audit_report.sh analyzer/requirements-dev.lock python-dev-audit.json
+      - name: Scan Python build lock
+        if: always()
+        run: bash scripts/python_audit_report.sh analyzer/requirements-build.lock python-build-audit.json
       - name: Upload Python advisory receipts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -282,7 +282,7 @@ class RISLiveClient:
         except ImportError as err:  # pragma: no cover - exercised only in live mode
             raise RuntimeError(
                 "RIS Live live mode requires the pinned 'rislive' extra "
-                "(pip install -e '.[rislive]' from analyzer/); "
+                "(install requirements.lock with --require-hashes from analyzer/); "
                 "use --replay for recorded captures"
             ) from err
 

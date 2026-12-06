@@ -105,11 +105,14 @@ warning, and analysis continues
 
 Run the analyzer by itself before you connect it to a bus. It reads a recorded
 RIS Live update from the repository's test data and writes events to standard
-output as JSON Lines. Install it with `pip install -e .` from `analyzer/`, which
-installs `structlog`:
+output as JSON Lines. Install it from `analyzer/` using the hash-locked runtime
+and build dependencies:
 
 ```sh
 cd analyzer
+python3 -m pip install --require-hashes -r requirements-build.lock
+python3 -m pip install --require-hashes -r requirements.lock
+python3 -m pip install --no-build-isolation --no-deps -e .
 python3 -m probectl_analyzer \
   --config ../deploy/compose/bgp-analyzer-eval.json \
   --replay ../internal/control/testdata/bgp/ris-hijack.jsonl 2>/dev/null |

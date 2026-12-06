@@ -114,8 +114,9 @@ updates:
           - "rollup"
           - "*jose*"
           - "*crypto*"
-  # SUP-16: the Python analyzer's hash-locked runtime + dev requirements
-  # (analyzer/requirements.lock, requirements-dev.lock, pyproject.toml).
+  # SUP-16: the Python analyzer's hash-locked runtime, dev and build requirements
+  # (analyzer/requirements.lock, requirements-dev.lock, requirements-build.lock,
+  # requirements-build.in, pyproject.toml).
   - package-ecosystem: pip
     directory: "/analyzer"
     schedule:

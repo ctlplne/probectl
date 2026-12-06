@@ -416,6 +416,8 @@ if [[ -f analyzer/pyproject.toml ]]; then
       }
     }' analyzer/pyproject.toml)
 fi
+python3 scripts/check_python_build_lock.py --selftest
+python3 scripts/check_python_build_lock.py
 
 # 4) eBPF toolchain pinning (SUPPLY-003): the BPF compiler and bpftool produce
 #    kernel-loadable bytes, so they must not come from mutable runner apt state.

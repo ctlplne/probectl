@@ -42,7 +42,7 @@ reviews it, and the full test gates run before it merges.
 | GitHub Actions | a full 40-character commit SHA, not a tag | [`.github/workflows/`](../.github/workflows) | [`scripts/check_action_pins.sh`](../scripts/check_action_pins.sh), run in the `action-pins` job |
 | Container images and Dockerfile `# syntax=` frontends | `@sha256:` digests | [`deploy/docker/`](../deploy/docker), [`deploy/compose/`](../deploy/compose), [`deploy/helm/`](../deploy/helm), [`.github/workflows/`](../.github/workflows) | the supply-pins gate |
 | npm (`web/`, `browser-worker/`) | exact direct versions in `package.json`, resolved integrity records in `package-lock.json`, installed with `npm ci` | [`web/package.json`](../web/package.json), [`browser-worker/package.json`](../browser-worker/package.json) | the supply-pins gate refuses range syntax in a direct manifest; the npm audit policy gates advisories |
-| Python analyzer | exact `==` pins in `pyproject.toml`; hash-locked `requirements.lock` (runtime) and `requirements-dev.lock` (tests and tools) | [`analyzer/pyproject.toml`](../analyzer/pyproject.toml) | the supply-pins gate; the CI lock drift check (see [Operator pinning](#operator-pinning)) |
+| Python analyzer | exact `==` pins in `pyproject.toml`; hash-locked `requirements.lock` (runtime), `requirements-dev.lock` (tests and tools), and `requirements-build.lock` (build backend) | [`analyzer/pyproject.toml`](../analyzer/pyproject.toml) | the supply-pins and build-lock gates; the CI lock drift check (see [Operator pinning](#operator-pinning)) |
 | License tooling (`reuse`) | one digest-pinned `fsfe/reuse` 6.2.0 image (`REUSE_IMAGE`) | [`scripts/check_reuse_licensing.sh`](../scripts/check_reuse_licensing.sh) | the reuse gate itself; Renovate keeps the digest current |
 | Node and npm | Node 26.12.1, npm 11.20.0 | `engines` and `packageManager` in both `package.json` files; `setup-node` steps in CI | `TestWebToolchainConsumersAgree`, `TestWebNodeImageMatchesTheDockerfile` (see [npm lockfiles and the Node toolchain](#npm-lockfiles-and-the-node-toolchain)) |
 
@@ -421,13 +421,17 @@ The privileged eBPF agent chart goes further:
 **Python (the analyzer).** The runtime lock is
 [`analyzer/requirements.lock`](../analyzer/requirements.lock). The test and
 tool lock is [`analyzer/requirements-dev.lock`](../analyzer/requirements-dev.lock).
-CI installs them with `pip install --require-hashes`. The dev lock is
+The editable-install build backend is pinned in `pyproject.toml` and
+[`analyzer/requirements-build.lock`](../analyzer/requirements-build.lock).
+CI installs the locks with `pip install --require-hashes`, then installs the
+local analyzer with `--no-build-isolation --no-deps`; pip's default isolated
+build would resolve build dependencies outside the hash lock. The dev lock is
 generated with `uv pip compile pyproject.toml --extra dev --generate-hashes`.
 The CI drift check recompiles the lock with a pinned `uv` and diffs it against
 the committed file. When the check fails, regenerate with `--upgrade`. Without
 it, `uv` keeps the committed pins and the drift stays. The tools that run
 outside the lock (`ruff`, `black`, `pyyaml`, `uv`) carry exact pins in the
-workflow. The advisory gate scans both locks, checks the exact package/version
+workflow. The advisory gate scans all three locks, checks the exact package/version
 set against each receipt, and rejects any recorded advisory. This also covers
 development tools, which execute in CI even though they do not ship in the
 analyzer image.

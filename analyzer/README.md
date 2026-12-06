@@ -34,10 +34,12 @@ collector fetch.
 ## Usage
 
 ```sh
-pip install -e '.[dev]'                         # from analyzer/
-# (optional) live RIS Live streaming — a pinned extra, imported lazily, so
-# MRT processing and recorded replay work without it:
-pip install -e '.[rislive]'
+# From analyzer/: every downloaded package is verified against a hash.
+python -m pip install --require-hashes -r requirements-build.lock
+python -m pip install --require-hashes -r requirements-dev.lock
+python -m pip install --no-build-isolation --no-deps -e .
+# Optional live RIS Live streaming also needs the runtime lock:
+python -m pip install --require-hashes -r requirements.lock
 
 # process a RouteViews / RIS MRT dump (bring-your-own artifact: download and
 # decompress it first — the analyzer reads plain MRT bytes, no bz2/gzip)
@@ -148,6 +150,6 @@ The tests run entirely offline against **recorded fixtures** — a fixture is a
 checked-in, known-good input a test replays, here hand-built MRT byte streams
 (`tests/mrt_fixtures.py`) and in-repo RIS Live message fixtures — so no test
 ever reaches a live collector, and a collector outage can never redden CI. CI
-installs the analyzer from the hash-locked `requirements-dev.lock` (every
-dependency pinned by content hash, so a tampered upstream package cannot
-install) and fails if that lock drifts from `pyproject.toml`.
+installs both `requirements-build.lock` and `requirements-dev.lock` with
+content hashes, then installs the local analyzer without a second build
+environment or dependency resolution. CI fails if the pins drift.
