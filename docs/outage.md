@@ -183,9 +183,9 @@ constants ([`feeds.go:39-41`](../internal/outage/feeds.go)).
 | Feed | Needs | How it maps to events |
 | --- | --- | --- |
 | `ioda` | nothing | Entity type `asn` becomes scope `asn`; `country` becomes `country`; `region`, `county` and `continent` become `region`. Severity: score 500 or more is `critical`, 50 or more is `warning`, below is `info`. Confidence is the score divided by 200, capped at 1 ([`feeds.go:160-239`](../internal/outage/feeds.go)) |
-| `cloudflare_radar` | an API token | Each annotation expands into one event per ASN and per country, at most 8 per annotation. Severity is `critical` for a `NATIONWIDE` outage and `warning` otherwise. Confidence is fixed at 0.9 ([`feeds.go:330-402`](../internal/outage/feeds.go)) |
+| `cloudflare_radar` | an API token for direct Cloudflare access, or an operator mirror | Each annotation expands into one event per ASN and per country, at most 8 per annotation. Severity is `critical` for a `NATIONWIDE` outage and `warning` otherwise. Confidence is fixed at 0.9 ([`feeds.go:330-402`](../internal/outage/feeds.go)) |
 
-Without a token the Radar feed is omitted and the control plane logs that
+Without a token or a mirror the Radar feed is omitted and the control plane logs that
 ([`feeds.go:71-77`](../internal/outage/feeds.go), [`outageapi.go:45-47`](../internal/control/outageapi.go)).
 If no feed can be built, feeds stay off ([`outageapi.go:48-51`](../internal/control/outageapi.go)).
 
@@ -233,13 +233,11 @@ refused ([`mirror.go:130-138`](../internal/opendata/mirror.go)). `TestFeedsLoadF
 asserts zero outbound requests ([`feeds_test.go:163-186`](../internal/outage/feeds_test.go)).
 A mirror is how you load the feeds on a deployment that may not reach the internet.
 
-**Where the Radar token goes with a mirror.** With an HTTP or HTTPS mirror, probectl
-still sends the Radar token as an `Authorization: Bearer` header, now to the mirror
-host ([`feeds.go:71-75`, `302`](../internal/outage/feeds.go)). With `file://` the
-token is unused ([`mirror.go:93-96`](../internal/opendata/mirror.go)). The mirror
-setting accepts any URL scheme, including plain `http://`
-([`mirror.go:30-44`](../internal/opendata/mirror.go)), and an `http://` mirror
-sends the token unencrypted. Use an `https://` or `file://` mirror.
+**Where the Radar token goes with a mirror.** The Cloudflare bearer is sent only
+to the direct Radar API. A configured mirror needs no Cloudflare token and
+receives none ([`feeds.go`](../internal/outage/feeds.go)). The mirror must be an
+absolute local directory, a local `file://` URL, or a certificate-validated
+`https://` URL; startup rejects plain `http://` ([configuration](configuration.md#collective-internet-outage-view)).
 
 ### How fetched data is handled
 
@@ -404,7 +402,7 @@ because the test does not run in the unit lane.
 | --- | --- | --- |
 | `outage_running` is `false` | `PROBECTL_OUTAGE_ENABLED` is off | Enable it. The console shows the unwired state |
 | `feeds_enabled` is `false` and `events` is empty | Feeds are off by default | Set `PROBECTL_OUTAGE_FEEDS_ENABLED`, after reading the license table above |
-| No Radar events | No token, so the feed is omitted. The log says `cloudflare_radar omitted` | Set `PROBECTL_OUTAGE_RADAR_TOKEN` |
+| No Radar events | No direct token or mirror, so the feed is omitted. The log says `cloudflare_radar omitted` | Set `PROBECTL_OUTAGE_RADAR_TOKEN` for direct access, or configure a mirror |
 | A feed shows `failed` | The fetch errored, the [HTTP](glossary.md#http) (Hypertext Transfer Protocol) status was not 200, or the body did not decode | Read `last_error`. The last good events stay in the view |
 | `scope_resolution` is `false` | No enricher, so no result gets a scope | Enable an ASN or country source in [Open-data enrichment](configuration.md#open-data-enrichment) |
 | A vantage outage never fires | Fewer than two distinct failing targets in one scope, or fewer than two samples per target in 15 minutes | Expected. One failing target is a job for ordinary alerting |

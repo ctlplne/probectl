@@ -113,8 +113,9 @@ no connection, and a path that climbs out of the mirror directory is refused
 ([`mirror.go:93-96`](../internal/opendata/mirror.go),
 [`mirror.go:130-139`](../internal/opendata/mirror.go)). An `https://` mirror
 is fetched with the same certificate-validating client as the public URLs. An
-`http://` mirror is accepted without a check and is fetched without TLS, so
-the TLS-validation rule in G7-10 does not cover it.
+`http://` mirror is refused before startup, and the mirror client also refuses
+plaintext requests ([`config.go`](../internal/config/config.go),
+[`mirror.go`](../internal/opendata/mirror.go)).
 
 ## How it works
 
@@ -399,7 +400,7 @@ threat-intel off, the route still lists the built-in descriptors with status
   mirror with TLS and certificate validation on, through
   `crypto.HardenedHTTPClient`
   ([`intelsource.go:81`](../internal/opendata/intelsource.go)). A `file://`
-  mirror makes no connection, and an `http://` mirror is fetched without TLS.
+  mirror makes no connection; plain `http://` mirrors are refused.
   That client sets a TLS 1.2 floor and verifies certificates
   ([`tls.go:40-53`](../internal/crypto/tls.go)). The parser treats the body as
   untrusted. It skips lines that do not parse, and the store skips IP and

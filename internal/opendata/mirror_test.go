@@ -77,6 +77,19 @@ func TestMirrorResolveAndClient(t *testing.T) {
 	}
 }
 
+func TestMirrorClientRefusesPlaintextTransport(t *testing.T) {
+	net := &fakeDoer{fn: func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("network should not be reached")
+	}}
+	req, err := http.NewRequest(http.MethodGet, "http://mirror.example/feodo_tracker", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewMirror("http://mirror.example").Client(net).Do(req); err == nil || net.calls != 0 {
+		t.Fatalf("plaintext mirror reached network: err=%v calls=%d", err, net.calls)
+	}
+}
+
 // A file:// mirror serves only files inside its configured directory (CodeQL
 // #37). The request path comes from an outgoing request URL; one that resolves
 // outside the mirror, by ".." or by naming another location on the host, must

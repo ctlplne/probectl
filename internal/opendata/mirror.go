@@ -90,6 +90,9 @@ type mirrorDoer struct {
 }
 
 func (d mirrorDoer) Do(req *http.Request) (*http.Response, error) {
+	if req != nil && req.URL != nil && strings.EqualFold(req.URL.Scheme, "http") {
+		return nil, fmt.Errorf("opendata mirror: plaintext transport refused")
+	}
 	if req != nil && req.URL != nil && strings.EqualFold(req.URL.Scheme, "file") {
 		return readFileResponse(d.root, req)
 	}

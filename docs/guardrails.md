@@ -512,7 +512,7 @@ The matrix of terms is in [Open-data provenance and acceptable use](opendata-aup
 
 - The commercial-use rating is a label the code records and shows. It does not
   block a source ([Open-data sources](opendata-sources.md#the-open-data-rules-per-source)).
-- Team Cymru is queried over [DNS](glossary.md#dns), so no TLS applies to it. `NewMirror` accepts `http://` and local-file bases ([`mirror.go`](../internal/opendata/mirror.go), lines 30-44). [Open-data sources](opendata-sources.md#the-open-data-rules-per-source) has the detail per source.
+- Team Cymru is queried over [DNS](glossary.md#dns), so no TLS applies to it. Open-data mirrors accept local files or certificate-validated `https://`; the loader and mirror client refuse plain `http://` ([`config.go`](../internal/config/config.go), [`mirror.go`](../internal/opendata/mirror.go)). [Open-data sources](opendata-sources.md#the-open-data-rules-per-source) has the detail per source.
 - [BGP](glossary.md#bgp) collector ingest runs per tenant by decision of record, and the shared
   fan-out is a recorded scaling limit ([BGP ingest model](adr/bgp-ingest-model.md)).
 

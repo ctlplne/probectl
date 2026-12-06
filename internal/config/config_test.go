@@ -57,6 +57,23 @@ func envFuncOpts(m map[string]string, withSessionKey bool) func(string) string {
 	}
 }
 
+// External feed mirrors carry operator data (and sometimes an API token), so
+// the shipped configuration must reject plaintext and malformed network URLs.
+func TestExternalFeedMirrorsRequireVerifiedTransport(t *testing.T) {
+	for _, key := range []string{"PROBECTL_THREATINTEL_MIRROR", "PROBECTL_OUTAGE_MIRROR"} {
+		for _, base := range []string{"http://mirror.example/feeds", "http://127.0.0.1:8080", "https://user:pass@mirror.example/feeds", "https://mirror.example/feeds?token=x", "relative/mirror"} {
+			if _, err := Load(envFunc(map[string]string{key: base})); err == nil {
+				t.Errorf("%s accepted unsafe mirror %q", key, base)
+			}
+		}
+		for _, base := range []string{"https://mirror.example/feeds", "file:///srv/mirror", "/srv/mirror"} {
+			if _, err := Load(envFunc(map[string]string{key: base})); err != nil {
+				t.Errorf("%s rejected safe mirror %q: %v", key, base, err)
+			}
+		}
+	}
+}
+
 func durableTenantProfileEnv(profile string) map[string]string {
 	return map[string]string{
 		"PROBECTL_DEPLOYMENT_PROFILE": profile,

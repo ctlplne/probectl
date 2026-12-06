@@ -42,7 +42,7 @@ func BuildOutageFeeds(cfg *config.Config, log *slog.Logger) (*outage.Store, *out
 	// nil client → hardened-TLS default; a configured mirror makes feeds load
 	// from an operator/file:// mirror (air-gap) instead of their public APIs.
 	feeds := outage.NewFeeds(cfg.OutageFeeds, cfg.OutageRadarToken, nil, opendata.NewMirror(cfg.OutageMirror))
-	if cfg.OutageRadarToken == "" {
+	if cfg.OutageRadarToken == "" && cfg.OutageMirror == "" {
 		log.Info("outage feeds: cloudflare_radar omitted (no PROBECTL_OUTAGE_RADAR_TOKEN)")
 	}
 	if len(feeds) == 0 {

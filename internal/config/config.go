@@ -1479,7 +1479,7 @@ func loadFeaturePlaneConfig(l *loader, cfg *Config) {
 	cfg.ThreatIntelEnabled = l.boolean("PROBECTL_THREATINTEL_ENABLED", false)
 	cfg.ThreatIntelRefresh = l.dur("PROBECTL_THREATINTEL_REFRESH", 6*time.Hour)
 	cfg.ThreatIntelFeeds = l.list("PROBECTL_THREATINTEL_FEEDS")
-	cfg.ThreatIntelMirror = l.str("PROBECTL_THREATINTEL_MIRROR", "")
+	cfg.ThreatIntelMirror = l.feedMirror("PROBECTL_THREATINTEL_MIRROR")
 	cfg.NDREnabled = l.boolean("PROBECTL_NDR_ENABLED", true)
 	cfg.NDRRulesDir = l.str("PROBECTL_NDR_RULES_DIR", "")
 	cfg.DeviceInventoryLifecycleFile = l.str("PROBECTL_DEVICE_INVENTORY_LIFECYCLE_FILE", "")
@@ -1508,7 +1508,7 @@ func loadFeaturePlaneConfig(l *loader, cfg *Config) {
 	cfg.OutageRefresh = l.dur("PROBECTL_OUTAGE_REFRESH", 10*time.Minute)
 	cfg.OutageRetention = l.dur("PROBECTL_OUTAGE_RETENTION", 48*time.Hour)
 	cfg.OutageRadarToken = l.str("PROBECTL_OUTAGE_RADAR_TOKEN", "")
-	cfg.OutageMirror = l.str("PROBECTL_OUTAGE_MIRROR", "")
+	cfg.OutageMirror = l.feedMirror("PROBECTL_OUTAGE_MIRROR")
 	cfg.BGPVisibilityCacheDir = l.str("PROBECTL_BGP_VISIBILITY_CACHE_DIR", "")
 	cfg.BGPVisibilityCollectors = l.list("PROBECTL_BGP_VISIBILITY_COLLECTORS")
 	cfg.BMPSessionSignalsEnabled = l.boolean("PROBECTL_BMP_SESSION_SIGNALS_ENABLED", true)
@@ -2703,6 +2703,38 @@ func (l *loader) str(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// Feed mirrors are operator-supplied endpoints. Reject plaintext and URL
+// credentials before any refresher starts (docs/guardrails.md G7-6, G7-12).
+func (l *loader) feedMirror(key string) string {
+	base := strings.TrimSpace(l.str(key, ""))
+	if base == "" {
+		return ""
+	}
+	if !strings.Contains(base, "://") {
+		if !filepath.IsAbs(base) {
+			l.errf("%s: mirror must be an absolute directory, file:// URL, or https:// URL", key)
+		}
+		return base
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		l.errf("%s: mirror URL must have no credentials, query, or fragment", key)
+		return base
+	}
+	switch u.Scheme {
+	case "https":
+		if u.Hostname() != "" {
+			return base
+		}
+	case "file":
+		if u.Host == "" && filepath.IsAbs(u.Path) {
+			return base
+		}
+	}
+	l.errf("%s: mirror must be an absolute directory, file:// URL, or https:// URL", key)
+	return base
 }
 
 func (l *loader) dur(key string, def time.Duration) time.Duration {

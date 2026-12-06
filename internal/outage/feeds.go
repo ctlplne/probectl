@@ -69,8 +69,14 @@ func NewFeeds(names []string, radarToken string, client opendata.Doer, mirror op
 			f.base = mirror.Resolve("ioda", urlIODA)
 			out = append(out, f)
 		case "cloudflare_radar", "cloudflare-radar", "radar":
-			if radarToken != "" {
-				f := NewRadar(radarToken, doer).(*radar)
+			if radarToken != "" || mirror.Enabled() {
+				// An operator mirror serves cached data without Cloudflare's
+				// credential. Never forward that bearer to the mirror (G7-6).
+				token := radarToken
+				if mirror.Enabled() {
+					token = ""
+				}
+				f := NewRadar(token, doer).(*radar)
 				f.base = mirror.Resolve("cloudflare_radar", urlRadar)
 				out = append(out, f)
 			}
@@ -299,7 +305,9 @@ func (f *radar) Fetch(ctx context.Context, since time.Time) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+f.token)
+	if f.token != "" {
+		req.Header.Set("Authorization", "Bearer "+f.token)
+	}
 	resp, err := f.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("outage radar: %w", err)

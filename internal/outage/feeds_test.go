@@ -205,6 +205,33 @@ func TestNewFeedsOmitsRadarWithoutToken(t *testing.T) {
 	}
 }
 
+// A mirror serves the same public data without being Cloudflare. Never forward
+// Cloudflare's API bearer to an operator mirror (docs/guardrails.md G7-6).
+func TestRadarMirrorDoesNotReceiveCloudflareBearer(t *testing.T) {
+	doer := &fakeDoer{responses: map[string]fakeResp{"cloudflare_radar": {status: http.StatusOK, body: radarFixture}}}
+	mirror := opendata.NewMirror("https://mirror.example/feeds")
+	feeds := NewFeeds([]string{"cloudflare_radar"}, "cloudflare-secret", doer, mirror)
+	if len(feeds) != 1 {
+		t.Fatalf("mirrored radar feed missing: %d", len(feeds))
+	}
+	if _, err := feeds[0].Fetch(context.Background(), time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if len(doer.requests) != 1 || doer.requests[0].Header.Get("Authorization") != "" {
+		t.Fatalf("mirrored radar request forwarded cloudflare bearer: %#v", doer.requests)
+	}
+	withoutToken := NewFeeds([]string{"cloudflare_radar"}, "", doer, mirror)
+	if len(withoutToken) != 1 {
+		t.Fatal("mirror should not require the canonical endpoint's API token")
+	}
+	if _, err := withoutToken[0].Fetch(context.Background(), time.Now().Add(-time.Hour)); err != nil {
+		t.Fatalf("mirrored radar without canonical token: %v", err)
+	}
+	if len(doer.requests) != 2 || doer.requests[1].Header.Get("Authorization") != "" {
+		t.Fatal("tokenless mirrored radar request carried authorization")
+	}
+}
+
 func TestRefresherKeepsLastGoodAndReportsHealth(t *testing.T) {
 	doer := &fakeDoer{responses: map[string]fakeResp{"ioda": {status: 200, body: iodaFixture}}}
 	store := NewStore(0)

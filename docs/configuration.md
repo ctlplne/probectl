@@ -2485,7 +2485,7 @@ acceptable-use table and the caveats.
 | `PROBECTL_THREATINTEL_ENABLED` | `false` | Master switch. Enabling it makes outbound feed fetches; while it is off, no feed code runs ([status](threat-intel.md#status-off-by-default)). |
 | `PROBECTL_THREATINTEL_REFRESH` | `6h` | How often each process refetches every selected feed. |
 | `PROBECTL_THREATINTEL_FEEDS` | (all) | Comma-separated feed names from `spamhaus_drop`, `feodo_tracker`, `sslbl`, `sslbl_ja3`, `urlhaus`, `tor_exit`, `firehol_level1`. Empty selects all. An unknown name is skipped; if no name is known, a warning is logged and threat-intel stays off. |
-| `PROBECTL_THREATINTEL_MIRROR` | (unset) | Base location that replaces every feed's public URL. Each feed loads from `<base>/<feed-name>`, for example `<base>/spamhaus_drop`. The base is a local directory, a `file://` URL (read from disk, no connection, so no internet call is needed), or an `https://` URL, which is fetched with certificate validation. An `http://` base is accepted and fetched without TLS, so use `https://` or `file://`. A `file://` path that climbs out of the directory is refused. The mirror takes effect only while `PROBECTL_THREATINTEL_ENABLED` is `true`. |
+| `PROBECTL_THREATINTEL_MIRROR` | (unset) | Base location that replaces every feed's public URL. Each feed loads from `<base>/<feed-name>`, for example `<base>/spamhaus_drop`. The base must be an absolute local directory, a local `file://` URL (read from disk, no connection), or an `https://` URL with certificate validation. Plain `http://`, URL credentials, queries, fragments, and relative paths refuse startup. A `file://` path that climbs out of the directory is refused. The mirror takes effect only while `PROBECTL_THREATINTEL_ENABLED` is `true`. |
 
 Mirrored and public bodies are untrusted: the refresher reads at most 32 MiB per
 body and parses it line by line. The refresher keeps each source's last good indicators, so a feed
@@ -2714,8 +2714,8 @@ that report trouble in the same networks or countries. See [outage view](outage.
 | `PROBECTL_OUTAGE_FEEDS` | (all) | Feeds to load: `ioda`, `cloudflare_radar`. Unknown names are skipped. |
 | `PROBECTL_OUTAGE_REFRESH` | `10m` | Feed refresh interval. Last good data is kept on failure. |
 | `PROBECTL_OUTAGE_RETENTION` | `48h` | How long events are kept and queried. |
-| `PROBECTL_OUTAGE_RADAR_TOKEN` | (none) | Cloudflare API token that the Radar feed requires. Accepts a [secret reference](secrets.md). Without it the Radar feed is omitted and the control plane logs that. |
-| `PROBECTL_OUTAGE_MIRROR` | (unset) | Base location that replaces the feeds' public URLs. Each feed loads from `<base>/<feed-name>`, for example `<base>/ioda`. The forms of the base and their TLS behavior are the same as `PROBECTL_THREATINTEL_MIRROR`, including that an `http://` base is fetched without TLS. The mirror takes effect only while `PROBECTL_OUTAGE_FEEDS_ENABLED` is `true`. |
+| `PROBECTL_OUTAGE_RADAR_TOKEN` | (none) | Cloudflare API token required only for the direct Radar API. Accepts a [secret reference](secrets.md). Without it and without an outage mirror, the Radar feed is omitted and the control plane logs that. The token is never sent to a mirror. |
+| `PROBECTL_OUTAGE_MIRROR` | (unset) | Base location that replaces the feeds' public URLs. Each feed loads from `<base>/<feed-name>`, for example `<base>/ioda`. It accepts the same absolute-directory, local `file://`, and certificate-validated `https://` forms as `PROBECTL_THREATINTEL_MIRROR`; plain `http://` refuses startup. The mirror takes effect only while `PROBECTL_OUTAGE_FEEDS_ENABLED` is `true`. |
 
 `GET /v1/outages` returns the view, and the Internet outages page shows it. Resolving an
 IP address to an AS number or country uses the open-data enricher, which any
