@@ -32,15 +32,18 @@ The module requires Terraform >= 1.5 with the `hashicorp/helm` (~> 2.12) and
 Terraform's drivers, the plugins that each speak one API (here: Helm releases
 and the Kubernetes API). It is kept honest in
 CI: the `terraform-gate` job runs `make terraform-gate` — `terraform fmt
--recursive -check` plus `terraform validate` of the example root that consumes
-the module.
+-recursive -check`, tracked-provider-lock checks, and read-only-lockfile
+`terraform init` plus validation of the shipped Kubernetes roots and vantage
+module tests. The checked-in root locks pin provider versions and official
+package hashes for Darwin ARM64 and Linux AMD64/ARM64; reusable child modules
+do not own a lock.
 
 ## Quickstart
 
 ```bash
 cd deploy/terraform/examples/kubernetes
 cp terraform.tfvars.example terraform.tfvars   # fill in (never commit real secrets)
-terraform init
+terraform init -lockfile=readonly
 terraform apply
 ```
 

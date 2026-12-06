@@ -310,11 +310,14 @@ gitops-gate: ## GitOps (ArgoCD/Flux) manifest structural validation (S35) + the 
 .PHONY: terraform-gate
 terraform-gate: ## Check formatting, deployment roots, and tenant-owned vantage plans. Needs Terraform.
 	terraform -chdir=deploy/terraform fmt -recursive -check
-	cd deploy/terraform/examples/kubernetes && terraform init -backend=false -input=false >/dev/null && terraform validate
-	cd deploy/terraform/examples/two-region && terraform init -backend=false -input=false >/dev/null && terraform validate
+	@set -e; for root in examples/kubernetes examples/two-region examples/vantage-aws examples/vantage-azure examples/vantage-gcp modules/vantage-aws modules/vantage-azure modules/vantage-gcp; do \
+		git ls-files --error-unmatch "deploy/terraform/$$root/.terraform.lock.hcl" >/dev/null || { echo "missing tracked provider lock for $$root" >&2; exit 1; }; \
+	done
+	cd deploy/terraform/examples/kubernetes && terraform init -backend=false -input=false -lockfile=readonly >/dev/null && terraform validate
+	cd deploy/terraform/examples/two-region && terraform init -backend=false -input=false -lockfile=readonly >/dev/null && terraform validate
 	@set -e; for module in bootstrap aws azure gcp; do \
 		( cd "deploy/terraform/modules/vantage-$$module" && \
-		  terraform init -backend=false -input=false >/dev/null && terraform test ); \
+		  terraform init -backend=false -input=false -lockfile=readonly >/dev/null && terraform test ); \
 	done
 
 .PHONY: browser-worker-check

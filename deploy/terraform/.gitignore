@@ -1,6 +1,14 @@
 # Terraform working artifacts — never commit these.
 **/.terraform/
 **/.terraform.lock.hcl
+!examples/kubernetes/.terraform.lock.hcl
+!examples/two-region/.terraform.lock.hcl
+!examples/vantage-aws/.terraform.lock.hcl
+!examples/vantage-azure/.terraform.lock.hcl
+!examples/vantage-gcp/.terraform.lock.hcl
+!modules/vantage-aws/.terraform.lock.hcl
+!modules/vantage-azure/.terraform.lock.hcl
+!modules/vantage-gcp/.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 *.tfplan
