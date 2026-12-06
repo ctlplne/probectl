@@ -229,8 +229,6 @@ func Enroll(ctx context.Context, o EnrollOptions) (spiffeID string, notAfter tim
 	}
 	if o.ExpectedTenant != "" {
 		// Older servers refuse this attestor before consuming the token.
-		// A redirect must not replay the one-time token from the POST body.
-		hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		request["attestor"] = "join-token-bound"
 		request["expected_tenant"] = o.ExpectedTenant
 	}
@@ -465,7 +463,6 @@ func RotateStoredIdentity(ctx context.Context, server string, store EnrollmentSt
 	if err != nil {
 		return time.Time{}, err
 	}
-	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	id, newKeyPEM, err := requestRotation(ctx, hc, endpoint, material.Certificate, material.PrivateKey)
 	if err != nil {
 		return time.Time{}, err
@@ -679,10 +676,14 @@ func enrollmentClientForCA(caPEM []byte) (*http.Client, error) {
 	}
 	tlsCfg := crypto.InternalClientTLSConfig()
 	tlsCfg.RootCAs = pool
-	return &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
+	return &http.Client{Timeout: 30 * time.Second, CheckRedirect: refuseIdentityRedirect, Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment, TLSClientConfig: tlsCfg,
 	}}, nil
 }
+
+// Refuse every redirect on enrollment and rotation. A 307/308 replays the
+// secret-bearing POST body, including join tokens and possession proofs.
+func refuseIdentityRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // serverTrustAnchor picks the certificate to PERSIST as the control-plane trust
 // (server-ca.pem) from the chain the server presented during a pinned handshake.
@@ -741,7 +742,7 @@ func enrollHTTPClient(caPin, caFile string) (*http.Client, error) {
 	}
 	// PLAT-07: the agent enrolls with a (possibly remote) control plane, so the
 	// enrollment client must traverse a mandatory egress proxy when one is set.
-	return &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
+	return &http.Client{Timeout: 30 * time.Second, CheckRedirect: refuseIdentityRedirect, Transport: &http.Transport{
 		Proxy:           http.ProxyFromEnvironment,
 		TLSClientConfig: tlsCfg,
 	}}, nil

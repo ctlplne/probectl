@@ -108,6 +108,8 @@ the request is authenticated by the join token. The server resolves the
 token's tenant before consuming it. An automation request using
 `attestor=join-token-bound` must supply `expected_tenant`. A mismatch refuses
 redemption. An accepted token supplies the tenant and any pinned agent ID.
+Enrollment and rotation clients refuse HTTP redirects, including 307/308,
+before a token or possession proof can be replayed to another URL.
 The server assigns or verifies the agent ID, signs a leaf, records the issued
 identity (serial, SPIFFE ID,
 expiry) in the registry → returns the leaf plus the CA bundle. The registry now

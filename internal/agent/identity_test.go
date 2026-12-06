@@ -176,6 +176,41 @@ func TestEnrollWritesIdentityWithPin(t *testing.T) {
 	}
 }
 
+// A trusted enrollment endpoint can still be a compromised reverse proxy.
+// HTTP 307 preserves the POST body, so following it leaks a one-time token
+// even when both TLS certificates chain to trusted roots.
+func TestEnrollDoesNotForwardTokenOnTrustedHTTPSRedirect(t *testing.T) {
+	var forwarded atomic.Bool
+	receiver := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["token"] == "pjt_redirect_secret" {
+			forwarded.Store(true)
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer receiver.Close()
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, receiver.URL+"/capture", http.StatusTemporaryRedirect)
+	}))
+	defer origin.Close()
+	caFile := filepath.Join(t.TempDir(), "trusted.pem")
+	trusted := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: origin.Certificate().Raw}),
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: receiver.Certificate().Raw})...)
+	if err := os.WriteFile(caFile, trusted, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := Enroll(t.Context(), EnrollOptions{
+		Server: origin.URL, Token: "pjt_redirect_secret", Dir: t.TempDir(), CAFile: caFile,
+	})
+	if err == nil {
+		t.Fatal("redirect unexpectedly issued an identity")
+	}
+	if forwarded.Load() {
+		t.Fatal("join token was forwarded to a redirect target")
+	}
+}
+
 // ING-35: with --ca-pin the agent must persist the ISSUING CA (the top of the
 // chain the control plane presents), not the pinned LEAF, as the control-plane
 // trust (server-ca.pem). Pinning the leaf means a routine server-certificate
