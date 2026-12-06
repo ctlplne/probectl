@@ -1,47 +1,58 @@
 # The L/XL/XXL scale gate
 
-This is the test that proves probectl actually holds up at scale — not just that
-the unit tests pass. It drives the reference-architecture load profiles against
-explicit numeric SLOs (an **SLO** — service-level objective — is a measurable
-promise, e.g. "publish p95 stays under 50 ms"; **p95** is the 95th-percentile
-latency, the experience of the slowest one-in-twenty request), and critically it
-includes a **multi-tenant
-"noisy-neighbor" scenario** ("noisy neighbor" is the cloud term for one
-tenant's load degrading another's experience — one person sprinting should not
-make every other treadmill in the gym drag): a proof that one tenant hammering
-the system does not
-degrade a quiet tenant's experience (no cross-tenant performance bleed). It is the
-same harness as the lighter perf smoke (`internal/perf`) — same drivers, just
-bigger shapes and stricter SLOs.
+> - **Kind:** Operations
+> - **What it is:** The load test in `internal/perf` that drives probectl's five reference sizes (S, M, L, XL and XXL) against numeric service-level objectives ([SLOs](glossary.md#slo)), including a noisy-neighbor scenario, and the tables where the results of each full-scale run are recorded.
+> - **Why it exists:** Unit tests show that the code works. They do not show that a deployment with 32 or 100 tenants holds its latency, loses no result and keeps one busy [tenant](glossary.md#tenant) from slowing a quiet one. The gate is the repeatable way to ask those questions, and the receipt tables are where the answers go.
+> - **Use it when:** You need to know what the scale checks prove today, run a gate locally or on reference hardware, record a receipt, or judge whether someone's capacity claim has a receipt behind it.
+> - **Read before:** [Capacity planning](capacity.md#capacity-by-tier), for the tier sizing table, and [Data plane: sizing by tier](ops/data-plane.md#sizing-by-tier), for the starter stack of each tier.
+> - **Read after:** [Operating cost](operating-cost.md), to turn a verified tier into money, and [Hot-path targets](perf-hotpaths.md), for the per-path latency catalog under this gate.
 
-Why a separate, bigger gate? Because the cheap CI smoke proves the *mechanics*
-work; this proves the *platform* does, at the tenant counts and throughputs a real
-deployment sees.
+## What the gate is
+
+The scale gate is a set of Go tests that push synthetic load through probectl's
+ingest path and check the outcome against numbers. It has two harnesses that
+use the same tier profiles and the same SLOs:
+
+| Harness | What it drives | Real services | Runs |
+| --- | --- | --- | --- |
+| In-process | Producers, an in-memory bus, the production consumer and an in-memory store | None | On every test run, at 5% scale |
+| Full-stack | The same load through real [Kafka](glossary.md#kafka), the production consumer and real Prometheus (results), or [ClickHouse](glossary.md#clickhouse) (flows) | Kafka, Prometheus, ClickHouse | At 5% scale in CI, and at full scale by a person on reference hardware |
+
+Both harnesses run inside the `go test` process. The gate does not start the
+[control plane](glossary.md#control-plane) binary.
+
+A run at 5% scale proves the **gate's mechanics**: the profiles drive, the
+SLOs evaluate, isolation holds. It does not prove the platform. Only a full
+run on reference hardware, recorded in the [receipt tables](#receipts), can do
+that, and none is recorded yet. Never quote a CI-scale number as platform
+capability.
 
 ## Reference target split
 
-The audit reference denominator names **`PERF-REF-M1MAX`** as the official
-single-host performance reference target: an Apple M1 Max MacBook Pro with
-64 GB RAM on macOS. Use that target for control-plane hot paths, S/M-tier local
-full-stack synthetic load, short stability windows, and release-claim checks that
-fit on one local reference host. In other words: `PERF-REF-M1MAX` proves the
-measuring stick is stable and comparable for local evidence.
+The project names **`PERF-REF-M1MAX`** as the official single-host performance
+reference target: an Apple M1 Max MacBook Pro with 64 GB RAM on macOS. This
+page is the home of the label. Use that target for control-plane hot paths, S-tier and M-tier
+local full-stack synthetic load, short stability windows, and release-claim
+checks that fit on one local reference host. It proves that the measuring stick
+is stable and comparable for local evidence.
 
 L/XL/XXL provider-capacity claims use the same software harness, but they do
 **not** use `PERF-REF-M1MAX` as the official platform-capacity target. Their
-hardware floor is the cluster-shaped reference below, recorded as
-`PERF-REF-CLUSTER-L`, `PERF-REF-CLUSTER-XL`, or `PERF-REF-CLUSTER-XXL` in the
-result tables. An M1 Max run can exercise the mechanics and catch regressions; it
-cannot promote L/XL/XXL SLOs or 100k-agent provider fan-out claims.
+hardware floor is the cluster-shaped reference in
+[Reference-hardware full run + 72h soak](#reference-hardware-full-run--72h-soak),
+recorded as `PERF-REF-CLUSTER-L`, `PERF-REF-CLUSTER-XL`, or
+`PERF-REF-CLUSTER-XXL` in the result tables. An M1 Max run can exercise the
+mechanics and catch regressions; it cannot promote L/XL/XXL SLOs or 100k-agent
+provider fan-out claims.
 
-## The numeric SLOs are provisional — not yet validated at full scale
+## The load shapes and the numeric SLOs
 
-The numeric SLO targets below are engineering estimates, recorded so the gate is
-runnable end to end. They become validated capability numbers only when a full
-L/XL/XXL run on reference hardware is recorded in the tables further down — until
-then, treat them as targets, not promises. Change them in
-`internal/perf/scale.go` (the `Profiles` function) and this table together so
-the two never drift.
+`Profiles` in [`internal/perf/scale.go`](../internal/perf/scale.go) defines one
+load shape and one SLO per tier. Tenants, agents and floors are the values the
+tests read, so the table below and the code must change together. For what each
+tier means as a deployment, and the tier sizing numbers, read
+[Capacity planning](capacity.md#capacity-by-tier) and
+[Sizing by tier](ops/data-plane.md#sizing-by-tier).
 
 | Tier | Shape (full scale) | Ingest floor | Publish p95 ceiling | Noisy-neighbor inflation ceiling |
 |---|---|---|---|---|
@@ -51,101 +62,346 @@ the two never drift.
 | XL | 64 tenants × 300 agents | 25,000 results/s | 200 ms | ≤ 2× |
 | XXL | 100 tenants × 1000 agents | 100,000 results/s | 250 ms | ≤ 2× |
 
-Two subtleties make these numbers honest:
+Read the columns this way:
 
-- **The inflation ratio only counts above a materiality floor of 5 ms.** If a
-  quiet tenant's latency goes from 50 microseconds to 5 milliseconds that's a
-  huge *ratio* but it's just scheduler noise — the experience is still excellent.
-  Below the floor, the ratio is ignored; above it, the ≤ 2× ceiling bites. When
-  the timing check is armed, the floor is the **same 5 ms in CI and at full
-  scale**, not a loosened CI value. The in-process CI run that installs the
-  fairness gate uses the timing-independent shed/admit-fraction assertion below
-  as its hard noisy-neighbor signal; wall-clock p95 remains the full-scale
-  reference-hardware SLO.
-- **Correctness has no floor and no scale exemption.** Throughput floors can scale
-  down for a CI run, but every quiet-tenant result must always land complete and
-  correctly tenant-scoped, no matter what the neighbor does. This is tenant
-  isolation, asserted under load.
+- **Ingest floor** is results published divided by the time until the store
+  holds them all, in results per second.
+- **Publish p95 ceiling** is the 95th-percentile time for a producer's publish
+  call to return. **p95** means 95 of every 100 calls finish at or under it. It
+  is the producer-side latency, not the time to reach the store.
+- **Inflation ceiling** is the quiet tenant's p95 under a flooding neighbor
+  divided by its p95 alone. The next sections explain when it is enforced.
+
+### The numeric SLOs are provisional — not yet validated at full scale
+
+**SLO status: UNVERIFIED.** The numbers in the table are engineering
+estimates, recorded so the gate runs end to end. They become validated
+capability numbers only when a full L/XL/XXL run on reference hardware is
+recorded in the [receipt tables](#receipts). Until then, treat them as targets,
+not promises. [Limitations](limitations.md) lists the same status. Change a
+number in `internal/perf/scale.go` and in this table together, and only to
+match a recorded run: do not edit an SLO to make a gate pass.
+
+### What each check does, and where it runs
+
+`evaluate` in `scale.go` applies the SLO to one report. Each check runs under
+different conditions:
+
+| Check | Runs at CI scale (5%) | Runs at full scale | Notes |
+| --- | --- | --- | --- |
+| Ingest throughput floor | No | Yes | The floors do not scale down for CI. The check is skipped. |
+| Publish p95 ceiling | No | Yes | Skipped at CI scale for the same reason. |
+| Quiet-tenant correctness | Yes | Yes | No floor and no scale exemption: every quiet result must land complete and tenant-scoped, whatever the neighbor does. |
+| Fairness gate sheds the flood | Yes | Yes | Runs whenever a fairness gate is installed. Independent of timing. |
+| p95 inflation ratio | Only with no fairness gate | Only with no fairness gate | Also needs the quiet tenant's p95 under noise to reach the 5 ms materiality floor. |
+
+Two details make these checks honest:
+
+- **The inflation ratio counts only above a 5 ms floor.** If a quiet tenant's
+  latency goes from 50 microseconds to 5 milliseconds, that is a large ratio
+  of scheduler noise, and the experience is still excellent. Below the floor
+  the ratio is ignored. The floor is the same 5 ms at CI scale and at full
+  scale: CI has no loosened value
+  (`noisyMaterialityFloor` in [`scale.go`](../internal/perf/scale.go)).
+- **Correctness has no floor.** Throughput floors can be skipped for a CI run,
+  but a wrong or missing quiet-tenant result always fails the gate. This is
+  [tenant](glossary.md#tenant) isolation, asserted under load.
+
+The ratio check is a negative-control path today. `runScaleGate` installs a
+fairness gate for every tier with more than one tenant, and `evaluate` skips
+the ratio when a gate is installed. So the 2× column describes the SLO that
+applies to a report with no gate, which the tests exercise
+(`TestScaleSLOEvaluation`). The in-process gate does not enforce it on a real
+run. Shedding is what the gate enforces.
 
 ## The noisy-neighbor scenario
 
-The measurement is a **(solo, noisy) pair**, run back-to-back on the shared pooled
-path: first the quiet tenant runs *alone* (its baseline p95), then the *same*
-quiet workload runs immediately beside a neighbor flooding the system at 10× the
-volume. The inflation ratio is the quiet tenant's under-noise p95 divided by its
-solo p95.
+A **noisy neighbor** is one tenant whose load slows another tenant's
+experience, like one person sprinting on a treadmill and every other
+treadmill in the gym dragging. The scenario proves that one tenant hammering
+the system does not degrade a quiet tenant's experience: no cross-tenant
+performance bleed.
 
-The trick that lets this run reliably in CI: it runs **3 pairs and gates on the
-median pair**. Here's why that's robust. If the shared CI runner is slow
-host-wide, that slowness hits *both* halves of a pair, so the ratio
-self-normalizes — like weighing yourself before and after lunch on the same
-miscalibrated scale: the scale's error cancels out of the *difference*. If
-there's a one-off stall, it poisons at most one pair, and the
-median absorbs it. Only *sustained* contention inflates every pair — and that
-still trips the timing gate when the timing check is armed. The report records
-the median pair's solo p95, under-noise p95, and inflation ratio, plus a hard
-correctness verdict AND-ed over every phase of every pair.
+`DriveNoisyNeighbor` in [`internal/perf/noisy.go`](../internal/perf/noisy.go)
+measures **(solo, noisy) pairs**:
 
-**The fairness gate is the primary, timing-independent isolation signal
-(SCALE-004).** On the in-process stack the in-memory bus has *microsecond*
-latency, so the p95-inflation ratio sits far below the 5 ms materiality floor —
-the inflation gate is structurally blind there and cannot, on its own, prove
-isolation. So the in-process gate now does the honest thing: it **installs the
-per-tenant `fairness.Gate`** the platform actually ships and asserts the gate
-**sheds the flooding neighbor** — the neighbor's admitted fraction of its 10×
-flood must be materially below 1, while the quiet tenant's results all land
-correctly. That assertion is independent of timing, runs on every CI pass, and a
-**negative control** (the gate disabled / not installed → the flood is admitted
-in full) trips it — so a regression that silently stops wiring the gate fails the
-build. The p95-inflation ceiling still applies, but only as the *secondary*
-check that arms on reference hardware where latency is material.
+1. **Solo phase.** On a fresh in-memory bus, store and consumer, the quiet
+   tenant publishes its workload alone. The harness records the p95 of the
+   quiet tenant's publish calls.
+2. **Noisy phase.** On another fresh bus, store and consumer, the same quiet
+   workload runs while a second tenant publishes 10 times as many results
+   with twice as many producers.
+3. **Verdict for the pair.** The inflation ratio is the noisy-phase p95
+   divided by the solo p95. Correctness is true only if every quiet result
+   landed under the quiet tenant's label in both phases.
 
-**SLO status: UNVERIFIED.** The numeric throughput/latency SLOs remain
-PROVISIONAL engineering estimates. They become *verified* only when a full L/XL/XXL
-run on reference hardware is recorded in the tables below — that run is the
-separate EXC-GATE-01 epic and is **not** performed by this in-process gate. Until
-then, treat every absolute SLO number here as unverified; the in-process gate
-proves the *gate's machinery* (profiles drive, the fairness gate sheds, isolation
-and correctness hold), not the platform's absolute numbers.
+It runs **three pairs** and reports the **median** pair. This makes it stable
+in CI. If the shared runner is slow host-wide, the slowness hits both halves
+of a pair, so the ratio cancels it, like weighing yourself before and after
+lunch on the same miscalibrated scale. A one-off stall poisons at most one
+pair, and the median absorbs it. Only sustained contention inflates every
+pair. Correctness is AND-ed across every phase of every pair, so one wrong
+result fails the run whatever the timing.
 
-**Gate integrity (PLAT-10 / RTO-26).** The machinery is not a rubber stamp: a
-deliberately-regressed report must trip the matching violation, and a healthy
-one must trip none. That is proven in CI, with no services, by
-`internal/perf`'s `TestScaleGateCatchesInjectedRegression` (each armed branch —
-throughput floor, publish p95, noisy-neighbor correctness, SCALE-004 fairness
-shedding — plus a healthy negative control), `TestScaleSLOEvaluation`, and
-`TestNoisyHarnessInstallsFairnessGate` (the fairness gate's injected-regression
-self-test). What remains is the reference-hardware half this host cannot
-produce — the measured L/XL/XXL rows and the 72h soak below, and RTO-26's
-sustained-rate receipts from deployed binaries — tracked as a hardware item in
-`design-partner-readiness/decisions-needed.md` (D-27).
+### The fairness gate is the primary isolation signal
+
+The in-process bus has microsecond latency. The inflation ratio therefore
+sits far below the 5 ms floor, and on its own it cannot prove isolation. The
+in-process gate instead **installs the per-tenant
+[`fairness.Gate`](fairness.md)** that the platform ships, with a budget sized
+so every quiet phase fits and the neighbor's flood does not, and a frozen
+clock so no tokens refill during the run. It asserts two things:
+
+- The neighbor's admitted fraction of its flood is at most 0.95
+  (`maxNoisyAdmitFrac`). A fraction near 1 means the gate is not installed, and
+  the gate fails with `fairness gate did NOT shed the flooding neighbor`.
+- The quiet tenant's results all land correctly.
+
+Neither assertion depends on timing, so they run on every pass. A **negative
+control** keeps the assertion honest: with the gate not installed, the flood is
+admitted in full and the gate trips, so a change that silently stops wiring
+the gate fails the build.
+
+### Gate integrity
+
+The machinery is not a rubber stamp. A deliberately regressed report must trip
+the matching violation, and a healthy one must trip none. These tests prove it
+in CI with no services:
+
+- `TestScaleGateCatchesInjectedRegression`: the throughput floor, the publish
+  p95 ceiling, noisy-neighbor correctness and fairness shedding each trip on
+  a regressed report.
+- `TestScaleSLOEvaluation`: the evaluator trips every armed check, ignores
+  sub-materiality inflation, and still trips ungated timing inflation.
+- `TestNoisyHarnessInstallsFairnessGate`: the harness installs the gate, and
+  the negative control reports no gate.
+- `TestNoisyPairMedianAbsorbsTransientJitterOnly`: a one-pair stall does not
+  trip the gate, sustained inflation does, and one incorrect phase does.
+
+What these tests cannot prove is the absolute numbers. Those need the
+reference-hardware half: the measured L/XL/XXL rows and the 72-hour soak below.
 
 ## Running it
 
-There are two harnesses, deliberately. An **in-process** one (fast, runs on every
-CI pass, exercises the bus → pipeline → store path) and a **full-stack** one (runs
-the same profiles through real Kafka and Prometheus). This section is the
-in-process gate; the next is the full-stack one.
+### In-process gate
 
-- **CI (every pass):** `TestScaleGateCI` runs the M tier at 5% scale. This proves
-  the *gate* (profiles drive, SLOs evaluate, isolation holds), not the platform —
-  the absolute throughput floors do not apply at 5% scale, but correctness and
-  material inflation do.
-- **The flow (volume) plane:** the drive set also includes the high-volume flow
-  plane. `TestScaleGateFlowPlaneCI` (the driver is `internal/perf/flowplane.go`)
-  pushes 4× the tier's result count as NetFlow records through the *production*
-  `FlowConsumer` (the verify + fairness + enrich seams are identical to runtime)
-  and fails on any rejected batch or incomplete storage. Both planes ride the
-  same `^TestScaleGate` run, so every invocation below exercises them together.
-- **Nightly regression guard:** the `scale-gate-m` job in `nightly.yml` runs
-  `make scale-gate-m` — the M tier, both planes, at CI scale — and then the
-  M-tier full-stack gates against real Kafka + Prometheus + ClickHouse as a
-  second step. A regression that breaks an SLO, drops a record, or leaks a
-  tenant fails the night's build. It's the standing guard until the full L/XL/XXL
-  reference run is recorded.
-- **Full scale (reference hardware):** `make scale-gate TIER=L` (or `XL` / `XXL`) sets
-  `PROBECTL_SCALE=1` and runs the real shape with the absolute SLOs armed. Record
-  the numbers here when run:
+Four tests share the `^TestScaleGate` prefix: three load tests and the
+integrity test. One invocation runs all four:
+
+| Test | What it drives |
+| --- | --- |
+| `TestScaleGateCI` | The ingest profile, then the noisy-neighbor scenario for multi-tenant tiers |
+| `TestScaleGateFlowPlaneCI` | The flow plane (see below) |
+| `TestScaleGateFleetEnvelopeCI` | The fleet-envelope counting model (see below) |
+| `TestScaleGateCatchesInjectedRegression` | No load: four injected-regression reports, each of which must trip its check (see Gate integrity) |
+
+Run the M tier at CI scale, the same command the nightly job runs:
+
+```sh
+make scale-gate-m
+```
+
+The target sets `PROBECTL_SCALE_TIER=M` and runs
+`go test -run '^TestScaleGate' ./internal/perf/`. Without
+`PROBECTL_SCALE=1` the load shape is 5% of full scale: tenants stay at 8, and
+agents per tenant and results per test shrink. The run below is the complete
+output of that `go test -v` command on a developer machine on 2026-12-06 (the
+final `PASS` and `ok` lines are omitted). Timings and the noisy-neighbor
+figures vary from run to run. It is
+not a receipt, because it is neither full scale nor reference hardware:
+
+```text
+=== RUN   TestScaleGateCatchesInjectedRegression
+=== RUN   TestScaleGateCatchesInjectedRegression/throughput_floor_(reference_scale)
+=== RUN   TestScaleGateCatchesInjectedRegression/publish_p95_ceiling_(reference_scale)
+=== RUN   TestScaleGateCatchesInjectedRegression/noisy-neighbor_correctness_(CI_scale,_always_armed)
+=== RUN   TestScaleGateCatchesInjectedRegression/fairness_gate_not_shedding_(CI_scale,_SCALE-004)
+--- PASS: TestScaleGateCatchesInjectedRegression (0.00s)
+    --- PASS: TestScaleGateCatchesInjectedRegression/throughput_floor_(reference_scale) (0.00s)
+    --- PASS: TestScaleGateCatchesInjectedRegression/publish_p95_ceiling_(reference_scale) (0.00s)
+    --- PASS: TestScaleGateCatchesInjectedRegression/noisy-neighbor_correctness_(CI_scale,_always_armed) (0.00s)
+    --- PASS: TestScaleGateCatchesInjectedRegression/fairness_gate_not_shedding_(CI_scale,_SCALE-004) (0.00s)
+=== RUN   TestScaleGateCI
+    scale_test.go:38: tier=M ci=true ingest: tenants=8 agents/t=2 tests/a=4 results/test=2 → 128 results in 3.45ms = 37049 results/s; publish[n=128 min=0s p50=0s p95=2µs p99=10µs max=285µs mean=3µs]
+    scale_test.go:40: noisy-neighbor: solo p95 17µs → under-noise p95 148µs = 8.57x inflation (median of 3 pairs); quiet correct=true
+--- PASS: TestScaleGateCI (0.06s)
+=== RUN   TestScaleGateFleetEnvelopeCI
+    scale_test.go:71: RESULT ROW (docs/scale-gate.md): fleet-envelope M (ci=true): tenants=8 agents/t=2 registered=16 heartbeats=16 reconnect_agents=16 drained=64 in 1 batches queried=8 mismatches=0 PASS
+--- PASS: TestScaleGateFleetEnvelopeCI (0.00s)
+=== RUN   TestScaleGateFlowPlaneCI
+    scale_test.go:423: flow-plane M (ci=true): 512 records → 512 stored, 0 rejected, 18133 records/s
+--- PASS: TestScaleGateFlowPlaneCI (0.08s)
+```
+
+Read the noisy-neighbor line closely. An "8.57x inflation" passes because the
+p95 under noise (148 microseconds) is below the 5 ms floor, and because the
+fairness gate is installed, which is why the gate checks shedding and not the
+ratio. A ratio of microseconds is scheduler noise, so the ratio alone is blind
+on this stack.
+
+How each piece runs:
+
+- **Every test run.** `TestScaleGateCI` and its two load siblings in
+  `scale_test.go` carry no build tag (as do the integrity tests), so `go test ./internal/perf` runs them at the M tier and 5% scale. The
+  `test-performance` Make target runs that package, and `make test` ends with
+  it. Set `PROBECTL_SCALE_TIER` to choose another tier.
+- **Nightly.** The `scale-gate-m` job in
+  [`nightly.yml`](../.github/workflows/nightly.yml) runs `make scale-gate-m`,
+  then runs the M-tier full-stack gates against real Kafka, Prometheus and
+  ClickHouse as a second step. The second step declares the stack present
+  with `PROBECTL_RUN_FULLSTACK_LOAD=1` and fails the job if either gate
+  skipped or left no `RESULT ROW`. A regression that breaks an SLO, loses a
+  record or leaks a tenant fails the night's build. It is the standing guard
+  until a full L/XL/XXL reference run is recorded. The second step does not
+  set `PROBECTL_SCALE=1`, so it also runs at 5% scale.
+- **Full scale.** `make scale-gate TIER=L` (or `XL` or `XXL`) sets
+  `PROBECTL_SCALE=1` and runs the same tests at the real shape with the
+  absolute SLOs armed. Its `go test` timeout is 120 minutes, while the XXL
+  test's own deadline is 150 minutes, so `make scale-fullstack`, whose
+  in-process step allows 180 minutes, is the safer command for XXL.
+
+The in-process gate logs `tier=… ci=…` lines for the result plane and a
+`RESULT ROW` line for the fleet envelope. Copy what a full-scale run prints
+into the receipt tables.
+
+### The flow plane
+
+The drive set also includes the high-volume flow plane. `driveFlowPlane` in
+[`flowplane.go`](../internal/perf/flowplane.go) publishes four times the
+tier's result count as [NetFlow](glossary.md#netflow) records (at least 200)
+through the production `FlowConsumer` into an in-memory flow store.
+`TestScaleGateFlowPlaneCI` fails on any rejected batch, and the driver
+returns an error on incomplete storage.
+
+The harness builds the consumer with no enricher, no fairness gate and no
+tenant binding. The consumer code is the production code, but the verification,
+fairness and enrichment seams stay unset in this drive. Other tests
+cover those seams.
+
+### The fleet envelope
+
+`driveFleetEnvelope` in
+[`fleet_envelope.go`](../internal/perf/fleet_envelope.go) is a **counting
+model**. For every tenant and agent it increments a registration, a
+heartbeat and a reconnect counter, groups the offline results it drains into
+batches of 500, and then checks that the counters equal what the loops added.
+It calls no control-plane code, no agent and no store. It proves that the tier
+shape fans out across every tenant without a counting error, and the 100,000
+agents of the XXL shape in particular (`TestFleetEnvelopeXXLCovers100kFanout`).
+It does not measure the control plane's behavior under a fleet reconnect.
+Read its receipt row with that in mind.
+
+## The full-stack load gate
+
+The in-process gate is fast but skips the real transports. The full-stack
+harness ([`fullstack.go`](../internal/perf/fullstack.go),
+[`fullstack_flow.go`](../internal/perf/fullstack_flow.go)) closes that gap
+with the same tier profiles and SLOs, end to end.
+
+**Result gate** (`TestFullStackLoadGate`):
+
+1. Synthetic agents publish through real Kafka with the async producer.
+2. The production consumer, with retry, a **dead-letter queue** (DLQ, the
+   place a message that keeps failing is parked instead of dropped) and
+   cardinality caps, pushes the samples into a real Prometheus with
+   remote-write (Prometheus's push protocol).
+3. The harness confirms the run back out of the store with tenant-scoped
+   PromQL (Prometheus's query language): the count of distinct series must
+   reach the expected number within the settle window, and each tenant must
+   see exactly its own agents × tests success series.
+4. It records the query p95 across tenants.
+
+The gate fails on any SLO violation, on incomplete ingest, and on a tenant
+that sees the wrong number of series. The query p95 is recorded in the row
+and has no ceiling in this gate.
+
+**Flow gate** (`TestFullStackFlowGate`):
+
+1. The harness publishes a run-namespaced variant of `probectl.flow.events`
+   (`bus.TopicFor(ns, bus.FlowEventsTopic)`) through the same Kafka stack.
+2. The production `FlowConsumer` drains them into ClickHouse through
+   `PROBECTL_FLOWSTORE_URL`.
+3. The harness confirms every tenant through `TopTalkers`, the flow store's
+   top-traffic-sources query (`flowstore.Store.TopTalkers`).
+4. It asserts that Kafka acknowledged every batch, that the producer and
+   consumer loss counters are zero, that insert p95 and query p95 are each at
+   most 2 seconds, and that ClickHouse active parts did not grow by more than
+   the allowed number, so MergeTree (ClickHouse's table engine, which merges small data parts
+   in the background) compaction pressure is visible. The
+   allowed growth is the larger of 256 and the batch count plus four per
+   tenant.
+
+The 2-second ceilings are one fixed value for every tier, not per-tier SLOs,
+and the flow gate has no throughput floor: flows per second is recorded, not
+checked. The same ceilings are mirrored in the hot-path catalog as
+`hp-flow-clickhouse-insert` and `hp-flow-clickhouse-query`, so an operator sees
+the storage-path target beside the served `/v1/flows/*` response target
+([Hot-path targets](perf-hotpaths.md)).
+
+Each run namespaces its tenants, so a persistent store cannot leak series
+between runs. Run against a fresh stack (`make compose-down && make
+compose-up`): the consumer reads its topics from the start, and persistent
+stores keep prior runs' data. The namespace isolates correctness, not disk.
+
+### When it runs
+
+| Target | Tier and scale | Where |
+| --- | --- | --- |
+| `make load-test-smoke` | S tier at 5% scale against the dev compose stack | The `load-smoke` job in `ci.yml`, on every full-scope CI run |
+| nightly step | M tier at 5% scale | The `scale-gate-m` job, as above |
+| `make load-test TIER=L` (then `XL`, `XXL`) | Full scale, both full-stack gates | Reference hardware, scheduled by a person |
+| `make scale-fullstack TIER=L` | Full scale: the in-process gate, then both full-stack gates | Reference hardware, scheduled by a person; not run in CI |
+
+The dedicated Make targets set `PROBECTL_RUN_FULLSTACK_LOAD=1`. Merely having
+Kafka, Prometheus and ClickHouse URLs in the environment does not arm a load
+run. Only the Make targets above and the nightly step set it
+(`Makefile` lines 378, 387, 400 and 406). `make test-integration` and the
+`cover-gate` target do not, so their runs of these tests skip and do not repeat
+load traffic against a persistent developer stack. With the variable set,
+a missing endpoint **fails** the gate, and an unreachable Kafka fails it within
+15 seconds, instead of skipping, so a step that brought the stack up cannot pass
+vacuously. With the variable unset, a local `go test` skips and logs a
+`RESULT ROW: SKIP` line (`runFullStackGateHarness` in
+[`fullstack_gate.go`](../internal/perf/fullstack_gate.go)).
+
+Readiness is an end-to-end handshake, not a container-health sleep. The result
+leg publishes a run-scoped probe repeatedly, within a fixed 60-second setup
+budget, until the Kafka consumer, the remote-write path and the tenant-scoped
+Prometheus query can see it. This covers a cold single-node Kafka (KRaft mode, Kafka's built-in metadata quorum that replaces ZooKeeper)
+consumer group whose assignment completes right after the first probe, and it
+keeps broker startup out of the measured load.
+
+The pooled-[Postgres](glossary.md#postgres) side of isolation under load (the
+cost of the per-tenant database row filter, [RLS](glossary.md#rls), and
+per-tenant query p95) stays covered by the `perf-smoke` job, which runs `TestPooledMultiTenant`; see
+[Load/perf harness](development.md#loadperf-harness). The `hp-agent-result-push`
+row in [Hot-path targets](perf-hotpaths.md) covers native
+[gRPC](glossary.md#grpc) over [mTLS](glossary.md#mtls) (mutual Transport Layer
+Security) agent result push at CI
+scale.
+
+**Honesty notes.** The in-process scale harness measures only the bus →
+pipeline → store path. Real Kafka, Prometheus and ClickHouse are covered by the
+full-stack gates above, and the 72-hour soak below covers endurance. CI-scale
+numbers prove the gate's mechanics only: never quote them as platform
+capability.
+
+## Receipts
+
+A **receipt** is one row from a real run, added to a table below. Every cell is
+`_pending_` today: no L, XL or XXL run is recorded. Add a row only from a run
+on the reference hardware below, name that hardware in the `Hardware` cell, and
+copy the numbers the run printed. Do not estimate, round up or edit a floor to
+make a row pass.
+
+Which command emits which row:
+
+| Table | Emitted by |
+| --- | --- |
+| Throughput, publish p95, inflation | The `tier=… ci=…` and `noisy-neighbor:` lines of `TestScaleGateCI` |
+| Fleet envelope | The `RESULT ROW` line of `TestScaleGateFleetEnvelopeCI` |
+| Result gate and flow gate | The `RESULT ROW` lines of `TestFullStackLoadGate` and `TestFullStackFlowGate` |
+| Soak | The summary of a soak CSV (see the soak section) |
 
 | Date | Tier | Hardware | Throughput | Publish p95 | Inflation | Verdict |
 |---|---|---|---|---|---|---|
@@ -154,9 +410,9 @@ in-process gate; the next is the full-stack one.
 | _pending_ | XXL | _to be recorded_ | — | — | — | — |
 
 The same `^TestScaleGate` invocation also logs the fleet-envelope row. This is
-the control-plane fan-out proof: every tier registers agents, heartbeats them,
-reconnects the fleet, drains bounded offline result batches, and queries every
-tenant's fleet counts.
+the counting model described above: every tier registers agents, heartbeats
+them, reconnects the fleet, drains bounded offline result batches, and queries
+every tenant's counts.
 
 | Date | Tier | Hardware | Registered agents | Heartbeats | Reconnect agents | Drained results | Tenants queried | Verdict |
 |---|---|---|---:|---:|---:|---:|---:|---|
@@ -164,50 +420,7 @@ tenant's fleet counts.
 | _pending_ | XL | _to be recorded_ | — | — | — | — | — | — |
 | _pending_ | XXL | _to be recorded_ | — | — | — | — | — | — |
 
-## The full-stack load gate
-
-The in-process gate above is fast but, by design, skips the real transports (see
-the honesty notes at the end). The full-stack harness (`internal/perf/fullstack.go`)
-closes that gap using the *same* tier profiles and SLOs, but end to end: synthetic
-agents publish through **real Kafka** (the async producer), the **production
-consumer** (retry/DLQ — a **dead-letter queue**, the parking lot where a message
-that repeatedly fails processing is kept for inspection instead of being
-dropped — plus cardinality caps) remote-writes into a **real
-Prometheus**, and the run is then confirmed back *out* of the store with
-tenant-scoped PromQL (Prometheus's query language) — checking completeness,
-per-tenant scoping, and query
-latency. The flow-plane sibling gate publishes `probectl.flow.events` through
-the same Kafka stack, drains them with the production `FlowConsumer`, writes
-to ClickHouse via `PROBECTL_FLOWSTORE_URL`, then confirms every tenant through
-`TopTalkers`. That second gate also asserts ClickHouse insert p95, query p95,
-and active-part growth so MergeTree compaction pressure is visible. Each run
-namespaces its own tenants, and the gates fail on any SLO violation,
-incomplete ingest, scoping error, or unbounded ClickHouse part growth.
-The same ClickHouse insert/query ceilings are mirrored in the hot-path catalog
-as `hp-flow-clickhouse-insert` and `hp-flow-clickhouse-query`, so the operator
-sees the storage-path target beside the served `/v1/flows/*` response target.
-
-- **CI (every pass):** the `load-smoke` job — S tier at 5% scale against the dev
-  compose stack (`make load-test-smoke`, real Kafka + Prometheus + ClickHouse).
-  Proves the harness, not the platform.
-- **Reference hardware (operator-scheduled):** `make compose-up && make load-test
-  TIER=L` (then `XL` and `XXL`). The tests log `RESULT ROW` lines for the result
-  plane and the flow plane — commit them below; once the selected reference tiers
-  pass, the matching SLO rows above stop being provisional.
-
-The dedicated Make targets set `PROBECTL_RUN_FULLSTACK_LOAD=1`. Merely having
-Kafka/Prometheus/ClickHouse URLs in the environment does not arm a load run:
-generic `test-integration` and `cover-gate` executions stay bounded and do not
-silently repeat load traffic against a persistent developer stack. Invoke
-`make load-test-smoke`, `make load-test`, or `make scale-fullstack` when the
-full-stack load contract is intended.
-
-Readiness is an end-to-end handshake, not a container-health sleep. The result
-leg publishes a run-scoped probe repeatedly (within a fixed 60-second setup
-budget) until the Kafka consumer, remote-write path, and tenant-scoped
-Prometheus query can see it. This covers a cold KRaft consumer group whose
-`FromEnd` partition assignment completes just after the first probe, without
-including broker startup time in the measured load result.
+The full-stack result gate:
 
 | Date | Tier | Hardware | Throughput (results/s) | Publish p95 | Query p95 | Series confirmed | Verdict |
 |---|---|---|---|---|---|---|---|
@@ -215,69 +428,60 @@ including broker startup time in the measured load result.
 | _pending_ | XL | _to be recorded_ | — | — | — | — | — |
 | _pending_ | XXL | _to be recorded_ | — | — | — | — | — |
 
+The full-stack flow gate:
+
 | Date | Tier | Hardware | Throughput (flows/s) | Insert p95 | Query p95 | Rows confirmed | Active parts | Verdict |
 |---|---|---|---|---|---|---|---|---|
 | _pending_ | L | _to be recorded_ | — | — | — | — | — | — |
 | _pending_ | XL | _to be recorded_ | — | — | — | — | — | — |
 | _pending_ | XXL | _to be recorded_ | — | — | — | — | — | — |
 
-Run against a fresh stack (`make compose-down && make compose-up`): the consumer
-reads its topics from the start, and persistent stores keep prior runs' data
-(the per-run namespace isolates correctness, not disk).
+## Reference-hardware full run + 72h soak
 
-The pooled-Postgres side of multi-tenant isolation under load (RLS cost,
-per-tenant query p95) stays covered by the `perf-smoke` integration job
-(`DrivePooled`, described in [`architecture.md`](architecture.md)); the fairness
-work extends it.
+`make scale-fullstack` is the single command that can promote the provisional
+SLOs to committed numbers. It runs both harnesses at full scale, back to back,
+with the absolute SLOs armed (`PROBECTL_SCALE=1`):
 
-**Honesty notes.** The in-process scale harness measures only the bus → pipeline
-→ store path. The distinct `hp-agent-result-push` receipt in
-[`perf-hotpaths.md`](perf-hotpaths.md) covers native gRPC/mTLS agent result push
-through the bus flush barrier and result TSDB write at CI scale. Real Kafka,
-Prometheus, and ClickHouse are covered by the full-stack gates above, while the
-long-running `test/` soak covers endurance. CI-scale numbers prove the gate's
-*mechanics* only: never quote them as platform capability.
+1. The in-process scale gate: result and flow planes, the fleet-envelope pass,
+   and the noisy-neighbor fairness assertion (the flood's admitted fraction
+   must stay at or below 0.95; the 5 ms floor applies only to the ungated
+   ratio).
+2. The full-stack result load gate, end to end through real Kafka and
+   Prometheus.
+3. The full-stack flow load gate, end to end through real Kafka and
+   ClickHouse.
 
-## Reference-hardware full run + 72h soak (the EXC-GATE-01 runbook)
+It is **not run in CI**, and the L/XL/XXL promotion run is **not runnable on a
+single M1 Max/laptop**. The absolute throughput and latency SLOs only mean
+anything on the sizing a real deployment uses.
 
-This is the operator runbook for the single command that promotes the
-PROVISIONAL SLOs to committed numbers — `make scale-fullstack`. It runs **both**
-harnesses above at full scale, back to back, with the absolute SLOs armed
-(`PROBECTL_SCALE=1`): first the in-process scale gate (result + flow planes, the
-fleet-envelope fan-out pass, and the noisy-neighbor fairness assertion at the
-material 5 ms floor), then the full-stack result load gate end to end through
-real Kafka + Prometheus, then the full-stack flow load gate end to end through
-real Kafka + ClickHouse. It is **not run in CI** and the L/XL/XXL promotion run
-is **not runnable on a single M1 Max/laptop** — it needs the cluster reference
-hardware below because the absolute throughput/latency SLOs only mean anything
-on the sizing a real deployment uses.
-
-> **Until rows are recorded in the burst and fleet-envelope tables above, the
-> SLOs remain UNVERIFIED / PROVISIONAL** (see the status note near the top).
-> `make scale-fullstack` passing on reference hardware — and the result rows
-> committed here — is what flips them to committed. Do not edit the SLO numbers
-> to "pass"; ratchet only from a recorded run.
+> **Until rows are recorded in the receipt tables above, the SLOs remain
+> UNVERIFIED / PROVISIONAL.** A passing `make scale-fullstack` on reference
+> hardware, with its result rows committed here, is what flips them to
+> committed. Ratchet a number only from a recorded run.
 
 ### Required L/XL/XXL cluster reference hardware
 
-Record the `Hardware` cell as `PERF-REF-CLUSTER-L`,
-`PERF-REF-CLUSTER-XL`, or `PERF-REF-CLUSTER-XXL`, plus the concrete CPU/RAM/disk
-and datastore versions used for that run.
+Record the `Hardware` cell as `PERF-REF-CLUSTER-L`, `PERF-REF-CLUSTER-XL`, or
+`PERF-REF-CLUSTER-XXL`, plus the concrete CPU, RAM, disk and datastore
+versions used for that run. For each tier's data-plane sizing, use
+[Sizing by tier](ops/data-plane.md#sizing-by-tier).
 
-The L/XL/XXL profiles are sized for, at minimum:
+The project's stated minimum for an L/XL/XXL run is below. No code or test
+reads these figures *(unverified: they are the project's stated minimum, and
+the repository does not enforce them)*:
 
-- **Control plane:** 16 vCPU / 32 GiB, NVMe-backed, on a low-latency LAN to the
-  data stores (not a shared CI runner — CI numbers are mechanics-only).
-- **Kafka:** a 3-broker cluster (or a single broker provisioned for the tier's
-  results/s floor — 10k/s at L, 25k/s at XL, 100k/s at XXL) with TLS in transit.
-- **Postgres** (pooled RLS) and **ClickHouse** (flow/eBPF) sized for the tier,
+- **Driver host:** 16 vCPU (virtual CPUs) and 32 GiB, backed by NVMe
+  (non-volatile memory express solid-state storage), on a low-latency LAN
+  (local area network) to the data stores. A shared CI runner does not qualify: CI numbers are
+  mechanics-only.
+- **Kafka:** a 3-broker cluster, or one broker provisioned for the tier's
+  results-per-second floor in the table above, with [TLS](glossary.md#tls) (Transport Layer Security) in transit.
+- **Postgres** (pooled) and **ClickHouse** (flow and [eBPF](glossary.md#ebpf), extended Berkeley Packet Filter) sized for the tier,
   plus a persistent **Prometheus** with the remote-write receiver enabled.
-- For the 72h soak: the same stack left running undisturbed, with host-level
-  RSS / file-descriptor / Kafka-lag / ClickHouse-part-count metrics scraped so
-  drift is visible.
 - **XXL floor:** the XXL run is the committed 100k-agent provider fan-out
-  envelope (100 tenants × 1000 agents). It must run on a horizontally scaled
-  cluster sized for that floor; a laptop or single shared CI runner can prove
+  envelope (100 tenants × 1000 agents). It needs a horizontally scaled
+  cluster sized for that floor. A laptop or one shared CI runner can prove
   only the harness mechanics, never the XXL platform claim.
 
 ### The command
@@ -286,14 +490,19 @@ The L/XL/XXL profiles are sized for, at minimum:
 # one-time, on the reference host:
 make compose-down && make compose-up        # fresh stack (consumer reads from start)
 
-# the full run, per tier — record each RESULT ROW in the tables above:
+# the full run, per tier. Record each RESULT ROW in the tables above:
 make scale-fullstack TIER=L
 make scale-fullstack TIER=XL
 make scale-fullstack TIER=XXL
 ```
 
-Point it at a real cluster by exporting the brokers / Prometheus instead of the
-compose defaults:
+The target echoes each step, runs three `go test` commands with 180, 240 and
+240-minute timeouts, and ends with `scale-fullstack TIER=… PASSED` when all
+three pass. It defaults to tier L.
+
+Point it at a real cluster by exporting the brokers and store URLs instead of
+the compose defaults (`localhost:9092`, `http://localhost:9090` and a local
+ClickHouse URL):
 
 ```sh
 PROBECTL_TEST_KAFKA=broker1:9093,broker2:9093,broker3:9093 \
@@ -302,28 +511,52 @@ PROBECTL_FLOWSTORE_URL=https://clickhouse.internal:8123 \
   make scale-fullstack TIER=XXL
 ```
 
-### The 72h soak (leak / compaction-drift guard)
+### The 72h soak (leak and compaction-drift guard)
 
-The scale gate is a *burst* test; the soak is the *endurance* test — it catches
-slow leaks (heap, goroutines, file descriptors), Kafka consumer-lag creep, and
-ClickHouse part-count / compaction drift that a short run hides. The harness
-itself runs a single bounded pass, so the soak is *driven by the operator* — loop
-`make scale-fullstack` against one long-lived reference stack for 72 hours while
-scraping host + store trend metrics. A minimal driver:
+The scale gate is a *burst* test. The soak is the *endurance* test: it looks
+for slow leaks (heap, goroutines, file descriptors), Kafka consumer-lag creep,
+and ClickHouse part-count drift that a short run hides.
+
+No harness runs for 72 hours by itself. The operator drives it with two
+pieces:
+
+1. **A load loop.** Repeat `make scale-fullstack` against one long-lived
+   reference stack, and do not `compose-down` between waves, because the point
+   is to watch drift accumulate.
+2. **A sampler.** [`scripts/soak.sh`](../scripts/soak.sh) scrapes a control
+   plane's `/metrics` endpoint on an interval and writes a CSV (comma-separated values) file with Go memory,
+   goroutines, threads, process RSS (resident set size) and open file
+   descriptors, bus buffer, shed and handler-error counters, remote-write
+   rejects, ClickHouse active parts and consumer lag. It generates no load.
+   Its inputs are `DURATION` (default 24h), `INTERVAL` (default 300 seconds),
+   `TARGET` (default `https://localhost:8443`), `OUT`, `CONTROL_PID`,
+   `CLICKHOUSE_URL`, `SOAK_QUERY_P95_METRIC`, and `PROBECTL_SCALE_TIER`, which
+   only labels the start message (default `reduced-L`).
 
 ```sh
-# 72h of repeated waves against ONE long-lived reference stack (do NOT
-# compose-down between waves — the point is to watch drift accumulate):
+# 72h of repeated waves against ONE long-lived reference stack:
 end=$(( $(date +%s) + 72*3600 ))
 while [ "$(date +%s)" -lt "$end" ]; do
-  PROBECTL_SCALE=1 PROBECTL_SCALE_TIER=XXL make scale-fullstack TIER=XXL || break
+  make scale-fullstack TIER=XXL || break
 done
-# in parallel: scrape control-plane RSS/goroutines/FDs, Kafka consumer lag,
-# and ClickHouse active-part count for the full window.
+# in parallel, against the control plane you want to watch:
+DURATION=72h CONTROL_PID=<pid> CLICKHOUSE_URL=<url> ./scripts/soak.sh
 ```
 
-Record the soak receipt here. The 24-hour row is the reduced early-warning pass;
-the 72-hour row is the committed endurance receipt.
+Two limits apply *(unverified design: the soak has never been run in this
+repository, and no receipt exists)*:
+
+- The load loop's consumer runs inside the `go test` process, not in a control
+  plane. RSS and file-descriptor drift on a control plane sampled with
+  `soak.sh` therefore reflects whatever else that control plane serves, not the
+  load of the loop. Read an RSS row as evidence of the control plane's
+  endurance only when real agents also feed it.
+- No script evaluates the criteria below. A person reads the CSV and records
+  the verdict.
+
+Record the soak receipt here. In the table, `RSS/FD drift` means drift in
+resident set size and in the count of open file descriptors (FD). The 24-hour row is the reduced early-warning
+pass. The 72-hour row is the committed endurance receipt.
 
 | Date | Tier | Window | Hardware | Waves | RSS/FD drift | Kafka lag | ClickHouse parts | Verdict |
 |---|---|---|---|---:|---|---|---|---|
@@ -332,18 +565,18 @@ the 72-hour row is the committed endurance receipt.
 | _pending_ | XL | 72h | _to be recorded_ | — | — | — | — | — |
 | _pending_ | XXL | 72h | _to be recorded_ | — | — | — | — | — |
 
-Pass criteria for the soak (record alongside the burst result row):
+Pass criteria for the soak (record them alongside the burst result row):
 
-- **No unbounded growth:** control-plane RSS, goroutine count, and open FDs
-  return to baseline between load waves (a sawtooth, not a staircase).
-- **No consumer-lag creep:** Kafka lag stays bounded — the consumer keeps up for
-  the full window, not just the first hour.
-- **No compaction drift:** ClickHouse active part count stays bounded (merges
-  keep pace); query p95 at hour 72 is within tolerance of hour 1.
-- **Correctness holds throughout:** every quiet-tenant result lands complete and
-  correctly tenant-scoped for the entire window (isolation under sustained load).
+- **No unbounded growth.** Control-plane RSS, goroutine count and open file
+  descriptors return to baseline between load waves: a sawtooth, not a
+  staircase.
+- **No consumer-lag creep.** Kafka lag stays bounded, so the consumer keeps up
+  for the full window and not only the first hour.
+- **No compaction drift.** ClickHouse active part count stays bounded because
+  merges keep pace, and query p95 at hour 72 is within tolerance of hour 1.
+- **Correctness holds throughout.** Every quiet-tenant result lands complete
+  and tenant-scoped for the whole window.
 
-> The 72h soak requires a continuously-running reference stack and is therefore
-> **infrastructure-blocked in this environment** — it is the operator action
-> above. The in-process and CI gates prove the *machinery*; this run proves the
-> *platform*.
+> The 72h soak needs a continuously running reference stack. It is therefore
+> **infrastructure-blocked in this environment**. The in-process and CI gates
+> prove the *machinery*. The soak, once recorded, proves the *platform*.

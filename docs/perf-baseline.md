@@ -1,156 +1,110 @@
 # probectl performance baseline
 
+> - **Kind:** Reference
+> - **What it is:** The checked-in performance smoke for probectl: two small load drivers in `internal/perf`, the three thresholds they enforce, and the commands that run them.
+> - **Why it exists:** A slowdown is cheapest to fix the commit it lands. The baseline is a smoke detector, not a full scale validation: it trips on an order-of-magnitude regression in CI and stays quiet through ordinary timing noise.
+> - **Use it when:** A `perf-smoke` or `test-performance` run fails, you want to run the smoke locally, or you need to know what the thresholds protect.
+> - **Read before:** [Hot-path performance SLOs](perf-hotpaths.md), for the per-path latency targets that sit above this smoke.
+> - **Read after:** [Scale gate](scale-gate.md), for the full L/XL/XXL runs, the soak rows and the recorded scale receipts, and [Agent overhead](agent-overhead.md), for the agent's CPU and memory figures.
+
 ## What this is
 
-This is probectl's **checked-in performance baseline** — a cheap, repeatable
-early-warning system that runs in CI, not a full scale validation. Think of it
-as a smoke detector, not a fire drill: it exists to catch a regression *now*,
-the moment it lands, rather than discovering it later at the full scale gate.
+The baseline is probectl's **checked-in performance baseline**. It is a cheap, repeatable early-warning check that runs in CI. It is a **smoke detector, not a fire drill**: it is not a full scale validation. The full L/XL/XXL runs and the noisy-neighbor gate (a test that one [tenant](glossary.md#tenant)'s heavy load must not slow another's) live in [Scale gate](scale-gate.md).
 
-The harness lives in [`internal/perf`](../internal/perf). It is the reusable
-engine that the full load gate and the per-tenant fairness work both build on.
+A *smoke* is a short run that proves the system basically works. A *soak* is a run of hours that hunts slow leaks. This page covers a smoke only.
 
-The guiding idea is a **smoke, not a soak** (a smoke is a short run proving the
-thing basically works; a soak is hours of sustained load hunting slow leaks):
-the thresholds below have generous headroom on purpose. The guard is meant to
-trip on an *order-of-magnitude* regression — a pooled-tenancy cardinality
-blow-up, or a cost problem in Postgres row-level security (RLS — the
-database-enforced per-tenant row filter, a predicate every pooled query pays
-for) — and to stay quiet through ordinary CI timing jitter. If it goes red,
-something is genuinely, badly slower.
+The thresholds leave wide headroom on purpose. They are meant to trip on an order-of-magnitude regression, for example a pooled-tenancy cardinality blow-up or a cost problem in [Postgres](glossary.md#postgres) row-level security ([RLS](glossary.md#rls): the database-enforced per-tenant row filter that every pooled query pays for). They are not meant to trip on a noisy CI runner. When one goes red, something is much slower, or a [tenant](glossary.md#tenant) saw another tenant's rows.
 
-## What the harness drives
+The harness is the Go package [`internal/perf`](../internal/perf/doc.go). The [Scale gate](scale-gate.md) and the per-tenant fairness tests (which check that one busy tenant does not slow the others; see the noisy-neighbor scenario in [Scale gate](scale-gate.md#the-noisy-neighbor-scenario)) reuse its drivers.
 
-Two drivers exercise the core path **agents → bus → stores → query**:
+## How it works
 
-- **Ingest baseline** (`DriveIngest`, no services) — publishes synthetic probe
-  results through the lightweight path (bus → pipeline consumer → in-memory
-  TSDB) at a defined scale, and measures end-to-end throughput and publish
-  latency. It also asserts *correctness*: every result is ingested, and each
-  tenant's series land under its own `tenant_id` (no cross-tenant label mixing).
-- **Pooled multi-tenant smoke** (`DrivePooled`, against Postgres) — K tenants
-  share the pooled stores; every tenant-scoped query runs concurrently
-  (mixed-tenant load) and must return **exactly** its own rows. This is the
-  isolation-under-load assertion (a cross-tenant leak would inflate a count; a
-  scoping bug would deflate it), and it is the first place a row-level-security
-  cost problem shows up.
+Two drivers exercise the path **agents → bus → stores → query**.
 
-## Scenarios (CI smoke sizes)
+| Driver | Needs | What it does | What it asserts |
+| --- | --- | --- | --- |
+| Ingest baseline (`DriveIngest`) | nothing | Publishes synthetic probe results on an in-memory [message bus](glossary.md#message-bus), through the pipeline consumer, into an in-memory time-series store. Measures end-to-end throughput and publish latency. | Every result is stored. The test counts each [tenant](glossary.md#tenant)'s `probectl_probe_success` series under its own `tenant_id` and expects exactly 500 per tenant (5 agents × 5 tests × 20 results), plus the 6,000-series total. Throughput stays above the floor (skipped under `-race`; see [Running it](#running-it)). |
+| Pooled multi-tenant smoke (`DrivePooled`) | [Postgres](glossary.md#postgres) | Many tenants share the pooled stores. Every tenant-scoped query runs concurrently, with tenants mixed. | Each query returns exactly its own tenant's row count. A cross-tenant leak inflates a count and a scoping bug deflates it. The p95 stays under the ceiling. |
+
+The pooled smoke is where a row-level-security cost problem shows first. Both tests live in [`perf_test.go`](../internal/perf/perf_test.go) and [`pooled_integration_test.go`](../internal/perf/pooled_integration_test.go).
+
+### Scenario sizes
 
 | Scenario | Shape | Volume |
 | --- | --- | --- |
 | Ingest baseline | 4 tenants × 5 agents × 5 tests × 20 results | 2,000 results → 6,000 series |
-| Pooled multi-tenant | 20 tenants × 100 rows, 10 query-reps, 16 concurrent | 2,000 rows, 200 tenant-scoped queries |
+| Pooled multi-tenant | 20 tenants × 100 rows, 10 query repetitions, 16 concurrent | 2,000 rows, 200 tenant-scoped queries |
 
-(Each result produces three series — probe success, probe duration, and one
-custom metric — which is why 2,000 results become 6,000 series.) These sizes are
-intentionally small (sub-second to a few seconds) so the job stays a CI smoke.
-The full L/XL/XXL multi-region sizes and the formal noisy-neighbor gate live in
-the full-stack load gate — see [`scale-gate.md`](scale-gate.md).
+Each result produces three series: probe success, probe duration and one custom metric. That is why 2,000 results become 6,000 series. The sizes stay small so each run takes seconds.
 
-User-visible hot paths such as RCA, MCP JSON-RPC, topology, what-if, OTLP ingest,
-incident correlation, and Prometheus-compatible reads have their own target
-catalog in [`perf-hotpaths.md`](perf-hotpaths.md). That catalog is the p50/p95/p99
-and throughput denominator; this page is the cheap smoke baseline underneath it.
+### Thresholds
 
-## Regression-guard thresholds
+The guard is `m6Baseline()` in [`baseline.go`](../internal/perf/baseline.go). The tests assert it. Change the code and this table together when the numbers move.
 
-The guard is `perf.M6Baseline()` in code, asserted by the smoke tests. Update
-the code and this table together when the numbers move materially.
-
-| Metric | Threshold | Rationale |
+| Metric | Threshold | Why |
 | --- | --- | --- |
-| Ingest throughput | **≥ 3,000 results/sec** (floor) | the lightweight path; catches a ~10–50× regression |
-| Pooled query p95 | **≤ 250 ms** (ceiling) | a tenant-scoped list under mixed load; catches a row-level-security cost blow-up |
-| Pooled isolation | **0 mismatches** (hard) | any wrong row count is a correctness failure, never tolerated |
+| Ingest throughput | **≥ 3,000 results/s** (floor) | The in-memory lightweight path. |
+| Pooled query p95 | **≤ 250 ms** (ceiling) | A tenant-scoped query under mixed load. A row-level-security cost blow-up shows here. |
+| Pooled isolation | **0 mismatches** (hard) | A wrong row count is a correctness failure. The test never tolerates one. |
 
-(p95 is the 95th percentile — the latency the slowest one-in-twenty query
-sees. Percentiles, not averages, because an average hides the unlucky tail a
-user actually feels; p50/p99 below are the median and the one-in-a-hundred
-tail.)
+The p95 is the 95th percentile: the latency that the slowest one in twenty queries sees. The guard uses percentiles because an average hides the slow tail that a user feels.
 
 ## Illustrative numbers
 
-The figures below are **illustrative, not guarantees** — they come from one
-development run on Apple-class arm64, in-process, and they exist only to show the
-*shape* of the headroom behind the thresholds. They are not asserted by any test
-(only the floors and ceilings above are), and they will differ on your hardware.
-CI runners are slower, which is exactly why the thresholds carry so much room.
-Refresh this section from a green `perf-smoke` CI run if the baseline shifts.
+The figures below are **illustrative, not guarantees**. They are one short run each on the host named in the table. No test asserts them: only the floor and ceilings above are asserted. Your hardware will differ, and CI runners are slower.
 
-| Metric | Observed (dev run) | Threshold | Environment |
-| --- | --- | --- | --- |
-| Ingest throughput | ~188,000 results/sec (no race); ~50,000 with `-race` | ≥ 3,000 | dev arm64, memory bus + memory TSDB |
-| Ingest publish p95 | ~11 µs | — | dev arm64 |
-| Pooled query p50 / p95 / p99 | ~2.4 ms / ~11 ms / ~16 ms | p95 ≤ 250 ms | dev arm64, Postgres, 20 tenants × 100 rows, 16 concurrent |
-| Pooled query throughput | ~4,600 queries/sec | — | dev arm64, Postgres |
-| Pooled isolation | 0 mismatches (200/200 queries correct) | 0 | dev arm64, Postgres |
+Run on 2026-12-06, `go test ./internal/perf -run '^TestIngestBaseline$' -count=1 -v`, Go 1.26.11, Apple M1 Max (arm64), macOS, in-process. One session, one run each, so figures vary between runs: compare the shape, not the digits. Four runs without `-race` are shown first. The block is abridged: `...` stands for text cut from the line, and `tenants=4 agents/t=5 tests/a=5 results/test=20 →` is repeated only on the first line. Each line begins `ingest:`, as `IngestReport.String` prints it in [`ingest.go`](../internal/perf/ingest.go).
 
-These are the lightweight single-consumer path. The Kafka / multi-consumer
-profile and real-TSDB remote-write numbers belong to the full-stack load gate,
-not here.
+```text
+ingest: tenants=4 agents/t=5 tests/a=5 results/test=20 → 2000 results in 24.83ms = 80534 results/s; publish[n=2000 min=0s p50=1µs p95=110µs p99=312µs max=1.02ms mean=31µs]
+ingest: ... 2000 results in 22.66ms = 88269 results/s; publish[... p50=1µs p95=131µs p99=396µs ...]
+ingest: ... 2000 results in 21.27ms = 94026 results/s; publish[... p50=0s p95=59µs p99=252µs ...]
+ingest: ... 2000 results in 25.76ms = 77629 results/s; publish[... p50=0s p95=80µs p99=653µs ...]
+ingest: ... 2000 results in 104.32ms = 19172 results/s; publish[... p50=61µs p95=432µs p99=759µs ...]
+```
+
+The last line, with the same run-to-run caveat, is one run with `-race`. A second `-race` run on the same machine, the same day, gave 9,959 results/s, about 2x below the first. Treat any `-race` figure as order-of-magnitude only.
+
+| Metric | Observed | Threshold |
+| --- | --- | --- |
+| Ingest throughput, no `-race` | 77,629 to 94,026 results/s over four runs | ≥ 3,000 |
+| Ingest throughput, `-race` | 19,172 and 9,959 results/s (two runs, 2x apart) | not asserted under `-race` |
+| Ingest publish p95, no `-race` | 59 µs to 131 µs | none |
+| Pooled query p50, p95, p99 and throughput | *(unverified)* not run: no Postgres was reachable | p95 ≤ 250 ms |
+| Pooled isolation | *(unverified)* not run | 0 mismatches |
+
+The lightweight single-consumer path is the only one measured here. The [Kafka](glossary.md#kafka) and multi-consumer profile, and real remote-write numbers, belong to the full-stack gate in [Scale gate](scale-gate.md). To refresh the pooled rows, run `make perf-smoke` against a Postgres and paste its `-v` output.
 
 ## Running it
 
 ```bash
 make test-performance    # service-free wall-clock budgets, isolated and without -race
-make perf-smoke          # ingest baseline (no services) + pooled (uses PROBECTL_DATABASE_URL)
+make perf-smoke          # ingest baseline (no services) + pooled (needs PROBECTL_DATABASE_URL)
 ```
 
-The normal `make test` sweep still runs every service-free workload with
-`-race`, preserving its completeness, tenant-isolation, identity-binding, and
-other correctness assertions. Race instrumentation changes the cost of every
-memory access, and concurrently tested packages compete for the same host, so
-those runs do not treat instrumented wall time as product latency. At the end
-of the sweep, `make test` invokes `make test-performance`: the same product
-floors and ceilings are enforced unchanged, once, without `-race` and without
-package contention. Pure planted-regression tests continue to prove that values
-outside each boundary are rejected.
+`make perf-smoke` runs `TestIngestBaseline`, then `TestPooledMultiTenant` with `-tags=integration` ([`Makefile`](../Makefile)). It runs without `-race`, because race instrumentation distorts timing.
 
-The ingest baseline needs no services. The pooled smoke uses
-`PROBECTL_DATABASE_URL` and **skips** when no database is reachable, so the
-target is safe to run locally without the dev stack. In CI the `perf-smoke` job
-runs both against a TLS Postgres started for the run (`verify-full`, like
-production). The pooled run also exercises the cross-tenant isolation property
-under concurrency, complementing the dedicated cross-tenant-isolation gate.
+The pooled smoke reads `PROBECTL_DATABASE_URL` and skips when no database answers. If `PROBECTL_TEST_REQUIRE_SERVICES=1` is set, a missing database fails the test instead ([`services.go`](../internal/testsupport/services.go)). The `perf-smoke` job in [`ci.yml`](../.github/workflows/ci.yml) starts a [TLS](glossary.md#tls) Postgres with `scripts/ci_pg_tls.sh`, then runs `make perf-smoke`.
 
-## Scope / placement notes
+### Why `make test-performance` exists
 
-- The harness is a **main-module library** (`internal/perf`), not the black-box
-  `test/` module — matching how every other integration test in this repo is
-  structured (in-module, `integration`-tagged, reaching Postgres via
-  `PROBECTL_DATABASE_URL`). The `test/` module stays reserved for the full-stack
-  soak.
-- **Resource-use capture** (control-plane + store CPU/memory under sustained
-  load) is deferred to that full-stack soak, where it is meaningful against real
-  services. This baseline focuses on the load-bearing early-warning signals —
-  throughput, query latency, and isolation correctness.
+`make test` runs every package with `-race`. That keeps the completeness, tenant-isolation and identity-binding assertions. Race instrumentation changes the cost of every memory access, and packages tested at the same time compete for the host. So under `-race` four timing tests check correctness only and log that the timing target is not asserted: `TestIngestBaseline`, `TestAgentResultPushLatency`, `TestProbeResultToIncidentLatency` and `TestTopologyRebuildTargets`.
 
-## Producing the soak + scale-gate rows (SCALE-002 / SCALE-005 / SCALE-020)
+When the race sweep finishes, `make test` runs `make test-performance` once. That target runs `./internal/perf`, then `TestAgentOverheadReport` (`internal/ebpf`), `TestHighVolumeDecode` (`internal/flow`) and `TestIndexedStoreXLScaleWhatIf` (`internal/topology`), all without `-race` and without package contention. The floors and ceilings stay the same. `TestBaselineChecks` ([`metrics_test.go`](../internal/perf/metrics_test.go)) plants a slow ingest rate, a broken isolation result and a slow pooled p95, and proves the checks reject each. It covers the ingest floor and the pooled checks only.
 
-The L/XL/XXL scale-gate rows, the 24-hour reduced-L soak row, the 72-hour XXL
-soak row, and the DR sign-off
-(OPS-005) are **executed measurements on reference hardware** — they are not
-filled from estimates, so the tables stay marked _pending_ until a real run
-produces them. The harness to produce each is committed so the runs are
-reproducible:
+## Scope
 
-- **Scale gate (SCALE-002 / SCALE-001 / SCALE-005):** `make scale-gate TIER=L`
-  and `make load-test TIER=L` (then `TIER=XL` and `TIER=XXL`) on reference
-  hardware; commit the emitted fleet-envelope, result-plane, and flow-plane
-  result rows here and in `docs/scale-gate.md`.
-- **24h soak (SCALE-020):** `DURATION=24h ./scripts/soak.sh` against a brought-up
-  stack with the control plane running. It samples RSS, bus buffer/shed/handler-
-  error, remote-write rejects, and lag (the CORRECT-009 gauges) on an interval
-  into a CSV; summarize the trend (flat RSS = no leak) into the soak row. Wire it
-  on the nightly reference-hardware runner.
-- **DR / region failover (OPS-005):** run the backup-restore drill and a
-  representative 2-region failover; record the measured RPO/RTO into the
-  sign-off blocks in `docs/ops/dr.md` and `docs/multi-region.md`.
-- **Receipts bundle (TEST-011):** `./scripts/export-receipts.sh` captures the
-  branch-protection ruleset, the latest green verify-all receipt, and the
-  coverage report into a dated data-room bundle.
+- The harness is a library in the main module, not in the black-box `test/` module. Every other integration test in this repository follows the same rule: in-module, `integration`-tagged, reaching Postgres through `PROBECTL_DATABASE_URL`.
+- The smoke does not capture CPU and memory of the [control plane](glossary.md#control-plane) or the stores under sustained load. That needs real services and a long run: see the soak in [Scale gate](scale-gate.md#the-72h-soak-leak-and-compaction-drift-guard). For the agent's own overhead, see [Agent overhead](agent-overhead.md).
 
-These execute outside the build sandbox (they need real services, reference
-hardware, and a 24-hour window); this commit lands the reproducible harness, not
-fabricated numbers.
+## Where the scale and soak rows come from
+
+The L/XL/XXL burst rows, the 24-hour and 72-hour soak rows and the disaster-recovery (DR) sign-off are **executed measurements on reference hardware**. The repository holds no recorded rows for them yet, and this page does not estimate any. The runbook, the commands and the pending row tables are in [Scale gate](scale-gate.md#reference-hardware-full-run--72h-soak). The rows are committed there, not here.
+
+Three helpers produce the inputs:
+
+- `scripts/soak.sh` samples process memory, bus and store counters, consumer lag and query p95 on an interval into a CSV. Its header lists the columns ([`soak.sh`](../scripts/soak.sh)). Run it as `DURATION=24h ./scripts/soak.sh` against a running stack.
+- `make load-test TIER=L` (then `XL`, `XXL`) runs the full-stack load gate.
+- `scripts/export-receipts.sh` exports the branch-protection ruleset, the latest green `verify-all` summary and the coverage report into a dated bundle. It needs an authenticated `gh` ([`export-receipts.sh`](../scripts/export-receipts.sh)).
+
+The DR recovery point and recovery time (recovery point objective, RPO, and recovery time objective, RTO) are described in [Disaster recovery](ops/dr.md) and [Multi-region](multi-region.md).
