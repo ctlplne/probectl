@@ -302,9 +302,8 @@ The query layer's two-level scoping is in [AI query](ai-query.md#two-level-scopi
 - The second sentence of the rule is a build-time design rule. No gate reads a
   new path and tests that it expresses a tenant scope. The checks above cover
   the routes, the engine and the MCP server.
-- A token whose own scopes include `security.keys` can mint a token with no
-  scopes, and that token carries the owner's full RBAC. See [Threat model:
-  residual risks](security/threat-model.md#residual-risks).
+- A stolen token with `security.keys` can mint same-scope successors until it
+  is revoked. See [Threat model: residual risks](security/threat-model.md#residual-risks).
 
 ## G7-6 — Secrets
 
