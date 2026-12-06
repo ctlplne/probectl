@@ -215,28 +215,11 @@ func SetSource(s PolicySource) {
 // Reset clears the source (tests).
 func Reset() { SetSource(nil) }
 
-// PolicyFor returns a tenant's effective policy. With no source installed (or
-// no per-tenant row), the zero policy applies — which redacts NOTHING until a
-// caller asks (e.g. a redacted export uses DefaultPIIPolicy). A source error
-// degrades to the default (availability over strictness for a read path).
-func PolicyFor(ctx context.Context, tenantID string) Policy {
-	mu.RLock()
-	s := source
-	mu.RUnlock()
-	if s == nil {
-		return Policy{}
-	}
-	if p, ok, err := s.PolicyFor(ctx, tenantID); err == nil && ok {
-		return p
-	}
-	return Policy{}
-}
-
-// PolicyForStrict is PolicyFor for callers that must FAIL CLOSED on a
+// PolicyForStrict returns a tenant's effective policy and FAILS CLOSED on a
 // policy-store error instead of silently degrading to the default (AUTHZ-29):
 // it returns the source error so the caller can refuse or redact maximally. A
-// missing per-tenant row is NOT an error — it yields the zero policy, exactly
-// like PolicyFor — so only a genuine source failure surfaces. The data-export
+// missing per-tenant row is NOT an error — it yields the zero policy, so only
+// a genuine source failure surfaces. The data-export
 // redaction path uses this: a redact_export tenant must never receive an
 // unredacted bundle during a transient governance-store failure.
 func PolicyForStrict(ctx context.Context, tenantID string) (Policy, error) {

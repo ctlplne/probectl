@@ -210,22 +210,22 @@ func (f *fakeSource) PolicyFor(context.Context, string) (Policy, bool, error) {
 	return f.pol, f.ok, nil
 }
 
-// TestSeam: PolicyFor returns the zero policy with no source, the stored policy
+// TestSeam: PolicyForStrict returns the zero policy with no source, the stored policy
 // when a source has one, and the default on a miss.
 func TestSeam(t *testing.T) {
 	defer Reset()
 	Reset()
-	if got := PolicyFor(context.Background(), "tnA"); got.RedactFrom != ClassUnset {
+	if got, err := PolicyForStrict(context.Background(), "tnA"); err != nil || got.RedactFrom != ClassUnset {
 		t.Fatalf("no source must yield the zero policy: %+v", got)
 	}
 	src := &fakeSource{pol: Policy{RedactFrom: ClassConfidential, RedactExport: true}, ok: true}
 	SetSource(src)
-	got := PolicyFor(context.Background(), "tnA")
-	if got.RedactFrom != ClassConfidential || !got.RedactExport {
+	got, err := PolicyForStrict(context.Background(), "tnA")
+	if err != nil || got.RedactFrom != ClassConfidential || !got.RedactExport {
 		t.Fatalf("installed policy not returned: %+v", got)
 	}
 	src.ok = false
-	if got := PolicyFor(context.Background(), "tnA"); got.RedactFrom != ClassUnset {
+	if got, err := PolicyForStrict(context.Background(), "tnA"); err != nil || got.RedactFrom != ClassUnset {
 		t.Fatalf("a miss must fall back to the default: %+v", got)
 	}
 }

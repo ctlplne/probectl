@@ -102,7 +102,10 @@ func TestGovernancePolicyRoundTripPG(t *testing.T) {
 	// redacts under the merged policy.
 	govern.SetSource(store)
 	defer govern.Reset()
-	pol := govern.PolicyFor(ctx, tnA)
+	pol, err := govern.PolicyForStrict(ctx, tnA)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if pol.StrategyFor(govern.CatHostname) == govern.StrategyNone {
 		t.Fatal("re-classified hostname must redact via the resolver")
 	}
