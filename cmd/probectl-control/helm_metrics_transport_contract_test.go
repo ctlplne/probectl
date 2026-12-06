@@ -325,7 +325,8 @@ func TestHelmDatastoreTLSContracts(t *testing.T) {
 			want: []string{
 				"WIRE-001",
 				`PROBECTL_DEPLOYMENT_PROFILE`,
-				`sslmode=(require|verify-ca|verify-full)`,
+				`sslmode=(verify-ca|verify-full)`,
+				`sslrootcert=[^&]+`,
 				`PROBECTL_DATABASE_READ_URL`,
 				`PROBECTL_PATHSTORE_URL`,
 				`PROBECTL_FLOWSTORE_URL`,
@@ -341,7 +342,11 @@ func TestHelmDatastoreTLSContracts(t *testing.T) {
 			want: []string{
 				"WIRE-001",
 				"plaintext multi-tenant database.url",
+				"unverified multi-tenant database.url",
+				"multi-tenant database.url without sslrootcert",
 				"plaintext multi-tenant PROBECTL_DATABASE_READ_URL",
+				"unverified multi-tenant PROBECTL_DATABASE_READ_URL",
+				"multi-tenant PROBECTL_DATABASE_READ_URL without sslrootcert",
 				"plaintext multi-tenant PROBECTL_FLOWSTORE_URL",
 				"plaintext multi-tenant PROBECTL_DATAPLANES",
 				"strict profile still permits plaintext datastore/broker egress port",
