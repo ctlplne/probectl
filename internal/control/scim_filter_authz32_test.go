@@ -36,7 +36,9 @@ func TestSCIMUserFilterFailsClosedAUTHZ32(t *testing.T) {
 		{raw: `userName eq "a" or userName eq "b"`, wantErr: true}, // compound → not half-applied
 		{raw: `userName pr`, wantErr: true},
 		{raw: `anything`, wantErr: true},
-		{raw: `userName eq a`, wantErr: true}, // unquoted value
+		{raw: `userName eq a`, wantErr: true},  // unquoted value
+		{raw: `userName eq ""`, wantErr: true}, // empty quoted value must not become no filter
+		{raw: `externalId eq ""`, wantErr: true},
 	}
 	for _, tc := range cases {
 		got, err := scimUserFilter(tc.raw)
@@ -71,6 +73,7 @@ func TestSCIMGroupFilterFailsClosedAUTHZ32(t *testing.T) {
 		{raw: `userName eq "x"`, wantErr: true},
 		{raw: `displayName sw "E"`, wantErr: true},
 		{raw: `displayName eq "a" or displayName eq "b"`, wantErr: true},
+		{raw: `displayName eq ""`, wantErr: true},
 	}
 	for _, tc := range cases {
 		got, err := scimGroupFilter(tc.raw)

@@ -254,15 +254,18 @@ A SCIM **group is a probectl role**. Membership is a role binding in
 - `PATCH` accepts `add`, `remove` and `replace` on `members`, and
   `replace`/`add` on `displayName`. Rename changes the role name and keeps the
   slug, which the bindings join on. A system role cannot be renamed (the
-  update matches no row and the request returns `404`).
+  update matches no row and the request returns `404`). Unsupported paths and
+  operations return `400 invalidPath` before any write.
 - A valueless `remove` on `members` removes **every** member (RFC 7644
   section 3.5.2). `members[value eq "id" or value eq "id2"]` removes each
-  named member.
+  named member. An explicit empty array is valid; a malformed member object
+  returns `400 invalidValue` and cannot silently empty a group.
 - `PATCH` is **atomic**. All writes run in one transaction. The first failure
   rolls back everything, including a rename, and returns a real error for the
   IdP to retry. It never returns `200` over half-applied state.
-- Every member id must be a user of the current tenant. A foreign or missing
-  user returns `400` `invalidValue` and rolls back the whole request.
+- Every member id must be a UUID naming a user of the current tenant. A
+  malformed, foreign or missing id returns `400` `invalidValue` and rolls back
+  the whole request.
 - A `PATCH` that would leave the Administrator group empty returns `409` with
   `scimType` `mutability` and rolls back
   ([`scim.go`](../internal/control/scim.go) lines 497-510). Every other
@@ -278,7 +281,7 @@ A SCIM **group is a probectl role**. Membership is a role binding in
 | Users | `userName eq "<value>"` or `externalId eq "<value>"`; the attribute and `eq` are not case-sensitive | `400` `invalidFilter` |
 | Groups | `displayName eq "<value>"` | `400` `invalidFilter` |
 
-The value must be one double-quoted string. `or`, `and`, `co`, `sw`, other
+The value must be one nonempty double-quoted string. `or`, `and`, `co`, `sw`, other
 attributes and values with an embedded quote are rejected
 ([`scim.go`](../internal/control/scim.go) lines 737-798; test
 `TestSCIMUserFilterFailsClosedAUTHZ32`). An unsupported filter fails closed.
@@ -324,7 +327,7 @@ Every error is a SCIM `Error` object with the status carried **as a string**.
 | --- | --- | --- |
 | `400` | `invalidSyntax` | The body is not valid JSON |
 | `400` | `invalidValue` | A required field is blank (on `POST`; `PUT` does not enforce `userName`); a PATCH value is unusable; a group member is not in this tenant; any other store rejection |
-| `400` | `invalidPath` | Unsupported user PATCH path or operation |
+| `400` | `invalidPath` | Unsupported user or group PATCH path or operation |
 | `400` | `invalidFilter` | Unsupported filter |
 | `401` | - | Missing, unknown, revoked or expired token |
 | `403` | - | Tenant is suspended (`tenant_suspended`) or offboarding or deleted (`tenant_offboarded`) |
@@ -737,8 +740,9 @@ go test ./internal/control/ -run 'TestSCIMUserFilterFailsClosedAUTHZ32|TestSCIMG
 ok  	github.com/ctlplne/probectl/internal/control	(PASS for both)
 ```
 
-An empty value (`userName eq ""`) passes the parser and becomes the unfiltered
-list. That is a defect, listed in [Known limits](#known-limits).
+An explicit empty value (`userName eq ""`, `externalId eq ""`, or
+`displayName eq ""`) returns `400 invalidFilter`; only an absent filter lists
+every resource in the authenticated tenant.
 
 **5. A policy that stops contractors.** *(Illustrative.)* Create the policy over
 the API:
@@ -780,17 +784,9 @@ These are facts about the code, not promises.
   commit before session/MCP-token cleanup. A cleanup failure returns `503` and
   the inactive user's next request is refused. Reactivation retries cleanup
   before changing status, so a surviving token cannot become usable again.
-- **An empty filter value lists everything.** `userName eq ""` and
-  `displayName eq ""` pass the filter parser and become the unfiltered list.
-- **Group `PATCH` ignores what it does not understand.** An unknown path or
-  operation returns `200` and changes nothing. The user parser rejects the same
-  input with `400`.
 - **Every group `PATCH` conflict reports `mutability`**, and `PUT` on a user does
   not enforce `userName` ([`scim.go`](../internal/control/scim.go) lines 221-231
   and 528-530).
-- **A member id that is not a UUID is a `500`, not a `400`.** The binding check
-  casts the id to a UUID (universally unique identifier) inside SQL, and that
-  error is not a validation error. *(Read from the code; not run.)*
 - **A higher-priority `allow` policy cancels a lower-priority `deny`.**
 - **API creates default `enabled` to false.**
 - **Viewer and Editor roles hold `directory.read`.** It exposes ABAC policies,

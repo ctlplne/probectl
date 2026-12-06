@@ -42,7 +42,10 @@ func FuzzParseGroupPatch(f *testing.F) {
 		if err := json.Unmarshal(body, &ops); err != nil {
 			return
 		}
-		patch := ParseGroupPatch(ops)
+		patch, err := ParseGroupPatch(ops)
+		if err != nil {
+			return
+		}
 		for _, id := range patch.Add {
 			if id == "" {
 				t.Fatal("group patch accepted empty add member")

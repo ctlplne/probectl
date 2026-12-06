@@ -270,6 +270,7 @@ type GroupPatch struct {
 }
 
 var memberFilterRe = regexp.MustCompile(`(?i)value\s+eq\s+"([^"]+)"`)
+var memberFilterPathRe = regexp.MustCompile(`(?i)^members\[\s*value\s+eq\s+"[^"]+"(?:\s+or\s+value\s+eq\s+"[^"]+")*\s*\]$`)
 
 // ParseGroupPatch resolves a Group PATCH into member add/remove/replace + an
 // optional displayName change. It accepts both `members[value eq "id"]`
@@ -277,14 +278,18 @@ var memberFilterRe = regexp.MustCompile(`(?i)value\s+eq\s+"([^"]+)"`)
 // `value eq "…"` term (an `or` expression removes each named member, not just
 // the first), and a `remove` on members with neither a value nor a filter means
 // "remove all members" per RFC 7644 §3.5.2 — not the old silent no-op.
-func ParseGroupPatch(ops []PatchOperation) GroupPatch {
+// Unsupported paths and operations return a fixed error before any write.
+func ParseGroupPatch(ops []PatchOperation) (GroupPatch, error) {
 	var gp GroupPatch
+	if len(ops) == 0 {
+		return gp, ErrUnsupportedPatchPath
+	}
 	for _, op := range ops {
 		action := strings.ToLower(strings.TrimSpace(op.Op))
 		path := strings.TrimSpace(op.Path)
 		lpath := strings.ToLower(path)
 		switch {
-		case action == "remove" && strings.HasPrefix(lpath, "members"):
+		case action == "remove" && (lpath == "members" || memberFilterPathRe.MatchString(path)):
 			if matches := memberFilterRe.FindAllStringSubmatch(path, -1); len(matches) > 0 {
 				for _, m := range matches {
 					gp.Remove = append(gp.Remove, m[1])
@@ -292,51 +297,88 @@ func ParseGroupPatch(ops []PatchOperation) GroupPatch {
 			} else if len(op.Value) == 0 {
 				gp.RemoveAll = true
 			} else {
-				gp.Remove = append(gp.Remove, parseMembers(op.Value)...)
+				members, err := parseMembers(op.Value)
+				if err != nil {
+					return GroupPatch{}, err
+				}
+				gp.Remove = append(gp.Remove, members...)
 			}
 		case action == "add" && lpath == "members":
-			gp.Add = append(gp.Add, parseMembers(op.Value)...)
+			members, err := parseMembers(op.Value)
+			if err != nil {
+				return GroupPatch{}, err
+			}
+			gp.Add = append(gp.Add, members...)
 		case action == "replace" && lpath == "members":
-			ms := parseMembers(op.Value)
+			ms, err := parseMembers(op.Value)
+			if err != nil {
+				return GroupPatch{}, err
+			}
 			gp.ReplaceAll = &ms
 		case (action == "replace" || action == "add") && lpath == "displayname":
 			v := jsonString(op.Value)
 			gp.DisplayName = &v
 		case action == "replace" && lpath == "":
 			var m map[string]json.RawMessage
-			if err := json.Unmarshal(op.Value, &m); err == nil {
-				if v, ok := m["displayName"]; ok {
-					s := trimJSONString(v)
-					gp.DisplayName = &s
-				}
-				if v, ok := m["members"]; ok {
-					ms := parseMembers(v)
-					gp.ReplaceAll = &ms
+			if err := json.Unmarshal(op.Value, &m); err != nil {
+				return GroupPatch{}, ErrInvalidPatchValue
+			}
+			for key := range m {
+				if key != "displayName" && key != "members" && key != "schemas" {
+					return GroupPatch{}, ErrUnsupportedPatchPath
 				}
 			}
+			applied := false
+			if v, ok := m["displayName"]; ok {
+				s := trimJSONString(v)
+				gp.DisplayName = &s
+				applied = true
+			}
+			if v, ok := m["members"]; ok {
+				ms, err := parseMembers(v)
+				if err != nil {
+					return GroupPatch{}, err
+				}
+				gp.ReplaceAll = &ms
+				applied = true
+			}
+			if !applied {
+				return GroupPatch{}, ErrUnsupportedPatchPath
+			}
+		default:
+			return GroupPatch{}, ErrUnsupportedPatchPath
 		}
 	}
-	return gp
+	return gp, nil
 }
 
-// parseMembers extracts member ids from a value that is an array of {value:...}
-// or a single {value:...}.
-func parseMembers(raw json.RawMessage) []string {
+// parseMembers extracts member ids from an array of {value:...} or one such
+// object. Empty arrays intentionally clear membership; malformed objects must
+// not turn a replace into an accidental remove-all.
+func parseMembers(raw json.RawMessage) ([]string, error) {
+	value := strings.TrimSpace(string(raw))
+	if value == "" {
+		return nil, ErrInvalidPatchValue
+	}
 	var arr []Member
-	if err := json.Unmarshal(raw, &arr); err == nil {
+	if value[0] == '[' {
+		if err := json.Unmarshal(raw, &arr); err != nil {
+			return nil, ErrInvalidPatchValue
+		}
 		out := make([]string, 0, len(arr))
 		for _, m := range arr {
-			if m.Value != "" {
-				out = append(out, m.Value)
+			if m.Value == "" {
+				return nil, ErrInvalidPatchValue
 			}
+			out = append(out, m.Value)
 		}
-		return out
+		return out, nil
 	}
 	var one Member
-	if err := json.Unmarshal(raw, &one); err == nil && one.Value != "" {
-		return []string{one.Value}
+	if value[0] == '{' && json.Unmarshal(raw, &one) == nil && one.Value != "" {
+		return []string{one.Value}, nil
 	}
-	return nil
+	return nil, ErrInvalidPatchValue
 }
 
 // parseSCIMBool accepts a JSON bool or a quoted "true"/"false" (Entra sends

@@ -100,18 +100,50 @@ func TestApplyUserPatchPreservesSupportedPaths(t *testing.T) {
 // test (members stay bound after a valueless remove).
 func TestParseGroupPatchRemoveAllAUTHZ32(t *testing.T) {
 	// no value, no filter → remove ALL (was a silent no-op)
-	gp := ParseGroupPatch(ops(`[{"op":"remove","path":"members"}]`))
+	gp := mustParseGroupPatch(t, ops(`[{"op":"remove","path":"members"}]`))
 	if !gp.RemoveAll || len(gp.Remove) != 0 {
 		t.Fatalf("valueless members remove = %+v, want RemoveAll", gp)
 	}
 	// explicit empty array is NOT remove-all (nothing named → nothing removed)
-	gp = ParseGroupPatch(ops(`[{"op":"remove","path":"members","value":[]}]`))
+	gp = mustParseGroupPatch(t, ops(`[{"op":"remove","path":"members","value":[]}]`))
 	if gp.RemoveAll || len(gp.Remove) != 0 {
 		t.Fatalf("empty-array remove = %+v, want no-op", gp)
 	}
 	// multi-value `or` filter removes EVERY named member, not just the first
-	gp = ParseGroupPatch(ops(`[{"op":"remove","path":"members[value eq \"u1\" or value eq \"u2\"]"}]`))
+	gp = mustParseGroupPatch(t, ops(`[{"op":"remove","path":"members[value eq \"u1\" or value eq \"u2\"]"}]`))
 	if gp.RemoveAll || len(gp.Remove) != 2 || gp.Remove[0] != "u1" || gp.Remove[1] != "u2" {
 		t.Fatalf("multi-value remove = %+v, want [u1 u2]", gp.Remove)
+	}
+}
+
+func TestParseGroupPatchRejectsUnsupportedOperations(t *testing.T) {
+	for _, raw := range []string{
+		`[{"op":"replace","path":"displayName","value":"Changed"},{"op":"replace","path":"title","value":"ignored"}]`,
+		`[{"op":"delete","path":"members"}]`,
+		`[{"op":"remove","path":"membersUnexpected"}]`,
+		`[{"op":"remove","path":"members[value eq \"u1\" and value eq \"u2\"]"}]`,
+		`[{"op":"replace","value":{"unknown":"ignored"}}]`,
+		`[{"op":"replace","value":{"displayName":"Changed","unknown":"ignored"}}]`,
+		`[]`,
+	} {
+		patch, err := ParseGroupPatch(ops(raw))
+		if !errors.Is(err, ErrUnsupportedPatchPath) || patch.DisplayName != nil || patch.ReplaceAll != nil ||
+			len(patch.Add) != 0 || len(patch.Remove) != 0 || patch.RemoveAll {
+			t.Fatalf("unsupported group patch %s returned %+v, %v", raw, patch, err)
+		}
+	}
+}
+
+func TestParseGroupPatchRejectsMalformedMembers(t *testing.T) {
+	for _, raw := range []string{
+		`[{"op":"replace","path":"members","value":{"bad":"object"}}]`,
+		`[{"op":"add","path":"members","value":[{"value":""}]}]`,
+		`[{"op":"remove","path":"members","value":"not a member object"}]`,
+		`[{"op":"replace","value":{"members":{"bad":"object"}}}]`,
+	} {
+		patch, err := ParseGroupPatch(ops(raw))
+		if !errors.Is(err, ErrInvalidPatchValue) || patch.ReplaceAll != nil || len(patch.Add) != 0 || len(patch.Remove) != 0 {
+			t.Fatalf("malformed members %s returned %+v, %v", raw, patch, err)
+		}
 	}
 }

@@ -132,7 +132,7 @@ func TestSCIMUserFilterFailsClosedHTTPAUTHZ32(t *testing.T) {
 	}
 
 	// unsupported filters → 400 invalidFilter, NOT a list.
-	for _, bad := range []string{`userName sw "a"`, `emails.value co "x"`, `userName eq "a" or userName eq "b"`} {
+	for _, bad := range []string{`userName sw "a"`, `emails.value co "x"`, `userName eq "a" or userName eq "b"`, `userName eq ""`, `externalId eq ""`} {
 		q = url.Values{"filter": {bad}}.Encode()
 		rec := scimReq(t, h, http.MethodGet, "/scim/v2/Users?"+q, token, "")
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"invalidFilter"`) {
@@ -202,5 +202,44 @@ func TestSCIMGroupRemoveAllMembersAUTHZ32(t *testing.T) {
 	after := scimReq(t, h, http.MethodGet, "/scim/v2/Groups/"+gid, token, "")
 	if strings.Contains(after.Body.String(), u1) || strings.Contains(after.Body.String(), u2) {
 		t.Fatalf("valueless members remove must unbind ALL members: %s", after.Body)
+	}
+}
+
+// An unsupported group operation must fail before any earlier operation in
+// the same PATCH can rename or change role membership.
+func TestSCIMUnsupportedGroupPatchFailsClosed(t *testing.T) {
+	h, db := setupAPI(t)
+	tenant := freshTenant(t, db, "groupbadpatch")
+	token := scimToken(t, db, tenant, "okta")
+	created := scimReq(t, h, http.MethodPost, "/scim/v2/Groups", token, `{"displayName":"Original"}`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create group: %d %s", created.Code, created.Body)
+	}
+	path := "/scim/v2/Groups/" + scimID(t, created)
+	for _, bad := range []string{
+		`{"op":"replace","path":"title","value":"ignored"}`,
+		`{"op":"delete","path":"members"}`,
+		`{"op":"remove","path":"membersUnexpected"}`,
+		`{"op":"replace","value":{"unknown":"ignored"}}`,
+		`{"op":"replace","value":{"displayName":"Second rename","unknown":"ignored"}}`,
+	} {
+		body := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"displayName","value":"Must rollback"},` + bad + `]}`
+		got := scimReq(t, h, http.MethodPatch, path, token, body)
+		if got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), `"invalidPath"`) {
+			t.Fatalf("unsupported group PATCH %s = %d %s, want 400 invalidPath", bad, got.Code, got.Body)
+		}
+		current := scimReq(t, h, http.MethodGet, path, token, "")
+		if current.Code != http.StatusOK || !strings.Contains(current.Body.String(), `"displayName":"Original"`) {
+			t.Fatalf("unsupported PATCH changed group: %d %s", current.Code, current.Body)
+		}
+	}
+	malformed := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"displayName","value":"Must rollback"},{"op":"replace","path":"members","value":{"bad":"object"}}]}`
+	got := scimReq(t, h, http.MethodPatch, path, token, malformed)
+	if got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), `"invalidValue"`) {
+		t.Fatalf("malformed replacement members = %d %s, want 400 invalidValue", got.Code, got.Body)
+	}
+	current := scimReq(t, h, http.MethodGet, path, token, "")
+	if current.Code != http.StatusOK || !strings.Contains(current.Body.String(), `"displayName":"Original"`) {
+		t.Fatalf("malformed replacement changed group: %d %s", current.Code, current.Body)
 	}
 }

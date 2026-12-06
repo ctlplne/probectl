@@ -89,25 +89,34 @@ func TestApplyUserPatchDeactivation(t *testing.T) {
 
 func TestParseGroupPatch(t *testing.T) {
 	// add members (array)
-	gp := ParseGroupPatch(opsP(`[{"op":"add","path":"members","value":[{"value":"u1"},{"value":"u2"}]}]`))
+	gp := mustParseGroupPatch(t, opsP(`[{"op":"add","path":"members","value":[{"value":"u1"},{"value":"u2"}]}]`))
 	if len(gp.Add) != 2 || gp.Add[0] != "u1" {
 		t.Errorf("add = %+v", gp.Add)
 	}
 	// remove by filter path
-	gp = ParseGroupPatch(opsP(`[{"op":"remove","path":"members[value eq \"u3\"]"}]`))
+	gp = mustParseGroupPatch(t, opsP(`[{"op":"remove","path":"members[value eq \"u3\"]"}]`))
 	if len(gp.Remove) != 1 || gp.Remove[0] != "u3" {
 		t.Errorf("remove-by-filter = %+v", gp.Remove)
 	}
 	// remove by value list
-	gp = ParseGroupPatch(opsP(`[{"op":"remove","path":"members","value":[{"value":"u4"}]}]`))
+	gp = mustParseGroupPatch(t, opsP(`[{"op":"remove","path":"members","value":[{"value":"u4"}]}]`))
 	if len(gp.Remove) != 1 || gp.Remove[0] != "u4" {
 		t.Errorf("remove-by-value = %+v", gp.Remove)
 	}
 	// replace whole member set + displayName
-	gp = ParseGroupPatch(opsP(`[{"op":"replace","path":"members","value":[{"value":"u5"}]},{"op":"replace","path":"displayName","value":"Eng"}]`))
+	gp = mustParseGroupPatch(t, opsP(`[{"op":"replace","path":"members","value":[{"value":"u5"}]},{"op":"replace","path":"displayName","value":"Eng"}]`))
 	if gp.ReplaceAll == nil || len(*gp.ReplaceAll) != 1 || gp.DisplayName == nil || *gp.DisplayName != "Eng" {
 		t.Errorf("replace = %+v dn=%v", gp.ReplaceAll, gp.DisplayName)
 	}
+}
+
+func mustParseGroupPatch(t *testing.T, operations []PatchOperation) GroupPatch {
+	t.Helper()
+	patch, err := ParseGroupPatch(operations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return patch
 }
 
 func ops(s string) []PatchOperation {

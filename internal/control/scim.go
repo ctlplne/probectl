@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 
+	googleuuid "github.com/google/uuid"
+
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/audit"
 	"github.com/ctlplne/probectl/internal/crypto"
@@ -373,6 +375,20 @@ func revokeUserAccessWith(ctx context.Context, tenantID, userID string,
 
 // --- SCIM Groups (mapped to roles; members = role bindings) ---
 
+func validSCIMMemberID(id string) bool {
+	_, err := googleuuid.Parse(id)
+	return err == nil
+}
+
+func validSCIMMemberIDs(ids []string) bool {
+	for _, id := range ids {
+		if !validSCIMMemberID(id) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) scimCreateGroup(w http.ResponseWriter, r *http.Request, tenantID string) {
 	var in scim.Group
 	if !decodeSCIM(w, r, &in) {
@@ -381,6 +397,12 @@ func (s *Server) scimCreateGroup(w http.ResponseWriter, r *http.Request, tenantI
 	if strings.TrimSpace(in.DisplayName) == "" {
 		writeSCIMError(w, http.StatusBadRequest, "invalidValue", "displayName is required")
 		return
+	}
+	for _, member := range in.Members {
+		if !validSCIMMemberID(member.Value) {
+			writeSCIMError(w, http.StatusBadRequest, "invalidValue", "group member id must be a UUID")
+			return
+		}
 	}
 	var role *store.Role
 	err := s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
@@ -471,13 +493,26 @@ func (s *Server) scimPatchGroup(w http.ResponseWriter, r *http.Request, tenantID
 	if !decodeSCIM(w, r, &patch) {
 		return
 	}
-	gp := scim.ParseGroupPatch(patch.Operations)
+	gp, err := scim.ParseGroupPatch(patch.Operations)
+	if err != nil {
+		scimType := "invalidPath"
+		if errors.Is(err, scim.ErrInvalidPatchValue) {
+			scimType = "invalidValue"
+		}
+		writeSCIMError(w, http.StatusBadRequest, scimType, "unsupported or invalid group PATCH")
+		return
+	}
 	if gp.DisplayName != nil && strings.TrimSpace(*gp.DisplayName) == "" {
 		writeSCIMError(w, http.StatusBadRequest, "invalidValue", "displayName must not be empty")
 		return
 	}
+	if !validSCIMMemberIDs(gp.Add) || !validSCIMMemberIDs(gp.Remove) ||
+		(gp.ReplaceAll != nil && !validSCIMMemberIDs(*gp.ReplaceAll)) {
+		writeSCIMError(w, http.StatusBadRequest, "invalidValue", "group member id must be a UUID")
+		return
+	}
 	var g scim.Group
-	err := s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
+	err = s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
 		role, e := store.Roles{}.Get(ctx, sc, id)
 		if e != nil {
 			return e
@@ -812,7 +847,9 @@ func scimParseEqFilter(raw string, allowed ...string) (string, string, error) {
 		prefix := attr + " eq "
 		if len(f) >= len(prefix) && strings.EqualFold(f[:len(prefix)], prefix) {
 			val, ok := parseQuotedSCIMValue(f[len(prefix):])
-			if !ok {
+			// Empty is the store's sentinel for "no filter". An explicitly
+			// quoted empty value must not widen this request to every row.
+			if !ok || val == "" {
 				return "", "", errSCIMUnsupportedFilter
 			}
 			return attr, val, nil

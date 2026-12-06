@@ -809,6 +809,11 @@ func TestSCIMGroupFilterAndDuplicateConflict(t *testing.T) {
 	if page.TotalResults < 2 {
 		t.Fatalf("unfiltered list must still return every group: %s", rec.Body)
 	}
+	empty := url.Values{"filter": {`displayName eq ""`}}.Encode()
+	rec = scimReq(t, h, http.MethodGet, "/scim/v2/Groups?"+empty, token, "")
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"invalidFilter"`) {
+		t.Fatalf("empty quoted group filter widened to all groups: %d %s", rec.Code, rec.Body)
+	}
 
 	dup := scimReq(t, h, http.MethodPost, "/scim/v2/Groups", token,
 		`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"Engineers"}`)
@@ -828,13 +833,17 @@ func TestSCIMGroupForeignMemberPatchRollsBack(t *testing.T) {
 		users[i] = scimID(t, scimReq(t, h, http.MethodPost, "/scim/v2/Users", token, scimUserBody("member@example.test", "member", "qa")))
 	}
 	for i, token := range tokens {
+		badCreate := scimReq(t, h, http.MethodPost, "/scim/v2/Groups", token, `{"displayName":"Invalid","members":[{"value":"not-a-uuid"}]}`)
+		if badCreate.Code != http.StatusBadRequest || !strings.Contains(badCreate.Body.String(), `"invalidValue"`) {
+			t.Fatalf("malformed create member id = %d %s, want 400 invalidValue", badCreate.Code, badCreate.Body)
+		}
 		created := scimReq(t, h, http.MethodPost, "/scim/v2/Groups", token, `{"displayName":"Original","members":[{"value":"`+users[i]+`"}]}`)
 		if created.Code != http.StatusCreated {
 			t.Fatalf("create: %d %s", created.Code, created.Body)
 		}
 		path := "/scim/v2/Groups/" + scimID(t, created)
 		before := scimReq(t, h, http.MethodGet, path, token, "").Body.String()
-		for _, member := range []string{users[1-i], "00000000-0000-0000-0000-000000000099"} {
+		for _, member := range []string{users[1-i], "00000000-0000-0000-0000-000000000099", "not-a-uuid"} {
 			for _, op := range []string{"add", "replace"} {
 				body := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"displayName","value":"Must rollback"},{"op":"` + op + `","path":"members","value":[{"value":"` + member + `"}]}]}`
 				got := scimReq(t, h, http.MethodPatch, path, token, body)
@@ -846,6 +855,10 @@ func TestSCIMGroupForeignMemberPatchRollsBack(t *testing.T) {
 					t.Fatalf("failed PATCH changed group: %s", after.Body)
 				}
 			}
+		}
+		badRemove := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"remove","path":"members[value eq \"not-a-uuid\"]"}]}`
+		if got := scimReq(t, h, http.MethodPatch, path, token, badRemove); got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), `"invalidValue"`) {
+			t.Fatalf("malformed remove member id = %d %s, want 400 invalidValue", got.Code, got.Body)
 		}
 	}
 }
