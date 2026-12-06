@@ -5,7 +5,7 @@
 > - **Why it exists:** "Lightweight" is an adjective. This page replaces it with a reproducible method, a test that fails the build on a large slowdown, and a dated table of numbers, so a reader can check the claim and a regression cannot land unnoticed.
 > - **Use it when:** You need the measured cost of the agent, you want to reproduce it on your own hardware, or you are changing the agent's event pipeline and want to know which test will object.
 > - **Read before:** [eBPF host agent](ebpf-agent.md), for what the agent is and the ring buffer it reads.
-> - **Read after:** [eBPF build and kernel-matrix CI](ebpf-agent-build.md), for how CI loads the programs on real kernels, and [Agent security whitepaper](security/agent-whitepaper.md), which quotes these figures.
+> - **Read after:** [eBPF build and kernel-matrix CI](ebpf-agent-build.md), for how CI loads the programs on real kernels, and [Agent security whitepaper](security/agent-whitepaper.md), which links here for these figures.
 
 ## What is measured, and where
 
@@ -117,7 +117,7 @@ above these measured figures.
 |---|---|---|---|---|---|---|
 | 2026-06-07 | dev container, 4 vCPU arm64 | synthetic 50×8 | 881k | 1.75 µs | 29 MiB | n/a (no kernel) |
 | _continuous_ | CI runner (`make test-performance`, uninstrumented and isolated) | synthetic 50×8 | see job log (floor 20k) | see job log | see job log | n/a |
-| _pending_ | reference host (the [agent whitepaper](security/agent-whitepaper.md) numbers) | iperf3 + wrk defined mix | — | — | — | — |
+| _pending_ | reference host | iperf3 + wrk defined mix | — | — | — | — |
 
 The reference-host row is intentionally left for a human to fill: run the script
 on real hardware with live traffic and paste the row. That is also the only way to
@@ -159,8 +159,8 @@ Read that field as KiB only on Linux. The run passed the 20,000 events/s floor.
 ### Source of the recorded figures
 
 The 2026-06-07 row has no raw output committed in the repository: no results
-file from `agent_overhead.sh` exists, and the figures appear only on this page
-and in the [whitepaper](security/agent-whitepaper.md). Treat them as a dated
+file from `agent_overhead.sh` exists, and the figures appear only on this page.
+Treat them as a dated
 claim *(unverified: no committed run output)*. The three benchmarks have changed
 since: they now call `Record` and `ObserveEdge` together and the first one
 allocates 4 times per operation, not the 2 recorded. The hand-pasted table is

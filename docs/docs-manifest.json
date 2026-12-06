@@ -144,7 +144,6 @@
     "docs/runbooks/region-failover.md",
     "docs/runbooks/tenant-offboarding.md",
     "docs/scale-gate.md",
-    "docs/security/agent-whitepaper.md",
     "docs/supportability.md",
     "docs/upgrade-notes.md",
     "docs/ux/cross-plane-context.md",
