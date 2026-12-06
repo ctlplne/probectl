@@ -71,6 +71,9 @@ func (s *Stack) RestartControlOnPostgresCopy(t *testing.T, label string) string 
 	admin.Path = "/" + copyName
 	runtime.Path = admin.Path
 	s.serveEnv = append(s.serveEnv, runtimeKey+runtime.String(), "PROBECTL_MIGRATE_DATABASE_URL="+admin.String())
+	keyURL := *runtime
+	keyURL.User = url.User("probectl_key_online_login")
+	s.serveEnv = append(s.serveEnv, "PROBECTL_KEY_DATABASE_URL="+keyURL.String())
 	s.RestartControl(t, label, nil)
 	return admin.String()
 }

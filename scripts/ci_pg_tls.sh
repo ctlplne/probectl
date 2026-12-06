@@ -45,4 +45,9 @@ done
 # verify-full: chain + hostname verification — the production posture.
 dsn="postgres://probectl:probectl@localhost:5432/probectl?sslmode=verify-full&sslrootcert=$(pwd)/${dir}/ca.crt"
 echo "PROBECTL_DATABASE_URL=${dsn}" >>"${GITHUB_ENV:-/dev/null}"
+key_password="$(openssl rand -hex 32)"
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  echo "::add-mask::${key_password}"
+fi
+echo "PROBECTL_TEST_KEY_DATABASE_PASSWORD=${key_password}" >>"${GITHUB_ENV:-/dev/null}"
 echo "CI Postgres up with TLS (verify-full, test CA at ${dir}/ca.crt)"

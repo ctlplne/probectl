@@ -386,7 +386,10 @@ deployment profile accepts.
     least-privilege serve login). `internal/testsupport/shipped` builds
     `probectl-control` with a throwaway licence key baked in the way a release
     bakes the real one, builds `probectl-agent`, migrates a fresh database with
-    the privileged login and serves it with a least-privilege one. It needs
+    the privileged login and serves it with separate least-privilege request
+    and online-key logins. `scripts/ci_pg_tls.sh` generates the required
+    `PROBECTL_TEST_KEY_DATABASE_PASSWORD` (32 random bytes as hex) for CI;
+    local shipped-stack runs must set an independently generated value. It needs
     the same Dex, Chromium and web bundle, plus the dev stack's Kafka,
     ClickHouse and Prometheus (`PROBECTL_TEST_KAFKA`,
     `PROBECTL_TEST_CLICKHOUSE_URL`, `PROBECTL_PROM_URL`).
