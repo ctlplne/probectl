@@ -1,5 +1,11 @@
 {{- if .Values.restore.enabled }}
-{{- $restoreBackupFile := required "restore.backupFile is required when restore.enabled=true" .Values.restore.backupFile }}
+{{- $restoreBackupFile := include "probectl.safeBackupFile" (list "restore.backupFile" .Values.restore.backupFile) }}
+{{- $restoreHost := include "probectl.safeRestorePGHost" .Values.restore.host }}
+{{- $restoreDatabase := include "probectl.safeBackupDatabase" (list "restore.database" .Values.restore.database) }}
+{{- $restoreSSLMode := include "probectl.restorePGSSLMode" . }}
+{{- if not (has $restoreSSLMode (list "require" "verify-ca" "verify-full")) }}
+{{- fail "restore.sslmode must require TLS (require, verify-ca or verify-full)" }}
+{{- end }}
 # OPS-007: parameterized restore Job for Kubernetes, mirroring the compose
 # restore scripts (verify checksum → backup-open to ephemeral workdir → drop →
 # restore → migrate → readyz).
@@ -64,7 +70,7 @@ spec:
           args:
             - |
               echo "restore: verifying backup is readable…"
-              backup_file="{{ $restoreBackupFile }}"
+              backup_file="$RESTORE_BACKUP_FILE"
               backup="/backups/${backup_file}"
               sha="${backup}.sha256"
               work="/restore-work/postgres.dump"
@@ -89,10 +95,14 @@ spec:
               # the live URL would both miss the restored copy and touch
               # production. Credentials stay in PGUSER/PGPASSWORD, never in the
               # URL (§7.6); the driver reads them from the environment.
-              export PROBECTL_DATABASE_URL="postgres://${PGHOST}:${PGPORT}/${PGDATABASE}"
+              uri_host="$PGHOST"
+              case "$uri_host" in *:*) uri_host="[$uri_host]" ;; esac
+              export PROBECTL_DATABASE_URL="postgres://${uri_host}:${PGPORT}/${PGDATABASE}?sslmode=${PGSSLMODE}"
               /shared/probectl-control migrate
               echo "restore: done. Verify /readyz on the control plane before resuming traffic."
           env:
+            - name: RESTORE_BACKUP_FILE
+              value: {{ $restoreBackupFile | quote }}
             - name: PGUSER
               valueFrom: { secretKeyRef: { name: {{ .Values.backup.credentialsSecret }}, key: username } }
             - name: PGPASSWORD
@@ -100,15 +110,15 @@ spec:
             # The restore target, as libpq environment: pg_restore and the
             # migrate step both read it, so they can never disagree.
             - name: PGHOST
-              value: {{ .Values.restore.host | quote }}
+              value: {{ $restoreHost | quote }}
             - name: PGPORT
               value: {{ .Values.restore.port | default 5432 | quote }}
             - name: PGDATABASE
-              value: {{ .Values.restore.database | quote }}
+              value: {{ $restoreDatabase | quote }}
             # DPR-108: restore the tenant database over an encrypted, verified
             # session — pg_restore and the migrate step both read this (§7.12).
             - name: PGSSLMODE
-              value: {{ include "probectl.restorePGSSLMode" . | quote }}
+              value: {{ $restoreSSLMode | quote }}
             {{- if .Values.control.trustBundle.existingConfigMap }}
             - name: PGSSLROOTCERT
               value: {{ include "probectl.trustBundlePath" . | quote }}
@@ -139,6 +149,10 @@ spec:
         {{- end }}
 {{- end }}
 {{- if .Values.restore.clickhouse.enabled }}
+{{- $chRestorePath := include "probectl.safeBackupPath" (list "restore.clickhouse.serverBackupPath" .Values.restore.clickhouse.serverBackupPath) }}
+{{- $chRestoreFile := include "probectl.safeBackupFile" (list "restore.clickhouse.backupFile" .Values.restore.clickhouse.backupFile) }}
+{{- $chRestoreHost := include "probectl.safeBackupHost" (list "restore.clickhouse.host" .Values.restore.clickhouse.host) }}
+{{- $chRestoreDatabase := include "probectl.safeBackupDatabase" (list "restore.clickhouse.database" .Values.restore.clickhouse.database) }}
 ---
 # OPS-007 / RESIL-001: chart-managed ClickHouse restore Job, mirroring the CH
 # backup CronJob. RESTORE runs SERVER-SIDE: the path below is read by the
@@ -189,9 +203,9 @@ spec:
           command: ["/bin/bash", "-euo", "pipefail", "-c"]
           args:
             - |
-              server_backup_path="{{ required "restore.clickhouse.serverBackupPath is required" .Values.restore.clickhouse.serverBackupPath }}"
-              backup_file="{{ required "restore.clickhouse.backupFile is required" .Values.restore.clickhouse.backupFile }}"
-              echo "ch-restore: ClickHouse server {{ .Values.restore.clickhouse.host }} must already see ${server_backup_path}/${backup_file}"
+              server_backup_path="$SERVER_BACKUP_PATH"
+              backup_file="$BACKUP_FILE"
+              echo "ch-restore: ClickHouse server ${CH_HOST} must already see ${server_backup_path}/${backup_file}"
               backup="${server_backup_path}/${backup_file}"
               sha="${backup}.sha256"
               test -s "${backup}"
@@ -205,27 +219,35 @@ spec:
                   test -s "${server_backup_path}/${restore_file}"
                   ;;
               esac
-              echo "ch-restore: dropping + restoring {{ .Values.restore.clickhouse.database }} (DESTRUCTIVE)…"
-              ch=(clickhouse-client --host "{{ .Values.restore.clickhouse.host }}"
+              echo "ch-restore: dropping + restoring ${CH_DATABASE} (DESTRUCTIVE)…"
+              ch=(clickhouse-client --host "$CH_HOST"
                   --port {{ include "probectl.restoreCHPort" . }}
                   {{- if eq (include "probectl.restoreCHSecure" .) "true" }}
                   --secure --config-file=/etc/probectl/ch/client.xml
                   {{- end }}
                   --user "$CH_USER" --password "$CH_PASSWORD")
-              "${ch[@]}" --query "DROP DATABASE IF EXISTS {{ .Values.restore.clickhouse.database }} SYNC"
-              "${ch[@]}" --query "RESTORE DATABASE {{ .Values.restore.clickhouse.database }} FROM File('${server_backup_path}/${restore_file}')"
+              "${ch[@]}" --query "DROP DATABASE IF EXISTS ${CH_DATABASE} SYNC"
+              "${ch[@]}" --query "RESTORE DATABASE ${CH_DATABASE} FROM File('${server_backup_path}/${restore_file}')"
               case "${restore_file}" in
                 *.restore-open) rm -f "${server_backup_path}/${restore_file}" ;;
               esac
               echo "ch-restore: done. Verify /readyz on the control plane before resuming traffic."
           env:
+            - name: CH_HOST
+              value: {{ $chRestoreHost | quote }}
+            - name: CH_DATABASE
+              value: {{ $chRestoreDatabase | quote }}
+            - name: SERVER_BACKUP_PATH
+              value: {{ $chRestorePath | quote }}
+            - name: BACKUP_FILE
+              value: {{ $chRestoreFile | quote }}
             - name: CH_USER
               valueFrom: { secretKeyRef: { name: {{ .Values.backup.credentialsSecret }}, key: ch-username } }
             - name: CH_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ .Values.backup.credentialsSecret }}, key: ch-password } }
           volumeMounts:
             - name: backups
-              mountPath: {{ required "restore.clickhouse.serverBackupPath is required" .Values.restore.clickhouse.serverBackupPath | quote }}
+              mountPath: {{ $chRestorePath | quote }}
             {{- if .Values.backup.encryption.enabled }}
             - { name: tools, mountPath: /tools, readOnly: true }
             - { name: envelope-key, mountPath: /keys, readOnly: true }

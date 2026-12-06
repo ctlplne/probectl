@@ -194,6 +194,9 @@ spec:
 ---
 {{- end }}
 {{- if .Values.backup.clickhouse.enabled }}
+{{- $chHost := include "probectl.safeBackupHost" (list "backup.clickhouse.host" .Values.backup.clickhouse.host) }}
+{{- $chDatabase := include "probectl.safeBackupDatabase" (list "backup.clickhouse.database" .Values.backup.clickhouse.database) }}
+{{- $chPath := include "probectl.safeBackupPath" (list "backup.clickhouse.serverBackupPath" .Values.backup.clickhouse.serverBackupPath) }}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -250,15 +253,15 @@ spec:
                   # required because that staging path briefly contains tenant
                   # telemetry.
                   name="clickhouse-probectl-$(date -u +%Y%m%dT%H%M%SZ).zip"
-                  server_backup_path="{{ required "backup.clickhouse.serverBackupPath is required" .Values.backup.clickhouse.serverBackupPath }}"
+                  server_backup_path="$SERVER_BACKUP_PATH"
                   echo "ACK encrypted ClickHouse backup target backup.clickhouse.encryptedTargetAck=encrypted-clickhouse-backup-target; artifact contains tenant telemetry" >&2
-                  clickhouse-client --host {{ .Values.backup.clickhouse.host }} \
+                  clickhouse-client --host "$CH_HOST" \
                     --port {{ include "probectl.backupCHPort" . }} \
                     {{- if eq (include "probectl.backupCHSecure" .) "true" }}
                     --secure --config-file=/etc/probectl/ch/client.xml \
                     {{- end }}
                     --user "$CH_USER" --password "$CH_PASSWORD" \
-                    --query "BACKUP DATABASE {{ .Values.backup.clickhouse.database }} TO File('${server_backup_path}/$name')"
+                    --query "BACKUP DATABASE ${CH_DATABASE} TO File('${server_backup_path}/$name')"
                   {{- if .Values.backup.encryption.enabled }}
                   out="${server_backup_path}/${name}.pbk"
                   cat "${server_backup_path}/${name}" \
@@ -273,6 +276,12 @@ spec:
                   echo "wrote raw ${server_backup_path}/${name} under encrypted-target acknowledgment"
                   {{- end }}
               env:
+                - name: CH_HOST
+                  value: {{ $chHost | quote }}
+                - name: CH_DATABASE
+                  value: {{ $chDatabase | quote }}
+                - name: SERVER_BACKUP_PATH
+                  value: {{ $chPath | quote }}
                 - name: CH_USER
                   valueFrom:
                     secretKeyRef: { name: {{ .Values.backup.credentialsSecret }}, key: ch-username }
@@ -283,7 +292,7 @@ spec:
                 {{- toYaml .Values.backup.resources | nindent 16 }}
               volumeMounts:
                 - name: backups
-                  mountPath: {{ required "backup.clickhouse.serverBackupPath is required" .Values.backup.clickhouse.serverBackupPath | quote }}
+                  mountPath: {{ $chPath | quote }}
                 {{- if .Values.backup.encryption.enabled }}
                 - { name: tools, mountPath: /tools, readOnly: true }
                 - { name: envelope-key, mountPath: /keys, readOnly: true }
@@ -321,6 +330,7 @@ spec:
             {{- end }}
 {{- end }}
 {{- if .Values.backup.objectStore.enabled }}
+{{- $objectStoreMount := include "probectl.safeBackupPath" (list "backup.objectStore.mountPath" .Values.backup.objectStore.mountPath) }}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -371,26 +381,29 @@ spec:
               command: ["/bin/bash", "-euo", "pipefail", "-c"]
               args:
                 - |
-                  bad="$(find {{ .Values.backup.objectStore.mountPath | quote }} -mindepth 1 \( -type l -o \( ! -type d ! -type f \) \) -print -quit)"
+                  bad="$(find "$OBJECTSTORE_MOUNT_PATH" -mindepth 1 \( -type l -o \( ! -type d ! -type f \) \) -print -quit)"
                   test -z "$bad" || { echo "refusing symlink/special object-store entry: $bad" >&2; exit 1; }
                   {{- if .Values.backup.encryption.enabled }}
                   out="/backups/objectstore-$(date -u +%Y%m%dT%H%M%SZ).tar.pbk"
-                  tar -C {{ .Values.backup.objectStore.mountPath | quote }} -cf - . \
+                  tar -C "$OBJECTSTORE_MOUNT_PATH" -cf - . \
                     | /tools/probectl-control backup-seal --key-file=/keys/envelope.key > "${out}.tmp"
                   test -s "${out}.tmp"
                   mv "${out}.tmp" "${out}"
                   {{- else }}
                   out="/backups/objectstore-$(date -u +%Y%m%dT%H%M%SZ).tar"
                   echo "WARNING writing PLAINTEXT object-store/WORM backup under explicit backup.plaintextAck=allow-plaintext-tenant-backup" >&2
-                  tar -C {{ .Values.backup.objectStore.mountPath | quote }} -cf "${out}" .
+                  tar -C "$OBJECTSTORE_MOUNT_PATH" -cf "${out}" .
                   {{- end }}
                   sha256sum "${out}" > "${out}.sha256"
                   echo "wrote ${out}"
               resources:
                 {{- toYaml .Values.backup.resources | nindent 16 }}
+              env:
+                - name: OBJECTSTORE_MOUNT_PATH
+                  value: {{ $objectStoreMount | quote }}
               volumeMounts:
                 - name: objectstore
-                  mountPath: {{ .Values.backup.objectStore.mountPath | quote }}
+                  mountPath: {{ $objectStoreMount | quote }}
                   readOnly: true
                 - { name: backups, mountPath: /backups }
                 {{- if .Values.backup.encryption.enabled }}

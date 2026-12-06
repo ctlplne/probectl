@@ -465,6 +465,16 @@ Know these differences from the script path
   `restore.port` and `restore.database` are the single target for both steps.
 - The Job names above assume a release named `probectl`.
 
+The chart validates backup/restore values before creating a Job. ClickHouse
+database names and the Postgres restore database use simple unquoted
+identifiers (letters, digits and underscores, starting with a letter or
+underscore). Backup filenames are basenames with no slash or `..` traversal;
+server-visible and object-store mount paths must be absolute, clean paths.
+Hosts accept [DNS](../glossary.md#dns) names or [IP](../glossary.md#ip) literals without URL or shell syntax. Values
+reach the backup containers as environment data, not embedded Bash source.
+The Postgres migration URL explicitly carries the resolved TLS mode and
+brackets a bare IPv6 host while `pg_restore` receives its unbracketed form.
+
 ### Restoring onto a brand-new cluster (roles)
 
 A logical `pg_dump` does not carry cluster roles. `backup_postgres.sh` therefore

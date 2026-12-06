@@ -310,3 +310,49 @@ any other keys are preserved. Call as:
 {{- end -}}
 {{- toYaml $sc -}}
 {{- end }}
+
+{{/* Values used by backup/restore shell scripts and ClickHouse SQL are data,
+     never shell source. Validate even with Helm schema validation disabled. */}}
+{{- define "probectl.safeBackupPath" -}}
+{{- $label := index . 0 -}}
+{{- $value := required (printf "%s is required" $label) (index . 1) -}}
+{{- if or (not (regexMatch `^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$` $value)) (has "." (splitList "/" $value)) (has ".." (splitList "/" $value)) -}}
+{{- fail (printf "%s must be an absolute clean path with letters, digits, dot, underscore or hyphen" $label) -}}
+{{- end -}}
+{{- $value -}}
+{{- end }}
+
+{{- define "probectl.safeBackupFile" -}}
+{{- $label := index . 0 -}}
+{{- $value := required (printf "%s is required" $label) (index . 1) -}}
+{{- if or (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9_.-]*$` $value)) (contains ".." $value) -}}
+{{- fail (printf "%s must be one backup basename without traversal or shell syntax" $label) -}}
+{{- end -}}
+{{- $value -}}
+{{- end }}
+
+{{- define "probectl.safeBackupDatabase" -}}
+{{- $label := index . 0 -}}
+{{- $value := required (printf "%s is required" $label) (index . 1) -}}
+{{- if not (regexMatch `^[A-Za-z_][A-Za-z0-9_]*$` $value) -}}
+{{- fail (printf "%s must be a simple unquoted database identifier" $label) -}}
+{{- end -}}
+{{- $value -}}
+{{- end }}
+
+{{- define "probectl.safeBackupHost" -}}
+{{- $label := index . 0 -}}
+{{- $value := required (printf "%s is required" $label) (index . 1) -}}
+{{- if not (regexMatch `^[A-Za-z0-9][A-Za-z0-9.:-]*$` $value) -}}
+{{- fail (printf "%s must be a DNS name or IP literal without shell syntax" $label) -}}
+{{- end -}}
+{{- $value -}}
+{{- end }}
+
+{{- define "probectl.safeRestorePGHost" -}}
+{{- $value := required "restore.host is required" . -}}
+{{- if not (regexMatch `^([A-Za-z0-9][A-Za-z0-9.-]*|[0-9A-Fa-f:]*:[0-9A-Fa-f:]+)$` $value) -}}
+{{- fail "restore.host must be a DNS/IPv4 name or bare IPv6 literal without URL syntax" -}}
+{{- end -}}
+{{- $value -}}
+{{- end }}

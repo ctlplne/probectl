@@ -41,7 +41,9 @@ need 'serverBackupPath:[[:space:]]*/backups' "$VALUES_FILE" \
   "values.yaml must document the default ClickHouse server backup path"
 need 'backup-open' "$RESTORE_TEMPLATE" \
   "ClickHouse restore template must open sealed .zip.pbk artifacts before RESTORE"
-need 'mountPath:[[:space:]]*\{\{[[:space:]]*required "restore\.clickhouse\.serverBackupPath is required"' "$RESTORE_TEMPLATE" \
+need 'chRestorePath := include "probectl\.safeBackupPath" \(list "restore\.clickhouse\.serverBackupPath" \.Values\.restore\.clickhouse\.serverBackupPath\)' "$RESTORE_TEMPLATE" \
+  "ClickHouse restore Job must validate the server-visible backup path"
+need 'mountPath:[[:space:]]*\{\{[[:space:]]*\$chRestorePath \| quote' "$RESTORE_TEMPLATE" \
   "ClickHouse restore Job must mount the server-visible backup path, not a hardcoded pod-local path"
 
 deny "BACKUP DATABASE .* TO File\\('/backups/" "$BACKUP_TEMPLATE" \

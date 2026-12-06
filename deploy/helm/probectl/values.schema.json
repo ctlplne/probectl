@@ -223,23 +223,23 @@
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
-        "backupFile": { "type": "string" },
-        "host": { "type": "string" },
+        "backupFile": { "type": "string", "pattern": "^([A-Za-z0-9][A-Za-z0-9_.-]*)?$" },
+        "host": { "type": "string", "pattern": "^([A-Za-z0-9][A-Za-z0-9.-]*|[0-9A-Fa-f:]*:[0-9A-Fa-f:]+)$" },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "sslmode": { "type": "string" },
-        "database": { "type": "string" },
+        "database": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
         "image": { "type": "string" },
         "clickhouse": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "enabled": { "type": "boolean" },
-            "backupFile": { "type": "string" },
-            "serverBackupPath": { "type": "string", "minLength": 1 },
-            "host": { "type": "string" },
+            "backupFile": { "type": "string", "pattern": "^([A-Za-z0-9][A-Za-z0-9_.-]*)?$" },
+            "serverBackupPath": { "type": "string", "pattern": "^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" },
+            "host": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.:-]*$" },
             "secure": { "type": "boolean" },
             "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-            "database": { "type": "string" },
+            "database": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
             "image": { "type": "string" }
           }
         }
@@ -299,11 +299,11 @@
               "enum": ["", "encrypted-clickhouse-backup-target"]
             },
             "schedule": { "type": "string" },
-            "host": { "type": "string" },
+            "host": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.:-]*$" },
             "secure": { "type": "boolean" },
             "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-            "database": { "type": "string" },
-            "serverBackupPath": { "type": "string", "minLength": 1 },
+            "database": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+            "serverBackupPath": { "type": "string", "pattern": "^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" },
             "image": { "type": "string" }
           }
         },
@@ -314,7 +314,7 @@
             "enabled": { "type": "boolean" },
             "schedule": { "type": "string" },
             "sourceClaim": { "type": "string" },
-            "mountPath": { "type": "string", "minLength": 1 },
+            "mountPath": { "type": "string", "pattern": "^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" },
             "image": { "type": "string" }
           }
         }

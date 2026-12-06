@@ -845,6 +845,27 @@ need_fixed ".tar.pbk" "$backup_render" "default object-store backup must render 
 need_fixed "claimName: \"probectl-objects\"" "$backup_render" "object-store backup must read the operator-supplied source PVC (H8)"
 need_fixed "readOnly: true" "$backup_render" "object-store source PVC must be mounted read-only (H8)"
 need_fixed "refusing symlink/special object-store entry" "$backup_render" "object-store backup must reject symlinks/special files before archiving (H8)"
+# A GitOps values edit must never become Bash source or ClickHouse SQL. A
+# harmless command-substitution marker is rendered only, never executed.
+unsafe_backup_value='$(printf HELM_INJECTION)'
+for field in backup.clickhouse.host backup.clickhouse.database \
+    backup.clickhouse.serverBackupPath backup.objectStore.mountPath; do
+  if render --set backup.enabled=true \
+      --set backup.clickhouse.encryptedTargetAck=encrypted-clickhouse-backup-target \
+      --set-string "${field}=${unsafe_backup_value}" >/dev/null 2>&1; then
+    fail "chart accepted shell syntax in ${field}"
+  fi
+done
+for field in backup.clickhouse.serverBackupPath backup.objectStore.mountPath; do
+  if render --set backup.enabled=true \
+      --set backup.clickhouse.encryptedTargetAck=encrypted-clickhouse-backup-target \
+      --set-string "${field}=/backups/../escape" >/dev/null 2>&1; then
+    fail "chart accepted path traversal in ${field}"
+  fi
+done
+need_fixed 'clickhouse-client --host "$CH_HOST"' "$backup_render" "ClickHouse backup host must be passed as one env-sourced argv value"
+need_fixed 'server_backup_path="$SERVER_BACKUP_PATH"' "$backup_render" "ClickHouse backup path must come from env"
+need_fixed 'tar -C "$OBJECTSTORE_MOUNT_PATH"' "$backup_render" "object-store backup path must come from env"
 if render --set backup.enabled=true --set backup.clickhouse.encryptedTargetAck=encrypted-clickhouse-backup-target --set backup.objectStore.sourceClaim='' >/dev/null 2>&1; then
   fail "chart rendered object-store backup without backup.objectStore.sourceClaim (H8)"
 fi
@@ -895,6 +916,42 @@ fi
 if [ "$(grep -F -c 'args: ["stage-binary", "/tools/probectl-control"]' <<<"$restore_render" || true)" -ne 1 ]; then
   fail "ClickHouse restore must stage /tools/probectl-control"
 fi
+for field in restore.backupFile restore.host restore.database \
+    restore.clickhouse.backupFile restore.clickhouse.serverBackupPath \
+    restore.clickhouse.host restore.clickhouse.database; do
+  if render --set restore.enabled=true \
+      --set restore.backupFile=postgres-probectl-test.dump.pbk \
+      --set restore.clickhouse.enabled=true \
+      --set restore.clickhouse.backupFile=clickhouse-probectl-test.zip.pbk \
+      --set-string "${field}=${unsafe_backup_value}" >/dev/null 2>&1; then
+    fail "chart accepted shell syntax in ${field}"
+  fi
+done
+for field in restore.backupFile restore.clickhouse.backupFile \
+    restore.clickhouse.serverBackupPath; do
+  traversal='../escape'
+  [ "$field" != restore.clickhouse.serverBackupPath ] || traversal='/backups/../escape'
+  if render --set restore.enabled=true \
+      --set restore.backupFile=postgres-probectl-test.dump.pbk \
+      --set restore.clickhouse.enabled=true \
+      --set restore.clickhouse.backupFile=clickhouse-probectl-test.zip.pbk \
+      --set-string "${field}=${traversal}" >/dev/null 2>&1; then
+    fail "chart accepted traversal in ${field}"
+  fi
+done
+if render --set restore.enabled=true \
+    --set restore.backupFile=postgres-probectl-test.dump.pbk \
+    --set restore.sslmode=disable >/dev/null 2>&1; then
+  fail "Postgres restore accepted a plaintext migration URL"
+fi
+need_fixed 'backup_file="$RESTORE_BACKUP_FILE"' "$restore_render" "Postgres restore filename must come from env"
+need_fixed 'ch=(clickhouse-client --host "$CH_HOST"' "$restore_render" "ClickHouse restore host must come from env"
+need_fixed 'DROP DATABASE IF EXISTS ${CH_DATABASE}' "$restore_render" "ClickHouse restore database must come from validated env"
+restore_ipv6="$(render --set restore.enabled=true \
+  --set restore.backupFile=postgres-probectl-test.dump.pbk \
+  --set-string restore.host=2001:db8::1)"
+need_fixed 'value: "2001:db8::1"' "$restore_ipv6" "Postgres restore must retain a bare IPv6 host for pg_restore"
+need_fixed 'case "$uri_host" in *:*) uri_host="[$uri_host]"' "$restore_ipv6" "Postgres migration URL must bracket IPv6"
 
 # 3c. CONFIG-09e06212: enabling WORM export always means one persistent claim
 # mounted at a canonical path. HA additionally means one externally managed
