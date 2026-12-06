@@ -90,6 +90,35 @@ func TestAPITokenLifecycleOverHTTP(t *testing.T) {
 	if auditCount("apitoken.create") < 1 {
 		t.Error("create must write an apitoken.create audit event")
 	}
+	// A scoped bearer that can manage keys must not recover its owner's full
+	// RBAC by minting an unscoped or broader successor credential.
+	scopedResponse := do(http.MethodPost, "/v1/api-tokens", adminTok, map[string]any{"name": "security-only", "scopes": []string{permSecurityKeys}})
+	if scopedResponse.Code != http.StatusCreated {
+		t.Fatalf("mint security-only token = %d: %s", scopedResponse.Code, scopedResponse.Body.String())
+	}
+	var securityOnly struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(scopedResponse.Body.Bytes(), &securityOnly); err != nil || securityOnly.Token == "" {
+		t.Fatalf("decode security-only token: %v", err)
+	}
+	for _, attempt := range []struct {
+		name   string
+		scopes []string
+	}{
+		{"unscoped", nil},
+		{"other-write", []string{permTestWrite}},
+		{"read-alias", []string{"read"}},
+		{"unknown", []string{"not.a.permission"}},
+	} {
+		rec := do(http.MethodPost, "/v1/api-tokens", securityOnly.Token, map[string]any{"name": attempt.name, "scopes": attempt.scopes})
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("security-only token minted %s successor: status %d", attempt.name, rec.Code)
+		}
+	}
+	if rec := do(http.MethodPost, "/v1/api-tokens", securityOnly.Token, map[string]any{"name": "rollover", "scopes": []string{permSecurityKeys}}); rec.Code != http.StatusCreated {
+		t.Errorf("security-only token cannot roll its own scope: %d: %s", rec.Code, rec.Body.String())
+	}
 
 	// A read-only token: 200 on a read route, 403 on a write route.
 	if rec := do(http.MethodGet, "/v1/tests", created.Token, nil); rec.Code != http.StatusOK {

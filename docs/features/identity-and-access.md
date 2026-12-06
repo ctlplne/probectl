@@ -153,20 +153,20 @@ mint an API token (returned once): name, expires_in_hours (<=8760), optional sco
 ```
 
 - The token is returned once. The database keeps its hash
-  ([`apitokensapi.go:145-163`](../../internal/control/apitokensapi.go)).
+  ([`apitokensapi.go:148-168`](../../internal/control/apitokensapi.go)).
 - The lifetime is 90 days when `expires_in_hours` is omitted, and 365 days at
   most ([`apitokensapi.go:30-32`](../../internal/control/apitokensapi.go)).
 - **A token never holds more than its owner.** The scope `read` keeps the
   permissions whose last segment is `read`, `list` or `view`. Any other scope
   entry is an explicit permission key, kept when the owner holds it
-  ([`apitokensapi.go:44-97`](../../internal/control/apitokensapi.go)). Creation does
-  not check the keys: an unknown key, or one the owner lacks, is accepted and
-  grants nothing when the token is used.
-- **Creation does not compare the caller's scopes.** `handleCreateAPIToken`
-  ([`apitokensapi.go:118-165`](../../internal/control/apitokensapi.go)) uses only
-  the request's `scopes`. A scoped token whose owner holds `security.keys` can
-  call `POST /v1/api-tokens` with no `scopes` and receive an unscoped token that
-  carries the owner's full permissions.
+  ([`apitokensapi.go:44-97`](../../internal/control/apitokensapi.go)). Creation
+  rejects unknown or unheld permission keys.
+- **A scoped bearer cannot mint broader authority.** `handleCreateAPIToken`
+  checks the originating credential and the caller's current grants
+  ([`apitokensapi.go:143-145,171-212`](../../internal/control/apitokensapi.go)).
+  A scoped token cannot request an unscoped successor; it can pass `read` only
+  if its own scope includes a read alias. A scope outside its effective grants
+  receives `403`.
 - A token whose owner is no longer `active` is refused
   ([`auth.go:524-526`](../../internal/control/auth.go)).
 - A bearer token cannot approve a remediation: approval needs an interactive

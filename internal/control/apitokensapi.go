@@ -141,6 +141,9 @@ func (s *Server) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) er
 	}
 	expiresAt := time.Now().Add(ttl).UTC()
 	scopes := normalizeScopes(req.Scopes)
+	if err := s.validateTokenCreationScopes(r, p, tenantID, scopes); err != nil {
+		return err
+	}
 
 	token, err := auth.RandomToken()
 	if err != nil {
@@ -162,6 +165,49 @@ func (s *Server) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) er
 		"expires_at": expiresAt,
 		"token":      token, // the secret, shown exactly once
 	})
+	return nil
+}
+
+// validateTokenCreationScopes prevents a scoped bearer from minting a broader
+// successor. Current owner grants limit explicit scopes, while a read alias
+// can only be delegated by a bearer that already carries a read alias.
+func (s *Server) validateTokenCreationScopes(r *http.Request, p *auth.Principal, tenantID string, scopes []string) error {
+	var parentScopes []string
+	if p.ViaBearerToken {
+		token, present := bearerTokenFromRequest(r)
+		if !present || token == "" {
+			return apierror.Forbidden("the originating token is unavailable")
+		}
+		parent, err := store.NewMCPTokens(s.pool).AuthenticateFull(r.Context(), crypto.Hash([]byte(token)))
+		if err != nil || parent.TenantID != tenantID || parent.UserID != p.UserID {
+			return apierror.Forbidden("the originating token is unavailable")
+		}
+		parentScopes = parent.Scopes
+		if len(parentScopes) > 0 && len(scopes) == 0 {
+			return apierror.Forbidden("a scoped token cannot create an unscoped token")
+		}
+	}
+	for _, scope := range scopes {
+		switch scope {
+		case scopeReadOnly, "read-only", "readonly":
+			if len(parentScopes) > 0 {
+				canDelegateRead := false
+				for _, parentScope := range parentScopes {
+					if parentScope == scopeReadOnly || parentScope == "read-only" || parentScope == "readonly" {
+						canDelegateRead = true
+						break
+					}
+				}
+				if !canDelegateRead {
+					return apierror.Forbidden("the token cannot delegate the read scope")
+				}
+			}
+		default:
+			if !p.HasAny(scope) {
+				return apierror.Forbidden("a token scope must be held by the caller")
+			}
+		}
+	}
 	return nil
 }
 
