@@ -1,362 +1,512 @@
 # Dependency policy
 
-## The idea in one line
+> - **Kind:** Reference
+> - **What it is:** The rules for every third-party input probectl builds with or ships (libraries, compilers, base images, and actions that run in continuous integration, or CI), where each exact pin is written, and which gate fails when a pin floats.
+> - **Why it exists:** probectl is self-hosted software that handles [tenant](glossary.md#tenant) data, and its [eBPF](glossary.md#ebpf) agent loads code into the kernel. A dependency that nobody reviewed, or that changed without notice, is a security and availability risk. One page that maps the pins to the gates that enforce them lets a reviewer check the posture without reading every workflow.
+> - **Use it when:** You add or bump a dependency, a pin gate fails, a scanner reports an advisory, an auditor asks how third-party code is controlled, or you pin images for a production deployment.
+> - **Read before:** [Go toolchain provenance](build/toolchain.md), for the one home of the Go compiler pin.
+> - **Read after:** [Releasing](releasing.md), for how a release signs and publishes its artifacts, and [Third-party licenses](third-party-licenses.md), for the generated inventory of what ships.
 
-Every piece of third-party code probectl uses is **pinned to an exact version,
-verified cryptographically, and upgraded deliberately by a human**. The
-**supply chain** is everything that flows into the build from outside —
-libraries, compilers, base images, CI actions: code you run but didn't write.
-A floating
-version (`@latest`, an unpinned base image, a loosely-ranged package) is a
-supply-chain input that nobody reviewed — so probectl doesn't allow any. This page
-is the map of *where* the pins live and *what* enforces them.
+## How the policy works
 
-Why so strict? probectl is self-hosted software that handles tenant data and, in
-the eBPF agent, runs code in the kernel. A compromised or surprise-broken
-dependency is a security and availability risk, not just a build annoyance. Pin
-exactly, verify, upgrade on purpose.
+The **supply chain** is everything that flows into a build from outside:
+libraries, compilers, base images and CI actions. It is code you run but did
+not write. A floating reference, such as `@latest`, an image tag, or a
+loosely ranged package version, lets that code change without anyone
+reviewing the change. probectl allows none.
 
-## Product self-sufficiency and license posture
+Three mechanisms carry the policy:
 
-probectl's sellable product must remain complete without a separately licensed
-application. Native screens, APIs, storage paths, and operational workflows are
-the authoritative surfaces. Open-protocol compatibility is welcome, but the
-client stays operator-supplied and optional; an integration must not quietly
-become a required runtime.
+- A **checksum** is a fingerprint of a file's exact bytes. Change one bit and
+  the fingerprint changes, so a verified download is the published one.
+- A **lockfile** records the resolved version and checksum of every package in
+  a dependency tree, so an install reproduces the recorded set instead of
+  resolving whatever is newest.
+- A **digest pin** names a container image by the hash of its content
+  (`@sha256:...`, a [SHA-256](glossary.md#sha-256) digest) instead of a tag.
+  A registry owner can re-point a tag. Nobody can re-point a digest.
 
-For third-party code, prefer MIT and equivalently permissive licenses (BSD, ISC,
-Apache-2.0, 0BSD, and similar). A non-permissive runtime dependency is an
-architecture and commercial-distribution decision, so it requires explicit
-product-owner approval plus license review before it enters build, CI,
-packaging, Compose, Helm, or the air-gap bundle. In particular, do not bundle or
-pin an AGPL/GPL/SSPL/BSL dashboard product merely to complete or test a probectl
-surface. Build that surface natively; keep compatible APIs vendor-neutral.
+Go downloads are verified against the Go checksum database, and tools are
+installed as Go modules, never by piping a download into a shell
+([`Makefile`](../Makefile) notes this at its tool install step). A person
+upgrades a pin on purpose. A bot proposes the change, a person
+reviews it, and the full test gates run before it merges.
 
-Grafana is the concrete boundary example: `/v1/grafana` is probectl's own
-tenant-safe Prometheus-compatible wire API, not a Grafana code dependency.
-Files under `deploy/grafana/` are optional configuration examples for operators
-who already chose that client. No Grafana image, plugin, runtime, or license is
-part of the probectl distribution or required to use its UI.
-`scripts/check_dependency_license_policy.sh`, run by `make third-party-gate`,
-rejects a Grafana runtime reference in build, packaging, deployment and
-workflow files and rejects strong-copyleft or unknown runtime licenses in the
-generated inventory.
+## Where each pin lives
+
+| Input | Pin | Written in | Enforced by |
+| --- | --- | --- | --- |
+| Go modules | exact versions, plus a checksum for each in `go.sum` | [`go.mod`](../go.mod), [`go.sum`](../go.sum) | `go build` fails on a checksum mismatch |
+| Go compiler | the `go` directive carries an exact patch | see [Go toolchain provenance](build/toolchain.md), the one home of the pin | the checks that page lists |
+| Dev and code-generation tools (buf, `protoc-gen-go`, `protoc-gen-go-grpc`, golangci-lint, govulncheck) | exact `vX.Y.Z` versions, installed as Go modules | the version block near the top of the [`Makefile`](../Makefile) and the workflow install steps | the supply-pins gate refuses a `go install` without an exact `@vX.Y.Z`; the `proto` CI job fails when committed generated code differs from what the pinned plugins produce |
+| GitHub Actions | a full 40-character commit SHA, not a tag | [`.github/workflows/`](../.github/workflows) | [`scripts/check_action_pins.sh`](../scripts/check_action_pins.sh), run in the `action-pins` job |
+| Container images and Dockerfile `# syntax=` frontends | `@sha256:` digests | [`deploy/docker/`](../deploy/docker), [`deploy/compose/`](../deploy/compose), [`deploy/helm/`](../deploy/helm), [`.github/workflows/`](../.github/workflows) | the supply-pins gate |
+| npm (`web/`, `browser-worker/`) | exact direct versions in `package.json`, resolved integrity records in `package-lock.json`, installed with `npm ci` | [`web/package.json`](../web/package.json), [`browser-worker/package.json`](../browser-worker/package.json) | the supply-pins gate refuses range syntax in a direct manifest; the npm audit policy gates advisories |
+| Python analyzer | exact `==` pins in `pyproject.toml`; hash-locked `requirements.lock` (runtime) and `requirements-dev.lock` (tests and tools) | [`analyzer/pyproject.toml`](../analyzer/pyproject.toml) | the supply-pins gate; the CI lock drift check (see [Operator pinning](#operator-pinning)) |
+| License tooling (`reuse`) | one digest-pinned `fsfe/reuse` 6.2.0 image (`REUSE_IMAGE`) | [`scripts/check_reuse_licensing.sh`](../scripts/check_reuse_licensing.sh) | the reuse gate itself; Renovate keeps the digest current |
+| Node and npm | Node 26.12.1, npm 11.20.0 | `engines` and `packageManager` in both `package.json` files; `setup-node` steps in CI | `TestWebToolchainConsumersAgree`, `TestWebNodeImageMatchesTheDockerfile` (see [npm lockfiles and the Node toolchain](#npm-lockfiles-and-the-node-toolchain)) |
+
+### The supply-pins gate
+
+[`scripts/check_supply_pins.sh`](../scripts/check_supply_pins.sh) is the
+backstop. It scans the repository and fails the build on any of these:
+
+| It refuses | Where it looks |
+| --- | --- |
+| a `:latest` image reference (a line may opt out with a `# local-dev-ok` comment) | `deploy/` |
+| a tag-only `image:` value, including camelCase `<name>Image:` keys such as a sidecar's `fooImage:` (a line may opt out with `# tag-only-ok`) | `deploy/helm` |
+| a primary [Helm](glossary.md#helm) image contract that is not digest-based | the control-plane chart's values, helper and schema |
+| a tag-only production Compose `PROBECTL_IMAGE` default | `deploy/compose` |
+| a mutable scalar or nested job `container:`, service or matrix `image:` value, or an image expression it cannot resolve | `.github/workflows` |
+| a Dockerfile `# syntax=docker/dockerfile` frontend without a digest | Dockerfiles |
+| a `go install` without an exact `@vX.Y.Z` | workflows and the `Makefile` |
+| a `pip install` without exact `==` pins, `--require-hashes`, `--no-deps` or a `-r *.lock` file | workflows and the `Makefile` |
+| a range (`^`, `~`, `>=` and similar) in a direct npm manifest or in the analyzer `pyproject.toml` | `web/`, `browser-worker/`, `analyzer/` |
+| an unpinned clang or LLVM, or an unpinned eBPF toolchain install | the eBPF build path and workflows |
+
+A lockfile pins the resolved bytes, but the manifest still states upgrade
+intent. That is why the gate checks manifests for ranges as well. The CI step
+runs the gate's own self-test first, so a gate that has stopped catching
+failures goes red before it can report a clean tree.
+
+Run both, and the sibling action-pin check, from the repository root:
+
+```sh
+./scripts/check_supply_pins.sh SELFTEST
+./scripts/check_supply_pins.sh
+./scripts/check_action_pins.sh
+```
+
+At this commit they print:
+
+```text
+supply-pins SELFTEST: OK
+supply-pins gate: OK (no :latest, no unpinned installs/manifests, immutable Helm/workflow/BuildKit images)
+check_action_pins: every workflow action is SHA-pinned.
+```
+
+When the gate fails, it lists each offending line under a heading such as
+`FORBIDDEN :latest image ref`, `TAG-ONLY image ref under deploy/helm` or
+`UNPINNED npm manifest dependency`, and ends with
+`supply-pins gate FAILED — pin the inputs above (docs/dependency-policy.md).`
+Fix the pin, not the gate.
+
+## Upgrades and advisories
+
+### Bots propose, people merge
+
+Two bots open pull requests. Neither merges. A person reads the release
+notes, reviews the change and merges it.
+
+- [`.github/dependabot.yml`](../.github/dependabot.yml) tracks `gomod` (`/` and
+  `/test`), `npm` (`/web` and `/browser-worker`), `pip` (`/analyzer`),
+  `docker` (`/deploy/docker` and `/browser-worker`) and `github-actions`
+  (`/`). Each location checks weekly, staggered by day and time (Monday for
+  Go, Tuesday for npm, Wednesday for Python, Thursday for Docker, Friday for
+  Actions), with at most two open version-update pull requests.
+- [`.github/renovate.json`](../.github/renovate.json) tracks the digest-pinned
+  image references in the Compose files, the Helm values files, the
+  Dockerfiles and the reuse script. Dependabot's docker manager does not read
+  those. Its config says the two bots never overlap.
+- `TestDependencyBotsCoverEveryLockfileAndDigestLocation`
+  ([`dependency_bots_test.go`](../internal/cipolicy/dependency_bots_test.go))
+  fails when a lockfile location or a digest location has no bot entry. A new
+  lockfile cannot land without one.
+
+Grouping differs by ecosystem. The `gomod`, `npm` and `pip` entries each have
+one `routine-version-updates` group for minor and patch version updates.
+The `docker` entries have no group. The `github-actions` entry has two:
+`codeql-action`, and `routine-setup-actions` (`actions/setup-*` and
+`actions/cache`, minor and patch). These stay out of the routine group, so each
+gets its own pull request and its own review. Go: `golang.org/x/crypto`,
+`x/net`, `x/oauth2`, go-oidc, go-jose, pgx, nats, franz-go, grpc, protobuf,
+yaml and `cilium/ebpf`. npm: `*playwright*`, `react-router*`, `@vitejs/*`,
+`vite`, `rolldown`, `rollup`, `*jose*` and `*crypto*`. Python: `websockets`,
+`cryptography`, `pyopenssl` and `pyjwt`. Major updates are never in a routine
+group. The CodeQL actions keep one coordinated group, because CodeQL's init
+step writes a configuration that its analyze step refuses across versions.
+Leaving a package out of a group does not ignore it. The `exclude-patterns`
+in the file above are the authority.
+
+The config comment says security updates stay separate from routine updates
+and are prioritized. The two-PR limit applies to version updates.
+
+Every update, grouped or not, passes the same gates as any change: unit and
+integration tests, the isolation suites, fuzz smoke tests and, where the
+change touches eBPF, the kernel matrix. [CI pipeline](ci-pipeline.md) lists
+the jobs.
+
+### Patch targets
+
+These are the targets from the day an advisory or a dependency pull request
+opens to the day the fix merges:
+
+| Severity | Target |
+| --- | --- |
+| Critical | `Critical 7 days` |
+| High | `High 30 days` |
+| Medium and Low | `Medium/Low 90 days`, best effort, at the next regular review |
+
+For an unchanged pin that turns red, the clock starts at the advisory date.
+A security bump goes ahead of routine work. No gate measures these targets.
+They are a commitment that a person keeps, and a test only checks that this
+page states them.
+
+### Scanners
+
+Scanners catch a new advisory against a pin that did not change.
+
+| Scanner | Runs | Fails on |
+| --- | --- | --- |
+| `govulncheck`, call level and module level | the `dependency-scan` CI job on every pull request and push to `main`, through [`govulncheck_packages.sh`](../scripts/govulncheck_packages.sh) | a vulnerability the code reaches; and, from the module-level gate, any advisory that has a fixed version in a module a shipped release binary contains, even when no call reaches it |
+| `govulncheck`, call level only | weekly in [`security-scan.yml`](../.github/workflows/security-scan.yml) (`govulncheck ./...`) | a vulnerability the code reaches |
+| Trivy filesystem scan | the same two places | a fixable High or Critical finding in a lockfile |
+| `npm audit`, through the policy checker | the `web` CI job; weekly in `security-scan.yml` (web and `browser-worker`) | a Critical advisory, or a High advisory the policy does not accept |
+| Trivy image scan | the image-scan CI job | fixable High and Critical findings; the browser-agent image fails on Critical only |
+
+`security-scan.yml` runs on pushes to `main`, on a Monday schedule and on
+demand. It uploads each scanner's raw output as a build artifact. It also runs
+a CodeQL coverage check, which fails when the repository's analysis has quietly
+stopped covering a product language.
+
+The two `govulncheck` jobs differ. The weekly job is call level: it fails only
+when the code reaches a vulnerable function. The per-pull-request job also runs
+`module_level_gate`, which scans each shipped release binary with
+`govulncheck -scan module` and fails when an advisory has a newer fixed version
+to upgrade to. It tolerates an advisory with no fix anywhere
+([`govulncheck_packages.sh`](../scripts/govulncheck_packages.sh)). The version
+floor below is a narrower, named check and does not replace either scan.
+
+### Version floor for `golang.org/x/net`
+
+The effective `golang.org/x/net` release must be at least `v0.62.0`, which
+fixes [GO-2026-6860](https://pkg.go.dev/vuln/GO-2026-6860) and
+[GO-2026-6866](https://pkg.go.dev/vuln/GO-2026-6866) in its HTML parser and
+renderer. `TestGoNetReleaseIncludesHTMLSecurityFixes`
+([`patched_net_dependency_test.go`](../internal/cipolicy/patched_net_dependency_test.go))
+resolves the module as `go` selects it, and fails on a `replace` directive or
+on a version below the floor. [`go.mod`](../go.mod) holds the selected
+version.
+
+### npm audit policy
+
+`npm audit` output goes through
+[`scripts/check_npm_audit_policy.mjs`](../scripts/check_npm_audit_policy.mjs),
+which reads [`docs/security/npm-audit-policy.json`](security/npm-audit-policy.json).
+The rules:
+
+- A Critical advisory always fails. No exception can cover it.
+- A High advisory fails unless an unexpired exception covers it.
+- An exception must match the exact complete set of High advisories, each
+  advisory's affected range, and the installed version, for every package it
+  names. When a version or a range changes, the old risk decision stops
+  applying and the advisory fails again.
+- An exception carries `max_severity` and `expires_at`. The strength-controls
+  gate requires the `advisory_ranges`, `max_severity` and `expires_at` keys in
+  the file.
+- A production exception also needs a `guard`, an offline check that proves
+  the risky code path is absent.
+- A **standing** exception covers only development-only packages. It may stay
+  dormant while its advisory is absent. It cannot cover a production package,
+  and once it expires it cannot cover an advisory that is present.
+- The production audit (`npm audit --omit=dev`) runs through the same checker
+  with `--omit-dev`. The full audit owns freshness of the development-only
+  exceptions. Production stays independently gated.
+- A missing or malformed audit report fails the run.
+
+At this commit the policy file holds one exception:
+`SUPPLY-f205d4eb-brace-expansion-build-only`, a standing, development-only
+exception for `brace-expansion@1.1.16` against `GHSA-mh99-v99m-4gvg`
+(affected range `<=5.0.7`), which expires `2027-09-30`. It is dormant: the lock
+resolves `brace-expansion` to 5.0.12, and `web/package.json` pins that version
+under `overrides`. It accepts no present finding. The
+`GHSA-qwww-vcr4-c8h2` (a GitHub Security Advisory ID, for React Router) and `GHSA-fx2h-pf6j-xcff` (Vite)
+exceptions that earlier versions of this page recorded are gone from the file:
+the lock now resolves `react-router` 7.18.7 and `vite` 8.4.0. The file is the
+one home for exception text and dates. Do not copy exception details onto
+other pages.
+
+Run the checker's offline self-test with:
+
+```sh
+node scripts/check_npm_audit_policy.mjs --selftest
+```
+
+At this commit it prints `npm audit policy selftest: OK`.
+
+## Risk register: pre-1.0 dependencies on privileged paths
+
+Most dependencies are stable, post-1.0 libraries. Two sit on sensitive paths
+and carry an explicit note.
+
+### `cilium/ebpf`
+
+The eBPF agent loads kernel programs through `cilium/ebpf`, a pure-Go library
+that has not reached 1.0. Its [API](glossary.md#api) (application programming interface) can change between minor versions.
+[`go.mod`](../go.mod) holds the pinned version (`v0.22.0` at this commit). It
+sits on probectl's most privileged path: the `bpf()` system call and the
+`CAP_BPF` [Linux capability](glossary.md#linux-capability), which permits
+loading eBPF programs.
+
+The risk is accepted for these reasons:
+
+- It loads programs from pure Go, and the eBPF agent image builds with
+  `CGO_ENABLED=0` ([`Dockerfile.ebpf`](../deploy/docker/Dockerfile.ebpf)).
+  *(Why the project chose it over a libbpf binding is not recorded in the
+  repository, so this page makes no claim about other users of the library.)*
+- Pre-1.0 here means an unstable API, not an unstable safety boundary. The
+  kernel verifier, the in-kernel static checker every program must pass, sets
+  what a loaded program may do. probectl's programs are observe-only, and a
+  test enforces that independently of the library
+  ([`observeonly_test.go`](../internal/ebpf/observeonly_test.go)).
+- A bad upgrade costs the availability of the eBPF plane (programs fail to
+  load), not data or privilege. The agent reports the failure and does not
+  crash the host.
+
+Controls that bound the risk:
+
+1. **Exact pin.** `go.mod` names one version and `go.sum` carries its checksum.
+2. **Kernel matrix.** The `ebpf-kernel-matrix` CI job boots each supported long-term-support
+   (LTS) kernel under the QEMU emulator, then loads and attaches the real programs. A library
+   break fails there, not on a customer's host. The job runs on x86-64 only.
+   [CI pipeline](ci-pipeline.md) records that arm64 is compile-verified, not
+   live-verified.
+3. **Digest-verified objects.** The loader checks each embedded BPF object's
+   digest before any kernel call, and refuses a tampered or stale object
+   ([`integrity.go`](../internal/ebpf/integrity.go),
+   [`trustboundary_test.go`](../internal/ebpf/trustboundary_test.go)).
+4. **Dependabot isolation.** `cilium/ebpf` is excluded from the routine update
+   group, so every bump is a separate pull request.
+5. **Upgrade rule.** Read the release notes for verifier and loader changes.
+   Require the kernel matrix, fuzz smoke tests and the agent overhead
+   benchmark to pass.
+6. **1.0 watch.** When the library tags v1, move to it in its own pull request
+   and remove this section.
+
+### Other notable pins
+
+- `gosnmp` reads replies from polled devices, which are untrusted input.
+  `FuzzSNMPPoll` ([`snmp_fuzz_test.go`](../internal/device/snmp_fuzz_test.go))
+  feeds it hostile responses, and a malformed reply must not panic the agent.
+  The pinned version is in `go.mod`.
+- [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) protocol) ingest bodies are fuzzed for parse safety by `FuzzOTLPPayload`
+  ([`receiver_fuzz_test.go`](../internal/otel/otlp/receiver_fuzz_test.go)).
+- The [OpenTelemetry](glossary.md#opentelemetry) protocol buffers (`go.opentelemetry.io/proto/otlp`) are
+  the wire schema for OTLP ingest. The `proto` CI job's
+  breaking-change check governs probectl's own schemas, not this module.
+
+## Licenses, the Grafana boundary and test counterparties
+
+probectl's product must stay complete without a separately licensed
+application. Native screens, APIs and workflows are authoritative. A client
+that speaks an open protocol is welcome, but it stays operator-supplied and
+optional, and an integration must not become a required runtime.
+
+For third-party code, prefer MIT and equivalent permissive licenses (BSD, ISC,
+Apache-2.0, 0BSD). [Editions and licensing](editions.md) covers the licenses
+probectl itself ships under. A non-permissive runtime dependency is an
+architecture and commercial-distribution decision. It needs explicit approval
+from the product owner and a license review before it enters a build, CI,
+packaging, Compose, Helm or the air-gap bundle.
+
+[Grafana](glossary.md#grafana) is the worked boundary example.
+`/v1/grafana` is probectl's own tenant-safe, Prometheus-compatible [HTTP](glossary.md#http) (Hypertext Transfer Protocol) API.
+It is not a Grafana code dependency. The files under `deploy/grafana/` are
+optional configuration examples for operators who already run Grafana.
+Build a probectl surface natively rather than bundling or pinning an AGPL,
+GPL, SSPL or BSL dashboard product to complete or test it; the license gate
+below is the check on that rule. No
+Grafana image, plugin or license is part of the probectl distribution.
+
+[`scripts/check_dependency_license_policy.sh`](../scripts/check_dependency_license_policy.sh),
+run by `make third-party-gate` in the `packaging-smoke` CI job, enforces two
+rules:
+
+1. In the generated [third-party inventory](third-party-licenses.md), no row
+   whose scope contains `runtime` may carry a license that matches `UNKNOWN`,
+   `AGPL`, `GPL`, `LGPL`, `SSPL`, `BUSL`, `BSL`, `COMMONS CLAUSE`,
+   `ELASTIC LICENSE` or `PROPRIETARY`.
+2. No Grafana image reference (`grafana/grafana` or `grafana/grafana-enterprise`)
+   may appear in `.github`, `deploy`, `scripts`, the `Makefile` or `test`,
+   apart from the one pin file below.
+
+The gate needs `rg` (ripgrep). Without it, the gate exits with an error
+instead of reporting a clean scan it never ran. Check it with:
+
+```sh
+SELFTEST=1 ./scripts/check_dependency_license_policy.sh
+./scripts/check_dependency_license_policy.sh
+```
+
+At this commit they print:
+
+```text
+dependency-license-policy SELFTEST: OK (planted AGPL + Grafana runtime rejected; only the digest-pinned test counterparty is allowed)
+dependency-license-policy: OK (no unapproved strong-copyleft runtime; no Grafana runtime outside the pinned test counterparty)
+```
 
 ### Test counterparties
 
 One exception is approved by the product owner (2026-12-04): a stock Grafana
 may run in CI as a **test counterparty**, so the datasource API is proven
-against the real client. The terms are narrow and the gate enforces them:
+against the real client. The terms are narrow, and the gate enforces them:
 
 - It runs as a separate, disposable container that the test talks to over HTTP.
   No Grafana code is imported, linked, vendored, copied or modified.
-- It is pinned by digest in exactly one file, `test/grafana/compose.yml`. Any
-  other Grafana image reference anywhere in the repository fails the gate.
-- It never enters a build, an image, a chart, Compose, Terraform, the
+- It is pinned by digest in exactly one file,
+  [`test/grafana/compose.yml`](../test/grafana/compose.yml). Any other Grafana
+  image reference anywhere in the repository fails the gate, and so does a
+  tag-only reference inside that file.
+- It never enters a build, an image, a chart, Compose, [Terraform](glossary.md#terraform), the
   deployment bundle or the air-gap bundle, and no customer installs it.
 
-## How everything is pinned
+[Ecosystem integrations](ecosystem-integrations.md) shows the datasource setup
+the counterparty proves.
 
-| Surface | Mechanism | Enforced by |
-|---|---|---|
-| Go modules | exact versions in [`go.mod`](../go.mod), checksums in `go.sum` (verified against the Go checksum database on download) | `go build` fails on any checksum mismatch |
-| Dev / codegen tools (buf, protoc-gen-go / -go-grpc, golangci-lint, govulncheck) | exact versions at the top of the [`Makefile`](../Makefile); installed as Go modules (so they're checksum-verified) — never `@latest`, never a curl-pipe install | the `proto` job's generated-code drift check; the supply-pins gate |
-| GitHub Actions | full commit-SHA pins (not `@v3` tags) | `scripts/check_action_pins.sh` (the `action-pins` CI job) |
-| Container images and Dockerfile frontends (compose, Helm, CI services, `# syntax=`) | digest pins (`@sha256:...`) on infrastructure images, probectl production workloads, and BuildKit frontends. The optional analyzer runtime uses `python:3.12.10-slim-bookworm@sha256:fd95…88db`. | the supply-pins gate (including the templated primary Helm image contract), Helm render gate, review, and the scheduled security scan |
-| License tooling (`reuse`) | `scripts/check_reuse_licensing.sh` runs `reuse` 6.2.0 from the digest-pinned `fsfe/reuse:6.2.0@sha256:8546…992e` image, with no network | the reuse gate itself (it names one image reference); Renovate's digest manager |
-| npm (`web/`, `browser-worker/`) | exact direct versions in `package.json`, resolved integrity records in `package-lock.json`, installed with `npm ci` | the supply-pins gate rejects semver ranges in direct manifests; `npm audit` runs in the `web` and `security-scan` jobs |
-| Go toolchain | the `go` directive in `go.mod` (exact patch), a verified upstream release | see [`build/toolchain.md`](build/toolchain.md) |
+## Adding a dependency
 
-Three mechanisms recur in that table. A **checksum** is the cryptographic
-fingerprint of a file's exact bytes — change one bit and the fingerprint
-changes, so a verified download is provably the published one. A **lockfile**
-(`go.sum`, `package-lock.json`, `requirements-dev.lock`) records the resolved
-version *and* checksum of every package in the dependency tree, so an install
-reproduces the recorded set instead of re-resolving whatever is newest. And a
-**digest pin** addresses a container image by the hash of its content
-(`@sha256:...`) rather than by a tag a registry owner can quietly re-point —
-ordering by serial number instead of by model name: the model name can be
-reissued on different goods; the serial number can't.
+The default answer is no. A new dependency has to clear all of these:
 
-The supply-pins gate (`scripts/check_supply_pins.sh`, run by the `action-pins`
-job) is the backstop that mechanically fails the build on a floating reference:
-a `:latest` image ref anywhere under `deploy/`, a tag-only (non-digest) `image:`
-or camelCase `<name>Image:` value under `deploy/helm` (e.g. a sidecar's
-`fooImage:`), a mutable scalar or nested job container, service, or matrix
-`image:` value in `.github/workflows` (unresolved image expressions fail closed),
-a tag-only Dockerfile `# syntax=docker/dockerfile` frontend, a `go install` in
-CI or the `Makefile` without an exact `@vX.Y.Z`, or a
-`pip install` without exact `==` pins, `--require-hashes`, or `--no-deps`. It
-also checks the direct npm manifests and the analyzer `pyproject.toml` for
-range syntax (`^`, `~`, `>=`, and friends), because a lockfile pins resolved
-bytes but the manifest still states upgrade intent.
+- It has a maintained upstream.
+- Its license fits the rules above and [Editions and licensing](editions.md).
+- It has no phone-home behavior, which is a
+  [non-negotiable](../CONTRIBUTING.md#non-negotiables).
+- The pull request names what it replaces.
 
-## Upgrade cadence
+Crypto never comes from a new dependency. It goes through `internal/crypto`
+only, so a module validated under the Federal Information Processing Standards ([FIPS](glossary.md#fips)) can be compiled in. A CI lint guard rejects
+cryptographic primitive imports elsewhere. Open the design discussion before
+writing the code (see [Contributing](../CONTRIBUTING.md)).
 
-The selected `golang.org/x/net` release must be at least `v0.62.0`, which fixes
-[GO-2026-6860](https://pkg.go.dev/vuln/GO-2026-6860) and
-[GO-2026-6866](https://pkg.go.dev/vuln/GO-2026-6866) in its HTML parser and
-renderer. `TestGoNetReleaseIncludesHTMLSecurityFixes` checks the effective module
-selection and refuses a replacement or rollback below that floor. The shipped
-module scan still checks all current advisories, including fixable findings
-without a reachable vulnerable call; the version floor does not replace it.
+## Operator pinning
 
-- **Bot-proposed, human-reviewed, never auto-merged.** An update bot opens the
-  pull requests and a person reads the release notes, reviews, and merges — the
-  bots never merge on their own. Routine compatible minor/patch version updates
-  are grouped within an ecosystem; security updates stay separate and preempt
-  routine work. Weekly checks are staggered across the week, with at most two
-  ordinary version-update PRs per manifest location. This limit does not consume
-  Dependabot's separate security-update allowance.
-  [`.github/dependabot.yml`](../.github/dependabot.yml) tracks the gomod (`/`
-  and `/test`), npm (`/web` and `/browser-worker`), pip (`/analyzer`), Docker
-  (`/deploy/docker`, `/browser-worker`) and GitHub-Actions ecosystems;
-  [`.github/renovate.json`](../.github/renovate.json) tracks the digest-pinned
-  image references in the Compose stacks and Helm values that Dependabot's
-  docker manager does not. Coverage is enforced by
-  `TestDependencyBotsCoverEveryLockfileAndDigestLocation` (SUP-16), so a new
-  lockfile or digest location cannot be added without a bot entry. Major updates,
-  authentication/crypto/transport, browser toolchain, image bases and scanners
-  retain separate review; CodeQL sub-actions retain their coordinated group to
-  avoid version skew. Group exclusions do not ignore or disable those updates.
-  Every individual or grouped update lands through the **full** gate set
-  (unit/integration tests, the isolation suites, fuzz-smoke, and the eBPF
-  kernel-matrix where relevant).
-- **Patch SLA (from advisory/PR open to merge):** `Critical 7 days`,
-  `High 30 days`, `Medium/Low 90 days` (best-effort, next regular review). The
-  clock is the dependency PR's open time (or the advisory date for an unchanged
-  pin that goes red); security bumps preempt the queue.
-- **Security releases** are handled out-of-band on the same gates. `govulncheck`
-  and Trivy also run on a weekly schedule
-  ([`.github/workflows/security-scan.yml`](../.github/workflows/security-scan.yml))
-  **and** on every PR, so a newly-disclosed vulnerability in an *unchanged* pin
-  goes red on its own — you don't have to be mid-upgrade to find out.
-- **npm audit policy is explicit and expiring.** Critical npm advisories always
-  fail. High advisories fail unless they are listed in
-  [`docs/security/npm-audit-policy.json`](security/npm-audit-policy.json), and
-  still before its `expires_at` date when it is active. Every exception must
-  match the **exact complete High advisory set, advisory range, and installed
-  version** for every named package. A changed version or range therefore
-  becomes a fresh failure instead of inheriting an old risk decision. A
-  production exception must additionally carry an offline applicability guard.
-  A dev-only `standing` exception may remain dormant when its exact advisory is
-  absent; it cannot apply to production or suppress a stale active advisory
-  after expiry.
+The repository pins what it controls. Pin what you deploy.
 
-  `GHSA-qwww-vcr4-c8h2` is accepted as documented risk for exactly React Router
-  `7.18.1` and official affected range `>=7.12.0 <8.3.0` through `2026-10-31`
-  (re-verified 2026-08-01: the only patched release is the 8.3.0 major; the
-  newest 7.x, `7.18.2`, is still inside the affected range) only while
-  [`scripts/check_web_router_mode.mjs`](../scripts/check_web_router_mode.mjs)
-  proves the shipped UI remains a client-only
-  `<BrowserRouter basename="/ui">` SPA with no RSC API, RSC build dependency,
-  RSC entrypoint, or server-action directive.
-
-  `GHSA-mh99-v99m-4gvg` has a dev-only standing entry for exactly historical
-  transitive `brace-expansion@1.1.16` and official affected range `<=5.0.7`.
-  That package was build/lint tooling only, never received untrusted product
-  input, and has no patched 1.x. The current glob chain already uses patched
-  `brace-expansion@5.0.8`, so the entry is dormant and accepts no present
-  finding. A recurrence at a different version, a different advisory or range,
-  or any production reachability fails as new work.
-
-  `GHSA-fx2h-pf6j-xcff` is accepted as documented risk for exactly direct
-  devDependency `vite@5.4.21` and official affected range `<=6.4.2` through
-  `2026-09-30`. It is a Windows-only alternate-path bypass in the Vite
-  `server.fs.deny` development server. Vite is build tooling, not part of the
-  shipped browser bundle or Go binaries, and the production-only audit remains
-  unaffected. Decision of record 2026-08-01: the Vite 8 upgrade (8.2.0 line at
-  decision time) lands before the `2026-09-30` boundary with the web build,
-  bundle-budget, rendered-a11y, and coverage gates green; the minimal patched
-  hop to `6.4.3` was rejected as landing two majors behind. The boundary is a
-  landing deadline, not a rolling renewal. A different advisory or range, any
-  installed-version change, production reachability, audit clearance, or
-  expiry fails closed; therefore production adoption or the planned Vite bump
-  automatically reopens the decision.
-
-  The production `npm audit --omit=dev --json` report passes through the same
-  policy checker with `--omit-dev`, so the full report owns dev-only exception
-  freshness while production remains independently gated. Critical, another
-  High, expiry of an active exception, a missing/malformed report, RSC
-  adoption, version/range drift, or a non-standing exception whose advisory
-  disappeared all fail closed.
-
-- **Tool pins** (the `Makefile` block) are bumped deliberately and committed
-  *together with their effects* — e.g. a protobuf-plugin bump ships with the
-  regenerated `internal/gen` tree in the same commit, because the `proto` job
-  fails if the committed generated code doesn't match the pinned plugins.
-
-## Patched development dependencies
-
-The 2026-10-26 QA audit patched the development-only Vitest family to 4.1.12
-for [manual mock registration](https://github.com/advisories/GHSA-qxg6-89mg-rqv8)
-and [Windows redirect traversal](https://github.com/advisories/GHSA-xp26-3454-mjgp),
-and the transitive `postcss-selector-parser` to 6.1.5 for
-[selector parsing CPU exhaustion](https://github.com/advisories/GHSA-rj75-hqrm-r3gf).
-These tools run tests and build CSS; they are not servers in the shipped product.
-The updates retain the existing dependency majors and require no audit exception.
-
-The browser-agent image also applies exact Ubuntu package patches for
-`CVE-2025-68973` (GnuPG), `CVE-2026-45447` and `CVE-2026-84782` (OpenSSL),
-and `CVE-2025-9900` (libtiff). These upgrade existing packages through the base
-image's signed Ubuntu repositories over HTTPS. Chromium and the Ubuntu release
-remain unchanged. The browser image's CRITICAL-only CI vulnerability threshold
-is unchanged; the QA scan additionally checks fixable HIGH findings.
-
-## Risk register: pre-1.0 dependencies on privileged paths
-
-Most dependencies are stable, post-1.0 libraries. A couple sit on sensitive paths
-and earn an explicit note.
-
-### `cilium/ebpf` v0.21.0 — the one that matters
-
-The eBPF agent loads kernel programs through `cilium/ebpf`, which is **pre-1.0**:
-its API contract explicitly allows breaking changes between minor versions. It
-sits on probectl's most privileged path — the `bpf()` syscall, `CAP_BPF` (the
-Linux capability that permits loading eBPF programs into the kernel).
-
-Why this dependency is accepted, with eyes open:
-
-- It is the de-facto-standard pure-Go eBPF library, maintained by the Cilium org
-  and used in production by Cilium / Tetragon / Inspektor-Gadget at far larger
-  scale than probectl. The only more-"mature" alternative is a cgo dependency on
-  libbpf, which brings its own costs.
-- **Pre-1.0 here means API instability, not kernel-safety instability.** The
-  kernel verifier (the in-kernel static checker every BPF program must pass
-  before it is allowed to run) — not the library — is the safety boundary for
-  what a loaded
-  program is allowed to do, and probectl's programs are observe-only, with a CI
-  gate (`internal/ebpf/observeonly_test.go`) enforcing that invariant
-  independently of the library.
-- The blast radius of a bad upgrade is **availability of the eBPF plane** (the
-  agent fails to *load* programs), not data corruption or privilege escalation.
-  Load failures are loud (lockdown explainers, attach-failure metrics) and the
-  agent degrades to fixture/disabled mode rather than crashing the host.
-
-Controls specific to this dependency:
-
-1. **Exact pin** in `go.mod` (`v0.21.0`), checksum-verified like everything else.
-2. **Kernel-matrix CI** — every change, including a `cilium/ebpf` bump, *loads and
-   runs* the real programs across the supported LTS kernel range under QEMU. An
-   API or behavior break surfaces there, in CI, not on a customer's host.
-3. **Digest-verified embedded objects** — the loader refuses tampered or stale BPF
-   objects before any kernel call, independent of the library version.
-4. **Upgrade rule** — treat a minor-version bump of this library with the same
-   care as a kernel bump: read the release notes for verifier/loader changes, and
-   require kernel-matrix + fuzz-smoke + the agent-overhead bench green.
-5. **1.0 watch** — when `cilium/ebpf` tags v1.x, move to it in its own PR and drop
-   this caveat from the page.
-
-### Other notable pins
-
-- `gosnmp` (`v1.43.2`, device polling — *untrusted* device input): fuzzed via
-  `FuzzSNMPPoll` (`internal/device/snmp_fuzz_test.go`); a malformed device
-  response must never panic the agent.
-- OTLP protobufs (`go.opentelemetry.io/proto`): wire-compatibility on probectl's
-  *own* schemas is governed by the `proto` job's breaking-change gate; OTLP ingest
-  is fuzzed for parse safety.
-
-## When NOT to add a dependency
-
-The default is **no**. A new dependency has to clear all of:
-
-- a maintained upstream,
-- a license compatible with the source-available editions model (see
-  [`editions.md`](editions.md)),
-- no phone-home behavior (a
-  [non-negotiable](../CONTRIBUTING.md#non-negotiables)),
-- and a note in the PR naming what it replaces.
-
-**Crypto never comes from a new dependency** — it goes through `internal/crypto`
-only, so a FIPS-validated module can be compiled in (also a
-[non-negotiable](../CONTRIBUTING.md#non-negotiables); a CI lint guard rejects
-primitive imports elsewhere). And adding an external dependency is a design
-discussion *before* the code, not a fait accompli in a feature PR — open the
-discussion first (see [`../CONTRIBUTING.md`](../CONTRIBUTING.md)).
-
-## Deploy-time pinning (operators)
-
-The repo pins what *it* controls; operators should pin what *they* deploy:
-
-- **Images:** shipped production Compose and the primary control-plane Helm
-  chart require digest-pinned workload references; tag-only control images fail
-  closed. Dockerfiles also digest-pin their base images. Resolve the signed
-  release or approved-mirror digest before deployment:
-
-  ```sh
-  docker inspect --format='{{index .RepoDigests 0}}' <image>
-  ```
-
-  The privileged eBPF agent Helm chart goes further: it refuses to render unless
-  `image.tag` includes an `@sha256:` digest, and it renders the Kyverno
-  image-integrity policy by default so admission verifies that digest's cosign
-  signature against the probectl release workflow identity. `image.allowTagOnly=true`
-  is an explicit break-glass for already-verified private registries, and
-  disabling the policy requires an `admission.imageIntegrity.acceptedRisk` note.
-  The policy verifies whatever `image.repository` the chart deploys (mirrors
-  included) and is installed before the DaemonSet (RTO-12).
-  The standalone `deploy/admission/probectl-agent-image-integrity.kyverno.yaml`
-  manifest is the GitOps form for clusters that manage admission policy
-  separately from the workload chart.
-
-- **Python (the analyzer):** the shipped sidecar runtime is **hash-locked** in
-  `analyzer/requirements.lock`; the test/tool set is hash-locked in
-  `analyzer/requirements-dev.lock` (generated with
-  `uv pip compile pyproject.toml --extra dev --generate-hashes`). Runtime and
-  dev dependencies in `pyproject.toml` use exact `==` pins; CI installs the lock
-  with `--require-hashes` and refuses any drift between the lock and
-  `pyproject.toml`. Standalone tools (`ruff`, `black`, `pyyaml`, `uv` itself)
-  are exact-pinned in the workflow.
-
-## Software bill of materials (SBOM)
-
-An **SBOM** is the machine-readable parts list of a piece of software — every
-dependency, with versions — the document a security team greps the day a CVE
-drops to answer "do we ship that anywhere?". CycloneDX and SPDX are the two
-standard SBOM document formats; probectl produces both at different points.
-Every CI run produces a **CycloneDX SBOM** of the Go module graph
-(`probectl-sbom.cdx.json`) via the `sbom` job, which installs `cyclonedx-gomod`
-pinned and checksum-verified (`go install ...@v1.7.0`) — no third-party action.
-The SBOM is uploaded as a build artifact (retained 90 days) alongside the scan
-outputs, so the dependency posture is always evidenced, not asserted. Releases
-additionally ship a signed SPDX SBOM as a release asset (see
-[`releasing.md`](releasing.md)).
-
-The human-readable license inventory is
-[`third-party-licenses.md`](third-party-licenses.md) plus [`../NOTICE`](../NOTICE),
-regenerated by `scripts/gen_third_party.sh` from the Go module graph, the npm
-lockfiles (`web/` and `browser-worker/`), and the Python analyzer lock. Release
-and air-gap evidence carries the same unified inventory beside SBOM/signature
-artifacts, so an offline operator can answer "do we ship React, Playwright, or
-structlog?" without network access.
-
-## Who owns the npm lockfiles (DPR-236, updated 2026-10-26)
-
-**Node 26.12.1 with npm 11.20.0** is the product toolchain. The digest-pinned
-`node:26-bookworm-slim` image supplies the web Docker build and lockfile helpers.
-CI and release jobs select Node 26.12.1, including the browser-worker job.
-Both npm manifests declare the supported Node/npm majors and package manager.
+**Images.** Shipped production Compose and the primary control-plane
+[Helm](glossary.md#helm) chart require digest-pinned workload images. A
+tag-only control image fails closed. The Dockerfiles digest-pin their base
+images. Resolve the digest of the signed release, or of your approved mirror,
+before you deploy:
 
 ```sh
-scripts/web_npm.sh install --package-lock-only   # regenerate web lock
-scripts/check_web_lock.sh                       # validate with pinned npm
+docker inspect --format='{{index .RepoDigests 0}}' <image>
 ```
 
-The browser-agent image and local rendered accessibility checks combine that
-same Node image with the existing digest-pinned Playwright Chromium image.
-The shipped browser runtime removes npm, npx, Corepack and Yarn after installing
-its locked dependencies. Playwright's browser version is unchanged by a Node upgrade.
+The privileged eBPF agent chart goes further:
 
-The platform-binary optionality gate and the lock check's planted missing-node
-and required-platform-binary failures remain enforced. A toolchain upgrade must
-pass clean installs and those checks; it must never weaken them to accept a lock.
-`TestWebToolchainConsumersAgree` and `TestWebNodeImageMatchesTheDockerfile` catch
-version and image drift across the consumers. npm 11 can infer optionality from
-dependency edges and accepts the old damaged-lock fixture; the lock helper now
-checks platform optionality explicitly before npm, preserving the same rejection.
+- It refuses to render unless `image.tag` ends in `@sha256:` followed by a
+  64-character digest ([`daemonset.yaml`](../deploy/helm/probectl-agent/templates/daemonset.yaml)).
+  `image.allowTagOnly=true` is an explicit [break-glass](glossary.md#break-glass) for private registries
+  you have already verified.
+- It renders a Kyverno `ImageValidatingPolicy` by default. At admission, the
+  policy checks that the image carries a digest and that the digest carries a
+  [cosign](glossary.md#sigstore) signature from the probectl release workflow
+  identity. It checks whatever `image.repository` you deploy, mirrors
+  included. Install the policy before the [DaemonSet](glossary.md#daemonset).
+  [Image admission](ops/image-admission.md) has the install order.
+- Turning the policy off (`admission.imageIntegrity.enabled=false`) fails to
+  render unless `admission.imageIntegrity.acceptedRisk` names the replacement
+  control. Combining `image.allowTagOnly=true` with the policy enabled also
+  fails to render ([`image-integrity-policy.yaml`](../deploy/helm/probectl-agent/templates/image-integrity-policy.yaml)).
+- [`probectl-agent-image-integrity.kyverno.yaml`](../deploy/admission/probectl-agent-image-integrity.kyverno.yaml)
+  is the same policy as one manifest, for clusters that manage admission
+  separately from the workload chart.
 
-**Never validate a lock against an already-populated `node_modules`.** Run a real
-`npm ci` followed by typecheck, lint, formatting, unit/coverage tests, the production
-build and rendered accessibility checks in both themes. Keep container installs
-isolated from host `node_modules`; use the helpers' tmpfs mounts. The earlier
-Node 22/npm 10 policy is superseded by the authorized product toolchain upgrade.
+**Analyzer image.** The [BGP](glossary.md#bgp) (Border Gateway Protocol) analyzer image pins its Python base with the
+`PYTHON_VERSION` argument and a `@sha256:` digest on the `FROM` line of
+[`Dockerfile.bgp-analyzer`](../deploy/docker/Dockerfile.bgp-analyzer).
+
+**Python (the analyzer).** The runtime lock is
+[`analyzer/requirements.lock`](../analyzer/requirements.lock). The test and
+tool lock is [`analyzer/requirements-dev.lock`](../analyzer/requirements-dev.lock).
+CI installs them with `pip install --require-hashes`. The dev lock is
+generated with `uv pip compile pyproject.toml --extra dev --generate-hashes`.
+The CI drift check recompiles the lock with a pinned `uv` and diffs it against
+the committed file. When the check fails, regenerate with `--upgrade`. Without
+it, `uv` keeps the committed pins and the drift stays. The tools that run
+outside the lock (`ruff`, `black`, `pyyaml`, `uv`) carry exact pins in the
+workflow.
+
+## Software bill of materials and license inventory
+
+A software bill of materials ([SBOM](glossary.md#sbom)) is a parts list of a
+piece of software: every dependency and its version. A security team searches
+it the day an advisory appears.
+
+- **Every CI run** builds a CycloneDX SBOM of the Go module graph
+  (`probectl-sbom.cdx.json`) in the `sbom` job, using `cyclonedx-gomod`
+  installed at an exact version, and uploads it as a build artifact kept for
+  90 days. The job is informational and is not a merge gate.
+- **Every release** also ships a signed [SPDX](glossary.md#spdx) (Software Package Data Exchange) SBOM as a
+  release asset. [Releasing](releasing.md) describes it.
+- **The license inventory** is [Third-party licenses](third-party-licenses.md)
+  plus [`NOTICE`](../NOTICE). [`scripts/gen_third_party.sh`](../scripts/gen_third_party.sh)
+  generates both from the Go module graph, the `web/` and `browser-worker/`
+  npm lockfiles, the Python analyzer lock and the vendored-asset manifest. The
+  `dependency-scan` CI job regenerates them and fails on a diff, so a
+  dependency change cannot leave the inventory stale. Release and
+  [air-gap](glossary.md#air-gap) evidence carries the same inventory, so an
+  offline operator can check whether probectl ships a given package.
+
+## npm lockfiles and the Node toolchain
+
+Node 26.12.1 with npm 11.20.0 is the product toolchain. Both `package.json`
+files declare `engines` (`node` `>=26 <27`, `npm` `>=11 <12`) and
+`packageManager` (`npm@11.20.0`). CI and release jobs select Node 26.12.1. The
+digest-pinned `node:26-bookworm-slim` image supplies the web Docker build and
+the lockfile helpers. `TestWebToolchainConsumersAgree` and
+`TestWebNodeImageMatchesTheDockerfile`
+([`web_lock_test.go`](../internal/cipolicy/web_lock_test.go)) fail when the
+consumers drift apart.
+
+Regenerate and check the web lock with the pinned toolchain:
+
+```sh
+scripts/web_npm.sh install --package-lock-only   # regenerate the web lock
+scripts/check_web_lock.sh                        # validate with the pinned npm
+```
+
+[`check_web_lock.sh`](../scripts/check_web_lock.sh) runs `npm ci --dry-run`
+under the pinned npm, because a lock can pass `npm audit` and the test suite
+and still fail to install. It catches two shapes: a node the dependency tree
+needs but the lock lacks (`EUSAGE`), and platform binaries recorded as
+required (`REQUIRED_PLATFORM_BINARY`), which failed with `EBADPLATFORM` under
+npm 10. npm 11 accepts some such locks, so the script also checks platform
+optionality itself. Its `SELFTEST=1` mode plants both shapes and proves each is
+rejected. A toolchain upgrade must pass clean installs and these
+checks, and must never weaken them to accept a lock.
+
+The web development toolchain (Vitest, Vite and the rest) is pinned in
+[`web/package.json`](../web/package.json) and
+[`web/package-lock.json`](../web/package-lock.json), which own those versions.
+These tools run tests and build CSS and are not part of the shipped product.
+
+Never validate a lock against a `node_modules` directory that already exists.
+Run a real `npm ci`, then the typecheck, lint, format, unit and coverage tests,
+the production build and the rendered accessibility checks in both themes. The
+helpers mount `node_modules` on a temporary filesystem so a container install
+cannot touch the host copy.
+
+The browser-agent image combines that Node image with a digest-pinned
+Playwright Chromium image. Chromium's version does not change with a Node
+upgrade. The image removes npm, npx, Corepack and Yarn after it installs its
+locked dependencies. It also upgrades named Ubuntu packages to exact versions
+(`GNUPG_VERSION`, `OPENSSL_VERSION`, `TIFF_VERSION`) through the base image's
+signed repositories over HTTPS (HTTP over [TLS](glossary.md#tls)), so a superseded version fails the build rather
+than installing something unreviewed. The `ARG` block in
+[`Dockerfile.browser-agent`](../deploy/docker/Dockerfile.browser-agent) lists
+the Common Vulnerabilities and Exposures (CVE) identifiers those pins fix.
+
+## Failure modes
+
+| You see | It means | What to do |
+| --- | --- | --- |
+| `supply-pins gate FAILED` with a heading and lines | a floating reference | pin the named lines; never edit the gate |
+| `check_action_pins` lists a workflow line | an action named by tag | replace the tag with its full commit SHA and keep the tag as a trailing comment |
+| `go build` reports a checksum mismatch | a module's bytes differ from `go.sum` | stop and find out why; do not delete the `go.sum` line |
+| the `proto` job reports drift | generated code does not match the pinned plugins | regenerate in the same commit as the tool bump |
+| npm audit policy reports a failure for a High advisory | no unexpired exception matches the exact advisory, range and version | upgrade the package; add an exception only with the product owner's approval, and set an expiry |
+| dependency-license-policy names a runtime package | its detected license is on the blocked list | get approval and a license review, or remove the package |
+| dependency-license-policy exits with `ripgrep (rg) is required` | the scan could not run | install `rg`; the gate refuses to pass blind |
+| Helm refuses to render the eBPF agent chart | the image is tag-only, or the policy and break-glass flags conflict | set `image.tag` to `<version>@sha256:<digest>` |
+| the CI lock drift check fails for the analyzer | `requirements-dev.lock` no longer matches `pyproject.toml` | regenerate with `uv pip compile ... --upgrade`, under the Python and `uv` versions the CI message names |
