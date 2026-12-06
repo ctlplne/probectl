@@ -342,9 +342,9 @@ Key custody is in [BYOK](byok.md).
 - The envelope key file and the GCP service-account key file are read without a
   file mode check. [Secrets: known limits](secrets.md#known-limits) has the
   detail and the other gaps.
-- BYOK key operations other than rotation run in provider scope and are fenced
-  by a Go `WHERE tenant_id` clause. See [BYOK: who can read the key
-  table](byok.md#who-can-read-the-key-table).
+- The provider role still holds cross-tenant `tenant_keys` grants for global
+  rewrap inventory and verified offboarding. Ordinary key operations use
+  tenant-scoped RLS. See [BYOK: who can read the key table](byok.md#who-can-read-the-key-table).
 
 ## G7-7 — Audit everything
 

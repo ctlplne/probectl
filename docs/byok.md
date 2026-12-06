@@ -337,12 +337,12 @@ No later migration grants, revokes or adds a policy on this table.
 The table lives only in the shared `public` schema. A silo never receives a
 copy of it ([`tables.go`](../internal/tenancy/tables.go)).
 
-The control plane uses the provider role for most key work. Every method of the
-store except `RotateAtomic` runs through `tenancy.InProvider`, so reading the
-active version, opening a value, listing the chain, destroying keys and the
-envelope rewrap all run as `probectl_provider`. The tenant filter on those
-queries is the `WHERE tenant_id = $1` in the Go code, not the RLS
-policy. Only the rotation transaction runs under the tenant's own scope. The provider role's grants on other tables are in
+Ordinary key reads, inserts, retirement, wrapped-key updates and rotation now
+run in a tenant transaction under `probectl_app`, with the table's RLS policy
+enforcing the tenant boundary. A request context already bound to another
+tenant is refused before the transaction. The global managed-key rewrap
+inventory (`AllManaged`) and verified offboarding (`DestroyAll`) still use
+`probectl_provider`. The provider role's grants on other tables are in
 [Provider plane](provider-plane.md#the-database-role-holds-no-grant-on-telemetry);
 the isolation model is in [Isolation](isolation.md).
 

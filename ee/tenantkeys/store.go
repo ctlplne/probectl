@@ -24,10 +24,8 @@ import (
 
 type rotationAuditFunc func(context.Context, tenancy.Scope, string, KeyVersion) error
 
-// PGStore persists key chains. Ordinary key loading and offboarding use the
-// restricted provider policy from migration 0030. Interactive rotation uses a
-// tenant-scoped transaction so the tenant's RLS-confined audit stream and the
-// public control-plane key row commit together.
+// PGStore persists key chains. Ordinary key operations use tenant RLS.
+// Cross-tenant rewrap inventory and verified offboarding use provider scope.
 type PGStore struct {
 	pool  *pgxpool.Pool
 	audit rotationAuditFunc
@@ -46,8 +44,16 @@ func appendRotationAudit(ctx context.Context, sc tenancy.Scope, actor string, kv
 	return err
 }
 
-func (s *PGStore) in(ctx context.Context, fn func(context.Context, tenancy.Querier) error) error {
-	return tenancy.InProvider(ctx, s.pool, fn)
+func (s *PGStore) inTenant(ctx context.Context, tenantID string, fn func(context.Context, tenancy.Querier) error) error {
+	if tenantID == "" {
+		return tenancy.ErrNoTenant
+	}
+	if bound, ok := tenancy.FromContext(ctx); ok && bound.String() != tenantID {
+		return errors.New("tenantkeys: key tenant does not match request scope")
+	}
+	return tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool, func(ctx context.Context, sc tenancy.Scope) error {
+		return fn(ctx, sc.Q)
+	})
 }
 
 const keyCols = `tenant_id::text, version, mode, state, coalesce(wrapped_kek, ''::bytea),
@@ -68,7 +74,7 @@ func scanKey(row pgx.Row) (*KeyVersion, error) {
 
 func (s *PGStore) ActiveVersion(ctx context.Context, tenantID string) (*KeyVersion, error) {
 	var kv *KeyVersion
-	err := s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+	err := s.inTenant(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
 		var e error
 		kv, e = scanKey(q.QueryRow(ctx,
 			`SELECT `+keyCols+` FROM tenant_keys WHERE tenant_id = $1 AND state = 'active'`, tenantID))
@@ -79,7 +85,7 @@ func (s *PGStore) ActiveVersion(ctx context.Context, tenantID string) (*KeyVersi
 
 func (s *PGStore) Version(ctx context.Context, tenantID string, version int) (*KeyVersion, error) {
 	var kv *KeyVersion
-	err := s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+	err := s.inTenant(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
 		var e error
 		kv, e = scanKey(q.QueryRow(ctx,
 			`SELECT `+keyCols+` FROM tenant_keys WHERE tenant_id = $1 AND version = $2`, tenantID, version))
@@ -89,7 +95,7 @@ func (s *PGStore) Version(ctx context.Context, tenantID string, version int) (*K
 }
 
 func (s *PGStore) Insert(ctx context.Context, kv KeyVersion) error {
-	return s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+	return s.inTenant(ctx, kv.TenantID, func(ctx context.Context, q tenancy.Querier) error {
 		_, err := q.Exec(ctx, `
 			INSERT INTO tenant_keys (tenant_id, version, mode, state, wrapped_kek, byok_ref, created_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
@@ -102,7 +108,7 @@ func (s *PGStore) Insert(ctx context.Context, kv KeyVersion) error {
 // wrapped KEK, across all tenants (provider scope) — the rewrap inventory (CRY-02).
 func (s *PGStore) AllManaged(ctx context.Context) ([]KeyVersion, error) {
 	var out []KeyVersion
-	err := s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+	err := tenancy.InProvider(ctx, s.pool, func(ctx context.Context, q tenancy.Querier) error {
 		rows, err := q.Query(ctx, `SELECT `+keyCols+` FROM tenant_keys
 			WHERE mode = 'managed' AND state <> 'destroyed' AND wrapped_kek IS NOT NULL
 			ORDER BY tenant_id, version`)
@@ -126,7 +132,7 @@ func (s *PGStore) AllManaged(ctx context.Context) ([]KeyVersion, error) {
 
 // UpdateWrappedKEK re-seals one managed version's KEK in place (CRY-02 rewrap).
 func (s *PGStore) UpdateWrappedKEK(ctx context.Context, tenantID string, version int, wrapped []byte) error {
-	return s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+	return s.inTenant(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
 		tag, err := q.Exec(ctx, `UPDATE tenant_keys SET wrapped_kek = $3
 			WHERE tenant_id = $1 AND version = $2 AND mode = 'managed' AND state <> 'destroyed'`,
 			tenantID, version, wrapped)
@@ -141,7 +147,7 @@ func (s *PGStore) UpdateWrappedKEK(ctx context.Context, tenantID string, version
 }
 
 func (s *PGStore) Retire(ctx context.Context, tenantID string, at time.Time) error {
-	return s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+	return s.inTenant(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
 		_, err := q.Exec(ctx, `
 			UPDATE tenant_keys SET state = 'retired', retired_at = $2
 			 WHERE tenant_id = $1 AND state = 'active'`, tenantID, at)
@@ -151,7 +157,7 @@ func (s *PGStore) Retire(ctx context.Context, tenantID string, at time.Time) err
 
 func (s *PGStore) DestroyAll(ctx context.Context, tenantID, by string, at time.Time) (int, error) {
 	var n int
-	err := s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+	err := tenancy.InProvider(ctx, s.pool, func(ctx context.Context, q tenancy.Querier) error {
 		tag, err := q.Exec(ctx, `
 			UPDATE tenant_keys SET state = 'destroyed', wrapped_kek = NULL, byok_ref = '',
 			       destroyed_at = $2, destroyed_by = $3
@@ -167,7 +173,7 @@ func (s *PGStore) DestroyAll(ctx context.Context, tenantID, by string, at time.T
 
 func (s *PGStore) Chain(ctx context.Context, tenantID string) ([]KeyVersion, error) {
 	var out []KeyVersion
-	err := s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+	err := s.inTenant(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
 		rows, err := q.Query(ctx,
 			`SELECT `+keyCols+` FROM tenant_keys WHERE tenant_id = $1 ORDER BY version DESC`, tenantID)
 		if err != nil {

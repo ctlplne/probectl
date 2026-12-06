@@ -150,6 +150,42 @@ func TestKeyChainPersistencePG(t *testing.T) {
 	}
 }
 
+// Ordinary key reads must use the tenant RLS policy before they can return a
+// wrapped KEK or BYOK reference. The provider policy is reserved for explicit
+// global rewrap inventory and verified offboarding.
+func TestTenantKeyReadsUseTenantRLS(t *testing.T) {
+	pool := itPool(t)
+	defer pool.Close()
+	run := strconv.FormatInt(time.Now().UnixNano(), 36)
+	a := itTenant(t, pool, "it-keys-rls-a-"+run)
+	b := itTenant(t, pool, "it-keys-rls-b-"+run)
+	st := NewPGStore(pool)
+	for _, tenant := range []string{a, b} {
+		if err := st.Insert(context.Background(), KeyVersion{TenantID: tenant, Version: 1, Mode: ModeManaged, State: StateActive, WrappedKEK: []byte("sealed-test-placeholder"), CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	aCtx := tenancy.WithTenant(context.Background(), tenancy.ID(a))
+	if kv, err := st.Version(aCtx, b, 1); err == nil {
+		t.Fatalf("tenant A request read tenant B key: %#v", kv)
+	}
+	if err := tenancy.InTenant(aCtx, pool, func(ctx context.Context, sc tenancy.Scope) error {
+		var visible int
+		if err := sc.Q.QueryRow(ctx, `SELECT count(*) FROM public.tenant_keys WHERE tenant_id=$1`, b).Scan(&visible); err != nil {
+			return err
+		}
+		if visible != 0 {
+			t.Fatalf("raw app-role RLS exposed %d tenant B key rows", visible)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if kv, err := st.Version(aCtx, a, 1); err != nil || kv == nil {
+		t.Fatalf("tenant A cannot read its own key: %#v %v", kv, err)
+	}
+}
+
 // TestKeyRotationMutationAndAuditAtomicPG proves the production transaction,
 // not only the in-memory model: an audit failure rolls back both key mutations,
 // concurrent rotations receive unique sequential versions, and tenant B never
