@@ -342,10 +342,10 @@ agent. See [`lifecycle.md`](lifecycle.md).
 
 | Variable | Default | Description |
 | -------- | ------- | ----------- |
-| `PROBECTL_AGENT_SKEW_WINDOW` | `1` | allowed minor-version skew on either side (N/N-1); the control plane at minor N accepts agents at N-1…N+1. `0` requires an exact minor match |
+| `PROBECTL_AGENT_SKEW_WINDOW` | `1` | allowed minor-version skew on either side (N/N-1); the control plane at minor N accepts agents at N-1…N+1. A value of `0` or less is treated as `1`, so an exact minor match cannot be configured ([`version.go`](../internal/lifecycle/version.go) lines 123-126) |
 | `PROBECTL_AGENT_MIN_VERSION` | (none) | an explicit floor — agents older than this are rejected regardless of the window (force-retire a known-bad version) |
 
-A rejected agent gets a gRPC `FailedPrecondition` ("upgrade required"); a dev/unpinned
+A rejected agent gets a gRPC `FailedPrecondition` whose message reads `agent version "<agent>" incompatible with control plane "<control>": <reason>` ([`service.go`](../internal/agenttransport/service.go) line 229); a dev/unpinned
 build (`0.0.0-dev`) on either side skips the check.
 
 ### One-shot public MRT import

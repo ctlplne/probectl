@@ -420,8 +420,8 @@ On the provider side, a quarantined tenant is refused `409 tenant_quarantined` f
 engine. The body must carry `confirm` equal to the tenant slug, because
 erasure is irreversible. It refuses a tenant still `provisioning`, records the
 erasure on the provider stream, and returns the engine's attestation
-([`erase.go`](../ee/provider/erase.go)). [Tenant lifecycle](lifecycle.md) is the
-home for the engine and its attestation.
+([`erase.go`](../ee/provider/erase.go)). The [tenant offboarding runbook](runbooks/tenant-offboarding.md#3-erase-irreversible-verifiable)
+is the home for the engine and its attestation.
 
 ### Fleet counts
 

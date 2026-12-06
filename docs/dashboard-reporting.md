@@ -403,7 +403,7 @@ counts what remains and fails if any remain
 ([`subject.go`](../internal/tenantlife/subject.go) lines 1297-1318). Opaque
 documents cannot prove the erased subject is absent, so all source-aware
 reports in that tenant are invalidated. Unrelated static documents keep their
-bytes. The [lifecycle page](lifecycle.md) covers erasure in general.
+bytes. [What a subject erase reports](data-retention.md#what-a-subject-erase-reports) covers erasure in general.
 
 ## Scheduling and delivery
 
