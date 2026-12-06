@@ -58,6 +58,10 @@ type NATS struct {
 	conn   *nats.Conn
 	js     jetstream.JetStream
 	stream StreamPolicy
+	// A tenant producer cannot consume, administer streams or publish outside
+	// its broker-ACL-bound lane. The namespace maps to a tenant in the registry.
+	producerNamespace string
+	producerTenant    string
 
 	workers    int
 	maxPending int
@@ -226,10 +230,17 @@ func (n *NATS) Publish(ctx context.Context, topic string, key, value []byte) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := n.ensureStream(context.WithoutCancel(ctx), topic); err != nil {
-		n.failed.Add(1)
-		n.recordFailure(topic, err)
-		return err
+	if n.producerNamespace != "" {
+		if !strings.HasPrefix(topic, "probectl."+n.producerNamespace+".") ||
+			TenantFromKey(key) != n.producerTenant {
+			return errors.New("bus: nats tenant producer subject or key is outside its tenant lane")
+		}
+	} else {
+		if err := n.ensureStream(context.WithoutCancel(ctx), topic); err != nil {
+			n.failed.Add(1)
+			n.recordFailure(topic, err)
+			return err
+		}
 	}
 	if n.inflight.Load() >= int64(n.maxPending) {
 		n.shed.Add(1)
@@ -380,6 +391,9 @@ func (n *NATS) Stats() PublishStats {
 // never a silent infinite loop and never a silent drop. A transient error still
 // gets its redeliveries up to the bound, so at-least-once is unchanged for it.
 func (n *NATS) Subscribe(ctx context.Context, topic, group string, handler Handler) error {
+	if n.producerNamespace != "" {
+		return errors.New("bus: nats tenant producer cannot subscribe")
+	}
 	if err := n.ensureStream(ctx, topic); err != nil {
 		return err
 	}
@@ -534,6 +548,9 @@ func (n *NATS) Close() error {
 // TopicsMissing returns the subset of topics with no stream yet (DPR-047).
 // It never creates anything.
 func (n *NATS) TopicsMissing(ctx context.Context, topics []string) ([]string, error) {
+	if n.producerNamespace != "" {
+		return nil, errors.New("bus: nats tenant producer cannot inspect streams")
+	}
 	if len(topics) == 0 {
 		return nil, nil
 	}
@@ -560,6 +577,9 @@ func (n *NATS) TopicsMissing(ctx context.Context, topics []string) ([]string, er
 // stream is ordered as a whole, which is why the durable lightweight mode is
 // for small deployments. replication maps to the stream's replica count.
 func (n *NATS) EnsureTopics(ctx context.Context, topics []string, _ int32, replication int16) ([]string, error) {
+	if n.producerNamespace != "" {
+		return nil, errors.New("bus: nats tenant producer cannot administer streams")
+	}
 	missing, err := n.TopicsMissing(ctx, topics)
 	if err != nil {
 		return nil, err

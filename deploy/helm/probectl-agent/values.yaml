@@ -130,14 +130,16 @@ tenantID: ""
 agentID: ""
 
 bus:
-  # kafka is the production mode. The agent REFUSES plaintext kafka unless
-  # allowPlaintext is set (U-010).
+  # kafka is the default production mode. For nats, use a tenant-specific
+  # broker principal (tenant-<namespace>) and its own Secret. Direct agents
+  # cannot use the control-plane NATS login. Helm cannot inspect Secret data:
+  # the agent verifies the username against bus.namespace at process startup.
   mode: kafka
   brokers: []  # REQUIRED for kafka mode, e.g. ["kafka.probectl.svc:9093"]
   # The tenant's bus lane, `t-<tenant-slug>`, printed by the registration
   # (DPR-049). Required wherever the control plane refuses the shared lane
   # (PROBECTL_INGEST_STRICT_TENANT_LANES: the multi-tenant and regulated
-  # profiles); empty publishes on the shared pooled topic.
+  # profiles). NATS always requires this namespace and refuses the shared lane.
   namespace: ""
   tls:
     enabled: true

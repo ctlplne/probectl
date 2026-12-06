@@ -104,7 +104,8 @@ keep history. The production path layers the durable overlay:
 
 ```sh
 # deploy/compose/.env: the base keys above, plus the durable-profile section —
-# NATS_PASSWORD, CLICKHOUSE_ADMIN_PASSWORD, CLICKHOUSE_CONTROL_PASSWORD,
+# NATS_PASSWORD, optional NATS_TENANT_CREDENTIALS for direct collectors,
+# CLICKHOUSE_ADMIN_PASSWORD, CLICKHOUSE_CONTROL_PASSWORD,
 # CLICKHOUSE_READER_PASSWORD, PROMETHEUS_CONTROL_PASSWORD (each: openssl rand -hex 24)
 # and PROBECTL_SIEM_ENDPOINT (your SIEM's HTTPS ingest URL).
 make compose-prod-durable-up
@@ -115,10 +116,10 @@ make compose-prod-durable-up
 
 | Service | Role | Data | Listener |
 | --- | --- | --- | --- |
-| `nats` | durable bus (JetStream) | `natsdata` | TLS client port 4222, user/password; health endpoint on in-container loopback only |
+| `nats` | durable bus (JetStream) | `natsdata` | TLS client port 4222, scoped user/password ACLs; health endpoint on in-container loopback only |
 | `clickhouse` | path, flow, OTLP, eBPF and endpoint stores | `chdata` | HTTPS 8443 + secure native 9440; every plaintext port removed |
 | `prometheus` | TSDB (remote-write receiver) | `promdata` | HTTPS 9090 with bcrypt basic auth |
-| `secrets-init` | one-shot (root, `CHOWN`/`DAC_OVERRIDE`/`FOWNER` only): per-service TLS key copies, Prometheus web config, the control plane's 0600 credential files, WORM volume ownership | — | — |
+| `secrets-init` | one-shot (root, `CHOWN`/`DAC_OVERRIDE`/`FOWNER` only): per-service TLS key copies, NATS ACLs, Prometheus web config, the control plane's 0600 credential files, WORM volume ownership | — | — |
 | `clickhouse-init` | one-shot: the `probectl` service login and SELECT-only `probectl_reader`, plus a fail-closed tenant-setting proof | — | — |
 
 None of the backing services publishes a host port. The control plane runs
@@ -135,6 +136,22 @@ stack ever regains a memory mode, a non-TLS backing-service URL, a backing
 service without a named data volume or with a host port, or the volatile
 acknowledgment. Full walkthrough:
 [`docs/install.md`](../../docs/install.md#production-the-durable-profile).
+
+### Rotate NATS tenant credentials
+
+Each direct NATS collector has a `tenant-t-<tenant-slug>` broker user. Generate
+its password with `openssl rand -hex 24`, update only that tenant's entry in
+`NATS_TENANT_CREDENTIALS` in `deploy/compose/.env`, and stage the new password
+in the collector's secret store. Run `make compose-prod-nats-rotate` from the
+repository root. The target runs a fresh `secrets-init` job so it reads the **current**
+`.env`, waits for it to finish, validates the generated NATS config, then
+recreates NATS and the control plane and waits for their health checks. It
+stops before changing the broker if validation fails. Restart the affected
+collector with its new credential; the old login password is rejected after
+the broker restarts. There is a short bus and collector reconnect window.
+Removing a tenant entry follows the same procedure and revokes that login.
+Do not use `docker compose restart secrets-init` for rotation: restart keeps
+the container's old environment and can leave a revoked credential active.
 
 ### Local demo login (Dex overlay)
 

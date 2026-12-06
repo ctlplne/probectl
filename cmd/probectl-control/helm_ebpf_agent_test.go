@@ -95,6 +95,37 @@ func TestHelmEBPFAgentCarriesRegisteredIdentityLaneAndBusAuth(t *testing.T) {
 	}
 }
 
+func TestHelmEBPFAgentNATSTenantPrincipalContract(t *testing.T) {
+	requireOrSkipHelm(t)
+	base := []string{
+		"--set", "agentID=a",
+		"--set", "bus.mode=nats",
+		"--set", "bus.namespace=t-acme",
+		"--set", "bus.sasl.mechanism=plain",
+		"--set", "bus.sasl.existingSecret=tenant-t-acme-nats",
+	}
+	if out, err := renderHelmEBPFAgent(t, base...); err != nil {
+		t.Fatalf("scoped NATS agent should render: %v\n%s", err, out)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"missing namespace", []string{"--set", "bus.namespace="}},
+		{"control principal cannot be injected by values", []string{"--set", "bus.sasl.existingSecret="}},
+		{"plaintext override", []string{"--set", "bus.allowPlaintext=true"}},
+		{"no TLS", []string{"--set", "bus.tls.enabled=false"}},
+		{"SCRAM", []string{"--set", "bus.sasl.mechanism=scram-sha-512"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append(append([]string{}, base...), tc.args...)
+			if out, err := renderHelmEBPFAgent(t, args...); err == nil {
+				t.Fatalf("unsafe NATS agent rendered:\n%s", out)
+			}
+		})
+	}
+}
+
 // TestHelmEBPFAgentSeccompInstallerRunsOutsideTheProfileItInstalls (DPR-052):
 // the strict Localhost seccomp profile was declared at pod level, so it also
 // governed the initContainer whose job is to write that profile onto the

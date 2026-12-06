@@ -160,6 +160,7 @@
           "type": "string",
           "enum": [
             "kafka",
+            "nats",
             "memory"
           ]
         },

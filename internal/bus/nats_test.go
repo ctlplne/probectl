@@ -7,9 +7,60 @@
 package bus
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
+
+func TestNATSTenantProducerRequiresScopedPrincipal(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		sec       Security
+		tenantID  string
+		namespace string
+	}{
+		{name: "missing tenant", sec: Security{TLSEnabled: true, SASLUser: "tenant-t-a", SASLPassword: "secret"}, namespace: "t-a"},
+		{name: "shared lane", sec: Security{TLSEnabled: true, SASLUser: "tenant-t-a", SASLPassword: "secret"}, tenantID: "tenant-a"},
+		{name: "invalid lane", sec: Security{TLSEnabled: true, SASLUser: "tenant-other", SASLPassword: "secret"}, tenantID: "tenant-a", namespace: "other"},
+		{name: "control login", sec: Security{TLSEnabled: true, SASLUser: "probectl-control", SASLPassword: "secret"}, tenantID: "tenant-a", namespace: "t-a"},
+		{name: "wrong tenant login", sec: Security{TLSEnabled: true, SASLUser: "tenant-t-b", SASLPassword: "secret"}, tenantID: "tenant-a", namespace: "t-a"},
+		{name: "no password", sec: Security{TLSEnabled: true, SASLUser: "tenant-t-a"}, tenantID: "tenant-a", namespace: "t-a"},
+		{name: "plaintext override", sec: Security{TLSEnabled: true, AllowPlaintext: true, SASLUser: "tenant-t-a", SASLPassword: "secret"}, tenantID: "tenant-a", namespace: "t-a"},
+		{name: "no tls", sec: Security{SASLUser: "tenant-t-a", SASLPassword: "secret"}, tenantID: "tenant-a", namespace: "t-a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if b, err := NewTenantProducer("nats", []string{"tls://127.0.0.1:1"}, tc.sec, tc.tenantID, tc.namespace); err == nil {
+				_ = b.Close()
+				t.Fatal("tenant producer accepted an unscoped broker identity")
+			}
+		})
+	}
+}
+
+func TestNATSTenantProducerRefusesForeignSubjectsAndKeys(t *testing.T) {
+	b := &NATS{producerNamespace: "t-a", producerTenant: "tenant-a"}
+	for _, tc := range []struct {
+		topic string
+		key   []byte
+	}{
+		{topic: "probectl.t-b.network.results", key: TenantKey("tenant-a", "agent-a")},
+		{topic: "probectl.t-a.network.results", key: TenantKey("tenant-b", "agent-b")},
+		{topic: "probectl.t-a.network.results"},
+	} {
+		if err := b.Publish(context.Background(), tc.topic, tc.key, []byte("test")); err == nil {
+			t.Fatalf("accepted foreign subject/key: %q, %q", tc.topic, tc.key)
+		}
+	}
+	if err := b.Subscribe(context.Background(), "probectl.t-a.network.results", "g", nil); err == nil {
+		t.Fatal("tenant producer can subscribe")
+	}
+	if _, err := b.TopicsMissing(context.Background(), nil); err == nil {
+		t.Fatal("tenant producer can inspect streams")
+	}
+	if _, err := b.EnsureTopics(context.Background(), nil, 1, 1); err == nil {
+		t.Fatal("tenant producer can administer streams")
+	}
+}
 
 // TestDurableLightweightModeIsRefusedInTheClear (DPR-119): the durable
 // lightweight transport exists so a small deployment does not need Kafka. It

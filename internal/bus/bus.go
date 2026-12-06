@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/nats-io/nats.go"
 )
 
 // NetworkResultsTopic is the topic for network-plane probe results (S6). The
@@ -295,6 +297,11 @@ type NoSubscriberReporter interface {
 // becomes one topic segment.
 var namespaceRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
+// Compose provisions one tenant principal per registry namespace (t-<slug>).
+// A direct producer must use that same shape, or its login cannot be granted
+// an exact lane ACL by the broker.
+var tenantProducerNamespaceRe = regexp.MustCompile(`^t-[a-z0-9][a-z0-9-]{0,60}$`)
+
 // ValidNamespace reports whether ns can namespace topics ("" = shared).
 func ValidNamespace(ns string) bool { return ns == "" || namespaceRe.MatchString(ns) }
 
@@ -360,6 +367,44 @@ func New(mode string, brokers []string, sec Security, memOpts ...MemoryOption) (
 	default:
 		return nil, fmt.Errorf("bus: unknown mode %q (want memory|nats|kafka)", mode)
 	}
+}
+
+// NewTenantProducer builds the bus for a process that publishes for exactly one
+// tenant and never consumes or administers broker streams. On NATS, its
+// authenticated user is the lane namespace; the broker must grant that user
+// publish on only probectl.<namespace>.> and subscribe on only its private
+// reply inbox. The consumer resolves the namespace to the tenant registry,
+// rather than treating a producer-supplied key or payload as authority
+// (docs/guardrails.md G7-1, G7-12).
+func NewTenantProducer(mode string, brokers []string, sec Security, tenantID, namespace string) (Bus, error) {
+	if mode != "nats" {
+		return New(mode, brokers, sec)
+	}
+	if tenantID == "" || !tenantProducerNamespaceRe.MatchString(namespace) {
+		return nil, errors.New("bus: nats tenant producer requires a tenant id and valid nonempty bus namespace")
+	}
+	if !sec.TLSEnabled || sec.AllowPlaintext {
+		return nil, errors.New("bus: nats tenant producer requires TLS without a plaintext override")
+	}
+	user := "tenant-" + namespace
+	if sec.SASLUser != user || sec.SASLPassword == "" || (sec.SASLMechanism != "" && sec.SASLMechanism != "plain") {
+		return nil, fmt.Errorf("bus: nats tenant producer requires the tenant-%s broker principal and a password", namespace)
+	}
+	if err := sec.Validate(); err != nil {
+		return nil, err
+	}
+	opts, err := sec.natsOpts()
+	if err != nil {
+		return nil, err
+	}
+	opts = append(opts, nats.CustomInboxPrefix("_INBOX."+user))
+	b, err := NewNATS(brokers, sec.Stream, sec.MaxBufferedRecords, opts...)
+	if err != nil {
+		return nil, err
+	}
+	b.producerNamespace = namespace
+	b.producerTenant = tenantID
+	return b, nil
 }
 
 // WarnIfInProcess logs a LOUD startup warning when mode selects the VOLATILE

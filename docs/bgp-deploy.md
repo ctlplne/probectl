@@ -237,7 +237,11 @@ profile may leave it empty
 
 **A small deployment.** For a durable lightweight deployment, set
 `PROBECTL_BUS_MODE=nats` and `PROBECTL_BUS_BROKERS=tls://nats:4222`, with the
-bus CA and credentials. The bridge uses the existing JetStream transport.
+broker CA and a separate `tenant-t-<tenant-slug>` credential matching
+`PROBECTL_BGP_ANALYZER_BUS_NAMESPACE=t-<tenant-slug>`. The bridge refuses the
+global `probectl-control` broker login and publishes only in its tenant lane.
+On Helm, put the tenant credential in `bgpAnalyzer.busSecret`; the actual
+username is verified at process startup because Helm cannot read Secret data.
 
 ### Run the analyzer on Kubernetes or Compose
 

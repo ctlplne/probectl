@@ -337,6 +337,9 @@ HTTPS API does.
 #      NATS_PASSWORD, CLICKHOUSE_ADMIN_PASSWORD, CLICKHOUSE_CONTROL_PASSWORD,
 #      CLICKHOUSE_READER_PASSWORD, PROMETHEUS_CONTROL_PASSWORD
 #        openssl rand -hex 24
+#    For each direct NATS collector, optionally add
+#      NATS_TENANT_CREDENTIALS=t-<tenant-slug>:<separate-random-password>
+#    and give that collector only its own tenant-scoped broker login.
 #    and PROBECTL_SIEM_ENDPOINT — your SIEM's HTTPS ingest URL; the multi-tenant
 #    profile prunes tenant audit rows only below the SIEM delivery watermark
 #    (plus PROBECTL_SIEM_PRESET / PROBECTL_SIEM_TOKEN as your SIEM needs).

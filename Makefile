@@ -602,12 +602,24 @@ compose-prod-up: compose-prod-preflight ## OPS-001: start the shipped all-in-one
 compose-prod-durable-up: compose-prod-preflight ## G2: start the DURABLE production compose profile (NATS JetStream, ClickHouse, Prometheus over TLS; multi-tenant) after image preflight (PROBECTL_COMPOSE_OVERLAYS adds -f overlays).
 	docker compose --env-file deploy/compose/.env -f deploy/compose/probectl.yml -f deploy/compose/probectl.prod.yml $(PROBECTL_COMPOSE_OVERLAYS) up -d
 
+.PHONY: compose-prod-nats-rotate
+compose-prod-nats-rotate: ## Regenerate NATS tenant ACLs from the current .env, validate them, and recreate broker/control with the new credentials.
+	docker compose --env-file deploy/compose/.env -f deploy/compose/probectl.yml -f deploy/compose/probectl.prod.yml $(PROBECTL_COMPOSE_OVERLAYS) run --rm --no-deps secrets-init
+	docker compose --env-file deploy/compose/.env -f deploy/compose/probectl.yml -f deploy/compose/probectl.prod.yml $(PROBECTL_COMPOSE_OVERLAYS) exec -T nats nats-server -t -c /etc/nats/probectl.conf
+	docker compose --env-file deploy/compose/.env -f deploy/compose/probectl.yml -f deploy/compose/probectl.prod.yml $(PROBECTL_COMPOSE_OVERLAYS) up -d --no-deps --force-recreate nats
+	docker compose --env-file deploy/compose/.env -f deploy/compose/probectl.yml -f deploy/compose/probectl.prod.yml $(PROBECTL_COMPOSE_OVERLAYS) up -d --no-deps --force-recreate control
+	docker compose --env-file deploy/compose/.env -f deploy/compose/probectl.yml -f deploy/compose/probectl.prod.yml $(PROBECTL_COMPOSE_OVERLAYS) up -d --wait nats control
+
 .PHONY: compose-image-gate
 compose-image-gate: ## OPS-001: shipped compose image, preflight, GHCR auth docs, and optional anonymous-pull smoke stay in lockstep.
 	bash scripts/compose_env_preflight.sh SELFTEST
 	bash scripts/compose_image_preflight.sh SELFTEST
 	bash scripts/check_compose_image_contract.sh SELFTEST
 	bash scripts/check_compose_image_contract.sh
+
+.PHONY: test-nats-tenant-acl
+test-nats-tenant-acl: ## Exercise production NATS ACL generation and two-tenant denial on a disposable TLS broker.
+	bash scripts/ci_nats_tenant_acl.sh selftest
 
 # ---- migrate -------------------------------------------------------------
 .PHONY: migrate

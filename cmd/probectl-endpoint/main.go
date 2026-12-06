@@ -121,7 +121,7 @@ func run(args []string) error {
 		return runEnrolled(ctx, cfg, metricsRuntime, log)
 	}
 
-	rawBus, err := bus.New(cfg.Bus.Mode, cfg.Bus.Brokers, bus.SecurityFromEnv(os.Getenv, "PROBECTL_ENDPOINT_BUS"))
+	rawBus, err := bus.NewTenantProducer(cfg.Bus.Mode, cfg.Bus.Brokers, bus.SecurityFromEnv(os.Getenv, "PROBECTL_ENDPOINT_BUS"), cfg.TenantID, cfg.Bus.Namespace)
 	if err != nil {
 		return err
 	}

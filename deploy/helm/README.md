@@ -223,9 +223,18 @@ and verified through `control.trustBundle`:
 | Store | Keys |
 |---|---|
 | Kafka (SASL_SSL) | `PROBECTL_BUS_MODE=kafka`, `PROBECTL_BUS_BROKERS`, `PROBECTL_BUS_TLS_ENABLED=true`, `PROBECTL_BUS_TLS_CA_FILE=<trust bundle path>`, `PROBECTL_BUS_SASL_MECHANISM`, `PROBECTL_BUS_SASL_USER`, `PROBECTL_BUS_SASL_PASSWORD` (Secret) |
+| NATS (JetStream) | `PROBECTL_BUS_MODE=nats`, `PROBECTL_BUS_BROKERS=tls://...`, `PROBECTL_BUS_TLS_ENABLED=true`, `PROBECTL_BUS_TLS_CA_FILE=<trust bundle path>`, `PROBECTL_BUS_SASL_MECHANISM=plain`, `PROBECTL_BUS_SASL_USER=probectl-control`, `PROBECTL_BUS_SASL_PASSWORD` (Secret). Give each direct collector a different `tenant-<namespace>` login restricted by the broker to its own lane. |
 | Prometheus / VictoriaMetrics | `PROBECTL_TSDB_MODE=prometheus`, `PROBECTL_TSDB_URL=https://…`, `PROBECTL_TSDB_BASIC_AUTH_FILE=<staged credential>` |
 | ClickHouse (HTTPS) | `PROBECTL_{PATHSTORE,FLOWSTORE,OTELSTORE,EBPFSTORE,ENDPOINTSTORE}_MODE=clickhouse`, the matching `…_URL=https://…`, `…_TENANT_SCOPING=true`, `…_READER_USER` (the profile file sets `probectl_reader`), `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE=<staged credential>`, `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE=<staged credential of probectl_reader>` (every tenant read runs as that SELECT-only login, the one the row policy binds; DPR-285) |
 | Postgres | `PROBECTL_DATABASE_URL` with `sslmode=verify-full&sslrootcert=<trust bundle path>` in `secrets.existingSecret` |
+
+For the eBPF agent chart in NATS mode, set `bus.namespace=t-<tenant-slug>`,
+`bus.sasl.mechanism=plain`, and `bus.sasl.existingSecret` to a Secret whose
+`username` is exactly `tenant-<namespace>`. Helm can check the Secret name but
+cannot inspect its data during an offline render. The agent refuses startup if
+the username is wrong or is `probectl-control`; verify the Secret before
+rollout. The BGP analyzer uses its separate `bgpAnalyzer.busSecret` under the
+same tenant principal rule.
 
 ```sh
 helm install probectl deploy/helm/probectl \

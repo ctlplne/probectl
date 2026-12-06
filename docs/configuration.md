@@ -926,6 +926,20 @@ pair
 [`security.go:65-82`, `:107-111`](../internal/bus/security.go)). "Lightweight" never meant
 "plaintext".
 
+The production Compose broker uses a separate `probectl-control` login for
+stream administration. A direct collector uses only its own
+`tenant-t-<tenant-slug>` login, the `t-<tenant-slug>` namespace printed by
+collector registration, and the matching secret. The NATS broker permits that
+login to publish on `probectl.t-<tenant-slug>.>` and receive JetStream replies
+only on its private inbox; it denies sibling lanes, subscriptions to telemetry
+and stream administration. Set `NATS_TENANT_CREDENTIALS` in the production
+Compose `.env` to comma-separated `t-<tenant-slug>:<random-password>` entries,
+then give each collector only its matching password. Use
+`make compose-prod-nats-rotate` after adding, removing or rotating a login so
+Compose runs a fresh initializer and recreates the broker with the current `.env`.
+The control password must never be
+copied to a tenant collector.
+
 #### The time-series writer
 
 `PROBECTL_TSDB_MODE` selects the writer: `memory` (default, in-process) or
@@ -1282,7 +1296,7 @@ Whole Peer Up decoding costs 128 bytes of memory admission per wire byte against
 | `PROBECTL_BMP_BUS_TLS_ENABLED` | `false` | TLS to Kafka brokers; required in kafka mode unless the explicit dev-only plaintext flag is set |
 | `PROBECTL_BMP_BUS_TLS_CA_FILE` | (none) | private CA bundle for Kafka |
 | `PROBECTL_BMP_BUS_TLS_CERT_FILE` / `PROBECTL_BMP_BUS_TLS_KEY_FILE` | (none) | Kafka client certificate and key |
-| `PROBECTL_BMP_BUS_SASL_MECHANISM` / `PROBECTL_BMP_BUS_SASL_USER` / `PROBECTL_BMP_BUS_SASL_PASSWORD` | (none) | Kafka SASL authentication |
+| `PROBECTL_BMP_BUS_SASL_MECHANISM` / `PROBECTL_BMP_BUS_SASL_USER` / `PROBECTL_BMP_BUS_SASL_PASSWORD` | (none) | Kafka SASL authentication, or `plain` with a `tenant-<namespace>` NATS principal for a direct BMP collector |
 | `PROBECTL_BMP_BUS_ALLOW_PLAINTEXT` | `false` | dev-only Kafka plaintext escape hatch |
 | `PROBECTL_BMP_BUS_MAX_BUFFERED` | `0` (= built-in bound `65536`) | async Kafka producer in-flight record bound |
 | `PROBECTL_BMP_LOG_LEVEL` | `info` | `debug` \| `info` \| `warn` \| `error` |
@@ -1609,7 +1623,7 @@ In Topology, select the collector's routing context and enable **Show Kubernetes
 
 When a telemetry agent publishes straight to the bus, its broker connection takes the same hardening keys as the control plane's `PROBECTL_BUS_*` set, under the agent's own prefix: `PROBECTL_EBPF_BUS_*` here, and likewise `PROBECTL_ENDPOINT_BUS_*`, `PROBECTL_FLOW_BUS_*` and `PROBECTL_DEVICE_BUS_*` for the agents below. TLS encrypts the broker hop. SASL (Simple Authentication and Security Layer) is Kafka's authentication layer on top of it: a username and password proven either directly (`plain`, safe only inside TLS) or through SCRAM (Salted Challenge Response Authentication Mechanism: `scram-sha-256` or `scram-sha-512`).
 
-The policy fails closed. A `kafka` or `nats` bus without TLS refuses to start unless the explicit dev-only plaintext flag is set ([`security.go`](../internal/bus/security.go)). With an empty mechanism, Kafka ignores any SASL user and password ([`security.go`](../internal/bus/security.go)). The agent refuses an unknown SASL mechanism, a mechanism without both user and password, and a client certificate without its key (or the reverse). A `nats` bus cannot use SCRAM: leave the mechanism empty or `plain` with a user and password, or use a client certificate. The canary agent has no bus keys: it talks gRPC with mTLS to the control plane, which publishes on its behalf.
+The policy fails closed. A `kafka` or `nats` bus without TLS refuses to start unless the explicit dev-only plaintext flag is set ([`security.go`](../internal/bus/security.go)). With an empty mechanism, Kafka ignores any SASL user and password ([`security.go`](../internal/bus/security.go)). The agent refuses an unknown SASL mechanism, a mechanism without both user and password, and a client certificate without its key (or the reverse). A direct `nats` collector additionally requires TLS, a nonempty `t-<tenant-slug>` namespace, the matching `tenant-<namespace>` broker user and a password; neither the plaintext override nor the control login works. The canary agent has no bus keys: it talks gRPC with mTLS to the control plane, which publishes on its behalf.
 
 | Suffix (append to the agent's prefix) | Default | Meaning |
 | --- | --- | --- |
@@ -3195,6 +3209,7 @@ read them.
 | `PROBECTL_CONTROL_PIDS_LIMIT` | `512` | Process and thread ceiling (`pids_limit`) for `control`. |
 | `PROBECTL_POSTGRES_MEM_LIMIT` | `1g` | Memory ceiling for `postgres`. |
 | `PROBECTL_NATS_MEM_LIMIT` | `1g` | Durable profile only: memory ceiling for `nats`. |
+| `NATS_TENANT_CREDENTIALS` | (none) | Durable Compose only: comma-separated `t-<tenant-slug>:<password>` entries for direct NATS collectors. Generate each separately with `openssl rand -hex 24`; each must be unique, distinct from the control password, and at least 32 URL/config-safe characters. `secrets-init` hashes them into owner-only broker ACLs; each collector receives only its own credential. Use the [rotation procedure](../deploy/compose/README.md#rotate-nats-tenant-credentials) to add, remove or rotate a login. |
 | `PROBECTL_CLICKHOUSE_MEM_LIMIT` | `4g` | Durable profile only: memory ceiling for `clickhouse`. The [maintenance settings](#clickhouse-background-maintenance) fit this default. |
 | `PROBECTL_PROMETHEUS_MEM_LIMIT` | `2g` | Durable profile only: memory ceiling for `prometheus`. |
 | `PROBECTL_PROMETHEUS_RETENTION` | `30d` | Durable profile only: Prometheus `--storage.tsdb.retention.time`, how long metric series stay on the `promdata` volume. |
@@ -3219,7 +3234,7 @@ the `.env` secrets, the certificate upgrade and the backup list.
 
 | Plane | Keys the overlay sets on `control` |
 | --- | --- |
-| Bus (`nats`) | `PROBECTL_BUS_MODE=nats`, `PROBECTL_BUS_BROKERS=tls://nats:4222`, `PROBECTL_BUS_TLS_ENABLED=true`, `PROBECTL_BUS_TLS_CA_FILE=/certs/ca.crt`, `PROBECTL_BUS_SASL_MECHANISM=plain`, `PROBECTL_BUS_SASL_USER=probectl`, `PROBECTL_BUS_SASL_PASSWORD` |
+| Bus (`nats`) | `PROBECTL_BUS_MODE=nats`, `PROBECTL_BUS_BROKERS=tls://nats:4222`, `PROBECTL_BUS_TLS_ENABLED=true`, `PROBECTL_BUS_TLS_CA_FILE=/certs/ca.crt`, `PROBECTL_BUS_SASL_MECHANISM=plain`, `PROBECTL_BUS_SASL_USER=probectl-control`, `PROBECTL_BUS_SASL_PASSWORD` |
 | Metrics (`prometheus`) | `PROBECTL_TSDB_MODE=prometheus`, `PROBECTL_TSDB_URL=https://prometheus:9090`, `PROBECTL_TSDB_BASIC_AUTH_FILE` |
 | Path, flow, OTLP, eBPF and endpoint stores (`clickhouse`) | For each of `PATHSTORE`, `FLOWSTORE`, `OTELSTORE`, `EBPFSTORE` and `ENDPOINTSTORE`: `PROBECTL_<NAME>_MODE=clickhouse`, `_URL=https://clickhouse:8443`, `_TENANT_SCOPING=true`, `_READER_USER=probectl_reader`. Also `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE` and `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` |
 

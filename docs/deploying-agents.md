@@ -77,6 +77,19 @@ Two rules apply to the lane:
 - In the multi-tenant and regulated profiles, `PROBECTL_INGEST_STRICT_TENANT_LANES` makes the control plane refuse agent-published planes on the shared lane. The sensor must carry the lane name, or the control plane rejects every batch. [Configuration](configuration.md) documents the key.
 - Registering a second collector under a name the tenant already uses returns `409 conflict` and names the collision. Reuse the existing `agent_id` or pick another name ([`TestCollectorRegistrationDuplicateNameIsA409`](../internal/control/collector_conflict_integration_test.go)).
 
+For a direct NATS collector, give the operator-registered lane
+`t-<tenant-slug>` its own broker login `tenant-t-<tenant-slug>` and password.
+The production Compose broker gets that login from `NATS_TENANT_CREDENTIALS`
+([Configuration](configuration.md)); the collector gets only its matching
+`PROBECTL_<PLANE>_BUS_SASL_USER` and `_PASSWORD` from a secret, with
+`_BUS_SASL_MECHANISM=plain`, `_BUS_TLS_ENABLED=true` and a trusted broker
+[CA](glossary.md#ca).
+The eBPF Helm chart reads the pair from `bus.sasl.existingSecret`. A direct
+NATS collector refuses a missing lane or the control-plane broker login. The
+broker allows a tenant login to publish only into its lane and to receive its
+own JetStream acknowledgment. Keep the `probectl-control` login in the
+control plane; it administers all streams.
+
 ## Bus topics
 
 The control plane creates the topics it publishes and consumes. With `PROBECTL_BUS_CREATE_TOPICS=true` (see [Configuration](configuration.md) for the default), it creates the shared topics at startup and a siloed tenant's namespaced topics when that tenant appears. If your broker user may not create topics, set the key to `false` and create the topics yourself. Startup then checks them and fails closed, naming any that are missing.

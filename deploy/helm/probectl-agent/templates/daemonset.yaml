@@ -26,6 +26,23 @@
 {{- fail "seccomp.localhostProfile must be a relative path under the kubelet seccomp root (letters, digits, . _ - and /)" -}}
 {{- end -}}
 {{- $sasl := .Values.bus.sasl | default dict -}}
+{{- if eq .Values.bus.mode "nats" -}}
+{{- if not .Values.bus.brokers -}}
+{{- fail "NATS tenant producer requires bus.brokers" -}}
+{{- end -}}
+{{- if not (regexMatch "^t-[a-z0-9][a-z0-9-]{0,60}$" .Values.bus.namespace) -}}
+{{- fail "NATS tenant producer requires bus.namespace=t-<tenant-slug> from collector registration" -}}
+{{- end -}}
+{{- if or (not .Values.bus.tls.enabled) .Values.bus.allowPlaintext -}}
+{{- fail "NATS tenant producer requires verified broker TLS without a plaintext override" -}}
+{{- end -}}
+{{- if not .Values.bus.tls.existingSecret -}}
+{{- fail "NATS tenant producer requires bus.tls.existingSecret with the broker CA" -}}
+{{- end -}}
+{{- if or (ne $sasl.mechanism "plain") (not $sasl.existingSecret) -}}
+{{- fail "NATS tenant producer requires bus.sasl.mechanism=plain and a tenant-scoped bus.sasl.existingSecret" -}}
+{{- end -}}
+{{- end -}}
 {{- if and $sasl.mechanism (not $sasl.existingSecret) -}}
 {{- fail "bus.sasl.mechanism is set but bus.sasl.existingSecret is empty: SASL credentials come from a Secret (keys bus.sasl.userKey / bus.sasl.passwordKey), never from values" -}}
 {{- end -}}

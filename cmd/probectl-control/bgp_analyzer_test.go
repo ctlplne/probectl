@@ -154,3 +154,25 @@ func TestBGPAnalyzerSupportsDurableNATS(t *testing.T) {
 		t.Fatal("NATS without broker accepted")
 	}
 }
+
+func TestBGPAnalyzerNATSRefusesControlBrokerPrincipal(t *testing.T) {
+	configFile := filepath.Join(t.TempDir(), "analyzer.json")
+	if err := os.WriteFile(configFile, []byte(`{"tenant_id":"tenant-a"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{
+		"PROBECTL_BGP_ANALYZER_CONFIG":        configFile,
+		"PROBECTL_BGP_ANALYZER_SOURCE":        "ris-live",
+		"PROBECTL_BGP_ANALYZER_BUS_NAMESPACE": "t-a",
+		"PROBECTL_BUS_MODE":                   "nats",
+		"PROBECTL_BUS_BROKERS":                "tls://127.0.0.1:1",
+		"PROBECTL_BUS_TLS_ENABLED":            "true",
+		"PROBECTL_BUS_SASL_MECHANISM":         "plain",
+		"PROBECTL_BUS_SASL_USER":              "probectl-control",
+		"PROBECTL_BUS_SASL_PASSWORD":          "test-only-password",
+	}
+	err := runBGPAnalyzer(func(k string) string { return env[k] })
+	if err == nil || !strings.Contains(err.Error(), "requires the tenant-t-a broker principal") {
+		t.Fatalf("BGP bridge accepted the global NATS principal: %v", err)
+	}
+}

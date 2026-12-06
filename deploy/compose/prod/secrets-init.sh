@@ -12,9 +12,9 @@
 #   * installs a per-service copy of the certgen TLS bundle that only that
 #     service's uid can read (NATS root, ClickHouse 101, Prometheus 65534) —
 #     the same move the Postgres service makes for its own key;
-#   * writes the Prometheus web config (TLS + a bcrypt hash generated here, so
-#     the plaintext password never lands in Prometheus's config) and the
-#     promtool healthcheck client config;
+#   * writes NATS subject ACLs, the Prometheus web config and the promtool
+#     healthcheck client config (TLS + bcrypt password verifiers generated
+#     here, so plaintext passwords are not stored in service config files);
 #   * writes the control plane's ClickHouse and Prometheus credentials as
 #     owner-only 0600 JSON files (PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE, the
 #     reader login's PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE, and
@@ -49,6 +49,7 @@ require_secret() { # require_secret <ENV_NAME>
 for name in NATS_PASSWORD CLICKHOUSE_CONTROL_PASSWORD CLICKHOUSE_READER_PASSWORD PROMETHEUS_CONTROL_PASSWORD; do
   require_secret "$name"
 done
+[ "${#NATS_PASSWORD}" -ge 32 ] || die "NATS_PASSWORD is shorter than 32 characters (openssl rand -hex 24)"
 
 for f in tls.crt tls.key ca.crt; do
   [ -s "$CERTS/$f" ] || die "$CERTS/$f is missing or empty; certgen (or PROBECTL_TLS_DIR) must provide the full bundle"
@@ -82,10 +83,10 @@ install_bundle "$OUT/nats" 0 0
 install_bundle "$OUT/clickhouse" 101 101
 install_bundle "$OUT/prometheus" 65534 65534
 
-# Prometheus basic auth takes a bcrypt hash. glibc's crypt(3) (libxcrypt on the
-# Debian-based Postgres image) computes it; the result is re-verified before use
-# so a libc without bcrypt fails closed instead of writing a broken config.
-prom_hash="$(perl -e '
+# NATS and Prometheus store bcrypt verifiers, never reusable plaintext
+# passwords, in generated server configs. crypt(3) is verified before use.
+bcrypt_hash_secret() { # bcrypt_hash_secret <password>
+  BCRYPT_SECRET="$1" perl -e '
   open(my $u, "<", "/dev/urandom") or die "urandom: $!\n";
   read($u, my $raw, 22) == 22 or die "urandom: short read\n";
   close($u);
@@ -93,12 +94,57 @@ prom_hash="$(perl -e '
   my @last = (".", "O", "e", "u");
   my $salt = join("", map { $alphabet[ord($_) & 63] } split(//, substr($raw, 0, 21)))
     . $last[ord(substr($raw, 21, 1)) & 3];
-  my $pw = $ENV{PROMETHEUS_CONTROL_PASSWORD};
+  my $pw = $ENV{BCRYPT_SECRET};
   my $hash = crypt($pw, "\$2b\$12\$" . $salt);
   defined($hash) && length($hash) == 60 && substr($hash, 0, 7) eq "\$2b\$12\$"
     && crypt($pw, $hash) eq $hash or die "bcrypt is unavailable in this libc\n";
   print $hash;
-')" || die "could not compute the Prometheus bcrypt hash"
+  ' || die "could not compute a bcrypt password verifier"
+}
+
+# docs/guardrails.md G7-1, G7-12: each direct-bus collector receives only its
+# own tenant lane principal. The
+# control login stays private to the control plane. The broker ACL denies
+# sibling subjects and all JetStream administration to tenant principals.
+declare -A seen_nats_tenants=()
+declare -A seen_nats_passwords=()
+tenant_users=()
+if [ -n "${NATS_TENANT_CREDENTIALS:-}" ]; then
+  [[ "$NATS_TENANT_CREDENTIALS" != ,* && "$NATS_TENANT_CREDENTIALS" != *, && "$NATS_TENANT_CREDENTIALS" != *,,* ]] ||
+    die "NATS_TENANT_CREDENTIALS has an empty entry"
+  IFS=',' read -r -a tenant_users <<<"$NATS_TENANT_CREDENTIALS"
+  for entry in "${tenant_users[@]}"; do
+    [[ "$entry" == *:* ]] || die "NATS_TENANT_CREDENTIALS entries require namespace:password"
+    namespace="${entry%%:*}"
+    password="${entry#*:}"
+    [[ "$namespace" =~ ^t-[a-z0-9][a-z0-9-]{0,60}$ ]] || die "NATS_TENANT_CREDENTIALS has an invalid tenant namespace"
+    [ -z "${seen_nats_tenants[$namespace]:-}" ] || die "NATS_TENANT_CREDENTIALS repeats a tenant namespace"
+    seen_nats_tenants["$namespace"]=1
+    [ "${#password}" -ge 32 ] || die "NATS_TENANT_CREDENTIALS contains a password shorter than 32 characters"
+    case "$password" in
+      *[!A-Za-z0-9._~-]*) die "NATS_TENANT_CREDENTIALS password has unsafe characters" ;;
+    esac
+    [ "$password" != "$NATS_PASSWORD" ] || die "NATS_TENANT_CREDENTIALS reuses the control password"
+    [ -z "${seen_nats_passwords[$password]:-}" ] || die "NATS_TENANT_CREDENTIALS repeats a password"
+    seen_nats_passwords["$password"]=1
+  done
+fi
+control_nats_hash="$(bcrypt_hash_secret "$NATS_PASSWORD")" || die "could not hash NATS control password"
+{
+  printf 'authorization {\n  timeout: 5\n  users: [\n'
+  printf '    {user: "probectl-control", password: "%s"}' "$control_nats_hash"
+  for entry in "${tenant_users[@]}"; do
+    namespace="${entry%%:*}"
+    password="${entry#*:}"
+    user="tenant-$namespace"
+    tenant_hash="$(bcrypt_hash_secret "$password")" || die "could not hash NATS tenant password"
+    printf ',\n    {user: "%s", password: "%s", permissions: {publish: ["probectl.%s.>"], subscribe: ["_INBOX.%s.>"]}}' \
+      "$user" "$tenant_hash" "$namespace" "$user"
+  done
+  printf '\n  ]\n}\n'
+} | write_private "$OUT/nats/authorization.conf" 0 0
+
+prom_hash="$(bcrypt_hash_secret "$PROMETHEUS_CONTROL_PASSWORD")" || die "could not hash Prometheus password"
 
 write_private "$OUT/prometheus/web.yml" 65534 65534 <<EOF
 tls_server_config:
@@ -134,4 +180,4 @@ printf '{"username":"probectl","password":"%s"}\n' "$PROMETHEUS_CONTROL_PASSWORD
 # named volume; the read-only, capability-free control plane must own it.
 own_dir "$OUT/audit-worm" "$CONTROL_UID" "$CONTROL_UID"
 
-echo "secrets-init: service TLS bundles, Prometheus web config and control credentials installed"
+echo "secrets-init: service TLS bundles, NATS ACLs, Prometheus web config and control credentials installed"

@@ -94,3 +94,32 @@ func TestHelmBGPAnalyzerFiniteSourcesRunOnce(t *testing.T) {
 		t.Fatalf("ris-live must render the long-running Deployment:\n%s", out)
 	}
 }
+
+func TestHelmBGPAnalyzerNATSRequiresTenantLaneAndSecret(t *testing.T) {
+	requireOrSkipHelm(t)
+	base := []string{
+		"--set-string", "bgpAnalyzer.extraEnv.PROBECTL_BUS_MODE=nats",
+		"--set-string", "bgpAnalyzer.extraEnv.PROBECTL_BUS_BROKERS=tls://nats:4222",
+		"--set-string", "bgpAnalyzer.extraEnv.PROBECTL_BUS_TLS_ENABLED=true",
+		"--set-string", "bgpAnalyzer.extraEnv.PROBECTL_BGP_ANALYZER_BUS_NAMESPACE=t-a",
+		"--set", "bgpAnalyzer.busSecret=tenant-t-a-nats",
+	}
+	if out, err := renderHelmBGPAnalyzer(t, "ris-live", base...); err != nil {
+		t.Fatalf("scoped NATS analyzer must render: %v\n%s", err, out)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"missing tenant lane", []string{"--set-string", "bgpAnalyzer.extraEnv.PROBECTL_BGP_ANALYZER_BUS_NAMESPACE="}},
+		{"missing credential Secret", []string{"--set", "bgpAnalyzer.busSecret="}},
+		{"no TLS", []string{"--set-string", "bgpAnalyzer.extraEnv.PROBECTL_BUS_TLS_ENABLED=false"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append(append([]string{}, base...), tc.args...)
+			if out, err := renderHelmBGPAnalyzer(t, "ris-live", args...); err == nil {
+				t.Fatalf("unsafe NATS analyzer rendered:\n%s", out)
+			}
+		})
+	}
+}

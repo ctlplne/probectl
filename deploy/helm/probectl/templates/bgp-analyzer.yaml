@@ -2,6 +2,18 @@
 {{- $digest := required "bgpAnalyzer.image.digest is required when bgpAnalyzer.enabled=true" .Values.bgpAnalyzer.image.digest -}}
 {{- $configSecret := required "bgpAnalyzer.configSecret is required when bgpAnalyzer.enabled=true" .Values.bgpAnalyzer.configSecret -}}
 {{- $source := required "bgpAnalyzer.source is required when bgpAnalyzer.enabled=true" .Values.bgpAnalyzer.source -}}
+{{- $bgpEnv := .Values.bgpAnalyzer.extraEnv | default dict -}}
+{{- if eq (index $bgpEnv "PROBECTL_BUS_MODE") "nats" -}}
+{{- if not (regexMatch "^t-[a-z0-9][a-z0-9-]{0,60}$" (index $bgpEnv "PROBECTL_BGP_ANALYZER_BUS_NAMESPACE" | default "")) -}}
+{{- fail "NATS BGP analyzer requires its registered t-<tenant-slug> bus namespace" -}}
+{{- end -}}
+{{- if not .Values.bgpAnalyzer.busSecret -}}
+{{- fail "NATS BGP analyzer requires a separate tenant-scoped bgpAnalyzer.busSecret" -}}
+{{- end -}}
+{{- if ne (index $bgpEnv "PROBECTL_BUS_TLS_ENABLED") "true" -}}
+{{- fail "NATS BGP analyzer requires verified broker TLS" -}}
+{{- end -}}
+{{- end -}}
 {{- if and (or (eq $source "mrt") (eq $source "replay")) (empty .Values.bgpAnalyzer.sourceFile) -}}
 {{- fail "bgpAnalyzer.sourceFile is required for mrt/replay sources" -}}
 {{- end -}}

@@ -46,7 +46,8 @@ func runBGPAnalyzer(getenv func(string) string) error {
 	log := logging.New(os.Stderr, rt.logLevel, rt.logFormat)
 	slog.SetDefault(log)
 
-	b, err := bus.New(rt.busMode, rt.brokers, rt.security)
+	b, err := bus.NewTenantProducer(rt.busMode, rt.brokers, rt.security,
+		rt.process.TenantID, rt.process.BusNamespace)
 	if err != nil {
 		return fmt.Errorf("bgp analyzer bus: %w", err)
 	}

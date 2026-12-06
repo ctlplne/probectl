@@ -206,7 +206,7 @@ func run() error {
 	}
 	defer func() { _ = ln.Close() }()
 
-	rawBus, err := bus.New(*busMode, splitCSV(*busBrokers), bus.SecurityFromEnv(os.Getenv, "PROBECTL_BMP_BUS"))
+	rawBus, err := bus.NewTenantProducer(*busMode, splitCSV(*busBrokers), bus.SecurityFromEnv(os.Getenv, "PROBECTL_BMP_BUS"), *tenantID, *busNamespace)
 	if err != nil {
 		return err
 	}
