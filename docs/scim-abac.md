@@ -798,9 +798,11 @@ These are facts about the code, not promises.
   patch starts from `active = (status == "active")` and writes `active` or
   `disabled` back.
 - **Token expiry has no setter** (see [Mint a token](#mint-a-token)).
-- **Migration `0070` left an unused function**,
-  `pretenant_authenticate_scim_token`, executable by `probectl_app`. It does not
-  check `expires_at`, and no Go code calls it.
+- **Migration `0277` retires a legacy authentication path.** The unused
+  `pretenant_authenticate_scim_token` function from migration `0070` now checks
+  expiry and is no longer executable by request-serving or provider roles.
+  Current SCIM authentication uses a credential locator followed by a
+  tenant-scoped expiry check.
 - **Not built:** pull connectors for LDAP or Active Directory, SAML, SCIM `Bulk`,
   `sort` and `etag`, and `PUT` or `DELETE` of a user's role through SCIM beyond
   group membership.

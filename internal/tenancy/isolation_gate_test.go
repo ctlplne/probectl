@@ -65,6 +65,53 @@ func setup(ctx context.Context, t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+// A retired hash-only SCIM definer must not remain an alternate authentication
+// path for the app role. The live repository authenticates with a tenant-scoped
+// expiry check after resolving the credential locator.
+func TestLegacySCIMDefinerCannotBypassExpiry(t *testing.T) {
+	ctx := context.Background()
+	pool := setup(ctx, t)
+	defer pool.Close()
+	tenant, err := store.NewTenants(pool).Create(ctx, fmt.Sprintf("scim-legacy-%d", time.Now().UnixNano()), "SCIM Legacy")
+	if err != nil {
+		t.Fatalf("create tenant: %v", err)
+	}
+	hash := crypto.Hash([]byte("expired-scim-legacy-" + tenant.ID))
+	if _, err := store.NewScimTokens(pool).Create(ctx, tenant.ID, "legacy-expired", hash); err != nil {
+		t.Fatalf("create SCIM token: %v", err)
+	}
+	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant.ID)), pool,
+		func(ctx context.Context, sc tenancy.Scope) error {
+			_, err := sc.Q.Exec(ctx,
+				`UPDATE scim_tokens SET expires_at = now() - interval '1 minute' WHERE token_hash = $1`, hash)
+			return err
+		}); err != nil {
+		t.Fatalf("expire SCIM token: %v", err)
+	}
+	var expiredMatches int
+	if err := pool.QueryRow(ctx,
+		`SELECT count(*) FROM public.pretenant_authenticate_scim_token($1)`, hash,
+	).Scan(&expiredMatches); err != nil {
+		t.Fatalf("owner probe of legacy authenticator: %v", err)
+	}
+	if expiredMatches != 0 {
+		t.Errorf("legacy authenticator accepted %d expired token(s)", expiredMatches)
+	}
+	for _, role := range []string{"probectl_app", "probectl_provider"} {
+		var allowed bool
+		err := pool.QueryRow(ctx,
+			`SELECT has_function_privilege($1, 'public.pretenant_authenticate_scim_token(bytea)', 'EXECUTE')`,
+			role,
+		).Scan(&allowed)
+		if err != nil {
+			t.Fatalf("check %s legacy SCIM definer privilege: %v", role, err)
+		}
+		if allowed {
+			t.Errorf("%s can execute expired-token SCIM definer", role)
+		}
+	}
+}
+
 func TestCrossTenantIsolation(t *testing.T) {
 	ctx := context.Background()
 	pool := setup(ctx, t)
