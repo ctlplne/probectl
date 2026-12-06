@@ -277,7 +277,7 @@ Then install with this file in the two steps that [Install in two steps](ops/ima
 
 `agentID` is the collector ID that **Register bus collectors** returned, and `bus.namespace` is the lane it printed. The bus login comes from Secrets: `bus.sasl.*` (keys `username` and `password` by default), or `bus.tls.clientAuth=true` to present `tls.crt` and `tls.key` from `bus.tls.existingSecret`. Never put key material in values.
 
-Check the rollout with `kubectl rollout status ds/<release>-probectl-agent`. The probes run the agent's own `healthcheck` subcommand against state files, so the chart opens no plaintext listener unless you set `health.mode=http` with `health.allowPlaintextHTTP=true`.
+Check the rollout with `kubectl rollout status ds/<release>-probectl-agent`. The probes run the agent's own `healthcheck` subcommand against state files. The chart refuses the removed `health.mode=http` setting, including the old `health.allowPlaintextHTTP=true` acknowledgment.
 
 Layer-7 capture stays off. To enable it, `l7Capture.enabled` needs `l7Capture.consentTenant`, a non-empty `l7Capture.scope`, and `controlPlane.grpcAddr` with its identity Secret and `controlPlane.apiURL`; the chart refuses to render without them. [eBPF host agent](ebpf-agent.md) explains the three gates.
 

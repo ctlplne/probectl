@@ -1581,7 +1581,7 @@ The central idea in the keys below: **capture of [L7](glossary.md#l4-and-l7) (ap
 | `PROBECTL_EBPF_MAX_L7_CONNS`   | `8192`      | cap on live L7 per-connection trackers; the agent evicts the oldest-seen connection past the cap. `0` = unbounded |
 | `PROBECTL_EBPF_L7_CONN_IDLE_TTL` | `5m`      | the agent abandons a connection or edge idle longer than this on the flush ticker. Connection IDs have no socket-close signal yet, so this sweep bounds the maps |
 | `PROBECTL_EBPF_HEALTH_STATE_DIR` | (none)    | write `live.json` and `ready.json` health state files for exec probes. The Helm [DaemonSet](glossary.md#daemonset) sets this from `health.stateDir` by default, so probes work without opening a plaintext listener. Each state file is limited to 16 KiB, and the agent fails closed on an oversized file before decoding |
-| `PROBECTL_EBPF_HEALTH_ADDR`    | (none)      | compatibility-only liveness and readiness HTTP probe server (for example `:9090`; `/healthz` = process up, `/readyz` = flow source attached). Empty disables it. The Helm chart renders this only with `health.mode=http` and `health.allowPlaintextHTTP=true` |
+| `PROBECTL_EBPF_HEALTH_ADDR`    | (none)      | legacy plaintext health listener setting. Any nonempty value now refuses agent startup; migrate to `PROBECTL_EBPF_HEALTH_STATE_DIR` and the exec `healthcheck` probes. Helm refuses `health.mode=http` even with the old plaintext acknowledgment |
 | `PROBECTL_EBPF_LOG_LEVEL`      | `info`      | `debug` \| `info` \| `warn` \| `error`                         |
 | `PROBECTL_EBPF_LOG_FORMAT`     | `json`      | `json` \| `text`                                               |
 

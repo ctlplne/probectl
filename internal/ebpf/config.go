@@ -94,9 +94,8 @@ type Config struct {
 	// unbounded (one record per flush; lightweight/test only).
 	MaxBatchBytes int `yaml:"max_batch_bytes"`
 
-	// HealthAddr binds the compatibility liveness/readiness HTTP probe server
-	// (OPS-001), e.g. ":9090". Empty disables it. Kubernetes uses
-	// HealthStateDir by default so no plaintext listener is opened.
+	// HealthAddr is a legacy setting retained only so old plaintext probe
+	// configs fail with a migration error. Use HealthStateDir instead (G7-12).
 	HealthAddr string `yaml:"health_addr"`
 
 	// HealthStateDir writes exec-probe health state files, avoiding any
@@ -442,6 +441,9 @@ func (c *Config) identity() string {
 const maxAgentIDBytes = 128
 
 func (c *Config) validate() error {
+	if c.HealthAddr != "" {
+		return fmt.Errorf("ebpf: health_addr plaintext listener is removed; use health_state_dir and exec healthcheck probes")
+	}
 	if c.TenantID == "" {
 		return fmt.Errorf("ebpf: tenant_id is required (PROBECTL_EBPF_TENANT_ID or config)")
 	}

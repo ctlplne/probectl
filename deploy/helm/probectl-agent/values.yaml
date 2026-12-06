@@ -318,13 +318,12 @@ updateStrategy:
 
 # OPS-001/WIRE-004: liveness/readiness probes. The secure default is exec mode:
 # the agent writes state files and Kubernetes probes them with the binary, so no
-# plaintext listener is opened. HTTP mode is compatibility-only and requires the
-# explicit plaintext acknowledgment below.
+# plaintext listener is opened. Legacy HTTP mode is refused.
 health:
   enabled: true
-  mode: exec # exec | http
+  mode: exec
   stateDir: /var/run/probectl-ebpf-agent
-  port: 9090
+  # Legacy value retained only so true fails clearly during upgrades.
   allowPlaintextHTTP: false
 
 # H6: tenant-agnostic agent RED/USE metrics. The process always has a

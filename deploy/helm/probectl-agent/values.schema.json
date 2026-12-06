@@ -348,21 +348,16 @@
         "mode": {
           "type": "string",
           "enum": [
-            "exec",
-            "http"
+            "exec"
           ]
         },
         "stateDir": {
           "type": "string",
           "minLength": 1
         },
-        "port": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 65535
-        },
         "allowPlaintextHTTP": {
-          "type": "boolean"
+          "type": "boolean",
+          "enum": [false]
         }
       }
     },

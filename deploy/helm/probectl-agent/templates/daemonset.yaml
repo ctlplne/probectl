@@ -9,11 +9,11 @@
 {{- if and (not .Values.image.allowTagOnly) (not (regexMatch "@sha256:[a-fA-F0-9]{64}$" $imageTag)) -}}
 {{- fail "privileged eBPF agent image must be digest-pinned: set image.tag='<version>@sha256:<digest>' or explicitly break glass with image.allowTagOnly=true" -}}
 {{- end -}}
-{{- if and .Values.health.enabled (not (or (eq .Values.health.mode "exec") (eq .Values.health.mode "http"))) -}}
-{{- fail "health.mode must be exec or http" -}}
+{{- if and .Values.health.enabled (ne .Values.health.mode "exec") -}}
+{{- fail "health.mode must be exec; plaintext HTTP health probes are removed" -}}
 {{- end -}}
-{{- if and .Values.health.enabled (eq .Values.health.mode "http") (not .Values.health.allowPlaintextHTTP) -}}
-{{- fail "health.mode=http opens a plaintext pod listener; keep health.mode=exec or set health.allowPlaintextHTTP=true as an explicit compatibility acknowledgment" -}}
+{{- if .Values.health.allowPlaintextHTTP -}}
+{{- fail "health.allowPlaintextHTTP is removed; use exec health probes" -}}
 {{- end -}}
 {{- if and .Values.metrics.enabled (not .Values.metrics.tls.existingSecret) -}}
 {{- fail "metrics.enabled exposes the agent listener on the pod network and requires metrics.tls.existingSecret (keys tls.crt and tls.key)" -}}
@@ -155,34 +155,12 @@ spec:
           image: "{{ .Values.image.repository }}:{{ $imageTag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["--config", "/etc/probectl/ebpf-agent.yaml"]
-          {{- if or (and .Values.health.enabled (eq .Values.health.mode "http")) .Values.metrics.enabled }}
+          {{- if .Values.metrics.enabled }}
           ports:
-            {{- if and .Values.health.enabled (eq .Values.health.mode "http") }}
-            - name: health
-              containerPort: {{ .Values.health.port }}
-            {{- end }}
-            {{- if .Values.metrics.enabled }}
             - name: metrics
               containerPort: {{ .Values.metrics.port }}
-            {{- end }}
           {{- end }}
-          {{- if and .Values.health.enabled (eq .Values.health.mode "http") }}
-          # OPS-001 compatibility mode: liveness restarts a dead agent; readiness depools a
-          # not-yet-attached one (stuck CAP_PERFMON / kernel lockdown shows
-          # up instead of a silently-dead pod). WIRE-004 keeps this off by default.
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: health
-            initialDelaySeconds: 10
-            periodSeconds: 20
-          readinessProbe:
-            httpGet:
-              path: /readyz
-              port: health
-            initialDelaySeconds: 5
-            periodSeconds: 10
-          {{- else if and .Values.health.enabled (eq .Values.health.mode "exec") }}
+          {{- if and .Values.health.enabled (eq .Values.health.mode "exec") }}
           # OPS-001/WIRE-004: liveness/readiness without opening a plaintext
           # listener. The agent writes state files in health.stateDir; the same
           # binary checks freshness and status.

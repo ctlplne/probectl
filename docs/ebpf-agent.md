@@ -679,10 +679,10 @@ message names (`daemonset.yaml:10`). Running the command needs a cluster.
 **Health probes are listenerless by default.** The agent writes `live.json` and
 `ready.json` under `health.stateDir`, and the DaemonSet uses exec probes that run
 `/usr/local/bin/app healthcheck --live|--ready` inside the container
-(`main.go:269-286`, `daemonset.yaml:178-188`). The compatibility [HTTP](glossary.md#http) mode
-(`/healthz` and `/readyz` on `health.port`) needs `health.mode=http` plus
-`health.allowPlaintextHTTP=true`; the default chart opens no port 9090
-(`daemonset.yaml:13-16`, `health.go:60-66`).
+(`main.go:269-286`, `daemonset.yaml:178-188`). The old plaintext
+[HTTP](glossary.md#http) health mode and its `/healthz` and `/readyz` listener
+are removed; `health.mode=http` fails chart validation and a nonempty
+`health_addr` fails agent startup ([`config.go`](../internal/ebpf/config.go)).
 
 **Image-integrity admission.** The chart renders a cluster-side Kyverno
 (a Kubernetes policy engine) image-integrity policy by default, the second lock on this privileged pod. Helm

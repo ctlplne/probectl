@@ -581,9 +581,9 @@ refuses plaintext Kafka unless you set the explicit dev-only
 `bus.allowPlaintext=true`. Liveness/readiness use exec probes by default: the
 agent writes small state files in `health.stateDir`, and Kubernetes runs
 `probectl-ebpf-agent healthcheck` inside the container. That keeps the default
-DaemonSet from opening a plaintext health port. The old HTTP probe listener is
-compatibility-only and renders only with both `health.mode=http` and
-`health.allowPlaintextHTTP=true`.
+DaemonSet from opening a plaintext health port. The old HTTP probe listener
+has been removed; `health.mode=http` and `health.allowPlaintextHTTP=true`
+fail validation. Migrate to the state directory and exec probes.
 
 The eBPF agent also owns a loopback-only `/metrics` listener by default. Set
 `metrics.enabled=true` to make that listener scrapeable on the pod network. The

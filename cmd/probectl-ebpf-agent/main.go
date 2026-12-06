@@ -196,17 +196,7 @@ func run(args []string) error {
 	}
 	defer stopInventory()
 
-	// OPS-001: serve liveness/readiness probes for the DaemonSet when
-	// configured. Runs alongside the agent; a probe failure surfaces a stuck
-	// attach to Kubernetes instead of a silently-dead pod.
-	if cfg.HealthAddr != "" {
-		health := ebpf.NewHealthServer(cfg.HealthAddr, agent)
-		go func() {
-			if herr := health.Run(ctx); herr != nil {
-				log.Error("ebpf health server stopped", "error", herr.Error())
-			}
-		}()
-	}
+	// OPS-001/G7-12: exec probes read state files; no plaintext health listener.
 	if err := ebpf.StartHealthFileWriter(ctx, cfg.HealthStateDir, agent); err != nil {
 		return err
 	}

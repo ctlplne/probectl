@@ -11,8 +11,6 @@ data:
     agent_id: {{ include "probectl-agent.agentID" . | quote }} # DPR-051: the registered collector identity (TENANT-101)
     {{- if and .Values.health.enabled (eq .Values.health.mode "exec") }}
     health_state_dir: {{ required "health.stateDir is required when health.mode=exec" .Values.health.stateDir | quote }} # WIRE-004: exec probes; no plaintext listener
-    {{- else if and .Values.health.enabled (eq .Values.health.mode "http") }}
-    health_addr: ":{{ .Values.health.port }}" # compatibility-only HTTP probes; gated in DaemonSet template
     {{- end }}
     bus:
       mode: {{ .Values.bus.mode | quote }}

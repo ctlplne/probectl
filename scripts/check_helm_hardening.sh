@@ -1200,13 +1200,12 @@ fi
 if grep -q "containerPort: 9090" <<<"$agent"; then
   fail "agent: default chart opens plaintext health port 9090 (WIRE-004)"
 fi
-if helm template agent "$AGENT" --set tenantID=gate --set agentID=gate --set 'bus.brokers={kafka:9093}' \
-     --set-string image.tag="$AGENT_IMAGE_TAG" --set health.mode=http >/dev/null 2>&1; then
-  fail "agent chart rendered HTTP health mode without health.allowPlaintextHTTP=true (WIRE-004)"
+if arender --set health.mode=http --set health.allowPlaintextHTTP=true >/dev/null 2>&1; then
+  fail "agent chart rendered removed HTTP health mode (WIRE-004)"
 fi
-http_agent="$(arender --set health.mode=http --set health.allowPlaintextHTTP=true)"
-need "path: /healthz"                   "$http_agent" "agent: acknowledged HTTP health mode missing /healthz"
-need "path: /readyz"                    "$http_agent" "agent: acknowledged HTTP health mode missing /readyz"
+if arender --set health.allowPlaintextHTTP=true >/dev/null 2>&1; then
+  fail "agent chart accepted removed plaintext health acknowledgment (WIRE-004)"
+fi
 # H6: /metrics stays loopback-only unless an operator explicitly enables pod
 # scraping with a TLS Secret. A remote plaintext metrics port must never render.
 if grep -q "prometheus.io/scrape" <<<"$agent"; then

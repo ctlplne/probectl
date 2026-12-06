@@ -616,7 +616,6 @@ narrow, and the rule text above is unchanged.
 | Exception | What the code does | Where |
 | --- | --- | --- |
 | Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 811-823, 909-930 |
-| eBPF agent health server | Serves `/healthz` and `/readyz` over plain HTTP at the address in `health_addr`, and does not run when the address is empty. [Kubernetes](glossary.md#kubernetes) uses a state directory by default. The code does not limit the address to loopback. | [`health.go`](../internal/ebpf/health.go), lines 56-79; [`config.go`](../internal/ebpf/config.go), lines 97-100 |
 | Agent metrics listener | Serves plain HTTP on a loopback address. A non-loopback address requires a certificate and key. | [`metrics.go`](../internal/agent/metrics/metrics.go), lines 173-177, 196-205 |
 | OTLP export to a local collector | The export client may be plaintext only for a loopback endpoint. A remote endpoint with the insecure flag is refused. | [`otlpexport.go`](../cmd/probectl-control/otlpexport.go), lines 26-29, 55-58 |
 | TLS posture probe | The probe that observes a server's TLS settings offers old versions and does not trust the chain, because it records what the server offers. It is an observation, not a request that carries data. | [`http.go`](../internal/canary/http.go), lines 378-386 |

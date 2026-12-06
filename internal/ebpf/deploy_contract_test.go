@@ -390,7 +390,7 @@ func TestAgentHelmHealthDefaultsUseExecProbes(t *testing.T) {
 		"mode: exec",
 		"stateDir: /var/run/probectl-ebpf-agent",
 		"allowPlaintextHTTP: false",
-		"explicit plaintext acknowledgment",
+		"Legacy HTTP mode is refused",
 	} {
 		if !strings.Contains(values, want) {
 			t.Errorf("agent values.yaml missing exec health default %q (WIRE-004)", want)
@@ -399,17 +399,14 @@ func TestAgentHelmHealthDefaultsUseExecProbes(t *testing.T) {
 	for _, want := range []string{
 		"health_state_dir:",
 		"WIRE-004: exec probes; no plaintext listener",
-		"health_addr:",
-		"compatibility-only HTTP probes",
 	} {
 		if !strings.Contains(configmap, want) {
 			t.Errorf("agent ConfigMap missing health-mode rendering %q (WIRE-004)", want)
 		}
 	}
 	for _, want := range []string{
-		"health.mode must be exec or http",
-		"health.mode=http opens a plaintext pod listener",
-		"health.allowPlaintextHTTP=true",
+		"health.mode must be exec; plaintext HTTP health probes are removed",
+		"health.allowPlaintextHTTP is removed",
 		"/usr/local/bin/app",
 		"healthcheck",
 		"--live",
@@ -425,7 +422,6 @@ func TestAgentHelmHealthDefaultsUseExecProbes(t *testing.T) {
 		"\"health\"",
 		"\"mode\"",
 		"\"exec\"",
-		"\"http\"",
 		"\"stateDir\"",
 		"\"allowPlaintextHTTP\"",
 	} {
@@ -437,10 +433,18 @@ func TestAgentHelmHealthDefaultsUseExecProbes(t *testing.T) {
 		"default health probe is not exec-based",
 		"default chart renders plaintext httpGet health probes",
 		"default chart opens plaintext health port 9090",
-		"HTTP health mode without health.allowPlaintextHTTP=true",
+		"agent chart rendered removed HTTP health mode",
+		"agent chart accepted removed plaintext health acknowledgment",
 	} {
 		if !strings.Contains(hardening, want) {
 			t.Errorf("helm hardening gate missing WIRE-004 assertion %q", want)
+		}
+	}
+	for name, body := range map[string]string{"ConfigMap": configmap, "DaemonSet": daemonset} {
+		for _, forbidden := range []string{"health_addr:", "httpGet:", "containerPort: {{ .Values.health.port }}"} {
+			if strings.Contains(body, forbidden) {
+				t.Errorf("agent %s retains plaintext health rendering %q (G7-12)", name, forbidden)
+			}
 		}
 	}
 }

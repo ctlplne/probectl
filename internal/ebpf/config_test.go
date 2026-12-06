@@ -50,6 +50,27 @@ func TestLoadBoundsConfigFile(t *testing.T) {
 	}
 }
 
+// A probe must not open an unauthenticated plaintext listener on the host or
+// pod network (docs/guardrails.md G7-12).
+func TestHealthAddrFailsClosed(t *testing.T) {
+	cfg := Default()
+	cfg.TenantID = "tenant-a"
+	cfg.HealthAddr = ":9090"
+	if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "health_addr") {
+		t.Fatalf("plaintext health listener accepted by direct config: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "ebpf.yml")
+	writeFile(t, path, "apiVersion: "+ConfigAPIVersion+"\ntenant_id: tenant-a\nhealth_addr: ':9090'\n")
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "health_addr") {
+		t.Fatalf("plaintext health listener accepted through YAML: %v", err)
+	}
+	t.Setenv("PROBECTL_EBPF_TENANT_ID", "tenant-a")
+	t.Setenv("PROBECTL_EBPF_HEALTH_ADDR", ":9090")
+	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "health_addr") {
+		t.Fatalf("plaintext health listener accepted through env: %v", err)
+	}
+}
+
 func TestConfigLoadYAMLAndEnvOverride(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ebpf.yaml")
