@@ -15,6 +15,13 @@ import (
 	"github.com/ctlplne/probectl/internal/store"
 )
 
+// RewrapStore is a separate one-shot maintenance surface. Ordinary keyring
+// stores do not need deployment-wide inventory or mutation authority.
+type RewrapStore interface {
+	AllManaged(ctx context.Context) ([]KeyVersion, error)
+	UpdateWrappedKEK(ctx context.Context, tenantID string, version int, expected, wrapped []byte) error
+}
+
 // RewrapManagedKEKs re-seals every managed tenant KEK from a retired
 // deployment-envelope key to the active one (CRY-02). Without it, the documented
 // PROBECTL_ENVELOPE_KEY rotation leaves managed tenant_keys.wrapped_kek rows
@@ -26,7 +33,7 @@ import (
 // In dry-run it only inventories. In verify mode (dryRun + verifyOpen) it opens
 // every active-key value to prove it decrypts and counts any value still under
 // fromKeyID as Matched, so the caller's --verify-retired-key-id can assert zero.
-func RewrapManagedKEKs(ctx context.Context, master *crypto.Envelope, st Store, activeKeyID, fromKeyID string, dryRun, verifyOpen bool) (store.EnvelopeRewrapStats, error) {
+func RewrapManagedKEKs(ctx context.Context, master *crypto.Envelope, st RewrapStore, activeKeyID, fromKeyID string, dryRun, verifyOpen bool) (store.EnvelopeRewrapStats, error) {
 	stats := store.EnvelopeRewrapStats{Store: "tenant_keys.wrapped_kek"}
 	if master == nil {
 		return stats, fmt.Errorf("tenantkeys: rewrap requires the deployment master envelope")
@@ -76,7 +83,7 @@ func RewrapManagedKEKs(ctx context.Context, master *crypto.Envelope, st Store, a
 		if resealed.KeyID != activeKeyID {
 			return stats, fmt.Errorf("tenantkeys: reseal produced key id %q (want active %q)", resealed.KeyID, activeKeyID)
 		}
-		if err := st.UpdateWrappedKEK(ctx, kv.TenantID, kv.Version, encodeSealed(resealed)); err != nil {
+		if err := st.UpdateWrappedKEK(ctx, kv.TenantID, kv.Version, kv.WrappedKEK, encodeSealed(resealed)); err != nil {
 			return stats, err
 		}
 		stats.Rewrapped++

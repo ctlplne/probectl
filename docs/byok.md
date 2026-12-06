@@ -290,9 +290,9 @@ destroyed. If the keyring is not installed, the entry says `no per-tenant
 keyring installed (byok feature not licensed)`. If destruction fails, the
 erase reports itself incomplete, and you run it again.
 
-When the erase completes, the same finalization transaction deletes the
-tenant's provider-owned rows, and `tenant_keys` is one of those tables
-([`tables.go`](../internal/tenancy/tables.go),
+When the erase completes, the finalization transaction calls a fixed,
+fence-checked function to delete the tenant's `tenant_keys` rows; the provider
+role cannot delete those rows directly ([`0274`](../migrations/0274_sensitive_provider_function_boundary.sql),
 `eraseProviderRowsTx` in [`tenantlife.go`](../internal/tenantlife/tenantlife.go)).
 The real-stack test counts zero `tenant_keys` rows for the erased tenant and
 leaves its sibling's chain intact. The rows survive as destroyed, key-free
@@ -324,32 +324,34 @@ restored beside a live deployment key is where the difference shows.
 
 ## Who can read the key table
 
-State the grants, because key material sits behind them. These are the final
-state after every migration, from [`0030_tenant_keys.sql`](../migrations/0030_tenant_keys.sql).
-No later migration grants, revokes or adds a policy on this table.
+State the grants, because key material sits behind them. The original grants
+come from [`0030`](../migrations/0030_tenant_keys.sql); [`0274`](../migrations/0274_sensitive_provider_function_boundary.sql)
+replaces the provider table policy and grant with fixed functions.
 
 | Principal | What it can do on `tenant_keys` |
 | --- | --- |
 | The tenant's own session | The `tenant_isolation` [RLS](glossary.md#rls) policy limits it to rows where `tenant_id` equals the session's tenant. The table has `FORCE` row security on. |
-| `probectl_app` | `SELECT`, `INSERT`, `UPDATE`, by explicit grant. Migration 0007's default privileges also grant `DELETE` on tables the migration role creates later, and no migration removes it from this table. Migration 0111 revokes writes from five other tables and leaves this one alone on purpose ([`posture.go`](../internal/tenancy/posture.go), `appWriteFencedTables`). |
-| `probectl_provider` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on every column, including `wrapped_kek` and `byok_ref`, and the `provider_keys` policy `FOR ALL ... USING (true) WITH CHECK (true)`: every tenant's rows, with no [break-glass](glossary.md#break-glass) grant needed. |
+| `probectl_app` | `SELECT`, `INSERT`, `UPDATE` under tenant RLS. Migration 0007's default privileges once also granted `DELETE`; migration 0274 revokes it. Only the fenced offboarding function can delete a key chain. |
+| `probectl_provider` | No raw table grant or permissive policy. A narrow function returns only the requested tenant's active mode; separate functions destroy or erase rows only after an offboarding write fence ([`0274`](../migrations/0274_sensitive_provider_function_boundary.sql)). |
+| `probectl_envelope_maintenance` | One-shot login with assume-only `probectl_key_rewrap` membership. It can list managed wrapped KEKs and compare-and-swap an unchanged wrapped value through functions; it cannot read BYOK references or query the table directly. Never mount this credential in the [API](glossary.md#api) process. |
 
 The table lives only in the shared `public` schema. A silo never receives a
 copy of it ([`tables.go`](../internal/tenancy/tables.go)).
 
-Ordinary key reads, inserts, retirement, wrapped-key updates and rotation now
+Ordinary key reads, inserts, retirement and rotation
 run in a tenant transaction under `probectl_app`, with the table's RLS policy
 enforcing the tenant boundary. A request context already bound to another
-tenant is refused before the transaction. The global managed-key rewrap
-inventory (`AllManaged`) and verified offboarding (`DestroyAll`) still use
-`probectl_provider`. The provider role's grants on other tables are in
+tenant is refused before the transaction. Global managed-key rewrap inventory
+runs only under the separate one-shot maintenance login; verified offboarding
+uses fenced provider-executable functions. The provider role's grants on other tables are in
 [Provider plane](provider-plane.md#the-database-role-holds-no-grant-on-telemetry);
 the isolation model is in [Isolation](isolation.md).
 
-Read this as a limit. Anyone who can run SQL as `probectl_provider` can read every
-tenant's wrapped managed keys and BYOK references. Anyone who also holds the
-deployment key can unwrap the managed ones. BYOK material is not in the
-database. Per-tenant keys do not protect a managed tenant from the operator who holds both.
+Read this as a limit. A compromised envelope-maintenance login can obtain every
+managed wrapped KEK through its inventory function; anyone who also holds the
+deployment key can unwrap those keys. It cannot obtain BYOK references through
+that function. The database owner and migration login retain broader authority.
+BYOK material itself is not stored in the database.
 
 ## Rotating the deployment key
 

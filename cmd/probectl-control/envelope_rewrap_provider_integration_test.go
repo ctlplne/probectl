@@ -29,6 +29,7 @@ import (
 	"github.com/ctlplne/probectl/ee/provider"
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/crypto"
+	"github.com/ctlplne/probectl/internal/store"
 )
 
 // TestEnvelopeRewrapRotatesProviderOperatorTOTP is the PLAT-04 reopen
@@ -83,6 +84,21 @@ func TestEnvelopeRewrapRotatesProviderOperatorTOTP(t *testing.T) {
 
 	cfg := &config.Config{EnvelopeKeyID: newID, EnvelopeKey: newKey, EnvelopeOpenerKeys: oldID + "=" + oldKey}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	t.Setenv("PROBECTL_ENVELOPE_MAINTENANCE_DATABASE_URL", "")
+	t.Setenv("PROBECTL_ENVELOPE_MAINTENANCE_PASSWORD", "")
+	if err := runEnvelopeRewrap(ctx, cfg, db, log, []string{"--from-key-id=" + oldID}); err == nil || !strings.Contains(err.Error(), "maintenance") {
+		t.Fatalf("missing separate key maintenance credential was accepted: %v", err)
+	}
+	if got := totpKeyID(t); got != oldID {
+		t.Fatalf("missing key maintenance credential mutated provider TOTP to %q", got)
+	}
+	// This test's fixture has no managed tenant keys. The real separate-login
+	// and CAS path is exercised by ee/tenantkeys' PostgreSQL integration test.
+	previousRewrap := rewrapTenantKeysForEnvelope
+	rewrapTenantKeysForEnvelope = func(context.Context, *config.Config, *store.DB, string, string, bool, bool) (store.EnvelopeRewrapStats, error) {
+		return store.EnvelopeRewrapStats{Store: "tenant_keys.wrapped_kek"}, nil
+	}
+	t.Cleanup(func() { rewrapTenantKeysForEnvelope = previousRewrap })
 
 	// (A) verify-retired must FAIL CLOSED while the provider TOTP still uses the
 	// retired key. Pre-fix this returned success (provider_operators unscanned).

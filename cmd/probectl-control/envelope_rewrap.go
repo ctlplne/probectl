@@ -41,6 +41,8 @@ var reconcileProviderWORMBeforeEnvelopeMutation = func(
 	return err
 }
 
+var rewrapTenantKeysForEnvelope = rewrapTenantKeysEnvelope
+
 func runEnvelopeRewrap(ctx context.Context, cfg *config.Config, db *store.DB, log *slog.Logger, args []string) error {
 	fs := flag.NewFlagSet("envelope-rewrap", flag.ContinueOnError)
 	dryRun := fs.Bool("dry-run", false, "inventory only; do not update sealed values or append an audit event")
@@ -66,6 +68,12 @@ func runEnvelopeRewrap(ctx context.Context, cfg *config.Config, db *store.DB, lo
 	}
 	if *fromKeyID == cfg.EnvelopeKeyID {
 		return fmt.Errorf("envelope-rewrap: from-key-id %q is the active key id", *fromKeyID)
+	}
+	// Authenticate the separate managed-key maintenance login before any other
+	// store is mutated. A missing or overprivileged credential must not leave a
+	// partially rewrapped deployment with no provider-audit receipt.
+	if _, err := rewrapTenantKeysForEnvelope(ctx, cfg, db, cfg.EnvelopeKeyID, *fromKeyID, true, false); err != nil {
+		return fmt.Errorf("envelope-rewrap managed-key admission: %w", err)
 	}
 	if !*dryRun && cfg.AuditWORMDir != "" {
 		if err := reconcileProviderWORMBeforeEnvelopeMutation(ctx, cfg, db, log); err != nil {
@@ -146,7 +154,7 @@ func collectEnvelopeRewrap(ctx context.Context, cfg *config.Config, db *store.DB
 	// CRY-02: re-seal managed per-tenant KEKs (ee/tenantkeys) too, so a
 	// deployment-envelope rotation can fully retire the old key. The core-only
 	// build's twin returns zero.
-	tkStats, err := rewrapTenantKeysEnvelope(ctx, cfg, db, activeKeyID, fromKeyID, dryRun, verifyOpen)
+	tkStats, err := rewrapTenantKeysForEnvelope(ctx, cfg, db, activeKeyID, fromKeyID, dryRun, verifyOpen)
 	if err != nil {
 		return receipt, err
 	}

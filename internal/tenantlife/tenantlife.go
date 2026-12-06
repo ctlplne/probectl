@@ -980,6 +980,9 @@ func (a Attestation) hash() string {
 var appendOnlyTables = map[string]bool{
 	"audit_events":           true,
 	"audit_subject_erasures": true,
+	// Insert-only replay claims are erased and verified by a fence-checked
+	// function before the ordinary app-role table pass.
+	"device_syslog_replay": true,
 }
 
 // retainedCryptoShreddedEvidenceTables remain as encrypted, tamper-evident
@@ -1019,6 +1022,19 @@ func (e *Engine) erasePostgres(ctx context.Context, tenantID string) (StoreResul
 	}
 	tctx := tenancy.WithTenant(ctx, tenancy.ID(tenantID))
 	var deleted int64
+	// The app role cannot SELECT or DELETE replay claims. The definer verifies
+	// the tenant's durable offboarding fence and routes pooled/siloed storage.
+	if err := tenancy.InTenant(tctx, e.pool, func(ctx context.Context, sc tenancy.Scope) error {
+		var n int64
+		if err := sc.Q.QueryRow(ctx,
+			`SELECT public.probectl_erase_fenced_syslog_replays($1::uuid)`, tenantID).Scan(&n); err != nil {
+			return err
+		}
+		deleted += n
+		return nil
+	}); err != nil {
+		return StoreResult{}, fmt.Errorf("tenantlife: erase signed syslog replay claims: %w", err)
+	}
 	for pass := 0; pass < maxDeletePasses; pass++ {
 		var passDeleted int64
 		for _, t := range tables {
@@ -1241,6 +1257,18 @@ func eraseProviderRowsTx(
 	tenantID string,
 ) (StoreResult, error) {
 	var deleted int64
+	// G7-1: sensitive control-plane rows have no raw provider grant. Each
+	// definer independently checks the offboarding status and write fence.
+	for _, fn := range []string{
+		"public.probectl_erase_fenced_tenant_keys",
+		"public.probectl_erase_fenced_preauth_metadata",
+	} {
+		var n int64
+		if err := q.QueryRow(ctx, `SELECT `+fn+`($1::uuid)`, tenantID).Scan(&n); err != nil {
+			return StoreResult{}, fmt.Errorf("erase sensitive provider rows via %s: %w", fn, err)
+		}
+		deleted += n
+	}
 	for _, table := range tenancy.ProviderOwnedTenantTables() {
 		qualified := `public.` + pgIdent(table)
 		tag, err := q.Exec(

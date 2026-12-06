@@ -107,7 +107,8 @@ keep history. The production path layers the durable overlay:
 # NATS_PASSWORD, optional NATS_TENANT_CREDENTIALS for direct collectors,
 # CLICKHOUSE_ADMIN_PASSWORD, CLICKHOUSE_CONTROL_PASSWORD,
 # CLICKHOUSE_READER_PASSWORD, PROMETHEUS_CONTROL_PASSWORD,
-# POSTGRES_AUDIT_MAINTENANCE_PASSWORD (each: openssl rand -hex 24)
+# POSTGRES_AUDIT_MAINTENANCE_PASSWORD,
+# POSTGRES_ENVELOPE_MAINTENANCE_PASSWORD (each: openssl rand -hex 24)
 # and PROBECTL_SIEM_ENDPOINT (your SIEM's HTTPS ingest URL).
 make compose-prod-durable-up
 # = the same preflights, then
@@ -123,6 +124,7 @@ make compose-prod-durable-up
 | `secrets-init` | one-shot (root, `CHOWN`/`DAC_OVERRIDE`/`FOWNER` only): per-service TLS key copies, NATS ACLs, Prometheus web config, the control plane's 0600 credential files, WORM volume ownership | — | — |
 | `clickhouse-init` | one-shot: the `probectl` service login and SELECT-only `probectl_reader`, plus a fail-closed tenant-setting proof | — | — |
 | `pg-audituser` | one-shot: provision an audit-only database login after migration | — | — |
+| `pg-envelopeuser` | one-shot: provision a separate managed-key rewrap login after migration | — | — |
 | `audit-key-init` | one-shot: load or generate the persistent WORM signing key on `auditkeys` | `auditkeys` | — |
 | `audit-retention` | separate login and worker; prunes only below signed WORM/SIEM watermarks and reports a heartbeat | `auditworm` read-only | no listener |
 

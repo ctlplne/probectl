@@ -13,6 +13,9 @@ type providerOwnedKind uint8
 const (
 	providerTenantTable providerOwnedKind = iota
 	providerGlobalTable
+	// Sensitive control-plane rows stay in public for pooled and siloed
+	// tenants, but final erasure runs through fenced SECURITY DEFINER calls.
+	providerFencedTenantTable
 )
 
 // Tenant-owned-table vocabulary (S-T2/S-T5): the set of tables that hold
@@ -33,7 +36,7 @@ var providerOwnedTables = map[string]providerOwnedKind{
 	// remain inert until a provider administrator saves a current revision.
 	"tenant_branding":   providerTenantTable,
 	"tenant_retention":  providerTenantTable,
-	"tenant_keys":       providerTenantTable,
+	"tenant_keys":       providerFencedTenantTable,
 	"tenant_fairness":   providerTenantTable,
 	"tenant_governance": providerTenantTable,
 	// Audit stream heads are deployment-global routing/integrity metadata:
@@ -59,8 +62,8 @@ var providerOwnedTables = map[string]providerOwnedKind{
 	// stay deployment-global: they are what resolves a tenant before that
 	// tenant's physical schema can be selected. Detailed credential/session
 	// rows remain tenant-owned and are copied into silos.
-	"credential_locators":        providerTenantTable,
-	"agent_identity_revocations": providerTenantTable,
+	"credential_locators":        providerFencedTenantTable,
+	"agent_identity_revocations": providerFencedTenantTable,
 	"cluster_state":              providerGlobalTable,
 }
 
@@ -73,7 +76,8 @@ func ProviderOwnedTable(name string) bool {
 
 // ProviderOwnedTenantTables returns provider-plane tables that carry tenant_id.
 // These are provider rows ABOUT a tenant, so verifiable erasure deletes them
-// via the provider role after tenant-owned data is gone.
+// via the provider role after tenant-owned data is gone. Sensitive rows with
+// a function-only erase boundary are deliberately excluded here.
 func ProviderOwnedTenantTables() []string {
 	out := make([]string, 0, len(providerOwnedTables))
 	for name, kind := range providerOwnedTables {

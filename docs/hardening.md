@@ -191,6 +191,17 @@ Rotation has two phases: overlap, then proof of retirement.
    key. Old rows still open.
 2. Count what the old key still protects, then rewrap it:
 
+   On commercial builds, provision the separate `probectl_envelope_maintenance`
+   login after migration `0274` (the durable Compose profile runs
+   `pg-envelopeuser`). Supply `PROBECTL_ENVELOPE_MAINTENANCE_DATABASE_URL` and
+   `PROBECTL_ENVELOPE_MAINTENANCE_PASSWORD` only to this one-shot command, from
+   your secret manager. The URL must use `sslmode=verify-full` and a trusted
+   [CA](glossary.md#ca). Do not place this credential in the
+   [API](glossary.md#api) container or its runtime Secret.
+   During upgrade, deploy the new binary and migration together: the migration
+   removes the old provider table grants, so an old binary's key-mode lookup,
+   rewrap, or final erasure fails closed until every replica runs the new binary.
+
    ```sh
    probectl-control envelope-rewrap --dry-run --from-key-id=old-id
    probectl-control envelope-rewrap --from-key-id=old-id

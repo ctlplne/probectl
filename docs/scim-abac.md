@@ -106,10 +106,11 @@ The table state after the last migration (read in numeric order):
 | Table | Policies | Grants | Source |
 | --- | --- | --- | --- |
 | `scim_tokens` | `tenant_isolation` for `probectl_app` (rows whose `tenant_id` equals the session's `probectl.tenant_id`); `pretenant_auth_access` for `probectl_pretenant_auth` | `probectl_app`: select, insert, update, delete. `probectl_pretenant_auth`: select, update | [0018](../migrations/0018_scim_abac.sql) line 34, [0044](../migrations/0044_auth_provider_rls.sql), [0070](../migrations/0070_strict_pretenant_auth_rls.sql) lines 19-23 and 234-241 |
-| `credential_locators` | `tenant_isolation`, `pretenant_auth_access`, `provider_locator_erasure` | `probectl_pretenant_auth`: select, insert, update, delete. `probectl_app`: select, insert, update, delete, inherited from the default privileges in [0007](../migrations/0007_app_role.sql); the forced `tenant_isolation` policy confines it to its own tenant's rows. The provider grant is in [Provider plane](provider-plane.md#the-database-role-holds-no-grant-on-telemetry) | [0073](../migrations/0073_silo_pretenant_credential_locators.sql) lines 73-110 |
+| `credential_locators` | `tenant_isolation`, `pretenant_auth_access`; the provider policy is removed | `probectl_pretenant_auth`: select, insert, update, delete. `probectl_app`: select, insert, update, delete, inherited from the default privileges in [0007](../migrations/0007_app_role.sql); the forced `tenant_isolation` policy confines it to its own tenant's rows. `probectl_provider` has no raw table grant and may only call the fenced erasure function. | [0073](../migrations/0073_silo_pretenant_credential_locators.sql), [0274](../migrations/0274_sensitive_provider_function_boundary.sql) |
 | `abac_policies` | `tenant_isolation` | `probectl_app`: select, insert, update, delete | [0018](../migrations/0018_scim_abac.sql) lines 36-67 |
 
-No later migration changes a grant or policy on these three tables.
+Migration 0274 removes the provider grant and policy on `credential_locators`;
+the other two tables keep the grants and policies shown above.
 
 An application-role query with no tenant set sees zero rows of `scim_tokens`.
 The only path from a hash to a tenant is the exact-hash function above. A

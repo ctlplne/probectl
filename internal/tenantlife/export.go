@@ -51,6 +51,7 @@ import (
 const ordinaryPortabilityIRPolicyNote = "Ordinary portability exports never include encrypted incident-response attribution. Investigation access, where applicable, is only through the audited IR-investigator path. This policy statement does not indicate whether any records exist."
 
 const ordinaryPortabilityFlowCacheNote = "Ephemeral Explorer result snapshots and their encrypted cursor/data keys are excluded. Exported source telemetry and reusable query configuration permit recomputation; cached results are not a second retention store."
+const ordinaryPortabilitySyslogReplayNote = "Signed syslog replay nonces are short-lived deduplication state, not telemetry. They are excluded from portability bundles and erased through a fenced database function during full-tenant deletion."
 
 func ephemeralFlowSnapshotTable(table string) bool {
 	return table == "flow_snapshots" || table == "flow_snapshot_epochs"
@@ -127,6 +128,7 @@ func (e *Engine) exportBundle(ctx context.Context, tenantID string, w io.Writer,
 			"Immutable audit rows keep their tenant, sequence, timestamp, and chain fields; erased identities are emitted only through the canonical audit privacy projection.",
 			ordinaryPortabilityIRPolicyNote,
 			ordinaryPortabilityFlowCacheNote,
+			ordinaryPortabilitySyslogReplayNote,
 			"Kubernetes inventory exports contain committed observations. Unpublished upload staging expires independently.",
 		},
 		Redacted: redact,
@@ -382,7 +384,7 @@ func (e *Engine) exportTelemetryPlanes(ctx context.Context, tw *tar.Writer, tena
 func ordinaryPortabilityExportTables(tables []string) []string {
 	exportable := make([]string, 0, len(tables))
 	for _, table := range tables {
-		if retainedCryptoShreddedEvidenceTables[table] || ephemeralFlowSnapshotTable(table) || strings.HasPrefix(table, "flow_conversation_") {
+		if retainedCryptoShreddedEvidenceTables[table] || ephemeralFlowSnapshotTable(table) || strings.HasPrefix(table, "flow_conversation_") || table == "device_syslog_replay" {
 			continue
 		}
 		if table == "kubernetes_inventory_staging" || table == "kubernetes_inventory_stage_parts" {

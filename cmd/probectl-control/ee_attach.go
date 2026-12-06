@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
@@ -821,15 +822,28 @@ func byokMaster(cfg *config.Config) (*crypto.Envelope, error) {
 // it re-seals every managed tenant KEK from a retired deployment-envelope key to
 // the active one. The core-only build links the no-op twin in ee_attach_core.go.
 // With no master configured there are no managed KEKs to touch.
-func rewrapTenantKeysEnvelope(ctx context.Context, cfg *config.Config, db *store.DB, activeKeyID, fromKeyID string, dryRun, verifyOpen bool) (store.EnvelopeRewrapStats, error) {
+func rewrapTenantKeysEnvelope(ctx context.Context, cfg *config.Config, _ *store.DB, activeKeyID, fromKeyID string, dryRun, verifyOpen bool) (store.EnvelopeRewrapStats, error) {
 	if cfg.EnvelopeKey == "" {
 		return store.EnvelopeRewrapStats{Store: "tenant_keys.wrapped_kek"}, nil
+	}
+	maintenance, err := loadEnvelopeMaintenanceConfig(os.Getenv)
+	if err != nil {
+		return store.EnvelopeRewrapStats{Store: "tenant_keys.wrapped_kek"}, err
+	}
+	pool, err := openEnvelopeMaintenancePool(ctx, maintenance)
+	if err != nil {
+		return store.EnvelopeRewrapStats{Store: "tenant_keys.wrapped_kek"}, err
+	}
+	defer pool.Close()
+	rewrapStore, err := tenantkeys.NewMaintenancePGStore(ctx, pool)
+	if err != nil {
+		return store.EnvelopeRewrapStats{Store: "tenant_keys.wrapped_kek"}, err
 	}
 	master, err := byokMaster(cfg)
 	if err != nil {
 		return store.EnvelopeRewrapStats{Store: "tenant_keys.wrapped_kek"}, err
 	}
-	return tenantkeys.RewrapManagedKEKs(ctx, master, tenantkeys.NewPGStore(db.Pool()), activeKeyID, fromKeyID, dryRun, verifyOpen)
+	return tenantkeys.RewrapManagedKEKs(ctx, master, rewrapStore, activeKeyID, fromKeyID, dryRun, verifyOpen)
 }
 
 // rewrapProviderTOTPEnvelope is the ee half of the envelope-rewrap command for

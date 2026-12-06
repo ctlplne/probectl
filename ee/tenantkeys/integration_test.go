@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 	"testing"
@@ -73,8 +74,9 @@ func TestKeyChainPersistencePG(t *testing.T) {
 	pool := itPool(t)
 	defer pool.Close()
 	ctx := context.Background()
-	tnA := itTenant(t, pool, "it-keys-a")
-	tnB := itTenant(t, pool, "it-keys-b")
+	suffix := time.Now().UnixNano()
+	tnA := itTenant(t, pool, fmt.Sprintf("it-keys-a-%d", suffix))
+	tnB := itTenant(t, pool, fmt.Sprintf("it-keys-b-%d", suffix))
 	store := NewPGStore(pool)
 	// Reset any prior run's chains (test idempotence).
 	if _, err := pool.Exec(ctx, `DELETE FROM tenant_keys WHERE tenant_id IN ($1, $2)`, tnA, tnB); err != nil {
@@ -122,6 +124,10 @@ func TestKeyChainPersistencePG(t *testing.T) {
 	}
 
 	// Destroy is durable: a third keyring still refuses A but serves B.
+	if _, err := pool.Exec(ctx, `UPDATE tenants SET status = 'offboarding',
+		audit_write_fenced_at = now() WHERE id = $1`, tnA); err != nil {
+		t.Fatal(err)
+	}
 	if n, err := ring2.DestroyKeys(ctx, tnA); err != nil || n != 2 {
 		t.Fatalf("destroy: n=%d err=%v", n, err)
 	}
@@ -151,8 +157,8 @@ func TestKeyChainPersistencePG(t *testing.T) {
 }
 
 // Ordinary key reads must use the tenant RLS policy before they can return a
-// wrapped KEK or BYOK reference. The provider policy is reserved for explicit
-// global rewrap inventory and verified offboarding.
+// wrapped KEK or BYOK reference. Global managed-key inventory uses a separate
+// one-shot login, and offboarding uses a fence-checked provider function.
 func TestTenantKeyReadsUseTenantRLS(t *testing.T) {
 	pool := itPool(t)
 	defer pool.Close()

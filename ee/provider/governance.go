@@ -99,7 +99,7 @@ func (h *Handler) handleGovernanceView(w http.ResponseWriter, r *http.Request, _
 				return fmt.Errorf("governance retention: %w", err)
 			}
 			var mode string
-			if err := q.QueryRow(ctx, `SELECT mode FROM tenant_keys WHERE tenant_id = $1 AND state = 'active'`, tenantID).Scan(&mode); err == nil && mode != "" {
+			if err := q.QueryRow(ctx, `SELECT public.probectl_tenant_key_mode($1::uuid)`, tenantID).Scan(&mode); err == nil && mode != "" {
 				view.BYOK = mode
 			} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("governance byok: %w", err)

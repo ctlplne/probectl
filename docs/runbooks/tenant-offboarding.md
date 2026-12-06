@@ -13,10 +13,12 @@ Offboarding has three jobs, in this order:
 
 1. **Export.** The tenant downloads a `tar.gz` archive of its data.
 2. **Erase.** One engine (`internal/tenantlife`) deletes the tenant from every store and
-   re-reads most stores to confirm they are empty. Three entries are not re-read: the
-   topology graph, an in-memory metric store and `tenant_keys`, which record
-   `verified_zero` from the delete's own result ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go),
-   lines 585, 613-617, 679).
+   re-reads most stores to confirm they are empty. The topology graph and an
+   in-memory metric store report their own deletion result. Fenced database
+   functions delete and count the sensitive `tenant_keys` rows and insert-only
+   signed syslog replay claims without granting the request role raw DELETE
+   access ([`0274`](../../migrations/0274_sensitive_provider_function_boundary.sql),
+   [`0275`](../../migrations/0275_fenced_syslog_replay_erasure.sql)).
 3. **Attest.** The engine returns a deletion report, the **attestation**, and appends its
    [SHA-256](../glossary.md#sha-256) digest to the tamper-evident provider audit chain.
    The digest is the proof that the report was not edited later.
@@ -161,6 +163,9 @@ The bundle does not carry these, and the manifest `notes` say so
 - **Hourly flow and path rollups.** They are derived; the raw rows they summarize are
   in the bundle for as long as those rows are retained.
 - **Explorer result snapshots and staged [Kubernetes](../glossary.md#kubernetes) uploads.**
+- **Signed syslog replay nonces.** These short-lived deduplication claims are not
+  telemetry and the request role cannot read them. Full-tenant erasure still
+  deletes and count-verifies them through a fenced database function.
 - **IR attribution.** Ordinary exports never read, unseal or count the provider-only
   encrypted incident-response attribution. Every manifest carries the same fixed
   policy sentence whether or not such evidence exists, so the bundle reveals neither

@@ -7,6 +7,7 @@
 package tenantkeys
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,8 +25,8 @@ import (
 
 type rotationAuditFunc func(context.Context, tenancy.Scope, string, KeyVersion) error
 
-// PGStore persists key chains. Ordinary key operations use tenant RLS.
-// Cross-tenant rewrap inventory and verified offboarding use provider scope.
+// PGStore persists key chains. Ordinary key operations use tenant RLS;
+// fenced offboarding uses a narrow provider-executable definer.
 type PGStore struct {
 	pool  *pgxpool.Pool
 	audit rotationAuditFunc
@@ -104,48 +105,6 @@ func (s *PGStore) Insert(ctx context.Context, kv KeyVersion) error {
 	})
 }
 
-// AllManaged lists every managed, non-destroyed version that still carries a
-// wrapped KEK, across all tenants (provider scope) — the rewrap inventory (CRY-02).
-func (s *PGStore) AllManaged(ctx context.Context) ([]KeyVersion, error) {
-	var out []KeyVersion
-	err := tenancy.InProvider(ctx, s.pool, func(ctx context.Context, q tenancy.Querier) error {
-		rows, err := q.Query(ctx, `SELECT `+keyCols+` FROM tenant_keys
-			WHERE mode = 'managed' AND state <> 'destroyed' AND wrapped_kek IS NOT NULL
-			ORDER BY tenant_id, version`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			kv, err := scanKey(rows)
-			if err != nil {
-				return err
-			}
-			if kv != nil {
-				out = append(out, *kv)
-			}
-		}
-		return rows.Err()
-	})
-	return out, err
-}
-
-// UpdateWrappedKEK re-seals one managed version's KEK in place (CRY-02 rewrap).
-func (s *PGStore) UpdateWrappedKEK(ctx context.Context, tenantID string, version int, wrapped []byte) error {
-	return s.inTenant(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
-		tag, err := q.Exec(ctx, `UPDATE tenant_keys SET wrapped_kek = $3
-			WHERE tenant_id = $1 AND version = $2 AND mode = 'managed' AND state <> 'destroyed'`,
-			tenantID, version, wrapped)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return fmt.Errorf("tenantkeys: no managed key row to rewrap for tenant %s version %d", tenantID, version)
-		}
-		return nil
-	})
-}
-
 func (s *PGStore) Retire(ctx context.Context, tenantID string, at time.Time) error {
 	return s.inTenant(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
 		_, err := q.Exec(ctx, `
@@ -158,15 +117,9 @@ func (s *PGStore) Retire(ctx context.Context, tenantID string, at time.Time) err
 func (s *PGStore) DestroyAll(ctx context.Context, tenantID, by string, at time.Time) (int, error) {
 	var n int
 	err := tenancy.InProvider(ctx, s.pool, func(ctx context.Context, q tenancy.Querier) error {
-		tag, err := q.Exec(ctx, `
-			UPDATE tenant_keys SET state = 'destroyed', wrapped_kek = NULL, byok_ref = '',
-			       destroyed_at = $2, destroyed_by = $3
-			 WHERE tenant_id = $1 AND state <> 'destroyed'`, tenantID, at, by)
-		if err != nil {
-			return err
-		}
-		n = int(tag.RowsAffected())
-		return nil
+		return q.QueryRow(ctx,
+			`SELECT public.probectl_destroy_fenced_tenant_keys($1::uuid, $2, $3)`,
+			tenantID, at, by).Scan(&n)
 	})
 	return n, err
 }
@@ -421,7 +374,7 @@ func (m *MemStore) AllManaged(_ context.Context) ([]KeyVersion, error) {
 	return out, nil
 }
 
-func (m *MemStore) UpdateWrappedKEK(_ context.Context, tenantID string, version int, wrapped []byte) error {
+func (m *MemStore) UpdateWrappedKEK(_ context.Context, tenantID string, version int, expected, wrapped []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.fail {
@@ -429,12 +382,12 @@ func (m *MemStore) UpdateWrappedKEK(_ context.Context, tenantID string, version 
 	}
 	for i := range m.keys[tenantID] {
 		kv := &m.keys[tenantID][i]
-		if kv.Version == version && kv.Mode == ModeManaged && kv.State != StateDestroyed {
+		if kv.Version == version && kv.Mode == ModeManaged && kv.State != StateDestroyed && bytes.Equal(kv.WrappedKEK, expected) {
 			kv.WrappedKEK = append([]byte(nil), wrapped...)
 			return nil
 		}
 	}
-	return fmt.Errorf("tenantkeys: no managed key row to rewrap for tenant %s version %d", tenantID, version)
+	return fmt.Errorf("tenantkeys: managed key row changed before rewrap for tenant %s version %d", tenantID, version)
 }
 
 // RotateAtomic gives unit tests the same publish-after-audit semantics as the

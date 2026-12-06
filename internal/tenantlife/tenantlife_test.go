@@ -39,6 +39,7 @@ func TestFullTenantExportTableClassificationExcludesRetainedIREvidence(t *testin
 		"ir_attribution_records",
 		"tests",
 		"ir_attribution_heads",
+		"device_syslog_replay",
 	})
 	if joined := strings.Join(got, ","); joined != "agents,tests" {
 		t.Fatalf("ordinary portability tables = %q, want %q", joined, "agents,tests")

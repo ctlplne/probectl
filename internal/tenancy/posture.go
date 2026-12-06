@@ -451,16 +451,13 @@ func assertStrictPreTenantPolicies(ctx context.Context, q postureQuerier) error 
 // An entry that no longer carries a provider policy is stale and fails too, so
 // this cannot rot into a list of yesterday's exceptions.
 var providerManagedTables = map[string]string{
-	"tenant_branding":            "deployment theming the provider console administers per tenant",
-	"tenant_fairness":            "per-tenant admission policy the provider sets and displays",
-	"tenant_governance":          "data-governance policy the provider administers per tenant",
-	"tenant_keys":                "BYOK key metadata the provider rotates on the tenant's behalf",
-	"tenant_quotas":              "MSP quota configuration, provider-owned by definition",
-	"tenant_retention":           "retention policy the provider administers per tenant",
-	"usage_records":              "consumption metering: the MSP's own billing input, aggregated across tenants",
-	"credential_locators":        "pre-tenant credential routing the provider maintains during lifecycle operations",
-	"agent_identity_revocations": "deployment-wide revocation list the provider maintains for the handshake deny-list",
-	"break_glass_grants":         "the provider plane's own break-glass ledger: who was granted time-bounded access to which tenant, which the provider console issues, displays and expires. It records the audited cross-tenant capability rather than any tenant telemetry (DPR-122 — it was invisible to this guard until the catalog query replaced the privilege-filtered one)",
+	"tenant_branding":    "deployment theming the provider console administers per tenant",
+	"tenant_fairness":    "per-tenant admission policy the provider sets and displays",
+	"tenant_governance":  "data-governance policy the provider administers per tenant",
+	"tenant_quotas":      "MSP quota configuration, provider-owned by definition",
+	"tenant_retention":   "retention policy the provider administers per tenant",
+	"usage_records":      "consumption metering: the MSP's own billing input, aggregated across tenants",
+	"break_glass_grants": "the provider plane's own break-glass ledger: who was granted time-bounded access to which tenant, which the provider console issues, displays and expires. It records the audited cross-tenant capability rather than any tenant telemetry (DPR-122 — it was invisible to this guard until the catalog query replaced the privilege-filtered one)",
 }
 
 // assertProviderPoliciesAreScoped refuses to start when the PROVIDER role

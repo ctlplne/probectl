@@ -440,6 +440,9 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 	// free-text log bodies). Like device_configs it is tenant operational state
 	// rather than DSAR per-subject data, removed on full-tenant erase via CASCADE.
 	"device_syslog": {plane: "postgres:device_syslog", disposition: subjectTableNoSubject},
+	// Replay claims contain a configured source name and random nonce, not a
+	// subject identity or the untrusted syslog message body.
+	"device_syslog_replay": {plane: "postgres:device_syslog_replay", disposition: subjectTableNoSubject},
 	// Fault queue rows retain typed device observations and expire with the raw row.
 	"device_syslog_fault_queue": {plane: "postgres:device_syslog_fault_queue", disposition: subjectTableNoSubject},
 	"kubernetes_inventory_sources": {
@@ -735,6 +738,16 @@ func (e *Engine) exportSubjectPostgres(x *subjectExportContext) error {
 				Plane:  policy.plane,
 				Status: SubjectStatusRetainedIR,
 				Notes:  "excluded from ordinary subject export; retained ciphertext is revealable only through audited IR separation of duty",
+			})
+			continue
+		}
+		if table == "device_syslog_replay" && policy.disposition == subjectTableNoSubject {
+			// The request role can INSERT replay claims but cannot read them.
+			// This table has no subject-bearing field, so a generic substring
+			// scan would only turn a legitimate export into a permission error.
+			x.man.Planes = append(x.man.Planes, SubjectPlaneResult{
+				Plane: policy.plane, Status: SubjectStatusCoveredByPlane,
+				Notes: "random nonce replay claims have no data-subject field",
 			})
 			continue
 		}

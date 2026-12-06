@@ -61,6 +61,30 @@ services:
     pids_limit: 128
     restart: "no"
 
+  pg-envelopeuser:
+    image: postgres:16@sha256:4b7183ac05f8ef417db21fd72d71047a4238340c261d3cc3ddb6d579ab5071ae
+    depends_on:
+      pg-appuser:
+        condition: service_completed_successfully
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_ENVELOPE_MAINTENANCE_PASSWORD: ${POSTGRES_ENVELOPE_MAINTENANCE_PASSWORD:?POSTGRES_ENVELOPE_MAINTENANCE_PASSWORD must be set in .env}
+    entrypoint:
+      - bash
+      - -c
+      - exec psql "host=postgres user=probectl dbname=probectl sslmode=verify-full sslrootcert=/certs/ca.crt" -v ON_ERROR_STOP=1 -v envelope_password="$$POSTGRES_ENVELOPE_MAINTENANCE_PASSWORD" -f /provision-envelope-maintenance-login.sql
+    volumes:
+      - ./provision-envelope-maintenance-login.sql:/provision-envelope-maintenance-login.sql:ro
+      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+    networks: [probectl]
+    read_only: true
+    tmpfs: [/tmp:size=16m,mode=1777]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+    restart: "no"
+
   audit-key-init:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE to a digest-pinned probectl-control image ref}"
     command: ["audit-key-init"]

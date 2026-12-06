@@ -339,9 +339,10 @@ Key custody is in [BYOK](byok.md).
 
 **Known limits**
 
-- The provider role still holds cross-tenant `tenant_keys` grants for global
-  rewrap inventory and verified offboarding. Ordinary key operations use
-  tenant-scoped RLS. See [BYOK: who can read the key table](byok.md#who-can-read-the-key-table).
+- The one-shot envelope-maintenance login can inventory managed wrapped
+  tenant keys and compare-and-swap their ciphertext. It never receives BYOK
+  references or a raw table grant. The migration owner remains privileged.
+  See [BYOK: who can read the key table](byok.md#who-can-read-the-key-table).
 
 ## G7-7 — Audit everything
 
