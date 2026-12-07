@@ -18,10 +18,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ctlplne/probectl/ee/billing"
 	"github.com/ctlplne/probectl/ee/silo"
 	"github.com/ctlplne/probectl/internal/audit"
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/crypto"
+	"github.com/ctlplne/probectl/internal/fairness"
 	"github.com/ctlplne/probectl/internal/license"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/migrate"
@@ -837,6 +839,90 @@ func TestPGProviderMutationAndAuditAreAtomic(t *testing.T) {
 	}
 	if auditRows != 1 {
 		t.Fatalf("audit rows for committed mutation = %d, want 1", auditRows)
+	}
+}
+
+func TestPGFairnessAndQuotaAuditFailureRollsBackOnlyTarget(t *testing.T) {
+	pool := pgPool(t)
+	defer pool.Close()
+	ctx := context.Background()
+	providerStore := NewPGStore(pool)
+	stamp := time.Now().UTC().UnixNano()
+	target, err := providerStore.CreateTenant(ctx, fmt.Sprintf("audit-policy-target-%d", stamp), "Target", "pooled", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bystander, err := providerStore.CreateTenant(ctx, fmt.Sprintf("audit-policy-bystander-%d", stamp), "Bystander", "pooled", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fairnessStore := fairness.NewPGStore(pool)
+	quotaStore := billing.NewPGStore(pool)
+	for _, tenant := range []string{target.ID, bystander.ID} {
+		if err := fairnessStore.Upsert(ctx, tenant, fairness.Policy{ResultsPerSec: 5}, "setup"); err != nil {
+			t.Fatal(err)
+		}
+		five := 5
+		if err := quotaStore.SetQuota(ctx, billing.Quota{TenantID: tenant, MaxAgents: &five, UpdatedBy: "setup"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service, err := NewService(providerStore, failingPGAudit{}, licenseManager(t, license.TierMSP, 0, 90*24*time.Hour), fakeTelemetry{}, testEnvelope(t), 4*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := fairness.Policy{ResultsPerSec: 7}
+	if err := fairnessStore.UpsertAudited(ctx, target.ID, policy, "admin@msp.example", func(ctx context.Context, q tenancy.Querier) error {
+		return service.AppendFairnessAuditTx(ctx, q, "admin@msp.example", target.ID, policy)
+	}); !errors.Is(err, errAuditUnavailable) {
+		t.Fatalf("fairness audit failure = %v", err)
+	}
+	seven := 7
+	if err := quotaStore.SetQuotaAudited(ctx, billing.Quota{TenantID: target.ID, MaxAgents: &seven, UpdatedBy: "admin@msp.example"}, func(ctx context.Context, q tenancy.Querier) error {
+		return service.AppendQuotaAuditTx(ctx, q, "admin@msp.example", target.ID, &seven, nil)
+	}); !errors.Is(err, errAuditUnavailable) {
+		t.Fatalf("quota audit failure = %v", err)
+	}
+	for _, tenant := range []string{target.ID, bystander.ID} {
+		storedPolicy, found, err := fairnessStore.PolicyFor(ctx, tenant)
+		if err != nil || !found || storedPolicy.ResultsPerSec != 5 {
+			t.Fatalf("tenant %s fairness changed after audit failure: %+v found=%t err=%v", tenant, storedPolicy, found, err)
+		}
+		storedQuota, err := quotaStore.QuotaFor(ctx, tenant)
+		if err != nil || storedQuota.MaxAgents == nil || *storedQuota.MaxAgents != 5 {
+			t.Fatalf("tenant %s quota changed after audit failure: %+v err=%v", tenant, storedQuota, err)
+		}
+	}
+	var rows int
+	if err := tenancy.InProvider(ctx, pool, func(ctx context.Context, q tenancy.Querier) error {
+		return q.QueryRow(ctx, `SELECT count(*) FROM provider_audit_events WHERE target = $1 AND action IN ('provider.fairness_set', 'provider.quota_set')`, target.ID).Scan(&rows)
+	}); err != nil || rows != 0 {
+		t.Fatalf("failed mutations left audit rows: rows=%d err=%v", rows, err)
+	}
+
+	service.audit = newIntegrationProviderAudit(t, pool)
+	if err := fairnessStore.UpsertAudited(ctx, target.ID, policy, "admin@msp.example", func(ctx context.Context, q tenancy.Querier) error {
+		return service.AppendFairnessAuditTx(ctx, q, "admin@msp.example", target.ID, policy)
+	}); err != nil {
+		t.Fatalf("audited fairness commit: %v", err)
+	}
+	if err := quotaStore.SetQuotaAudited(ctx, billing.Quota{TenantID: target.ID, MaxAgents: &seven, UpdatedBy: "admin@msp.example"}, func(ctx context.Context, q tenancy.Querier) error {
+		return service.AppendQuotaAuditTx(ctx, q, "admin@msp.example", target.ID, &seven, nil)
+	}); err != nil {
+		t.Fatalf("audited quota commit: %v", err)
+	}
+	storedPolicy, found, err := fairnessStore.PolicyFor(ctx, target.ID)
+	if err != nil || !found || storedPolicy.ResultsPerSec != 7 {
+		t.Fatalf("committed fairness missing: %+v found=%t err=%v", storedPolicy, found, err)
+	}
+	storedQuota, err := quotaStore.QuotaFor(ctx, target.ID)
+	if err != nil || storedQuota.MaxAgents == nil || *storedQuota.MaxAgents != 7 {
+		t.Fatalf("committed quota missing: %+v err=%v", storedQuota, err)
+	}
+	if err := tenancy.InProvider(ctx, pool, func(ctx context.Context, q tenancy.Querier) error {
+		return q.QueryRow(ctx, `SELECT count(*) FROM provider_audit_events WHERE target = $1 AND action IN ('provider.fairness_set', 'provider.quota_set')`, target.ID).Scan(&rows)
+	}); err != nil || rows != 2 {
+		t.Fatalf("committed audit rows: rows=%d err=%v", rows, err)
 	}
 }
 

@@ -239,17 +239,18 @@ created it with the ingest, query and weight columns. Migration `0053` added the
 `device_metrics_per_sec` and `otlp_series_per_sec` override columns
 ([`migrations/0053_fairness_device_otlp_overrides.sql`](../migrations/0053_fairness_device_otlp_overrides.sql)).
 A null column means "inherit the deployment default". The store writes `0` as null
-([`store.go:69`](../internal/fairness/store.go)).
+([`store.go`](../internal/fairness/store.go)).
 
 A provider operator with the admin role sets an override with
 `PUT /provider/v1/tenants/{id}/fairness`. **The PUT replaces the whole row.** The upsert
 writes every column from the request, so a field you omit from a later PUT goes back to
-inheriting the default ([`store.go:69`](../internal/fairness/store.go)). Send every bound
-you want to keep. The handler rejects negative values, refuses the
-write when the license is read-only, stores the row, invalidates the tenant's cached policy
-and writes a `provider.fairness_set` audit record
-([`ee/provider/fairness.go:52`](../ee/provider/fairness.go),
-[`ee/provider/service.go:285`](../ee/provider/service.go)).
+inheriting the default ([`store.go`](../internal/fairness/store.go)). Send every bound
+you want to keep. The handler rejects negative values and refuses the
+write when the license is read-only. It commits the row and its
+`provider.fairness_set` audit record in one Postgres transaction, then
+invalidates the tenant's cached policy. A failed audit rolls the policy back
+([`provider/fairness.go`](../ee/provider/fairness.go),
+[`internal/fairness/store.go`](../internal/fairness/store.go)).
 
 ## Tenant isolation of the budget
 

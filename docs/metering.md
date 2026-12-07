@@ -154,7 +154,7 @@ A monthly export for one tenant is `probectl billing export --query format=csv -
 
 ## Quotas
 
-The `tenant_quotas` table holds one row per tenant with `max_agents` and `max_tests`. `null` means unlimited, and a negative value is a `400`. An admin sets them with `PUT /provider/v1/tenants/{id}/quotas` or in the [provider console](provider-console.md#the-cards). Each change is recorded as `provider.quota_set` ([`service.go:300-309`](../ee/provider/service.go)). When the license has lapsed into read-only, a quota write returns `403 license_read_only` and usage reads keep working (test `TestQuotaWriteReadOnlyDegrade`).
+The `tenant_quotas` table holds one row per tenant with `max_agents` and `max_tests`. `null` means unlimited, and a negative value is a `400`. An admin sets them with `PUT /provider/v1/tenants/{id}/quotas` or in the [provider console](provider-console.md#the-cards). Each change is recorded as `provider.quota_set`. The quota write and provider audit append share one Postgres transaction; a failed audit rolls the quota back and leaves the quota cache intact ([`store.go`](../ee/billing/store.go), [`service.go`](../ee/provider/service.go)). When the license has lapsed into read-only, a quota write returns `403 license_read_only` and usage reads keep working (test `TestQuotaWriteReadOnlyDegrade`).
 
 ### What a quota gates
 

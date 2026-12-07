@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/ctlplne/probectl/internal/fairness"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // The S-T7 fairness surface on the provider plane: cross-tenant accounting
@@ -22,7 +23,7 @@ import (
 // surface can list and update.
 type FairnessStore interface {
 	All(ctx context.Context) (map[string]fairness.Policy, error)
-	Upsert(ctx context.Context, tenantID string, p fairness.Policy, by string) error
+	UpsertAudited(ctx context.Context, tenantID string, p fairness.Policy, by string, auditTx func(context.Context, tenancy.Querier) error) error
 }
 
 // Fairness bundles the core fairness capability for the handler. Gate and
@@ -66,14 +67,13 @@ func (h *Handler) handlePutFairness(w http.ResponseWriter, r *http.Request, op O
 		return errBadJSON{strErr("fairness bounds must be >= 0 (0 = unlimited / deployment default)")}
 	}
 	tenantID := r.PathValue("id")
-	if err := h.fairness.Store.Upsert(r.Context(), tenantID, in, op.Email); err != nil {
+	if err := h.fairness.Store.UpsertAudited(r.Context(), tenantID, in, op.Email, func(ctx context.Context, q tenancy.Querier) error {
+		return h.svc.AppendFairnessAuditTx(ctx, q, op.Email, tenantID, in)
+	}); err != nil {
 		return err
 	}
 	if h.fairness.Gate != nil {
 		h.fairness.Gate.Invalidate(tenantID) // enforced on the next admission
-	}
-	if err := h.svc.RecordFairnessChange(r.Context(), op.Email, tenantID, in); err != nil {
-		return err
 	}
 	return h.writeJSON(w, http.StatusOK, in)
 }

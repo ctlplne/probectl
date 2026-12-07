@@ -18,6 +18,8 @@ import (
 
 	"github.com/ctlplne/probectl/ee/billing"
 	"github.com/ctlplne/probectl/internal/crypto"
+	"github.com/ctlplne/probectl/internal/govern"
+	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/usage"
 )
 
@@ -221,14 +223,19 @@ func (h *Handler) handlePutQuotas(w http.ResponseWriter, r *http.Request, op Ope
 	}
 	tenantID := r.PathValue("id")
 	q := billing.Quota{TenantID: tenantID, MaxAgents: in.MaxAgents, MaxTests: in.MaxTests, UpdatedBy: op.Email}
-	if err := h.metering.Store.SetQuota(r.Context(), q); err != nil {
+	store, ok := h.metering.Store.(interface {
+		SetQuotaAudited(context.Context, billing.Quota, func(context.Context, tenancy.Querier) error) error
+	})
+	if !ok {
+		return govern.ErrAuditReceiptRequired
+	}
+	if err := store.SetQuotaAudited(r.Context(), q, func(ctx context.Context, qr tenancy.Querier) error {
+		return h.svc.AppendQuotaAuditTx(ctx, qr, op.Email, tenantID, in.MaxAgents, in.MaxTests)
+	}); err != nil {
 		return err
 	}
 	if h.metering.Quotas != nil {
 		h.metering.Quotas.Invalidate(tenantID) // visible immediately
-	}
-	if err := h.svc.RecordQuotaChange(r.Context(), op.Email, tenantID, in.MaxAgents, in.MaxTests); err != nil {
-		return err
 	}
 	return h.writeJSON(w, http.StatusOK, q)
 }

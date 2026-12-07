@@ -190,6 +190,19 @@ func TestQuotaManagement(t *testing.T) {
 	}
 }
 
+func TestQuotaAuditFailureLeavesQuotaUnchanged(t *testing.T) {
+	f, store, token := meteredFixture(t)
+	f.svc.audit = failingAudit{}
+	rec := f.doAuthed(t, token, http.MethodPut, "/provider/v1/tenants/tnA/quotas", map[string]any{"max_agents": 2})
+	if rec.Code == http.StatusOK {
+		t.Fatalf("quota write succeeded without audit: %s", rec.Body.String())
+	}
+	q, err := store.QuotaFor(t.Context(), "tnA")
+	if err != nil || q.MaxAgents != nil {
+		t.Fatalf("quota persisted after audit failure: quota=%+v err=%v", q, err)
+	}
+}
+
 // TestMeteringHiddenWhenUnattached: without the metering capability the S-T3
 // routes answer not_found — indistinguishable from unknown paths.
 func TestMeteringHiddenWhenUnattached(t *testing.T) {

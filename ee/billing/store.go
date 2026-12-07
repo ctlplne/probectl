@@ -8,6 +8,7 @@ package billing
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"sync"
 	"time"
@@ -140,15 +141,33 @@ func (s *PGStore) QuotaFor(ctx context.Context, tenantID string) (Quota, error) 
 // SetQuota upserts a tenant's quota.
 func (s *PGStore) SetQuota(ctx context.Context, quota Quota) error {
 	return s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
-		_, err := q.Exec(ctx, `
+		return setQuota(ctx, q, quota)
+	})
+}
+
+// SetQuotaAudited joins the quota write and provider audit append in one
+// provider-scoped database transaction.
+func (s *PGStore) SetQuotaAudited(ctx context.Context, quota Quota, auditTx func(context.Context, tenancy.Querier) error) error {
+	if auditTx == nil {
+		return errors.New("billing: provider audit receipt required")
+	}
+	return s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+		if err := setQuota(ctx, q, quota); err != nil {
+			return err
+		}
+		return auditTx(ctx, q)
+	})
+}
+
+func setQuota(ctx context.Context, q tenancy.Querier, quota Quota) error {
+	_, err := q.Exec(ctx, `
 			INSERT INTO tenant_quotas (tenant_id, max_agents, max_tests, updated_by, updated_at)
 			VALUES ($1, $2, $3, $4, now())
 			ON CONFLICT (tenant_id)
 			DO UPDATE SET max_agents = EXCLUDED.max_agents, max_tests = EXCLUDED.max_tests,
 			              updated_by = EXCLUDED.updated_by, updated_at = now()`,
-			quota.TenantID, quota.MaxAgents, quota.MaxTests, quota.UpdatedBy)
-		return err
-	})
+		quota.TenantID, quota.MaxAgents, quota.MaxTests, quota.UpdatedBy)
+	return err
 }
 
 // --- In-memory implementation (unit tests) ---
@@ -267,6 +286,21 @@ func (m *MemStore) QuotaFor(_ context.Context, tenantID string) (Quota, error) {
 func (m *MemStore) SetQuota(_ context.Context, q Quota) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.quotas[q.TenantID] = q
+	return nil
+}
+
+// SetQuotaAudited models the transaction for unit tests: an audit failure
+// leaves the map unchanged. Production uses PGStore's database transaction.
+func (m *MemStore) SetQuotaAudited(ctx context.Context, q Quota, auditTx func(context.Context, tenancy.Querier) error) error {
+	if auditTx == nil {
+		return errors.New("billing: provider audit receipt required")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := auditTx(ctx, nil); err != nil {
+		return err
+	}
 	m.quotas[q.TenantID] = q
 	return nil
 }

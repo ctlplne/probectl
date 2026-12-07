@@ -29,6 +29,7 @@ import (
 	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/fairness"
 	"github.com/ctlplne/probectl/internal/license"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // --- shared fixtures ---
@@ -193,6 +194,19 @@ func (m *memFairnessStore) All(_ context.Context) (map[string]fairness.Policy, e
 func (m *memFairnessStore) Upsert(_ context.Context, tenantID string, p fairness.Policy, _ string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.policies[tenantID] = p
+	return nil
+}
+
+func (m *memFairnessStore) UpsertAudited(ctx context.Context, tenantID string, p fairness.Policy, _ string, auditTx func(context.Context, tenancy.Querier) error) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if auditTx == nil {
+		return errors.New("fairness: provider audit receipt required")
+	}
+	if err := auditTx(ctx, nil); err != nil {
+		return err
+	}
 	m.policies[tenantID] = p
 	return nil
 }
@@ -1159,6 +1173,21 @@ func TestFairnessProviderRoundTripDeviceAndOTLPOverrides(t *testing.T) {
 	if s := rec.Body.String(); !strings.Contains(s, `"device_metrics_per_sec":2`) ||
 		!strings.Contains(s, `"otlp_series_per_sec":3`) {
 		t.Fatalf("provider fairness view omitted device/OTLP fields: %s", s)
+	}
+}
+
+func TestFairnessAuditFailureLeavesPolicyUnchanged(t *testing.T) {
+	f := newFixture(t, licenseManager(t, license.TierMSP, 0, 90*24*time.Hour))
+	token := f.bootstrapAndLoginFast(t)
+	store := &memFairnessStore{policies: map[string]fairness.Policy{}}
+	f.h.WithFairness(&Fairness{Store: store})
+	f.svc.audit = failingAudit{}
+	rec := f.doAuthed(t, token, http.MethodPut, "/provider/v1/tenants/tnA/fairness", map[string]any{"results_per_sec": 2})
+	if rec.Code == http.StatusOK {
+		t.Fatalf("fairness write succeeded without audit: %s", rec.Body.String())
+	}
+	if _, found, err := store.PolicyFor(t.Context(), "tnA"); err != nil || found {
+		t.Fatalf("fairness policy persisted after audit failure: found=%t err=%v", found, err)
 	}
 }
 

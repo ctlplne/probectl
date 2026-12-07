@@ -62,7 +62,27 @@ func (s *PGStore) PolicyFor(ctx context.Context, tenantID string) (Policy, bool,
 // Upsert stores a tenant's policy override (the provider tuning surface).
 func (s *PGStore) Upsert(ctx context.Context, tenantID string, p Policy, by string) error {
 	return tenancy.InProvider(ctx, s.pool, func(ctx context.Context, q tenancy.Querier) error {
-		_, err := q.Exec(ctx, `
+		return upsertPolicy(ctx, q, tenantID, p, by)
+	})
+}
+
+// UpsertAudited commits the provider policy and its audit receipt together.
+// The callback must append through the same transaction-bound Querier. The
+// provider handler fails closed if no transactional store is attached.
+func (s *PGStore) UpsertAudited(ctx context.Context, tenantID string, p Policy, by string, auditTx func(context.Context, tenancy.Querier) error) error {
+	if auditTx == nil {
+		return errors.New("fairness: provider audit receipt required")
+	}
+	return tenancy.InProvider(ctx, s.pool, func(ctx context.Context, q tenancy.Querier) error {
+		if err := upsertPolicy(ctx, q, tenantID, p, by); err != nil {
+			return err
+		}
+		return auditTx(ctx, q)
+	})
+}
+
+func upsertPolicy(ctx context.Context, q tenancy.Querier, tenantID string, p Policy, by string) error {
+	_, err := q.Exec(ctx, `
 			INSERT INTO tenant_fairness (tenant_id, results_per_sec, flow_events_per_sec,
 				ingest_bytes_per_sec, device_metrics_per_sec, otlp_series_per_sec,
 				burst_seconds, query_concurrency, queries_per_min, weight, updated_at, updated_by)
@@ -80,11 +100,10 @@ func (s *PGStore) Upsert(ctx context.Context, tenantID string, p Policy, by stri
 				weight = excluded.weight,
 				updated_at = excluded.updated_at,
 				updated_by = excluded.updated_by`,
-			tenantID, p.ResultsPerSec, p.FlowEventsPerSec, p.IngestBytesPerSec,
-			p.DeviceMetricsPerSec, p.OTLPSeriesPerSec, p.BurstSeconds,
-			p.QueryConcurrency, p.QueriesPerMin, p.Weight, time.Now().UTC(), by)
-		return err
-	})
+		tenantID, p.ResultsPerSec, p.FlowEventsPerSec, p.IngestBytesPerSec,
+		p.DeviceMetricsPerSec, p.OTLPSeriesPerSec, p.BurstSeconds,
+		p.QueryConcurrency, p.QueriesPerMin, p.Weight, time.Now().UTC(), by)
+	return err
 }
 
 // All returns every stored override keyed by tenant ID (the provider view).

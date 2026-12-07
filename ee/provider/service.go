@@ -282,9 +282,10 @@ func classString(pol govern.Policy, found bool) string {
 	return pol.RedactFrom.String()
 }
 
-// RecordFairnessChange audits a fairness-policy update on the provider stream.
-func (s *Service) RecordFairnessChange(ctx context.Context, actor, tenantID string, p fairness.Policy) error {
-	return s.audit.Append(ctx, actor, "provider.fairness_set", tenantID, map[string]any{
+// AppendFairnessAuditTx joins the fairness policy write's provider-scoped
+// transaction. An in-memory store passes nil and appends through its test sink.
+func (s *Service) AppendFairnessAuditTx(ctx context.Context, q tenancy.Querier, actor, tenantID string, p fairness.Policy) error {
+	data := map[string]any{
 		"results_per_sec":        p.ResultsPerSec,
 		"flow_events_per_sec":    p.FlowEventsPerSec,
 		"ingest_bytes_per_sec":   p.IngestBytesPerSec,
@@ -294,11 +295,19 @@ func (s *Service) RecordFairnessChange(ctx context.Context, actor, tenantID stri
 		"query_concurrency":      p.QueryConcurrency,
 		"queries_per_min":        p.QueriesPerMin,
 		"weight":                 p.Weight,
-	})
+	}
+	if q == nil {
+		return s.audit.Append(ctx, actor, "provider.fairness_set", tenantID, data)
+	}
+	tx, ok := s.audit.(transactionalAuditSink)
+	if !ok {
+		return govern.ErrAuditReceiptRequired
+	}
+	return tx.AppendTx(ctx, q, actor, "provider.fairness_set", tenantID, data)
 }
 
-// RecordQuotaChange audits a quota update on the provider stream.
-func (s *Service) RecordQuotaChange(ctx context.Context, actor, tenantID string, maxAgents, maxTests *int) error {
+// AppendQuotaAuditTx joins the quota write's provider-scoped transaction.
+func (s *Service) AppendQuotaAuditTx(ctx context.Context, q tenancy.Querier, actor, tenantID string, maxAgents, maxTests *int) error {
 	data := map[string]any{}
 	if maxAgents != nil {
 		data["max_agents"] = *maxAgents
@@ -306,7 +315,14 @@ func (s *Service) RecordQuotaChange(ctx context.Context, actor, tenantID string,
 	if maxTests != nil {
 		data["max_tests"] = *maxTests
 	}
-	return s.audit.Append(ctx, actor, "provider.quota_set", tenantID, data)
+	if q == nil {
+		return s.audit.Append(ctx, actor, "provider.quota_set", tenantID, data)
+	}
+	tx, ok := s.audit.(transactionalAuditSink)
+	if !ok {
+		return govern.ErrAuditReceiptRequired
+	}
+	return tx.AppendTx(ctx, q, actor, "provider.quota_set", tenantID, data)
 }
 
 // RecordTenantErase audits a provider-triggered erasure on the provider stream.
