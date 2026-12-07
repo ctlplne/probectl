@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: BUSL-1.1
 
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const severityRank = {
   info: 0,
@@ -42,8 +44,19 @@ function parseArgs(argv) {
   return args;
 }
 
-function readJSON(path) {
-  return JSON.parse(readFileSync(path, "utf8"));
+function readJSON(path, label) {
+  let input;
+  try {
+    input = readFileSync(path, "utf8");
+  } catch {
+    throw new Error(`${label} could not be read`);
+  }
+  if (!input.trim()) throw new Error(`${label} is empty`);
+  try {
+    return JSON.parse(input);
+  } catch {
+    throw new Error(`${label} is not valid JSON`);
+  }
 }
 
 function rank(severity) {
@@ -405,6 +418,33 @@ function sampleAudit(
 }
 
 function selftest() {
+  const temp = mkdtempSync(join(tmpdir(), "probectl-empty-npm-audit-"));
+  try {
+    const emptyReport = join(temp, "audit.json");
+    writeFileSync(emptyReport, "");
+    try {
+      readJSON(emptyReport, "npm audit report");
+      throw new Error("selftest accepted an empty npm audit report");
+    } catch (err) {
+      if (!String(err.message || err).includes("npm audit report is empty"))
+        throw err;
+    }
+    writeFileSync(emptyReport, "{invalid json");
+    try {
+      readJSON(emptyReport, "npm audit report");
+      throw new Error("selftest accepted malformed npm audit JSON");
+    } catch (err) {
+      if (
+        !String(err.message || err).includes(
+          "npm audit report is not valid JSON",
+        )
+      )
+        throw err;
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+
   const policy = {
     exceptions: [
       {
@@ -786,9 +826,9 @@ function main() {
     if (!args[key]) throw new Error(`${usage()}\nmissing --${key}`);
   }
   const result = evaluate({
-    audit: readJSON(args.audit),
-    lock: readJSON(args.lock),
-    policy: readJSON(args.policy),
+    audit: readJSON(args.audit, "npm audit report"),
+    lock: readJSON(args.lock, "package lock"),
+    policy: readJSON(args.policy, "npm audit policy"),
     workspace: args.workspace,
     omitDev: args.omitDev === true,
   });
@@ -804,4 +844,11 @@ function main() {
   console.log("npm audit policy: OK");
 }
 
-main();
+try {
+  main();
+} catch (err) {
+  console.error(
+    `npm audit policy: ${err instanceof Error ? err.message : "unexpected error"}`,
+  );
+  process.exitCode = 1;
+}
