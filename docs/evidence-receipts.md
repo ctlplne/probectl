@@ -14,10 +14,10 @@ A **receipt** is one JSON file that binds a run to the source it ran against. A 
 | Command | What it does |
 | --- | --- |
 | `seal` | Reads a draft JSON file and your artifact files. Reads the Git state of the repository. Writes the receipt. |
-| `verify` | Re-checks a receipt and prints its strict status. With `--require-current` it exits non-zero unless the status is `VERIFIED_LIVE_CURRENT_HEAD`. |
+| `verify` | Re-checks a receipt and prints its strict status. By default it exits non-zero unless the status is `VERIFIED_LIVE_CURRENT_HEAD`. Use `--inspect` to print a non-current status without failing. |
 | `query` | Lists every valid receipt under a directory that names one claim ID, with each receipt's strict status. |
 | `index` | Gives each claim ID one strict status and writes the result as JSON. With `--catalog`, it covers every claim in the catalog. Without it, it covers only the claim IDs that valid receipts name. |
-| `selftest` | Builds a throwaway Git repository. It seals one passing receipt, then proves a clean receipt is promoted, `query` finds it, `index` marks an unreceipted catalog claim `UNVERIFIED` and keeps `kind` and `owner`, two clean receipts at one commit with different results raise the contradiction error, a dirty checkout demotes the receipt to `CURRENT_CHECKOUT_DIRTY` and blocks a promotable `seal`, a new commit demotes it to `STALE_SHA`, and a changed artifact is refused. It does not exercise `--record-dirty`, `NON_PROMOTABLE_DIRTY` or the `FAILED` status. |
+| `selftest` | Builds a throwaway Git repository. It seals one passing receipt, proves a clean receipt is promoted, `query` finds it, and `index` marks an unreceipted catalog claim `UNVERIFIED` while keeping `kind` and `owner`. Contradictory current receipts raise an error. It checks default `verify` fails for `FAILED`, `CURRENT_CHECKOUT_DIRTY` and `STALE_SHA`, while explicit `--inspect` prints them successfully. A dirty checkout blocks promotable `seal`, and a changed artifact is refused. It does not exercise `--record-dirty` or `NON_PROMOTABLE_DIRTY`. |
 
 ### What `seal` does
 
@@ -33,6 +33,8 @@ The envelope has these top-level fields: `schema` (`probectl.evidence-receipt/v1
 ### What `verify` does
 
 `verify` loads the receipt and refuses it if the schema, the claims, the source block, the run block or the integrity hash is wrong. It then re-reads each named artifact and refuses the receipt if a file is missing or its size or SHA-256 changed. Last, it compares the receipt with the current checkout and prints one strict status.
+
+The command succeeds only for `VERIFIED_LIVE_CURRENT_HEAD` unless `--inspect` is set. `--require-current` remains an accepted synonym for the strict default, so existing scripts continue to work. `--inspect` is for reading status, not for CI gates.
 
 ### The strict statuses
 
@@ -127,7 +129,7 @@ Now change the checkout, then commit, then tamper with the artifact. Each step d
 | --- | --- | --- |
 | Edit a tracked file | `verify --require-current` | `receipt is not current strict proof: CURRENT_CHECKOUT_DIRTY`, exit 1 |
 | Commit the edit | `verify --require-current` | `receipt is not current strict proof: STALE_SHA`, exit 1 |
-| Same, without `--require-current` | `verify` | `{"receipt_id": "e2e-example", "status": "STALE_SHA"}`, exit 0 |
+| Inspect a stale receipt | `verify --inspect` | `{"receipt_id": "e2e-example", "status": "STALE_SHA"}`, exit 0 |
 | Append a line to `e2e.log` | `verify` | `receipts/e2e/receipt.json: artifact changed: e2e.log`, exit 1 |
 
 ## Reference
@@ -142,7 +144,7 @@ Now change the checkout, then commit, then tamper with the artifact. Each step d
 | `--repo` | The Git repository to bind the receipt to. Default `.`. |
 | `--record-dirty` | Seal a receipt from a dirty checkout. It is reported as `NON_PROMOTABLE_DIRTY`. |
 
-`verify` takes `--repo` and `--require-current`. `query` takes `--root`, `--claim` and `--repo`. `index` takes `--root`, `--catalog`, `--output` and `--repo`. Without `--output`, `index` prints to standard output.
+`verify` takes `--repo`, `--inspect` and the compatibility flag `--require-current`. The two mode flags are mutually exclusive. `query` takes `--root`, `--claim` and `--repo`. `index` takes `--root`, `--catalog`, `--output` and `--repo`. Without `--output`, `index` prints to standard output.
 
 ### The release catalog
 
@@ -162,4 +164,4 @@ Both are prerequisites of `make lint` and `make journey-e2e`. Read the recipes i
 - The gates run only `selftest` and the catalog check. Nothing in the repository calls `seal`, so the repository produces no release receipt, and it holds no sealed `probectl.evidence-receipt/v1` file.
 - `receipts/` is git-ignored ([`.gitignore`](../.gitignore)), so a clone does not have it. Continuous integration (CI) writes files there, such as `receipts/web-ux/rendered-a11y.json`, and uploads them. `evidence_receipt.py` did not seal those files.
 - A receipt proves that artifacts and a commit match. It does not prove the artifacts are true. A reader still opens the artifact.
-- `verify` without `--require-current` exits 0 for a stale or dirty receipt and only prints the status. Use `--require-current` in any script that must stop.
+- `verify` exits non-zero for a stale, dirty or failed receipt by default. `--inspect` exits zero after printing those statuses; do not use it as a release gate.

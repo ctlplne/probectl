@@ -407,6 +407,30 @@ def selftest() -> None:
         output = bundle / "receipt.json"
         sealed = seal(draft, [artifact], output, repo, record_dirty=False)
         validate_envelope(sealed, output)
+
+        def verify_exit(expected: int, status: str, receipt: Path, *flags: str) -> None:
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(Path(__file__).resolve()),
+                    "verify",
+                    "--repo",
+                    str(repo),
+                    *flags,
+                    str(receipt),
+                ],
+                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            if proc.returncode != expected or status not in (proc.stdout + proc.stderr):
+                raise ReceiptError(
+                    f"selftest verify {flags} {status} exited {proc.returncode}, "
+                    f"wanted {expected}: {proc.stdout}{proc.stderr}"
+                )
+
+        verify_exit(0, "VERIFIED_LIVE_CURRENT_HEAD", output)
         if strict_status(sealed, repo) != "VERIFIED_LIVE_CURRENT_HEAD":
             raise ReceiptError("selftest current-SHA receipt was not promoted")
         found = query_claim(bundle, "F1", repo)
@@ -442,7 +466,11 @@ def selftest() -> None:
         failed_value["receipt_id"] = "selftest-failed"
         failed_value["result"] = "fail"
         failed_draft.write_text(json.dumps(failed_value), encoding="utf-8")
-        seal(failed_draft, [artifact], bundle / "failed-receipt.json", repo, False)
+        failed_receipt = bundle / "failed-receipt.json"
+        seal(failed_draft, [artifact], failed_receipt, repo, False)
+        verify_exit(1, "FAILED", failed_receipt)
+        verify_exit(1, "FAILED", failed_receipt, "--require-current")
+        verify_exit(0, "FAILED", failed_receipt, "--inspect")
         try:
             build_claim_index(bundle, catalog, repo)
         except ReceiptError as exc:
@@ -457,6 +485,8 @@ def selftest() -> None:
         (repo / "source.txt").write_text("dirty\n", encoding="utf-8")
         if strict_status(sealed, repo) != "CURRENT_CHECKOUT_DIRTY":
             raise ReceiptError("selftest dirty checkout was not demoted")
+        verify_exit(1, "CURRENT_CHECKOUT_DIRTY", output)
+        verify_exit(0, "CURRENT_CHECKOUT_DIRTY", output, "--inspect")
         try:
             seal(draft, [artifact], bundle / "dirty.json", repo, record_dirty=False)
         except ReceiptError:
@@ -467,6 +497,8 @@ def selftest() -> None:
         git(repo, "commit", "-qm", "advance selftest source")
         if strict_status(sealed, repo) != "STALE_SHA":
             raise ReceiptError("selftest changed HEAD did not demote the receipt")
+        verify_exit(1, "STALE_SHA", output)
+        verify_exit(0, "STALE_SHA", output, "--inspect")
         artifact.write_text("TAMPERED\n", encoding="utf-8")
         try:
             load_and_validate(output)
@@ -489,7 +521,15 @@ def main() -> int:
     verify_parser = sub.add_parser("verify")
     verify_parser.add_argument("receipt", type=Path)
     verify_parser.add_argument("--repo", type=Path, default=Path("."))
-    verify_parser.add_argument("--require-current", action="store_true")
+    verify_mode = verify_parser.add_mutually_exclusive_group()
+    verify_mode.add_argument(
+        "--require-current", action="store_true", help="strict mode (the default)"
+    )
+    verify_mode.add_argument(
+        "--inspect",
+        action="store_true",
+        help="print a non-current status without failing",
+    )
     query_parser = sub.add_parser("query")
     query_parser.add_argument("--root", type=Path, required=True)
     query_parser.add_argument("--claim", required=True)
@@ -516,7 +556,9 @@ def main() -> int:
         elif args.command == "verify":
             receipt = load_and_validate(args.receipt)
             status = strict_status(receipt, args.repo)
-            if args.require_current and status != "VERIFIED_LIVE_CURRENT_HEAD":
+            if (
+                args.require_current or not args.inspect
+            ) and status != "VERIFIED_LIVE_CURRENT_HEAD":
                 raise ReceiptError(f"receipt is not current strict proof: {status}")
             print(
                 json.dumps(
