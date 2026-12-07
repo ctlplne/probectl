@@ -361,9 +361,12 @@ variables and their defaults.
    source and pings it.
 3. It loads one complete revocation snapshot before it binds. If that read
    fails, startup fails closed with `refusing to listen without revocation
-   state`. Afterwards it refreshes the snapshot on an interval; a failed
-   refresh keeps the last valid list and logs a warning. The connection stays
-   inside your deployment.
+   state`. Afterwards it refreshes the snapshot on an interval. A failed
+   refresh keeps known revocations, but the authority expires after three
+   refresh intervals plus one read timeout (95 seconds at the defaults). Once
+   stale, every new router handshake and each existing session's next frame
+   or liveness check is refused until a complete refresh succeeds. The
+   failure is logged. The connection stays inside your deployment.
 4. It builds the mTLS configuration and listens. It serves TLS only, so a
    plaintext peer cannot complete a handshake.
 5. It opens the bus. With `PROBECTL_BMP_BUS_NAMESPACE` set it publishes only on

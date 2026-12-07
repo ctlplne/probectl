@@ -40,6 +40,34 @@ func TestRevocationListMatching(t *testing.T) {
 	}
 }
 
+func TestRevocationListFreshnessFailsClosedAndRecovers(t *testing.T) {
+	now := time.Unix(1000, 0)
+	rl := NewRevocationList()
+	rl.now = func() time.Time { return now }
+	if err := rl.RequireFreshWithin(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if rl.Fresh() || rl.Empty() || !rl.IsRevoked("aa", "tenant-a") {
+		t.Fatal("list with no authoritative snapshot must deny every identity")
+	}
+	rl.Replace(nil, nil)
+	if !rl.Fresh() || !rl.Empty() || rl.IsRevoked("aa", "tenant-a") {
+		t.Fatal("fresh empty snapshot must admit an otherwise valid identity")
+	}
+	now = now.Add(9 * time.Second)
+	if !rl.Fresh() || rl.IsRevoked("aa", "tenant-a") {
+		t.Fatal("snapshot became stale before its deadline")
+	}
+	now = now.Add(time.Second)
+	if rl.Fresh() || rl.Empty() || !rl.IsRevoked("aa", "tenant-a") || !rl.IsRevoked("bb", "tenant-b") {
+		t.Fatal("deadline did not refuse all tenants")
+	}
+	rl.Replace([]string{"bb"}, nil)
+	if !rl.Fresh() || rl.IsRevoked("aa", "tenant-a") || !rl.IsRevoked("bb", "tenant-b") {
+		t.Fatal("complete new snapshot did not restore tenant-specific decisions")
+	}
+}
+
 // U-038 acceptance: a valid, trust-domain-pinned client cert is accepted —
 // until it is revoked (by serial, then independently by SPIFFE id), after
 // which the handshake-time verify hook REFUSES it.
@@ -62,6 +90,27 @@ func TestRevokedClientCertRefusedAtHandshake(t *testing.T) {
 	// Not revoked → the pinned-trust-domain cert passes.
 	if err := guard([][]byte{leaf.Raw}, nil); err != nil {
 		t.Fatalf("valid cert refused: %v", err)
+	}
+	// An externally refreshed empty list is authority only while it is fresh.
+	// Stale authority must refuse a valid, otherwise unrevoked certificate.
+	now := time.Unix(1000, 0)
+	timed := NewRevocationList()
+	timed.now = func() time.Time { return now }
+	if err := timed.RequireFreshWithin(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	timed.Replace(nil, nil)
+	timedGuard := revocationGuard(timed, requirePinnedTrustDomain)
+	if err := timedGuard([][]byte{leaf.Raw}, nil); err != nil {
+		t.Fatalf("fresh authority refused valid cert: %v", err)
+	}
+	now = now.Add(10 * time.Second)
+	if err := timedGuard([][]byte{leaf.Raw}, nil); err == nil || !strings.Contains(err.Error(), "authority stale") {
+		t.Fatalf("stale authority admitted valid cert: %v", err)
+	}
+	timed.Replace(nil, nil)
+	if err := timedGuard([][]byte{leaf.Raw}, nil); err != nil {
+		t.Fatalf("recovered authority refused valid cert: %v", err)
 	}
 
 	// Revoke by serial → refused, loudly, naming the serial.

@@ -111,6 +111,39 @@ func TestBMPRevocationReplaceRetainsLastValidSnapshotAndTenant(t *testing.T) {
 	}
 }
 
+func TestBMPRevocationFeedFailsClosedWhenSnapshotStale(t *testing.T) {
+	source := &scriptedRevocationSource{snapshots: []revocationSnapshot{
+		{}, // initial authoritative empty list
+		{err: errors.New("revocation database unavailable")},
+		{serials: []string{"bb"}},
+	}}
+	list := probectlc.NewRevocationList()
+	feed, err := newBMPRevocationFeed(source, list, 5*time.Millisecond, 2*time.Millisecond,
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := feed.loadInitialRevocations(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if list.IsRevoked("aa", "spiffe://probectl/tenant/a/bmp/router") {
+		t.Fatal("fresh authoritative empty list denied a router")
+	}
+	if err := feed.replace(t.Context()); err == nil {
+		t.Fatal("failed refresh appeared successful")
+	}
+	time.Sleep(30 * time.Millisecond) // > three refresh intervals plus timeout
+	if !list.IsRevoked("aa", "spiffe://probectl/tenant/a/bmp/router") || list.Empty() {
+		t.Fatal("stale revocation authority still admitted a router")
+	}
+	if err := feed.replace(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if list.IsRevoked("aa", "spiffe://probectl/tenant/a/bmp/router") || !list.IsRevoked("bb", "") {
+		t.Fatal("complete new snapshot failed to restore authorization")
+	}
+}
+
 func TestBMPRevocationDatabaseURLRequiresVerifyFull(t *testing.T) {
 	if err := validateBMPRevocationDatabaseURL(
 		"postgres://bmp@db.internal:5432/probectl?sslmode=verify-full",

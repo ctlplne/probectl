@@ -23,14 +23,53 @@ import (
 // registry (Replace); the mTLS server consults it on every connection.
 // Safe for concurrent use.
 type RevocationList struct {
-	mu      sync.RWMutex
-	serials map[string]struct{}
-	ids     map[string]struct{}
+	mu           sync.RWMutex
+	serials      map[string]struct{}
+	ids          map[string]struct{}
+	maxAge       time.Duration // zero preserves the ordinary in-process deny-list semantics
+	lastComplete time.Time
+	now          func() time.Time
 }
 
 // NewRevocationList returns an empty deny-list (no revocations → no effect).
 func NewRevocationList() *RevocationList {
-	return &RevocationList{serials: map[string]struct{}{}, ids: map[string]struct{}{}}
+	return &RevocationList{serials: map[string]struct{}{}, ids: map[string]struct{}{}, now: time.Now}
+}
+
+// RequireFreshWithin makes this externally refreshed list an authorization
+// authority. Before its first complete Replace and after maxAge without one,
+// every certificate is denied. BMP uses this so a database outage cannot
+// make a revoked router's last-known-good snapshot authoritative forever.
+func (r *RevocationList) RequireFreshWithin(maxAge time.Duration) error {
+	if maxAge <= 0 {
+		return errors.New("crypto: revocation maximum age must be positive")
+	}
+	r.mu.Lock()
+	r.maxAge = maxAge
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *RevocationList) staleLocked() bool {
+	if r.maxAge == 0 {
+		return false
+	}
+	if r.lastComplete.IsZero() {
+		return true
+	}
+	now := time.Now
+	if r.now != nil {
+		now = r.now
+	}
+	return !now().Before(r.lastComplete.Add(r.maxAge))
+}
+
+// Fresh reports whether an externally refreshed list has a usable complete
+// snapshot. Ordinary in-process deny-lists have no expiry and remain fresh.
+func (r *RevocationList) Fresh() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return !r.staleLocked()
 }
 
 // NormalizeSerial canonicalizes a certificate serial for matching: lower-case
@@ -79,6 +118,11 @@ func (r *RevocationList) Replace(serials, spiffeIDs []string) {
 	}
 	r.mu.Lock()
 	r.serials, r.ids = ns, ni
+	if r.now != nil {
+		r.lastComplete = r.now()
+	} else {
+		r.lastComplete = time.Now()
+	}
 	r.mu.Unlock()
 }
 
@@ -87,6 +131,9 @@ func (r *RevocationList) Replace(serials, spiffeIDs []string) {
 func (r *RevocationList) IsRevoked(serial, spiffeID string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	if r.staleLocked() {
+		return true
+	}
 	if serial != "" {
 		if _, ok := r.serials[NormalizeSerial(serial)]; ok {
 			return true
@@ -104,7 +151,7 @@ func (r *RevocationList) IsRevoked(serial, spiffeID string) bool {
 func (r *RevocationList) Empty() bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return len(r.serials) == 0 && len(r.ids) == 0
+	return !r.staleLocked() && len(r.serials) == 0 && len(r.ids) == 0
 }
 
 // Size returns the number of revoked serials + ids.
@@ -124,7 +171,13 @@ func revocationGuard(rl *RevocationList, base func([][]byte, [][]*x509.Certifica
 				return err
 			}
 		}
-		if rl == nil || rl.Empty() {
+		if rl == nil {
+			return nil
+		}
+		if !rl.Fresh() {
+			return errors.New("crypto: revocation authority stale; refusing client certificate")
+		}
+		if rl.Empty() {
 			return nil
 		}
 		if len(rawCerts) == 0 {

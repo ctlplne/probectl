@@ -1284,8 +1284,8 @@ Whole Peer Up decoding costs 128 bytes of memory admission per wire byte against
 | `PROBECTL_BMP_TLS_CA_FILE` | (none) | CA bundle that signs router/client certificates; required |
 | `PROBECTL_BMP_DATABASE_URL` | (none) | local probectl PostgreSQL URL used only to verify registry-issued BMP identities; required and must use `sslmode=verify-full`. Startup rejects plaintext and server-unverified modes before opening the identity registry |
 | `PROBECTL_BMP_REVOCATION_DATABASE_URL` | (none) | separate local PostgreSQL login URL for authoritative revocation snapshots; required and must use `sslmode=verify-full`. Grant that login only the `probectl_bmp_revocation_reader` NOLOGIN role |
-| `PROBECTL_BMP_REVOCATION_REFRESH` | `30s` | bounded interval between complete revocation snapshots; must be positive |
-| `PROBECTL_BMP_REVOCATION_TIMEOUT` | `5s` | deadline for initial and periodic revocation snapshot reads; must be positive |
+| `PROBECTL_BMP_REVOCATION_REFRESH` | `30s` | bounded interval between complete revocation snapshots; must be positive. The maximum authority age is `3 × refresh + timeout`; stale authority refuses router identities |
+| `PROBECTL_BMP_REVOCATION_TIMEOUT` | `5s` | deadline for initial and periodic revocation snapshot reads; must be positive; default maximum authority age is 95 seconds |
 | `PROBECTL_BMP_COLLECTOR` | `bmp` | collector label written on published BGP events |
 | `PROBECTL_BMP_BUS_NAMESPACE` | (none) | bind the listener to `PROBECTL_BMP_TENANT_ID`'s lane: every event is published on `probectl.<ns>.bgp.events`, and a router registered to any other tenant is refused after authentication. Printed by `plane=bgp` collector registration; requires `PROBECTL_BMP_TENANT_ID`; a malformed value refuses to serve. Required wherever `PROBECTL_INGEST_STRICT_TENANT_LANES` is on (multi-tenant and regulated), since those profiles refuse BGP events on the shared lane, so run one listener per tenant there. Empty means one listener for every tenant's routers on the shared lane (`single` profile) |
 | `PROBECTL_BMP_HANDSHAKE_TIMEOUT` | `10s` | maximum time for an unauthenticated mTLS handshake; must be positive |
@@ -1337,7 +1337,7 @@ GRANT CONNECT ON DATABASE probectl TO bmp_registry, bmp_revocation;
 
 Both URLs take the usual libpq TLS parameters, for example `?sslmode=verify-full&sslrootcert=/etc/probectl/trust/ca-bundle.crt` for a private PostgreSQL CA. Set each login's password or client-certificate authentication outside probectl.
 
-The listener assumes `probectl_bmp_revocation_reader`, which can execute only `provider_list_revoked_agent_identities()` and cannot select `agent_identities` or tenant telemetry. Startup refuses to bind if the initial complete revocation snapshot is unavailable. Later refresh failures keep the last valid snapshot and never replace it with an empty or partial list. Both connections stay inside the deployment: no Internet service, vendor dependency or phone-home path is involved.
+The listener assumes `probectl_bmp_revocation_reader`, which can execute only `provider_list_revoked_agent_identities()` and cannot select `agent_identities` or tenant telemetry. Startup refuses to bind if the initial complete revocation snapshot is unavailable. Later refresh failures keep known revocations, but after `3 × refresh + timeout` without a complete snapshot, handshake and session authorization fail closed. A complete successful refresh restores decisions atomically. Both connections stay inside the deployment: no Internet service, vendor dependency or phone-home path is involved.
 
 ### Open-data enrichment
 

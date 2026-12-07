@@ -53,6 +53,15 @@ func newBMPRevocationFeed(
 	if timeout <= 0 {
 		return nil, errors.New("BMP revocation timeout must be positive")
 	}
+	// Three missed refresh opportunities plus one bounded read is the maximum
+	// authority age. Reject overflow instead of accidentally disabling expiry.
+	const maxDuration = time.Duration(1<<63 - 1)
+	if refresh > (maxDuration-timeout)/3 {
+		return nil, errors.New("BMP revocation refresh and timeout exceed the freshness bound")
+	}
+	if err := target.RequireFreshWithin(3*refresh + timeout); err != nil {
+		return nil, err
+	}
 	if log == nil {
 		log = slog.Default()
 	}
@@ -86,11 +95,11 @@ func (f *bmpRevocationFeed) Run(ctx context.Context) error {
 			return nil
 		case <-ticker.C:
 			if err := f.replace(ctx); err != nil {
-				f.log.Warn(
-					"BMP revocation refresh failed; retaining last valid snapshot",
-					"error",
-					err,
-				)
+				if !f.target.Fresh() {
+					f.log.Error("BMP revocation authority stale; refusing router identities until a complete refresh succeeds", "error", err)
+				} else {
+					f.log.Warn("BMP revocation refresh failed; retaining fresh last valid snapshot", "error", err)
+				}
 			}
 		}
 	}
