@@ -39,8 +39,10 @@ func TestRestoreJobMigratesTheDatabaseItRestored(t *testing.T) {
 		`value: "5433"`,
 		`- name: PGDATABASE`,
 		`value: "probectl_restore_drill"`,
+		`- name: PGSSLMODE`,
 		`-h "${PGHOST}" -p "${PGPORT}" -U "$PGUSER" -d "${PGDATABASE}"`,
-		`export PROBECTL_DATABASE_URL="postgres://${PGHOST}:${PGPORT}/${PGDATABASE}"`,
+		`uri_host="$PGHOST"`,
+		`export PROBECTL_DATABASE_URL="postgres://${uri_host}:${PGPORT}/${PGDATABASE}?sslmode=${PGSSLMODE}"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("restore Job must restore and migrate the same target: missing %q", want)
