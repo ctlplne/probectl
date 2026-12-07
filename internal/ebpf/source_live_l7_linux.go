@@ -25,6 +25,7 @@ package ebpf
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -74,10 +75,11 @@ type liveL7Source struct {
 	streams *streamRedactor
 	scope   []ScopeEntry
 	exePIDs map[uint32]struct{} // tgids we programmed for exe: entries (refresher diff)
-	// scopedLibs is every (device:inode) this source has already tried to
-	// attach for a scoped workload, so a library shared by many processes is
-	// probed once and an unattachable one is not retried every ten seconds.
-	scopedLibs map[string]struct{}
+	// scopedLibs contains only successfully attached (device:inode) keys.
+	// Failed attempts stay retryable with bounded backoff.
+	scopedLibs           map[string]struct{}
+	scopedRetry          map[string]scopedAttachRetry
+	scopedAttachFailures atomic.Uint64
 	// last* make the scope log a CHANGE log rather than a per-tick repeat.
 	lastScopeTgids   int
 	lastScopeCgroups int
@@ -92,6 +94,16 @@ type liveL7Source struct {
 // /proc while capture runs (new workers of an opted-in binary join scope;
 // exited PIDs leave it). Test-tunable.
 var scopeRefreshInterval = 10 * time.Second
+
+const (
+	scopedAttachRetryBase = 10 * time.Second
+	scopedAttachRetryMax  = 5 * time.Minute
+)
+
+type scopedAttachRetry struct {
+	failures uint8
+	next     time.Time
+}
 
 // l7ObjectName is the manifest key of the TLS uprobe object this architecture
 // links: the object is per-arch (see the bpf2go directive), and so is its key.
@@ -184,7 +196,23 @@ func newLiveL7Source(cfg *Config, log *slog.Logger) (L7Source, error) {
 	return s, nil
 }
 
-func (s *liveL7Source) attachTLSLibrary(lib tlsProbeLibrary) error {
+func (s *liveL7Source) attachTLSLibrary(lib tlsProbeLibrary) (retErr error) {
+	linksBefore, closersBefore, mechanismBefore := len(s.links), len(s.closers), s.attachMechanism
+	defer func() {
+		if retErr == nil {
+			return
+		}
+		// A later probe failure must not leave earlier uprobes installed while
+		// the library remains retryable. Attempt every cleanup, including tracefs.
+		for i := len(s.links) - 1; i >= linksBefore; i-- {
+			retErr = errors.Join(retErr, s.links[i].Close())
+		}
+		for i := len(s.closers) - 1; i >= closersBefore; i-- {
+			retErr = errors.Join(retErr, s.closers[i].Close())
+		}
+		s.links, s.closers = s.links[:linksBefore], s.closers[:closersBefore]
+		s.attachMechanism = mechanismBefore
+	}()
 	// cilium/ebpf first, because it is the well-trodden path and reports the
 	// richest errors. It has two limits this agent runs into on ordinary
 	// deployments, and the in-repo tracefs path below exists for both (D-03):
@@ -247,14 +275,28 @@ func (s *liveL7Source) attachScopedLibraries(procRoot string, tgids map[uint32]s
 	if len(tgids) == 0 {
 		return
 	}
-	for _, lib := range mappedTLSLibrariesForPIDs(procRoot, tgids, tlsLibraryNames()) {
+	s.attachScopedLibrariesFound(mappedTLSLibrariesForPIDs(procRoot, tgids, tlsLibraryNames()), time.Now(), s.attachTLSLibrary)
+}
+
+// attachScopedLibrariesFound keeps discovery separate from the attach seam so
+// transient kernel attach failures can be tested without loading BPF programs.
+func (s *liveL7Source) attachScopedLibrariesFound(libs []mappedTLSLibrary, now time.Time, attach func(tlsProbeLibrary) error) {
+	if s.scopedLibs == nil {
+		s.scopedLibs = make(map[string]struct{})
+	}
+	if s.scopedRetry == nil {
+		s.scopedRetry = make(map[string]scopedAttachRetry)
+	}
+	seen := make(map[string]struct{}, len(libs))
+	for _, lib := range libs {
 		key := lib.Dev + ":" + strconv.FormatUint(lib.Ino, 10)
+		seen[key] = struct{}{}
 		if _, done := s.scopedLibs[key]; done {
 			continue
 		}
-		// Recorded before the attempt, so a library that cannot be attached is
-		// not retried every ten seconds forever.
-		s.scopedLibs[key] = struct{}{}
+		if retry := s.scopedRetry[key]; now.Before(retry.next) {
+			continue
+		}
 		probe := tlsProbeLibrary{
 			name:        "scoped " + filepath.Base(lib.InContainer),
 			path:        lib.Path,
@@ -264,15 +306,37 @@ func (s *liveL7Source) attachScopedLibraries(procRoot string, tgids map[uint32]s
 		if strings.Contains(filepath.Base(lib.InContainer), "gnutls") {
 			probe.writeSymbol, probe.readSymbol = "gnutls_record_send", "gnutls_record_recv"
 		}
-		if err := s.attachTLSLibrary(probe); err != nil {
+		if err := attach(probe); err != nil {
+			retry := s.scopedRetry[key]
+			if retry.failures < 6 {
+				retry.failures++
+			}
+			delay := scopedAttachRetryBase << (retry.failures - 1)
+			if delay > scopedAttachRetryMax {
+				delay = scopedAttachRetryMax
+			}
+			retry.next = now.Add(delay)
+			s.scopedRetry[key] = retry
+			s.scopedAttachFailures.Add(1)
 			s.log.Warn("ebpf: could not attach to a scoped workload's TLS library",
-				"library", lib.InContainer, "inode", lib.Ino, "error", err)
+				"library", lib.InContainer, "inode", lib.Ino, "retry_at", retry.next, "error", err)
 			continue
 		}
+		s.scopedLibs[key] = struct{}{}
+		delete(s.scopedRetry, key)
 		s.log.Info("ebpf: attached to a scoped workload's own TLS library",
 			"library", lib.InContainer, "inode", lib.Ino, "mechanism", s.attachMechanism)
 	}
+	// A vanished mapping can return later as a fresh attach attempt; stale
+	// failure state must not grow without bound as scoped processes churn.
+	for key := range s.scopedRetry {
+		if _, present := seen[key]; !present {
+			delete(s.scopedRetry, key)
+		}
+	}
 }
+
+func (s *liveL7Source) ScopedAttachFailures() uint64 { return s.scopedAttachFailures.Load() }
 
 // syncScope materializes the allowlist into the kernel maps. pid: and
 // cgroup: entries are stable; exe: entries are re-resolved against /proc —

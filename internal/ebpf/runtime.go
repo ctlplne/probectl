@@ -175,8 +175,15 @@ func (a *Agent) L7CaptureRefusedByFloor() bool {
 	return a.l7state.state == l7StateRefusedFloor
 }
 
-// L7AttachFailures counts TLS-uprobe attach failures (U-015).
-func (a *Agent) L7AttachFailures() uint64 { return a.agg.Stats().L7AttachFailures }
+// L7AttachFailures counts TLS-uprobe attach failures at startup and during
+// periodic scoped-library discovery (U-015).
+func (a *Agent) L7AttachFailures() uint64 {
+	n := a.agg.Stats().L7AttachFailures
+	if src, ok := a.currentL7().(interface{ ScopedAttachFailures() uint64 }); ok {
+		n += src.ScopedAttachFailures()
+	}
+	return n
+}
 
 // withPublishVerification wires the bus capabilities the agent uses to confirm
 // delivery after each emit; a bus without them is treated as synchronous.
@@ -827,7 +834,7 @@ func (a *Agent) logFlushStats(msg string, flows, edges, l7calls int) {
 		"l7_evicted_total", a.L7Evicted(),
 		"service_map_evicted_total", a.agg.ServiceMap().Evicted(),
 		"l7_manager_evicted_total", a.l7man.Evicted(),
-		"l7_attach_failures", st.L7AttachFailures, "filtered_non_ipv4_total", st.FilteredNonIPv4,
+		"l7_attach_failures", a.L7AttachFailures(), "filtered_non_ipv4_total", st.FilteredNonIPv4,
 		"publish_batches_total", a.publishBatches.Load(), "publish_failures_total", a.publishFailed.Load(),
 		"publish_degraded", a.publishDegrade.Load())
 }
