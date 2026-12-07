@@ -138,7 +138,7 @@ spec:
             description: The fairness gate is protecting the platform by shedding units or rejecting queries. Confirm noisy-tenant pressure, quiet-tenant health, and whether limits need deliberate tuning.
             runbook_url: {{ printf "%s#probectlfairnessshedorrejected" $rule.runbookBaseURL | quote }}
         - alert: ProbectlWORMExportGap
-          expr: (time() - probectl_audit_worm_last_success_unix_seconds) > {{ $thresholds.wormExportGapSeconds }}
+          expr: (time() - max without (instance, pod) (probectl_audit_worm_last_success_unix_seconds)) > {{ $thresholds.wormExportGapSeconds }}
           for: {{ $thresholds.wormExportGapFor }}
           labels:
             severity: critical

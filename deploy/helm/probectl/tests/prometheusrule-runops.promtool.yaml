@@ -1,22 +1,8 @@
 # Promtool fixture for the RUNOPS-003 alert pack.
 #
-# Generate the concrete rule file before running:
-#
-#   helm template probectl deploy/helm/probectl \
-#     -f deploy/helm/probectl/values-strict.yaml \
-#     --show-only templates/prometheusrule.yaml \
-#     --set ingress.host=h.example.com \
-#     --set ingress.tlsSecretName=probectl-tls \
-#     --set 'control.trustedProxies={10.244.0.0/16}' \
-#     --set image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000 \
-#     --set secrets.envelopeKey=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
-#     --set secrets.sessionHMACKey=000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f \
-#     --set database.url='postgres://probectl:s3cret-not-default@db:5432/probectl?sslmode=require' \
-#   | yq '.spec.groups' > /tmp/probectl-runops.rules.yaml
-#
-# Then run:
-#
-#   promtool test rules deploy/helm/probectl/tests/prometheusrule-runops.promtool.yaml
+# Run `bash scripts/check_prometheus_rules.sh` from the repo root. It renders
+# the chart with synthetic operator values and checks these cases with the
+# pinned, offline Prometheus promtool image.
 #
 # This file is intentionally small: each missing RUNOPS mode gets one firing
 # case and one clear case so operators can validate a rendered rule pack.
@@ -136,6 +122,41 @@ tests:
         eval_time: 132m
         exp_alerts:
           - exp_labels:
+              severity: critical
+              probectl_component: audit
+            exp_annotations:
+              summary: probectl audit WORM export has not completed recently
+              description: The provider audit WORM exporter has not completed a successful export+verify cycle inside the configured gap. This weakens the off-database evidence trail for provider and break-glass actions.
+              runbook_url: https://github.com/ctlplne/probectl/blob/main/docs/runbooks/probectl-self-alerts.md#probectlwormexportgap
+
+  # An idle replica starts at zero while the elected exporter is healthy.
+  # Cluster-wide freshness must win over the idle replica's stale gauge.
+  - interval: 1m
+    input_series:
+      - series: 'probectl_audit_worm_last_success_unix_seconds{instance="replica-idle"}'
+        values: '0+0x150'
+      - series: 'probectl_audit_worm_last_success_unix_seconds{instance="replica-active"}'
+        values: '7800+0x150'
+    alert_rule_test:
+      - alertname: ProbectlWORMExportGap
+        eval_time: 132m
+        exp_alerts: []
+
+  # A healthy neighboring deployment must not hide this service's stale WORM
+  # watermark, even when both are scraped by the same Prometheus.
+  - interval: 1m
+    input_series:
+      - series: 'probectl_audit_worm_last_success_unix_seconds{namespace="obs",service="probectl-a",instance="replica-active"}'
+        values: '7800+0x150'
+      - series: 'probectl_audit_worm_last_success_unix_seconds{namespace="obs",service="probectl-b",instance="replica-idle"}'
+        values: '0+0x150'
+    alert_rule_test:
+      - alertname: ProbectlWORMExportGap
+        eval_time: 132m
+        exp_alerts:
+          - exp_labels:
+              namespace: obs
+              service: probectl-b
               severity: critical
               probectl_component: audit
             exp_annotations:
