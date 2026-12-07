@@ -113,6 +113,30 @@ bundle and staged credential files. With an empty `database.migrationExistingSec
 the chart preserves its existing shared-DSN behavior. If migrations are managed
 separately, run them before installation or upgrade and set `migrateOnBoot=false`.
 
+Create a separate `probectl-runtime` Secret from protected files or a secret
+manager controller. It must contain `PROBECTL_DATABASE_URL` (the restricted
+runtime login with `sslmode=verify-full` and a trusted `sslrootcert` path),
+`PROBECTL_ENVELOPE_KEY` (base64 of 32 random bytes),
+`PROBECTL_SESSION_HMAC_KEY` (64 hex characters), and
+`PROBECTL_OIDC_CLIENT_SECRET` when OIDC uses one. If test-set distribution is
+enabled, also include `PROBECTL_TESTSYNC_SIGNING_KEY` (base64 of one shared
+PKCS#8 PEM Ed25519 private key). Keep source files private (`0600`) and out of
+the repo; generate keys into those files or have your secret manager populate
+them. For file-backed setup, use paths rather than secret values in the command:
+
+```sh
+kubectl -n probectl create secret generic probectl-runtime \
+  --from-file=PROBECTL_DATABASE_URL=./private/PROBECTL_DATABASE_URL \
+  --from-file=PROBECTL_ENVELOPE_KEY=./private/PROBECTL_ENVELOPE_KEY \
+  --from-file=PROBECTL_SESSION_HMAC_KEY=./private/PROBECTL_SESSION_HMAC_KEY \
+  --from-file=PROBECTL_OIDC_CLIENT_SECRET=./private/PROBECTL_OIDC_CLIENT_SECRET \
+  --from-file=PROBECTL_TESTSYNC_SIGNING_KEY=./private/PROBECTL_TESTSYNC_SIGNING_KEY
+```
+
+Omit the OIDC and test-set lines when those integrations are unused.
+The Secret contents remain outside Helm release values. Grant Kubernetes
+Secret read access only to the required runtime and migration identities.
+
 ```sh
 helm install probectl deploy/helm/probectl \
   --namespace probectl --create-namespace \
@@ -124,11 +148,10 @@ helm install probectl deploy/helm/probectl \
   --set 'control.trustedProxies={10.244.0.0/16}' \
   --set control.tls.existingSecret=probectl-tls \
   --set-string image.digest='sha256:<release-digest>' \
-  --set database.url='postgres://probectl:...@db:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt' \
-  --set secrets.envelopeKey="$(openssl rand -base64 32)" \
+  --set secrets.existingSecret=probectl-runtime \
   --set control.authMode=session \
   --set oidc.issuer=https://idp.example.com \
-  --set oidc.clientId=probectl --set oidc.clientSecret=... \
+  --set oidc.clientId=probectl \
   --set oidc.redirectUrl=https://probectl.example.com/auth/callback
 ```
 
@@ -266,14 +289,13 @@ helm install probectl deploy/helm/probectl \
   --set 'control.trustedProxies={10.244.0.0/16}' \
   --set control.tls.existingSecret=probectl-msp-tls \
   --set-string image.digest='sha256:<release-digest>' \
+  --set database.migrationExistingSecret=probectl-migrations \
   --set secrets.existingSecret=probectl-provider-runtime \
   --set license.existingSecret=probectl-license \
   --set objectStore.existingClaim=probectl-provider-objects-rwx \
-  --set database.url='postgres://declaration-only@db:5432/probectl?sslmode=verify-full' \
   --set oidc.issuer=... --set oidc.clientId=... \
   --set-string control.extraEnv.PROBECTL_SIEM_ENABLED=true \
-  --set-string control.extraEnv.PROBECTL_SIEM_ENDPOINT=https://siem.example/ingest \
-  --set 'control.trustedProxies={10.244.0.0/16}'
+  --set-string control.extraEnv.PROBECTL_SIEM_ENDPOINT=https://siem.example/ingest
 ```
 
 `control.trustedProxies` names the ingress controller's pod CIDR (or the load

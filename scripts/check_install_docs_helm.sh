@@ -33,6 +33,8 @@ cmd="$(awk '
   infence { buf = buf $0 "\n" }
   END { if (!found) exit 3 }
 ' "$DOC")" || { echo "install-docs helm gate: FAIL — no 'helm install ... deploy/helm/probectl' block found in $DOC (RTO-09)" >&2; exit 1; }
+"$(dirname "$0")/check_helm_docs_secret_flags.sh" SELFTEST
+printf '%s\n' "$cmd" | "$(dirname "$0")/check_helm_docs_secret_flags.sh"
 
 # 2. Render-only rewrites. The docs carry placeholders, never real secrets:
 #    - install -> template: validate values + schema without deploying.
@@ -40,8 +42,8 @@ cmd="$(awk '
 #      not accepted by every supported helm version's `template`.
 #    - sha256:<release-digest> -> a syntactically valid dummy digest so image.digest
 #      satisfies the schema's ^sha256:[0-9a-f]{64}$ pattern.
-#    Any openssl/$(...) substitutions in the command run live and yield valid dummy
-#    key material; the DSN placeholder is a legal string the schema/template accept.
+#    The documented command carries only Secret names, so the gate never
+#    generates key material or a password-bearing DSN in its own argv.
 DUMMY_DIGEST="sha256:0000000000000000000000000000000000000000000000000000000000000000"
 render="$(printf '%s' "$cmd" \
   | sed -e 's/helm[[:space:]]\{1,\}install/helm template/' \

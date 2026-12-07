@@ -40,6 +40,7 @@ render_readme_cmd() {
     echo "::error::no 'helm install probectl' command found in $readme (SUP-07)"
     return 1
   fi
+  printf '%s\n' "$cmd" | "${repo_root}/scripts/check_helm_docs_secret_flags.sh"
   # Render, not install; substitute the README's human placeholders with values
   # valid enough to render (a real operator supplies the true ones).
   cmd="${cmd//helm install probectl/helm template probectl}"
@@ -98,6 +99,7 @@ check_precreate_list() {
 }
 
 if [ "${1:-}" = "SELFTEST" ]; then
+  "${repo_root}/scripts/check_helm_docs_secret_flags.sh" SELFTEST
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   # A README whose pre-create prose omits a claim values-multitenant.yaml

@@ -1159,6 +1159,11 @@ if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
      --set-string control.extraEnv.PROBECTL_DATABASE_READ_URL="postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=verify-full" >/dev/null 2>&1; then
   fail "chart rendered multi-tenant PROBECTL_DATABASE_READ_URL without sslrootcert (WIRE-001)"
 fi
+if read_url_error="$(render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
+     --set-string control.extraEnv.PROBECTL_DATABASE_READ_URL="postgres://probectl_reader:FAKE_REPLICA_SECRET@db-ro:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt" 2>&1 >/dev/null)"; then
+  fail "chart rendered a credential-bearing replica DSN into a plaintext ConfigMap (G7-6)"
+fi
+need_fixed 'control.extraEnv.PROBECTL_DATABASE_READ_URL is reserved' "$read_url_error" "replica DSN refusal came from an unrelated render error"
 if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
      --set-string control.extraEnv.PROBECTL_FLOWSTORE_URL="http://clickhouse:8123" >/dev/null 2>&1; then
   fail "chart rendered plaintext multi-tenant PROBECTL_FLOWSTORE_URL (WIRE-001)"
@@ -1168,10 +1173,9 @@ if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
   fail "chart rendered plaintext multi-tenant PROBECTL_DATAPLANES (WIRE-001)"
 fi
 multitenant_tls="$(render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
-  --set-string control.extraEnv.PROBECTL_DATABASE_READ_URL="postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt" \
   --set-string control.extraEnv.PROBECTL_FLOWSTORE_URL="https://clickhouse:8443" \
   --set-string control.extraEnv.PROBECTL_DATAPLANES="us=https://clickhouse-us:8443")"
-need_fixed 'PROBECTL_DATABASE_READ_URL: "postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt"' "$multitenant_tls" "multi-tenant profile rejected/rendered wrong TLS read-replica DSN (WIRE-001)"
+need_fixed 'name: "probectl-provider-runtime"' "$multitenant_tls" "multi-tenant profile omitted its external runtime Secret reference"
 need_fixed 'PROBECTL_FLOWSTORE_URL: "https://clickhouse:8443"' "$multitenant_tls" "multi-tenant profile rejected/rendered wrong TLS ClickHouse URL (WIRE-001)"
 need_fixed 'PROBECTL_DATAPLANES: "us=https://clickhouse-us:8443"' "$multitenant_tls" "multi-tenant profile rejected/rendered wrong TLS dataplane URL (WIRE-001)"
 

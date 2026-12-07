@@ -43,6 +43,7 @@
   "PROBECTL_ENVELOPE_KEY"
   "PROBECTL_SESSION_HMAC_KEY"
   "PROBECTL_DATABASE_URL"
+  "PROBECTL_DATABASE_READ_URL"
   "PROBECTL_KEY_DATABASE_URL"
   "PROBECTL_KEY_DATABASE_PASSWORD"
   "PROBECTL_OIDC_CLIENT_SECRET"
@@ -179,12 +180,8 @@
 {{- if and (not .Values.secrets.existingSecret) (not (and (regexMatch "[?&]sslmode=verify-full(&|$)" $databaseURL) (eq (len (regexFindAll "[?&]sslmode=" $databaseURL -1)) 1) (not (regexMatch "[?&]ssl=" $databaseURL)) (regexMatch "[?&]sslrootcert=[^&]+(&|$)" $databaseURL) (eq (len (regexFindAll "[?&]sslrootcert=" $databaseURL -1)) 1))) -}}
 {{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires database.url with PostgreSQL TLS sslmode=verify-full and a nonempty sslrootcert (WIRE-001)" $profile) -}}
 {{- end -}}
-{{- with (get $extraEnv "PROBECTL_DATABASE_READ_URL") -}}
-{{- $readURL := printf "%v" . -}}
-{{- if and $readURL (not (and (regexMatch "[?&]sslmode=verify-full(&|$)" $readURL) (eq (len (regexFindAll "[?&]sslmode=" $readURL -1)) 1) (not (regexMatch "[?&]ssl=" $readURL)) (regexMatch "[?&]sslrootcert=[^&]+(&|$)" $readURL) (eq (len (regexFindAll "[?&]sslrootcert=" $readURL -1)) 1))) -}}
-{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_DATABASE_READ_URL with PostgreSQL TLS sslmode=verify-full and a nonempty sslrootcert (WIRE-001)" $profile) -}}
-{{- end -}}
-{{- end -}}
+{{- /* Replica DSNs carry credentials. They enter only through the runtime
+       Secret and are validated at startup (G7-6, G7-12), never this ConfigMap. */ -}}
 {{- range $envName := list "PROBECTL_PATHSTORE_URL" "PROBECTL_FLOWSTORE_URL" "PROBECTL_OTELSTORE_URL" "PROBECTL_EBPFSTORE_URL" "PROBECTL_ENDPOINTSTORE_URL" -}}
 {{- with (get $extraEnv $envName) -}}
 {{- $chURL := printf "%v" . -}}

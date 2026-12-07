@@ -3076,7 +3076,7 @@ procedure.
 | --- | --- | --- |
 | `PROBECTL_REGION` | (empty) | This replica's region. Empty means single-region and the fence is inert |
 | `PROBECTL_REGIONS` | (empty) | Comma-separated list of all regions in the deployment |
-| `PROBECTL_DATABASE_READ_URL` | (empty) | Optional local replica `postgres://` or `postgresql://` URL for readiness and replica probes. With no replica URL, readiness pings the writer. The `multi-tenant` and `regulated` profiles require `sslmode=verify-full` with `sslrootcert` |
+| `PROBECTL_DATABASE_READ_URL` | (empty) | Optional local replica `postgres://` or `postgresql://` URL for readiness and replica probes. With no replica URL, readiness pings the writer. The `multi-tenant` and `regulated` profiles require `sslmode=verify-full` with `sslrootcert`. In Helm, place this credential-bearing URL in `secrets.existingSecret`, never `control.extraEnv` (a plaintext ConfigMap); the chart rejects that key there |
 | `PROBECTL_REPLICATION_MODE` | `async` | `sync` (RPO 0) or `async` (RPO about the replication lag). Descriptive only: configure Postgres to match |
 | `PROBECTL_RESIDENCY` | (empty) | The deployment's default residency region. The control plane records it in `topology.residency` on `/readyz` (when `PROBECTL_REGION` is set) and in the configuration summary. It moves no data and blocks none ([Multi-region: residency](multi-region.md#per-region-data-residency)) |
 | `PROBECTL_RPO_SECONDS` | `0` | Provisional RPO target, for human sign-off |

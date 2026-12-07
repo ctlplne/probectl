@@ -95,22 +95,35 @@ The chart ships a profile for this,
 You install the chart once per region. Its own header gives the command for
 `us-east`:
 
+Create a separate operator-managed runtime Secret in each region. It holds
+`PROBECTL_DATABASE_URL` for the shared writer and
+`PROBECTL_DATABASE_READ_URL` for that region's local replica, both with
+`sslmode=verify-full` and a trusted `sslrootcert` path. It also holds the
+envelope/session keys and any [OIDC](glossary.md#sso)/signing secrets listed in the
+[Helm credential setup](../deploy/helm/README.md#install-single-tenant--sovereign).
+Use protected files or a secret manager controller; keep the DSNs out of
+`--set`, values files, and `control.extraEnv` because the latter is a plaintext
+ConfigMap. The chart refuses `control.extraEnv.PROBECTL_DATABASE_READ_URL`.
+
 ```sh
 helm install probectl-us-east deploy/helm/probectl \
   -f deploy/helm/probectl/values-multiregion.yaml \
   --set ingress.host=us-east.probectl.example \
+  --set ingress.tlsSecretName=probectl-us-east-tls \
   --set ingress.backendTLS.trustSecret=probectl-backend-ca \
   --set ingress.backendTLS.serverName=us-east.probectl.example \
+  --set 'control.trustedProxies={10.244.0.0/16}' \
   --set control.tls.existingSecret=probectl-us-east-tls \
   --set-string image.digest='sha256:<release-digest>' \
-  --set database.url='postgres://…@pg-writer.global.example:5432/probectl?sslmode=require' \
-  --set control.extraEnv.PROBECTL_REGION=us-east \
-  --set control.extraEnv.PROBECTL_DATABASE_READ_URL='postgres://…@pg-replica.us-east.example:5432/probectl?sslmode=require'
+  --set database.migrationExistingSecret=probectl-migrations \
+  --set secrets.existingSecret=probectl-us-east-runtime \
+  --set control.extraEnv.PROBECTL_REGION=us-east
 ```
 
 Install `eu-west` the same way. Change the release name, ingress host, [TLS](glossary.md#tls)
-secret, `PROBECTL_REGION` and the replica URL, and keep the same
-`database.url` (the global writer endpoint). The profile sets `PROBECTL_REGIONS`
+secret, `PROBECTL_REGION` and the replica URL inside the regional runtime
+Secret, and keep the writer URL pointed at the same global writer endpoint.
+The profile sets `PROBECTL_REGIONS`
 to `us-east,eu-west`, `PROBECTL_REPLICATION_MODE` to `sync`, the targets
 `PROBECTL_RPO_SECONDS` to `0` and `PROBECTL_RTO_SECONDS` to `60`,
 `replicaCount` to 3 and `podDisruptionBudget.minAvailable` to 2. A chart with

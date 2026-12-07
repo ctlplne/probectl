@@ -8,7 +8,7 @@
 #     --set control.tls.existingSecret=probectl-msp-tls \
 #     --set database.migrationExistingSecret=probectl-migrations \
 #     --set-string image.digest='sha256:<release-digest>' \
-#     --set database.url=...
+#     --set secrets.existingSecret=probectl-provider-runtime
 #
 # REQUIRED with this profile (the chart refuses to render without it, PRIVACY-001):
 # a SIEM export endpoint. Provider profiles prune tenant audit rows only below

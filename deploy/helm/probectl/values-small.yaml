@@ -6,7 +6,7 @@
 #     --set ingress.backendTLS.serverName=probectl.example.com \
 #     --set control.tls.existingSecret=probectl-tls \
 #     --set-string image.digest='sha256:<release-digest>' \
-#     --set secrets.envelopeKey=$(openssl rand -base64 32)
+#     --set secrets.existingSecret=probectl-runtime
 #
 # One replica, modest resources. Same HTTPS-by-default + hardened pod posture as
 # every profile — only the runtime sizing differs. No PDB/HPA (single replica).
