@@ -1299,19 +1299,19 @@ func parseBGPUpdateRoutes(raw []byte) ([]bmpRouteAnnouncement, error) {
 	}
 	attrs := body[pos : pos+attrLen]
 	nlri := body[pos+attrLen:]
+	asPath, hasMP, err := parseBGPAttributes(attrs)
+	if err != nil {
+		return nil, err
+	}
 	// ING-27: MP_REACH_NLRI (type 14, IPv6 and other AFIs) and MP_UNREACH_NLRI
 	// (type 15, MP withdrawals) carry their prefixes inside the attribute, not
 	// the trailing v4 NLRI field. The v4 parser cannot decode them, so reject
 	// with a metric instead of returning zero routes and no signal.
-	if bgpAttrsContainType(attrs, bgpPathAttrMPReachNLRI) || bgpAttrsContainType(attrs, bgpPathAttrMPUnreachNLRI) {
+	if hasMP {
 		return nil, errBMPUnsupportedUpdate
 	}
 	if len(nlri) == 0 {
 		return nil, nil
-	}
-	asPath, err := parseBGPASPath(attrs)
-	if err != nil {
-		return nil, err
 	}
 	if len(asPath) == 0 {
 		return nil, errors.New("bgp bmp: empty AS_PATH")
@@ -1361,40 +1361,72 @@ func validateBMPUpdateCardinality(asPathEntries, announcements int) error {
 }
 
 func parseBGPASPath(attrs []byte) ([]uint32, error) {
-	var as4Path []uint32
+	path, _, err := parseBGPAttributes(attrs)
+	if err != nil {
+		return nil, err
+	}
+	if len(path) == 0 {
+		return nil, errors.New("bgp bmp: update has no AS_PATH")
+	}
+	return path, nil
+}
+
+// parseBGPAttributes consumes the entire untrusted attribute block before a
+// caller can publish any route. A valid early AS_PATH must not hide a malformed
+// tail or a later unsupported MP attribute (docs/guardrails.md G7-12).
+func parseBGPAttributes(attrs []byte) (path []uint32, hasMP bool, err error) {
+	var asPathValue, as4PathValue []byte
+	var seenASPath, seenAS4Path bool
 	for len(attrs) > 0 {
 		if len(attrs) < 3 {
-			return nil, errors.New("bgp bmp: malformed path attribute header")
+			return nil, false, errors.New("bgp bmp: malformed path attribute header")
 		}
 		flags, typ := attrs[0], attrs[1]
 		headerLen := 3
 		attrLen := int(attrs[2])
 		if flags&bgpPathAttrExtended != 0 {
 			if len(attrs) < 4 {
-				return nil, errors.New("bgp bmp: malformed extended path attribute header")
+				return nil, false, errors.New("bgp bmp: malformed extended path attribute header")
 			}
 			headerLen = 4
 			attrLen = int(binary.BigEndian.Uint16(attrs[2:4]))
 		}
 		if len(attrs) < headerLen+attrLen {
-			return nil, errors.New("bgp bmp: path attribute length exceeds update")
+			return nil, false, errors.New("bgp bmp: path attribute length exceeds update")
 		}
 		value := attrs[headerLen : headerLen+attrLen]
 		switch typ {
 		case bgpPathAttrASPath:
-			return parseBGPASPathValue(value)
-		case bgpPathAttrAS4Path:
-			path, err := parseBGPASPathValue(value)
-			if err == nil && len(path) > 0 {
-				as4Path = path
+			if seenASPath {
+				return nil, false, errors.New("bgp bmp: duplicate AS_PATH attribute")
 			}
+			seenASPath, asPathValue = true, value
+		case bgpPathAttrAS4Path:
+			if seenAS4Path {
+				return nil, false, errors.New("bgp bmp: duplicate AS4_PATH attribute")
+			}
+			seenAS4Path, as4PathValue = true, value
+		case bgpPathAttrMPReachNLRI, bgpPathAttrMPUnreachNLRI:
+			hasMP = true
 		}
 		attrs = attrs[headerLen+attrLen:]
 	}
-	if len(as4Path) > 0 {
-		return as4Path, nil
+	if seenASPath {
+		path, err = parseBGPASPathValue(asPathValue)
+		if err != nil {
+			return nil, false, err
+		}
 	}
-	return nil, errors.New("bgp bmp: update has no AS_PATH")
+	if seenAS4Path {
+		as4Path, parseErr := parseBGPASPathValue(as4PathValue)
+		if parseErr != nil {
+			return nil, false, parseErr
+		}
+		if !seenASPath && len(as4Path) > 0 {
+			path = as4Path
+		}
+	}
+	return path, hasMP, nil
 }
 
 func parseBGPASPathValue(value []byte) ([]uint32, error) {
@@ -1474,32 +1506,6 @@ func countBGPASPathEntries(value []byte, width int) (int, bool) {
 
 // countIPv4NLRI validates and counts announced prefixes without allocating
 // strings. It rejects one-past before route or prefix construction.
-// bgpAttrsContainType reports whether the path-attribute block carries an
-// attribute of the given type (ING-27: detect MP_REACH/MP_UNREACH). It tolerates
-// a malformed tail by stopping — detection, not validation, is the job here.
-func bgpAttrsContainType(attrs []byte, typ byte) bool {
-	for len(attrs) >= 3 {
-		flags := attrs[0]
-		headerLen := 3
-		attrLen := int(attrs[2])
-		if flags&bgpPathAttrExtended != 0 {
-			if len(attrs) < 4 {
-				return false
-			}
-			headerLen = 4
-			attrLen = int(binary.BigEndian.Uint16(attrs[2:4]))
-		}
-		if attrs[1] == typ {
-			return true
-		}
-		if len(attrs) < headerLen+attrLen {
-			return false
-		}
-		attrs = attrs[headerLen+attrLen:]
-	}
-	return false
-}
-
 func countIPv4NLRI(raw []byte) (int, error) {
 	count := 0
 	for len(raw) > 0 {
