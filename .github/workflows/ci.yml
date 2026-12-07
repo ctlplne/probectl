@@ -3152,6 +3152,30 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/check_dco.sh
 
+  # The approved direct-main path bypasses PR-only commitlint and dco jobs.
+  # Check the exact pushed range after landing; verify-all and the release gate
+  # turn a bad push red and block its publication.
+  main-commit-policy:
+    needs: action-pins
+    name: main-commit-policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Check pushed commits
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          BASE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          node scripts/check_main_commit_policy.mjs --selftest
+          bash scripts/check_dco.sh
+          node scripts/check_main_commit_policy.mjs "$BASE_SHA" "$HEAD_SHA"
+
   # DATAROOM-003: generate + retain a CycloneDX SBOM of the Go module graph as a
   # data-room receipt (90d), alongside the scan receipts. cyclonedx-gomod is
   # installed pinned + sumdb-verified (no third-party action to pin).
@@ -3274,6 +3298,7 @@ jobs:
     if: ${{ always() && !cancelled() }}
     needs:
       - action-pins
+      - main-commit-policy
       - secret-scan
       - no-devauth-in-release
       - lint-go

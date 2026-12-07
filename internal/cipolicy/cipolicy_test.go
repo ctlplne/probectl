@@ -229,15 +229,14 @@ func gatesOn(job, required string, needsByJob map[string][]string, seen map[stri
 }
 
 // TestBranchProtectionDocExists guards the operator-facing doc for the one
-// console step the repo cannot perform (the GitHub setting). If it is deleted,
-// the operator loses the runbook for making CI blocking.
+// external GitHub setting and the post-push direct-main limitation.
 func TestBranchProtectionDocExists(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "ops", "branch-protection.md"))
 	if err != nil {
 		t.Fatalf("docs/ops/branch-protection.md missing (EXC-GATE-04 operator runbook): %v", err)
 	}
 	doc := string(b)
-	for _, want := range []string{"require-green-ci", "Require status checks", "verify-all"} {
+	for _, want := range []string{"require-green-ci", "Ruleset", "post-push", "verify-all"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("branch-protection doc does not mention %q (the required-check guidance is incomplete)", want)
 		}
@@ -251,8 +250,8 @@ func TestBranchProtectionDocExists(t *testing.T) {
 // gate that exists but is not in verify-all's needs is advisory; this test
 // makes that omission RED. Narrow, explicitly named PR-only jobs stay outside
 // the umbrella because verify-all treats skipped needs as failure on push
-// events. Commit-policy jobs are required separately by branch protection;
-// the best-effort coverage commenter is deliberately not a merge gate.
+// events. The direct-main commit-policy job is always in the umbrella and
+// checks pushed ranges on main; PR-only jobs remain outside it.
 func TestVerifyAllIsTheUmbrella(t *testing.T) {
 	ci := readWorkflow(t, "ci.yml")
 
@@ -264,7 +263,7 @@ func TestVerifyAllIsTheUmbrella(t *testing.T) {
 
 	// The umbrella MUST include these load-bearing verification gates.
 	required := []string{
-		"lint-go", "editions-gate", "fips-gate", "test-go", "coverage",
+		"main-commit-policy", "lint-go", "editions-gate", "fips-gate", "test-go", "coverage",
 		"device-live",        // live SNMP/device telemetry smoke
 		"path-raw-live",      // live raw-socket path probe smoke
 		"web-rendered-a11y",  // rendered Chromium accessibility gate
@@ -284,9 +283,9 @@ func TestVerifyAllIsTheUmbrella(t *testing.T) {
 
 	jobs := jobNames(t, ci)
 	allowedOutsideUmbrella := map[string]string{
-		"commitlint":       "PR-only; required explicitly by branch protection and receipt export",
+		"commitlint":       "PR-only; main pushes use main-commit-policy",
 		"coverage-comment": "PR-only best-effort commenter; depends on coverage and executes no repository code",
-		"dco":              "PR-only; required explicitly by branch protection and receipt export",
+		"dco":              "PR-only; main pushes use main-commit-policy",
 	}
 	var missing []string
 	for _, job := range jobs {
@@ -304,26 +303,27 @@ func TestVerifyAllIsTheUmbrella(t *testing.T) {
 		t.Errorf("ci.yml jobs outside verify-all without an explicit PR-only exception: %s", strings.Join(missing, ", "))
 	}
 
-	for _, explicit := range []string{"commitlint", "dco"} {
+	for _, explicit := range []string{"commitlint", "dco", "main-commit-policy"} {
 		if !strings.Contains(ci, explicit+":") {
-			t.Errorf("explicit branch-protection job %q is missing from ci.yml", explicit)
+			t.Errorf("commit-policy job %q is missing from ci.yml", explicit)
 		}
 	}
 	doc := readRepoFile(t, "docs", "ops", "branch-protection.md")
-	for _, want := range []string{"`verify-all`", "`commitlint`", "`dco`"} {
+	for _, want := range []string{"`verify-all`", "`main-commit-policy`", "`commitlint`", "`dco`"} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("branch-protection doc must tell operators to require %s", want)
+			t.Errorf("main Ruleset doc must describe %s", want)
 		}
 	}
 	exporter := readRepoFile(t, "scripts", "export-receipts.sh")
-	verifyName, ok := scalarKey(jobBlock(t, ci, "verify-all"), "name")
-	if !ok {
-		t.Fatal("verify-all job has no displayed name")
+	for _, want := range []string{"required_signatures", "non_fast_forward", "bypass_actors", "verify-all-summary.json", "--event push"} {
+		if !strings.Contains(exporter, want) {
+			t.Errorf("receipt exporter must validate %s", want)
+		}
 	}
-	requiredLine := regexp.MustCompile(`(?m)^required = \{[^}]+\}`).FindString(exporter)
-	for _, want := range []string{`"` + verifyName + `"`, `"commitlint"`, `"dco"`} {
-		if !strings.Contains(requiredLine, want) {
-			t.Errorf("receipt exporter must validate required branch-protection check %s", want)
+	mainJob := jobBlock(t, ci, "main-commit-policy")
+	for _, want := range []string{"github.event.before", "check_dco.sh", "check_main_commit_policy.mjs"} {
+		if !strings.Contains(mainJob, want) {
+			t.Errorf("main commit policy must include %s", want)
 		}
 	}
 

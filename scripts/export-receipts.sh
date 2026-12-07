@@ -3,9 +3,9 @@
 #
 # export-receipts.sh — TEST-011 (receipts half) / data-room receipts bundle.
 #
-# Exports the evidence that the merge gates and protections are real, into a
-# single dated bundle for the data room: the branch-protection ruleset, the
-# current-main green verify-all summary, and the coverage report. It reads from GitHub
+# Exports the evidence for main's live ruleset and post-push CI into a dated
+# data-room bundle: the active direct-main ruleset, the current-main green
+# verify-all summary, and the coverage report. It reads from GitHub
 # (needs `gh` authenticated) — it does not invent receipts; it captures the
 # actual current state.
 #
@@ -30,38 +30,52 @@ require_file() {
   [ -s "$path" ] || die "required receipt file is missing or empty: ${path}"
 }
 
-validate_branch_protection() {
+validate_main_ruleset() {
   local path="$1"
-  local actions_app_id="$2"
-  python3 - "$path" "$actions_app_id" <<'PY'
+  python3 - "$path" <<'PY'
 import json
 import sys
 
 path = sys.argv[1]
-actions_app_id = int(sys.argv[2])
 with open(path, encoding="utf-8") as f:
     data = json.load(f)
 
-required = {"verify-all (executed-verification umbrella)", "commitlint", "dco"}
-checks = data.get("required_status_checks", {}).get("checks") or []
-bound = {check.get("context") for check in checks
-         if check.get("app_id") == actions_app_id}
-missing = sorted(required - bound)
+if data.get("target") != "branch" or data.get("enforcement") != "active":
+    raise SystemExit("main ruleset must target branches with active enforcement")
+if data.get("bypass_actors") != []:
+    raise SystemExit("main ruleset must have an explicit empty bypass list")
+refs = (data.get("conditions") or {}).get("ref_name") or {}
+main_refs = {"~DEFAULT_BRANCH", "refs/heads/main", "main"}
+if not main_refs.intersection(refs.get("include") or []) or main_refs.intersection(refs.get("exclude") or []):
+    raise SystemExit("main ruleset must include and not exclude main")
+rules = {rule.get("type") for rule in data.get("rules") or [] if isinstance(rule, dict)}
+required = {"deletion", "non_fast_forward", "required_signatures"}
+missing = sorted(required - rules)
 if missing:
-    raise SystemExit("branch protection must bind these checks to GitHub Actions: " + ", ".join(missing))
+    raise SystemExit("main ruleset is missing required protections: " + ", ".join(missing))
+if "pull_request" in rules:
+    raise SystemExit("main ruleset requires PRs, contrary to the approved direct-main workflow")
+PY
+}
 
-reviews = data.get("required_pull_request_reviews")
-count = reviews.get("required_approving_review_count") if isinstance(reviews, dict) else None
-if type(count) is not int or not 0 <= count <= 6:
-    raise SystemExit("branch protection must require pull requests with an explicit review count")
-
-enforce_admins = data.get("enforce_admins")
-if isinstance(enforce_admins, dict):
-    admins_included = bool(enforce_admins.get("enabled"))
-else:
-    admins_included = bool(enforce_admins)
-if not admins_included:
-    raise SystemExit("branch protection must include admins / disallow bypass")
+validate_verify_summary() {
+  python3 - "$1" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    jobs = json.load(f)
+if not isinstance(jobs, dict) or len(jobs) < 51:
+    raise SystemExit("verify-all receipt does not contain the required gate results")
+required = {"action-pins", "main-commit-policy", "secret-scan", "dependency-scan",
+            "integration", "cross-tenant-isolation", "image-scan", "sbom",
+            "coverage", "e2e"}
+if not required.issubset(jobs):
+    raise SystemExit("verify-all receipt is missing critical gates: " +
+                     ", ".join(sorted(required - jobs.keys())))
+bad = sorted(name for name, job in jobs.items()
+             if not isinstance(job, dict) or job.get("result") != "success")
+if bad:
+    raise SystemExit("verify-all receipt has non-green gates: " + ", ".join(bad))
 PY
 }
 
@@ -72,32 +86,70 @@ export_receipts() {
 
   echo "exporting receipts for $REPO -> $OUT/" >&2
 
-  # 1. Branch protection ruleset (TEST-001 receipt): proves required checks,
-  #    require-PR, include-admins are actually enforced on main.
-  gh api "repos/${REPO}/branches/main/protection" > "$OUT/branch-protection.json"
-  require_file "$OUT/branch-protection.json"
-  # Resolve the GitHub Actions app identity from GitHub, then require its
-  # structured check binding. A bare legacy context accepts any producer.
-  local actions_app_id
-  actions_app_id="$(gh api apps/github-actions --jq .id)"
-  [[ "$actions_app_id" =~ ^[1-9][0-9]*$ ]] || die "invalid GitHub Actions app id"
-  validate_branch_protection "$OUT/branch-protection.json" "$actions_app_id"
+  local default_branch
+  default_branch="$(gh api "repos/${REPO}" --jq .default_branch)"
+  [ "$default_branch" = main ] || die "repository default branch is not main"
+
+  # 1. Read the actual active Rulesets. Classic branch protection can be 404
+  #    while a Ruleset protects main. This direct-main policy enforces signed,
+  #    non-rewritten history; CI is checked after push, not before it lands.
+  gh api --paginate --slurp "repos/${REPO}/rulesets?includes_parents=true&per_page=100" > "$OUT/rulesets-index.json"
+  require_file "$OUT/rulesets-index.json"
+  local ruleset_ids id found
+  ruleset_ids="$(python3 - "$OUT/rulesets-index.json" <<'PY'
+import json
+import sys
+pages = json.load(open(sys.argv[1], encoding="utf-8"))
+if not isinstance(pages, list) or any(not isinstance(page, list) for page in pages):
+    raise SystemExit("invalid paginated ruleset response")
+for page in pages:
+    for rule in page:
+        if isinstance(rule, dict) and rule.get("target") == "branch" and rule.get("enforcement") == "active":
+            ident = rule.get("id")
+            if type(ident) is int and ident > 0:
+                print(ident)
+PY
+)"
+  found=false
+  for id in $ruleset_ids; do
+    gh api "repos/${REPO}/rulesets/${id}?includes_parents=true" > "$OUT/ruleset-${id}.json" ||
+      die "cannot read active branch ruleset ${id}"
+    if validate_main_ruleset "$OUT/ruleset-${id}.json"; then
+      cp "$OUT/ruleset-${id}.json" "$OUT/main-ruleset.json"
+      found=true
+      break
+    fi
+  done
+  [ "$found" = true ] || die "no active no-bypass signed/non-rewritten Ruleset covers main"
 
   # 2. Bind the green receipt to the exact current main commit and a push run.
   #    An older green run or a PR run cannot certify a newer red main head.
-  local main_sha run_id
+  local main_sha run_id run_json
   main_sha="$(gh api "repos/${REPO}/git/ref/heads/main" --jq .object.sha)"
   [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]] || die "invalid main commit SHA"
-  run_id="$(gh run list --repo "$REPO" --workflow ci.yml --branch main \
-    --commit "$main_sha" --event push --status success --limit 1 \
-    --json databaseId --jq '.[0].databaseId')"
+  run_json="$(gh run list --repo "$REPO" --workflow ci.yml --branch main \
+    --commit "$main_sha" --event push --limit 1 \
+    --json databaseId,status,conclusion --jq '.[0]')"
+  run_id="$(python3 - "$run_json" <<'PY'
+import json
+import sys
+run = json.loads(sys.argv[1])
+if not isinstance(run, dict) or run.get("status") != "completed" or run.get("conclusion") != "success":
+    raise SystemExit("latest exact-SHA main-push ci run is not completed and green")
+ident = run.get("databaseId")
+if type(ident) is not int or ident <= 0:
+    raise SystemExit("latest exact-SHA main-push ci run has no valid ID")
+print(ident)
+PY
+)" || die "latest exact-SHA main-push ci run is not completed and green"
   [ -n "${run_id:-}" ] && [ "$run_id" != null ] ||
-    die "no successful main-push ci.yml run found for ${main_sha}"
+    die "no green main-push ci.yml run found for ${main_sha}"
 
   # 3. Required receipts from that run. These names mirror ci.yml upload-artifact
   #    declarations; do not silently skip them.
   download_required_artifact "$run_id" verify-all-receipt "$OUT"
   require_file "$OUT/verify-all-summary.json"
+  validate_verify_summary "$OUT/verify-all-summary.json"
 
   download_required_artifact "$run_id" coverage-receipt "$OUT"
   require_file "$OUT/coverage.out"
@@ -111,10 +163,12 @@ export_receipts() {
   cat > "$OUT/README.md" <<EOF
 # Data-room receipts bundle ($(date -u +%Y-%m-%d))
 
-- branch-protection.json — the enforced ruleset on main (required checks,
-  require-PR, include-admins) — TEST-001.
+- main-ruleset.json — an active no-bypass main Ruleset requiring signatures,
+  no deletion and no force pushes — TEST-001. Direct pushes are allowed; this
+  receipt does not claim CI blocked the push.
 - verify-all-summary.json — the per-gate receipt from a successful main-push
-  ci run for ${main_sha} (run ${run_id}) — TEST-006/009.
+  ci run for ${main_sha} (run ${run_id}) — TEST-006/009. This is a post-push
+  check; release.yml gates publication on an exact-SHA green main-push run.
 - coverage.out and coverage-summary.txt — the declared-floor coverage report —
   TEST-003/004.
 
@@ -138,8 +192,25 @@ selftest() {
 set -euo pipefail
 printf '%s\n' "$*" >> "${GH_LOG:?}"
 if [ "$1" = "api" ]; then
-  if [ "$2" = "apps/github-actions" ]; then
-    printf '15368\n'
+  if [ "$2" = "--paginate" ] && [ "$3" = "--slurp" ]; then
+    printf '[[{"id":7,"target":"branch","enforcement":"active"}]]\n'
+  elif [ "$2" = "repos/example/probectl" ]; then
+    printf '%s\n' "${GH_DEFAULT_BRANCH:-main}"
+  elif [ "$2" = "repos/example/probectl/rulesets/7?includes_parents=true" ]; then
+    case "${GH_BAD_RULESET:-}" in
+      bypass)
+        printf '{"target":"branch","enforcement":"active","bypass_actors":[{"actor_id":5}],"conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"required_signatures"}]}\n' ;;
+      missing-signatures)
+        printf '{"target":"branch","enforcement":"active","bypass_actors":[],"conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"}]}\n' ;;
+      wrong-branch)
+        printf '{"target":"branch","enforcement":"active","bypass_actors":[],"conditions":{"ref_name":{"include":["other"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"required_signatures"}]}\n' ;;
+      require-pr)
+        printf '{"target":"branch","enforcement":"active","bypass_actors":[],"conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"required_signatures"},{"type":"pull_request"}]}\n' ;;
+      inactive)
+        printf '{"target":"branch","enforcement":"evaluate","bypass_actors":[],"conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"required_signatures"}]}\n' ;;
+      *)
+        printf '{"target":"branch","enforcement":"active","bypass_actors":[],"conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"required_signatures"}]}\n' ;;
+    esac
   elif [ "$2" = "repos/example/probectl/git/ref/heads/main" ]; then
     if [ "${GH_MOVED_MAIN:-}" = "1" ] &&
       [ "$(grep -c '^api repos/example/probectl/git/ref/heads/main ' "$GH_LOG")" -gt 1 ]; then
@@ -147,22 +218,8 @@ if [ "$1" = "api" ]; then
     else
       printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n'
     fi
-  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "1" ]; then
-    printf '{"required_status_checks":{"checks":[{"context":"unit"}]},"enforce_admins":{"enabled":false}}\n'
-  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "short" ]; then
-    printf '{"required_status_checks":{"checks":[{"context":"verify-all"},{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
-  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "wrong-app" ]; then
-    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":42},{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
-  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "legacy" ]; then
-    printf '{"required_status_checks":{"contexts":["verify-all (executed-verification umbrella)"],"checks":[{"context":"commitlint"},{"context":"dco"}]},"enforce_admins":{"enabled":true}}\n'
-  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "missing-pr" ]; then
-    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":15368},{"context":"commitlint","app_id":15368},{"context":"dco","app_id":15368}]},"enforce_admins":{"enabled":true}}\n'
-  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "wrong-app-commitlint" ]; then
-    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":15368},{"context":"commitlint","app_id":42},{"context":"dco","app_id":15368}]},"required_pull_request_reviews":{"required_approving_review_count":0},"enforce_admins":{"enabled":true}}\n'
-  elif [ "${GH_BAD_BRANCH_PROTECTION:-}" = "wrong-app-dco" ]; then
-    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":15368},{"context":"commitlint","app_id":15368},{"context":"dco","app_id":42}]},"required_pull_request_reviews":{"required_approving_review_count":0},"enforce_admins":{"enabled":true}}\n'
   else
-    printf '{"required_status_checks":{"checks":[{"context":"verify-all (executed-verification umbrella)","app_id":15368},{"context":"commitlint","app_id":15368},{"context":"dco","app_id":15368}]},"required_pull_request_reviews":{"required_approving_review_count":0},"enforce_admins":{"enabled":true}}\n'
+    exit 67
   fi
   exit 0
 fi
@@ -175,7 +232,13 @@ if [ "$1" = "run" ] && [ "$2" = "list" ]; then
     printf 'null\n'
     exit 0
   fi
-  printf '123456\n'
+  if [ "${GH_RED_LATEST:-}" = 1 ]; then
+    printf '{"databaseId":123456,"status":"completed","conclusion":"failure"}\n'
+  elif [ "${GH_PENDING_LATEST:-}" = 1 ]; then
+    printf '{"databaseId":123456,"status":"in_progress","conclusion":""}\n'
+  else
+    printf '{"databaseId":123456,"status":"completed","conclusion":"success"}\n'
+  fi
   exit 0
 fi
 if [ "$1" = "run" ] && [ "$2" = "download" ]; then
@@ -202,7 +265,19 @@ if [ "$1" = "run" ] && [ "$2" = "download" ]; then
   fi
   case "$name" in
     verify-all-receipt)
-      printf '{"state":"green"}\n' > "$dir/verify-all-summary.json"
+      if [ "${GH_BAD_SUMMARY:-}" = 1 ]; then
+        printf '{"action-pins":{"result":"success"},"lint-go":{"result":"failure"}}\n' > "$dir/verify-all-summary.json"
+      else
+        python3 - "$dir/verify-all-summary.json" <<'PY'
+import json
+import sys
+names = ["action-pins", "main-commit-policy", "secret-scan", "dependency-scan",
+         "integration", "cross-tenant-isolation", "image-scan", "sbom",
+         "coverage", "e2e"] + [f"other-gate-{i}" for i in range(41)]
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    json.dump({name: {"result": "success"} for name in names}, handle)
+PY
+      fi
       ;;
     coverage-receipt)
       printf 'mode: set\n' > "$dir/coverage.out"
@@ -219,7 +294,7 @@ EOF
   chmod +x "$bin/gh"
 
   GH_LOG="$log" PATH="$bin:$PATH" REPO=example/probectl OUT="$tmp/out" SELFTEST= "$0" >/dev/null
-  require_file "$tmp/out/branch-protection.json"
+  require_file "$tmp/out/main-ruleset.json"
   require_file "$tmp/out/verify-all-summary.json"
   require_file "$tmp/out/coverage.out"
   require_file "$tmp/out/coverage-summary.txt"
@@ -233,21 +308,13 @@ EOF
     GH_FAIL_ARTIFACT=coverage-receipt SELFTEST= "$0" >/dev/null 2>&1; then
     die "selftest expected missing coverage-receipt download to fail"
   fi
-  if GH_LOG="$tmp/branch-fail.log" PATH="$bin:$PATH" REPO=example/probectl OUT="$tmp/branch-fail" \
-    GH_BAD_BRANCH_PROTECTION=1 SELFTEST= "$0" >/dev/null 2>&1; then
-    die "selftest expected invalid branch protection to fail"
-  fi
-  if GH_LOG="$tmp/short-name.log" PATH="$bin:$PATH" REPO=example/probectl OUT="$tmp/short-name" \
-    GH_BAD_BRANCH_PROTECTION=short SELFTEST= "$0" >/dev/null 2>&1; then
-    die "selftest expected the nonexistent short verify-all check name to fail"
-  fi
-  for bad in wrong-app legacy missing-pr wrong-app-commitlint wrong-app-dco; do
+  for bad in bypass missing-signatures wrong-branch require-pr inactive; do
     if GH_LOG="$tmp/${bad}.log" PATH="$bin:$PATH" REPO=example/probectl OUT="$tmp/${bad}" \
-      GH_BAD_BRANCH_PROTECTION="$bad" SELFTEST= "$0" >/dev/null 2>&1; then
-      die "selftest expected ${bad} umbrella producer to fail"
+      GH_BAD_RULESET="$bad" SELFTEST= "$0" >/dev/null 2>&1; then
+      die "selftest expected ${bad} main ruleset to fail"
     fi
   done
-  for bad in GH_STALE_RUN GH_PR_ONLY GH_MOVED_MAIN; do
+  for bad in GH_STALE_RUN GH_PR_ONLY GH_MOVED_MAIN GH_BAD_SUMMARY GH_DEFAULT_BRANCH GH_RED_LATEST GH_PENDING_LATEST; do
     if env GH_LOG="$tmp/${bad}.log" PATH="$bin:$PATH" REPO=example/probectl OUT="$tmp/${bad}" \
       "$bad=1" SELFTEST= "$0" >/dev/null 2>&1; then
       die "selftest expected ${bad} to refuse a stale or PR-only CI receipt"

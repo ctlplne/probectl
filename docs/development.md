@@ -23,9 +23,8 @@ one inside it missed.
    touches. [Make targets](#make-targets) lists them.
 3. **CI.** GitHub Actions runs everything, including the suites that need real
    databases, real kernels and real browsers. [CI pipeline](ci-pipeline.md)
-   is the home for the job list. Branch protection, the GitHub setting that
-   makes a red job block a merge, is documented in
-   [Branch protection](ops/branch-protection.md).
+   is the home for the job list. The direct-main Ruleset and the post-push
+   CI limit are documented in [Main Ruleset](ops/branch-protection.md).
 
 ## Install the toolchain
 

@@ -56,6 +56,7 @@ AREA_JOBS = {
 UNSCOPED = (
     "commitlint",
     "dco",
+    "main-commit-policy",
     "coverage-comment",
     "verify-all",
     "build-images",

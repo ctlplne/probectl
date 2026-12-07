@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # LICENSE-004 / GOV-002: require a Developer Certificate of Origin (DCO 1.1)
-# sign-off on every commit in a PR — a `Signed-off-by: Name <email>` trailer
+# sign-off on every commit in a PR or direct-main push — a `Signed-off-by: Name <email>` trailer
 # (added by `git commit -s`). Dependency-free (git + grep), so there is no
 # third-party action to pin.
 #
@@ -12,7 +12,11 @@ set -euo pipefail
 base="${BASE_SHA:-${1:-}}"
 head="${HEAD_SHA:-${2:-HEAD}}"
 if [ -z "$base" ]; then
-  echo "check_dco: BASE_SHA (or arg 1) is required — the PR base commit SHA" >&2
+  echo "check_dco: BASE_SHA (or arg 1) is required" >&2
+  exit 2
+fi
+if ! git merge-base --is-ancestor "$base" "$head"; then
+  echo "check_dco: base must be an ancestor of head" >&2
   exit 2
 fi
 

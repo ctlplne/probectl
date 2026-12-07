@@ -1,11 +1,11 @@
 # CI pipeline overview
 
 > - **Kind:** Reference
-> - **What it is:** The map of what runs on every push and pull request: the nine GitHub Actions workflows, the 54 jobs of `ci.yml` by stage, the `verify-all` umbrella check that rolls 50 of them up, and what a green run proves.
+> - **What it is:** The map of what runs on every push and pull request: the nine GitHub Actions workflows, the 55 jobs of `ci.yml` by stage, the `verify-all` umbrella check that rolls 51 of them up, and what a green run proves.
 > - **Why it exists:** Contributors need to know which job to look at when a change goes red, and reviewers need to know what "green" means before they trust it. One page holds the full job list so no other page has to copy it.
 > - **Use it when:** A check fails and you want to know what it runs, you add or rename a job, you want to know what a green commit does and does not prove, or you qualify a release.
 > - **Read before:** [Development](development.md), for how to build and test on your own machine.
-> - **Read after:** [Branch protection](ops/branch-protection.md), for which checks block a merge, and [CI qualification](build/ci-qualification.md), for the manual full run on an exact commit.
+> - **Read after:** [Main Ruleset](ops/branch-protection.md), for the direct-push and release limits, and [CI qualification](build/ci-qualification.md), for the manual full run on an exact commit.
 
 CI (continuous integration) is the set of automated checks that run on every change. The source of truth is [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 This page explains it and does not replace it. When the two disagree, the
@@ -25,8 +25,8 @@ only after the cheap `action-pins` job has finished. That job is the first
 inspector and also decides how much of the pipeline a run needs (see
 [Dependabot runs](#dependabot-runs)).
 
-`ci.yml` has 54 jobs. One of them, `verify-all`, is the supervisor. It lists
-50 of the other 53 under `needs:`, runs with `if: always() && !cancelled()`,
+`ci.yml` has 55 jobs. One of them, `verify-all`, is the supervisor. It lists
+51 of the other 54 under `needs:`, runs with `if: always() && !cancelled()`,
 writes `verify-all-summary.json` as a receipt, and fails with a list of every
 gate that was not green. Watch that one status: a green `verify-all` means the
 whole pipeline passed.
@@ -35,14 +35,18 @@ Three jobs sit outside the roll-up and report as their own checks:
 
 - `commitlint` and `dco` run only on pull requests. On a push to `main` they
   would show as "skipped" and redden the umbrella for no reason.
+- `main-commit-policy` sits inside the umbrella. On a direct `main` push it
+  checks every newly pushed commit for a DCO sign-off and a Conventional
+  Commit header. On PR and manual runs it succeeds without a push-range check;
+  the PR-only jobs check PR commits separately.
 - `coverage-comment` posts the coverage summary on a pull request. It is
   best-effort (`continue-on-error: true`) and the only job that can write to a
   pull request. `ci.yml` itself starts with `contents: read`, so CI cannot push
   to `main`.
 
-Which of these checks block a merge is a GitHub repository setting, not a file
-in the tree. [Branch protection](ops/branch-protection.md) is the home for the
-required-check set and the console steps.
+The current GitHub Ruleset permits direct `main` pushes, so CI reports after a
+push lands. [Main Ruleset](ops/branch-protection.md) records that limit and
+the exact-SHA release gate.
 
 The principle behind the layout: every rule in the
 [Non-negotiables](../CONTRIBUTING.md#non-negotiables) has a matching gate, and
@@ -97,7 +101,7 @@ run:
 | All under `analyzer/` | `lint-python`, `test-python` |
 | Anything else, or a mix | The full workflow |
 
-Nine jobs have no scope condition of their own (the `UNSCOPED` list in the
+Several jobs have no scope condition of their own (the `UNSCOPED` list in the
 script, which also holds `commitlint`, `dco`, `coverage-comment` and
 `verify-all`). On a scoped run they split by their `needs:`:
 
@@ -129,6 +133,7 @@ Is this change well-formed?
 | `secret-scan` | gitleaks over the full git history, with a planted deleted secret as a self-test | Nothing shaped like a credential is reachable in history, so deleting a secret later does not hide it. Allowlists are in `.gitleaks.toml`. |
 | `commitlint` | Conventional Commits check (pull requests only) | Commit messages look like `feat(...)` or `fix(ci): ...`. |
 | `dco` | `scripts/check_dco.sh` (pull requests only) | Every commit in the pull request carries a `Signed-off-by` line (the Developer Certificate of Origin, DCO), which `git commit -s` adds. |
+| `main-commit-policy` | `scripts/check_dco.sh` and `scripts/check_main_commit_policy.mjs` (direct main pushes) | Every newly pushed commit has a DCO sign-off and a header matching the repository's Conventional Commit types. On PR and manual runs this job succeeds without checking a push range. |
 | `no-devauth-in-release` | Symbol and literal absence checks on a release binary, plus a boot-time refusal | The dev-auth bypass is physically absent from a release binary, and the binary refuses `PROBECTL_AUTH_MODE=dev`. A tagged build is also compiled to show the check is not vacuous. |
 
 ### 2. Static checks
@@ -305,9 +310,9 @@ cannot select a package.
 
 | Job | What it proves |
 | --- | --- |
-| `verify-all` | Every gate in its `needs:` block succeeded. [Branch protection](ops/branch-protection.md) covers which statuses a protected branch should require. |
+| `verify-all` | Every gate in its `needs:` block succeeded. [Main Ruleset](ops/branch-protection.md) explains the direct-push and release limits. |
 
-`verify-all` depends on the 50 jobs listed in its `needs:` block, writes
+`verify-all` depends on the 51 jobs listed in its `needs:` block, writes
 `verify-all-summary.json` and uploads it as `verify-all-receipt` for 90 days.
 It goes red and names every gate that was not `success`. Only for a scoped
 advisory Dependabot run does it accept skipped jobs outside that area: the
@@ -331,13 +336,13 @@ that the code:
 - survives a backup and restore and a primary failover.
 
 It does not prove arm64 eBPF loads on a live kernel, does not prove a
-branch-protection rule is switched on, and does not cover the independent
+Ruleset was active when the push landed, and does not cover the independent
 workflows above (CodeQL, `security-scan.yml`, `endpoint-package-standins.yml`,
 `nightly.yml`).
 
 ## Release gates
 
-`release.yml` has its own gates and does not rely on branch protection. The
+`release.yml` has its own gates and does not rely on pre-push branch checks. The
 first job, `require-green-ci`, refuses a tag unless the latest `main` push
 `ci.yml` run for that exact commit is green. PR and manual runs do not qualify.
 The second, `completeness-release-gate`, decides what the capability
@@ -347,8 +352,8 @@ is the home for both, with the full case table and the other release jobs.
 
 ## What the pipeline cannot self-apply
 
-Making GitHub refuse to merge a red pull request is a server-side repository
-setting, which no workflow in the tree can turn on. Until an admin configures
-it, every check above is advisory at the merge button.
-[Branch protection](ops/branch-protection.md) holds the required-check set, the
-console steps and the release gate's second lock.
+The approved direct-main path lands a push before its CI run finishes. CI
+cannot pre-block that push. The active main Ruleset enforces signed,
+non-rewritten history; `scripts/export-receipts.sh` checks its live state.
+The release workflow requires an exact-SHA green main-push CI run before
+publication. [Main Ruleset](ops/branch-protection.md) explains both boundaries.

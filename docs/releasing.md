@@ -4,7 +4,7 @@
 > - **What it is:** The procedure for cutting a probectl release: how a version number is chosen, what you check before you push a tag, what the release pipeline does after the push, and what it refuses to publish.
 > - **Why it exists:** A release is one `git push` of a tag, and nothing waits for a person after it. The checks you run before the push, and the gates in the pipeline, are the only things between a commit and public artifacts. You need to know which gates exist and which ones you must satisfy first.
 > - **Use it when:** You cut a release, you read a failed release run, or you need to know what a release contains and why a tag was refused.
-> - **Read before:** [CI pipeline](ci-pipeline.md), for the checks that must be green on the commit you tag, and [Branch protection](ops/branch-protection.md), for the merge lock that sits in front of the release lock.
+> - **Read before:** [CI pipeline](ci-pipeline.md), for the checks that must be green on the commit you tag, and [Main Ruleset](ops/branch-protection.md), for direct-push and release limits.
 > - **Read after:** [Verify release artifacts](ops/verify-artifacts.md), to check what the release published, and [Upgrade notes](upgrade-notes.md), for the operator steps a release adds.
 
 ## What a release is
@@ -65,9 +65,8 @@ reviewer, so **no person approves a release after the tag is pushed**
 ([`release.yml`](../.github/workflows/release.yml) lines 211-216). The
 Environment setting lives on GitHub and not in this repository, so the page
 cannot prove it *(unverified here: the setting is outside the repository)*.
-[Branch protection](ops/branch-protection.md) explains the second lock, the
-merge rule, and why this job (`require-green-ci`) still holds when someone
-tags a commit that skipped it. The continuous integration (CI) jobs behind a green `ci` run are listed
+[Main Ruleset](ops/branch-protection.md) explains why `require-green-ci`
+still holds after direct pushes land. The continuous integration (CI) jobs behind a green `ci` run are listed
 in [CI pipeline](ci-pipeline.md); this page does not repeat them.
 
 ## The completeness gate
