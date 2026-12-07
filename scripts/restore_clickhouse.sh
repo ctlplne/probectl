@@ -2,7 +2,8 @@
 #
 # restore_clickhouse.sh <backup-zip-or-zip.pbk> — restore a
 # scripts/backup_clickhouse.sh artifact (U-030). Verifies the SHA-256 manifest,
-# decrypts .zip.pbk through `probectl-control backup-open`,
+# authenticates .zip.pbk through `probectl-control backup-open` by default,
+# or requires an explicit raw-restore acknowledgment for an unsealed .zip,
 # copies the resulting zip back into the server's /backups disk, drops the
 # database, and runs `RESTORE DATABASE <db> FROM File(...)` (schema + data +
 # the migration ledger).
@@ -40,6 +41,10 @@ if [[ ! "${ZIP_NAME}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.zip(\.pbk)?$ ]]; then
 fi
 if [[ ! "${CH_DB}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
   echo "restore_clickhouse: CH_DB must be an unquoted ClickHouse identifier" >&2
+  exit 1
+fi
+if [[ "${ZIP_NAME}" == *.zip && "${PROBECTL_CLICKHOUSE_RESTORE_ACK:-}" != "accept-unsealed-clickhouse-artifact" ]]; then
+  echo "restore_clickhouse: refusing unauthenticated raw ClickHouse .zip; use a sealed .zip.pbk or set PROBECTL_CLICKHOUSE_RESTORE_ACK=accept-unsealed-clickhouse-artifact for an operator-reviewed raw restore" >&2
   exit 1
 fi
 

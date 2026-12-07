@@ -707,7 +707,7 @@ exit 0
 			}
 			log := filepath.Join(dir, "args")
 			cmd := exec.Command("bash", filepath.Join(repoRoot(t), "scripts", script), arg)
-			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "QA_CH_ARGS="+log, "CH_SECURE=true", "CH_HOST=clickhouse", "CH_PORT=9440", "CH_USER=qa_admin", "CH_PASSWORD=", "PROBECTL_CLICKHOUSE_BACKUP_ACK=encrypted-clickhouse-backup-target")
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "QA_CH_ARGS="+log, "CH_SECURE=true", "CH_HOST=clickhouse", "CH_PORT=9440", "CH_USER=qa_admin", "CH_PASSWORD=", "PROBECTL_CLICKHOUSE_BACKUP_ACK=encrypted-clickhouse-backup-target", "PROBECTL_CLICKHOUSE_RESTORE_ACK=accept-unsealed-clickhouse-artifact")
 			if out, err := cmd.CombinedOutput(); err == nil {
 				t.Fatalf("expected intercepted client exit, got success: %s", out)
 			}
@@ -766,7 +766,7 @@ func TestRestoreClickHouseRejectsCommandBearingInputs(t *testing.T) {
 			log := filepath.Join(dir, "docker-args")
 			cmd := exec.Command("bash", script, artifact)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "QA_DOCKER_LOG="+log, "CH_DB="+tc.database, "CH_PASSWORD=fixture-only", "PROBECTL_CONTROL_BIN="+filepath.Join(dir, "backup-open-stub"), "PROBECTL_ENVELOPE_KEY=fixture-only")
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "QA_DOCKER_LOG="+log, "CH_DB="+tc.database, "CH_PASSWORD=fixture-only", "PROBECTL_CONTROL_BIN="+filepath.Join(dir, "backup-open-stub"), "PROBECTL_ENVELOPE_KEY=fixture-only", "PROBECTL_CLICKHOUSE_RESTORE_ACK=accept-unsealed-clickhouse-artifact")
 			out, err := cmd.CombinedOutput()
 			if tc.wantErr {
 				if err == nil {
@@ -786,6 +786,58 @@ func TestRestoreClickHouseRejectsCommandBearingInputs(t *testing.T) {
 			}
 			if !strings.Contains(string(args), "chmod a+r \"$1\"") || !strings.Contains(string(args), "/backups/restore-valid.zip") {
 				t.Fatalf("root chmod must receive the artifact as data, not shell source: %s", args)
+			}
+		})
+	}
+}
+
+func TestRestoreClickHouseRawRequiresExplicitAcknowledgment(t *testing.T) {
+	dir := t.TempDir()
+	artifact := filepath.Join(dir, "raw.zip")
+	if err := os.WriteFile(artifact, []byte("unsealed fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := exec.Command("sha256sum", filepath.Base(artifact))
+	sum.Dir = dir
+	checksum, err := sum.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(artifact+".sha256", checksum, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$QA_DOCKER_LOG\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, ack string
+		allow     bool
+	}{
+		{name: "missing"},
+		{name: "wrong", ack: "yes"},
+		{name: "explicit", ack: "accept-unsealed-clickhouse-artifact", allow: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := filepath.Join(dir, "docker-"+tc.name)
+			cmd := exec.Command("bash", filepath.Join(repoRoot(t), "scripts", "restore_clickhouse.sh"), artifact)
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"QA_DOCKER_LOG="+log, "CH_PASSWORD=fixture-only", "PROBECTL_CLICKHOUSE_RESTORE_ACK="+tc.ack)
+			out, err := cmd.CombinedOutput()
+			if !tc.allow {
+				if err == nil {
+					t.Fatalf("raw restore without exact acknowledgment succeeded: %s", out)
+				}
+				if _, statErr := os.Stat(log); !os.IsNotExist(statErr) {
+					t.Fatalf("raw restore reached Docker before refusal: %v; %s", statErr, out)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("acknowledged raw restore failed: %v: %s", err, out)
+			}
+			args, err := os.ReadFile(log)
+			if err != nil || !strings.Contains(string(args), "DROP DATABASE") {
+				t.Fatalf("acknowledged raw restore did not reach database stub: %v; %s", err, args)
 			}
 		})
 	}

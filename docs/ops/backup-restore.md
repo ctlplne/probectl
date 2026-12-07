@@ -212,6 +212,7 @@ exceptions are `PROBECTL_ENVELOPE_KEY`, `PROBECTL_ENVELOPE_KEY_FILE`,
 | `CH_SECURE`, `CH_HOST`, `CH_PORT` | ClickHouse | `CH_SECURE` is `true` or `false`; any other value exits. `true` uses the Transport Layer Security ([TLS](../glossary.md#tls)) port 9440 and verifies the certificate with the client's configured trust. The defaults, `false`, `localhost` and 9000, suit only the development stack. |
 | `PROBECTL_PLAINTEXT_BACKUP_ACK` | Postgres | Must equal `allow-plaintext-tenant-backup` to write an unsealed `.dump`. |
 | `PROBECTL_CLICKHOUSE_BACKUP_ACK` | ClickHouse | Must equal `encrypted-clickhouse-backup-target` to write a raw `.zip`. |
+| `PROBECTL_CLICKHOUSE_RESTORE_ACK` | ClickHouse restore | Must equal `accept-unsealed-clickhouse-artifact` to restore a raw `.zip`; sealed `.zip.pbk` needs no acknowledgment. A [SHA-256](../glossary.md#sha-256) sidecar provides no authenticity when an attacker can replace both files. Review provenance before acknowledging a raw artifact. |
 | `PROBECTL_OBJECTSTORE_MODE` | both object-store scripts | `filesystem` (default) or `s3`. |
 | `PROBECTL_OBJECTSTORE_S3_URI`, `PROBECTL_OBJECTSTORE_S3_ENDPOINT`, `PROBECTL_OBJECTSTORE_S3_SSE`, `PROBECTL_OBJECTSTORE_S3_KMS_KEY_ID` | `backup_objectstore.sh:62-65`, `restore_objectstore.sh` (s3 mode) | Source URI, custom `https://` endpoint, encryption mode (default `AES256`) and the KMS key id. |
 | `PROBECTL_OBJECTSTORE_BACKUP_ENCRYPTION_ACK` | `backup_objectstore.sh:96`, `restore_objectstore.sh:106` | Must equal `encrypted-objectstore-target` when the encryption mode is `none`. |
@@ -384,6 +385,11 @@ not repeat it.
   transfer tools should preserve the generated name. The basename is not
   authenticated by the backup envelope and is rejected before a container
   command if it contains shell or SQL syntax.
+  A raw `.zip` is refused before any Docker or database command unless the
+  operator sets `PROBECTL_CLICKHOUSE_RESTORE_ACK=accept-unsealed-clickhouse-artifact`.
+  This acknowledges that the raw artifact has no authenticated origin; its
+  `.sha256` sidecar alone can be replaced with the artifact. Prefer the sealed
+  `.zip.pbk` for routine restores.
 - **Step 4.** `restore_objectstore.sh` refuses to run without the acknowledgment
   variable. It checks the checksum, opens the archive straight into a staging
   directory beside the target, moves the old target aside as
@@ -706,6 +712,7 @@ the seal format and the attestation fields. It does not take or restore a backup
 | `backup_postgres: refusing to write plaintext tenant backup` | No key is set. Set `PROBECTL_ENVELOPE_KEY` or `PROBECTL_BACKUP_KEY_FILE`. |
 | `backup_postgres: <bin> not found; set PROBECTL_CONTROL_BIN` | `probectl-control` is not on `PATH` on the host. |
 | `backup_clickhouse: refusing to write an off-box raw ClickHouse .zip` | No key and no `PROBECTL_CLICKHOUSE_BACKUP_ACK`. Provide a key. |
+| `restore_clickhouse: refusing unauthenticated raw ClickHouse .zip` | The restore input is unsealed. Use the sealed `.zip.pbk` or explicitly review provenance and set `PROBECTL_CLICKHOUSE_RESTORE_ACK=accept-unsealed-clickhouse-artifact`. |
 | `backup-seal: refusing to seal empty input` | The producer (`pg_dump`, ClickHouse `BACKUP` or `tar`) wrote nothing. The job fails instead of publishing an empty artifact. |
 | `backup key file "<path>" did not exist` | A key file that does not exist is never created for a backup. Supply the original key. |
 | `restore_postgres: missing checksum sidecar` (and the same for the other restore scripts) | A `.sha256` file is missing beside the sealed dump or roles companion. Transfer both files with their sidecars. |

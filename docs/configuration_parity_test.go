@@ -248,6 +248,17 @@ func productionEnvKeys(t *testing.T) map[string]struct{} {
 			keys[key] = struct{}{}
 		}
 	}
+	// ClickHouse restore is a standalone shell entrypoint, so its raw-artifact
+	// acknowledgment does not appear in a Go config loader. Keep the operator
+	// config reference tied to the actual script read.
+	restore, err := os.ReadFile("../scripts/restore_clickhouse.sh")
+	if err != nil {
+		t.Fatalf("read ClickHouse restore config source: %v", err)
+	}
+	if !strings.Contains(string(restore), "${PROBECTL_CLICKHOUSE_RESTORE_ACK:-}") {
+		t.Fatal("ClickHouse raw restore acknowledgment is missing from the script")
+	}
+	keys["PROBECTL_CLICKHOUSE_RESTORE_ACK"] = struct{}{}
 	return keys
 }
 

@@ -3449,7 +3449,9 @@ has the test settings and the DNSSEC verdicts.
 `scripts/backup_clickhouse.sh` and `scripts/restore_clickhouse.sh` read
 `CH_*` and `COMPOSE_FILE` settings. These are script settings, not control-plane
 keys. [Backup and restore](ops/backup-restore.md) owns their defaults and the
-`CH_SECURE` and `CH_HOST` rule for the durable profile.
+`CH_SECURE` and `CH_HOST` rule for the durable profile. Raw `.zip` restore also
+requires `PROBECTL_CLICKHOUSE_RESTORE_ACK` set to
+`accept-unsealed-clickhouse-artifact`; sealed `.zip.pbk` restore does not.
 
 ## Tenant report email destinations
 
