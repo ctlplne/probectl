@@ -62,7 +62,9 @@ result and learns intermediate hops from quoted Time Exceeded messages
 the first TTL and the tracer binds that port for the remaining TTLs in the
 flow. A hop is attributed only when a TTL-expired ICMP message quotes an
 initial IPv4/TCP fragment with the expected destination [IP](glossary.md#ip)
-and both ports.
+and both ports. On Linux, a failed socket TTL setting ends that probe before
+connect; the tracer does not report a hop from a packet sent with the default
+TTL.
 ICMP does not authenticate the responding router, and a delayed quote for an
 earlier TTL with the same flow tuple can still be misattributed. The control
 plane never selects TCP mode, so the [API](glossary.md#api) (application programming interface) cannot produce a TCP trace.
