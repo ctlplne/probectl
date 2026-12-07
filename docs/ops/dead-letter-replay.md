@@ -24,12 +24,14 @@ A failed write ends in one of four places:
 | Outcome | When it happens | Replayable? | What you see |
 | --- | --- | --- | --- |
 | Dead-lettered | The write failed on every attempt, and the failure was not a permanent reject. | Yes | `probectl_pipeline_<signal>_dead_lettered_total` rises, and the control plane logs the topic. |
-| Terminally rejected | The time-series database ([TSDB](../glossary.md#tsdb)) answered a result write with an [HTTP](../glossary.md#http) (Hypertext Transfer Protocol) 4xx status. | No | `probectl_pipeline_results_terminally_rejected_total` rises. |
+| Terminally rejected | The time-series database ([TSDB](../glossary.md#tsdb)) answered a result or device write with an [HTTP](../glossary.md#http) (Hypertext Transfer Protocol) 4xx status. | No | `probectl_pipeline_results_terminally_rejected_total` or `probectl_pipeline_device_terminally_rejected_total` rises. |
 | [DLQ](../glossary.md#dlq) unconfirmed | The write failed and the broker did not confirm the dead-letter publish. | The source offset stays uncommitted for redelivery; broker redelivery and retention limits still apply. | `probectl_pipeline_<signal>_dropped_total` counts the failed handling attempt, and the log says `DLQ UNCONFIRMED` or `DLQ UNAVAILABLE`. |
 | Unknown outcome | The consumer's context was cancelled or its deadline passed during the write, so the write may have landed. | No. The consumer returns the error without dead-lettering or counting it, and the bus redelivers the record. | Nothing on the counters above. |
 
-The control plane counts and logs all three outcomes
-([`consumer.go`](../../internal/pipeline/consumer.go) lines 443-480 and 713-757).
+The control plane counts and logs confirmed dead letters, terminal rejects and
+failed DLQ attempts; an unknown write outcome remains pending without counting
+it as stored or lost ([`consumer.go`](../../internal/pipeline/consumer.go),
+[`device.go`](../../internal/pipeline/device.go)).
 
 ## How a record reaches a dead-letter topic
 
@@ -284,14 +286,15 @@ with it, and the lane that reads it applies its own tenant rules again.
 
 ## Permanent rejects are not replayable
 
-When Prometheus answers a result write with any 4xx status, the code treats
+When Prometheus answers a result or device write with any 4xx status, the code treats
 the sample as one the store will never accept. The usual cause is a sample that
 is out of order or older than the receiver's out-of-order window
 ([`prometheus.go`](../../internal/store/tsdb/prometheus.go) lines 363-375). The
-result consumer does not retry it and does not dead-letter it. It counts it on
-`probectl_pipeline_results_terminally_rejected_total`, logs `result
-PERMANENTLY rejected by the store — dropped, NOT replayable`, and commits the
-offset ([`consumer.go`](../../internal/pipeline/consumer.go) lines 455-465 and 745-757).
+result and device consumers do not retry it or dead-letter it. They count it on
+`probectl_pipeline_results_terminally_rejected_total` or
+`probectl_pipeline_device_terminally_rejected_total`, log the tenant and source
+lane, and commit the offset ([`consumer.go`](../../internal/pipeline/consumer.go),
+[`device.go`](../../internal/pipeline/device.go)).
 Parking such a record would make replay loop: the record would return from
 the source topic, be rejected again and land back on the dead-letter topic, and
 the drain would never end. [`replay_permanent_reject_test.go`](../../internal/pipeline/replay_permanent_reject_test.go)
@@ -306,11 +309,9 @@ ships no setting for that window in its Prometheus manifests, so it is your
 receiver's own configuration. The same comment names a VictoriaMetrics flag
 *(unverified: the repository does not show that flag's effect)*.
 
-Only the result consumer has this terminal path. The device consumer
-dead-letters a rejected write like any other failure
-([`device.go`](../../internal/pipeline/device.go) lines 270-275), so a device
-batch with permanently rejected samples can return to its dead-letter topic
-after each replay.
+The device regression checks both pooled and tenant-namespaced lanes and
+rejects a foreign tenant before any store or DLQ write
+([`device_dlq_test.go`](../../internal/pipeline/device_dlq_test.go)).
 
 ## Failure modes
 

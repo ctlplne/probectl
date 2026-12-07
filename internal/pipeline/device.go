@@ -79,13 +79,15 @@ type DeviceConsumer struct {
 	// plane now rides the SAME retry+DLQ contract as results — transient
 	// TSDB failures retry with jittered backoff, exhaustion dead-letters the
 	// ORIGINAL bytes, and loss is never silent.
-	maxRetries   int
-	retryBase    time.Duration
-	sleep        func(context.Context, time.Duration)
-	retried      atomic.Uint64
-	deadLettered atomic.Uint64
-	dropped      atomic.Uint64
-	ledger       *integrityLedger
+	maxRetries               int
+	retryBase                time.Duration
+	sleep                    func(context.Context, time.Duration)
+	retried                  atomic.Uint64
+	deadLettered             atomic.Uint64
+	dropped                  atomic.Uint64
+	terminallyRejected       atomic.Uint64
+	terminallyRejectedMetric *metrics.Counter
+	ledger                   *integrityLedger
 }
 
 // dropped reports device batches lost entirely (DLQ publish ALSO failed).
@@ -100,6 +102,10 @@ func (c *DeviceConsumer) integrityStats() IntegrityStats { return c.ledger.stats
 // WithMetrics exports the aggregate receipt ledger at /metrics.
 func (c *DeviceConsumer) WithMetrics(reg *metrics.Registry) *DeviceConsumer {
 	c.ledger.withMetrics(reg)
+	if reg != nil {
+		c.terminallyRejectedMetric = reg.Counter("probectl_pipeline_device_terminally_rejected_total",
+			"Device batches permanently rejected by the TSDB and dropped terminally, never requeued to a replayable dead-letter topic.")
+	}
 	return c
 }
 
@@ -270,6 +276,16 @@ func (c *DeviceConsumer) handleLane(ctx context.Context, msg bus.Message, laneTo
 	if err := c.writeWithRetry(ctx, series); err != nil {
 		if unknownWriteOutcome(ctx, err) {
 			return err
+		}
+		if permanentWrite(err) {
+			c.terminallyRejected.Add(1)
+			if c.terminallyRejectedMetric != nil {
+				c.terminallyRejectedMetric.Inc()
+			}
+			c.log.Error("device batch PERMANENTLY rejected by the TSDB — dropped, not replayable",
+				"tenant_id", tenant, "agent_id", agentID, "lane", laneTopic,
+				"error", err.Error(), "terminally_rejected_total", c.terminallyRejected.Load())
+			return nil
 		}
 		return c.deadLetter(ctx, msg, laneTopic, tenant, err)
 	}

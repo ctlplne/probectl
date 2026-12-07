@@ -76,7 +76,7 @@ func (l *integrityLedger) withMetrics(reg *metrics.Registry) {
 	l.metrics.labelTruncated = reg.Counter(prefix+"label_truncated_total", "Label values normalized by cardinality bounds in the "+l.signal+" pipeline.")
 	l.metrics.unsupported = reg.Counter(prefix+"unsupported_total", "Unsupported telemetry units skipped by the "+l.signal+" pipeline.")
 	l.metrics.deadLettered = reg.Counter(prefix+"dead_lettered_total", "Payloads dead-lettered by the "+l.signal+" pipeline.")
-	l.metrics.dropped = reg.Counter(prefix+"dropped_total", "Payloads lost after store and dead-letter publish both failed in the "+l.signal+" pipeline.")
+	l.metrics.dropped = reg.Counter(prefix+"dropped_total", "Failed dead-letter publish attempts in the "+l.signal+" pipeline; the source remains pending for redelivery while retained.")
 }
 
 func (l *integrityLedger) addReceived(n uint64) {

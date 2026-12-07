@@ -9,6 +9,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/ctlplne/probectl/internal/bus"
 	devicev1 "github.com/ctlplne/probectl/internal/gen/probectl/device/v1"
+	"github.com/ctlplne/probectl/internal/metrics"
 	"github.com/ctlplne/probectl/internal/store/tsdb"
 )
 
@@ -155,5 +157,41 @@ func TestDeviceContextCancelUnknownOutcomeDoesNotDLQ(t *testing.T) {
 	if c.deadLetteredCount() != 0 || c.droppedCount() != 0 || len(b.dlq) != 0 {
 		t.Fatalf("unknown outcome must not DLQ/drop: dlq=%d dropped=%d published=%d",
 			c.deadLetteredCount(), c.droppedCount(), len(b.dlq))
+	}
+}
+
+func TestDevicePermanentRejectDoesNotRequeue(t *testing.T) {
+	namespaced, err := bus.TopicFor("t-a", bus.DeviceMetricsTopic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, topic, laneTenant string }{
+		{name: "pooled", topic: bus.DeviceMetricsTopic},
+		{name: "siloed", topic: namespaced, laneTenant: "tenant-a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := &devFlakyWriter{failed: fmt.Errorf("remote write 400: %w", tsdb.ErrPermanentReject)}
+			b := &captureDLQBus{}
+			reg := metrics.New("test", "abc")
+			c := NewDeviceConsumer(b, w, testLogger()).WithTenantBinding(&fakeBinding{
+				pairs: map[[2]string]bool{{"tenant-a", "agent-a"}: true},
+			}).WithMetrics(reg)
+			c.sleep = func(context.Context, time.Duration) {}
+			if err := c.handleLane(t.Context(), deviceMsg(t, "tenant-b", "agent-a"), bus.DeviceMetricsTopic, ""); err != nil {
+				t.Fatal(err)
+			}
+			if w.calls != 0 || len(b.dlq) != 0 {
+				t.Fatal("foreign tenant reached the writer or dead-letter lane")
+			}
+			if err := c.handleLane(t.Context(), deviceMsg(t, "tenant-a", "agent-a"), tc.topic, tc.laneTenant); err != nil {
+				t.Fatal(err)
+			}
+			if w.calls != 1 || len(b.dlq) != 0 {
+				t.Fatalf("permanent reject requeued: writes=%d deadletters=%d", w.calls, len(b.dlq))
+			}
+			if c.terminallyRejected.Load() != 1 || reg.Counter("probectl_pipeline_device_terminally_rejected_total", "").Value() != 1 {
+				t.Fatal("terminal device rejection was not counted exactly once")
+			}
+		})
 	}
 }
