@@ -73,7 +73,7 @@ func parseTimeExceeded(b []byte) (data []byte, mpls []MPLSLabel, ok bool) {
 	if err != nil {
 		return nil, nil, false
 	}
-	if te, isTE := m.Body.(*icmp.TimeExceeded); isTE {
+	if te, isTE := m.Body.(*icmp.TimeExceeded); isTE && m.Code == 0 {
 		return te.Data, mplsFromExtensions(te.Extensions), true
 	}
 	return nil, nil, false
@@ -118,14 +118,14 @@ func embeddedEcho(data []byte) (id, seq, flow uint16, ok bool) {
 	return id, seq, flow, true
 }
 
-// embeddedTCP recovers the source/destination ports of the TCP segment quoted
-// inside a Time Exceeded — how a TCP-mode probe is matched back to its hop.
+// embeddedTCP recovers the ports only from an initial IPv4/TCP fragment with
+// the complete eight-byte transport prefix required by an ICMP quotation.
 func embeddedTCP(data []byte) (srcPort, dstPort uint16, ok bool) {
 	if len(data) < 1 || data[0]>>4 != 4 {
 		return 0, 0, false
 	}
 	ihl := int(data[0]&0x0f) * 4
-	if ihl < 20 || len(data) < ihl+4 {
+	if ihl < 20 || len(data) < ihl+8 || data[9] != 6 || binary.BigEndian.Uint16(data[6:8])&0x1fff != 0 {
 		return 0, 0, false
 	}
 	tcp := data[ihl:]

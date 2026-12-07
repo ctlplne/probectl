@@ -58,8 +58,13 @@ TTL into the hop ([`parse.go`](../internal/path/parse.go)).
 
 The engine also has a [TCP](glossary.md#tcp-and-udp) (Transmission Control Protocol) mode. It detects the destination from the connect
 result and learns intermediate hops from quoted Time Exceeded messages
-([`tcp.go`](../internal/path/tcp.go)). Two limits apply. The TCP tracer does not
-pin a source port, so it does not hold a fixed 5-tuple per flow. The control
+([`tcp.go`](../internal/path/tcp.go)). The kernel selects one source port for
+the first TTL and the tracer binds that port for the remaining TTLs in the
+flow. A hop is attributed only when a TTL-expired ICMP message quotes an
+initial IPv4/TCP fragment with the expected destination [IP](glossary.md#ip)
+and both ports.
+ICMP does not authenticate the responding router, and a delayed quote for an
+earlier TTL with the same flow tuple can still be misattributed. The control
 plane never selects TCP mode, so the [API](glossary.md#api) (application programming interface) cannot produce a TCP trace.
 
 ### Merging traces

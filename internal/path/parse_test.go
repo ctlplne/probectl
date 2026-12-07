@@ -7,6 +7,7 @@
 package path
 
 import (
+	"encoding/binary"
 	"testing"
 
 	"golang.org/x/net/icmp"
@@ -58,6 +59,30 @@ func TestParseTimeExceededWithMPLS(t *testing.T) {
 	}
 	if resp.mpls[1].Label != 200 || !resp.mpls[1].S || resp.mpls[1].TTL != 2 {
 		t.Errorf("label1 = %+v", resp.mpls[1])
+	}
+}
+
+func TestEmbeddedTCPRejectsOtherProtocolsAndFragments(t *testing.T) {
+	quote := make([]byte, 28)
+	quote[0] = 0x45 // IPv4, 20-byte header
+	quote[9] = 6    // TCP
+	binary.BigEndian.PutUint16(quote[20:22], 40000)
+	binary.BigEndian.PutUint16(quote[22:24], 443)
+	if src, dst, ok := embeddedTCP(quote); !ok || src != 40000 || dst != 443 {
+		t.Fatalf("valid TCP quote not parsed: src=%d dst=%d ok=%t", src, dst, ok)
+	}
+	quote[9] = 17 // UDP ports at the same offsets are not a TCP probe
+	if _, _, ok := embeddedTCP(quote); ok {
+		t.Fatal("UDP quote was accepted as a TCP probe")
+	}
+	quote[9] = 6
+	quote[7] = 1 // nonzero IPv4 fragment offset, no TCP header at offset 20
+	if _, _, ok := embeddedTCP(quote); ok {
+		t.Fatal("non-initial fragment was accepted as a TCP probe")
+	}
+	quote[7] = 0
+	if _, _, ok := embeddedTCP(quote[:24]); ok {
+		t.Fatal("four quoted bytes were accepted without a complete eight-byte TCP prefix")
 	}
 }
 
