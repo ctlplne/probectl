@@ -93,10 +93,10 @@ func NewVoice(cfg Config) (Canary, error) {
 		}
 		c.codec = profile
 	}
-	if err := intParam(cfg.Params, "duration_seconds", &c.seconds, 1, 10); err != nil {
+	if err := intParam("voice", cfg.Params, "duration_seconds", &c.seconds, 1, 10); err != nil {
 		return nil, err
 	}
-	if err := intParam(cfg.Params, "dscp", &c.dscp, 0, 63); err != nil {
+	if err := intParam("voice", cfg.Params, "dscp", &c.dscp, 0, 63); err != nil {
 		return nil, err
 	}
 	return c, nil

@@ -226,7 +226,6 @@ a measured listening test.
   asymmetric path is not reflected.
 - **Even-loss assumption.** The loss formula treats lost packets as spread out.
   The test has no burst-loss term.
-- **Parameter errors say `icmp:`.** A bad voice parameter is reported with an `icmp:` prefix, because the voice test shares the parameter parser of the Internet Control Message Protocol ([ICMP](glossary.md#icmp)) test ([`icmp.go`](../internal/canary/icmp.go)). The value is still rejected.
 
 ## Where the facts live
 

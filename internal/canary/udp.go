@@ -48,13 +48,13 @@ func NewUDP(cfg Config) (Canary, error) {
 	if c.timeout <= 0 {
 		c.timeout = 3 * time.Second
 	}
-	if err := intParam(cfg.Params, "count", &c.count, 1, 100000); err != nil {
+	if err := intParam("udp", cfg.Params, "count", &c.count, 1, 100000); err != nil {
 		return nil, err
 	}
-	if err := intParam(cfg.Params, "payload_bytes", &c.payload, udpHeaderLen, 65000); err != nil {
+	if err := intParam("udp", cfg.Params, "payload_bytes", &c.payload, udpHeaderLen, 65000); err != nil {
 		return nil, err
 	}
-	if err := intParam(cfg.Params, "dscp", &c.dscp, 0, 63); err != nil {
+	if err := intParam("udp", cfg.Params, "dscp", &c.dscp, 0, 63); err != nil {
 		return nil, err
 	}
 	return c, nil

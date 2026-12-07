@@ -44,10 +44,10 @@ func NewTCP(cfg Config) (Canary, error) {
 	if c.timeout <= 0 {
 		c.timeout = 3 * time.Second
 	}
-	if err := intParam(cfg.Params, "count", &c.count, 1, 100000); err != nil {
+	if err := intParam("tcp", cfg.Params, "count", &c.count, 1, 100000); err != nil {
 		return nil, err
 	}
-	if err := intParam(cfg.Params, "dscp", &c.dscp, 0, 63); err != nil {
+	if err := intParam("tcp", cfg.Params, "dscp", &c.dscp, 0, 63); err != nil {
 		return nil, err
 	}
 	return c, nil

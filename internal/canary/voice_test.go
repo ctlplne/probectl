@@ -147,6 +147,28 @@ func TestNewVoiceValidation(t *testing.T) {
 	}
 }
 
+func TestProbeIntegerErrorsNameTheirProbe(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		target string
+		new    func(Config) (Canary, error)
+	}{
+		{name: "icmp", target: "h", new: NewICMP},
+		{name: "tcp", target: "h:80", new: NewTCP},
+		{name: "udp", target: "h:9", new: NewUDP},
+		{name: "voice", target: "192.0.2.10:5004", new: NewVoice},
+	} {
+		for _, value := range []string{"bad", "64"} {
+			t.Run(tc.name+"/"+value, func(t *testing.T) {
+				_, err := tc.new(Config{Type: tc.name, Target: tc.target, Params: map[string]string{"dscp": value}})
+				if err == nil || !strings.HasPrefix(err.Error(), tc.name+": dscp:") {
+					t.Fatalf("%s dscp=%q error = %v, want %s prefix", tc.name, value, err, tc.name)
+				}
+			})
+		}
+	}
+}
+
 func TestVoiceDialFailureReturnsFailedResult(t *testing.T) {
 	// DPR-204: the target used to be "127.0.0.1:0", and that is a dial failure
 	// on darwin ("can't assign requested address") and NOT one on Linux, where

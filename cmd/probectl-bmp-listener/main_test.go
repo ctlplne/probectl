@@ -7,9 +7,37 @@
 package main
 
 import (
+	"errors"
+	"flag"
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestBMPHelpNamesNATSBusMode(t *testing.T) {
+	output, err := os.CreateTemp(t.TempDir(), "bmp-help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, stderr := os.Args, os.Stderr
+	os.Args, os.Stderr = []string{"probectl-bmp-listener", "-help"}, output
+	defer func() { os.Args, os.Stderr = args, stderr }()
+	err = run()
+	if closeErr := output.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("help returned %v, want flag.ErrHelp", err)
+	}
+	help, err := os.ReadFile(output.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(help), "result bus mode: memory|kafka|nats") {
+		t.Fatalf("BMP help omits NATS bus mode: %s", help)
+	}
+}
 
 func TestBMPBoundSettingsRejectInvalidValues(t *testing.T) {
 	for _, raw := range []string{"", "0", "-1s", "not-a-duration"} {

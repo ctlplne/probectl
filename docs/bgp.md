@@ -493,10 +493,9 @@ it)*.
   time (`SourceObservedUnixNanos`, `bgp_public_snapshot_plan.go:28`), so a
   newly received old file does not renew its data age; the age limit is
   `PROBECTL_PUBLIC_ROUTING_MAX_AGE` in [Configuration](configuration.md).
-- **The BMP listener's `-bus-mode` help omits `nats`.** The help text reads
-  `memory|kafka`, but `bus.New` also accepts `nats`
-  ([`bus.go:336-347`](../internal/bus/bus.go)), so the listener runs on a [NATS](glossary.md#nats)
-  bus when `PROBECTL_BMP_BUS_MODE=nats`. The default is `memory`, which
+- **BMP listener bus modes.** `-bus-mode` accepts `memory`, `kafka` or
+  `nats` ([`bus.go:336-347`](../internal/bus/bus.go)). A [NATS](glossary.md#nats)
+  bus uses `PROBECTL_BMP_BUS_MODE=nats`. The default is `memory`, which
   delivers nothing to the control plane; the listener logs a warning.
 - **Finite [Helm](glossary.md#helm) jobs stop after one pass.** The chart's
   `bgpAnalyzer.restart: auto` resolves to `false` for `mrt` and `replay` Jobs

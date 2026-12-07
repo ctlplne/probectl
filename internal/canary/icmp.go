@@ -71,18 +71,18 @@ func newICMP(cfg Config) (*icmpCanary, error) {
 	}
 
 	p := cfg.Params
-	if err := intParam(p, "count", &c.count, 1, 100000); err != nil {
+	if err := intParam("icmp", p, "count", &c.count, 1, 100000); err != nil {
 		return nil, err
 	}
-	if err := intParam(p, "payload_bytes", &c.payload, 8, 65000); err != nil {
+	if err := intParam("icmp", p, "payload_bytes", &c.payload, 8, 65000); err != nil {
 		return nil, err
 	}
 	// SO_RCVBUF is a signed 32-bit native socket option. This bounds the
 	// option representation, not packet count, payload or output population.
-	if err := intParam(p, "read_buffer_bytes", &c.readBuffer, 1, 1<<31-1); err != nil {
+	if err := intParam("icmp", p, "read_buffer_bytes", &c.readBuffer, 1, 1<<31-1); err != nil {
 		return nil, err
 	}
-	if err := intParam(p, "dscp", &c.dscp, 0, 63); err != nil {
+	if err := intParam("icmp", p, "dscp", &c.dscp, 0, 63); err != nil {
 		return nil, err
 	}
 	if p["privileged"] == "true" {
@@ -339,17 +339,17 @@ func icmpEchoPayload(token []byte, payload int) []byte {
 	return data
 }
 
-func intParam(p map[string]string, key string, dst *int, lo, hi int) error {
+func intParam(probe string, p map[string]string, key string, dst *int, lo, hi int) error {
 	v, ok := p[key]
 	if !ok || v == "" {
 		return nil
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil {
-		return fmt.Errorf("icmp: %s: invalid integer %q", key, v)
+		return fmt.Errorf("%s: %s: invalid integer %q", probe, key, v)
 	}
 	if n < lo || n > hi {
-		return fmt.Errorf("icmp: %s: %d out of range [%d,%d]", key, n, lo, hi)
+		return fmt.Errorf("%s: %s: %d out of range [%d,%d]", probe, key, n, lo, hi)
 	}
 	*dst = n
 	return nil
