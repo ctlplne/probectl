@@ -90,6 +90,29 @@ func TestSyslogReplaySiloKeepsInsertOnlyAppGrant(t *testing.T) {
 	}
 }
 
+func TestRemediationProposerFencePlannedForProvisionAndCatchUp(t *testing.T) {
+	const schema = "t_3fa2bc10123456789abcdef012345678"
+	const table = `"` + schema + `"."remediation_proposals"`
+	for _, plan := range [][]string{
+		ProvisionPlan(schema, []string{"remediation_proposals", "users"}),
+		CatchUpPlan(schema, Catalog{TenantTables: []string{"remediation_proposals", "users"}, SchemaTables: []string{"remediation_proposals", "users"}}),
+	} {
+		joined := strings.Join(plan, "\n")
+		for _, want := range []string{
+			"BEFORE INSERT OR UPDATE OF tenant_id, proposed_user_id, state",
+			"ON " + table + " FOR EACH ROW",
+			"ALTER TABLE " + table + " ENABLE ALWAYS TRIGGER remediation_proposer_fence",
+		} {
+			if strings.Count(joined, want) != 1 {
+				t.Fatalf("silo remediation plan wants one %q", want)
+			}
+		}
+	}
+	if got := remediationProposerPlan(schema, []string{"users"}); len(got) != 0 {
+		t.Fatal("proposer fence planned without the proposal table")
+	}
+}
+
 // TestProvisionPlan pins the schema-provisioning recipe: schema + grants,
 // then per tenant-owned table LIKE-copy + recreated RLS (defense-in-depth on
 // top of physical separation) + DML grants — and the provider-owned deny

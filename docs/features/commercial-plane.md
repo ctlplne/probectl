@@ -206,6 +206,12 @@ Four pieces of code enforce the human gate:
   is recorded as `remediation.approve_blocked` and returns `ErrSelfApproval`
   ([`remediation.go:199-208`](../../ee/remediation/remediation.go),
   [`remediation.go:169-171`](../../internal/remediation/remediation.go)).
+- **Stored proposer identity.** The database refuses a proposal whose author
+  is not an active user in the same physical tenant, and refuses later changes
+  to that author. Approval also rechecks the author. [SCIM](../glossary.md#scim) deletion retains the
+  historical author ID; an orphaned proposal cannot receive a new approval.
+  The fence applies to pooled and siloed tables
+  ([`0280_remediation_proposer_tenant_fence.sql`](../../migrations/0280_remediation_proposer_tenant_fence.sql)).
 - **Blast-radius limit.** An unknown or over-limit blast radius blocks the
   approval, and the blocked attempt is audited
   ([`remediation.go:210-224`](../../ee/remediation/remediation.go)).

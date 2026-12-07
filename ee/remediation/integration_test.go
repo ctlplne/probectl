@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ctlplne/probectl/internal/audit"
@@ -101,6 +102,53 @@ func TestRemediationStoreRoundTripPG(t *testing.T) {
 	if saved.ID == "" || saved.State != rem.StateProposed {
 		t.Fatalf("insert returned %+v", saved)
 	}
+	// A caller with the request-serving DB role must not retarget the immutable
+	// proposer to a sibling, arbitrary, or even another local account before
+	// the human approval check. Roll back each direct-SQL attempt.
+	for _, tc := range []struct {
+		name, userID, code string
+	}{
+		{"sibling tenant", foreignID, "23514"},
+		{"different local actor", auth.PrincipalFrom(reviewer).UserID, "23514"},
+		{"arbitrary account", "00000000-0000-0000-0000-000000000099", "23514"},
+	} {
+		t.Run("immutable proposer "+tc.name, func(t *testing.T) {
+			tx, err := pool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(context.Background()) }()
+			if _, err := tx.Exec(t.Context(), `SET LOCAL ROLE probectl_app`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(t.Context(), `SELECT set_config('probectl.tenant_id',$1,true)`, tnA); err != nil {
+				t.Fatal(err)
+			}
+			_, err = tx.Exec(t.Context(), `UPDATE public.remediation_proposals SET proposed_user_id=$1 WHERE id=$2`, tc.userID, saved.ID)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != tc.code {
+				t.Fatalf("app-role proposer substitution: got %v, want SQLSTATE %s", err, tc.code)
+			}
+		})
+	}
+	t.Run("sibling proposer insert", func(t *testing.T) {
+		tx, err := pool.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		if _, err := tx.Exec(t.Context(), `SET LOCAL ROLE probectl_app`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(t.Context(), `SELECT set_config('probectl.tenant_id',$1,true)`, tnA); err != nil {
+			t.Fatal(err)
+		}
+		_, err = tx.Exec(t.Context(), `INSERT INTO public.remediation_proposals (tenant_id,kind,title,proposed_user_id) VALUES ($1,'reroute_suggestion','foreign proposer',$2)`, tnA, foreignID)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23503" {
+			t.Fatalf("app-role foreign proposer insert: got %v, want SQLSTATE 23503", err)
+		}
+	})
 
 	got, err := store.Get(ctx, tnA, saved.ID)
 	if err != nil {
@@ -145,6 +193,32 @@ func TestRemediationStoreRoundTripPG(t *testing.T) {
 	// A second decide on the now-approved row fails (not proposed).
 	if _, err := store.decide(ctx, tnA, saved.ID, rem.StateRejected, "user:admin", "", now); err != rem.ErrNotProposed {
 		t.Fatalf("second decide: err=%v, want ErrNotProposed", err)
+	}
+
+	// SCIM removes users physically. Preserve the historical proposal and
+	// proposer UUID, but do not approve it after its proposer was deleted.
+	departed := itActor(t, pool, tnA, "departed-proposer@example.test")
+	departedID := auth.PrincipalFrom(departed).UserID
+	stale := in
+	stale.ProposedUserID = departedID
+	staleProposal, err := store.insert(ctx, tnA, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tnA)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `DELETE FROM users WHERE tenant_id=$1 AND id=$2`, tnA, departedID)
+		return err
+	})
+	if err != nil {
+		t.Fatal("SCIM-style proposer deletion failed", err)
+	}
+	err = tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tnA)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `UPDATE remediation_proposals SET state='approved' WHERE id=$1`, staleProposal.ID)
+		return err
+	})
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23503" {
+		t.Fatalf("deleted proposer received approval: %v, want SQLSTATE 23503", err)
 	}
 }
 
