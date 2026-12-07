@@ -147,8 +147,11 @@ A failed authentication returns gRPC `Unauthenticated` or HTTP `401`
 `Retry-After: 30`, so a collector keeps its data and retries instead of
 discarding it (`auth.go:248-267`, `auth_quarantine_test.go`).
 
-A token sent without the `Bearer ` prefix is accepted as the token itself
-(`auth.go:244-246`).
+The `Authorization` header (HTTP) or `authorization` metadata (gRPC) must
+contain the `Bearer` scheme and exactly one token. A bare token, another
+scheme or extra fields returns `401` or gRPC `Unauthenticated`; the scheme
+name is case-insensitive ([`auth.go`](../internal/otel/otlp/auth.go),
+[`auth_scheme_test.go`](../internal/otel/otlp/auth_scheme_test.go)).
 
 ### Freshness and replay protection
 
@@ -200,7 +203,8 @@ attribute and body limits and by the admission rate.
 | Missing, unknown or revoked token | `401` | `Unauthenticated` |
 | Tenant is quarantined | `503` and `Retry-After: 30` | `Unavailable` |
 | Not `POST` | `405` | not applicable |
-| Body over 4 MiB, bad gzip, or unreadable | `400` | the gRPC runtime refuses an oversize message (library behaviour, not verified here) |
+| Body over 4 MiB, including inflated gzip | `413` | the gRPC runtime refuses an oversize message (library behaviour, not verified here) |
+| Bad gzip or unreadable body | `400` | n/a |
 | Protobuf does not decode | `400` | the gRPC runtime refuses the message (library behaviour, not verified here) |
 | Freshness check enabled and failed | `401` | `Unauthenticated` |
 | Resource names another tenant, or carries duplicate or non-string tenant attributes | `403` | `PermissionDenied` |

@@ -16,7 +16,9 @@ import (
 	"strings"
 	"testing"
 
+	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/protobuf/proto"
 
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
@@ -69,5 +71,46 @@ func TestReadOTLPBodyRejectsOversizedGzipOutput(t *testing.T) {
 	req.Header.Set("Content-Encoding", "gzip")
 	if _, err := readOTLPBody(httptest.NewRecorder(), req, 32); !errors.Is(err, httpbody.ErrTooLarge) {
 		t.Fatalf("oversized gzip output must fail closed with ErrTooLarge, got %v", err)
+	}
+}
+
+func TestHTTPReceiverReportsOversizedBody(t *testing.T) {
+	auth := NewTokenAuthenticator(map[string]string{"tok": "tenant-a"})
+	handlers := map[string]http.Handler{
+		"metrics": MetricsHTTPHandler(auth, SinkFunc(func(context.Context, string, *colmetricspb.ExportMetricsServiceRequest) error { return nil }), 32),
+		"traces":  TracesHTTPHandler(auth, TraceSinkFunc(func(context.Context, string, *coltracepb.ExportTraceServiceRequest) error { return nil }), 32),
+		"logs":    LogsHTTPHandler(auth, LogSinkFunc(func(context.Context, string, *collogspb.ExportLogsServiceRequest) error { return nil }), 32),
+	}
+	plain := []byte(strings.Repeat("x", 33))
+	var compressed bytes.Buffer
+	gz := gzip.NewWriter(&compressed)
+	if _, err := gz.Write(plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, handler := range handlers {
+		for _, tc := range []struct {
+			name     string
+			body     []byte
+			encoding string
+		}{
+			{name: "plain", body: plain},
+			{name: "gzip", body: compressed.Bytes(), encoding: "gzip"},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodPost, "/v1/"+name, bytes.NewReader(tc.body))
+				req.Header.Set("Authorization", "Bearer tok")
+				if tc.encoding != "" {
+					req.Header.Set("Content-Encoding", tc.encoding)
+				}
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				if rec.Code != http.StatusRequestEntityTooLarge {
+					t.Fatalf("oversized %s body: status = %d, want 413", tc.name, rec.Code)
+				}
+			})
+		}
 	}
 }

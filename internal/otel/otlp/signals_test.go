@@ -385,11 +385,11 @@ func TestTracesHTTPHandler(t *testing.T) {
 		t.Errorf("sink tenant = %q, want t-a", captured)
 	}
 
-	// maxBytes too small -> body read fails -> 400 (also: maxBytes<=0 default branch)
+	// maxBytes too small -> body read fails -> 413 (also: maxBytes<=0 default branch)
 	small := httptest.NewServer(TracesHTTPHandler(auth, TraceSinkFunc(func(context.Context, string, *coltracepb.ExportTraceServiceRequest) error { return nil }), 1))
 	defer small.Close()
-	if code := post(t, small.URL, "tok", http.MethodPost, mustMarshal(t, traceReq("t-a"))); code != http.StatusBadRequest {
-		t.Errorf("oversized body: %d, want 400", code)
+	if code := post(t, small.URL, "tok", http.MethodPost, mustMarshal(t, traceReq("t-a"))); code != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversized body: %d, want 413", code)
 	}
 }
 

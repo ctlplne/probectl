@@ -318,7 +318,7 @@ func MetricsHTTPHandlerWithFreshness(auth Authenticator, sink Sink, maxBytes int
 		}
 		body, err := readOTLPBody(w, r, maxBytes)
 		if err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
+			writeHTTPBodyError(w, err)
 			return
 		}
 		if freshness.Enabled() {
@@ -397,6 +397,15 @@ func readOTLPBody(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byt
 		return httpbody.ReadLimited(gz, maxBytes)
 	}
 	return io.ReadAll(limited)
+}
+
+func writeHTTPBodyError(w http.ResponseWriter, err error) {
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) || errors.Is(err, httpbody.ErrTooLarge) {
+		http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	http.Error(w, "bad request", http.StatusBadRequest)
 }
 
 // scopeToTenant enforces tenant isolation on ingested OTLP: a ResourceMetrics

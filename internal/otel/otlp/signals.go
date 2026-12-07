@@ -270,7 +270,7 @@ func signalHTTPHandler[Req proto.Message, Resp proto.Message](
 		}
 		body, err := readOTLPBody(w, r, maxBytes) // ARCH-005: gzip-aware, bounded
 		if err != nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
+			writeHTTPBodyError(w, err)
 			return
 		}
 		if freshness.Enabled() {

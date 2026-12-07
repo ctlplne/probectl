@@ -242,7 +242,11 @@ func bearerFromMetadata(ctx context.Context) string {
 }
 
 func bearerFromHeader(authz string) string {
-	return strings.TrimSpace(strings.TrimPrefix(authz, "Bearer "))
+	parts := strings.Fields(authz)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return ""
+	}
+	return parts[1]
 }
 
 // grpcAuthError maps an Authenticate failure to its gRPC status. A
