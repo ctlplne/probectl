@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: BUSL-1.1
 #
 # SUP-07: the documented MSP (multi-tenant) Helm install command must actually
-# render, and every PVC/Secret it depends on must appear in deploy/helm/README.md's
+# render, both install commands must keep credentials out of --set flags, and
+# every PVC/Secret the MSP profile depends on must appear in deploy/helm/README.md's
 # pre-create list. The command once passed the RESERVED env
 # control.extraEnv.PROBECTL_AUDIT_WORM_DIR and omitted the WORM PVC, so an operator
 # following the README verbatim hit `helm` errors. This gate extracts the README
@@ -15,15 +16,17 @@ README="${repo_root}/deploy/helm/README.md"
 VALUES="${repo_root}/deploy/helm/probectl/values-multitenant.yaml"
 HELM="${HELM:-helm}"
 
-# Extract the fenced block holding the MSP (multi-tenant) install command — the
-# one that passes `-f .../values-multitenant.yaml`. Buffer each fenced block and
-# emit the one that both installs probectl AND selects the multitenant profile,
-# so a reordering of the README's other `helm install` examples cannot fool it.
+# Extract either install command from fenced blocks. The MSP command selects
+# values-multitenant.yaml; the sovereign command does not. Match a whitespace
+# boundary after probectl so an agent-chart example cannot satisfy this gate.
 extract_install_cmd() {
-  awk '
+  awk -v profile="$2" '
     /^```/ {
       if (infence) {
-        if (buf ~ /helm install probectl/ && buf ~ /values-multitenant/) { printf "%s", buf; exit }
+        if (buf ~ /helm[[:space:]]+install[[:space:]]+probectl[[:space:]]/) {
+          if (profile == "msp" && buf ~ /values-multitenant/) { printf "%s", buf; exit }
+          if (profile == "sovereign" && buf !~ /values-multitenant/) { printf "%s", buf; exit }
+        }
         buf = ""
       }
       infence = !infence; next
@@ -32,15 +35,26 @@ extract_install_cmd() {
   ' "$1"
 }
 
+check_install_secret_flags() {
+  local readme="$1" profile cmd
+  for profile in sovereign msp; do
+    cmd="$(extract_install_cmd "$readme" "$profile")"
+    if [ -z "$cmd" ]; then
+      echo "::error::no $profile 'helm install probectl' command found in $readme (SUP-07)" >&2
+      return 1
+    fi
+    printf '%s\n' "$cmd" | "${repo_root}/scripts/check_helm_docs_secret_flags.sh" || return 1
+  done
+}
+
 render_readme_cmd() {
   local readme="$1"
   local cmd
-  cmd="$(extract_install_cmd "$readme")"
+  cmd="$(extract_install_cmd "$readme" msp)"
   if [ -z "$cmd" ]; then
     echo "::error::no 'helm install probectl' command found in $readme (SUP-07)"
     return 1
   fi
-  printf '%s\n' "$cmd" | "${repo_root}/scripts/check_helm_docs_secret_flags.sh"
   # Render, not install; substitute the README's human placeholders with values
   # valid enough to render (a real operator supplies the true ones).
   cmd="${cmd//helm install probectl/helm template probectl}"
@@ -112,6 +126,7 @@ check_bootstrap_argv() {
 
 if [ "${1:-}" = "SELFTEST" ]; then
   "${repo_root}/scripts/check_helm_docs_secret_flags.sh" SELFTEST
+  check_install_secret_flags "$README"
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   # A README whose pre-create prose omits a claim values-multitenant.yaml
@@ -127,11 +142,22 @@ if [ "${1:-}" = "SELFTEST" ]; then
     echo "SELFTEST FAILED: psql password argv was accepted"
     exit 1
   fi
-  echo "check_helm_readme_install SELFTEST ok (an omitted pre-create claim is detected)"
+  sed 's/secrets.existingSecret=probectl-runtime/secrets.sessionHMACKey=sentinel/' "$README" > "$tmp/sovereign-bad.md"
+  if check_install_secret_flags "$tmp/sovereign-bad.md" 2>/dev/null; then
+    echo "SELFTEST FAILED: a secret-bearing sovereign install flag was accepted"
+    exit 1
+  fi
+  sed 's/secrets.existingSecret=probectl-provider-runtime/secrets.sessionHMACKey=sentinel/' "$README" > "$tmp/msp-bad.md"
+  if check_install_secret_flags "$tmp/msp-bad.md" 2>/dev/null; then
+    echo "SELFTEST FAILED: a secret-bearing MSP install flag was accepted"
+    exit 1
+  fi
+  echo "check_helm_readme_install SELFTEST ok (pre-create claim and both secret-bearing install blocks rejected)"
   exit 0
 fi
 
+check_install_secret_flags "$README"
 render_readme_cmd "$README"
 check_precreate_list "$README" "$VALUES"
 check_bootstrap_argv "$README"
-echo "check_helm_readme_install OK (README MSP command renders; pre-create list covers every claim) (SUP-07)"
+echo "check_helm_readme_install OK (both install blocks keep secrets out of flags; MSP command renders; pre-create list covers every claim) (SUP-07)"
