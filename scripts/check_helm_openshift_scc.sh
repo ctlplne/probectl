@@ -41,7 +41,7 @@ render() { # render <extra helm args...> -> manifests on stdout
     --set secrets.existingSecret=probectl-secrets \
     --set backup.enabled=true --set backup.clickhouse.enabled=true \
     --set-string backup.clickhouse.encryptedTargetAck=encrypted-clickhouse-backup-target \
-    --set restore.enabled=true --set restore.backupFile=/backups/x.dump.pbk \
+    --set restore.enabled=true --set restore.backupFile=x.dump.pbk \
     --set browserAgent.enabled=true \
     --set browserAgent.image.digest="$DIGEST" \
     --set browserAgent.configSecret=probectl-browser-cfg \

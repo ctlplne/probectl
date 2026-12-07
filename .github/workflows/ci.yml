@@ -891,6 +891,7 @@ jobs:
           tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
           helm template agent deploy/helm/probectl-agent \
             --set tenantID=ci --set agentID=ci --set 'bus.brokers={kafka:9093}' \
+            --set-string image.tag="0.6.6@${PROBECTL_HELM_TEST_IMAGE_DIGEST}" \
             | /tmp/kubeconform -strict -summary
           helm template probectl deploy/helm/probectl \
             --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls \
