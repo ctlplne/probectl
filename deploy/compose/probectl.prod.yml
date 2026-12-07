@@ -258,7 +258,7 @@ services:
       - ./prod/clickhouse/users.xml:/etc/clickhouse-server/users.d/probectl-tenant-setting.xml:ro
       - ./prod/clickhouse/client.xml:/etc/clickhouse-client/config.xml:ro
     healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client --secure --host clickhouse --port 9440 --user probectl_admin --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1' >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "clickhouse-client --secure --host clickhouse --port 9440 --query 'SELECT 1' >/dev/null 2>&1 || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 40

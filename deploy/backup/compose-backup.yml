@@ -56,6 +56,8 @@ services:
     image: clickhouse/clickhouse-server:24.8@sha256:1ffa82edee000a42c09313bd9f1293d94c570aee74babc1b3ca9983a35fa597b # digest-pinned (U-061)
     profiles: [backup]
     environment:
+      CLICKHOUSE_USER: probectl
+      CLICKHOUSE_PASSWORD: probectl
       PROBECTL_ENVELOPE_KEY: ${PROBECTL_ENVELOPE_KEY:-}
       PROBECTL_ENVELOPE_KEY_ID: ${PROBECTL_ENVELOPE_KEY_ID:-file}
       PROBECTL_CLICKHOUSE_BACKUP_ACK: ${PROBECTL_CLICKHOUSE_BACKUP_ACK:-}
@@ -65,7 +67,7 @@ services:
         name="clickhouse-probectl-$$(date -u +%Y%m%dT%H%M%SZ).zip"
         # Server-side native backup onto the clickhouse container's /backups
         # disk (the chbackups volume; allowed_path from clickhouse-backups.xml).
-        clickhouse-client --host clickhouse --user probectl --password probectl \
+        clickhouse-client --host clickhouse \
           --query "BACKUP DATABASE probectl TO File('/backups/$$name')"
         if [ -n "$${PROBECTL_ENVELOPE_KEY:-}" ] || [ -s /tmp/probectl-envelope.key ]; then
           test -f /usr/local/bin/probectl-control && test -x /usr/local/bin/probectl-control || {

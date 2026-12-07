@@ -65,9 +65,9 @@ spec:
               args:
                 - |
                   name="clickhouse-probectl-$(date -u +%Y%m%dT%H%M%SZ).zip"
-                  clickhouse-client --host probectl-clickhouse --port 9440 \
+                  CLICKHOUSE_USER="$CH_USER" CLICKHOUSE_PASSWORD="$CH_PASSWORD" \
+                    clickhouse-client --host probectl-clickhouse --port 9440 \
                     --secure --config-file=/etc/probectl/ch/client.xml \
-                    --user "$CH_USER" --password "$CH_PASSWORD" \
                     --query "BACKUP DATABASE probectl TO File('/backups/$name')"
                   cat "/backups/$name" \
                     | /tools/probectl-control backup-seal --key-file=/keys/envelope.key > "/backups/$name.pbk.tmp"

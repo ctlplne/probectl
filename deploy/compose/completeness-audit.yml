@@ -283,7 +283,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "clickhouse-client --secure --host clickhouse --port 9440 --user $$CLICKHOUSE_USER --password $$CLICKHOUSE_PASSWORD --query 'SELECT 1' >/dev/null 2>&1",
+          "clickhouse-client --secure --host clickhouse --port 9440 --query 'SELECT 1' >/dev/null 2>&1",
         ]
       interval: 5s
       timeout: 5s

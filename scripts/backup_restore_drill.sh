@@ -57,7 +57,7 @@ psql_db() {
 }
 ch() {
   "${DC[@]}" exec -T clickhouse \
-    clickhouse-client --user probectl --password probectl --query "$1"
+    clickhouse-client --query "$1"
 }
 
 step "prepare backup sealing key + probectl-control"

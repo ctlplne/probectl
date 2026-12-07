@@ -225,9 +225,11 @@ spec:
                   {{- if eq (include "probectl.restoreCHSecure" .) "true" }}
                   --secure --config-file=/etc/probectl/ch/client.xml
                   {{- end }}
-                  --user "$CH_USER" --password "$CH_PASSWORD")
-              "${ch[@]}" --query "DROP DATABASE IF EXISTS ${CH_DATABASE} SYNC"
-              "${ch[@]}" --query "RESTORE DATABASE ${CH_DATABASE} FROM File('${server_backup_path}/${restore_file}')"
+              )
+              CLICKHOUSE_USER="$CH_USER" CLICKHOUSE_PASSWORD="$CH_PASSWORD" \
+                "${ch[@]}" --query "DROP DATABASE IF EXISTS ${CH_DATABASE} SYNC"
+              CLICKHOUSE_USER="$CH_USER" CLICKHOUSE_PASSWORD="$CH_PASSWORD" \
+                "${ch[@]}" --query "RESTORE DATABASE ${CH_DATABASE} FROM File('${server_backup_path}/${restore_file}')"
               case "${restore_file}" in
                 *.restore-open) rm -f "${server_backup_path}/${restore_file}" ;;
               esac

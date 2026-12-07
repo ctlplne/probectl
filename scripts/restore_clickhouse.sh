@@ -54,8 +54,9 @@ test -s "${ZIP}.sha256" || { echo "restore_clickhouse: missing checksum sidecar 
 echo "restore_clickhouse: checksum verified"
 
 ch() {
-  docker compose -f "${COMPOSE_FILE}" exec -T "${CH_SERVICE}" \
-    clickhouse-client "${ch_transport[@]}" --user "${CH_USER}" --password "${CH_PASSWORD}" --query "$1"
+  CLICKHOUSE_USER="${CH_USER}" CLICKHOUSE_PASSWORD="${CH_PASSWORD}" \
+    docker compose -f "${COMPOSE_FILE}" exec -e CLICKHOUSE_USER -e CLICKHOUSE_PASSWORD -T "${CH_SERVICE}" \
+      clickhouse-client "${ch_transport[@]}" --query "$1"
 }
 
 RESTORE_ZIP="${ZIP}"

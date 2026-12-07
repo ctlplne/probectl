@@ -523,12 +523,12 @@ prepare() {
   } > "$ENV_FILE"
   chmod 0600 "$ENV_FILE"
 
-  jq -n --arg username 'audit' --arg password "$PROMETHEUS_PASSWORD" \
-    '{username:$username,password:$password}' >"${PRIVATE_DIR}/prom-probe-basic-auth.json"
+  PROMETHEUS_PASSWORD="$PROMETHEUS_PASSWORD" jq -n \
+    '{username:"audit",password:env.PROMETHEUS_PASSWORD}' >"${PRIVATE_DIR}/prom-probe-basic-auth.json"
   # The probe reads ClickHouse exactly as the product's tenant reads do: as
   # the policy-bound reader login (DPR-285), never the control login.
-  jq -n --arg username 'probectl_reader' --arg password "$CLICKHOUSE_READER_PASSWORD" \
-    '{username:$username,password:$password}' >"${PRIVATE_DIR}/ch-probe-basic-auth.json"
+  CLICKHOUSE_READER_PASSWORD="$CLICKHOUSE_READER_PASSWORD" jq -n \
+    '{username:"probectl_reader",password:env.CLICKHOUSE_READER_PASSWORD}' >"${PRIVATE_DIR}/ch-probe-basic-auth.json"
   chmod 0600 "${PRIVATE_DIR}/prom-probe-basic-auth.json" "${PRIVATE_DIR}/ch-probe-basic-auth.json"
 
   {

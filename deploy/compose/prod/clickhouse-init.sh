@@ -53,8 +53,10 @@ for name in CLICKHOUSE_ADMIN_PASSWORD CLICKHOUSE_CONTROL_PASSWORD CLICKHOUSE_REA
 done
 
 ch() { # ch <user> <password> <query>
-  clickhouse-client --secure --host clickhouse --port 9440 \
-    --user "$1" --password "$2" --query "$3"
+  # User creation SQL contains other credentials. Keep both the login secret
+  # and the SQL text out of the ClickHouse process command line.
+  printf '%s\n' "$3" | CLICKHOUSE_USER="$1" CLICKHOUSE_PASSWORD="$2" \
+    clickhouse-client --secure --host clickhouse --port 9440 --multiquery
 }
 
 admin() { ch "$ADMIN_USER" "$CLICKHOUSE_ADMIN_PASSWORD" "$1"; }

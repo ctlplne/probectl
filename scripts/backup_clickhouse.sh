@@ -73,8 +73,9 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 NAME="clickhouse-${CH_DB}-${STAMP}.zip"
 
 ch() {
-  docker compose -f "${COMPOSE_FILE}" exec -T "${CH_SERVICE}" \
-    clickhouse-client "${ch_transport[@]}" --user "${CH_USER}" --password "${CH_PASSWORD}" --query "$1"
+  CLICKHOUSE_USER="${CH_USER}" CLICKHOUSE_PASSWORD="${CH_PASSWORD}" \
+    docker compose -f "${COMPOSE_FILE}" exec -e CLICKHOUSE_USER -e CLICKHOUSE_PASSWORD -T "${CH_SERVICE}" \
+      clickhouse-client "${ch_transport[@]}" --query "$1"
 }
 
 # A fresh backups volume mounts root-owned, but the ClickHouse server runs as

@@ -123,7 +123,7 @@ services:
       - chbackups:/backups
       - ./clickhouse-backups.xml:/etc/clickhouse-server/config.d/backups.xml:ro
     healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client --host localhost --user probectl --password probectl --query 'SELECT 1' >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "clickhouse-client --host localhost --query 'SELECT 1' >/dev/null 2>&1 || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 20

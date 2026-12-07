@@ -255,12 +255,12 @@ spec:
                   name="clickhouse-probectl-$(date -u +%Y%m%dT%H%M%SZ).zip"
                   server_backup_path="$SERVER_BACKUP_PATH"
                   echo "ACK encrypted ClickHouse backup target backup.clickhouse.encryptedTargetAck=encrypted-clickhouse-backup-target; artifact contains tenant telemetry" >&2
-                  clickhouse-client --host "$CH_HOST" \
+                  CLICKHOUSE_USER="$CH_USER" CLICKHOUSE_PASSWORD="$CH_PASSWORD" \
+                    clickhouse-client --host "$CH_HOST" \
                     --port {{ include "probectl.backupCHPort" . }} \
                     {{- if eq (include "probectl.backupCHSecure" .) "true" }}
                     --secure --config-file=/etc/probectl/ch/client.xml \
                     {{- end }}
-                    --user "$CH_USER" --password "$CH_PASSWORD" \
                     --query "BACKUP DATABASE ${CH_DATABASE} TO File('${server_backup_path}/$name')"
                   {{- if .Values.backup.encryption.enabled }}
                   out="${server_backup_path}/${name}.pbk"

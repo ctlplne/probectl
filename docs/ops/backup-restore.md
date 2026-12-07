@@ -224,7 +224,13 @@ exceptions are `PROBECTL_ENVELOPE_KEY`, `PROBECTL_ENVELOPE_KEY_FILE`,
 For the production Compose profile, both ClickHouse scripts also need
 `CH_SECURE=true` and `CH_HOST=clickhouse`, with `CH_USER=probectl_admin` and its
 password in `CH_PASSWORD`
-([`probectl.prod.yml`](../../deploy/compose/probectl.prod.yml), lines 139-158).
+([`probectl.prod.yml`](../../deploy/compose/probectl.prod.yml), the `clickhouse`
+and `clickhouse-init` services).
+The scripts forward `CH_USER` and `CH_PASSWORD` into the ClickHouse client's
+environment by variable name, so the credential does not appear in the
+`docker compose exec` or `clickhouse-client` command line. Keep the runner's
+environment and Compose access restricted to backup operators.
+
 Set `CH_DB` to the database your deployment uses, and back up each siloed
 database separately. Back the backup volume with encrypted storage.
 
