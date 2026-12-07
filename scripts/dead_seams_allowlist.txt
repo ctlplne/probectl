@@ -1,7 +1,8 @@
 # Dead-seams allowlist (Foundation-Loop T-2c9ab621).
 #
-# Every entry is an exported internal/ or ee/ symbol whose only references are
-# _test.go files, kept exported ON PURPOSE with the reason recorded here.
+# Every entry is an exported internal/ or ee/ symbol whose non-test use is
+# invisible to the static census (interface dispatch), or whose only references
+# are _test.go files and which is kept exported ON PURPOSE. The reason is here.
 # The gate fails on any entry that stops matching (stale entries cannot rot
 # into a denylist) and on any inert symbol missing from this file.
 #
@@ -36,6 +37,9 @@ symbol github.com/ctlplne/probectl/internal/store/chmigrate.CheckAll — the Cli
 symbol github.com/ctlplne/probectl/internal/store/chclient.Params — ClickHouse query-parameter helper consumed by store integration suites
 
 # ---- integration-suite fixtures over the tenant store layer -----------------
+symbol github.com/ctlplne/probectl/internal/store.EnrollTokens.Create — integration fixture: seeds a tenant enrollment token for rollback/revocation assertions; production mints through CreateScoped with both audit receipts in one transaction
+symbol github.com/ctlplne/probectl/internal/store.ScimTokens.Create — integration fixture: seeds a tenant SCIM token for auth/read-only and rollback assertions; production mints through CreateScoped with both audit receipts in one transaction
+symbol github.com/ctlplne/probectl/internal/fairness.PGStore.Upsert — integration fixture: seeds provider fairness overrides; production provider handlers use UpsertAudited to commit the policy with its receipt
 symbol github.com/ctlplne/probectl/internal/store.ReadKubernetesInventoryInScope — cross-package mTLS ingestion proof inspects original Pod observations over their full interval and checks revocation under the same tenant snapshot; serving uses the topology and flow readers
 symbol github.com/ctlplne/probectl/internal/store.DeviceCounterCaptures.LookupWitnessInScope — application-role original-receipt integration assertion: tests the existing snapshot's contradictory-tenant, rotation and revocation boundaries; serving uses the complete-set LookupWitnessesInScope path
 symbol github.com/ctlplne/probectl/internal/store.Tenants.Create — integration fixture: suites provision real tenants through the RLS path
@@ -51,6 +55,7 @@ symbol github.com/ctlplne/probectl/internal/store.SIEMDelivery.Cursor — integr
 symbol github.com/ctlplne/probectl/internal/store.SIEMDelivery.Advance — integration fixture: retention/isolation suites set the SIEM export watermark before asserting pruning (production advances via ClaimPage+CommitCursor, AUD-16)
 
 # ---- shared in-memory fakes injected by dependent packages' tests -----------
+symbol github.com/ctlplne/probectl/ee/billing.MemStore.SetQuotaAudited — provider handler calls this via a local interface in unit tests; the static census cannot see interface dispatch, and the fake models audit rollback
 symbol github.com/ctlplne/probectl/ee/billing.NewMemStore — shared fake: metering suites in provider/control inject it for quota paths
 symbol github.com/ctlplne/probectl/ee/billing.MemStore.SetSlug — shared fake knob for the metering export tests
 symbol github.com/ctlplne/probectl/internal/device.NewMemoryCollectionOutcomeStore — shared fake injected by control-plane device API tests
@@ -72,6 +77,7 @@ symbol github.com/ctlplne/probectl/internal/ebpf.NewBusEmitter — plane test ha
 symbol github.com/ctlplne/probectl/internal/flow.NewBusEmitter — plane test harness: flow-plane integration tests publish through it
 
 # ---- wiring-contract surfaces asserted by dependent packages' tests ---------
+symbol github.com/ctlplne/probectl/ee/billing.PGStore.SetQuotaAudited — shipping provider handler invokes it through a local interface in ee/provider/metering.go; the static census misses this interface dispatch, but the implementation commits quota plus provider receipt atomically
 symbol github.com/ctlplne/probectl/internal/otel/otlp.LogsHTTPHandler — route-contract surface: cmd wiring tests mount and probe it
 symbol github.com/ctlplne/probectl/internal/otel/otlp.MetricsHTTPHandler — route-contract surface: cmd wiring tests mount and probe it
 symbol github.com/ctlplne/probectl/internal/otel/otlp.TracesHTTPHandler — route-contract surface: cmd wiring tests mount and probe it

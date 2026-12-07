@@ -76,6 +76,9 @@
     "bgp.parseBGPASPath": {
       "target": "FuzzBGPASPath"
     },
+    "bgp.parseBGPAttributes": {
+      "target": "FuzzBGPASPath"
+    },
     "bgp.parseBGPASPathValue": {
       "target": "FuzzBGPASPath"
     },
