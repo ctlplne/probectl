@@ -498,18 +498,14 @@ it)*.
   ([`bus.go:336-347`](../internal/bus/bus.go)), so the listener runs on a [NATS](glossary.md#nats)
   bus when `PROBECTL_BMP_BUS_MODE=nats`. The default is `memory`, which
   delivers nothing to the control plane; the listener logs a warning.
-- **`bgpAnalyzer.restart: true` never lets an MRT or replay Job finish.** The
-  [Helm](glossary.md#helm) chart renders `mrt` and `replay` sources as a [Kubernetes](glossary.md#kubernetes) Job, but it
-  passes `bgpAnalyzer.restart` (default `true`) to every source as
-  `PROBECTL_BGP_ANALYZER_RESTART`
-  ([`bgp-analyzer.yaml:72-73`](../deploy/helm/probectl/templates/bgp-analyzer.yaml),
-  [`values.yaml:34`](../deploy/helm/probectl/values.yaml)). With that set, the
-  supervisor restarts the analyzer after every exit, including a clean finish
-  ([`runner.go:95-126`](../internal/bgp/runner.go)), so the pod keeps
-  re-reading the same file and re-publishing its events, and the Job never
-  completes. Set `bgpAnalyzer.restart` to `false` for a finite source. The
-  supervisor's own default is `false` for `mrt` and `replay` and `true` for
-  `ris-live` ([`bgp_analyzer.go:93-106`](../cmd/probectl-control/bgp_analyzer.go)).
+- **Finite [Helm](glossary.md#helm) jobs stop after one pass.** The chart's
+  `bgpAnalyzer.restart: auto` resolves to `false` for `mrt` and `replay` Jobs
+  and `true` for the `ris-live` Deployment. An explicit `true` on a finite Job,
+  or an override of a chart-owned analyzer setting through `extraEnv`, fails
+  rendering. An upgrade from a chart that stored `restart: true` for a finite
+  source must set `bgpAnalyzer.restart: auto` or `false` before applying it.
+  The Job name includes the effective restart setting, so that correction
+  creates one new Job for the artifact; review prior events before the upgrade.
 
 ## Reference
 

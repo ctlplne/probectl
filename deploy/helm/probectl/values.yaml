@@ -31,7 +31,7 @@ bgpAnalyzer:
   configKey: analyzer.json
   source: "" # required when enabled: ris-live | mrt | replay
   sourceFile: "" # required by the runner for mrt/replay; mount it below
-  restart: true
+  restart: auto # true for ris-live, false for mrt/replay; finite Jobs refuse true
   # DPR-059: mrt/replay are finite artifacts and render as a Job (one run per
   # release revision, never restarted by Kubernetes); ris-live renders as the
   # long-running Deployment.

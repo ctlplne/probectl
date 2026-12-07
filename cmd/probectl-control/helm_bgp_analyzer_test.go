@@ -70,6 +70,9 @@ func TestHelmBGPAnalyzerFiniteSourcesRunOnce(t *testing.T) {
 				t.Errorf("%s: rendered analyzer lacks %q:\n%s", source, want, out)
 			}
 		}
+		if !strings.Contains(out, "- name: PROBECTL_BGP_ANALYZER_RESTART\n              value: \"false\"") {
+			t.Errorf("%s: finite Job must stop its subprocess after one pass:\n%s", source, out)
+		}
 		if strings.Contains(out, "kind: Deployment") {
 			t.Errorf("%s: finite source must not render a Deployment", source)
 		}
@@ -78,6 +81,10 @@ func TestHelmBGPAnalyzerFiniteSourcesRunOnce(t *testing.T) {
 		name := jobNameRE.FindString(out)
 		if name == "" {
 			t.Fatalf("%s: Job name is not digest-keyed:\n%s", source, out)
+		}
+		explicitFalse, err := renderHelmBGPAnalyzer(t, source, "--set", "bgpAnalyzer.sourceFile=/fixtures/routes."+source, "--set", "bgpAnalyzer.restart=false")
+		if err != nil || jobNameRE.FindString(explicitFalse) != name {
+			t.Fatalf("%s: explicit false must render the same finite Job as auto: err=%v\n%s", source, err, explicitFalse)
 		}
 		again, err := renderHelmBGPAnalyzer(t, source, "--set", "bgpAnalyzer.sourceFile=/fixtures/routes."+source, "--set", "resources.requests.cpu=250m")
 		if err != nil {
@@ -100,6 +107,27 @@ func TestHelmBGPAnalyzerFiniteSourcesRunOnce(t *testing.T) {
 	}
 	if !strings.Contains(out, "kind: Deployment") || strings.Contains(out, "kind: Job") || strings.Contains(out, "restartPolicy: Never") {
 		t.Fatalf("ris-live must render the long-running Deployment:\n%s", out)
+	}
+	if !strings.Contains(out, "- name: PROBECTL_BGP_ANALYZER_RESTART\n              value: \"true\"") {
+		t.Fatalf("ris-live must restart its long-running subprocess:\n%s", out)
+	}
+}
+
+func TestHelmBGPAnalyzerFiniteRestartOverridesFailClosed(t *testing.T) {
+	requireOrSkipHelm(t)
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{name: "explicit restart", args: []string{"--set", "bgpAnalyzer.restart=true"}},
+		{name: "extra env restart", args: []string{"--set-string", "bgpAnalyzer.extraEnv.PROBECTL_BGP_ANALYZER_RESTART=true"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"--set", "bgpAnalyzer.sourceFile=/fixtures/routes.mrt"}, tc.args...)
+			if out, err := renderHelmBGPAnalyzer(t, "mrt", args...); err == nil {
+				t.Fatalf("finite Job accepted a restart override:\n%s", out)
+			}
+		})
 	}
 }
 

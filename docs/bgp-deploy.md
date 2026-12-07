@@ -259,22 +259,23 @@ The Helm chart renders the analyzer only when you turn it on. These
 | `image.digest` | Required: an immutable `sha256:` digest of the `probectl-bgp-analyzer` image. |
 | `configSecret`, `configKey` | A Secret that holds one tenant's analyzer JSON, mounted as `analyzer.json`. |
 | `source`, `sourceFile` | The source; `sourceFile` is required for `mrt` and `replay`, and you mount the file with `extraVolumes`. |
+| `restart` | `auto` (default) restarts `ris-live` and stops `mrt`/`replay` after one pass. `true` is refused for finite Jobs; `false` is allowed for all sources. |
 | `extraEnv`, `busSecret` | Non-secret `PROBECTL_BUS_*` settings, and a Secret that holds only bus credentials. Put `PROBECTL_BGP_ANALYZER_BUS_NAMESPACE` in `extraEnv`. |
 | `networkPolicy.egressTo` | When `networkPolicy.enabled` is `true` (the default), required and non-empty: the Kafka brokers, and any RPKI or RIS Live destination. The chart adds [DNS](glossary.md#dns) and allows no ingress. |
 
 The chart renders a one-replica Deployment for `ris-live`. For `mrt` and
 `replay` it renders a Job whose name carries a digest of the image digest, source, source file, config
-Secret name (not its content), bus Secret name, `extraEnv` and the chart version.
+Secret name (not its content), bus Secret name, `extraEnv`, effective restart setting and the chart version.
 An upgrade that changes none of these keeps the finished Job; a chart version
 bump renames the Job and runs the artifact again. Delete the Job to run the same artifact again. The pod has no Service
 and no [Kubernetes](glossary.md#kubernetes) API token.
 
-Set `bgpAnalyzer.restart: false` for `mrt` and `replay`. The chart's default is
-`true`, and the chart passes it to the bridge even for a Job. The bridge then
-restarts the analyzer after every clean exit, so the Job never finishes and
-re-reads the artifact (verified by rendering the chart at this commit and by
-[`runner.go`](../internal/bgp/runner.go)). This is a defect in the default
-value; the workaround is the setting above.
+For `mrt` and `replay`, leave `bgpAnalyzer.restart: auto` or set `false`.
+The chart refuses `true`, because the bridge would otherwise re-read and
+re-publish the artifact after every clean exit. If an earlier installation
+stored `true`, change it to `auto` or `false` for the upgrade. This changes
+the Job name once and runs the artifact once more; check the prior event
+stream before applying the change.
 
 For a local evaluation, run the Compose profile (Docker Compose, which runs a set of containers from one file). It replays the recorded update
 from step 2 into a plaintext Kafka, which is the evaluation's explicit
@@ -599,4 +600,4 @@ explains how to read them.
 | `bmp live session terminated` with `expired mid-session` | The router's certificate reached `not_after` | Rotate the certificate before it expires. |
 | `bmp peer session rejected` with a `reason` | `source_limit`, `preauth_limit`, `session_limit` or `identity_limit` | Raise the matching limit, or find the noisy source. |
 | Events arrive from the analyzer but a tenant sees none | The config's tenant and the lane's tenant differ, or strict lanes refuse the shared lane | Set `PROBECTL_BGP_ANALYZER_BUS_NAMESPACE`; the bridge logs `rejecting bgp event with mismatched tenant binding` for a wrong tenant. |
-| A Helm `mrt` or `replay` Job never finishes | `bgpAnalyzer.restart` is `true` | Set it to `false`. |
+| A Helm `mrt` or `replay` chart refuses to render | A retained `bgpAnalyzer.restart: true` value from an older installation | Set it to `auto` or `false`; review prior events because the corrected Job runs the artifact once. |

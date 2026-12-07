@@ -18,6 +18,21 @@
 {{- fail "bgpAnalyzer.sourceFile is required for mrt/replay sources" -}}
 {{- end -}}
 {{- $finite := or (eq $source "mrt") (eq $source "replay") -}}
+{{- $restart := toString .Values.bgpAnalyzer.restart -}}
+{{- if eq $restart "auto" -}}
+{{- $restart = ternary "false" "true" $finite -}}
+{{- end -}}
+{{- if not (has $restart (list "true" "false")) -}}
+{{- fail "bgpAnalyzer.restart must be auto, true or false" -}}
+{{- end -}}
+{{- if and $finite (eq $restart "true") -}}
+{{- fail "bgpAnalyzer.restart must not be true for mrt/replay Jobs" -}}
+{{- end -}}
+{{- range $name := list "PROBECTL_BGP_ANALYZER_CONFIG" "PROBECTL_BGP_ANALYZER_SOURCE" "PROBECTL_BGP_ANALYZER_SOURCE_FILE" "PROBECTL_BGP_ANALYZER_RESTART" -}}
+{{- if hasKey $bgpEnv $name -}}
+{{- fail (printf "bgpAnalyzer.extraEnv must not override %s" $name) -}}
+{{- end -}}
+{{- end -}}
 {{- if $finite }}
 # DPR-059: an MRT dump or a recorded replay is a finite artifact. Rendered as a
 # Deployment, the run completed, Kubernetes restarted the container and the same
@@ -26,7 +41,7 @@
 # name carries a digest of what the run depends on, so an unrelated upgrade
 # leaves the finished Job alone, a new artifact/config/image gets a new Job,
 # and finished ones expire. Delete the Job to re-run the same artifact.
-{{- $jobKey := printf "%s|%s|%s|%s|%s|%s|%s" $digest $source .Values.bgpAnalyzer.sourceFile $configSecret .Values.bgpAnalyzer.busSecret (toJson .Values.bgpAnalyzer.extraEnv) .Chart.Version | sha256sum | trunc 10 }}
+{{- $jobKey := printf "%s|%s|%s|%s|%s|%s|%s|%s" $digest $source .Values.bgpAnalyzer.sourceFile $configSecret .Values.bgpAnalyzer.busSecret (toJson .Values.bgpAnalyzer.extraEnv) $restart .Chart.Version | sha256sum | trunc 10 }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -82,7 +97,7 @@ spec:
             - name: PROBECTL_BGP_ANALYZER_SOURCE
               value: {{ $source | quote }}
             - name: PROBECTL_BGP_ANALYZER_RESTART
-              value: {{ .Values.bgpAnalyzer.restart | quote }}
+              value: {{ $restart | quote }}
             {{- if .Values.bgpAnalyzer.sourceFile }}
             - name: PROBECTL_BGP_ANALYZER_SOURCE_FILE
               value: {{ .Values.bgpAnalyzer.sourceFile | quote }}

@@ -44,7 +44,7 @@
             "ttlSecondsAfterFinished": { "type": "integer", "minimum": 0 }
           }
         },
-        "restart": { "type": "boolean" },
+        "restart": { "oneOf": [{ "type": "boolean" }, { "type": "string", "enum": ["auto", "true", "false"] }] },
         "busSecret": { "type": "string" },
         "extraEnv": { "type": "object" },
         "extraVolumes": { "type": "array" },
