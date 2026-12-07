@@ -442,11 +442,9 @@ At startup the control plane resolves the reference, builds a `cef` formatter
 go run ./cmd/probectl siem -h
 ```
 
-Recorded output at this commit. The command exits with status 2, because the
-CLI reads `-h` as a subcommand name, but it still prints the subcommand list:
+The command prints group help to stdout, exits 0 and makes no API request:
 
 ```text
-siem: unknown subcommand "-h"
 siem — SIEM export status
 
 Subcommands:

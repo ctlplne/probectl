@@ -113,6 +113,10 @@ func cmdSurfaceWithStdin(cfg Config, spec surfaceCommand, args []string, stdin i
 		printSurfaceUsage(stderr, spec)
 		return 2
 	}
+	if args[0] == "-h" || args[0] == "--help" {
+		printSurfaceUsage(stdout, spec)
+		return 0
+	}
 	op, ok := spec.Ops[args[0]]
 	if !ok {
 		fmt.Fprintf(stderr, "%s: unknown subcommand %q\n", spec.Name, args[0])

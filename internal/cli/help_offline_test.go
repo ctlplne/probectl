@@ -130,3 +130,30 @@ func TestCLISubcommandHelpIsOffline(t *testing.T) {
 		}
 	}
 }
+
+func TestCLISIEMGroupHelpIsOfflineAndSuccessful(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	env := func(k string) string {
+		if k == "PROBECTL_API_URL" {
+			return srv.URL
+		}
+		return ""
+	}
+	for _, flag := range []string{"-h", "--help"} {
+		var out, errb bytes.Buffer
+		if code := runCLI([]string{"siem", flag}, env, &out, &errb); code != 0 {
+			t.Errorf("siem %s exited %d: %s", flag, code, errb.String())
+		}
+		if !strings.Contains(out.String(), "status") || errb.Len() != 0 {
+			t.Errorf("siem %s did not print clean group help: stdout=%q stderr=%q", flag, out.String(), errb.String())
+		}
+	}
+	if got := atomic.LoadInt32(&hits); got != 0 {
+		t.Fatalf("SIEM group help dialed the control plane %d time(s)", got)
+	}
+}
