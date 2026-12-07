@@ -29,13 +29,15 @@ import (
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
-// defaultRedactKeys are audit `data` keys never forwarded to the SIEM — secrets
-// and obvious PII. Operators extend this via PROBECTL_SIEM_REDACT_KEYS (governance).
+// defaultRedactKeys are secret and obvious PII keys in audit data and threat
+// attributes. Operators extend the audit set via PROBECTL_SIEM_REDACT_KEYS.
 // Matching is case-insensitive on the key name; values become "[redacted]".
 var defaultRedactKeys = []string{
 	"password", "passwd", "secret", "token", "api_key", "apikey",
 	"authorization", "cookie", "private_key", "client_secret", "ssn",
 }
+
+var threatRedactKeys = redactionSet(nil) // immutable after initialization; safe for concurrent consumers
 
 // BuildSIEM constructs the SIEM forwarder from config. It returns (nil, false)
 // unless SIEM export is explicitly enabled — OFF by default, since enabling it
@@ -150,29 +152,36 @@ func auditSeverity(outcome string) siem.Severity {
 
 // signalToSIEM maps a threat-plane incident signal to a SIEM event. The threat
 // consumers enqueue it (async, backpressured) alongside correlating it into an
-// incident — the SOC gets the raw confidence-scored signal (never a block; §7).
+// incident. Scrub the always-mask secret shapes before any SIEM formatter sees
+// the event; the SOC still gets the scoped, confidence-scored signal (§7).
 func signalToSIEM(sig incident.Signal) siem.Event {
 	attrs := make(map[string]string, len(sig.Attributes)+3)
+	scrub := govern.RedactSecretsOnlyText
 	for k, v := range sig.Attributes {
-		attrs[k] = v
+		key := scrub(k)
+		if _, sensitive := threatRedactKeys[strings.ToLower(strings.TrimSpace(k))]; sensitive {
+			attrs[key] = "[redacted]"
+		} else {
+			attrs[key] = scrub(v)
+		}
 	}
 	if sig.Plane != "" {
-		attrs["plane"] = sig.Plane
+		attrs["plane"] = scrub(sig.Plane)
 	}
 	if sig.Prefix != "" {
-		attrs["prefix"] = sig.Prefix
+		attrs["prefix"] = scrub(sig.Prefix)
 	}
 	if sig.Summary != "" {
-		attrs["summary"] = sig.Summary
+		attrs["summary"] = scrub(sig.Summary)
 	}
 	return siem.Event{
 		Time:       sig.OccurredAt,
 		TenantID:   sig.TenantID,
 		Category:   siemCategoryForPlane(sig.Plane),
-		Action:     sig.Kind,
+		Action:     scrub(sig.Kind),
 		Severity:   siemSeverity(sig.Severity),
-		Target:     sig.Target,
-		Message:    sig.Title,
+		Target:     scrub(sig.Target),
+		Message:    scrub(sig.Title),
 		Attributes: attrs,
 	}
 }

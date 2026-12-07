@@ -332,11 +332,13 @@ opt in with `PROBECTL_SIEM_AUDIT_PRUNE_MASKED`
 ([`siem.go`](../internal/control/siem.go) lines 101 to 128, and
 [Configuration](configuration.md#siem-export)).
 
-Threat signals get no scrubbing at all. `signalToSIEM` copies the title,
-summary, target, prefix and every attribute as they are: no key denylist, no
-secret masking and no personal-data masking, even in `pseudonymize` mode, which
-covers audit events only
-([`siem.go`](../internal/control/siem.go) lines 154 to 178).
+Threat signals pass through the always-mask secret scrubber before any SIEM
+formatter sees them. It covers the action, title, target, prefix, summary,
+attribute keys and values; the built-in sensitive-key list also replaces an
+attribute's value with `[redacted]`. Source IPs and other identities remain
+available to the SOC. `PROBECTL_SIEM_AUDIT_IDENTITY=pseudonymize` and the
+operator-added `PROBECTL_SIEM_REDACT_KEYS` apply to audit events, not threat
+signals ([`siem.go`](../internal/control/siem.go) lines 151 to 188).
 
 ## Security
 

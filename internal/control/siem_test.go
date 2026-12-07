@@ -237,6 +237,46 @@ func TestSignalToSIEM(t *testing.T) {
 	}
 }
 
+func TestThreatSIEMSecretFloorKeepsTenantScope(t *testing.T) {
+	sig := incident.Signal{
+		TenantID: "tenant-a", Plane: "threat", Kind: "ioc.token=supersecret",
+		Title:   "beacon Authorization: Bearer abcdefghijklmnop",
+		Summary: "reset token=supersecret",
+		Target:  "https://user:password@host.example.test/path?token=supersecret",
+		Prefix:  "203.0.113.0/24",
+		Attributes: map[string]string{
+			"password": "plain-password", "note": "token=supersecret",
+			"token=supersecret": "untrusted-key",
+		},
+		OccurredAt: time.Now(),
+	}
+	got := signalToSIEM(sig)
+	if got.TenantID != "tenant-a" || got.Attributes["password"] != "[redacted]" || got.Attributes["prefix"] != sig.Prefix {
+		t.Fatalf("tenant, key floor or useful prefix changed: %+v", got)
+	}
+	for _, leak := range []string{"supersecret", "abcdefghijklmnop", "plain-password", "user:password"} {
+		if eventContains(got, leak) {
+			t.Fatalf("canonical threat event leaked %q: %+v", leak, got)
+		}
+	}
+	for _, format := range []string{"syslog", "cef", "ecs", "otlp"} {
+		formatter, ok := siem.NewFormatter(format)
+		if !ok {
+			t.Fatalf("SIEM formatter %s unavailable", format)
+		}
+		payload := string(formatter.Format(got))
+		for _, leak := range []string{"supersecret", "abcdefghijklmnop", "plain-password", "user:password"} {
+			if strings.Contains(payload, leak) {
+				t.Fatalf("%s payload leaked %q: %s", format, leak, payload)
+			}
+		}
+	}
+	other := signalToSIEM(incident.Signal{TenantID: "tenant-b", Plane: "threat", Kind: "ioc.clean", Title: "clean"})
+	if other.TenantID != "tenant-b" || other.Message != "clean" || eventContains(other, "supersecret") {
+		t.Fatalf("neighboring tenant received first signal: %+v", other)
+	}
+}
+
 func TestSignalSeverityMapping(t *testing.T) {
 	cases := map[incident.Severity]siem.Severity{
 		incident.SeverityCritical: siem.SeverityCritical,
