@@ -35,7 +35,7 @@ Five mechanisms delete data. A data set can sit under more than one.
 | --- | --- | --- | --- |
 | Store [TTL](glossary.md#ttl) | The [control plane](glossary.md#control-plane) runs `ALTER TABLE ... MODIFY TTL ... DELETE` on each [ClickHouse](glossary.md#clickhouse) raw table at boot, when the configured days are above zero | ClickHouse, in the background | Flow rows, [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) rows, [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) protocol) spans and logs, path rows, endpoint events |
 | Write-time prune | A write to the same table | The code that wrote the new row | AI answers, [incident](glossary.md#incident) share snapshots, incident journal entries, [LLDP](glossary.md#lldp-and-cdp) and CDP (Link Layer Discovery Protocol and Cisco Discovery Protocol: the messages a switch sends to announce itself to the devices it is cabled to) neighbors, [SNMP](glossary.md#snmp) (Simple Network Management Protocol) traps, the in-memory metric buffer |
-| Daily lifecycle sweep | A 24-hour timer on one cluster leader | The lifecycle engine | Per-tenant flow, OTLP, eBPF, path and AI-answer tightening, derived identity-cache pruning, session detail, device counters |
+| Daily lifecycle sweep | A pass when a cluster leader takes the lease, then every 24 hours while it holds the lease | The lifecycle engine | Per-tenant flow, OTLP, eBPF, path and AI-answer tightening, derived identity-cache pruning, session detail, device counters |
 | Hourly audit runner | A one-hour timer on one cluster leader | The audit retention runner | Exported audit rows. [Audit log](audit.md) owns the mechanics |
 | Erase | An operator or tenant admin request | The lifecycle engine | A whole tenant, or the rows that name one subject |
 
@@ -112,9 +112,9 @@ no `intent` event, because the engine did not invoke a delete
 (`recordRetentionAttempt`, line 1961; test
 `TestRetentionDelegatedObjectReceiptDoesNotClaimInProcessPruneIntent`).
 
-The sweep runs once a day, so a changed tenant policy takes effect at the next
-sweep, not at the moment of the change. Raw-row TTLs set by the deployment keep
-running independently.
+The leader sweeps on lease acquisition and then every 24 hours. A changed
+tenant policy takes effect at the next sweep, not at the moment of the change.
+Raw-row TTLs set by the deployment keep running independently.
 
 ## Tenant retention policy
 

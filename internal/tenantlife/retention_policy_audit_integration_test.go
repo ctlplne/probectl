@@ -9,6 +9,7 @@
 package tenantlife
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,10 +19,80 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/audit"
+	"github.com/ctlplne/probectl/internal/objectstore"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/topology"
 )
+
+func TestRunRetentionSweepsOnLeadershipAcquisitionAndKeepsNeighbor(t *testing.T) {
+	pool := itPool(t)
+	t.Cleanup(pool.Close)
+	now := time.Now().UTC().Truncate(time.Second)
+	stamp := now.UnixNano()
+	tenantA := mkTenant(t, pool, fmt.Sprintf("retention-leader-a-%d", stamp))
+	tenantB := mkTenant(t, pool, fmt.Sprintf("retention-leader-b-%d", stamp))
+	t.Cleanup(func() {
+		for _, tenant := range []string{tenantA, tenantB} {
+			if _, err := pool.Exec(context.Background(), `DELETE FROM tenants WHERE id=$1`, tenant); err != nil {
+				t.Errorf("remove tenant fixture %s: %v", tenant, err)
+			}
+		}
+	})
+	flows := flowstore.NewMemory()
+	if err := flows.Insert(t.Context(), []flowstore.Row{
+		{TenantID: tenantA, TS: now.Add(-48 * time.Hour), SrcAddr: "192.0.2.10"},
+		{TenantID: tenantA, TS: now.Add(-time.Hour), SrcAddr: "192.0.2.11"},
+		{TenantID: tenantB, TS: now.Add(-48 * time.Hour), SrcAddr: "192.0.2.12"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	engine := New(pool, flows, objectstore.NewMemory(), nil, func(context.Context, string, string, string, map[string]any) error {
+		return nil
+	}, "", testLog()).WithClock(func() time.Time { return now })
+	for _, policy := range []struct {
+		tenant string
+		days   int
+	}{{tenantA, 1}, {tenantB, 90}} {
+		if err := engine.SetRetention(tenancy.WithTenant(t.Context(), tenancy.ID(policy.tenant)), RetentionPolicy{
+			TenantID: policy.tenant, FlowRetentionDays: &policy.days,
+		}, "fixture-admin"); err != nil {
+			t.Fatalf("set retention for %s: %v", policy.tenant, err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		engine.RunRetention(ctx, time.Hour)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var a, b bytes.Buffer
+		aCount, aErr := flows.ExportTenant(t.Context(), tenantA, &a)
+		bCount, bErr := flows.ExportTenant(t.Context(), tenantB, &b)
+		if aErr != nil || bErr != nil {
+			t.Fatalf("export after retention: tenant A=%v tenant B=%v", aErr, bErr)
+		}
+		if aCount == 1 && bCount == 1 {
+			if !bytes.Contains(a.Bytes(), []byte("192.0.2.11")) || !bytes.Contains(b.Bytes(), []byte("192.0.2.12")) {
+				t.Fatalf("retention removed a fresh or neighboring row: A=%s B=%s", a.String(), b.String())
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("leader did not sweep before the daily interval: A=%d B=%d", aCount, bCount)
+		case <-ticker.C:
+		}
+	}
+}
 
 type retentionPolicyState struct {
 	FlowDays      int

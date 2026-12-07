@@ -2034,10 +2034,24 @@ func (e *Engine) recordRetentionEvent(
 	return nil
 }
 
-// RunRetention sweeps on the interval until ctx ends.
+// RunRetention sweeps when leadership begins and then on the interval until
+// ctx ends. A leader that holds the lease for less than one interval must still
+// enforce tenant retention once.
 func (e *Engine) RunRetention(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = 24 * time.Hour
+	}
+	sweep := func() {
+		if err := e.SweepRetention(ctx); err != nil && ctx.Err() == nil {
+			e.log.Warn("retention sweep failed", "error", err.Error())
+		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	sweep()
+	if ctx.Err() != nil {
+		return
 	}
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -2046,9 +2060,7 @@ func (e *Engine) RunRetention(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := e.SweepRetention(ctx); err != nil {
-				e.log.Warn("retention sweep failed", "error", err.Error())
-			}
+			sweep()
 		}
 	}
 }
