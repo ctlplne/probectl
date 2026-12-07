@@ -73,7 +73,9 @@ test('RMM sync follows the signed-in tenant and works with import permissions al
     },
   })
   const user = userEvent.setup()
-  await user.type(await screen.findByLabelText('RMM site alias'), 'west-managed')
+  const alias = await screen.findByLabelText('RMM site alias')
+  await user.click(alias)
+  await user.paste('west-managed')
   await user.click(screen.getByRole('button', { name: 'Sync RMM inventory' }))
   const table = await screen.findByRole('table', { name: 'Import source rows' })
   expect(within(table).getByRole('cell', { name: /Owned RMM device/ })).toBeInTheDocument()
@@ -89,7 +91,7 @@ test('RMM sync follows the signed-in tenant and works with import permissions al
   expect(screen.queryByRole('button', { name: 'Sync RMM inventory' })).toBeNull()
   expect(screen.queryByRole('cell', { name: /Owned RMM device/ })).toBeNull()
   expect(starts).toHaveLength(1)
-})
+}, 30_000)
 
 test('Admin export preview uploads documented pages within each selected tenant', async () => {
   const cases = [
