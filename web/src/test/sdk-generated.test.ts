@@ -13,6 +13,50 @@ import {
 } from '../api/response'
 
 describe('generated OpenAPI SDK', () => {
+  test('rejects a plaintext API origin before sending a bearer', () => {
+    const fetcher = vi.fn(async () => new Response('{}', { status: 200 }))
+    expect(
+      () =>
+        new ProbectlSDKClient({
+          baseUrl: 'http://127.0.0.1:8080',
+          token: 'sentinel',
+          fetch: fetcher as unknown as typeof fetch,
+        }),
+    ).toThrow()
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  test('asks fetch to reject redirects when sending a bearer', async () => {
+    const fetcher = vi.fn(async () => new Response('{}', { status: 200 }))
+    const client = new ProbectlSDKClient({
+      baseUrl: 'https://probectl.example',
+      token: 'sentinel',
+      fetch: fetcher as unknown as typeof fetch,
+    })
+    await client.listTests()
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://probectl.example/v1/tests',
+      expect.objectContaining({
+        redirect: 'error',
+        headers: expect.objectContaining({ Authorization: 'Bearer sentinel' }),
+      }),
+    )
+  })
+
+  test('rechecks a relative origin if a bearer is added after construction', async () => {
+    const fetcher = vi.fn(async () => new Response('{}', { status: 200 }))
+    const options = { baseUrl: '', token: '', fetch: fetcher as unknown as typeof fetch }
+    vi.stubGlobal('location', { protocol: 'http:' })
+    try {
+      const client = new ProbectlSDKClient(options)
+      options.token = 'sentinel'
+      await expect(client.listTests()).rejects.toThrow()
+      expect(fetcher).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   test('listTests builds a typed tenant-scoped request', async () => {
     const fetcher = vi.fn(async () => {
       const body: ListTestsResponse = {

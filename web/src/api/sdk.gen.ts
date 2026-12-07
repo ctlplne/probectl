@@ -4,6 +4,7 @@
 /* eslint-disable */
 
 import { readResponseJSON, ResponseBodyTooLargeError, responseBodyLimit } from './response'
+import { validateSDKBaseUrl } from './sdkTransport'
 
 export type JsonValue = string | number | boolean | null | JsonObject | JsonValue[]
 export interface JsonObject { [key: string]: JsonValue }
@@ -7761,7 +7762,7 @@ export class ProbectlSDKClient {
   private readonly fetcher: typeof fetch
 
   constructor(private readonly options: SDKClientOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? '').replace(/\/$/, '')
+    this.baseUrl = validateSDKBaseUrl(options.baseUrl ?? '', options.token)
     this.fetcher = options.fetch ?? fetch
   }
 
@@ -10269,6 +10270,7 @@ export class ProbectlSDKClient {
   }
 
   private async request(method: string, path: string, query: URLSearchParams, body: unknown | undefined, accept = 'application/json', cursor?: string): Promise<Response> {
+    const baseUrl = validateSDKBaseUrl(this.baseUrl, this.options.token)
     const qs = query.toString()
     const headers: Record<string, string> = { Accept: accept }
     if (cursor !== undefined) headers['Last-Event-ID'] = cursor
@@ -10276,9 +10278,10 @@ export class ProbectlSDKClient {
     if (this.options.token) headers.Authorization = `Bearer ${this.options.token}`
     if (this.options.tenant) headers['X-Probectl-Tenant'] = this.options.tenant
     if (this.options.userAgent) headers['User-Agent'] = this.options.userAgent
-    const response = await this.fetcher(`${this.baseUrl}${path}${qs ? `?${qs}` : ''}`, {
+    const response = await this.fetcher(`${baseUrl}${path}${qs ? `?${qs}` : ''}`, {
       method,
       headers,
+      redirect: 'error',
       body: body === undefined ? undefined : JSON.stringify(body),
     })
     if (!response.ok) throw await toSDKError(response)

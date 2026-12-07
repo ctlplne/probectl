@@ -64,11 +64,35 @@ func HardenedHTTPClient(timeout time.Duration) *http.Client {
 	}
 }
 
-func limitRedirects(_ *http.Request, via []*http.Request) error {
+func limitRedirects(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return fmt.Errorf("probectl sdk transport: redirect rejected after %d hops", maxRedirects)
 	}
+	if len(via) == 0 || req.URL.Scheme != "https" || via[0].URL.Scheme != "https" || req.URL.Host != via[0].URL.Host {
+		return errors.New("probectl sdk transport: redirect must remain on the original HTTPS origin")
+	}
 	return nil
+}
+
+// ProtectRedirects applies the same HTTPS-origin rule to a caller-supplied
+// HTTP client without mutating it. The final destination check runs after a
+// custom callback so it cannot rewrite a redirect into plaintext or another
+// origin.
+func ProtectRedirects(client *http.Client) *http.Client {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	clone := *client
+	previous := clone.CheckRedirect
+	clone.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if previous != nil {
+			if err := previous(req, via); err != nil {
+				return err
+			}
+		}
+		return limitRedirects(req, via)
+	}
+	return &clone
 }
 
 // ReadLimited reads up to maxBytes from r (reading one extra byte to detect

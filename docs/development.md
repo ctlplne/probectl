@@ -315,6 +315,14 @@ an interactive login against a real control plane, use the Dex (an OpenID Connec
 
 ### The generated Go SDK and optional booleans
 
+The Go SDK accepts an absolute HTTPS API base URL with no credentials, query or
+fragment. `NewClient` keeps its existing return type; each request validates the
+base URL before adding a bearer, including after changes to its exported
+`BaseURL` field. Redirects stay on the original HTTPS origin even with a custom
+[HTTP](glossary.md#http) client. The generated TypeScript SDK requires HTTPS for explicit URLs and
+refuses automatic redirects; a relative same-origin URL may carry a token only
+when the page itself uses HTTPS.
+
 The generated Go SDK writes an optional boolean field as `*bool` so it keeps
 three states. `nil` omits the field and lets the API apply its default.
 `sdk.Bool(false)` sends an explicit false and `sdk.Bool(true)` sends true. To

@@ -12352,6 +12352,10 @@ func (c *Client) openEventStream(ctx context.Context, path string, cursor *strin
 }
 
 func (c *Client) doRequest(ctx context.Context, method, path string, query url.Values, body any, accept string, cursor *string) (*http.Response, error) {
+	baseURL, err := c.validatedBaseURL()
+	if err != nil {
+		return nil, err
+	}
 	var r io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -12360,7 +12364,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, query url.V
 		}
 		r = bytes.NewReader(b)
 	}
-	u, err := url.Parse(c.BaseURL + path)
+	u, err := url.Parse(baseURL + path)
 	if err != nil {
 		return nil, err
 	}
@@ -12397,6 +12401,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, query url.V
 		streamClient.Timeout = 20 * time.Second
 		hc = &streamClient
 	}
+	hc = transport.ProtectRedirects(hc)
 	return hc.Do(req)
 }
 
