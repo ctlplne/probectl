@@ -627,8 +627,12 @@ To see data without any of this, use the evaluation stack:
 4. **Disclosure contact.** Set `PROBECTL_SECURITY_CONTACT` so
    `/.well-known/security.txt` advertises your security mailbox (RFC 9116).
 5. **Database TLS.** Point `PROBECTL_DATABASE_URL` at a Postgres reachable over
-   TLS (`sslmode=require` or stricter) in production. The Compose stack already
-   uses `sslmode=verify-full`.
+   TLS with `sslmode=verify-full` and an `sslrootcert` trust anchor in
+   production. This verifies the server's certificate and hostname;
+   `sslmode=require` encrypts the connection without verifying the server.
+   The Compose stack already uses `sslmode=verify-full`. The `multi-tenant` and
+   `regulated` profiles refuse weaker modes at startup. The `single` profile
+   accepts weaker modes, but reserve them for local development.
 6. **Audit.** Confirm the audit trail is recording and intact:
    `GET /v1/audit` and `GET /v1/audit/verify` (admin / `audit.read`). The audit
    log is tamper-evident, so `verify` proves the chain hasn't been altered.
