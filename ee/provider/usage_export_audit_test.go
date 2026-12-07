@@ -10,6 +10,7 @@ package provider
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/logging"
@@ -55,5 +56,30 @@ func TestProviderUsageExportIsAudited(t *testing.T) {
 	}
 	if uaVal, _ := data["user_agent"].(string); uaVal == ua {
 		t.Error("AUD-10: provider.usage_exported stored the raw user agent instead of a hash")
+	}
+}
+
+func TestProviderUsageReadIsAuditedAndFailsClosed(t *testing.T) {
+	f, _, token := meteredFixture(t)
+	req := newReq(http.MethodGet, "/provider/v1/usage?rollup=day", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", "provider-usage-audit-canary")
+	req = req.WithContext(logging.WithRequestID(req.Context(), "usage-read-request"))
+	rec := doReq(f.h, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("usage read: want 200, got %d: %s", rec.Code, rec.Body)
+	}
+	if n := f.audit.count("provider.usage_read"); n != 1 {
+		t.Fatalf("cross-tenant usage read must be audited exactly once, got %d", n)
+	}
+	data := f.audit.lastData("provider.usage_read")
+	if data["outcome"] != "success" || data["request_id"] != "usage-read-request" || data["user_agent"] == "provider-usage-audit-canary" {
+		t.Fatalf("usage read audit context is incomplete or unredacted: %+v", data)
+	}
+
+	f.svc.audit = failingAudit{}
+	rec = doReq(f.h, req)
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "tnA") || strings.Contains(rec.Body.String(), "tnB") {
+		t.Fatalf("usage data escaped without a provider audit record: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

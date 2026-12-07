@@ -213,8 +213,8 @@ func NewHandler(svc *Service, sessions *Sessions, tenantAuth TenantAuth, log *sl
 	h.handle("PUT /provider/v1/tenants/{id}/fairness", h.asOperator(RoleAdmin, h.handlePutFairness))
 	h.handle("GET /provider/v1/tenants/{id}/governance", h.asOperator("", h.handleGovernanceView))
 	h.handle("PUT /provider/v1/tenants/{id}/governance", h.asOperator(RoleAdmin, h.handlePutGovernance))
-	h.handle("GET /provider/v1/usage", h.asOperator("", h.handleUsage))
-	h.handle("GET /provider/v1/usage/export", h.asOperator("", h.auditedRead("provider.usage_exported", true, h.handleUsageExport)))
+	h.handle("GET /provider/v1/usage", h.asOperator("", h.meteringRead("provider.usage_read", h.handleUsage)))
+	h.handle("GET /provider/v1/usage/export", h.asOperator("", h.meteringRead("provider.usage_exported", h.handleUsageExport)))
 	h.handle("GET /provider/v1/tenants/{id}/quotas", h.asOperator("", h.handleGetQuotas))
 	h.handle("PUT /provider/v1/tenants/{id}/quotas", h.asOperator(RoleAdmin, h.handlePutQuotas))
 
@@ -307,18 +307,31 @@ func (h *Handler) providerAccessContext(r *http.Request, outcome string) map[str
 
 // auditedRead records a provider-plane READ or EXPORT in the provider audit
 // stream before serving it (AUD-10): provider operators read across every
-// tenant, and these routes left no trail. An export is a data egress and fails
-// closed if it cannot be recorded; a plain read is best-effort so a momentary
-// audit-DB blip does not deny fleet monitoring during an incident.
-func (h *Handler) auditedRead(action string, export bool, fn func(w http.ResponseWriter, r *http.Request, op Operator) error) func(w http.ResponseWriter, r *http.Request, op Operator) error {
+// tenant, and these routes left no trail. Usage reads and exports require an
+// audit receipt before data leaves the provider plane. Operational fleet
+// monitoring remains best-effort during a momentary audit-DB blip.
+func (h *Handler) auditedRead(action string, required bool, fn func(w http.ResponseWriter, r *http.Request, op Operator) error) func(w http.ResponseWriter, r *http.Request, op Operator) error {
 	return func(w http.ResponseWriter, r *http.Request, op Operator) error {
 		if err := h.svc.RecordOperatorAccess(r.Context(), op.Email, action, "", h.providerAccessContext(r, "success")); err != nil {
-			if export {
+			if required {
 				return err
 			}
 			h.log.Warn("could not record provider access audit", "action", action, "error", err.Error())
 		}
 		return fn(w, r, op)
+	}
+}
+
+// meteringRead keeps an unattached commercial surface hidden even if the
+// provider audit store is unavailable. Once licensed and attached, every
+// cross-tenant usage response requires an audit receipt before serving data.
+func (h *Handler) meteringRead(action string, fn func(w http.ResponseWriter, r *http.Request, op Operator) error) func(w http.ResponseWriter, r *http.Request, op Operator) error {
+	audited := h.auditedRead(action, true, fn)
+	return func(w http.ResponseWriter, r *http.Request, op Operator) error {
+		if h.metering == nil || h.metering.Store == nil {
+			return ErrNotFound
+		}
+		return audited(w, r, op)
 	}
 }
 

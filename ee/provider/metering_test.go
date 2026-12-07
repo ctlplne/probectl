@@ -208,6 +208,8 @@ func TestQuotaAuditFailureLeavesQuotaUnchanged(t *testing.T) {
 func TestMeteringHiddenWhenUnattached(t *testing.T) {
 	f := newFixture(t, licenseManager(t, license.TierMSP, 0, 90*24*time.Hour))
 	token := f.bootstrapAndLoginFast(t) // no WithMetering
+	// An unavailable audit sink must not reveal a hidden metering route.
+	f.svc.audit = failingAudit{}
 	for _, probe := range []struct{ method, path string }{
 		{http.MethodGet, "/provider/v1/usage"},
 		{http.MethodGet, "/provider/v1/usage/export"},

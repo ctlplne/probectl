@@ -99,7 +99,12 @@ Both usage routes take the same query parameters ([`metering.go:57-99`](../ee/pr
 
 The usage response is `{"items": [...], "meters": [...]}`. The `agents` and `tests` rows also carry `quota` and `over_quota` when the tenant has a cap, so an operator reads "3 of 2" on one page. A failed quota lookup leaves the row unannotated.
 
-Every export is recorded in the provider audit stream as `provider.usage_exported` before it is served. If that record cannot be written, the export is refused (`auditedRead`, [`handler.go:313-325`](../ee/provider/handler.go), test `TestProviderUsageExportIsAudited`).
+Every usage read and export is recorded in the provider audit stream as
+`provider.usage_read` or `provider.usage_exported` before it is served. If that
+record cannot be written, the response is refused (`auditedRead`,
+[`handler.go`](../ee/provider/handler.go), tests
+`TestProviderUsageReadIsAuditedAndFailsClosed` and
+`TestProviderUsageExportIsAudited`).
 
 ### The export format
 

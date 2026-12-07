@@ -583,8 +583,9 @@ one-way and operator-driven:
    anywhere, the operator does so; the operator may also map the same data into
    its own customer pricing.
 
-The export is written to the provider audit stream before it is served, and the
-route refuses to answer if that record cannot be written. The file carries a
+Both the usage read and export are written to the provider audit stream before
+they are served, and each route refuses to answer if its record cannot be
+written. The exported file carries a
 detached Ed25519 (a public-key signature scheme) signature in response headers, and the route refuses to answer
 if no signing key is configured
 ([`handler.go`](../ee/provider/handler.go), `auditedRead`;

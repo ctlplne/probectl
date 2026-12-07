@@ -928,6 +928,9 @@
                 "over_quota": {"type": "boolean", "description": "true when value exceeds quota \u2014 the cap is enforced at agent/collector registration and test creation, never by dropping telemetry."}
               }}}
             }}}}
+          },
+          "500": {
+            "description": "Provider audit is unavailable; usage data is not served"
           }
         }
       }
@@ -938,6 +941,9 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "500": {
+            "description": "Provider audit or export signing is unavailable; no usage export is served"
           }
         }
       }
