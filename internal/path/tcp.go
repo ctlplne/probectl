@@ -95,12 +95,8 @@ func tcpProbeControl(ttl int, sourcePort *uint16, bound *bool) func(string, stri
 		}
 		var opErr error
 		if err := rc.Control(func(fd uintptr) {
-			opErr = syscall.Bind(int(fd), &syscall.SockaddrInet4{Port: int(*sourcePort)})
-			if opErr != nil {
-				return
-			}
 			var sa syscall.Sockaddr
-			sa, opErr = syscall.Getsockname(int(fd))
+			sa, opErr = bindTCPProbeSocket(fd, *sourcePort)
 			if opErr != nil {
 				return
 			}
