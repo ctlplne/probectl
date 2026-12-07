@@ -16,6 +16,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"maps"
@@ -102,12 +103,25 @@ func TestTenantExportAndErasureRealStack(t *testing.T) {
 	opEnv := map[string]string{"PROBECTL_API_TOKEN": op}
 	run := strconv.FormatInt(time.Now().UnixNano(), 36)
 
-	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	page := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = io.WriteString(w, "<html><body>f55 checkout is down for "+r.URL.Query().Get("for")+"</body></html>")
 	}))
 	t.Cleanup(page.Close)
+	// Both shipped agents must trust this local HTTPS fixture. Keep the control
+	// plane CA as well, since the browser agent still enrolls and reports over
+	// that listener. Each child process reads this bundle through SSL_CERT_FILE.
+	controlCA, err := os.ReadFile(st.CAFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageCA := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: page.Certificate().Raw})
+	trustBundle := filepath.Join(t.TempDir(), "fixture-and-control-ca.pem")
+	if err := os.WriteFile(trustBundle, append(controlCA, pageCA...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSL_CERT_FILE", trustBundle)
 
 	P := &f55Tenant{slug: "f55-pool-" + run, name: "Pooled Erasure", model: "pooled", admin: "ada@acme.example", surface: "API"}
 	H := &f55Tenant{slug: "f55-hyb-" + run, name: "Hybrid Erasure", model: "hybrid", admin: "bob@globex.example", surface: "CLI"}
