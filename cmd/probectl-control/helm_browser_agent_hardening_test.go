@@ -7,11 +7,15 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	agentcfg "github.com/ctlplne/probectl/internal/agent"
 )
 
 func renderHelmBrowserAgent(t *testing.T, extra ...string) (string, error) {
@@ -226,5 +230,58 @@ func TestBrowserAgentSidecarKeepsSVIDOutOfRenderer(t *testing.T) {
 	}
 	if v, ok := worker.env("PROBECTL_BROWSER_WORKER_SOCKET"); !ok || v == "" {
 		t.Error("SUP-02/D-36: the worker must set PROBECTL_BROWSER_WORKER_SOCKET to listen for the agent")
+	}
+}
+
+func TestBrowserAgentRenderedEnvLoadsSocketOnlyConfig(t *testing.T) {
+	requireOrSkipHelm(t)
+	ds := parseBrowserAgent(t)
+	agentContainer, ok := ds.container("browser-agent")
+	if !ok {
+		t.Fatal("no browser-agent container")
+	}
+	for _, name := range []string{
+		"PROBECTL_AGENT_BROWSER_DRIVER",
+		"PROBECTL_AGENT_BROWSER_WORKER_SOCKET",
+		"PROBECTL_AGENT_BROWSER_WORKER_COMMAND",
+		"PROBECTL_AGENT_BROWSER_WORKER_PATH",
+	} {
+		value, present := agentContainer.env(name)
+		if !present {
+			t.Fatalf("rendered agent omits %s", name)
+		}
+		t.Setenv(name, value)
+	}
+	path := filepath.Join(t.TempDir(), "agent.yml")
+	if err := os.WriteFile(path, []byte(`
+apiVersion: probectl.io/agent/v1
+control_plane:
+  grpc_addr: control:9443
+tls:
+  cert_file: cert.pem
+  key_file: key.pem
+  ca_file: ca.pem
+browser:
+  driver: browser
+  worker:
+    command: node
+    path: /worker/worker.mjs
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := agentcfg.Load(path)
+	if err != nil {
+		t.Fatalf("rendered sidecar environment cannot load agent config: %v", err)
+	}
+	if cfg.Browser.Worker.Socket == "" || cfg.Browser.Worker.Command != "" || cfg.Browser.Worker.Path != "" {
+		t.Fatalf("rendered sidecar config can spawn a local worker: %+v", cfg.Browser.Worker)
+	}
+}
+
+func TestBrowserAgentExtraEnvCannotOverrideSidecarMode(t *testing.T) {
+	requireOrSkipHelm(t)
+	out, err := renderHelmBrowserAgent(t, "--set-string", "browserAgent.extraEnv.PROBECTL_AGENT_BROWSER_WORKER_COMMAND=node")
+	if err == nil || !strings.Contains(out, "must not override PROBECTL_AGENT_BROWSER_WORKER_COMMAND") {
+		t.Fatalf("chart accepted a local worker override: err=%v output=%s", err, out)
 	}
 }

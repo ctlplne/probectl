@@ -1,6 +1,12 @@
 {{- if .Values.browserAgent.enabled }}
 {{- $digest := required "browserAgent.image.digest is required when browserAgent.enabled=true" .Values.browserAgent.image.digest -}}
 {{- $configSecret := required "browserAgent.configSecret is required when browserAgent.enabled=true" .Values.browserAgent.configSecret -}}
+{{- $browserEnv := .Values.browserAgent.extraEnv | default dict -}}
+{{- range $name := list "PROBECTL_AGENT_BROWSER_DRIVER" "PROBECTL_AGENT_BROWSER_WORKER_SOCKET" "PROBECTL_AGENT_BROWSER_WORKER_COMMAND" "PROBECTL_AGENT_BROWSER_WORKER_PATH" -}}
+{{- if hasKey $browserEnv $name -}}
+{{- fail (printf "browserAgent.extraEnv must not override %s" $name) -}}
+{{- end -}}
+{{- end -}}
 {{- if not .Values.browserAgent.networkPolicy.enabled -}}
 {{- fail "browserAgent.networkPolicy.enabled must remain true when browserAgent is enabled" -}}
 {{- end -}}

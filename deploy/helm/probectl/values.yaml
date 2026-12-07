@@ -75,7 +75,7 @@ browserAgent:
   resources:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { cpu: "2", memory: 2Gi }
-  extraEnv: {}
+  extraEnv: {} # driver/socket/worker command and path are chart-owned
   extraVolumes: []
   extraVolumeMounts: []
   nodeSelector: {}

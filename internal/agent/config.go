@@ -438,8 +438,14 @@ func (c *Config) applyEnv() {
 	override("PROBECTL_AGENT_OBJECTSTORE_S3_PREFIX", &c.ArtifactStore.Prefix)
 	override("PROBECTL_AGENT_OBJECTSTORE_ISOLATION", &c.ArtifactStore.Isolation)
 	override("PROBECTL_AGENT_BROWSER_DRIVER", &c.Browser.Driver)
-	override("PROBECTL_AGENT_BROWSER_WORKER_COMMAND", &c.Browser.Worker.Command)
-	override("PROBECTL_AGENT_BROWSER_WORKER_PATH", &c.Browser.Worker.Path)
+	// The sidecar chart explicitly clears the image's local worker settings.
+	// Only these two overrides treat a present empty value as intentional.
+	if v, ok := os.LookupEnv("PROBECTL_AGENT_BROWSER_WORKER_COMMAND"); ok {
+		c.Browser.Worker.Command = v
+	}
+	if v, ok := os.LookupEnv("PROBECTL_AGENT_BROWSER_WORKER_PATH"); ok {
+		c.Browser.Worker.Path = v
+	}
 	override("PROBECTL_AGENT_BROWSER_WORKER_SOCKET", &c.Browser.Worker.Socket)
 	override("PROBECTL_AGENT_ENROLL_TOKEN_FILE", &c.Enroll.TokenFile)
 	override("PROBECTL_AGENT_ENROLL_SERVER", &c.Enroll.Server)
@@ -490,7 +496,7 @@ func (c *Config) applyDefaults() {
 	if c.ArtifactStore.Prefix == "" {
 		c.ArtifactStore.Prefix = "probectl"
 	}
-	if c.Browser.Worker.Command == "" {
+	if c.Browser.Worker.Command == "" && c.Browser.Worker.Socket == "" {
 		c.Browser.Worker.Command = "node"
 	}
 	if c.Browser.Worker.StepTimeout == 0 {
@@ -639,18 +645,24 @@ func (c *Config) validate() error {
 	case "http":
 		// The single-binary agent needs no browser runtime in HTTP mode.
 	case "browser":
-		if c.Browser.Worker.Path == "" {
-			return fmt.Errorf("config: browser.worker.path is required when browser.driver=browser")
-		}
-		if _, err := exec.LookPath(c.Browser.Worker.Command); err != nil {
-			return fmt.Errorf("config: browser worker command %q is unavailable: %w", c.Browser.Worker.Command, err)
-		}
-		info, err := os.Stat(c.Browser.Worker.Path)
-		if err != nil {
-			return fmt.Errorf("config: browser worker path %q is unavailable: %w", c.Browser.Worker.Path, err)
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("config: browser worker path %q is not a regular file", c.Browser.Worker.Path)
+		if c.Browser.Worker.Socket != "" {
+			if c.Browser.Worker.Command != "" || c.Browser.Worker.Path != "" {
+				return fmt.Errorf("config: browser worker must use either socket or command/path, not both")
+			}
+		} else {
+			if c.Browser.Worker.Path == "" {
+				return fmt.Errorf("config: browser.worker.path is required when browser.driver=browser")
+			}
+			if _, err := exec.LookPath(c.Browser.Worker.Command); err != nil {
+				return fmt.Errorf("config: browser worker command %q is unavailable: %w", c.Browser.Worker.Command, err)
+			}
+			info, err := os.Stat(c.Browser.Worker.Path)
+			if err != nil {
+				return fmt.Errorf("config: browser worker path %q is unavailable: %w", c.Browser.Worker.Path, err)
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("config: browser worker path %q is not a regular file", c.Browser.Worker.Path)
+			}
 		}
 		if c.Browser.Worker.StepTimeout <= 0 {
 			return fmt.Errorf("config: browser.worker.step_timeout must be positive")

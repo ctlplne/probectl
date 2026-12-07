@@ -586,6 +586,74 @@ browser:
 	}
 }
 
+func TestConfigBrowserSidecarSocketNeedsNoLocalWorker(t *testing.T) {
+	path := writeAgentConfig(t, `
+control_plane:
+  grpc_addr: control:9443
+tls:
+  cert_file: cert.pem
+  key_file: key.pem
+  ca_file: ca.pem
+browser:
+  driver: browser
+  worker:
+    socket: /tmp/probectl-worker.sock
+`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("socket-only browser config rejected: %v", err)
+	}
+	if cfg.Browser.Worker.Command != "" || cfg.Browser.Worker.Path != "" {
+		t.Fatalf("socket-only config spawned a local worker: %+v", cfg.Browser.Worker)
+	}
+}
+
+func TestConfigBrowserSidecarEnvClearsImageWorker(t *testing.T) {
+	path := writeAgentConfig(t, fmt.Sprintf(`
+control_plane:
+  grpc_addr: control:9443
+tls:
+  cert_file: cert.pem
+  key_file: key.pem
+  ca_file: ca.pem
+browser:
+  driver: browser
+  worker:
+    command: %q
+    path: %q
+`, os.Args[0], os.Args[0]))
+	t.Setenv("PROBECTL_AGENT_BROWSER_WORKER_SOCKET", "/tmp/probectl-worker.sock")
+	t.Setenv("PROBECTL_AGENT_BROWSER_WORKER_COMMAND", "")
+	t.Setenv("PROBECTL_AGENT_BROWSER_WORKER_PATH", "")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("chart socket override rejected: %v", err)
+	}
+	if cfg.Browser.Worker.Socket == "" || cfg.Browser.Worker.Command != "" || cfg.Browser.Worker.Path != "" {
+		t.Fatalf("chart socket override retained a local worker: %+v", cfg.Browser.Worker)
+	}
+}
+
+func TestConfigBrowserRejectsSocketAndLocalWorker(t *testing.T) {
+	path := writeAgentConfig(t, fmt.Sprintf(`
+control_plane:
+  grpc_addr: control:9443
+tls:
+  cert_file: cert.pem
+  key_file: key.pem
+  ca_file: ca.pem
+browser:
+  driver: browser
+  worker:
+    socket: /tmp/probectl-worker.sock
+    command: %q
+    path: %q
+`, os.Args[0], os.Args[0]))
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "either") {
+		t.Fatalf("socket plus local worker was accepted: %v", err)
+	}
+}
+
 func writeAgentConfig(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "agent.yml")

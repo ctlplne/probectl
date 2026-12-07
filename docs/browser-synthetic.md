@@ -552,20 +552,15 @@ Chromium's own sandbox is off in this container shape. The locked-down pod is th
 isolation boundary
 ([comment in `worker.mjs`](../browser-worker/worker.mjs)).
 
-**Socket mode in the chart does not start today.** The agent in the chart's
-rendered shape exits at startup. The chart sets the worker command and path
-variables to empty strings, and the agent ignores an empty variable
-([`config.go`](../internal/agent/config.go)). The agent then defaults the worker
-command to `node`, and its configuration check demands a worker path for the
-rendered driver even when a socket is set. Behind that check sits a second
-refusal: the browser factory rejects a socket combined with a command
-([`browsercanary.go`](../internal/browsercanary/browsercanary.go)), so setting only
-the path would not be enough. Running the agent with the chart's variables
-printed:
-
-```text
-probectl-agent: config: browser.worker.path is required when browser.driver=browser
-```
+**Socket-mode startup check.** The chart's empty command and path environment
+values clear the image config's local worker, and the agent accepts a socket
+without a local command or path. `TestBrowserAgentRenderedEnvLoadsSocketOnlyConfig`
+renders the chart and loads an agent config with those exact values. The chart
+also refuses `extraEnv` overrides of the driver and worker-mode controls, so an
+operator cannot accidentally move the renderer into the identity-bearing agent
+container through those values. The factory's socket-only contract is covered
+by `internal/browsercanary` tests. A live [Kubernetes](glossary.md#kubernetes) pod startup and browser
+transaction have not been recorded for this chart.
 
 ### Prove the image
 
