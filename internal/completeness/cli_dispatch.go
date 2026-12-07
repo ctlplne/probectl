@@ -63,13 +63,13 @@ func (v *Validator) validateGenericCLISpine() error {
 }
 
 func cmdSurfaceWithStdinHasExactSpine(body *ast.BlockStmt) bool {
-	if len(body.List) != 4 && len(body.List) != 5 {
+	if len(body.List) != 5 && len(body.List) != 6 {
 		return false
 	}
-	if !isCLIUsageGuard(body.List[0]) {
+	if !isCLIUsageGuard(body.List[0]) || !isCLIGroupHelpGuard(body.List[1]) {
 		return false
 	}
-	assignment, ok := body.List[1].(*ast.AssignStmt)
+	assignment, ok := body.List[2].(*ast.AssignStmt)
 	if !ok || assignment.Tok != token.DEFINE || len(assignment.Lhs) != 2 || len(assignment.Rhs) != 1 {
 		return false
 	}
@@ -83,15 +83,15 @@ func cmdSurfaceWithStdinHasExactSpine(body *ast.BlockStmt) bool {
 	if !selectorOK || !isIdentifier(selector.X, "spec") || selector.Sel.Name != "Ops" || !isIndexedIdentifier(indexed.Index, "args", 0) {
 		return false
 	}
-	if !isCLIUnknownOperationGuard(body.List[2]) {
+	if !isCLIUnknownOperationGuard(body.List[3]) {
 		return false
 	}
-	last := 3
-	if len(body.List) == 5 {
-		if !isCLIAlertWarning(body.List[3]) {
+	last := 4
+	if len(body.List) == 6 {
+		if !isCLIAlertWarning(body.List[4]) {
 			return false
 		}
-		last = 4
+		last = 5
 	}
 	returned, ok := body.List[last].(*ast.ReturnStmt)
 	if !ok || len(returned.Results) != 1 {
@@ -101,6 +101,32 @@ func cmdSurfaceWithStdinHasExactSpine(body *ast.BlockStmt) bool {
 	return ok && isIdentifier(call.Fun, "runRawOperationWithStdin") && len(call.Args) == 6 &&
 		isIdentifier(call.Args[0], "cfg") && isIdentifier(call.Args[1], "op") && isArgsTail(call.Args[2]) &&
 		isIdentifier(call.Args[3], "stdin") && isIdentifier(call.Args[4], "stdout") && isIdentifier(call.Args[5], "stderr")
+}
+
+// The only branch permitted before the checked operation lookup is offline
+// group help. Keep its condition, output destination, and success exit exact:
+// an added request or an overly broad condition would bypass the dispatcher.
+func isCLIGroupHelpGuard(statement ast.Stmt) bool {
+	conditional, ok := statement.(*ast.IfStmt)
+	if !ok || conditional.Init != nil || conditional.Else != nil || len(conditional.Body.List) != 2 {
+		return false
+	}
+	combined, ok := conditional.Cond.(*ast.BinaryExpr)
+	if !ok || combined.Op != token.LOR ||
+		!isCLIArgComparison(combined.X, token.EQL, "-h") ||
+		!isCLIArgComparison(combined.Y, token.EQL, "--help") {
+		return false
+	}
+	expression, ok := conditional.Body.List[0].(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	call, ok := expression.X.(*ast.CallExpr)
+	if !ok || !isIdentifier(call.Fun, "printSurfaceUsage") || len(call.Args) != 2 ||
+		!isIdentifier(call.Args[0], "stdout") || !isIdentifier(call.Args[1], "spec") {
+		return false
+	}
+	return cliBlockReturnsCode(&ast.BlockStmt{List: conditional.Body.List[1:]}, "0")
 }
 
 func isCLIUsageGuard(statement ast.Stmt) bool {

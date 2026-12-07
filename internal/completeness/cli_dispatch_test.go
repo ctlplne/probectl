@@ -633,6 +633,28 @@ func TestGenericCompatibilityWrappersMustReachStdinAwareSpines(t *testing.T) {
 	}
 }
 
+func TestGenericGroupHelpGuardMustBeOfflineAndExact(t *testing.T) {
+	for _, tc := range []struct {
+		name, old, replacement string
+	}{
+		{"missing short flag", `args[0] == "-h"`, `args[0] == "-help"`},
+		{"missing long flag", `args[0] == "--help"`, `args[0] == "--helpp"`},
+		{"error output", `printSurfaceUsage(stdout, spec)`, `printSurfaceUsage(stderr, spec)`},
+		{"error exit", `printSurfaceUsage(stdout, spec)
+		return 0`, `printSurfaceUsage(stdout, spec)
+		return 2`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := fixtureRepo(t)
+			path := filepath.Join(root, "internal", "cli", "generic.go")
+			writeFixtureMutation(t, path, tc.old, tc.replacement)
+			if _, err := NewValidator(root); err == nil || !strings.Contains(err.Error(), "cmdSurfaceWithStdin must select spec.Ops[args[0]]") {
+				t.Fatalf("NewValidator error = %v, want exact dispatcher rejection", err)
+			}
+		})
+	}
+}
+
 func TestSpecialCLIDispatchRequiresArgsTagAndExecutableCase(t *testing.T) {
 	tests := []struct {
 		name        string
