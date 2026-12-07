@@ -288,6 +288,7 @@ migration-gate: ## Migration gate (S34/SCHEMA-001/003): reject destructive, lock
 .PHONY: helm-gate
 helm-gate: ## Helm chart lint + secure-by-default hardening assertions (S35). Needs helm.
 	bash scripts/check_helm_hardening.sh
+	bash scripts/check_standalone_backup_tls.sh
 	bash scripts/check_helm_audit_maintenance.sh
 	bash scripts/check_helm_key_online.sh
 	bash scripts/check_helm_migration_credentials.sh

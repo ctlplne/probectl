@@ -131,6 +131,14 @@ object that runs a pod on a schedule. Two supported paths:
   the namespace, the `probectl-backups` PVC, the `probectl-db-credentials`
   secret, the `probectl-envelope-key` secret, and a `probectl-backup-tools` PVC
   containing an executable `probectl-control` binary to your deployment, then
-  `kubectl apply`. The database images are digest-pinned; the tools PVC should
-  be populated from the same mirrored/digest-pinned release artifact you run for
-  the control plane.
+  `kubectl apply`. Before applying either manifest, provide a
+  `probectl-database-trust` ConfigMap with a `ca.crt` key containing the CA that
+  signs the database server certificates. The Postgres server certificate must
+  name `probectl-postgres`, and the ClickHouse server certificate must name
+  `probectl-clickhouse` (or change the respective host in the manifest to a
+  certificate SAN). Postgres uses `PGSSLMODE=verify-full`; ClickHouse uses its
+  native TLS port 9440 and a strict client configuration with hostname
+  verification. Both jobs fail if the CA, TLS listener, or matching certificate
+  is unavailable. The ClickHouse manifest also creates a client-config
+  ConfigMap. The database images are digest-pinned; populate the tools PVC from
+  the same mirrored/digest-pinned release artifact used for the control plane.

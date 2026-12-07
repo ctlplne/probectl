@@ -7,6 +7,28 @@
 # The backup pod mounts that same encrypted server-visible PVC so it can stream
 # the raw server-side .zip through probectl-control backup-seal, write only a
 # .zip.pbk off-box artifact, and remove the raw staging zip.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: probectl-clickhouse-backup-client
+  labels:
+    app.kubernetes.io/part-of: probectl
+data:
+  client.xml: |
+    <config>
+      <secure>1</secure>
+      <openSSL>
+        <client>
+          <caConfig>/etc/probectl/database-trust/ca.crt</caConfig>
+          <verificationMode>strict</verificationMode>
+          <extendedVerification>true</extendedVerification>
+          <invalidCertificateHandler>
+            <name>RejectCertificateHandler</name>
+          </invalidCertificateHandler>
+        </client>
+      </openSSL>
+    </config>
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -24,6 +46,7 @@ spec:
       template:
         spec:
           restartPolicy: Never
+          automountServiceAccountToken: false
           securityContext:
             runAsNonRoot: true
             runAsUser: 101 # the clickhouse image's clickhouse uid
@@ -42,7 +65,8 @@ spec:
               args:
                 - |
                   name="clickhouse-probectl-$(date -u +%Y%m%dT%H%M%SZ).zip"
-                  clickhouse-client --host probectl-clickhouse \
+                  clickhouse-client --host probectl-clickhouse --port 9440 \
+                    --secure --config-file=/etc/probectl/ch/client.xml \
                     --user "$CH_USER" --password "$CH_PASSWORD" \
                     --query "BACKUP DATABASE probectl TO File('/backups/$name')"
                   cat "/backups/$name" \
@@ -66,6 +90,8 @@ spec:
                 - { name: backups, mountPath: /backups }
                 - { name: tools, mountPath: /tools, readOnly: true }
                 - { name: envelope-key, mountPath: /keys, readOnly: true }
+                - { name: database-trust, mountPath: /etc/probectl/database-trust, readOnly: true }
+                - { name: ch-client, mountPath: /etc/probectl/ch, readOnly: true }
           volumes:
             - name: backups
               persistentVolumeClaim: { claimName: probectl-backups }
@@ -76,3 +102,13 @@ spec:
                 secretName: probectl-envelope-key
                 items:
                   - { key: PROBECTL_ENVELOPE_KEY, path: envelope.key }
+            - name: database-trust
+              configMap:
+                name: probectl-database-trust
+                items:
+                  - { key: ca.crt, path: ca.crt }
+            - name: ch-client
+              configMap:
+                name: probectl-clickhouse-backup-client
+                items:
+                  - { key: client.xml, path: client.xml }
