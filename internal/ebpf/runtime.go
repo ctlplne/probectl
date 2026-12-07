@@ -8,6 +8,7 @@ package ebpf
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -505,7 +506,7 @@ func (a *Agent) retryDeferredL7(ctx context.Context) <-chan L7Event {
 
 // Run reads flows until ctx is canceled or the source is exhausted, emitting a
 // batch every FlushInterval and a final batch on shutdown.
-func (a *Agent) Run(ctx context.Context) error {
+func (a *Agent) Run(ctx context.Context) (runErr error) {
 	// DPR-051: log the identity every record carries and the lane it really
 	// publishes on (the namespace was validated when the emitter was built).
 	topic, _ := bus.TopicFor(a.cfg.Bus.Namespace, bus.EBPFFlowsTopic)
@@ -515,24 +516,24 @@ func (a *Agent) Run(ctx context.Context) error {
 		"l7", a.currentL7() != nil)
 
 	a.started.Store(true)
+	defer func() { runErr = errors.Join(runErr, a.source.Close()) }()
 	flows, err := a.source.Flows(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = a.source.Close() }()
 	// Source attached and streaming: readiness is satisfied (OPS-001).
 	a.ready.Store(true)
 	defer a.ready.Store(false)
 
 	var l7events <-chan L7Event
+	defer func() { runErr = errors.Join(runErr, a.closeL7()) }()
 	if a.l7source != nil {
 		if l7events, err = a.l7source.L7Events(ctx); err != nil {
 			return err
 		}
 	}
-	defer a.closeL7()
 	if a.policy != nil {
-		defer func() { _ = a.policy.Close() }()
+		defer func() { runErr = errors.Join(runErr, a.policy.Close()) }()
 	}
 	// D-43 R2: renew the policy channel's certificate before it expires.
 	go a.runRotation(ctx)
@@ -544,6 +545,9 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	ticker := time.NewTicker(a.cfg.FlushInterval)
 	defer ticker.Stop()
+	// Flush once on every loop exit, including a cleanup error after a tightened
+	// L7 floor. It runs before the sources and policy channel are closed.
+	defer a.flushFinal(context.WithoutCancel(ctx))
 
 	for flows != nil || l7events != nil {
 		select {
@@ -553,11 +557,12 @@ func (a *Agent) Run(ctx context.Context) error {
 				continue
 			}
 			if a.refreshL7Floor(ctx) {
-				a.closeL7()
+				if err := a.closeL7(); err != nil {
+					return err
+				}
 				l7events = nil
 			}
 		case <-ctx.Done():
-			a.flushFinal(context.WithoutCancel(ctx)) // best-effort final flush
 			return nil
 		case f, ok := <-flows:
 			if !ok {
@@ -575,18 +580,18 @@ func (a *Agent) Run(ctx context.Context) error {
 			a.flush(ctx)
 		}
 	}
-	a.flushFinal(context.WithoutCancel(ctx))
 	return nil
 }
 
 // closeL7 closes the L7 source once (on shutdown, or when a tightened floor
 // stops capture).
-func (a *Agent) closeL7() {
+func (a *Agent) closeL7() error {
 	// The field is never reassigned after construction (the health probe
 	// reads it from another goroutine); closed records that it was closed.
 	if src := a.currentL7(); src != nil && a.l7closed.CompareAndSwap(false, true) {
-		_ = src.Close()
+		return src.Close()
 	}
+	return nil
 }
 
 // policyTicker returns the policy-refresh channel (nil, never firing, when

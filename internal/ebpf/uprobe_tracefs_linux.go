@@ -167,8 +167,9 @@ func (a *uprobeAttachment) Close() error {
 	if a.eventsPath != "" {
 		if err := appendToFile(a.eventsPath, fmt.Sprintf("-:%s/%s\n", a.group, a.name)); err != nil {
 			errs = append(errs, fmt.Errorf("remove tracefs event %s/%s: %w", a.group, a.name, err))
+		} else {
+			a.eventsPath = ""
 		}
-		a.eventsPath = ""
 	}
 	return errors.Join(errs...)
 }

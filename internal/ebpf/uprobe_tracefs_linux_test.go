@@ -9,9 +9,41 @@
 package ebpf
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestUprobeCloseRetainsFailedEventRemovalForRetry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "absent", "uprobe_events")
+	att := &uprobeAttachment{perfFD: -1, eventsPath: path, group: "probectl-test", name: "fixture"}
+	if err := att.Close(); err == nil {
+		t.Fatal("missing event path must fail removal")
+	}
+	if att.eventsPath != path {
+		t.Fatalf("failed removal lost retry path: %q", att.eventsPath)
+	}
+	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := att.Close(); err != nil {
+		t.Fatalf("retry removal: %v", err)
+	}
+	if att.eventsPath != "" {
+		t.Fatalf("successful removal retained retry path: %q", att.eventsPath)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(data), "-:probectl-test/fixture\n"; got != want {
+		t.Fatalf("removal command = %q, want %q", got, want)
+	}
+}
 
 // The tracefs command format is unforgiving and its failure mode is a bare
 // EINVAL from write(2), which names nothing. These cases are the ones that

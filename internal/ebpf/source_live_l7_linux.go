@@ -525,18 +525,25 @@ func (s *liveL7Source) L7ScopeSyncLastError() string {
 }
 
 func (s *liveL7Source) Close() error {
+	var err error
 	if s.rd != nil {
-		_ = s.rd.Close()
+		if closeErr := s.rd.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close TLS ring: %w", closeErr))
+		}
 	}
-	for _, l := range s.links {
-		_ = l.Close()
+	for i, l := range s.links {
+		if closeErr := l.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close TLS link %d: %w", i, closeErr))
+		}
 	}
 	// A tracefs event outlives the process that created it, so a missed close
 	// leaks a kernel-global name until the box reboots.
-	for _, c := range s.closers {
-		_ = c.Close()
+	for i, c := range s.closers {
+		if closeErr := c.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("remove tracefs probe %d: %w", i, closeErr))
+		}
 	}
-	return s.objs.Close()
+	return errors.Join(err, s.objs.Close())
 }
 
 // tlsProbeLibraries are the shared TLS objects to attach to: the

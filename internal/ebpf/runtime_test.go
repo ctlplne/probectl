@@ -94,6 +94,47 @@ func (s *sliceL7Source) Drops() uint64        { return s.dropStats.Total() }
 func (s *sliceL7Source) DropStats() DropStats { return s.dropStats }
 func (s *sliceL7Source) Close() error         { return nil }
 
+type failingCloseSource struct {
+	sliceSource
+	err    error
+	closes int
+}
+
+func (s *failingCloseSource) Close() error {
+	s.closes++
+	return s.err
+}
+
+type failingCloseL7Source struct {
+	sliceL7Source
+	err    error
+	closes int
+}
+
+func (s *failingCloseL7Source) Close() error {
+	s.closes++
+	return s.err
+}
+
+func TestAgentRunReportsAllSourceCloseFailures(t *testing.T) {
+	flowErr := errors.New("flow ring close failed")
+	l7Err := errors.New("tracefs event removal failed")
+	flowSource := &failingCloseSource{err: flowErr}
+	l7Source := &failingCloseL7Source{err: l7Err}
+	cfg := &Config{TenantID: "t1", Host: "node-1", FlushInterval: time.Hour}
+	a := newAgentWith(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), flowSource, NopEnricher{}, &captureEmitter{})
+	a.l7source = l7Source
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	err := a.Run(ctx)
+	if !errors.Is(err, flowErr) || !errors.Is(err, l7Err) {
+		t.Fatalf("Run error = %v, want both cleanup failures", err)
+	}
+	if flowSource.closes != 1 || l7Source.closes != 1 {
+		t.Fatalf("close attempts: flow=%d l7=%d, want one each", flowSource.closes, l7Source.closes)
+	}
+}
+
 func TestAgentRunEmitsFlowsAndEdges(t *testing.T) {
 	src := &sliceSource{flows: []Flow{
 		{Source: Endpoint{Address: "10.0.0.1", Workload: "api"}, Destination: Endpoint{Address: "10.0.0.2", Port: 443, Workload: "db"}, Transport: "tcp"},

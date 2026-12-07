@@ -12,6 +12,7 @@ package ebpf
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sync/atomic"
@@ -297,11 +298,12 @@ func percpuCounter(m *cebpf.Map, key uint32) uint64 {
 
 // Close detaches the program and releases the ring buffer.
 func (s *liveSource) Close() error {
+	var err error
 	if s.rd != nil {
-		_ = s.rd.Close()
+		err = errors.Join(err, s.rd.Close())
 	}
 	if s.tp != nil {
-		_ = s.tp.Close()
+		err = errors.Join(err, s.tp.Close())
 	}
-	return s.objs.Close()
+	return errors.Join(err, s.objs.Close())
 }

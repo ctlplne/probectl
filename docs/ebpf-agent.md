@@ -290,6 +290,15 @@ parts are settled:
   uprobe registration; an agent with capture off gets no tracefs mount
   (`values.yaml:187-192`).
 
+When capture stops, the agent attempts every ring, link, tracefs probe and
+object close. It returns cleanup errors from `Run` so the supervisor can
+report a failed stop; a failed tracefs event removal keeps its path available
+for an in-process retry. An event left in the kernel after the process exits
+still needs operator inspection and removal before another capture attempt.
+The Linux tracefs retry test uses a temporary ordinary file and never writes
+to the host's tracefs. A failed final bus flush is counted and marks the
+agent degraded, but durable retry across process restart remains open.
+
 ### Kernel lockdown
 
 Kernel lockdown is a hardening mode, commonly enabled with Secure Boot, that
