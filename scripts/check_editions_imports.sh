@@ -163,7 +163,8 @@ EOF
   ee_header_tmp="ee/license_header_selftest_tmp.go"
   trap 'rm -f "${ee_header_tmp}"' EXIT
   printf 'package ee\n' > "${ee_header_tmp}"
-  if ! check_license_headers | grep -Fq "${ee_header_tmp}"; then
+  license_probe="$(check_license_headers)"
+  if [[ "${license_probe}" != *"${ee_header_tmp}"* ]]; then
     echo "editions-guard SELF-TEST FAILED: missing ee commercial header was not detected" >&2
     exit 1
   fi
@@ -175,7 +176,8 @@ EOF
   # REUSE-IgnoreStart
   printf '%s\n' '// SPDX-License-Identifier: LicenseRef-Probectl-Commercial' 'package internal' > "${core_header_tmp}"
   # REUSE-IgnoreEnd
-  if ! check_license_headers | grep -Fq 'core source carries the ee-only commercial SPDX identifier'; then
+  license_probe="$(check_license_headers)"
+  if [[ "${license_probe}" != *'core source carries the ee-only commercial SPDX identifier'* ]]; then
     echo "editions-guard SELF-TEST FAILED: commercial SPDX header in core was not detected" >&2
     exit 1
   fi
