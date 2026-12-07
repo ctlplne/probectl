@@ -36,6 +36,7 @@ func TestTagStoragePlanRepairsOldSiloBeforeTypedForeignKeys(t *testing.T) {
 				`CREATE TRIGGER entity_test_retarget`,
 				`CREATE TRIGGER "tenant_tag_revision_insert"`,
 				`ENABLE ALWAYS TRIGGER "tenant_tag_revision_delete"`,
+				`ADD CONSTRAINT tenant_tag_definitions_reserved_v2_check`,
 				`DROP TRIGGER IF EXISTS "tenant_tag_revision_insert" ON "` + schema + `"."entity_source_contexts"`,
 				`DROP TRIGGER IF EXISTS "tenant_tag_revision_update" ON "` + schema + `"."entity_agent_contexts"`,
 				`ADD CONSTRAINT "tenant_tag_rules_match_v3_check" CHECK`,

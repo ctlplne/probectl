@@ -105,6 +105,23 @@ func TestTagSiloStorageRejectsForeignKindContextAndTenant(t *testing.T) {
 			t.Fatalf("own tag definition and revision trigger: %v", err)
 		}
 	}
+	// A new silo clones the current public CHECK. Simulate an older silo that
+	// predates 0281, then require catch-up to restore the same storage rule.
+	if _, err := pool.Exec(ctx, `ALTER TABLE `+schemaA+`.tenant_tag_definitions
+		DROP CONSTRAINT tenant_tag_definitions_reserved_v2_check`); err != nil {
+		t.Fatalf("simulate old silo tag vocabulary: %v", err)
+	}
+	if err := prov.CatchUpSchema(ctx, a); err != nil {
+		t.Fatalf("catch up old silo tag vocabulary: %v", err)
+	}
+	for _, row := range []struct{ schema, tenant string }{
+		{schemaA, a}, {schemaB, b},
+	} {
+		if err := appExec(row.tenant, `INSERT INTO `+row.schema+`.tenant_tag_definitions
+			(tenant_id,id,key) VALUES ($1,$2,'src_service')`, row.tenant, uuid.NewString()); err == nil {
+			t.Fatalf("silo %s accepted reserved native tag key", row.schema)
+		}
+	}
 	insert := `INSERT INTO ` + schemaA + `.tenant_tag_assignments
 		(tenant_id,context_id,id,tag_id,target_kind,entity_id,entity_kind,value,source)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,'customer-a','manual')`

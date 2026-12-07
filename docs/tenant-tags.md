@@ -153,7 +153,14 @@ development-mode principal holds every key
 | Input | Limit | On a violation |
 | --- | --- | --- |
 | Tag key | Matches `^[a-z][a-z0-9_]{0,63}$`: 1 to 64 characters, lower case letter first. | `400` "invalid tag key". |
-| Tag key, reserved | Must not start with `probectl_` and must not equal a native flow field such as `tenant_id`, `bytes`, `exporter`, `src_prefix` or `in_if`. The full list is `reservedKeys` in [`resolver.go`](../internal/tags/resolver.go). | `400`. The database repeats the check with a shorter, fixed list of native names ([`0156_tenant_tags.sql`](../migrations/0156_tenant_tags.sql)). |
+| Tag key, reserved | Must not start with `probectl_` and must not equal a native flow field such as `tenant_id`, `bytes`, `exporter`, `src_prefix` or `in_if`. The full list is `reservedKeys` in [`resolver.go`](../internal/tags/resolver.go). | `400`. The database checks the same native names across [migration 0156](../migrations/0156_tenant_tags.sql) and [migration 0281](../migrations/0281_tag_native_key_storage_check.sql); 0281 also installs the added check on existing physical silos. |
+
+Migration 0281 applies its new native-name check as `NOT VALID`: PostgreSQL
+rejects new writes immediately without scanning existing tag definitions.
+An operator should inventory existing rows using the 40 names in that
+migration before validating the constraint in a later release. Existing
+invalid keys remain rejected by the API snapshot validator; the migration
+does not silently rename or delete tenant metadata.
 | Tag key, duplicate | Unique per tenant. | `409` "tag key already exists in this tenant". |
 | Number of keys, rules, assignments | No per-tenant quota. The code states that persisted cardinality is not an independent product quota, and a test builds 129 keys and 50,001 rules or assignments ([`cardinality_capacity_test.go`](../internal/tags/cardinality_capacity_test.go)). | Not applicable. The query memory budget bounds what one read returns. |
 | Tag value | 1 to 24,000 Unicode code points and at most 96,000 UTF-8 bytes. No control characters. | `400`. The database repeats the check ([`0158_tag_value_characters.sql`](../migrations/0158_tag_value_characters.sql)). |

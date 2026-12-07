@@ -115,5 +115,6 @@ END $fx3_silo_fk$`, quoteLiteral(child), quoteLiteral(key.name), child,
 		}
 	}
 	plan = append(plan, tagValueConstraintPlan(schema)...)
+	plan = append(plan, tagNativeKeyConstraintPlan(schema)...)
 	return append(plan, tagRuleMatchConstraintPlan(schema)...)
 }
