@@ -18,7 +18,7 @@ import (
 func TestReplayDeadLetterRejectsUnknownTopic(t *testing.T) {
 	const unknownTopic = "probectl.deadletter.unwired"
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	err := runReplayDeadLetter(&config.Config{}, log, []string{"--topic", unknownTopic})
+	err := runReplayDeadLetter(&config.Config{}, nil, log, []string{"--topic", unknownTopic})
 	if err == nil {
 		t.Fatalf("replay-deadletter accepted unknown topic %q", unknownTopic)
 	}
@@ -34,5 +34,14 @@ func TestReplayDeadLetterAcceptsRecoveryGroup(t *testing.T) {
 	}
 	if cfg.Group != "restore-2026" {
 		t.Fatalf("recovery group was ignored: %q", cfg.Group)
+	}
+}
+
+func TestReplayDeadLetterLegacyResultsNeedsDatabase(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	err := runReplayDeadLetter(&config.Config{BusMode: "memory"}, nil, log,
+		[]string{"--topic", "probectl.deadletter.results"})
+	if err == nil || !strings.Contains(err.Error(), "database unavailable for tenant re-verification") {
+		t.Fatalf("legacy replay without registry database = %v, want fail-closed error", err)
 	}
 }

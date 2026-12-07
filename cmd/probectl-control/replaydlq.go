@@ -29,10 +29,13 @@ import (
 // It uses the SAME bus the control plane uses (so it publishes to the live
 // source topics). The original tenant key + payload are preserved verbatim; a
 // replayed record re-enters the normal ingest path and is deduped downstream.
-func runReplayDeadLetter(cfg *config.Config, log *slog.Logger, args []string) error {
+func runReplayDeadLetter(cfg *config.Config, db *store.DB, log *slog.Logger, args []string) error {
 	replayCfg, err := parseReplayDeadLetterConfig(args)
 	if err != nil {
 		return err
+	}
+	if replayCfg.DLQTopic == bus.DeadLetterResultsTopic && (db == nil || db.Pool() == nil) {
+		return fmt.Errorf("replay-deadletter: database unavailable for tenant re-verification")
 	}
 
 	b, err := bus.New(cfg.BusMode, cfg.BusBrokers, cfg.BusSecurity())
@@ -46,12 +49,6 @@ func runReplayDeadLetter(cfg *config.Config, log *slog.Logger, args []string) er
 	// its records are re-verified against the agents registry (S-f02d4e59);
 	// the replayer fails closed on that topic without a binding.
 	if replayCfg.DLQTopic == bus.DeadLetterResultsTopic {
-		db, err := store.Open(context.Background(), cfg.DatabaseURL,
-			cfg.DatabaseMaxConns, cfg.DatabaseMinConns, cfg.DatabaseConnTimeout)
-		if err != nil {
-			return fmt.Errorf("replay-deadletter: open database for tenant re-verification: %w", err)
-		}
-		defer db.Close()
 		replayer.WithBinding(pipeline.NewRegistryBinding(db.Pool()))
 	}
 

@@ -897,7 +897,7 @@ func dispatchDBCommand(cmd string, cfg *config.Config, db *store.DB, log *slog.L
 		// ARCH-001: drain a probectl.deadletter.* topic and re-ingest each parked
 		// record onto its source topic (operator-driven recovery after a store
 		// outage outlived the retry budget).
-		return true, runReplayDeadLetter(cfg, log, os.Args[2:])
+		return true, runReplayDeadLetter(cfg, db, log, os.Args[2:])
 	case "envelope-rewrap":
 		// KEYS-002: deployment envelope KEK rotation completion workflow.
 		return true, runEnvelopeRewrap(context.Background(), cfg, db, log, os.Args[2:])
