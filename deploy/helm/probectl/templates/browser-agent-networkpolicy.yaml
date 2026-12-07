@@ -1,5 +1,8 @@
 {{- if and .Values.browserAgent.enabled .Values.browserAgent.networkPolicy.enabled }}
-{{- $egress := required "browserAgent.networkPolicy.egressTo must be non-empty when browserAgent is enabled" .Values.browserAgent.networkPolicy.egressTo -}}
+{{- $egress := .Values.browserAgent.networkPolicy.egressTo -}}
+{{- if not (and (kindIs "slice" $egress) (gt (len $egress) 0)) -}}
+{{- fail "browserAgent.networkPolicy.egressTo must be non-empty when browserAgent is enabled" -}}
+{{- end -}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

@@ -45,6 +45,14 @@ func renderHelmBGPAnalyzer(t *testing.T, source string, extra ...string) (string
 	return string(out), err
 }
 
+func TestHelmBGPAnalyzerEmptyEgressNamesTheRequiredSetting(t *testing.T) {
+	requireOrSkipHelm(t)
+	out, err := renderHelmBGPAnalyzer(t, "ris-live", "--set-json", "bgpAnalyzer.networkPolicy.egressTo=[]")
+	if err == nil || !strings.Contains(out, "bgpAnalyzer.networkPolicy.egressTo must be non-empty when the analyzer is enabled") {
+		t.Fatalf("empty BGP analyzer egress must fail with the setting name, got err=%v output=%s", err, out)
+	}
+}
+
 // TestHelmBGPAnalyzerFiniteSourcesRunOnce (DPR-059): with an MRT dump the
 // analyzer was a Deployment, so a completed run was restarted by Kubernetes
 // and the same artifact re-processed and re-published until CrashLoopBackOff.

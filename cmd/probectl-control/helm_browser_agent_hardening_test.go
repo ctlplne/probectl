@@ -42,6 +42,14 @@ func renderHelmBrowserAgent(t *testing.T, extra ...string) (string, error) {
 	return string(out), err
 }
 
+func TestHelmBrowserAgentEmptyEgressNamesTheRequiredSetting(t *testing.T) {
+	requireOrSkipHelm(t)
+	out, err := renderHelmBrowserAgent(t, "--set-json", "browserAgent.networkPolicy.egressTo=[]")
+	if err == nil || !strings.Contains(out, "browserAgent.networkPolicy.egressTo must be non-empty when browserAgent is enabled") {
+		t.Fatalf("empty browser-agent egress must fail with the setting name, got err=%v output=%s", err, out)
+	}
+}
+
 type baEnv struct {
 	Name  string `yaml:"name"`
 	Value string `yaml:"value"`
