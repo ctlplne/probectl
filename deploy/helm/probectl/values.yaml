@@ -113,7 +113,7 @@ control:
     mountPath: /etc/probectl/http-tls
   # Extra CA certificates the control plane trusts for OUTBOUND TLS (DPR-026):
   # a private-PKI identity provider, SIEM, CMDB, secrets backend, or a managed
-  # Postgres reached with sslmode=verify-ca/verify-full. Name a ConfigMap in the
+  # Postgres reached with sslmode=verify-full. Name a ConfigMap in the
   # release namespace holding one PEM bundle; the chart mounts it read-only into
   # the migrate init container and the control container and points
   # SSL_CERT_FILE at it. Go keeps loading the image's system roots from

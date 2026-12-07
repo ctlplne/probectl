@@ -330,7 +330,7 @@ func TestHelmDatastoreTLSContracts(t *testing.T) {
 			want: []string{
 				"WIRE-001",
 				`PROBECTL_DEPLOYMENT_PROFILE`,
-				`sslmode=(verify-ca|verify-full)`,
+				`sslmode=verify-full`,
 				`sslrootcert=[^&]+`,
 				`PROBECTL_DATABASE_READ_URL`,
 				`PROBECTL_PATHSTORE_URL`,

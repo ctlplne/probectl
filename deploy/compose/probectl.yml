@@ -83,7 +83,7 @@ services:
       # in-network database with sslmode=verify-full (hostname-checked) against
       # this cert's CA — the same bundle Postgres serves below. If you bring your
       # own certificate via PROBECTL_TLS_DIR, include `postgres` in its SANs for
-      # the verify-full DB hop (otherwise downgrade the DSNs below to verify-ca).
+      # the verify-full DB hop. Use a matching hostname in the certificate.
       PROBECTL_CERT_HOSTS: ${PROBECTL_TLS_HOSTS:-localhost,127.0.0.1},postgres
     volumes:
       # A named volume by default; an operator certificate directory when

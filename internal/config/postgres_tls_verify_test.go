@@ -15,8 +15,9 @@ import (
 // the production-like (multi-tenant/regulated) deployment profiles a PostgreSQL
 // DSN must actually verify the server certificate. sslmode=require encrypts but
 // trusts any certificate the peer presents, so it must fail closed exactly like
-// prefer/allow/disable; only sslmode=verify-ca or verify-full WITH an
-// sslrootcert trust anchor is accepted (docs/guardrails.md G7-12). Single/dev
+// prefer/allow/disable; only sslmode=verify-full WITH an sslrootcert trust
+// anchor is accepted (docs/guardrails.md G7-12). verify-ca authenticates the
+// issuing CA but does not bind the peer certificate to the DSN hostname. Single/dev
 // profiles keep today's behavior and still accept sslmode=require.
 //
 // It drives the real config loader (config.Load) so the baseline (pre-fix)
@@ -63,9 +64,24 @@ func TestPostgresTLSRequiresServerVerificationForTenantProfiles(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "verify-ca with sslrootcert is accepted",
+			name:    "verify-ca with sslrootcert is rejected (no hostname check)",
 			dsn:     "postgres://probectl:test-only@pg.example:5432/probectl?sslmode=verify-ca&sslrootcert=/run/secrets/pg-ca.pem",
-			wantErr: false,
+			wantErr: true,
+		},
+		{
+			name:    "repeated sslmode cannot override verification in pgx",
+			dsn:     secureWriterDSN + "&sslmode=disable",
+			wantErr: true,
+		},
+		{
+			name:    "ssl alias cannot override verification in pgx",
+			dsn:     secureWriterDSN + "&ssl=true",
+			wantErr: true,
+		},
+		{
+			name:    "repeated trust anchor is rejected",
+			dsn:     secureWriterDSN + "&sslrootcert=",
+			wantErr: true,
 		},
 		{
 			name:    "verify-full with sslrootcert is accepted",
@@ -82,7 +98,7 @@ func TestPostgresTLSRequiresServerVerificationForTenantProfiles(t *testing.T) {
 				_, err := Load(envFunc(env))
 				if tc.wantErr {
 					if err == nil {
-						t.Fatalf("profile %s DSN %q was accepted; want fail-closed server-verification refusal", profile, tc.dsn)
+						t.Fatalf("profile %s DSN %q was accepted; want fail-closed server-name verification", profile, tc.dsn)
 					}
 					if !strings.Contains(err.Error(), "PROBECTL_DATABASE_URL") || !strings.Contains(err.Error(), "sslrootcert") {
 						t.Fatalf("profile %s DSN %q error = %v; want it to name PROBECTL_DATABASE_URL and sslrootcert guidance", profile, tc.dsn, err)
@@ -90,7 +106,7 @@ func TestPostgresTLSRequiresServerVerificationForTenantProfiles(t *testing.T) {
 					return
 				}
 				if err != nil {
-					t.Fatalf("profile %s DSN %q should load (verify-* with sslrootcert): %v", profile, tc.dsn, err)
+					t.Fatalf("profile %s DSN %q should load (verify-full with sslrootcert): %v", profile, tc.dsn, err)
 				}
 			})
 		}
@@ -102,6 +118,15 @@ func TestPostgresTLSRequiresServerVerificationForTenantProfiles(t *testing.T) {
 			_, err := Load(envFunc(env))
 			if err == nil || !strings.Contains(err.Error(), "PROBECTL_DATABASE_READ_URL") || !strings.Contains(err.Error(), "sslrootcert") {
 				t.Fatalf("profile %s require-only read replica should fail closed with server-verification guidance, got %v", profile, err)
+			}
+		})
+		t.Run(profile+"/verify-ca read replica is rejected", func(t *testing.T) {
+			env := durableTenantProfileEnv(profile)
+			env["PROBECTL_DATABASE_URL"] = secureWriterDSN
+			env["PROBECTL_DATABASE_READ_URL"] = "postgres://probectl_reader:test-only@pg-ro.example:5432/probectl?sslmode=verify-ca&sslrootcert=/run/secrets/pg-ca.pem"
+			_, err := Load(envFunc(env))
+			if err == nil || !strings.Contains(err.Error(), "PROBECTL_DATABASE_READ_URL") || !strings.Contains(err.Error(), "verify-full") {
+				t.Fatalf("profile %s verify-ca read replica should fail closed with hostname-verification guidance, got %v", profile, err)
 			}
 		})
 	}

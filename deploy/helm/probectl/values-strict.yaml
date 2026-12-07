@@ -58,7 +58,7 @@
 # write or is not bound by the policy.
 #
 # The secrets.existingSecret above MUST contain PROBECTL_DATABASE_URL (with
-# sslmode=verify-ca or verify-full and sslrootcert — plain `require` is rejected
+# sslmode=verify-full and sslrootcert — `verify-ca` and `require` are rejected
 # for this profile), PROBECTL_ENVELOPE_KEY, PROBECTL_SESSION_HMAC_KEY, and a
 # base64 PROBECTL_WORM_SIGNING_KEY. The ClickHouse scoped-reader users are shipped
 # below (RED-001); point the bus/TSDB/store endpoints at TLS listeners.

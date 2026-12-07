@@ -230,7 +230,6 @@ These items are open at this revision.
 | Multi-region recovery time and recovery point at representative scale | The CI failover drill runs, and the regional proof is still required ([Multi-region](../multi-region.md#the-rporto-targets-locally-rehearsed-regional-proof-still-required)) |
 | Agent overhead on a reference host, live kernel ring buffer | The userspace pipeline is measured and the on-host row is pending ([Agent overhead](../agent-overhead.md)) |
 | Commercial terms for `ee/` and resellers | The core [`LICENSE`](../../LICENSE) is BUSL-1.1 and the `ee/` terms are a draft for counsel ([Editions](../editions.md)) |
-| Helm chart and binary disagree on Postgres TLS | The chart accepts `sslmode=require` for the `multi-tenant` and `regulated` profiles ([`configmap.yaml`](../../deploy/helm/probectl/templates/configmap.yaml), lines 165-171). The control plane then refuses to start, because it accepts only `verify-ca` or `verify-full` ([`config.go`](../../internal/config/config.go), lines 1932-1935) |
 
 ## Review log
 

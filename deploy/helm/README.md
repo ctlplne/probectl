@@ -349,7 +349,7 @@ both the WORM directory and key file live on the persistent claim.
 ### Private CA for the identity provider, database, SIEM or CMDB
 
 Most enterprise IdPs (Keycloak, ADFS, an internal Okta gateway), managed
-Postgres endpoints reached with `sslmode=verify-ca`/`verify-full`, SIEM
+Postgres endpoints reached with `sslmode=verify-full`, SIEM
 collectors and CMDBs sit behind a private PKI. Give the control plane that
 trust as a typed value (DPR-026): put the PEM bundle in a ConfigMap and name it.
 The chart mounts it read-only into the migrate init container and the control

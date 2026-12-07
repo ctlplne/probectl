@@ -236,7 +236,7 @@ untouched. See deploy/helm/probectl/values-strict.yaml and docs/hardening.md.
 {{- end -}}
 {{- end -}}
 {{- if not (trim (printf "%v" (default "" $secrets.existingSecret))) -}}
-{{- $missing = append $missing "--set secrets.existingSecret=<secret>  (the operator-managed runtime Secret holding PROBECTL_DATABASE_URL with sslmode=verify-ca|verify-full, PROBECTL_ENVELOPE_KEY, PROBECTL_SESSION_HMAC_KEY and PROBECTL_WORM_SIGNING_KEY; WIRE-001/PRIVACY-001)" -}}
+{{- $missing = append $missing "--set secrets.existingSecret=<secret>  (the operator-managed runtime Secret holding PROBECTL_DATABASE_URL with sslmode=verify-full, PROBECTL_ENVELOPE_KEY, PROBECTL_SESSION_HMAC_KEY and PROBECTL_WORM_SIGNING_KEY; WIRE-001/PRIVACY-001)" -}}
 {{- end -}}
 {{- if not $worm.enabled -}}
 {{- $missing = append $missing "--set audit.worm.enabled=true  (signed WORM audit export watermark; PRIVACY-001)" -}}

@@ -1114,6 +1114,27 @@ if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
      --set replicaCount=1 --set secrets.existingSecret= \
      --set secrets.envelopeKey="$KEY" --set secrets.sessionHMACKey="$SESSION_KEY" \
      --set-string control.extraEnv.PROBECTL_WORM_SIGNING_KEY_FILE=/tmp/render-only.key \
+     --set database.url="postgres://probectl:s3cret-not-default@db:5432/probectl?sslmode=verify-ca&sslrootcert=/etc/ssl/certs/ca-certificates.crt" >/dev/null 2>&1; then
+  fail "chart rendered multi-tenant database.url without PostgreSQL hostname verification (WIRE-001)"
+fi
+if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
+     --set replicaCount=1 --set secrets.existingSecret= \
+     --set secrets.envelopeKey="$KEY" --set secrets.sessionHMACKey="$SESSION_KEY" \
+     --set-string control.extraEnv.PROBECTL_WORM_SIGNING_KEY_FILE=/tmp/render-only.key \
+     --set database.url="postgres://probectl:s3cret-not-default@db:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt&sslmode=disable" >/dev/null 2>&1; then
+  fail "chart rendered multi-tenant database.url with an overriding sslmode (WIRE-001)"
+fi
+if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
+     --set replicaCount=1 --set secrets.existingSecret= \
+     --set secrets.envelopeKey="$KEY" --set secrets.sessionHMACKey="$SESSION_KEY" \
+     --set-string control.extraEnv.PROBECTL_WORM_SIGNING_KEY_FILE=/tmp/render-only.key \
+     --set database.url="postgres://probectl:s3cret-not-default@db:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt&ssl=true" >/dev/null 2>&1; then
+  fail "chart rendered multi-tenant database.url with an overriding ssl alias (WIRE-001)"
+fi
+if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
+     --set replicaCount=1 --set secrets.existingSecret= \
+     --set secrets.envelopeKey="$KEY" --set secrets.sessionHMACKey="$SESSION_KEY" \
+     --set-string control.extraEnv.PROBECTL_WORM_SIGNING_KEY_FILE=/tmp/render-only.key \
      --set database.url="postgres://probectl:s3cret-not-default@db:5432/probectl?sslmode=verify-full" >/dev/null 2>&1; then
   fail "chart rendered multi-tenant database.url without sslrootcert (WIRE-001)"
 fi
@@ -1129,6 +1150,10 @@ fi
 if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
      --set-string control.extraEnv.PROBECTL_DATABASE_READ_URL="postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=require" >/dev/null 2>&1; then
   fail "chart rendered unverified multi-tenant PROBECTL_DATABASE_READ_URL (WIRE-001)"
+fi
+if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
+     --set-string control.extraEnv.PROBECTL_DATABASE_READ_URL="postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=verify-ca&sslrootcert=/etc/ssl/certs/ca-certificates.crt" >/dev/null 2>&1; then
+  fail "chart rendered multi-tenant PROBECTL_DATABASE_READ_URL without PostgreSQL hostname verification (WIRE-001)"
 fi
 if render -f "$CHART/values-multitenant.yaml" "${HA_DURABLE[@]}" \
      --set-string control.extraEnv.PROBECTL_DATABASE_READ_URL="postgres://probectl_reader:s3cret-not-default@db-ro:5432/probectl?sslmode=verify-full" >/dev/null 2>&1; then

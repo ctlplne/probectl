@@ -13,10 +13,13 @@ variable "region_a" {
 
   validation {
     condition = (
-      can(regex("[?&]sslmode=(verify-ca|verify-full)(&|$)", var.region_a.database_read_url)) &&
-      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.region_a.database_read_url))
+      can(regex("[?&]sslmode=verify-full(&|$)", var.region_a.database_read_url)) &&
+      length(regexall("[?&]sslmode=", var.region_a.database_read_url)) == 1 &&
+      length(regexall("[?&]ssl=", var.region_a.database_read_url)) == 0 &&
+      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.region_a.database_read_url)) &&
+      length(regexall("[?&]sslrootcert=", var.region_a.database_read_url)) == 1
     )
-    error_message = "region_a.database_read_url must verify PostgreSQL TLS and set sslrootcert."
+    error_message = "region_a.database_read_url must verify the PostgreSQL hostname with sslmode=verify-full and set sslrootcert."
   }
 }
 
@@ -35,10 +38,13 @@ variable "region_b" {
 
   validation {
     condition = (
-      can(regex("[?&]sslmode=(verify-ca|verify-full)(&|$)", var.region_b.database_read_url)) &&
-      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.region_b.database_read_url))
+      can(regex("[?&]sslmode=verify-full(&|$)", var.region_b.database_read_url)) &&
+      length(regexall("[?&]sslmode=", var.region_b.database_read_url)) == 1 &&
+      length(regexall("[?&]ssl=", var.region_b.database_read_url)) == 0 &&
+      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.region_b.database_read_url)) &&
+      length(regexall("[?&]sslrootcert=", var.region_b.database_read_url)) == 1
     )
-    error_message = "region_b.database_read_url must verify PostgreSQL TLS and set sslrootcert."
+    error_message = "region_b.database_read_url must verify the PostgreSQL hostname with sslmode=verify-full and set sslrootcert."
   }
 }
 
@@ -49,10 +55,13 @@ variable "database_writer_url" {
 
   validation {
     condition = (
-      can(regex("[?&]sslmode=(verify-ca|verify-full)(&|$)", var.database_writer_url)) &&
-      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.database_writer_url))
+      can(regex("[?&]sslmode=verify-full(&|$)", var.database_writer_url)) &&
+      length(regexall("[?&]sslmode=", var.database_writer_url)) == 1 &&
+      length(regexall("[?&]ssl=", var.database_writer_url)) == 0 &&
+      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.database_writer_url)) &&
+      length(regexall("[?&]sslrootcert=", var.database_writer_url)) == 1
     )
-    error_message = "database_writer_url must verify PostgreSQL TLS and set sslrootcert."
+    error_message = "database_writer_url must verify the PostgreSQL hostname with sslmode=verify-full and set sslrootcert."
   }
 }
 

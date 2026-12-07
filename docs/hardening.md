@@ -490,7 +490,7 @@ map to the [guardrails](guardrails.md).
 - [x] The [eBPF](glossary.md#ebpf) agent [DaemonSet](glossary.md#daemonset) drops all capabilities and adds only `BPF` and `PERFMON`. It adds `SYS_PTRACE` on the consented [L7](glossary.md#l4-and-l7) capture path and `SYS_ADMIN` only in the explicit legacy mode. It runs as uid 0 inside the container, because [Kubernetes](glossary.md#kubernetes) grants added capabilities to uid 0 only ([`daemonset.yaml:194-240`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). Its probes are `exec` probes by default, so no plaintext pod listener opens ([`values.yaml:321-326`](../deploy/helm/probectl-agent/values.yaml)).
 - [x] The chart renders a NetworkPolicy by default (see section 3a).
 - [x] The production Compose file and the Helm chart require an immutable image digest. Compose refuses a tag-only `PROBECTL_IMAGE` unless `PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable` ([`compose_image_preflight.sh:94-104`](../scripts/compose_image_preflight.sh)). The Helm schema requires `image.digest` to match `sha256:<64 hex>`.
-- [x] The `multi-tenant` and `regulated` profiles refuse to start unless Postgres URLs use `sslmode=verify-ca` or `verify-full` with `sslrootcert` (plain `require` is refused), ClickHouse URLs are `https://`, and a Prometheus TSDB URL is `https://` ([`config.go:1872-1900`](../internal/config/config.go), [`config.go:1918-1950`](../internal/config/config.go)).
+- [x] The `multi-tenant` and `regulated` profiles refuse to start unless Postgres URLs use `sslmode=verify-full` with `sslrootcert` (`verify-ca` and `require` are refused), ClickHouse URLs are `https://`, and a Prometheus TSDB URL is `https://` ([`config.go:1872-1900`](../internal/config/config.go), [`config.go:1918-1950`](../internal/config/config.go)).
 - [ ] **Operator action:** verify the release signature or your approved mirror's provenance, and scan the pinned digest with your supply-chain tooling.
 
 #### OpenShift (restricted-v2 SCC)
@@ -590,7 +590,7 @@ Error: execution error at (probectl/templates/secret.yaml:2:4): PROBECTL_DEPLOYM
   --set ingress.backendTLS.trustSecret=<secret>  (ingress-nginx proxy-ssl CA for the verified backend; CRYPTO-bced5da5)
   --set ingress.backendTLS.serverName=<name>  (a SAN in the control listener certificate; CRYPTO-bced5da5)
   --set 'control.trustedProxies={<ingress CIDR>}'  (the forwarded-client trust for the auth throttle; AUTHZ-04)
-  --set secrets.existingSecret=<secret>  (the operator-managed runtime Secret holding PROBECTL_DATABASE_URL with sslmode=verify-ca|verify-full, PROBECTL_ENVELOPE_KEY, PROBECTL_SESSION_HMAC_KEY and PROBECTL_WORM_SIGNING_KEY; WIRE-001/PRIVACY-001)
+  --set secrets.existingSecret=<secret>  (the operator-managed runtime Secret holding PROBECTL_DATABASE_URL with sslmode=verify-full, PROBECTL_ENVELOPE_KEY, PROBECTL_SESSION_HMAC_KEY and PROBECTL_WORM_SIGNING_KEY; WIRE-001/PRIVACY-001)
   ...
 ```
 
@@ -599,7 +599,7 @@ values, 24 `--set` lines in all.) The complete, annotated install command is at 
 [`values-strict.yaml`](../deploy/helm/probectl/values-strict.yaml); copy it from
 there, because it also carries the ClickHouse reader credential values that this
 page does not repeat. The runtime Secret must contain `PROBECTL_DATABASE_URL`
-(`sslmode=verify-ca` or `verify-full` with `sslrootcert`), `PROBECTL_ENVELOPE_KEY`,
+(`sslmode=verify-full` with `sslrootcert`), `PROBECTL_ENVELOPE_KEY`,
 `PROBECTL_SESSION_HMAC_KEY` and a base64 `PROBECTL_WORM_SIGNING_KEY`
 ([`values-strict.yaml:57-60`](../deploy/helm/probectl/values-strict.yaml)).
 

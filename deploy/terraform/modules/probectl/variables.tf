@@ -119,16 +119,19 @@ variable "image_tag" {
 }
 
 variable "database_url" {
-  description = "Postgres DSN. Use sslmode=verify-full (or verify-ca) with sslrootcert in production."
+  description = "Postgres DSN. Use sslmode=verify-full with sslrootcert in production."
   type        = string
   sensitive   = true
 
   validation {
     condition = (
-      can(regex("[?&]sslmode=(verify-ca|verify-full)(&|$)", var.database_url)) &&
-      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.database_url))
+      can(regex("[?&]sslmode=verify-full(&|$)", var.database_url)) &&
+      length(regexall("[?&]sslmode=", var.database_url)) == 1 &&
+      length(regexall("[?&]ssl=", var.database_url)) == 0 &&
+      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.database_url)) &&
+      length(regexall("[?&]sslrootcert=", var.database_url)) == 1
     )
-    error_message = "database_url must verify PostgreSQL TLS with sslmode=verify-ca or verify-full and a nonempty sslrootcert."
+    error_message = "database_url must verify the PostgreSQL hostname with sslmode=verify-full and a nonempty sslrootcert."
   }
 }
 
@@ -141,10 +144,13 @@ variable "database_read_url" {
   validation {
     condition = (
       var.database_read_url == "" ||
-      (can(regex("[?&]sslmode=(verify-ca|verify-full)(&|$)", var.database_read_url)) &&
-      can(regex("[?&]sslrootcert=[^&]+(&|$)", var.database_read_url)))
+      (can(regex("[?&]sslmode=verify-full(&|$)", var.database_read_url)) &&
+        length(regexall("[?&]sslmode=", var.database_read_url)) == 1 &&
+        length(regexall("[?&]ssl=", var.database_read_url)) == 0 &&
+        can(regex("[?&]sslrootcert=[^&]+(&|$)", var.database_read_url)) &&
+      length(regexall("[?&]sslrootcert=", var.database_read_url)) == 1)
     )
-    error_message = "database_read_url must be empty or verify PostgreSQL TLS with sslmode=verify-ca or verify-full and a nonempty sslrootcert."
+    error_message = "database_read_url must be empty or verify the PostgreSQL hostname with sslmode=verify-full and a nonempty sslrootcert."
   }
 }
 

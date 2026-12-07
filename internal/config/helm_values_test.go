@@ -137,8 +137,8 @@ func strictRuntimeEnv(t *testing.T) map[string]string {
 	} {
 		env[k] = v
 	}
-	// Layer 4: the secrets.existingSecret keys. The DSN MUST use verify-ca/
-	// verify-full for this profile (docs/hardening.md; the chart cannot read a
+	// Layer 4: the secrets.existingSecret keys. The DSN MUST use verify-full
+	// for this profile (docs/hardening.md; the chart cannot read a
 	// Secret's contents, so config.Load enforces the sslmode at startup).
 	for k, v := range map[string]string{
 		"PROBECTL_DATABASE_URL":     "postgres://probectl:s3cret-not-default@db:5432/probectl?sslmode=verify-full&sslrootcert=/etc/probectl/trust/ca-bundle.crt",
