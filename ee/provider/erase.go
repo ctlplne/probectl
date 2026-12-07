@@ -87,7 +87,7 @@ func (h *Handler) handleTenantErase(w http.ResponseWriter, r *http.Request, op O
 		return ErrNotFound
 	}
 	if !strings.EqualFold(strings.TrimSpace(in.Confirm), slug) {
-		return errBadJSON{strErr("confirm must equal the tenant slug exactly — erasure is irreversible")}
+		return errBadJSON{strErr("confirm must match the tenant slug (ignoring case and surrounding spaces) — erasure is irreversible")}
 	}
 	att, err := h.lifecycle.Erase(r.Context(), tenantID, slug, "operator:"+op.Email)
 	if err != nil {

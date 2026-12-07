@@ -65,9 +65,10 @@ func TestProviderErase(t *testing.T) {
 		t.Fatalf("unknown tenant: %d", rec.Code)
 	}
 
-	// The confirmed erase runs the core engine and returns the attestation.
+	// The confirmed erase ignores case and surrounding spaces, matching the
+	// documented contract, then passes the canonical slug to the core engine.
 	rec = f.doAuthed(t, admin, http.MethodPost, "/provider/v1/tenants/"+tn.ID+"/erase",
-		map[string]string{"confirm": "doomed-co"})
+		map[string]string{"confirm": "  DOOMED-CO  "})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("erase: %d %s", rec.Code, rec.Body.String())
 	}

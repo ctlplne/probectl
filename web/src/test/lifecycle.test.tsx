@@ -280,11 +280,12 @@ describe('tenant data lifecycle (S-T5)', () => {
         if (path === '/v1/lifecycle/erase' && method === 'POST') {
           const body = JSON.parse(String(init?.body)) as Record<string, string>
           eraseBodies.push(body)
-          if (body.confirm !== 'acme-prod') {
+          if (body.confirm.trim().toLowerCase() !== 'acme-prod') {
             return jsonResponse(
               {
                 error: {
-                  message: 'confirm must equal the tenant slug exactly - erasure is irreversible',
+                  message:
+                    'confirm must match the tenant slug (ignoring case and surrounding spaces) - erasure is irreversible',
                 },
               },
               400,
@@ -321,14 +322,14 @@ describe('tenant data lifecycle (S-T5)', () => {
     await waitFor(() => expect(confirm).toHaveValue('wrong-slug'))
     await userEvent.click(within(dialog).getByRole('button', { name: /^erase tenant data$/i }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      /confirm must equal the tenant slug exactly/i,
+      /confirm must match the tenant slug/i,
     )
     expect(eraseBodies[0]).toEqual({ confirm: 'wrong-slug' })
     expect(JSON.stringify(eraseBodies[0])).not.toContain('tenant_id')
 
     await userEvent.clear(confirm)
-    await userEvent.type(confirm, 'acme-prod')
-    await waitFor(() => expect(confirm).toHaveValue('acme-prod'))
+    await userEvent.type(confirm, ' ACME-PROD ')
+    await waitFor(() => expect(confirm).toHaveValue(' ACME-PROD '))
     await userEvent.click(within(dialog).getByRole('button', { name: /^erase tenant data$/i }))
 
     const receipt = await screen.findByRole('dialog', { name: /erasure receipt/i })
@@ -336,7 +337,7 @@ describe('tenant data lifecycle (S-T5)', () => {
     expect(within(receipt).getByText(/abc123def456/)).toBeInTheDocument()
     expect(within(receipt).getByText('postgres')).toBeInTheDocument()
     expect(within(receipt).getByText('flows')).toBeInTheDocument()
-    expect(eraseBodies[1]).toEqual({ confirm: 'acme-prod' })
+    expect(eraseBodies[1]).toEqual({ confirm: 'ACME-PROD' })
     expect(JSON.stringify(eraseBodies[1])).not.toContain('tenant_id')
   })
 

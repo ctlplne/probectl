@@ -321,8 +321,8 @@ function EraseTenantDialog({
         >
           <p className={styles.editionsLede}>
             This deletes tenant-owned data across wired stores and returns an attestation receipt.
-            Type the tenant slug exactly; the control plane validates it against the tenant registry
-            and records the audit event.
+            Type the tenant slug; matching ignores case and surrounding spaces. The control plane
+            validates it against the tenant registry and records the audit event.
           </p>
           <Field
             label="Tenant slug confirmation"

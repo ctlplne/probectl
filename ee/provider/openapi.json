@@ -1647,7 +1647,7 @@
         "properties": {
           "confirm": {
             "type": "string",
-            "description": "must equal the tenant slug: the erase is irreversible"
+            "description": "Must match the tenant slug after trimming surrounding spaces, ignoring case; erasure is irreversible."
           }
         },
         "required": [

@@ -288,7 +288,7 @@ func validateLifecycleRetentionPolicy(p tenantlife.RetentionPolicy) error {
 }
 
 // handleLifecycleErase runs the IRREVERSIBLE verifiable erasure. The caller
-// must confirm with the tenant's exact slug — a fat-fingered call cannot
+// must confirm with the tenant's slug (case-insensitive, spaces trimmed) — a fat-fingered call cannot
 // erase a deployment.
 func (s *Server) handleLifecycleErase(w http.ResponseWriter, r *http.Request) error {
 	// WEB-04: lift the global WriteTimeout for this long-running response.
@@ -312,7 +312,7 @@ func (s *Server) handleLifecycleErase(w http.ResponseWriter, r *http.Request) er
 		return err
 	}
 	if slug == "" || !strings.EqualFold(strings.TrimSpace(in.Confirm), slug) {
-		return apierror.Validation("confirm must equal the tenant slug exactly — erasure is irreversible")
+		return apierror.Validation("confirm must match the tenant slug (ignoring case and surrounding spaces) — erasure is irreversible")
 	}
 	// AUTHZ-18: attribute the irreversible erase — its attestation and every
 	// provider audit event (lifecycle.erase_fence, lifecycle.erase) — to the
