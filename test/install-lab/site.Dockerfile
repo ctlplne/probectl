@@ -11,7 +11,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
 
-FROM rockylinux:9@sha256:03303863808e9cd79f0c58c833db3e5f9cde9f2abe16804a267b05dc54af86e4 AS rocky
+FROM rockylinux:10@sha256:48fbd5632d0593a347f3a36b30ae857b3a4a66862a013be9d2ce47d1eb94d61c AS rocky
 RUN dnf install -y systemd openssh-server python3 sudo ca-certificates iproute procps-ng && \
     dnf clean all && ssh-keygen -A && systemctl enable sshd && \
     (systemctl mask getty.target console-getty.service systemd-logind.service systemd-udevd.service \
