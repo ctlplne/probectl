@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"encoding/pem"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/ctlplne/probectl/internal/config"
 )
@@ -67,5 +69,22 @@ func TestOTLPExportTenantPrivateCAFailsClosed(t *testing.T) {
 	}}
 	if _, err := buildOTLPExportRouter(cfg); err == nil || !strings.Contains(err.Error(), `tenant "tenant-b"`) {
 		t.Fatalf("one tenant's unreadable CA file must fail startup with that tenant identified: %v", err)
+	}
+}
+
+func TestOTLPExportOnlyConfigurationStartsWithoutReceiver(t *testing.T) {
+	cfg := &config.Config{
+		OTLPExportEndpoint: "https://collector.example:4318/v1/metrics",
+		OTLPExportProtocol: "http",
+		OTLPExportCAFile:   filepath.Join(t.TempDir(), "missing-ca.pem"),
+	}
+	if cfg.OTLPEnabled() || !cfg.OTLPExportEnabled() {
+		t.Fatal("test must have export enabled and receiver disabled")
+	}
+	// A missing CA file is a safe sentinel: export-only startup must reach the
+	// exporter constructor and fail closed before any broker or DB access.
+	err := startOTLPSubsystems(context.Background(), new(errgroup.Group), cfg, nil, nil, nil, nil, nil, nil, slog.Default())
+	if err == nil || !strings.Contains(err.Error(), "read client CA file") {
+		t.Fatalf("export-only startup skipped the configured exporter: %v", err)
 	}
 }

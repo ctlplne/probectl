@@ -435,10 +435,10 @@ the `single` profile because it would send every tenant's data to one collector
 [Configuration](configuration.md#otlp-export).
 
 **Is it on by default?** No. Export runs only when one of those two keys is
-set (`config.go:2364-2369`). It also runs only when the receiver is enabled,
-because the export consumers are started inside the same function as the receiver
-and that function returns first when the receiver is off
-(`builders.go:1135-1137`).
+set (`internal/config/config.go`). Export consumers start independently of the
+inbound OTLP receiver, so probe results and other authenticated bus telemetry
+can reach a configured collector without opening an OTLP listener
+(`cmd/probectl-control/builders.go`).
 
 **How it is gated.** Config validation refuses a remote endpoint without
 encryption: remote export is encrypted by default and fails closed if a remote

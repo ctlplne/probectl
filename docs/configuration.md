@@ -2276,6 +2276,10 @@ forwarded: metrics, traces and logs. [OTLP exposure](otlp.md#export) describes w
 redaction applied first, the audit entry written at startup and how failures are
 retried. This section lists the keys and the startup rules.
 
+Export starts when a shared or per-tenant destination is configured, even if no
+inbound OTLP receiver listener is enabled. Probe results and other authenticated
+bus telemetry can still be exported.
+
 - A remote endpoint must be encrypted. For `http` it must be `https://`, and
   redirects are refused. For `grpc` the insecure flag is refused. A loopback
   collector, such as a local sidecar, may use plain `http://` only with the

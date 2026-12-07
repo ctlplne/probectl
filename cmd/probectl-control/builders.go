@@ -1141,10 +1141,9 @@ func startAgentTransport(
 	return nil
 }
 
-// startOTLPSubsystems wires the TLS-only, authenticated OTLP receiver and the
-// consumers that persist/export all three OTLP signals. The receiver publishes
-// tenant-keyed bus records; the consumers keep the existing fairness, metrics,
-// and DLQ semantics at the edge of the extracted helper.
+// startOTLPSubsystems wires the TLS-only authenticated receiver when enabled,
+// and starts outbound export consumers independently when export is configured.
+// Receiver ingest keeps the existing fairness, metrics, and DLQ semantics.
 func startOTLPSubsystems(
 	ctx context.Context,
 	g *errgroup.Group,
@@ -1158,7 +1157,7 @@ func startOTLPSubsystems(
 	log *slog.Logger,
 ) error {
 	if !cfg.OTLPEnabled() {
-		return nil
+		return startOTLPExportSubsystems(ctx, g, cfg, db, resultBus, log)
 	}
 	tlsCfg, err := crypto.ServerTLSConfig(cfg.OTLPTLSCertFile, cfg.OTLPTLSKeyFile)
 	if err != nil {
@@ -1209,71 +1208,10 @@ func startOTLPSubsystems(
 		})
 	})
 
-	if cfg.OTLPExportEnabled() {
-		// RTP-06: the single/sovereign profile re-exports every (one-tenant) signal
-		// to one shared endpoint; the multi-tenant/regulated profiles refuse a
-		// shared endpoint at config time and export PER TENANT — each tenant's
-		// telemetry only ever reaches that tenant's own collector, and a tenant
-		// with no configured endpoint is dropped closed by the consumers.
-		var exp signalExporter
-		var router *pipeline.TenantExportRouter
-		if len(cfg.OTLPExportTenantEndpoints) > 0 {
-			r, rerr := buildOTLPExportRouter(cfg)
-			if rerr != nil {
-				return fmt.Errorf("otlp export (per-tenant): %w", rerr)
-			}
-			router = r
-		} else {
-			e, eerr := buildOTLPExporter(cfg)
-			if eerr != nil {
-				return fmt.Errorf("otlp export: %w", eerr)
-			}
-			exp = e
-		}
-		auditOTLPExportConfig(ctx, db, cfg, log)
-		withRouter := func(apply func(*pipeline.TenantExportRouter)) {
-			if router != nil {
-				apply(router)
-			}
-		}
-		g.Go(func() error {
-			return superviseBusLaneRestart(ctx, "otlp-export", log, func(ctx context.Context, snap busLaneSnapshot) error {
-				c := pipeline.NewOTLPExportConsumer(resultBus, exp, log).WithNamespaceTenants(snap.tenants)
-				withRouter(func(r *pipeline.TenantExportRouter) { c.WithTenantRouter(r) })
-				return c.Run(ctx)
-			})
-		})
-		g.Go(func() error {
-			return superviseBusLaneRestart(ctx, "otlp-trace-export", log, func(ctx context.Context, snap busLaneSnapshot) error {
-				c := pipeline.NewOTLPTraceExportConsumer(resultBus, exp, log).WithNamespaceTenants(snap.tenants)
-				withRouter(func(r *pipeline.TenantExportRouter) { c.WithTenantRouter(r) })
-				return c.Run(ctx)
-			})
-		})
-		g.Go(func() error {
-			return superviseBusLaneRestart(ctx, "otlp-log-export", log, func(ctx context.Context, snap busLaneSnapshot) error {
-				c := pipeline.NewOTLPLogExportConsumer(resultBus, exp, log).WithNamespaceTenants(snap.tenants)
-				withRouter(func(r *pipeline.TenantExportRouter) { c.WithTenantRouter(r) })
-				return c.Run(ctx)
-			})
-		})
-		// RTP-07: re-export probectl's OWN probe results as OTLP metrics so the
-		// self-observability signals (probectl.probe.success / .duration) reach
-		// the collector — a live export path, not a dormant doc claim. Reuses the
-		// same exporter/router and result bus as the sibling signal exporters.
-		g.Go(func() error {
-			return superviseBusLaneRestart(ctx, "result-otlp-export", log, func(ctx context.Context, snap busLaneSnapshot) error {
-				c := pipeline.NewResultOTLPExportConsumer(resultBus, exp, log).WithNamespaceTenants(snap.tenants)
-				withRouter(func(r *pipeline.TenantExportRouter) { c.WithTenantRouter(r) })
-				return c.Run(ctx)
-			})
-		})
-		if router != nil {
-			log.Info("otlp export enabled (metrics+traces+logs) + probe-results", "mode", "per-tenant", "tenants", router.Len())
-		} else {
-			log.Info("otlp export enabled (metrics+traces+logs) + probe-results", "mode", "shared", "endpoint", cfg.OTLPExportEndpoint, "protocol", cfg.OTLPExportProtocol)
-		}
+	if err := startOTLPExportSubsystems(ctx, g, cfg, db, resultBus, log); err != nil {
+		return err
 	}
+
 	g.Go(func() error {
 		return superviseBusLaneRestart(ctx, "otlp-traces-consumer", log, func(ctx context.Context, snap busLaneSnapshot) error {
 			return pipeline.NewOTLPTraceConsumer(resultBus, otelStore, log).
@@ -1292,6 +1230,79 @@ func startOTLPSubsystems(
 				Run(ctx)
 		})
 	})
+	return nil
+}
+
+// startOTLPExportSubsystems starts the four export consumers independently of
+// the inbound OTLP receiver. Probe-result and bus-origin telemetry can be
+// exported without opening an OTLP listener.
+func startOTLPExportSubsystems(ctx context.Context, g *errgroup.Group, cfg *config.Config, db *store.DB, resultBus bus.Bus, log *slog.Logger) error {
+	if !cfg.OTLPExportEnabled() {
+		return nil
+	}
+	// RTP-06: the single/sovereign profile re-exports every (one-tenant) signal
+	// to one shared endpoint; the multi-tenant/regulated profiles refuse a
+	// shared endpoint at config time and export PER TENANT — each tenant's
+	// telemetry only ever reaches that tenant's own collector, and a tenant
+	// with no configured endpoint is dropped closed by the consumers.
+	var exp signalExporter
+	var router *pipeline.TenantExportRouter
+	if len(cfg.OTLPExportTenantEndpoints) > 0 {
+		r, rerr := buildOTLPExportRouter(cfg)
+		if rerr != nil {
+			return fmt.Errorf("otlp export (per-tenant): %w", rerr)
+		}
+		router = r
+	} else {
+		e, eerr := buildOTLPExporter(cfg)
+		if eerr != nil {
+			return fmt.Errorf("otlp export: %w", eerr)
+		}
+		exp = e
+	}
+	auditOTLPExportConfig(ctx, db, cfg, log)
+	withRouter := func(apply func(*pipeline.TenantExportRouter)) {
+		if router != nil {
+			apply(router)
+		}
+	}
+	g.Go(func() error {
+		return superviseBusLaneRestart(ctx, "otlp-export", log, func(ctx context.Context, snap busLaneSnapshot) error {
+			c := pipeline.NewOTLPExportConsumer(resultBus, exp, log).WithNamespaceTenants(snap.tenants)
+			withRouter(func(r *pipeline.TenantExportRouter) { c.WithTenantRouter(r) })
+			return c.Run(ctx)
+		})
+	})
+	g.Go(func() error {
+		return superviseBusLaneRestart(ctx, "otlp-trace-export", log, func(ctx context.Context, snap busLaneSnapshot) error {
+			c := pipeline.NewOTLPTraceExportConsumer(resultBus, exp, log).WithNamespaceTenants(snap.tenants)
+			withRouter(func(r *pipeline.TenantExportRouter) { c.WithTenantRouter(r) })
+			return c.Run(ctx)
+		})
+	})
+	g.Go(func() error {
+		return superviseBusLaneRestart(ctx, "otlp-log-export", log, func(ctx context.Context, snap busLaneSnapshot) error {
+			c := pipeline.NewOTLPLogExportConsumer(resultBus, exp, log).WithNamespaceTenants(snap.tenants)
+			withRouter(func(r *pipeline.TenantExportRouter) { c.WithTenantRouter(r) })
+			return c.Run(ctx)
+		})
+	})
+	// RTP-07: re-export probectl's OWN probe results as OTLP metrics so the
+	// self-observability signals (probectl.probe.success / .duration) reach
+	// the collector — a live export path, not a dormant doc claim. Reuses the
+	// same exporter/router and result bus as the sibling signal exporters.
+	g.Go(func() error {
+		return superviseBusLaneRestart(ctx, "result-otlp-export", log, func(ctx context.Context, snap busLaneSnapshot) error {
+			c := pipeline.NewResultOTLPExportConsumer(resultBus, exp, log).WithNamespaceTenants(snap.tenants)
+			withRouter(func(r *pipeline.TenantExportRouter) { c.WithTenantRouter(r) })
+			return c.Run(ctx)
+		})
+	})
+	if router != nil {
+		log.Info("otlp export enabled (metrics+traces+logs) + probe-results", "mode", "per-tenant", "tenants", router.Len())
+	} else {
+		log.Info("otlp export enabled (metrics+traces+logs) + probe-results", "mode", "shared", "endpoint", cfg.OTLPExportEndpoint, "protocol", cfg.OTLPExportProtocol)
+	}
 	return nil
 }
 
