@@ -67,4 +67,10 @@ func TestEnrolledEndpointMetricsRequireTLSAndAllowConcurrentSessions(t *testing.
 	if first.Addr().String() == second.Addr().String() {
 		t.Fatalf("two sessions shared one metrics socket %s", first.Addr())
 	}
+	// The shipped direct-bus fixture is standalone, not enrolled; an explicit
+	// ephemeral TLS listener must also work for two instances on one host.
+	t.Setenv(addressKey, "127.0.0.1:0")
+	if cfg, err := endpointMetricsConfig(false); err != nil || cfg.Addr != "127.0.0.1:0" {
+		t.Fatalf("standalone endpoint rejected ephemeral TLS metrics: %+v, %v", cfg, err)
+	}
 }

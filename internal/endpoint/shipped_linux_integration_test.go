@@ -43,6 +43,9 @@ func TestLinuxEndpointsReachOnlyTheirOwnShippedFleet(t *testing.T) {
 	t.Setenv("SSL_CERT_FILE", stack.CAFile)
 	t.Setenv("PROBECTL_ENDPOINT_METRICS_TLS_CERT_FILE", stack.ServerCert)
 	t.Setenv("PROBECTL_ENDPOINT_METRICS_TLS_KEY_FILE", stack.ServerKey)
+	// This direct-bus receipt launches two standalone endpoints. Each needs
+	// its own TLS metrics listener rather than the shared default port 9468.
+	t.Setenv("PROBECTL_ENDPOINT_METRICS_ADDR", "127.0.0.1:0")
 	t.Setenv("PROBECTL_ENDPOINT_COLLECT_SSID", "false")
 	t.Setenv("PROBECTL_ENDPOINT_COLLECT_BSSID", "false")
 	t.Setenv("PROBECTL_ENDPOINT_COLLECT_GATEWAY_IP", "false")

@@ -565,10 +565,12 @@ func TestFailoverLabPostgresRequiresVerifiedTLS(t *testing.T) {
 		t.Fatal("an untrusted PostgreSQL certificate was accepted")
 	}
 	standby := lab.startStandby("standby", primary)
-	endpoint.repoint(standby.addr)
 	if err := conn.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// Repoint closes active TCP sessions. Close this verified TLS connection
+	// first so an expected proxy teardown is not reported as a test failure.
+	endpoint.repoint(standby.addr)
 	standbyCtx, standbyCancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer standbyCancel()
 	conn, err = pgx.Connect(standbyCtx, lab.verifiedDatabaseURL(endpoint.addr()).String())
