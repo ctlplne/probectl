@@ -2087,16 +2087,25 @@ func validateOTLPExport(l *loader, cfg *Config) {
 // use plaintext/Insecure for a co-located sidecar. name/insecureName are the
 // config keys quoted in the error so an operator sees exactly what to change.
 func validateOTLPExportEndpoint(l *loader, name, insecureName, endpoint, protocol string, insecure bool) {
-	if endpoint == "" || isLoopbackOTLPEndpoint(endpoint) {
+	if endpoint == "" {
 		return
 	}
 	switch protocol {
 	case "http":
+		if strings.HasPrefix(endpoint, "http://") && isLoopbackOTLPEndpoint(endpoint) {
+			if !insecure {
+				l.errf("%s requires %s=true for an explicit plaintext loopback OTLP/HTTP collector", name, insecureName)
+			}
+			return
+		}
 		if !strings.HasPrefix(endpoint, "https://") {
 			l.errf("%s must be https:// for a remote OTLP/HTTP collector — plaintext http:// would egress tenant telemetry + the bearer token in the clear (guardrail 12). Plain http is allowed only for a loopback endpoint.", name)
 		}
-	default:
 		if insecure {
+			l.errf("%s is only allowed for plaintext loopback OTLP/HTTP, not %q", insecureName, endpoint)
+		}
+	default:
+		if insecure && !isLoopbackOTLPEndpoint(endpoint) {
 			l.errf("%s is only allowed for a loopback OTLP/gRPC collector, not %q (guardrail 12)", insecureName, endpoint)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,12 +48,84 @@ func TestHTTPExporterErrors(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer srv.Close()
-	exp, err := NewHTTPExporter(ExporterConfig{Endpoint: srv.URL, Token: "x"})
+	exp, err := NewHTTPExporter(ExporterConfig{Endpoint: srv.URL, Token: "x", Insecure: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := exp.ExportMetrics(context.Background(), metricsRequest()); err == nil {
 		t.Error("a non-200 response should surface as an error")
+	}
+}
+
+func TestHTTPExporterRefusesPlaintextBearerWithoutExplicitLoopbackMode(t *testing.T) {
+	var requests atomic.Int32
+	var bearerSeen atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Header.Get("Authorization") == "Bearer sentinel" {
+			bearerSeen.Store(true)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	exp, err := NewHTTPExporter(ExporterConfig{Endpoint: srv.URL, Token: "sentinel"})
+	if err == nil {
+		_ = exp.ExportMetrics(context.Background(), metricsRequest())
+		t.Fatalf("HTTP exporter accepted plaintext without explicit loopback mode: requests=%d bearer=%v", requests.Load(), bearerSeen.Load())
+	}
+	if requests.Load() != 0 {
+		t.Fatal("plaintext collector saw a request before endpoint rejection")
+	}
+}
+
+func TestHTTPExporterEndpointAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name, endpoint string
+		insecure       bool
+		allow          bool
+	}{
+		{"remote HTTPS", "https://collector.example:4318/v1/metrics", false, true},
+		{"remote HTTP", "http://collector.example:4318", false, false},
+		{"remote insecure HTTP", "http://collector.example:4318", true, false},
+		{"explicit loopback HTTP", "http://127.0.0.1:4318", true, true},
+		{"explicit IPv6 loopback HTTP", "http://[::1]:4318", true, true},
+		{"implicit loopback HTTP", "http://localhost:4318", false, false},
+		{"insecure HTTPS", "https://collector.example:4318", true, false},
+		{"URL credentials", "https://user:pass@collector.example:4318", false, false},
+		{"URL query", "https://collector.example:4318?token=x", false, false},
+		{"URL fragment", "https://collector.example:4318#frag", false, false},
+		{"invalid port", "https://collector.example:0", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewHTTPExporter(ExporterConfig{Endpoint: tc.endpoint, Insecure: tc.insecure})
+			if (err == nil) != tc.allow {
+				t.Fatalf("endpoint %q insecure=%v: err=%v, want allowed=%v", tc.endpoint, tc.insecure, err, tc.allow)
+			}
+		})
+	}
+}
+
+func TestHTTPExporterDoesNotFollowDowngradeRedirect(t *testing.T) {
+	var requests atomic.Int32
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer plain.Close()
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, plain.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer secure.Close()
+	tlsConfig := secure.Client().Transport.(*http.Transport).TLSClientConfig
+	exp, err := NewHTTPExporter(ExporterConfig{Endpoint: secure.URL, Token: "sentinel", TLS: tlsConfig})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := exp.ExportMetrics(context.Background(), metricsRequest()); err == nil {
+		t.Fatal("downgrade redirect was accepted as a successful export")
+	}
+	if requests.Load() != 0 {
+		t.Fatal("plaintext redirect target received a request")
 	}
 }
 
@@ -71,7 +144,7 @@ func TestRoundTripHTTP(t *testing.T) {
 	}), 1<<20))
 	defer srv.Close()
 
-	exp, err := NewHTTPExporter(ExporterConfig{Endpoint: srv.URL, Token: "tok"})
+	exp, err := NewHTTPExporter(ExporterConfig{Endpoint: srv.URL, Token: "tok", Insecure: true})
 	if err != nil {
 		t.Fatal(err)
 	}

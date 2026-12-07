@@ -1132,12 +1132,20 @@ func TestOTLPExportRequiresEncryptedRemote(t *testing.T) {
 		t.Fatalf("remote https OTLP export should load: %v", err)
 	}
 
-	// HTTP protocol + loopback http:// endpoint => allowed (co-located dev).
+	// HTTP protocol + loopback http:// endpoint needs an explicit insecure opt-in.
+	_, err = Load(envFunc(map[string]string{
+		"PROBECTL_OTLP_EXPORT_PROTOCOL": "http",
+		"PROBECTL_OTLP_EXPORT_ENDPOINT": "http://127.0.0.1:4318",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "requires PROBECTL_OTLP_EXPORT_INSECURE=true") {
+		t.Fatalf("implicit loopback plaintext OTLP export must be refused; got: %v", err)
+	}
 	if _, err := Load(envFunc(map[string]string{
 		"PROBECTL_OTLP_EXPORT_PROTOCOL": "http",
 		"PROBECTL_OTLP_EXPORT_ENDPOINT": "http://127.0.0.1:4318",
+		"PROBECTL_OTLP_EXPORT_INSECURE": "true",
 	})); err != nil {
-		t.Fatalf("loopback http OTLP export should load: %v", err)
+		t.Fatalf("explicit loopback http OTLP export should load: %v", err)
 	}
 
 	// gRPC protocol + Insecure + remote => refused.

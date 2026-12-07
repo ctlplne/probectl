@@ -439,11 +439,11 @@ and that function returns first when the receiver is off
 **How it is gated.** Config validation refuses a remote endpoint without
 encryption: remote export is encrypted by default and fails closed if a remote
 collector is configured without TLS. For HTTP, the endpoint must be `https://`.
-For gRPC, the insecure flag is refused. Plaintext is allowed only for a loopback
-collector (`config.go:2063-2081`). When the client is built, a second check
-refuses the insecure flag for a non-loopback endpoint; that check does not look at
-an `http://` URL (`cmd/probectl-control/otlpexport.go:55-57`). The gRPC exporter needs a TLS
-config unless `Insecure` is set (`exporter.go:51-56`). OTLP export is not license-gated;
+For gRPC, the insecure flag is refused on remote endpoints. Plaintext HTTP is
+allowed only for a loopback collector with `Insecure=true`. The HTTP exporter
+rechecks the parsed URL before attaching a bearer and refuses all redirects, so
+a collector cannot redirect telemetry onto another origin or plaintext. The
+gRPC exporter needs a TLS config unless `Insecure` is set. OTLP export is not license-gated;
 `internal/license` has no gate for it.
 The outbound connection uses the hardened client policy with certificate checks
 always on and the system trust store (`cmd/probectl-control/otlpexport.go:63-69`). The exporter is

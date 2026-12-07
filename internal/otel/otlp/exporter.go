@@ -13,6 +13,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"strconv"
 	"strings"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -103,17 +106,38 @@ type HTTPExporter struct {
 	client *http.Client
 }
 
-// NewHTTPExporter builds an OTLP/HTTP exporter. Production endpoints are https;
+// NewHTTPExporter builds an OTLP/HTTP exporter. Remote endpoints require
+// HTTPS; explicit plaintext is limited to loopback dev/test collectors.
 // cfg.TLS customizes the client's TLS (e.g. a private CA).
 func NewHTTPExporter(cfg ExporterConfig) (*HTTPExporter, error) {
-	if cfg.Endpoint == "" {
-		return nil, errors.New("otlp: HTTP exporter requires an endpoint URL")
+	endpoint, err := url.Parse(cfg.Endpoint)
+	if err != nil || endpoint == nil || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.Opaque != "" ||
+		endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || endpoint.RawFragment != "" {
+		return nil, errors.New("otlp: HTTP exporter requires an endpoint URL that is absolute and has no credentials, query or fragment")
+	}
+	if port := endpoint.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return nil, errors.New("otlp: HTTP exporter endpoint has an invalid port")
+		}
+	}
+	if cfg.Insecure {
+		address, addressErr := netip.ParseAddr(endpoint.Hostname())
+		loopback := strings.EqualFold(endpoint.Hostname(), "localhost") || addressErr == nil && address.Zone() == "" && address.IsLoopback()
+		if endpoint.Scheme != "http" || !loopback {
+			return nil, errors.New("otlp: plaintext HTTP exporter requires an explicit insecure loopback endpoint")
+		}
+	} else if endpoint.Scheme != "https" {
+		return nil, errors.New("otlp: HTTP exporter requires HTTPS unless insecure loopback mode is explicit")
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	if cfg.TLS != nil {
 		tr.TLSClientConfig = cfg.TLS
 	}
-	return &HTTPExporter{url: cfg.Endpoint, token: cfg.Token, client: &http.Client{Transport: tr}}, nil
+	return &HTTPExporter{url: cfg.Endpoint, token: cfg.Token, client: &http.Client{
+		Transport:     tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}, nil
 }
 
 // ExportMetrics POSTs an OTLP metrics request as protobuf.

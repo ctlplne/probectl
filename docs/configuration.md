@@ -2276,10 +2276,10 @@ forwarded: metrics, traces and logs. [OTLP exposure](otlp.md#export) describes w
 redaction applied first, the audit entry written at startup and how failures are
 retried. This section lists the keys and the startup rules.
 
-- A remote endpoint must be encrypted. For `http` it must be `https://`. For
-  `grpc` the insecure flag is refused. A loopback collector, such as a local
-  sidecar, may use plain `http://` or the insecure flag
-  (`config.go` lines 2068-2086).
+- A remote endpoint must be encrypted. For `http` it must be `https://`, and
+  redirects are refused. For `grpc` the insecure flag is refused. A loopback
+  collector, such as a local sidecar, may use plain `http://` only with the
+  explicit insecure flag (`internal/config/config.go`).
 - `PROBECTL_OTLP_EXPORT_ENDPOINT` is shared: every tenant's telemetry goes to it.
   Only the `single` profile accepts it. The `multi-tenant` and `regulated`
   profiles refuse it at startup, and per-tenant export through

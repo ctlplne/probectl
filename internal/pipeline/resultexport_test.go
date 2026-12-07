@@ -87,7 +87,7 @@ func exportedTenant(req *colmetricspb.ExportMetricsServiceRequest) string {
 // collector.
 func TestResultOTLPExportReachesCollector(t *testing.T) {
 	url, received := newOTLPMetricsCollector(t)
-	exp, err := otlp.NewHTTPExporter(otlp.ExporterConfig{Endpoint: url})
+	exp, err := otlp.NewHTTPExporter(otlp.ExporterConfig{Endpoint: url, Insecure: true})
 	if err != nil {
 		t.Fatalf("new exporter: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestResultOTLPExportReachesCollector(t *testing.T) {
 // re-exported OTLP metrics — the end-to-end wired path.
 func TestResultOTLPExportThroughBus(t *testing.T) {
 	url, received := newOTLPMetricsCollector(t)
-	exp, err := otlp.NewHTTPExporter(otlp.ExporterConfig{Endpoint: url})
+	exp, err := otlp.NewHTTPExporter(otlp.ExporterConfig{Endpoint: url, Insecure: true})
 	if err != nil {
 		t.Fatalf("new exporter: %v", err)
 	}

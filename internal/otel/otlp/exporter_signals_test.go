@@ -43,7 +43,7 @@ func TestHTTPExporterTracesReachCollector(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	exp, err := NewHTTPExporter(ExporterConfig{Endpoint: srv.URL + "/v1/metrics", Token: "tok"})
+	exp, err := NewHTTPExporter(ExporterConfig{Endpoint: srv.URL + "/v1/metrics", Token: "tok", Insecure: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestHTTPExporterLogsReachCollector(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	exp, err := NewHTTPExporter(ExporterConfig{Endpoint: srv.URL + "/v1/metrics"})
+	exp, err := NewHTTPExporter(ExporterConfig{Endpoint: srv.URL + "/v1/metrics", Insecure: true})
 	if err != nil {
 		t.Fatal(err)
 	}
