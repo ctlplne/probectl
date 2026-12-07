@@ -176,6 +176,10 @@ mint an API token (returned once): name, expires_in_hours (<=8760), optional sco
 - Create, revoke and the first use of a token are audited
   ([`auth.go:540`](../../internal/control/auth.go),
   [`audit_policy.go:491-492`](../../internal/control/audit_policy.go)).
+- Create and revoke commit the token, its authentication locator and the audit
+  event in one tenant transaction. If the audit append fails, the API returns
+  an error; creation does not disclose a usable token, and revocation leaves
+  the existing token valid.
 
 The token mechanics, the `probectl-control mcp-token` command and the lookup
 path are in [MCP server](../mcp.md#mint-a-token).

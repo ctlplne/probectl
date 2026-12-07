@@ -175,6 +175,136 @@ func TestAPITokenLifecycleOverHTTP(t *testing.T) {
 	}
 }
 
+// A stalled audit append must prevent a credential mutation from committing.
+// The lock is held by a separate transaction until the request deadline, so
+// this exercises the real PostgreSQL transaction boundary without changing
+// production audit code or modifying any other tenant's audit stream.
+func TestAPITokenMutationRollsBackWhenAuditFails(t *testing.T) {
+	srv, db := setupAPIServerWithLatest(t, nil)
+	srv.cfg.AuthMode = "session"
+	h := srv.Handler()
+	ctx := context.Background()
+	tenant, err := store.NewTenants(db.Pool()).Create(ctx, fmt.Sprintf("apitok-audit-%d", time.Now().UnixNano()), "API token audit tenant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	userID, adminToken := directoryPrincipal(t, db, tenant.ID, fmt.Sprintf("apitok-audit-%d@example.com", time.Now().UnixNano()), permSecurityKeys)
+
+	request := func(requestCtx context.Context, method, path string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		var data []byte
+		if body != nil {
+			data, _ = json.Marshal(body)
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(data)).WithContext(requestCtx)
+		req.Header.Set("Authorization", "Bearer "+adminToken)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	// Complete the admin bearer's first-use audit before blocking the stream.
+	if rec := request(ctx, http.MethodGet, "/v1/api-tokens", nil); rec.Code != http.StatusOK {
+		t.Fatalf("prime token = %d: %s", rec.Code, rec.Body.String())
+	}
+	repo := store.NewMCPTokens(db.Pool())
+	secret := "audit-rollback-existing-" + tenant.ID
+	existingID, err := repo.CreateWithLifetime(ctx, tenant.ID, userID, "existing", crypto.Hash([]byte(secret)), time.Now().Add(time.Hour), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherTenant, err := store.NewTenants(db.Pool()).Create(ctx, fmt.Sprintf("apitok-other-%d", time.Now().UnixNano()), "Other API token tenant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherUserID, _ := directoryPrincipal(t, db, otherTenant.ID, fmt.Sprintf("apitok-other-%d@example.com", time.Now().UnixNano()), permSecurityKeys)
+	otherSecret := "other-tenant-token-" + otherTenant.ID
+	otherID, err := repo.CreateWithLifetime(ctx, otherTenant.ID, otherUserID, "other", crypto.Hash([]byte(otherSecret)), time.Now().Add(time.Hour), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(ctx, http.MethodDelete, "/v1/api-tokens/"+otherID, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("cross-tenant revoke = %d, want 404", rec.Code)
+	}
+	if _, err := repo.AuthenticateFull(ctx, crypto.Hash([]byte(otherSecret))); err != nil {
+		t.Errorf("cross-tenant revoke changed other token: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		body   any
+	}{
+		{"create", http.MethodPost, "/v1/api-tokens", map[string]any{"name": "must-rollback"}},
+		{"revoke", http.MethodDelete, "/v1/api-tokens/" + existingID, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lockTx, err := db.Pool().Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = lockTx.Rollback(ctx) }()
+			if _, err := lockTx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('audit:'||$1::text, 0))`, tenant.ID); err != nil {
+				t.Fatal(err)
+			}
+			var lockPID int
+			if err := lockTx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&lockPID); err != nil {
+				t.Fatal(err)
+			}
+			requestCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			done := make(chan *httptest.ResponseRecorder, 1)
+			go func() { done <- request(requestCtx, tc.method, tc.path, tc.body) }()
+			waitCtx, stopWaiting := context.WithTimeout(ctx, 10*time.Second)
+			defer stopWaiting()
+			blocked := false
+			for !blocked && waitCtx.Err() == nil {
+				if err := db.Pool().QueryRow(waitCtx,
+					`SELECT EXISTS (
+						 SELECT 1 FROM pg_locks waiter JOIN pg_locks holder
+						   ON holder.locktype = waiter.locktype AND holder.database = waiter.database
+						  AND holder.classid = waiter.classid AND holder.objid = waiter.objid
+						  AND holder.objsubid = waiter.objsubid
+						 WHERE holder.pid = $1 AND holder.granted AND NOT waiter.granted
+						   AND waiter.locktype = 'advisory')`, lockPID,
+				).Scan(&blocked); err != nil {
+					t.Fatal(err)
+				}
+				if !blocked {
+					time.Sleep(20 * time.Millisecond)
+				}
+			}
+			if !blocked {
+				t.Fatal("request never reached the held tenant audit lock")
+			}
+			cancel()
+			var rec *httptest.ResponseRecorder
+			select {
+			case rec = <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("request did not finish after audit cancellation")
+			}
+			if rec.Code != http.StatusInternalServerError {
+				t.Errorf("%s returned %d after audit failure, want 500; body=%s", tc.name, rec.Code, rec.Body.String())
+			}
+			if err := lockTx.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "create" {
+				var n int
+				if err := db.Pool().QueryRow(ctx, `SELECT count(*) FROM mcp_tokens WHERE tenant_id = $1 AND name = $2`, tenant.ID, "must-rollback").Scan(&n); err != nil || n != 0 {
+					t.Errorf("create survived failed audit: count=%d err=%v", n, err)
+				}
+			} else if _, err := repo.AuthenticateFull(ctx, crypto.Hash([]byte(secret))); err != nil {
+				t.Errorf("revoke survived failed audit: %v", err)
+			}
+		})
+	}
+}
+
 // keepOwner returns a user id in the tenant (any active user) to own the
 // directly-minted expired token's FK.
 func keepOwner(ctx context.Context, t *testing.T, db *store.DB, tenantID string) string {

@@ -6726,7 +6726,7 @@ func (c *Client) GetV1ApiTokens(ctx context.Context, req GetV1ApiTokensRequest) 
 	return &out, nil
 }
 
-// Mint an API bearer token for the calling user (INV-03/RT-02): mandatory bounded expiry (<=365d) and an optional scope subset; the token value is returned exactly once. Audited.
+// Mint an API bearer token for the calling user (INV-03/RT-02): mandatory bounded expiry (<=365d) and an optional scope subset; the token value is returned exactly once after the credential and audit event commit atomically.
 type PostV1ApiTokensRequest struct {
 	Body *CreateAPITokenRequest `json:"-"`
 }
@@ -6741,7 +6741,7 @@ func (c *Client) PostV1ApiTokens(ctx context.Context, req PostV1ApiTokensRequest
 	return &out, nil
 }
 
-// Revoke exactly one API token by id, leaving the user's other tokens working (INV-03/RT-02). Audited.
+// Revoke exactly one API token by id, leaving the user's other tokens working (INV-03/RT-02). The revocation and audit event commit atomically.
 type DeleteV1ApiTokensIdRequest struct {
 	Id string `json:"-"`
 }

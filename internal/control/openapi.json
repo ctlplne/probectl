@@ -15726,7 +15726,7 @@
     "/v1/api-tokens": {
       "post": {
         "x-required-permission": "security.keys",
-        "summary": "Mint an API bearer token for the calling user (INV-03/RT-02): mandatory bounded expiry (<=365d) and an optional scope subset; the token value is returned exactly once. Audited.",
+        "summary": "Mint an API bearer token for the calling user (INV-03/RT-02): mandatory bounded expiry (<=365d) and an optional scope subset; the token value is returned exactly once after the credential and audit event commit atomically.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15752,6 +15752,9 @@
             "$ref": "#/components/responses/ErrorResponse"
           },
           "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
             "$ref": "#/components/responses/ErrorResponse"
           }
         }
@@ -15787,7 +15790,7 @@
       ],
       "delete": {
         "x-required-permission": "security.keys",
-        "summary": "Revoke exactly one API token by id, leaving the user's other tokens working (INV-03/RT-02). Audited.",
+        "summary": "Revoke exactly one API token by id, leaving the user's other tokens working (INV-03/RT-02). The revocation and audit event commit atomically.",
         "responses": {
           "200": {
             "description": "The token was revoked."
@@ -15799,6 +15802,9 @@
             "$ref": "#/components/responses/ErrorResponse"
           },
           "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
             "$ref": "#/components/responses/ErrorResponse"
           }
         }

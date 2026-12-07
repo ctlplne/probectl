@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/crypto"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // INV-03/RT-02: API/MCP bearer tokens must expire, must be revocable one at a
@@ -73,7 +74,16 @@ func TestMCPTokenExpiryScopesAndPerTokenRevoke(t *testing.T) {
 	if _, err := m.CreateWithLifetime(ctx, tenantID, userID, "token-b", bHash, time.Now().Add(time.Hour), nil); err != nil {
 		t.Fatal(err)
 	}
-	found, err := m.RevokeByID(ctx, tenantID, aID)
+	revoke := func(id string) (bool, error) {
+		var found bool
+		err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), admin, func(ctx context.Context, sc tenancy.Scope) error {
+			var revokeErr error
+			found, revokeErr = m.RevokeByIDScoped(ctx, sc, id)
+			return revokeErr
+		})
+		return found, err
+	}
+	found, err := revoke(aID)
 	if err != nil || !found {
 		t.Fatalf("revoking token-a: found=%v err=%v", found, err)
 	}
@@ -83,7 +93,7 @@ func TestMCPTokenExpiryScopesAndPerTokenRevoke(t *testing.T) {
 	if _, err := m.AuthenticateFull(ctx, bHash); err != nil {
 		t.Errorf("the user's OTHER token must still authenticate: %v", err)
 	}
-	if found, err := m.RevokeByID(ctx, tenantID, aID); err != nil || found {
+	if found, err := revoke(aID); err != nil || found {
 		t.Errorf("re-revoking an already-revoked token must report not-found: found=%v err=%v", found, err)
 	}
 

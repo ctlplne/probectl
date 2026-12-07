@@ -149,14 +149,16 @@ func (s *Server) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
-	id, err := store.NewMCPTokens(s.pool).CreateWithLifetime(r.Context(), tenantID, p.UserID, req.Name, crypto.Hash([]byte(token)), expiresAt, scopes)
-	if err != nil {
-		return err
-	}
-	if auditErr := s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
+	var id string
+	if err := s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
+		var createErr error
+		id, createErr = store.NewMCPTokens(s.pool).CreateWithLifetimeScoped(ctx, sc, p.UserID, req.Name, crypto.Hash([]byte(token)), expiresAt, scopes)
+		if createErr != nil {
+			return createErr
+		}
 		return s.recordAudit(ctx, sc, r, "apitoken.create", id, map[string]any{"name": req.Name, "scopes": scopes, "expires_at": expiresAt})
-	}); auditErr != nil {
-		s.log.Warn("apitoken create audit failed", "tenant_id", tenantID, "token_id", id, "error", auditErr.Error())
+	}); err != nil {
+		return err
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id":         id,
@@ -240,17 +242,17 @@ func (s *Server) handleRevokeAPIToken(w http.ResponseWriter, r *http.Request) er
 	if id == "" {
 		return apierror.BadRequest("token id is required")
 	}
-	found, err := store.NewMCPTokens(s.pool).RevokeByID(r.Context(), tenantID, id)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return apierror.NotFound("no live token with that id")
-	}
-	if auditErr := s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
+	if err := s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
+		found, revokeErr := store.NewMCPTokens(s.pool).RevokeByIDScoped(ctx, sc, id)
+		if revokeErr != nil {
+			return revokeErr
+		}
+		if !found {
+			return apierror.NotFound("no live token with that id")
+		}
 		return s.recordAudit(ctx, sc, r, "apitoken.revoke", id, nil)
-	}); auditErr != nil {
-		s.log.Warn("apitoken revoke audit failed", "tenant_id", tenantID, "token_id", id, "error", auditErr.Error())
+	}); err != nil {
+		return err
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": true, "id": id})
 	return nil

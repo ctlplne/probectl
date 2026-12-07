@@ -51,6 +51,7 @@ symbol github.com/ctlplne/probectl/internal/store.RoleBindings.Create — integr
 symbol github.com/ctlplne/probectl/internal/store.OTLPTokens.Create — integration fixture: OTLP ingest suites mint tenant tokens through RLS
 symbol github.com/ctlplne/probectl/internal/store.OTLPTokens.Revoke — integration fixture: OTLP ingest suites revoke tenant tokens through RLS
 symbol github.com/ctlplne/probectl/internal/store.ScimTokens.Revoke — integration fixture: SCIM suites revoke provisioning tokens through RLS
+symbol github.com/ctlplne/probectl/internal/store.MCPTokens.RevokeByID — cross-package credential lifecycle fixtures revoke real tenant tokens; request serving uses RevokeByIDScoped to commit audit and revocation atomically
 symbol github.com/ctlplne/probectl/internal/store.SIEMDelivery.Cursor — integration fixture: SIEM suites assert the delivery cursor advanced
 symbol github.com/ctlplne/probectl/internal/store.SIEMDelivery.Advance — integration fixture: retention/isolation suites set the SIEM export watermark before asserting pruning (production advances via ClaimPage+CommitCursor, AUD-16)
 

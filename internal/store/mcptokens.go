@@ -138,28 +138,41 @@ func (m MCPTokens) List(ctx context.Context, tenantID string) ([]TokenInfo, erro
 	return out, err
 }
 
-// RevokeByID revokes exactly one token by id, leaving the user's other tokens
-// working (INV-03/RT-02). It reports whether a live token with that id existed.
+// RevokeByID is retained for cross-package credential lifecycle fixtures. The
+// request-serving API uses RevokeByIDScoped so its audit append shares the
+// same transaction as the token and credential locator update.
 func (m MCPTokens) RevokeByID(ctx context.Context, tenantID, id string) (bool, error) {
 	var found bool
 	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), m.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		var hash []byte
-		err := sc.Q.QueryRow(ctx,
-			`UPDATE mcp_tokens SET revoked_at = now()
-			  WHERE id = $1 AND tenant_id = $2 AND revoked_at IS NULL
-			  RETURNING token_hash`,
-			id, tenantID,
-		).Scan(&hash)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil // not found or already revoked
-		}
-		if err != nil {
-			return err
-		}
-		found = true
-		return revokeCredential(ctx, sc, credentialMCP, hash)
+		var revokeErr error
+		found, revokeErr = m.RevokeByIDScoped(ctx, sc, id)
+		return revokeErr
 	})
 	return found, err
+}
+
+// RevokeByIDScoped revokes exactly one token by id, leaving the user's other
+// tokens working (INV-03/RT-02). It updates the token and its credential locator in
+// the caller's tenant transaction. Callers can append an audit event before the
+// transaction commits and roll the revocation back if that append fails.
+func (m MCPTokens) RevokeByIDScoped(ctx context.Context, sc tenancy.Scope, id string) (bool, error) {
+	var hash []byte
+	err := sc.Q.QueryRow(ctx,
+		`UPDATE mcp_tokens SET revoked_at = now()
+		  WHERE id = $1 AND tenant_id = $2 AND revoked_at IS NULL
+		  RETURNING token_hash`,
+		id, sc.Tenant.String(),
+	).Scan(&hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // not found or already revoked
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := revokeCredential(ctx, sc, credentialMCP, hash); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // RevokeForUser revokes all of a user's MCP tokens in a tenant — part of the SCIM
