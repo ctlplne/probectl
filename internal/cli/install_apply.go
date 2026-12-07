@@ -526,9 +526,9 @@ func (r *installRun) ansible(playbook string, units []installUnit, label string)
 	if err := writeInstallJSON(inventoryPath, inventory); err != nil {
 		return err
 	}
-	budget := r.p.Rollout.MaxFailedPercent
-	if budget == 0 {
-		budget = 20
+	budget := 20
+	if r.p.Rollout.MaxFailedPercent != nil {
+		budget = *r.p.Rollout.MaxFailedPercent
 	}
 	// A batch is a quarter of the wave but never fewer than ten hosts, so one
 	// dead host in a small wave cannot stop the hosts beside it.

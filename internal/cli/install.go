@@ -63,8 +63,8 @@ type installBus struct {
 }
 
 type installRollout struct {
-	MaxFailedPercent int `json:"max_failed_percent,omitempty"` // stop a wave when more than this share of a batch fails
-	VerifyMinutes    int `json:"verify_minutes,omitempty"`     // how long to wait for evidence per wave
+	MaxFailedPercent *int `json:"max_failed_percent,omitempty"` // nil means the default 20; explicit zero stops after any failure
+	VerifyMinutes    int  `json:"verify_minutes,omitempty"`     // how long to wait for evidence per wave
 }
 
 type installControl struct {
@@ -372,7 +372,8 @@ func validateInstallPlan(p installPlan) error {
 	if p.ControlCAFile == "" || len(p.Sites) == 0 || len(p.Sites) > 1000 {
 		return errors.New("control_ca_file and 1–1000 sites are required")
 	}
-	if p.Rollout.MaxFailedPercent < 0 || p.Rollout.MaxFailedPercent > 100 || p.Rollout.VerifyMinutes < 0 || p.Rollout.VerifyMinutes > 120 {
+	if p.Rollout.MaxFailedPercent != nil && (*p.Rollout.MaxFailedPercent < 0 || *p.Rollout.MaxFailedPercent > 100) ||
+		p.Rollout.VerifyMinutes < 0 || p.Rollout.VerifyMinutes > 120 {
 		return errors.New("rollout.max_failed_percent must be 0–100 and rollout.verify_minutes 0–120")
 	}
 	names, ids := map[string]bool{}, map[string]bool{}

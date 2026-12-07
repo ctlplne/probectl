@@ -54,7 +54,7 @@ From [`parseInstallFlags`](../../internal/cli/install.go):
 | Sites per plan | 1 to 1000 |
 | Intent or plan file size | 4 MiB (4,194,304 bytes) |
 | `rollout.verify_minutes` | 0 to 120; 0 or unset means 5 |
-| `rollout.max_failed_percent` | 0 to 100; 0 or unset means 20 |
+| `rollout.max_failed_percent` | 0 to 100; unset means 20, explicit 0 stops after any failed host in a batch |
 | Site or unit name | letters, digits, `_` and `-`, starting with a letter or digit, at most 63 characters |
 | Enrollment token lifetime | one hour |
 
@@ -89,7 +89,7 @@ refused ([`installPlan`](../../internal/cli/install.go)).
 | `sites_file` | `sites`, `sites_file` or both | The sites as a CSV (comma-separated values) file. Columns: `name`, `host` (required), `environment` (default `linux`), `telemetry` (`+`-joined, default `synthetic`), `target`, `target_ca_file`, `allow_private_target`, `ssh_user`. |
 | `bus.brokers` | for flow, device or [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter) sensors | The [message bus](../glossary.md#message-bus) brokers, as `host:port` entries. |
 | `bus.credentials` | no | `dropin` (default) or `none`. |
-| `rollout.max_failed_percent` | no | 0 to 100. 0 or unset means 20. |
+| `rollout.max_failed_percent` | no | 0 to 100. Unset means 20; explicit 0 stops after any failed host in a batch. |
 | `rollout.verify_minutes` | no | 0 to 120. 0 or unset means 5. |
 | `host_cosign` | no | `true` makes each host verify each package's [Sigstore](../glossary.md#sigstore) signature offline; the hosts need `cosign`. |
 

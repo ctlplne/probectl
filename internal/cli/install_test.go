@@ -368,6 +368,60 @@ func TestInstallPlanStagesOneHundredSitesWithoutSecrets(t *testing.T) {
 	}
 }
 
+func TestInstallPlanPreservesExplicitZeroFailureBudget(t *testing.T) {
+	fx := newInstallFixture(t)
+	intent, err := json.Marshal(fx.intent(branchSites(1)...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const emptyRollout = `"rollout":{}`
+	if !bytes.Contains(intent, []byte(emptyRollout)) {
+		t.Fatalf("fixture has no empty rollout object: %s", intent)
+	}
+	intent = bytes.Replace(intent, []byte(emptyRollout), []byte(`"rollout":{"max_failed_percent":0}`), 1)
+	input := filepath.Join(fx.root, "zero-budget-intent.json")
+	if err := os.WriteFile(input, intent, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(fx.root, "zero-budget-deployment")
+	if code, out := fx.run("plan", "--file", input, "--out", dir); code != 0 {
+		t.Fatalf("plan failed (%d): %s", code, out)
+	}
+	plan, err := os.ReadFile(filepath.Join(dir, "plan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(plan, []byte(`"max_failed_percent": 0`)) {
+		t.Fatalf("explicit zero failure budget was lost from the plan: %s", plan)
+	}
+	if code, out := fx.run("approve", "--dir", dir, "--wave", "1"); code != 0 {
+		t.Fatalf("approve failed (%d): %s", code, out)
+	}
+	fx.run("run", "--dir", dir, "--token-dir", fx.tokens)
+	if !strings.Contains(fx.commands(), `"probectl_install_max_failed_percent":0`) {
+		t.Fatalf("Ansible did not receive the zero failure budget: %s", fx.commands())
+	}
+}
+
+func TestInstallPlanDefaultsOmittedFailureBudgetToTwenty(t *testing.T) {
+	fx := newInstallFixture(t)
+	dir := fx.plan(fx.intent(branchSites(1)...))
+	plan, err := os.ReadFile(filepath.Join(dir, "plan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(plan, []byte(`"max_failed_percent"`)) {
+		t.Fatalf("omitted failure budget should stay omitted in the plan: %s", plan)
+	}
+	if code, out := fx.run("approve", "--dir", dir, "--wave", "1"); code != 0 {
+		t.Fatalf("approve failed (%d): %s", code, out)
+	}
+	fx.run("run", "--dir", dir, "--token-dir", fx.tokens)
+	if !strings.Contains(fx.commands(), `"probectl_install_max_failed_percent":20`) {
+		t.Fatalf("Ansible did not receive the default 20%% failure budget: %s", fx.commands())
+	}
+}
+
 func TestInstallRunRetriesOnlyFailedHostsAndRequiresFreshEvidence(t *testing.T) {
 	fx := newInstallFixture(t)
 	dir := fx.plan(fx.intent(branchSites(100)...))

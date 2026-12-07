@@ -549,8 +549,8 @@ have four choices:
   quarter of the wave, at least 10 hosts each. If more than 20% of a batch
   fails, the run stops before the rest of that wave, and those hosts are
   reported as *not attempted*. Set `"rollout": {"max_failed_percent": 10}` in
-  the intent to change the limit (0 to 100). A value of 0 means the default,
-  20.
+  the intent to change the limit (0 to 100). An explicit 0 stops after any
+  failed host in a batch; omit the field to use the default 20.
 
 ## Not yet installable through this door
 
