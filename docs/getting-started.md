@@ -432,8 +432,9 @@ dc exec -T control /usr/local/bin/app enroll-token -tenant "$T" -name first-sens
 What it does: `enroll-token` requires `-tenant`, because the token, not the
 sensor, names the tenant. It stores a hash of a `pjt_` token that expires after
 `-ttl` ([default in Agent enrollment](agent/enrollment.md)) and prints the token once
-([`enroll.go`](../cmd/probectl-control/enroll.go) lines 229 to 267). It also
-writes an `agent.enroll_token_minted` audit event. With `PROBECTL_TLS_CERT_FILE`
+([`enroll.go`](../cmd/probectl-control/enroll.go)). It commits the token hash,
+pre-tenant locator, and tenant/provider `agent.enroll_token_minted` audit events
+in one database transaction before showing the secret. With `PROBECTL_TLS_CERT_FILE`
 set it prints the server certificate pin as well. The API route is
 `POST /v1/agents/enroll-tokens` (permission `agent.write`), and
 `probectl agent enroll-token --body '{"name":"first-sensor","ttl_seconds":3600}'`

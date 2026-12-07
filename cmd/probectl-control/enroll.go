@@ -21,6 +21,7 @@ import (
 	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/enroll"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // Agent-enrollment operator CLI (Sprint 11, ADR docs/adr/agent-enrollment.md;
@@ -242,13 +243,16 @@ func runEnrollToken(ctx context.Context, cfg *config.Config, db *store.DB, args 
 	if err != nil {
 		return err
 	}
-	display, id, err := svc.MintToken(ctx, *tenant, *agentID, *name, "cli", *ttl)
-	if err != nil {
-		return err
-	}
-	// AUD-09: audit the mint (token id, never the token) in the tenant and
-	// provider streams, matching the POST /v1/agents/enroll-tokens route.
-	if err := auditCredentialOneShot(ctx, db.Pool(), *tenant, "agent.enroll_token_minted", id, map[string]any{"agent_pin": *agentID, "name": *name, "ttl": ttl.String()}); err != nil {
+	var display, id string
+	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(*tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		var mintErr error
+		display, id, mintErr = svc.MintTokenScoped(ctx, sc, *agentID, *name, "cli", *ttl)
+		if mintErr != nil {
+			return mintErr
+		}
+		// AUD-09: both receipts and the live credential commit together.
+		return auditCredentialInTenantTx(ctx, sc, "agent.enroll_token_minted", id, map[string]any{"agent_pin": *agentID, "name": *name, "ttl": ttl.String()})
+	}); err != nil {
 		return err
 	}
 	fmt.Println("enrollment token (shown ONCE; single-use; expires", time.Now().Add(*ttl).UTC().Format(time.RFC3339)+"):")

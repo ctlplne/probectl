@@ -452,6 +452,21 @@ func PublicBundle(ctx context.Context, pool *pgxpool.Pool) ([]byte, error) {
 // audited by the caller). Returns the DISPLAY token — shown once, never
 // stored (only its hash is).
 func (s *Service) MintToken(ctx context.Context, tenantID, agentID, name, createdBy string, ttl time.Duration) (display, id string, err error) {
+	err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool, func(ctx context.Context, sc tenancy.Scope) error {
+		var mintErr error
+		display, id, mintErr = s.MintTokenScoped(ctx, sc, agentID, name, createdBy, ttl)
+		return mintErr
+	})
+	if err != nil {
+		return "", "", err
+	}
+	return display, id, nil
+}
+
+// MintTokenScoped creates the one-time secret and its database hash in a
+// caller-owned tenant transaction. The CLI uses it to include both audit
+// receipts before a token becomes live or the secret is shown.
+func (s *Service) MintTokenScoped(ctx context.Context, sc tenancy.Scope, agentID, name, createdBy string, ttl time.Duration) (display, id string, err error) {
 	if ttl <= 0 {
 		ttl = DefaultTokenTTL
 	}
@@ -460,7 +475,7 @@ func (s *Service) MintToken(ctx context.Context, tenantID, agentID, name, create
 		return "", "", err
 	}
 	display = "pjt_" + hex.EncodeToString(raw)
-	id, err = store.NewEnrollTokens(s.pool).Create(ctx, tenantID, agentID, name, createdBy,
+	id, err = store.NewEnrollTokens(s.pool).CreateScoped(ctx, sc, agentID, name, createdBy,
 		crypto.Hash([]byte(display)), ttl)
 	if err != nil {
 		return "", "", err

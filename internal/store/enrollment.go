@@ -56,16 +56,28 @@ func (e EnrollTokens) Create(ctx context.Context, tenantID, agentID, name, creat
 	// then this same tenant-scoped table.
 	var id string
 	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), e.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		if err := sc.Q.QueryRow(ctx,
-			`INSERT INTO agent_enroll_tokens (tenant_id, agent_id, name, token_hash, created_by, expires_at)
-			 VALUES ($1, NULLIF($2,''), $3, $4, $5, now() + $6) RETURNING id::text`,
-			tenantID, agentID, name, tokenHash, createdBy, ttl,
-		).Scan(&id); err != nil {
-			return err
-		}
-		return registerCredential(ctx, sc, credentialAgentEnroll, id, tokenHash)
+		var createErr error
+		id, createErr = e.CreateScoped(ctx, sc, agentID, name, createdBy, tokenHash, ttl)
+		return createErr
 	})
 	if err != nil {
+		return "", mapWriteErr("agent_enroll_token", err)
+	}
+	return id, nil
+}
+
+// CreateScoped writes the token and pre-tenant locator inside the caller's
+// tenant transaction. A CLI audit failure can then roll both rows back.
+func (e EnrollTokens) CreateScoped(ctx context.Context, sc tenancy.Scope, agentID, name, createdBy string, tokenHash []byte, ttl time.Duration) (string, error) {
+	var id string
+	if err := sc.Q.QueryRow(ctx,
+		`INSERT INTO agent_enroll_tokens (tenant_id, agent_id, name, token_hash, created_by, expires_at)
+		 VALUES ($1, NULLIF($2,''), $3, $4, $5, now() + $6) RETURNING id::text`,
+		sc.Tenant.String(), agentID, name, tokenHash, createdBy, ttl,
+	).Scan(&id); err != nil {
+		return "", mapWriteErr("agent_enroll_token", err)
+	}
+	if err := registerCredential(ctx, sc, credentialAgentEnroll, id, tokenHash); err != nil {
 		return "", mapWriteErr("agent_enroll_token", err)
 	}
 	return id, nil
