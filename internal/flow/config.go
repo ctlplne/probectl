@@ -129,16 +129,17 @@ type Config struct {
 	Workers         int `yaml:"workers"`           // readers per socket
 }
 
-// Default returns the built-in defaults: all three listeners on their IANA
-// ports, memory bus, 1k/2s batching, 30m template TTL, 4 MiB socket buffers.
+// Default returns the built-in defaults: all three listeners on loopback at
+// their IANA ports, memory bus, 1k/2s batching, 30m template TTL, 4 MiB
+// socket buffers. External exporters require an explicit bind and source ACL.
 func Default() *Config {
 	host, _ := os.Hostname()
 	return &Config{
 		AgentID:         host,
 		Bus:             BusConfig{Mode: "memory"},
-		NetFlow:         ListenerConfig{Enabled: true, Listen: ":2055"},
-		IPFIX:           ListenerConfig{Enabled: true, Listen: ":4739"},
-		SFlow:           ListenerConfig{Enabled: true, Listen: ":6343"},
+		NetFlow:         ListenerConfig{Enabled: true, Listen: "127.0.0.1:2055"},
+		IPFIX:           ListenerConfig{Enabled: true, Listen: "127.0.0.1:4739"},
+		SFlow:           ListenerConfig{Enabled: true, Listen: "127.0.0.1:6343"},
 		BatchSize:       1000,
 		FlushInterval:   2 * time.Second,
 		TemplateTTL:     30 * time.Minute,
@@ -369,11 +370,19 @@ func validateListener(name string, l ListenerConfig) error {
 	if err != nil {
 		return fmt.Errorf("flow: %s.listen %q must be host:port: %w", name, l.Listen, err)
 	}
-	if _, err := parseSourcePrefixes(l.AllowedSources); err != nil {
+	sources, err := parseSourcePrefixes(l.AllowedSources)
+	if err != nil {
 		return fmt.Errorf("flow: %s.allowed_sources: %w", name, err)
 	}
 	if len(l.AllowedSources) == 0 && !isLoopbackListenHost(host) {
 		return fmt.Errorf("flow: %s.allowed_sources is required for non-loopback UDP listener %q", name, l.Listen)
+	}
+	if isLoopbackListenHost(host) {
+		for _, source := range sources {
+			if !source.Addr().IsLoopback() {
+				return fmt.Errorf("flow: %s.allowed_sources contains a remote exporter but %s.listen is loopback-only", name, name)
+			}
+		}
 	}
 	return nil
 }

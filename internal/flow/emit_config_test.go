@@ -140,6 +140,7 @@ func TestConfigEnvOverrides(t *testing.T) {
 		"PROBECTL_FLOW_BUS_BROKERS":           "k1:9092, k2:9092",
 		"PROBECTL_FLOW_SFLOW_ENABLED":         "false",
 		"PROBECTL_FLOW_NETFLOW_LISTEN":        "127.0.0.1:9555",
+		"PROBECTL_FLOW_IPFIX_LISTEN":          ":4739",
 		"PROBECTL_FLOW_IPFIX_ALLOWED_SOURCES": "10.0.0.0/8,192.0.2.10",
 		"PROBECTL_FLOW_BATCH_SIZE":            "42",
 		"PROBECTL_FLOW_FLUSH_INTERVAL":        "5s",
@@ -216,6 +217,36 @@ func TestFlowConfigRejectsMalformedExplicitEnvironment(t *testing.T) {
 				t.Errorf("Load with %s=%q: got %v, want a named startup error", tc.key, tc.value, err)
 			}
 		})
+	}
+}
+
+func TestFlowDefaultListenersRunOnlyOnLoopbackWithoutSourceACL(t *testing.T) {
+	cfg := Default()
+	cfg.TenantID = "tenant-a"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("default with required tenant must be a safe runnable config: %v", err)
+	}
+	for name, listener := range map[string]ListenerConfig{
+		"netflow": cfg.NetFlow,
+		"ipfix":   cfg.IPFIX,
+		"sflow":   cfg.SFlow,
+	} {
+		if !listener.Enabled || len(listener.AllowedSources) != 0 || !strings.HasPrefix(listener.Listen, "127.0.0.1:") {
+			t.Errorf("%s default must be enabled, loopback-only and ACL-free: %+v", name, listener)
+		}
+	}
+}
+
+func TestFlowLoopbackDefaultRejectsRemoteSourceListWithoutExplicitBind(t *testing.T) {
+	cfg := Default()
+	cfg.TenantID = "tenant-a"
+	cfg.IPFIX.AllowedSources = []string{"192.0.2.10"}
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "ipfix.allowed_sources") {
+		t.Fatalf("remote source with loopback listener must fail instead of losing telemetry silently: %v", err)
+	}
+	cfg.IPFIX.Listen = ":4739"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("explicit non-loopback bind with source ACL must work: %v", err)
 	}
 }
 

@@ -1674,7 +1674,7 @@ Set all three `control` settings to use enrolled delivery. The endpoint checks `
 
 A **flow record** is a router's summary of one conversation: who talked to whom, on which ports and protocol, when, and how many bytes and packets. It holds no payload. [NetFlow](glossary.md#netflow), IPFIX (IP Flow Information Export) and sFlow are the export formats devices speak. The collector listens for NetFlow v5 and v9, IPFIX and sFlow v5 datagrams, decodes them, and publishes normalized batches to `probectl.flow.events` (`flowv1.FlowBatch`, tenant-keyed). [Flow](flow.md) owns how decoding, tenant binding and the trust boundary work. [Cloud flow logs](flow-cloud-logs.md) owns the import path for AWS, Azure and GCP exports.
 
-The collector reads a YAML file and then applies the `PROBECTL_FLOW_*` environment variables over it. The default path comes from `PROBECTL_FLOW_CONFIG`, and the `-config` flag overrides it. The flow loader refuses a file over 1 MiB (1,048,576 bytes) before it decodes the YAML. An explicitly set listener toggle, count or duration that is empty, malformed or non-positive refuses startup with the key's name; it never silently keeps a YAML or default value. YAML tuning fields must also be positive. The example file [`probectl-flow-agent.example.yml`](../deploy/agent/probectl-flow-agent.example.yml) shows the listener, bus, tuning and evidence keys. It has no `cloud_import`, `bus.namespace`, `schema_version` or `prospect_collection_ends_at`; see [Cloud flow import](#cloud-flow-import) for `cloud_import`.
+The collector reads a YAML file and then applies the `PROBECTL_FLOW_*` environment variables over it. The default path comes from `PROBECTL_FLOW_CONFIG`, and the `-config` flag overrides it. The flow loader refuses a file over 1 MiB (1,048,576 bytes) before it decodes the YAML. An explicitly set listener toggle, count or duration that is empty, malformed or non-positive refuses startup with the key's name; it never silently keeps a YAML or default value. YAML tuning fields must also be positive. The built-in listeners bind only loopback; an `allowed_sources` list containing a remote exporter with a loopback bind refuses startup, so older configurations that set only a source list must also set the corresponding `*_LISTEN` address. The example file [`probectl-flow-agent.example.yml`](../deploy/agent/probectl-flow-agent.example.yml) shows the listener, bus, tuning and evidence keys. It has no `cloud_import`, `bus.namespace`, `schema_version` or `prospect_collection_ends_at`; see [Cloud flow import](#cloud-flow-import) for `cloud_import`.
 
 #### Flow collector keys
 
@@ -1687,13 +1687,13 @@ The collector reads a YAML file and then applies the `PROBECTL_FLOW_*` environme
 | `PROBECTL_FLOW_BUS_MODE` | `memory` | `memory` (volatile, development only), `nats` (durable) or `kafka`. Any other value refuses start. |
 | `PROBECTL_FLOW_BUS_BROKERS` | (none) | Comma-separated brokers. `nats` and `kafka` modes refuse to start without them. |
 | `PROBECTL_FLOW_NETFLOW_ENABLED` | `true` | Serve NetFlow v5 and v9 on one socket. |
-| `PROBECTL_FLOW_NETFLOW_LISTEN` | `:2055` | NetFlow UDP listen address, `host:port`. |
-| `PROBECTL_FLOW_NETFLOW_ALLOWED_SOURCES` | (required for non-loopback) | Comma-separated exporter [CIDR](glossary.md#prefix) prefixes or IPs admitted before decode. A non-loopback listener with an empty list refuses start. |
+| `PROBECTL_FLOW_NETFLOW_LISTEN` | `127.0.0.1:2055` | NetFlow UDP listen address, `host:port`. Bind a non-loopback address only with an explicit exporter source list. |
+| `PROBECTL_FLOW_NETFLOW_ALLOWED_SOURCES` | (required for non-loopback) | Comma-separated exporter [CIDR](glossary.md#prefix) prefixes or IPs admitted before decode. A non-loopback listener with an empty list refuses start; a remote source list with a loopback listener also refuses start. |
 | `PROBECTL_FLOW_IPFIX_ENABLED` | `true` | Serve IPFIX. |
-| `PROBECTL_FLOW_IPFIX_LISTEN` | `:4739` | IPFIX UDP listen address. |
+| `PROBECTL_FLOW_IPFIX_LISTEN` | `127.0.0.1:4739` | IPFIX UDP listen address. |
 | `PROBECTL_FLOW_IPFIX_ALLOWED_SOURCES` | (required for non-loopback) | Same rule as NetFlow. |
 | `PROBECTL_FLOW_SFLOW_ENABLED` | `true` | Serve sFlow v5. |
-| `PROBECTL_FLOW_SFLOW_LISTEN` | `:6343` | sFlow UDP listen address. |
+| `PROBECTL_FLOW_SFLOW_LISTEN` | `127.0.0.1:6343` | sFlow UDP listen address. |
 | `PROBECTL_FLOW_SFLOW_ALLOWED_SOURCES` | (required for non-loopback) | Same rule as NetFlow. |
 | `PROBECTL_FLOW_CLOUD_PROVIDER` | (none) | One-shot cloud import provider: `aws_vpc_flow_logs`, `azure_nsg_flow_logs`, `azure_vnet_flow_logs` or `gcp_vpc_flow_logs`. When set, the agent imports and exits. |
 | `PROBECTL_FLOW_CLOUD_FILE` | (none) | Local file for the import, or `-` for standard input. Leave it unset when the YAML selects `cloud_import.object` or `cloud_import.queue`. |

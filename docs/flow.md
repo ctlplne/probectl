@@ -78,10 +78,10 @@ and the cloud import are off ([`config.go`](../internal/flow/config.go)).
 
 | Source | Version decoded | Default listen | What the decoder reads |
 | --- | --- | --- | --- |
-| NetFlow v5 | 5 | `:2055` | Fixed layout. At most 30 records per datagram ([`netflow5.go`](../internal/flow/netflow5.go)). |
-| NetFlow v9 | 9 | `:2055` (shared) | Template-based. At most 4,096 records per datagram ([`netflow9.go`](../internal/flow/netflow9.go)). |
-| IPFIX | 10 (the IPFIX version word) | `:4739` | Template-based. Unmapped enterprise and variable-length fields are skipped by their declared length. At most 4,096 records per datagram ([`ipfix.go`](../internal/flow/ipfix.go)). |
-| sFlow | 5 | `:6343` | Flow samples and expanded flow samples. It parses the sampled header (Ethernet, 802.1Q, IPv4, IPv6, TCP and UDP) far enough for the five-tuple. Counter samples are skipped. At most 256 samples per datagram and 64 records per sample ([`sflow.go`](../internal/flow/sflow.go)). |
+| NetFlow v5 | 5 | `127.0.0.1:2055` | Fixed layout. At most 30 records per datagram ([`netflow5.go`](../internal/flow/netflow5.go)). |
+| NetFlow v9 | 9 | `127.0.0.1:2055` (shared) | Template-based. At most 4,096 records per datagram ([`netflow9.go`](../internal/flow/netflow9.go)). |
+| IPFIX | 10 (the IPFIX version word) | `127.0.0.1:4739` | Template-based. Unmapped enterprise and variable-length fields are skipped by their declared length. At most 4,096 records per datagram ([`ipfix.go`](../internal/flow/ipfix.go)). |
+| sFlow | 5 | `127.0.0.1:6343` | Flow samples and expanded flow samples. It parses the sampled header (Ethernet, 802.1Q, IPv4, IPv6, TCP and UDP) far enough for the five-tuple. Counter samples are skipped. At most 256 samples per datagram and 64 records per sample ([`sflow.go`](../internal/flow/sflow.go)). |
 | Cloud flow logs | n/a | no socket | Imported by file or object, not by UDP. [Cloud flow logs](flow-cloud-logs.md) owns the per-provider formats. |
 
 The decoder chooses the format from the datagram, not from the port. It reads
@@ -144,17 +144,13 @@ $ probectl-flow-agent
 probectl-flow-agent: flow: tenant_id is required (PROBECTL_FLOW_TENANT)
 ```
 
-With a tenant but no exporter list, the default `:2055` listener is not
-loopback, so it refuses:
-
-```text
-$ PROBECTL_FLOW_TENANT=tenant-example probectl-flow-agent
-probectl-flow-agent: flow: netflow.allowed_sources is required for non-loopback UDP listener ":2055"
-```
-
-The check walks the three listeners in map order, so the listener it names
-changes from run to run. Another run can name the IPFIX listener (`:4739`) or
-the sFlow listener (`:6343`) first.
+With a tenant but no exporter list, the collector starts only on loopback.
+It still uses the in-process `memory` bus and cannot deliver to a separate
+control plane. This gives a safe local starting point without exposing an
+unauthenticated UDP listener. To admit a remote exporter, set a non-loopback
+listen address and its source list together; either one alone is insufficient.
+An older configuration that sets only `allowed_sources` now gets a startup
+error instead of silently listening on loopback while losing remote telemetry.
 
 With a listed exporter on all three listeners, the collector starts. Without a
 bus it uses the in-process `memory` bus and logs a loud warning that nothing
@@ -162,6 +158,8 @@ will receive the records. Use `kafka` or `nats` for a real collector.
 
 ```sh
 PROBECTL_FLOW_TENANT=tenant-example PROBECTL_FLOW_AGENT_ID=flow-edge-1 \
+PROBECTL_FLOW_NETFLOW_LISTEN=:2055 PROBECTL_FLOW_IPFIX_LISTEN=:4739 \
+PROBECTL_FLOW_SFLOW_LISTEN=:6343 \
 PROBECTL_FLOW_NETFLOW_ALLOWED_SOURCES=192.0.2.10 \
 PROBECTL_FLOW_IPFIX_ALLOWED_SOURCES=192.0.2.10 \
 PROBECTL_FLOW_SFLOW_ALLOWED_SOURCES=192.0.2.10 probectl-flow-agent

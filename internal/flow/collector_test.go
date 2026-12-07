@@ -218,7 +218,9 @@ func TestCollectorAllowsListedSource(t *testing.T) {
 
 func TestCollectorRejectsUnlistedSource(t *testing.T) {
 	cfg := testConfig()
-	cfg.NetFlow.AllowedSources = []string{"192.0.2.0/24"}
+	// A loopback listener may only list loopback exporters; the sender below
+	// uses 127.0.0.1, which is outside this admitted loopback address.
+	cfg.NetFlow.AllowedSources = []string{"127.0.0.2/32"}
 	cfg.SFlow.Enabled = false
 	cfg.BatchSize = 1
 	cfg.FlushInterval = 10 * time.Millisecond
