@@ -209,7 +209,7 @@ func TestCLITestList(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit = %d", code)
 	}
-	if !strings.Contains(out, "edge-dns") || !strings.Contains(out, "NAME") {
+	if !strings.Contains(out, "edge-dns") || !strings.Contains(out, "NAME") || !strings.Contains(out, "11111111-1111-1111-1111-111111111111") {
 		t.Errorf("table output missing expected rows:\n%s", out)
 	}
 }
@@ -321,7 +321,7 @@ func TestCLITestCreateRequiresFlags(t *testing.T) {
 func TestCLIAgentList(t *testing.T) {
 	srv := fakeAPI(t)
 	out, _, code := run(t, srv, "agent", "list")
-	if code != 0 || !strings.Contains(out, "agent-1") || !strings.Contains(out, "icmp,tcp") {
+	if code != 0 || !strings.Contains(out, "agent-1") || !strings.Contains(out, "icmp,tcp") || !strings.Contains(out, "33333333-3333-3333-3333-333333333333") {
 		t.Errorf("agent list output: code=%d\n%s", code, out)
 	}
 }
@@ -1624,7 +1624,7 @@ func TestCLIGenericOutputHelpers(t *testing.T) {
 		t.Fatalf("items output code = %d", code)
 	}
 	got := out.String()
-	for _, want := range []string{"ID", "12345678", "edge incident", "critical", "wan loss"} {
+	for _, want := range []string{"ID", "123456789abcdef", "edge incident", "critical", "wan loss"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("generic table missing %q:\n%s", want, got)
 		}

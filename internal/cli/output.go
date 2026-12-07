@@ -60,13 +60,6 @@ func printJSON(w io.Writer, v any) int {
 	return 0
 }
 
-func short(id string) string {
-	if len(id) > 8 {
-		return id[:8]
-	}
-	return id
-}
-
 func printTests(w io.Writer, tests []Test) {
 	if len(tests) == 0 {
 		fmt.Fprintln(w, "No tests.")
@@ -76,7 +69,7 @@ func printTests(w io.Writer, tests []Test) {
 	fmt.Fprintln(tw, "ID\tNAME\tTYPE\tTARGET\tINTERVAL\tENABLED")
 	for _, t := range tests {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%ds\t%t\n",
-			clean(short(t.ID)), clean(t.Name), clean(t.Type), clean(t.Target), t.IntervalSeconds, t.Enabled)
+			clean(t.ID), clean(t.Name), clean(t.Type), clean(t.Target), t.IntervalSeconds, t.Enabled)
 	}
 	_ = tw.Flush()
 }
@@ -107,7 +100,7 @@ func printAgents(w io.Writer, agents []Agent) {
 	fmt.Fprintln(tw, "ID\tNAME\tHOSTNAME\tSTATUS\tIDENTITY\tTESTS\tCAPABILITIES")
 	for _, a := range agents {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			clean(short(a.ID)), clean(a.Name), clean(a.Hostname), clean(a.Status), identityCell(a), testSetCell(a),
+			clean(a.ID), clean(a.Name), clean(a.Hostname), clean(a.Status), identityCell(a), testSetCell(a),
 			strings.Join(cleanAll(a.Capabilities), ","))
 	}
 	_ = tw.Flush()

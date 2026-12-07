@@ -640,7 +640,7 @@ func printColumnItems(w io.Writer, items []any, columns []string) {
 		m, _ := item.(map[string]any)
 		cells := make([]string, len(columns))
 		for i, c := range columns {
-			cells[i] = cellString(m[c])
+			cells[i] = clean(cellString(m[c]))
 		}
 		fmt.Fprintln(tw, strings.Join(cells, "\t"))
 	}
@@ -679,7 +679,7 @@ func printGenericItems(w io.Writer, items []any) {
 	for _, item := range items {
 		m, _ := item.(map[string]any)
 		id, name, status, summary := genericDisplayFields(m)
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", short(id), name, status, summary)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", clean(id), clean(name), clean(status), clean(summary))
 	}
 	_ = tw.Flush()
 }

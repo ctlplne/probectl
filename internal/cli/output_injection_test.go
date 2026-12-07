@@ -75,3 +75,22 @@ func TestOutputRenderersEscapeControlBytes(t *testing.T) {
 	printTest(&buf, test)
 	assertNoRawControl(t, "printTest", buf.String())
 }
+
+func TestGenericTablesEscapeServerSuppliedCells(t *testing.T) {
+	items := []any{map[string]any{"id": hostile, "name": hostile, "status": hostile, "summary": hostile}}
+	for _, tc := range []struct {
+		name    string
+		columns []string
+	}{
+		{name: "generic"},
+		{name: "declared columns", columns: []string{"id", "name", "status", "summary"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if code := printGenericColumns(&buf, map[string]any{"items": items}, false, "GET", tc.columns); code != 0 {
+				t.Fatalf("printGenericColumns exit=%d", code)
+			}
+			assertNoRawControl(t, tc.name, buf.String())
+		})
+	}
+}

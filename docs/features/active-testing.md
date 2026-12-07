@@ -400,15 +400,16 @@ created test 22222222-2222-2222-2222-222222222222 (checkout-health)
 Without `--name` or `--type`, the CLI exits with status 2:
 `test create: --name and --type are required`.
 
-**2. Find the full ID.** `probectl test list` prints only the first 8
-characters of each ID. The same fixture shows it (a different row, not `checkout-health`):
+**2. Copy the test ID.** `probectl test list` prints each complete ID, ready to
+use with `test get`, `test run` and other commands. The same fixture shows a
+different row (not `checkout-health`):
 
 ```text
-ID        NAME      TYPE  TARGET   INTERVAL  ENABLED
-11111111  edge-dns  dns   1.1.1.1  30s       true
+ID                                    NAME      TYPE  TARGET   INTERVAL  ENABLED
+11111111-1111-1111-1111-111111111111  edge-dns  dns   1.1.1.1  30s       true
 ```
 
-Use `probectl --json test list` or `probectl test get <id>` for the full UUID (universally unique identifier).
+Use `probectl --json test list` when you need structured output.
 
 **3. Let the sensors pull it.** Within one pull interval each sensor in the
 tenant verifies the new bundle and starts the test. A sensor refuses a central
