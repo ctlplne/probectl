@@ -5,7 +5,7 @@
 # It reads /etc/probectl/device-agent.yaml; device credentials are referenced by
 # name and resolved from the environment, never stored in the unit/journal.
 Description=probectl device telemetry collector (SNMP/gNMI)
-Documentation=https://docs.probectl.example/deploying-agents
+Documentation=https://github.com/ctlplne/probectl/blob/main/docs/device-telemetry.md
 After=network-online.target
 Wants=network-online.target
 

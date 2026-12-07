@@ -135,7 +135,7 @@ run: ## Run the control-plane server locally.
 	$(GO) run ./cmd/probectl-control
 
 .PHONY: ebpf-agent
-ebpf-agent: ## Build probectl-ebpf-agent WITH the live CO-RE loader (-tags ebpf; Linux + clang + bpftool + BTF; run `go get github.com/cilium/ebpf` once first).
+ebpf-agent: ## Build probectl-ebpf-agent WITH the live CO-RE loader (-tags ebpf; Linux + clang + bpftool + BTF).
 	@command -v clang   >/dev/null 2>&1 || { echo "ebpf-agent: clang required (e.g. apt install clang llvm)"; exit 1; }  # libbpf headers are vendored under internal/ebpf/bpf/headers
 	@command -v bpftool >/dev/null 2>&1 || { echo "ebpf-agent: bpftool required (e.g. apt install linux-tools-common)"; exit 1; }
 	@mkdir -p $(BIN_DIR)

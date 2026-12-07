@@ -4,7 +4,7 @@
 # (CAP_BPF + CAP_PERFMON), not blanket root. The privilege manifest is encoded
 # here AND in the deb/rpm metadata so an operator sees exactly what it asks for.
 Description=probectl eBPF host/L7 agent
-Documentation=https://docs.probectl.example/ebpf
+Documentation=https://github.com/ctlplne/probectl/blob/main/docs/ebpf-agent.md
 After=network-online.target
 Wants=network-online.target
 

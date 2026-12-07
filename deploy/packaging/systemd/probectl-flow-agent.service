@@ -7,7 +7,7 @@
 # the environment (PROBECTL_FLOW_BUS_*), never the unit, so no secret lands in
 # `systemctl show` or the journal.
 Description=probectl flow collector (NetFlow/IPFIX/sFlow)
-Documentation=https://docs.probectl.example/deploying-agents
+Documentation=https://github.com/ctlplne/probectl/blob/main/docs/deploying-agents.md
 After=network-online.target
 Wants=network-online.target
 

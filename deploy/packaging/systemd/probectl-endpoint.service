@@ -4,7 +4,7 @@
 # from the endpoint and publishes the results to the bus under a registered
 # identity. It reads /etc/probectl/endpoint.yaml.
 Description=probectl endpoint (DEM) agent
-Documentation=https://docs.probectl.example/deploying-agents
+Documentation=https://github.com/ctlplne/probectl/blob/main/docs/endpoint-dem.md
 After=network-online.target
 Wants=network-online.target
 

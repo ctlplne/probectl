@@ -6,7 +6,7 @@
 # and its enrollment token from the credential file (never the unit/env, so the
 # token never lands in `systemctl show` or the journal).
 Description=probectl canary agent
-Documentation=https://docs.probectl.example/deploying-agents
+Documentation=https://github.com/ctlplne/probectl/blob/main/docs/deploying-agents.md
 After=network-online.target
 Wants=network-online.target
 

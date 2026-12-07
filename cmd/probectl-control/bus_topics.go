@@ -36,8 +36,8 @@ func busSharedTopics() []string {
 }
 
 // busLaneTopics are the namespaced copies of the PER-TENANT lanes for the given
-// siloed/hybrid tenant namespaces (probectl.<namespace>.<lane>). Dead-letter
-// topics are deployment-shared, not per-tenant, so they are not namespaced.
+// siloed/hybrid tenant namespaces (probectl.<namespace>.<lane>). Each lane's
+// dead-letter topic is namespaced with the same tenant.
 func busLaneTopics(namespaces []string) []string {
 	bases := bus.TenantLaneTopics()
 	var out []string
