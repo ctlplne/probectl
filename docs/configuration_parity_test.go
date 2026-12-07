@@ -89,6 +89,9 @@ func TestProductionEnvKeysAndConfigurationDocsAreBidirectional(t *testing.T) {
 	// a real stale control-plane key, which by definition is not a live compose
 	// interpolation var.
 	stale = dropComposeInterpolationKeys(t, stale)
+	// The first-data helper is a separate evaluation command, not a Go
+	// runtime loader. Its actual environment reads are documented here too.
+	stale = dropFirstDataScriptKeys(t, stale)
 	if len(missing) != 0 || len(stale) != 0 {
 		t.Fatalf(
 			"configuration parity failed\nundocumented production keys:\n%s\nstale documented keys:\n%s",
@@ -96,6 +99,25 @@ func TestProductionEnvKeysAndConfigurationDocsAreBidirectional(t *testing.T) {
 			strings.Join(stale, "\n"),
 		)
 	}
+}
+
+func dropFirstDataScriptKeys(t *testing.T, stale []string) []string {
+	t.Helper()
+	raw, err := os.ReadFile("../scripts/first_data.sh")
+	if err != nil {
+		t.Fatalf("read first-data script: %v", err)
+	}
+	reads := map[string]bool{}
+	for _, match := range regexp.MustCompile(`\$\{(PROBECTL_FIRST_DATA_[A-Z0-9_]+)`).FindAllSubmatch(raw, -1) {
+		reads[string(match[1])] = true
+	}
+	kept := stale[:0:0]
+	for _, key := range stale {
+		if !reads[key] {
+			kept = append(kept, key)
+		}
+	}
+	return kept
 }
 
 // dropComposeInterpolationKeys removes keys that are real compose .env

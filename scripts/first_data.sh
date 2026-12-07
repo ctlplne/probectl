@@ -22,6 +22,15 @@ tenant="${PROBECTL_FIRST_DATA_TENANT:-00000000-0000-0000-0000-000000000001}"
 # plane's own readiness endpoint on the loopback it shares — a real HTTPS
 # measurement with real certificate verification, and no internet needed.
 target="${PROBECTL_FIRST_DATA_TARGET:-https://127.0.0.1:8443/readyz}"
+# This value becomes a JSON string in a request sent from the viewer. Accept
+# only URL characters that need no JSON escaping, and only HTTPS. Reject before
+# starting Docker so an environment mistake cannot mutate the eval stack.
+target_hostname='^https://[A-Za-z0-9._~:/?&=%+,-]+$'
+target_ipv6='^https://\[[0-9A-Fa-f:]+\](:[0-9]+)?(/[A-Za-z0-9._~:/?&=%+,-]*)?$'
+if [[ ! "$target" =~ $target_hostname && ! "$target" =~ $target_ipv6 ]]; then
+  echo "first-data: target must be an HTTPS URL with URL-safe characters and no credentials, quotes or shell syntax" >&2
+  exit 1
+fi
 # CI sets this to 1: only a result from the server-side test created below
 # counts, so a broken central-test path (DPR-305) fails instead of passing on
 # the canary's own config probe.
@@ -70,15 +79,15 @@ say "waiting for the control plane"
 #    test never runs, however the agent's own config is set (D-57).
 private_params=""
 case "$target" in
-  http://127.*|https://127.*|http://localhost[:/]*|https://localhost[:/]*|http://\[::1\]*|https://\[::1\]*)
+  https://127.*|https://localhost[:/]*|https://\[::1\]*)
     private_params=',"params":{"allow_private_targets":"true"}' ;;
 esac
+payload='{"name":"first-data","type":"http","target":"'"$target"'","interval_seconds":10,"enabled":true'"$private_params"'}'
 say "creating the first test (http $target every 10s)"
-test_id="$("${compose[@]}" --profile tools run --rm --no-deps --entrypoint /bin/sh viewer -c "
-  curl -fsS --cacert /certs/ca.crt -X POST https://127.0.0.1:${api_port}/v1/tests \
-    -H 'Content-Type: application/json' \
-    -d '{\"name\":\"first-data\",\"type\":\"http\",\"target\":\"${target}\",\"interval_seconds\":10,\"enabled\":true${private_params}}'
-" | tr -d '\r' | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+test_id="$("${compose[@]}" --profile tools run --rm --no-deps --entrypoint curl viewer \
+  -fsS --cacert /certs/ca.crt -X POST "https://127.0.0.1:${api_port}/v1/tests" \
+  -H 'Content-Type: application/json' --data-binary "$payload" \
+  | tr -d '\r' | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
 [ -n "$test_id" ] || { echo "first-data: the control plane did not return a test id" >&2; exit 1; }
 echo "    test id: $test_id"
 

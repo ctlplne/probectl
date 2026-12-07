@@ -3394,6 +3394,17 @@ and all five of its volumes: `pgdata`, `natsdata`, `chdata`, `chbackups` and
 `promdata`. It does not touch the shipped stack. To stop that one, see [Install:
 stop the stack](install.md#stop-the-stack).
 
+## Evaluation first-data variables
+
+These variables control only `make first-data` and its disposable evaluation
+stack; they are not control-plane runtime settings.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PROBECTL_FIRST_DATA_TENANT` | `00000000-0000-0000-0000-000000000001` | Tenant used when minting the evaluation canary's join token. |
+| `PROBECTL_FIRST_DATA_TARGET` | `https://127.0.0.1:8443/readyz` | HTTPS target of the first server-side test. Only URL-safe characters without credentials, quotes or shell syntax are accepted; invalid values fail before Docker starts. |
+| `PROBECTL_FIRST_DATA_REQUIRE_SERVER_SIDE` | `0` | Set to `1` to count only a result from the test created through the API; CI uses this proof mode. |
+
 ## Evaluation SSO Compose variables
 
 [`deploy/compose/eval-sso.yml`](../deploy/compose/eval-sso.yml) reads these

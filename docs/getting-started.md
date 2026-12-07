@@ -110,7 +110,7 @@ script needs Docker and `openssl`. In order, it:
 2. If the control plane is not already running, first runs `down -v` on both
    profiles. That **deletes the stack's volumes**, including the database and
    any enrolled identity, so a run always starts from a clean identity
-   ([`first_data.sh`](../scripts/first_data.sh) lines 50 to 54).
+   ([`first_data.sh`](../scripts/first_data.sh), startup cleanup step).
    Then it starts the evaluation stack plus its synthetic overlay with `docker compose
    up --build -d`: Postgres, Kafka, the control plane, the agent CA and the
    agent gRPC listener.
@@ -118,7 +118,8 @@ script needs Docker and `openssl`. In order, it:
 4. Creates a first test through the API: an HTTPS check, every 10 seconds, of
    the control plane's own `/readyz` on loopback. The test carries the audited
    per-test exception `allow_private_targets`, because the target is a loopback
-   address.
+   address. `PROBECTL_FIRST_DATA_TARGET` can select another HTTPS URL using
+   URL-safe characters; invalid values are refused before Docker starts.
 5. Mints a single-use join token with `enroll-token` and starts the `canary`
    container (the synthetic sensor of this stack) with it. The [canary](glossary.md#canary) enrolls itself on boot.
 6. Polls `/v1/results/latest` every 5 seconds, at most 60 times, until a result
