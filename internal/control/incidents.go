@@ -566,14 +566,17 @@ func (cs *BGPIncidentConsumer) handleLane(ctx context.Context, msg bus.Message, 
 		return nil
 	}
 	sig := signalFromBGPEvent(&ev)
+	// Record the tenant's incident before any external export backpressure. A
+	// full SIEM buffer may block Enqueue until shutdown, but it must not delay
+	// correlation of a routing anomaly (docs/guardrails.md G7-1).
+	if _, err := cs.correlator.Ingest(ctx, sig); err != nil {
+		cs.log.Warn("correlate bgp event into incident failed", "error", err)
+		return fmt.Errorf("bgp incident correlation: %w", err)
+	}
 	if cs.siem != nil {
 		if err := cs.siem.Enqueue(ctx, signalToSIEM(sig)); err != nil {
 			cs.log.Warn("bgp: forward routing signal to siem failed", "error", err, "tenant_id", sig.TenantID, "kind", sig.Kind)
 		}
-	}
-	if _, err := cs.correlator.Ingest(ctx, sig); err != nil {
-		cs.log.Warn("correlate bgp event into incident failed", "error", err)
-		return fmt.Errorf("bgp incident correlation: %w", err)
 	}
 	return nil
 }

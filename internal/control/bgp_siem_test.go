@@ -56,3 +56,67 @@ func TestBGPRoutingSignalIsForwardedToTheSIEM(t *testing.T) {
 		t.Fatalf("the incident must still be correlated: %v %d", err, len(open))
 	}
 }
+
+// An unavailable SIEM must not postpone a tenant's routing incident. The
+// forwarder deliberately blocks on a full buffer, so correlation must finish
+// before this export path is entered.
+func TestBGPIncidentRecordedBeforeBlockedSIEMForEachTenant(t *testing.T) {
+	fmtr, _ := siem.NewFormatter("cef")
+	fw := siem.NewForwarder(fmtr, &capSender{}, siem.Config{BufferSize: 1}, testLog())
+	if err := fw.Enqueue(context.Background(), siem.Event{TenantID: "existing"}); err != nil {
+		t.Fatal(err)
+	}
+	st := incident.NewMemoryStore()
+	cs := NewBGPIncidentConsumer(nil, incident.NewCorrelator(st, time.Hour, testLog()), testLog()).WithSIEM(fw)
+	for _, tenant := range []string{"tenant-a", "tenant-b"} {
+		raw, err := proto.Marshal(&bgpv1.BGPEvent{
+			TenantId: tenant, EventType: bgpv1.EventType_EVENT_TYPE_POSSIBLE_HIJACK,
+			Severity: bgpv1.Severity_SEVERITY_CRITICAL, Prefix: "203.0.113.0/24",
+			Message: "unexpected origin", DetectedAtUnixNano: time.Now().UnixNano(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			done <- cs.handleLane(ctx, bus.Message{Key: bus.TenantKey(tenant, "rrc00"), Value: raw}, tenant)
+		}()
+		deadline := time.After(time.Second)
+		for {
+			got, err := st.OpenIncidents(context.Background(), tenant)
+			if err != nil {
+				cancel()
+				<-done
+				t.Fatal(err)
+			}
+			if len(got) == 1 {
+				if got[0].TenantID != tenant {
+					cancel()
+					<-done
+					t.Fatalf("%s received foreign incident: %+v", tenant, got[0])
+				}
+				break
+			}
+			select {
+			case <-deadline:
+				cancel()
+				<-done
+				t.Fatalf("%s incident was delayed by full SIEM buffer", tenant)
+			case <-time.After(time.Millisecond):
+			}
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("%s handler completed before SIEM backpressure was released: %v", tenant, err)
+		default:
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("handle %s: %v", tenant, err)
+		}
+	}
+	if got := st.Len(); got != 2 {
+		t.Fatalf("incident store has %d tenants' records, want 2", got)
+	}
+}

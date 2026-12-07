@@ -56,6 +56,13 @@ flowchart LR
 | After a restart | Resumes from the saved cursor | Events still in the buffer are lost |
 | Code | [`siem.go`](../internal/control/siem.go) lines 232 to 492 | [`forwarder.go`](../internal/siem/forwarder.go) lines 142 to 163 |
 
+For a [BGP](glossary.md#bgp) routing anomaly, the tenant's
+[incident](glossary.md#incident) is recorded before the
+signal enters the threat export buffer. If that buffer is full, the current
+incident is already available, but the BGP consumer still waits before it can
+process its next event. The threat buffer remains in memory and is not a
+durable delivery guarantee.
+
 The [control plane](glossary.md#control-plane) builds the sender once, when it
 starts. Three checks guard it:
 
