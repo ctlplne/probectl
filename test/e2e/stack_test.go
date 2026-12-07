@@ -101,6 +101,16 @@ func (c *controlImage) oneShot(t *testing.T, network string, envFiles []string, 
 	return runCmdOutput(t, c.work, nil, "docker", append(full, args...)...)
 }
 
+// oneShotWithInput feeds a one-time secret through stdin; it never appears in
+// docker's argv, the process list or a fatal command rendering.
+func (c *controlImage) oneShotWithInput(t *testing.T, network string, envFiles []string, input string, args ...string) string {
+	t.Helper()
+	c.seq++
+	name := fmt.Sprintf("%s-cli-%d", c.project, c.seq)
+	full := append(c.baseArgs(name, envFiles, "--rm", "-i", "--network", network), c.image)
+	return runCmdOutputWithInput(t, c.work, nil, input, "docker", append(full, args...)...)
+}
+
 // serve starts `probectl-control serve` detached with the given loopback
 // publishes and returns a probe that fails the test, with the container's log
 // tail, once the container has stopped running.

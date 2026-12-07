@@ -193,6 +193,10 @@ func TestE2E(t *testing.T) {
 		t.Helper()
 		return ctl.oneShot(t, network, []string{baseEnv}, nil, args...)
 	}
+	cliWithInput := func(input string, args ...string) string {
+		t.Helper()
+		return ctl.oneShotWithInput(t, network, []string{baseEnv}, input, args...)
+	}
 
 	// ── schema, logins, tenants, people, agent CA ───────────────────────
 	cli("migrate")
@@ -207,8 +211,8 @@ func TestE2E(t *testing.T) {
 	cli("agent-ca", "init", "-key-out", ctl.path(t, filepath.Join(work, "agent-ca-root.key")))
 	agentCABundle := filepath.Join(work, "agent-ca.crt")
 	cli("agent-ca", "export", ctl.path(t, agentCABundle))
-	registerCollector(t, cli, tenantA, agentAID, "agent-a")
-	registerCollector(t, cli, tenantB, agentBID, "agent-b")
+	registerCollector(t, cli, cliWithInput, tenantA, agentAID, "agent-a")
+	registerCollector(t, cli, cliWithInput, tenantB, agentBID, "agent-b")
 	canaryToken := mintEnrollTokenTTL(t, cli, tenantA, canaryAgentID, "e2e-canary", "10m")
 
 	// ── serve ───────────────────────────────────────────────────────────
@@ -690,10 +694,10 @@ SET slug = EXCLUDED.slug,
 		"-v", "ON_ERROR_STOP=1", "-c", sql)...)
 }
 
-func registerCollector(t *testing.T, cli func(...string) string, tenant, agentID, name string) {
+func registerCollector(t *testing.T, cli func(...string) string, cliWithInput func(string, ...string) string, tenant, agentID, name string) {
 	t.Helper()
 	token := mintEnrollTokenTTL(t, cli, tenant, agentID, name, "10m")
-	regOut := cli("register-collector", "-token", token, "-plane", "ebpf", "-hostname", name)
+	regOut := cliWithInput(token, "register-collector", "-token-stdin", "-plane", "ebpf", "-hostname", name)
 	if !strings.Contains(regOut, agentID) || !strings.Contains(regOut, tenant) {
 		t.Fatalf("collector registration did not bind expected tenant/agent (%s/%s):\n%s", tenant, agentID, regOut)
 	}

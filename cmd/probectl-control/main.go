@@ -73,6 +73,13 @@ func main() {
 }
 
 func run(cmd string) error {
+	// Refuse an argv join token before loading configuration, secrets or the
+	// database; those setup steps can otherwise keep it visible in ps longer.
+	if cmd == "register-collector" {
+		if err := refuseCollectorTokenArg(os.Args[2:]); err != nil {
+			return err
+		}
+	}
 	// S-EE1/guardrail 3: every control-plane command that can touch crypto
 	// material runs the shared POST before early subcommands (gen-cert,
 	// backup-*) or the configured serve path can load keys/secrets. Version is

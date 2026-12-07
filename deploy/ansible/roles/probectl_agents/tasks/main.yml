@@ -566,7 +566,8 @@
     msg: >-
       probectl-{{ probectl_agent_type }} is using the bus transport.
       Register it ONCE on the control plane with:
-      `probectl-control register-collector --token <pjt_...> --plane {{ probectl_collector_plane | default(probectl_agent_type | regex_replace('-agent$', '')) }} --hostname {{ inventory_hostname }}`,
+      pipe the one-time token from a private source to
+      `probectl-control register-collector -token-stdin -plane {{ probectl_collector_plane | default(probectl_agent_type | regex_replace('-agent$', '')) }} -hostname {{ inventory_hostname }}`,
       then set the minted tenant_id/agent_id in /etc/probectl/{{ probectl_agent_type }}.yaml.
 
 - name: Capture the earliest acceptable registry heartbeat time

@@ -65,10 +65,10 @@ The command line does the same in two steps. `probectl agent enroll-token` mints
 
 ```sh
 probectl agent enroll-token --body '{"name":"edge-flow-1","ttl_seconds":300}'
-probectl collector register --body '{"token":"pjt_...","plane":"flow","hostname":"edge-flow-1"}'
+probectl collector register --body-file /secure/collector-request.json
 ```
 
-On the control host, `probectl-control register-collector --token <token> --plane <plane> --hostname <label>` redeems a token directly. Its planes are `bgp`, `bmp`, `ebpf`, `flow`, `device`, `endpoint` and `entity` ([`enroll.go`](../cmd/probectl-control/enroll.go)).
+The owner-only `/secure/collector-request.json` contains the minted token, plane and hostname. Delete it after redemption. On the control host, pipe the token from a private source to `probectl-control register-collector -token-stdin -plane <plane> -hostname <label>`; the command refuses token arguments. Its planes are `bgp`, `bmp`, `ebpf`, `flow`, `device`, `endpoint` and `entity` ([`enroll.go`](../cmd/probectl-control/enroll.go)).
 
 The response carries `tenant_id`, `agent_id`, `capabilities` and config hints. The hints include the tenant's **bus lane**: `PROBECTL_<PLANE>_BUS_NAMESPACE=t-<tenant-slug>`. Flow, device, endpoint and eBPF sensors read the identity as `agent_id` (`PROBECTL_<PLANE>_AGENT_ID`) and the lane as `bus.namespace` (`PROBECTL_<PLANE>_BUS_NAMESPACE`). The YAML hints use each sensor's real keys, so they paste into its config file. For BGP, the hints name `source_type: bmp`, `PROBECTL_BMP_COLLECTOR=<collector-id>` and the command `probectl-bmp-listener`.
 

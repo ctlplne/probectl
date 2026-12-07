@@ -7,6 +7,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -14,6 +15,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/config"
@@ -275,9 +277,41 @@ func runEnrollToken(ctx context.Context, cfg *config.Config, db *store.DB, args 
 // stamp on its records (ARCH-011). Bus collectors authenticate to the broker;
 // plane=bmp additionally signs the router-owned CSR and records the resulting
 // SVID in the same authoritative identity registry.
+func readCollectorJoinToken(input io.Reader) (string, error) {
+	const maxInput = 128
+	raw, err := io.ReadAll(io.LimitReader(input, maxInput+1))
+	defer crypto.Zeroize(raw)
+	if err != nil || len(raw) > maxInput {
+		return "", errors.New("register-collector: could not read one join token from standard input")
+	}
+	token := bytes.TrimSpace(raw)
+	value, ok := bytes.CutPrefix(token, []byte("pjt_"))
+	if !ok || len(value) != 64 {
+		return "", errors.New("register-collector: standard input did not contain one valid join token")
+	}
+	for _, c := range value {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return "", errors.New("register-collector: standard input did not contain one valid join token")
+		}
+	}
+	return string(token), nil
+}
+
+func refuseCollectorTokenArg(args []string) error {
+	for _, arg := range args {
+		if arg == "--token" || arg == "-token" || strings.HasPrefix(arg, "--token=") || strings.HasPrefix(arg, "-token=") {
+			return errors.New("register-collector: token in process arguments is refused; use -token-stdin")
+		}
+	}
+	return nil
+}
+
 func runRegisterCollector(ctx context.Context, cfg *config.Config, db *store.DB, log *slog.Logger, args []string) error {
+	if err := refuseCollectorTokenArg(args); err != nil {
+		return err
+	}
 	fs := flag.NewFlagSet("register-collector", flag.ContinueOnError)
-	token := fs.String("token", "", "one-time enroll token (pjt_...; REQUIRED)")
+	tokenStdin := fs.Bool("token-stdin", false, "read the one-time enrollment token from standard input")
 	plane := fs.String("plane", "", "collector plane: bgp | bmp | ebpf | flow | device | endpoint | entity (REQUIRED)")
 	hostname := fs.String("hostname", "", "operator label / source host")
 	csrFile := fs.String("csr", "", "CSR PEM file (required for plane=bmp or entity)")
@@ -286,8 +320,15 @@ func runRegisterCollector(ctx context.Context, cfg *config.Config, db *store.DB,
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *token == "" || *plane == "" {
-		return fmt.Errorf("-token and -plane are required (mint a token with enroll-token)")
+	if !*tokenStdin || *plane == "" {
+		return fmt.Errorf("-token-stdin and -plane are required (mint a token with enroll-token)")
+	}
+	// docs/guardrails.md G7-6: keep the one-use secret out of argv, shell
+	// history and ordinary process-list snapshots. Read and validate it before
+	// any database or provider operation can consume the token.
+	token, err := readCollectorJoinToken(os.Stdin)
+	if err != nil {
+		return err
 	}
 	var csrPEM string
 	if *plane == "bmp" || *plane == "entity" {
@@ -312,7 +353,7 @@ func runRegisterCollector(ctx context.Context, cfg *config.Config, db *store.DB,
 	} else {
 		log.Warn("register-collector: license unavailable, quota not enforced", "error", lerr.Error())
 	}
-	id, err := svc.RegisterCollector(ctx, *token, *hostname, *plane, csrPEM)
+	id, err := svc.RegisterCollector(ctx, token, *hostname, *plane, csrPEM)
 	if err != nil {
 		return err
 	}

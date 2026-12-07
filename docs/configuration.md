@@ -95,7 +95,7 @@ the feature sections that follow add more.
 | `public-mrt-fetch` | fetches one public [MRT](glossary.md#mrt) archive into the cache | [BGP prefix visibility](bgp-prefix-visibility.md) |
 | `testsync public-key` | prints the test-bundle public key agents verify with | [Central test distribution](adr/central-test-distribution.md) |
 | `revoke-enroll-token` | voids an unredeemed join token at once | [Agent enrollment](agent/enrollment.md) |
-| `register-collector` | registers a bus-publishing collector ([eBPF](glossary.md#ebpf), flow, device) and prints its UUID identity | [Deploying agents](deploying-agents.md) |
+| `register-collector` | registers a bus-publishing collector ([eBPF](glossary.md#ebpf), flow, device) from a one-time token on standard input (`-token-stdin`) and prints its UUID identity; token arguments are refused | [Deploying agents](deploying-agents.md) |
 | `sync-cloud-topology` | one-shot cloud topology sync for a tenant | [Cloud inventory](cloud-inventory.md) |
 
 ### Core settings

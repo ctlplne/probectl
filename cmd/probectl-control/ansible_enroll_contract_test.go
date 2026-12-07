@@ -118,8 +118,8 @@ func TestAnsibleEnrollMatchesAgentCLIs(t *testing.T) {
 		t.Error("Ansible must keep the canary identity private and owned by the service user")
 	}
 	// And the collectors must get the register-collector guidance instead.
-	if !strings.Contains(tasks, "register-collector") {
-		t.Error("the role must document `register-collector` for bus collectors (OPS-004)")
+	if !strings.Contains(tasks, "register-collector -token-stdin") || strings.Contains(tasks, "register-collector --token") {
+		t.Error("the role must guide bus collectors to register without a token argument (OPS-004)")
 	}
 }
 
