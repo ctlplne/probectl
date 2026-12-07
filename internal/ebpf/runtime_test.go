@@ -167,6 +167,27 @@ func TestAgentRunEmitsFlowsAndEdges(t *testing.T) {
 	}
 }
 
+func TestAgentFlushesFullRawQueueBeforeLosingSourceFlows(t *testing.T) {
+	flows := make([]Flow, maxPendingFlows+1)
+	for i := range flows {
+		flows[i] = Flow{Source: Endpoint{Workload: "api"}, Destination: Endpoint{Workload: "db", Port: 443}, Transport: "tcp"}
+	}
+	em := &captureEmitter{}
+	cfg := &Config{TenantID: "tenant-a", Host: "node-1", FlushInterval: time.Hour}
+	a := newAgentWith(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), &sliceSource{flows: flows}, NopEnricher{}, em)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := a.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if em.calls < 2 || len(em.flows) != len(flows) || a.agg.Stats().Dropped != 0 {
+		t.Fatalf("full raw queue was not flushed before source loss: batches=%d flows=%d stats=%+v", em.calls, len(em.flows), a.agg.Stats())
+	}
+	if len(em.edges) != 1 || em.edges[0].TenantID != cfg.TenantID || em.edges[0].Connections != uint64(len(flows)) {
+		t.Fatalf("service aggregation or tenant boundary changed across proactive flush: %+v", em.edges)
+	}
+}
+
 func TestAgentRunReportsDrops(t *testing.T) {
 	src := &sliceSource{
 		flows: []Flow{{Source: Endpoint{Address: "10.0.0.1"}, Destination: Endpoint{Address: "10.0.0.2", Port: 80}, Transport: "tcp"}},

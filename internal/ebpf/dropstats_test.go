@@ -25,3 +25,15 @@ func TestDropStatsTotalAddAndDelta(t *testing.T) {
 		t.Fatalf("delta = %+v, want positive field-wise movement", got)
 	}
 }
+
+func TestPendingQueueDropStatsComposeWithSourceCounters(t *testing.T) {
+	source := DropStats{L4RingBufferFull: 2}
+	queues := DropStats{FlowQueueFull: 3, L7QueueFull: 4}
+	current := source.Add(queues)
+	if current.Total() != 9 || current.FlowQueueFull != 3 || current.L7QueueFull != 4 {
+		t.Fatalf("queue losses vanished from total or typed buckets: %+v", current)
+	}
+	if delta := current.Delta(source); delta.Total() != 7 || delta.FlowQueueFull != 3 || delta.L7QueueFull != 4 {
+		t.Fatalf("queue loss deltas are incorrect: %+v", delta)
+	}
+}

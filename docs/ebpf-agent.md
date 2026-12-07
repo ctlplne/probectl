@@ -466,6 +466,7 @@ measured CPU, memory and throughput figures live in
 | L7 chunk ring | `l7_ring_buffer_bytes`; same rounding and cap (see [Configuration](configuration.md#ebpf-host-agent)), tuned independently of the L4 ring. | `config.go:109-115,494-496` |
 | Service-map edges | `max_service_edges`; least-recently-seen edges are evicted past the cap. | `config.go:81-88` |
 | L7 connection trackers | `max_l7_conns`, and `l7_conn_idle_ttl` abandons an idle connection. | `config.go:86-88` |
+| Pending raw observations | At most 8,192 flows and 4,096 L7 calls await emission. The agent flushes on reaching either cap, even before `flush_interval`; concurrent overflow is dropped and counted separately from kernel-ring loss. Service-edge aggregation still sees every accepted observation. | `aggregate.go`, `runtime.go`, `TestAggregatorBoundsPendingObservationsAndKeepsTenantEdges`, `TestAgentFlushesFullRawQueueBeforeLosingSourceFlows` |
 | One published record | `max_batch_bytes` (default in [Configuration](configuration.md#ebpf-host-agent)); larger flushes split. | `config.go:90-95`, `emit.go:39` |
 | In-kernel maps | `conn_roles` holds 65,536 entries; `listeners` is an LRU hash of 16,384; the TLS scope and cgroup maps hold 4,096 each; `active_reads` holds 8,192. | `conn_role.h:30`, `l4flow.bpf.c:111`, `sslsniff.bpf.c:66,74,110` |
 | Locked memory | The loader removes the memlock rlimit; the unit sets `LimitMEMLOCK=infinity`. | `source_live_linux.go:146`, `probectl-ebpf-agent.service:33` |
@@ -492,7 +493,8 @@ sources sum those counters on flush and fold them into `dropped_total`
 The flush log carries the roll-up and the reason labels
 (`runtime.go:806-830`): `dropped_total`, `drop_decode_failures_total`,
 `drop_l4_ring_buffer_full_total`, `drop_l7_ring_buffer_full_total`,
-`drop_l7_active_read_failures_total`, `drop_other_total`, plus `observed_total`,
+`drop_l7_active_read_failures_total`, `drop_flow_queue_full_total`,
+`drop_l7_queue_full_total`, `drop_other_total`, plus `observed_total`,
 `l7_total`, `l7_scope_sync_failures_total`, `l7_attach_failures`,
 `l7_evicted_total`, `service_map_evicted_total`, `l7_manager_evicted_total` and
 `filtered_non_ipv4_total`. When only counters changed and there is no batch, the

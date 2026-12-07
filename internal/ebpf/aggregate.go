@@ -11,6 +11,13 @@ import (
 	"sync/atomic"
 )
 
+// The runtime flushes when either raw queue reaches its cap. These fixed
+// limits also protect direct or concurrent callers between flushes.
+const (
+	maxPendingFlows = 8192
+	maxPendingL7    = 4096
+)
+
 // Stats are the cumulative counters the agent exposes so probectl observes probectl:
 // Dropped is the all-up lost-observation count, and the Drop* fields explain
 // which bucket overflowed. Loss is surfaced, never silent — a dropped flow is a
@@ -46,6 +53,8 @@ type Aggregator struct {
 	dropL7RingFull  atomic.Uint64
 	dropActiveReads atomic.Uint64
 	dropL7ScopeSync atomic.Uint64
+	dropFlowQueue   atomic.Uint64
+	dropL7Queue     atomic.Uint64
 	dropOther       atomic.Uint64
 	l7attachFailed  atomic.Uint64
 	filteredNonIPv4 atomic.Uint64
@@ -62,7 +71,12 @@ func NewAggregator() *Aggregator {
 // edge).
 func (a *Aggregator) Record(f Flow) {
 	a.mu.Lock()
-	a.pending = append(a.pending, f)
+	if len(a.pending) >= maxPendingFlows {
+		a.dropFlowQueue.Add(1)
+		a.dropped.Add(1)
+	} else {
+		a.pending = append(a.pending, f)
+	}
 	a.mu.Unlock()
 	a.observed.Add(1)
 }
@@ -82,6 +96,8 @@ func (a *Aggregator) RecordDropStats(s DropStats) {
 	a.dropL7RingFull.Add(s.L7RingBufferFull)
 	a.dropActiveReads.Add(s.L7ActiveReadFailures)
 	a.dropL7ScopeSync.Add(s.L7ScopeSyncFailures)
+	a.dropFlowQueue.Add(s.FlowQueueFull)
+	a.dropL7Queue.Add(s.L7QueueFull)
 	a.dropOther.Add(s.Other)
 }
 
@@ -98,9 +114,22 @@ func (a *Aggregator) RecordL7AttachFailure() { a.l7attachFailed.Add(1) }
 func (a *Aggregator) ObserveL7(rec L7Record) {
 	a.smap.ObserveL7(rec)
 	a.mu.Lock()
-	a.l7pending = append(a.l7pending, rec)
+	if len(a.l7pending) >= maxPendingL7 {
+		a.dropL7Queue.Add(1)
+		a.dropped.Add(1)
+	} else {
+		a.l7pending = append(a.l7pending, rec)
+	}
 	a.mu.Unlock()
 	a.l7observed.Add(1)
+}
+
+// PendingFull asks the single-threaded agent loop to emit before another
+// observation. The checks in Record and ObserveL7 remain the hard backstop.
+func (a *Aggregator) PendingFull() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.pending) >= maxPendingFlows || len(a.l7pending) >= maxPendingL7
 }
 
 // DrainL7 returns and clears the pending L7 records.
@@ -137,6 +166,8 @@ func (a *Aggregator) Stats() Stats {
 			L7RingBufferFull:     a.dropL7RingFull.Load(),
 			L7ActiveReadFailures: a.dropActiveReads.Load(),
 			L7ScopeSyncFailures:  a.dropL7ScopeSync.Load(),
+			FlowQueueFull:        a.dropFlowQueue.Load(),
+			L7QueueFull:          a.dropL7Queue.Load(),
 			Other:                a.dropOther.Load(),
 		},
 		Edges:            uint64(a.smap.Len()),

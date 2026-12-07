@@ -15,12 +15,14 @@ type DropStats struct {
 	L7RingBufferFull     uint64
 	L7ActiveReadFailures uint64
 	L7ScopeSyncFailures  uint64
+	FlowQueueFull        uint64
+	L7QueueFull          uint64
 	Other                uint64
 }
 
 // Total returns the aggregate dropped-record count represented by s.
 func (s DropStats) Total() uint64 {
-	return s.DecodeFailures + s.L4RingBufferFull + s.L7RingBufferFull + s.L7ActiveReadFailures + s.L7ScopeSyncFailures + s.Other
+	return s.DecodeFailures + s.L4RingBufferFull + s.L7RingBufferFull + s.L7ActiveReadFailures + s.L7ScopeSyncFailures + s.FlowQueueFull + s.L7QueueFull + s.Other
 }
 
 // Add returns the field-wise sum of two cumulative snapshots.
@@ -31,6 +33,8 @@ func (s DropStats) Add(o DropStats) DropStats {
 		L7RingBufferFull:     s.L7RingBufferFull + o.L7RingBufferFull,
 		L7ActiveReadFailures: s.L7ActiveReadFailures + o.L7ActiveReadFailures,
 		L7ScopeSyncFailures:  s.L7ScopeSyncFailures + o.L7ScopeSyncFailures,
+		FlowQueueFull:        s.FlowQueueFull + o.FlowQueueFull,
+		L7QueueFull:          s.L7QueueFull + o.L7QueueFull,
 		Other:                s.Other + o.Other,
 	}
 }
@@ -45,6 +49,8 @@ func (s DropStats) Delta(prev DropStats) DropStats {
 		L7RingBufferFull:     positiveDelta(s.L7RingBufferFull, prev.L7RingBufferFull),
 		L7ActiveReadFailures: positiveDelta(s.L7ActiveReadFailures, prev.L7ActiveReadFailures),
 		L7ScopeSyncFailures:  positiveDelta(s.L7ScopeSyncFailures, prev.L7ScopeSyncFailures),
+		FlowQueueFull:        positiveDelta(s.FlowQueueFull, prev.FlowQueueFull),
+		L7QueueFull:          positiveDelta(s.L7QueueFull, prev.L7QueueFull),
 		Other:                positiveDelta(s.Other, prev.Other),
 	}
 }

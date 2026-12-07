@@ -570,12 +570,18 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 				continue
 			}
 			a.observe(f)
+			if a.agg.PendingFull() {
+				a.flush(ctx)
+			}
 		case ev, ok := <-l7events:
 			if !ok {
 				l7events = nil
 				continue
 			}
 			a.observeL7(ev)
+			if a.agg.PendingFull() {
+				a.flush(ctx)
+			}
 		case <-ticker.C:
 			a.flush(ctx)
 		}
@@ -858,6 +864,8 @@ func (a *Agent) logFlushStats(msg string, flows, edges, l7calls int) {
 		"drop_l7_ring_buffer_full_total", st.L7RingBufferFull,
 		"drop_l7_active_read_failures_total", st.L7ActiveReadFailures,
 		"l7_scope_sync_failures_total", st.L7ScopeSyncFailures,
+		"drop_flow_queue_full_total", st.FlowQueueFull,
+		"drop_l7_queue_full_total", st.L7QueueFull,
 		"drop_other_total", st.Other,
 		"l7_evicted_total", a.L7Evicted(),
 		"service_map_evicted_total", a.agg.ServiceMap().Evicted(),
