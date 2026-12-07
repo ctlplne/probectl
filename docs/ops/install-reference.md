@@ -19,7 +19,7 @@ Every row on this page comes from the installer's code in
 | `install bundle verify` | Check the bundle's signature and every file digest. |
 | `install plan --file F --out D` | Write a plan directory from an intent. |
 | `install preflight --dir D` | Check the controller, control plane and hosts; change nothing. |
-| `install approve --dir D --wave N` | Record a person's go-ahead for a wave. |
+| `install approve --dir D --wave N [--reason R]` | Record a person's go-ahead for a wave and optional reason. |
 | `install run --dir D --token-dir T` | Deploy approved waves and wait for proof; resume where it stopped. |
 | `install status --dir D` | Print waves, approvals, every [sensor](../glossary.md#sensor) and its last error. |
 | `install defer --dir D --unit U --reason R` | Take one sensor out of the rollout. |
@@ -41,7 +41,7 @@ From [`parseInstallFlags`](../../internal/cli/install.go):
 | `--wave` | none | The wave number, starting at 1. |
 | `--token-dir` | none | The owner-only directory for enrollment tokens. |
 | `--by` | `$USER` | The person approving or deferring. |
-| `--reason` | none | Why a sensor is deferred. `approve` accepts it but does not record it. |
+| `--reason` | none | Why a wave is approved (optional) or a sensor is deferred (required); stored in `state.json` and shown by `install status`. |
 | `--unit` | none | One sensor, as `install status` names it. |
 | `--signer-identity` | the official release workflow | The signing identity of a private build pipeline. |
 | `--hosts` | `true` | Whether preflight also checks every [Ansible](../glossary.md#ansible) host over [SSH](../glossary.md#ssh) (Secure Shell). |
@@ -56,6 +56,7 @@ From [`parseInstallFlags`](../../internal/cli/install.go):
 | `rollout.verify_minutes` | 0 to 120; 0 or unset means 5 |
 | `rollout.max_failed_percent` | 0 to 100; unset means 20, explicit 0 stops after any failed host in a batch |
 | Site or unit name | letters, digits, `_` and `-`, starting with a letter or digit, at most 63 characters |
+| Approval or deferral reason | one line, at most 512 bytes; optional for approval, required for deferral |
 | Enrollment token lifetime | one hour |
 
 ## Exit codes

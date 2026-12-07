@@ -37,7 +37,10 @@ func installCmdApprove(_ Config, f *installFlags, stdout, _ io.Writer) error {
 	if f.wave < 1 {
 		return installUsageError("approve needs --wave N")
 	}
-	if err := approveInstallWave(f.dir, f.wave, waves, f.by); err != nil {
+	if f.wave > len(waves) {
+		return installUsageError(fmt.Sprintf("approve wave %d is outside this plan's %d waves", f.wave, len(waves)))
+	}
+	if err := approveInstallWave(f.dir, f.wave, waves, f.by, f.reason); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "wave %d approved by %s (%d sensors)\n", f.wave, strings.TrimSpace(f.by), len(waves[f.wave-1]))

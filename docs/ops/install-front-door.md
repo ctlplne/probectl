@@ -40,7 +40,7 @@ stops and names the problem when something is wrong.
 | 1. Verify | `install bundle verify` | Checks the signature on the bundle's file list (`bundle.json`) offline, then the [SHA-256](../glossary.md#sha-256) digest of every file. | `bundle verified: probectl <version> (deploy), <n> files match the signed ledger, <n> pinned images` |
 | 2. Plan | `install plan` | Verifies the bundle again, refuses any site it cannot install, splits the sites into waves, and writes a **plan directory** that holds no secret. | The waves, each sensor in them, and the next command to run. |
 | 3. Preflight | `install preflight` | Changes nothing. Checks the tools on this machine, the bundle, the control plane, your [API](../glossary.md#api) (application programming interface) token and, over [SSH](../glossary.md#ssh) (Secure Shell), each host. | One `ok` or `note` line per check, or a `FAIL` line with a `fix:` line under it. |
-| 4. Approve | `install approve` | Records who allowed a wave and when. | `wave 1 approved by <name>` |
+| 4. Approve | `install approve` | Records who allowed a wave, when, and the optional `--reason`. | `wave 1 approved by <name>`; `install status` shows the reason. |
 | 5. Run | `install run` | For each approved wave: issues one-time [enrollment tokens](../glossary.md#enrollment-token), deploys, then waits for proof from every sensor. | Progress per wave, then `complete`, or the failed hosts and why. |
 | 6. Status | `install status` | Reads the plan directory. | Every wave, every sensor, and its last error. |
 

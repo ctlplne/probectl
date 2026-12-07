@@ -368,6 +368,33 @@ func TestInstallPlanStagesOneHundredSitesWithoutSecrets(t *testing.T) {
 	}
 }
 
+func TestInstallApprovalReasonSurvivesReloadAndAppearsInStatus(t *testing.T) {
+	fx := newInstallFixture(t)
+	dir := fx.plan(fx.intent(branchSites(1)...))
+	if code, out := fx.run("approve", "--dir", dir, "--wave", "2"); code != 2 || !strings.Contains(out, "outside this plan") {
+		t.Fatalf("out-of-range wave was not refused (%d): %s", code, out)
+	}
+	if code, out := fx.run("approve", "--dir", dir, "--wave", "1", "--reason", "line one\nline two"); code == 0 || !strings.Contains(out, "one line") {
+		t.Fatalf("multi-line approval reason was accepted (%d): %s", code, out)
+	}
+	if code, out := fx.run("approve", "--dir", dir, "--wave", "1", "--reason", "reviewed canary scope"); code != 0 {
+		t.Fatalf("approve failed (%d): %s", code, out)
+	}
+	if code, out := fx.run("approve", "--dir", dir, "--wave", "1", "--reason", "different reason"); code == 0 || !strings.Contains(out, "immutable approval") {
+		t.Fatalf("approval reason was overwritten or silently ignored (%d): %s", code, out)
+	}
+	saved, err := os.ReadFile(installStatePath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(saved), `"approval_reason": "reviewed canary scope"`) {
+		t.Fatalf("approval reason was not saved: %s", saved)
+	}
+	if code, out := fx.run("status", "--dir", dir); code != 0 || !strings.Contains(out, "reason: reviewed canary scope") {
+		t.Fatalf("status omitted the approval reason (%d): %s", code, out)
+	}
+}
+
 func TestInstallPlanPreservesExplicitZeroFailureBudget(t *testing.T) {
 	fx := newInstallFixture(t)
 	intent, err := json.Marshal(fx.intent(branchSites(1)...))

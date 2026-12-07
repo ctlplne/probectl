@@ -17,10 +17,11 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+	"unicode"
 )
 
 // state.json is the rollout's memory. It holds no credential: only which
-// human approved which wave of which plan, and where each sensor stands. Every
+// human approved each wave of a plan, why, and where each sensor stands. Every
 // command reads it first, so an interrupted run resumes instead of repeating
 // work, and a failed host is retried alone instead of with its whole wave.
 const (
@@ -38,8 +39,9 @@ type installState struct {
 }
 
 type installWaveState struct {
-	ApprovedBy string    `json:"approved_by,omitempty"`
-	ApprovedAt time.Time `json:"approved_at,omitempty"`
+	ApprovedBy     string    `json:"approved_by,omitempty"`
+	ApprovedAt     time.Time `json:"approved_at,omitempty"`
+	ApprovalReason string    `json:"approval_reason,omitempty"`
 }
 
 type installUnitState struct {
@@ -153,10 +155,13 @@ func (st *installState) counts(units []installUnit) map[string]int {
 // approveInstallWave records a named human's go-ahead for one wave. The
 // previous wave must be done first, so approval is always given with the last
 // wave's evidence in hand.
-func approveInstallWave(dir string, wave int, waves [][]installUnit, by string) error {
-	by = strings.TrimSpace(by)
-	if by == "" || len(by) > 128 || strings.ContainsAny(by, "\r\n\t") {
+func approveInstallWave(dir string, wave int, waves [][]installUnit, by, reason string) error {
+	by, reason = strings.TrimSpace(by), strings.TrimSpace(reason)
+	if by == "" || len(by) > 128 || strings.ContainsFunc(by, unicode.IsControl) {
 		return errors.New("name the approving person with --by (or set USER)")
+	}
+	if len(reason) > 512 || strings.ContainsFunc(reason, unicode.IsControl) {
+		return errors.New("approval reason must be one line of at most 512 bytes")
 	}
 	st, err := loadInstallState(dir)
 	if err != nil {
@@ -166,10 +171,14 @@ func approveInstallWave(dir string, wave int, waves [][]installUnit, by string) 
 		return fmt.Errorf("wave %d is not done: every sensor must be verified or deferred before wave %d can be approved", wave-1, wave)
 	}
 	if st.approved(wave) {
+		w := st.wave(wave)
+		if w.ApprovedBy != by || (reason != "" && w.ApprovalReason != reason) {
+			return fmt.Errorf("wave %d already has an immutable approval; create a new plan to change it", wave)
+		}
 		return nil
 	}
 	w := st.wave(wave)
-	w.ApprovedBy, w.ApprovedAt = by, time.Now().UTC()
+	w.ApprovedBy, w.ApprovedAt, w.ApprovalReason = by, time.Now().UTC(), reason
 	return st.save(dir)
 }
 
@@ -202,7 +211,7 @@ func deferInstallUnit(dir string, waves [][]installUnit, name, by, reason string
 }
 
 // printInstallStatus is the operator's one view of a rollout: per wave, who
-// approved it and where every sensor stands, with the reason next to each
+// approved it and why, and where every sensor stands, with the reason next to each
 // failure and the next command to run.
 func printInstallStatus(dir string, p installPlan, waves [][]installUnit, w io.Writer) error {
 	st, err := loadInstallState(dir)
@@ -216,7 +225,10 @@ func printInstallStatus(dir string, p installPlan, waves [][]installUnit, w io.W
 		c := st.counts(units)
 		approval := "not approved"
 		if st.approved(n) {
-			approval = "approved by " + st.wave(n).ApprovedBy + " at " + st.wave(n).ApprovedAt.Format(time.RFC3339)
+			approval = "approved by " + clean(st.wave(n).ApprovedBy) + " at " + st.wave(n).ApprovedAt.Format(time.RFC3339)
+			if st.wave(n).ApprovalReason != "" {
+				approval += "; reason: " + clean(st.wave(n).ApprovalReason)
+			}
 		}
 		fmt.Fprintf(w, "\nwave %d: %d sensors, %d verified, %d failed, %d deferred, %d waiting (%s)\n",
 			n, len(units), c[unitVerified], c[unitFailed], c[unitDeferred], c[unitPending]+c[unitInstalled], approval)

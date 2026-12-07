@@ -140,7 +140,7 @@ const installHelp = `probectl install — deploy the control plane and sensors f
   probectl install plan --file intent.json --out deployment
   probectl install preflight --dir deployment        check the controller, control plane and hosts
   probectl install status --dir deployment           waves, approvals, every sensor and its last error
-  probectl install approve --dir deployment --wave 1 record a named human's go-ahead for a wave
+  probectl install approve --dir deployment --wave 1 --reason "..." record a named human's go-ahead for a wave
   probectl install run --dir deployment --token-dir /private/enroll-tokens
   probectl install defer --dir deployment --unit NAME --reason "..."   take one sensor out of the rollout
   probectl install token --dir deployment --unit NAME --token-dir ...  replace one enrollment token
@@ -171,7 +171,7 @@ func parseInstallFlags(args []string, stderr io.Writer) (*installFlags, bool) {
 	fs.StringVar(&f.out, "out", "", "new deployment directory")
 	fs.StringVar(&f.bundle, "bundle", os.Getenv("PROBECTL_INSTALL_BUNDLE"), "extracted deployment bundle directory (env PROBECTL_INSTALL_BUNDLE)")
 	fs.StringVar(&f.by, "by", os.Getenv("USER"), "the approving person")
-	fs.StringVar(&f.reason, "reason", "", "why a sensor is deferred")
+	fs.StringVar(&f.reason, "reason", "", "why a wave is approved or a sensor is deferred")
 	fs.StringVar(&f.unit, "unit", "", "one sensor, as named by install status")
 	fs.StringVar(&f.signer, "signer-identity", "", "exact signing identity of a private build pipeline (default: the official release workflow)")
 	fs.StringVar(&f.from, "from", "", "finished deployment directory to upgrade from")
