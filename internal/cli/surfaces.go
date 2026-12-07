@@ -574,7 +574,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"flowspec-handoff":  {Method: http.MethodGet, Path: "/v1/remediation/proposals/{id}/flowspec-handoff", ArgName: "id", ExactJSON: true, Description: "read the exact approved handoff and current expiry state"},
 		"flowspec-withdraw": {Method: http.MethodPost, Path: "/v1/remediation/proposals/{id}/flowspec-withdraw", ArgName: "id", ExactJSON: true, SessionAuth: true, Description: "request withdrawal of the exact approved handoff"},
 		"get":               {Method: http.MethodGet, Path: "/v1/remediation/proposals/{id}", ArgName: "id"},
-		"approve":           {Method: http.MethodPost, Path: "/v1/remediation/proposals/{id}/approve", ArgName: "id"},
+		"approve":           {Method: http.MethodPost, Path: "/v1/remediation/proposals/{id}/approve", ArgName: "id", SessionAuth: true, Description: "record an independent human approval using an interactive tenant session"},
 		"reject":            {Method: http.MethodPost, Path: "/v1/remediation/proposals/{id}/reject", ArgName: "id"},
 	}},
 	"result": {Name: "result", Summary: "synthetic results", Ops: map[string]apiOp{

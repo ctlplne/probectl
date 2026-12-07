@@ -301,7 +301,7 @@ refusals ([`ee/remediation/remediation.go`](../../ee/remediation/remediation.go)
 | Refusal | Code | Cause |
 | --- | --- | --- |
 | Approvals are off | `409 approvals_disabled` | `PROBECTL_REMEDIATION_APPROVALS_ENABLED` is not `true` ([Configuration](../configuration.md)). The card shows an advisory-only badge. |
-| Bearer token | `403` | Approval needs an interactive session, so `probectl remediation approve` with an API token fails. |
+| Bearer token | `403` | Approval needs an interactive session. The CLI refuses `probectl remediation approve` without `--session-cookie-file` before sending the request. |
 | Same person | `403 self_approval` | The approver is the account that filed the proposal. |
 | Unknown blast radius | `409 blast_radius_unknown` | The dry run could not size the target. |
 | Over the ceiling | `409 blast_radius_exceeded` | The stored or current radius exceeds `PROBECTL_REMEDIATION_MAX_BLAST_RADIUS`. |

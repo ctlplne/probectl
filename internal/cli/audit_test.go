@@ -236,3 +236,49 @@ func TestProviderConsentCommandsUseTheTenantSession(t *testing.T) {
 		t.Fatalf("a request was sent without a session cookie: %v", seen)
 	}
 }
+
+func TestRemediationApprovalRequiresInteractiveSession(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/remediation/proposals/proposal-7/approve" {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		cookie, err := r.Cookie(auth.SessionCookie)
+		if err != nil || cookie.Value != "reviewer-session" || r.Header.Get("Authorization") != "" {
+			t.Errorf("approval used bearer or omitted session: cookie=%v authorization=%q", cookie, r.Header.Get("Authorization"))
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"state":"approved"}`)
+	}))
+	t.Cleanup(server.Close)
+	sessionPath := filepath.Join(t.TempDir(), "reviewer.cookie")
+	if err := os.WriteFile(sessionPath, []byte("reviewer-session\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (int, string) {
+		t.Helper()
+		var out, errors bytes.Buffer
+		code := RunWithStdin(append([]string{
+			"--url", server.URL, "--token", "automated-api-token", "--tenant", "00000000-0000-0000-0000-0000000000a1",
+			"remediation", "approve", "proposal-7",
+		}, args...), func(string) string { return "" }, strings.NewReader(""), &out, &errors)
+		return code, errors.String()
+	}
+	if code, errors := run("--body", `{"review_fingerprint":"fingerprint-7"}`, "--session-cookie-file", sessionPath); code != 0 {
+		t.Fatalf("interactive approval: exit %d stderr=%s", code, errors)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("interactive approval requests = %d, want 1", requests.Load())
+	}
+	if code, errors := run("--body", `{}`); code != 2 || !strings.Contains(errors, "--session-cookie-file or PROBECTL_SESSION_COOKIE_FILE is required") {
+		t.Fatalf("bearer-only approval: exit %d stderr=%s", code, errors)
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("bearer-only approval sent a request: count=%d", requests.Load())
+	}
+}

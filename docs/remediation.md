@@ -304,8 +304,8 @@ The switch is checked before the service loads a proposal. An interactive approv
 
 `probectl remediation` mirrors the routes (`probectl remediation -h` lists the subcommands). Two details:
 
-- `probectl remediation approve` has no `--session-cookie-file` flag ([`surfaces.go`](../internal/cli/surfaces.go) line 577). The CLI sends the API token as a bearer credential when no cookie is loaded ([`cli.go`](../internal/cli/cli.go) lines 359-365), and the server refuses a bearer approval. Approve in the Admin card instead.
-- `diversion-propose`, `diversion-approve`, `flowspec-approve` and `flowspec-withdraw` require `--session-cookie-file` ([`surfaces.go`](../internal/cli/surfaces.go) lines 569-575).
+- `probectl remediation approve ID --session-cookie-file SESSION --body '{"review_fingerprint":"..."}'` records an independent human approval from an owner-only interactive session file. The command refuses an API token alone before sending a request ([`surfaces.go`](../internal/cli/surfaces.go) line 577; [`generic.go`](../internal/cli/generic.go) lines 282-291). For a proposal without a routing review, supply the decision note in `--body` instead of a fingerprint.
+- `diversion-propose`, `diversion-approve`, `flowspec-approve` and `flowspec-withdraw` also require `--session-cookie-file` ([`surfaces.go`](../internal/cli/surfaces.go) lines 569-575).
 
 ## MCP tool
 
