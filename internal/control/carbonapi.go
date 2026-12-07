@@ -13,8 +13,10 @@ package control
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -34,6 +36,15 @@ import (
 func BuildCarbon(cfg *config.Config, log *slog.Logger) (*carbon.Engine, bool, error) {
 	if cfg == nil || !cfg.CarbonEnabled {
 		return nil, false, nil
+	}
+	// docs/guardrails.md G7-1: the same CIDR can belong to different tenants.
+	// Deployment-wide zone and
+	// service maps would reveal one tenant's labels in another tenant's carbon
+	// summary, even when the underlying flow totals stay tenant-scoped.
+	if cfg.DeploymentProfile == "multi-tenant" || cfg.DeploymentProfile == "regulated" {
+		if set := untenantedAttributionMaps(cfg); len(set) > 0 {
+			return nil, false, fmt.Errorf("carbon: PROBECTL_DEPLOYMENT_PROFILE=%s refuses deployment-wide attribution config (%s): shared CIDR maps cannot be applied to tenant-owned carbon summaries; unset these keys in this profile", cfg.DeploymentProfile, strings.Join(set, ", "))
+		}
 	}
 	zones, err := cost.ParseZoneRules(cfg.CostZones)
 	if err != nil {

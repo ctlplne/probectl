@@ -38,6 +38,36 @@ func TestBuildCarbonGatingAndFailClosed(t *testing.T) {
 	}
 }
 
+func TestBuildCarbonRejectsSharedAttributionMapsInMultiTenant(t *testing.T) {
+	for _, tc := range []struct {
+		name, profile, zones, services string
+	}{
+		{"multi-tenant service", "multi-tenant", "", "10.0.0.0/8=tenant-a-checkout:tenant-a-team"},
+		{"multi-tenant zone", "multi-tenant", "10.0.0.0/8=tenant-a-zone/tenant-a-region", ""},
+		{"regulated service", "regulated", "", "10.0.0.0/8=tenant-a-checkout:tenant-a-team"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			eng, on, err := BuildCarbon(&config.Config{
+				CarbonEnabled: true, DeploymentProfile: tc.profile,
+				CostZones: tc.zones, CostServices: tc.services,
+			}, intelTestLog())
+			if err == nil {
+				if on {
+					eng.Observe("tenant-b", cost.FlowSample{Src: "10.1.2.3", Dst: "10.4.5.6", Bytes: 1 << 30, At: time.Now()})
+					t.Logf("tenant B observed shared attribution: services=%v class=%v", eng.Summary("tenant-b").ByService, eng.Summary("tenant-b").ByClass)
+				}
+				t.Fatal("carbon must refuse deployment-wide attribution in a multi-tenant profile")
+			}
+			if on || eng != nil {
+				t.Fatal("rejected carbon attribution still started an engine")
+			}
+		})
+	}
+	if _, on, err := BuildCarbon(&config.Config{CarbonEnabled: true, DeploymentProfile: "multi-tenant"}, intelTestLog()); err != nil || !on {
+		t.Fatalf("unattributed multi-tenant carbon must remain usable: on=%v err=%v", on, err)
+	}
+}
+
 func TestCarbonEndpointNotWired(t *testing.T) {
 	srv := testServer(fakePinger{})
 	rec := do(srv, http.MethodGet, "/v1/carbon")

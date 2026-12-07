@@ -93,15 +93,22 @@ func buildCost(cfg *config.Config, log *slog.Logger, clock func() time.Time) (*c
 // multi-tenant/regulated profiles refuse them. Pricing is deliberately excluded:
 // public list rates are the same for every tenant and never cross-attribute.
 func untenantedCostMaps(cfg *config.Config) []string {
+	set := untenantedAttributionMaps(cfg)
+	if strings.TrimSpace(cfg.CostBudgets) != "" {
+		set = append(set, "PROBECTL_COST_BUDGETS")
+	}
+	return set
+}
+
+// Carbon and cost share these deployment-wide address maps. Neither may
+// apply them to tenant-owned flow in a multi-tenant deployment.
+func untenantedAttributionMaps(cfg *config.Config) []string {
 	var set []string
 	if strings.TrimSpace(cfg.CostZones) != "" {
 		set = append(set, "PROBECTL_COST_ZONES")
 	}
 	if strings.TrimSpace(cfg.CostServices) != "" {
 		set = append(set, "PROBECTL_COST_SERVICES")
-	}
-	if strings.TrimSpace(cfg.CostBudgets) != "" {
-		set = append(set, "PROBECTL_COST_BUDGETS")
 	}
 	return set
 }

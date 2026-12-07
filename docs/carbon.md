@@ -301,18 +301,22 @@ environment syntax are in
 
 | Key | Effect |
 | --- | --- |
-| `PROBECTL_CARBON_ENABLED` | Turns the engine, its consumer and the data behind the card on or off ([`carbonapi.go`](../internal/control/carbonapi.go) lines 35 to 37). |
-| `PROBECTL_CARBON_GRID_GCO2E` | Sets the grid figure used in the second multiplication ([`carbonapi.go`](../internal/control/carbonapi.go) line 46). |
+| `PROBECTL_CARBON_ENABLED` | Turns the engine, its consumer and the data behind the card on or off ([`carbonapi.go`](../internal/control/carbonapi.go)). |
+| `PROBECTL_CARBON_GRID_GCO2E` | Sets the grid figure used in the second multiplication ([`carbonapi.go`](../internal/control/carbonapi.go)). |
 
 The engine also reads `PROBECTL_COST_ZONES` and `PROBECTL_COST_SERVICES`,
 which the [FinOps](glossary.md#finops) page describes
-([`carbonapi.go`](../internal/control/carbonapi.go) lines 38 to 46).
+([`carbonapi.go`](../internal/control/carbonapi.go)).
+In `multi-tenant` and `regulated` profiles, setting either deployment-wide map
+refuses startup, even with cost disabled. Leave them unset so overlapping
+private CIDRs cannot carry one tenant's labels into another tenant's summary.
 
 ## Failure modes and limits
 
 | Situation | What happens | Evidence |
 | --- | --- | --- |
-| The zone or owner setting is malformed | The control plane refuses to start; the code comment gives the reason: silently mis-attributed numbers are worse than none. | [`carbonapi.go`](../internal/control/carbonapi.go) lines 31 to 45; [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 266 to 269; `TestBuildCarbonGatingAndFailClosed` |
+| The zone or owner setting is malformed | The control plane refuses to start; the code comment gives the reason: silently mis-attributed numbers are worse than none. | [`carbonapi.go`](../internal/control/carbonapi.go); [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 266 to 269; `TestBuildCarbonGatingAndFailClosed` |
+| A multi-tenant or regulated profile sets a deployment-wide zone or service map | The control plane refuses to start. The [CIDR](glossary.md#prefix) map has no tenant binding, so overlapping addresses could disclose a service/team label or skew a carbon class. | `TestBuildCarbonRejectsSharedAttributionMapsInMultiTenant`; [`carbonapi.go`](../internal/control/carbonapi.go) |
 | No zone rules are set | Every flow is class `unknown` at 0.01 kWh per GB, so the numbers are a single mid-band guess, not a locality split. | [`cost.go`](../internal/cost/cost.go) line 177; [`carbon.go`](../internal/carbon/carbon.go) line 54 |
 | A flow batch fails tenant verification | The batch is dropped and counted; no tenant's totals change. | [`carbonapi.go`](../internal/control/carbonapi.go) lines 147 to 164 |
 | The control plane restarts | The totals live in memory, so the engine starts empty. With a unique per-process consumer group, a restarted process is a new group, and on [Kafka](glossary.md#kafka) a new group reads the topic from its start, so it rebuilds from whatever the broker still retains. Whether a deployment sets that unique group, and what [NATS](glossary.md#nats) does, is *(unverified: not traced)*. | [`carbon.go`](../internal/carbon/carbon.go) lines 101 to 114; [`viewgroup.go`](../internal/control/viewgroup.go) lines 20 to 60; [`kafka.go`](../internal/bus/kafka.go) lines 442 to 457 |

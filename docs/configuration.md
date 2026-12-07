@@ -2764,11 +2764,12 @@ locally. See [carbon](carbon.md).
 | `PROBECTL_CARBON_GRID_GCO2E` | `436` | Your grid's carbon intensity in gCO2e per kWh; the default is a world average, so set yours. Integer from 1 to 5000. A value outside the range, or a non-integer, refuses start. |
 
 Attribution reuses `PROBECTL_COST_ZONES` and `PROBECTL_COST_SERVICES`. The carbon
-engine parses those maps with no profile check, and it is on by default. The
-`multi-tenant` and `regulated` refusal exists only in the cost engine and applies
-only while cost is enabled. With cost disabled under those profiles, carbon still
-uses the deployment-wide maps, and two tenants that share a prefix are
-cross-attributed. Leave both maps unset under `multi-tenant` and `regulated`.
+engine is on by default and refuses these deployment-wide maps at startup in
+`multi-tenant` and `regulated` profiles, even if the cost engine is disabled.
+Two tenants can use the same CIDR for different services; a shared map would
+show one tenant's label in the other's summary. Leave both maps unset in those
+profiles. Carbon then reports tenant-scoped volume with unknown locality and
+unattributed service/team labels.
 `GET /v1/carbon` returns the estimate, and the Cost page shows it. The chaos
 injector and the large-scale gate are test-harness tools; see
 [chaos](chaos.md) and [scale gate](scale-gate.md).
