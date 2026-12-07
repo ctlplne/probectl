@@ -1477,7 +1477,7 @@
             }
           },
           "403": {
-            "description": "Credential tenant suspended or offboarded.",
+            "description": "Authenticated credential tenant suspended or offboarded.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19675,7 +19675,7 @@
             }
           },
           "403": {
-            "description": "Credential tenant is suspended or offboarded.",
+            "description": "Authenticated credential tenant is suspended or offboarded.",
             "content": {
               "application/json": {
                 "schema": {

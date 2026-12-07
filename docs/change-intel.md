@@ -44,16 +44,15 @@ flowchart LR
 ```
 
 The handler runs these steps in order
-([`change.go`](../internal/control/change.go) lines 55-142):
+([`change.go`](../internal/control/change.go)):
 
-1. Look up the credential named by `{id}` and check the URL `{provider}` against it.
-2. Refuse the delivery if the credential's [tenant](glossary.md#tenant) is suspended or offboarded.
-3. Read the body, capped at 1 MiB.
-4. Verify the signature or token.
-5. Read the delivery ID and compute a fingerprint of the exact signed bytes.
-6. Normalize the body into change events.
-7. In one tenant transaction, record the delivery, store each event and append an audit event.
-8. Reply `202 Accepted`.
+1. Read the body, capped at 1 MiB, for every credential ID.
+2. Look up the credential named by `{id}` and check the URL `{provider}` against it.
+3. Verify the signature or token and required delivery ID.
+4. Refuse an authenticated delivery if the credential's [tenant](glossary.md#tenant) is suspended or offboarded.
+5. Compute a fingerprint of the exact authenticated bytes and normalize the body into change events.
+6. In one tenant transaction, record the delivery, store each event and append an audit event.
+7. Reply `202 Accepted`.
 
 ## Security model (the webhook is an inbound attack surface)
 
@@ -72,28 +71,27 @@ tenant isolation outermost, and guardrail
 | --- | --- | --- |
 | Route is not session-authenticated | The route is mounted outside `/v1`. Cookie sessions and application programming interface ([API](glossary.md#api)) bearer tokens do not authorize it. Each delivery authenticates itself. | [`openapi.json`](../internal/control/openapi.json) line 1294; [`server.go`](../internal/control/server.go) lines 719-724; OpenAPI description of `/ingest/changes/{provider}/{id}` |
 | Rate limit | A per-client-IP key and a per-credential-ID key throttle the route. A rejected authentication counts against both keys. A throttled request gets `429` with `Retry-After`. | [`authlimit.go`](../internal/control/authlimit.go) lines 112-150 |
-| Credential lookup | `{id}` must be a configured credential and `{provider}` must match its provider. | [`change.go`](../internal/control/change.go) lines 59-68 |
-| One identical `401` | An unknown ID, a provider mismatch, an unknown provider, a bad or missing signature and a missing delivery ID all return the same `401` with the same message, `webhook authentication failed`. The response cannot tell a valid ID from an invalid one. | [`change.go`](../internal/control/change.go) lines 43-45, 59-68, 85-92 |
-| Tenant state | A suspended or offboarded tenant gets `403` before the body is read. The check uses the credential's tenant, never the payload's. | [`change.go`](../internal/control/change.go) lines 69-75; [`tenantstatus.go`](../internal/control/tenantstatus.go) lines 169-173 |
-| Body cap | The handler reads at most `changeWebhookMaxBody` bytes, 1 MiB. A larger body gets `413`. | [`change.go`](../internal/control/change.go) lines 33-34, 77-84 |
-| Signature before parsing | `Verify` runs on the raw bytes before `Normalize` parses them. A forged delivery is never parsed, stored or shown to the RCA. | [`change.go`](../internal/control/change.go) lines 85-99 |
+| Credential lookup | `{id}` must be a configured credential and `{provider}` must match its provider. | [`change.go`](../internal/control/change.go) |
+| One identical `401` | An unknown ID, a provider mismatch, an unknown provider, a bad or missing signature and a missing delivery ID all return the same `401` with the same message, `webhook authentication failed`. The response cannot tell a valid ID from an invalid one, including when its tenant is suspended. | [`change.go`](../internal/control/change.go), [`webhook_lifecycle_oracle_test.go`](../internal/control/webhook_lifecycle_oracle_test.go) |
+| Tenant state | An authenticated delivery for a suspended or offboarded tenant gets `403` before normalization or storage. The check uses the credential's tenant, never the payload's. | [`change.go`](../internal/control/change.go); [`tenantstatus.go`](../internal/control/tenantstatus.go) |
+| Body cap | The handler reads at most `changeWebhookMaxBody` bytes, 1 MiB, for known and unknown IDs alike. A larger body gets `413` in both cases. | [`change.go`](../internal/control/change.go) |
+| Signature before parsing | `Verify` runs on the raw bytes before `Normalize` parses them. A forged delivery is never parsed, stored or shown to the RCA. | [`change.go`](../internal/control/change.go) |
 | Constant-time compare | The comparison time does not depend on content. For equal-length values it is independent of the bytes; for the GitLab token, Go's `subtle.ConstantTimeCompare` returns at once when the lengths differ, so a caller can learn the token's length, not its content. [HMAC](glossary.md#hmac): `crypto.Verify` ends in `hmac.Equal`. GitLab token: `crypto.ConstantTimeEqual` ends in `hmac.Equal`. Handlers never call `crypto/hmac` directly (guardrail G7-3). | [`provider.go`](../internal/change/provider.go) lines 88-97; [`gitlab.go`](../internal/change/gitlab.go) lines 34-40; [`crypto.go`](../internal/crypto/crypto.go) lines 101-103, 159, 161-166; Go standard library `crypto/subtle/constant_time.go` (`ConstantTimeCompare` doc comment) |
 | Minimum secret length | A configured secret shorter than 32 bytes is a configuration error, because a short secret on an open route can be guessed online. | [`config.go`](../internal/config/config.go) lines 1062-1067, 2992-2996 |
-| Tenant from the credential | The tenant comes from the credential that matched. The generic wire schema has no `tenant_id` field. The store binds each event to the credential's tenant. | [`provider.go`](../internal/change/provider.go) lines 157-170; [`change.go`](../internal/control/change.go) lines 110-128 |
+| Tenant from the credential | The tenant comes from the credential that matched. The generic wire schema has no `tenant_id` field. The store binds each event to the credential's tenant. | [`provider.go`](../internal/change/provider.go) lines 157-170; [`change.go`](../internal/control/change.go) |
 | Storage-layer isolation | `change_events` and `webhook_deliveries` carry a per-tenant [RLS](glossary.md#rls) policy that the database applies even when handler code is wrong. | [`0017_change_events.sql`](../migrations/0017_change_events.sql) lines 36-39; [`0051_webhook_deliveries.sql`](../migrations/0051_webhook_deliveries.sql) lines 25-26 |
 | Replay | Two keys mark a delivery as seen. See [Replay handling](#replay-handling). | [`changes.go`](../internal/store/changes.go) lines 41-48 |
-| Audit | The first sighting of a delivery appends the tenant audit event `change.ingest`. A duplicate appends nothing. | [`change.go`](../internal/control/change.go) lines 122-135 |
+| Audit | The first sighting of a delivery appends the tenant audit event `change.ingest`. A duplicate appends nothing. | [`change.go`](../internal/control/change.go) |
 
 Details that matter when you review the table:
 
 - **The body is read before it is verified.** The cap bounds what an
   unauthenticated caller can make the server buffer. The 401 comes before any
   JSON parsing.
-- **The `403` for a suspended tenant is not part of the uniform `401`.** It is
-  returned only after the ID and provider match a configured credential, and its
-  message says `tenant is suspended` or `tenant is offboarded`. A caller who knows
-  a webhook ID (an ID is a non-secret URL selector) can therefore learn that
-  tenant's lifecycle state. See [Known gaps](#known-gaps).
+- **The `403` for a suspended tenant follows authentication.** An unsigned
+  request to a known inactive credential returns the same `401` as an unknown
+  ID. The lifecycle state is revealed only to a sender that proves the
+  credential's signature or token.
 - **Transport security.** Guardrail G7-12 requires Transport Layer Security ([TLS](glossary.md#tls)) on every listener. This
   page does not restate listener settings. [Configuration](configuration.md)
   owns them.
@@ -128,8 +126,6 @@ event ([`change.go`](../internal/control/change.go) line 106).
   anyone who captures one delivery can send a different body with the same token.
   The ledger does not stop that, because the fingerprint of a new body is new.
   Treat the token as a credential and keep it off logs and proxies you do not trust.
-- The tenant-lifecycle `403` described above reveals a tenant's state to anyone
-  who knows a webhook ID.
 
 ## Providers & signatures
 

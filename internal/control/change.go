@@ -56,6 +56,15 @@ func (s *Server) handleChangeWebhook(w http.ResponseWriter, r *http.Request) err
 	provider := r.PathValue("provider")
 	id := r.PathValue("id")
 
+	// Bound the body for every ID before looking up credentials. Unknown and
+	// known IDs must have the same oversized-body response (AUTHZ-19).
+	body, err := httpbody.ReadLimited(r.Body, changeWebhookMaxBody)
+	if err != nil {
+		if errors.Is(err, httpbody.ErrTooLarge) {
+			return apierror.TooLarge("change webhook body exceeds size cap")
+		}
+		return apierror.BadRequest("cannot read request body")
+	}
 	cred, ok := s.cfg.ChangeWebhooks[id]
 	if !ok || !strings.EqualFold(cred.Provider, provider) {
 		// Unknown id, or the URL provider doesn't match the credential: fail closed
@@ -66,21 +75,6 @@ func (s *Server) handleChangeWebhook(w http.ResponseWriter, r *http.Request) err
 	if !ok {
 		return webhookAuthFailed()
 	}
-	// Tenant lifecycle (S-T1) is the outermost boundary: a suspended/offboarded
-	// tenant's webhook is refused before the delivery is read or processed, keyed
-	// strictly by the credential's own tenant (never the payload). Its 403 path
-	// does not name the tenant.
-	if err := s.checkTenantLifecycle(r, cred.TenantID); err != nil {
-		return err
-	}
-
-	body, err := httpbody.ReadLimited(r.Body, changeWebhookMaxBody)
-	if err != nil {
-		if errors.Is(err, httpbody.ErrTooLarge) {
-			return apierror.TooLarge("change webhook body exceeds size cap")
-		}
-		return apierror.BadRequest("cannot read request body")
-	}
 	now := time.Now().UTC()
 	if !p.Verify(cred.Secret, body, r.Header, now) {
 		// unsigned / forged / wrong-token → reject before normalization (fail closed).
@@ -89,6 +83,12 @@ func (s *Server) handleChangeWebhook(w http.ResponseWriter, r *http.Request) err
 	deliveryID, ok := p.DeliveryID(r.Header)
 	if !ok {
 		return webhookAuthFailed()
+	}
+	// A suspended/offboarded tenant's authenticated webhook is refused before
+	// normalization or storage. Checking earlier would reveal whether an
+	// unsigned credential ID belongs to an inactive tenant (AUTHZ-19).
+	if err := s.checkTenantLifecycle(r, cred.TenantID); err != nil {
+		return err
 	}
 	// AUTHZ-19: the replay key is a server-computed fingerprint of the exact
 	// authenticated bytes (the body the HMAC signed), so a replay cannot slip

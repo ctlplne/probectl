@@ -143,20 +143,20 @@ Send one of:
 
 A signature, when present, takes precedence: a bad signature is rejected even if a correct token comes with it ([`inbound.go:27-46`](../internal/notify/inbound.go)). An **HMAC** is a keyed hash over the body. Only a sender that holds the secret can produce a valid one, and it covers the content, so a tampered body fails. The token comparison runs in constant time, so response timing does not leak the secret byte by byte ([`crypto.go:158-166`](../internal/crypto/crypto.go)). A delivery sent with no secret configured is rejected ([`inbound.go:32-34`](../internal/notify/inbound.go)).
 
-The handler runs these steps in order ([`control/notify.go:253-325`](../internal/control/notify.go)):
+The handler runs these steps in order ([`control/notify.go`](../internal/control/notify.go)):
 
 | Step | Check | Response when it fails |
 | --- | --- | --- |
-| 1 | The `id` is configured and its provider matches the URL (case-insensitive). | `401`, the same body for every authentication failure ([`change.go:43-45`](../internal/control/change.go)) |
-| 2 | The credential's tenant is not suspended or offboarded. | `403`; `503` with code `tenant_quarantined` for a quarantined tenant ([`errors.go:133-139`](../internal/control/errors.go)); `503` when the lifecycle state cannot be read ([`tenantstatus.go:148-173`](../internal/control/tenantstatus.go)) |
-| 3 | The body is at most 1 MiB. | `413`; `400` when unreadable |
-| 4 | The signature or token verifies. | `401`, before any state change |
+| 1 | The body is at most 1 MiB for any credential ID. | `413`; `400` when unreadable |
+| 2 | The `id` is configured and its provider matches the URL (case-insensitive). | `401`, the same body for every authentication failure ([`change.go`](../internal/control/change.go)) |
+| 3 | The signature or token verifies. | `401`, before any lifecycle lookup or state change |
+| 4 | The authenticated credential's tenant is not suspended or offboarded. | `403`; `503` with code `tenant_quarantined` for a quarantined tenant ([`errors.go:133-139`](../internal/control/errors.go)); `503` when the lifecycle state cannot be read ([`tenantstatus.go:148-173`](../internal/control/tenantstatus.go)) |
 | 5 | The body parses. | `400` |
 | 6 | The link lookup, the incident update and the audit record run in one tenant transaction. | `500` |
 
 A rejected delivery (`400`, `401` or `403`) counts against a per-client-IP and a per-credential-ID rate limit. A limited caller gets `429` with a `Retry-After` header ([`authlimit.go:112-148`](../internal/control/authlimit.go)).
 
-The delivery is **bound to the credential's tenant**. The `id` selects the tenant, never a value in the payload. The link lookup runs inside that tenant's transaction, so one tenant cannot resolve another's incident even when two tenants hold the same external reference ([`control/notify.go:257-293`](../internal/control/notify.go)). The body is untrusted and is read with a size limit ([`control/notify.go:30`](../internal/control/notify.go), [`control/notify.go:270-276`](../internal/control/notify.go)).
+The delivery is **bound to the credential's tenant**. The `id` selects the tenant, never a value in the payload. The link lookup runs inside that tenant's transaction, so one tenant cannot resolve another's incident even when two tenants hold the same external reference ([`control/notify.go`](../internal/control/notify.go)). The body is untrusted and is read with a size limit by the same handler.
 
 ### Accepted payloads
 

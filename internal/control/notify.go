@@ -254,19 +254,8 @@ func (s *Server) handleITSMWebhook(w http.ResponseWriter, r *http.Request) error
 	provider := r.PathValue("provider")
 	id := r.PathValue("id")
 
-	cred, ok := s.cfg.NotifyInbound[id]
-	if !ok || !strings.EqualFold(cred.Provider, provider) {
-		// Unknown id, or the URL provider doesn't match: fail closed with the one
-		// shared response (no enumeration oracle) — identical to the change webhook.
-		return webhookAuthFailed()
-	}
-	// Tenant lifecycle (S-T1) is the outermost boundary: a suspended/offboarded
-	// tenant's inbound sync is refused before the delivery is read or processed,
-	// keyed strictly by the credential's own tenant. Its 403 path does not name
-	// the tenant.
-	if err := s.checkTenantLifecycle(r, cred.TenantID); err != nil {
-		return err
-	}
+	// Bound the body for every ID before looking up credentials so oversized
+	// requests cannot distinguish a known from an unknown ID (AUTHZ-19).
 	body, err := httpbody.ReadLimited(r.Body, itsmWebhookMaxBody)
 	if err != nil {
 		if errors.Is(err, httpbody.ErrTooLarge) {
@@ -274,9 +263,21 @@ func (s *Server) handleITSMWebhook(w http.ResponseWriter, r *http.Request) error
 		}
 		return apierror.BadRequest("cannot read request body")
 	}
+	cred, ok := s.cfg.NotifyInbound[id]
+	if !ok || !strings.EqualFold(cred.Provider, provider) {
+		// Unknown id, or the URL provider doesn't match: fail closed with the one
+		// shared response (no enumeration oracle) — identical to the change webhook.
+		return webhookAuthFailed()
+	}
 	if !notify.VerifyInbound(cred.Secret, body, r.Header) {
 		// unsigned / forged / wrong-token → reject before any state change.
 		return webhookAuthFailed()
+	}
+	// Authenticate before consulting tenant lifecycle; otherwise an unsigned
+	// request reveals that a credential belongs to a suspended tenant. The
+	// tenant is still checked before parsing or changing state (AUTHZ-19).
+	if err := s.checkTenantLifecycle(r, cred.TenantID); err != nil {
+		return err
 	}
 	res, ok := notify.ParseInbound(provider, body)
 	if !ok {
