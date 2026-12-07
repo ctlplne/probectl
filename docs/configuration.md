@@ -2584,6 +2584,7 @@ guarantees and their limits, and per-SIEM setup.
 | `PROBECTL_SIEM_FORMAT` | (preset) | `syslog` (RFC 5424), `cef`, `ecs` or `otlp`. Empty uses the preset's format: `ecs` for Elastic, `otlp` for Chronicle, `cef` otherwise. |
 | `PROBECTL_SIEM_ENDPOINT` | (none) | HTTPS ingest URL; `http` is allowed only on loopback. Enabled without it, the control plane logs a warning, leaves export off and keeps running. |
 | `PROBECTL_SIEM_TOKEN` | (none) | Ingest credential. Splunk sends `Splunk <token>`, Elastic `ApiKey <token>`, other presets `Bearer <token>`. Accepts a [secret reference](secrets.md). |
+| `PROBECTL_SIEM_CA_FILE` | (system trust roots) | Path inside the control-plane container to a readable PEM bundle for a privately issued SIEM certificate. A nonempty bundle replaces system roots; hostname verification stays on. A missing or invalid bundle, one set without enabled SIEM export, or one paired with an `http` endpoint refuses startup. Mount the public CA through Helm `control.extraVolumes`/`control.extraVolumeMounts` or a Compose volume override and set this key to the mounted path. |
 | `PROBECTL_SIEM_AUTH_SCHEME` | (preset) | Pins the `Authorization` scheme: `apikey`, `bearer`, `basic` (the token is `user:password`, encoded for you), `splunk` or `none`. OpenSearch takes Basic where Elasticsearch takes ApiKey, so `PROBECTL_SIEM_PRESET=elastic` with this key set to `basic` is the OpenSearch combination. |
 | `PROBECTL_SIEM_POLL_INTERVAL` | `30s` | How often the audit-stream poller wakes. |
 | `PROBECTL_SIEM_BUFFER` | `1024` | Threat-signal buffer size, 1 to 1,000,000. When full, producers wait instead of dropping events. The buffer is in memory, so a restart loses what it holds ([threat stream](siem.md#threat-stream-a-bounded-buffer)). |
@@ -2596,8 +2597,9 @@ outage continues where delivery stopped, and failed sends retry. Audit events ar
 redacted before they leave: a key list first, then a text scrubber. In `clear`
 identity mode the scrubber masks only secrets, payment-card numbers and US Social
 Security numbers; `pseudonymize` also masks personal data
-([redaction](siem.md#redaction)). Threat signals are forwarded without that
-scrubbing; the same section says so.
+([redaction](siem.md#redaction)). Threat signals also pass through the
+always-mask secret scrubber before formatting; source identities remain visible
+to the operator's SOC.
 
 Inbound syslog collection is a separate feature, not SIEM export. Its keys are
 under [Syslog receiver](#syslog-receiver).

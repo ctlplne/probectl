@@ -149,3 +149,45 @@ func TestNotifyCAFileFailsClosed(t *testing.T) {
 		t.Errorf("a connector CA bundle without a connector must be refused, got %v", err)
 	}
 }
+
+func TestSIEMCAFileFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := crypto.GenerateCA("probectl-test-siem-ca", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := filepath.Join(dir, "siem-ca.pem")
+	if err := os.WriteFile(good, ca.CertPEM(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(dir, "not-a-ca.pem")
+	if err := os.WriteFile(bad, []byte("not a certificate\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const key = "PROBECTL_SIEM_CA_FILE"
+	env := func(path string) func(string) string {
+		return envFunc(map[string]string{
+			"PROBECTL_SIEM_ENABLED": "true", "PROBECTL_SIEM_ENDPOINT": "https://siem.example.test/ingest", key: path,
+		})
+	}
+	for _, path := range []string{filepath.Join(dir, "missing.pem"), bad} {
+		if _, err := Load(env(path)); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s must refuse startup naming %s, got %v", filepath.Base(path), key, err)
+		}
+	}
+	cfg, err := Load(env(good))
+	if err != nil {
+		t.Fatalf("valid SIEM CA bundle refused: %v", err)
+	}
+	if cfg.SIEMCAFile != good {
+		t.Fatalf("SIEMCAFile = %q, want %q", cfg.SIEMCAFile, good)
+	}
+	if _, err := Load(envFunc(map[string]string{key: good})); err == nil || !strings.Contains(err.Error(), "PROBECTL_SIEM_ENABLED") {
+		t.Fatalf("unused SIEM CA bundle should be rejected, got %v", err)
+	}
+	if _, err := Load(envFunc(map[string]string{
+		"PROBECTL_SIEM_ENABLED": "true", "PROBECTL_SIEM_ENDPOINT": "http://127.0.0.1:18080", key: good,
+	})); err == nil || !strings.Contains(err.Error(), "https://") {
+		t.Fatalf("a SIEM CA bundle on plaintext loopback must be rejected, got %v", err)
+	}
+}

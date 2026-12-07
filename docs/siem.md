@@ -57,13 +57,20 @@ flowchart LR
 | Code | [`siem.go`](../internal/control/siem.go) lines 232 to 492 | [`forwarder.go`](../internal/siem/forwarder.go) lines 142 to 163 |
 
 The [control plane](glossary.md#control-plane) builds the sender once, when it
-starts. Two checks guard it:
+starts. Three checks guard it:
 
 - **Config load.** An unknown `PROBECTL_SIEM_PRESET`, an unknown
   `PROBECTL_SIEM_FORMAT`, or a remote endpoint that uses plain `http` makes
   config loading fail, and the control plane does not start
   ([`config.go`](../internal/config/config.go) lines 1554 to 1555, 1995 to 1997
   and 2118 to 2125, test `TestSIEMRejectsPlaintextRemote`).
+- **Private [CA](glossary.md#ca).** Set `PROBECTL_SIEM_CA_FILE` to a mounted public PEM bundle
+  when your SIEM uses a private issuer. Config load rejects an unreadable or
+  certificate-less file; delivery verifies the certificate and hostname against
+  that bundle. An `http` endpoint cannot use a CA bundle and is rejected when
+  this key is set. A nonempty bundle replaces the system trust roots. Mount it into
+  the control-plane container through [Helm](glossary.md#helm) `control.extraVolumes` and
+  `control.extraVolumeMounts`, or a Compose volume override.
 - **The builder.** With export disabled, it returns without logging. With export
   enabled, it logs a warning and leaves SIEM export off for an empty endpoint, a
   non-HTTPS endpoint or an unknown format
@@ -560,7 +567,7 @@ only up to the SIEM cursor
 | `insecure_endpoint`, `invalid_format` | A second check in the builder and status handler. Config load rejects these values first, so environment settings do not normally reach it | Fix the setting. |
 | Log `siem batch paused; resumes next tick`, backlog gauges rise | The SIEM is down, slow or answering with an error status | Fix the SIEM. The audit stream resumes from the cursor. |
 | Log `siem delivery failed; retrying` | A threat event failed to send | The worker retries on its own. |
-| Delivery fails with a certificate error | The SIEM's certificate is not signed by a CA in the control plane's trust store | Add the CA to the system trust store. |
+| Delivery fails with a certificate error | The SIEM's certificate is not signed by a trusted CA or its hostname does not match | Set `PROBECTL_SIEM_CA_FILE` to a mounted public PEM bundle for its issuer, or add that CA to the system trust store; keep hostname verification on. |
 | Events appear twice in the SIEM | A page was re-sent after a failure or crash | De-duplicate on `(tenant, audit.seq)`. |
 | Events are missing after a restart, threat stream only | They were in the in-memory buffer | Expected. See [Threat stream](#threat-stream-a-bounded-buffer). |
 | No `bgp.*` event for a route you saw | It was a plain observation | Expected. See [What is forwarded](#what-is-forwarded). |

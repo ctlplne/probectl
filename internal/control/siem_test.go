@@ -8,11 +8,17 @@ package control
 
 import (
 	"context"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -328,5 +334,55 @@ func TestBuildSIEMGating(t *testing.T) {
 	}, log)
 	if !ok || fw == nil {
 		t.Fatal("valid config should build forwarder")
+	}
+}
+
+func TestBuildSIEMPrivateCARequiresExplicitTrust(t *testing.T) {
+	var delivered atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Splunk fixture-token" {
+			t.Errorf("unexpected SIEM authorization header")
+		}
+		delivered.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	caFile := filepath.Join(t.TempDir(), "siem-ca.pem")
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{SIEMEnabled: true, SIEMEndpoint: server.URL, SIEMPreset: "splunk", SIEMToken: "fixture-token"}
+	event := siem.Event{TenantID: "tenant-a", Category: siem.CategoryThreat, Action: "fixture"}
+	withoutCA, ok := BuildSIEM(cfg, testLog())
+	if !ok {
+		t.Fatal("private CA fixture should build before delivery")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+	defer cancel()
+	if err := withoutCA.Deliver(ctx, event); err == nil {
+		t.Fatal("private CA destination was trusted without its explicit bundle")
+	}
+	if delivered.Load() != 0 {
+		t.Fatal("untrusted SIEM received an event")
+	}
+	cfg.SIEMCAFile = caFile
+	withCA, ok := BuildSIEM(cfg, testLog())
+	if !ok {
+		t.Fatal("valid SIEM CA bundle should build")
+	}
+	if err := withCA.Deliver(t.Context(), event); err != nil {
+		t.Fatalf("private CA SIEM delivery failed: %v", err)
+	}
+	if delivered.Load() != 1 {
+		t.Fatalf("delivered %d events, want one", delivered.Load())
+	}
+	cfg.SIEMCAFile = filepath.Join(t.TempDir(), "missing.pem")
+	if _, ok := BuildSIEM(cfg, testLog()); ok {
+		t.Fatal("unreadable SIEM CA bundle must disable export")
+	}
+	cfg.SIEMCAFile = caFile
+	cfg.SIEMEndpoint = "http://127.0.0.1:18080"
+	if _, ok := BuildSIEM(cfg, testLog()); ok {
+		t.Fatal("SIEM CA bundle must not silently be ignored on plaintext loopback")
 	}
 }

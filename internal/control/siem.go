@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,6 +60,13 @@ func BuildSIEM(cfg *config.Config, log *slog.Logger) (*siem.Forwarder, bool) {
 		log.Warn("siem enabled but PROBECTL_SIEM_ENDPOINT is not a valid HTTPS URL; export disabled")
 		return nil, false
 	}
+	if strings.TrimSpace(cfg.SIEMCAFile) != "" {
+		endpoint, err := url.Parse(cfg.SIEMEndpoint)
+		if err != nil || endpoint.Scheme != "https" {
+			log.Warn("siem: PROBECTL_SIEM_CA_FILE requires an HTTPS endpoint; export disabled")
+			return nil, false
+		}
+	}
 	preset, ok := siem.ParsePreset(cfg.SIEMPreset)
 	if !ok {
 		preset = siem.PresetGeneric
@@ -72,7 +80,12 @@ func BuildSIEM(cfg *config.Config, log *slog.Logger) (*siem.Forwarder, bool) {
 		log.Warn("siem: unknown format; export disabled", "format", format)
 		return nil, false
 	}
-	sender := siem.NewHTTPSender(preset, cfg.SIEMEndpoint, cfg.SIEMToken, cfg.SIEMAuthScheme, formatter.ContentType(), nil)
+	client, err := crypto.HardenedHTTPClientWithCAFile(15*time.Second, cfg.SIEMCAFile)
+	if err != nil {
+		log.Warn("siem: PROBECTL_SIEM_CA_FILE is unusable; export disabled", "error", err)
+		return nil, false
+	}
+	sender := siem.NewHTTPSender(preset, cfg.SIEMEndpoint, cfg.SIEMToken, cfg.SIEMAuthScheme, formatter.ContentType(), client)
 	fw := siem.NewForwarder(formatter, sender, siem.Config{BufferSize: cfg.SIEMBufferSize}, log)
 	return fw, true
 }

@@ -1019,6 +1019,7 @@ type Config struct {
 	SIEMFormat   string
 	SIEMEndpoint string
 	SIEMToken    string
+	SIEMCAFile   string // operator PEM trust bundle for a private-CA SIEM; never disables verification
 	// SIEMAuthScheme (DPR-115) pins the Authorization scheme when the target
 	// does not use the preset's default — OpenSearch takes Basic where
 	// Elasticsearch takes ApiKey. Empty keeps the preset's own.
@@ -1583,6 +1584,18 @@ func loadOpsEditionConfig(l *loader, cfg *Config) {
 	cfg.SIEMFormat = l.enum("PROBECTL_SIEM_FORMAT", "", "", "syslog", "cef", "ecs", "otlp")
 	cfg.SIEMEndpoint = l.str("PROBECTL_SIEM_ENDPOINT", "")
 	cfg.SIEMToken = l.str("PROBECTL_SIEM_TOKEN", "")
+	cfg.SIEMCAFile = l.str("PROBECTL_SIEM_CA_FILE", "")
+	if strings.TrimSpace(cfg.SIEMCAFile) != "" {
+		if !cfg.SIEMEnabled || cfg.SIEMEndpoint == "" {
+			l.errf("PROBECTL_SIEM_CA_FILE requires PROBECTL_SIEM_ENABLED=true and PROBECTL_SIEM_ENDPOINT")
+		}
+		if endpoint, err := url.Parse(cfg.SIEMEndpoint); err != nil || endpoint.Scheme != "https" {
+			l.errf("PROBECTL_SIEM_CA_FILE requires an https:// PROBECTL_SIEM_ENDPOINT so the trust bundle is used")
+		}
+		if _, err := crypto.HardenedClientTLSConfigWithCAFile(cfg.SIEMCAFile); err != nil {
+			l.errf("PROBECTL_SIEM_CA_FILE must be a readable PEM bundle with at least one certificate: %v", err)
+		}
+	}
 	cfg.SIEMAuthScheme = l.enum("PROBECTL_SIEM_AUTH_SCHEME", siem.AuthSchemeDefault,
 		siem.AuthSchemeDefault, siem.AuthSchemeAPIKey, siem.AuthSchemeBearer,
 		siem.AuthSchemeBasic, siem.AuthSchemeSplunk, siem.AuthSchemeNone)
