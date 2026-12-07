@@ -333,12 +333,15 @@ func (c *Config) Validate() error {
 	if !c.NetFlow.Enabled && !c.IPFIX.Enabled && !c.SFlow.Enabled && !cloud {
 		return errors.New("flow: no listener or cloud import enabled")
 	}
-	for name, listener := range map[string]ListenerConfig{
-		"netflow": c.NetFlow,
-		"ipfix":   c.IPFIX,
-		"sflow":   c.SFlow,
+	for _, listener := range []struct {
+		name   string
+		config ListenerConfig
+	}{
+		{"netflow", c.NetFlow},
+		{"ipfix", c.IPFIX},
+		{"sflow", c.SFlow},
 	} {
-		if err := validateListener(name, listener); err != nil {
+		if err := validateListener(listener.name, listener.config); err != nil {
 			return err
 		}
 	}

@@ -250,6 +250,18 @@ func TestFlowLoopbackDefaultRejectsRemoteSourceListWithoutExplicitBind(t *testin
 	}
 }
 
+func TestFlowConfigReportsFirstInvalidListenerDeterministically(t *testing.T) {
+	cfg := Default()
+	cfg.TenantID = "tenant-a"
+	cfg.NetFlow.Listen = ""
+	cfg.IPFIX.Listen = ""
+	for range 100 {
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "netflow.listen") {
+			t.Fatalf("first invalid listener must be netflow: %v", err)
+		}
+	}
+}
+
 func TestFlowConfigRejectsNonPositiveTemplateAndListenerTuning(t *testing.T) {
 	base := Default()
 	base.TenantID = "flow-tuning-test"
