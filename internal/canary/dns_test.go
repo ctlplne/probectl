@@ -72,20 +72,25 @@ func TestNewDNSParams(t *testing.T) {
 	}
 }
 
-func TestNewDNSDefaultServerPerTransport(t *testing.T) {
-	for _, tc := range []struct {
-		transport string
-		want      string
-	}{
-		{"doh", "https://cloudflare-dns.com/dns-query"},
-		{"dot", "1.1.1.1:853"},
-	} {
-		c, err := NewDNS(Config{Target: "example.com", Params: map[string]string{"transport": tc.transport}})
-		if err != nil {
-			t.Fatalf("NewDNS(%s): %v", tc.transport, err)
+func TestNewDNSNeverSelectsAnImplicitPublicResolver(t *testing.T) {
+	prev := systemResolverAddr
+	systemResolverAddr = func() string { return "" }
+	t.Cleanup(func() { systemResolverAddr = prev })
+	for _, transport := range []string{"udp", "tcp", "dot", "doh"} {
+		if c, err := NewDNS(Config{Target: "example.com", Params: map[string]string{"transport": transport}}); err == nil || c != nil {
+			t.Fatalf("%s silently selected a public resolver: %+v, %v", transport, c, err)
 		}
-		if got := c.(*dnsCanary).server; got != tc.want {
-			t.Errorf("default server for %s = %q, want %q", tc.transport, got, tc.want)
+	}
+	systemResolverAddr = func() string { return "127.0.0.1:53" }
+	for _, transport := range []string{"udp", "tcp"} {
+		c, err := NewDNS(Config{Target: "example.com", Params: map[string]string{"transport": transport}})
+		if err != nil || c.(*dnsCanary).server != "127.0.0.1:53" {
+			t.Fatalf("%s did not use the operator's system resolver: %+v, %v", transport, c, err)
+		}
+	}
+	for _, transport := range []string{"dot", "doh"} {
+		if c, err := NewDNS(Config{Target: "example.com", Params: map[string]string{"transport": transport}}); err == nil || c != nil {
+			t.Fatalf("%s reused the system resolver with an incompatible transport: %+v, %v", transport, c, err)
 		}
 	}
 }

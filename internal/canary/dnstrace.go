@@ -59,10 +59,8 @@ func (c *dnsCanary) trace(ctx context.Context) (chain []string, total time.Durat
 	// Start from the operator-configured root hints when set, otherwise the
 	// baked IANA roots. A configured root lets the trace run on an isolated or
 	// air-gapped network, or against a private root (see root_hints in NewDNS).
-	servers := c.rootHints
-	if len(servers) == 0 {
-		servers = rootServers
-	}
+	roots := c.traceRoots()
+	servers := roots
 	chain = []string{"."}
 
 	for hop := 0; hop < 16; hop++ {
@@ -82,7 +80,7 @@ func (c *dnsCanary) trace(ctx context.Context) (chain []string, total time.Durat
 			return chain, total, nil
 		}
 
-		next, zone := c.referral(ctx, client, resp)
+		next, zone := c.referral(ctx, client, resp, roots)
 		if len(next) == 0 {
 			return chain, total, fmt.Errorf("no usable delegation below %s", zone)
 		}
@@ -92,9 +90,42 @@ func (c *dnsCanary) trace(ctx context.Context) (chain []string, total time.Durat
 	return chain, total, fmt.Errorf("too many delegations")
 }
 
+// traceRoots preserves the operator's root-hint choice for both the target
+// walk and a nameserver-name lookup when a referral has no glue.
+func (c *dnsCanary) traceRoots() []string {
+	if len(c.rootHints) > 0 {
+		return c.rootHints
+	}
+	return rootServers
+}
+
 // referral extracts the next set of nameserver IPs and the delegated zone from a
-// referral response, preferring glue and falling back to resolving an NS name.
-func (c *dnsCanary) referral(ctx context.Context, client *dns.Client, resp *dns.Msg) (servers []string, zone string) {
+// referral response, preferring glue and resolving a missing address only from
+// the same roots the operator selected (docs/guardrails.md G7-2).
+func (c *dnsCanary) referral(ctx context.Context, client *dns.Client, resp *dns.Msg, roots []string) (servers []string, zone string) {
+	servers, zone = referralGlue(resp)
+	if len(servers) != 0 {
+		return servers, zone
+	}
+	// Untrusted responses can list many NS names. Bound the number of extra
+	// lookups as well as the depth of each lookup.
+	const maxNoGlueNameservers = 4
+	tried := 0
+	for _, rr := range resp.Ns {
+		if ns, ok := rr.(*dns.NS); ok {
+			if tried == maxNoGlueNameservers {
+				break
+			}
+			tried++
+			if ips := resolveA(ctx, client, ns.Ns, roots); len(ips) > 0 {
+				return ips, zone
+			}
+		}
+	}
+	return nil, zone
+}
+
+func referralGlue(resp *dns.Msg) (servers []string, zone string) {
 	glue := map[string]string{}
 	for _, rr := range resp.Extra {
 		if a, ok := rr.(*dns.A); ok {
@@ -109,15 +140,6 @@ func (c *dnsCanary) referral(ctx context.Context, client *dns.Client, resp *dns.
 		zone = ns.Header().Name
 		if ip := glue[strings.ToLower(ns.Ns)]; ip != "" {
 			servers = append(servers, ip)
-		}
-	}
-	if len(servers) == 0 {
-		for _, rr := range resp.Ns {
-			if ns, ok := rr.(*dns.NS); ok {
-				if ips := resolveA(ctx, client, ns.Ns); len(ips) > 0 {
-					return ips, zone
-				}
-			}
 		}
 	}
 	return servers, zone
@@ -138,21 +160,32 @@ func exchangeAny(ctx context.Context, client *dns.Client, m *dns.Msg, servers []
 	return nil, 0, lastErr
 }
 
-// resolveA resolves a hostname to A records via a public recursive resolver (the
-// no-glue fallback during a trace).
-func resolveA(ctx context.Context, client *dns.Client, host string) []string {
-	m := new(dns.Msg)
-	m.SetQuestion(dns.Fqdn(host), dns.TypeA)
-	m.RecursionDesired = true
-	resp, _, err := client.ExchangeContext(ctx, m, "1.1.1.1:53")
-	if err != nil {
-		return nil
-	}
-	var ips []string
-	for _, rr := range resp.Answer {
-		if a, ok := rr.(*dns.A); ok {
-			ips = append(ips, a.A.String())
+// resolveA walks an NS hostname from the selected roots without a recursive
+// resolver. A second no-glue referral cannot bootstrap itself, so it fails
+// closed instead of sending the hostname to an undeclared third party.
+func resolveA(ctx context.Context, client *dns.Client, host string, roots []string) []string {
+	servers := roots
+	for hop := 0; hop < 16 && len(servers) > 0; hop++ {
+		m := new(dns.Msg)
+		m.SetQuestion(dns.Fqdn(host), dns.TypeA)
+		m.RecursionDesired = false
+		resp, _, err := exchangeAny(ctx, client, m, servers)
+		if err != nil {
+			return nil
 		}
+		var ips []string
+		for _, rr := range resp.Answer {
+			if a, ok := rr.(*dns.A); ok && strings.EqualFold(a.Header().Name, m.Question[0].Name) {
+				ips = append(ips, a.A.String())
+			}
+		}
+		if len(ips) > 0 {
+			return ips
+		}
+		if resp.Authoritative || resp.Rcode != dns.RcodeSuccess {
+			return nil
+		}
+		servers, _ = referralGlue(resp)
 	}
-	return ips
+	return nil
 }

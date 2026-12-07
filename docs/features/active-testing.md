@@ -275,9 +275,9 @@ sessions. An accepted loss signal survives in the incidents store.
 The `dns` test asks a resolver for a name and times the answer. The `target` is
 the name. `transport` is `udp` (default), `tcp`, `dot` (DNS over TLS) or `doh`
 (DNS over HTTPS, RFC 8484). `type` is any record type the DNS library knows,
-default `A`. The `server` default for each transport is in
-[Configuration](../configuration.md#dns-tests). Some defaults are public
-resolvers, so set `server` on a network that must not reach them.
+default `A`. The `server` selection for each transport is in
+[Configuration](../configuration.md#dns-tests). Encrypted DNS requires an
+explicit server; UDP and TCP use the host resolver when one is configured.
 
 `mode: resolver` sends one query and reports `dns.query.ms`, `dns.answers`, and
 the attributes `probectl.dns.rcode` and `probectl.dns.answer`.
@@ -285,8 +285,9 @@ the attributes `probectl.dns.rcode` and `probectl.dns.answer`.
 `root_hints` you name) through each referral to the authoritative server, and
 reports `dns.query.ms`, `dns.trace.hops` and the chain in `probectl.dns.trace`.
 A trace uses [UDP](../glossary.md#tcp-and-udp) (User Datagram Protocol), stops after 16 referrals and does not validate DNSSEC. It succeeds when it reaches an authoritative reply, so an `NXDOMAIN` or empty answer still counts as success. When a
-referral carries no glue records, the trace asks a public resolver for the name
-server's address
+referral carries no glue records, the trace resolves the name server's address
+iteratively from the same configured or built-in roots. A second no-glue
+referral fails closed without contacting an undeclared resolver
 ([`internal/canary/dnstrace.go`](../../internal/canary/dnstrace.go)).
 `root_hints` lets a trace run on an isolated network with no route to the
 public roots, or against a private root. Each hint passes the private-target

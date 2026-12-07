@@ -74,7 +74,7 @@ func NewDNS(cfg Config) (Canary, error) {
 		c.timeout = 5 * time.Second
 	}
 	p := cfg.Params
-	c.server = p["server"]
+	c.server = strings.TrimSpace(p["server"])
 	c.explicitServer = c.server != ""
 	c.guard = GuardFromParams(cfg.Params)
 	// SSRF guard (U-002): an EXPLICIT resolver target is validated (and
@@ -149,6 +149,9 @@ func NewDNS(cfg Config) (Canary, error) {
 	}
 	if c.server == "" {
 		c.server = defaultServer(c.transport)
+		if c.mode == "resolver" && c.server == "" {
+			return nil, errors.New("dns: resolver server required when no system resolver is available or using DoT/DoH")
+		}
 	}
 	return c, nil
 }
@@ -349,14 +352,12 @@ var systemResolverAddr = func() string {
 
 func defaultServer(transport string) string {
 	switch transport {
-	case "doh":
-		return "https://cloudflare-dns.com/dns-query"
-	case "dot":
-		return "1.1.1.1:853"
-	default:
+	case "udp", "tcp":
 		if addr := systemResolverAddr(); addr != "" {
 			return addr
 		}
-		return "1.1.1.1:53"
 	}
+	// No implicit public resolver (docs/guardrails.md G7-2). An operator
+	// choosing an encrypted transport must also name the destination.
+	return ""
 }

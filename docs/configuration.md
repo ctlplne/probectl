@@ -1075,7 +1075,7 @@ The `dns` canary queries DNS and reports resolution time, the answer and an opti
 | `trust_anchor` | one or more DS (delegation signer) records in presentation format, `;`-separated | built-in IANA root anchors | the DNSSEC chain-of-trust entry points. Pin your own to replace the built-in root. A key set that does not chain to a configured anchor is never `secure`. The canary refuses a value that is not a DS record |
 | `root_hints` | one or more root-server addresses `host[:port]`, `,`-separated (port defaults to `53`) | built-in IANA roots | **`trace` mode only.** The servers the walk starts from, for a private or isolated network. Each hint passes the private-target guard at dial time, so a loopback or private root also needs `allow_private_targets` |
 
-The default `server` for each transport is the first nameserver in `/etc/resolv.conf`, or `1.1.1.1:53`, for `udp` and `tcp`; `1.1.1.1:853` for `dot`; and `https://cloudflare-dns.com/dns-query` for `doh`. `dot` verifies the resolver certificate with TLS 1.2 or later. Several defaults are public resolvers, so set `server` on a network that must not reach them. The canary does not detect DNS exfiltration. That belongs to [NDR](glossary.md#ndr) (network detection and response) and the open-data features.
+For `udp` and `tcp`, an omitted `server` uses the first nameserver in `/etc/resolv.conf`; if none exists, configuration fails closed. `dot` and `doh` require an explicit `server`, so selecting encrypted DNS never silently chooses a public provider. `dot` verifies the resolver certificate with TLS 1.2 or later. The canary does not detect DNS exfiltration. That belongs to [NDR](glossary.md#ndr) (network detection and response) and the open-data features.
 
 ### HTTP server tests
 
