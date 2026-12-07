@@ -262,26 +262,25 @@ func TestFirstDataTestPassesTheAgentTargetGuard(t *testing.T) {
 	if block == "" {
 		t.Fatal("first_data.sh no longer selects the private-target exception for its first test")
 	}
-	if !strings.Contains(script, `\"enabled\":true${private_params}}`) {
-		t.Fatal("first_data.sh no longer sends the selected params with its first test")
+	payloadLine := regexp.MustCompile(`(?m)^payload=.*$`).FindString(script)
+	if payloadLine == "" || !strings.Contains(script, `--data-binary "$payload"`) {
+		t.Fatal("first_data.sh no longer sends its constructed JSON as the first test")
 	}
 	paramsFor := func(target string) map[string]string {
 		t.Helper()
-		out, err := exec.Command("bash", "-c", "set -eu; target=\"$1\"\n"+block+"printf '%s' \"$private_params\"", "first-data", target).Output()
+		out, err := exec.Command("bash", "-c", "set -eu; target=\"$1\"\n"+block+payloadLine+"\nprintf '%s' \"$payload\"", "first-data", target).Output()
 		if err != nil {
-			t.Fatalf("run first_data.sh params selection for %s: %v", target, err)
+			t.Fatalf("run first_data.sh payload construction for %s: %v", target, err)
 		}
-		params := map[string]string{}
-		if s := strings.TrimPrefix(string(out), ","); s != "" {
-			var body struct {
-				Params map[string]string `json:"params"`
-			}
-			if err := json.Unmarshal([]byte("{"+s+"}"), &body); err != nil {
-				t.Fatalf("first_data.sh params %q are not JSON: %v", out, err)
-			}
-			params = body.Params
+		var body struct {
+			Target  string            `json:"target"`
+			Enabled bool              `json:"enabled"`
+			Params  map[string]string `json:"params"`
 		}
-		return params
+		if err := json.Unmarshal(out, &body); err != nil || body.Target != target || !body.Enabled {
+			t.Fatalf("first_data.sh constructed an invalid first test for %s: payload=%q err=%v", target, out, err)
+		}
+		return body.Params
 	}
 	build := func(target string, params map[string]string) error {
 		_, err := canary.NewHTTP(canary.Config{Type: "http", Target: target, Interval: 10 * time.Second, Params: params})
