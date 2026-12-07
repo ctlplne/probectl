@@ -2362,11 +2362,13 @@ It never polls a cloud API; the file comes from your own export pipeline
 row shapes and a worked example). The API URL must be HTTPS, or HTTP for a
 loopback host. Every remote-write response must come from that endpoint;
 the importer refuses redirects before sending its bearer or tenant telemetry
-to a second URL. The importer reads no CA setting, so `PROBECTL_CA_FILE` does not
-apply to it; [Ecosystem integrations](ecosystem-integrations.md#cloud-metric-import)
-states what happens behind a private CA.
+to a second URL. For a control plane behind a private CA, set `PROBECTL_CA_FILE`
+to a PEM bundle or pass `-ca-file`. The importer verifies the server certificate
+through `internal/crypto`; an unreadable or invalid bundle fails before the first
+POST. See [Ecosystem integrations](ecosystem-integrations.md#cloud-metric-import).
 
-Each setting has a flag that overrides its variable (`main.go` lines 52-58):
+Most settings have a flag that overrides its variable; the bearer token is
+environment-only ([`main.go`](../cmd/probectl-cloud-metrics/main.go)):
 
 | Variable | Flag | Default | Meaning |
 | --- | --- | --- | --- |
@@ -2374,12 +2376,13 @@ Each setting has a flag that overrides its variable (`main.go` lines 52-58):
 | `PROBECTL_CLOUD_METRICS_FILE` | `-file` | `-` | JSONL export path; `-` reads standard input |
 | `PROBECTL_CLOUD_METRICS_BATCH_SIZE` | `-batch-size` | `1000` | samples per remote-write request; the variable ignores a value that is not a positive integer, and the flag refuses one |
 | `PROBECTL_API_URL` | `-url` | `https://localhost:8443` | probectl API base URL |
+| `PROBECTL_CA_FILE` | `-ca-file` | system trust roots | PEM CA bundle for a privately issued control-plane certificate; verification stays enabled |
 | `PROBECTL_TENANT` | `-tenant` | (none) | tenant UUID sent as `X-Probectl-Tenant`; required, and an empty value stops the command with `cloudmetrics: tenant_id is required` |
-| `PROBECTL_API_TOKEN` | `-token` | (none) | bearer token for `/v1/prometheus/write` |
+| `PROBECTL_API_TOKEN` | (no flag) | (none) | bearer token for `/v1/prometheus/write`; `-token` is refused so the credential stays out of process arguments |
 | (none) | `-dry-run` | `false` | parse and validate without posting |
 
-(`main.go` lines 52-70 and 145-153; [`cloudmetrics.go`](../internal/cloudmetrics/cloudmetrics.go)
-line 43.)
+([`main.go`](../cmd/probectl-cloud-metrics/main.go);
+[`cloudmetrics.go`](../internal/cloudmetrics/cloudmetrics.go).)
 
 ### AI assistant
 

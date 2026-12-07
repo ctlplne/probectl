@@ -12,6 +12,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -48,12 +49,18 @@ func main() {
 }
 
 func run(args []string, getenv func(string) string, stdin io.Reader, stdout io.Writer) error {
+	for _, arg := range args {
+		if arg == "-token" || arg == "--token" || strings.HasPrefix(arg, "-token=") || strings.HasPrefix(arg, "--token=") {
+			return errors.New("bearer token must come from PROBECTL_API_TOKEN, not a command-line flag")
+		}
+	}
 	fs := flag.NewFlagSet("probectl-cloud-metrics", flag.ContinueOnError)
 	provider := fs.String("provider", envOr(getenv, "PROBECTL_CLOUD_METRICS_PROVIDER", ""), "aws_cloudwatch_export | azure_monitor_export | gcp_cloud_monitoring_export")
 	path := fs.String("file", envOr(getenv, "PROBECTL_CLOUD_METRICS_FILE", "-"), "JSONL export path, or - for stdin")
 	apiURL := fs.String("url", envOr(getenv, "PROBECTL_API_URL", "https://localhost:8443"), "probectl API base URL")
+	caFile := fs.String("ca-file", envOr(getenv, "PROBECTL_CA_FILE", ""), "PEM CA bundle for the control-plane TLS certificate")
 	tenant := fs.String("tenant", envOr(getenv, "PROBECTL_TENANT", ""), "tenant UUID/header value")
-	token := fs.String("token", envOr(getenv, "PROBECTL_API_TOKEN", ""), "Bearer token")
+	token := getenv("PROBECTL_API_TOKEN")
 	batchSize := fs.Int("batch-size", envInt(getenv, "PROBECTL_CLOUD_METRICS_BATCH_SIZE", 1000), "remote-write samples per request")
 	dryRun := fs.Bool("dry-run", false, "parse and validate without posting")
 	if err := fs.Parse(args); err != nil {
@@ -82,14 +89,17 @@ func run(args []string, getenv func(string) string, stdin io.Reader, stdout io.W
 		fmt.Fprintf(stdout, "validated %d cloud metric samples for tenant %s\n", len(series), *tenant)
 		return nil
 	}
-	client := crypto.HardenedHTTPClient(30 * time.Second)
+	client, err := crypto.HardenedHTTPClientWithCAFile(30*time.Second, *caFile)
+	if err != nil {
+		return fmt.Errorf("cloud metrics CA bundle: %w", err)
+	}
 	for start := 0; start < len(series); start += *batchSize {
 		end := start + *batchSize
 		if end > len(series) {
 			end = len(series)
 		}
-		if err := postRemoteWrite(context.Background(), client, *apiURL, *tenant, *token, series[start:end]); err != nil {
-			return err
+		if err := postRemoteWrite(context.Background(), client, *apiURL, *tenant, token, series[start:end]); err != nil {
+			return fmt.Errorf("cloud metrics import stopped: %d of %d samples acknowledged; the failed batch may have been accepted, inspect the target before retrying: %w", start, len(series), err)
 		}
 	}
 	fmt.Fprintf(stdout, "imported %d cloud metric samples for tenant %s\n", len(series), *tenant)

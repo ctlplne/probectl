@@ -272,15 +272,19 @@ probectl-cloud-metrics -provider aws_cloudwatch_export -file cw.jsonl -dry-run
 
 An unknown provider stops with
 `probectl-cloud-metrics: cloudmetrics: unknown provider "bogus"` and exit
-status 1. Drop `-dry-run` and set `PROBECTL_API_TOKEN` to import. The command
+status 1. Drop `-dry-run` and set `PROBECTL_API_TOKEN` to import. The importer
+refuses `-token` flags so the bearer does not appear in process arguments. It
 prints `imported N cloud metric samples for tenant <id>` when every batch posts.
 The API URL must be HTTPS; plain `http` is allowed only for a loopback host.
-The importer has no CA option: it uses the hardened HTTP client with the system
-trust roots ([`main.go`](../cmd/probectl-cloud-metrics/main.go) line 85), and
-`PROBECTL_CA_FILE` does not apply to this binary. Against a control plane behind
-a private CA, certificate verification fails and nothing is imported. It posts
+The importer uses the hardened HTTP client with system trust roots by default.
+For a control plane behind a private CA, set `PROBECTL_CA_FILE` to its PEM CA
+bundle or pass `-ca-file`; certificate verification remains enabled
+([`main.go`](../cmd/probectl-cloud-metrics/main.go)). It posts
 batches one after another (`PROBECTL_CLOUD_METRICS_BATCH_SIZE`), so a failure
-midway leaves the earlier batches imported.
+midway leaves the earlier batches acknowledged. The error reports how many
+samples received a successful response; the failed batch may still have been
+accepted before the connection failed. Inspect the target before replaying a
+partial import. There is no automatic resume cursor.
 The flags and their environment variables are in
 [Configuration](configuration.md#cloud-metric-import).
 
