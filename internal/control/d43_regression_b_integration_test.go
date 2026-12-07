@@ -575,34 +575,19 @@ func runD43RegressionB(t *testing.T, regulated bool) {
 		t.Errorf("D-43 LEAK — the length tenant's calls came out of the door: %s", b.Bytes())
 	}
 
-	// Non-vacuity: the pipeline really carried each case.
-	metaBus := buses[agentMeta].snapshot()[0].Value
-	wantDNS := []string{"{id}.patients.example.com", "{id}.s3.amazonaws.com", "{id}.github.io", "{id}.internal", "{id}.lan",
-		d43RegisteredDomainCanary + ".com", "patient" + d43RegisteredDomainCanary + ".net"}
-	if regulated {
-		wantDNS = []string{"example.com", "amazonaws.com", "github.io", "{id}.internal", "{id}.lan", "{id}.com", "{id}.net"}
-	}
-	for _, want := range append([]string{"/contracts/{id}/drawings"}, wantDNS...) {
-		if !bytes.Contains(metaBus, []byte(want)) {
-			t.Errorf("the metadata agent did not publish %q (vacuous run)", want)
-		}
-		if !bytes.Contains(ingestOut["all"].Bytes(), []byte(want)) {
-			t.Errorf("the ingest output lost %q (vacuous run)", want)
-		}
-	}
-	hdrBus := buses[agentHdr].snapshot()[0].Value
-	if regulated {
-		if bytes.Contains(hdrBus, []byte("HDRSEG-77-X-0001")) {
-			t.Error("the regulated profile let the headers opt-in through at the agent")
-		}
-	} else if !bytes.Contains(hdrBus, []byte("/hdr/HDRSEG-77-X-0001/view")) {
-		t.Error("the headers opt-in did not keep its literal route (vacuous run)")
-	}
-	for _, id := range []string{agentHeaders, agentFull, agentLen} {
+	// The agent now reduces unframed fixture metadata/headers to effective
+	// length-only before publication. Each agent must still publish its L4 flow;
+	// hostile, independently constructed L7 records below exercise the real
+	// tenant ingest strip without treating an unsafe fixture as a trusted frame.
+	for _, id := range []string{agentMeta, agentHeaders, agentFull, agentHdr, agentLen} {
 		for _, m := range buses[id].snapshot() {
 			var b ebpfv1.FlowBatch
-			if err := proto.Unmarshal(m.Value, &b); err != nil || len(b.GetL7Calls()) != 0 {
-				t.Errorf("refused agent %s published %d L7 calls", id, len(b.GetL7Calls()))
+			if err := proto.Unmarshal(m.Value, &b); err != nil {
+				t.Errorf("agent %s published an invalid flow batch: %v", id, err)
+				continue
+			}
+			if len(b.GetFlows()) == 0 || len(b.GetL7Calls()) != 0 {
+				t.Errorf("agent %s published %d flows and %d L7 calls; unframed fixture must be length-only", id, len(b.GetFlows()), len(b.GetL7Calls()))
 			}
 		}
 	}
@@ -623,15 +608,15 @@ func runD43RegressionB(t *testing.T, regulated bool) {
 		})
 		var p store.L7CapturePosture
 		_ = json.Unmarshal(raw, &p)
-		return p.State + "/" + p.RedactionMode + "/" + p.RedactionFloor
+		return p.State + "/" + p.RedactionMode + "/" + p.EffectiveMode + "/" + p.RedactionFloor
 	}
-	hdrWant := "replaying/headers/headers"
+	hdrWant := "replaying/headers/length/headers"
 	if regulated {
-		hdrWant = "refused_floor/headers/metadata"
+		hdrWant = "refused_floor/headers//metadata"
 	}
 	for _, c := range []struct{ tenant, id, want string }{
-		{tMeta, agentMeta, "replaying/metadata/metadata"}, {tMeta, agentHeaders, "refused_floor/headers/metadata"},
-		{tMeta, agentFull, "refused_floor/full/metadata"}, {tHeaders, agentHdr, hdrWant}, {tLength, agentLen, "refused_floor/metadata/length"},
+		{tMeta, agentMeta, "replaying/metadata/length/metadata"}, {tMeta, agentHeaders, "refused_floor/headers//metadata"},
+		{tMeta, agentFull, "refused_floor/full//metadata"}, {tHeaders, agentHdr, hdrWant}, {tLength, agentLen, "refused_floor/metadata//length"},
 	} {
 		if got := postureState(c.tenant, c.id); got != c.want {
 			t.Errorf("agent %s posture = %s, want %s", c.id, got, c.want)
