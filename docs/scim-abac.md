@@ -150,7 +150,7 @@ token once:
 | --- | --- | --- |
 | Console | **Admin & Settings → Identity administration** | Needs `directory.write`. |
 | API | `POST /v1/directory/scim-tokens` with `{"name":"okta"}` | Returns `id`, `name` and `token`. Writes audit event `directory.scim_token_create`. |
-| Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta` | Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The mint is audited as `directory.scim_token_create` ([`scim.go`](../cmd/probectl-control/scim.go)). |
+| Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta` | Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The token and its tenant/provider audit receipts commit in one database transaction; any audit error rolls back the mint ([`scim.go`](../cmd/probectl-control/scim.go)). |
 | CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 610-614). |
 
 `GET /v1/directory/scim-tokens` lists metadata only: `id`, `tenant_id`,

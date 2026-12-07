@@ -35,6 +35,43 @@ func cliActor() string {
 	return "cli:" + name + "@" + host
 }
 
+// auditCredentialInTenantTx appends both credential receipts inside the same
+// transaction as a tenant-scoped mint. The serving login may assume either
+// restricted role; this helper borrows provider privileges only for the
+// provider audit append, then restores the app role and silo search path.
+// Any failure rolls back the token, registry row, and both receipts together.
+func auditCredentialInTenantTx(ctx context.Context, sc tenancy.Scope, action, target string, data map[string]any) error {
+	actor := cliActor()
+	if _, err := audit.TenantAppend(ctx, sc, actor, action, target, data); err != nil {
+		return fmt.Errorf("audit %s: %w", action, err)
+	}
+	var searchPath string
+	if err := sc.Q.QueryRow(ctx, `SELECT current_setting('search_path')`).Scan(&searchPath); err != nil {
+		return fmt.Errorf("read tenant audit search path: %w", err)
+	}
+	if _, err := sc.Q.Exec(ctx, `SET LOCAL ROLE probectl_provider`); err != nil {
+		return fmt.Errorf("assume provider audit role: %w", err)
+	}
+	if _, err := sc.Q.Exec(ctx, `SET LOCAL search_path TO public`); err != nil {
+		return fmt.Errorf("route provider audit: %w", err)
+	}
+	pdata := make(map[string]any, len(data)+1)
+	for k, v := range data {
+		pdata[k] = v
+	}
+	pdata["tenant_id"] = sc.Tenant.String()
+	if _, err := audit.ProviderAppendTx(ctx, sc.Q, actor, action, target, pdata); err != nil {
+		return fmt.Errorf("provider audit %s: %w", action, err)
+	}
+	if _, err := sc.Q.Exec(ctx, `SET LOCAL ROLE probectl_app`); err != nil {
+		return fmt.Errorf("restore tenant audit role: %w", err)
+	}
+	if _, err := sc.Q.Exec(ctx, `SELECT set_config('search_path', $1, true)`, searchPath); err != nil {
+		return fmt.Errorf("restore tenant audit search path: %w", err)
+	}
+	return nil
+}
+
 // auditCredentialOneShot records a CLI credential mint/revoke in BOTH the
 // tenant's hash-chained audit stream and the provider stream (AUD-09). The
 // equivalent /v1 and /provider routes already audit; the one-shot

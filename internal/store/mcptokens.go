@@ -69,6 +69,22 @@ func (m MCPTokens) Create(ctx context.Context, tenantID, userID, name string, to
 // passes a bounded expiry. scopes, when non-empty, is the permission subset the
 // token may exercise.
 func (m MCPTokens) CreateWithLifetime(ctx context.Context, tenantID, userID, name string, tokenHash []byte, expiresAt time.Time, scopes []string) (string, error) {
+	var id string
+	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), m.pool, func(ctx context.Context, sc tenancy.Scope) error {
+		var createErr error
+		id, createErr = m.CreateWithLifetimeScoped(ctx, sc, userID, name, tokenHash, expiresAt, scopes)
+		return createErr
+	})
+	if err != nil {
+		return "", mapWriteErr("mcp_token", err)
+	}
+	return id, nil
+}
+
+// CreateWithLifetimeScoped writes the credential and its pre-tenant registry
+// entry within a caller-owned tenant transaction, so a CLI audit failure can
+// roll both back before any bearer secret is disclosed.
+func (m MCPTokens) CreateWithLifetimeScoped(ctx context.Context, sc tenancy.Scope, userID, name string, tokenHash []byte, expiresAt time.Time, scopes []string) (string, error) {
 	if scopes == nil {
 		scopes = []string{}
 	}
@@ -78,17 +94,14 @@ func (m MCPTokens) CreateWithLifetime(ctx context.Context, tenantID, userID, nam
 		expiry = &e
 	}
 	var id string
-	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), m.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		if err := sc.Q.QueryRow(ctx,
-			`INSERT INTO mcp_tokens (tenant_id, user_id, name, token_hash, expires_at, scopes)
-			 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text`,
-			tenantID, userID, name, tokenHash, expiry, scopes,
-		).Scan(&id); err != nil {
-			return err
-		}
-		return registerCredential(ctx, sc, credentialMCP, id, tokenHash)
-	})
-	if err != nil {
+	if err := sc.Q.QueryRow(ctx,
+		`INSERT INTO mcp_tokens (tenant_id, user_id, name, token_hash, expires_at, scopes)
+		 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text`,
+		sc.Tenant.String(), userID, name, tokenHash, expiry, scopes,
+	).Scan(&id); err != nil {
+		return "", mapWriteErr("mcp_token", err)
+	}
+	if err := registerCredential(ctx, sc, credentialMCP, id, tokenHash); err != nil {
 		return "", mapWriteErr("mcp_token", err)
 	}
 	return id, nil

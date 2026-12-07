@@ -175,13 +175,16 @@ func runMCPToken(log *slog.Logger, db *store.DB, args []string) error {
 	}
 	scopes := parseScopeList(*scope)
 	ctx := context.Background()
-	id, err := store.NewMCPTokens(db.Pool()).CreateWithLifetime(ctx, *tenant, *user, *name, crypto.Hash([]byte(token)), expiresAt, scopes)
-	if err != nil {
-		return fmt.Errorf("create token: %w", err)
-	}
-	// AUD-09: a credential minted from the control host is audited (token id,
-	// never the secret) in the tenant and provider streams, like the API path.
-	if err := auditCredentialOneShot(ctx, db.Pool(), *tenant, "mcp.token_create", id, map[string]any{"user": *user, "name": *name, "scopes": scopes, "expires_days": *expiresDays}); err != nil {
+	var id string
+	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(*tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		var createErr error
+		id, createErr = store.NewMCPTokens(db.Pool()).CreateWithLifetimeScoped(ctx, sc, *user, *name, crypto.Hash([]byte(token)), expiresAt, scopes)
+		if createErr != nil {
+			return fmt.Errorf("create token: %w", createErr)
+		}
+		// AUD-09: both receipts and the live credential commit together.
+		return auditCredentialInTenantTx(ctx, sc, "mcp.token_create", id, map[string]any{"user": *user, "name": *name, "scopes": scopes, "expires_days": *expiresDays})
+	}); err != nil {
 		return err
 	}
 	log.Info("created mcp token", "id", id, "tenant", *tenant, "user", *user, "name", *name, "scopes", scopes, "expires_days", *expiresDays)

@@ -34,13 +34,16 @@ func runSCIMToken(log *slog.Logger, db *store.DB, args []string) error {
 		return err
 	}
 	ctx := context.Background()
-	id, err := store.NewScimTokens(db.Pool()).Create(ctx, *tenant, *name, crypto.Hash([]byte(token)))
-	if err != nil {
-		return fmt.Errorf("create scim token: %w", err)
-	}
-	// AUD-09: audit the mint (token id, never the secret) in the tenant and
-	// provider streams, matching the /v1/directory/scim-tokens route.
-	if err := auditCredentialOneShot(ctx, db.Pool(), *tenant, "directory.scim_token_create", id, map[string]any{"name": *name}); err != nil {
+	var id string
+	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(*tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		var createErr error
+		id, createErr = store.NewScimTokens(db.Pool()).CreateScoped(ctx, sc, *name, crypto.Hash([]byte(token)))
+		if createErr != nil {
+			return fmt.Errorf("create scim token: %w", createErr)
+		}
+		// AUD-09: both receipts and the live credential commit together.
+		return auditCredentialInTenantTx(ctx, sc, "directory.scim_token_create", id, map[string]any{"name": *name})
+	}); err != nil {
 		return err
 	}
 	log.Info("created scim token", "id", id, "tenant", *tenant, "name", *name)

@@ -375,8 +375,9 @@ export PROBECTL_API_TOKEN="$(cat .probectl-api-token)"
 ```
 
 What it does: `mcp-token` generates a random token, stores only its hash with
-the tenant, the user, a label and an expiry, writes an `mcp.token_create` audit
-event (the token ID, never the secret), and prints the token once
+the tenant, the user, a label and an expiry, writes tenant and provider
+`mcp.token_create` audit events (the token ID, never the secret) in the same
+database transaction, and prints the token once only after commit
 ([`mcp.go`](../cmd/probectl-control/mcp.go) lines 154 to 190). The token is a
 bearer credential for the user. It carries that user's tenant and
 role-based access control ([RBAC](glossary.md#rbac-and-abac)) permissions. The same tokens authenticate the
