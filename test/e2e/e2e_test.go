@@ -340,15 +340,15 @@ func agentAndFlows(t *testing.T, root, work string, stack composeStack, secrets 
 
 	// First contact fails closed without trust and over plaintext. Neither
 	// attempt may consume its single-use token.
-	runCmdMustFail(t, root, nil, canaryAgent,
-		"enroll", "--server", enrollBase, "--token", canaryToken,
+	runCmdMustFailWithInput(t, root, nil, canaryToken, canaryAgent,
+		"enroll", "--server", enrollBase, "--token-stdin",
 		"--dir", filepath.Join(work, "missing-ca-identity"), "--hostname", "missing-ca")
 	plainToken := mintEnrollTokenTTL(t, cli, tenantA, plainAgentID, "plaintext-refused", "10m")
-	runCmdMustFail(t, root, nil, canaryAgent,
-		"enroll", "--server", "http://127.0.0.1:"+apiPort, "--token", plainToken,
+	runCmdMustFailWithInput(t, root, nil, plainToken, canaryAgent,
+		"enroll", "--server", "http://127.0.0.1:"+apiPort, "--token-stdin",
 		"--dir", filepath.Join(work, "plaintext-identity"), "--hostname", "plaintext-refused")
-	plainEnrollOut := runCmdOutput(t, root, nil, canaryAgent,
-		"enroll", "--server", enrollBase, "--token", plainToken,
+	plainEnrollOut := runCmdOutputWithInput(t, root, nil, plainToken, canaryAgent,
+		"enroll", "--server", enrollBase, "--token-stdin",
 		"--dir", filepath.Join(work, "plaintext-identity"), "--ca-file", serverCA,
 		"--hostname", "plaintext-refused")
 	if !strings.Contains(plainEnrollOut, cryptoSPIFFE(tenantA, plainAgentID)) {
@@ -357,9 +357,9 @@ func agentAndFlows(t *testing.T, root, work string, stack composeStack, secrets 
 
 	// ── real canary agent: join token → SVID → mTLS → result API ──────
 	identityDir := filepath.Join(work, "canary-identity")
-	enrollOut := runCmdOutput(t, root, nil, canaryAgent, "enroll",
+	enrollOut := runCmdOutputWithInput(t, root, nil, canaryToken, canaryAgent, "enroll",
 		"--server", enrollBase,
-		"--token", canaryToken,
+		"--token-stdin",
 		"--dir", identityDir,
 		"--ca-file", serverCA,
 		"--hostname", "e2e-canary")
@@ -453,14 +453,14 @@ canaries:
 	// Deliberately failing, server-reaching enrollment cases run only after
 	// the valid lifecycle is complete. A redeemed token is immutable history,
 	// never a reusable credential; an expired one never redeems.
-	runCmdMustFail(t, root, nil, canaryAgent,
-		"enroll", "--server", enrollBase, "--token", canaryToken,
+	runCmdMustFailWithInput(t, root, nil, canaryToken, canaryAgent,
+		"enroll", "--server", enrollBase, "--token-stdin",
 		"--dir", filepath.Join(work, "replay-identity"), "--ca-file", serverCA,
 		"--hostname", "replay-refused")
 	expiredToken := mintEnrollTokenTTL(t, cli, tenantA, expiredAgentID, "expired-token", "1ms")
 	time.Sleep(20 * time.Millisecond)
-	runCmdMustFail(t, root, nil, canaryAgent,
-		"enroll", "--server", enrollBase, "--token", expiredToken,
+	runCmdMustFailWithInput(t, root, nil, expiredToken, canaryAgent,
+		"enroll", "--server", enrollBase, "--token-stdin",
 		"--dir", filepath.Join(work, "expired-identity"), "--ca-file", serverCA,
 		"--hostname", "expired-token")
 
@@ -575,6 +575,33 @@ func runCmdMustFail(t *testing.T, dir string, env []string, name string, args ..
 		t.Fatalf("%s unexpectedly succeeded", redactedCommand(name, args))
 	}
 	return string(redactCommandOutput(out, args))
+}
+
+func runCmdOutputWithInput(t *testing.T, dir string, env []string, input, name string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = strings.NewReader(input + "\n")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", redactedCommand(name, args), err,
+			strings.ReplaceAll(string(redactCommandOutput(out, args)), input, "[redacted]"))
+	}
+	return string(out)
+}
+
+func runCmdMustFailWithInput(t *testing.T, dir string, env []string, input, name string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = strings.NewReader(input + "\n")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("%s unexpectedly succeeded", redactedCommand(name, args))
+	}
+	return strings.ReplaceAll(string(redactCommandOutput(out, args)), input, "[redacted]")
 }
 
 func redactedCommand(name string, args []string) string {

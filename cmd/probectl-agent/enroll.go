@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/agent"
@@ -29,9 +30,13 @@ import (
 // token for a tenant-bound SVID, writes key/cert/bundle (0600), and prints the
 // config snippet. The server derives the tenant from the TOKEN.
 func runEnroll(args []string) error {
+	for _, arg := range args {
+		if arg == "--token" || arg == "-token" || strings.HasPrefix(arg, "--token=") || strings.HasPrefix(arg, "-token=") {
+			return fmt.Errorf("enroll: token in process arguments is refused; use --token-stdin")
+		}
+	}
 	fs := flag.NewFlagSet("enroll", flag.ContinueOnError)
 	server := fs.String("server", "", "control-plane base URL (https://host:8443)")
-	token := fs.String("token", "", "one-time enrollment token (pjt_..., shown when minted)")
 	tokenStdin := fs.Bool("token-stdin", false, "read the one-time enrollment token from standard input through EOF")
 	expectedTenant := fs.String("expected-tenant", "", "require the token to belong to this tenant UUID before redeeming it")
 	ifNeeded := fs.Bool("if-needed", false, "keep an existing valid identity for --expected-tenant")
@@ -43,9 +48,6 @@ func runEnroll(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *tokenStdin && *token != "" {
-		return fmt.Errorf("--token and --token-stdin are mutually exclusive")
-	}
 	if *ifNeeded {
 		existing, err := agent.CheckExistingEnrollment(*dir, *expectedTenant)
 		if err != nil {
@@ -56,12 +58,12 @@ func runEnroll(args []string) error {
 			return nil
 		}
 	}
-	if *tokenStdin {
-		secret, err := agent.ReadEnrollmentToken(os.Stdin)
-		if err != nil {
-			return err
-		}
-		*token = secret
+	if !*tokenStdin {
+		return fmt.Errorf("enroll: --token-stdin is required")
+	}
+	token, err := agent.ReadEnrollmentToken(os.Stdin)
+	if err != nil {
+		return err
 	}
 	if err := crypto.RunPowerOnSelfTest(nil); err != nil {
 		return err
@@ -70,7 +72,7 @@ func runEnroll(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	spiffeID, notAfter, err := agent.Enroll(ctx, agent.EnrollOptions{
-		Server: *server, Token: *token, Dir: *dir,
+		Server: *server, Token: token, Dir: *dir,
 		ExpectedTenant: *expectedTenant, Hostname: *hostname, Version: version.Get().Version,
 		CAPin: *caPin, CAFile: *caFile,
 		AllowPlaintextLoopback: *allowPlaintextLoopback,

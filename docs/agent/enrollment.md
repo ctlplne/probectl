@@ -223,7 +223,7 @@ use-once rules.
 
 | Rule | What the code does | Evidence |
 | --- | --- | --- |
-| Format | `pjt_` followed by 64 lowercase hexadecimal characters (32 random bytes). Only `--token-stdin` checks this shape before contacting the server. `--token`, `PROBECTL_AGENT_JOIN_TOKEN` and `enroll.token_file` send any non-empty string; the server checks only the `pjt_` prefix, and a bad value then fails the hash lookup with the same 401. | `MintToken`; `ReadEnrollmentToken`; `Enroll` (server) |
+| Format | `pjt_` followed by 64 lowercase hexadecimal characters (32 random bytes). The `enroll --token-stdin` CLI checks this shape before contacting the server; it refuses `--token` in process arguments. First-boot `PROBECTL_AGENT_JOIN_TOKEN` and `enroll.token_file` send any non-empty string; the server checks only the `pjt_` prefix, and a bad value then fails the hash lookup with the same 401. | `MintToken`; `ReadEnrollmentToken`; `Enroll` (server) |
 | Shown once | The database stores the SHA-256 hash only (`token_hash`, unique). A database read cannot recover a usable token. | `MintToken`; migration `0041` |
 | Names the tenant | The tenant is a column of the token row. The API mints into the caller's tenant. The CLI requires `-tenant`. | `Create`; `handleMintEnrollToken`; `runEnrollToken` |
 | Lifetime | Default 1 hour. `-ttl` (a duration) on the CLI and `ttl_seconds` in the API change it. Zero or negative selects the default. The code sets no upper limit. | `DefaultTokenTTL`; `MintToken` |
@@ -249,8 +249,9 @@ probectl-agent enroll \
 
 For an interactive enrollment, paste the token on standard input, press
 Enter, then Ctrl-D. For automation, pipe it from the job's secret store. Both
-keep the token out of the process list. `--token` exists but puts the secret
-on the command line, and it cannot be combined with `--token-stdin`.
+keep the token out of the process list. The CLI refuses `--token` and requires
+`--token-stdin` for a new enrollment. `--if-needed` can return before reading
+stdin when a valid identity for the expected tenant already exists.
 
 What the command does, in order
 ([`enroll.go`](../../cmd/probectl-agent/enroll.go) and

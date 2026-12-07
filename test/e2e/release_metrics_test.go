@@ -41,8 +41,8 @@ func provePersistedProbeMetrics(t *testing.T, work, binary, enrollBase, grpcAddr
 	}
 	identity := filepath.Join(work, "metrics-b-identity")
 	token := mintEnrollTokenTTL(t, cli, tenantB, canaryBAgentID, "metrics-b", "10m")
-	enrolled := runCmdOutput(t, work, nil, binary, "enroll", "--server", enrollBase,
-		"--token", token, "--dir", identity, "--ca-file", ca, "--hostname", "metrics-b")
+	enrolled := runCmdOutputWithInput(t, work, nil, token, binary, "enroll", "--server", enrollBase,
+		"--token-stdin", "--dir", identity, "--ca-file", ca, "--hostname", "metrics-b")
 	if !strings.Contains(enrolled, cryptoSPIFFE(tenantB, canaryBAgentID)) {
 		t.Fatal("second real metrics agent did not acquire its own tenant-bound identity")
 	}

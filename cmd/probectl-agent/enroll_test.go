@@ -7,9 +7,12 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/agent"
@@ -55,5 +58,26 @@ func TestEnrollReadsBoundedStdinToken(t *testing.T) {
 	if err := runEnroll([]string{"--if-needed", "--expected-tenant", "00000000-0000-4000-8000-000000000001",
 		"--dir", dir, "--token-stdin"}); err == nil || !strings.Contains(err.Error(), "existing identity") {
 		t.Fatal("a partial identity was not refused before token input", err)
+	}
+}
+
+func TestEnrollRejectsTokenInProcessArguments(t *testing.T) {
+	token := "pjt_" + strings.Repeat("a", 64)
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	for _, flag := range [][]string{{"--token", token}, {"--token=" + token}, {"-token", token}} {
+		args := append([]string{"--server", srv.URL}, flag...)
+		args = append(args, "--allow-plaintext-loopback", "--dir", t.TempDir())
+		err := runEnroll(args)
+		if err == nil || strings.Contains(err.Error(), token) {
+			t.Fatalf("argv token accepted or echoed: %v", err)
+		}
+	}
+	if requests.Load() != 0 {
+		t.Fatalf("argv token reached enrollment endpoint %d time(s)", requests.Load())
 	}
 }

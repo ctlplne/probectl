@@ -30,6 +30,5 @@ runcmd:
   # Pull the one-time enrollment token from instance metadata (example: a
   # secrets-manager-backed metadata key). Adjust for your cloud; the token must
   # never be baked into the image or this file.
-  - 'TOKEN="$(cloud-init query -f "{{ ds.meta_data.probectl_enroll_token }}" 2>/dev/null || true)"'
-  - '[ -n "$TOKEN" ] && /usr/bin/probectl-agent enroll --server https://CONTROL-HOST:8443 --token "$TOKEN" --dir /var/lib/probectl-agent/identity'
+  - 'TOKEN="$(cloud-init query -f "{{ ds.meta_data.probectl_enroll_token }}" 2>/dev/null || true)"; [ -n "$TOKEN" ] && printf %s "$TOKEN" | /usr/bin/probectl-agent enroll --server https://CONTROL-HOST:8443 --token-stdin --dir /var/lib/probectl-agent/identity'
   - 'systemctl enable --now probectl-agent'
