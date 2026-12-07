@@ -141,7 +141,10 @@ func (s *Server) handleMintEnrollToken(w http.ResponseWriter, r *http.Request) e
 	if err := decodeJSON(r, &req); err != nil {
 		return err
 	}
-	ttl := time.Duration(req.TTLSeconds) * time.Second
+	ttl, err := enrollmentTokenTTL(req.TTLSeconds)
+	if err != nil {
+		return apierror.BadRequest(err.Error())
+	}
 	var out struct {
 		Token         string    `json:"token"` // shown once, never stored
 		ID            string    `json:"id"`
@@ -149,17 +152,13 @@ func (s *Server) handleMintEnrollToken(w http.ResponseWriter, r *http.Request) e
 		ExpiresAt     time.Time `json:"expires_at"`
 		ServerCertPin string    `json:"server_cert_pin,omitempty"`
 	}
-	err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+	err = s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		tenantID := sc.Tenant.String()
 		display, id, err := s.enrollSvc.MintToken(ctx, tenantID, req.AgentID, req.Name, auditActor(r), ttl)
 		if err != nil {
 			return err
 		}
-		effTTL := ttl
-		if effTTL <= 0 {
-			effTTL = enroll.DefaultTokenTTL
-		}
-		out.Token, out.ID, out.TenantID, out.ExpiresAt = display, id, tenantID, time.Now().Add(effTTL).UTC()
+		out.Token, out.ID, out.TenantID, out.ExpiresAt = display, id, tenantID, time.Now().Add(ttl).UTC()
 		if s.cfg != nil && s.cfg.TLSCertFile != "" {
 			pin, perr := crypto.CertificatePinFile(s.cfg.TLSCertFile)
 			if perr == nil {
@@ -167,7 +166,7 @@ func (s *Server) handleMintEnrollToken(w http.ResponseWriter, r *http.Request) e
 			}
 		}
 		return s.recordAudit(ctx, sc, r, "agent.enroll_token_minted", id, map[string]any{
-			"agent_pin": req.AgentID, "name": req.Name, "ttl": effTTL.String(),
+			"agent_pin": req.AgentID, "name": req.Name, "ttl": ttl.String(),
 		})
 	})
 	if err != nil {
@@ -175,6 +174,18 @@ func (s *Server) handleMintEnrollToken(w http.ResponseWriter, r *http.Request) e
 	}
 	writeJSON(w, http.StatusCreated, out)
 	return nil
+}
+
+func enrollmentTokenTTL(seconds int) (time.Duration, error) {
+	if seconds <= 0 {
+		return enroll.EffectiveTokenTTL(0)
+	}
+	// Bound integer seconds before multiplication: a huge JSON integer must
+	// not overflow time.Duration into a short or negative lifetime.
+	if seconds > int(enroll.MaxTokenTTL/time.Second) {
+		return 0, enroll.ErrTokenTTLTooLong
+	}
+	return enroll.EffectiveTokenTTL(time.Duration(seconds) * time.Second)
 }
 
 type collectorConfigHint struct {

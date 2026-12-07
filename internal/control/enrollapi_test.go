@@ -30,6 +30,32 @@ type forensicEnrollmentService struct {
 	identity *enroll.Identity
 }
 
+func TestEnrollmentTokenTTLSecondsRefusesOverflowAndOverlongWindow(t *testing.T) {
+	for _, tc := range []struct {
+		seconds int
+		want    time.Duration
+		bad     bool
+	}{
+		{seconds: 0, want: enroll.DefaultTokenTTL},
+		{seconds: -1, want: enroll.DefaultTokenTTL},
+		{seconds: 3600, want: time.Hour},
+		{seconds: 86400, want: enroll.MaxTokenTTL},
+		{seconds: 86401, bad: true},
+		{seconds: int(^uint(0) >> 1), bad: true},
+	} {
+		got, err := enrollmentTokenTTL(tc.seconds)
+		if tc.bad {
+			if !errors.Is(err, enroll.ErrTokenTTLTooLong) || got != 0 {
+				t.Errorf("seconds %d = (%s, %v), want refusal", tc.seconds, got, err)
+			}
+			continue
+		}
+		if err != nil || got != tc.want {
+			t.Errorf("seconds %d = (%s, %v), want (%s, nil)", tc.seconds, got, err, tc.want)
+		}
+	}
+}
+
 func (f forensicEnrollmentService) Enroll(context.Context, enroll.Request) (*enroll.Identity, error) {
 	return f.identity, f.enrollErr
 }

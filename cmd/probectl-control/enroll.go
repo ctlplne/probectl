@@ -234,12 +234,16 @@ func runEnrollToken(ctx context.Context, cfg *config.Config, db *store.DB, args 
 	tenant := fs.String("tenant", "", "tenant UUID the token is scoped to (REQUIRED — the token names the tenant)")
 	agentID := fs.String("agent", "", "optionally pin the enrolling agent's id")
 	name := fs.String("name", "", "operator label for the token")
-	ttl := fs.Duration("ttl", enroll.DefaultTokenTTL, "token validity window")
+	ttl := fs.Duration("ttl", enroll.DefaultTokenTTL, "token validity window (maximum 24h)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *tenant == "" {
 		return fmt.Errorf("-tenant is required (the token, not the agent, names the tenant)")
+	}
+	effectiveTTL, err := enroll.EffectiveTokenTTL(*ttl)
+	if err != nil {
+		return err
 	}
 	svc, err := enroll.Load(ctx, db.Pool(), nil)
 	if err != nil {
@@ -248,16 +252,16 @@ func runEnrollToken(ctx context.Context, cfg *config.Config, db *store.DB, args 
 	var display, id string
 	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(*tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
 		var mintErr error
-		display, id, mintErr = svc.MintTokenScoped(ctx, sc, *agentID, *name, "cli", *ttl)
+		display, id, mintErr = svc.MintTokenScoped(ctx, sc, *agentID, *name, "cli", effectiveTTL)
 		if mintErr != nil {
 			return mintErr
 		}
 		// AUD-09: both receipts and the live credential commit together.
-		return auditCredentialInTenantTx(ctx, sc, "agent.enroll_token_minted", id, map[string]any{"agent_pin": *agentID, "name": *name, "ttl": ttl.String()})
+		return auditCredentialInTenantTx(ctx, sc, "agent.enroll_token_minted", id, map[string]any{"agent_pin": *agentID, "name": *name, "ttl": effectiveTTL.String()})
 	}); err != nil {
 		return err
 	}
-	fmt.Println("enrollment token (shown ONCE; single-use; expires", time.Now().Add(*ttl).UTC().Format(time.RFC3339)+"):")
+	fmt.Println("enrollment token (shown ONCE; single-use; expires", time.Now().Add(effectiveTTL).UTC().Format(time.RFC3339)+"):")
 	fmt.Println()
 	fmt.Println("  " + display)
 	fmt.Println()

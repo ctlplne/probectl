@@ -55,7 +55,7 @@ The agent presents it exactly once; the row is consumed atomically
 That pre-tenant consume is exposed only through an exact-hash
 `SECURITY DEFINER` function. Direct application-role access with no tenant GUC
 sees and changes zero enrollment rows.
-Tokens expire (default 1h), and an operator can void an unused token before use
+Tokens expire (default 1h, maximum 24h), and an operator can void an unused token before use
 with `probectl-control revoke-enroll-token`. Cancellation enters the separate
 provider role and invokes a provider-only database function; it does not reopen
 the token table to the application role.

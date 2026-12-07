@@ -49,6 +49,9 @@ const (
 	DefaultLeafTTL = 24 * time.Hour
 	// DefaultTokenTTL bounds stolen-token exposure (ADR decision 1).
 	DefaultTokenTTL = time.Hour
+	// MaxTokenTTL prevents an admin typo or compromised mint path from making
+	// a one-use bootstrap secret effectively permanent.
+	MaxTokenTTL = 24 * time.Hour
 
 	rootCN  = "probectl agent root"
 	interCN = "probectl agent issuing"
@@ -77,7 +80,22 @@ var (
 	// ErrQuotaExceeded: the tenant's agent quota (the MSP's commercial cap) is
 	// full; a bus collector counts like any other agent (DPR-081).
 	ErrQuotaExceeded = errors.New("enroll: tenant agent quota exceeded")
+	// ErrTokenTTLTooLong refuses a join-token lifetime beyond the bounded
+	// bootstrap window, before generating or storing a secret.
+	ErrTokenTTLTooLong = errors.New("enroll: token lifetime exceeds 24h maximum")
 )
+
+// EffectiveTokenTTL is shared by the API, CLI and mint service so the stored
+// expiry, audit event and one-time display agree on zero/negative defaults.
+func EffectiveTokenTTL(ttl time.Duration) (time.Duration, error) {
+	if ttl <= 0 {
+		return DefaultTokenTTL, nil
+	}
+	if ttl > MaxTokenTTL {
+		return 0, ErrTokenTTLTooLong
+	}
+	return ttl, nil
+}
 
 // tenantRefusal preserves a tenant identity only after the service has resolved
 // it from a consumed tenant-bound token or a certificate that verified against
@@ -467,8 +485,9 @@ func (s *Service) MintToken(ctx context.Context, tenantID, agentID, name, create
 // caller-owned tenant transaction. The CLI uses it to include both audit
 // receipts before a token becomes live or the secret is shown.
 func (s *Service) MintTokenScoped(ctx context.Context, sc tenancy.Scope, agentID, name, createdBy string, ttl time.Duration) (display, id string, err error) {
-	if ttl <= 0 {
-		ttl = DefaultTokenTTL
+	ttl, err = EffectiveTokenTTL(ttl)
+	if err != nil {
+		return "", "", err
 	}
 	raw, err := crypto.Random(32)
 	if err != nil {

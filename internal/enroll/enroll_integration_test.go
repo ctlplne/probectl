@@ -232,6 +232,54 @@ func TestEnrollTokenReplayRejected(t *testing.T) {
 	}
 }
 
+func TestMintTokenLifetimeIsBoundedAtStorage(t *testing.T) {
+	ctx := context.Background()
+	pool, svc, tenantID := setup(ctx, t)
+	for _, tc := range []struct {
+		name string
+		ttl  time.Duration
+		want time.Duration
+		bad  bool
+	}{
+		{name: "zero selects default", ttl: 0, want: enroll.DefaultTokenTTL},
+		{name: "negative selects default", ttl: -time.Second, want: enroll.DefaultTokenTTL},
+		{name: "maximum accepted", ttl: 24 * time.Hour, want: 24 * time.Hour},
+		{name: "over maximum refused", ttl: 24*time.Hour + time.Second, bad: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			started := time.Now()
+			_, id, err := svc.MintToken(ctx, tenantID, "", tc.name, "test", tc.ttl)
+			if tc.bad {
+				if !errors.Is(err, enroll.ErrTokenTTLTooLong) {
+					t.Fatalf("overlong lifetime result = %v, want refusal before storage", err)
+				}
+				var rows int
+				if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+					return sc.Q.QueryRow(ctx, `SELECT count(*) FROM agent_enroll_tokens WHERE name = $1`, tc.name).Scan(&rows)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if rows != 0 {
+					t.Fatalf("oversized lifetime left %d tenant token row(s)", rows)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var expiresAt time.Time
+			if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+				return sc.Q.QueryRow(ctx, `SELECT expires_at FROM agent_enroll_tokens WHERE id = $1`, id).Scan(&expiresAt)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if expiresAt.Before(started.Add(tc.want-time.Second)) || expiresAt.After(time.Now().Add(tc.want+time.Second)) {
+				t.Fatalf("stored token expires at %s, want duration %s", expiresAt, tc.want)
+			}
+		})
+	}
+}
+
 // TestEnrollTokenRevokeBlocksRedeem is the regression test for the
 // revoke-enroll-token surface: voiding an unredeemed token must make
 // redemption fail, the outcome must be reported truthfully (true only when a

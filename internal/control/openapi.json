@@ -17653,7 +17653,8 @@
                   },
                   "ttl_seconds": {
                     "type": "integer",
-                    "description": "token validity (default 3600)"
+                    "maximum": 86400,
+                    "description": "token validity in seconds (default 3600 for zero or negative; maximum 86400)"
                   }
                 }
               }
