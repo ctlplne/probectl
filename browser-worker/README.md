@@ -3,9 +3,9 @@
 The **Playwright** browser worker for probectl's browser/transaction synthetic —
 Playwright is the browser-automation framework that drives a real Chrome engine
 from code; **headless** means that engine runs without a visible window. The
-worker runs **one transaction script** in headless Chromium (Playwright
-`1.55.1`) and emits a JSON `Result` — step timings, a resource waterfall,
-DOM/paint timings, and a PNG screenshot on failure. probectl's
+worker runs **one transaction script** in headless Chromium (the Playwright
+version pinned in `package.json`) and emits a JSON `Result` — step timings,
+a resource waterfall, DOM/paint timings, and a PNG screenshot on failure. probectl's
 `internal/browser` Fleet invokes it (the `ExecDriver`), one process per run, and
 owns concurrency, per-run isolation (it kills the process on timeout), and
 worker recycling.
