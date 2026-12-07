@@ -39,7 +39,10 @@ Every page is exactly one kind. Mixed pages are split.
 
 ## Opening card
 
-Every page starts with its title and then an **opening card**. The opening
+Every page in `docs/` starts with its title and then an **opening card**. The
+repository `README.md` is the front page: it opens with its title, badges and
+direct links to the customer install and laptop first-data paths, without the
+six-line metadata card. The opening
 card is a block quote that holds a list of six labelled lines, in this order:
 
 ```markdown
@@ -257,7 +260,7 @@ python3 scripts/check_docs_local_links.py
 
 | Check | What it refuses |
 | --- | --- |
-| `TestDocsOpeningCard` | a page without an H1 followed by the six-line opening card in order, or with an unknown `Kind` |
+| `TestDocsOpeningCard` / `TestREADMEConciseEntryPaths` | a `docs/` page without an H1 followed by the six-line opening card in order, an unknown `Kind`, or a README without both first-step links |
 | `TestDocsGlossaryTermsLinkedOnFirstUse` | an enforced term whose first prose use on a page does not link to the glossary |
 | `TestDocsAvoidBannedWords` | `simply` or `just` in prose |
 | `TestDocsEveryPageHasAPlace` | a page in neither `nav.json`, `unlisted` nor `redirects` |

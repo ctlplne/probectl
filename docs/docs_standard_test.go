@@ -10,7 +10,8 @@ package docs
 // plus the repository README is in exactly one place: the sidebar
 // (nav.json), the explicit unlisted list, or the redirect stubs that keep a
 // moved page's old address working. Every local link and #anchor resolves.
-// Every page that is not frozen opens with the opening card, links each
+// Every docs/ page that is not frozen opens with the opening card; README has
+// a shorter entry path. Each page links each
 // glossary term on first use and avoids the words the style guide bans.
 
 import (
@@ -446,9 +447,12 @@ var cardKinds = map[string]bool{
 	"Decision record": true, "Record": true, "Index": true,
 }
 
-// TestDocsOpeningCard: each page opens with its title and the six-line card.
+// TestDocsOpeningCard: docs/ pages open with a title and six-line card.
 func TestDocsOpeningCard(t *testing.T) {
 	for rel, p := range standardPages(t) {
+		if rel == "README.md" {
+			continue // repository front page has the concise entry path below
+		}
 		lines := strings.Split(p.body, "\n")
 		i := 0
 		for i < len(lines) && strings.TrimSpace(lines[i]) == "" {
@@ -492,6 +496,27 @@ func TestDocsOpeningCard(t *testing.T) {
 			if label == "Kind" && !cardKinds[strings.TrimSuffix(val, ".")] {
 				t.Errorf("%s: Kind %q is not one of the kinds in docs/style-guide.md", rel, val)
 			}
+		}
+	}
+}
+
+func TestREADMEConciseEntryPaths(t *testing.T) {
+	readme := loadPages(t)["README.md"].body
+	if !strings.HasPrefix(readme, "# probectl\n") {
+		t.Fatal("README must open with its title")
+	}
+	opening, _, ok := strings.Cut(readme, "## What probectl is")
+	if !ok {
+		t.Fatal("README lost its product introduction")
+	}
+	if strings.Contains(opening, "> - **Kind:**") ||
+		strings.Contains(opening, "> - **What it is:**") ||
+		strings.Contains(opening, "> - **Read before:**") {
+		t.Fatal("README front page regained the documentation metadata card")
+	}
+	for _, path := range []string{"docs/ops/install-front-door.md", "docs/getting-started.md"} {
+		if !strings.Contains(opening, "]("+path+")") {
+			t.Errorf("README opening lost next-step link %q", path)
 		}
 	}
 }

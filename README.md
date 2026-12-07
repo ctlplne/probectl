@@ -1,18 +1,15 @@
 # probectl
 
-> - **Kind:** Index
-> - **What it is:** The front page of the probectl repository: what probectl is, who it is for, the shortest path to try it, what it deliberately is not, how it is licensed, and which page holds each topic.
-> - **Why it exists:** A new reader needs to decide quickly whether probectl fits and where to go next. This page answers those two questions and leaves every detailed fact to the page that owns it.
-> - **Use it when:** You have found the repository, you are evaluating probectl, or you are looking for the right page in `docs/`.
-> - **Read before:** Nothing: this is a starting page.
-> - **Read after:** [Install probectl: start here](docs/ops/install-front-door.md), to deploy it for a customer, or [Getting started](docs/getting-started.md), to see first data on a laptop.
-
 <p align="center">
 <a href="https://github.com/ctlplne/probectl/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ctlplne/probectl/actions/workflows/ci.yml/badge.svg"></a>
 <img alt="Go: 1.26+" src="docs/assets/badges/go.svg">
 <img alt="status: alpha" src="docs/assets/badges/status.svg">
 <a href="LICENSING.md"><img alt="license: BUSL-1.1 core · MPL-2.0 client · commercial ee/" src="docs/assets/badges/license.svg"></a>
 </p>
+
+**Start here:** [Install probectl](docs/ops/install-front-door.md) to deploy it
+for a customer, or [Getting started](docs/getting-started.md) to see first data
+on a laptop.
 
 ## What probectl is
 
