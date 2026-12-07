@@ -218,14 +218,14 @@ func TestTopologyDependencyEngineKeepsIndependentAndUnverifiedDeliveryOrdinary(t
 	}
 }
 
-func TestTopologyDependencyDecisionBindsExactLabelsBeyondTheLegacyStateKey(t *testing.T) {
+func TestTopologyDependencyDecisionBindsExactLabelsWithVersionedStateKey(t *testing.T) {
 	ctx := tenancy.WithTenant(t.Context(), tenancy.ID(dependencyTenantA))
 	graph := dependencyFixture(dependencyTenantA)
 	a := Alert{TenantID: dependencyTenantA, RuleID: dependencyRoom, State: StateFiring, Labels: map[string]string{"a": "b;c=d"}}
 	b := a
 	b.Labels = map[string]string{"a": "b", "c": "d"}
-	if stateKey(a.RuleID, a.Labels) != stateKey(b.RuleID, b.Labels) {
-		t.Fatal("fixture no longer exercises the legacy state-key ambiguity")
+	if stateKey(a.RuleID, a.Labels) == stateKey(b.RuleID, b.Labels) {
+		t.Fatal("distinct label populations still share an alert state key")
 	}
 	decision, err := decideDependencyNotification(ctx, DependencyAttempt{Alert: a}, graph, dependencyTarget, true, 1<<20, 1<<20)
 	if err != nil || !decision.matches(a, graph.At) || decision.matches(b, graph.At) {

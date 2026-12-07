@@ -339,7 +339,12 @@ func BuildAlertEvaluator(pool *pgxpool.Pool, writer any, deps alert.ChannelDeps,
 			}
 			if len(ops) > 0 {
 				restored := make(map[string]alert.RestoredOp, len(ops))
+				legacy := 0
 				for _, op := range ops {
+					if !alert.IsVersionedStateKey(op.Fingerprint) {
+						legacy++
+						continue // ambiguous old handle cannot safely silence a new series
+					}
 					r := alert.RestoredOp{AckedBy: op.AckedBy}
 					if op.SilencedUntil != nil {
 						r.SilencedUntil = *op.SilencedUntil
@@ -350,7 +355,10 @@ func BuildAlertEvaluator(pool *pgxpool.Pool, writer any, deps alert.ChannelDeps,
 					restored[op.Fingerprint] = r
 				}
 				engine.RestoreOps(restored)
-				log.Info("alert silences/acks restored", "tenant", tenant.String(), "ops", len(ops))
+				log.Info("alert silences/acks restored", "tenant", tenant.String(), "ops", len(restored))
+				if legacy > 0 {
+					log.Warn("legacy alert actions need review and reapplication", "tenant", tenant.String(), "legacy_ops", legacy, "runbook", "docs/alerting.md")
+				}
 			}
 			// RTO-20: rehydrate persisted notification bookkeeping so a newly
 			// elected leader does NOT re-send a still-firing renotify=0 alert and
@@ -361,11 +369,18 @@ func BuildAlertEvaluator(pool *pgxpool.Pool, writer any, deps alert.ChannelDeps,
 			}
 			if len(notifs) > 0 {
 				ns := make(map[string]alert.NotifyState, len(notifs))
+				legacy := 0
 				for _, n := range notifs {
+					if !alert.IsVersionedStateKey(n.Fingerprint) {
+						legacy++
+					}
 					ns[n.Fingerprint] = alert.NotifyState{FiringSince: n.FiringSince, LastNotified: n.LastNotified, Dependency: n.Dependency}
 				}
 				engine.RestoreNotifications(ns)
 				log.Info("alert notification state restored", "tenant", tenant.String(), "series", len(notifs))
+				if legacy > 0 {
+					log.Warn("legacy alert notification state cannot be matched to new series", "tenant", tenant.String(), "legacy_notifications", legacy, "runbook", "docs/alerting.md")
+				}
 			}
 			windows, lerr := (store.AlertMaintenance{}).List(ctx, sc)
 			if lerr != nil {
@@ -764,6 +779,9 @@ func (s *AlertEvaluatorSupervisor) reloadShared(ctx context.Context, te *tenantE
 		}
 		restored := make(map[string]alert.RestoredOp, len(ops))
 		for _, op := range ops {
+			if !alert.IsVersionedStateKey(op.Fingerprint) {
+				continue
+			}
 			r := alert.RestoredOp{AckedBy: op.AckedBy}
 			if op.SilencedUntil != nil {
 				r.SilencedUntil = *op.SilencedUntil

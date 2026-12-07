@@ -8,9 +8,11 @@ package alert
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -373,7 +375,11 @@ func (en *Engine) resolveRestoredTraps(ctx context.Context, rule Rule) []Alert {
 		if live && (st.firing || st.breachCount > 0) {
 			continue // still held (or still debouncing): the state machine owns it
 		}
-		item := stale{key: key, labels: labelsFromStateKey(key, prefix), reason: staleTrapReason,
+		labels := labelsFromStateKey(key, prefix)
+		if labels == nil {
+			continue // malformed persisted key cannot name a resolved series
+		}
+		item := stale{key: key, labels: labels, reason: staleTrapReason,
 			neverNotified: notification.LastNotified.IsZero() && !notification.FiringSince.IsZero()}
 		if live {
 			item.labels = st.labels
@@ -417,17 +423,56 @@ func (en *Engine) resolveRestoredTraps(ctx context.Context, rule Rule) []Alert {
 	return acted
 }
 
-// labelsFromStateKey recovers a series' labels from its state key
-// (rule|k=v;k=v;). Trap series labels (device, trap OID, trap name) never
-// contain the separators.
+// labelsFromStateKey decodes versioned byte-length keys. Legacy trap keys use
+// rule|k=v;k=v;; those specific labels never contain the old separators.
+// Malformed versioned keys return nil rather than inventing a series.
 func labelsFromStateKey(key, prefix string) map[string]string {
+	rest := strings.TrimPrefix(key, prefix)
+	if strings.HasPrefix(rest, "v2:") {
+		if !strings.HasSuffix(rest, "!") {
+			return nil
+		}
+		bytes, err := base64.RawURLEncoding.DecodeString(strings.TrimSuffix(strings.TrimPrefix(rest, "v2:"), "!"))
+		if err != nil {
+			return nil
+		}
+		encoded := string(bytes)
+		out := map[string]string{}
+		for len(encoded) > 0 {
+			keyLength, afterLength, ok := readStateKeyLength(encoded)
+			if !ok || len(afterLength) < keyLength {
+				return nil
+			}
+			labelKey := afterLength[:keyLength]
+			encoded = afterLength[keyLength:]
+			valueLength, afterLength, ok := readStateKeyLength(encoded)
+			if !ok || len(afterLength) < valueLength {
+				return nil
+			}
+			if _, duplicate := out[labelKey]; duplicate {
+				return nil
+			}
+			out[labelKey] = afterLength[:valueLength]
+			encoded = afterLength[valueLength:]
+		}
+		return out
+	}
 	out := map[string]string{}
-	for _, pair := range strings.Split(strings.TrimPrefix(key, prefix), ";") {
+	for _, pair := range strings.Split(rest, ";") {
 		if k, v, ok := strings.Cut(pair, "="); ok && k != "" {
 			out[k] = v
 		}
 	}
 	return out
+}
+
+func readStateKeyLength(encoded string) (int, string, bool) {
+	digits, rest, ok := strings.Cut(encoded, ":")
+	if !ok || digits == "" {
+		return 0, "", false
+	}
+	n, err := strconv.Atoi(digits)
+	return n, rest, err == nil && n >= 0
 }
 
 // samples reads a rule's current samples from the source its type names.

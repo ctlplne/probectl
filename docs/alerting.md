@@ -182,6 +182,31 @@ Each firing series carries an opaque `fingerprint`: the identity of the pair (ru
 
 Note on failure: the engine is changed before the transaction runs, and the handler does not undo that change when the transaction fails. A failed write leaves an in-memory silence that is not in `alert_ops`. On the leader, the next pass reloads `alert_ops` and zeroes any silence it lacks (`ApplyOps`, [`engine.go`](../internal/alert/engine.go) lines 186-190), so the silence lasts under one evaluation interval. Maintenance windows do roll back on a failed write ([`alertsmaintenance.go`](../internal/control/alertsmaintenance.go)).
 
+### Alert identity upgrade
+
+Current action fingerprints encode each label's byte length. Older builds joined
+labels with `=` and `;`, so two different label sets could share an identity.
+The evaluator uses the new identity for firing, debounce, silences, notification
+deduplication and evaluation receipts. It does not attach an old `alert_ops`
+silence or acknowledgement to a new identity: the old row has no original
+labels, so doing so could silence the wrong series. Old rows stay in PostgreSQL
+for operator review. At startup the evaluator logs `legacy_ops` per tenant.
+Review the affected tenant's old `alert_ops` rows under that tenant's database
+scope, inspect the current active alerts and reapply any still-needed silence or
+acknowledgement through the normal audited API using the **current** fingerprint.
+Do not infer the original label set from the old fingerprint. Remove reviewed
+legacy rows only through an approved tenant-scoped maintenance procedure.
+Saved links containing an old action fingerprint can return 404, and the
+evaluation fingerprint changes with the identity; earlier receipts remain in
+their bounded history under the old handle.
+
+Old `alert_notifications` rows are counted in the `legacy_notifications`
+startup warning. Unmatched rows remain for review; a legacy trap row may still
+produce its pending clear event and then be removed. These rows cannot suppress
+a new identity's notification, so a still-firing series may notify once after
+the upgrade. Normal notification state then uses the new identity. Roll the singleton
+evaluator to the new version before interpreting alert state during an upgrade.
+
 ## Evaluation receipts: why the alert changed state
 
 Every active alert also carries an `evaluation_fingerprint`, the handle for its evaluation ledger. It is separate from the action fingerprint, so silence and acknowledgement restart compatibility does not depend on the explanation API. Fetch the ledger with:

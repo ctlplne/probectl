@@ -7,7 +7,9 @@
 package alert
 
 import (
+	"encoding/base64"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -51,7 +53,10 @@ type seriesState struct {
 	ackedAt       time.Time
 }
 
-// fingerprint is a stable key for a label set.
+// fingerprint is a stable, injective key for a label set. Byte lengths preserve
+// separators and even invalid UTF-8 without the lossy replacement that JSON
+// encoding would perform. The trailing ! cannot occur at the end of a legacy
+// k=v; key, so readers can distinguish the two formats during an upgrade.
 func fingerprint(labels map[string]string) string {
 	keys := make([]string, 0, len(labels))
 	for k := range labels {
@@ -60,14 +65,28 @@ func fingerprint(labels map[string]string) string {
 	sort.Strings(keys)
 	var b strings.Builder
 	for _, k := range keys {
+		b.WriteString(strconv.Itoa(len(k)))
+		b.WriteByte(':')
 		b.WriteString(k)
-		b.WriteByte('=')
-		b.WriteString(labels[k])
-		b.WriteByte(';')
+		v := labels[k]
+		b.WriteString(strconv.Itoa(len(v)))
+		b.WriteByte(':')
+		b.WriteString(v)
 	}
-	return b.String()
+	// URL-safe ASCII keeps the identity usable as an API path segment and a
+	// PostgreSQL text key even when source label bytes are not valid UTF-8.
+	return "v2:" + base64.RawURLEncoding.EncodeToString([]byte(b.String())) + "!"
 }
 
 func stateKey(ruleID string, labels map[string]string) string {
 	return ruleID + "|" + fingerprint(labels)
+}
+
+// IsVersionedStateKey reports whether a persisted action/notification handle
+// uses the injective format. Legacy handles remain in storage for operator
+// review, but cannot be safely mapped to one of multiple colliding label sets.
+func IsVersionedStateKey(key string) bool {
+	ruleID, encoded, ok := strings.Cut(key, "|")
+	return ok && strings.HasPrefix(encoded, "v2:") && strings.HasSuffix(encoded, "!") &&
+		labelsFromStateKey(key, ruleID+"|") != nil
 }
