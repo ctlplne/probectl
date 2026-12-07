@@ -24,6 +24,12 @@ Every query follows the same path.
 4. It sends the tenant and the normalized request to the store of that source.
 5. It builds an [execution receipt](#execution-receipts) after the store call succeeds.
 
+Saved flow filters and views additionally require their explicit tenant key to
+match the authenticated tenant in the request context before selecting an
+in-memory partition or opening a [PostgreSQL](glossary.md#postgres) `FORCE RLS` transaction. Missing or
+contradictory tenant context is refused as an unavailable saved item
+([`query_storage_scope.go`](../internal/flow/query_storage_scope.go)).
+
 The routes live in [`v1.go`](../internal/control/v1.go) (lines 215-233) and the CLI wraps every one of them:
 
 ```sh

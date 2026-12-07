@@ -171,6 +171,9 @@ func (s *MemoryQueryFilterStore) GetQueryFilter(ctx context.Context, tenant, id 
 	if err := ctx.Err(); err != nil {
 		return SavedQueryFilter{}, err
 	}
+	if !queryStorageTenant(ctx, tenant) {
+		return SavedQueryFilter{}, ErrQueryFilterNotFound
+	}
 	if strings.TrimSpace(tenant) == "" {
 		return SavedQueryFilter{}, errors.New("saved flow filter tenant is required")
 	}
@@ -191,6 +194,9 @@ func (r lockedQueryFilterReader) GetQueryFilter(ctx context.Context, tenant, id 
 	if err := ctx.Err(); err != nil {
 		return SavedQueryFilter{}, err
 	}
+	if !queryStorageTenant(ctx, tenant) {
+		return SavedQueryFilter{}, ErrQueryFilterNotFound
+	}
 	item, ok := r.store.byTenant[tenant][id]
 	if !ok {
 		return SavedQueryFilter{}, ErrQueryFilterNotFound
@@ -202,6 +208,9 @@ func (r lockedQueryFilterReader) GetQueryFilter(ctx context.Context, tenant, id 
 func (s *MemoryQueryFilterStore) SaveQueryFilter(ctx context.Context, tenant, actor string, input SaveQueryFilter) (SavedQueryFilter, error) {
 	if err := ctx.Err(); err != nil {
 		return SavedQueryFilter{}, err
+	}
+	if !queryStorageTenant(ctx, tenant) {
+		return SavedQueryFilter{}, ErrQueryFilterNotFound
 	}
 	if strings.TrimSpace(tenant) == "" || strings.TrimSpace(actor) == "" {
 		return SavedQueryFilter{}, errors.New("saved flow filter requires tenant and actor")
@@ -274,6 +283,9 @@ func (s *MemoryQueryFilterStore) ListQueryFilters(ctx context.Context, tenant, a
 	if err := ctx.Err(); err != nil {
 		return QueryFilterPage{}, err
 	}
+	if !queryStorageTenant(ctx, tenant) {
+		return QueryFilterPage{}, ErrQueryFilterNotFound
+	}
 	if tenant == "" {
 		return QueryFilterPage{}, errors.New("saved flow filter tenant is required")
 	}
@@ -315,6 +327,9 @@ func (s *MemoryQueryFilterStore) ListQueryFilters(ctx context.Context, tenant, a
 func (s *MemoryQueryFilterStore) DeleteQueryFilter(ctx context.Context, tenant, actor, id string, version int64) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if !queryStorageTenant(ctx, tenant) {
+		return ErrQueryFilterNotFound
 	}
 	if strings.TrimSpace(tenant) == "" || strings.TrimSpace(actor) == "" {
 		return errors.New("saved flow filter requires tenant and actor")

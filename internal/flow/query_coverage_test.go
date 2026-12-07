@@ -20,7 +20,7 @@ import (
 )
 
 func TestQueryViewMemoryPagesRemainTenantAndOwnerScoped(t *testing.T) {
-	ctx := context.Background()
+	ctx := queryTestTenant(context.Background(), "red")
 	clock := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
 	store := NewMemoryQueryViewStore(nil, 0)
 	store.now = func() time.Time { return clock }
@@ -28,7 +28,7 @@ func TestQueryViewMemoryPagesRemainTenantAndOwnerScoped(t *testing.T) {
 		t.Helper()
 		definition := queryViewFixture()
 		definition.Name, definition.Visibility = name, visibility
-		item, err := store.SaveQueryView(ctx, tenant, owner, SaveQueryView{Definition: definition})
+		item, err := store.SaveQueryView(queryTestTenant(ctx, tenant), tenant, owner, SaveQueryView{Definition: definition})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +52,7 @@ func TestQueryViewMemoryPagesRemainTenantAndOwnerScoped(t *testing.T) {
 	if err != nil || len(alice.Items) != 2 || alice.Items[0].ID != shared.ID || alice.Items[1].ID != private.ID {
 		t.Fatalf("owner-private view missing or foreign owner visible: %+v %v", alice, err)
 	}
-	blue, err := store.ListQueryViews(ctx, "blue", "bob", QueryViewList{})
+	blue, err := store.ListQueryViews(queryTestTenant(ctx, "blue"), "blue", "bob", QueryViewList{})
 	if err != nil || len(blue.Items) != 1 || blue.Items[0].ID != foreign.ID {
 		t.Fatalf("tenant partition crossed: %+v %v", blue, err)
 	}
@@ -279,7 +279,7 @@ func TestStoredQueryScannerRejectsCorruptionBeforeReturningConfiguration(t *test
 }
 
 func TestQueryViewListFiltersAndPreferenceBudgetKeepTheirOwnScope(t *testing.T) {
-	ctx := context.Background()
+	ctx := queryTestTenant(context.Background(), "red")
 	clock := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
 	store := NewMemoryQueryViewStore(nil, 0)
 	store.now = func() time.Time { return clock }
@@ -405,7 +405,7 @@ func TestPreparedPredicateFailsClosedOnMalformedRuntimeValues(t *testing.T) {
 }
 
 func TestSavedFilterPaginationDeleteAndCancellationRemainTenantScoped(t *testing.T) {
-	ctx := context.Background()
+	ctx := queryTestTenant(context.Background(), "red")
 	store := NewMemoryQueryFilterStore(0)
 	input := SaveQueryFilter{Name: "owned", Expression: QueryFilterGroup{Conditions: []QueryPredicate{{Field: "dst_port", Op: QueryEqual, Values: []string{"443"}}}}}
 	ids := make([]string, 0, 3)
@@ -417,7 +417,7 @@ func TestSavedFilterPaginationDeleteAndCancellationRemainTenantScoped(t *testing
 		ids = append(ids, item.ID)
 	}
 	sort.Strings(ids)
-	foreign, err := store.SaveQueryFilter(ctx, "blue", "alice", input)
+	foreign, err := store.SaveQueryFilter(queryTestTenant(ctx, "blue"), "blue", "alice", input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestSavedFilterPaginationDeleteAndCancellationRemainTenantScoped(t *testing
 	if err != nil || len(last.Items) != 1 || last.Items[0].ID != ids[2] || last.Next != "" {
 		t.Fatalf("continuation changed scope: %+v %v", last, err)
 	}
-	if _, err := store.ListQueryFilters(ctx, "blue", "", 2); err != nil {
+	if _, err := store.ListQueryFilters(queryTestTenant(ctx, "blue"), "blue", "", 2); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.GetQueryFilter(ctx, "red", foreign.ID); !errors.Is(err, ErrQueryFilterNotFound) {

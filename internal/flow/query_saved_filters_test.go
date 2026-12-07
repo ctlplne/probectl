@@ -118,7 +118,7 @@ func TestSavedTagFilterStoreRevalidatesTenantVocabulary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, err := WithQueryVocabulary(t.Context(), tenant, vocabulary)
+	ctx, err := WithQueryVocabulary(queryTestTenant(t.Context(), tenant), tenant, vocabulary)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestSavedTagFilterStoreRevalidatesTenantVocabulary(t *testing.T) {
 	input := SaveQueryFilter{Name: "customer", Expression: QueryFilterGroup{Conditions: []QueryPredicate{
 		{Field: "tag.customer", Op: QueryEqual, Values: []string{"blue"}},
 	}}}
-	if _, err := store.SaveQueryFilter(t.Context(), tenant, "actor", input); err == nil {
+	if _, err := store.SaveQueryFilter(queryTestTenant(t.Context(), tenant), tenant, "actor", input); err == nil {
 		t.Fatal("native-only store accepted a tenant tag")
 	}
 	saved, err := store.SaveQueryFilter(ctx, tenant, "actor", input)
@@ -137,7 +137,7 @@ func TestSavedTagFilterStoreRevalidatesTenantVocabulary(t *testing.T) {
 	if err != nil || got.Expression.Conditions[0].Field != "tag.customer" {
 		t.Fatalf("saved tag filter lost tenant field: %+v, %v", got, err)
 	}
-	if _, err := store.GetQueryFilter(t.Context(), tenant, saved.ID); err == nil {
+	if _, err := store.GetQueryFilter(queryTestTenant(t.Context(), tenant), tenant, saved.ID); err == nil {
 		t.Fatal("stored tag expression escaped its request-local vocabulary")
 	}
 	if _, err := store.GetQueryFilter(ctx, foreign, saved.ID); err == nil {

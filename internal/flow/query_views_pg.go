@@ -42,13 +42,16 @@ func NewPostgresQueryViewStore(pool *pgxpool.Pool, maxBytes int, recordAudit Que
 }
 
 func (s *PostgresQueryViewStore) inTenant(ctx context.Context, tenant, owner string, fn func(context.Context, tenancy.Scope) error) error {
+	if !queryStorageTenant(ctx, tenant) {
+		return ErrQueryViewNotFound
+	}
 	if err := queryViewScope(tenant, owner); err != nil {
 		return err
 	}
 	if s == nil || s.pool == nil {
 		return errors.New("saved flow query storage is unavailable")
 	}
-	return tenancy.InTenant(tenancy.WithSiloTableLock(tenancy.WithTenant(ctx, tenancy.ID(tenant))), s.pool, fn)
+	return tenancy.InTenant(tenancy.WithSiloTableLock(ctx), s.pool, fn)
 }
 
 const queryViewColumns = `v.id::text,v.tenant_id::text,v.owner_id,v.definition,v.version,v.created_at,v.updated_at,COALESCE(p.favorite,false),p.last_opened_at`
@@ -120,6 +123,9 @@ func queryViewLock(ctx context.Context, sc tenancy.Scope, tenant string) error {
 }
 
 func (s *PostgresQueryViewStore) SaveQueryView(ctx context.Context, tenant, owner string, input SaveQueryView) (SavedQueryView, error) {
+	if !queryStorageTenant(ctx, tenant) {
+		return SavedQueryView{}, ErrQueryViewNotFound
+	}
 	if err := queryViewScope(tenant, owner); err != nil {
 		return SavedQueryView{}, err
 	}

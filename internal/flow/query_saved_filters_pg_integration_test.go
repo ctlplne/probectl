@@ -70,6 +70,8 @@ func TestQueryD102SavedPostgresRealIsolationPersistenceAndFence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	redCtx := tenancy.WithTenant(ctx, tenancy.ID(red.ID))
+	blueCtx := tenancy.WithTenant(ctx, tenancy.ID(blue.ID))
 	t.Cleanup(func() {
 		engine := tenantlife.New(pool, nil, nil, nil, nil, "QA fixture has no backups", nil)
 		for _, tenant := range []*store.Tenant{red, blue} {
@@ -87,38 +89,38 @@ func TestQueryD102SavedPostgresRealIsolationPersistenceAndFence(t *testing.T) {
 	})
 	st := flow.NewPostgresQueryFilterStore(pool, 1<<20, audit.TenantRecord)
 	input := flow.SaveQueryFilter{Name: "TLS", Expression: flow.QueryFilterGroup{Conditions: []flow.QueryPredicate{{Field: "dst_port", Op: flow.QueryEqual, Values: []string{"443"}}}}}
-	saved, err := st.SaveQueryFilter(ctx, red.ID, "operator@example.test", input)
+	saved, err := st.SaveQueryFilter(redCtx, red.ID, "operator@example.test", input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	withoutAudit := flow.NewPostgresQueryFilterStore(pool, 1<<20, nil)
-	if _, err := withoutAudit.SaveQueryFilter(ctx, red.ID, "operator", input); err == nil {
+	if _, err := withoutAudit.SaveQueryFilter(redCtx, red.ID, "operator", input); err == nil {
 		t.Fatal("missing recorder committed a new filter")
 	}
-	if err := withoutAudit.DeleteQueryFilter(ctx, red.ID, "operator", saved.ID, saved.Version); err == nil {
+	if err := withoutAudit.DeleteQueryFilter(redCtx, red.ID, "operator", saved.ID, saved.Version); err == nil {
 		t.Fatal("missing recorder committed filter deletion")
 	}
-	page, err := st.ListQueryFilters(ctx, red.ID, "", 10)
+	page, err := st.ListQueryFilters(redCtx, red.ID, "", 10)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != saved.ID {
 		t.Fatal("missing recorder did not roll back filter mutations", err)
 	}
 	restarted := flow.NewPostgresQueryFilterStore(pool, 1<<20, audit.TenantRecord)
-	got, err := restarted.GetQueryFilter(ctx, red.ID, saved.ID)
+	got, err := restarted.GetQueryFilter(redCtx, red.ID, saved.ID)
 	if err != nil || got.Version != 1 || got.Expression.Conditions[0].Values[0] != "443" {
 		t.Fatalf("durability: %+v %v", got, err)
 	}
-	if _, err = st.GetQueryFilter(ctx, blue.ID, saved.ID); !errors.Is(err, flow.ErrQueryFilterNotFound) {
+	if _, err = st.GetQueryFilter(blueCtx, blue.ID, saved.ID); !errors.Is(err, flow.ErrQueryFilterNotFound) {
 		t.Fatalf("foreign read: %v", err)
 	}
 	input.ID = saved.ID
 	input.Version = saved.Version
-	if _, err = st.SaveQueryFilter(ctx, blue.ID, "op", input); !errors.Is(err, flow.ErrQueryFilterNotFound) {
+	if _, err = st.SaveQueryFilter(blueCtx, blue.ID, "op", input); !errors.Is(err, flow.ErrQueryFilterNotFound) {
 		t.Fatalf("foreign update: %v", err)
 	}
-	if err = st.DeleteQueryFilter(ctx, blue.ID, "operator", saved.ID, 1); !errors.Is(err, flow.ErrQueryFilterNotFound) {
+	if err = st.DeleteQueryFilter(blueCtx, blue.ID, "operator", saved.ID, 1); !errors.Is(err, flow.ErrQueryFilterNotFound) {
 		t.Fatalf("foreign delete: %v", err)
 	}
-	if page, err := st.ListQueryFilters(ctx, blue.ID, "", 100); err != nil || len(page.Items) != 0 {
+	if page, err := st.ListQueryFilters(blueCtx, blue.ID, "", 100); err != nil || len(page.Items) != 0 {
 		t.Fatalf("foreign list: %+v %v", page, err)
 	}
 	// Prove the storage policy, independently of repository WHERE clauses.
@@ -175,28 +177,28 @@ func TestQueryD102SavedPostgresRealIsolationPersistenceAndFence(t *testing.T) {
 		t.Fatal("provider gained implicit filter access")
 	}
 	// Dependency resolution and optimistic versions remain atomic in PostgreSQL.
-	dependent, err := st.SaveQueryFilter(ctx, red.ID, "op", flow.SaveQueryFilter{Name: "dependent", Expression: flow.QueryFilterGroup{Saved: []flow.QuerySavedFilterRef{{ID: saved.ID}}}})
+	dependent, err := st.SaveQueryFilter(redCtx, red.ID, "op", flow.SaveQueryFilter{Name: "dependent", Expression: flow.QueryFilterGroup{Saved: []flow.QuerySavedFilterRef{{ID: saved.ID}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	input.Expression = flow.QueryFilterGroup{Saved: []flow.QuerySavedFilterRef{{ID: dependent.ID}}}
-	if _, err = st.SaveQueryFilter(ctx, red.ID, "op", input); err == nil {
+	if _, err = st.SaveQueryFilter(redCtx, red.ID, "op", input); err == nil {
 		t.Fatal("cycle accepted")
 	}
-	got, err = st.GetQueryFilter(ctx, red.ID, saved.ID)
+	got, err = st.GetQueryFilter(redCtx, red.ID, saved.ID)
 	if err != nil || got.Version != 1 || got.Name != "TLS" {
 		t.Fatalf("cycle partly wrote: %+v %v", got, err)
 	}
 	input.Expression = got.Expression
-	updated, err := st.SaveQueryFilter(ctx, red.ID, "op", input)
+	updated, err := st.SaveQueryFilter(redCtx, red.ID, "op", input)
 	if err != nil || updated.Version != 2 {
 		t.Fatalf("update: %+v %v", updated, err)
 	}
-	if _, err = st.SaveQueryFilter(ctx, red.ID, "op", input); !errors.Is(err, flow.ErrQueryFilterConflict) {
+	if _, err = st.SaveQueryFilter(redCtx, red.ID, "op", input); !errors.Is(err, flow.ErrQueryFilterConflict) {
 		t.Fatalf("stale update: %v", err)
 	}
 	tiny := flow.NewPostgresQueryFilterStore(pool, 1, audit.TenantRecord)
-	if _, err = tiny.SaveQueryFilter(ctx, blue.ID, "op", flow.SaveQueryFilter{Name: "too much", Expression: got.Expression}); !errors.Is(err, flow.ErrQueryFilterStorageBudget) {
+	if _, err = tiny.SaveQueryFilter(blueCtx, blue.ID, "op", flow.SaveQueryFilter{Name: "too much", Expression: got.Expression}); !errors.Is(err, flow.ErrQueryFilterStorageBudget) {
 		t.Fatalf("storage budget: %v", err)
 	}
 	// Domain audit and configuration mutation must commit or roll back together.
@@ -215,17 +217,17 @@ CREATE TRIGGER probectl_qa_beta_filter_audit_fault BEFORE INSERT ON audit_events
 		}
 	})
 	failed := flow.SaveQueryFilter{ID: saved.ID, Version: updated.Version, Name: "must roll back", Expression: got.Expression}
-	if _, err = st.SaveQueryFilter(ctx, red.ID, faultActor, failed); err == nil {
+	if _, err = st.SaveQueryFilter(redCtx, red.ID, faultActor, failed); err == nil {
 		t.Fatal("audit refusal accepted an update")
 	}
-	still, err := st.GetQueryFilter(ctx, red.ID, saved.ID)
+	still, err := st.GetQueryFilter(redCtx, red.ID, saved.ID)
 	if err != nil || still.Version != updated.Version || still.Name == failed.Name {
 		t.Fatalf("unaudited update persisted: %+v %v", still, err)
 	}
-	if err = st.DeleteQueryFilter(ctx, red.ID, faultActor, saved.ID, updated.Version); err == nil {
+	if err = st.DeleteQueryFilter(redCtx, red.ID, faultActor, saved.ID, updated.Version); err == nil {
 		t.Fatal("audit refusal accepted a delete")
 	}
-	if _, err = st.GetQueryFilter(ctx, red.ID, saved.ID); err != nil {
+	if _, err = st.GetQueryFilter(redCtx, red.ID, saved.ID); err != nil {
 		t.Fatalf("unaudited delete persisted: %v", err)
 	}
 	if _, err = admin.Exec(ctx, `DROP TRIGGER probectl_qa_beta_filter_audit_fault ON audit_events; DROP FUNCTION public.probectl_qa_beta_filter_audit_fault()`); err != nil {
@@ -247,13 +249,30 @@ CREATE TRIGGER probectl_qa_beta_filter_audit_fault BEFORE INSERT ON audit_events
 	// subject erasure, without finding the same identity in a sibling tenant.
 	const subject = "198.51.100.77"
 	subjectInput := flow.SaveQueryFilter{Name: "subject-bearing", Expression: flow.QueryFilterGroup{Conditions: []flow.QueryPredicate{{Field: "src_addr", Op: flow.QueryEqual, Values: []string{subject}}}}}
-	subjectRed, err := st.SaveQueryFilter(ctx, red.ID, "op", subjectInput)
+	subjectRed, err := st.SaveQueryFilter(redCtx, red.ID, "op", subjectInput)
 	if err != nil {
 		t.Fatal(err)
 	}
-	subjectBlue, err := st.SaveQueryFilter(ctx, blue.ID, "op", subjectInput)
+	subjectBlue, err := st.SaveQueryFilter(blueCtx, blue.ID, "op", subjectInput)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// A valid target row must remain inaccessible when the caller's authenticated
+	// tenant differs from the explicit repository key. RLS must never be rebound.
+	if _, err := st.GetQueryFilter(redCtx, blue.ID, subjectBlue.ID); !errors.Is(err, flow.ErrQueryFilterNotFound) {
+		t.Fatalf("context tenant rebound for filter read: %v", err)
+	}
+	if _, err := st.ListQueryFilters(redCtx, blue.ID, "", 10); !errors.Is(err, flow.ErrQueryFilterNotFound) {
+		t.Fatalf("context tenant rebound for filter list: %v", err)
+	}
+	if _, err := st.SaveQueryFilter(redCtx, blue.ID, "op", subjectInput); !errors.Is(err, flow.ErrQueryFilterNotFound) {
+		t.Fatalf("context tenant rebound for filter save: %v", err)
+	}
+	if err := st.DeleteQueryFilter(redCtx, blue.ID, "op", subjectBlue.ID, subjectBlue.Version); !errors.Is(err, flow.ErrQueryFilterNotFound) {
+		t.Fatalf("context tenant rebound for filter delete: %v", err)
+	}
+	if _, err := st.GetQueryFilter(blueCtx, blue.ID, subjectBlue.ID); err != nil {
+		t.Fatalf("mismatched attempts changed blue row: %v", err)
 	}
 	engine := tenantlife.New(pool, nil, nil, nil, nil, "QA fixture has no backups", nil)
 	var full bytes.Buffer
@@ -277,10 +296,10 @@ CREATE TRIGGER probectl_qa_beta_filter_audit_fault BEFORE INSERT ON audit_events
 	if err != nil || !report.Complete {
 		t.Fatalf("subject erasure incomplete: %+v %v", report, err)
 	}
-	if _, err = st.GetQueryFilter(ctx, red.ID, subjectRed.ID); !errors.Is(err, flow.ErrQueryFilterNotFound) {
+	if _, err = st.GetQueryFilter(redCtx, red.ID, subjectRed.ID); !errors.Is(err, flow.ErrQueryFilterNotFound) {
 		t.Fatalf("subject definition survived erasure: %v", err)
 	}
-	if _, err = st.GetQueryFilter(ctx, blue.ID, subjectBlue.ID); err != nil {
+	if _, err = st.GetQueryFilter(blueCtx, blue.ID, subjectBlue.ID); err != nil {
 		t.Fatalf("subject erasure touched sibling: %v", err)
 	}
 	var definition tags.Definition
@@ -296,7 +315,7 @@ CREATE TRIGGER probectl_qa_beta_filter_audit_fault BEFORE INSERT ON audit_events
 	if err != nil {
 		t.Fatal(err)
 	}
-	tagCtx, err := flow.WithQueryVocabulary(ctx, red.ID, vocabulary)
+	tagCtx, err := flow.WithQueryVocabulary(redCtx, red.ID, vocabulary)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +329,7 @@ CREATE TRIGGER probectl_qa_beta_filter_audit_fault BEFORE INSERT ON audit_events
 	if err != nil || tagRead.Expression.Conditions[0].Field != "tag.customer" {
 		t.Fatalf("tenant tag filter did not persist under RLS: %+v %v", tagRead, err)
 	}
-	if _, err := restarted.GetQueryFilter(ctx, red.ID, tagSaved.ID); err == nil {
+	if _, err := restarted.GetQueryFilter(redCtx, red.ID, tagSaved.ID); err == nil {
 		t.Fatal("stored tag filter read without a tenant vocabulary")
 	}
 	if _, err := restarted.GetQueryFilter(tagCtx, blue.ID, tagSaved.ID); err == nil {
@@ -321,10 +340,10 @@ CREATE TRIGGER probectl_qa_beta_filter_audit_fault BEFORE INSERT ON audit_events
 	}
 	input.ID = ""
 	input.Version = 0
-	if _, err = st.SaveQueryFilter(ctx, red.ID, "op", input); !errors.Is(err, tenancy.ErrTenantWritesFenced) {
+	if _, err = st.SaveQueryFilter(redCtx, red.ID, "op", input); !errors.Is(err, tenancy.ErrTenantWritesFenced) {
 		t.Fatalf("offboarding write fence: %v", err)
 	}
-	if err = st.DeleteQueryFilter(ctx, red.ID, "operator", saved.ID, 2); !errors.Is(err, tenancy.ErrTenantWritesFenced) {
+	if err = st.DeleteQueryFilter(redCtx, red.ID, "operator", saved.ID, 2); !errors.Is(err, tenancy.ErrTenantWritesFenced) {
 		t.Fatalf("offboarding delete fence: %v", err)
 	}
 }

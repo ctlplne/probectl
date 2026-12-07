@@ -175,6 +175,9 @@ func (s *MemoryQueryViewStore) SaveQueryView(ctx context.Context, tenant, owner 
 	if err := ctx.Err(); err != nil {
 		return SavedQueryView{}, err
 	}
+	if !queryStorageTenant(ctx, tenant) {
+		return SavedQueryView{}, ErrQueryViewNotFound
+	}
 	if err := queryViewScope(tenant, owner); err != nil {
 		return SavedQueryView{}, err
 	}
@@ -265,6 +268,9 @@ func (s *MemoryQueryViewStore) GetQueryView(ctx context.Context, tenant, owner, 
 	if err := ctx.Err(); err != nil {
 		return SavedQueryView{}, err
 	}
+	if !queryStorageTenant(ctx, tenant) {
+		return SavedQueryView{}, ErrQueryViewNotFound
+	}
 	if err := queryViewScope(tenant, owner); err != nil {
 		return SavedQueryView{}, err
 	}
@@ -280,6 +286,9 @@ func (s *MemoryQueryViewStore) GetQueryView(ctx context.Context, tenant, owner, 
 func (s *MemoryQueryViewStore) ListQueryViews(ctx context.Context, tenant, owner string, input QueryViewList) (QueryViewPage, error) {
 	if err := ctx.Err(); err != nil {
 		return QueryViewPage{}, err
+	}
+	if !queryStorageTenant(ctx, tenant) {
+		return QueryViewPage{}, ErrQueryViewNotFound
 	}
 	if err := queryViewScope(tenant, owner); err != nil {
 		return QueryViewPage{}, err
@@ -361,6 +370,9 @@ func (s *MemoryQueryViewStore) DeleteQueryView(ctx context.Context, tenant, owne
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if !queryStorageTenant(ctx, tenant) {
+		return ErrQueryViewNotFound
+	}
 	if err := queryViewScope(tenant, owner); err != nil {
 		return err
 	}
@@ -386,6 +398,9 @@ func (s *MemoryQueryViewStore) DeleteQueryView(ctx context.Context, tenant, owne
 func (s *MemoryQueryViewStore) SetQueryViewPreference(ctx context.Context, tenant, owner, id string, favorite *bool, opened bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if !queryStorageTenant(ctx, tenant) {
+		return ErrQueryViewNotFound
 	}
 	if err := queryViewScope(tenant, owner); err != nil {
 		return err

@@ -64,6 +64,7 @@ func TestQueryLibrariesPostgresCompletePopulationKeepsRLSAndPositiveAdmission(t 
 			t.Fatal(err)
 		}
 		created = append(created, tenant)
+		tenantCtx := tenancy.WithTenant(ctx, tenancy.ID(tenant.ID))
 		expression := flow.QueryFilterGroup{Match: "any", Mode: "include"}
 		for group := 0; group < 4; group++ {
 			child := flow.QueryFilterGroup{Match: "any", Mode: "include"}
@@ -108,23 +109,23 @@ func TestQueryLibrariesPostgresCompletePopulationKeepsRLSAndPositiveAdmission(t 
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := flow.NewPostgresQueryFilterStore(pool, 64<<20, audit.TenantRecord).SaveQueryFilter(ctx, tenant.ID, "alice", input); !errors.Is(err, flow.ErrQueryFilterStorageBudget) {
+		if _, err := flow.NewPostgresQueryFilterStore(pool, 64<<20, audit.TenantRecord).SaveQueryFilter(tenantCtx, tenant.ID, "alice", input); !errors.Is(err, flow.ErrQueryFilterStorageBudget) {
 			t.Fatal("old explicit library allowance did not refuse without publication", err)
 		}
-		if _, err := flow.NewPostgresQueryViewStore(pool, 64<<20, audit.TenantRecord).SaveQueryView(ctx, tenant.ID, "alice", flow.SaveQueryView{Definition: definition}); !errors.Is(err, flow.ErrQueryViewBudget) {
+		if _, err := flow.NewPostgresQueryViewStore(pool, 64<<20, audit.TenantRecord).SaveQueryView(tenantCtx, tenant.ID, "alice", flow.SaveQueryView{Definition: definition}); !errors.Is(err, flow.ErrQueryViewBudget) {
 			t.Fatal("old explicit query allowance did not refuse without publication", err)
 		}
 		filters := flow.NewPostgresQueryFilterStore(pool, 0, audit.TenantRecord)
 		views := flow.NewPostgresQueryViewStore(pool, 0, audit.TenantRecord)
-		if _, err := filters.SaveQueryFilter(ctx, tenant.ID, "alice", input); err != nil {
+		if _, err := filters.SaveQueryFilter(tenantCtx, tenant.ID, "alice", input); err != nil {
 			t.Fatal("complete PG filter library retains former quota", err)
 		}
-		if _, err := views.SaveQueryView(ctx, tenant.ID, "alice", flow.SaveQueryView{Definition: definition}); err != nil {
+		if _, err := views.SaveQueryView(tenantCtx, tenant.ID, "alice", flow.SaveQueryView{Definition: definition}); err != nil {
 			t.Fatal("complete PG query library retains former quota", err)
 		}
 		filterIDs, viewIDs := map[string]bool{}, map[string]bool{}
 		for after := ""; ; {
-			page, err := filters.ListQueryFilters(ctx, tenant.ID, after, 32)
+			page, err := filters.ListQueryFilters(tenantCtx, tenant.ID, after, 32)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +145,7 @@ func TestQueryLibrariesPostgresCompletePopulationKeepsRLSAndPositiveAdmission(t 
 			after = page.Next
 		}
 		for after := ""; ; {
-			page, err := views.ListQueryViews(ctx, tenant.ID, "alice", flow.QueryViewList{After: after, Limit: 32})
+			page, err := views.ListQueryViews(tenantCtx, tenant.ID, "alice", flow.QueryViewList{After: after, Limit: 32})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,7 +185,7 @@ func TestQueryLibrariesPostgresCompletePopulationKeepsRLSAndPositiveAdmission(t 
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := views.GetQueryView(ctx, tenant.ID, "bob", "00000000-0000-4000-8000-000000000001"); !errors.Is(err, flow.ErrQueryViewNotFound) {
+		if _, err := views.GetQueryView(tenantCtx, tenant.ID, "bob", "00000000-0000-4000-8000-000000000001"); !errors.Is(err, flow.ErrQueryViewNotFound) {
 			t.Fatal("app-role private library crossed owner", err)
 		}
 	}

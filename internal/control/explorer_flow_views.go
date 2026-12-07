@@ -90,6 +90,10 @@ func (s *Server) authorizeFlowViewContext(ctx context.Context, p *auth.Principal
 }
 
 func (s *Server) withFlowViewVocabulary(ctx context.Context, p *auth.Principal) (context.Context, error) {
+	ctx, err := bindFlowQueryContext(ctx, p)
+	if err != nil {
+		return nil, err
+	}
 	if s.pool == nil {
 		return ctx, nil
 	}
@@ -439,6 +443,10 @@ func (s *Server) deleteFlowView(ctx context.Context, p *auth.Principal, id strin
 	if err != nil {
 		return err
 	}
+	ctx, err = bindFlowQueryContext(ctx, p)
+	if err != nil {
+		return err
+	}
 	item, err := s.getFlowViewByID(ctx, p, id)
 	if err != nil {
 		return err
@@ -459,6 +467,10 @@ func (s *Server) deleteFlowView(ctx context.Context, p *auth.Principal, id strin
 }
 func (s *Server) setFlowViewFavorite(ctx context.Context, p *auth.Principal, id string, favorite *bool) error {
 	p, err := s.authorizeFlowViewPrincipal(ctx, p, false)
+	if err != nil {
+		return err
+	}
+	ctx, err = bindFlowQueryContext(ctx, p)
 	if err != nil {
 		return err
 	}

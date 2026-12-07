@@ -43,13 +43,13 @@ func NewPostgresQueryFilterStore(pool *pgxpool.Pool, maxBytesPerTenant int, reco
 }
 
 func (s *PostgresQueryFilterStore) inTenant(ctx context.Context, tenant string, fn func(context.Context, tenancy.Scope) error) error {
-	if strings.TrimSpace(tenant) == "" {
-		return errors.New("saved flow filter tenant is required")
+	if !queryStorageTenant(ctx, tenant) {
+		return ErrQueryFilterNotFound
 	}
 	if s == nil || s.pool == nil {
 		return errors.New("saved flow filter storage is unavailable")
 	}
-	return tenancy.InTenant(tenancy.WithSiloTableLock(tenancy.WithTenant(ctx, tenancy.ID(tenant))), s.pool, fn)
+	return tenancy.InTenant(tenancy.WithSiloTableLock(ctx), s.pool, fn)
 }
 
 const queryFilterColumns = `id::text,tenant_id::text,name,description,expression,version,updated_by,created_at,updated_at`
@@ -105,6 +105,9 @@ func (s *PostgresQueryFilterStore) GetQueryFilter(ctx context.Context, tenant, i
 // SaveQueryFilter serializes tenant configuration mutations so dependency
 // validation cannot race another mutation into a reference cycle.
 func (s *PostgresQueryFilterStore) SaveQueryFilter(ctx context.Context, tenant, actor string, input SaveQueryFilter) (SavedQueryFilter, error) {
+	if !queryStorageTenant(ctx, tenant) {
+		return SavedQueryFilter{}, ErrQueryFilterNotFound
+	}
 	if strings.TrimSpace(tenant) == "" || strings.TrimSpace(actor) == "" {
 		return SavedQueryFilter{}, errors.New("saved flow filter requires tenant and actor")
 	}

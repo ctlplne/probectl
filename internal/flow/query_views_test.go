@@ -26,7 +26,7 @@ func TestSavedQueryViewPinsTenantTagIdentityAndExpandedReferences(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, err := WithQueryVocabulary(t.Context(), tenant, vocabulary)
+	ctx, err := WithQueryVocabulary(queryTestTenant(t.Context(), tenant), tenant, vocabulary)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestSavedQueryViewPinsTenantTagIdentityAndExpandedReferences(t *testing.T) 
 		t.Fatalf("saved tag binding missing: %+v, %v", definition.TagIDs, err)
 	}
 	store := NewMemoryQueryViewStore(filters, 0)
-	if _, err := store.SaveQueryView(t.Context(), tenant, "owner", SaveQueryView{Definition: definition}); err == nil {
+	if _, err := store.SaveQueryView(queryTestTenant(t.Context(), tenant), tenant, "owner", SaveQueryView{Definition: definition}); err == nil {
 		t.Fatal("native-only store accepted a tag view")
 	}
 	saved, err := store.SaveQueryView(ctx, tenant, "owner", SaveQueryView{Definition: definition})
@@ -146,7 +146,7 @@ func TestQueryViewDisplayPreservesTypedSettingsWithoutChangingDataAuthority(t *t
 }
 
 func TestQueryViewMemoryTenantOwnerSharingVersionsPreferencesAndQuota(t *testing.T) {
-	ctx := t.Context()
+	ctx := queryTestTenant(t.Context(), "red")
 	store := NewMemoryQueryViewStore(nil, 0)
 	first, err := store.SaveQueryView(ctx, "red", "alice", SaveQueryView{Definition: queryViewFixture()})
 	if err != nil {

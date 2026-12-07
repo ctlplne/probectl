@@ -130,11 +130,11 @@ func TestExplorerFlowFilterReferencesAuthorizeAndAffectQuery(t *testing.T) {
 	const blue = "00000000-0000-0000-0000-000000000002"
 	const root = "/v1/explorer/flow-filters"
 	filters := flow.NewMemoryQueryFilterStore(0)
-	metric, err := filters.SaveQueryFilter(t.Context(), red, "op", flow.SaveQueryFilter{Name: "hidden metadata", Expression: flow.QueryFilterGroup{Conditions: []flow.QueryPredicate{{Field: "in_if_name", Op: flow.QueryEqual, Values: []string{"private-interface"}}}}})
+	metric, err := filters.SaveQueryFilter(flowQueryTestTenant(t.Context(), red), red, "op", flow.SaveQueryFilter{Name: "hidden metadata", Expression: flow.QueryFilterGroup{Conditions: []flow.QueryPredicate{{Field: "in_if_name", Op: flow.QueryEqual, Values: []string{"private-interface"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	alias, err := filters.SaveQueryFilter(t.Context(), red, "op", flow.SaveQueryFilter{Name: "alias", Expression: flow.QueryFilterGroup{Saved: []flow.QuerySavedFilterRef{{ID: metric.ID}}}})
+	alias, err := filters.SaveQueryFilter(flowQueryTestTenant(t.Context(), red), red, "op", flow.SaveQueryFilter{Name: "alias", Expression: flow.QueryFilterGroup{Saved: []flow.QuerySavedFilterRef{{ID: metric.ID}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestExplorerFlowFilterReferencesAuthorizeAndAffectQuery(t *testing.T) {
 		}
 	}
 	// Invalid or deleted dependencies must not make a shared filter impossible to repair/delete.
-	if err := filters.DeleteQueryFilter(t.Context(), red, "op", metric.ID, 1); err != nil {
+	if err := filters.DeleteQueryFilter(flowQueryTestTenant(t.Context(), red), red, "op", metric.ID, 1); err != nil {
 		t.Fatal(err)
 	}
 	repaired := flowFilterCall(t, srv, red, http.MethodPut, root+"/"+alias.ID, saveFlowFilterRequest{Name: "repaired", Version: 1, Expression: flow.QueryFilterGroup{Conditions: []flow.QueryPredicate{{Field: "dst_port", Op: flow.QueryEqual, Values: []string{"443"}}}}})

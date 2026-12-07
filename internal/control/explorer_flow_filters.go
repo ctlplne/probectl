@@ -49,6 +49,10 @@ func (s *Server) authorizeFlowFilterPrincipal(ctx context.Context, p *auth.Princ
 }
 
 func (s *Server) withFlowFilterVocabulary(ctx context.Context, p *auth.Principal) (context.Context, error) {
+	ctx, err := bindFlowQueryContext(ctx, p)
+	if err != nil {
+		return nil, err
+	}
 	if s.pool == nil {
 		return ctx, nil
 	}

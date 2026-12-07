@@ -249,6 +249,10 @@ func (s *Server) normalizeExplorerQuery(ctx context.Context, principal *auth.Pri
 		}
 		return query, ctx, nil
 	}
+	ctx, err := bindFlowQueryContext(ctx, principal)
+	if err != nil {
+		return ai.ExplorerQuery{}, ctx, err
+	}
 	data, err := flowTagQueryFromContext(ctx, principal.TenantID)
 	if err != nil {
 		return ai.ExplorerQuery{}, ctx, err

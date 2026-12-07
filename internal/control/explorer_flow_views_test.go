@@ -53,7 +53,7 @@ func TestExplorerFlowViewsRoutesPreserveQueriesAndFailClosed(t *testing.T) {
 	srv := testServer(fakePinger{})
 	filters := flow.NewMemoryQueryFilterStore(0)
 	srv.WithFlowQueryFilters(filters)
-	filter, err := filters.SaveQueryFilter(t.Context(), red, "qa", flow.SaveQueryFilter{Name: "named", Expression: flow.QueryFilterGroup{Conditions: []flow.QueryPredicate{{Field: "protocol", Op: flow.QueryEqual, Values: []string{"ipfix"}}}}})
+	filter, err := filters.SaveQueryFilter(flowQueryTestTenant(t.Context(), red), red, "qa", flow.SaveQueryFilter{Name: "named", Expression: flow.QueryFilterGroup{Conditions: []flow.QueryPredicate{{Field: "protocol", Op: flow.QueryEqual, Values: []string{"ipfix"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -133,7 +133,7 @@ func TestExplorerCLIExpandedPlanAndFiltersOverPairedTLSAPI(t *testing.T) {
 		}
 		// An observed version must survive CLI update and delete requests.
 		forVersionTest := flow.SaveQueryFilter{ID: item.ID, Version: 1, Name: "updated", Expression: item.Expression}
-		saved, err := filters.SaveQueryFilter(t.Context(), tenant, "op", forVersionTest)
+		saved, err := filters.SaveQueryFilter(flowQueryTestTenant(t.Context(), tenant), tenant, "op", forVersionTest)
 		if err != nil {
 			t.Fatal(err)
 		}

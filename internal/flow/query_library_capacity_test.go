@@ -27,6 +27,7 @@ func TestQueryLibraryAdmissionKeepsCompletePairedPopulation(t *testing.T) {
 		}
 	}
 	for lane, tenant := range []string{"red", "blue"} {
+		ctx := queryTestTenant(t.Context(), tenant)
 		expression := QueryFilterGroup{Match: "any", Mode: "include"}
 		for group := 0; group < 4; group++ {
 			child := QueryFilterGroup{Match: "any", Mode: "include"}
@@ -67,16 +68,16 @@ func TestQueryLibraryAdmissionKeepsCompletePairedPopulation(t *testing.T) {
 			entryDefinition.Name = name
 			views.byTenant[tenant][id] = SavedQueryView{ID: id, TenantID: tenant, OwnerID: "alice", Version: "1", Definition: entryDefinition}
 		}
-		if _, err := filters.SaveQueryFilter(t.Context(), tenant, "alice", input); err != nil {
+		if _, err := filters.SaveQueryFilter(ctx, tenant, "alice", input); err != nil {
 			t.Fatal("complete saved library retains former fixed byte quota", err)
 		}
-		if _, err := views.SaveQueryView(t.Context(), tenant, "alice", SaveQueryView{Definition: definition}); err != nil {
+		if _, err := views.SaveQueryView(ctx, tenant, "alice", SaveQueryView{Definition: definition}); err != nil {
 			t.Fatal("complete saved library retains former fixed byte quota", err)
 		}
 		firstValue := fmt.Sprintf("10.%d.0.0", lane+1)
 		seenFilters, seenViews := map[string]bool{}, map[string]bool{}
 		for after := ""; ; {
-			page, err := filters.ListQueryFilters(t.Context(), tenant, after, 32)
+			page, err := filters.ListQueryFilters(ctx, tenant, after, 32)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +98,7 @@ func TestQueryLibraryAdmissionKeepsCompletePairedPopulation(t *testing.T) {
 			after = page.Next
 		}
 		for after := ""; ; {
-			page, err := views.ListQueryViews(t.Context(), tenant, "alice", QueryViewList{After: after, Limit: 32})
+			page, err := views.ListQueryViews(ctx, tenant, "alice", QueryViewList{After: after, Limit: 32})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,13 +121,13 @@ func TestQueryLibraryAdmissionKeepsCompletePairedPopulation(t *testing.T) {
 		if len(seenFilters) != count+1 || len(seenViews) != count+1 {
 			t.Fatal("complete query library was truncated", len(seenFilters), len(seenViews))
 		}
-		if _, err := views.GetQueryView(t.Context(), tenant, "bob", "00000000-0000-4000-8000-000000000001"); !errors.Is(err, ErrQueryViewNotFound) {
+		if _, err := views.GetQueryView(ctx, tenant, "bob", "00000000-0000-4000-8000-000000000001"); !errors.Is(err, ErrQueryViewNotFound) {
 			t.Fatal("private library crossed owner", err)
 		}
-		if _, err := NewMemoryQueryFilterStore(1).SaveQueryFilter(t.Context(), tenant, "alice", input); !errors.Is(err, ErrQueryFilterStorageBudget) {
+		if _, err := NewMemoryQueryFilterStore(1).SaveQueryFilter(ctx, tenant, "alice", input); !errors.Is(err, ErrQueryFilterStorageBudget) {
 			t.Fatal("small positive filter admission stopped refusing", err)
 		}
-		if _, err := NewMemoryQueryViewStore(nil, 1).SaveQueryView(t.Context(), tenant, "alice", SaveQueryView{Definition: definition}); !errors.Is(err, ErrQueryViewBudget) {
+		if _, err := NewMemoryQueryViewStore(nil, 1).SaveQueryView(ctx, tenant, "alice", SaveQueryView{Definition: definition}); !errors.Is(err, ErrQueryViewBudget) {
 			t.Fatal("small positive saved-query admission stopped refusing", err)
 		}
 	}
