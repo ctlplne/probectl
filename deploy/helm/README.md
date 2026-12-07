@@ -87,20 +87,29 @@ The runtime login must be able to assume two roles that the migrations create:
 and enrollment). On a fresh database those roles do not exist until the first
 migration runs, and the control process refuses to boot without the grants. So
 create them first, with the same attributes the migrations use; the migrations
-then find them and leave them as they are. Run this once as the schema owner,
-with the runtime password in a psql variable rather than in the SQL text:
+then find them and leave them as they are. Run this interactively once as the
+schema owner. The connection URL contains no password, so `psql` prompts for
+the schema-owner password when needed; `\password` prompts separately for
+the new runtime password and avoids putting it in shell argv, SQL or logs:
+PostgreSQL documents the local encryption and prompt behavior in its
+[psql reference](https://www.postgresql.org/docs/current/app-psql.html).
 
 ```sh
-psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 \
-  -v app_password="$RUNTIME_DB_PASSWORD" <<'SQL'
+psql 'postgresql://schema_owner@db.example:5432/probectl?sslmode=verify-full&sslrootcert=./private/postgres-ca.pem' \
+  -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE probectl_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
 CREATE ROLE probectl_provider NOLOGIN NOSUPERUSER NOBYPASSRLS;
-CREATE ROLE probectl_runtime LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB
-  PASSWORD :'app_password';
+CREATE ROLE probectl_runtime LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+\password probectl_runtime
 GRANT probectl_app TO probectl_runtime;
 GRANT probectl_provider TO probectl_runtime WITH INHERIT FALSE, SET TRUE;
 SQL
 ```
+
+Put the same new runtime password into the protected
+`PROBECTL_DATABASE_URL` file used to create `probectl-runtime`; prepare the
+schema-owner DSN separately for `probectl-migrations`. The two logins must
+select the same database. The interactive command requires a terminal.
 
 The compose deployment does the same in `deploy/compose/provision-app-login.sql`,
 after its migrations. Use `probectl_runtime` in the runtime DSN.

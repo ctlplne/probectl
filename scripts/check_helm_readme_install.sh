@@ -98,6 +98,18 @@ check_precreate_list() {
   return $missing
 }
 
+check_bootstrap_argv() {
+  local readme="$1"
+  if grep -Eq 'psql[[:space:]]+"?\$MIGRATION_DATABASE_URL|-v[[:space:]]+app_password=' "$readme"; then
+    echo "::error::Helm README passes a database password through psql argv" >&2
+    return 1
+  fi
+  if ! grep -qF '\password probectl_runtime' "$readme"; then
+    echo "::error::Helm README lacks interactive psql password setup" >&2
+    return 1
+  fi
+}
+
 if [ "${1:-}" = "SELFTEST" ]; then
   "${repo_root}/scripts/check_helm_docs_secret_flags.sh" SELFTEST
   tmp="$(mktemp -d)"
@@ -110,10 +122,16 @@ if [ "${1:-}" = "SELFTEST" ]; then
     echo "SELFTEST FAILED: an omitted pre-create claim was not detected"
     exit 1
   fi
+  printf 'psql "$MIGRATION_DATABASE_URL" -v app_password="$RUNTIME_DB_PASSWORD"\n' > "$tmp/bootstrap-bad.md"
+  if check_bootstrap_argv "$tmp/bootstrap-bad.md" 2>/dev/null; then
+    echo "SELFTEST FAILED: psql password argv was accepted"
+    exit 1
+  fi
   echo "check_helm_readme_install SELFTEST ok (an omitted pre-create claim is detected)"
   exit 0
 fi
 
 render_readme_cmd "$README"
 check_precreate_list "$README" "$VALUES"
+check_bootstrap_argv "$README"
 echo "check_helm_readme_install OK (README MSP command renders; pre-create list covers every claim) (SUP-07)"
