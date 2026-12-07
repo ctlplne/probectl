@@ -271,6 +271,9 @@ define the response shapes.
 `PUT /v1/tags/{id}` renames one and `DELETE /v1/tags/{id}` removes one. Listing
 needs `tags.read`. The other three need `tags.write`. The tenant always comes
 from authentication ([`tag_definitions.go`](../internal/control/tag_definitions.go)).
+The list returns every key that fits its configured query memory admission;
+it returns `429` with no partial list when that budget is exhausted. There is
+no separate 64-key tenant quota.
 
 Deleting a key also deletes its rules and assignments, because both reference
 the definition with `ON DELETE CASCADE`

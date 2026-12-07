@@ -8005,14 +8005,15 @@
         "x-required-permission": "tags.read",
         "operationId": "listTagDefinitions",
         "summary": "List the authenticated tenant's bounded tag vocabulary",
-        "description": "Returns at most 64 operator-owned keys from one FORCE-RLS tenant transaction. No exporter, packet or request-body tenant claim selects this list.",
+        "description": "Returns the complete operator-owned vocabulary from one FORCE-RLS tenant transaction when the configured memory budget admits it. No exporter, packet or request-body tenant claim selects this list.",
         "tags": ["tags"],
         "parameters": [{"$ref": "#/components/parameters/TenantHeader"}],
         "responses": {
           "200": {"description": "Complete tenant tag vocabulary.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TagDefinitionList"}}}},
-          "403": {"description": "Tenant or tags.read permission denied."}
+          "403": {"description": "Tenant or tags.read permission denied."},
+          "429": {"description": "The complete tag vocabulary exceeds the configured query memory admission; no partial list is returned."}
         },
-        "x-probectl-pagination": {"mode": "bounded", "max_items": 64, "reason": "Each tenant may define at most 64 tag keys."}
+        "x-probectl-pagination": {"mode": "bounded", "resource_admitted": true, "reason": "The complete tenant vocabulary is admitted against the configured query memory budget; there is no independent key-count quota or partial page."}
       },
       "post": {
         "x-required-permission": "tags.write",
@@ -8142,8 +8143,8 @@
         ],
         "x-probectl-pagination": {
           "mode": "bounded",
-          "max_items": 64,
-          "reason": "One effective value per tenant tag key; no partial or top-N result."
+          "resource_admitted": true,
+          "reason": "One effective value per admitted tenant tag key; the complete snapshot uses query memory and response budgets, with no fixed key-count quota or partial result."
         },
         "operationId": "resolveSubjectTags",
         "summary": "Resolve effective tags for one owned current subject",
