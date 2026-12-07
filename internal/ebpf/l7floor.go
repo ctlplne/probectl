@@ -260,10 +260,10 @@ const staleFloorGrace = 3
 // past the running mode stops capture at once: the L7 source is closed and
 // nothing more is parsed or published (fail closed). A loosened floor never
 // widens a running agent — that takes a restart with the new local setting.
-// When the floor cannot be read for staleFloorGrace checks in a row, a mode
-// looser than metadata falls back to metadata until a fresh floor arrives; the
-// fresh floor restores the decided mode only after the control plane recorded
-// the posture it restores (D-43 S2).
+// When the floor cannot be read for staleFloorGrace checks in a row, a live
+// full-mode source stops: its maximum kernel window cannot safely be changed
+// to metadata after plaintext enters the ring (G7-6). Buffered calls are
+// minimized to metadata. A fresh floor does not silently reattach it.
 func (a *Agent) refreshL7Floor(ctx context.Context) (stop bool) {
 	a.l7mu.Lock()
 	running := a.l7state
@@ -272,11 +272,16 @@ func (a *Agent) refreshL7Floor(ctx context.Context) (stop bool) {
 	if err != nil {
 		a.floorFailures++
 		if a.floorFailures >= staleFloorGrace && running.mode != "" && l7redact.Looser(running.mode, l7redact.ModeMetadata) {
-			a.log.Warn("ebpf L7 capture: the redaction floor could not be refreshed — falling back to metadata until a fresh floor arrives (D-43)",
+			// A live full-mode source still has a maximum kernel plaintext
+			// window. A userspace fallback to metadata cannot safely strip a
+			// call that began mid-body; detach instead (G7-6).
+			a.log.Warn("ebpf L7 capture STOPPED: the redaction floor could not be refreshed; a live full-mode source cannot safely fall back to metadata",
 				"failed_checks", a.floorFailures, "running_mode", running.mode, "error", err.Error())
-			running.mode = l7redact.ModeMetadata
-			a.setL7State(running)
-			a.l7mode = l7redact.ModeMetadata
+			a.setL7State(postureState{state: l7StateRefusedFloor, floor: l7redact.ModeMetadata})
+			a.l7mode = ""
+			a.stoppedFloor = l7redact.ModeMetadata
+			a.reportPosture(ctx)
+			return true
 		}
 		a.reportPosture(ctx)
 		return false
@@ -298,16 +303,9 @@ func (a *Agent) refreshL7Floor(ctx context.Context) (stop bool) {
 	}
 	next := running
 	next.floor = floor
-	if l7redact.Looser(d.mode, running.mode) {
-		// Restoring the decided mode from a fallback widens what is emitted:
-		// only once the control plane has recorded it.
-		next.mode = d.mode
-		if rerr := a.reportState(ctx, next); rerr != nil {
-			next.mode = running.mode
-		} else {
-			a.l7mode = d.mode
-		}
-	}
+	// A floor loosen cannot widen a running source. Its kernel capture window
+	// was fixed before attachment; a mode-only update would claim payload
+	// visibility that the source does not actually provide (G7-6).
 	a.setL7State(next)
 	a.reportPosture(ctx)
 	return false

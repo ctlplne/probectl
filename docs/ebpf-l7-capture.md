@@ -131,41 +131,46 @@ capabilities the agent holds, and where, is in [Privileges](ebpf-agent.md#privil
 Even for an allowlisted workload, payload bodies are redacted by default ([`l7policy.go:372-423`](../internal/ebpf/l7policy.go)). Redaction
 happens at two boundaries inside the agent, and a third in the control plane (the [ingest strip](#the-tenants-redaction-floor)).
 
-- **The kernel capture window** bounds how much plaintext per chunk may cross the ring buffer *at all*. Think of a mail slot cut to a fixed
-  height: only the first N bytes fit through, and what does not fit is not shredded after delivery. Body bytes past the window **never leave
-  kernel space**. The window map starts at zero, which is length-only, so an unprogrammed kernel ships **no** plaintext: it fails closed
-  ([`sslsniff.bpf.c:21-26,138-141`](../internal/ebpf/bpf/sslsniff.bpf.c), [`l7policy.go:66-69`](../internal/ebpf/l7policy.go)). The key is
-  `l7_capture_kernel_window`; its range and default are in [Configuration](configuration.md#ebpf-host-agent).
+- **The kernel capture window** controls how much plaintext may cross the ring buffer. Live `metadata`, `headers`, and `length` modes
+  force it to **zero**, regardless of `l7_capture_kernel_window`; only an explicitly consented `full` mode uses a nonzero window. A TLS
+  library call can begin midway through an HTTP body, so its first bytes cannot safely be classified as headers. The window map starts
+  at zero too: an unprogrammed kernel ships no plaintext ([`sslsniff.bpf.c:21-26,138-141`](../internal/ebpf/bpf/sslsniff.bpf.c),
+  [`l7policy.go`](../internal/ebpf/l7policy.go)).
 - **At the ring-buffer to userspace boundary**, on the only surviving copy, payload bodies are zeroed in place. Zeroing keeps the length, so
   framing stays parseable ([`l7policy.go:368-372`](../internal/ebpf/l7policy.go)).
 
-Under `l7_capture_redaction: metadata` (the default) the request line and the two framing header values (`Content-Length` and
-`Transfer-Encoding`) survive for the in-memory parse. Every other header value and the body are zeroed, and the query string of the request
-target is zeroed too ([`l7policy.go:160-167,219-226,294-319,380-382`](../internal/ebpf/l7policy.go)). Under `headers`, the header values that
-are not credential- or identity-like survive as well.
+For **live** capture, a requested `metadata` or `headers` mode runs at effective `length` mode until connection-start and message-framing
+evidence can distinguish a header from a body continuation. The agent logs a warning, reports `effective_mode: length` to the tenant audit
+posture, and sets `probectl_ebpf_l7_payload_suppressed` to 1 while active. It emits no parsed L7 calls. This preserves L4 flows but leaves a
+live TLS L7 visibility gap. The `l7_capture_kernel_window` setting is accepted for compatibility and cannot reopen the plaintext window.
+Fixture replay also reduces requested `metadata` or `headers` to effective `length`: a recorded event can begin mid-body too. Its posture
+reports the effective mode. This limits fixture demos to traffic shape under those modes ([`l7minimize.go`](../internal/ebpf/l7minimize.go)).
 
-The boundary remembers, for each direction of each HTTP/1 connection, whether a message's headers have ended. A chunk that continues
-a message past its headers is body, and the agent zeroes it **whole**, even when it holds bytes that look like a header terminator. A chunk on
-a stream the agent is not tracking (a non-HTTP/1 protocol, or more than 8192 live HTTP/1 streams) is judged on its own: the metadata up to
-the header terminator, or the first 128 bytes, survives. A forgotten stream falls back to that per-chunk rule, never to keeping more
-([`l7stream.go:15-23,48-52,86-100`](../internal/ebpf/l7stream.go), [`l7policy.go:97-100`](../internal/ebpf/l7policy.go)). One consequence: HTTP/2
-and gRPC call extraction is degraded under `headers` and `metadata` redaction, by design. The HPACK frames (HTTP/2's compressed header
-encoding) live in the zeroed region ([`l7policy.go:102-108`](../internal/ebpf/l7policy.go)).
+As defense in depth if a plaintext chunk reaches the userspace boundary, the stream redactor remembers, for each direction of each HTTP/1
+connection, whether headers have ended. Once they have, every later
+chunk on that direction is zeroed **whole**, even if its first bytes look like a new HTTP request/response or contain a header terminator.
+TLS-library read/write calls are not HTTP message frames, so a start-line lookalike cannot safely reopen headers. This means later
+keepalive messages on that direction are not extracted under `headers` or `metadata` until a future framing-aware implementation can prove
+the previous body ended. The agent keeps at most 8192 established HTTP/1 stream states. At capacity it preserves them and zeroes every
+chunk from an unknown stream, including non-HTTP/1 protocols, until restart; it never evicts a body stream into permissive per-chunk
+redaction. Below capacity, an untracked non-HTTP/1 stream uses the per-chunk rule in this defense layer; live capture's zero kernel window
+prevents those ambiguous bytes from reaching it ([`l7stream.go`](../internal/ebpf/l7stream.go), [`l7policy.go`](../internal/ebpf/l7policy.go)).
 
 The four redaction modes, from strictest to loosest ([`l7redact.go:16-27,53-67`](../internal/l7redact/l7redact.go)):
 
 | Mode | What transits | What you can parse |
 |---|---|---|
 | `length` | **No payload bytes.** The kernel window is forced to 0; only the chunk's direction and its true size (`DataEvent.Size`) cross. The agent publishes no L7 call at all. | Traffic *shape* only; no parsed L7 calls. |
-| `metadata` (default) | The request or status line and the framing header values; every other header value and the body are zeroed. The emitted call carries only the method, the templated route, the status, latency, byte counts and the protocol (and the endpoints where known). A DNS call carries its question name templated left of the registered domain (`{id}.patients.example.com`; only `example.com` under the regulated profile) plus the raw name's detector features. | L7 calls with templated routes (`/patients/{id}`); no SQL statement text; HTTP/2 and gRPC degraded as under `headers`. |
-| `headers` (opt-in) | Metadata up to the header terminator; the body is zeroed. Credential- and identity-like header **values** are also zeroed, and their names survive: `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, the `api-key`, `apikey`, `token`, `secret`, `credential` and `x-amz-*` families, and the `user`, `email`, `subject`, `employee`, `account`, `customer`, `session` and `person` families. | L7 calls without SQL statement text; HTTP/2 and gRPC bodies degraded. |
+| `metadata` (default) | Live capture and fixture replay are reduced to `length`: no payload bytes transit or leave the fixture boundary. | Traffic shape only; no parsed calls. |
+| `headers` (opt-in) | Live capture and fixture replay are reduced to `length`: no payload bytes transit or leave the fixture boundary. | Traffic shape only; no parsed calls. |
 | `full` (opt-in) | Everything. For consented debugging only, and still behind the enable, consent and scope gates. The regulated deployment profile refuses it. | Full L7 calls including bodies. |
 
-The kernel window is `0` for `length` and its maximum for `full`
+The live kernel window is `0` for `length`, `metadata`, and `headers`, and its maximum for `full`
 ([`l7policy.go:83-95`](../internal/ebpf/l7policy.go)). Parser byte counts reflect the *captured* window, while `DataEvent.Size` always carries
 the *true* chunk size, so loss to redaction is visible rather than silent ([`l7chunk.go:77-78`](../internal/ebpf/l7chunk.go)).
 
-> **Header secrecy vs. header metadata.** Under the `headers` opt-in (and under the `metadata` default, which zeroes every
+> **Header secrecy in the defense layer.** Live capture and fixture replay admit zero plaintext under requested `metadata` or `headers`.
+> The following per-chunk rules remain as defense in depth and for unit testing. Under the `headers` opt-in (and under `metadata`, which zeroes every
 > non-framing header value), the **values** of credential-bearing headers (`Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`) and
 > common non-standard secret families (`X-API-Key`, `Api-Key`, `X-Amz-Security-Token`, custom `*Token*`, `*Secret*` and `*Credential*`
 > headers) are zeroed in place. Non-secret identity values are denied too: built-ins cover headers like `X-User-ID`, `X-Email`, `X-Subject`,
@@ -174,7 +179,7 @@ the *true* chunk size, so loss to redaction is visible rather than silent ([`l7c
 > bearer tokens, API keys, session cookies, user ids, email addresses and account identifiers never reach the control plane in default mode.
 > `PROBECTL_EBPF_L7_HASH_ALL_HEADER_VALUES=true` can hash every remaining non-denied header value for correlation (a `sha256:` digest of the
 > value, written through [`internal/crypto`](../internal/crypto/)); denied secret and identity values are still zeroed, not hashed. If you need
-> *all* header secrecy, choose `length` mode, which captures no payload bytes at all. The tests
+> *all* header secrecy, `length` mode captures no payload bytes; that is already the effective mode for live and fixture `metadata`/`headers`. The tests
 > `TestRedactPayloadZeroesSensitiveHeaderValues`, `TestRedactPayloadZeroesNonStandardSecretHeaders`,
 > `TestRedactPayloadZeroesIdentityHeaderValues` and `TestRedactPayloadHashAllHeaderValues` enforce these defaults
 > ([`l7policy.go:109-149,211-251,321-345`](../internal/ebpf/l7policy.go), [`l7policy_test.go`](../internal/ebpf/l7policy_test.go)).
@@ -229,9 +234,10 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
 - **Floor changes.** A floor that tightens while the agent runs stops capture at once, and records already buffered are re-minimized to the new
   floor before they are published (nothing at all under `length`). A loosened floor never widens a running agent
   ([`l7floor.go:259-264,289-298,316-342`](../internal/ebpf/l7floor.go)).
-- **A stale floor.** When the floor cannot be read for **3 consecutive policy checks**, a running mode looser than `metadata` falls
-  back to `metadata` until a fresh floor arrives. The fresh floor restores the decided mode only after the control plane recorded that posture
-  ([`l7floor.go:253-257,267-314`](../internal/ebpf/l7floor.go)). The interval's default and its 30-second minimum are in
+- **A stale floor.** When the floor cannot be read for **3 consecutive policy checks**, a live `full` source detaches. Its kernel window
+  cannot safely switch to metadata redaction after plaintext has entered the ring. Buffered calls are minimized to `metadata` before
+  publication, and a fresh floor does not silently reattach the source
+  ([`l7floor.go`](../internal/ebpf/l7floor.go)). The interval's default and its 30-second minimum are in
   [Configuration](configuration.md#ebpf-host-agent) ([`config.go:401-427`](../internal/ebpf/config.go)).
 - **The channel certificate.** The certificate is the enrollment service's short-lived leaf. The agent renews it at two thirds of its lifetime
   through `control_plane.rotate_url` (`POST /enroll/agent/rotate`), and replaces `cert_file` and `key_file` as one unit. The renewal steps,
@@ -249,8 +255,8 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   (`metrics.prometheusRule.enabled`) fires `ProbectlEBPFChannelCertExpiring` when less than 6 hours remain for 10 minutes
   ([`prometheusrule.yaml:23-32`](../deploy/helm/probectl-agent/templates/prometheusrule.yaml),
   [`values.yaml:344-345`](../deploy/helm/probectl-agent/values.yaml)). After expiry the handshake fails. A *new* start then cannot record its
-  posture and the channel fails closed: consented capture is refused. A capture that is already running keeps running under the stale-floor rule
-  above, so it falls back to `metadata` after three failed checks; it does not stop. **Limitation:** a node that joins after the registration
+  posture and the channel fails closed: consented capture is refused. An existing `full` live capture stops after three failed floor checks;
+  its maximum kernel plaintext window cannot safely fall back to metadata. **Limitation:** a node that joins after the registration
   Secret's certificate has expired has nothing valid to seed from. Re-register (`POST /v1/collectors/register`) and update the Secret
   ([`values.yaml:171-177`](../deploy/helm/probectl-agent/values.yaml)).
 - **Uninstalling leaves the node identity behind.** `helm uninstall` (or removing the [systemd](glossary.md#systemd) unit) does not delete the node identity
@@ -332,8 +338,9 @@ process and stays in the agent's memory, so the tokens say whether two names or 
 no features is scored on the stored form. With no floor received, the agent keeps only the registered domain, the strictest rule
 ([`l7dns.go:95-101`](../internal/ebpf/l7dns.go)). The word-shaped gap applies here too: `alice.users.corp.internal` keeps `alice`.
 
-**What `metadata` cannot see.** A route segment that is an identifier but is shaped like a word, such as a username in `/users/alice` or
-`/users/JDOE`. Templating works on shape, so routes of that kind need the application to template them, or the `length` mode
+**What `metadata` cannot see.** Live TLS capture and fixture replay are currently reduced to length-only, so neither can see a route.
+The standalone route minimizer still has a word-shaped identifier gap for any other trusted source of parsed calls: `/users/alice` may
+retain `alice` because templating works on shape. Applications should template such paths
 ([`route.go:28-31`](../internal/l7redact/route.go), [`l7redact_test.go`](../internal/l7redact/l7redact_test.go)).
 
 **Upgrading.** The floor, the channel and DNS minimization act from the release that carries them. During a rolling upgrade the control plane
@@ -427,7 +434,7 @@ l7_capture_scope:
   - exe:/usr/sbin/nginx
 l7_capture_host_root: "/host"
 l7_capture_redaction: "metadata"
-l7_capture_kernel_window: 1024
+l7_capture_kernel_window: 0
 ```
 
 Each key is one of the gates above, and the chart supplies the channel keys. Two other renders refuse, which is the chart enforcing the gates
@@ -466,8 +473,9 @@ crosses the redaction boundary. Set `l7_capture_redaction: headers` with no chan
 "level":"WARN","msg":"ebpf L7 capture: no redaction floor received from the control plane — applying metadata (D-43)","local_redaction":"headers","applied":"metadata","reason":"no L7 redaction floor received"
 ```
 
-and then `ebpf agent starting … "l7":true`, followed by `ebpf flows emitted … "l7_calls":2`. With `l7_capture_redaction: metadata` the WARN
-line is absent and the same two calls emit. The shape of a minimized call is in the table-driven cases at
+and then `ebpf L7 fixture replay reduced to length-only`, followed by `ebpf agent starting … "l7":true` and no parsed L7 calls. With
+`l7_capture_redaction: metadata` the floor-clamp WARN is absent, but replay still reduces to `length`. The route minimizer's standalone
+table-driven cases are at
 [`l7redact_test.go:141-154`](../internal/l7redact/l7redact_test.go): under `metadata`, `POST /contracts/W56HZV-23-C-0123/drawings?sig=abc`
 becomes route `/contracts/{id}/drawings`; under `headers` the literal segment `/patients/48213` survives, and the query string is gone in both.
 
@@ -485,7 +493,8 @@ set the tenant's L7 capture redaction floor: metadata (default), length, or the 
 ```
 
 On a live Linux node you should then see, in the agent's `/metrics`, `probectl_ebpf_l7_capture_requested` 1 and
-`probectl_ebpf_l7_capture_active` 1 once the uprobes attach, and an `agent.l7_capture.posture` entry in the tenant's audit chain *(from the
+`probectl_ebpf_l7_capture_active` 1 once the uprobes attach. For requested `metadata` or `headers`, also expect
+`probectl_ebpf_l7_payload_suppressed` 1 and `effective_mode: length` in the tenant's `agent.l7_capture.posture` audit entry *(from the
 code, [`main.go:148-166`](../cmd/probectl-ebpf-agent/main.go) and [`l7policy.go:258-268`](../internal/agenttransport/l7policy.go); not run
 here, because a live attach needs a Linux host and a control plane)*. `requested` 1 with `active` 0 is the alert condition: capture was asked
 for and did not attach ([`main.go:143-147`](../cmd/probectl-ebpf-agent/main.go)).
@@ -584,5 +593,5 @@ in the DaemonSet a `cgroup:` entry names the path under that mount *(unverified:
 | `ebpf L7 TLS capture NOT attached`; posture `attach_failed`; `probectl_ebpf_l7_attach_failures_total` rises | No TLS library was found or attachable, or the symbols did not resolve ([`runtime.go:430-438`](../internal/ebpf/runtime.go)). | See [TLS library uprobe coverage](#tls-library-uprobe-coverage). |
 | `requested` 1 and `active` 0 | Capture was asked for and is not running, for any reason above ([`main.go:143-147`](../cmd/probectl-ebpf-agent/main.go)). | Read the agent log and the posture state. |
 | The agent refuses L7 for an `exe:` scope entry | The agent lacks `CAP_SYS_PTRACE` ([`l7scope.go:88-99`](../internal/ebpf/l7scope.go)). | Use `pid:` or `cgroup:`, or run on the consented Helm path. |
-| No `db.query.text`, literal routes missing, HTTP/2 calls thin | `metadata` and `headers` both drop SQL text; `metadata` also templates routes, while `headers` degrades HTTP/2 and gRPC ([`l7redact.go:300-307`](../internal/l7redact/l7redact.go), [`l7policy.go:102-108`](../internal/ebpf/l7policy.go)). | SQL text requires explicit `full` capture where allowed; see [Redaction is layered, and defaults closed](#redaction-is-layered-and-defaults-closed). |
+| `probectl_ebpf_l7_payload_suppressed` 1; no live parsed L7 calls | Requested `metadata` or `headers` runs at effective `length` while connection-start and message framing cannot be proven. | Use L4 flow and TLS handshake signals. Explicit `full` remains available only where consent, scope and tenant floor permit it; it collects bodies. |
 | A `helm upgrade` refuses to render | `l7Capture.enabled` without the channel values ([`configmap.yaml:62-64`](../deploy/helm/probectl-agent/templates/configmap.yaml)). | Add `controlPlane.*` or disable `l7Capture` for the upgrade. |

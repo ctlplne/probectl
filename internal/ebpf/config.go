@@ -118,12 +118,12 @@ type Config struct {
 	// enable flag, a per-tenant consent naming this agent's tenant, and a
 	// process-scope allowlist naming the opted-in workloads (host-wide
 	// capture is not expressible). L7CaptureRedaction selects the boundary
-	// policy (D-43): "metadata" (the default) — only method, templated route,
-	// status, latency, byte counts, protocol and the 5-tuple leave the agent;
-	// "headers" — non-sensitive header values survive in the parse window and
-	// routes keep their literal segments (an opt-in the tenant's redaction
-	// floor must allow); "length" — no payload bytes at all; "full" only for
-	// consented debugging, refused under the regulated profile.
+	// policy (D-43). Live metadata/headers currently run at effective length
+	// until connection start and framing can be proven (G7-6): no plaintext
+	// or parsed calls leave the agent. Fixture replay also reduces to length
+	// because its event boundaries do not prove framing. Full is consented
+	// debugging only and refused
+	// under the regulated profile.
 	L7CaptureEnabled       bool   `yaml:"l7_capture_enabled"`
 	L7CaptureConsentTenant string `yaml:"l7_capture_consent_tenant"`
 	L7CaptureRedaction     string `yaml:"l7_capture_redaction"`
@@ -150,11 +150,10 @@ type Config struct {
 	// (correct for a host-installed agent). Must be absolute when set.
 	L7CaptureHostRoot string `yaml:"l7_capture_host_root"`
 
-	// L7CaptureKernelWindow bounds plaintext bytes per chunk that may
-	// transit the kernel ring under "metadata" and "headers" redaction
-	// (EBPF-002).
-	// 0 = default (1024). Bounds: 128..4095. "length" forces 0; "full"
-	// forces 4095.
+	// L7CaptureKernelWindow is retained for config compatibility. Live
+	// metadata/headers now use a zero plaintext window until trusted
+	// connection-start and framing evidence exists (G7-6). Full mode uses
+	// 4095; this setting cannot override either boundary.
 	L7CaptureKernelWindow int `yaml:"l7_capture_kernel_window"`
 }
 
@@ -483,7 +482,7 @@ func (c *Config) validate() error {
 		return fmt.Errorf("ebpf: l7_capture_host_root %q must be an absolute path (the in-container mount point of the node filesystem, e.g. /host)", r)
 	}
 	if w := c.L7CaptureKernelWindow; w != 0 && (w < minKernelWindow || w > maxKernelWindow) {
-		return fmt.Errorf("ebpf: l7_capture_kernel_window %d out of bounds (%d..%d, 0 = default %d)", w, minKernelWindow, maxKernelWindow, defaultKernelWindow)
+		return fmt.Errorf("ebpf: l7_capture_kernel_window %d out of bounds (%d..%d, 0 = no override)", w, minKernelWindow, maxKernelWindow)
 	}
 	// EBPF-005: cap the ring buffers. ringBufferBytes() rounds UP to the next
 	// power of two, so an over-large request would silently pin hundreds of MiB

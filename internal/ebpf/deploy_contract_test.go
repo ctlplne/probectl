@@ -49,7 +49,7 @@ func TestAgentHelmL7CaptureRendersRequiredScope(t *testing.T) {
 	for _, want := range []string{
 		"scope: []",
 		"redaction: metadata",
-		"kernelWindow: 1024",
+		"kernelWindow: 0",
 		"ringBufferBytes: 16777216",
 		"identityHeaderFragments: []",
 		"hashAllHeaderValues: false",
@@ -640,9 +640,11 @@ func TestEBPFAgentExposesL7CaptureStateOnMetrics(t *testing.T) {
 		"probectl_ebpf_l7_capture_requested",
 		"probectl_ebpf_l7_capture_active",
 		"probectl_ebpf_l7_attach_failures_total",
+		"probectl_ebpf_l7_payload_suppressed",
 		"agent.L7CaptureRequested()",
 		"agent.L7CaptureActive()",
 		"agent.L7AttachFailures()",
+		"agent.L7PayloadSuppressed()",
 	} {
 		if !strings.Contains(main, want) {
 			t.Errorf("eBPF agent does not expose %q on /metrics (DPR-128)", want)

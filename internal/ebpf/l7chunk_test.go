@@ -129,9 +129,9 @@ func TestDecodeChunkHostileRecords(t *testing.T) {
 	}
 }
 
-// The kernel window derivation: length→0 (nothing transits), full→max,
-// headers→configured (default 1024). The BPF map's zero default is
-// length-only, so an unprogrammed kernel ships NO plaintext.
+// The kernel window derivation: length/headers/metadata→0 until connection
+// provenance proves a first chunk cannot be a body continuation; full→max.
+// The BPF map's zero default means an unprogrammed kernel ships NO plaintext.
 func TestKernelWindowForModes(t *testing.T) {
 	if w := kernelWindowFor(RedactLengthOnly, 2048); w != 0 {
 		t.Fatalf("length mode must force window 0, got %d", w)
@@ -139,10 +139,32 @@ func TestKernelWindowForModes(t *testing.T) {
 	if w := kernelWindowFor(RedactFull, 256); w != maxKernelWindow {
 		t.Fatalf("full mode is the whole chunk, got %d", w)
 	}
-	if w := kernelWindowFor(RedactHeaders, 0); w != defaultKernelWindow {
-		t.Fatalf("headers default window: got %d want %d", w, defaultKernelWindow)
+	if w := kernelWindowFor(RedactHeaders, 0); w != 0 {
+		t.Fatalf("headers default window: got %d want 0", w)
 	}
-	if w := kernelWindowFor(RedactHeaders, 512); w != 512 {
-		t.Fatalf("configured window must win: got %d", w)
+	if w := kernelWindowFor(RedactHeaders, 512); w != 0 {
+		t.Fatalf("configured header window must not override privacy refusal: got %d", w)
+	}
+}
+
+// A late uprobe attach, lost first ring record, or partial TLS read can make
+// the first observed chunk a body continuation. The kernel must send no
+// plaintext in live metadata/headers mode even when a window was configured.
+func TestLiveUntrackedBodyNeverCrossesTheKernelWindow(t *testing.T) {
+	body := []byte("GET private-account=hunter2\r\n\r\nbody continues")
+	for _, mode := range []string{RedactMetadata, RedactHeaders} {
+		for _, configured := range []int{0, 1024, 4095} {
+			window := kernelWindowFor(mode, configured)
+			if window != 0 {
+				t.Fatalf("%s with configured %d sent %d ambiguous body bytes", mode, configured, window)
+			}
+			ev, err := decodeChunkWithPolicy(rawChunk(t, 0, body[:window], len(body)), "t1", mode, headerValuePolicy{}, newStreamRedactor())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(ev.Data.Payload) != 0 || ev.Data.Size != len(body) {
+				t.Fatalf("%s allowed untracked body plaintext or lost length: %+v", mode, ev.Data)
+			}
+		}
 	}
 }

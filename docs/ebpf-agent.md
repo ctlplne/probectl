@@ -528,6 +528,7 @@ The emitted gauges are:
 | `probectl_ebpf_l7_capture_requested` | 1 while TLS-plaintext capture is enabled and consented for this agent's tenant. |
 | `probectl_ebpf_l7_capture_active` | 1 while the TLS uprobes are attached. |
 | `probectl_ebpf_l7_attach_failures_total` | TLS-uprobe attach failures, including scoped libraries discovered after startup. Failed scoped attaches retry with backoff (10 seconds to 5 minutes); a failed attach is not counted as attached. |
+| `probectl_ebpf_l7_payload_suppressed` | 1 when requested live payload capture is reduced to effective `length` because connection framing is unverified, or because a `full` request started with no tenant floor. No plaintext or parsed L7 calls are available. |
 | `probectl_ebpf_l7_capture_channel_refused` | 1 while consented capture is refused because the control-plane channel is missing, cannot record the posture, or presents another identity. |
 | `probectl_ebpf_l7_capture_floor_refused` | 1 while consented capture is refused because `l7_capture_redaction` is looser than the tenant's floor. |
 | `probectl_ebpf_control_plane_cert_not_after_unix_seconds` | Expiry of the policy channel's certificate; 0 means no channel. |

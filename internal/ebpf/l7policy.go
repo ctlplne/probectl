@@ -37,15 +37,12 @@ import (
 // order are owned by internal/l7redact, the package the control-plane ingest
 // strip shares with this agent (D-43), so the two layers never disagree.
 const (
-	// RedactMetadata (the default whenever capture is consented, on every
-	// profile — D-43 refinement 2) is the strictest mode that still yields
-	// parsed calls: the request line and the framing headers survive in the
-	// agent's parse window, every other header VALUE and the whole body are
-	// zeroed, and the emitted call is minimized by l7redact.Minimize — method,
-	// templated route (no query, identifier segments as {id}), status,
-	// latency, byte counts, protocol and the 5-tuple, nothing else.
+	// RedactMetadata is the default requested mode (D-43). Live capture and
+	// fixture replay run at effective length until trusted framing exists
+	// (G7-6). The per-chunk policy below remains defense in depth.
 	RedactMetadata = l7redact.ModeMetadata
-	// RedactHeaders keeps protocol metadata: for HTTP-framed chunks everything
+	// RedactHeaders keeps protocol metadata in the per-chunk defense layer;
+	// live capture and fixture replay run at effective length. For HTTP chunks
 	// through the header terminator survives and the body is zeroed in place;
 	// for non-HTTP chunks only the protocol-detection window (first
 	// redactKeepPrefix bytes) survives. Credential and identity header values
@@ -63,16 +60,12 @@ const (
 	RedactFull = l7redact.ModeFull
 )
 
-// Kernel capture-window bounds (EBPF-002): the window is how many plaintext
-// bytes per chunk may transit the kernel ring AT ALL — body bytes past it
-// never leave kernel space. The BPF map is zero-initialized (window 0 =
-// length-only), so an unprogrammed policy fails closed.
+// Kernel capture-window bounds (EBPF-002). A nonzero plaintext window is
+// currently permitted only for explicitly consented full mode. The BPF map
+// is zero-initialized, so an unprogrammed policy fails closed.
 const (
-	// defaultKernelWindow covers a request line + typical headers + every
-	// protocol-detection signature under "headers" redaction.
-	defaultKernelWindow = 1024
-	// minKernelWindow keeps protocol detection viable (HTTP/2 preface is 24
-	// bytes; DNS/Kafka identifiers sit early; redactKeepPrefix is 128).
+	// Historical bounds keep old configuration parseable while the window is
+	// suppressed in metadata and headers modes.
 	minKernelWindow = 128
 	// maxKernelWindow is MAX_DATA-1 in bpf/sslsniff.bpf.c.
 	maxKernelWindow = 4095
@@ -80,17 +73,17 @@ const (
 
 // kernelWindowFor maps the consented redaction mode to the kernel capture
 // window programmed into capture_cfg.
-func kernelWindowFor(mode string, configured int) uint32 {
+func kernelWindowFor(mode string, _ int) uint32 {
 	switch mode {
-	case RedactLengthOnly:
+	case RedactLengthOnly, RedactMetadata, RedactHeaders:
+		// A TLS read/write record can begin in the middle of a body. Without
+		// trusted connection-start and message framing, no positive window
+		// can distinguish a header from private body bytes (G7-6).
 		return 0
 	case RedactFull:
 		return maxKernelWindow
-	default: // RedactHeaders, RedactMetadata: the request line + headers frame the parse
-		if configured == 0 {
-			return defaultKernelWindow
-		}
-		return uint32(configured)
+	default:
+		return 0
 	}
 }
 

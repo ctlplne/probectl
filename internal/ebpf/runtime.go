@@ -185,6 +185,15 @@ func (a *Agent) L7AttachFailures() uint64 {
 	return n
 }
 
+// L7PayloadSuppressed reports an active live source whose requested mode was
+// reduced to effective length by the framing or missing-floor boundary.
+func (a *Agent) L7PayloadSuppressed() bool {
+	a.l7mu.Lock()
+	defer a.l7mu.Unlock()
+	return a.l7state.active && a.l7state.mode == RedactLengthOnly &&
+		l7redact.Normalize(a.cfg.L7CaptureRedaction) != RedactLengthOnly
+}
+
 // withPublishVerification wires the bus capabilities the agent uses to confirm
 // delivery after each emit; a bus without them is treated as synchronous.
 func (a *Agent) withPublishVerification(b bus.Bus, timeout time.Duration) *Agent {
@@ -421,19 +430,33 @@ func (a *Agent) setupL7(ctx context.Context, floor string, floorErr error) (L7So
 		if err != nil {
 			return nil, postureState{}, err
 		}
-		fixture.applyBoundary(d.mode, captureHeaderPolicy(cfg))
-		return fixture, postureState{state: l7StateReplaying, mode: d.mode, floor: d.floor}, nil
+		replayMode := d.mode
+		if parsesHeaders(replayMode) {
+			a.log.Warn("ebpf L7 fixture replay reduced to length-only: fixture event boundaries cannot prove message framing", "requested_mode", d.mode)
+			replayMode = RedactLengthOnly
+		}
+		fixture.applyBoundary(replayMode, captureHeaderPolicy(cfg))
+		return fixture, postureState{state: l7StateReplaying, mode: replayMode, floor: d.floor}, nil
+	}
+	// TLS library calls may start mid-body. Without trusted connection-start
+	// and message framing, any plaintext window can expose private body bytes.
+	// Report the stricter effective mode before attaching (G7-6).
+	liveMode := d.mode
+	if parsesHeaders(liveMode) {
+		a.log.Warn("ebpf L7 live payload capture reduced to length-only: TLS connection start and message framing are unverified; no plaintext or parsed L7 calls will be emitted",
+			"requested_mode", d.mode, "configured_kernel_window", cfg.L7CaptureKernelWindow)
+		liveMode = RedactLengthOnly
 	}
 	// D-43 S1: the control plane records the posture BEFORE anything is
 	// captured. If it cannot, capture waits; the next policy check retries.
-	intent := postureState{state: l7StateCapturing, mode: d.mode, floor: d.floor}
+	intent := postureState{state: l7StateCapturing, mode: liveMode, floor: d.floor}
 	if err := a.reportState(ctx, intent); err != nil {
 		a.log.Error("ebpf L7 capture NOT started: the control plane did not record the capture posture (D-43) — retried on the next policy check",
 			"error", err.Error())
 		return nil, postureState{state: l7StateRefusedChannel, floor: d.floor}, nil
 	}
 	liveCfg := *cfg
-	liveCfg.L7CaptureRedaction = d.mode
+	liveCfg.L7CaptureRedaction = liveMode
 	live, err := startLiveL7(&liveCfg, a.log)
 	if err != nil {
 		// U-015: a missing TLS uprobe is an encrypted-traffic VISIBILITY GAP —
@@ -442,9 +465,9 @@ func (a *Agent) setupL7(ctx context.Context, floor string, floorErr error) (L7So
 		a.log.Warn("ebpf L7 TLS capture NOT attached — encrypted-traffic (HTTPS/gRPC) visibility is OFF on this host",
 			"reason", err.Error())
 		a.agg.RecordL7AttachFailure()
-		return nil, postureState{state: l7StateAttachFailed, mode: d.mode, floor: d.floor}, nil
+		return nil, postureState{state: l7StateAttachFailed, mode: liveMode, floor: d.floor}, nil
 	}
-	return live, postureState{state: l7StateCapturing, mode: d.mode, floor: d.floor, active: true}, nil
+	return live, postureState{state: l7StateCapturing, mode: liveMode, floor: d.floor, active: true}, nil
 }
 
 // retryDeferredL7 attaches a consented live capture that was refused only
@@ -835,6 +858,7 @@ func (a *Agent) logFlushStats(msg string, flows, edges, l7calls int) {
 		"service_map_evicted_total", a.agg.ServiceMap().Evicted(),
 		"l7_manager_evicted_total", a.l7man.Evicted(),
 		"l7_attach_failures", a.L7AttachFailures(), "filtered_non_ipv4_total", st.FilteredNonIPv4,
+		"l7_payload_suppressed", a.L7PayloadSuppressed(),
 		"publish_batches_total", a.publishBatches.Load(), "publish_failures_total", a.publishFailed.Load(),
 		"publish_degraded", a.publishDegrade.Load())
 }

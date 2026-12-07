@@ -155,11 +155,14 @@ func TestD43RegressionA_CaptureRefusesWithoutEachConsentStatement(t *testing.T) 
 		rec := recordLiveStarts(t)
 		cp := &fakeControlPlane{floor: "metadata"}
 		a := d43Agent(t, consentedConfig(), cp)
-		if len(rec.starts) != 1 || rec.starts[0] != RedactMetadata {
-			t.Fatalf("consented capture starts = %v, want one start under metadata", rec.starts)
+		if len(rec.starts) != 1 || rec.starts[0] != RedactLengthOnly {
+			t.Fatalf("consented live capture starts = %v, want length until framing is verified", rec.starts)
 		}
 		if !a.L7CaptureActive() || !a.L7CaptureRequested() {
 			t.Fatal("consented capture must be requested and active")
+		}
+		if !a.L7PayloadSuppressed() || a.posture().GetEffectiveMode() != RedactLengthOnly {
+			t.Fatalf("live metadata privacy reduction must be visible in metrics and posture: %+v", a.posture())
 		}
 	})
 }
@@ -179,12 +182,12 @@ func TestD43RedactionFloorAtTheSource(t *testing.T) {
 		{"full under a metadata floor is refused", RedactFull, "metadata", nil, "", l7StateRefusedFloor},
 		{"full under a headers floor is refused", RedactFull, "headers", nil, "", l7StateRefusedFloor},
 		{"metadata under a length floor is refused", RedactMetadata, "length", nil, "", l7StateRefusedFloor},
-		{"metadata under a metadata floor starts", RedactMetadata, "metadata", nil, RedactMetadata, l7StateCapturing},
-		{"headers under a headers opt-in starts", RedactHeaders, "headers", nil, RedactHeaders, l7StateCapturing},
-		{"metadata under a headers opt-in stays metadata", RedactMetadata, "headers", nil, RedactMetadata, l7StateCapturing},
-		{"no floor received: full is clamped to metadata", RedactFull, "", errors.New("unreachable"), RedactMetadata, l7StateCapturing},
+		{"metadata under a metadata floor starts length-only", RedactMetadata, "metadata", nil, RedactLengthOnly, l7StateCapturing},
+		{"headers under a headers opt-in starts length-only", RedactHeaders, "headers", nil, RedactLengthOnly, l7StateCapturing},
+		{"metadata under a headers opt-in stays length-only", RedactMetadata, "headers", nil, RedactLengthOnly, l7StateCapturing},
+		{"no floor received: full is clamped to length-only", RedactFull, "", errors.New("unreachable"), RedactLengthOnly, l7StateCapturing},
 		{"no floor received: length stays length", RedactLengthOnly, "", errors.New("unreachable"), RedactLengthOnly, l7StateCapturing},
-		{"unknown floor is no floor", RedactHeaders, "bogus", nil, RedactMetadata, l7StateCapturing},
+		{"unknown floor is no floor", RedactHeaders, "bogus", nil, RedactLengthOnly, l7StateCapturing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := recordLiveStarts(t)

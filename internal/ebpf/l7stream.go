@@ -21,13 +21,14 @@ import (
 //
 // A stream is one direction of one connection of one process. Only streams that
 // have shown an HTTP/1 message start are tracked: other protocols keep the
-// per-chunk rule, which protocol detection relies on. State is bounded; a
-// forgotten stream falls back to the per-chunk rule, never to keeping more.
+// per-chunk rule, which protocol detection relies on. State is bounded. At
+// capacity, unknown streams are zeroed whole; evicting an established body
+// stream would make its next chunk look like safe headers.
 type streamRedactor struct {
-	mu    sync.Mutex
-	state map[streamKey]streamState
-	order []streamKey // insertion order, for the bound
-	max   int
+	mu       sync.Mutex
+	state    map[streamKey]streamState
+	max      int
+	overflow uint64 // chunks zeroed because no safe stream slot was available
 }
 
 type streamKey struct {
@@ -40,7 +41,7 @@ type streamState uint8
 
 const (
 	streamInHeaders streamState = iota + 1 // an HTTP/1 message started; its headers have not ended
-	streamInBody                           // its headers ended: what follows is body until the next message
+	streamInBody                           // headers ended; no next message is trusted without framing
 )
 
 // maxRedactorStreams bounds the tracked streams (one entry per direction of a
@@ -81,14 +82,25 @@ func (r *streamRedactor) redact(key streamKey, p []byte, mode string, policy hea
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st, tracked := r.state[key]
+	// A body can begin with a byte sequence that resembles an HTTP start line.
+	// TLS library call boundaries do not prove message framing, so the stream
+	// cannot reopen headers from those bytes (docs/guardrails.md G7-6).
+	if tracked && st == streamInBody {
+		for i := range p {
+			p[i] = 0
+		}
+		return p
+	}
+	if !tracked && len(r.state) >= r.max {
+		r.overflow++
+		for i := range p {
+			p[i] = 0
+		}
+		return p
+	}
 	switch {
 	case startsHTTP1Message(p):
 		r.set(key, streamInHeaders)
-	case tracked && st == streamInBody:
-		for i := range p {
-			p[i] = 0 // a continuation of a message whose headers ended: body
-		}
-		return p
 	case !tracked:
 		return redactPayloadWithPolicy(p, mode, policy) // not an HTTP/1 stream we know
 	}
@@ -101,14 +113,18 @@ func (r *streamRedactor) redact(key streamKey, p []byte, mode string, policy hea
 	return out
 }
 
-// set records a stream's state, evicting the oldest stream at the bound.
+// set records a stream's state. Callers admit a new stream only below the bound.
 func (r *streamRedactor) set(key streamKey, st streamState) {
-	if _, ok := r.state[key]; !ok {
-		if len(r.order) >= r.max {
-			delete(r.state, r.order[0])
-			r.order = r.order[1:]
-		}
-		r.order = append(r.order, key)
-	}
 	r.state[key] = st
+}
+
+// OverflowRedactions reports how many chunks were fully zeroed because the
+// bounded state table could not safely classify a new stream.
+func (r *streamRedactor) OverflowRedactions() uint64 {
+	if r == nil {
+		return 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.overflow
 }

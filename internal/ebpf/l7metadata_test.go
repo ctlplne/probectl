@@ -61,8 +61,8 @@ func TestMetadataStreamZeroesBodyContinuations(t *testing.T) {
 }
 
 func TestKernelWindowForMetadata(t *testing.T) {
-	if w := kernelWindowFor(RedactMetadata, 0); w != defaultKernelWindow {
-		t.Fatalf("metadata kernel window = %d, want the header window %d", w, defaultKernelWindow)
+	if w := kernelWindowFor(RedactMetadata, 0); w != 0 {
+		t.Fatalf("metadata kernel window = %d, want 0 until connection-start evidence is available", w)
 	}
 }
 
@@ -131,6 +131,21 @@ func TestFixtureReplayCrossesTheRedactionBoundary(t *testing.T) {
 	}
 	if src.events[0].Data.Size != len(recs[0]["text"].(string)) {
 		t.Fatalf("true size lost: %d", src.events[0].Data.Size)
+	}
+}
+
+func TestFixtureReplayZeroesAmbiguousBodyContinuations(t *testing.T) {
+	for _, mode := range []string{RedactMetadata, RedactHeaders} {
+		src := &FixtureL7Source{events: []L7Event{
+			{ConnID: 7, Data: l7.DataEvent{Kind: l7.Request, Payload: []byte("POST /x HTTP/1.1\r\n\r\n")}},
+			{ConnID: 7, Data: l7.DataEvent{Kind: l7.Request, Payload: []byte("GET secret=hunter2\r\n\r\n")}},
+		}}
+		src.applyBoundary(mode, headerValuePolicy{})
+		for _, ev := range src.events {
+			if !zeroed(ev.Data.Payload) || ev.Data.Size == 0 {
+				t.Fatalf("%s fixture emitted ambiguous plaintext or lost length: %+v", mode, ev.Data)
+			}
+		}
 	}
 }
 

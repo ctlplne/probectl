@@ -33,12 +33,13 @@ func captureHeaderPolicy(cfg *Config) headerValuePolicy {
 	}
 }
 
-// applyBoundary runs every recorded payload through the same capture boundary a
-// live chunk crosses (the per-stream redactor, DPR-340), so a fixture replay
-// exercises the redaction mode exactly as live capture would. The recording is
-// not live capture and stays exempt from the consent gate; it is not exempt from
-// redaction.
+// applyBoundary applies the same fail-closed effective mode as live capture.
+// Fixture records can also begin mid-body; their per-record boundaries do not
+// prove HTTP framing. A fixture is exempt from live consent, not redaction.
 func (s *FixtureL7Source) applyBoundary(mode string, policy headerValuePolicy) {
+	if parsesHeaders(mode) {
+		mode = RedactLengthOnly
+	}
 	streams := newStreamRedactor()
 	for i := range s.events {
 		e := &s.events[i]

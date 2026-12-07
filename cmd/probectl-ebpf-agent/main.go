@@ -189,6 +189,14 @@ func run(args []string) error {
 	metricsRuntime.WatchGauge("probectl_ebpf_l7_attach_failures_total",
 		"TLS-uprobe attach failures (U-015): an encrypted-traffic visibility gap, never a silent no-op.",
 		func() float64 { return float64(agent.L7AttachFailures()) })
+	metricsRuntime.WatchGauge("probectl_ebpf_l7_payload_suppressed",
+		"1 while requested live payload capture runs at effective length because framing is unverified or the tenant floor was unavailable; no parsed L7 calls are available.",
+		func() float64 {
+			if agent.L7PayloadSuppressed() {
+				return 1
+			}
+			return 0
+		})
 
 	stopInventory, err := startKubernetesInventory(ctx, cfg, log)
 	if err != nil {
