@@ -139,7 +139,7 @@ type BYOKRefPolicy struct {
 // NewBYOKRefPolicy builds the policy from the operator-configured allowed
 // reference prefix (PROBECTL_BYOK_REF_PREFIX), e.g.
 // "vault:secret/probectl/byok/{tenant}/" (the KV path; the resolver adds KV
-// v2's data/ segment itself). An optional {tenant} token is
+// v2's data/ segment itself). A required {tenant} path segment is
 // substituted with the tenant id so references are per-tenant namespaced. An
 // empty prefix means BYOK references are refused (fail closed) until an operator
 // configures the namespace.
@@ -161,6 +161,12 @@ func (p BYOKRefPolicy) reject(tenantID, ref string) string {
 	if p.prefix == "" {
 		return "no byok reference namespace is configured for this deployment (PROBECTL_BYOK_REF_PREFIX)"
 	}
+	if err := secrets.ValidateTenantReferencePrefix(p.prefix); err != nil {
+		return "byok reference namespace is invalid"
+	}
+	if tenantID == "" || tenantID == "." || tenantID == ".." || strings.ContainsAny(tenantID, "/\\?#% \t\r\n") {
+		return "tenant id is invalid for byok reference namespace"
+	}
 	// env: would read the control plane's OWN process environment; a literal
 	// (or the literal: escape) would store key MATERIAL verbatim in the DB.
 	// Both are refused explicitly before the prefix check for a clear reason.
@@ -173,13 +179,16 @@ func (p BYOKRefPolicy) reject(tenantID, ref string) string {
 	if want := p.allowedPrefixFor(tenantID); !strings.HasPrefix(r, want) {
 		return "reference is outside the tenant's configured namespace"
 	}
-	// The prefix is a string fence, and a dot segment walks back out of it
+	// A dot or encoded segment can walk back out of the namespace
 	// wherever the path is cleaned before the lookup: Vault's listener answers
 	// .../byok/<A>/../<B>/kek with a same-origin 301 to .../byok/<B>/kek, which
 	// the resolver follows for a named host, and a normalizing front serves it
 	// outright. A tenant's reference path must already be clean.
-	refPath, _, _ := strings.Cut(r, "#")
-	for _, seg := range strings.Split(refPath, "/") {
+	parsed, err := secrets.Parse(r)
+	if err != nil || strings.ContainsAny(parsed.Path, "\\?% \t\r\n") {
+		return "reference path is malformed"
+	}
+	for _, seg := range strings.Split(parsed.Path, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return "reference path has an empty or dot segment"
 		}
@@ -247,6 +256,9 @@ func NewKeyring(store Store, master *crypto.Envelope, resolve RefResolver) (*Key
 // the next seal or open (KEYS-002, docs/byok.md); tenant references fenced to
 // the operator's per-tenant namespace (AUTHZ-10).
 func NewDeploymentKeyring(store Store, master *crypto.Envelope, resolver *secrets.Resolver, refPrefix string, log *slog.Logger) (*Keyring, error) {
+	if err := secrets.ValidateTenantReferencePrefix(refPrefix); err != nil {
+		return nil, fmt.Errorf("tenantkeys: invalid PROBECTL_BYOK_REF_PREFIX: %w", err)
+	}
 	var resolve RefResolver
 	if resolver != nil {
 		resolve = resolver.ResolveBytesUncached

@@ -47,10 +47,10 @@ func newRing(t *testing.T, resolve RefResolver) (*Keyring, *MemStore) {
 		t.Fatal(err)
 	}
 	// AUTHZ-10: the zero-value policy refuses every BYOK reference (fail
-	// closed). Tests that exercise BYOK use the "vault:kv/" namespace, so pin
+	// closed). Tests that exercise BYOK use the "vault:kv/{tenant}/" namespace, so pin
 	// a matching operator policy here; the dedicated AUTHZ-10 tests install
 	// their own stricter policy.
-	k.WithBYOKRefPolicy(NewBYOKRefPolicy("vault:kv/"))
+	k.WithBYOKRefPolicy(NewBYOKRefPolicy("vault:kv/{tenant}/"))
 	return k, store
 }
 
@@ -398,7 +398,7 @@ func TestBYOKFailSafe(t *testing.T) {
 		if !live {
 			return nil, nil, errors.New("vault sealed")
 		}
-		if ref != "vault:kv/tenants/acme#kek" {
+		if ref != "vault:kv/tnA/tenants/acme#kek" {
 			return nil, nil, errors.New("not found")
 		}
 		b, cleanup := byokMaterial(material)
@@ -413,7 +413,7 @@ func TestBYOKFailSafe(t *testing.T) {
 		t.Fatal("a dead byok reference must be rejected before activation")
 	}
 	// A live one rotates in.
-	kv, err := k.rotate(ctx, "tnA", ModeBYOK, "vault:kv/tenants/acme#kek")
+	kv, err := k.rotate(ctx, "tnA", ModeBYOK, "vault:kv/tnA/tenants/acme#kek")
 	if err != nil || kv.Mode != ModeBYOK {
 		t.Fatalf("byok rotate: %+v %v", kv, err)
 	}
@@ -462,7 +462,7 @@ func TestBYOKRevocationInstantTTLZero(t *testing.T) {
 	ctx := context.Background()
 	aad := []byte("x")
 
-	kv, err := k.rotate(ctx, "tnA", ModeBYOK, "vault:kv/acme#kek")
+	kv, err := k.rotate(ctx, "tnA", ModeBYOK, "vault:kv/tnA/acme#kek")
 	if err != nil || kv.Mode != ModeBYOK {
 		t.Fatalf("byok rotate: %+v %v", kv, err)
 	}
@@ -496,7 +496,7 @@ func TestBYOKPositiveTTLZeroizesExpiredCache(t *testing.T) {
 	ctx := context.Background()
 	aad := []byte("x")
 
-	kv, err := k.rotate(ctx, "tnA", ModeBYOK, "vault:kv/acme#kek")
+	kv, err := k.rotate(ctx, "tnA", ModeBYOK, "vault:kv/tnA/acme#kek")
 	if err != nil || kv.Mode != ModeBYOK {
 		t.Fatalf("byok rotate: %+v %v", kv, err)
 	}
@@ -549,7 +549,7 @@ func TestBYOKResolverSlicesZeroizedAfterSealOpen(t *testing.T) {
 	crypto.Default = rec
 	t.Cleanup(func() { crypto.Default = base })
 
-	if _, err := k.rotate(ctx, "tnA", ModeBYOK, "vault:kv/acme#kek"); err != nil {
+	if _, err := k.rotate(ctx, "tnA", ModeBYOK, "vault:kv/tnA/acme#kek"); err != nil {
 		t.Fatalf("byok rotate: %v", err)
 	}
 	blob, err := k.Seal(ctx, "tnA", []byte("secret"), aad)
@@ -864,7 +864,7 @@ func TestLicenseReadOnlyKeyMutationRESTPreservesDecryptClockAdvanced(t *testing.
 		}
 		for _, body := range []string{
 			`{"mode":"managed"}`,
-			`{"mode":"byok","byok_ref":"vault:kv/` + tenantID + `#key"}`,
+			`{"mode":"byok","byok_ref":"vault:kv/` + tenantID + `/key#key"}`,
 		} {
 			rec := request(tenantID, http.MethodPost, "/v1/security/keys/rotate", body)
 			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "license_read_only") {
@@ -916,6 +916,16 @@ func TestStatusNeverLeaksMaterial(t *testing.T) {
 // the AUTHZ-10 tests: each tenant may only name references under its OWN prefix.
 const authz10Prefix = "vault:secret/probectl/byok/{tenant}/"
 
+func TestBYOKRefPolicyRejectsAmbiguousTenantPrefix(t *testing.T) {
+	policy := NewBYOKRefPolicy("vault:secret/probectl/byok/{tenant}")
+	if reason := policy.reject("tnA", "vault:secret/probectl/byok/tnA-other/kek"); reason == "" {
+		t.Fatal("missing delimiter admitted a sibling tenant's secret reference")
+	}
+	if _, err := NewDeploymentKeyring(newMemStore(), testMaster(t), nil, "vault:secret/probectl/byok/{tenant}", nil); err == nil {
+		t.Fatal("deployment accepted an ambiguous tenant secret namespace")
+	}
+}
+
 // authz10Ring builds a keyring whose resolver returns valid 32-byte material
 // ONLY for the one in-namespace reference. The policy must fence every other
 // (untrusted) reference BEFORE resolution, so reaching the resolver for any
@@ -958,6 +968,8 @@ func TestBYOKRefPolicyRejectsUntrustedRefs(t *testing.T) {
 		{"literal-escape", "literal:" + bare},
 		{"bare-base64-material", bare},
 		{"out-of-namespace-vault", "vault:secret/probectl/byok/tnOTHER/kek"},
+		{"sibling-prefix-collision", "vault:secret/probectl/byok/tnA-other/kek"},
+		{"encoded-path-separator", "vault:secret/probectl/byok/tnA/%2e%2e/tnOTHER/kek"},
 		// A dot segment walks out of the namespace wherever the path is cleaned
 		// before the lookup (Vault's 301 to the clean path, a normalizing front).
 		{"dot-dot-into-another-tenant", "vault:secret/probectl/byok/" + tenantA + "/../tnOTHER/kek"},

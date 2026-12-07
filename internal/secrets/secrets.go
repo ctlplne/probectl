@@ -101,6 +101,32 @@ func Parse(raw string) (Ref, error) {
 	return ref, nil
 }
 
+// ValidateTenantReferencePrefix checks an operator-supplied namespace before
+// tenant input can be resolved with deployment secret-store credentials. The
+// tenant token must occupy a complete path segment and the prefix must end at
+// a path boundary; otherwise a tenant ID can match a sibling's name.
+func ValidateTenantReferencePrefix(prefix string) error {
+	if prefix == "" {
+		return nil // an unset policy refuses all tenant references
+	}
+	const token = "{tenant}"
+	if strings.TrimSpace(prefix) != prefix || !IsRef(prefix) || strings.HasPrefix(prefix, "env:") ||
+		strings.Count(prefix, token) != 1 || !strings.Contains(prefix, "/"+token+"/") ||
+		!strings.HasSuffix(prefix, "/") || strings.ContainsAny(prefix, "\\?%# \t\r\n") {
+		return errors.New("tenant secret reference prefix must contain one complete {tenant} path segment and end in /")
+	}
+	ref, err := Parse(strings.TrimSuffix(prefix, "/"))
+	if err != nil {
+		return errors.New("tenant secret reference prefix is malformed")
+	}
+	for _, segment := range strings.Split(ref.Path, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return errors.New("tenant secret reference prefix has an empty or dot path segment")
+		}
+	}
+	return nil
+}
+
 // Source fetches one secret from one backend. Implementations never log the
 // returned value and return redacted errors.
 type Source interface {

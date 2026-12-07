@@ -159,7 +159,7 @@ type Config struct {
 	// the resolver at any secret it can read (confused deputy) or store literal
 	// key material in the DB. It is the allowed reference prefix, e.g.
 	// "vault:secret/probectl/byok/{tenant}/" (the KV path; the resolver adds
-	// KV v2's data/ segment itself); an optional {tenant} token is
+	// KV v2's data/ segment itself); a required {tenant} path segment is
 	// replaced with the tenant id so each tenant is pinned to its own namespace.
 	// EMPTY (the default) refuses every tenant BYOK reference (fail closed) —
 	// managed-mode rotation is unaffected. See docs/configuration.md, docs/byok.md.
@@ -1633,6 +1633,9 @@ func validateBusTransport(l *loader, cfg *Config) {
 
 func validateConfig(l *loader, cfg *Config) {
 	validateNMSImportConfig(l, cfg)
+	if err := secrets.ValidateTenantReferencePrefix(cfg.BYOKRefPrefix); err != nil {
+		l.errf("PROBECTL_BYOK_REF_PREFIX must be a tenant-namespaced secret reference ending in / with one {tenant} path segment")
+	}
 	if err := branding.ValidateOverrides(cfg.ThemeOverrides); err != nil {
 		l.errf("PROBECTL_THEME_OVERRIDES: %v", err)
 	}

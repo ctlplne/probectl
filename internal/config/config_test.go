@@ -21,6 +21,17 @@ import (
 const testSessionHMACKeyHex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
 const testDatabaseURL = "postgres://probectl:test-only@localhost:5432/probectl?sslmode=require"
 
+func TestBYOKReferencePrefixFailsStartupWhenAmbiguous(t *testing.T) {
+	for _, prefix := range []string{"vault:secret/probectl/byok/{tenant}", "vault:secret/probectl/byok/", "vault:secret/probectl/byok/{tenant}/%2f/"} {
+		if _, err := Load(envFunc(map[string]string{"PROBECTL_BYOK_REF_PREFIX": prefix})); err == nil {
+			t.Errorf("ambiguous BYOK namespace %q accepted", prefix)
+		}
+	}
+	if _, err := Load(envFunc(map[string]string{"PROBECTL_BYOK_REF_PREFIX": "vault:secret/probectl/byok/{tenant}/"})); err != nil {
+		t.Fatalf("documented BYOK namespace rejected: %v", err)
+	}
+}
+
 func envFunc(m map[string]string) func(string) string {
 	return envFuncOpts(m, true)
 }

@@ -39,7 +39,7 @@ func TestBYOKLifecycleE2E(t *testing.T) {
 		if !live {
 			return nil, nil, errors.New("vault: access revoked by customer")
 		}
-		if ref != "vault:kv/acme#kek" {
+		if ref != "vault:kv/tn-acme/acme#kek" {
 			return nil, nil, errors.New("vault: not found")
 		}
 		b := []byte(material)
@@ -81,7 +81,7 @@ func TestBYOKLifecycleE2E(t *testing.T) {
 	}
 
 	// ── 3. Adopt customer BYOK (rotate managed → byok). ─────────────────────
-	kv3, err := k.rotate(ctx, tenant, ModeBYOK, "vault:kv/acme#kek")
+	kv3, err := k.rotate(ctx, tenant, ModeBYOK, "vault:kv/tn-acme/acme#kek")
 	if err != nil || kv3.Mode != ModeBYOK || kv3.Version != 3 {
 		t.Fatalf("rotate to byok v3: %+v %v", kv3, err)
 	}

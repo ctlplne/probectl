@@ -168,8 +168,10 @@ You need three things.
    managed version and opens old `dv1:` values.
 3. **A reference namespace for BYOK.** Set `PROBECTL_BYOK_REF_PREFIX`. Until you
    do, the control plane refuses every tenant BYOK reference and logs a warning
-   at start. Managed rotation is not affected. The key, its `{tenant}` token and
-   the full rules are in [Configuration](configuration.md#per-tenant-key-isolation--byok-ee).
+   at start. A nonempty prefix must have exactly one `/{tenant}/` path segment
+   and end with `/`; invalid prefixes fail startup. Managed rotation is not
+   affected. The key, its `{tenant}` token and the full rules are in
+   [Configuration](configuration.md#per-tenant-key-isolation--byok-ee).
 
 The prefix exists because a tenant types the reference, and the control plane
 resolves it with the deployment's own credentials. The rules `reject`

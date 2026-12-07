@@ -32,6 +32,26 @@ func ctxT(t *testing.T) context.Context {
 	return ctx
 }
 
+func TestValidateTenantReferencePrefix(t *testing.T) {
+	for _, prefix := range []string{
+		"vault:secret/probectl/byok/{tenant}",
+		"vault:secret/probectl/byok/{tenant}/../",
+		"vault:secret/probectl/byok/{tenant}/%2e%2e/",
+		"vault:secret/probectl/byok/{tenant}/{tenant}/",
+		"vault:secret/probectl/byok/",
+		"env:BYOK/{tenant}/",
+	} {
+		if err := ValidateTenantReferencePrefix(prefix); err == nil {
+			t.Errorf("unsafe prefix %q accepted", prefix)
+		}
+	}
+	for _, prefix := range []string{"", "vault:secret/probectl/byok/{tenant}/", "aws:byok/{tenant}/"} {
+		if err := ValidateTenantReferencePrefix(prefix); err != nil {
+			t.Errorf("valid prefix %q rejected: %v", prefix, err)
+		}
+	}
+}
+
 func TestFromEnvRejectsBroadGCPServiceAccountFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX file permissions are unavailable")
