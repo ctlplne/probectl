@@ -9,14 +9,47 @@ package backup
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ctlplne/probectl/internal/crypto"
 )
+
+type failingWrapProvider struct {
+	KeyProvider
+	err error
+}
+
+func (p failingWrapProvider) WrapKey(context.Context, []byte) ([]byte, error) {
+	return nil, p.err
+}
+
+func TestRewrapReturnsWhenDestinationKeyProviderFails(t *testing.T) {
+	keys := testKeys(t)
+	var source bytes.Buffer
+	if err := Seal(t.Context(), &source, bytes.NewReader(bytes.Repeat([]byte("tenant backup data"), 128<<10)), keys); err != nil {
+		t.Fatal(err)
+	}
+	want := errors.New("destination KEK unavailable")
+	result := make(chan error, 1)
+	var output bytes.Buffer
+	go func() {
+		result <- Rewrap(t.Context(), &output, bytes.NewReader(source.Bytes()), keys, failingWrapProvider{KeyProvider: keys, err: want})
+	}()
+	select {
+	case err := <-result:
+		if !errors.Is(err, want) || output.Len() != 0 {
+			t.Fatalf("rewrap error=%v output=%d, want destination key failure before output", err, output.Len())
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("rewrap blocked waiting for Open after destination key failure")
+	}
+}
 
 func testKeys(t *testing.T) KeyProvider {
 	t.Helper()

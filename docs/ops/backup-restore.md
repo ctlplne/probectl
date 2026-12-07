@@ -124,7 +124,9 @@ PROBECTL_ENVELOPE_OPENER_KEYS=old-id=<old base64 KEK> \
 `backup-rewrap` opens the container with the old key from the opener list
 (`PROBECTL_ENVELOPE_OPENER_KEYS` takes `id=base64` pairs, comma separated) and
 seals it under the active key. No plaintext is written between the two steps. The
-key names are in [Configuration](../configuration.md).
+key names are in [Configuration](../configuration.md). A destination key-provider
+failure exits rather than waiting on the decrypting pipe; discard any partial
+`new.dump.pbk` output and retry only after the provider is healthy.
 
 ## Take a backup
 

@@ -208,6 +208,11 @@ func Rewrap(ctx context.Context, dst io.Writer, src io.Reader, openKeys, sealKey
 		errc <- err
 	}()
 	sealErr := Seal(ctx, dst, pr, sealKeys)
+	if sealErr != nil {
+		// Seal can fail before it reads the pipe (for example a failed KEK
+		// wrap). Wake a blocked Open writer before joining its goroutine.
+		_ = pr.CloseWithError(sealErr)
+	}
 	openErr := <-errc
 	if sealErr != nil {
 		return sealErr
