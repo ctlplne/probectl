@@ -30,10 +30,22 @@ esac
 PCTL_BIN="${PROBECTL_CONTROL_BIN:-probectl-control}"
 KEY_FILE="${PROBECTL_BACKUP_KEY_FILE:-${PROBECTL_ENVELOPE_KEY_FILE:-}}"
 ZIP="${1:?usage: restore_clickhouse.sh <backup-zip-or-zip.pbk>}"
+ZIP_NAME="$(basename "${ZIP}")"
+# The host filename is not authenticated by the backup envelope. It reaches a
+# root chmod command and ClickHouse File(...), so accept only the names the
+# backup script emits (docs/guardrails.md G7-6, G7-12).
+if [[ ! "${ZIP_NAME}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.zip(\.pbk)?$ ]]; then
+  echo "restore_clickhouse: unsafe artifact filename" >&2
+  exit 1
+fi
+if [[ ! "${CH_DB}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+  echo "restore_clickhouse: CH_DB must be an unquoted ClickHouse identifier" >&2
+  exit 1
+fi
 
 test -s "${ZIP}" || { echo "restore_clickhouse: no artifact at ${ZIP}" >&2; exit 1; }
 test -s "${ZIP}.sha256" || { echo "restore_clickhouse: missing checksum sidecar ${ZIP}.sha256" >&2; exit 1; }
-(cd "$(dirname "${ZIP}")" && sha256sum -c "$(basename "${ZIP}").sha256" >/dev/null)
+(cd "$(dirname "${ZIP}")" && sha256sum -c "${ZIP_NAME}.sha256" >/dev/null)
 echo "restore_clickhouse: checksum verified"
 
 ch() {
@@ -58,20 +70,20 @@ if [[ "${ZIP}" == *.pbk ]]; then
   fi
   TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/probectl-ch-restore.XXXXXX")"
   trap 'rm -rf "${TMP_DIR:-}"' EXIT
-  RESTORE_ZIP="${TMP_DIR}/$(basename "${ZIP%.pbk}")"
+  RESTORE_ZIP="${TMP_DIR}/${ZIP_NAME%.pbk}"
   "${open_cmd[@]}" < "${ZIP}" > "${RESTORE_ZIP}"
   test -s "${RESTORE_ZIP}" || { echo "restore_clickhouse: backup-open produced an empty zip" >&2; exit 1; }
   echo "restore_clickhouse: opened sealed ClickHouse backup ${ZIP}"
 fi
 
-BASE="restore-$(basename "${RESTORE_ZIP}")"
+BASE="restore-${ZIP_NAME%.pbk}"
 docker compose -f "${COMPOSE_FILE}" cp "${RESTORE_ZIP}" "${CH_SERVICE}:/backups/${BASE}"
 
 # The ClickHouse server (uid 101) must be able to write its lock in /backups
 # and READ the artifact docker cp just placed there as root (see the backup
 # script's note; managed prod uses the pod's fsGroup instead).
 docker compose -f "${COMPOSE_FILE}" exec -u 0 -T "${CH_SERVICE}" \
-  sh -c "mkdir -p /backups && chmod 1777 /backups && chmod a+r '/backups/${BASE}'" 2>/dev/null || true
+  sh -c 'mkdir -p /backups && chmod 1777 /backups && chmod a+r "$1"' sh "/backups/${BASE}" 2>/dev/null || true
 
 ch "DROP DATABASE IF EXISTS ${CH_DB} SYNC"
 ch "RESTORE DATABASE ${CH_DB} FROM File('/backups/${BASE}')" > /dev/null

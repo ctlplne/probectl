@@ -724,3 +724,69 @@ exit 0
 		})
 	}
 }
+
+// The restore artifact's basename crosses into a root container command and
+// ClickHouse File(...). Neither a checksum nor an authenticated backup envelope
+// authenticates the name the operator supplies on the host.
+func TestRestoreClickHouseRejectsCommandBearingInputs(t *testing.T) {
+	script := filepath.Join(repoRoot(t), "scripts", "restore_clickhouse.sh")
+	for _, tc := range []struct {
+		name     string
+		filename string
+		database string
+		wantErr  bool
+	}{
+		{name: "valid artifact", filename: "valid.zip", database: "probectl"},
+		{name: "valid sealed artifact", filename: "valid.zip.pbk", database: "probectl"},
+		{name: "shell syntax in basename", filename: "backup'; touch PWNED; echo '.zip", database: "probectl", wantErr: true},
+		{name: "SQL syntax in database", filename: "valid.zip", database: "probectl; DROP DATABASE other", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			artifact := filepath.Join(dir, tc.filename)
+			if err := os.WriteFile(artifact, []byte("local fixture"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			sum := exec.Command("sha256sum", tc.filename)
+			sum.Dir = dir
+			checksum, err := sum.Output()
+			if err != nil {
+				t.Fatalf("compute fixture checksum: %v", err)
+			}
+			if err := os.WriteFile(artifact+".sha256", checksum, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			docker := "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$QA_DOCKER_LOG\"\n"
+			if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "backup-open-stub"), []byte("#!/bin/sh\ncat\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			log := filepath.Join(dir, "docker-args")
+			cmd := exec.Command("bash", script, artifact)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "QA_DOCKER_LOG="+log, "CH_DB="+tc.database, "CH_PASSWORD=fixture-only", "PROBECTL_CONTROL_BIN="+filepath.Join(dir, "backup-open-stub"), "PROBECTL_ENVELOPE_KEY=fixture-only")
+			out, err := cmd.CombinedOutput()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("unsafe restore input was accepted: %s", out)
+				}
+				if _, statErr := os.Stat(log); statErr == nil {
+					t.Fatalf("unsafe input reached docker before refusal: %s", out)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("valid restore fixture failed: %v: %s", err, out)
+			}
+			args, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(args), "chmod a+r \"$1\"") || !strings.Contains(string(args), "/backups/restore-valid.zip") {
+				t.Fatalf("root chmod must receive the artifact as data, not shell source: %s", args)
+			}
+		})
+	}
+}
