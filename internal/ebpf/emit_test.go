@@ -76,6 +76,32 @@ func TestBusEmitterEmptyBatchIsNoop(t *testing.T) {
 	}
 }
 
+func TestBusEmitterRefusesForeignOrMissingTenantBeforePublish(t *testing.T) {
+	tests := []struct {
+		name  string
+		flows []Flow
+		edges []ServiceEdge
+		l7    []L7Record
+	}{
+		{name: "foreign flow", flows: []Flow{{TenantID: "tenant-b"}}},
+		{name: "missing flow tenant", flows: []Flow{{}}},
+		{name: "foreign edge", edges: []ServiceEdge{{TenantID: "tenant-b"}}},
+		{name: "missing edge tenant", edges: []ServiceEdge{{}}},
+		{name: "foreign L7", l7: []L7Record{{TenantID: "tenant-b"}}},
+		{name: "missing L7 tenant", l7: []L7Record{{}}},
+		{name: "mixed batch", flows: []Flow{{TenantID: "tenant-a"}}, edges: []ServiceEdge{{TenantID: "tenant-b"}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fb := &fakeBus{}
+			err := NewBusEmitter(fb, "tenant-a").Emit(context.Background(), tc.flows, tc.edges, tc.l7)
+			if err == nil || fb.calls != 0 {
+				t.Fatalf("invalid tenant batch published: err=%v calls=%d", err, fb.calls)
+			}
+		})
+	}
+}
+
 // recordingBus keeps every published record (DPR-071: a flush may leave as
 // several records).
 type recordingBus struct {

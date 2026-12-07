@@ -81,6 +81,26 @@ func (e *BusEmitter) Emit(ctx context.Context, flows []Flow, edges []ServiceEdge
 	if len(flows) == 0 && len(edges) == 0 && len(l7calls) == 0 {
 		return nil
 	}
+	// A tenant key or silo topic cannot authorize a mismatched protobuf body.
+	// Reject the whole flush before publishing any chunk (docs/guardrails.md G7-1).
+	if e.tenant == "" {
+		return fmt.Errorf("ebpf: refusing to publish without a tenant")
+	}
+	for i := range flows {
+		if flows[i].TenantID != e.tenant {
+			return fmt.Errorf("ebpf: flow %d tenant differs from the emitter tenant", i)
+		}
+	}
+	for i := range edges {
+		if edges[i].TenantID != e.tenant {
+			return fmt.Errorf("ebpf: service edge %d tenant differs from the emitter tenant", i)
+		}
+	}
+	for i := range l7calls {
+		if l7calls[i].TenantID != e.tenant {
+			return fmt.Errorf("ebpf: L7 call %d tenant differs from the emitter tenant", i)
+		}
+	}
 	pflows := make([]*ebpfv1.Flow, 0, len(flows))
 	for i := range flows {
 		pflows = append(pflows, flows[i].toProto())
