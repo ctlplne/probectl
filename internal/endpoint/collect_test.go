@@ -106,12 +106,13 @@ func TestCollectDegradesOnCollectorError(t *testing.T) {
 }
 
 func TestHTTPSessionCollector(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	}))
 	defer srv.Close()
 
 	sc := NewHTTPSessionCollector(0)
+	sc.client = srv.Client()
 	got, err := sc.Collect(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("collect: %v", err)
@@ -132,6 +133,23 @@ func TestHTTPSessionCollectorBadTarget(t *testing.T) {
 	}
 	if got.Success || got.Error == "" {
 		t.Errorf("expected a failed session with an error, got %+v", got)
+	}
+}
+
+type endpointRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f endpointRoundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestHTTPSessionCollectorRefusesPlaintextBeforeDispatch(t *testing.T) {
+	sc := NewHTTPSessionCollector(0)
+	var dispatched atomic.Int32
+	sc.client.Transport = endpointRoundTrip(func(*http.Request) (*http.Response, error) {
+		dispatched.Add(1)
+		return nil, errors.New("unexpected dispatch")
+	})
+	result, err := sc.Collect(t.Context(), "http://127.0.0.1/health")
+	if err != nil || result.Success || result.Error == "" || dispatched.Load() != 0 {
+		t.Fatalf("plaintext target reached transport: %+v, err=%v, calls=%d", result, err, dispatched.Load())
 	}
 }
 
@@ -283,10 +301,11 @@ func TestHTTPSessionCollectorDialsFreshPerSample(t *testing.T) {
 			newConns.Add(1)
 		}
 	}
-	srv.Start()
+	srv.StartTLS()
 	defer srv.Close()
 
 	sc := NewHTTPSessionCollector(0)
+	sc.client = srv.Client()
 	for i := 0; i < 3; i++ {
 		if _, err := sc.Collect(context.Background(), srv.URL); err != nil {
 			t.Fatalf("collect %d: %v", i, err)

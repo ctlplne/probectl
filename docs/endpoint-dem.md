@@ -332,7 +332,8 @@ and no session probe, and the gateway reading comes from the trace, so the
 gateway is unmeasured too (the log above shows `local, isp, sessions`). Set
 `targets:` in the file or `PROBECTL_ENDPOINT_TARGETS`
 ([`config.go`](../internal/endpoint/config.go), line 183) to your own key
-destinations. The first target drives the path trace, reduced to its host (`https://portal.example.com` becomes `portal.example.com`); every
+destinations as absolute HTTPS URLs (at most 32, each at most 2048 bytes;
+credentials and URL fragments are refused). The first target drives the path trace, reduced to its host (`https://portal.example.com` becomes `portal.example.com`); every
 target gets a session probe ([`collect.go`](../internal/endpoint/collect.go),
 lines 60-69 and 119-133).
 

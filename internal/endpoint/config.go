@@ -22,6 +22,8 @@ import (
 const (
 	ConfigAPIVersion   = "probectl.io/endpoint/v1"
 	maxConfigFileBytes = 1 << 20
+	maxEndpointTargets = 32
+	maxTargetURLBytes  = 2048
 )
 
 // Config is the endpoint agent configuration: a YAML file with PROBECTL_ENDPOINT_*
@@ -225,6 +227,14 @@ func (c *Config) validate() error {
 	if c.Interval <= 0 {
 		return fmt.Errorf("endpoint: interval must be > 0")
 	}
+	if len(c.Targets) > maxEndpointTargets {
+		return fmt.Errorf("endpoint: at most %d targets are allowed", maxEndpointTargets)
+	}
+	for i, target := range c.Targets {
+		if err := validateEndpointTarget(target); err != nil {
+			return fmt.Errorf("endpoint: target %d: %w", i+1, err)
+		}
+	}
 	// No target is required: the agent ships none by default (no-phone-home,
 	// docs/guardrails.md G7-2) and simply probes nothing off-device until an
 	// operator configures targets. The collector handles an empty list
@@ -234,6 +244,27 @@ func (c *Config) validate() error {
 	}
 	if c.Probes <= 0 {
 		c.Probes = 3
+	}
+	return nil
+}
+
+// validateEndpointTarget applies the outbound TLS contract at configuration
+// and collection boundaries. No URL text is included in the error because it
+// may contain credentials or a private hostname (docs/guardrails.md G7-12).
+func validateEndpointTarget(target string) error {
+	invalid := fmt.Errorf("target must be an absolute HTTPS URL without credentials or fragment")
+	if target == "" || len(target) > maxTargetURLBytes || strings.TrimSpace(target) != target {
+		return invalid
+	}
+	u, err := url.Parse(target)
+	if err != nil || !u.IsAbs() || u.Scheme != "https" || u.Opaque != "" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || strings.ContainsAny(u.Host, "\\ \t\r\n") {
+		return invalid
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return invalid
+		}
 	}
 	return nil
 }

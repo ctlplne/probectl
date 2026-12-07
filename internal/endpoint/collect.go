@@ -150,6 +150,10 @@ func NewHTTPSessionCollector(timeout time.Duration) *HTTPSessionCollector {
 // Collect performs one GET and records the DNS/connect/TLS/TTFB/total split.
 func (h *HTTPSessionCollector) Collect(ctx context.Context, target string) (Session, error) {
 	out := Session{Target: target}
+	if err := validateEndpointTarget(target); err != nil {
+		out.Error = err.Error()
+		return out, nil
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		out.Error = err.Error()

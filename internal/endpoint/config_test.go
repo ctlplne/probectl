@@ -56,6 +56,44 @@ func TestEnrolledEndpointConfigurationRequiresExclusiveTLSControl(t *testing.T) 
 	}
 }
 
+func TestEndpointTargetConfigurationRequiresHTTPS(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		valid  bool
+	}{
+		{"https://portal.example/health?view=summary", true},
+		{"https://[::1]:8443/health", true},
+		{"http://127.0.0.1/health", false},
+		{"portal.example/health", false},
+		{"https://user:pass@portal.example/health", false},
+		{"https://portal.example:bad/health", false},
+		{"https://portal.example/health#secret", false},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			cfg := Default()
+			cfg.TenantID = "tenant"
+			cfg.Targets = []string{tc.target}
+			err := cfg.validate()
+			if (err == nil) != tc.valid {
+				t.Fatalf("target %q validation = %v, want valid=%t", tc.target, err, tc.valid)
+			}
+		})
+	}
+	cfg := Default()
+	cfg.TenantID = "tenant"
+	cfg.Targets = make([]string, maxEndpointTargets+1)
+	for i := range cfg.Targets {
+		cfg.Targets[i] = "https://portal.example/health"
+	}
+	if err := cfg.validate(); err == nil {
+		t.Fatal("oversized target set accepted")
+	}
+	cfg.Targets = []string{"https://portal.example/" + strings.Repeat("x", maxTargetURLBytes)}
+	if err := cfg.validate(); err == nil {
+		t.Fatal("oversized target URL accepted")
+	}
+}
+
 // TestDefaultShipsNoExternalTargets locks in the endpoint agent's no-phone-home
 // guarantee (docs/guardrails.md G7-2, finding PLAT-20): neither the built-in
 // defaults nor a Load() with no configured targets may contact an external
