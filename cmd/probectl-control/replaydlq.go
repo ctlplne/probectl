@@ -24,25 +24,15 @@ import (
 // record onto its source topic, so a store outage that outlived the retry
 // budget is recoverable by the product itself — no ad-hoc operator tooling.
 //
-//	probectl-control replay-deadletter --topic probectl.deadletter.results [--max-rate N] [--max N] [--idle 5s]
+//	probectl-control replay-deadletter --topic probectl.deadletter.results [--group recovery-group] [--max-rate N] [--max N] [--idle 5s]
 //
 // It uses the SAME bus the control plane uses (so it publishes to the live
 // source topics). The original tenant key + payload are preserved verbatim; a
 // replayed record re-enters the normal ingest path and is deduped downstream.
 func runReplayDeadLetter(cfg *config.Config, log *slog.Logger, args []string) error {
-	fs := flag.NewFlagSet("replay-deadletter", flag.ContinueOnError)
-	topic := fs.String("topic", "", "dead-letter topic to drain (e.g. probectl.deadletter.results)")
-	maxRate := fs.Float64("max-rate", 0, "max records/sec to re-publish (0 = unthrottled)")
-	maxRecords := fs.Int("max", 0, "stop after N records (0 = drain until idle)")
-	idle := fs.Duration("idle", 5*time.Second, "stop after this long with no new record")
-	if err := fs.Parse(args); err != nil {
+	replayCfg, err := parseReplayDeadLetterConfig(args)
+	if err != nil {
 		return err
-	}
-	if *topic == "" {
-		return fmt.Errorf("replay-deadletter: --topic is required (one of %v)", pipeline.ReplayableTopics())
-	}
-	if _, ok := pipeline.SourceTopicFor(*topic); !ok {
-		return fmt.Errorf("replay-deadletter: %q is not a known dead-letter topic (want one of %v)", *topic, pipeline.ReplayableTopics())
 	}
 
 	b, err := bus.New(cfg.BusMode, cfg.BusBrokers, cfg.BusSecurity())
@@ -55,7 +45,7 @@ func runReplayDeadLetter(cfg *config.Config, log *slog.Logger, args []string) er
 	// The legacy shared results DLQ replays into the TRUSTED network lane, so
 	// its records are re-verified against the agents registry (S-f02d4e59);
 	// the replayer fails closed on that topic without a binding.
-	if *topic == bus.DeadLetterResultsTopic {
+	if replayCfg.DLQTopic == bus.DeadLetterResultsTopic {
 		db, err := store.Open(context.Background(), cfg.DatabaseURL,
 			cfg.DatabaseMaxConns, cfg.DatabaseMinConns, cfg.DatabaseConnTimeout)
 		if err != nil {
@@ -65,16 +55,36 @@ func runReplayDeadLetter(cfg *config.Config, log *slog.Logger, args []string) er
 		replayer.WithBinding(pipeline.NewRegistryBinding(db.Pool()))
 	}
 
-	res, err := replayer.Replay(context.Background(), pipeline.ReplayConfig{
-		DLQTopic:    *topic,
-		MaxRecords:  *maxRecords,
-		MaxPerSec:   *maxRate,
-		IdleTimeout: *idle,
-	})
+	res, err := replayer.Replay(context.Background(), replayCfg)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("replayed %d record(s) from %s to %s (%d refused re-verification)\n",
 		res.Replayed, res.DLQTopic, res.SourceTopic, res.Refused)
 	return nil
+}
+
+func parseReplayDeadLetterConfig(args []string) (pipeline.ReplayConfig, error) {
+	fs := flag.NewFlagSet("replay-deadletter", flag.ContinueOnError)
+	topic := fs.String("topic", "", "dead-letter topic to drain (e.g. probectl.deadletter.results)")
+	group := fs.String("group", "", "consumer group (default: probectl-control-dlq-replay; use a fresh group to recover retained, already-committed records)")
+	maxRate := fs.Float64("max-rate", 0, "max records/sec to re-publish (0 = unthrottled)")
+	maxRecords := fs.Int("max", 0, "stop after N records (0 = drain until idle)")
+	idle := fs.Duration("idle", 5*time.Second, "stop after this long with no new record")
+	if err := fs.Parse(args); err != nil {
+		return pipeline.ReplayConfig{}, err
+	}
+	if *topic == "" {
+		return pipeline.ReplayConfig{}, fmt.Errorf("replay-deadletter: --topic is required (one of %v)", pipeline.ReplayableTopics())
+	}
+	if _, ok := pipeline.SourceTopicFor(*topic); !ok {
+		return pipeline.ReplayConfig{}, fmt.Errorf("replay-deadletter: %q is not a known dead-letter topic (want one of %v)", *topic, pipeline.ReplayableTopics())
+	}
+	return pipeline.ReplayConfig{
+		DLQTopic:    *topic,
+		Group:       *group,
+		MaxRecords:  *maxRecords,
+		MaxPerSec:   *maxRate,
+		IdleTimeout: *idle,
+	}, nil
 }

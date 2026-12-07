@@ -8,6 +8,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync/atomic"
@@ -75,8 +76,8 @@ type ReplayResult struct {
 	DLQTopic    string
 	SourceTopic string
 	Replayed    int
-	// Refused counts legacy records that failed tenant re-verification and
-	// were NOT replayed (fail closed).
+	// Refused counts legacy records with a permanent tenant-identity refusal;
+	// a registry outage leaves the source pending and does not increment it.
 	Refused int
 }
 
@@ -92,8 +93,9 @@ type DeadLetterReplayer struct {
 // network lane. Pre-S-f02d4e59 deployments parked endpoint- and RUM-lane
 // records on that shared topic; replaying that residue verbatim would launder
 // an unverified payload tenant through the trusted lane. With a binding, each
-// legacy record's (tenant, agent) is re-checked and a failure is REFUSED
-// (counted, logged) — the same fail-closed posture as first ingest. New dead
+// legacy record's (tenant, agent) is re-checked. A confirmed mismatch is
+// REFUSED; a registry outage leaves the DLQ offset pending and fails the run.
+// New dead
 // letters land on per-lane topics whose replay re-enters verifying lanes, so
 // they need no replayer-side check.
 func (r *DeadLetterReplayer) WithBinding(b TenantBinding) *DeadLetterReplayer {
@@ -133,7 +135,7 @@ func (r *DeadLetterReplayer) Replay(ctx context.Context, cfg ReplayConfig) (Repl
 		idle = 5 * time.Second
 	}
 
-	var replayed, refused atomic.Int64
+	var replayed, refused, deferred atomic.Int64
 	// minInterval throttles re-publish to MaxPerSec.
 	var minInterval time.Duration
 	if cfg.MaxPerSec > 0 {
@@ -189,10 +191,16 @@ func (r *DeadLetterReplayer) Replay(ctx context.Context, cfg ReplayConfig) (Repl
 		}
 		if verifyLegacy {
 			if err := r.verifyLegacyResult(hctx, msg); err != nil {
+				if errors.Is(err, ErrBindingUnavailable) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					deferred.Add(1)
+					r.log.Error("DEFERRED dead-letter replay: tenant registry lookup unavailable; source remains pending",
+						"dlq_topic", cfg.DLQTopic, "error", err.Error(), "deferred_attempts", deferred.Load())
+					return bus.RetryableDelivery(fmt.Errorf("replay: legacy tenant re-verification: %w", err))
+				}
 				refused.Add(1)
 				r.log.Error("REFUSED dead-letter replay: legacy record failed tenant re-verification (fail closed)",
 					"dlq_topic", cfg.DLQTopic, "error", err.Error(), "refused_total", refused.Load())
-				return nil // consumed (never replayed); operators triage from the log + count
+				return nil // permanently refused; operators triage from the log + count
 			}
 		}
 		// Re-publish to the SOURCE topic, preserving the tenant key + original
@@ -224,7 +232,10 @@ func (r *DeadLetterReplayer) Replay(ctx context.Context, cfg ReplayConfig) (Repl
 	}
 	res := ReplayResult{DLQTopic: cfg.DLQTopic, SourceTopic: src, Replayed: int(replayed.Load()), Refused: int(refused.Load())}
 	r.log.Info("dead-letter replay finished", "dlq_topic", cfg.DLQTopic, "source_topic", src,
-		"replayed", res.Replayed, "refused", res.Refused)
+		"replayed", res.Replayed, "refused", res.Refused, "deferred_attempts", deferred.Load())
+	if deferred.Load() > 0 {
+		return res, fmt.Errorf("replay: tenant registry unavailable on %d verification attempt(s); records remain pending for a later run with the same consumer group: %w", deferred.Load(), ErrBindingUnavailable)
+	}
 	return res, nil
 }
 
@@ -232,7 +243,8 @@ func (r *DeadLetterReplayer) Replay(ctx context.Context, cfg ReplayConfig) (Repl
 // claimed (tenant, agent) must still be bound in the agents registry, and the
 // bus key must agree with the payload tenant. Anything unverifiable is
 // refused — including RUM records (no agent id), which cannot prove a binding
-// and predate per-lane dead-lettering.
+// and predate per-lane dead-lettering. A transient registry error is instead
+// retryable and leaves the DLQ offset uncommitted.
 func (r *DeadLetterReplayer) verifyLegacyResult(ctx context.Context, msg bus.Message) error {
 	var rec resultv1.Result
 	if err := proto.Unmarshal(msg.Value, &rec); err != nil {

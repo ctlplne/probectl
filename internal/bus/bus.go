@@ -209,6 +209,15 @@ type DurablePublisher interface {
 	PublishDurable(ctx context.Context, topic string, key, value []byte) error
 }
 
+// ErrRetryableDelivery marks an infrastructure failure whose source record
+// must remain pending beyond the ordinary poison redelivery budget.
+var ErrRetryableDelivery = errors.New("bus: retryable delivery failure")
+
+// RetryableDelivery preserves the cause while marking a record as pending.
+func RetryableDelivery(err error) error {
+	return fmt.Errorf("%w: %w", ErrRetryableDelivery, err)
+}
+
 // ErrDeadLetterUnavailable marks a validated source record that could not be
 // persisted or broker-confirmed on its dead-letter lane. A consumer must keep
 // retrying it past the ordinary poison budget until the lane recovers.
@@ -217,7 +226,7 @@ var ErrDeadLetterUnavailable = errors.New("bus: dead-letter lane unavailable")
 // DeadLetterUnavailable keeps the underlying failure available to operators
 // while allowing a transport to distinguish an outage from a poison record.
 func DeadLetterUnavailable(err error) error {
-	return fmt.Errorf("%w: %w", ErrDeadLetterUnavailable, err)
+	return RetryableDelivery(fmt.Errorf("%w: %w", ErrDeadLetterUnavailable, err))
 }
 
 // PublishDurable fails closed when a bus cannot confirm a single record. A

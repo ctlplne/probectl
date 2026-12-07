@@ -188,17 +188,25 @@ func TestNATSPoisonMessageStopsAfterMaxDeliver(t *testing.T) {
 }
 
 func TestNATSDeadLetterOutageRemainsPendingPastPoisonBudget(t *testing.T) {
-	n := &NATS{maxDeliver: defaultNATSMaxDeliver}
-	msg := &fakeJSMsg{subject: FlowEventsTopic, data: []byte("validated-flow"), hdr: nats.Header{}}
-	for attempt := 1; attempt <= defaultNATSMaxDeliver+2; attempt++ {
-		msg.numDelivered = uint64(attempt)
-		n.handleMessage(t.Context(), msg, func(context.Context, Message) error {
-			return DeadLetterUnavailable(errors.New("broker unavailable"))
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "dead-letter outage", err: DeadLetterUnavailable(errors.New("broker unavailable"))},
+		{name: "tenant registry outage", err: RetryableDelivery(errors.New("registry unavailable"))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := &NATS{maxDeliver: defaultNATSMaxDeliver}
+			msg := &fakeJSMsg{subject: FlowEventsTopic, data: []byte("validated-flow"), hdr: nats.Header{}}
+			for attempt := 1; attempt <= defaultNATSMaxDeliver+2; attempt++ {
+				msg.numDelivered = uint64(attempt)
+				n.handleMessage(t.Context(), msg, func(context.Context, Message) error { return tc.err })
+			}
+			if msg.acks != 0 || msg.terms != 0 || msg.naks != defaultNATSMaxDeliver+2 || n.HandlerLost() != 0 {
+				t.Fatalf("infrastructure outage acknowledged or terminated source: acks=%d terms=%d naks=%d lost=%d",
+					msg.acks, msg.terms, msg.naks, n.HandlerLost())
+			}
 		})
-	}
-	if msg.acks != 0 || msg.terms != 0 || msg.naks != defaultNATSMaxDeliver+2 || n.HandlerLost() != 0 {
-		t.Fatalf("DLQ outage acknowledged or terminated source: acks=%d terms=%d naks=%d lost=%d",
-			msg.acks, msg.terms, msg.naks, n.HandlerLost())
 	}
 }
 

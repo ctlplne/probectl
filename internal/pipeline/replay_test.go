@@ -207,6 +207,59 @@ func TestDeadLetterReplayKafkaFlushFailureLeavesDLQRedeliverable(t *testing.T) {
 	}
 }
 
+func TestDeadLetterReplayRegistryOutageLeavesKafkaOffsetPending(t *testing.T) {
+	cluster, err := kfake.NewCluster(kfake.SeedTopics(1, bus.DeadLetterResultsTopic, bus.NetworkResultsTopic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cluster.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	seed, err := bus.NewKafka(cluster.ListenAddrs(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bus.PublishDurable(ctx, seed, bus.DeadLetterResultsTopic, []byte("tenant-a"),
+		legacyResultPayload(t, "tenant-a", "agent-1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := seed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	const group = "registry-outage-replay"
+	first, err := bus.NewKafka(cluster.ListenAddrs(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unavailable := &fakeBinding{failWith: ErrBindingUnavailable}
+	res, err := NewDeadLetterReplayer(first, testLogger()).WithBinding(unavailable).Replay(ctx, ReplayConfig{
+		DLQTopic: bus.DeadLetterResultsTopic, Group: group, IdleTimeout: 500 * time.Millisecond,
+	})
+	if !errors.Is(err, ErrBindingUnavailable) {
+		t.Fatalf("registry outage was not surfaced to the operator: %v", err)
+	}
+	if res.Refused != 0 || res.Replayed != 0 || unavailable.calls == 0 {
+		t.Fatalf("registry outage consumed or replayed a record: %+v, binding calls=%d", res, unavailable.calls)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	second, err := bus.NewKafka(cluster.ListenAddrs(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	res, err = NewDeadLetterReplayer(second, testLogger()).WithBinding(allowAllBinding{}).Replay(ctx, ReplayConfig{
+		DLQTopic: bus.DeadLetterResultsTopic, Group: group, MaxRecords: 1, IdleTimeout: 2 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Replayed != 1 || res.Refused != 0 {
+		t.Fatalf("restored registry could not replay the pending record: %+v", res)
+	}
+}
+
 // TestDeadLetterReplayRejectsUnknownTopic: a non-DLQ topic fails closed.
 func TestDeadLetterReplayRejectsUnknownTopic(t *testing.T) {
 	r := NewDeadLetterReplayer(bus.NewMemory(), testLogger())

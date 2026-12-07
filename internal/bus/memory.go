@@ -362,11 +362,11 @@ func (m *Memory) deliver(ctx context.Context, handler Handler, msg Message) {
 		if ctx.Err() != nil {
 			return
 		}
-		if !errors.Is(err, ErrDeadLetterUnavailable) && attempt >= memoryMaxRedeliver {
+		if !errors.Is(err, ErrRetryableDelivery) && attempt >= memoryMaxRedeliver {
 			m.handlerLost.Add(1)
 			return
 		}
-		if errors.Is(err, ErrDeadLetterUnavailable) {
+		if errors.Is(err, ErrRetryableDelivery) {
 			select {
 			case <-time.After(time.Second):
 			case <-ctx.Done():

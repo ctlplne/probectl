@@ -149,11 +149,18 @@ probectl-control replay-deadletter --topic probectl.deadletter.results \
 | Flag | Default | What it does |
 | --- | --- | --- |
 | `--topic` | none, required | The dead-letter topic to drain. |
+| `--group` | `probectl-control-dlq-replay` | Consumer group. Use the default after a temporary registry outage; a fresh group starts at the beginning of retained records and can recover older commits. |
 | `--max-rate` | `0` (no limit) | The most records per second to publish. |
 | `--max` | `0` (until idle) | Stop after this many records. |
 | `--idle` | `5s` | Stop after this long with no new record. |
 
-Flag definitions: [`replaydlq.go`](../../cmd/probectl-control/replaydlq.go) lines 33-37.
+Flag definitions: [`replaydlq.go`](../../cmd/probectl-control/replaydlq.go).
+
+Use a fresh `--group` only to recover retained records that an older replayer
+already committed past. It reads the whole retained topic from the start, so
+review the records and plan for duplicates before running it. A temporary
+registry outage in this version leaves the default group's offset uncommitted;
+restore the registry and run the same command again.
 
 ### What happens inside
 
@@ -173,8 +180,9 @@ Flag definitions: [`replaydlq.go`](../../cmd/probectl-control/replaydlq.go) line
 4. It subscribes to the dead-letter topic as the consumer group
    `probectl-control-dlq-replay` ([`replay.go`](../../internal/pipeline/replay.go)
    line 129 and [`consumer.go`](../../internal/pipeline/consumer.go) line 30).
-   The group keeps its position on the bus, so a second run reads only records
-   added since the first.
+   The group keeps its position on the bus, so a second run reads records that
+   were not committed in the first run plus any later records. `--group`
+   changes that position.
 5. For each record it waits if `--max-rate` demands it, publishes the original key
    and payload to the source topic, and, on a networked bus, waits for the bus to confirm the
    publish before it commits the dead-letter offset. The in-process memory bus
@@ -319,7 +327,8 @@ rejects a foreign tenant before any store or DLQ write
 | --- | --- | --- |
 | The command exits before it reads `--topic` with a `load config` or database error. | The configuration or `PROBECTL_DATABASE_URL` is missing, or the database is unreachable. | Run the command with the server's environment and a reachable database. |
 | The summary says `replayed 0 record(s)` on the default memory bus. | `PROBECTL_BUS_MODE` defaults to `memory`, an in-process bus. Dead letters live in the server process, and a separate command cannot see them. | Set the same bus mode and brokers as the server. See [Configuration](../configuration.md). |
-| `refused re-verification` is greater than 0. | The shared results topic holds records whose agent is not bound to the tenant, or the registry could not answer. | Read the `REFUSED dead-letter replay` log lines, fix the cause, and note that those records are already consumed. |
+| `refused re-verification` is greater than 0. | The shared results topic holds records with a permanently unverifiable or unbound tenant/agent identity. | Read the `REFUSED dead-letter replay` log lines. These records were consumed but never entered a trusted source lane. |
+| The command exits with `tenant registry unavailable`. | Re-verification could not reach the registry. The DLQ offset stays pending; no record is counted as refused for this attempt. | Restore the registry and rerun with the same group. The command exits nonzero so automation can retry. |
 | Records are gone from the dead-letter topic before you replay. | The bus expired them. On the [NATS](../glossary.md#nats) bus every stream keeps records for `PROBECTL_BUS_STREAM_MAX_AGE` ([Configuration](../configuration.md) has the default) ([`nats.go`](../../internal/bus/nats.go) lines 103 and 199-209). On Kafka, probectl sets no retention when it creates a topic ([`kafka.go`](../../internal/bus/kafka.go) lines 264-300), so the broker default applies. | Replay within the retention window. Size retention for the longest outage you plan to recover from. |
 | The topic is not accepted. | It is not in the table above, or it is the BGP topic. | Pass a topic from the table. |
 | A publish or flush error stops the run. | The bus refused or could not confirm a re-publish. The record stays on the dead-letter topic ([`replay_test.go`](../../internal/pipeline/replay_test.go) lines 115-205). | Fix the bus and run the command again. |

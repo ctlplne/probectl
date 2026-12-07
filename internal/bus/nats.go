@@ -520,8 +520,8 @@ func (n *NATS) handleMessage(ctx context.Context, msg jetstream.Msg, handler Han
 			slog.Default().Warn("bus: handler failed; durable message will retry",
 				"topic", msg.Subject(), "stream_seq", streamSeq)
 		}
-		pendingDLQ := errors.Is(herr, ErrDeadLetterUnavailable)
-		if !pendingDLQ && n.maxDeliver > 0 && numDelivered >= uint64(n.maxDeliver) {
+		retryable := errors.Is(herr, ErrRetryableDelivery)
+		if !retryable && n.maxDeliver > 0 && numDelivered >= uint64(n.maxDeliver) {
 			// Poison: stop the redelivery loop explicitly and count the loss.
 			// Term tells the server never to redeliver this record again; the
 			// loss is counted in HandlerLost so operators see it, never silent.
@@ -532,7 +532,7 @@ func (n *NATS) handleMessage(ctx context.Context, msg jetstream.Msg, handler Han
 		// Transient (or still within the bound): leave it unacked for a delayed
 		// redelivery. The delay keeps a failing record from spinning the consumer.
 		retryDelay := time.Second
-		if pendingDLQ {
+		if retryable {
 			retryDelay = 30 * time.Second
 		}
 		for attempt := 0; attempt < natsNakAttempts; attempt++ {

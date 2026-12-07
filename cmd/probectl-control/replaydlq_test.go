@@ -26,3 +26,13 @@ func TestReplayDeadLetterRejectsUnknownTopic(t *testing.T) {
 		t.Fatalf("replay-deadletter error = %q, want fail-closed unknown-topic rejection", err)
 	}
 }
+
+func TestReplayDeadLetterAcceptsRecoveryGroup(t *testing.T) {
+	cfg, err := parseReplayDeadLetterConfig([]string{"--topic", "probectl.deadletter.results", "--group", "restore-2026"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Group != "restore-2026" {
+		t.Fatalf("recovery group was ignored: %q", cfg.Group)
+	}
+}
