@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/logging"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/tenantlife"
 )
@@ -321,6 +322,27 @@ func (s *Server) handleLifecycleErase(w http.ResponseWriter, r *http.Request) er
 	// accountable for it. docs/guardrails.md G7-N (tamper-evident audit trail).
 	att, err := e.Erase(r.Context(), tid, slug, auditActor(r))
 	if err != nil {
+		if att.ReportSHA256 != "" && att.TenantID == tid && att.TenantSlug == slug {
+			// The engine can return a report after partial store deletion. Keep
+			// it visible without claiming that the operation or provider audit
+			// completed. Early refusals have no report digest and use the
+			// ordinary error envelope below.
+			s.log.Error("tenant erasure returned an unverified report", "tenant_id", tid, "error", err)
+			reqID, _ := logging.RequestIDFromContext(r.Context())
+			writeJSON(w, http.StatusInternalServerError, struct {
+				Error          errorDetail            `json:"error"`
+				Report         tenantlife.Attestation `json:"report"`
+				ReportVerified bool                   `json:"report_verified"`
+			}{
+				Error: errorDetail{
+					Code:      "erasure_report_unverified",
+					Message:   "Erasure did not finish cleanly. Preserve the attached unverified report and inspect tenant state before retrying.",
+					RequestID: reqID,
+				},
+				Report: att,
+			})
+			return nil
+		}
 		return apierror.Internal("erasure failed").Wrap(err)
 	}
 	writeJSON(w, http.StatusOK, att)

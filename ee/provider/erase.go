@@ -97,6 +97,20 @@ func (h *Handler) handleTenantErase(w http.ResponseWriter, r *http.Request, op O
 	}
 	att, err := h.lifecycle.Erase(r.Context(), tenantID, slug, "operator:"+op.Email)
 	if err != nil {
+		if att.ReportSHA256 != "" && att.TenantID == tenantID && att.TenantSlug == slug {
+			// The engine may have deleted some stores before an IR or finalize
+			// failure. Keep its report visible, but never label it audited or
+			// successful while the engine returned an error.
+			h.log.Error("provider erasure returned an unverified report", "tenant_id", tenantID, "error", err)
+			return h.writeJSON(w, http.StatusInternalServerError, map[string]any{
+				"error": map[string]string{
+					"code":    "erasure_report_unverified",
+					"message": "Erasure did not finish cleanly. Preserve the attached unverified report and inspect tenant state before retrying.",
+				},
+				"report":          att,
+				"report_verified": false,
+			})
+		}
 		return err
 	}
 	return h.writeJSON(w, http.StatusOK, att)

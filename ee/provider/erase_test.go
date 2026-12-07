@@ -9,6 +9,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -26,6 +27,16 @@ import (
 type fakeLifecycle struct {
 	mu    sync.Mutex
 	calls []string
+}
+
+type failedEraseLifecycle struct {
+	report tenantlife.Attestation
+	calls  int
+}
+
+func (f *failedEraseLifecycle) Erase(context.Context, string, string, string) (tenantlife.Attestation, error) {
+	f.calls++
+	return f.report, errors.New("injected post-delete failure")
 }
 
 func (f *fakeLifecycle) Erase(_ context.Context, tenantID, slug, actor string) (tenantlife.Attestation, error) {
@@ -139,6 +150,47 @@ func TestProviderEraseAuditFailurePrecedesEngine(t *testing.T) {
 	}
 	if got := f.audit.lastData("provider.tenant_erase_requested")["slug"]; got != tn.Slug {
 		t.Fatalf("provider erasure request slug = %v, want %q", got, tn.Slug)
+	}
+}
+
+func TestProviderEraseReturnsUnverifiedReportOnEngineFailure(t *testing.T) {
+	f := newFixture(t, licenseManager(t, license.TierMSP, 0, 90*24*time.Hour))
+	admin := f.bootstrapAndLoginFast(t)
+	rec := f.doAuthed(t, admin, http.MethodPost, "/provider/v1/tenants",
+		map[string]string{"slug": "partial-co", "name": "Partial Co"})
+	var tn Tenant
+	mustDecode(t, rec, &tn)
+	life := &failedEraseLifecycle{report: tenantlife.Attestation{
+		FormatVersion: 1, TenantID: tn.ID, TenantSlug: tn.Slug,
+		FinishedAt: time.Now().UTC(), Complete: false, ReportSHA256: "partial-digest",
+		Stores: []tenantlife.StoreResult{{Store: "postgres", VerifiedZero: true}},
+	}}
+	f.h.WithLifecycle(life)
+	rec = f.doAuthed(t, admin, http.MethodPost, "/provider/v1/tenants/"+tn.ID+"/erase",
+		map[string]string{"confirm": tn.Slug})
+	if rec.Code != http.StatusInternalServerError || life.calls != 1 {
+		t.Fatalf("failed erasure = %d, calls=%d: %s", rec.Code, life.calls, rec.Body.String())
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+		Report         tenantlife.Attestation `json:"report"`
+		ReportVerified bool                   `json:"report_verified"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error.Code != "erasure_report_unverified" || body.Report.ReportSHA256 != "partial-digest" || body.ReportVerified {
+		t.Fatalf("partial report was lost or called verified: %+v", body)
+	}
+	// A faulty engine must never leak a sibling tenant's report through this
+	// provider route, even when it returns a convincing digest.
+	life.report.TenantID = "tn_foreign"
+	rec = f.doAuthed(t, admin, http.MethodPost, "/provider/v1/tenants/"+tn.ID+"/erase",
+		map[string]string{"confirm": tn.Slug})
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "partial-digest") {
+		t.Fatalf("foreign report escaped provider boundary: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

@@ -426,6 +426,9 @@ func (c *client) doVersioned(method, path string, body any, out any, revision *b
 
 	if resp.StatusCode/100 != 2 {
 		if ok, err := formatAPIError(data, c.cfg.Locale); ok {
+			if hasUnverifiedEraseReport(method, path, data) {
+				return &unverifiedEraseReportError{cause: err, body: append([]byte(nil), data...)}
+			}
 			return err
 		}
 		return fmt.Errorf("unexpected status %d", resp.StatusCode)
@@ -602,6 +605,43 @@ func formatAPIError(data []byte, locale string) (bool, error) {
 		return true, fmt.Errorf("%s (%s, request_id=%s)", msg, env.Error.Code, env.Error.RequestID)
 	}
 	return true, fmt.Errorf("%s (%s)", msg, env.Error.Code)
+}
+
+// A non-2xx erasure response can carry a report after partial deletion. The
+// CLI prints this bounded, explicitly unverified envelope to stdout and still
+// exits nonzero so scripts cannot mistake it for a successful attestation.
+type unverifiedEraseReportError struct {
+	cause error
+	body  []byte
+}
+
+func (e *unverifiedEraseReportError) Error() string { return e.cause.Error() }
+
+func hasUnverifiedEraseReport(method, path string, data []byte) bool {
+	if method != http.MethodPost {
+		return false
+	}
+	p := requestPath(path)
+	if p != "/v1/lifecycle/erase" &&
+		(!strings.HasPrefix(p, "/provider/v1/tenants/") || !strings.HasSuffix(p, "/erase")) {
+		return false
+	}
+	var env struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+		Report         json.RawMessage `json:"report"`
+		ReportVerified *bool           `json:"report_verified"`
+	}
+	if json.Unmarshal(data, &env) != nil || env.Error.Code != "erasure_report_unverified" ||
+		env.ReportVerified == nil || *env.ReportVerified || len(env.Report) == 0 {
+		return false
+	}
+	var report struct {
+		TenantID     string `json:"tenant_id"`
+		ReportSHA256 string `json:"report_sha256"`
+	}
+	return json.Unmarshal(env.Report, &report) == nil && report.TenantID != "" && report.ReportSHA256 != ""
 }
 
 func envOr(getenv func(string) string, key, def string) string {

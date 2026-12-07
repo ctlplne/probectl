@@ -46,6 +46,27 @@ export interface LifecycleEraseInput {
   confirm: string
 }
 
+/** A failed erase may still have deleted stores. This is diagnostic evidence,
+ * never a verified compliance receipt or a successful mutation. */
+export function unverifiedEraseReport(error: unknown): LifecycleEraseAttestation | null {
+  if (!(error instanceof ApiError) || error.status !== 500 || !error.body) return null
+  const body = error.body as {
+    error?: { code?: string }
+    report?: Partial<LifecycleEraseAttestation>
+    report_verified?: boolean
+  }
+  const report = body.report
+  if (
+    body.error?.code !== 'erasure_report_unverified' ||
+    body.report_verified !== false ||
+    typeof report?.tenant_id !== 'string' ||
+    typeof report.report_sha256 !== 'string' ||
+    !Array.isArray(report.stores)
+  )
+    return null
+  return report as LifecycleEraseAttestation
+}
+
 export function useLifecycle() {
   return useQuery({
     queryKey: ['lifecycle'],
@@ -81,6 +102,12 @@ export function useEraseTenantLifecycle() {
     onSuccess: () => {
       holdLoginRedirect()
       void qc.cancelQueries()
+    },
+    onError: (error) => {
+      if (unverifiedEraseReport(error)) {
+        holdLoginRedirect()
+        void qc.cancelQueries()
+      }
     },
   })
 }

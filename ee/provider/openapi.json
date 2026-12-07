@@ -986,6 +986,32 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "500": {
+            "description": "Erasure failed. A report produced after partial work is included with report_verified=false and must not be treated as a verified receipt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": ["code", "message"],
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      }
+                    },
+                    "report": {
+                      "type": "object",
+                      "description": "Unverified erasure report, present only when the engine completed report assembly."
+                    },
+                    "report_verified": { "type": "boolean", "const": false }
+                  }
+                }
+              }
+            }
           }
         }
       }

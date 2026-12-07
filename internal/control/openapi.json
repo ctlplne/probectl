@@ -15405,6 +15405,28 @@
           },
           "400": {
             "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "description": "Erasure failed. If the engine produced a report after partial work, the response includes report and report_verified=false; it is diagnostic evidence, not a verified receipt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/Error" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "report": {
+                          "type": "object",
+                          "description": "Unverified erasure report, present only when the engine completed report assembly."
+                        },
+                        "report_verified": { "type": "boolean", "const": false }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
           }
         }
       }

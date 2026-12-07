@@ -510,8 +510,13 @@ on screen with **Download receipt (JSON)**, and **Done** goes to the login page
 The provider route appends `provider.tenant_erase_requested` before calling the engine.
 If that audit write fails, the engine does not run. On success, the engine commits
 `lifecycle.erase` with the tenant tombstone, and the route returns the attestation
-without another audit write. An incomplete engine result still needs operator
-attention; keep the returned receipt when one is available.
+without another audit write. If the engine returns an error after assembling a
+report, the tenant and provider APIs return [HTTP](../glossary.md#http) 500 with `report` and
+`report_verified:false`. The CLI prints that JSON envelope to stdout and exits
+nonzero; the web dialog offers **Download unverified report (JSON)**. Keep this
+diagnostic report, but do not hand it to the customer as a verified receipt.
+Inspect tenant state and the provider audit chain before retrying. An early
+refusal with no report digest returns the ordinary error envelope.
 
 ## 5. After
 

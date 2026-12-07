@@ -341,6 +341,62 @@ describe('tenant data lifecycle (S-T5)', () => {
     expect(JSON.stringify(eraseBodies[1])).not.toContain('tenant_id')
   })
 
+  test('failed erasure keeps an unverified report without calling it a receipt', async () => {
+    const base = defaultFetch()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (pathOf(input) === '/v1/lifecycle/erase' && init?.method === 'POST') {
+          return jsonResponse(
+            {
+              error: {
+                code: 'erasure_report_unverified',
+                message: 'Erasure did not finish cleanly.',
+              },
+              report_verified: false,
+              report: {
+                format_version: 1,
+                tenant_id: '00000000-0000-0000-0000-000000000001',
+                tenant_slug: 'acme-prod',
+                actor: 'ada@acme.example',
+                started_at: '2026-01-01T00:00:00Z',
+                finished_at: '2026-01-01T00:00:03Z',
+                stores: [{ store: 'postgres', deleted: 12, verified_zero: true }],
+                backup_policy: '30d',
+                complete: true,
+                report_sha256: 'unverified-digest',
+              },
+            },
+            500,
+          )
+        }
+        return base(input, init)
+      }),
+    )
+    renderApp('/admin')
+    await userEvent.click(await screen.findByRole('button', { name: /^erase tenant data$/i }))
+    const dialog = await screen.findByRole('dialog', { name: /erase tenant data/i })
+    await userEvent.type(within(dialog).getByLabelText(/tenant slug confirmation/i), 'acme-prod')
+    await userEvent.click(within(dialog).getByRole('button', { name: /^erase tenant data$/i }))
+
+    const report = await screen.findByRole('dialog', { name: /unverified erasure report/i })
+    expect(within(report).getByRole('alert')).toHaveTextContent(/not a verified receipt/i)
+    expect(within(report).getByText('unverified')).toBeInTheDocument()
+    expect(within(report).queryByText('complete')).not.toBeInTheDocument()
+    const download = within(report).getByRole('link', { name: /download unverified report/i })
+    expect(download).toHaveAttribute(
+      'download',
+      'probectl-erasure-unverified-report-acme-prod.json',
+    )
+    const href = download.getAttribute('href') ?? ''
+    const kept = JSON.parse(decodeURIComponent(href.slice(href.indexOf(',') + 1))) as {
+      report_verified: boolean
+      report: { report_sha256: string }
+    }
+    expect(kept.report_verified).toBe(false)
+    expect(kept.report.report_sha256).toBe('unverified-digest')
+  })
+
   // The erasure removes the tenant's users and sessions with its data, so every
   // later call answers 401. The shared 401 handler used to send the browser to
   // the login page at once, and the receipt the admin erased the data for

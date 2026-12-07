@@ -24,6 +24,7 @@ import {
 } from '../../components'
 import { useEditions, type FeatureInfo } from '../../api/editions'
 import {
+  unverifiedEraseReport,
   useEraseTenantLifecycle,
   useLifecycle,
   useSaveLifecycleRetention,
@@ -56,6 +57,7 @@ export function LifecycleCard() {
   const [eraseConfirm, setEraseConfirm] = useState('')
   const [eraseError, setEraseError] = useState('')
   const [attestation, setAttestation] = useState<LifecycleEraseAttestation | null>(null)
+  const [reportVerified, setReportVerified] = useState(true)
   const closeEraseDialog = useCallback(() => setEraseOpen(false), [])
 
   // WEB-08: pre-fill the form from the loaded policy so saving one field submits
@@ -105,6 +107,7 @@ export function LifecycleCard() {
     setEraseConfirm('')
     setEraseError('')
     setAttestation(null)
+    setReportVerified(true)
     eraseTenant.reset()
     setEraseOpen(true)
   }
@@ -116,8 +119,14 @@ export function LifecycleCard() {
     try {
       const out = await eraseTenant.mutateAsync({ confirm: eraseConfirm.trim() })
       setAttestation(out)
+      setReportVerified(true)
     } catch (err) {
       setEraseError(err instanceof Error ? err.message : 'Tenant erasure failed')
+      const report = unverifiedEraseReport(err)
+      if (report) {
+        setAttestation(report)
+        setReportVerified(false)
+      }
     }
   }
 
@@ -206,6 +215,7 @@ export function LifecycleCard() {
               pending={eraseTenant.isPending}
               error={eraseError}
               attestation={attestation}
+              reportVerified={reportVerified}
             />
           </>
         )}
@@ -234,6 +244,7 @@ function EraseTenantDialog({
   pending,
   error,
   attestation,
+  reportVerified,
 }: {
   open: boolean
   onClose: () => void
@@ -243,6 +254,7 @@ function EraseTenantDialog({
   pending: boolean
   error: string
   attestation: LifecycleEraseAttestation | null
+  reportVerified: boolean
 }) {
   const columns: Column<LifecycleStoreResult>[] = [
     { key: 'store', header: 'Store', render: (r) => <code>{r.store}</code> },
@@ -273,15 +285,21 @@ function EraseTenantDialog({
     <Modal
       open={open}
       onClose={attestation ? leave : onClose}
-      title={attestation ? 'Erasure receipt' : 'Erase tenant data'}
+      title={
+        attestation
+          ? reportVerified
+            ? 'Erasure receipt'
+            : 'Unverified erasure report'
+          : 'Erase tenant data'
+      }
       footer={
         attestation ? (
           <span className={styles.actions}>
             <a
-              href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(attestation, null, 2))}`}
-              download={`probectl-erasure-receipt-${attestation.tenant_slug || attestation.tenant_id}.json`}
+              href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(reportVerified ? attestation : { report: attestation, report_verified: false }, null, 2))}`}
+              download={`probectl-erasure-${reportVerified ? 'receipt' : 'unverified-report'}-${attestation.tenant_slug || attestation.tenant_id}.json`}
             >
-              Download receipt (JSON)
+              {reportVerified ? 'Download receipt (JSON)' : 'Download unverified report (JSON)'}
             </a>
             <Button variant="primary" onClick={leave}>
               Done
@@ -292,9 +310,19 @@ function EraseTenantDialog({
     >
       {attestation ? (
         <div className={styles.form}>
+          {!reportVerified ? (
+            <p role="alert" className={styles.editionsLede}>
+              {error} This report is not a verified receipt. Inspect tenant state and the provider
+              audit before retrying.
+            </p>
+          ) : null}
           <p className={styles.editionsLede}>
-            <Badge tone={attestation.complete ? 'success' : 'warning'}>
-              {attestation.complete ? 'complete' : 'manual follow-up'}
+            <Badge tone={reportVerified && attestation.complete ? 'success' : 'warning'}>
+              {reportVerified
+                ? attestation.complete
+                  ? 'complete'
+                  : 'manual follow-up'
+                : 'unverified'}
             </Badge>{' '}
             Finished <DateTime value={attestation.finished_at} />. Report SHA-256:{' '}
             <code>{attestation.report_sha256}</code>

@@ -84,6 +84,42 @@ func runWithEnv(t *testing.T, srv *httptest.Server, extra map[string]string, arg
 	return out.String(), errb.String(), code
 }
 
+func TestCLIErasureFailurePrintsUnverifiedReportAndExitsNonzero(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		path string
+		args []string
+	}{
+		{"tenant", "/v1/lifecycle/erase", []string{"lifecycle", "erase", "--body", `{"confirm":"acme"}`}},
+		{"provider", "/provider/v1/tenants/tn_1/erase", []string{"provider", "erase-tenant", "tn_1", "--body", `{"confirm":"acme"}`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != tc.path || r.Method != http.MethodPost {
+					t.Errorf("unexpected erasure request: %s %s", r.Method, r.URL.Path)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"error":{"code":"erasure_report_unverified","message":"Erasure did not finish cleanly."},"report":{"tenant_id":"tn_1","report_sha256":"partial-digest","stores":[]},"report_verified":false}`))
+			}))
+			t.Cleanup(srv.Close)
+			stdout, stderr, code := run(t, srv, tc.args...)
+			if code == 0 || !strings.Contains(stderr, "erasure_report_unverified") {
+				t.Fatalf("erasure failure exit=%d stderr=%q", code, stderr)
+			}
+			var env struct {
+				Report struct {
+					SHA string `json:"report_sha256"`
+				} `json:"report"`
+				Verified bool `json:"report_verified"`
+			}
+			if err := json.Unmarshal([]byte(stdout), &env); err != nil || env.Report.SHA != "partial-digest" || env.Verified {
+				t.Fatalf("CLI lost or mislabeled unverified report: stdout=%q err=%v", stdout, err)
+			}
+		})
+	}
+}
+
 func TestCLIHelpLocalizes(t *testing.T) { //nolint:misspell // Spanish locale copy.
 	srv := fakeAPI(t)
 	out, _, code := runWithEnv(t, srv, map[string]string{"PROBECTL_LOCALE": "es-MX"}, "help")
