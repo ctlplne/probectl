@@ -2350,7 +2350,9 @@ Monitoring rows from a local JSON Lines (JSONL) file into `/v1/prometheus/write`
 It never polls a cloud API; the file comes from your own export pipeline
 ([Cloud metric import](ecosystem-integrations.md#cloud-metric-import) has the
 row shapes and a worked example). The API URL must be HTTPS, or HTTP for a
-loopback host. The importer reads no CA setting, so `PROBECTL_CA_FILE` does not
+loopback host. Every remote-write response must come from that endpoint;
+the importer refuses redirects before sending its bearer or tenant telemetry
+to a second URL. The importer reads no CA setting, so `PROBECTL_CA_FILE` does not
 apply to it; [Ecosystem integrations](ecosystem-integrations.md#cloud-metric-import)
 states what happens behind a private CA.
 

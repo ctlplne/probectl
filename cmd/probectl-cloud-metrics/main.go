@@ -123,7 +123,14 @@ func postRemoteWrite(ctx context.Context, client *http.Client, apiURL, tenant, t
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := client.Do(req)
+	// The request carries a tenant bearer and telemetry. A redirect is a new
+	// authority decision, including on the same host or an HTTPS downgrade;
+	// the configured endpoint must answer directly (docs/guardrails.md G7-12).
+	strictClient := *client
+	strictClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	resp, err := strictClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("post remote-write: %w", err)
 	}

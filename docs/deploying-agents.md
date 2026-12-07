@@ -407,7 +407,7 @@ Place it next to the routers that export BMP (the BGP Monitoring Protocol, see [
 
 ### Cloud metrics importer: `probectl-cloud-metrics`
 
-This program is not a service. It reads a newline-delimited JSON export that your own pipeline produced and posts it to `/v1/prometheus/write` over HTTPS. It never calls a cloud [API](glossary.md#api).
+This program is not a service. It reads a newline-delimited JSON export that your own pipeline produced and posts it to `/v1/prometheus/write` over HTTPS. It never calls a cloud [API](glossary.md#api). A redirect response stops the import; the bearer and metric body are never sent to its destination.
 
 Its flags are `-provider` (`aws_cloudwatch_export`, `azure_monitor_export` or `gcp_cloud_monitoring_export`), `-file`, `-tenant`, `-token`, `-url`, `-batch-size` and `-dry-run` (parse and validate without posting); `probectl-cloud-metrics -h` prints them.
 

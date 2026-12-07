@@ -12,9 +12,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/promapi"
+	"github.com/ctlplne/probectl/internal/store/tsdb"
 )
 
 func TestRunDryRunParsesCloudMetrics(t *testing.T) {
@@ -67,5 +69,37 @@ func TestRunPostsRemoteWriteToProbectlAPI(t *testing.T) {
 	}
 	if !sawTenant || !sawMetric {
 		t.Fatalf("sawTenant=%t sawMetric=%t out=%q", sawTenant, sawMetric, out.String())
+	}
+}
+
+func TestRemoteWriteRefusesRedirectBeforeCredentialsOrTelemetryMove(t *testing.T) {
+	for _, code := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			var followed atomic.Int32
+			sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				followed.Add(1)
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer sink.Close()
+			origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Location", sink.URL+"/capture")
+				w.WriteHeader(code)
+			}))
+			defer origin.Close()
+
+			const token = "canary-enrollment-secret"
+			err := postRemoteWrite(t.Context(), origin.Client(), origin.URL, "tenant-a", token, []tsdb.Series{{
+				Metric: "probectl_cloud_test", Labels: map[string]string{"tenant_id": "tenant-a"}, Value: 1, TimeMillis: 1,
+			}})
+			if err == nil {
+				t.Fatal("redirected remote-write appeared successful")
+			}
+			if followed.Load() != 0 {
+				t.Fatalf("remote-write followed %d redirect(s), moving credentials or telemetry", followed.Load())
+			}
+			if strings.Contains(err.Error(), token) {
+				t.Fatalf("redirect error exposed bearer token: %v", err)
+			}
+		})
 	}
 }
