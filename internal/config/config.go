@@ -1795,13 +1795,13 @@ func validateProviderBootstrapToken(l *loader, cfg *Config) {
 		return
 	}
 	if n := len(t); n < providerBootstrapTokenMinBytes {
-		l.errf("PROBECTL_PROVIDER_BOOTSTRAP_TOKEN is too weak: it must carry at least %d bytes of entropy (a %d+ byte random secret, e.g. `openssl rand -hex 32`); got %d bytes — the provider bootstrap endpoint is public, so a short token is brute-forceable (AUTHZ-24, guardrail 7.12, fail closed)",
-			providerBootstrapTokenMinBytes, providerBootstrapTokenMinBytes, n)
+		l.errf("PROBECTL_PROVIDER_BOOTSTRAP_TOKEN is too weak: it needs at least %d bytes and %d bits of measured entropy; generate 64 hex characters with `openssl rand -hex 32`; got %d bytes",
+			providerBootstrapTokenMinBytes, providerBootstrapTokenMinEntropyBits, n)
 		return
 	}
 	if bits := shannonEntropyBits(t); bits < providerBootstrapTokenMinEntropyBits {
-		l.errf("PROBECTL_PROVIDER_BOOTSTRAP_TOKEN is too weak: it is %d bytes but only ~%.0f bits of entropy (a repetitive or low-variety value); use a random secret such as `openssl rand -hex 32` (AUTHZ-24, guardrail 7.12, fail closed)",
-			len(t), bits)
+		l.errf("PROBECTL_PROVIDER_BOOTSTRAP_TOKEN is too weak: it has %d bytes but only ~%.0f bits of measured entropy (requires %d); generate 64 hex characters with `openssl rand -hex 32`",
+			len(t), bits, providerBootstrapTokenMinEntropyBits)
 	}
 }
 

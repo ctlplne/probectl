@@ -30,6 +30,7 @@ func TestProviderBootstrapTokenEntropyFloor(t *testing.T) {
 	}{
 		{"unset is allowed (bootstrap not configured)", "", false},
 		{"too short", "boot-secret-0123456789", true}, // 22 bytes < 32
+		{"32-character hex with uneven symbols is too weak", "0123456789abcdef0123456789abcdea", true},
 		{"long but degenerate (near-zero entropy)", strings.Repeat("a", 48), true},
 		{"32-byte boundary is accepted", boundaryToken, false},
 		{"strong random-looking secret is accepted", strongToken, false},
@@ -53,5 +54,16 @@ func TestProviderBootstrapTokenEntropyFloor(t *testing.T) {
 				t.Fatalf("bootstrap token %q should load clean; got %v", tc.token, err)
 			}
 		})
+	}
+	for _, token := range []string{"boot-secret-0123456789", "0123456789abcdef0123456789abcdea"} {
+		_, err := Load(envFunc(map[string]string{
+			"PROBECTL_DEPLOYMENT_PROFILE":       "single",
+			"PROBECTL_AUTH_MODE":                "session",
+			"PROBECTL_PROVIDER_BOOTSTRAP_TOKEN": token,
+		}))
+		if err == nil || !strings.Contains(err.Error(), "openssl rand -hex 32") ||
+			!strings.Contains(err.Error(), "64 hex characters") || strings.Contains(err.Error(), "AUTHZ-24") {
+			t.Fatalf("weak bootstrap token must give actionable, caller-facing guidance without an internal ID; got %v", err)
+		}
 	}
 }
