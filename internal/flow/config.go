@@ -168,7 +168,9 @@ func Load(path string) (*Config, error) {
 	if strings.TrimSpace(cfg.AgentID) == "" {
 		cfg.AgentID, _ = os.Hostname()
 	}
-	cfg.applyEnv(os.Getenv)
+	if err := cfg.applyEnv(os.LookupEnv); err != nil {
+		return nil, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -206,34 +208,47 @@ func decodeConfigYAML(raw []byte, cfg *Config) error {
 	return nil
 }
 
-// applyEnv layers PROBECTL_FLOW_* overrides (exported for table-driven tests
-// via the getenv seam).
-func (c *Config) applyEnv(getenv func(string) string) {
+// applyEnv layers PROBECTL_FLOW_* overrides. An explicitly set malformed
+// tuning value fails startup instead of silently retaining a YAML/default value.
+func (c *Config) applyEnv(lookup func(string) (string, bool)) error {
+	getenv := func(key string) string {
+		v, _ := lookup(key)
+		return v
+	}
 	set := func(key string, dst *string) {
 		if v := getenv(key); v != "" {
 			*dst = v
 		}
 	}
-	setBool := func(key string, dst *bool) {
-		if v := getenv(key); v != "" {
-			if b, err := strconv.ParseBool(v); err == nil {
-				*dst = b
+	setBool := func(key string, dst *bool) error {
+		if v, present := lookup(key); present {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return fmt.Errorf("flow: %s must be a boolean", key)
 			}
+			*dst = b
 		}
+		return nil
 	}
-	setInt := func(key string, dst *int) {
-		if v := getenv(key); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n > 0 {
-				*dst = n
+	setInt := func(key string, dst *int) error {
+		if v, present := lookup(key); present {
+			n, err := strconv.Atoi(v)
+			if err != nil || n <= 0 {
+				return fmt.Errorf("flow: %s must be a positive integer", key)
 			}
+			*dst = n
 		}
+		return nil
 	}
-	setDur := func(key string, dst *time.Duration) {
-		if v := getenv(key); v != "" {
-			if d, err := time.ParseDuration(v); err == nil && d > 0 {
-				*dst = d
+	setDur := func(key string, dst *time.Duration) error {
+		if v, present := lookup(key); present {
+			d, err := time.ParseDuration(v)
+			if err != nil || d <= 0 {
+				return fmt.Errorf("flow: %s must be a positive duration", key)
 			}
+			*dst = d
 		}
+		return nil
 	}
 
 	set("PROBECTL_FLOW_TENANT", &c.TenantID)
@@ -252,30 +267,51 @@ func (c *Config) applyEnv(getenv func(string) string) {
 	if v := getenv("PROBECTL_FLOW_BUS_BROKERS"); v != "" {
 		c.Bus.Brokers = splitCSV(v)
 	}
-	setBool("PROBECTL_FLOW_NETFLOW_ENABLED", &c.NetFlow.Enabled)
+	if err := setBool("PROBECTL_FLOW_NETFLOW_ENABLED", &c.NetFlow.Enabled); err != nil {
+		return err
+	}
 	set("PROBECTL_FLOW_NETFLOW_LISTEN", &c.NetFlow.Listen)
 	if v := getenv("PROBECTL_FLOW_NETFLOW_ALLOWED_SOURCES"); v != "" {
 		c.NetFlow.AllowedSources = splitCSV(v)
 	}
-	setBool("PROBECTL_FLOW_IPFIX_ENABLED", &c.IPFIX.Enabled)
+	if err := setBool("PROBECTL_FLOW_IPFIX_ENABLED", &c.IPFIX.Enabled); err != nil {
+		return err
+	}
 	set("PROBECTL_FLOW_IPFIX_LISTEN", &c.IPFIX.Listen)
 	if v := getenv("PROBECTL_FLOW_IPFIX_ALLOWED_SOURCES"); v != "" {
 		c.IPFIX.AllowedSources = splitCSV(v)
 	}
-	setBool("PROBECTL_FLOW_SFLOW_ENABLED", &c.SFlow.Enabled)
+	if err := setBool("PROBECTL_FLOW_SFLOW_ENABLED", &c.SFlow.Enabled); err != nil {
+		return err
+	}
 	set("PROBECTL_FLOW_SFLOW_LISTEN", &c.SFlow.Listen)
 	if v := getenv("PROBECTL_FLOW_SFLOW_ALLOWED_SOURCES"); v != "" {
 		c.SFlow.AllowedSources = splitCSV(v)
 	}
 	set("PROBECTL_FLOW_CLOUD_PROVIDER", &c.CloudImport.Provider)
 	set("PROBECTL_FLOW_CLOUD_FILE", &c.CloudImport.Path)
-	setInt("PROBECTL_FLOW_BATCH_SIZE", &c.BatchSize)
-	setDur("PROBECTL_FLOW_FLUSH_INTERVAL", &c.FlushInterval)
-	setDur("PROBECTL_FLOW_TEMPLATE_TTL", &c.TemplateTTL)
-	setInt("PROBECTL_FLOW_MAX_TEMPLATES", &c.MaxTemplates)
-	setInt("PROBECTL_FLOW_READ_BUFFER_BYTES", &c.ReadBufferBytes)
-	setInt("PROBECTL_FLOW_QUEUE_SIZE", &c.QueueSize)
-	setInt("PROBECTL_FLOW_WORKERS", &c.Workers)
+	if err := setInt("PROBECTL_FLOW_BATCH_SIZE", &c.BatchSize); err != nil {
+		return err
+	}
+	if err := setDur("PROBECTL_FLOW_FLUSH_INTERVAL", &c.FlushInterval); err != nil {
+		return err
+	}
+	if err := setDur("PROBECTL_FLOW_TEMPLATE_TTL", &c.TemplateTTL); err != nil {
+		return err
+	}
+	if err := setInt("PROBECTL_FLOW_MAX_TEMPLATES", &c.MaxTemplates); err != nil {
+		return err
+	}
+	if err := setInt("PROBECTL_FLOW_READ_BUFFER_BYTES", &c.ReadBufferBytes); err != nil {
+		return err
+	}
+	if err := setInt("PROBECTL_FLOW_QUEUE_SIZE", &c.QueueSize); err != nil {
+		return err
+	}
+	if err := setInt("PROBECTL_FLOW_WORKERS", &c.Workers); err != nil {
+		return err
+	}
+	return nil
 }
 
 // Validate enforces the invariants New depends on.
@@ -315,6 +351,9 @@ func (c *Config) Validate() error {
 	}
 	if c.BatchSize <= 0 || c.QueueSize <= 0 || c.FlushInterval <= 0 {
 		return errors.New("flow: batch_size, queue_size and flush_interval must be positive")
+	}
+	if c.TemplateTTL <= 0 || c.MaxTemplates <= 0 || c.ReadBufferBytes <= 0 || c.Workers <= 0 {
+		return errors.New("flow: template_ttl, max_templates, read_buffer_bytes and workers must be positive")
 	}
 	return nil
 }

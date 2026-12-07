@@ -151,7 +151,9 @@ func TestConfigEnvOverrides(t *testing.T) {
 		"PROBECTL_FLOW_CLOUD_PROVIDER":        ProtoAWSVPCFlowLogs,
 		"PROBECTL_FLOW_CLOUD_FILE":            "/var/lib/probectl/aws-vpc-flow.log",
 	}
-	cfg.applyEnv(func(k string) string { return env[k] })
+	if err := cfg.applyEnv(func(k string) (string, bool) { v, ok := env[k]; return v, ok }); err != nil {
+		t.Fatal(err)
+	}
 
 	if cfg.TenantID != "t-env" || cfg.Bus.Mode != "kafka" {
 		t.Errorf("tenant/bus = %q/%q", cfg.TenantID, cfg.Bus.Mode)
@@ -179,6 +181,69 @@ func TestConfigEnvOverrides(t *testing.T) {
 	bad := Default()
 	if err := bad.Validate(); err == nil {
 		t.Error("missing tenant must fail validation")
+	}
+}
+
+func TestFlowConfigRejectsMalformedExplicitEnvironment(t *testing.T) {
+	t.Setenv("PROBECTL_FLOW_TENANT", "flow-config-test")
+	for _, key := range []string{
+		"PROBECTL_FLOW_NETFLOW_LISTEN",
+		"PROBECTL_FLOW_IPFIX_LISTEN",
+		"PROBECTL_FLOW_SFLOW_LISTEN",
+	} {
+		t.Setenv(key, "127.0.0.1:0")
+	}
+	if _, err := Load(""); err != nil {
+		t.Fatalf("valid baseline config: %v", err)
+	}
+	for _, tc := range []struct {
+		key   string
+		value string
+	}{
+		{"PROBECTL_FLOW_NETFLOW_ENABLED", "maybe"},
+		{"PROBECTL_FLOW_NETFLOW_ENABLED", ""},
+		{"PROBECTL_FLOW_BATCH_SIZE", "not-a-number"},
+		{"PROBECTL_FLOW_QUEUE_SIZE", "0"},
+		{"PROBECTL_FLOW_FLUSH_INTERVAL", "-2s"},
+		{"PROBECTL_FLOW_TEMPLATE_TTL", "0"},
+		{"PROBECTL_FLOW_MAX_TEMPLATES", "0"},
+		{"PROBECTL_FLOW_READ_BUFFER_BYTES", "-1"},
+		{"PROBECTL_FLOW_WORKERS", "too-many"},
+	} {
+		t.Run(tc.key+"/"+tc.value, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			if _, err := Load(""); err == nil || !strings.Contains(err.Error(), tc.key) {
+				t.Errorf("Load with %s=%q: got %v, want a named startup error", tc.key, tc.value, err)
+			}
+		})
+	}
+}
+
+func TestFlowConfigRejectsNonPositiveTemplateAndListenerTuning(t *testing.T) {
+	base := Default()
+	base.TenantID = "flow-tuning-test"
+	base.NetFlow.Listen = "127.0.0.1:0"
+	base.IPFIX.Listen = "127.0.0.1:0"
+	base.SFlow.Listen = "127.0.0.1:0"
+	if err := base.Validate(); err != nil {
+		t.Fatalf("valid baseline config: %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*Config)
+	}{
+		{"template_ttl", func(c *Config) { c.TemplateTTL = 0 }},
+		{"max_templates", func(c *Config) { c.MaxTemplates = 0 }},
+		{"read_buffer_bytes", func(c *Config) { c.ReadBufferBytes = -1 }},
+		{"workers", func(c *Config) { c.Workers = 0 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := *base
+			tc.change(&cfg)
+			if err := cfg.Validate(); err == nil {
+				t.Errorf("%s accepted a non-positive explicit value", tc.name)
+			}
+		})
 	}
 }
 
