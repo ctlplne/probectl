@@ -7,6 +7,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,44 @@ import (
 
 	"github.com/ctlplne/probectl/internal/license"
 )
+
+func TestGenKeyRefusesToReplaceExistingKeyMaterial(t *testing.T) {
+	dir := t.TempDir()
+	priv, pub := filepath.Join(dir, "signing.key"), filepath.Join(dir, "signing.pub")
+	args := []string{"-out-priv", priv, "-out-pub", pub}
+	if err := genKey(args); err != nil {
+		t.Fatal(err)
+	}
+	beforePriv, _ := os.ReadFile(priv)
+	beforePub, _ := os.ReadFile(pub)
+	if err := genKey(args); err == nil {
+		t.Fatal("gen-key replaced an existing signing identity")
+	}
+	afterPriv, _ := os.ReadFile(priv)
+	afterPub, _ := os.ReadFile(pub)
+	if !bytes.Equal(beforePriv, afterPriv) || !bytes.Equal(beforePub, afterPub) {
+		t.Fatal("existing signing material changed")
+	}
+	if err := genKey([]string{"-out-priv", priv, "-out-pub", filepath.Join(dir, "other.pub")}); err == nil {
+		t.Fatal("existing private key was replaced")
+	}
+	if err := genKey([]string{"-out-priv", filepath.Join(dir, "other.key"), "-out-pub", pub}); err == nil {
+		t.Fatal("existing public key was replaced")
+	}
+	if err := genKey([]string{"-out-priv", filepath.Join(dir, "same"), "-out-pub", filepath.Join(dir, "same")}); err == nil {
+		t.Fatal("same private and public key path accepted")
+	}
+	link := filepath.Join(dir, "linked.key")
+	if err := os.Symlink(priv, link); err == nil {
+		if err := genKey([]string{"-out-priv", link, "-out-pub", filepath.Join(dir, "linked.pub")}); err == nil {
+			t.Fatal("symlinked private output accepted")
+		}
+		got, err := os.ReadFile(priv)
+		if err != nil || !bytes.Equal(got, beforePriv) {
+			t.Fatal("symlink target changed")
+		}
+	}
+}
 
 // DPR-005: the vendor CLI can re-issue a license with its original issue
 // date, or mint an already-expired file for grace/read-only drills, and it

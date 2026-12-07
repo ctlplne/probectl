@@ -25,9 +25,11 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -73,20 +75,56 @@ func genKey(args []string) error {
 	outPriv := fs.String("out-priv", "license-signing.key", "private key output path (KEEP OFFLINE)")
 	outPub := fs.String("out-pub", "license-signing.pub", "public key output path (baked into release builds)")
 	_ = fs.Parse(args)
+	privPath, err := filepath.Abs(*outPriv)
+	if err != nil {
+		return fmt.Errorf("resolve private key path: %w", err)
+	}
+	pubPath, err := filepath.Abs(*outPub)
+	if err != nil {
+		return fmt.Errorf("resolve public key path: %w", err)
+	}
+	if privPath == pubPath {
+		return errors.New("private and public key paths must differ")
+	}
+	for _, path := range []string{privPath, pubPath} {
+		if _, err := os.Lstat(path); err == nil {
+			return fmt.Errorf("key output %s already exists; choose new paths for deliberate rotation", path)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("inspect key output %s: %w", path, err)
+		}
+	}
 
 	priv, pub, err := crypto.GenerateEd25519KeyPEM()
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(*outPriv, priv, 0o600); err != nil {
+	if err := writeNewKeyFile(privPath, priv, 0o600); err != nil {
 		return err
 	}
-	if err := os.WriteFile(*outPub, pub, 0o644); err != nil { //nolint:gosec // a public key is public
-		return err
+	if err := writeNewKeyFile(pubPath, pub, 0o644); err != nil { //nolint:gosec // a public key is public
+		return fmt.Errorf("write public key: %w (private key was saved at %s; keep it offline)", err, privPath)
 	}
 	fmt.Printf("wrote %s (PRIVATE — keep offline, never commit) and %s\n", *outPriv, *outPub)
 	fmt.Printf("bake into release builds with:\n  -ldflags \"-X github.com/ctlplne/probectl/internal/license.builtinPubKeysB64=%s\"\n",
 		base64.StdEncoding.EncodeToString(pub))
+	return nil
+}
+
+func writeNewKeyFile(path string, content []byte, mode os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return fmt.Errorf("create key output %s: %w", path, err)
+	}
+	_, err = f.Write(content)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return fmt.Errorf("write key output %s: %w", path, err)
+	}
 	return nil
 }
 
@@ -118,7 +156,7 @@ func sign(args []string) error {
 	if model != license.PricingModelFlat && model != license.PricingModelConsumption {
 		return fmt.Errorf("-pricing-model must be flat or consumption")
 	}
-	priv, err := os.ReadFile(*keyPath)
+	priv, err := crypto.ReadEd25519PrivateKeyFile(*keyPath)
 	if err != nil {
 		return err
 	}

@@ -13,9 +13,14 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 )
+
+const maxEd25519PrivateKeyFileBytes = 16 << 10
 
 // Ed25519 operations for the offline license scheme (S-T0) and any future
 // detached-signature need. They live here so callers never touch crypto
@@ -111,8 +116,8 @@ func LoadOrGenerateEd25519KeyFile(path string) (privPEM, pubPEM []byte, generate
 	if path == "" {
 		return nil, nil, false, errors.New("crypto: ed25519 key file path is empty")
 	}
-	switch b, rerr := os.ReadFile(path); {
-	case rerr == nil && len(b) > 0:
+	switch b, rerr := ReadEd25519PrivateKeyFile(path); {
+	case rerr == nil:
 		pub, perr := PublicPEMFromPrivate(b)
 		if perr != nil {
 			return nil, nil, false, fmt.Errorf("crypto: ed25519 key file %s: %w", path, perr)
@@ -121,7 +126,8 @@ func LoadOrGenerateEd25519KeyFile(path string) (privPEM, pubPEM []byte, generate
 	case rerr != nil && !errors.Is(rerr, os.ErrNotExist):
 		return nil, nil, false, fmt.Errorf("crypto: read ed25519 key file %s: %w", path, rerr)
 	}
-	// Absent (or empty) → generate + persist so the next boot reuses it.
+	// Only an absent file may mint a new identity. An empty or inaccessible
+	// existing file must not silently rotate a signing key.
 	priv, pub, gerr := GenerateEd25519KeyPEM()
 	if gerr != nil {
 		return nil, nil, false, gerr
@@ -131,10 +137,66 @@ func LoadOrGenerateEd25519KeyFile(path string) (privPEM, pubPEM []byte, generate
 			return nil, nil, false, fmt.Errorf("crypto: create key dir %s: %w", dir, mkerr)
 		}
 	}
-	if werr := os.WriteFile(path, priv, 0o600); werr != nil {
+	f, werr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if werr != nil {
+		return nil, nil, false, fmt.Errorf("crypto: persist ed25519 key %s: %w", path, werr)
+	}
+	if _, werr = f.Write(priv); werr == nil {
+		werr = f.Sync()
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
 		return nil, nil, false, fmt.Errorf("crypto: persist ed25519 key %s: %w", path, werr)
 	}
 	return priv, pub, true, nil
+}
+
+// ReadEd25519PrivateKeyFile reads a bounded, owner-only, non-symlink private
+// key. Descriptor and path checks prevent a replacement between stat and read.
+func ReadEd25519PrivateKeyFile(path string) ([]byte, error) {
+	linked, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("crypto: inspect ed25519 key file: %w", err)
+	}
+	if linked.Mode()&os.ModeSymlink != 0 || !linked.Mode().IsRegular() {
+		return nil, errors.New("crypto: ed25519 key file must be a regular non-symlink file")
+	}
+	if !ed25519KeyFileModeOK(linked.Mode()) {
+		return nil, fmt.Errorf("crypto: ed25519 key file permissions are %04o, want 0400 or 0600", linked.Mode().Perm())
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, fmt.Errorf("crypto: open ed25519 key file: %w", err)
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	linkedAfterOpen, lerr := os.Lstat(path)
+	if err != nil || lerr != nil || !opened.Mode().IsRegular() || linkedAfterOpen.Mode()&os.ModeSymlink != 0 ||
+		!os.SameFile(linked, opened) || !os.SameFile(linkedAfterOpen, opened) ||
+		!ed25519KeyFileModeOK(opened.Mode()) || !ed25519KeyFileModeOK(linkedAfterOpen.Mode()) {
+		return nil, errors.New("crypto: ed25519 key file changed while opening")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxEd25519PrivateKeyFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("crypto: read ed25519 key file: %w", err)
+	}
+	if len(b) == 0 || len(b) > maxEd25519PrivateKeyFileBytes {
+		return nil, errors.New("crypto: ed25519 key file is empty or oversized")
+	}
+	openedAfterRead, err := f.Stat()
+	linkedAfterRead, lerr := os.Lstat(path)
+	if err != nil || lerr != nil || !openedAfterRead.Mode().IsRegular() || linkedAfterRead.Mode()&os.ModeSymlink != 0 ||
+		!os.SameFile(openedAfterRead, linkedAfterRead) ||
+		!ed25519KeyFileModeOK(openedAfterRead.Mode()) || !ed25519KeyFileModeOK(linkedAfterRead.Mode()) {
+		return nil, errors.New("crypto: ed25519 key file changed while reading")
+	}
+	return b, nil
+}
+
+func ed25519KeyFileModeOK(mode os.FileMode) bool {
+	return runtime.GOOS == "windows" || mode.Perm() == 0o400 || mode.Perm() == 0o600
 }
 
 // SignEd25519 signs data with a PEM-encoded Ed25519 private key.

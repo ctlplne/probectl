@@ -500,8 +500,8 @@ usage: probectl-license <gen-key|sign|verify|inspect> [flags]
 
 | Subcommand | What it does |
 | --- | --- |
-| `gen-key` | Writes a signing key pair. The private key is written with mode `0600`. It prints a link-time `-ldflags` line for the public key. |
-| `sign` | Signs a license file from the flags below. |
+| `gen-key` | Writes a new signing key pair without replacing either existing output. The private key is written with mode `0600`. It prints a link-time `-ldflags` line for the public key. Use new output paths for deliberate rotation. |
+| `sign` | Signs a license file from the flags below. The private key must be a regular, non-symlink file with owner-only mode `0400` or `0600`. |
 | `verify` | Verifies a file with `-pub <key>`. Without `-pub`, verifies against the anchors baked into this build. |
 | `inspect` | Prints the claims **without** verifying them, and says so. |
 
@@ -533,7 +533,7 @@ Usage of sign:
 
 `sign` requires `-key`, `-customer`, `-tier` and `-expires`, and it accepts
 only the tiers `enterprise` and `msp`
-([`main.go:107-113`](../cmd/probectl-license/main.go)).
+([`main.go:145-150`](../cmd/probectl-license/main.go)).
 
 ### Worked example: mint an expired MSP license and read the result
 

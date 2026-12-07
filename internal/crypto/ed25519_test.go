@@ -8,6 +8,9 @@ package crypto
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -64,5 +67,44 @@ func TestEd25519ParseRejectsGarbage(t *testing.T) {
 	}
 	if _, err := ParseEd25519PrivatePEM(rsaPEM); err == nil {
 		t.Fatal("rsa key must be rejected as ed25519")
+	}
+}
+
+func TestEd25519SigningKeyFileRefusesPermissiveSymlinkAndEmptyFiles(t *testing.T) {
+	private, _, err := GenerateEd25519KeyPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	permissive := filepath.Join(dir, "permissive.key")
+	if err := os.WriteFile(permissive, private, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(permissive, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := LoadOrGenerateEd25519KeyFile(permissive); err == nil {
+			t.Fatal("world-readable signing key was accepted")
+		}
+		if err := os.Chmod(permissive, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, generated, err := LoadOrGenerateEd25519KeyFile(permissive); err != nil || generated {
+			t.Fatalf("owner-read-only key must load without rotation: generated=%v err=%v", generated, err)
+		}
+	}
+	link := filepath.Join(dir, "linked.key")
+	if err := os.Symlink(permissive, link); err == nil {
+		if _, _, _, err := LoadOrGenerateEd25519KeyFile(link); err == nil {
+			t.Fatal("symlinked signing key was accepted")
+		}
+	}
+	empty := filepath.Join(dir, "empty.key")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := LoadOrGenerateEd25519KeyFile(empty); err == nil {
+		t.Fatal("empty existing key was silently rotated")
 	}
 }
