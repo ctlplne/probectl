@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -24,11 +25,25 @@ type manifest struct {
 	APIVersion string `yaml:"apiVersion"`
 	Kind       string `yaml:"kind"`
 	Metadata   struct {
-		Name      string `yaml:"name"`
-		Namespace string `yaml:"namespace"`
+		Name        string            `yaml:"name"`
+		Namespace   string            `yaml:"namespace"`
+		Annotations map[string]string `yaml:"annotations"`
 	} `yaml:"metadata"`
 	Data map[string]string `yaml:"data"`
 	Spec struct {
+		URL string `yaml:"url"`
+		Ref struct {
+			Digest string `yaml:"digest"`
+			Tag    string `yaml:"tag"`
+			Semver string `yaml:"semver"`
+		} `yaml:"ref"`
+		Verify struct {
+			Provider          string `yaml:"provider"`
+			MatchOIDCIdentity []struct {
+				Issuer  string `yaml:"issuer"`
+				Subject string `yaml:"subject"`
+			} `yaml:"matchOIDCIdentity"`
+		} `yaml:"verify"`
 		Generators []struct {
 			List struct {
 				Elements []map[string]any `yaml:"elements"`
@@ -128,18 +143,62 @@ func checkGitOps(root string) (int, int, []error) {
 		}
 	}
 
-	var multi []parsedManifest
+	var multi, fluxSources []parsedManifest
 	for _, candidate := range parsed {
 		if candidate.doc.Kind == "ApplicationSet" && candidate.doc.Metadata.Name == "probectl-two-region" {
 			multi = append(multi, candidate)
 		}
+		if candidate.doc.Kind == "OCIRepository" && candidate.doc.Metadata.Name == "probectl" {
+			fluxSources = append(fluxSources, candidate)
+		}
 	}
 	problems = append(problems, checkKyvernoHealth(parsed)...)
+	if len(fluxSources) != 1 {
+		problems = append(problems, errors.New("expected exactly one Flux OCIRepository metadata.name=probectl"))
+	} else {
+		problems = append(problems, checkFluxChartSource(fluxSources[0])...)
+	}
 	if len(multi) != 1 {
 		problems = append(problems, errors.New("expected exactly one ApplicationSet metadata.name=probectl-two-region"))
 		return checked, len(paths), problems
 	}
 	return checked, len(paths), append(problems, checkTwoRegion(multi[0])...)
+}
+
+// checkFluxChartSource makes the released chart bytes and the release signer
+// agree. Flux's identity matchers are regular expressions and ORed; a prefix
+// for all refs/tags would authorize a different signed release after a tag
+// move, even though the sample looks pinned.
+func checkFluxChartSource(candidate parsedManifest) []error {
+	doc := candidate.doc
+	var problems []error
+	if doc.APIVersion != "source.toolkit.fluxcd.io/v1" || doc.Kind != "OCIRepository" || doc.Metadata.Name != "probectl" {
+		problems = append(problems, fmt.Errorf("%s: expected the probectl Flux OCIRepository v1 source", candidate.path))
+	}
+	if doc.Metadata.Namespace != "flux-system" || doc.Spec.URL != "oci://ghcr.io/ctlplne/charts/probectl" {
+		problems = append(problems, fmt.Errorf("%s: Flux chart must use the official OCI repository in flux-system", candidate.path))
+	}
+	if ok, _ := regexp.MatchString(`^sha256:[a-f0-9]{64}$`, doc.Spec.Ref.Digest); !ok || doc.Spec.Ref.Tag != "" || doc.Spec.Ref.Semver != "" {
+		problems = append(problems, fmt.Errorf("%s: Flux chart must pin one immutable sha256 digest, without a tag or semver", candidate.path))
+	}
+	release := doc.Metadata.Annotations["probectl.io/chart-release"]
+	if ok, _ := regexp.MatchString(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$`, release); !ok {
+		problems = append(problems, fmt.Errorf("%s: Flux chart must declare a valid exact release tag", candidate.path))
+		return problems
+	}
+	if doc.Spec.Verify.Provider != "cosign" || len(doc.Spec.Verify.MatchOIDCIdentity) != 1 {
+		problems = append(problems, fmt.Errorf("%s: Flux chart must have exactly one cosign signer identity", candidate.path))
+		return problems
+	}
+	identity := doc.Spec.Verify.MatchOIDCIdentity[0]
+	if identity.Issuer != `^https://token\.actions\.githubusercontent\.com$` {
+		problems = append(problems, fmt.Errorf("%s: Flux chart issuer must match only GitHub Actions OIDC", candidate.path))
+	}
+	expected := `^https://github\.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/` + regexp.QuoteMeta(release) + `$`
+	if identity.Subject != expected {
+		problems = append(problems, fmt.Errorf("%s: Flux chart signer must match only the declared release tag", candidate.path))
+	}
+	return problems
 }
 
 // kyvernoHealthKinds are the probectl-agent chart's Kyverno policy kinds; each

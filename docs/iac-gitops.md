@@ -155,12 +155,12 @@ validation.
 | Credentials Secret | parameter `secrets.existingSecret` | `values.secrets.existingSecret` |
 | Sizing profile | `valueFiles` (`values-medium.yaml` as shipped) | `values` (the manifest sets three replicas and a budget of two; copy a full profile to use another) |
 
-**What happens inside.** Both manifests pull the signed chart from
-`oci://ghcr.io/ctlplne/charts/probectl`, pinned to version `0.6.6` as shipped. The chart in this repository is version `0.7.7` ([`Chart.yaml`](../deploy/helm/probectl/Chart.yaml)), so the manifests pin an older chart; set the version you mean to deploy.
-Flux verifies the chart's keyless [cosign](glossary.md#sigstore) signature
-against this repository's tagged release workflow before it reconciles
+**What happens inside.** The Flux source pins the published v0.7.7 chart
+digest and verifies its keyless [cosign](glossary.md#sigstore) signature
+against this repository's **exact v0.7.7 release workflow identity** before it reconciles
 ([`ocirepository.yaml`](../deploy/gitops/flux/ocirepository.yaml)). Argo CD has
-no inline chart verification, so the Application's comment tells you to
+no inline chart verification in this sample and still selects the chart by
+version. The Application's comment tells you to
 enforce the signature in the cluster, or run the manual `cosign verify` from
 [Verify release artifacts](ops/verify-artifacts.md).
 

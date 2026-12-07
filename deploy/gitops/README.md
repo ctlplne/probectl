@@ -20,7 +20,7 @@ deploy/gitops/
 ├── argocd/application.yaml                 # ArgoCD Application
 ├── argocd/applicationset-multiregion.yaml  # exact two-region fleet template
 ├── argocd/argocd-cm-kyverno-health.yaml    # health checks for the agent chart's Kyverno policies
-└── flux/{gitrepository,helmrelease}.yaml   # Flux source + HelmRelease
+└── flux/{ocirepository,helmrelease}.yaml    # Flux signed OCI source + HelmRelease
 ```
 
 These manifests are structurally validated in CI (`make gitops-gate`, run by the
@@ -87,8 +87,10 @@ kubectl apply -f deploy/gitops/flux/ocirepository.yaml
 kubectl apply -f deploy/gitops/flux/helmrelease.yaml
 ```
 
-Pin the OCIRepository `ref` to the released chart version/digest you want
-(it verifies the chart's keyless cosign signature before reconciling) and edit
+Pin the OCIRepository `ref.digest` to the selected chart's published digest
+receipt and update `probectl.io/chart-release` plus the exact-tag `verify`
+subject together (Flux verifies that chart's keyless cosign signature before
+reconciling). The sample pins v0.7.7's published chart digest. Edit
 the HelmRelease `values`, including replacing the deliberately invalid
 `image.digest` placeholder with the signed release or approved-mirror digest
 (or use `valuesFrom` with a ConfigMap holding a full size profile).
