@@ -1425,6 +1425,22 @@ func loadAuthIngressConfig(l *loader, cfg *Config) {
 	cfg.OIDCClientSecret = l.str("PROBECTL_OIDC_CLIENT_SECRET", "")
 	cfg.OIDCRedirectURL = l.str("PROBECTL_OIDC_REDIRECT_URL", "")
 	cfg.OIDCCAFile = l.str("PROBECTL_OIDC_CA_FILE", "")
+	// A deployment IdP is operator-owned and may use a private address, but
+	// its issuer and callback still require verified HTTPS. Refuse a broken
+	// login configuration at startup rather than at the first login attempt.
+	for _, entry := range []struct{ name, value string }{
+		{"PROBECTL_OIDC_ISSUER", cfg.OIDCIssuer},
+		{"PROBECTL_OIDC_REDIRECT_URL", cfg.OIDCRedirectURL},
+	} {
+		if entry.value == "" {
+			continue
+		}
+		u, err := url.Parse(strings.TrimSpace(entry.value))
+		if err != nil || entry.value != strings.TrimSpace(entry.value) || u.Scheme != "https" ||
+			u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			l.errf("%s must be an absolute HTTPS URL without credentials or fragment", entry.name)
+		}
+	}
 	cfg.SecurityContact = l.str("PROBECTL_SECURITY_CONTACT", "")
 	cfg.OTLPExportEndpoint = l.str("PROBECTL_OTLP_EXPORT_ENDPOINT", "")
 	cfg.OTLPExportToken = l.str("PROBECTL_OTLP_EXPORT_TOKEN", "")

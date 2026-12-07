@@ -191,9 +191,11 @@ resolves the tenant row first, then falls back
 - With neither configured, login answers "SSO is not configured".
 
 A sovereign deployment's in-network IdP therefore belongs in the deployment
-configuration. The deployment issuer is checked when someone logs in, not at
-startup. A plain-`http://` issuer boots, then refuses every login with
-"deployment SSO configuration is invalid".
+configuration. Startup rejects configured deployment issuer and redirect URLs
+that are not absolute HTTPS URLs, or that contain credentials or a fragment. A private
+or loopback HTTPS issuer is allowed when the operator supplies its trust
+anchor; tenant-configured IdPs keep the stricter address guard. Discovery and
+the remaining login checks still run when someone logs in.
 
 The tenant IdP's client secret is write-only. `GET /v1/identity/settings` returns
 `client_secret_configured` and never the secret. An update with an empty
