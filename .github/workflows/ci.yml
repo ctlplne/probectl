@@ -889,10 +889,12 @@ jobs:
             https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
           echo "95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73  /tmp/kubeconform.tar.gz" | sha256sum -c -
           tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
+          # kubeconform has no built-in schemas for Kyverno admission CRDs;
+          # kyverno-admission validates those policies against a live server.
           helm template agent deploy/helm/probectl-agent \
             --set tenantID=ci --set agentID=ci --set 'bus.brokers={kafka:9093}' \
             --set-string image.tag="0.6.6@${PROBECTL_HELM_TEST_IMAGE_DIGEST}" \
-            | /tmp/kubeconform -strict -summary
+            | /tmp/kubeconform -strict -summary -skip ValidatingPolicy,ImageValidatingPolicy
           helm template probectl deploy/helm/probectl \
             --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls \
             --set 'control.trustedProxies={10.244.0.0/16}' \
