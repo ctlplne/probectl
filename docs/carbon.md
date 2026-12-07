@@ -53,15 +53,16 @@ Two multiplications turn bytes into energy and carbon
 ([`carbon.go`](../internal/carbon/carbon.go) lines 149 and 150):
 
 ```text
-kWh   = (bytes / 2^30) x kWh-per-GB(traffic class)
+kWh   = (bytes / 1,000,000,000) x kWh-per-GB(traffic class)
 gCO2e = kWh x grid intensity (gCO2e per kWh)
 ```
 
 **kWh** is kilowatt-hours, the unit on a power bill. **gCO2e** is grams of
 carbon-dioxide equivalent, the one number that stands for all greenhouse
-gases. The code divides by 2^30 bytes (one gibibyte, GiB) and applies a
-coefficient named "per GB"; the two are the same figure in the code, and
-the page uses the code's arithmetic.
+gases. A GB here is decimal: 1,000,000,000 bytes, matching the per-GB
+coefficient. Earlier builds divided by 2^30; the corrected estimate is about
+7.4% higher for the same observed bytes. These remain literature-based
+estimates, not measured power.
 
 ### Energy coefficients
 
@@ -152,18 +153,18 @@ code today reads device power, so the flag is `false` and stays `false`
 
 The state is in memory, per tenant, behind a lock
 ([`carbon.go`](../internal/carbon/carbon.go) lines 101 to 114). Two limits keep it
-bounded. Each service and team map holds at most 1024 keys. Once a map has
-1024 keys, a new key goes to a bucket named `(other)`, so a map can hold
-1025 entries; `(unattributed)` counts toward the 1024. The trend caps the
-number of distinct hour buckets at 168 (7 x 24) and drops the oldest. It
-does not cap the time span, so sparse data can cover more than 7 days. A
+bounded. Each service and team map holds at most 1024 keys. After 1023
+distinct keys, new names go to a reserved `(other)` bucket, so overflow stays
+inside the cap; `(unattributed)` counts toward the 1024.
+The trend caps distinct hour buckets at 168 (7 x 24) and drops the oldest.
+It does not cap the time span, so sparse data can cover more than 7 days. A
 flow older than every kept bucket is counted in the class, service and team
 totals but not in the trend, because its new bucket is the oldest and is
 removed at once
 ([`carbon.go`](../internal/carbon/carbon.go) lines 95 to 99, 171 to 181 and 186 to 200;
 [`TestBoundsAttributionKeys`](../internal/carbon/carbon_test.go)).
 
-### Worked example: ten gibibytes across zones
+### Worked example: ten decimal gigabytes across zones
 
 The unit tests build a small model and check the arithmetic. This example
 follows the first one,
@@ -173,14 +174,14 @@ The grid figure is 400. The zone rules map `10.1.0.0/16` to
 `10.9.0.0/16` to `eu-west-1a`. The owner rule gives `10.1.0.0/16` to
 service `checkout`, team `payments`. The test sends:
 
-- 10 flows of 1 GiB from `10.1.0.5` to `10.2.0.9`. They are `inter_az`:
-  10 GiB x 0.01 = 0.1 kWh, and 0.1 x 400 = 40 g, attributed to `checkout`
+- 10 flows of 1 GB from `10.1.0.5` to `10.2.0.9`. They are `inter_az`:
+  10 GB x 0.01 = 0.1 kWh, and 0.1 x 400 = 40 g, attributed to `checkout`
   and `payments`.
-- 2 flows of 1 GiB from `10.9.0.7` to `203.0.113.9`. They are
-  `internet_egress`: 2 GiB x 0.06 = 0.12 kWh, and 0.12 x 400 = 48 g,
+- 2 flows of 1 GB from `10.9.0.7` to `203.0.113.9`. They are
+  `internet_egress`: 2 GB x 0.06 = 0.12 kWh, and 0.12 x 400 = 48 g,
   attributed to `(unattributed)`.
 
-The totals are 88 g over 12 GiB. Run the engine's five unit tests:
+The totals are 88 g over 12 GB. Run the engine's unit tests:
 
 ```sh
 go test ./internal/carbon -run 'TestObserveEstimatesByClassAndAttribution|TestMethodologyHonesty|TestTenantIsolationAndUnscopedDrops|TestZeroGridDefaultsAndCustomCoefficients|TestBoundsAttributionKeys' -v

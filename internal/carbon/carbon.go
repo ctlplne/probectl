@@ -28,8 +28,9 @@ import (
 
 // Coefficients pins the estimation model.
 type Coefficients struct {
-	// KWhPerGB by traffic class: transport through more network hops costs
-	// more energy. Literature-derived defaults (see DefaultCoefficients).
+	// KWhPerGB by traffic class, using a decimal GB (10^9 bytes).
+	// Transport through more network hops costs more energy.
+	// Literature-derived defaults are in DefaultCoefficients.
 	KWhPerGB map[cost.TrafficClass]float64
 	// GridGCO2ePerKWh is the operator's grid carbon intensity.
 	GridGCO2ePerKWh float64
@@ -96,6 +97,7 @@ type Summary struct {
 const (
 	maxKeys    = 1024
 	trendHours = 7 * 24
+	bytesPerGB = 1_000_000_000
 )
 
 // Engine estimates per-tenant network energy/carbon from the flow stream.
@@ -146,7 +148,7 @@ func (e *Engine) Observe(tenant string, f cost.FlowSample) {
 		return
 	}
 	class := e.mapper.Classify(f.Src, f.Dst)
-	kwh := float64(f.Bytes) / float64(1<<30) * e.coeff.KWhPerGB[class]
+	kwh := float64(f.Bytes) / bytesPerGB * e.coeff.KWhPerGB[class]
 	gco2e := kwh * e.coeff.GridGCO2ePerKWh
 	service, team := e.mapper.Owner(f.Src)
 	if service == "" {
@@ -186,7 +188,8 @@ func (e *Engine) Observe(tenant string, f cost.FlowSample) {
 func bump(m map[string]*Agg, key string, bytes uint64, kwh, gco2e float64) {
 	a, ok := m[key]
 	if !ok {
-		if len(m) >= maxKeys {
+		// Reserve one of the maxKeys slots for the overflow bucket.
+		if len(m) >= maxKeys-1 {
 			key = "(other)"
 		}
 		if a, ok = m[key]; !ok {

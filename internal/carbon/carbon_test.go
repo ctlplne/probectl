@@ -9,6 +9,7 @@ package carbon
 import (
 	"fmt"
 	"math"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func at(h int) time.Time {
 
 func TestObserveEstimatesByClassAndAttribution(t *testing.T) {
 	e := NewEngine(testMapper(t), DefaultCoefficients(400))
-	gb := uint64(1 << 30)
+	gb := uint64(1_000_000_000)
 
 	// 10 GB cross-AZ from the checkout service.
 	for i := 0; i < 10; i++ {
@@ -90,7 +91,7 @@ func TestMethodologyHonesty(t *testing.T) {
 
 func TestTenantIsolationAndUnscopedDrops(t *testing.T) {
 	e := NewEngine(testMapper(t), DefaultCoefficients(400))
-	gb := uint64(1 << 30)
+	gb := uint64(1_000_000_000)
 	e.Observe("tenant-a", cost.FlowSample{Src: "10.1.0.5", Dst: "10.2.0.9", Bytes: gb, At: at(12)})
 	e.Observe("tenant-b", cost.FlowSample{Src: "10.9.0.7", Dst: "203.0.113.9", Bytes: gb, At: at(12)})
 	// Unscoped/empty records are dropped (guardrail 1).
@@ -109,26 +110,55 @@ func TestTenantIsolationAndUnscopedDrops(t *testing.T) {
 	}
 }
 
+func TestDecimalGigabyteCoefficientKeepsTenantsSeparate(t *testing.T) {
+	e := NewEngine(testMapper(t), DefaultCoefficients(400))
+	e.Observe("tenant-a", cost.FlowSample{Src: "10.1.0.5", Dst: "10.2.0.9", Bytes: 1_000_000_000, At: at(12)})
+	e.Observe("tenant-b", cost.FlowSample{Src: "10.9.0.7", Dst: "203.0.113.9", Bytes: 1_000_000_000, At: at(12)})
+	a, b := e.Summary("tenant-a"), e.Summary("tenant-b")
+	if a.TotalBytes != 1_000_000_000 || b.TotalBytes != 1_000_000_000 ||
+		math.Abs(a.TotalKWh-0.01) > 1e-12 || math.Abs(b.TotalKWh-0.06) > 1e-12 {
+		t.Fatalf("one decimal GB per tenant must use the per-GB coefficient: A=%+v B=%+v", a, b)
+	}
+	if _, leak := a.ByClass[cost.ClassInternet]; leak {
+		t.Fatal("tenant A received tenant B's carbon class")
+	}
+	if _, leak := b.ByClass[cost.ClassInterAZ]; leak {
+		t.Fatal("tenant B received tenant A's carbon class")
+	}
+}
+
 func TestBoundsAttributionKeys(t *testing.T) {
-	// No owner rules → every distinct src lands in service buckets… which
-	// must stay bounded via the "(other)" overflow.
-	e := NewEngine(cost.NewMapper(nil, nil), DefaultCoefficients(400))
-	for i := 0; i < maxKeys+100; i++ {
-		e.Observe("t1", cost.FlowSample{
-			Src: fmt.Sprintf("10.1.%d.%d", i/250, i%250), Dst: "203.0.113.9",
-			Bytes: 1024, At: at(12),
+	owners := make([]cost.OwnerRule, maxKeys+1)
+	for i := range owners {
+		addr := netip.AddrFrom4([4]byte{10, 1, byte(i / 256), byte(i % 256)})
+		owners[i] = cost.OwnerRule{
+			Prefix:  netip.PrefixFrom(addr, 32),
+			Service: fmt.Sprintf("service-%d", i), Team: fmt.Sprintf("team-%d", i),
+		}
+	}
+	e := NewEngine(cost.NewMapper(nil, owners), DefaultCoefficients(400))
+	for i := range owners {
+		e.Observe("tenant-a", cost.FlowSample{
+			Src: owners[i].Prefix.Addr().String(), Dst: "203.0.113.9", Bytes: 1024, At: at(12),
 		})
 	}
-	s := e.Summary("t1")
-	if len(s.ByService) > maxKeys+1 {
-		t.Fatalf("service buckets must stay bounded, got %d", len(s.ByService))
+	e.Observe("tenant-b", cost.FlowSample{Src: owners[0].Prefix.Addr().String(), Dst: "203.0.113.9", Bytes: 1024, At: at(12)})
+	a, b := e.Summary("tenant-a"), e.Summary("tenant-b")
+	if len(a.ByService) != maxKeys || len(a.ByTeam) != maxKeys ||
+		a.ByService["(other)"].Bytes != 2*1024 || a.ByTeam["(other)"].Bytes != 2*1024 ||
+		a.TotalBytes != uint64(maxKeys+1)*1024 {
+		t.Fatalf("service/team buckets must include the overflow inside the cap: services=%d teams=%d other=%+v total=%d",
+			len(a.ByService), len(a.ByTeam), a.ByService["(other)"], a.TotalBytes)
+	}
+	if len(b.ByService) != 1 || b.ByService["service-0"].Bytes != 1024 {
+		t.Fatalf("tenant B attribution changed under tenant A's overflow: %+v", b.ByService)
 	}
 }
 
 func TestZeroGridDefaultsAndCustomCoefficients(t *testing.T) {
 	c := DefaultCoefficients(50) // a clean grid
 	e := NewEngine(testMapper(t), c)
-	e.Observe("t1", cost.FlowSample{Src: "10.1.0.5", Dst: "203.0.113.9", Bytes: 1 << 30, At: at(12)})
+	e.Observe("t1", cost.FlowSample{Src: "10.1.0.5", Dst: "203.0.113.9", Bytes: 1_000_000_000, At: at(12)})
 	s := e.Summary("t1")
 	if math.Abs(s.TotalGCO2e-0.06*50) > 1e-9 {
 		t.Fatalf("custom grid intensity must apply: %v", s.TotalGCO2e)
