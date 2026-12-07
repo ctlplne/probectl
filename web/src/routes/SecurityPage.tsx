@@ -287,6 +287,11 @@ function DetectionDetail({
 }
 
 type DetSeverityFilter = 'all' | 'info' | 'warning' | 'critical'
+const detectionSeverityRank: Record<Exclude<DetSeverityFilter, 'all'>, number> = {
+  info: 1,
+  warning: 2,
+  critical: 3,
+}
 
 function healthTone(enabled: boolean, status: string): BadgeTone {
   if (!enabled || status === 'disabled') return 'neutral'
@@ -439,7 +444,8 @@ function DetectionsCard() {
     const q = needle.trim().toLowerCase()
     return items.filter(
       (d) =>
-        (sevFilter === 'all' || d.severity === sevFilter) &&
+        (sevFilter === 'all' ||
+          detectionSeverityRank[d.severity] >= detectionSeverityRank[sevFilter]) &&
         (sourceFilter === 'all' || (d.source ?? 'unknown') === sourceFilter) &&
         (!q || `${d.entity} ${d.indicator ?? ''} ${d.kind}`.toLowerCase().includes(q)),
     )

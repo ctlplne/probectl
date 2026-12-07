@@ -319,6 +319,26 @@ describe('threat/IOC triage surface (S-FE3)', () => {
     })
     await userEvent.selectOptions(
       screen.getByLabelText('Min severity', { selector: 'select' }),
+      'warning',
+    )
+    await waitFor(() => {
+      const rows = within(screen.getByRole('table', { name: 'Threat detections' })).getAllByRole(
+        'row',
+      )
+      expect(rows).toHaveLength(2)
+      expect(within(rows[1]).getByText('critical')).toBeInTheDocument()
+    })
+    await userEvent.selectOptions(
+      screen.getByLabelText('Min severity', { selector: 'select' }),
+      'info',
+    )
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('table', { name: 'Threat detections' })).getAllByRole('row'),
+      ).toHaveLength(3)
+    })
+    await userEvent.selectOptions(
+      screen.getByLabelText('Min severity', { selector: 'select' }),
       'all',
     )
     await userEvent.selectOptions(
