@@ -608,8 +608,8 @@ func (s *Stack) EnrollAgent(t *testing.T, tenant, agentID, name string) string {
 		t.Fatalf("enroll-token printed no pjt_ token:\n%s", out)
 	}
 	dir := filepath.Join(s.Dir, "agent-"+name)
-	enrolled := s.run(t, nil, s.Agent, "enroll", "--server", s.BaseURL, "--token", token,
-		"--dir", dir, "--ca-file", s.CAFile, "--hostname", name)
+	enrolled := s.runInput(t, strings.NewReader(token+"\n"), nil, s.Agent, "enroll", "--server", s.BaseURL,
+		"--token-stdin", "--expected-tenant", tenant, "--dir", dir, "--ca-file", s.CAFile, "--hostname", name)
 	if want := crypto.AgentSPIFFEID(tenant, agentID); !strings.Contains(enrolled, want) {
 		t.Fatalf("agent enrollment did not return the tenant-bound identity %s:\n%s", want, enrolled)
 	}
@@ -832,10 +832,15 @@ func (s *Stack) build(t *testing.T, out, pkg, ldflags string) {
 }
 
 func (s *Stack) run(t *testing.T, env []string, bin string, args ...string) string {
+	return s.runInput(t, nil, env, bin, args...)
+}
+
+func (s *Stack) runInput(t *testing.T, input io.Reader, env []string, bin string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = s.Dir
 	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = input
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s %s: %v\n%s", filepath.Base(bin), redact(args), err, out)
