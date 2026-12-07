@@ -18,6 +18,13 @@ machine you are happy to do that on. The lab proves the installer, the
 packages, the Ansible role and the evidence gates. It is not a performance or
 hardware proof.
 
+The Debian, Rocky and controller Dockerfiles pin their base images by digest.
+`lab.sh images` selects the Debian and Rocky stages explicitly; change a pin
+only after reviewing the new image and running the supply-pins gate. Dependabot
+proposes base-image updates under `test/install-lab/`. Package installs inside
+those images still use the current Debian and Rocky repositories, so the
+container builds are not fully reproducible from the base digests alone.
+
 ## Run it
 
 ```sh

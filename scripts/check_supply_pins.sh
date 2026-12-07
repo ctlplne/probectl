@@ -88,6 +88,36 @@ workflow_images_are_immutable() {
   go run ./cmd/probectl-workflow-policy images "$@"
 }
 
+install_lab_dockerfiles_are_immutable() {
+  local file line image count bad=0
+  local -a words
+  for file in "$@"; do
+    if [[ ! -f "$file" ]]; then
+      echo "MISSING installer-lab Dockerfile: $file"
+      bad=1
+      continue
+    fi
+    count=0
+    while IFS= read -r line; do
+      [[ "$line" =~ ^[[:space:]]*[Ff][Rr][Oo][Mm][[:space:]]+ ]] || continue
+      count=$((count + 1))
+      read -r -a words <<< "$line"
+      image="${words[1]:-}"
+      [[ "$image" == --platform=* ]] && image="${words[2]:-}"
+      if [[ "$image" != *@sha256:* || "$image" == *'$'* ]] ||
+         ! [[ "${image##*@sha256:}" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "MUTABLE installer-lab Dockerfile base (require literal @sha256 digest): $file: $line"
+        bad=1
+      fi
+    done < "$file"
+    if [[ "$count" -eq 0 ]]; then
+      echo "MISSING installer-lab Dockerfile FROM: $file"
+      bad=1
+    fi
+  done
+  return "$bad"
+}
+
 if [[ "${1:-}" == "SELFTEST" ]]; then
   tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
   echo 'image: ghcr.io/x/y:latest' > "$tmp/bad.yml"
@@ -332,6 +362,19 @@ JSON
     echo "SELFTEST broken (digest-pinned primary Helm image rejected)"
     exit 1
   fi
+  echo 'FROM debian:bookworm' > "$tmp/lab-mutable.Dockerfile"
+  if install_lab_dockerfiles_are_immutable "$tmp/lab-mutable.Dockerfile" >/dev/null; then
+    echo "SELFTEST broken (mutable installer-lab base accepted)"
+    exit 1
+  fi
+  printf 'ARG BASE=debian:bookworm\nFROM ${BASE}\n' > "$tmp/lab-dynamic.Dockerfile"
+  if install_lab_dockerfiles_are_immutable "$tmp/lab-dynamic.Dockerfile" >/dev/null; then
+    echo "SELFTEST broken (dynamic installer-lab base accepted)"
+    exit 1
+  fi
+  printf 'FROM debian:bookworm@sha256:%064d AS debian\n' 0 > "$tmp/lab-pinned.Dockerfile"
+  install_lab_dockerfiles_are_immutable "$tmp/lab-pinned.Dockerfile" >/dev/null ||
+    { echo "SELFTEST broken (digest-pinned installer-lab base rejected)"; exit 1; }
   echo "supply-pins SELFTEST: OK"
   exit 0
 fi
@@ -465,6 +508,18 @@ while IFS= read -r line; do
   fail=1
 done < <(grep -rnE '^# syntax=.*docker/dockerfile:[^ @]+($|[[:space:]])' deploy/docker --include='Dockerfile*' || true)
 
+# 4d) The release-install replay builds privileged site hosts and a controller.
+#     A mutable base can change the verifier bytes without a repository change.
+if ! install_lab_dockerfiles_are_immutable test/install-lab/site.Dockerfile test/install-lab/controller.Dockerfile; then
+  fail=1
+fi
+if grep -Eq -- '--build-arg[[:space:]]+BASE=' test/install-lab/lab.sh ||
+   ! grep -Fq -- '--target debian' test/install-lab/lab.sh ||
+   ! grep -Fq -- '--target rocky' test/install-lab/lab.sh; then
+  echo "MUTABLE installer-lab image selection (require pinned Debian/Rocky build targets)"
+  fail=1
+fi
+
 # 4b) Workflow apt installs may still install runner infrastructure such as
 #     qemu, but not clang/llvm/bpftool/linux-tools for the eBPF object build.
 #     Those must run through scripts/run-ebpf-toolchain.sh so release and CI use
@@ -546,4 +601,4 @@ if [[ $fail -ne 0 ]]; then
   echo "supply-pins gate FAILED — pin the inputs above (docs/dependency-policy.md)."
   exit 1
 fi
-echo "supply-pins gate: OK (no :latest, no unpinned installs/manifests, immutable Helm/workflow/BuildKit images)"
+echo "supply-pins gate: OK (no :latest, no unpinned installs/manifests, immutable Helm/workflow/BuildKit/install-lab images)"

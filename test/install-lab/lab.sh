@@ -137,8 +137,8 @@ trust_key() {
 }
 
 cmd_images() {
-  docker build -q -t probectl-install-lab-site:debian --build-arg BASE=debian:bookworm -f "$here/site.Dockerfile" "$here"
-  docker build -q -t probectl-install-lab-site:rocky --build-arg BASE=rockylinux:9 -f "$here/site.Dockerfile" "$here"
+  docker build -q -t probectl-install-lab-site:debian --target debian -f "$here/site.Dockerfile" "$here"
+  docker build -q -t probectl-install-lab-site:rocky --target rocky -f "$here/site.Dockerfile" "$here"
   docker build -q -t probectl-install-lab-controller -f "$here/controller.Dockerfile" "$here"
 }
 

@@ -40,7 +40,7 @@ reviews it, and the full test gates run before it merges.
 | Go compiler | the `go` directive carries an exact patch | see [Go toolchain provenance](build/toolchain.md), the one home of the pin | the checks that page lists |
 | Dev and code-generation tools (buf, `protoc-gen-go`, `protoc-gen-go-grpc`, golangci-lint, govulncheck) | exact `vX.Y.Z` versions, installed as Go modules | the version block near the top of the [`Makefile`](../Makefile) and the workflow install steps | the supply-pins gate refuses a `go install` without an exact `@vX.Y.Z`; the `proto` CI job fails when committed generated code differs from what the pinned plugins produce |
 | GitHub Actions | a full 40-character commit SHA, not a tag | [`.github/workflows/`](../.github/workflows) | [`scripts/check_action_pins.sh`](../scripts/check_action_pins.sh), run in the `action-pins` job |
-| Container images and Dockerfile `# syntax=` frontends | `@sha256:` digests | [`deploy/docker/`](../deploy/docker), [`deploy/compose/`](../deploy/compose), [`deploy/helm/`](../deploy/helm), [`.github/workflows/`](../.github/workflows) | the supply-pins gate |
+| Container images and Dockerfile `# syntax=` frontends | `@sha256:` digests | [`deploy/docker/`](../deploy/docker), [`deploy/compose/`](../deploy/compose), [`deploy/helm/`](../deploy/helm), [`test/install-lab/`](../test/install-lab), [`.github/workflows/`](../.github/workflows) | the supply-pins gate |
 | npm (`web/`, `browser-worker/`) | exact direct versions in `package.json`, resolved integrity records in `package-lock.json`, installed with `npm ci` | [`web/package.json`](../web/package.json), [`browser-worker/package.json`](../browser-worker/package.json) | the supply-pins gate refuses range syntax in a direct manifest; the npm audit policy gates advisories |
 | Python analyzer | exact `==` pins in `pyproject.toml`; hash-locked `requirements.lock` (runtime), `requirements-dev.lock` (tests and tools), and `requirements-build.lock` (build backend) | [`analyzer/pyproject.toml`](../analyzer/pyproject.toml) | the supply-pins and build-lock gates; the CI lock drift check (see [Operator pinning](#operator-pinning)) |
 | License tooling (`reuse`) | one digest-pinned `fsfe/reuse` 6.2.0 image (`REUSE_IMAGE`) | [`scripts/check_reuse_licensing.sh`](../scripts/check_reuse_licensing.sh) | the reuse gate itself; Renovate keeps the digest current |
@@ -59,6 +59,7 @@ backstop. It scans the repository and fails the build on any of these:
 | a tag-only production Compose `PROBECTL_IMAGE` default | `deploy/compose` |
 | a mutable scalar or nested job `container:`, service or matrix `image:` value, or an image expression it cannot resolve | `.github/workflows` |
 | a Dockerfile `# syntax=docker/dockerfile` frontend without a digest | Dockerfiles |
+| a tag-only or build-argument-selected installer-lab base image | `test/install-lab/` Dockerfiles and `lab.sh` |
 | a `go install` without an exact `@vX.Y.Z` | workflows and the `Makefile` |
 | a `pip install` without exact `==` pins, `--require-hashes`, `--no-deps` or a `-r *.lock` file | workflows and the `Makefile` |
 | a range (`^`, `~`, `>=` and similar) in a direct npm manifest or in the analyzer `pyproject.toml` | `web/`, `browser-worker/`, `analyzer/` |
@@ -81,7 +82,7 @@ At this commit they print:
 
 ```text
 supply-pins SELFTEST: OK
-supply-pins gate: OK (no :latest, no unpinned installs/manifests, immutable Helm/workflow/BuildKit images)
+supply-pins gate: OK (no :latest, no unpinned installs/manifests, immutable Helm/workflow/BuildKit/install-lab images)
 check_action_pins: every workflow action is SHA-pinned.
 ```
 
@@ -107,7 +108,7 @@ notes, reviews the change and merges it.
 - [`.github/renovate.json`](../.github/renovate.json) tracks the digest-pinned
   image references in the Compose files, the Helm values files, the
   reuse script. Dependabot alone owns Dockerfile FROM updates under
-  `deploy/docker` and `browser-worker`, so the two bots do not overlap.
+  `deploy/docker`, `browser-worker` and `test/install-lab`, so the two bots do not overlap.
 - `TestDependencyBotsCoverEveryLockfileAndDigestLocation`
   ([`dependency_bots_test.go`](../internal/cipolicy/dependency_bots_test.go))
   fails when a lockfile location or a digest location has no bot entry. A new

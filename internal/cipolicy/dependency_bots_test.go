@@ -41,14 +41,15 @@ func TestDependencyBotsCoverEveryLockfileAndDigestLocation(t *testing.T) {
 
 	// Every committed lockfile/manifest location in the repo.
 	required := []string{
-		"gomod /",                // go.mod
-		"gomod /test",            // test module
-		"npm /web",               // web/package-lock.json
-		"npm /browser-worker",    // browser-worker/package-lock.json (SUP-16)
-		"pip /analyzer",          // analyzer/requirements*.lock + pyproject (SUP-16)
-		"docker /deploy/docker",  // Dockerfile FROM pins
-		"docker /browser-worker", // browser-worker Dockerfile FROM pins
-		"github-actions /",       // workflow action pins
+		"gomod /",                  // go.mod
+		"gomod /test",              // test module
+		"npm /web",                 // web/package-lock.json
+		"npm /browser-worker",      // browser-worker/package-lock.json (SUP-16)
+		"pip /analyzer",            // analyzer/requirements*.lock + pyproject (SUP-16)
+		"docker /deploy/docker",    // Dockerfile FROM pins
+		"docker /browser-worker",   // browser-worker Dockerfile FROM pins
+		"docker /test/install-lab", // release-install replay Dockerfile FROM pins
+		"github-actions /",         // workflow action pins
 	}
 	for _, r := range required {
 		if !present[r] {
