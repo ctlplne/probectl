@@ -7,9 +7,10 @@
 # CONTENT CLASS across the whole tracked tree, not by directory glob. An
 # asset vendored anywhere is either declared third-party
 # (third_party/vendored-assets.json) or declared first-party with an origin
-# (third_party/first-party-assets.json); fonts and geodata must be
-# third-party-declared. Undeclared assets, stale declarations, and
-# reason-less first-party entries all fail.
+# (third_party/first-party-assets.json) with a checked digest and source.
+# Fonts and vendored geodata must be third-party-declared; synthetic MMDB and
+# historical wire fixtures may be first-party. Undeclared assets, stale
+# declarations, and incomplete provenance all fail.
 #
 # Self-tests (always run, plus available via the SELFTEST argument):
 #  - a synthetic file list plants a font OUTSIDE the historically-globbed
@@ -24,17 +25,22 @@ manifest="third_party/vendored-assets.json"
 firstparty="third_party/first-party-assets.json"
 
 # classify_and_check <files-list-file> <manifest> <first-party>
-# The rule: font/geodata classes must be third-party-declared; binary media
-# must be declared in exactly one register; declarations must exist in the
-# file list (both directions).
+# The rule: font/vendored geodata classes must be third-party-declared;
+# binary media, MMDB and wire fixtures must be declared in exactly one
+# register with a checked digest and source. Declarations must exist in the
+# tracked file list (both directions).
 classify_and_check() {
   python3 - "$1" "$2" "$3" <<'PY'
+import hashlib
 import json
 import re
+import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 files = [l.strip() for l in Path(sys.argv[1]).read_text().splitlines() if l.strip()]
+fileset = set(files)
+repo = Path.cwd().resolve()
 manifest = json.loads(Path(sys.argv[2]).read_text())
 firstparty = json.loads(Path(sys.argv[3]).read_text())
 
@@ -42,16 +48,58 @@ third = {a["path"] for a in manifest.get("assets", [])}
 if not third:
     raise SystemExit("vendored asset gate: manifest has no assets")
 first = {}
+errors = []
+shallow = subprocess.run(["git", "rev-parse", "--is-shallow-repository"],
+                         capture_output=True, text=True, check=True).stdout.strip() == "true"
 for a in firstparty.get("assets", []):
-    if not a.get("origin", "").strip():
-        raise SystemExit(f"vendored asset gate: first-party entry without an origin reason: {a.get('path')}")
-    first[a["path"]] = a["origin"]
+    path = a.get("path", "")
+    pure = PurePosixPath(path)
+    if not path or pure.is_absolute() or str(pure) != path or ".." in pure.parts or "\\" in path:
+        errors.append(f"first-party path must stay normalized and repo-relative: {path}")
+        continue
+    if path in first:
+        errors.append(f"duplicate first-party asset declaration: {path}")
+    first[path] = a
+    asset_path = Path(path)
+    if asset_path.is_symlink() or not asset_path.resolve().is_relative_to(repo):
+        errors.append(f"first-party asset must not be a symlink or leave the repository: {path}")
+    if not a.get("origin", "").strip() or not a.get("reproduction", "").strip():
+        errors.append(f"first-party entry without an origin/reproduction receipt: {path}")
+    sources = a.get("source_paths")
+    if not isinstance(sources, list) or not sources:
+        errors.append(f"first-party entry without source paths: {path}")
+    else:
+        for source in sources:
+            if not isinstance(source, str) or not source or str(PurePosixPath(source)) != source or \
+                    PurePosixPath(source).is_absolute() or ".." in PurePosixPath(source).parts or \
+                    "\\" in source or not Path(source).is_file() or Path(source).is_symlink():
+                errors.append(f"first-party source path missing or unsafe: {path}: {source}")
+    commit = a.get("source_commit", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        errors.append(f"first-party entry without a source commit: {path}")
+    expected = a.get("sha256", "")
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        errors.append(f"first-party entry without a valid sha256: {path}")
+    elif path in fileset and asset_path.is_file() and not asset_path.is_symlink():
+        actual = hashlib.sha256(asset_path.read_bytes()).hexdigest()
+        if actual != expected:
+            errors.append(f"first-party sha256 mismatch: {path}: expected {expected}, got {actual}")
+        if shallow:
+            errors.append("first-party source commit verification needs full Git history; fetch --unshallow")
+        elif re.fullmatch(r"[0-9a-f]{40}", commit):
+            ancestor = subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"])
+            if ancestor.returncode != 0:
+                errors.append(f"first-party source commit is missing or not an ancestor: {path}: {commit}")
+            else:
+                source_blob = subprocess.run(["git", "cat-file", "blob", f"{commit}:{path}"],
+                                             capture_output=True)
+                if source_blob.returncode != 0 or hashlib.sha256(source_blob.stdout).hexdigest() != expected:
+                    errors.append(f"first-party source commit bytes differ from manifest sha256: {path}")
 
 FONT = re.compile(r"\.(woff2?|ttf|otf|eot)$", re.I)
 GEO = re.compile(r"(\.(topojson|geojson)$)|(/geo/.*\.json$)", re.I)
-MEDIA = re.compile(r"\.(png|jpe?g|gif|webp|ico|wasm)$", re.I)
+MEDIA = re.compile(r"\.(png|jpe?g|gif|webp|ico|wasm|mmdb|pb)$", re.I)
 
-errors = []
 discovered = set()
 for f in files:
     if FONT.search(f) or GEO.search(f):
@@ -65,7 +113,6 @@ for f in files:
         if f in third and f in first:
             errors.append(f"asset declared in BOTH registers: {f}")
 
-fileset = set(files)
 for p in sorted(third):
     if p not in fileset:
         errors.append(f"declared third-party asset no longer shipped: {p}")
@@ -100,15 +147,95 @@ selftest_classifier() {
     rm -rf "$tmp"
     exit 1
   }
-  # (b) the real tracked tree must pass
+  # (b) a first-party screenshot with a planted digest must fail by name.
   git ls-files > "$tmp/real-files"
+  python3 - "$firstparty" "$tmp/bad-digest.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+source = json.loads(Path(sys.argv[1]).read_text())
+source["assets"][0]["sha256"] = "0" * 64
+Path(sys.argv[2]).write_text(json.dumps(source))
+PY
+  if classify_and_check "$tmp/real-files" "$manifest" "$tmp/bad-digest.json" >"$tmp/out" 2>&1; then
+    echo "vendored asset gate SELFTEST FAILED: planted first-party digest mismatch was accepted" >&2
+    rm -rf "$tmp"
+    exit 1
+  fi
+  grep -q 'first-party sha256 mismatch: docs/ops/images/fleet-rollout-console.jpg' "$tmp/out" || {
+    echo "vendored asset gate SELFTEST FAILED: digest refusal did not name the screenshot" >&2
+    cat "$tmp/out" >&2
+    rm -rf "$tmp"
+    exit 1
+  }
+  # (c) synthetic geodata must be discovered even though it is first-party.
+  python3 - "$firstparty" "$tmp/missing-mmdb.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+source = json.loads(Path(sys.argv[1]).read_text())
+source["assets"] = [a for a in source["assets"] if a["path"] != "internal/opendata/testdata/geoip-test.mmdb"]
+Path(sys.argv[2]).write_text(json.dumps(source))
+PY
+  if classify_and_check "$tmp/real-files" "$manifest" "$tmp/missing-mmdb.json" >"$tmp/out" 2>&1; then
+    echo "vendored asset gate SELFTEST FAILED: undeclared synthetic MMDB was accepted" >&2
+    rm -rf "$tmp"
+    exit 1
+  fi
+  grep -q 'undeclared binary asset.*geoip-test.mmdb' "$tmp/out" || {
+    echo "vendored asset gate SELFTEST FAILED: MMDB refusal did not name the asset" >&2
+    cat "$tmp/out" >&2
+    rm -rf "$tmp"
+    exit 1
+  }
+  # (d) a syntactically valid but absent origin commit must be refused.
+  python3 - "$firstparty" "$tmp/bad-origin.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+source = json.loads(Path(sys.argv[1]).read_text())
+source["assets"][0]["source_commit"] = "0" * 40
+Path(sys.argv[2]).write_text(json.dumps(source))
+PY
+  if classify_and_check "$tmp/real-files" "$manifest" "$tmp/bad-origin.json" >"$tmp/out" 2>&1; then
+    echo "vendored asset gate SELFTEST FAILED: absent origin commit was accepted" >&2
+    rm -rf "$tmp"
+    exit 1
+  fi
+  grep -q 'first-party source commit is missing or not an ancestor: docs/ops/images/fleet-rollout-console.jpg' "$tmp/out" || {
+    echo "vendored asset gate SELFTEST FAILED: origin refusal did not name the screenshot" >&2
+    cat "$tmp/out" >&2
+    rm -rf "$tmp"
+    exit 1
+  }
+  # (e) an unsafe path must be rejected before file reads.
+  python3 - "$firstparty" "$tmp/unsafe-path.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+source = json.loads(Path(sys.argv[1]).read_text())
+source["assets"][0]["path"] = "../outside.jpg"
+Path(sys.argv[2]).write_text(json.dumps(source))
+PY
+  if classify_and_check "$tmp/real-files" "$manifest" "$tmp/unsafe-path.json" >"$tmp/out" 2>&1; then
+    echo "vendored asset gate SELFTEST FAILED: unsafe origin path was accepted" >&2
+    rm -rf "$tmp"
+    exit 1
+  fi
+  grep -q 'first-party path must stay normalized and repo-relative: ../outside.jpg' "$tmp/out" || {
+    echo "vendored asset gate SELFTEST FAILED: unsafe path refusal was not explicit" >&2
+    cat "$tmp/out" >&2
+    rm -rf "$tmp"
+    exit 1
+  }
+  # (f) the real tracked tree must pass
   classify_and_check "$tmp/real-files" "$manifest" "$firstparty" >/dev/null || {
     echo "vendored asset gate SELFTEST FAILED: real tree does not pass discovery" >&2
     rm -rf "$tmp"
     exit 1
   }
   rm -rf "$tmp"
-  echo "vendored asset discovery selftest OK (planted outside-glob font refused; real tree passes)"
+  echo "vendored asset discovery selftest OK (planted font, digest, undeclared MMDB, origin and path refused; real tree passes)"
 }
 
 selftest_classifier

@@ -1,17 +1,114 @@
 {
-  "purpose": "First-party binary assets (G-bc21fbb0). The vendored-asset gate discovers binary/data assets repo-wide by content class; anything not declared as third-party in vendored-assets.json must be declared here with an origin so provenance is answerable for every shipped asset. An entry without a reason is invalid.",
+  "purpose": "First-party binary assets in the enumerated screenshot, MMDB and protobuf fixture classes. The asset gate checks path shape, source paths, exact SHA-256 and the bytes in the introduction commit. Other binary classes need their own discovery rule before this statement can cover them.",
   "assets": [
     {
       "path": "docs/ops/images/fleet-rollout-console.jpg",
-      "origin": "first-party product screenshot (fleet rollout console), captured from a local dev deployment"
+      "origin": "first-party product screenshot (fleet rollout console), captured from a local dev deployment",
+      "sha256": "d6901896f7ca2bee543e4884926117d3edccb528816435d32a7670ae1a485ad1",
+      "source_commit": "98921c01678ba543a0a0236bb9e16bf6d3ed56d0",
+      "source_paths": [
+        "scripts/web_rollout_fixture.mjs",
+        "docs/ops/fleet-rollout.md"
+      ],
+      "reproduction": "Capture the synthetic loopback rollout fixture in the local dev UI; the screenshots contain the demo tenant and no live credential."
     },
     {
       "path": "docs/ops/images/fleet-rollout-halted.jpg",
-      "origin": "first-party product screenshot (halted rollout state), captured from a local dev deployment"
+      "origin": "first-party product screenshot (halted rollout state), captured from a local dev deployment",
+      "sha256": "33acf18c995be024c291068d34c2267e20a0538fb864cce0933a0b27cadda741",
+      "source_commit": "98921c01678ba543a0a0236bb9e16bf6d3ed56d0",
+      "source_paths": [
+        "scripts/web_rollout_fixture.mjs",
+        "docs/ops/fleet-rollout.md"
+      ],
+      "reproduction": "Capture the synthetic loopback rollout fixture in the local dev UI; the screenshots contain the demo tenant and no live credential."
     },
     {
       "path": "docs/ops/images/fleet-rollout-human-gate.jpg",
-      "origin": "first-party product screenshot (human-gate approval step), captured from a local dev deployment"
+      "origin": "first-party product screenshot (human-gate approval step), captured from a local dev deployment",
+      "sha256": "97d7f7a4899066644766fe0b7fdf44f7ef6039e350f97c8a89562db34d18f73b",
+      "source_commit": "98921c01678ba543a0a0236bb9e16bf6d3ed56d0",
+      "source_paths": [
+        "scripts/web_rollout_fixture.mjs",
+        "docs/ops/fleet-rollout.md"
+      ],
+      "reproduction": "Capture the synthetic loopback rollout fixture in the local dev UI; the screenshots contain the demo tenant and no live credential."
+    },
+    {
+      "path": "internal/opendata/testdata/geoip-test.mmdb",
+      "origin": "synthetic MMDB parser fixture",
+      "sha256": "39dc3b82eb7828d2d5b6799751583d2c695601b68b43722c062f5e28d79c147a",
+      "source_commit": "4fab4e016c4483abe299584a416b8f598bd66ecb",
+      "source_paths": [
+        "internal/opendata/testdata/README.md"
+      ],
+      "reproduction": "Follow the pinned writer v1.2.0 and fixed-build-epoch recipe in the README; compare SHA-256."
+    },
+    {
+      "path": "internal/schema/testdata/oldwire/agent_v1_register_response.pb",
+      "origin": "historical protobuf compatibility fixture",
+      "sha256": "2bd93d98612ab2531af0f050db673e6a54261f9750d747ad3a7b9383f2e3e958",
+      "source_commit": "c8c66ef59af3243dfbf13abc0ec612e1c138b31f",
+      "source_paths": [
+        "internal/schema/testdata/oldwire/generate_fixtures.go",
+        "internal/schema/oldwire_test.go"
+      ],
+      "reproduction": "Run the deterministic generator from its fixture directory and check the old-wire semantic test."
+    },
+    {
+      "path": "internal/schema/testdata/oldwire/bgp_v1_event.pb",
+      "origin": "historical protobuf compatibility fixture",
+      "sha256": "abe67bc778c87458626cd9ae0560ef123eb3f2520dc7f417cde97aee08cab348",
+      "source_commit": "c8c66ef59af3243dfbf13abc0ec612e1c138b31f",
+      "source_paths": [
+        "internal/schema/testdata/oldwire/generate_fixtures.go",
+        "internal/schema/oldwire_test.go"
+      ],
+      "reproduction": "Run the deterministic generator from its fixture directory and check the old-wire semantic test."
+    },
+    {
+      "path": "internal/schema/testdata/oldwire/device_v1_batch.pb",
+      "origin": "historical protobuf compatibility fixture",
+      "sha256": "11fceb33f9b1d08d3a9e53f983696b92725ff0c51f739f196e528f14d79b436a",
+      "source_commit": "c8c66ef59af3243dfbf13abc0ec612e1c138b31f",
+      "source_paths": [
+        "internal/schema/testdata/oldwire/generate_fixtures.go",
+        "internal/schema/oldwire_test.go"
+      ],
+      "reproduction": "Run the deterministic generator from its fixture directory and check the old-wire semantic test."
+    },
+    {
+      "path": "internal/schema/testdata/oldwire/ebpf_v1_batch.pb",
+      "origin": "historical protobuf compatibility fixture",
+      "sha256": "c6d26436924f1463ea7437fe099bd684d12e19097ec55ef6115430e0cad74717",
+      "source_commit": "c8c66ef59af3243dfbf13abc0ec612e1c138b31f",
+      "source_paths": [
+        "internal/schema/testdata/oldwire/generate_fixtures.go",
+        "internal/schema/oldwire_test.go"
+      ],
+      "reproduction": "Run the deterministic generator from its fixture directory and check the old-wire semantic test."
+    },
+    {
+      "path": "internal/schema/testdata/oldwire/flow_v1_batch.pb",
+      "origin": "historical protobuf compatibility fixture",
+      "sha256": "89476e216f5654acd1d379e721525b447168724141b810454f4a0f3e39136d1f",
+      "source_commit": "c8c66ef59af3243dfbf13abc0ec612e1c138b31f",
+      "source_paths": [
+        "internal/schema/testdata/oldwire/generate_fixtures.go",
+        "internal/schema/oldwire_test.go"
+      ],
+      "reproduction": "Run the deterministic generator from its fixture directory and check the old-wire semantic test."
+    },
+    {
+      "path": "internal/schema/testdata/oldwire/result_v1_result.pb",
+      "origin": "historical protobuf compatibility fixture",
+      "sha256": "bf992d98cc6f15afa68af2f7fb3ddcaa333f92d8937fa69c8c1bf586464e1055",
+      "source_commit": "c8c66ef59af3243dfbf13abc0ec612e1c138b31f",
+      "source_paths": [
+        "internal/schema/testdata/oldwire/generate_fixtures.go",
+        "internal/schema/oldwire_test.go"
+      ],
+      "reproduction": "Run the deterministic generator from its fixture directory and check the old-wire semantic test."
     }
   ]
 }
