@@ -58,11 +58,19 @@ key and a session-HMAC key (no default credentials), and is HTTPS-by-default.
 
 ## ArgoCD
 
+These examples require Argo CD 3.1 or later for its native OCI chart source.
+Both pin the published v0.7.7 chart **digest**. Before changing it, verify the
+new digest and exact release signer with the OCI-chart command in
+[`docs/ops/verify-artifacts.md`](../../docs/ops/verify-artifacts.md#helm-charts),
+then update both Argo sources and the Flux source together. Argo CD does not
+verify cosign signatures inline; the digest keeps the approved chart bytes
+stable through later reconciles.
+
 ```bash
 kubectl apply -f deploy/gitops/argocd/application.yaml
 ```
 
-Edit `repoURL`, `valueFiles` (the size profile), `ingress.host`,
+Edit `valueFiles` (the size profile), `ingress.host`,
 `secrets.existingSecret`, and `image.digest`. Replace the deliberately invalid
 digest placeholder with the signed release or approved-mirror digest before
 syncing. `syncPolicy.automated` with `prune`
@@ -75,8 +83,8 @@ For the selected two-region reference, use
 `argocd/applicationset-multiregion.yaml`. Its list generator creates exactly one
 application per approved region with `values-multiregion.yaml`, synchronous
 metadata replication declarations, RPO `0`, and RTO `60`. Replace both cluster
-API placeholders, hosts, Secret names, repository URL/revision, and signed image
-digest. The pre-created `probectl-secrets` in each region must contain the same
+API placeholders, hosts, Secret names, and signed image digest. The pre-created
+`probectl-secrets` in each region must contain the same
 stable TLS writer DSN and that region's TLS read-replica DSN. No DSN or key is
 stored in the ApplicationSet.
 

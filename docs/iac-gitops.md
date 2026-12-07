@@ -155,14 +155,16 @@ validation.
 | Credentials Secret | parameter `secrets.existingSecret` | `values.secrets.existingSecret` |
 | Sizing profile | `valueFiles` (`values-medium.yaml` as shipped) | `values` (the manifest sets three replicas and a budget of two; copy a full profile to use another) |
 
-**What happens inside.** The Flux source pins the published v0.7.7 chart
-digest and verifies its keyless [cosign](glossary.md#sigstore) signature
+**What happens inside.** All three GitOps sources pin the published v0.7.7 chart
+digest. Flux verifies its keyless [cosign](glossary.md#sigstore) signature
 against this repository's **exact v0.7.7 release workflow identity** before it reconciles
 ([`ocirepository.yaml`](../deploy/gitops/flux/ocirepository.yaml)). Argo CD has
-no inline chart verification in this sample and still selects the chart by
-version. The Application's comment tells you to
-enforce the signature in the cluster, or run the manual `cosign verify` from
-[Verify release artifacts](ops/verify-artifacts.md).
+no inline chart verification; its native OCI source needs Argo CD 3.1 or
+later. Verify the new digest's exact signer with the `cosign verify` command in
+[Verify release artifacts](ops/verify-artifacts.md#helm-charts) **before**
+approving a chart upgrade. The immutable digest then prevents a moved registry
+tag from changing later reconciles. A live Argo CD signature admission gate is
+not included in these samples.
 
 Argo CD's `automated` sync deletes cluster objects whose manifests left Git
 (`prune`) and re-applies Git over hand edits (`selfHeal`). Flux's `install` and
@@ -263,7 +265,9 @@ A resource whose create response has no `id` is skipped on destroy.
 
 The GitOps gate needs no cluster. It parses every file under `deploy/gitops`,
 requires an `apiVersion` and `kind` in each document, and checks the Kyverno (a Kubernetes policy engine)
-health rules. For the multi-region `ApplicationSet` it also requires
+health rules. It requires the Flux digest and exact release signer, plus
+matching digest-pinned Argo OCI chart sources. For the multi-region
+`ApplicationSet` it also requires
 `values-multiregion.yaml` ([`gitopscheck.go`](../scripts/gitopscheck.go)), and it
 rejects a file that contains `postgres://`, `PROBECTL_DATABASE_URL`,
 `PROBECTL_DATABASE_READ_URL`, `ENVELOPE_KEY` or `SESSION_HMAC_KEY`. Run it from the repository root. This is the real output at this

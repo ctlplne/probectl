@@ -31,8 +31,9 @@ type manifest struct {
 	} `yaml:"metadata"`
 	Data map[string]string `yaml:"data"`
 	Spec struct {
-		URL string `yaml:"url"`
-		Ref struct {
+		Source chartSource `yaml:"source"`
+		URL    string      `yaml:"url"`
+		Ref    struct {
 			Digest string `yaml:"digest"`
 			Tag    string `yaml:"tag"`
 			Semver string `yaml:"semver"`
@@ -51,18 +52,24 @@ type manifest struct {
 		} `yaml:"generators"`
 		Template struct {
 			Spec struct {
-				Source struct {
-					Helm struct {
-						ValueFiles []string `yaml:"valueFiles"`
-						Parameters []struct {
-							Name  string `yaml:"name"`
-							Value string `yaml:"value"`
-						} `yaml:"parameters"`
-					} `yaml:"helm"`
-				} `yaml:"source"`
+				Source chartSource `yaml:"source"`
 			} `yaml:"spec"`
 		} `yaml:"template"`
 	} `yaml:"spec"`
+}
+
+type chartSource struct {
+	RepoURL        string `yaml:"repoURL"`
+	Path           string `yaml:"path"`
+	Chart          string `yaml:"chart"`
+	TargetRevision string `yaml:"targetRevision"`
+	Helm           struct {
+		ValueFiles []string `yaml:"valueFiles"`
+		Parameters []struct {
+			Name  string `yaml:"name"`
+			Value string `yaml:"value"`
+		} `yaml:"parameters"`
+	} `yaml:"helm"`
 }
 
 type parsedManifest struct {
@@ -143,8 +150,11 @@ func checkGitOps(root string) (int, int, []error) {
 		}
 	}
 
-	var multi, fluxSources []parsedManifest
+	var multi, argo, fluxSources []parsedManifest
 	for _, candidate := range parsed {
+		if candidate.doc.Kind == "Application" && candidate.doc.Metadata.Name == "probectl" {
+			argo = append(argo, candidate)
+		}
 		if candidate.doc.Kind == "ApplicationSet" && candidate.doc.Metadata.Name == "probectl-two-region" {
 			multi = append(multi, candidate)
 		}
@@ -158,11 +168,30 @@ func checkGitOps(root string) (int, int, []error) {
 	} else {
 		problems = append(problems, checkFluxChartSource(fluxSources[0])...)
 	}
+	if len(argo) != 1 {
+		problems = append(problems, errors.New("expected exactly one Argo CD Application metadata.name=probectl"))
+	} else if len(fluxSources) == 1 {
+		problems = append(problems, checkArgoChartSource(argo[0].path, argo[0].doc.Spec.Source, fluxSources[0].doc.Spec.Ref.Digest)...)
+	}
 	if len(multi) != 1 {
 		problems = append(problems, errors.New("expected exactly one ApplicationSet metadata.name=probectl-two-region"))
 		return checked, len(paths), problems
 	}
+	if len(fluxSources) == 1 {
+		problems = append(problems, checkArgoChartSource(multi[0].path, multi[0].doc.Spec.Template.Spec.Source, fluxSources[0].doc.Spec.Ref.Digest)...)
+	}
 	return checked, len(paths), append(problems, checkTwoRegion(multi[0])...)
+}
+
+// checkArgoChartSource prevents either Argo sample from resolving a mutable
+// chart version/tag. Argo's native OCI source accepts a digest as its revision;
+// its Helm-repository source does not provide an inline signature check.
+func checkArgoChartSource(path string, source chartSource, fluxDigest string) []error {
+	if source.RepoURL != "oci://ghcr.io/ctlplne/charts/probectl" || source.Path != "." || source.Chart != "" ||
+		fluxDigest == "" || source.TargetRevision != fluxDigest {
+		return []error{fmt.Errorf("%s: Argo chart must use native OCI path . and the Flux-pinned digest", path)}
+	}
+	return nil
 }
 
 // checkFluxChartSource makes the released chart bytes and the release signer

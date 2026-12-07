@@ -29,13 +29,13 @@ spec:
         probectl.io/region: '{{.region}}'
     spec:
       project: default
-      # SUP-23: the signed, immutable OCI chart pinned to a release (never a
-      # moving git branch); enforce its cosign signature cluster-side (see
-      # argocd/application.yaml and docs/ops/verify-artifacts.md).
+      # SUP-23: Argo CD 3.1+ native OCI chart source, pinned to the published
+      # v0.7.7 digest. Verify its exact release signer before an upgrade;
+      # Argo CD does not perform inline cosign verification of this source.
       source:
-        repoURL: ghcr.io/ctlplne/charts
-        chart: probectl
-        targetRevision: 0.6.6
+        repoURL: oci://ghcr.io/ctlplne/charts/probectl
+        path: .
+        targetRevision: sha256:242aba9c6fbd0a360ce33b520c227ef8b0188c2daca6c8049cce529b34891581
         helm:
           valueFiles:
             - values-multiregion.yaml

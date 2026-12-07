@@ -65,3 +65,56 @@ func TestFluxChartSource(t *testing.T) {
 		})
 	}
 }
+
+func TestArgoChartSource(t *testing.T) {
+	fluxPath := filepath.Join("..", "deploy", "gitops", "flux", "ocirepository.yaml")
+	fluxRaw, err := os.ReadFile(fluxPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var flux manifest
+	if err := yaml.Unmarshal(fluxRaw, &flux); err != nil {
+		t.Fatal(err)
+	}
+	digest := flux.Spec.Ref.Digest
+	for _, name := range []string{"application.yaml", "applicationset-multiregion.yaml"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join("..", "deploy", "gitops", "argocd", name)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc manifest
+			if err := yaml.Unmarshal(raw, &doc); err != nil {
+				t.Fatal(err)
+			}
+			source := doc.Spec.Source
+			if name == "applicationset-multiregion.yaml" {
+				source = doc.Spec.Template.Spec.Source
+			}
+			if problems := checkArgoChartSource(path, source, digest); len(problems) != 0 {
+				t.Fatalf("shipped Argo source rejected: %v", problems)
+			}
+			for _, tc := range []struct {
+				name   string
+				mutate func(*chartSource)
+			}{
+				{"mutable version", func(s *chartSource) { s.TargetRevision = "0.7.7" }},
+				{"different digest", func(s *chartSource) {
+					s.TargetRevision = "sha256:" + "0000000000000000000000000000000000000000000000000000000000000000"
+				}},
+				{"Helm chart source", func(s *chartSource) { s.Chart = "probectl"; s.Path = ""; s.RepoURL = "ghcr.io/ctlplne/charts" }},
+				{"foreign repository", func(s *chartSource) { s.RepoURL = "oci://ghcr.io/attacker/charts/probectl" }},
+				{"missing path", func(s *chartSource) { s.Path = "" }},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					changed := source
+					tc.mutate(&changed)
+					if problems := checkArgoChartSource(path, changed, digest); len(problems) == 0 {
+						t.Fatal("unsafe Argo chart source accepted")
+					}
+				})
+			}
+		})
+	}
+}

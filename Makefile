@@ -307,7 +307,7 @@ helm-gate: ## Helm chart lint + secure-by-default hardening assertions (S35). Ne
 gitops-gate: ## GitOps (ArgoCD/Flux) manifest structural validation (S35) + the Argo CD Kyverno health checks (RTO-12, SELFTEST). Uses the existing Go YAML dependency.
 	bash scripts/check_gitops_manifests.sh SELFTEST
 	bash scripts/check_gitops_manifests.sh
-	$(GO) test ./scripts -run TestFluxChartSource -count=1
+	$(GO) test ./scripts -run 'Test(Flux|Argo)ChartSource' -count=1
 
 .PHONY: terraform-gate
 terraform-gate: ## Check formatting, deployment roots, and tenant-owned vantage plans. Needs Terraform.

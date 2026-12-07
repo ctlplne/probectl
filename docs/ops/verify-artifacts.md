@@ -308,6 +308,12 @@ carries the same signed package bytes and refuses to build when a `.sig` or
 `.pem` is missing
 ([`airgap-bundle.sh`](../../scripts/airgap-bundle.sh) lines 75-87 and 219-224).
 
+For the Argo CD examples, complete the OCI digest verification above before
+you approve a change to either `targetRevision`. The two Argo sources and Flux
+`ref.digest` must name the same verified chart bytes. Argo CD does not repeat
+that signature check during reconciliation; its digest pin prevents a registry
+tag move from changing the approved bytes.
+
 ## Images
 
 The release workflow signs every public container image by its immutable
