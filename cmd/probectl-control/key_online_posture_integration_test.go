@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-//go:build integration && !probectl_core
+//go:build integration && key_online_roles && !probectl_core
 
 package main
 

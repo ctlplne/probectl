@@ -413,7 +413,7 @@ need_pattern OPS-005 internal/agent/rollout_test.go 'TestPlanRolloutRefusesUnatt
 need_pattern OPS-006 Makefile 'backup-restore-drill'
 need_pattern OPS-006 scripts/backup_postgres.sh 'backup-seal|refusing to write plaintext|PROBECTL_PLAINTEXT_BACKUP_ACK|\\.dump\\.pbk'
 need_pattern OPS-006 scripts/restore_postgres.sh 'sha256sum -c|DROP DATABASE|pg_restore'
-need_pattern OPS-006 scripts/backup_restore_drill.sh 'backup_postgres did not produce a sealed \\.dump\\.pbk|left a plaintext \\.dump|backup-open|verify marker survival'
+need_pattern OPS-006 scripts/backup_restore_drill.sh 'backup_postgres did not produce a sealed \.dump\.pbk|left a plaintext \.dump|backup-open|verify marker survival'
 need_pattern OPS-007 internal/control/handlers.go 'handleReadyz|draining|apierror.Unavailable\("draining"\)|handleHealthz'
 need_pattern OPS-007 internal/control/server.go 'draining.Store\(true\)|ShutdownTimeout|http.Shutdown|context.WithTimeout'
 need_pattern OPS-007 internal/control/drain_test.go 'TestReadyzDrains|http.StatusServiceUnavailable|healthz should stay 200'

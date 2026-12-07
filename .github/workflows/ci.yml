@@ -1498,8 +1498,10 @@ jobs:
         env:
           PROBECTL_TEST_REQUIRE_SERVICES: "1"
         run: |
-          go test -tags integration -count=1 -run '^TestOnlineKeySeparateLoginPosturePG$' ./cmd/probectl-control
-          go test -tags integration -count=1 -run '^TestOnlineKeySeparateLoginAndAtomicRotationPG$' ./ee/tenantkeys
+          go test -tags=integration,key_online_roles -list '^TestOnlineKeySeparateLoginPosturePG$' ./cmd/probectl-control | grep -qx 'TestOnlineKeySeparateLoginPosturePG'
+          go test -tags=integration,key_online_roles -list '^TestOnlineKeySeparateLoginAndAtomicRotationPG$' ./ee/tenantkeys | grep -qx 'TestOnlineKeySeparateLoginAndAtomicRotationPG'
+          go test -tags=integration,key_online_roles -count=1 -run '^TestOnlineKeySeparateLoginPosturePG$' ./cmd/probectl-control
+          go test -tags=integration,key_online_roles -count=1 -run '^TestOnlineKeySeparateLoginAndAtomicRotationPG$' ./ee/tenantkeys
 
   nms-vendor-live:
     needs: action-pins

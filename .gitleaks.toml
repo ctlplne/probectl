@@ -117,6 +117,12 @@ paths = ['''docs/diligence/known-risks\.md''']
 id = "generic-api-key"
 
 [[rules.allowlists]]
+description = "The one-shot MCP token parser test uses the fixed, non-random 0123456789abcdef sequence twice as input. Only the introducing commit and this test path are excepted; future edits remain scanned."
+condition = "AND"
+commits = ['''93c337c118abb4304cdedf3683aa21cdfe11b7ef''']
+paths = ['''test/e2e/source_report_surfaces_token_test\.go''']
+
+[[rules.allowlists]]
 description = "FX-2b: a long Go condition comparing two fixed silo foreign-key names is an identifier-only false positive. The replayed commit has a byte-for-byte identical ee/silo/planner.go patch; both exact commits and this path contain no credential. Later edits remain scanned."
 condition = "AND"
 commits = ['''059ff6be5b95463cb72e7b20cec09690a477ccec''', '''973913e593cfcba0fe47196995369419744f6f7d''']

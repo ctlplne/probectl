@@ -26,8 +26,8 @@ render() {
     --set secrets.existingSecret=probectl-secrets \
     --set backup.enabled=true --set backup.clickhouse.enabled=true \
     --set-string backup.clickhouse.encryptedTargetAck=encrypted-clickhouse-backup-target \
-    --set restore.enabled=true --set restore.backupFile=/backups/x.dump.pbk \
-    "$@" 2>/dev/null
+    --set restore.enabled=true --set restore.backupFile=x.dump.pbk \
+    "$@"
 }
 
 assert() {

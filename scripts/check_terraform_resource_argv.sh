@@ -53,10 +53,10 @@ terraform -chdir="$tmp" apply -auto-approve -input=false -no-color > "$tmp/apply
 terraform -chdir="$tmp" destroy -auto-approve -input=false -no-color > "$tmp/destroy.log"
 
 for channel in argv apply.log destroy.log; do
-  if rg -q -F -e "$TF_VAR_token" -e 'body-sentinel-not-a-secret' -e 'receipt-sentinel-not-a-secret' "$tmp/$channel"; then
+  if grep -q -F -e "$TF_VAR_token" -e 'body-sentinel-not-a-secret' -e 'receipt-sentinel-not-a-secret' "$tmp/$channel"; then
     echo "Terraform leaked a credential into $channel" >&2
     for marker in "$TF_VAR_token" 'body-sentinel-not-a-secret' 'receipt-sentinel-not-a-secret'; do
-      if rg -q -F -- "$marker" "$tmp/$channel"; then
+      if grep -q -F -- "$marker" "$tmp/$channel"; then
         case "$marker" in
           "$TF_VAR_token") echo '  bearer' >&2 ;;
           'body-sentinel-not-a-secret') echo '  body' >&2 ;;
@@ -67,13 +67,13 @@ for channel in argv apply.log destroy.log; do
     exit 1
   fi
 done
-if rg -q -x -F -e '--token' -e '--body' "$tmp/argv"; then
+if grep -q -x -F -e '--token' -e '--body' "$tmp/argv"; then
   echo 'Terraform passed a credential-bearing option in argv' >&2
   exit 1
 fi
-if [ "$(rg -c -x -F -- "$TF_VAR_token" "$tmp/env")" != 2 ] ||
-   ! rg -q -x -F -- '--body-file' "$tmp/argv" ||
-   ! rg -q -F -- 'body-sentinel-not-a-secret' "$tmp/body" ||
+if [ "$(grep -c -x -F -- "$TF_VAR_token" "$tmp/env")" != 2 ] ||
+   ! grep -q -x -F -- '--body-file' "$tmp/argv" ||
+   ! grep -q -F -- 'body-sentinel-not-a-secret' "$tmp/body" ||
    [ -e "$tmp/module/.probectl-state/$(printf %s fixture | shasum -a 256 | cut -c1-24).id" ]; then
   echo 'Terraform create/destroy did not preserve the credential or body channel' >&2
   exit 1

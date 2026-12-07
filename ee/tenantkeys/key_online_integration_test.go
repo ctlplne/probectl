@@ -4,7 +4,7 @@
 // Production use requires a valid commercial agreement; resale additionally
 // requires an MSP entitlement and reseller agreement.
 
-//go:build integration && !probectl_core
+//go:build integration && key_online_roles && !probectl_core
 
 package tenantkeys
 
