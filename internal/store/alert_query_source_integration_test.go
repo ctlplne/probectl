@@ -161,7 +161,7 @@ func TestAlertSavedQueryStateKeepsTenantParentsVersionsAndCompleteGroups(t *test
 			return err
 		})
 		definition := flow.QueryViewDefinition{Name: "Source AS traffic", Visibility: "private", Time: flow.QueryViewTime{Mode: "lookback", LookbackSeconds: 300}, Plan: flow.QueryPlan{GroupBy: []string{"src_asn"}, Metrics: []flow.QueryMetric{{Measure: "bytes", Calculation: "total", Role: "primary"}}}}
-		current.view, err = views.SaveQueryView(t.Context(), current.tenant, current.user, flow.SaveQueryView{Definition: definition})
+		current.view, err = views.SaveQueryView(tenancy.WithTenant(t.Context(), tenancy.ID(current.tenant)), current.tenant, current.user, flow.SaveQueryView{Definition: definition})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -272,7 +272,7 @@ func TestAlertSavedQueryStateKeepsTenantParentsVersionsAndCompleteGroups(t *test
 	})
 	changed := a.view.Definition
 	changed.Description = "Explicit new saved-query revision"
-	updated, err := views.SaveQueryView(t.Context(), a.tenant, a.user, flow.SaveQueryView{ID: a.view.ID, Version: a.view.Version, Definition: changed})
+	updated, err := views.SaveQueryView(tenancy.WithTenant(t.Context(), tenancy.ID(a.tenant)), a.tenant, a.user, flow.SaveQueryView{ID: a.view.ID, Version: a.view.Version, Definition: changed})
 	if err != nil {
 		t.Fatal(err)
 	}

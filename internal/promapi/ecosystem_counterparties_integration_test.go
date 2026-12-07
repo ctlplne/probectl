@@ -650,8 +650,10 @@ func (g *grafana) query(uid, expr string) (int, []map[string]string, string) {
 func enrollWithToken(t *testing.T, stack *shipped.Stack, token, name string, index int) {
 	t.Helper()
 	dir := filepath.Join(stack.Dir, fmt.Sprintf("shared-name-%d", index))
-	out, err := exec.Command(stack.Agent, "enroll", "--server", stack.BaseURL, "--token", token,
-		"--dir", dir, "--ca-file", stack.CAFile, "--hostname", name).CombinedOutput()
+	cmd := exec.Command(stack.Agent, "enroll", "--server", stack.BaseURL, "--token-stdin",
+		"--dir", dir, "--ca-file", stack.CAFile, "--hostname", name)
+	cmd.Stdin = strings.NewReader(token + "\n")
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("enroll the shared-name agent: %v\n%s", err, out)
 	}

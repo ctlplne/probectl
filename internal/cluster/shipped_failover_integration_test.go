@@ -27,6 +27,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/testsupport"
@@ -62,6 +64,9 @@ type pgLab struct {
 	network  string
 	image    string
 	password string // the superuser's, generated per run
+	caFile   string
+	certFile string
+	keyFile  string
 }
 
 func newPGLab(t *testing.T, stamp string) *pgLab {
@@ -74,6 +79,25 @@ func newPGLab(t *testing.T, stamp string) *pgLab {
 		t.Fatal(err)
 	}
 	l := &pgLab{t: t, prefix: "probectl-test-f33-" + stamp, image: pinnedPostgres(t), password: "pg-" + hex.EncodeToString(random)}
+	ca, err := crypto.GenerateCA("probectl failover fixture", 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, key, err := ca.IssueServerCert("localhost", []string{"localhost", "127.0.0.1"}, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsDir := t.TempDir()
+	l.caFile, l.certFile, l.keyFile = filepath.Join(tlsDir, "ca.crt"), filepath.Join(tlsDir, "server.crt"), filepath.Join(tlsDir, "server.key")
+	for _, file := range []struct {
+		path string
+		data []byte
+		mode os.FileMode
+	}{{l.caFile, ca.CertPEM(), 0o644}, {l.certFile, cert, 0o644}, {l.keyFile, key, 0o600}} {
+		if err := os.WriteFile(file.path, file.data, file.mode); err != nil {
+			t.Fatal(err)
+		}
+	}
 	l.network = l.prefix + "-net"
 	if _, err := l.try(time.Minute, "image", "inspect", l.image); err != nil {
 		l.docker(10*time.Minute, "pull", "--quiet", l.image)
@@ -119,7 +143,12 @@ func (l *pgLab) run(role string, flags []string, command ...string) *pgNode {
 	}
 	args := []string{"run", "--detach", "--pull=never", "--name", node.name, "--network", l.network,
 		"--network-alias", role, "--publish", node.addr + ":5432", "--env-file", envFile}
-	args = append(append(args, flags...), l.image)
+	args = append(append(args, flags...), "--entrypoint", "/bin/bash", l.image,
+		"-ec", `while [ ! -f /tmp/probectl-pg-tls.key ]; do sleep 0.1; done
+chown postgres:postgres /tmp/probectl-pg-tls.key /tmp/probectl-pg-tls.crt
+chmod 0600 /tmp/probectl-pg-tls.key
+exec "$@"`, "probectl-tls-bootstrap")
+	args = append(args, command...)
 	l.t.Cleanup(func() {
 		if l.t.Failed() {
 			logs, _ := l.try(time.Minute, "logs", "--tail", "30", node.name)
@@ -127,7 +156,9 @@ func (l *pgLab) run(role string, flags []string, command ...string) *pgNode {
 		}
 		_, _ = l.try(time.Minute, "rm", "--force", "--volumes", node.name)
 	})
-	l.docker(2*time.Minute, append(args, command...)...)
+	l.docker(2*time.Minute, args...)
+	l.docker(time.Minute, "cp", l.certFile, node.name+":/tmp/probectl-pg-tls.crt")
+	l.docker(time.Minute, "cp", l.keyFile, node.name+":/tmp/probectl-pg-tls.key")
 	return node
 }
 
@@ -135,7 +166,8 @@ func (l *pgLab) run(role string, flags []string, command ...string) *pgNode {
 // lab network.
 func (l *pgLab) startPrimary(role string) *pgNode {
 	l.t.Helper()
-	node := l.run(role, nil, "postgres", "-c", "wal_level=replica", "-c", "max_wal_senders=8", "-c", "wal_keep_size=256MB")
+	node := l.run(role, nil, "docker-entrypoint.sh", "postgres", "-c", "wal_level=replica", "-c", "max_wal_senders=8", "-c", "wal_keep_size=256MB",
+		"-c", "ssl=on", "-c", "ssl_cert_file=/tmp/probectl-pg-tls.crt", "-c", "ssl_key_file=/tmp/probectl-pg-tls.key")
 	node.awaitAccepting()
 	node.exec("bash", "-ec", `echo "host replication probectl all scram-sha-256" >> "$PGDATA/pg_hba.conf"`)
 	node.psql("postgres", "SELECT pg_reload_conf()")
@@ -150,8 +182,8 @@ func (l *pgLab) startStandby(role string, upstream *pgNode) *pgNode {
   rm -rf "$PGDATA"/*; sleep 1
 done
 chown -R postgres:postgres "$PGDATA" && chmod 0700 "$PGDATA"
-exec docker-entrypoint.sh postgres -c wal_keep_size=256MB`
-	node := l.run(role, []string{"--entrypoint", "/bin/bash"}, "-ec", script)
+exec docker-entrypoint.sh postgres -c wal_keep_size=256MB -c ssl=on -c ssl_cert_file=/tmp/probectl-pg-tls.crt -c ssl_key_file=/tmp/probectl-pg-tls.key`
+	node := l.run(role, nil, "bash", "-ec", script)
 	node.awaitAccepting()
 	if got := node.psql("postgres", "SELECT pg_is_in_recovery()"); got != "t" {
 		l.t.Fatalf("%s is not a standby: pg_is_in_recovery() = %q", role, got)
@@ -492,6 +524,63 @@ func testBody(name string) map[string]any {
 		"interval_seconds": 60, "timeout_seconds": 3, "enabled": false}
 }
 
+func (l *pgLab) verifiedDatabaseURL(address string) *url.URL {
+	databaseURL := &url.URL{Scheme: "postgres", User: url.UserPassword("probectl", l.password),
+		Host: address, Path: "/probectl"}
+	query := databaseURL.Query()
+	query.Set("sslmode", "verify-full")
+	query.Set("sslrootcert", l.caFile)
+	databaseURL.RawQuery = query.Encode()
+	return databaseURL
+}
+
+func TestFailoverLabPostgresRequiresVerifiedTLS(t *testing.T) {
+	lab := newPGLab(t, strconv.FormatInt(time.Now().UnixNano(), 36))
+	primary := lab.startPrimary("primary")
+	endpoint := startWriterEndpoint(t, primary.addr)
+	dsn := lab.verifiedDatabaseURL(endpoint.addr())
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, dsn.String())
+	if err != nil {
+		t.Fatal("verified PostgreSQL connection failed:", err)
+	}
+	defer conn.Close(context.Background())
+	var ssl bool
+	if err := conn.QueryRow(ctx, `SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()`).Scan(&ssl); err != nil || !ssl {
+		t.Fatal("failover fixture did not negotiate TLS:", ssl, err)
+	}
+	untrusted, err := crypto.GenerateCA("untrusted failover fixture", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	untrustedFile := filepath.Join(t.TempDir(), "untrusted-ca.crt")
+	if err := os.WriteFile(untrustedFile, untrusted.CertPEM(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	query := dsn.Query()
+	query.Set("sslrootcert", untrustedFile)
+	dsn.RawQuery = query.Encode()
+	if _, err := pgx.Connect(ctx, dsn.String()); err == nil {
+		t.Fatal("an untrusted PostgreSQL certificate was accepted")
+	}
+	standby := lab.startStandby("standby", primary)
+	endpoint.repoint(standby.addr)
+	if err := conn.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	standbyCtx, standbyCancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer standbyCancel()
+	conn, err = pgx.Connect(standbyCtx, lab.verifiedDatabaseURL(endpoint.addr()).String())
+	if err != nil {
+		t.Fatal("verified standby connection failed:", err)
+	}
+	defer conn.Close(context.Background())
+	if err := conn.QueryRow(standbyCtx, `SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()`).Scan(&ssl); err != nil || !ssl {
+		t.Fatal("standby did not negotiate TLS:", ssl, err)
+	}
+}
+
 // failoverTenant is one tenant with a browser session and a CLI token.
 type failoverTenant struct {
 	id, slug, cookie, token string
@@ -525,8 +614,7 @@ func TestShippedRegionFailoverPromotesReplicaAndFencesStalePrimary(t *testing.T)
 
 	// The whole deployment reaches PostgreSQL through the writer endpoint: the
 	// stack creates its database, migrates and serves there.
-	t.Setenv("PROBECTL_DATABASE_URL", (&url.URL{Scheme: "postgres", User: url.UserPassword("probectl", lab.password),
-		Host: endpoint.addr(), Path: "/probectl", RawQuery: "sslmode=disable"}).String())
+	t.Setenv("PROBECTL_DATABASE_URL", lab.verifiedDatabaseURL(endpoint.addr()).String())
 	scrape, err := crypto.Random(12)
 	if err != nil {
 		t.Fatal(err)
