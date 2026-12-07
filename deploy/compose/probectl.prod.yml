@@ -48,7 +48,7 @@ services:
     entrypoint:
       - bash
       - -c
-      - exec psql "host=postgres user=probectl dbname=probectl sslmode=verify-full sslrootcert=/certs/ca.crt" -v ON_ERROR_STOP=1 -v audit_password="$$POSTGRES_AUDIT_MAINTENANCE_PASSWORD" -f /provision-audit-maintenance-login.sql
+      - exec psql "host=postgres user=probectl dbname=probectl sslmode=verify-full sslrootcert=/certs/ca.crt" -v ON_ERROR_STOP=1 -f /provision-audit-maintenance-login.sql
     volumes:
       - ./provision-audit-maintenance-login.sql:/provision-audit-maintenance-login.sql:ro
       - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
@@ -72,7 +72,7 @@ services:
     entrypoint:
       - bash
       - -c
-      - exec psql "host=postgres user=probectl dbname=probectl sslmode=verify-full sslrootcert=/certs/ca.crt" -v ON_ERROR_STOP=1 -v envelope_password="$$POSTGRES_ENVELOPE_MAINTENANCE_PASSWORD" -f /provision-envelope-maintenance-login.sql
+      - exec psql "host=postgres user=probectl dbname=probectl sslmode=verify-full sslrootcert=/certs/ca.crt" -v ON_ERROR_STOP=1 -f /provision-envelope-maintenance-login.sql
     volumes:
       - ./provision-envelope-maintenance-login.sql:/provision-envelope-maintenance-login.sql:ro
       - ${PROBECTL_TLS_DIR:-certs}:/certs:ro

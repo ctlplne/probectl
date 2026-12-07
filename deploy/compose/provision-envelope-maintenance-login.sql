@@ -6,6 +6,8 @@
 
 -- Only the one-shot envelope-rewrap command receives this login password.
 -- The request-serving login must have no key_rewrap/definer membership.
+-- Read the secret from the environment, never from psql argv.
+\getenv envelope_password POSTGRES_ENVELOPE_MAINTENANCE_PASSWORD
 SELECT 'CREATE ROLE probectl_envelope_maintenance LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB'
  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'probectl_envelope_maintenance')\gexec
 ALTER ROLE probectl_envelope_maintenance WITH PASSWORD :'envelope_password';

@@ -14,7 +14,7 @@ import (
 
 func TestAuditMaintenanceConfigRejectsSharedOrWeakCredentialPath(t *testing.T) {
 	base := map[string]string{
-		"PROBECTL_AUDIT_MAINTENANCE_DATABASE_URL": "postgres://probectl_audit_maintenance@db:5432/probectl?sslmode=verify-full",
+		"PROBECTL_AUDIT_MAINTENANCE_DATABASE_URL": "postgres://probectl_audit_maintenance@db:5432/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt",
 		"PROBECTL_AUDIT_MAINTENANCE_PASSWORD":     "separate-password",
 		"PROBECTL_AUDIT_WORM_DIR":                 "/worm",
 		"PROBECTL_WORM_SIGNING_KEY_FILE":          "/keys/worm.pem",
@@ -25,6 +25,7 @@ func TestAuditMaintenanceConfigRejectsSharedOrWeakCredentialPath(t *testing.T) {
 		{"app login", "PROBECTL_AUDIT_MAINTENANCE_DATABASE_URL", "postgres://probectl_runtime@db/probectl?sslmode=verify-full", "probectl_audit_maintenance"},
 		{"password in URL", "PROBECTL_AUDIT_MAINTENANCE_DATABASE_URL", "postgres://probectl_audit_maintenance:leaked@db/probectl?sslmode=verify-full", "embedded password"},
 		{"plaintext", "PROBECTL_AUDIT_MAINTENANCE_DATABASE_URL", "postgres://probectl_audit_maintenance@db/probectl?sslmode=disable", "verify-full"},
+		{"missing root", "PROBECTL_AUDIT_MAINTENANCE_DATABASE_URL", "postgres://probectl_audit_maintenance@db/probectl?sslmode=verify-full", "sslrootcert"},
 		{"no WORM key", "PROBECTL_WORM_SIGNING_KEY_FILE", "", "WORM"},
 		{"disabled retention", "PROBECTL_AUDIT_RETENTION", "0", "positive"},
 	} {
@@ -46,6 +47,37 @@ func TestAuditMaintenanceConfigRejectsSharedOrWeakCredentialPath(t *testing.T) {
 	}
 	if cfg.window != 365*24*time.Hour || cfg.floor != 30*24*time.Hour || cfg.siemIdentity != "clear" {
 		t.Fatalf("unexpected maintenance defaults: %+v", cfg)
+	}
+}
+
+func TestAuditMaintenanceConfigRejectsURLQueryOverrides(t *testing.T) {
+	base := map[string]string{
+		"PROBECTL_AUDIT_MAINTENANCE_PASSWORD": "separate-password",
+		"PROBECTL_AUDIT_WORM_DIR":             "/worm",
+		"PROBECTL_WORM_SIGNING_KEY_FILE":      "/keys/worm.pem",
+	}
+	const prefix = "postgres://probectl_audit_maintenance@trusted.example/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt"
+	for _, tc := range []struct{ name, suffix string }{
+		{"host", "&host=override.example"},
+		{"hostaddr", "&hostaddr=192.0.2.4"},
+		{"user", "&user=probectl_runtime"},
+		{"service", "&service=other"},
+		{"password", "&password=embedded"},
+		{"duplicate sslmode", "&sslmode=disable"},
+		{"duplicate root", "&sslrootcert=/tmp/other.crt"},
+		{"unapproved option", "&options=-csearch_path%3Dpublic"},
+		{"fragment", "#override"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := make(map[string]string, len(base)+1)
+			for k, v := range base {
+				input[k] = v
+			}
+			input["PROBECTL_AUDIT_MAINTENANCE_DATABASE_URL"] = prefix + tc.suffix
+			if _, err := loadAuditMaintenanceConfig(func(key string) string { return input[key] }); err == nil {
+				t.Fatal("audit maintenance accepted URL query/fragment override")
+			}
+		})
 	}
 }
 

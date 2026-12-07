@@ -45,11 +45,20 @@ func loadAuditMaintenanceConfig(getenv func(string) string) (auditMaintenanceCon
 	if err != nil || u.Scheme != "postgres" && u.Scheme != "postgresql" || u.Hostname() == "" || u.User == nil {
 		return c, errors.New("audit maintenance database URL must be a PostgreSQL URL with a host and user")
 	}
-	if _, present := u.User.Password(); present || u.User.Username() != "probectl_audit_maintenance" {
-		return c, errors.New("audit maintenance database URL must use probectl_audit_maintenance with no embedded password")
+	if _, present := u.User.Password(); present || u.User.Username() != "probectl_audit_maintenance" || u.Fragment != "" {
+		return c, errors.New("audit maintenance database URL must use probectl_audit_maintenance with no embedded password or fragment")
 	}
-	if u.Query().Get("sslmode") != "verify-full" {
-		return c, errors.New("audit maintenance database URL requires sslmode=verify-full")
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return c, errors.New("audit maintenance database URL has an invalid query")
+	}
+	for name, values := range q {
+		if len(values) != 1 || name != "sslmode" && name != "sslrootcert" {
+			return c, fmt.Errorf("audit maintenance database URL rejects %s query override", name)
+		}
+	}
+	if q.Get("sslmode") != "verify-full" || q.Get("sslrootcert") == "" {
+		return c, errors.New("audit maintenance database URL requires sslmode=verify-full and sslrootcert")
 	}
 	c.wormDir = strings.TrimSpace(getenv("PROBECTL_AUDIT_WORM_DIR"))
 	c.wormKey = strings.TrimSpace(getenv("PROBECTL_WORM_SIGNING_KEY"))

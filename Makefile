@@ -625,6 +625,7 @@ compose-image-gate: ## OPS-001: shipped compose image, preflight, GHCR auth docs
 	bash scripts/compose_image_preflight.sh SELFTEST
 	bash scripts/check_compose_image_contract.sh SELFTEST
 	bash scripts/check_compose_image_contract.sh
+	bash scripts/check_compose_maintenance_secrets.sh
 
 .PHONY: test-nats-tenant-acl
 test-nats-tenant-acl: ## Exercise production NATS ACL generation and two-tenant denial on a disposable TLS broker.

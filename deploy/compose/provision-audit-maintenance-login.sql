@@ -6,6 +6,8 @@
 
 -- The API login has no membership in probectl_audit_pruner. Keep this
 -- separate login assume-only for app/provider RLS reads and the prune definer.
+-- Read the secret from the environment, never from psql argv.
+\getenv audit_password POSTGRES_AUDIT_MAINTENANCE_PASSWORD
 SELECT 'CREATE ROLE probectl_audit_maintenance LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB'
  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'probectl_audit_maintenance')\gexec
 ALTER ROLE probectl_audit_maintenance WITH PASSWORD :'audit_password';
