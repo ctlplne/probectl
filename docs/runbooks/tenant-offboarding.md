@@ -507,10 +507,11 @@ erase, because it removes the tenant's users and sessions. The dialog keeps the 
 on screen with **Download receipt (JSON)**, and **Done** goes to the login page
 ([`LifecycleCards.tsx`](../../web/src/routes/admin/LifecycleCards.tsx), lines 266-290).
 
-A provider-route caller can also lose the receipt. After the engine tombstones the tenant,
-the provider handler appends `provider.tenant_erase`
-([`erase.go`](../../ee/provider/erase.go), line 96). If that append fails, the handler
-returns the error, not the attestation, and a second erase is refused.
+The provider route appends `provider.tenant_erase_requested` before calling the engine.
+If that audit write fails, the engine does not run. On success, the engine commits
+`lifecycle.erase` with the tenant tombstone, and the route returns the attestation
+without another audit write. An incomplete engine result still needs operator
+attention; keep the returned receipt when one is available.
 
 ## 5. After
 

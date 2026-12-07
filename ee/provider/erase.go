@@ -89,11 +89,14 @@ func (h *Handler) handleTenantErase(w http.ResponseWriter, r *http.Request, op O
 	if !strings.EqualFold(strings.TrimSpace(in.Confirm), slug) {
 		return errBadJSON{strErr("confirm must match the tenant slug (ignoring case and surrounding spaces) — erasure is irreversible")}
 	}
-	att, err := h.lifecycle.Erase(r.Context(), tenantID, slug, "operator:"+op.Email)
-	if err != nil {
+	// The core engine commits the successful lifecycle.erase receipt with the
+	// registry tombstone. Record this provider intent first so an unavailable
+	// audit stream cannot make an irreversible erase lose its HTTP attestation.
+	if err := h.svc.RecordTenantEraseRequest(r.Context(), op.Email, tenantID, slug); err != nil {
 		return err
 	}
-	if err := h.svc.RecordTenantErase(r.Context(), op.Email, tenantID, att.Complete, att.ReportSHA256); err != nil {
+	att, err := h.lifecycle.Erase(r.Context(), tenantID, slug, "operator:"+op.Email)
+	if err != nil {
 		return err
 	}
 	return h.writeJSON(w, http.StatusOK, att)

@@ -325,11 +325,11 @@ func (s *Service) AppendQuotaAuditTx(ctx context.Context, q tenancy.Querier, act
 	return tx.AppendTx(ctx, q, actor, "provider.quota_set", tenantID, data)
 }
 
-// RecordTenantErase audits a provider-triggered erasure on the provider stream.
-func (s *Service) RecordTenantErase(ctx context.Context, actor, tenantID string, complete bool, reportSHA string) error {
-	return s.audit.Append(ctx, actor, "provider.tenant_erase", tenantID, map[string]any{
-		"complete": complete, "report_sha256": reportSHA,
-	})
+// RecordTenantEraseRequest audits provider intent before irreversible work.
+// The core lifecycle engine commits the final outcome and report digest as
+// lifecycle.erase on the same provider stream with the registry tombstone.
+func (s *Service) RecordTenantEraseRequest(ctx context.Context, actor, tenantID, slug string) error {
+	return s.audit.Append(ctx, actor, "provider.tenant_erase_requested", tenantID, map[string]any{"slug": slug})
 }
 
 // RecordOperatorAccess audits a provider-plane READ or EXPORT on the provider

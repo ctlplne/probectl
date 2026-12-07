@@ -972,7 +972,7 @@
     },
     "/provider/v1/tenants/{id}/erase": {
       "post": {
-        "summary": "IRREVERSIBLE verifiable erasure of a tenant across every store (the CORE S-T5 engine; admin SoD; confirm=<slug>; returns + audits the deletion attestation)",
+        "summary": "IRREVERSIBLE tenant erasure (admin SoD; confirm=<slug>); audits the provider request before erasure, then returns the engine attestation whose digest is committed with the tombstone",
         "requestBody": {
           "required": true,
           "content": {

@@ -80,8 +80,8 @@ func TestProviderErase(t *testing.T) {
 	if len(life.calls) != 1 || !strings.HasPrefix(life.calls[0], tn.ID+"|doomed-co|operator:root@msp.example") {
 		t.Fatalf("engine call: %v", life.calls)
 	}
-	if f.audit.count("provider.tenant_erase") != 1 {
-		t.Fatal("provider-side erase must be audited")
+	if f.audit.count("provider.tenant_erase_requested") != 1 {
+		t.Fatal("provider-side erase intent must be audited")
 	}
 
 	// SoD: a plain operator cannot erase.
@@ -104,6 +104,41 @@ func TestProviderErase(t *testing.T) {
 	if rec = bare.doAuthed(t, tok, http.MethodPost, "/provider/v1/tenants/x/erase",
 		map[string]string{"confirm": "x"}); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("engine-less erase: %d", rec.Code)
+	}
+}
+
+// A provider audit outage must stop the request before the irreversible core
+// engine runs. The engine itself records the final lifecycle.erase receipt in
+// the provider stream when it successfully tombstones a tenant.
+func TestProviderEraseAuditFailurePrecedesEngine(t *testing.T) {
+	f := newFixture(t, licenseManager(t, license.TierMSP, 0, 90*24*time.Hour))
+	life := &fakeLifecycle{}
+	f.h.WithLifecycle(life)
+	admin := f.bootstrapAndLoginFast(t)
+	rec := f.doAuthed(t, admin, http.MethodPost, "/provider/v1/tenants",
+		map[string]string{"slug": "audit-fail-co", "name": "Audit Fail Co"})
+	var tn Tenant
+	mustDecode(t, rec, &tn)
+	f.svc.audit = failingAudit{}
+	rec = f.doAuthed(t, admin, http.MethodPost, "/provider/v1/tenants/"+tn.ID+"/erase",
+		map[string]string{"confirm": tn.Slug})
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("audit failure status = %d, want 500: %s", rec.Code, rec.Body.String())
+	}
+	if len(life.calls) != 0 {
+		t.Fatalf("erasure ran without a provider audit receipt: %v", life.calls)
+	}
+	f.svc.audit = f.audit
+	rec = f.doAuthed(t, admin, http.MethodPost, "/provider/v1/tenants/"+tn.ID+"/erase",
+		map[string]string{"confirm": tn.Slug})
+	if rec.Code != http.StatusOK || len(life.calls) != 1 {
+		t.Fatalf("retry after audit recovery = %d, calls=%v: %s", rec.Code, life.calls, rec.Body.String())
+	}
+	if f.audit.count("provider.tenant_erase_requested") != 1 {
+		t.Fatal("provider erasure request audit event missing")
+	}
+	if got := f.audit.lastData("provider.tenant_erase_requested")["slug"]; got != tn.Slug {
+		t.Fatalf("provider erasure request slug = %v, want %q", got, tn.Slug)
 	}
 }
 
