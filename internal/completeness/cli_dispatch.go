@@ -336,6 +336,11 @@ const runRawOperationWithStdinSpine = `{
 			}
 		}
 	} else if err := newClient(cfg).do(op.Method, path, body, &out); err != nil {
+		if reportErr, ok := err.(*unverifiedEraseReportError); ok {
+			if _, writeErr := stdout.Write(reportErr.body); writeErr != nil {
+				return fail(stderr, writeErr)
+			}
+		}
 		return fail(stderr, err)
 	}
 	if code := printGenericColumns(stdout, out, cfg.JSON, op.Method, op.Columns); code != 0 {
