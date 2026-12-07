@@ -154,13 +154,6 @@ development-mode principal holds every key
 | --- | --- | --- |
 | Tag key | Matches `^[a-z][a-z0-9_]{0,63}$`: 1 to 64 characters, lower case letter first. | `400` "invalid tag key". |
 | Tag key, reserved | Must not start with `probectl_` and must not equal a native flow field such as `tenant_id`, `bytes`, `exporter`, `src_prefix` or `in_if`. The full list is `reservedKeys` in [`resolver.go`](../internal/tags/resolver.go). | `400`. The database checks the same native names across [migration 0156](../migrations/0156_tenant_tags.sql) and [migration 0281](../migrations/0281_tag_native_key_storage_check.sql); 0281 also installs the added check on existing physical silos. |
-
-Migration 0281 applies its new native-name check as `NOT VALID`: PostgreSQL
-rejects new writes immediately without scanning existing tag definitions.
-An operator should inventory existing rows using the 40 names in that
-migration before validating the constraint in a later release. Existing
-invalid keys remain rejected by the API snapshot validator; the migration
-does not silently rename or delete tenant metadata.
 | Tag key, duplicate | Unique per tenant. | `409` "tag key already exists in this tenant". |
 | Number of keys, rules, assignments | No per-tenant quota. The code states that persisted cardinality is not an independent product quota, and a test builds 129 keys and 50,001 rules or assignments ([`cardinality_capacity_test.go`](../internal/tags/cardinality_capacity_test.go)). | Not applicable. The query memory budget bounds what one read returns. |
 | Tag value | 1 to 24,000 Unicode code points and at most 96,000 UTF-8 bytes. No control characters. | `400`. The database repeats the check ([`0158_tag_value_characters.sql`](../migrations/0158_tag_value_characters.sql)). |
@@ -172,6 +165,27 @@ does not silently rename or delete tenant metadata.
 | Tag key write body | 8 KiB. | Request refused by the body decoder. |
 | List page | `limit` 1 to 100, default 50. A page also stops before its encoded items pass 768 KiB, and a short page can still carry `next_cursor`. | `400` (for example "tag rule limit must be between 1 and 100"). |
 | Test-tag lookup body | 2 MiB. | Request refused. |
+
+Migration 0281 applies its new native-name check as `NOT VALID`: PostgreSQL
+rejects new writes immediately without scanning existing tag definitions.
+An operator should inventory existing rows using the 40 names in that
+migration before validating the constraint in a later release. Existing
+invalid keys remain rejected by the API snapshot validator; the migration
+does not silently rename or delete tenant metadata.
+
+Run the read-only [reserved-key preflight](../scripts/check_tag_native_keys.sql)
+with the migration login against the writer database before validation:
+`psql -X -v ON_ERROR_STOP=1 -f scripts/check_tag_native_keys.sql`. Supply the
+connection and verified [TLS](glossary.md#tls) settings through `PGHOST`,
+`PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE=verify-full` and
+`PGSSLROOTCERT` from your
+secret mechanism; keep credentials out of the command line. The preflight
+checks pooled and physical-silo tables, reports the affected tenant, tag ID
+and key, and exits unsuccessfully while any legacy collision remains. A tenant
+operator with `tags.read` can locate the ID with `GET /v1/tags`; one with
+`tags.write` can rename it with `PUT /v1/tags/{id}` to a nonreserved key.
+Renaming retains the tag ID and its assignments. Review saved flow views that
+use the old key. Re-run the preflight after all reported rows are repaired.
 
 A failed write rolls back, including its audit record. Rule and assignment
 errors use the same mapping: an unknown tag, context or subject returns `404`
