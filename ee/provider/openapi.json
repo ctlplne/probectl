@@ -890,11 +890,11 @@
     },
     "/provider/v1/consent/{id}/revoke": {
       "post": {
-        "summary": "Revoke a grant the tenant consented to (tenant session; tenant-first directory.write RBAC plus ABAC). AUD-13: the tenant can end an access it approved, not only the operator.",
+        "summary": "Revoke a grant the tenant consented to (tenant session; tenant-first directory.write RBAC plus ABAC). Provider revocation ends access immediately; a durable marker retries a failed tenant-chain audit receipt without duplicating the provider event.",
         "x-probectl-request-body": "none: the path identifies the grant; revocation takes no parameters",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "Access revoked and both audit receipts recorded; repeating this tenant-side revoke is idempotent"
           },
           "400": {
             "description": "The id is not a well-formed identifier (validation)"
@@ -903,7 +903,10 @@
             "description": "Forbidden by tenant RBAC or ABAC, or the grant belongs to another tenant"
           },
           "409": {
-            "description": "The grant is already revoked, denied or expired (breakglass_decided)"
+            "description": "Another decision won the race, or the grant ended by an operator-side revoke, denial or expiry (breakglass_decided)"
+          },
+          "500": {
+            "description": "Access is revoked and provider-audited, but the tenant receipt or delivery marker is still pending; retry or wait for reconciliation"
           },
           "503": {
             "description": "Tenant authorization policy or tenant audit stream is unavailable"

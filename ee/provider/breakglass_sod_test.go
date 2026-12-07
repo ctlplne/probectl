@@ -8,8 +8,10 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +37,14 @@ type tenantAuditEvent struct {
 func (a *memTenantAudit) AppendTenantAudit(_ context.Context, tenantID, actor, action, target string, data map[string]any) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	for _, existing := range a.events {
+		if existing.TenantID == tenantID && existing.Action == action && existing.Target == target {
+			if existing.Actor == actor && reflect.DeepEqual(existing.Data, data) {
+				return nil
+			}
+			return errors.New("conflicting tenant audit receipt")
+		}
+	}
 	a.events = append(a.events, tenantAuditEvent{
 		TenantID: tenantID, Actor: actor, Action: action, Target: target, Data: data,
 	})

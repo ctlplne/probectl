@@ -120,6 +120,55 @@ func deploymentExportSignKey(cfg *config.Config, log *slog.Logger) ([]byte, erro
 	}
 }
 
+// registerProviderMaintenanceWorkers keeps both provider-owned repair loops
+// singleton across replicas. Registration failure prevents provider startup.
+func registerProviderMaintenanceWorkers(singletons *cluster.Coordinator, cfg *config.Config,
+	svc *provider.Service, log *slog.Logger) error {
+	// Abandoning a stranded provision tears down the silo before removing its
+	// staging row, so a sweep cannot create the orphan it repairs.
+	if err := singletons.Register("provider-provision-reaper", func(ctx context.Context, _ cluster.LeaseToken) error {
+		ticker := time.NewTicker(cfg.ProvisionReapInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-ticker.C:
+				n, err := svc.ReapStrandedProvisions(ctx, "system:provision-reaper",
+					cfg.ProvisionReapAfter, cfg.ProvisionReapMax)
+				if err != nil {
+					log.Warn("stranded provisioning sweep incomplete", "reaped", n, "error", err.Error())
+					continue
+				}
+				if n > 0 {
+					log.Info("abandoned stranded provisioning attempts", "count", n)
+				}
+			}
+		}
+	}); err != nil {
+		return err
+	}
+	return singletons.Register("provider-tenant-revoke-audit", func(ctx context.Context, _ cluster.LeaseToken) error {
+		// A revoked grant stays unusable while its tenant receipt is missing.
+		// Failed rows rotate to the back of each bounded retry batch.
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			n, err := svc.ReconcilePendingTenantRevokes(ctx, 100)
+			if err != nil {
+				log.Warn("tenant break-glass revoke audit reconciliation incomplete", "delivered", n, "error", err.Error())
+			} else if n > 0 {
+				log.Info("tenant break-glass revoke audit receipts reconciled", "delivered", n)
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-ticker.C:
+			}
+		}
+	})
+}
+
 // attachEE wires licensed ee/ features onto the core server — the Build* seam
 // pattern (CONTRIBUTING.md, editions): one Has() check per feature, here and
 // nowhere else. Unlicensed features are simply never constructed; their
@@ -308,31 +357,8 @@ func attachEE(ctx context.Context, srv *control.Server, cfg *config.Config, log 
 		srv.WithCustomerBranding(customerBrands)
 		h, err := provider.Build(cfg, provider.Deps{
 			Branding: customerBrands,
-			Reaper: func(svc *provider.Service) {
-				// One replica sweeps (the coordinator elects it), bounded per
-				// run, on the configured cadence. Abandoning tears down the
-				// stranded silo BEFORE removing the staging row, so the sweep
-				// can never create the orphan it exists to remove.
-				_ = singletons.Register("provider-provision-reaper", func(ctx context.Context, _ cluster.LeaseToken) error {
-					ticker := time.NewTicker(cfg.ProvisionReapInterval)
-					defer ticker.Stop()
-					for {
-						select {
-						case <-ctx.Done():
-							return nil
-						case <-ticker.C:
-							n, err := svc.ReapStrandedProvisions(ctx, "system:provision-reaper",
-								cfg.ProvisionReapAfter, cfg.ProvisionReapMax)
-							if err != nil {
-								log.Warn("stranded provisioning sweep incomplete", "reaped", n, "error", err.Error())
-								continue
-							}
-							if n > 0 {
-								log.Info("abandoned stranded provisioning attempts", "count", n)
-							}
-						}
-					}
-				})
+			Reaper: func(svc *provider.Service) error {
+				return registerProviderMaintenanceWorkers(singletons, cfg, svc, log)
 			},
 			Pool:              pool,
 			MonthlyReports:    srv.MonthlyReportQueue(),

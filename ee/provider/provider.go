@@ -96,7 +96,7 @@ type Deps struct {
 // ProvisionReaper is how core schedules the stranded-attempt sweep without
 // importing this package's types: Build hands the constructed service to the
 // callback, which owns the loop and its cadence.
-type ProvisionReaper func(*Service)
+type ProvisionReaper func(*Service) error
 
 func Build(cfg *config.Config, d Deps) (http.Handler, error) {
 	if d.Pool == nil {
@@ -171,7 +171,9 @@ func Build(cfg *config.Config, d Deps) (http.Handler, error) {
 	// the whole point of the finding — and a reaper that exists but is never
 	// run is the same thing with extra code.
 	if d.Reaper != nil {
-		d.Reaper(svc)
+		if err := d.Reaper(svc); err != nil {
+			return nil, fmt.Errorf("provider: register maintenance workers: %w", err)
+		}
 	}
 
 	// DPR-033: sessions live in Postgres so every replica behind the ingress
@@ -267,9 +269,11 @@ func (a *providerAudit) AppendBreakGlassTx(
 type providerTenantAudit struct{ pool *pgxpool.Pool }
 
 func (a providerTenantAudit) AppendTenantAudit(ctx context.Context, tenantID, actor, action, target string, data map[string]any) error {
+	if action != "breakglass.revoke" {
+		return fmt.Errorf("provider: unsupported tenant audit action %q", action)
+	}
 	return tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), a.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		_, err := audit.TenantAppend(ctx, sc, actor, action, target, data)
-		return err
+		return audit.TenantAppendBreakGlassRevokeOnce(ctx, sc, actor, target, data)
 	})
 }
 

@@ -100,6 +100,11 @@ type Grant struct {
 	RevokedBy     string     `json:"revoked_by,omitempty"`
 	RevokedAt     *time.Time `json:"revoked_at,omitempty"`
 	UseCount      int        `json:"use_count"`
+	// A tenant-initiated revoke denies access at once. Its tenant-chain audit
+	// receipt may follow asynchronously after a transient failure.
+	tenantRevokeAuditPending     bool
+	tenantRevokeAuditAttemptedAt *time.Time
+	tenantRevokeAuditDeliveredAt *time.Time
 }
 
 // Grant states.
@@ -161,6 +166,7 @@ type MutationStore interface {
 	ConsentGrant(ctx context.Context, id, by string, at time.Time) (*Grant, error)
 	DenyGrant(ctx context.Context, id, by string, at time.Time) (*Grant, error)
 	RevokeGrant(ctx context.Context, id, by string, at time.Time) (*Grant, error)
+	RevokeGrantForTenant(ctx context.Context, id, by string, at time.Time) (*Grant, error)
 	UseGrant(ctx context.Context, id, operatorID string, at time.Time) (*Grant, error)
 }
 
@@ -211,6 +217,9 @@ type Store interface {
 	// WithAuditedMutation must commit the mutation and provider audit event
 	// together or leave both unchanged.
 	WithAuditedMutation(ctx context.Context, sink AuditSink, fn AuditedMutation) error
+	ListPendingTenantRevokeAudits(ctx context.Context, limit int) ([]Grant, error)
+	MarkTenantRevokeAuditAttempted(ctx context.Context, id string) error
+	MarkTenantRevokeAuditDelivered(ctx context.Context, id string) error
 
 	// Operators.
 	OperatorByEmail(ctx context.Context, email string) (*Operator, *Credential, error)
@@ -334,6 +343,8 @@ func (m *MemStore) cloneLocked() *MemStore {
 		cp.ConsentedAt = cloneTime(grant.ConsentedAt)
 		cp.DeniedAt = cloneTime(grant.DeniedAt)
 		cp.RevokedAt = cloneTime(grant.RevokedAt)
+		cp.tenantRevokeAuditAttemptedAt = cloneTime(grant.tenantRevokeAuditAttemptedAt)
+		cp.tenantRevokeAuditDeliveredAt = cloneTime(grant.tenantRevokeAuditDeliveredAt)
 		staged.grants[id] = &cp
 	}
 	for id, fleet := range m.fleet {
@@ -783,9 +794,81 @@ func (m *MemStore) DenyGrant(_ context.Context, id, by string, at time.Time) (*G
 
 func (m *MemStore) RevokeGrant(_ context.Context, id, by string, at time.Time) (*Grant, error) {
 	return m.mutateGrant(id, func(g *Grant) error {
+		if g.DeniedAt != nil || g.RevokedAt != nil || !g.ExpiresAt.After(at) {
+			return ErrGrantDecided
+		}
 		g.RevokedBy, g.RevokedAt = by, &at
 		return nil
 	})
+}
+
+func (m *MemStore) RevokeGrantForTenant(_ context.Context, id, by string, at time.Time) (*Grant, error) {
+	return m.mutateGrant(id, func(g *Grant) error {
+		if g.DeniedAt != nil || g.RevokedAt != nil || !g.ExpiresAt.After(at) {
+			return ErrGrantDecided
+		}
+		g.RevokedBy, g.RevokedAt = by, &at
+		g.tenantRevokeAuditPending = true
+		return nil
+	})
+}
+
+func (m *MemStore) ListPendingTenantRevokeAudits(_ context.Context, limit int) ([]Grant, error) {
+	if limit < 1 || limit > 1000 {
+		return nil, fmt.Errorf("provider: tenant revoke audit batch limit out of range")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Grant
+	for _, grant := range m.grants {
+		if grant.tenantRevokeAuditPending {
+			out = append(out, *grant)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].tenantRevokeAuditAttemptedAt == nil || out[j].tenantRevokeAuditAttemptedAt == nil {
+			return out[i].tenantRevokeAuditAttemptedAt == nil && out[j].tenantRevokeAuditAttemptedAt != nil
+		}
+		if !out[i].tenantRevokeAuditAttemptedAt.Equal(*out[j].tenantRevokeAuditAttemptedAt) {
+			return out[i].tenantRevokeAuditAttemptedAt.Before(*out[j].tenantRevokeAuditAttemptedAt)
+		}
+		if out[i].RevokedAt.Equal(*out[j].RevokedAt) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].RevokedAt.Before(*out[j].RevokedAt)
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (m *MemStore) MarkTenantRevokeAuditAttempted(_ context.Context, id string) error {
+	_, err := m.mutateGrant(id, func(g *Grant) error {
+		if !g.tenantRevokeAuditPending {
+			return ErrGrantDecided
+		}
+		now := time.Now().UTC()
+		g.tenantRevokeAuditAttemptedAt = &now
+		return nil
+	})
+	return err
+}
+
+func (m *MemStore) MarkTenantRevokeAuditDelivered(_ context.Context, id string) error {
+	_, err := m.mutateGrant(id, func(g *Grant) error {
+		if !g.tenantRevokeAuditPending {
+			if g.tenantRevokeAuditDeliveredAt != nil {
+				return nil
+			}
+			return ErrGrantDecided
+		}
+		now := time.Now().UTC()
+		g.tenantRevokeAuditPending = false
+		g.tenantRevokeAuditDeliveredAt = &now
+		return nil
+	})
+	return err
 }
 
 func (m *MemStore) UseGrant(_ context.Context, id, operatorID string, at time.Time) (*Grant, error) {

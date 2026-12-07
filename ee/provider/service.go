@@ -1196,10 +1196,19 @@ func (s *Service) TenantRevoke(ctx context.Context, tenantID, grantID, by string
 	if g.TenantID != tenantID {
 		return Grant{}, ErrForbidden // never confirm another tenant's grant exists
 	}
+	if g.RevokedAt != nil {
+		if g.tenantRevokeAuditPending {
+			return s.deliverTenantRevokeAudit(ctx, *g)
+		}
+		if g.tenantRevokeAuditDeliveredAt != nil {
+			return *g, nil // idempotent retry after both streams were recorded
+		}
+		return Grant{}, ErrGrantDecided // operator-side revoke is not a tenant receipt
+	}
 	var out *Grant
 	err = s.store.WithAuditedMutation(ctx, s.audit, func(ctx context.Context, store MutationStore, audit AuditSink) error {
 		var err error
-		out, err = store.RevokeGrant(ctx, grantID, by, s.now())
+		out, err = store.RevokeGrantForTenant(ctx, grantID, by, s.now())
 		if err != nil {
 			return err
 		}
@@ -1223,17 +1232,61 @@ func (s *Service) TenantRevoke(ctx context.Context, tenantID, grantID, by string
 	if err != nil {
 		return Grant{}, tenantIRKeyError(tenantID, err)
 	}
-	// The provider revoke already took effect — the safe direction (access is
-	// gone) — so the tenant-chain record follows it. A failure here surfaces as
-	// an error without ever leaving the grant usable.
-	if err := s.tenantAudit.AppendTenantAudit(ctx, tenantID, by, "breakglass.revoke", grantID, map[string]any{
-		"operator":    out.OperatorEmail,
-		"operator_id": out.OperatorID,
-		"reason":      out.Reason,
-	}); err != nil {
-		return Grant{}, fmt.Errorf("provider: break-glass grant revoked, but recording it on the tenant audit stream failed: %w", err)
+	return s.deliverTenantRevokeAudit(ctx, *out)
+}
+
+// deliverTenantRevokeAudit leaves the already-revoked grant pending if either
+// the tenant append or status update fails. The next request or the singleton
+// reconciler retries; the tenant appender deduplicates by tenant and grant ID.
+func (s *Service) deliverTenantRevokeAudit(ctx context.Context, g Grant) (Grant, error) {
+	if !g.tenantRevokeAuditPending || g.RevokedAt == nil {
+		return Grant{}, ErrGrantDecided
 	}
-	return *out, nil
+	if err := s.store.MarkTenantRevokeAuditAttempted(ctx, g.ID); err != nil {
+		if errors.Is(err, ErrGrantDecided) {
+			// A concurrent retry may have delivered the receipt after our
+			// snapshot. Return that completed grant instead of a false 500.
+			current, getErr := s.store.GetGrant(ctx, g.ID)
+			if getErr == nil && current.tenantRevokeAuditDeliveredAt != nil {
+				return *current, nil
+			}
+		}
+		return Grant{}, fmt.Errorf("provider: mark tenant audit delivery attempt: %w", err)
+	}
+	if err := s.tenantAudit.AppendTenantAudit(ctx, g.TenantID, g.RevokedBy, "breakglass.revoke", g.ID, map[string]any{
+		"operator":    g.OperatorEmail,
+		"operator_id": g.OperatorID,
+		"reason":      g.Reason,
+	}); err != nil {
+		return Grant{}, fmt.Errorf("provider: break-glass grant revoked; tenant audit receipt remains pending: %w", err)
+	}
+	if err := s.store.MarkTenantRevokeAuditDelivered(ctx, g.ID); err != nil {
+		return Grant{}, fmt.Errorf("provider: tenant audit receipt appended; delivery marker remains pending: %w", err)
+	}
+	g.tenantRevokeAuditPending = false
+	return g, nil
+}
+
+// ReconcilePendingTenantRevokes retries a bounded set of missing tenant-chain
+// receipts. Every listed grant was already access-revoked and provider-audited.
+func (s *Service) ReconcilePendingTenantRevokes(ctx context.Context, limit int) (int, error) {
+	if s.tenantAudit == nil {
+		return 0, errTenantAuditUnavailable
+	}
+	pending, err := s.store.ListPendingTenantRevokeAudits(ctx, limit)
+	if err != nil {
+		return 0, err
+	}
+	delivered := 0
+	var failures []error
+	for _, g := range pending {
+		if _, err := s.deliverTenantRevokeAudit(ctx, g); err != nil {
+			failures = append(failures, fmt.Errorf("reconcile tenant revoke %s: %w", g.ID, err))
+			continue
+		}
+		delivered++
+	}
+	return delivered, errors.Join(failures...)
 }
 
 // consentingIdentityIsProviderOperator reports whether the verified tenant

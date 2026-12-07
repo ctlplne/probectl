@@ -707,14 +707,18 @@ func (s *PGStore) FleetSummary(ctx context.Context) ([]TenantFleet, error) {
 const grantCols = `g.id::text, g.operator_id::text, o.email, g.tenant_id::text, g.reason, g.scope,
 	g.granted_by, g.granted_at, g.expires_at,
 	coalesce(g.consented_by,''), g.consented_at, coalesce(g.denied_by,''), g.denied_at,
-	coalesce(g.revoked_by,''), g.revoked_at, g.use_count`
+	coalesce(g.revoked_by,''), g.revoked_at, g.use_count,
+	g.tenant_revoke_audit_pending, g.tenant_revoke_audit_attempted_at,
+	g.tenant_revoke_audit_delivered_at`
 
 func scanGrant(row pgx.Row) (Grant, error) {
 	var g Grant
 	err := row.Scan(&g.ID, &g.OperatorID, &g.OperatorEmail, &g.TenantID, &g.Reason, &g.Scope,
 		&g.GrantedBy, &g.GrantedAt, &g.ExpiresAt,
 		&g.ConsentedBy, &g.ConsentedAt, &g.DeniedBy, &g.DeniedAt,
-		&g.RevokedBy, &g.RevokedAt, &g.UseCount)
+		&g.RevokedBy, &g.RevokedAt, &g.UseCount,
+		&g.tenantRevokeAuditPending, &g.tenantRevokeAuditAttemptedAt,
+		&g.tenantRevokeAuditDeliveredAt)
 	return g, err
 }
 
@@ -847,6 +851,81 @@ func (s *PGStore) DenyGrant(ctx context.Context, id, by string, at time.Time) (*
 func (s *PGStore) RevokeGrant(ctx context.Context, id, by string, at time.Time) (*Grant, error) {
 	return s.decideGrant(ctx, id, `revoked_by=$2, revoked_at=$3`,
 		`AND denied_at IS NULL AND revoked_at IS NULL AND expires_at > $3`, by, at)
+}
+
+// RevokeGrantForTenant marks tenant-chain delivery pending in the same provider
+// transaction as the access cutoff and provider audit event.
+func (s *PGStore) RevokeGrantForTenant(ctx context.Context, id, by string, at time.Time) (*Grant, error) {
+	return s.decideGrant(ctx, id,
+		`revoked_by=$2, revoked_at=$3, tenant_revoke_audit_pending=true`,
+		`AND denied_at IS NULL AND revoked_at IS NULL AND expires_at > $3`, by, at)
+}
+
+func (s *PGStore) ListPendingTenantRevokeAudits(ctx context.Context, limit int) ([]Grant, error) {
+	if limit < 1 || limit > 1000 {
+		return nil, fmt.Errorf("provider: tenant revoke audit batch limit out of range")
+	}
+	var out []Grant
+	err := s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+		rows, err := q.Query(ctx,
+			`SELECT `+grantCols+grantFrom+
+				`WHERE g.tenant_revoke_audit_pending
+				 ORDER BY g.tenant_revoke_audit_attempted_at NULLS FIRST, g.revoked_at, g.id
+				 LIMIT $1`, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			g, err := scanGrant(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, g)
+		}
+		return rows.Err()
+	})
+	return out, mapPGErr(err)
+}
+
+func (s *PGStore) MarkTenantRevokeAuditAttempted(ctx context.Context, id string) error {
+	return mapPGErr(s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+		tag, err := q.Exec(ctx,
+			`UPDATE break_glass_grants
+			    SET tenant_revoke_audit_attempted_at=now()
+			  WHERE id=$1 AND tenant_revoke_audit_pending`, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrGrantDecided
+		}
+		return nil
+	}))
+}
+
+func (s *PGStore) MarkTenantRevokeAuditDelivered(ctx context.Context, id string) error {
+	return mapPGErr(s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+		tag, err := q.Exec(ctx,
+			`UPDATE break_glass_grants
+			    SET tenant_revoke_audit_pending=false, tenant_revoke_audit_delivered_at=now()
+			  WHERE id=$1 AND tenant_revoke_audit_pending`, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 1 {
+			return nil
+		}
+		var delivered *time.Time
+		if err := q.QueryRow(ctx,
+			`SELECT tenant_revoke_audit_delivered_at FROM break_glass_grants WHERE id=$1`, id).Scan(&delivered); err != nil {
+			return err
+		}
+		if delivered == nil {
+			return ErrGrantDecided
+		}
+		return nil
+	}))
 }
 
 // UseGrant is the grant access linearization point. The row lock keeps revoke

@@ -228,6 +228,45 @@ func TenantAppend(ctx context.Context, s tenancy.Scope, actor, action, target st
 	return tenantAppendLocked(ctx, s, auditNow(), actor, action, target, data)
 }
 
+// TenantAppendBreakGlassRevokeOnce reconciles a tenant-initiated revoke after a
+// transient tenant-stream failure. The canonical stream lock serializes the
+// read and append across replicas; a retry finds the existing event instead
+// of creating a second receipt. A conflicting same-grant record fails closed.
+// The provider grant keeps a durable pending marker until delivery succeeds.
+func TenantAppendBreakGlassRevokeOnce(ctx context.Context, s tenancy.Scope,
+	actor, grantID string, data map[string]any) error {
+	if actor == "" || grantID == "" {
+		return errors.New("audit: break-glass revoke receipt needs actor and grant")
+	}
+	canonical, err := canonicalAuditData(data)
+	if err != nil {
+		return err
+	}
+	if err := lockTenantStream(ctx, s.Q, s.Tenant.String()); err != nil {
+		return fmt.Errorf("lock audit chain: %w", err)
+	}
+	var existingActor string
+	var sameData bool
+	err = s.Q.QueryRow(ctx,
+		`SELECT actor, data = $4::jsonb
+		   FROM audit_events
+		  WHERE tenant_id = $1::uuid AND action = $2 AND target = $3
+		  ORDER BY seq DESC LIMIT 1`,
+		s.Tenant.String(), "breakglass.revoke", grantID, string(canonical),
+	).Scan(&existingActor, &sameData)
+	if err == nil {
+		if existingActor != actor || !sameData {
+			return errors.New("audit: conflicting break-glass revoke receipt")
+		}
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("read break-glass revoke receipt: %w", err)
+	}
+	_, err = tenantAppendLocked(ctx, s, auditNow(), actor, "breakglass.revoke", grantID, data)
+	return err
+}
+
 // AppendAtForTest appends one audit event stamped at a caller-chosen instant.
 // TEST/DEV ONLY — production code uses TenantAppend, which stamps created_at
 // from the trusted clock. Integration tests that exercise time-based retention

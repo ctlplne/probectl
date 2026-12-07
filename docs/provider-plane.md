@@ -497,10 +497,30 @@ service always creates `read` ([`service.go`](../ee/provider/service.go), line
 5. **The tenant can revoke what it approved.** An approved grant stays on the
    **Break-glass requests** card with a **Revoke** button while it is usable.
    Revoking records the event on both the provider break-glass stream and the
-   tenant's own audit chain, and the response carries an error if the tenant-side
-   record could not be written, though the revoke has already taken effect
+   tenant's own audit chain. The provider revoke and provider receipt commit
+   first, ending access. If the tenant chain is temporarily unavailable, the
+   grant retains a durable pending-delivery marker and the response is an error;
+   the grant stays revoked. A tenant retry or the singleton background worker
+   retries the tenant receipt without a second provider event. The worker runs
+   on lease acquisition and every minute in bounded batches. The tenant audit
+   appender deduplicates a grant receipt under that tenant's audit-chain lock
+   while the original event is retained
    ([`service.go`](../ee/provider/service.go), `TenantRevoke`). Operators keep
    their own `POST /provider/v1/breakglass/{id}/revoke`.
+
+If `tenant break-glass revoke audit reconciliation incomplete` appears in the
+control-plane log, inspect provider-owned `break_glass_grants` rows with
+`tenant_revoke_audit_pending = true`, including `tenant_id`, `revoked_at` and
+`tenant_revoke_audit_attempted_at`. Restore the tenant audit writer or silo
+routing; the worker retries. Do not clear the marker directly or re-enable the
+grant. A historical revoke committed before migration
+[`0282`](../migrations/0282_breakglass_tenant_audit_delivery.sql) has no pending
+marker, so the worker cannot infer whether its tenant receipt was omitted;
+review those older provider and tenant streams separately if needed.
+If a pending marker survives beyond the tenant audit retention period, review
+the provider and tenant streams before clearing it: the original receipt may
+have been pruned, so automatic retry cannot prove that a second receipt is
+unnecessary.
 
 An operator holds at most one live consented grant per tenant. Once a grant has
 expired, the next approval supersedes it
@@ -529,7 +549,8 @@ list can never show an expired grant as active.
 | `403 breakglass_not_active` | the read needs a consented, unexpired, unrevoked grant |
 | `403 forbidden` | the caller is not the grant's operator, or the grant belongs to another tenant |
 | `400 bad_request` | a second approve or deny on a grant that is no longer pending ("grant is X, not pending") |
-| `409 breakglass_decided` | a decision that lost a race, or a revoke of a grant that already ended ([`pgstore.go`](../ee/provider/pgstore.go), lines 803-805) |
+| `409 breakglass_decided` | a decision that lost a race, or a tenant revoke after an operator-side revoke or denial ([`pgstore.go`](../ee/provider/pgstore.go)) |
+| `500 internal_error` | a tenant-side revoke already ended access but its tenant audit receipt or delivery marker could not be completed; the durable pending marker is retried |
 | `409 tenant_quarantined` | the tenant's isolation could not be proven |
 | `503 tenant_audit_unavailable` | this deployment has no tenant audit writer attached, so a tenant-side revoke is refused |
 
