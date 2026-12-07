@@ -64,6 +64,9 @@ func (e *BusEmitter) Emit(ctx context.Context, recs []Record) error {
 		if rec.AgentID != agentID {
 			return fmt.Errorf("flow: batch mixes agents")
 		}
+		if !rec.countersFit() {
+			return fmt.Errorf("flow: counter overflow in exporter record")
+		}
 	}
 	// DPR-093: the batch names the collector's build version; the fleet view
 	// and staged rollouts learn it from here.

@@ -224,6 +224,12 @@ rate of 0 counts as 1, so scaling never multiplies by zero
 ([`model.go`](../internal/flow/model.go)). Each protocol declares the rate in
 its own place:
 
+The collector rejects a whole exporter datagram if summed raw counters or
+sampling correction cannot fit in `uint64`. It counts the packet as a decode
+error and records it in the bounded ingest-quality receipt instead of
+publishing a wrapped, falsely small traffic value. The bus emitter also
+rejects an invalid record made outside the UDP decoder before publishing.
+
 | Protocol | Where the rate comes from | Code |
 | --- | --- | --- |
 | NetFlow v5 | The low 14 bits of the header's sampling field. 0 means unsampled. | [`netflow5.go`](../internal/flow/netflow5.go) |
@@ -554,6 +560,7 @@ forecasts live under `/v1/flows/capacity/...`:
 | A warning that the bus is the volatile in-process memory bus | `memory` bus mode on a standalone collector. | Use `kafka` or `nats`. The collector delivers nothing to the control plane in `memory` mode. |
 | `source_drops` rises | A router sends from an address not in `allowed_sources`. | Add the exporter's address, or find the unexpected sender. |
 | `template_misses` rises for a v9 or IPFIX exporter | Data arrived before its template. | Wait for the exporter's template refresh, or shorten its refresh interval. |
+| `decode_errors` rises for a very large exporter counter or sampling rate | Summed or scaled flow counters exceed `uint64`; the whole datagram is refused. | Check the exporter's counter and sampling configuration. A wrapped value is not stored as a small traffic estimate. |
 | `queue_drops` rises | The decode queue is full. | Raise `PROBECTL_FLOW_READ_BUFFER_BYTES`, `PROBECTL_FLOW_WORKERS` and `PROBECTL_FLOW_QUEUE_SIZE`. [Configuration](configuration.md#flow-collector-probectl-flow-agent) has the defaults. |
 | `dropped_records` rises | The bus is unreachable. | Fix the bus, then check the receipts for `degraded` with a bus-delivery action. |
 | The control plane logs `REJECTED flow batch: tenant verification failed` | The collector is not registered for that tenant, the batch is on the wrong lane, or strict lanes forbid the shared lane. | [Register the collector](deploying-agents.md#register-bus-collectors) and use its lane. |

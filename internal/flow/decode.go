@@ -42,18 +42,28 @@ func (d *Decoder) Decode(pkt []byte, exporter string, now time.Time) (recs []Rec
 	switch binary.BigEndian.Uint16(pkt[0:2]) {
 	case 5:
 		recs, err = decodeNetFlow5(pkt, exporter, now)
-		return recs, 0, err
 	case 9:
-		return d.nf9.decode(pkt, exporter, now)
+		recs, templateMisses, err = d.nf9.decode(pkt, exporter, now)
 	case 10:
-		return d.ipfix.decode(pkt, exporter, now)
+		recs, templateMisses, err = d.ipfix.decode(pkt, exporter, now)
 	case 0: // 32-bit version field: sFlow
 		if binary.BigEndian.Uint32(pkt[0:4]) == 5 {
 			recs, err = decodeSFlow(pkt, exporter, now)
-			return recs, 0, err
+			break
+		}
+		return nil, 0, fmt.Errorf("flow: unrecognized datagram (first bytes %x)", pkt[:4])
+	default:
+		return nil, 0, fmt.Errorf("flow: unrecognized datagram (first bytes %x)", pkt[:4])
+	}
+	if err != nil {
+		return recs, templateMisses, err
+	}
+	for _, rec := range recs {
+		if !rec.countersFit() {
+			return nil, templateMisses, fmt.Errorf("flow: counter overflow in exporter record")
 		}
 	}
-	return nil, 0, fmt.Errorf("flow: unrecognized datagram (first bytes %x)", pkt[:4])
+	return recs, templateMisses, nil
 }
 
 // TemplateCount reports cached v9/IPFIX templates (stats/tests).

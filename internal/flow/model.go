@@ -7,6 +7,7 @@
 package flow
 
 import (
+	"math"
 	"net/netip"
 	"strconv"
 	"time"
@@ -57,6 +58,9 @@ type Record struct {
 
 	Bytes, Packets uint64
 	SamplingRate   uint64 // 1 = unsampled
+	// Set while folding multiple exporter information elements; the record is
+	// refused before it can reach the bus or a routing witness.
+	counterOverflow bool
 
 	// Device-asserted AS numbers (NetFlow v5/v9/IPFIX can export these); the
 	// control-plane enricher (S15) fills them only when zero.
@@ -100,8 +104,16 @@ func (r Record) rate() uint64 {
 	return r.SamplingRate
 }
 
+// countersFit rejects unrepresentable exporter sums and sampling correction.
+// A wrapped value could make a high-volume observation look arbitrarily small.
+func (r Record) countersFit() bool {
+	rate := r.rate()
+	return !r.counterOverflow && r.Bytes <= math.MaxUint64/rate && r.Packets <= math.MaxUint64/rate
+}
+
 // ToProto maps the record onto the bus/storage schema, applying sampling
-// correction (bytes_scaled / packets_scaled = raw x rate).
+// correction (bytes_scaled / packets_scaled = raw x rate). Callers must first
+// pass countersFit; the wire decoder and bus emitter enforce that admission.
 func (r Record) ToProto() *flowv1.FlowRecord {
 	pr := &flowv1.FlowRecord{
 		TenantId:           r.TenantID,

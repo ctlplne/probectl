@@ -8,6 +8,7 @@ package flow
 
 import (
 	"encoding/binary"
+	"math"
 	"net/netip"
 	"time"
 )
@@ -93,13 +94,13 @@ func (c ieClock) fromUptimeMS(ms uint64) time.Time {
 func applyIE(rec *Record, id uint16, val []byte, clk ieClock) (samplingRate uint64) {
 	switch id {
 	case ieInBytes:
-		rec.Bytes += readUint(val)
+		addExporterCounter(rec, &rec.Bytes, readUint(val))
 	case ieOutBytes:
-		rec.Bytes += readUint(val)
+		addExporterCounter(rec, &rec.Bytes, readUint(val))
 	case ieInPackets:
-		rec.Packets += readUint(val)
+		addExporterCounter(rec, &rec.Packets, readUint(val))
 	case ieOutPackets:
-		rec.Packets += readUint(val)
+		addExporterCounter(rec, &rec.Packets, readUint(val))
 	case ieProtocol:
 		rec.Transport = uint8(readUint(val))
 	case ieTOS:
@@ -166,6 +167,14 @@ func applyIE(rec *Record, id uint16, val []byte, clk ieClock) (samplingRate uint
 		return readUint(val)
 	}
 	return 0
+}
+
+func addExporterCounter(rec *Record, dst *uint64, value uint64) {
+	if value > math.MaxUint64-*dst {
+		rec.counterOverflow = true
+		return
+	}
+	*dst += value
 }
 
 // optionsSamplingRate scans a decoded options data record (field id -> value)
