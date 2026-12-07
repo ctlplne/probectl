@@ -665,7 +665,7 @@ lines 262-277). A separate durable consumer writes the event-shaped fields
 (SSID, gateway, session labels and the attribution) to [ClickHouse](glossary.md#clickhouse). After the
 admission check above, it retries a failed write up to three times after the
 first attempt, with growing, jittered waits. Then it publishes the original
-message to `probectl.deadletter.results`. If that publish also fails, the
+message to the endpoint lane's dead-letter topic. If that publish also fails, the
 consumer returns an error and does not commit the offset. A store failure
 therefore cannot acknowledge and lose an endpoint event
 ([`endpointview.go`](../internal/control/endpointview.go), lines 123-128 and
@@ -673,14 +673,13 @@ therefore cannot acknowledge and lose an endpoint event
 [`endpoint_durable_test.go`](../internal/control/endpoint_durable_test.go),
 line 105).
 
-The endpoint lane has two dead-letter paths. The time-series pipeline parks a
-failed record on the topic that `bus.DeadLetterTopicFor` returns:
+Both endpoint consumers park failed records on the topic that
+`bus.DeadLetterTopicFor` returns:
 `probectl.deadletter.results.endpoint`, or the tenant's namespaced topic for a
 tenant lane ([`consumer.go`](../internal/pipeline/consumer.go), lines 708-716;
-[`bus.go`](../internal/bus/bus.go), lines 446-455). The durable ClickHouse
-consumer above uses the fixed pooled topic `probectl.deadletter.results`
-instead. That second path does not follow the per-lane rule that `bus.go`
-states for dead letters (lines 428-436).
+[`endpointview.go`](../internal/control/endpointview.go), lines 184-234). An
+unknown source topic is refused without acknowledging the source offset; replay
+therefore re-enters the same verified endpoint lane.
 
 The console marks a no-impairment verdict that has unmeasured layers as
 **partial coverage**, not as healthy. Its detail view labels those layers **Not

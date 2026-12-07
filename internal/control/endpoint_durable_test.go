@@ -88,26 +88,49 @@ func TestEndpointDurableConsumerIsolation(t *testing.T) {
 	}
 }
 
-func TestEndpointDurableConsumerPreservesDLQ(t *testing.T) {
+func TestEndpointDurableConsumerPreservesSourceLaneInDLQ(t *testing.T) {
 	ctx := context.Background()
 	deadletters := &endpointCaptureBus{}
 	repo := endpoint.NewRepository(failingEndpointStore{Store: endpointstore.NewMemory()}, endpoint.NewSnapshotStore(0))
-	consumer := NewEndpointEventConsumer(deadletters, repo, nil)
+	consumer := NewEndpointEventConsumer(deadletters, repo, nil).
+		WithTenantBinding(endpointTestBinding{{"tenant-a", "agent-a"}: true})
 	consumer.retries = 0
 	value, _ := proto.Marshal(&resultv1.Result{
 		TenantId: "tenant-a", AgentId: "agent-a", CanaryType: endpoint.TypeWiFi,
 		StartTimeUnixNano: time.Now().UnixNano(),
 	})
+	nsTopic, err := bus.TopicFor("t-acme", bus.EndpointResultsTopic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		source, tenant, wantDLQ string
+	}{
+		{bus.EndpointResultsTopic, "", bus.DeadLetterResultsTopic + ".endpoint"},
+		{nsTopic, "tenant-a", "probectl.t-acme.deadletter.results.endpoint"},
+	} {
+		deadletters.published = nil
+		msg := bus.Message{Topic: tc.source, Key: []byte("tenant-a"), Value: value}
+		if err := consumer.handleLane(ctx, msg, tc.tenant); err != nil {
+			t.Fatalf("durable failure with working DLQ should be handled on %s: %v", tc.source, err)
+		}
+		if len(deadletters.published) != 1 || deadletters.published[0].Topic != tc.wantDLQ ||
+			string(deadletters.published[0].Value) != string(value) {
+			t.Fatalf("original endpoint protobuf left %s for wrong lane: %+v", tc.source, deadletters.published)
+		}
+		if source, ok := bus.SourceTopicForDeadLetter(tc.wantDLQ); !ok || source != tc.source {
+			t.Fatalf("DLQ replay from %s routes to %s, ok=%t; want %s", tc.wantDLQ, source, ok, tc.source)
+		}
+	}
 	msg := bus.Message{Topic: bus.EndpointResultsTopic, Key: []byte("tenant-a"), Value: value}
-	if err := consumer.handleLane(ctx, msg, ""); err != nil {
-		t.Fatalf("durable failure with working DLQ should be safely handled: %v", err)
-	}
-	if len(deadletters.published) != 1 || deadletters.published[0].Topic != bus.DeadLetterResultsTopic ||
-		string(deadletters.published[0].Value) != string(value) {
-		t.Fatalf("original endpoint protobuf not dead-lettered: %+v", deadletters.published)
-	}
 	deadletters.fail = errors.New("broker down")
 	if err := consumer.handleLane(ctx, msg, ""); err == nil {
 		t.Fatal("store + DLQ failure must leave the source offset uncommitted")
+	}
+	deadletters.fail = nil
+	deadletters.published = nil
+	msg.Topic = "probectl.unknown.results"
+	if err := consumer.handleLane(ctx, msg, ""); err == nil || len(deadletters.published) != 0 {
+		t.Fatal("unknown source topic must leave the offset uncommitted without publishing")
 	}
 }

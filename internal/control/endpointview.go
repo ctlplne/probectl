@@ -188,6 +188,10 @@ func (cs *EndpointEventConsumer) handleLane(ctx context.Context, msg bus.Message
 	if !verifyEndpointResult(ctx, cs.binding, cs.strict, laneTenant, &result, cs.log) {
 		return nil
 	}
+	dlqTopic, err := bus.DeadLetterTopicFor(msg.Topic)
+	if err != nil {
+		return fmt.Errorf("endpoint durable lane: %w", err)
+	}
 	view := endpoint.ResultView{
 		Type: result.GetCanaryType(), Target: result.GetServerAddress(), Success: result.GetSuccess(),
 		Error: result.GetErrorMessage(), Metrics: result.GetMetrics(), Attributes: result.GetAttributes(),
@@ -214,7 +218,7 @@ func (cs *EndpointEventConsumer) handleLane(ctx context.Context, msg bus.Message
 			}
 		}
 	}
-	if err := cs.bus.Publish(ctx, bus.DeadLetterResultsTopic, msg.Key, msg.Value); err != nil {
+	if err := cs.bus.Publish(ctx, dlqTopic, msg.Key, msg.Value); err != nil {
 		cs.log.Error("ENDPOINT EVENT LOST: durable store and DLQ failed",
 			"tenant_id", result.GetTenantId(), "agent_id", result.GetAgentId(),
 			"write_error", writeErr.Error(), "dlq_error", err.Error())
