@@ -1168,6 +1168,44 @@ func TestOTLPExportRequiresEncryptedRemote(t *testing.T) {
 	}
 }
 
+func TestOTLPExportPrivateCAConfiguration(t *testing.T) {
+	shared := map[string]string{
+		"PROBECTL_OTLP_EXPORT_PROTOCOL": "http",
+		"PROBECTL_OTLP_EXPORT_ENDPOINT": "https://collector.example:4318/v1/metrics",
+		"PROBECTL_OTLP_EXPORT_CA_FILE":  "/etc/probectl/collector-ca.pem",
+	}
+	cfg, err := Load(envFunc(shared))
+	if err != nil {
+		t.Fatalf("shared private CA config: %v", err)
+	}
+	if cfg.OTLPExportCAFile != shared["PROBECTL_OTLP_EXPORT_CA_FILE"] {
+		t.Fatalf("shared private CA file = %q", cfg.OTLPExportCAFile)
+	}
+	shared["PROBECTL_OTLP_EXPORT_INSECURE"] = "true"
+	if _, err := Load(envFunc(shared)); err == nil || !strings.Contains(err.Error(), "CA_FILE cannot be combined") {
+		t.Fatalf("private CA with insecure transport must fail closed: %v", err)
+	}
+	delete(shared, "PROBECTL_OTLP_EXPORT_INSECURE")
+	delete(shared, "PROBECTL_OTLP_EXPORT_ENDPOINT")
+	if _, err := Load(envFunc(shared)); err == nil || !strings.Contains(err.Error(), "CA_FILE requires") {
+		t.Fatalf("unused shared private CA must fail closed: %v", err)
+	}
+	perTenant := map[string]string{
+		"PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS": `{"tenant-a":{"endpoint":"https://a.example:4318","protocol":"http","ca_file":"/etc/probectl/a-ca.pem"},"tenant-b":{"endpoint":"https://b.example:4318","protocol":"http","ca_file":"/etc/probectl/b-ca.pem"}}`,
+	}
+	cfg, err = Load(envFunc(perTenant))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OTLPExportTenantEndpoints["tenant-a"].CAFile != "/etc/probectl/a-ca.pem" || cfg.OTLPExportTenantEndpoints["tenant-b"].CAFile != "/etc/probectl/b-ca.pem" {
+		t.Fatal("per-tenant private CA files were not kept separate")
+	}
+	perTenant["PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS"] = `{"tenant-a":{"endpoint":"http://127.0.0.1:4318","protocol":"http","insecure":true,"ca_file":"/etc/probectl/a-ca.pem"}}`
+	if _, err := Load(envFunc(perTenant)); err == nil || !strings.Contains(err.Error(), "ca_file cannot be combined") {
+		t.Fatalf("per-tenant private CA with insecure transport must fail closed: %v", err)
+	}
+}
+
 // TestOTLPExportPerTenantEndpointsAndSharedRefusal pins RTP-06: a SHARED OTLP
 // export endpoint re-exports every tenant's telemetry to one collector, so it is
 // refused under the multi-tenant/regulated profiles (which must instead use the

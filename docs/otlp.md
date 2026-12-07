@@ -450,7 +450,10 @@ a collector cannot redirect telemetry onto another origin or plaintext. The
 gRPC exporter needs a TLS config unless `Insecure` is set. OTLP export is not license-gated;
 `internal/license` has no gate for it.
 The outbound connection uses the hardened client policy with certificate checks
-always on and the system trust store (`cmd/probectl-control/otlpexport.go:63-69`). The exporter is
+always on. It uses system roots by default or a configured PEM trust bundle
+(`PROBECTL_OTLP_EXPORT_CA_FILE` for shared export, `ca_file` in each per-tenant
+target). A missing or invalid bundle fails startup; it cannot be paired with
+insecure mode (`cmd/probectl-control/otlpexport.go`, `internal/crypto/tls.go`). The exporter is
 metrics, traces and logs over gRPC or HTTP; for HTTP it derives the trace and log
 URLs from the metrics URL by swapping the `/v1/<signal>` suffix
 (`exporter.go:138-149`).

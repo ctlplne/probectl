@@ -30,7 +30,7 @@ type signalExporter interface {
 // be plaintext for a co-located collector. Used only in the single/sovereign
 // profile; the multi-tenant/regulated profiles use buildOTLPExportRouter.
 func buildOTLPExporter(cfg *config.Config) (signalExporter, error) {
-	return buildOTLPExportClient(cfg.OTLPExportEndpoint, cfg.OTLPExportToken, cfg.OTLPExportProtocol, cfg.OTLPExportInsecure)
+	return buildOTLPExportClient(cfg.OTLPExportEndpoint, cfg.OTLPExportToken, cfg.OTLPExportProtocol, cfg.OTLPExportInsecure, cfg.OTLPExportCAFile)
 }
 
 // buildOTLPExportRouter builds the PER-TENANT export router (RTP-06): one export
@@ -41,7 +41,7 @@ func buildOTLPExporter(cfg *config.Config) (signalExporter, error) {
 func buildOTLPExportRouter(cfg *config.Config) (*pipeline.TenantExportRouter, error) {
 	r := pipeline.NewTenantExportRouter()
 	for tenant, tgt := range cfg.OTLPExportTenantEndpoints {
-		exp, err := buildOTLPExportClient(tgt.Endpoint, tgt.Token, tgt.Protocol, tgt.Insecure)
+		exp, err := buildOTLPExportClient(tgt.Endpoint, tgt.Token, tgt.Protocol, tgt.Insecure, tgt.CAFile)
 		if err != nil {
 			return nil, fmt.Errorf("tenant %q: %w", tenant, err)
 		}
@@ -51,9 +51,12 @@ func buildOTLPExportRouter(cfg *config.Config) (*pipeline.TenantExportRouter, er
 }
 
 // buildOTLPExportClient constructs one OTLP export client for a single endpoint.
-func buildOTLPExportClient(endpoint, token, protocol string, insecure bool) (signalExporter, error) {
+func buildOTLPExportClient(endpoint, token, protocol string, insecure bool, caFile string) (signalExporter, error) {
 	if insecure && !isLoopbackEndpoint(endpoint) {
 		return nil, fmt.Errorf("INSECURE is only allowed for a loopback endpoint, not %q (guardrail 12)", endpoint)
+	}
+	if insecure && caFile != "" {
+		return nil, fmt.Errorf("OTLP export CA file requires TLS")
 	}
 	ec := otlp.ExporterConfig{
 		Endpoint: endpoint,
@@ -64,8 +67,13 @@ func buildOTLPExportClient(endpoint, token, protocol string, insecure bool) (sig
 		// Outbound export to a (possibly third-party) OTLP collector: the hardened
 		// client policy from internal/crypto — TLS 1.2 floor (collectors may not be
 		// 1.3-only), AEAD-only ciphers, modern curves, cert validation always on
-		// (system roots). TLS policy lives only in internal/crypto (WIRE-005).
-		ec.TLS = crypto.HardenedClientTLSConfig()
+		// (system roots or a configured private trust bundle). TLS policy and
+		// trust-store construction live only in internal/crypto (WIRE-005).
+		var err error
+		ec.TLS, err = crypto.HardenedClientTLSConfigWithCAFile(caFile)
+		if err != nil {
+			return nil, fmt.Errorf("OTLP export CA file: %w", err)
+		}
 	}
 	if protocol == "http" {
 		return otlp.NewHTTPExporter(ec)

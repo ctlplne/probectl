@@ -724,6 +724,7 @@ type Config struct {
 	OTLPExportToken    string
 	OTLPExportProtocol string // "grpc" (default) | "http"
 	OTLPExportInsecure bool
+	OTLPExportCAFile   string // optional private collector trust bundle; single profile only
 
 	// OTLPExportTenantEndpoints is the PER-TENANT export map (RTP-06): each
 	// tenant's telemetry is re-exported only to that tenant's own collector, so
@@ -1111,6 +1112,7 @@ type OTLPExportTarget struct {
 	Token    string `json:"token,omitempty"`
 	Protocol string `json:"protocol,omitempty"` // "grpc" (default) | "http"
 	Insecure bool   `json:"insecure,omitempty"`
+	CAFile   string `json:"ca_file,omitempty"`
 }
 
 // SyslogSourceConfig is one authenticated syslog sender on the TLS syslog
@@ -1428,6 +1430,7 @@ func loadAuthIngressConfig(l *loader, cfg *Config) {
 	cfg.OTLPExportToken = l.str("PROBECTL_OTLP_EXPORT_TOKEN", "")
 	cfg.OTLPExportProtocol = l.enum("PROBECTL_OTLP_EXPORT_PROTOCOL", "grpc", "grpc", "http")
 	cfg.OTLPExportInsecure = l.boolean("PROBECTL_OTLP_EXPORT_INSECURE", false)
+	cfg.OTLPExportCAFile = strings.TrimSpace(l.str("PROBECTL_OTLP_EXPORT_CA_FILE", ""))
 	cfg.OTLPExportTenantEndpoints = l.otlpExportTargets("PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS")
 	cfg.OTLPGRPCAddr = l.str("PROBECTL_OTLP_GRPC_ADDR", "")
 	cfg.OTLPHTTPAddr = l.str("PROBECTL_OTLP_HTTP_ADDR", "")
@@ -2065,6 +2068,12 @@ func validateExternalEndpoints(l *loader, cfg *Config) {
 // tenant's telemetry can never reach another tenant's (or the provider's)
 // collector (guardrail 7.1, fail closed).
 func validateOTLPExport(l *loader, cfg *Config) {
+	if cfg.OTLPExportCAFile != "" && cfg.OTLPExportEndpoint == "" {
+		l.errf("PROBECTL_OTLP_EXPORT_CA_FILE requires PROBECTL_OTLP_EXPORT_ENDPOINT")
+	}
+	if cfg.OTLPExportCAFile != "" && cfg.OTLPExportInsecure {
+		l.errf("PROBECTL_OTLP_EXPORT_CA_FILE cannot be combined with PROBECTL_OTLP_EXPORT_INSECURE")
+	}
 	if cfg.OTLPExportEndpoint != "" && len(cfg.OTLPExportTenantEndpoints) > 0 {
 		l.errf("PROBECTL_OTLP_EXPORT_ENDPOINT (shared) and PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS (per-tenant) are mutually exclusive; set exactly one (RTP-06)")
 	}
@@ -2077,6 +2086,9 @@ func validateOTLPExport(l *loader, cfg *Config) {
 	for tenant, tgt := range cfg.OTLPExportTenantEndpoints {
 		name := fmt.Sprintf("PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS[%s].endpoint", tenant)
 		insecureName := fmt.Sprintf("PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS[%s].insecure", tenant)
+		if tgt.CAFile != "" && tgt.Insecure {
+			l.errf("PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS[%s].ca_file cannot be combined with insecure", tenant)
+		}
 		validateOTLPExportEndpoint(l, name, insecureName, tgt.Endpoint, tgt.Protocol, tgt.Insecure)
 	}
 }
@@ -2958,7 +2970,7 @@ func (l *loader) otlpExportTargets(key string) map[string]OTLPExportTarget {
 	}
 	var parsed map[string]OTLPExportTarget
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		l.errf("%s: must be a JSON object of tenant -> {endpoint, token?, protocol?, insecure?}: %v", key, err)
+		l.errf("%s: must be a JSON object of tenant -> {endpoint, token?, protocol?, insecure?, ca_file?}: %v", key, err)
 		return nil
 	}
 	out := make(map[string]OTLPExportTarget, len(parsed))
@@ -2969,6 +2981,7 @@ func (l *loader) otlpExportTargets(key string) map[string]OTLPExportTarget {
 			continue
 		}
 		tgt.Endpoint = strings.TrimSpace(tgt.Endpoint)
+		tgt.CAFile = strings.TrimSpace(tgt.CAFile)
 		if tgt.Endpoint == "" {
 			l.errf("%s: tenant %q has no endpoint", key, tenant)
 			continue

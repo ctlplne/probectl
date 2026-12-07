@@ -2294,9 +2294,15 @@ retried. This section lists the keys and the startup rules.
 | `PROBECTL_OTLP_EXPORT_PROTOCOL` | `grpc`  | `grpc` \| `http`                                             |
 | `PROBECTL_OTLP_EXPORT_TOKEN`    | (none)  | bearer token sent to the shared collector                    |
 | `PROBECTL_OTLP_EXPORT_INSECURE` | `false` | disable TLS; accepted for loopback endpoints only            |
-| `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` | (none) | JSON object of per-tenant targets: `{"<tenant>":{"endpoint":"https://collector.example.com","token":"example-token","protocol":"grpc\|http","insecure":false}}`. Each tenant exports only to its own collector |
+| `PROBECTL_OTLP_EXPORT_CA_FILE` | (none) | optional PEM trust bundle for the shared HTTPS/gRPC collector; requires the shared endpoint and TLS |
+| `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` | (none) | JSON object of per-tenant targets: `{"<tenant>":{"endpoint":"https://collector.example.com","token":"example-token","protocol":"grpc\|http","insecure":false,"ca_file":"/etc/probectl/collector-ca.pem"}}`. Each tenant exports only to its own collector and can use its own PEM trust bundle |
 
 (`config.go` lines 1418-1422 and 1102-1107.)
+
+An explicit `ca_file` replaces system roots for that export target. The file must
+contain a PEM certificate bundle readable at startup; an unreadable or invalid
+file fails startup. A CA file cannot be combined with `insecure`, and certificate
+verification is never disabled.
 
 ### Ecosystem integrations
 
