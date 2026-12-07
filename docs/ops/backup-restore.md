@@ -16,7 +16,7 @@ working deployment. Anything that another source can rebuild is left out.
 
 | Store | Holds | Backed up by | Artifact |
 | --- | --- | --- | --- |
-| [Postgres](../glossary.md#postgres) | [tenants](../glossary.md#tenant), tests, role-based access control ([RBAC](../glossary.md#rbac-and-abac)), audit chains, service level objectives ([SLOs](../glossary.md#slo)), [incidents](../glossary.md#incident), cluster state | [`scripts/backup_postgres.sh`](../../scripts/backup_postgres.sh), or the chart CronJob | `postgres-<db>-<ts>.dump.pbk`, a `.sha256` file, and a `.dump.pbk.roles.sql` roles file with its own `.sha256` (script only) |
+| [Postgres](../glossary.md#postgres) | [tenants](../glossary.md#tenant), tests, role-based access control ([RBAC](../glossary.md#rbac-and-abac)), audit chains, service level objectives ([SLOs](../glossary.md#slo)), [incidents](../glossary.md#incident), cluster state | [`scripts/backup_postgres.sh`](../../scripts/backup_postgres.sh), or the chart CronJob | `postgres-<db>-<ts>.dump.pbk`, a `.sha256` file, and a sealed `.dump.pbk.roles.pbk` roles companion with its own `.sha256` (script only) |
 | [ClickHouse](../glossary.md#clickhouse) | every table in the telemetry database, including the `probectl_ch_migrations` ledger | [`scripts/backup_clickhouse.sh`](../../scripts/backup_clickhouse.sh), or the chart CronJob | `clickhouse-<db>-<ts>.zip.pbk` and a `.sha256` file |
 | Object store | tenant objects, support bundles, signed audit write-once-read-many ([WORM](../glossary.md#worm)) exports | [`scripts/backup_objectstore.sh`](../../scripts/backup_objectstore.sh), or the chart CronJob (filesystem mode only) | `objectstore-<ts>.tar.pbk` and a `.sha256` file, or a timestamped `s3://` prefix |
 | Control state | the evidence-signing key, the test-bundle signing key, the audit signing key, the key id of the encryption key, the agent certificate-authority public bundle | `probectl-control backup-control-state`, run by hand | one `.pcs` file, which you checksum yourself |
@@ -179,7 +179,7 @@ probectl-control backup-control-state > "/srv/probectl-backups/controlstate-${ts
 
 ```text
 backup_postgres: wrote /srv/probectl-backups/postgres-probectl-<ts>.dump.pbk (<n> bytes)
-backup_postgres: wrote /srv/probectl-backups/postgres-probectl-<ts>.dump.pbk.roles.sql (<n> roles)
+backup_postgres: wrote /srv/probectl-backups/postgres-probectl-<ts>.dump.pbk.roles.pbk
 backup_clickhouse: wrote /srv/probectl-backups/clickhouse-probectl-<ts>.zip.pbk (<n> bytes)
 backup_objectstore: wrote sealed /srv/probectl-backups/objectstore-<ts>.tar.pbk (<n> bytes)
 ```
@@ -203,7 +203,7 @@ exceptions are `PROBECTL_ENVELOPE_KEY`, `PROBECTL_ENVELOPE_KEY_FILE`,
 | Variable | Used by | Meaning |
 | --- | --- | --- |
 | `PROBECTL_ENVELOPE_KEY`, or `PROBECTL_BACKUP_KEY_FILE` / `PROBECTL_ENVELOPE_KEY_FILE` | all sealing and opening | The KEK as base64 in the environment, or the path of a key file. The environment value wins. A missing key file stops the command rather than creating a key. |
-| `PROBECTL_CONTROL_BIN` | `backup_postgres.sh:25`, `backup_clickhouse.sh`, `backup_objectstore.sh:26`, `restore_clickhouse.sh:30`, `restore_objectstore.sh:27` (not `restore_postgres.sh`) | The `probectl-control` binary. Default: `probectl-control` on `PATH`. |
+| `PROBECTL_CONTROL_BIN` | all standalone backup and restore scripts | The `probectl-control` binary used to seal or open artifacts. Default: `probectl-control` on `PATH`. |
 | `COMPOSE_FILE` | the Postgres and ClickHouse backup and restore scripts (for example `backup_postgres.sh:21`, `restore_postgres.sh:44`, `restore_clickhouse.sh:14`); not the object-store scripts | The Compose file. Default `deploy/compose/dev.yml`. |
 | `PG_SERVICE`, `PGUSER`, `PGDATABASE` | Postgres | Compose service, role and database. |
 | `CH_SERVICE`, `CH_USER`, `CH_PASSWORD`, `CH_DB` | ClickHouse | Compose service, login and database. Defaults: `clickhouse`, and `probectl` for the login, password and database (`backup_clickhouse.sh:24-27`, `restore_clickhouse.sh:15-18`). These are settings of the scripts, not control-plane environment keys. |
@@ -214,7 +214,8 @@ exceptions are `PROBECTL_ENVELOPE_KEY`, `PROBECTL_ENVELOPE_KEY_FILE`,
 | `PROBECTL_OBJECTSTORE_S3_URI`, `PROBECTL_OBJECTSTORE_S3_ENDPOINT`, `PROBECTL_OBJECTSTORE_S3_SSE`, `PROBECTL_OBJECTSTORE_S3_KMS_KEY_ID` | `backup_objectstore.sh:62-65`, `restore_objectstore.sh` (s3 mode) | Source URI, custom `https://` endpoint, encryption mode (default `AES256`) and the KMS key id. |
 | `PROBECTL_OBJECTSTORE_BACKUP_ENCRYPTION_ACK` | `backup_objectstore.sh:96`, `restore_objectstore.sh:106` | Must equal `encrypted-objectstore-target` when the encryption mode is `none`. |
 | `PGSUPERUSER`, `PGAPPPASSWORD` | `restore_postgres.sh:48-49` | The bootstrap superuser (defaults to `PGUSER`) and the password set on the login role (defaults to `PGUSER`). |
-| `PROBECTL_RESTORE_ROLES_SQL` | `restore_postgres.sh:83` | Path of the roles file. Default `<dump>.roles.sql`. |
+| `PROBECTL_RESTORE_ROLES_PBK` | `restore_postgres.sh` | Optional path of the sealed roles companion. Default `<dump>.roles.pbk`. The old plaintext `PROBECTL_RESTORE_ROLES_SQL` is refused. |
+| `PROBECTL_PLAINTEXT_RESTORE_ACK` | `restore_postgres.sh` | Must equal `allow-plaintext-tenant-restore` to use an unsealed `.dump` and matching `.roles.sql`; this is [break-glass](../glossary.md#break-glass) only. |
 | `PROBECTL_OBJECTSTORE_RESTORE_ACK` | `restore_objectstore.sh:19,22` | Must equal `replace-objectstore`. |
 
 For the production Compose profile, both ClickHouse scripts also need
@@ -329,17 +330,13 @@ backup and the artifacts from `/srv/probectl-backups`.
 ```sh
 # 1. Stop probectl-control. Agents buffer; the UI is down from here.
 
-# 2a. Verify the sealed Postgres dump, then decrypt it. This needs the ORIGINAL KEK.
+# 2a. Verify both sealed Postgres artifacts. Restore needs the ORIGINAL KEK.
 (cd /srv/probectl-backups && sha256sum -c postgres-probectl-<ts>.dump.pbk.sha256)
-probectl-control backup-open \
-  < /srv/probectl-backups/postgres-probectl-<ts>.dump.pbk \
-  > /srv/probectl-backups/postgres-probectl-<ts>.dump
-(cd /srv/probectl-backups && sha256sum postgres-probectl-<ts>.dump > postgres-probectl-<ts>.dump.sha256)
+(cd /srv/probectl-backups && sha256sum -c postgres-probectl-<ts>.dump.pbk.roles.pbk.sha256)
 
-# 2b. Restore Postgres. The roles file travels with the sealed dump, not the
-#     decrypted one, so name it explicitly.
-PROBECTL_RESTORE_ROLES_SQL=/srv/probectl-backups/postgres-probectl-<ts>.dump.pbk.roles.sql \
-  ./scripts/restore_postgres.sh /srv/probectl-backups/postgres-probectl-<ts>.dump
+# 2b. Restore Postgres. The script authenticates and binds both sealed files
+#     before sending any SQL to the target cluster; no plaintext dump is saved.
+./scripts/restore_postgres.sh /srv/probectl-backups/postgres-probectl-<ts>.dump.pbk
 
 # 3. Restore ClickHouse from the sealed zip.
 ./scripts/restore_clickhouse.sh /srv/probectl-backups/clickhouse-probectl-<ts>.zip.pbk
@@ -367,12 +364,14 @@ not repeat it.
 
 **What each step does.**
 
-- **Step 2.** `backup-open` writes the plaintext dump to disk. Delete that file
-  after the restore. `restore_postgres.sh` then checks the checksum, applies the
-  roles file as the bootstrap superuser, sets the login role's password from
-  `PGAPPPASSWORD`, force-drops and recreates the database, and runs `pg_restore`
-  from standard input. It prints `restore_postgres: checksum verified`,
-  `restore_postgres: applied carried roles from <path>` and
+- **Step 2.** `restore_postgres.sh` checks both checksums, copies the ciphertext
+  into a private temporary directory, authenticates the complete dump and roles
+  companion with `backup-open`, and checks that the companion names this exact
+  sealed dump. It then applies the roles as bootstrap superuser, sets the login
+  role's password from `PGAPPPASSWORD`, force-drops and recreates the database,
+  and streams the authenticated dump into `pg_restore`. No decrypted dump is
+  written to disk. It prints `restore_postgres: checksum verified`,
+  `restore_postgres: applied authenticated roles from <path>` and
   `restore_postgres: restored <db> from <dump>`. See
   [Restoring onto a new cluster](#restoring-onto-a-brand-new-cluster-roles).
 - **Step 3.** `restore_clickhouse.sh` checks the checksum, opens the `.zip.pbk` into
@@ -490,13 +489,14 @@ initialised with `probectl` as the cluster superuser and have no separate
 `postgres` role, so the default is right there. Set it to the real bootstrap role
 only when your target cluster's superuser differs.
 
-By default the script looks for `<dump>.roles.sql` beside the file you pass it.
-A sealed backup is decrypted to a different name, so that path does not exist and
-the script falls back to creating only the login role. On a fresh cluster the
-restore then stops at the first object that needs another role. Set
-`PROBECTL_RESTORE_ROLES_SQL` to the file that travelled with the `.pbk`, as in
-step 2b. The script verifies that file's checksum when its `.sha256` sits beside
-it.
+By default the script requires `<dump>.roles.pbk` beside the sealed `.dump.pbk`
+and requires both checksum sidecars. The roles artifact is authenticated with
+the original backup key and contains the sealed dump's [SHA-256](../glossary.md#sha-256), so swapping in
+another valid roles artifact is refused before any database command. Set
+`PROBECTL_RESTORE_ROLES_PBK` only if the companion is stored elsewhere. Old
+unsealed `.roles.sql` companions are accepted only with the explicit plaintext
+restore acknowledgment and a bound plaintext dump; use that path only for
+trusted legacy recovery.
 
 ### One database user, all the way through
 
@@ -702,7 +702,7 @@ the seal format and the attestation fields. It does not take or restore a backup
 | `backup_clickhouse: refusing to write an off-box raw ClickHouse .zip` | No key and no `PROBECTL_CLICKHOUSE_BACKUP_ACK`. Provide a key. |
 | `backup-seal: refusing to seal empty input` | The producer (`pg_dump`, ClickHouse `BACKUP` or `tar`) wrote nothing. The job fails instead of publishing an empty artifact. |
 | `backup key file "<path>" did not exist` | A key file that does not exist is never created for a backup. Supply the original key. |
-| `restore_postgres: missing checksum sidecar` (and the same for the other restore scripts) | The `.sha256` file is not beside the artifact. For a decrypted dump, create it as in step 2a. |
+| `restore_postgres: missing checksum sidecar` (and the same for the other restore scripts) | A `.sha256` file is missing beside the sealed dump or roles companion. Transfer both files with their sidecars. |
 | `restore_objectstore: set PROBECTL_OBJECTSTORE_RESTORE_ACK=replace-objectstore` | The replacement acknowledgment is missing. |
 | `backup: legacy "PBK1" container ... no longer accepted` | An old container. See [Container integrity](#container-integrity). |
 | `... already exists — restore populates a fresh host, it does not overwrite a live key` | `restore-control-state` found a key file at the destination. Restore onto a fresh volume. |

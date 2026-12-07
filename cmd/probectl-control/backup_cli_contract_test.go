@@ -314,8 +314,9 @@ func TestPITRRecipesUseRealCLI(t *testing.T) {
 	assertNoBadBackupFlags(t, "docs/ops/backup-restore.md", body)
 	stripped := stripComments(body)
 	for _, want := range []struct{ substr, why string }{
-		{".dump.pbk.sha256", "operators must verify the sealed backup checksum before backup-open"},
-		{"sha256sum postgres-probectl-<ts>.dump > postgres-probectl-<ts>.dump.sha256", "the decrypted temporary dump must get its own checksum sidecar before restore_postgres.sh"},
+		{".dump.pbk.sha256", "operators must verify the sealed backup checksum before restore"},
+		{".dump.pbk.roles.pbk.sha256", "operators must verify the sealed roles companion checksum"},
+		{"./scripts/restore_postgres.sh /srv/probectl-backups/postgres-probectl-<ts>.dump.pbk", "the restore script must authenticate the sealed dump directly"},
 		{"Checksum sidecars are required restore inputs", "the runbook must not describe checksum verification as optional"},
 	} {
 		if !strings.Contains(stripped, want.substr) {
@@ -433,25 +434,30 @@ esac
 
 func TestRestorePostgresRequiresChecksumBeforeMutation(t *testing.T) {
 	body := readArtifact(t, "scripts/restore_postgres.sh")
+	assertNoBadBackupFlags(t, "scripts/restore_postgres.sh", body)
 	stripped := stripComments(body)
 
 	idxMissing := strings.Index(stripped, "missing checksum sidecar")
 	idxChecksum := strings.Index(stripped, "sha256sum -c")
 	idxDrop := strings.Index(stripped, "DROP DATABASE")
 	idxRestore := strings.Index(stripped, "pg_restore")
+	idxOpen := strings.Index(stripped, `"${open_cmd[@]}" < "${WORK_DIR}/dump.pbk" > /dev/null`)
+	idxRolesOpen := strings.Index(stripped, `"${open_cmd[@]}" < "${WORK_DIR}/roles.pbk" | sed -n '1p'`)
 	for name, idx := range map[string]int{
 		"missing checksum sidecar": idxMissing,
 		"sha256sum -c":             idxChecksum,
 		"DROP DATABASE":            idxDrop,
 		"pg_restore":               idxRestore,
+		"dump backup-open":         idxOpen,
+		"roles backup-open":        idxRolesOpen,
 	} {
 		if idx < 0 {
 			t.Fatalf("restore_postgres.sh missing %s in executable restore path", name)
 		}
 	}
-	if idxMissing >= idxChecksum || idxChecksum >= idxDrop || idxDrop >= idxRestore {
-		t.Fatalf("restore_postgres.sh order must be require sidecar -> verify checksum -> drop -> pg_restore; indexes missing=%d checksum=%d drop=%d restore=%d",
-			idxMissing, idxChecksum, idxDrop, idxRestore)
+	if idxMissing >= idxChecksum || idxChecksum >= idxOpen || idxOpen >= idxRolesOpen || idxRolesOpen >= idxDrop || idxDrop >= idxRestore {
+		t.Fatalf("restore_postgres.sh order must be require sidecar -> checksum -> authenticate dump/roles -> drop -> pg_restore; indexes missing=%d checksum=%d dump_open=%d roles_open=%d drop=%d restore=%d",
+			idxMissing, idxChecksum, idxOpen, idxRolesOpen, idxDrop, idxRestore)
 	}
 	if strings.Contains(stripped, "if [ -f \"${DUMP}.sha256\" ]") {
 		t.Fatal("restore_postgres.sh must require the checksum sidecar, not treat it as optional")
@@ -527,10 +533,10 @@ func TestRestoreJobVerifiesChecksumBeforeMutatingClickHouse(t *testing.T) {
 // end-to-end — the path the shipped restore Job actually carries — not the
 // plaintext pg_dump. The Postgres backup script now seals at write time, so the
 // drill must set an envelope KEK, receive a .dump.pbk from backup_postgres.sh,
-// verify no plaintext dump was left behind, then restore through backup-open.
+// verify no plaintext dump was left behind, then restore through the script's
+// authenticated backup-open checks for both the dump and its roles companion.
 func TestBackupDrillExercisesSealedPBKPath(t *testing.T) {
 	drill := readArtifact(t, "scripts/backup_restore_drill.sh")
-	assertNoBadBackupFlags(t, "scripts/backup_restore_drill.sh", drill)
 
 	stripped := stripComments(drill)
 	for _, want := range []struct{ substr, why string }{
@@ -539,9 +545,9 @@ func TestBackupDrillExercisesSealedPBKPath(t *testing.T) {
 		{"backup_postgres.sh", "the drill must exercise the shipped Postgres backup entrypoint"},
 		{".pbk", "the drill must produce/round-trip a .pbk artifact, not just a plaintext .dump"},
 		{"left a plaintext .dump", "the drill must fail if backup_postgres.sh writes the raw tenant dump"},
-		{"backup-open", "the drill must restore by DECRYPTING the .pbk via backup-open"},
+		{"./scripts/restore_postgres.sh \"${PBK}\"", "the drill must pass the sealed dump to authenticated restore"},
 		{"sha256sum -c \"$(basename \"${PBK}\").sha256\"", "the drill must verify the sealed .pbk sidecar before backup-open"},
-		{"sha256sum \"$(basename \"${DECRYPTED}\")\" > \"$(basename \"${DECRYPTED}\").sha256\"", "the drill must create the decrypted dump sidecar before destructive restore"},
+		{"test -s \"${PBK}.roles.pbk\"", "the drill must require a sealed roles companion"},
 		{"tenant_id", "the ClickHouse regional-loss proof must query restored telemetry by tenant"},
 		{"clickhouse-probectl-*.zip.pbk", "the ClickHouse drill must require the sealed telemetry backup artifact"},
 		{"backup_clickhouse left a raw .zip", "the drill must fail if ClickHouse leaves a raw off-box zip"},
@@ -553,9 +559,8 @@ func TestBackupDrillExercisesSealedPBKPath(t *testing.T) {
 			t.Errorf("backup_restore_drill.sh: missing %q — %s (OPS-005)", want.substr, want.why)
 		}
 	}
-	// backup-open must read the .pbk on stdin (the real CLI contract).
-	if !strings.Contains(stripped, "backup-open") || !strings.Contains(stripped, "< \"${PBK}\"") {
-		t.Error("backup_restore_drill.sh: backup-open must read the sealed .pbk on stdin (OPS-005)")
+	if strings.Contains(stripped, "DECRYPTED=") {
+		t.Error("backup_restore_drill.sh must not stage a plaintext Postgres dump")
 	}
 }
 

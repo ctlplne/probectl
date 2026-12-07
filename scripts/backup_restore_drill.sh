@@ -178,20 +178,13 @@ fi
 test ! -e "${OBJECTSTORE_LIVE}" || { echo "drill: object store still present after wipe" >&2; exit 1; }
 echo "wipe confirmed: both databases and object store gone"
 
-step "restore from the ENCRYPTED .pbk via backup-open (the shipped Job's command)"
+step "restore authenticated Postgres dump and roles from sealed .pbk files"
 t1=$(date +%s)
-# Mirror restore-job.yaml line-for-line: backup-open reads the .pbk on stdin
-# (NO --in/--out flags) and emits the plaintext dump on stdout for restore.
-DECRYPTED="${OUT}/postgres-probectl.decrypted.dump"
 (cd "$(dirname "${PBK}")" && sha256sum -c "$(basename "${PBK}").sha256" >/dev/null)
-"${PCTL_BIN}" backup-open < "${PBK}" > "${DECRYPTED}"
-test -s "${DECRYPTED}" || { echo "drill: backup-open produced an empty dump (flag/contract break?)" >&2; exit 1; }
-(cd "$(dirname "${DECRYPTED}")" && sha256sum "$(basename "${DECRYPTED}")" > "$(basename "${DECRYPTED}").sha256")
-# RTO-15: the sealed .pbk was decrypted to a DIFFERENT filename, so the roles
-# companion backup_postgres.sh wrote beside the .pbk is not at
-# "${DECRYPTED}.roles.sql". Point restore_postgres.sh at the real companion so
-# the carried-roles path actually runs (and recreates probectl_app).
-PROBECTL_RESTORE_ROLES_SQL="${PBK}.roles.sql" ./scripts/restore_postgres.sh "${DECRYPTED}"
+test -s "${PBK}.roles.pbk" || { echo "drill: sealed Postgres roles companion missing" >&2; exit 1; }
+# The standalone restore script authenticates both files before any superuser
+# command, then streams each authenticated copy to psql/pg_restore.
+./scripts/restore_postgres.sh "${PBK}"
 ./scripts/restore_clickhouse.sh "${CH_PBK}"
 PROBECTL_OBJECTSTORE_MODE=filesystem PROBECTL_OBJECTSTORE_RESTORE_ACK=replace-objectstore \
   ./scripts/restore_objectstore.sh "${OBJECT_PBK}" "${OBJECTSTORE_LIVE}"
@@ -214,7 +207,7 @@ test "${rls_nonce}" = "${NONCE}" || { echo "drill: RLS table nonce mismatch (${r
 if [ -z "$("${DC[@]}" exec -T postgres psql -U probectl -d postgres -qAt -c "SELECT 1 FROM pg_roles WHERE rolname = 'probectl_app'")" ]; then
   echo "drill: probectl_app role was not recreated by the roles companion" >&2; exit 1
 fi
-echo "roles-companion drill: PASS (probectl_app recreated from <dump>.roles.sql; RLS-policy'd table restored)"
+echo "roles-companion drill: PASS (probectl_app recreated from sealed <dump>.roles.pbk; RLS-policy'd table restored)"
 test "${ch_count}" = "${CH_ROWS}" || { echo "drill: clickhouse rows ${ch_count} != ${CH_ROWS}" >&2; exit 1; }
 test "${ch_other_count}" = "${CH_OTHER_ROWS}" || { echo "drill: clickhouse other-tenant rows ${ch_other_count} != ${CH_OTHER_ROWS}" >&2; exit 1; }
 test "${ch_nonce}" = "${NONCE}" || { echo "drill: clickhouse nonce mismatch (${ch_nonce})" >&2; exit 1; }
