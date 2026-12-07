@@ -42,6 +42,11 @@ type lineFeed struct {
 	parse  func(line string) (IOC, bool)
 }
 
+const (
+	maxThreatIntelFeedBytes = 32 << 20
+	maxThreatIntelLineBytes = 1 << 20
+)
+
 func (f *lineFeed) Descriptor() Descriptor { return f.desc }
 
 func (f *lineFeed) Fetch(ctx context.Context) ([]IOC, error) {
@@ -57,15 +62,21 @@ func (f *lineFeed) Fetch(ctx context.Context) ([]IOC, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("threatintel %s: status %d", f.desc.Name, resp.StatusCode)
 	}
-	return parseFeed(io.LimitReader(resp.Body, 32<<20), f.parse), nil
+	iocs, err := parseFeed(resp.Body, f.parse)
+	if err != nil {
+		return nil, fmt.Errorf("threatintel %s: %w", f.desc.Name, err)
+	}
+	return iocs, nil
 }
 
 // parseFeed applies a per-line parser over a feed body, skipping blank/comment
-// lines. Exported-shape logic kept testable: the per-feed parsers are pure.
-func parseFeed(r io.Reader, parse func(string) (IOC, bool)) []IOC {
+// lines. A truncated or unreadable body is rejected in full so the refresher
+// keeps its last-good indicators (docs/guardrails.md G7-10).
+func parseFeed(r io.Reader, parse func(string) (IOC, bool)) ([]IOC, error) {
 	var out []IOC
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	limited := &io.LimitedReader{R: r, N: maxThreatIntelFeedBytes + 1}
+	sc := bufio.NewScanner(limited)
+	sc.Buffer(make([]byte, 0, 64*1024), maxThreatIntelLineBytes)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "//") {
@@ -75,7 +86,13 @@ func parseFeed(r io.Reader, parse func(string) (IOC, bool)) []IOC {
 			out = append(out, ioc)
 		}
 	}
-	return out
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("scan feed: %w", err)
+	}
+	if limited.N == 0 {
+		return nil, fmt.Errorf("feed exceeds %d bytes", maxThreatIntelFeedBytes)
+	}
+	return out, nil
 }
 
 func defaultIntelClient() Doer { return crypto.HardenedHTTPClient(15 * time.Second) }

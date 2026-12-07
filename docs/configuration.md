@@ -2497,9 +2497,10 @@ acceptable-use table and the caveats.
 | `PROBECTL_THREATINTEL_FEEDS` | (all) | Comma-separated feed names from `spamhaus_drop`, `feodo_tracker`, `sslbl`, `sslbl_ja3`, `urlhaus`, `tor_exit`, `firehol_level1`. Empty selects all. An unknown name is skipped; if no name is known, a warning is logged and threat-intel stays off. |
 | `PROBECTL_THREATINTEL_MIRROR` | (unset) | Base location that replaces every feed's public URL. Each feed loads from `<base>/<feed-name>`, for example `<base>/spamhaus_drop`. The base must be an absolute local directory, a local `file://` URL (read from disk, no connection), or an `https://` URL with certificate validation. Plain `http://`, URL credentials, queries, fragments, and relative paths refuse startup. A `file://` path that climbs out of the directory is refused. The mirror takes effect only while `PROBECTL_THREATINTEL_ENABLED` is `true`. |
 
-Mirrored and public bodies are untrusted: the refresher reads at most 32 MiB per
-body and parses it line by line. The refresher keeps each source's last good indicators, so a feed
-outage degrades the feature and never breaks a core path.
+Mirrored and public bodies are untrusted: the refresher accepts at most 32 MiB
+per body and 1 MiB per line. An oversized or unreadable body fails in full;
+the refresher keeps each source's last good indicators, so a feed outage or
+truncation degrades the feature and never breaks a core path.
 
 ### Enterprise identity: SCIM + ABAC
 

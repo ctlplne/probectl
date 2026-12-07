@@ -125,8 +125,9 @@ provenance and acceptable-use model. Three parts do the work.
 1. **Feed adapters.** Each adapter fetches one public feed and normalizes each
    line into an IOC with a type, value, source, category, confidence and
    license ([`ioc.go:34-41`](../internal/opendata/ioc.go)). The adapter reads
-   at most 32 MiB of the body and skips blank lines, comment lines and lines
-   that do not parse ([`intelsource.go:60-79`](../internal/opendata/intelsource.go)).
+   at most 32 MiB of the body, limits lines to 1 MiB, and rejects an oversized
+   or unreadable body in full. Blank, comment and unparseable IOC lines are
+   skipped ([`intelsource.go`](../internal/opendata/intelsource.go)).
 2. **The shared indicator store.** The `IOCStore` is not tied to any [tenant](glossary.md#tenant).
    Every refresh builds a new index off to the side and swaps it in under a
    lock, so a query never sees a half-loaded list
@@ -365,7 +366,7 @@ threat-intel off, the route still lists the built-in descriptors with status
 ## Reliability and accuracy caveats
 
 - **Graceful degradation.** The `IntelRefresher` keeps each feed's last good
-  indicators. A feed that is down, rate-limited or malformed leaves them in
+  indicators. A feed that is down, rate-limited, truncated or over size leaves them in
   place, logs a warning and never empties the store. The feed's status
   becomes `degraded`, or `failed` when it never had a good load
   ([`intelrefresher.go:49-84`](../internal/opendata/intelrefresher.go);

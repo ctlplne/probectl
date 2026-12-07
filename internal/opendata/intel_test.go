@@ -9,6 +9,7 @@ package opendata
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -93,7 +94,10 @@ func TestFeedParsers(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := parseFeed(strings.NewReader(tc.body), tc.parse)
+			got, err := parseFeed(strings.NewReader(tc.body), tc.parse)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(got) != len(tc.want) {
 				t.Fatalf("parsed %d IOCs, want %d: %+v", len(got), len(tc.want), got)
 			}
@@ -245,6 +249,26 @@ func TestLineFeedFetchErrors(t *testing.T) {
 	if _, err := NewURLhaus(boom).Fetch(context.Background()); err == nil {
 		t.Error("want error on transport failure")
 	}
+	// An otherwise valid prefix does not make a truncated stream acceptable.
+	broken := &fakeDoer{fn: func(*http.Request) (*http.Response, error) {
+		body, writer := io.Pipe()
+		go func() {
+			_, _ = io.WriteString(writer, "192.0.2.10\n")
+			_ = writer.CloseWithError(errors.New("interrupted feed"))
+		}()
+		return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+	}}
+	if iocs, err := NewFeodoTracker(broken).Fetch(context.Background()); err == nil || len(iocs) != 0 {
+		t.Errorf("partial feed read must fail in full; iocs=%v err=%v", iocs, err)
+	}
+	// The body budget is a validity limit, not permission to accept a prefix.
+	line := "#" + strings.Repeat("x", (64<<10)-2) + "\n"
+	oversize := &fakeDoer{fn: func(*http.Request) (*http.Response, error) {
+		return jsonResp(http.StatusOK, strings.Repeat(line, 513)), nil
+	}}
+	if iocs, err := NewFeodoTracker(oversize).Fetch(context.Background()); err == nil || len(iocs) != 0 {
+		t.Errorf("oversized feed must fail in full; iocs=%v err=%v", iocs, err)
+	}
 }
 
 // --- refresher: graceful degradation keeps last-good ---
@@ -271,6 +295,28 @@ func TestIntelRefresherGracefulDegradation(t *testing.T) {
 	}
 	if m := store.ScoreIP("192.0.2.10"); len(m) != 1 {
 		t.Errorf("last-good IOC dropped after feed outage: %+v", m)
+	}
+}
+
+func TestIntelRefresherOversizedLineKeepsLastGood(t *testing.T) {
+	store := NewIOCStore()
+	calls := 0
+	feed := &fakeDoer{fn: func(*http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return jsonResp(http.StatusOK, "192.0.2.10\n192.0.2.11\n"), nil
+		}
+		return jsonResp(http.StatusOK, "192.0.2.11\n"+strings.Repeat("x", 1<<20)+"\n"), nil
+	}}
+	r := NewIntelRefresher(store, []ThreatIntelSource{NewFeodoTracker(feed)}, time.Hour, discardLogger())
+	if n := r.Refresh(context.Background()); n != 2 {
+		t.Fatalf("initial refresh = %d, want two IOCs", n)
+	}
+	if n := r.Refresh(context.Background()); n != 2 {
+		t.Fatalf("oversized feed replaced the last-good set with %d IOCs", n)
+	}
+	if len(store.ScoreIP("192.0.2.10")) != 1 || r.Status()[0].Health.Status != "degraded" {
+		t.Fatalf("oversized feed did not preserve last-good and report degraded: status=%+v", r.Status()[0])
 	}
 }
 
