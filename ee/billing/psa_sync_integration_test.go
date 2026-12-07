@@ -171,6 +171,131 @@ SELECT request.data->>'devices', request.data->>'agents',
 	}
 }
 
+func TestHaloPSASyncResolvesAppliedWriteAfterCanceledResponse(t *testing.T) {
+	pool := itPool(t)
+	t.Cleanup(pool.Close)
+	tenant := uuid.NewString()
+	seedBillableInventory(t, pool, tenant, uuid.NewString(), []string{uuid.NewString(), uuid.NewString()}, 1, 1)
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), "DELETE FROM tenants WHERE id=$1::uuid", tenant); err != nil {
+			t.Error(err)
+		}
+	})
+
+	var cancel context.CancelFunc
+	var writes atomic.Int32
+	var mu sync.Mutex
+	counts := map[int32]int64{12: 0, 13: 0}
+	halo := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/auth/token" && r.Method == http.MethodPost {
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "fixture", "token_type": "Bearer", "expires_in": 3600})
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer fixture" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method == http.MethodGet {
+			for id, count := range counts {
+				if r.URL.Path == "/api/SoftwareLicence/"+strconv.FormatInt(int64(id), 10) {
+					_ = json.NewEncoder(w).Encode(haloSubscription{ID: id, Customer: 7, Type: haloUsageSubscription, Count: &count})
+					return
+				}
+			}
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/api/SoftwareLicence" {
+			var updates []haloQuantityWrite
+			if err := json.NewDecoder(r.Body).Decode(&updates); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			for _, line := range updates {
+				if _, ok := counts[line.ID]; !ok {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				counts[line.ID] = line.Count
+			}
+			writes.Add(1)
+			// The vendor applied the write; the caller loses the response and
+			// its audit-result context, modeling a process exit at this point.
+			if cancel != nil {
+				cancel()
+				cancel = nil
+			}
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(halo.Close)
+	writer, err := NewHaloBillingWriter(tenant, halo.URL,
+		notify.HaloCredentials{ClientID: "fixture", ClientSecret: "fixture-value"},
+		HaloSubscriptions{CustomerID: 7, DevicesSubscription: 12, AgentsSubscription: 13}, halo.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := &PSASync{pool: pool, canWrite: func() bool { return true }}
+	operation, stop := context.WithCancel(t.Context())
+	cancel = stop
+	if err := worker.syncTenant(operation, writer); err == nil {
+		t.Fatal("the lost response unexpectedly succeeded")
+	}
+	if writes.Load() != 1 {
+		t.Fatal("fixture did not apply exactly one vendor write")
+	}
+	countAudit := func() (int, int) {
+		t.Helper()
+		var requested, resolved int
+		ctx := tenancy.WithTenant(t.Context(), tenancy.ID(tenant))
+		err := tenancy.InTenant(ctx, pool, func(ctx context.Context, scope tenancy.Scope) error {
+			return scope.Q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action='billing.psa.sync.requested'),
+				count(*) FILTER (WHERE action='billing.psa.sync.result') FROM audit_events`).Scan(&requested, &resolved)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return requested, resolved
+	}
+	if requested, resolved := countAudit(); requested != 1 || resolved != 0 {
+		t.Fatalf("crash-window audit = %d requested, %d resolved; want 1/0", requested, resolved)
+	}
+	restarted := &PSASync{pool: pool, canWrite: func() bool { return true }}
+	if err := restarted.syncTenant(t.Context(), writer); err != nil {
+		t.Fatal(err)
+	}
+	if requested, resolved := countAudit(); requested != 1 || resolved != 1 {
+		t.Fatalf("restarted audit = %d requested, %d resolved; want 1/1", requested, resolved)
+	}
+	if writes.Load() != 1 {
+		t.Fatal("recovery sent the absolute quantity a second time")
+	}
+	mu.Lock()
+	counts[12], counts[13] = 0, 0
+	mu.Unlock()
+	journal := haloSyncJournal{pool: pool}
+	claimCtx := tenancy.WithTenant(t.Context(), tenancy.ID(tenant))
+	if _, err := journal.reserve(claimCtx, writer, PSAQuantities{Devices: 1, Agents: 1}); err != nil {
+		t.Fatal("could not model a crash after reservation but before send", err)
+	}
+	changedMapping := &HaloBillingWriter{tenant: tenant, subscriptions: HaloSubscriptions{
+		CustomerID: 7, DevicesSubscription: 14, AgentsSubscription: 15,
+	}}
+	if err := restarted.syncTenant(t.Context(), changedMapping); err == nil {
+		t.Fatal("a changed subscription mapping acquired the pending send")
+	}
+	if writes.Load() != 1 {
+		t.Fatal("changed mapping sent to the vendor")
+	}
+	if err := restarted.syncTenant(t.Context(), writer); err != nil {
+		t.Fatal("unsent absolute quantity could not recover", err)
+	}
+	if requested, resolved := countAudit(); requested != 2 || resolved != 2 || writes.Load() != 2 {
+		t.Fatalf("unsent recovery = %d requests, %d results, %d writes; want 2/2/2", requested, resolved, writes.Load())
+	}
+}
+
 func seedRevokedPSAAgent(t *testing.T, pool *pgxpool.Pool, tenant string) {
 	t.Helper()
 	ctx := tenancy.WithTenant(t.Context(), tenancy.ID(tenant))

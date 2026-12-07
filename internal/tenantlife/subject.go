@@ -542,6 +542,7 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 	},
 	// Pending PSA claims contain business IDs, counts and a system audit sequence.
 	"psa_autotask_adjustment_pending": {plane: "postgres:psa_autotask_adjustment_pending", disposition: subjectTableNoSubject},
+	"psa_halo_sync_pending":           {plane: "postgres:psa_halo_sync_pending", disposition: subjectTableNoSubject},
 	"remediation_proposals": {
 		plane: "postgres:remediation_proposals", disposition: subjectTableDeleteMatches,
 		exact:    []string{"proposed_by", "decided_by", "target", "proposed_user_id"},

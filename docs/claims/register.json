@@ -570,6 +570,7 @@
     "docs/isolation.md",
     "docs/metering.md",
     "docs/nms-import.md",
+    "docs/oncall-itsm.md",
     "docs/perf-baseline.md",
     "docs/runbooks/tenant-offboarding.md",
     "docs/scim-abac.md",
@@ -587,12 +588,15 @@
     "migrations",
     "internal/flow/capacity_agreements_pg.go",
     "internal/store/flowstore/counter_history_schema.go",
-    "internal/store/flowstore/counter_history_lifecycle.go"
+    "internal/store/flowstore/counter_history_lifecycle.go",
+    "migrations/0279_halo_psa_sync_journal.sql",
+    "ee/billing/halo_journal.go"
    ],
    "proof": [
     "make:test-isolation",
     "test:internal/flow#TestCapacityAgreementsPostgresRealRevisionsIsolationRetirementAndAudit",
-    "test:internal/store/flowstore#TestCounterHistoryClickHouseRealWholePollsAndReaderLifecycle"
+    "test:internal/store/flowstore#TestCounterHistoryClickHouseRealWholePollsAndReaderLifecycle",
+    "test:ee/billing#TestHaloJournalKeepsPooledAndSiloedTenantsSeparate"
    ]
   },
   {

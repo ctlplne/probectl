@@ -387,6 +387,7 @@ func TestSubjectPostgresClassificationFailsClosedOnUnknownTenantTable(t *testing
 		"tenant_tag_rules",
 		"roles",
 		"psa_autotask_adjustment_pending",
+		"psa_halo_sync_pending",
 		"device_syslog_replay",
 		"ir_attribution_records",
 	})
@@ -405,7 +406,7 @@ func TestSubjectPostgresClassificationFailsClosedOnUnknownTenantTable(t *testing
 			t.Fatalf("%s disposition = %d, want count-verified deletion", table, byName[table])
 		}
 	}
-	for _, table := range []string{"roles", "psa_autotask_adjustment_pending", "device_syslog_replay"} {
+	for _, table := range []string{"roles", "psa_autotask_adjustment_pending", "psa_halo_sync_pending", "device_syslog_replay"} {
 		if byName[table] != subjectTableNoSubject {
 			t.Fatalf("%s disposition = %d, want explicit no-subject classification", table, byName[table])
 		}

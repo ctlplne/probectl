@@ -23,7 +23,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ctlplne/probectl/internal/audit"
 	"github.com/ctlplne/probectl/internal/notify"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
@@ -204,9 +203,14 @@ func (s *PSASync) syncTenant(ctx context.Context, route *HaloBillingWriter) erro
 	}
 	ctx = tenancy.WithTenant(ctx, tenancy.ID(route.tenant))
 	var counts PSAQuantities
+	var pending *pendingHaloSync
 	hasChanges := false
 	err := s.withEgress(ctx, func(ctx context.Context, scope tenancy.Scope) error {
 		var err error
+		pending, err = readHaloSync(ctx, scope)
+		if err != nil || pending != nil {
+			return err
+		}
 		counts, err = psaInventory(ctx, scope)
 		if err != nil {
 			return err
@@ -215,52 +219,63 @@ func (s *PSASync) syncTenant(ctx context.Context, route *HaloBillingWriter) erro
 		hasChanges = len(changes) != 0
 		return err
 	})
-	if err != nil || !hasChanges {
-		return err
-	}
-
-	// Commit the intent before external mutation. The tenant audit transition
-	// and the egress lease run in separate transactions so no second connection
-	// waits for a lock already held by this operation.
-	started, err := s.record(ctx, "billing.psa.sync.requested", map[string]any{
-		"devices":                 counts.Devices,
-		"agents":                  counts.Agents,
-		"customer_id":             route.subscriptions.CustomerID,
-		"devices_subscription_id": route.subscriptions.DevicesSubscription,
-		"agents_subscription_id":  route.subscriptions.AgentsSubscription,
-	})
 	if err != nil {
 		return err
 	}
-	changed := false
-	writeErr := s.withEgress(ctx, func(ctx context.Context, scope tenancy.Scope) error {
+	j := haloSyncJournal{pool: s.pool}
+	if pending != nil {
+		return s.sendHaloPending(ctx, route, j, *pending)
+	}
+	if !hasChanges {
+		return nil
+	}
+	// Commit the request and recoverable claim before external mutation.
+	claim, err := j.reserve(ctx, route, counts)
+	if err != nil {
+		return err
+	}
+	return s.sendHaloPending(ctx, route, j, *claim)
+}
+
+func (s *PSASync) sendHaloPending(ctx context.Context, route *HaloBillingWriter, journal haloSyncJournal, claim pendingHaloSync) error {
+	// A newly reserved claim may send; a restarted worker only retries its
+	// absolute quantity after readback under the same tenant egress lock.
+	// A stale claim or changed mapping can never authorize a vendor write.
+	resolve := false
+	outcome := "confirmed"
+	err := s.withEgress(ctx, func(ctx context.Context, scope tenancy.Scope) error {
+		pending, err := readHaloSync(ctx, scope)
+		if err != nil || pending == nil || pending.Sequence != claim.Sequence {
+			return err
+		}
+		if pending.Subscriptions != route.subscriptions || pending.Tenant.String() != route.tenant {
+			return errors.New("billing: Halo pending sync mapping changed")
+		}
 		current, err := psaInventory(ctx, scope)
 		if err != nil {
 			return err
 		}
-		if current != counts {
-			return errPSAInventoryChanged
+		if current != pending.Counts {
+			outcome = "unconfirmed"
+			resolve = true
+			return nil
 		}
-		changed, err = route.sync(ctx, scope.Tenant.String(), counts, func() error {
+		_, err = route.sync(ctx, scope.Tenant.String(), pending.Counts, func() error {
 			if err := tenancy.RequireTenantCollection(ctx, scope); err != nil {
 				return err
 			}
 			return s.checkWrite(ctx)
 		})
+		if err == nil {
+			resolve = true
+		}
 		return err
 	})
-	outcome := "already_current"
-	switch {
-	case writeErr != nil:
-		outcome = "unconfirmed"
-	case changed:
-		outcome = "confirmed"
+	if err != nil || !resolve {
+		return err
 	}
-	_, recordErr := s.record(ctx, "billing.psa.sync.result", map[string]any{
-		"request_seq": started,
-		"outcome":     outcome,
-	})
-	return errors.Join(writeErr, recordErr)
+	_, err = journal.resolve(ctx, claim, outcome)
+	return err
 }
 
 func (s *PSASync) checkWrite(ctx context.Context) error {
@@ -271,16 +286,6 @@ func (s *PSASync) checkWrite(ctx context.Context) error {
 		return errPSABillingReadOnly
 	}
 	return nil
-}
-
-func (s *PSASync) record(ctx context.Context, action string, data map[string]any) (int64, error) {
-	var seq int64
-	err := tenancy.InTenant(ctx, s.pool, func(ctx context.Context, scope tenancy.Scope) error {
-		event, err := audit.TenantAppend(ctx, scope, "system:psa-billing", action, "halopsa", data)
-		seq = event.Seq
-		return err
-	})
-	return seq, err
 }
 
 // withEgress holds the tenant lifecycle and PSA writer locks for each bounded
