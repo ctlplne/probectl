@@ -18,7 +18,7 @@ if [ "$#" -eq 0 ]; then
   set -- bash
 fi
 
-docker run --rm \
+docker run --rm --pull=never \
   --user "$(id -u):$(id -g)" \
   -v "$repo_root:/src" \
   -v /sys/kernel/btf:/sys/kernel/btf:ro \

@@ -122,7 +122,7 @@ EOF
 
 echo "ebpf-kernel-lane: $arch host, kernel $kernel_image, memory $memory, -run '$run' (QEMU TCG, no KVM)" >&2
 # --init: vimto treats PID 1 as the guest init, so it must not be PID 1 here.
-exec docker run --rm --init --name "$name-$$" \
+exec docker run --rm --pull=never --init --name "$name-$$" \
 	-v "$repo_root:/src" -w /src \
 	-v "$name-cache:/root/.cache" \
 	-v "$name-gomod:/go/pkg/mod" \

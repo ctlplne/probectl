@@ -573,8 +573,8 @@ prepare() {
   docker rm "$control_container" >/dev/null
   chmod 0500 "${BIN_DIR}/probectl" "${BIN_DIR}/probectl-control"
   cli_sha="$(sha256_file "${BIN_DIR}/probectl")"
-  cli_version="$(docker run --rm "$AUDIT_CLI_IMAGE" --json version)"
-  control_version="$(docker run --rm "$AUDIT_CONTROL_IMAGE" version)"
+  cli_version="$(docker run --rm --pull=never "$AUDIT_CLI_IMAGE" --json version)"
+  control_version="$(docker run --rm --pull=never "$AUDIT_CONTROL_IMAGE" version)"
   [[ "$(jq -r .commit <<<"$cli_version")" == "$GIT_SHA" ]] || die "release CLI commit stamp mismatch"
   [[ "$control_version" == *"$GIT_SHA"* ]] || die "release control commit stamp mismatch"
   if go version -m "${BIN_DIR}/probectl" "${BIN_DIR}/probectl-control" | rg -q $'build\t-tags='; then

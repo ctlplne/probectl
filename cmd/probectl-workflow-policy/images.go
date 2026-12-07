@@ -95,6 +95,11 @@ type shellWord struct {
 	dynamic     bool
 }
 
+type dockerOperand struct {
+	line  int
+	value string
+}
+
 func runImages(paths []string, stdout, stderr io.Writer) int {
 	files, err := workflowFiles(paths)
 	if err != nil {
@@ -265,6 +270,7 @@ func workflowInvokedScriptImageFindings(
 			return nil, err
 		}
 		localBuildVariables := localDockerBuildImageVariables(string(script))
+		noPullRuns := dockerRunNoPullByOperand(string(script))
 		node := &yaml.Node{
 			Kind:  yaml.ScalarNode,
 			Tag:   "!!str",
@@ -279,7 +285,8 @@ func workflowInvokedScriptImageFindings(
 				"docker image operand contains an unresolved shell or GitHub expression" {
 				if variable := shellVariableName(finding.value); variable != "" {
 					if buildLine, ok := localBuildVariables[variable]; ok &&
-						buildLine < finding.line {
+						buildLine < finding.line &&
+						noPullRuns[dockerOperand{line: finding.line, value: finding.value}] {
 						continue
 					}
 				}
@@ -396,8 +403,9 @@ func readWorkflowScript(path string) ([]byte, error) {
 }
 
 // localDockerBuildImageVariables returns variables used as docker-build tags.
-// Running the immediately checked-out image by that variable does not consult
-// mutable registry state; every registry-backed run remains digest-required.
+// A preceding textual build is not proof it ran. The exception is allowed only
+// when docker run also has --pull=never, so a skipped build cannot fetch a
+// mutable registry tag at execution time.
 func localDockerBuildImageVariables(script string) map[string]int {
 	variables := make(map[string]int)
 	for _, command := range staticShellCommands(script) {
@@ -435,6 +443,47 @@ func localDockerBuildImageVariables(script string) map[string]int {
 		}
 	}
 	return variables
+}
+
+// dockerRunNoPullByOperand records the effective pull option before each
+// image operand. If two commands share an operand and line, both must refuse
+// pulling; a later --pull=always overrides an earlier --pull=never.
+func dockerRunNoPullByOperand(script string) map[dockerOperand]bool {
+	result := make(map[dockerOperand]bool)
+	for _, command := range staticShellCommands(script) {
+		dockerIndex := dockerExecutableIndex(command)
+		if dockerIndex < 0 {
+			continue
+		}
+		subcommand, optionStart, targeted, reason := dockerImageSubcommand(command, dockerIndex)
+		if !targeted || subcommand != "run" || reason != "" {
+			continue
+		}
+		operandIndex, stop, reason := firstDockerArgument(command, optionStart, dockerRunOptions)
+		if stop || reason != "" {
+			continue
+		}
+		pullMode := ""
+		for index := nextShellArgument(command, optionStart); index >= 0 && index < operandIndex; index = nextShellArgument(command, index+1) {
+			value := command[index].value
+			if value == "--pull" {
+				if next := nextShellArgument(command, index+1); next >= 0 && next < operandIndex {
+					pullMode = command[next].value
+					index = next
+				}
+			} else if strings.HasPrefix(value, "--pull=") {
+				pullMode = strings.TrimPrefix(value, "--pull=")
+			}
+		}
+		operand := command[operandIndex]
+		key := dockerOperand{line: operand.line, value: operand.value}
+		noPull := pullMode == "never"
+		if previous, exists := result[key]; exists {
+			noPull = previous && noPull
+		}
+		result[key] = noPull
+	}
+	return result
 }
 
 func shellVariableName(value string) string {

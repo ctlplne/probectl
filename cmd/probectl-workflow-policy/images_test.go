@@ -364,7 +364,7 @@ jobs:
 
 	if err := os.WriteFile(
 		helper,
-		[]byte("#!/usr/bin/env bash\nimage=toolchain:local\ndocker build -t \"$image\" .\ndocker run --rm \"$image\" true\n"),
+		[]byte("#!/usr/bin/env bash\nimage=toolchain:local\ndocker build -t \"$image\" .\ndocker run --rm --pull=never \"$image\" true\n"),
 		0o700,
 	); err != nil {
 		t.Fatal(err)
@@ -378,5 +378,34 @@ jobs:
 			stdout.String(),
 			stderr.String(),
 		)
+	}
+
+	// A textual earlier build is not proof that the build executed. With the
+	// default pull policy, Docker may fetch the mutable tag from a registry.
+	if err := os.WriteFile(helper, []byte("#!/usr/bin/env bash\nimage=attacker.example/tool:latest\nif false; then\n  docker build -t \"$image\" .\nfi\ndocker run --rm \"$image\" true\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"images", workflow}, &stdout, &stderr); code != 1 {
+		t.Fatalf("skipped local build allowed registry pull: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	if err := os.WriteFile(helper, []byte("#!/usr/bin/env bash\nimage=toolchain:local\ndocker build -t \"$image\" .\ndocker run --rm --pull=never \"$image\" true\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"images", workflow}, &stdout, &stderr); code != 0 {
+		t.Fatalf("non-pulling local build refused: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	if err := os.WriteFile(helper, []byte("#!/usr/bin/env bash\nimage=toolchain:local\ndocker build -t \"$image\" .\ndocker run --rm --pull=never --pull=always \"$image\" true\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"images", workflow}, &stdout, &stderr); code != 1 {
+		t.Fatalf("later pull override escaped policy: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 }
