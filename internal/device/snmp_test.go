@@ -369,6 +369,28 @@ func TestDialSNMPValidation(t *testing.T) {
 	}
 }
 
+func TestRuntimeRejectsSNMPv3PrivacyWithoutAuthenticationBeforeStarting(t *testing.T) {
+	const secret = "privacy-secret-must-not-leak"
+	cfg := &Config{TenantID: "t-a", AgentID: "agent-1", Devices: []Target{{
+		Address: "192.0.2.1", Transport: TransportSNMPv3, Credential: "private",
+	}}}
+	rt, err := New(cfg, &captureEmitter{}, mapCreds{"private": {
+		Username: "snmp-user", PrivPass: secret,
+	}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // no network poll should start, even on the broken configuration
+	err = rt.Run(ctx)
+	if err == nil || !strings.Contains(err.Error(), "privacy passphrase requires an authentication passphrase") {
+		t.Fatalf("Run error = %v, want startup credential refusal", err)
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Fatalf("credential secret leaked in startup error: %v", err)
+	}
+}
+
 // TestCredentialRedaction: secrets never appear via %v/%s/%#v (guardrail 6).
 func TestCredentialRedaction(t *testing.T) {
 	c := Credential{Community: "sup3rsecret", AuthPass: "hunter2", PrivPass: "hunter3", Password: "pw"}

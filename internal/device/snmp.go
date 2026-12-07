@@ -121,8 +121,8 @@ func dialSNMP(dev Target, cred Credential) (snmpConn, error) {
 		g.Version = gosnmp.Version2c
 		g.Community = cred.Community
 	case TransportSNMPv3:
-		if cred.Username == "" {
-			return nil, fmt.Errorf("device %s: credential %q has no username for snmpv3", dev.Address, dev.Credential)
+		if err := validateSNMPv3Credential(dev, cred); err != nil {
+			return nil, err
 		}
 		g.Version = gosnmp.Version3
 		g.SecurityModel = gosnmp.UserSecurityModel
@@ -167,6 +167,16 @@ func dialSNMP(dev Target, cred Credential) (snmpConn, error) {
 		return nil, fmt.Errorf("device %s: snmp connect: %w", dev.Address, err)
 	}
 	return gosnmpConn{g: g}, nil
+}
+
+func validateSNMPv3Credential(dev Target, cred Credential) error {
+	if cred.Username == "" {
+		return fmt.Errorf("device %s: credential %q has no username for snmpv3", dev.Address, dev.Credential)
+	}
+	if cred.PrivPass != "" && cred.AuthPass == "" {
+		return fmt.Errorf("device %s: credential %q: privacy passphrase requires an authentication passphrase for snmpv3", dev.Address, dev.Credential)
+	}
+	return nil
 }
 
 // pollSNMP performs one poll: system group, IF-MIB tables, address table,

@@ -154,6 +154,20 @@ func (r *Runtime) StatsSnapshot() map[string]uint64 {
 
 // Run blocks until ctx is canceled, supervising one loop per device.
 func (r *Runtime) Run(ctx context.Context) error {
+	// Resolve and validate every target before opening the trap listener or
+	// starting a poll loop. A malformed rotated SNMPv3 credential must fail
+	// closed at startup rather than appear as a healthy idle collector.
+	for _, dev := range r.cfg.Devices {
+		cred, err := r.creds.Resolve(dev.Credential)
+		if err != nil {
+			return err
+		}
+		if dev.Transport == TransportSNMPv3 {
+			if err := validateSNMPv3Credential(dev, cred); err != nil {
+				return err
+			}
+		}
+	}
 	var wg sync.WaitGroup
 	if r.cfg.Traps.Enabled {
 		receiver, err := r.trapReceiver()
@@ -170,11 +184,6 @@ func (r *Runtime) Run(ctx context.Context) error {
 	}
 	for _, dev := range r.cfg.Devices {
 		dev := dev
-		if _, err := r.creds.Resolve(dev.Credential); err != nil {
-			// A typo'd credential reference must surface immediately, not poll
-			// unauthenticated forever (guardrail 6 / fail closed).
-			return err
-		}
 		// Re-resolve per cycle/connection (S41): the secrets backend's lease
 		// cache makes this cheap, and rotated credentials are picked up
 		// without an agent restart. A failing backend skips the cycle — fail
