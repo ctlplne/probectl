@@ -27,6 +27,7 @@ export interface SIEMStatus {
   id: string
   name: string
   summary: string
+  /** Local async threat worker liveness; never a SIEM delivery receipt. */
   siem_running: boolean
   enabled: boolean
   configured: boolean
@@ -35,6 +36,7 @@ export interface SIEMStatus {
   /** Resolved format when valid; the raw configured value when reason=invalid_format. */
   format: string
   endpoint_configured: boolean
+  /** True only for HTTPS; the permitted loopback HTTP endpoint reports false. */
   endpoint_tls_configured: boolean
   /** Scheme-free host:port only. Absent when no endpoint is configured. */
   endpoint_host?: string
@@ -43,6 +45,7 @@ export interface SIEMStatus {
   buffer_size: number
   redact_key_count: number
   tls_required: boolean
+  /** In-process backpressure; the threat buffer is volatile on restart. */
   no_drop_delivery: boolean
   streams: SIEMStream[]
 }

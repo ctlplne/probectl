@@ -45,8 +45,17 @@ type siemStatus struct {
 }
 
 func (s *Server) handleSIEMStatus(w http.ResponseWriter, _ *http.Request) error {
-	writeJSON(w, http.StatusOK, siemStatusFromConfig(s.cfg))
+	status := siemStatusFromConfig(s.cfg)
+	status.SIEMRunning = status.Configured && s.siemWorkerRunning != nil && s.siemWorkerRunning()
+	writeJSON(w, http.StatusOK, status)
 	return nil
+}
+
+// WithSIEMRunningProbe binds the local async threat worker's liveness to the
+// status API. A configured destination alone cannot prove the worker exists.
+func (s *Server) WithSIEMRunningProbe(probe func() bool) *Server {
+	s.siemWorkerRunning = probe
+	return s
 }
 
 func siemStatusFromConfig(cfg *config.Config) siemStatus {
@@ -96,8 +105,8 @@ func siemStatusFromConfig(cfg *config.Config) siemStatus {
 	}
 
 	status.EndpointConfigured, status.EndpointTLSConfigured, status.EndpointHost = siemEndpointPosture(cfg.SIEMEndpoint)
-	status.Configured = status.Enabled && status.EndpointTLSConfigured && formatOK
-	status.SIEMRunning = status.Configured
+	status.Configured = status.Enabled && siemEndpointAllowed(cfg.SIEMEndpoint) && formatOK
+	status.TLSRequired = !status.Configured || status.EndpointTLSConfigured
 
 	switch {
 	case !status.Enabled:
@@ -131,7 +140,12 @@ func siemEndpointPosture(endpoint string) (configured bool, tlsConfigured bool, 
 	if err != nil {
 		return true, false, ""
 	}
-	return true, endpointTransportAllowed(u), u.Host
+	return true, u.Scheme == "https" && endpointTransportAllowed(u), u.Host
+}
+
+func siemEndpointAllowed(endpoint string) bool {
+	u, err := url.Parse(strings.TrimSpace(endpoint))
+	return err == nil && endpointTransportAllowed(u)
 }
 
 func endpointTransportAllowed(u *url.URL) bool {

@@ -511,15 +511,15 @@ path or query. The handler is [`siemapi.go`](../internal/control/siemapi.go).
 | --- | --- |
 | `id`, `name`, `summary` | the fixed identifiers `siem` and `SIEM export`, and a one-line text for the current `reason` |
 | `enabled` | `PROBECTL_SIEM_ENABLED` is set |
-| `configured`, `siem_running` | enabled, with an allowed endpoint and a known format. `siem_running` is set equal to `configured`, and both are computed from configuration on the replica that answers |
+| `configured`, `siem_running` | `configured` means enabled with an allowed endpoint and format. `siem_running` reads the local async threat worker's live state; it is false before the worker starts or after it stops. The audit poller is a separate cluster singleton. Neither field proves SIEM receipt |
 | `reason` | `disabled`, `missing_endpoint`, `insecure_endpoint`, `invalid_format` or `configured` |
 | `preset`, `format` | the resolved preset and wire format |
-| `endpoint_configured`, `endpoint_tls_configured`, `endpoint_host` | whether an endpoint is set, whether its scheme is allowed, and its `host:port` |
+| `endpoint_configured`, `endpoint_tls_configured`, `endpoint_host` | whether an endpoint is set, whether it actually uses HTTPS, and its `host:port`; loopback HTTP is allowed but reports TLS as false |
 | `token_configured` | whether a token is set |
 | `audit_poll_interval`, `buffer_size` | the drain cadence and the threat buffer size |
 | `redact_key_count` | the number of redaction keys in effect, built-in plus yours |
 | `streams` | always `["audit","threat"]` |
-| `tls_required`, `no_drop_delivery` | fixed at `true` in the handler, not measured ([`siemapi.go`](../internal/control/siemapi.go) lines 61 to 62) |
+| `tls_required`, `no_drop_delivery` | TLS is required for remote endpoints, with a loopback HTTP exception. `no_drop_delivery` names the in-process blocking-buffer policy, not durable threat delivery; queued threat events are lost on restart |
 
 The reply carries no counters. It cannot tell you that the SIEM rejected
 events. For that, read the backlog gauges on `/metrics`, which the poller

@@ -62,21 +62,32 @@ describe('SIEM delivery posture card', () => {
 
     expect(await screen.findByText('SIEM export posture')).toBeInTheDocument()
     const table = await screen.findByRole('table', { name: /SIEM delivery posture/i })
-    expect(table).toHaveTextContent('Exporter running')
+    expect(table).toHaveTextContent('Worker running')
     expect(table).toHaveTextContent('audit')
     expect(table).toHaveTextContent('threat')
     expect(table).toHaveTextContent('splunk-hec')
     expect(table).toHaveTextContent('siem.probectl.test:8088')
-    expect(table).toHaveTextContent('Never drop')
+    expect(table).toHaveTextContent('Backpressure while running')
+    expect(table).toHaveTextContent(/queued threat events are lost on restart/i)
   })
 
-  test('a configured endpoint without TLS is named as such, not softened', async () => {
+  test('configured destination does not imply a running threat worker', async () => {
+    vi.stubGlobal('fetch', siemFetch({ siem_running: false }))
+    renderApp('/admin', { me: { permissions: ['threat.read'] } })
+
+    expect(await screen.findByText(/Threat worker not running/i)).toBeInTheDocument()
+    const table = await screen.findByRole('table', { name: /SIEM delivery posture/i })
+    expect(table).toHaveTextContent('Worker not running')
+    expect(table).toHaveTextContent(/not prove receipt/i)
+  })
+
+  test('the loopback HTTP exception reports the absence of TLS', async () => {
     vi.stubGlobal(
       'fetch',
       siemFetch({
         endpoint_tls_configured: false,
         tls_required: false,
-        endpoint_host: 'plain:514',
+        endpoint_host: '127.0.0.1:514',
       }),
     )
     renderApp('/admin', { me: { permissions: ['threat.read'] } })
@@ -84,6 +95,7 @@ describe('SIEM delivery posture card', () => {
     const table = await screen.findByRole('table', { name: /SIEM delivery posture/i })
     expect(table).toHaveTextContent('Configured WITHOUT TLS')
     expect(table).toHaveTextContent('Not required')
+    expect(table).toHaveTextContent(/Loopback HTTP is the one plaintext exception/i)
   })
 
   test('a drop-oldest buffer says the SIEM copy can be incomplete', async () => {

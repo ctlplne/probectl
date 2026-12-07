@@ -24,8 +24,8 @@ import { useSIEMStatus, type SIEMReason, type SIEMStatus } from '../../api/siem'
  * SIEMPostureCard (F26, DPR-254): the native surface for SIEM delivery posture
  * and tenant-routed forwarding. `GET /v1/siem/status` and `probectl siem status`
  * have always served this, and there was no screen — so an operator could not
- * see whether their audit and threat streams were actually leaving the
- * deployment without dropping to a terminal.
+ * see the configured destination and local threat worker state without
+ * dropping to a terminal. This is not a delivery receipt.
  *
  * Everything here is posture, never a value: the server returns "is an endpoint
  * configured" and "is a token configured" as booleans plus scheme-free
@@ -86,6 +86,13 @@ const REASONS: Record<
  * mentioned.
  */
 function reasonFor(status: SIEMStatus): { label: string; detail: string } {
+  if (status.configured && !status.siem_running) {
+    return {
+      label: 'Threat worker not running',
+      detail:
+        'The destination is configured, but this replica has no active async threat sender. The audit poller is a separate cluster singleton.',
+    }
+  }
   if (status.reason) return REASONS[status.reason]
   return status.configured
     ? {
@@ -107,13 +114,15 @@ function postureRows(status: SIEMStatus): PostureRow[] {
   return [
     {
       id: 'delivery',
-      setting: 'Delivery',
-      value: yesNo(status.siem_running, 'Exporter running', 'Exporter not running'),
-      meaning: status.summary,
+      setting: 'Threat worker',
+      value: yesNo(status.siem_running, 'Worker running', 'Worker not running'),
+      meaning: status.siem_running
+        ? 'This replica’s async threat worker is alive. Check backlog and SIEM receipts for delivery.'
+        : 'This replica has no active async threat worker. Configuration alone cannot send threat signals.',
     },
     {
       id: 'streams',
-      setting: 'Streams forwarded',
+      setting: 'Streams configured',
       value:
         status.streams.length === 0 ? (
           <Badge tone="warning">None</Badge>
@@ -128,8 +137,8 @@ function postureRows(status: SIEMStatus): PostureRow[] {
         ),
       meaning:
         status.streams.length === 0
-          ? 'No stream is routed off this deployment, so the SIEM sees nothing from this tenant.'
-          : 'Each stream is read with its own tenant-scoped cursor, so one tenant’s records never reach another’s destination.',
+          ? 'No stream is configured for export from this deployment.'
+          : 'The audit stream has a tenant-scoped durable cursor; threat signals use a volatile buffer. This status does not prove receipt.',
     },
     {
       id: 'preset',
@@ -161,7 +170,7 @@ function postureRows(status: SIEMStatus): PostureRow[] {
         <StatusDot tone="neutral" label="Not configured" />
       ),
       meaning:
-        'Host and port only. The path, query string and credentials are never returned by the API, so they cannot be shown here.',
+        'Host and port only. Loopback HTTP is the one plaintext exception. The path, query string and credentials are never returned by the API.',
     },
     {
       id: 'token',
@@ -175,18 +184,18 @@ function postureRows(status: SIEMStatus): PostureRow[] {
       setting: 'TLS required',
       value: yesNo(status.tls_required, 'Required', 'Not required'),
       meaning:
-        'When required, a plaintext endpoint is refused outright instead of downgraded (§7 guardrail 12).',
+        'Remote endpoints require TLS. Loopback HTTP is permitted for a co-located test destination; no remote plaintext fallback is allowed.',
     },
     {
       id: 'no-drop',
       setting: 'Back-pressure policy',
       value: status.no_drop_delivery ? (
-        <StatusDot tone="success" label="Never drop" />
+        <StatusDot tone="success" label="Backpressure while running" />
       ) : (
         <StatusDot tone="warning" label="Drop oldest when full" />
       ),
       meaning: status.no_drop_delivery
-        ? 'Ingest slows rather than silently discarding audit records the SIEM is expected to hold.'
+        ? 'The threat buffer blocks producers instead of dropping while this process runs, but queued threat events are lost on restart. Audit export resumes from its durable cursor.'
         : `The ${status.buffer_size}-event buffer discards the oldest record when the destination cannot keep up, so the SIEM's copy can be incomplete.`,
     },
     {
@@ -209,8 +218,8 @@ function postureRows(status: SIEMStatus): PostureRow[] {
       ),
       meaning:
         status.redact_key_count > 0
-          ? 'Fields stripped from every forwarded record before it leaves the deployment.'
-          : 'No field is stripped, so forwarded records carry whatever the source event carried.',
+          ? 'Audit data keys replaced before export; threat signals have a separate built-in secret scrubber.'
+          : 'No extra audit keys are configured; the built-in audit and threat secret scrubbers still apply.',
     },
   ]
 }
@@ -234,7 +243,7 @@ export function SIEMPostureCard() {
     <Card>
       <CardHeader
         title="SIEM export posture"
-        description="Whether the audit and threat streams are actually leaving this deployment, and to what. Posture only — the endpoint path and the ingest token are never returned by the API, so they are never shown."
+        description="Configured SIEM destination and this replica’s threat worker state. This is not a delivery receipt. The endpoint path and ingest token are never returned by the API."
       />
       <CardBody>
         {isPending ? (

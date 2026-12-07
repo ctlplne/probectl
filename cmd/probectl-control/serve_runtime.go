@@ -920,6 +920,7 @@ func (rt *serveRuntime) startSIEM() error {
 	if !siemOn {
 		return nil
 	}
+	rt.srv.WithSIEMRunningProbe(rt.siemFwd.Running)
 	rt.g.Go(func() error { return rt.siemFwd.Run(rt.gctx) })
 	poller := control.NewSIEMAuditPoller(rt.db.Pool(), rt.siemFwd, rt.cfg.SIEMRedactKeys, rt.cfg.SIEMAuditIdentity != "pseudonymize", rt.cfg.SIEMPollInterval, rt.log)
 	poller.RegisterMetrics(rt.srv.Metrics()) // AUD-16: per-tenant export backlog (aggregate, OPS-005).

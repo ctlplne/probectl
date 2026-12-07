@@ -7,6 +7,7 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/logging"
+	"github.com/ctlplne/probectl/internal/siem"
 )
 
 func TestSIEMStatusAPIIsSanitized(t *testing.T) {
@@ -43,8 +45,8 @@ func TestSIEMStatusAPIIsSanitized(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &got); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if !got.SIEMRunning || !got.Enabled || !got.Configured {
-		t.Fatalf("status should report running configured export: %+v", got)
+	if got.SIEMRunning || !got.Enabled || !got.Configured {
+		t.Fatalf("configured server with no attached worker must report stopped: %+v", got)
 	}
 	if got.Preset != "splunk" || got.Format != "cef" || got.EndpointHost != "splunk.example:8088" {
 		t.Fatalf("unexpected SIEM posture: %+v", got)
@@ -90,5 +92,56 @@ func TestSIEMStatusRequiresHTTPSEndpoint(t *testing.T) {
 	})
 	if got.Configured || got.SIEMRunning || got.Reason != "insecure_endpoint" || got.EndpointTLSConfigured {
 		t.Fatalf("insecure endpoint status = %+v", got)
+	}
+}
+
+func TestSIEMStatusDistinguishesLoopbackHTTPFromTLS(t *testing.T) {
+	got := siemStatusFromConfig(&config.Config{
+		SIEMEnabled:  true,
+		SIEMEndpoint: "http://127.0.0.1:18080/ingest",
+	})
+	if !got.Configured || got.EndpointTLSConfigured || got.TLSRequired {
+		t.Fatalf("loopback HTTP must remain allowed but report plaintext honestly: %+v", got)
+	}
+}
+
+func TestSIEMStatusTracksLiveThreatWorker(t *testing.T) {
+	formatter, ok := siem.NewFormatter("cef")
+	if !ok {
+		t.Fatal("CEF formatter unavailable")
+	}
+	fw := siem.NewForwarder(formatter, &capSender{}, siem.Config{}, testLog())
+	cfg := &config.Config{AuthMode: "dev", SIEMEnabled: true, SIEMEndpoint: "https://siem.example.test/ingest"}
+	srv := New(cfg, logging.New(io.Discard, "error", "json"), fakePinger{}, nil, nil, nil).WithSIEMRunningProbe(fw.Running)
+	read := func() siemStatus {
+		t.Helper()
+		rec := do(srv, http.MethodGet, "/v1/siem/status")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+		}
+		var status siemStatus
+		if err := json.NewDecoder(rec.Body).Decode(&status); err != nil {
+			t.Fatal(err)
+		}
+		return status
+	}
+	if got := read(); !got.Configured || got.SIEMRunning {
+		t.Fatalf("configured worker before Run = %+v", got)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- fw.Run(ctx) }()
+	deadline := time.Now().Add(time.Second)
+	for !fw.Running() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := read(); !got.SIEMRunning {
+		t.Fatalf("live worker reported stopped: %+v", got)
+	}
+	cancel()
+	<-done
+	if got := read(); got.SIEMRunning {
+		t.Fatalf("stopped worker reported running: %+v", got)
 	}
 }
