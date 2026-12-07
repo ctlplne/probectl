@@ -106,11 +106,14 @@ func TestSyslogAdmissionBoundsStalledTLSAndIdleConnections(t *testing.T) {
 	if len(r.slots) != 1 {
 		t.Fatal("stalled handshake did not occupy the single bounded slot")
 	}
-	rejected := pipe()
+	// Arm the client deadline before admission: the receiver may close an
+	// over-capacity net.Pipe as soon as the listener hands it over.
+	rejectedServer, rejected := net.Pipe()
 	defer rejected.Close()
 	if err := rejected.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
+	ln.conns <- tls.Server(rejectedServer, serverTLS)
 	var one [1]byte
 	if _, err := rejected.Read(one[:]); err == nil {
 		t.Fatal("connection above the cap was accepted")
