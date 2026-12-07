@@ -370,6 +370,39 @@ func TestApprove_UnknownBlastRadius_Blocked(t *testing.T) {
 	}
 }
 
+// Stored dry runs can predate a fix or become stale while awaiting a reviewer.
+// The current read-only estimate must still guard the approval boundary.
+func TestApprove_RechecksNetworkBlastRadius(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		fresh rem.DryRun
+		want  error
+	}{
+		{"unknown", rem.DryRun{BlastRadius: -1, Note: noteUnknown}, rem.ErrUnknownBlastRadius},
+		{"over limit", rem.DryRun{BlastRadius: 100}, rem.ErrBlastRadiusExceeded},
+		{"changed within limit", rem.DryRun{BlastRadius: 2}, rem.ErrStaleBlastRadius},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			est := &fakeEstimator{dry: rem.DryRun{BlastRadius: 1}}
+			audit := &recAudit{}
+			svc := newSvc(true, 50, est, audit.fn())
+			proposal := mustPropose(t, svc, "user:proposer@example.test")
+			est.dry = tc.fresh
+			if _, err := svc.Approve(remediationTestActor(t.Context(), testTenant, testReviewerID), testTenant,
+				"user:reviewer@example.test", proposal.ID, "reviewed"); !errors.Is(err, tc.want) {
+				t.Fatalf("stale proposal approval = %v, want %v", err, tc.want)
+			}
+			if est.calls != 2 || !audit.has("remediation.approve_blocked") {
+				t.Fatalf("approval skipped re-estimation or its blocked audit: calls=%d actions=%v", est.calls, audit.actions())
+			}
+			stored, err := svc.Get(t.Context(), testTenant, proposal.ID)
+			if err != nil || stored.State != rem.StateProposed {
+				t.Fatalf("stale proposal changed state: %+v, %v", stored, err)
+			}
+		})
+	}
+}
+
 // TestReject_Audits proves Reject records a human's decline and audits it, and
 // that a decided proposal cannot be decided again.
 func TestReject_Audits(t *testing.T) {

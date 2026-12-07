@@ -37,8 +37,12 @@ func (e *TopologyEstimator) Estimate(_ context.Context, tenantID, target string)
 	}
 	impact, err := topology.Simulate(e.store, tenantID, target, time.Time{}, e.slo)
 	if err != nil {
-		// Unknown target / no graph: fail closed (blast radius unknown).
+		// Unknown target or missing graph: fail closed.
 		return rem.DryRun{BlastRadius: -1, Note: noteUnknown}
+	}
+	if impact.Partial {
+		// A budget-exhausted traversal is only a lower bound.
+		return rem.DryRun{BlastRadius: -1, Note: "topology simulation incomplete — blast radius unknown"}
 	}
 	return rem.DryRun{
 		BlastRadius:      len(impact.ImpactedServices) + len(impact.ImpactedPrefixes) + len(impact.Disconnected),

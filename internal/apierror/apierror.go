@@ -70,6 +70,7 @@ const (
 	CodeApprovalsDisabled   Code = "approvals_disabled"
 	CodeBlastRadiusExceeded Code = "blast_radius_exceeded"
 	CodeBlastRadiusUnknown  Code = "blast_radius_unknown"
+	CodeBlastRadiusStale    Code = "blast_radius_stale"
 	CodeNotProposed         Code = "not_proposed"
 	CodePrivateTargetDenied Code = "private_target_denied" // PLAT-05
 	CodeCrossOriginDenied   Code = "cross_origin_denied"   // AUTHZ-05
@@ -97,6 +98,7 @@ var registeredCodes = []Code{
 	CodeApprovalsDisabled,
 	CodeBlastRadiusExceeded,
 	CodeBlastRadiusUnknown,
+	CodeBlastRadiusStale,
 	CodeNotProposed,
 	CodeUnsupportedMediaType,
 	CodePrivateTargetDenied,

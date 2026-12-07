@@ -135,11 +135,11 @@ The estimator runs `topology.Simulate` against the tenant's graph snapshot, fail
 
 > Blast radius = impacted services + impacted prefixes + newly disconnected hosts.
 
-For a generic proposal the count is computed once, when the proposal is filed, and stored with it. Approval reads the stored value ([`remediation.go`](../ee/remediation/remediation.go) lines 211-224); it does not re-run the simulation. Routing reviews differ: see [Routing reviews](#routing-reviews).
+For a generic proposal the count is computed when the proposal is filed and stored with it. Approval runs a fresh simulation for reroute and traffic-shift suggestions; it refuses a partial, over-limit or changed result. An operator must reject a stale proposal and file a new one. Routing reviews use their own evidence checks; see [Routing reviews](#routing-reviews).
 
-The radius is **unknown** (`BlastRadius: -1`, note "topology unavailable — blast radius unknown") when:
+The radius is **unknown** (`BlastRadius: -1`) when:
 
-- the target names no node or edge in the graph, or no topology store is attached ([`estimator.go`](../ee/remediation/estimator.go) lines 35-42);
+- the target names no node or edge in the graph, no topology store is attached, or the simulation exhausts its budget before finishing ([`estimator.go`](../ee/remediation/estimator.go));
 - the proposal is a `reroute_suggestion` or `traffic_shift_suggestion` with no `target`, because those kinds change the data path and cannot be simulated without one ([`remediation.go`](../internal/remediation/remediation.go) lines 67-74; [`remediation.go`](../ee/remediation/remediation.go) lines 125-133).
 
 An `open_ticket` or `trustctl_renewal` proposal with no target carries radius 0 and the note "no target to simulate" (same function, line 119). Those kinds do not change the network.
@@ -161,7 +161,7 @@ Any difference returns `409 review_changed` ([`rtbh_proposals.go`](../ee/remedia
 
 ## Approval checks
 
-`Approve` runs these checks in order and stops at the first that fails ([`remediation.go`](../ee/remediation/remediation.go) lines 173-226). The route handler adds the first check before the service runs.
+`Approve` runs these checks in order and stops at the first that fails ([`remediation.go`](../ee/remediation/remediation.go)). The route handler adds the first check before the service runs.
 
 | # | Check | Refusal | Audited as `approve_blocked` |
 |---|---|---|---|
@@ -175,7 +175,8 @@ Any difference returns `409 review_changed` ([`rtbh_proposals.go`](../ee/remedia
 | 7 | Approver differs from proposer (line 201) | `403 self_approval` | yes |
 | 8 | Blast radius is known (line 211) | `409 blast_radius_unknown` | yes |
 | 9 | Blast radius is at or under the limit (line 217) | `409 blast_radius_exceeded` | yes |
-| 10 | The database update still sees state `proposed` (line 297 of [`store.go`](../ee/remediation/store.go)) | `409 not_proposed` | no |
+| 10 | A fresh simulation for a reroute or traffic shift is complete, within the limit, and matches the stored impact | `409 blast_radius_unknown`, `409 blast_radius_exceeded`, or `409 blast_radius_stale` | yes |
+| 11 | The database update still sees state `proposed` ([`store.go`](../ee/remediation/store.go)) | `409 not_proposed` | no |
 
 If the audit write for a blocked attempt itself fails, the caller gets that error instead of the refusal, and the decision stays unmade ([`remediation.go`](../ee/remediation/remediation.go) lines 194-198 and 252-257).
 
@@ -212,7 +213,7 @@ Entries go to the tenant's tamper-evident audit stream ([`store.go`](../ee/remed
 | `remediation.propose` | a proposal is filed; data holds `kind`, `target`, `blast_radius`, `proposer_user_id` | [`remediation.go`](../ee/remediation/remediation.go) lines 147-152 |
 | `remediation.approve` | an approval commits; data holds `state`, `note` and the stored `blast_radius` | [`remediation.go`](../ee/remediation/remediation.go) lines 240-249; [`store.go`](../ee/remediation/store.go) lines 312-319 |
 | `remediation.reject` | a rejection commits, same data | [`remediation.go`](../ee/remediation/remediation.go) line 237 |
-| `remediation.approve_blocked` | an approval is refused for a missing proposer binding, self-approval, unknown blast radius or exceeded blast radius; data holds the `reason` | [`remediation.go`](../ee/remediation/remediation.go) lines 194-221 |
+| `remediation.approve_blocked` | an approval is refused for a missing proposer binding, self-approval, unknown, exceeded or stale blast radius; data holds the `reason` | [`remediation.go`](../ee/remediation/remediation.go) |
 | `remediation.flowspec_withdraw` | a FlowSpec handoff withdrawal is recorded | [`flowspec_handoff_store.go`](../ee/remediation/flowspec_handoff_store.go) line 93 |
 | `remediation.routing_transfer_withdraw` | a routing-transfer withdrawal is recorded | [`routing_transfer_rollback.go`](../ee/remediation/routing_transfer_rollback.go) line 167 |
 
@@ -287,7 +288,8 @@ The routing-review kinds (`rtbh_review`, `flowspec_review`, `diversion_preview`,
 |---|---|---|
 | `409 approvals_disabled` | the advisory-only switch is off | [`remediationapi.go`](../internal/control/remediationapi.go) line 206 |
 | `409 blast_radius_exceeded` | radius is over the limit | same |
-| `409 blast_radius_unknown` | radius could not be simulated | same |
+| `409 blast_radius_unknown` | radius could not be completely simulated | same |
+| `409 blast_radius_stale` | topology impact changed since proposal | same |
 | `409 not_proposed` | only a `proposed` proposal can be decided | same |
 | `409 proposer_identity_unavailable` | the proposal has no recorded account | same |
 | `409 review_changed` | the routing evidence changed since the preview | same |
@@ -328,8 +330,9 @@ The defaults and full descriptions live in [Configuration](configuration.md#guar
 |---|---|---|
 | `404` on every `/v1/remediation` route | the license does not include `remediation`, or the build is core-only | check [Editions](editions.md) |
 | Approve button disabled, "advisory-only" badge | the approvals switch is off | set `PROBECTL_REMEDIATION_APPROVALS_ENABLED=true` and restart |
-| `409 blast_radius_unknown` | no topology, an unknown target, or no target on a reroute or traffic shift | reject it and file a new one with a target that exists in the graph |
-| `409 blast_radius_exceeded` | the stored radius is over the limit | generic proposal: reject it, or raise the limit (approval compares the stored radius with the current limit and does not re-run the simulation). Routing review: refresh the evidence and file again |
+| `409 blast_radius_unknown` | no topology, an unknown target, a partial simulation, or no target on a reroute or traffic shift | reject it and file a new one after confirming the target and topology coverage |
+| `409 blast_radius_exceeded` | the stored or current radius is over the limit | reject the proposal and review the current topology before filing a new one |
+| `409 blast_radius_stale` | the current topology impact differs from the proposal | reject it and file a new proposal with a fresh dry run |
 | `403 self_approval` | you filed the proposal | ask a different administrator |
 | `403` on approve with a token | bearer tokens cannot approve | sign in to the Admin UI |
 | `409 proposer_identity_unavailable` | the proposal predates account binding | reject it and recreate it |

@@ -304,7 +304,8 @@ refusals ([`ee/remediation/remediation.go`](../../ee/remediation/remediation.go)
 | Bearer token | `403` | Approval needs an interactive session, so `probectl remediation approve` with an API token fails. |
 | Same person | `403 self_approval` | The approver is the account that filed the proposal. |
 | Unknown blast radius | `409 blast_radius_unknown` | The dry run could not size the target. |
-| Over the ceiling | `409 blast_radius_exceeded` | The radius exceeds `PROBECTL_REMEDIATION_MAX_BLAST_RADIUS`. |
+| Over the ceiling | `409 blast_radius_exceeded` | The stored or current radius exceeds `PROBECTL_REMEDIATION_MAX_BLAST_RADIUS`. |
+| Changed topology | `409 blast_radius_stale` | The current impact differs from the proposal; reject it and file a new one. |
 | Already decided | `409 not_proposed` | The state is not `proposed`. |
 | Old proposal | `409 proposer_identity_unavailable` | The proposal has no recorded proposer account, so four-eyes cannot be checked. File a new one. |
 | No actor | `403 actor_unavailable` | The control plane could not resolve your account for the four-eyes check. |

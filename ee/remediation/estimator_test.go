@@ -49,6 +49,39 @@ func TestEstimatorReadOnlyWhatIf(t *testing.T) {
 	}
 }
 
+type delayedTopologyStore struct {
+	topology.Store
+	delay time.Duration
+}
+
+func (s delayedTopologyStore) ForTenant(tenant string) (topology.TenantStore, error) {
+	time.Sleep(s.delay)
+	return s.Store.ForTenant(tenant)
+}
+
+// A deadline-bound topology traversal is an incomplete lower bound. The
+// estimator must not present that number as an approvable blast radius.
+func TestEstimatorRejectsPartialTopologyImpact(t *testing.T) {
+	graph := topology.NewMemoryStore()
+	graph.ObservePath("t1", topology.PathInput{
+		AgentID: "agent", Target: "web", TargetIP: "203.0.113.10",
+		Hops: []string{"10.0.0.1"},
+	}, time.Now())
+	complete, err := topology.Simulate(graph, "t1", "hop:10.0.0.1", time.Time{}, nil)
+	if err != nil || complete.Partial || len(complete.Disconnected) == 0 {
+		t.Fatalf("control simulation must be complete and have an impact: %+v, %v", complete, err)
+	}
+	store := delayedTopologyStore{Store: graph, delay: topology.DefaultBudget().Deadline + 10*time.Millisecond}
+	partial, err := topology.Simulate(store, "t1", "hop:10.0.0.1", time.Time{}, nil)
+	if err != nil || !partial.Partial {
+		t.Fatalf("deadline fixture did not yield a partial simulation: %+v, %v", partial, err)
+	}
+	dry := NewTopologyEstimator(store, nil).Estimate(t.Context(), "t1", "hop:10.0.0.1")
+	if dry.BlastRadius != -1 || dry.Note == "" {
+		t.Fatalf("partial simulation received an approvable blast radius: %+v", dry)
+	}
+}
+
 // TestMemStoreEdgeCases covers the not-found and already-decided paths of the
 // in-memory store.
 func TestMemStoreEdgeCases(t *testing.T) {

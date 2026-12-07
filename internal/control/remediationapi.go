@@ -203,7 +203,7 @@ func mapRemediationErr(err error) error {
 			return apierror.NotFound(re.Message)
 		case "validation":
 			return apierror.Validation(re.Message)
-		case "approvals_disabled", "blast_radius_exceeded", "blast_radius_unknown", "not_proposed", "proposer_identity_unavailable", "review_changed":
+		case "approvals_disabled", "blast_radius_exceeded", "blast_radius_unknown", "blast_radius_stale", "not_proposed", "proposer_identity_unavailable", "review_changed":
 			return apierror.Conflict(re.Message).WithCode(re.Code)
 		case "self_approval", "actor_unavailable":
 			// Four-eyes refusal (AUTHZ-20 / G7-8): forbidden, not a conflict.

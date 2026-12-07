@@ -241,23 +241,33 @@ func TestRemediationApproveSelfApprovalForbidden(t *testing.T) {
 // TestRemediationApproveBlastRadius: an over-limit proposal maps to 409 with the
 // blast_radius_exceeded code.
 func TestRemediationApproveBlastRadius(t *testing.T) {
-	f := &fakeRemed{approvals: true, approveErr: remediation.ErrBlastRadiusExceeded}
-	srv := testServer(nil)
-	srv.WithRemediation(f)
-
-	rr := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/remediation/proposals/abc/approve", strings.NewReader(`{}`)))
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("status %d, want 409: %s", rr.Code, rr.Body.String())
-	}
-	var e struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	_ = json.Unmarshal(rr.Body.Bytes(), &e)
-	if e.Error.Code != "blast_radius_exceeded" {
-		t.Fatalf("code=%q, want blast_radius_exceeded", e.Error.Code)
+	for _, tc := range []struct {
+		name string
+		err  error
+		code string
+	}{
+		{"over limit", remediation.ErrBlastRadiusExceeded, "blast_radius_exceeded"},
+		{"stale", remediation.ErrStaleBlastRadius, "blast_radius_stale"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeRemed{approvals: true, approveErr: tc.err}
+			srv := testServer(nil)
+			srv.WithRemediation(f)
+			rr := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/v1/remediation/proposals/abc/approve", strings.NewReader(`{}`)))
+			if rr.Code != http.StatusConflict {
+				t.Fatalf("status %d, want 409: %s", rr.Code, rr.Body.String())
+			}
+			var e struct {
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			_ = json.Unmarshal(rr.Body.Bytes(), &e)
+			if e.Error.Code != tc.code {
+				t.Fatalf("code=%q, want %s", e.Error.Code, tc.code)
+			}
+		})
 	}
 }
 

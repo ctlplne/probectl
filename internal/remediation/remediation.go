@@ -163,6 +163,7 @@ var (
 	ErrProposerIdentityUnavailable = Error{Code: "proposer_identity_unavailable", Message: "reject and recreate the proposal to bind its original account"}
 	ErrApprovalsDisabled           = Error{Code: "approvals_disabled", Message: "remediation approvals are disabled (advisory-only) — an operator must enable them"}
 	ErrBlastRadiusExceeded         = Error{Code: "blast_radius_exceeded", Message: "the proposal's blast radius exceeds the configured limit — it cannot be approved"}
+	ErrStaleBlastRadius            = Error{Code: "blast_radius_stale", Message: "the topology impact changed since proposal — reject and create a new proposal before approval"}
 	ErrNotProposed                 = Error{Code: "not_proposed", Message: "only a proposed remediation can be decided"}
 	ErrUnknownBlastRadius          = Error{Code: "blast_radius_unknown", Message: "the blast radius could not be simulated (topology unavailable) — approval is blocked, fail closed"}
 	// ErrSelfApproval enforces four-eyes (AUTHZ-20, docs/guardrails.md G7-8): the

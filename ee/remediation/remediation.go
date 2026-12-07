@@ -15,6 +15,7 @@ package remediation
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -221,6 +222,35 @@ func (s *Service) Approve(ctx context.Context, tenantID, approver, id, note stri
 			return rem.Proposal{}, err
 		}
 		return rem.Proposal{}, rem.ErrBlastRadiusExceeded
+	}
+	if rem.KindRequiresTarget(p.Kind) {
+		fresh := rem.DryRun{BlastRadius: -1, Note: noteUnknown}
+		if p.Target != "" && s.estimator != nil {
+			fresh = s.estimator.Estimate(ctx, tenantID, p.Target)
+		}
+		if fresh.BlastRadius < 0 || fresh.Note == noteUnknown {
+			if err := s.record(ctx, tenantID, approver, "remediation.approve_blocked", id, map[string]any{"reason": "blast_radius_unknown"}); err != nil {
+				return rem.Proposal{}, err
+			}
+			return rem.Proposal{}, rem.ErrUnknownBlastRadius
+		}
+		if fresh.BlastRadius > s.maxBlastRadius {
+			if err := s.record(ctx, tenantID, approver, "remediation.approve_blocked", id, map[string]any{
+				"reason": "blast_radius_exceeded", "blast_radius": fresh.BlastRadius, "limit": s.maxBlastRadius,
+			}); err != nil {
+				return rem.Proposal{}, err
+			}
+			return rem.Proposal{}, rem.ErrBlastRadiusExceeded
+		}
+		if fresh.BlastRadius != p.DryRun.BlastRadius ||
+			!slices.Equal(fresh.ImpactedServices, p.DryRun.ImpactedServices) ||
+			!slices.Equal(fresh.ImpactedPrefixes, p.DryRun.ImpactedPrefixes) ||
+			!slices.Equal(fresh.Disconnected, p.DryRun.Disconnected) {
+			if err := s.record(ctx, tenantID, approver, "remediation.approve_blocked", id, map[string]any{"reason": "blast_radius_stale"}); err != nil {
+				return rem.Proposal{}, err
+			}
+			return rem.Proposal{}, rem.ErrStaleBlastRadius
+		}
 	}
 	return s.decide(ctx, tenantID, approver, id, note, rem.StateApproved, "remediation.approve")
 }

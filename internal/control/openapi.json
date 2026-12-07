@@ -17524,7 +17524,7 @@
             "$ref": "#/components/responses/ErrorResponse"
           },
           "409": {
-            "description": "Fails closed: approvals_disabled, blast_radius_exceeded, blast_radius_unknown or not_proposed",
+            "description": "Fails closed: approvals_disabled, blast_radius_exceeded, blast_radius_unknown, blast_radius_stale or not_proposed",
             "content": {
               "application/json": {
                 "schema": {
@@ -27205,6 +27205,7 @@
           "approvals_disabled",
           "blast_radius_exceeded",
           "blast_radius_unknown",
+          "blast_radius_stale",
           "not_proposed",
           "unsupported_media_type",
           "private_target_denied",
