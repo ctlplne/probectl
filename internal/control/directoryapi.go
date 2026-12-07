@@ -370,13 +370,9 @@ func (s *Server) handleDirectoryRoleUnbind(w http.ResponseWriter, r *http.Reques
 				"user_id": u.ID, "email": u.Email, "role": role.Slug, "scope_type": scopeType, "scope_id": scopeID,
 			})
 		}
-		if role.Slug == directoryAdminRole {
-			members, err := (store.RoleBindings{}).MembersOfRole(ctx, sc, role.ID)
-			if err != nil {
+		if role.Slug == directoryAdminRole && u.Status == "active" {
+			if err := guardLastActiveTenantAdmin(ctx, sc, u.ID); err != nil {
 				return err
-			}
-			if len(members) == 1 && members[0] == u.ID {
-				return apierror.Conflict("cannot remove the last administrator of the tenant; grant another administrator first")
 			}
 		}
 		if err := (store.RoleBindings{}).Unbind(ctx, sc, "user", u.ID, role.ID); err != nil {

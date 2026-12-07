@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	googleuuid "github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/audit"
@@ -27,6 +28,7 @@ import (
 )
 
 var errSCIMReactivationCleanupUnavailable = errors.New("scim: credential cleanup required before reactivation")
+var errSCIMLastActiveAdmin = errors.New("scim: last active administrator")
 
 // auditSCIM records a SCIM provisioning action; the actor is the directory service.
 func auditSCIM(ctx context.Context, sc tenancy.Scope, action, target string, data map[string]any) error {
@@ -149,6 +151,61 @@ func scimBase(r *http.Request) string {
 // token's tenant), not a request principal.
 func (s *Server) inTenantID(ctx context.Context, tenantID string, fn func(context.Context, tenancy.Scope) error) error {
 	return tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool, fn)
+}
+
+// Lock the tenant's Administrator role before checking or changing active
+// administrator access. All SCIM/directories paths use the same row lock, so
+// two concurrent removals cannot each count the other as a surviving admin.
+func lockTenantAdminRole(ctx context.Context, sc tenancy.Scope) (string, error) {
+	var id string
+	err := sc.Q.QueryRow(ctx,
+		`SELECT id::text FROM roles WHERE tenant_id = $1 AND slug = $2 FOR UPDATE`,
+		sc.Tenant.String(), directoryAdminRole).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+func hasActiveTenantAdminExcept(ctx context.Context, sc tenancy.Scope, roleID, targetID string) (bool, error) {
+	var other bool
+	err := sc.Q.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM role_bindings b
+		JOIN users u ON u.id = b.subject_id AND u.tenant_id = b.tenant_id
+		WHERE b.tenant_id = $1 AND b.role_id = $2 AND b.subject_type = 'user'
+		  AND b.scope_type = 'tenant' AND u.status = 'active'
+		  AND ($3::text = '' OR u.id::text <> $3::text)
+	)`, sc.Tenant.String(), roleID, targetID).Scan(&other)
+	return other, err
+}
+
+func guardLastActiveTenantAdmin(ctx context.Context, sc tenancy.Scope, targetID string) error {
+	roleID, err := lockTenantAdminRole(ctx, sc)
+	if err != nil {
+		return apierror.Unavailable("administrator state unavailable").Wrap(err)
+	}
+	if roleID == "" {
+		return nil
+	}
+	var bound bool
+	err = sc.Q.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM role_bindings WHERE tenant_id = $1 AND role_id = $2
+		  AND subject_type = 'user' AND scope_type = 'tenant' AND subject_id = $3
+	)`, sc.Tenant.String(), roleID, targetID).Scan(&bound)
+	if err != nil {
+		return apierror.Unavailable("administrator state unavailable").Wrap(err)
+	}
+	if !bound {
+		return nil
+	}
+	other, err := hasActiveTenantAdminExcept(ctx, sc, roleID, targetID)
+	if err != nil {
+		return apierror.Unavailable("administrator state unavailable").Wrap(err)
+	}
+	if !other {
+		return apierror.Conflict("cannot remove the last active administrator").Wrap(errSCIMLastActiveAdmin)
+	}
+	return nil
 }
 
 // --- SCIM Users ---
@@ -285,6 +342,11 @@ func (s *Server) applyUserWrite(
 				return errSCIMReactivationCleanupUnavailable
 			}
 		}
+		if cur.Status == "active" && next.Status != "active" {
+			if e := guardLastActiveTenantAdmin(ctx, sc, id); e != nil {
+				return e
+			}
+		}
 		u, e := store.Users{}.Update(ctx, sc, id, next)
 		if e != nil {
 			return e
@@ -310,6 +372,14 @@ func (s *Server) applyUserWrite(
 			writeSCIMError(w, http.StatusBadRequest, "invalidValue", "invalid user PATCH value")
 			return
 		}
+		if errors.Is(err, errSCIMLastActiveAdmin) {
+			writeSCIMError(w, http.StatusConflict, "mutability", "cannot remove the last active administrator")
+			return
+		}
+		if ae, ok := apierror.As(err); ok && ae.Kind == apierror.KindUnavailable {
+			writeSCIMError(w, http.StatusServiceUnavailable, "", "administrator state unavailable; retry")
+			return
+		}
 		s.writeSCIMStoreError(w, err, "user")
 		return
 	}
@@ -325,14 +395,28 @@ func (s *Server) applyUserWrite(
 func (s *Server) scimDeleteUser(w http.ResponseWriter, r *http.Request, tenantID string) {
 	id := r.PathValue("id")
 	if err := s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
-		if _, e := (store.Users{}).Get(ctx, sc, id); e != nil {
+		u, e := (store.Users{}).Get(ctx, sc, id)
+		if e != nil {
 			return e
+		}
+		if u.Status == "active" {
+			if e := guardLastActiveTenantAdmin(ctx, sc, id); e != nil {
+				return e
+			}
 		}
 		if e := (store.Users{}).Delete(ctx, sc, id); e != nil {
 			return e
 		}
 		return auditSCIM(ctx, sc, "directory.deprovision", id, map[string]any{"deleted": true})
 	}); err != nil {
+		if errors.Is(err, errSCIMLastActiveAdmin) {
+			writeSCIMError(w, http.StatusConflict, "mutability", "cannot remove the last active administrator")
+			return
+		}
+		if ae, ok := apierror.As(err); ok && ae.Kind == apierror.KindUnavailable {
+			writeSCIMError(w, http.StatusServiceUnavailable, "", "administrator state unavailable; retry")
+			return
+		}
 		writeSCIMError(w, http.StatusNotFound, "", "user not found")
 		return
 	}
@@ -517,6 +601,11 @@ func (s *Server) scimPatchGroup(w http.ResponseWriter, r *http.Request, tenantID
 		if e != nil {
 			return e
 		}
+		if role.IsSystem && role.Slug == directoryAdminRole {
+			if _, e := lockTenantAdminRole(ctx, sc); e != nil {
+				return e
+			}
+		}
 		// The whole PATCH runs inside this one transaction, and every write
 		// below propagates its error: the first failure returns, the
 		// transaction rolls back EVERYTHING in the request, and the IdP gets
@@ -568,18 +657,16 @@ func (s *Server) scimPatchGroup(w http.ResponseWriter, r *http.Request, tenantID
 				return e
 			}
 		}
-		// AUTHZ-08: a SCIM sync must never empty the Administrator group and lock
-		// the tenant out of all admin access. The /v1 directory path already
-		// guards this (directoryapi.go); SCIM did not. Re-check inside the same
-		// transaction, so a membership PATCH that would leave zero admins rolls
-		// the whole request back with a 409.
+		// AUTHZ-08: a SCIM sync must leave an active tenant administrator.
+		// Inactive members do not preserve access. Re-check after the changes
+		// while holding the admin role lock, so a conflicting write rolls back.
 		if role.IsSystem && role.Slug == directoryAdminRole {
-			remaining, e := store.RoleBindings{}.MembersOfRole(ctx, sc, role.ID)
+			remaining, e := hasActiveTenantAdminExcept(ctx, sc, role.ID, "")
 			if e != nil {
 				return e
 			}
-			if len(remaining) == 0 {
-				return apierror.Conflict("cannot remove the last administrator")
+			if !remaining {
+				return apierror.Conflict("cannot remove the last active administrator")
 			}
 		}
 		g = s.groupToSCIMScoped(ctx, sc, r, *role)

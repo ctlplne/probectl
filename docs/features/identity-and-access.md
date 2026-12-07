@@ -129,8 +129,10 @@ token. Roles arrive in one of three ways:
    revocation succeeds, the user's next request fails.
 2. **A tenant administrator** grants a role in the product: **Admin → Identity
    → People & roles**, `/v1/directory/users`, or `probectl directory`
-   ([`v1.go:246-250`](../../internal/control/v1.go)). The last administrator of a
-   tenant cannot be removed ([`directoryapi.go:379`](../../internal/control/directoryapi.go)).
+   ([`v1.go:246-250`](../../internal/control/v1.go)). The last active administrator of a
+   tenant cannot be removed through the directory or SCIM user/group routes
+   ([`directoryapi.go`](../../internal/control/directoryapi.go),
+   [`scim.go`](../../internal/control/scim.go)).
 3. **`probectl-control bootstrap-admin`**, from the control host, for the first
    administrator ([Getting started, step 1](../getting-started.md#step-1-grant-the-first-admin)).
 

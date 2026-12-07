@@ -266,9 +266,10 @@ A SCIM **group is a probectl role**. Membership is a role binding in
 - Every member id must be a UUID naming a user of the current tenant. A
   malformed, foreign or missing id returns `400` `invalidValue` and rolls back
   the whole request.
-- A `PATCH` that would leave the Administrator group empty returns `409` with
-  `scimType` `mutability` and rolls back
-  ([`scim.go`](../internal/control/scim.go) lines 497-510). Every other
+- A `PATCH` that would leave the Administrator group without an **active**
+  administrator returns `409` with `scimType` `mutability` and rolls back
+  ([`scim.go`](../internal/control/scim.go)). An inactive member cannot satisfy
+  this check. Every other
   conflict inside a group `PATCH` also maps to `mutability`
   ([`scim.go`](../internal/control/scim.go) lines 528-530).
 - `DELETE` of a system group returns `409` `mutability` and writes no audit
@@ -331,11 +332,11 @@ Every error is a SCIM `Error` object with the status carried **as a string**.
 | `400` | `invalidFilter` | Unsupported filter |
 | `401` | - | Missing, unknown, revoked or expired token |
 | `403` | - | Tenant is suspended (`tenant_suspended`) or offboarding or deleted (`tenant_offboarded`) |
-| `503` | - | Tenant is quarantined (`tenant_quarantined`), or its lifecycle state cannot be read |
+| `503` | - | Tenant is quarantined (`tenant_quarantined`), lifecycle state cannot be read, or the last-administrator check is temporarily unavailable |
 | `404` | - | User or group not found in this tenant, including another tenant's id |
 | `409` | `uniqueness` | Duplicate `userName`, `externalId` or group slug |
 | `409` | `tooMany` | The tenant's user or role cap is reached |
-| `409` | `mutability` | Emptying the Administrator group; any other group `PATCH` conflict; deleting a system group |
+| `409` | `mutability` | Removing the last active administrator through user deactivation, user delete, or Administrator group change; any other group `PATCH` conflict; deleting a system group |
 | `413` | `tooLarge` | Body over 1 MiB |
 | `429` | `tooMany` | Rate limit; `Retry-After: 60` |
 | `500` | - | A list failed; a group `PATCH` failed (nothing applied) |
@@ -353,6 +354,11 @@ change, so a failed audit rolls the change back.
 
 A user is deprovisioned when the IdP sets `active=false` (by `PATCH` or `PUT`)
 or sends `DELETE`. Here is what happens, in order:
+
+If that user is the tenant's last active administrator, probectl returns
+`409` `mutability` before deprovisioning. Assign another active administrator
+first. The check and user change share one tenant-scoped transaction, and
+concurrent admin removals serialize on the tenant's Administrator role.
 
 1. **Write.** The user's `status` becomes `disabled` (or the row is deleted)
    and the audit event `directory.deprovision` is written. Both are in one
@@ -776,8 +782,9 @@ The tenant boundary fires first, then RBAC, then the policy. A higher-priority
 These are facts about the code, not promises.
 
 - **A SCIM token can grant any role.** Group `PATCH` binds members to any role in
-  the tenant, including Administrator. The only guard is that the Administrator
-  group cannot end empty. Treat a SCIM token like a tenant administrator's
+  the tenant, including Administrator. The Administrator group cannot end without
+  an active member, and its last active member cannot be deactivated or deleted.
+  Treat a SCIM token like a tenant administrator's
   credential. Store it as one and revoke it when the integration ends
   ([G7-5](guardrails.md#g7-5--tenant-boundary-plus-rbacabac-on-every-path)).
 - **Cleanup remains a separate transaction.** Directory deactivation and audit

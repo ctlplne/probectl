@@ -10,7 +10,10 @@ package control
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/store"
@@ -76,6 +79,139 @@ func TestSCIMAdminGroupLastAdminGuardAUTHZ08(t *testing.T) {
 	}
 	if got := adminMemberCount(t, db, tenant, adminID); got == 0 {
 		t.Fatal("admin group was emptied despite the 409 (transaction must roll back)")
+	}
+}
+
+// Deactivating or deleting the final active administrator must obey the same
+// tenant lockout guard as removing their Administrator group membership.
+func TestSCIMUserLastActiveAdminGuard(t *testing.T) {
+	for _, method := range []string{http.MethodPatch, http.MethodPut, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			srv, db := setupAPIServerWithLatest(t, nil)
+			srv.withSCIMControls(50, 50, 100)
+			tenant := freshTenant(t, db, "scimlastadmin")
+			_, userID := seedAdminWithMember(t, db, tenant)
+			tok := scimToken(t, db, tenant, "a")
+			body := ""
+			switch method {
+			case http.MethodPatch:
+				body = `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}`
+			case http.MethodPut:
+				body = strings.Replace(scimUserBody("admin@authz08.test", "admin", "ops"), `"active":true`, `"active":false`, 1)
+			}
+			rec := scimReq(t, srv.Handler(), method, "/scim/v2/Users/"+userID, tok, body)
+			if rec.Code != http.StatusConflict {
+				t.Fatalf("last active administrator %s must 409, got %d %s", method, rec.Code, rec.Body)
+			}
+			if err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+				u, err := (store.Users{}).Get(ctx, sc, userID)
+				if err != nil {
+					return err
+				}
+				if u.Status != "active" {
+					t.Fatalf("refused %s disabled the final administrator", method)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestSCIMAdminRemovalConcurrentAndTenantScoped(t *testing.T) {
+	srv, db := setupAPIServerWithLatest(t, nil)
+	srv.withSCIMControls(50, 50, 100)
+	h := srv.Handler()
+	tenant := freshTenant(t, db, "scimadminrace")
+	adminRoleID, firstID := seedAdminWithMember(t, db, tenant)
+	var secondID string
+	if err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		u, err := (store.Users{}).Create(ctx, sc, "other-admin@authz08.test", "Other Admin")
+		if err != nil {
+			return err
+		}
+		secondID = u.ID
+		return (store.RoleBindings{}).Bind(ctx, sc, "user", secondID, adminRoleID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	token := scimToken(t, db, tenant, "race")
+	patch := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}`
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	results := make(chan int, 2)
+	for _, id := range []string{firstID, secondID} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			results <- scimReq(t, h, http.MethodPatch, "/scim/v2/Users/"+id, token, patch).Code
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	counts := map[int]int{}
+	for status := range results {
+		counts[status]++
+	}
+	if counts[http.StatusOK] != 1 || counts[http.StatusConflict] != 1 {
+		t.Fatalf("concurrent admin deactivation must have one winner and one 409: %v", counts)
+	}
+
+	// A token selected by another tenant cannot query or delete either admin.
+	foreign := freshTenant(t, db, "scimadminforeign")
+	foreignToken := scimToken(t, db, foreign, "foreign")
+	if rec := scimReq(t, h, http.MethodDelete, "/scim/v2/Users/"+firstID, foreignToken, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("foreign SCIM token saw tenant admin: %d %s", rec.Code, rec.Body)
+	}
+
+	// A disabled group member cannot count as the surviving administrator.
+	var activeID, disabledID string
+	if err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		for _, id := range []string{firstID, secondID} {
+			u, err := (store.Users{}).Get(ctx, sc, id)
+			if err != nil {
+				return err
+			}
+			if u.Status == "active" {
+				activeID = id
+			} else {
+				disabledID = id
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if activeID == "" || disabledID == "" {
+		t.Fatalf("expected one active and one disabled admin: %q %q", activeID, disabledID)
+	}
+	remove := fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"remove","path":"members[value eq \"%s\"]"}]}`, activeID)
+	if rec := scimReq(t, h, http.MethodPatch, "/scim/v2/Groups/"+adminRoleID, token, remove); rec.Code != http.StatusConflict {
+		t.Fatalf("disabled member must not satisfy last-admin guard: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestSCIMUserUpdateConflictKeepsUniquenessType(t *testing.T) {
+	srv, db := setupAPIServerWithLatest(t, nil)
+	tenant := freshTenant(t, db, "scimuserconflict")
+	token := scimToken(t, db, tenant, "conflict")
+	h := srv.Handler()
+	first := scimReq(t, h, http.MethodPost, "/scim/v2/Users", token, scimUserBody("first@authz08.test", "first", "ops"))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("first user create: %d %s", first.Code, first.Body)
+	}
+	second := scimReq(t, h, http.MethodPost, "/scim/v2/Users", token, scimUserBody("second@authz08.test", "second", "ops"))
+	if second.Code != http.StatusCreated {
+		t.Fatalf("second user create: %d %s", second.Code, second.Body)
+	}
+	secondID := scimID(t, second)
+	conflict := scimReq(t, h, http.MethodPut, "/scim/v2/Users/"+secondID, token,
+		scimUserBody("first@authz08.test", "second", "ops"))
+	if conflict.Code != http.StatusConflict || !strings.Contains(conflict.Body.String(), `"uniqueness"`) {
+		t.Fatalf("duplicate user update must retain 409 uniqueness: %d %s", conflict.Code, conflict.Body)
 	}
 }
 
