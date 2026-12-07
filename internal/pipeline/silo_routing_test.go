@@ -89,10 +89,10 @@ func TestSiloedRecordsRouteToNamespacedTopicsOnly(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				return e.Emit(ctx, []flow.Record{{TenantID: tid, Protocol: "netflow", Bytes: 1, Packets: 1}})
+				return e.Emit(ctx, []flow.Record{{TenantID: tid, AgentID: "agent-a", Protocol: "netflow", Bytes: 1, Packets: 1}})
 			},
 			emitPool: func(b bus.Bus) error {
-				return flow.NewBusEmitter(b, tid).Emit(ctx, []flow.Record{{TenantID: tid, Protocol: "netflow", Bytes: 1}})
+				return flow.NewBusEmitter(b, tid).Emit(ctx, []flow.Record{{TenantID: tid, AgentID: "agent-a", Protocol: "netflow", Bytes: 1}})
 			},
 		},
 		{

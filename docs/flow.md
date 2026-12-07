@@ -52,9 +52,11 @@ Every other section zooms in on one arrow. In order:
    [`model.go`](../internal/flow/model.go)).
 3. **Bind.** The collector stamps each record with its own configured tenant
    and agent ID. Nothing in the datagram can change either value.
-4. **Publish.** The collector batches records and publishes a `FlowBatch` to
-   the [message bus](glossary.md#message-bus) topic `probectl.flow.events`,
-   keyed by tenant ([`emit.go`](../internal/flow/emit.go)).
+4. **Publish.** The collector checks that every record names its configured
+   tenant and one nonempty agent ID, then publishes a `FlowBatch` to the
+   [message bus](glossary.md#message-bus) topic `probectl.flow.events`, keyed
+   by tenant ([`emit.go`](../internal/flow/emit.go)). An inconsistent batch is
+   refused before any bus publish.
 5. **Verify and store.** The control plane's `FlowConsumer` re-verifies the
    tenant, optionally enriches, and inserts rows into
    [ClickHouse](glossary.md#clickhouse) ([`flow.go`](../internal/pipeline/flow.go),

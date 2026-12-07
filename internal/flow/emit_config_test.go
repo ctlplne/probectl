@@ -71,6 +71,28 @@ func TestBusEmitterTenantTaggedBatch(t *testing.T) {
 	}
 }
 
+func TestBusEmitterRejectsForeignOrMixedIdentitiesBeforePublish(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tenant string
+		recs   []Record
+	}{
+		{"foreign tenant", "tenant-a", []Record{{TenantID: "tenant-b", AgentID: "agent-a"}}},
+		{"mixed tenants", "tenant-a", []Record{{TenantID: "tenant-a", AgentID: "agent-a"}, {TenantID: "tenant-b", AgentID: "agent-a"}}},
+		{"mixed agents", "tenant-a", []Record{{TenantID: "tenant-a", AgentID: "agent-a"}, {TenantID: "tenant-a", AgentID: "agent-b"}}},
+		{"blank emitter tenant", "", []Record{{TenantID: "tenant-a", AgentID: "agent-a"}}},
+		{"blank record agent", "tenant-a", []Record{{TenantID: "tenant-a"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cb := &captureBus{}
+			em := NewBusEmitter(cb, tc.tenant)
+			if err := em.Emit(t.Context(), tc.recs); err == nil || cb.n != 0 {
+				t.Fatalf("invalid batch published or succeeded: err=%v publishes=%d", err, cb.n)
+			}
+		})
+	}
+}
+
 func TestBusEmitterPublishesVersionedTenantTaggedSecretFreeQualityReceipt(t *testing.T) {
 	cb := &captureBus{}
 	em, err := NewNamespacedBusEmitter(cb, "tenant-a", "silo-a")

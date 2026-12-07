@@ -50,6 +50,21 @@ func (e *BusEmitter) Emit(ctx context.Context, recs []Record) error {
 	if len(recs) == 0 {
 		return nil
 	}
+	if e.tenant == "" {
+		return fmt.Errorf("flow: emitter tenant is required")
+	}
+	agentID := recs[0].AgentID
+	if agentID == "" {
+		return fmt.Errorf("flow: record agent is required")
+	}
+	for _, rec := range recs {
+		if rec.TenantID != e.tenant {
+			return fmt.Errorf("flow: record tenant scope mismatch")
+		}
+		if rec.AgentID != agentID {
+			return fmt.Errorf("flow: batch mixes agents")
+		}
+	}
 	// DPR-093: the batch names the collector's build version; the fleet view
 	// and staged rollouts learn it from here.
 	batch := &flowv1.FlowBatch{Flows: make([]*flowv1.FlowRecord, 0, len(recs)), AgentVersion: version.Get().Version}
@@ -60,11 +75,7 @@ func (e *BusEmitter) Emit(ctx context.Context, recs []Record) error {
 	if err != nil {
 		return fmt.Errorf("flow: marshal batch: %w", err)
 	}
-	entropy := ""
-	if len(recs) > 0 {
-		entropy = recs[0].AgentID // stable per collector: per-agent FIFO holds
-	}
-	return e.bus.Publish(ctx, e.topic, bus.TenantKey(e.tenant, entropy), value)
+	return e.bus.Publish(ctx, e.topic, bus.TenantKey(e.tenant, agentID), value)
 }
 
 // EmitQuality publishes one bounded versioned receipt batch on the separate
