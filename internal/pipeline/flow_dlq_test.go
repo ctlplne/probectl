@@ -48,14 +48,18 @@ func (s *flowFlakyStore) Insert(_ context.Context, rows []flowstore.Row) error {
 
 // flowDLQBus records dead-letter publishes (and can fail them).
 type flowDLQBus struct {
-	mu      sync.Mutex
-	dlq     []bus.Message
-	failDLQ bool
+	mu           sync.Mutex
+	dlq          []bus.Message
+	failDLQ      bool
+	asyncFailure bool
 }
 
 func (b *flowDLQBus) Publish(_ context.Context, topic string, key, value []byte) error {
 	if b.failDLQ {
 		return errors.New("dlq broker down")
+	}
+	if b.asyncFailure {
+		return nil // accepted into an async buffer, broker rejects later
 	}
 	if topic != bus.DeadLetterFlowTopic {
 		return errors.New("unexpected topic " + topic)
@@ -64,6 +68,12 @@ func (b *flowDLQBus) Publish(_ context.Context, topic string, key, value []byte)
 	b.dlq = append(b.dlq, bus.Message{Topic: topic, Key: key, Value: value})
 	b.mu.Unlock()
 	return nil
+}
+func (b *flowDLQBus) PublishDurable(ctx context.Context, topic string, key, value []byte) error {
+	if b.asyncFailure {
+		return errors.New("broker rejected the buffered DLQ record")
+	}
+	return b.Publish(ctx, topic, key, value)
 }
 func (b *flowDLQBus) Subscribe(context.Context, string, string, bus.Handler) error { return nil }
 func (b *flowDLQBus) Close() error                                                 { return nil }
@@ -128,9 +138,11 @@ func TestFlowWriteRetryDLQParity(t *testing.T) {
 	b3 := &flowDLQBus{failDLQ: true}
 	c3 := NewFlowConsumer(b3, st3, nil, testLogger())
 	c3.sleep = func(context.Context, time.Duration) {}
-	_ = c3.handleLane(ctx, flowMsg(t, "t-c", "agent-3"), bus.FlowEventsTopic, "")
+	if err := c3.handleLane(ctx, flowMsg(t, "t-c", "agent-3"), bus.FlowEventsTopic, ""); !errors.Is(err, bus.ErrDeadLetterUnavailable) {
+		t.Fatalf("store and DLQ failure must keep flow pending: %v", err)
+	}
 	if c3.Dropped() != 1 {
-		t.Fatalf("DLQ-down is the only true loss: dropped=%d, want 1", c3.Dropped())
+		t.Fatalf("DLQ-down attempt was not counted: dropped=%d, want 1", c3.Dropped())
 	}
 }
 
@@ -150,6 +162,19 @@ func TestFlowContextCancelUnknownOutcomeDoesNotDLQ(t *testing.T) {
 	if c.DeadLettered() != 0 || c.Dropped() != 0 || len(b.dlq) != 0 {
 		t.Fatalf("unknown outcome must not DLQ/drop: dlq=%d dropped=%d published=%d",
 			c.DeadLettered(), c.Dropped(), len(b.dlq))
+	}
+}
+
+func TestFlowDLQRequiresBrokerConfirmationBeforeSourceAck(t *testing.T) {
+	store := &flowFlakyStore{hardErr: errors.New("flow store down")}
+	b := &flowDLQBus{asyncFailure: true}
+	c := NewFlowConsumer(b, store, nil, testLogger())
+	c.sleep = func(context.Context, time.Duration) {}
+	if err := c.handleLane(t.Context(), flowMsg(t, "t-async", "agent"), bus.FlowEventsTopic, ""); !errors.Is(err, bus.ErrDeadLetterUnavailable) {
+		t.Fatalf("async buffer acceptance acknowledged a source whose DLQ broker rejected the record: %v", err)
+	}
+	if c.DeadLettered() != 0 || c.Dropped() != 1 {
+		t.Fatalf("unconfirmed DLQ publish was marked durable: dead_lettered=%d failed=%d", c.DeadLettered(), c.Dropped())
 	}
 }
 

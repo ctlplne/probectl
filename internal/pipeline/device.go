@@ -8,6 +8,7 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"sync"
@@ -270,8 +271,7 @@ func (c *DeviceConsumer) handleLane(ctx context.Context, msg bus.Message, laneTo
 		if unknownWriteOutcome(ctx, err) {
 			return err
 		}
-		c.deadLetter(ctx, msg, laneTopic, tenant, err)
-		return nil
+		return c.deadLetter(ctx, msg, laneTopic, tenant, err)
 	}
 	c.ledger.addStored(1)
 	return nil
@@ -294,31 +294,32 @@ func (c *DeviceConsumer) writeWithRetry(ctx context.Context, series []tsdb.Serie
 }
 
 // deadLetter publishes the ORIGINAL message bytes to the device DLQ
-// (tenant-keyed, replayable). A DLQ publish failure is the only true loss.
-func (c *DeviceConsumer) deadLetter(ctx context.Context, msg bus.Message, laneTopic, tenant string, writeErr error) {
+// (tenant-keyed, replayable). A DLQ publish failure leaves the source offset uncommitted.
+func (c *DeviceConsumer) deadLetter(ctx context.Context, msg bus.Message, laneTopic, tenant string, writeErr error) error {
 	if c.bus == nil {
 		c.dropped.Add(1)
 		c.ledger.addDropped(1)
-		c.log.Error("DEVICE BATCH LOST: write exhausted retries and no bus for the DLQ",
+		c.log.Error("DEVICE DLQ UNAVAILABLE: source offset uncommitted for redelivery",
 			"tenant_id", tenant, "write_error", writeErr.Error(), "dropped_total", c.dropped.Load())
-		return
+		return bus.DeadLetterUnavailable(fmt.Errorf("device dead-letter bus unavailable: %w", writeErr))
 	}
 	dlqTopic, derr := bus.DeadLetterTopicFor(laneTopic)
 	if derr == nil {
-		derr = c.bus.Publish(ctx, dlqTopic, msg.Key, msg.Value)
+		derr = bus.PublishDurable(ctx, c.bus, dlqTopic, msg.Key, msg.Value)
 	}
 	if err := derr; err != nil {
 		c.dropped.Add(1)
 		c.ledger.addDropped(1)
-		c.log.Error("DEVICE BATCH LOST: write exhausted retries and dead-letter publish failed",
+		c.log.Error("DEVICE DLQ UNCONFIRMED: source offset uncommitted for redelivery",
 			"tenant_id", tenant, "write_error", writeErr.Error(), "dlq_error", err.Error(),
 			"dropped_total", c.dropped.Load())
-		return
+		return bus.DeadLetterUnavailable(fmt.Errorf("device dead-letter publish: %w", err))
 	}
 	c.deadLettered.Add(1)
 	c.ledger.addDeadLettered(1)
 	c.log.Warn("device batch dead-lettered after write retries",
 		"tenant_id", tenant, "topic", dlqTopic, "write_error", writeErr.Error())
+	return nil
 }
 
 // DeviceMetricToSeries converts one device sample into a TSDB series with

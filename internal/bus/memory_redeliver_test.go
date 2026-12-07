@@ -97,6 +97,36 @@ func TestMemoryRedeliversOnHandlerError(t *testing.T) {
 	})
 }
 
+func TestMemoryDeadLetterOutageSurvivesPoisonBudget(t *testing.T) {
+	m := NewMemory()
+	defer m.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var calls atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		_ = m.Subscribe(ctx, "t", "g", func(context.Context, Message) error {
+			if calls.Add(1) <= memoryMaxRedeliver+1 {
+				return DeadLetterUnavailable(errors.New("DLQ broker down"))
+			}
+			close(done)
+			return nil
+		})
+	}()
+	awaitSub(t, m, "t")
+	if err := m.Publish(ctx, "t", []byte("tenant-a"), []byte("validated")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(7 * time.Second):
+		t.Fatal("DLQ outage exhausted the poison budget")
+	}
+	if m.HandlerLost() != 0 {
+		t.Fatalf("recoverable source counted as lost: %d", m.HandlerLost())
+	}
+}
+
 func awaitSub(t *testing.T, m *Memory, topic string) {
 	t.Helper()
 	// Subscribe runs in a goroutine; ~5s budget (not 200ms) so a slow -race

@@ -354,13 +354,24 @@ func (m *Memory) deliver(ctx context.Context, handler Handler, msg Message) {
 		// it flows through this same bounded-redelivery loop instead of crashing
 		// the Subscribe goroutine (and the process). The panic is counted
 		// (handlerPanic) and logged without the payload.
-		if err := recoverHandler(ctx, handler, msg, &m.handlerPanic); err == nil {
+		err := recoverHandler(ctx, handler, msg, &m.handlerPanic)
+		if err == nil {
 			return
 		}
 		m.handlerErr.Add(1)
-		if attempt >= memoryMaxRedeliver || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		if !errors.Is(err, ErrDeadLetterUnavailable) && attempt >= memoryMaxRedeliver {
 			m.handlerLost.Add(1)
 			return
+		}
+		if errors.Is(err, ErrDeadLetterUnavailable) {
+			select {
+			case <-time.After(time.Second):
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 }

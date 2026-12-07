@@ -30,6 +30,16 @@ type flakyWriter struct {
 	stored []tsdb.Series
 }
 
+// confirmedMemoryBus simulates a broker-confirmed publish for unit tests that
+// inspect the parked bytes. Production memory mode has no durable DLQ.
+type confirmedMemoryBus struct{ *bus.Memory }
+
+func (b *confirmedMemoryBus) PublishDurable(ctx context.Context, topic string, key, value []byte) error {
+	return b.Publish(ctx, topic, key, value)
+}
+
+func newConfirmedMemoryBus() *confirmedMemoryBus { return &confirmedMemoryBus{Memory: bus.NewMemory()} }
+
 func (w *flakyWriter) Write(_ context.Context, s []tsdb.Series) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -84,7 +94,7 @@ func TestStoreWriteRetriesTransientFailure(t *testing.T) {
 // are dead-lettered (replayable) — proven by consuming the DLQ topic and
 // unmarshaling the identical result. Zero silent loss.
 func TestStoreWriteExhaustionDeadLetters(t *testing.T) {
-	b := bus.NewMemory()
+	b := newConfirmedMemoryBus()
 	defer b.Close()
 	w := &flakyWriter{failN: 1 << 30} // never recovers
 	c := fastConsumer(b, w)
@@ -135,7 +145,7 @@ func TestStoreWriteExhaustionDeadLetters(t *testing.T) {
 	}
 }
 
-// The only true loss — DLQ publish failing too — is COUNTED, never silent.
+// A failed DLQ publish is counted and leaves the source uncommitted.
 type deadBus struct{ bus.Bus }
 
 func (deadBus) Publish(context.Context, string, []byte, []byte) error {

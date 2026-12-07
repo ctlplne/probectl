@@ -230,12 +230,10 @@ func (n *NATS) Publish(ctx context.Context, topic string, key, value []byte) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if n.producerNamespace != "" {
-		if !strings.HasPrefix(topic, "probectl."+n.producerNamespace+".") ||
-			TenantFromKey(key) != n.producerTenant {
-			return errors.New("bus: nats tenant producer subject or key is outside its tenant lane")
-		}
-	} else {
+	if err := n.validateProducerLane(topic, key); err != nil {
+		return err
+	}
+	if n.producerNamespace == "" {
 		if err := n.ensureStream(context.WithoutCancel(ctx), topic); err != nil {
 			n.failed.Add(1)
 			n.recordFailure(topic, err)
@@ -271,6 +269,50 @@ func (n *NATS) Publish(ctx context.Context, topic string, key, value []byte) err
 			n.recordFailure(topic, e)
 		}
 	}()
+	return nil
+}
+
+func (n *NATS) validateProducerLane(topic string, key []byte) error {
+	if n.producerNamespace != "" &&
+		(!strings.HasPrefix(topic, "probectl."+n.producerNamespace+".") || TenantFromKey(key) != n.producerTenant) {
+		return errors.New("bus: nats tenant producer subject or key is outside its tenant lane")
+	}
+	return nil
+}
+
+// PublishDurable waits for this record's JetStream PubAck, preserving the same
+// producer tenant lane and key checks as the asynchronous Publish path.
+func (n *NATS) PublishDurable(ctx context.Context, topic string, key, value []byte) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := n.validateProducerLane(topic, key); err != nil {
+		return err
+	}
+	if n.producerNamespace == "" {
+		if err := n.ensureStream(ctx, topic); err != nil {
+			n.failed.Add(1)
+			n.recordFailure(topic, err)
+			return err
+		}
+	}
+	msg := &nats.Msg{Subject: topic, Data: value, Header: nats.Header{}}
+	if len(key) > 0 {
+		msg.Header.Set(natsKeyHeader, string(key))
+	}
+	ack, err := n.js.PublishMsg(ctx, msg)
+	if err != nil || ack == nil || ack.Stream != streamName(topic) {
+		if err == nil {
+			err = errors.New("JetStream returned no acknowledgement for the expected stream")
+		}
+		n.failed.Add(1)
+		n.recordFailure(topic, err)
+		return fmt.Errorf("bus: nats durable publish: %w", err)
+	}
+	n.produced.Add(1)
 	return nil
 }
 
@@ -384,12 +426,10 @@ func (n *NATS) Stats() PublishStats {
 // the message unacknowledged (counted in HandlerErrors) and the server
 // redelivers it — the error return gates the ack, it is never discarded.
 //
-// Redelivery is BOUNDED (ING-12): a record whose handler keeps failing is
-// poison, and an unbounded Nak loop would spin the consumer forever. MaxDeliver
-// caps server redeliveries, and on the final attempt handleMessage terminates
-// the record (the server stops redelivering) and counts it as lost — observable,
-// never a silent infinite loop and never a silent drop. A transient error still
-// gets its redeliveries up to the bound, so at-least-once is unchanged for it.
+// Ordinary poison errors are bounded (ING-12). An authenticated record whose
+// store and DLQ are both unavailable stays pending until either lane recovers.
+// JetStream cannot distinguish those classes, so the application enforces the
+// poison bound and the server permits redelivery.
 func (n *NATS) Subscribe(ctx context.Context, topic, group string, handler Handler) error {
 	if n.producerNamespace != "" {
 		return errors.New("bus: nats tenant producer cannot subscribe")
@@ -407,9 +447,10 @@ func (n *NATS) Subscribe(ctx context.Context, topic, group string, handler Handl
 		FilterSubject: topic,
 		AckWait:       30 * time.Second,
 		MaxAckPending: 1024,
-		// ING-12: cap redeliveries at the server too, so a poison record stops
-		// even if this process dies before it can terminate it explicitly.
-		MaxDeliver: n.maxDeliver,
+		// A broker-side cap would discard a valid source record during a
+		// prolonged DLQ outage. handleMessage terminates ordinary poison at
+		// n.maxDeliver; -1 lets recoverable DLQ failures outlive that bound.
+		MaxDeliver: -1,
 		// DPR-109: the server retires a durable nobody has used for this long,
 		// so abandoned per-replica view consumers cannot pile up even if no
 		// sweep ever runs.
@@ -446,11 +487,9 @@ func (n *NATS) Subscribe(ctx context.Context, topic, group string, handler Handl
 // what to do next (ING-12). On success it acks. On a handler error it counts the
 // error and, while the record is still BELOW its delivery bound, NAKs it for a
 // delayed redelivery (at-least-once for transient errors). Once the bound is
-// reached the record is POISON — redelivering it forever would wedge the
-// consumer — so it is TERMINATED (the server stops redelivering regardless of
-// MaxDeliver) and counted as lost: a bounded, observable failure, never a silent
-// infinite loop and never a silent drop. A non-positive bound means "unbounded"
-// (the pre-ING-12 behavior) and is used only to exercise the poison path.
+// reached an ordinary error is poison and TERMINATED. A dead-letter outage is
+// a recoverable infrastructure failure, so its message stays pending with a
+// longer retry delay. A non-positive bound leaves ordinary poison unbounded.
 func (n *NATS) handleMessage(ctx context.Context, msg jetstream.Msg, handler Handler) {
 	// DPR-141: every JetStream message carries the consumer's pending count, so
 	// lag costs nothing to observe here — the same trick as Kafka's high
@@ -481,7 +520,8 @@ func (n *NATS) handleMessage(ctx context.Context, msg jetstream.Msg, handler Han
 			slog.Default().Warn("bus: handler failed; durable message will retry",
 				"topic", msg.Subject(), "stream_seq", streamSeq)
 		}
-		if n.maxDeliver > 0 && numDelivered >= uint64(n.maxDeliver) {
+		pendingDLQ := errors.Is(herr, ErrDeadLetterUnavailable)
+		if !pendingDLQ && n.maxDeliver > 0 && numDelivered >= uint64(n.maxDeliver) {
 			// Poison: stop the redelivery loop explicitly and count the loss.
 			// Term tells the server never to redeliver this record again; the
 			// loss is counted in HandlerLost so operators see it, never silent.
@@ -491,8 +531,12 @@ func (n *NATS) handleMessage(ctx context.Context, msg jetstream.Msg, handler Han
 		}
 		// Transient (or still within the bound): leave it unacked for a delayed
 		// redelivery. The delay keeps a failing record from spinning the consumer.
+		retryDelay := time.Second
+		if pendingDLQ {
+			retryDelay = 30 * time.Second
+		}
 		for attempt := 0; attempt < natsNakAttempts; attempt++ {
-			if err := msg.NakWithDelay(time.Second); err == nil {
+			if err := msg.NakWithDelay(retryDelay); err == nil {
 				return
 			}
 			n.nakErrors.Add(1)

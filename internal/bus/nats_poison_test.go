@@ -187,6 +187,21 @@ func TestNATSPoisonMessageStopsAfterMaxDeliver(t *testing.T) {
 	}
 }
 
+func TestNATSDeadLetterOutageRemainsPendingPastPoisonBudget(t *testing.T) {
+	n := &NATS{maxDeliver: defaultNATSMaxDeliver}
+	msg := &fakeJSMsg{subject: FlowEventsTopic, data: []byte("validated-flow"), hdr: nats.Header{}}
+	for attempt := 1; attempt <= defaultNATSMaxDeliver+2; attempt++ {
+		msg.numDelivered = uint64(attempt)
+		n.handleMessage(t.Context(), msg, func(context.Context, Message) error {
+			return DeadLetterUnavailable(errors.New("broker unavailable"))
+		})
+	}
+	if msg.acks != 0 || msg.terms != 0 || msg.naks != defaultNATSMaxDeliver+2 || n.HandlerLost() != 0 {
+		t.Fatalf("DLQ outage acknowledged or terminated source: acks=%d terms=%d naks=%d lost=%d",
+			msg.acks, msg.terms, msg.naks, n.HandlerLost())
+	}
+}
+
 // TestNATSUnboundedRedeliveryIsThePoisonLoop demonstrates the pre-ING-12
 // behavior directly: with no delivery bound (maxDeliver<=0, which is what an
 // unset MaxDeliver plus an unconditional Nak gave), the same poison record is

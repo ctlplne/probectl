@@ -25,7 +25,7 @@ A failed write ends in one of four places:
 | --- | --- | --- | --- |
 | Dead-lettered | The write failed on every attempt, and the failure was not a permanent reject. | Yes | `probectl_pipeline_<signal>_dead_lettered_total` rises, and the control plane logs the topic. |
 | Terminally rejected | The time-series database ([TSDB](../glossary.md#tsdb)) answered a result write with an [HTTP](../glossary.md#http) (Hypertext Transfer Protocol) 4xx status. | No | `probectl_pipeline_results_terminally_rejected_total` rises. |
-| Dropped | The write failed and the dead-letter publish failed too. | No. Results stay on the source topic for redelivery. Flow, device and [OpenTelemetry](../glossary.md#opentelemetry) Protocol ([OTLP](../glossary.md#otlp)) records are lost. | `probectl_pipeline_<signal>_dropped_total` rises, and the log reads `RESULT LOST`, `FLOW BATCH LOST`, `DEVICE BATCH LOST` or `OTLP <signal> LOST`. |
+| [DLQ](../glossary.md#dlq) unconfirmed | The write failed and the broker did not confirm the dead-letter publish. | The source offset stays uncommitted for redelivery; broker redelivery and retention limits still apply. | `probectl_pipeline_<signal>_dropped_total` counts the failed handling attempt, and the log says `DLQ UNCONFIRMED` or `DLQ UNAVAILABLE`. |
 | Unknown outcome | The consumer's context was cancelled or its deadline passed during the write, so the write may have landed. | No. The consumer returns the error without dead-lettering or counting it, and the bus redelivers the record. | Nothing on the counters above. |
 
 The control plane counts and logs all three outcomes
@@ -37,7 +37,7 @@ Each consumer makes up to four write attempts: one first attempt and three
 retries. The wait before the first retry is 50 ms and doubles each time, plus
 random [jitter](../glossary.md#jitter) of up to half that wait, so the base waits are 50, 100 and 200 ms
 ([`consumer.go`](../../internal/pipeline/consumer.go) lines 172-173 and 667-682).
-The result, flow, device and OTLP
+The result, flow, device and [OTLP](../glossary.md#otlp)
 consumers all use these numbers ([`flow.go`](../../internal/pipeline/flow.go) line 105,
 [`device.go`](../../internal/pipeline/device.go) line 136,
 [`otlpdlq.go`](../../internal/pipeline/otlpdlq.go) line 49). A store outage that
@@ -48,23 +48,27 @@ After the last attempt fails, the consumer publishes the original key and
 payload to the dead-letter topic for the lane it read from, increments the
 counter and logs `store write exhausted retries — result dead-lettered
 (replayable)` ([`consumer.go`](../../internal/pipeline/consumer.go) lines 713-737).
-A failed dead-letter publish is one path to a lost record. Others exist:
-terminal rejects, fairness shedding, malformed records and cardinality caps all
-drop records and count them. For results, a failed dead-letter publish makes the
-consumer return the error, so the bus leaves the offset uncommitted and
-redelivers the record ([`consumer.go`](../../internal/pipeline/consumer.go)
-lines 466-473). Redelivery has limits that depend on the bus. On [NATS](../glossary.md#nats),
-JetStream redelivers a record at most 5 times, then terminates it and counts it
-as handler-lost ([`nats.go`](../../internal/bus/nats.go) lines 106-111, 398
-and 437-470). The in-process memory bus redelivers up to 3 times
-([`memory.go`](../../internal/bus/memory.go) lines 59-66 and 348-361). The [Kafka](../glossary.md#kafka)
-bus withholds the commit and redelivers after a rebalance or restart, and the
-code shows no cap ([`kafka.go`](../../internal/bus/kafka.go) lines 384-398).
-The flow consumer logs the loss, counts it and commits the offset, so those
-records are gone; the device and OTLP consumers do the same
-([`flow.go`](../../internal/pipeline/flow.go) lines 315-331,
-[`device.go`](../../internal/pipeline/device.go) lines 298-313,
-[`otlpdlq.go`](../../internal/pipeline/otlpdlq.go) lines 100-114).
+A failed dead-letter publish now makes every result, flow, device, OTLP and
+endpoint consumer return an error. The bus leaves the source offset uncommitted
+until a broker-confirmed dead letter or durable store write succeeds. The
+existing `dropped_total` counter counts each failed handling attempt, not proof
+that the source record has been lost. Other terminal outcomes exist: a permanent
+TSDB rejection, fairness shedding, malformed records and cardinality caps can
+discard records by policy. Redelivery has limits that depend on the bus. On [NATS](../glossary.md#nats),
+an ordinary poison error terminates after 5 deliveries, while a marked DLQ
+outage keeps the source pending and retries at 30-second intervals
+([`nats.go`](../../internal/bus/nats.go)). The in-process memory bus cannot
+confirm durable dead letters, so it keeps retrying the source once per second
+until the store recovers; ordinary poison is bounded to 3 redeliveries
+([`memory.go`](../../internal/bus/memory.go)).
+The [Kafka](../glossary.md#kafka) bus withholds the commit and redelivers after
+a rebalance or restart ([`kafka.go`](../../internal/bus/kafka.go)). Operators
+must restore the store or DLQ before source retention expires. The default NATS
+stream keeps messages for 7 days; the memory bus is volatile and a process
+restart loses its pending records. A Kafka offset alone does not preserve a
+record after its topic retention expires. Investigate repeated `dropped_total`
+attempts and `handler_lost_total`; none of these transports promises indefinite
+retention.
 
 A **cancelled or timed-out write** is the fourth case. The write may already have
 landed, so dead-lettering it could store a second copy. The result, device and

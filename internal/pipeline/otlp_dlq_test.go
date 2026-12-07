@@ -49,6 +49,9 @@ func (b *otlpDLQBus) Publish(_ context.Context, topic string, key, value []byte)
 	b.published = append(b.published, bus.Message{Topic: topic, Key: key, Value: value})
 	return nil
 }
+func (b *otlpDLQBus) PublishDurable(ctx context.Context, topic string, key, value []byte) error {
+	return b.Publish(ctx, topic, key, value)
+}
 func (b *otlpDLQBus) Subscribe(context.Context, string, string, bus.Handler) error { return nil }
 func (b *otlpDLQBus) Close() error                                                 { return nil }
 
@@ -102,12 +105,12 @@ func TestOTLPMetricsDeadLettersOnStoreFailure(t *testing.T) {
 	}
 }
 
-// When the DLQ publish ALSO fails, the loss is counted as a drop (true loss).
+// When the DLQ publish fails, count the attempt and leave the source uncommitted.
 func TestOTLPMetricsDropWhenDLQAlsoFails(t *testing.T) {
 	c := NewOTLPConsumer(&otlpDLQBus{failPub: true}, &otlpFailWriter{}, testLogger())
 	c.dlq.sleep = func(context.Context, time.Duration) {}
-	if err := c.handle(context.Background(), bus.Message{Topic: bus.OTLPMetricsTopic, Key: bus.TenantKey("t", "a"), Value: oneGaugeRequest("")}); err != nil {
-		t.Fatalf("handle must not error the stream: %v", err)
+	if err := c.handle(context.Background(), bus.Message{Topic: bus.OTLPMetricsTopic, Key: bus.TenantKey("t", "a"), Value: oneGaugeRequest("")}); !errors.Is(err, bus.ErrDeadLetterUnavailable) {
+		t.Fatalf("store and DLQ failure must keep OTLP pending: %v", err)
 	}
 	if st := c.dlq.stats(); st.Dropped != 1 || st.DeadLettered != 0 {
 		t.Fatalf("dlq stats = %+v, want 1 dropped (DLQ publish failed)", st)
@@ -202,8 +205,8 @@ func TestOTLPDLQAccountsEverySignal(t *testing.T) {
 			stored, err = dropDLQ.process(context.Background(), msg, func(context.Context) error {
 				return errors.New("store down")
 			})
-			if err != nil {
-				t.Fatalf("counted drop must be handled: %v", err)
+			if !errors.Is(err, bus.ErrDeadLetterUnavailable) {
+				t.Fatalf("store and DLQ failure must keep the OTLP source pending: %v", err)
 			}
 			if stored {
 				t.Fatal("stored = true after store+DLQ failure")

@@ -44,6 +44,9 @@ func (b *endpointCaptureBus) Publish(_ context.Context, topic string, key, value
 	b.published = append(b.published, bus.Message{Topic: topic, Key: key, Value: value})
 	return nil
 }
+func (b *endpointCaptureBus) PublishDurable(ctx context.Context, topic string, key, value []byte) error {
+	return b.Publish(ctx, topic, key, value)
+}
 func (*endpointCaptureBus) Subscribe(context.Context, string, string, bus.Handler) error { return nil }
 func (*endpointCaptureBus) Close() error                                                 { return nil }
 
@@ -124,8 +127,8 @@ func TestEndpointDurableConsumerPreservesSourceLaneInDLQ(t *testing.T) {
 	}
 	msg := bus.Message{Topic: bus.EndpointResultsTopic, Key: []byte("tenant-a"), Value: value}
 	deadletters.fail = errors.New("broker down")
-	if err := consumer.handleLane(ctx, msg, ""); err == nil {
-		t.Fatal("store + DLQ failure must leave the source offset uncommitted")
+	if err := consumer.handleLane(ctx, msg, ""); !errors.Is(err, bus.ErrDeadLetterUnavailable) {
+		t.Fatalf("store + DLQ failure must keep the source pending: %v", err)
 	}
 	deadletters.fail = nil
 	deadletters.published = nil

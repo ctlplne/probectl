@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nats-io/nats.go/jetstream"
+
 	"github.com/ctlplne/probectl/internal/testsupport"
 )
 
@@ -41,6 +43,71 @@ func testNATS(t *testing.T) *NATS {
 		t.Fatalf("connect: %v", err)
 	}
 	return b
+}
+
+func TestNATSDurablePublishConfirmsStoredRecord(t *testing.T) {
+	b := testNATS(t)
+	defer b.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	topic := fmt.Sprintf("probectl.test-%d.deadletter.flow", time.Now().UnixNano())
+	key := TenantKey("tenant-a", "agent-a")
+	if err := PublishDurable(ctx, b, topic, key, []byte("original")); err != nil {
+		t.Fatal("JetStream did not confirm the dead letter:", err)
+	}
+	stream, err := b.js.Stream(ctx, streamName(topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := stream.GetMsg(ctx, 1)
+	if err != nil || stored.Subject != topic || string(stored.Data) != "original" || stored.Header.Get(natsKeyHeader) != string(key) {
+		t.Fatalf("confirmed dead letter was not stored with its tenant key: %+v, %v", stored, err)
+	}
+}
+
+func TestNATSSubscriberRemovesOldBrokerDeliveryCap(t *testing.T) {
+	b := testNATS(t)
+	defer b.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	topic := fmt.Sprintf("probectl.test-%d.flow.events", time.Now().UnixNano())
+	group := fmt.Sprintf("itest-dlq-retry-%d", time.Now().UnixNano())
+	if err := b.ensureStream(ctx, topic); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.js.CreateOrUpdateConsumer(ctx, streamName(topic), jetstream.ConsumerConfig{
+		Durable: durableName(group), FilterSubject: topic,
+		AckPolicy: jetstream.AckExplicitPolicy, MaxDeliver: defaultNATSMaxDeliver,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan struct{})
+	var once sync.Once
+	go func() {
+		_ = b.Subscribe(ctx, topic, group, func(context.Context, Message) error {
+			once.Do(func() { close(got) })
+			return nil
+		})
+	}()
+	if err := PublishDurable(ctx, b, topic, TenantKey("tenant-a", "agent"), []byte("validated")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-got:
+	case <-ctx.Done():
+		t.Fatal("subscriber did not handle the source message:", ctx.Err())
+	}
+	cons, err := b.js.Consumer(ctx, streamName(topic), durableName(group))
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := cons.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Config.MaxDeliver != -1 {
+		t.Fatalf("old broker cap remains: MaxDeliver=%d", info.Config.MaxDeliver)
+	}
 }
 
 // TestNATSDeliversAtLeastOnceAndAcksOnlyAfterTheHandler (DPR-119): the durable

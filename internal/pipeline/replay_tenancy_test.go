@@ -50,7 +50,7 @@ func forgedEndpointResult(t *testing.T) bus.Message {
 // verification refuses the forged tenant before anything persists.
 func TestDeadLetterKeepsLaneAuthorityAndReplayRefusesForgery(t *testing.T) {
 	ctx := context.Background()
-	b := bus.NewMemory()
+	b := newConfirmedMemoryBus()
 	defer b.Close()
 
 	// Stage 1: first ingest on the endpoint lane with a broken store — the

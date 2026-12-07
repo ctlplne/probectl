@@ -218,11 +218,11 @@ func (cs *EndpointEventConsumer) handleLane(ctx context.Context, msg bus.Message
 			}
 		}
 	}
-	if err := cs.bus.Publish(ctx, dlqTopic, msg.Key, msg.Value); err != nil {
-		cs.log.Error("ENDPOINT EVENT LOST: durable store and DLQ failed",
+	if err := bus.PublishDurable(ctx, cs.bus, dlqTopic, msg.Key, msg.Value); err != nil {
+		cs.log.Error("ENDPOINT DLQ UNCONFIRMED: source offset uncommitted for redelivery",
 			"tenant_id", result.GetTenantId(), "agent_id", result.GetAgentId(),
 			"write_error", writeErr.Error(), "dlq_error", err.Error())
-		return fmt.Errorf("endpoint durable write: %w", writeErr)
+		return bus.DeadLetterUnavailable(fmt.Errorf("endpoint durable write: %w: %v", writeErr, err))
 	}
 	cs.log.Error("endpoint event durable write exhausted retries; dead-lettered",
 		"tenant_id", result.GetTenantId(), "agent_id", result.GetAgentId(), "error", writeErr.Error())

@@ -75,8 +75,9 @@ func (d *otlpDLQ) withMetrics(reg *metrics.Registry) {
 // process attempts write up to 1+maxRetries times with jittered exponential
 // backoff; on exhaustion it dead-letters msg (original bytes) and counts it. It
 // reports whether the write SUCCEEDED (so the caller counts stored records). A
-// dead-lettered or dropped message is "handled" and returns nil; a
-// cancellation/deadline write result is an unknown outcome and returns an error
+// dead-lettered message is "handled" and returns nil; a failed DLQ publish
+// returns an error so the source is redelivered. A cancellation/deadline write
+// result is an unknown outcome and returns an error
 // so the bus leaves the offset uncommitted instead of DLQing a possible double.
 func (d *otlpDLQ) process(ctx context.Context, msg bus.Message, write func(context.Context) error) (stored bool, err error) {
 	for attempt := 0; ; attempt++ {
@@ -109,18 +110,18 @@ func (d *otlpDLQ) deadLetter(ctx context.Context, msg bus.Message, writeErr erro
 	if routeErr != nil {
 		d.log.Error("OTLP "+d.signal+" dead-letter routing refused unknown source lane",
 			"tenant_id", tenant, "source_topic", msg.Topic, "write_error", errStr(writeErr), "route_error", routeErr.Error())
-		return fmt.Errorf("OTLP %s dead-letter source lane: %w", d.signal, routeErr)
+		return bus.DeadLetterUnavailable(fmt.Errorf("OTLP %s dead-letter source lane: %w", d.signal, routeErr))
 	}
-	if perr := d.bus.Publish(ctx, dlqTopic, msg.Key, msg.Value); perr != nil {
+	if perr := bus.PublishDurable(ctx, d.bus, dlqTopic, msg.Key, msg.Value); perr != nil {
 		d.dropped.Add(1)
 		d.ledger.addDropped(1)
 		if d.dropMetric != nil {
 			d.dropMetric.Inc()
 		}
-		d.log.Error("OTLP "+d.signal+" LOST: store write exhausted retries and dead-letter publish failed",
+		d.log.Error("OTLP "+d.signal+" DLQ UNCONFIRMED: source offset uncommitted for redelivery",
 			"tenant_id", tenant, "write_error", errStr(writeErr), "dlq_error", perr.Error(),
 			"dropped_total", d.dropped.Load())
-		return nil
+		return bus.DeadLetterUnavailable(fmt.Errorf("OTLP %s dead-letter publish: %w", d.signal, perr))
 	}
 	d.deadLettered.Add(1)
 	d.ledger.addDeadLettered(1)

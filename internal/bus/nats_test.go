@@ -50,6 +50,9 @@ func TestNATSTenantProducerRefusesForeignSubjectsAndKeys(t *testing.T) {
 		if err := b.Publish(context.Background(), tc.topic, tc.key, []byte("test")); err == nil {
 			t.Fatalf("accepted foreign subject/key: %q, %q", tc.topic, tc.key)
 		}
+		if err := b.PublishDurable(context.Background(), tc.topic, tc.key, []byte("test")); err == nil {
+			t.Fatalf("durable publish accepted foreign subject/key: %q, %q", tc.topic, tc.key)
+		}
 	}
 	if err := b.Subscribe(context.Background(), "probectl.t-a.network.results", "g", nil); err == nil {
 		t.Fatal("tenant producer can subscribe")

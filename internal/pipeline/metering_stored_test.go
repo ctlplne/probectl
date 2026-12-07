@@ -98,7 +98,7 @@ func TestMeteringIsStoredOnly(t *testing.T) {
 	})
 
 	t.Run("dead_lettered_is_not_metered", func(t *testing.T) {
-		b := bus.NewMemory() // a real bus so the DLQ publish succeeds
+		b := newConfirmedMemoryBus() // test-only broker confirmation for the DLQ
 		c := NewConsumer(b, alwaysFailWriter{}, "test", log)
 		c.retryBase = time.Microsecond
 		c.sleep = func(context.Context, time.Duration) {}

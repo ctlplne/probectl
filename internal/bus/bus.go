@@ -202,6 +202,37 @@ type Bus interface {
 	Close() error
 }
 
+// DurablePublisher confirms one record reached its broker before the caller
+// acknowledges an upstream source message. Async Publish and a later Flush
+// cannot attribute a failed broker acknowledgement to this particular record.
+type DurablePublisher interface {
+	PublishDurable(ctx context.Context, topic string, key, value []byte) error
+}
+
+// ErrDeadLetterUnavailable marks a validated source record that could not be
+// persisted or broker-confirmed on its dead-letter lane. A consumer must keep
+// retrying it past the ordinary poison budget until the lane recovers.
+var ErrDeadLetterUnavailable = errors.New("bus: dead-letter lane unavailable")
+
+// DeadLetterUnavailable keeps the underlying failure available to operators
+// while allowing a transport to distinguish an outage from a poison record.
+func DeadLetterUnavailable(err error) error {
+	return fmt.Errorf("%w: %w", ErrDeadLetterUnavailable, err)
+}
+
+// PublishDurable fails closed when a bus cannot confirm a single record. A
+// source consumer may then leave its offset uncommitted for redelivery.
+func PublishDurable(ctx context.Context, b Bus, topic string, key, value []byte) error {
+	if b == nil {
+		return errors.New("bus: durable publisher is unavailable")
+	}
+	p, ok := b.(DurablePublisher)
+	if !ok {
+		return errors.New("bus: per-record broker confirmation is unavailable")
+	}
+	return p.PublishDurable(ctx, topic, key, value)
+}
+
 // Flusher is an optional Bus capability: block until everything published so
 // far is durable/processed (or ctx expires). The async Kafka bus waits for
 // broker acknowledgments; the in-memory bus waits until subscriber handlers

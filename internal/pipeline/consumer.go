@@ -437,9 +437,9 @@ func (c *Consumer) writeOneRecovered(ctx context.Context, it writeItem) (err err
 // writeOne is the write stage's per-record body: store (with retry), then either
 // meter on durability or dead-letter. It returns nil when the record is safely
 // handled — durably stored OR dead-lettered (replayable, so the offset may
-// advance) — and a non-nil error ONLY on TRUE LOSS (store exhausted AND the DLQ
-// publish failed). The handler propagates that error so the bus leaves the
-// offset UNCOMMITTED and the record is redelivered (CORRECT-001).
+// advance) — and a non-nil error when the store is exhausted AND the DLQ
+// publish could not be confirmed. The handler propagates that error so the bus
+// leaves the offset UNCOMMITTED and redelivers the record (CORRECT-001).
 func (c *Consumer) writeOne(ctx context.Context, it writeItem) error {
 	if err := c.writeWithRetry(ctx, it.series); err != nil {
 		// CORRECT-011: a context-cancellation error is an UNKNOWN outcome, not a
@@ -463,12 +463,8 @@ func (c *Consumer) writeOne(ctx context.Context, it writeItem) error {
 			c.terminalReject(it, err)
 			return nil // terminally handled: safe to commit, never replayed
 		}
-		before := c.dropped.Load()
-		c.deadLetter(ctx, it, err)
-		if c.dropped.Load() > before {
-			// DLQ publish failed too — not safely handled; keep the offset so the
-			// record is redelivered rather than silently lost.
-			return err
+		if routeErr := c.deadLetter(ctx, it, err); routeErr != nil {
+			return routeErr // source offset remains uncommitted for redelivery
 		}
 		return nil // dead-lettered: replayable, safe to commit
 	}
@@ -709,21 +705,21 @@ func (c *Consumer) preAdmit(ctx context.Context, msg bus.Message, lane topicGrou
 // outcome: the endpoint lane's dead letters park on the endpoint DLQ, a siloed
 // lane's on its namespaced (tenant-bound ACL) DLQ — never a pooled topic — so
 // replay re-enters through the lane that re-applies tenant verification. A DLQ
-// resolution or publish failure is the only true loss — counted and logged.
-func (c *Consumer) deadLetter(ctx context.Context, it writeItem, writeErr error) {
+// resolution or publish failure is counted and leaves the source uncommitted.
+func (c *Consumer) deadLetter(ctx context.Context, it writeItem, writeErr error) error {
 	msg, r := it.msg, it.r
 	dlqTopic, err := bus.DeadLetterTopicFor(it.sourceTopic)
 	if err == nil {
-		err = c.bus.Publish(ctx, dlqTopic, msg.Key, msg.Value)
+		err = bus.PublishDurable(ctx, c.bus, dlqTopic, msg.Key, msg.Value)
 	}
 	if err != nil {
 		c.dropped.Add(1)
 		c.ledger.addDropped(1)
-		c.log.Error("RESULT LOST: store write exhausted retries and dead-letter publish failed",
+		c.log.Error("RESULT DLQ UNCONFIRMED: source offset uncommitted for redelivery",
 			"tenant_id", r.GetTenantId(), "agent_id", r.GetAgentId(), "lane", it.sourceTopic,
 			"write_error", writeErr.Error(), "dlq_error", err.Error(),
 			"dropped_total", c.dropped.Load())
-		return
+		return bus.DeadLetterUnavailable(fmt.Errorf("result dead-letter publish: %w", err))
 	}
 	c.deadLettered.Add(1)
 	c.ledger.addDeadLettered(1)
@@ -731,6 +727,7 @@ func (c *Consumer) deadLetter(ctx context.Context, it writeItem, writeErr error)
 		"tenant_id", r.GetTenantId(), "agent_id", r.GetAgentId(),
 		"topic", dlqTopic, "error", writeErr.Error(),
 		"dead_lettered_total", c.deadLettered.Load())
+	return nil
 }
 
 // terminalReject ends a PERMANENTLY-rejected record (tsdb.ErrPermanentReject: a

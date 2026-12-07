@@ -112,8 +112,8 @@ func TestDecoupledHandlerWaitsForDurableWrite(t *testing.T) {
 	}
 }
 
-// CORRECT-001: if the write is exhausted AND the DLQ publish also fails (true
-// loss) on the decoupled path, the handler must return a non-nil error so the
+// CORRECT-001: if the write is exhausted AND the DLQ publish also fails on the
+// decoupled path, the handler must return a non-nil error so the
 // bus leaves the offset UNCOMMITTED and the record is redelivered, never
 // committed-then-lost. The loss is also counted.
 func TestDecoupledTrueLossDoesNotCommit(t *testing.T) {

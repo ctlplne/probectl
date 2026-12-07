@@ -63,6 +63,9 @@ func (b *captureDLQBus) Publish(_ context.Context, topic string, key, value []by
 	b.mu.Unlock()
 	return nil
 }
+func (b *captureDLQBus) PublishDurable(ctx context.Context, topic string, key, value []byte) error {
+	return b.Publish(ctx, topic, key, value)
+}
 func (b *captureDLQBus) Subscribe(context.Context, string, string, bus.Handler) error { return nil }
 func (b *captureDLQBus) Close() error                                                 { return nil }
 
@@ -128,9 +131,11 @@ func TestDeviceWriteRetryDLQOnTransientFailure(t *testing.T) {
 	b3 := &captureDLQBus{failDLQ: true}
 	c3 := NewDeviceConsumer(b3, w3, testLogger())
 	c3.sleep = func(context.Context, time.Duration) {}
-	_ = c3.handleLane(ctx, deviceMsg(t, "t-c", "agent-3"), bus.DeviceMetricsTopic, "")
+	if err := c3.handleLane(ctx, deviceMsg(t, "t-c", "agent-3"), bus.DeviceMetricsTopic, ""); !errors.Is(err, bus.ErrDeadLetterUnavailable) {
+		t.Fatalf("store and DLQ failure must keep device pending: %v", err)
+	}
 	if c3.droppedCount() != 1 {
-		t.Fatalf("DLQ-down is the only true loss: dropped=%d, want 1", c3.droppedCount())
+		t.Fatalf("DLQ-down attempt was not counted: dropped=%d, want 1", c3.droppedCount())
 	}
 }
 

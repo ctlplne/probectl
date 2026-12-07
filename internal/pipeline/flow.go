@@ -8,6 +8,7 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"sync"
@@ -285,8 +286,7 @@ func (c *FlowConsumer) handleLane(ctx context.Context, msg bus.Message, laneTopi
 		if unknownWriteOutcome(ctx, err) {
 			return err
 		}
-		c.deadLetter(ctx, msg, laneTopic, tenant, err)
-		return nil
+		return c.deadLetter(ctx, msg, laneTopic, tenant, err)
 	}
 	c.ledger.addStored(1)
 	// Metering (S-T3): stored flow events, tagged by the VERIFIED tenant.
@@ -311,31 +311,32 @@ func (c *FlowConsumer) insertWithRetry(ctx context.Context, rows []flowstore.Row
 }
 
 // deadLetter publishes the ORIGINAL message bytes to the flow DLQ (tenant-keyed,
-// replayable). A DLQ publish failure is the only true loss.
-func (c *FlowConsumer) deadLetter(ctx context.Context, msg bus.Message, laneTopic, tenant string, insertErr error) {
+// replayable). A DLQ publish failure leaves the source offset uncommitted.
+func (c *FlowConsumer) deadLetter(ctx context.Context, msg bus.Message, laneTopic, tenant string, insertErr error) error {
 	if c.bus == nil {
 		c.dropped.Add(1)
 		c.ledger.addDropped(1)
-		c.log.Error("FLOW BATCH LOST: insert exhausted retries and no bus for the DLQ",
+		c.log.Error("FLOW DLQ UNAVAILABLE: source offset uncommitted for redelivery",
 			"tenant_id", tenant, "insert_error", insertErr.Error(), "dropped_total", c.dropped.Load())
-		return
+		return bus.DeadLetterUnavailable(fmt.Errorf("flow dead-letter bus unavailable: %w", insertErr))
 	}
 	dlqTopic, derr := bus.DeadLetterTopicFor(laneTopic)
 	if derr == nil {
-		derr = c.bus.Publish(ctx, dlqTopic, msg.Key, msg.Value)
+		derr = bus.PublishDurable(ctx, c.bus, dlqTopic, msg.Key, msg.Value)
 	}
 	if err := derr; err != nil {
 		c.dropped.Add(1)
 		c.ledger.addDropped(1)
-		c.log.Error("FLOW BATCH LOST: insert exhausted retries and dead-letter publish failed",
+		c.log.Error("FLOW DLQ UNCONFIRMED: source offset uncommitted for redelivery",
 			"tenant_id", tenant, "insert_error", insertErr.Error(), "dlq_error", err.Error(),
 			"dropped_total", c.dropped.Load())
-		return
+		return bus.DeadLetterUnavailable(fmt.Errorf("flow dead-letter publish: %w", err))
 	}
 	c.deadLettered.Add(1)
 	c.ledger.addDeadLettered(1)
 	c.log.Warn("flow batch dead-lettered after insert retries",
 		"tenant_id", tenant, "topic", dlqTopic, "insert_error", insertErr.Error())
+	return nil
 }
 
 // enrichRecord fills missing ASN/geo via opendata (S15). Device-asserted AS

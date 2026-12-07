@@ -168,6 +168,33 @@ func (k *Kafka) Publish(ctx context.Context, topic string, key, value []byte) er
 	return nil
 }
 
+// PublishDurable waits for this record's broker acknowledgement. DLQ consumers
+// must not commit their source offset after mere async buffer acceptance.
+func (k *Kafka) PublishDurable(ctx context.Context, topic string, key, value []byte) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if k.producer.BufferedProduceRecords() >= k.maxBuffered {
+		k.shed.Add(1)
+		return ErrPublishShed
+	}
+	err := k.producer.ProduceSync(ctx, &kgo.Record{Topic: topic, Key: key, Value: value}).FirstErr()
+	if err != nil {
+		if errors.Is(err, kgo.ErrMaxBuffered) {
+			k.shed.Add(1)
+			return ErrPublishShed
+		}
+		k.failed.Add(1)
+		k.recordFailure(topic, err)
+		return fmt.Errorf("bus: kafka durable publish: %w", err)
+	}
+	k.produced.Add(1)
+	return nil
+}
+
 // PublishFailures implements PublishFailureReporter: accepted-but-undelivered
 // records (failed after retries / shed at the full buffer) and the last
 // asynchronous produce error, so a producer can surface what Publish's nil
