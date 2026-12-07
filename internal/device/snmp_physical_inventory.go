@@ -62,8 +62,13 @@ func pollSNMPPhysicalInventory(ctx context.Context, conn snmpConn) ([]entity.SNM
 		}
 		components[index] = &entity.SNMPPhysicalComponent{Index: index, Class: uint32(value)}
 		return nil
-	}); err != nil || len(components) == 0 {
+	}); err != nil {
 		return nil, err
+	}
+	// The class column is required. Optional ENTITY-MIB columns can be absent,
+	// but an empty class walk is unavailable evidence, never a complete snapshot.
+	if len(components) == 0 {
+		return nil, errSNMPPhysicalInventory
 	}
 
 	if err := walkSNMPPhysicalColumn(ctx, walker, snmpEntityPhysical+".4", func(index uint32, pdu gosnmp.SnmpPDU) error {

@@ -567,6 +567,9 @@ the same observation through `GET /v1/device/physical-inventory` and
 observation ID and require a fresh first page when inventory changes. The
 response gives the measurement method and reports whether that poll
 completed. Inventory access is recorded in the tenant audit stream.
+If the required ENTITY-MIB class column is empty or unsupported, the poll is
+reported unavailable and retries on the shorter failure schedule. Optional
+columns may be absent without turning a valid component tree into a failure.
 
 The collector walks the component tree again about every 12 hours after a
 successful snapshot, and about one hour after a failed or unresolved one

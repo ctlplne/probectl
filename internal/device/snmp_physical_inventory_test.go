@@ -18,8 +18,9 @@ import (
 )
 
 type snmpPhysicalFixture struct {
-	columns map[string][]gosnmp.SnmpPDU
-	failOn  string
+	columns       map[string][]gosnmp.SnmpPDU
+	failOn        string
+	unsupportedOn string
 }
 
 func (*snmpPhysicalFixture) Get([]string) ([]gosnmp.SnmpPDU, error) {
@@ -31,6 +32,9 @@ func (*snmpPhysicalFixture) BulkWalk(_ string, _ gosnmp.WalkFunc) error {
 }
 
 func (fixture *snmpPhysicalFixture) walkEvidenceColumn(_ context.Context, root string, visit gosnmp.WalkFunc) error {
+	if root == fixture.unsupportedOn {
+		return errors.ErrUnsupported
+	}
 	if root == fixture.failOn {
 		return errors.New("fixture interrupted the physical table")
 	}
@@ -43,6 +47,23 @@ func (fixture *snmpPhysicalFixture) walkEvidenceColumn(_ context.Context, root s
 }
 
 func (*snmpPhysicalFixture) Close() error { return nil }
+
+func TestSNMPPhysicalInventoryEmptyClassReturnsUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		conn *snmpPhysicalFixture
+	}{
+		{"empty class", &snmpPhysicalFixture{columns: map[string][]gosnmp.SnmpPDU{}}},
+		{"unsupported class", &snmpPhysicalFixture{unsupportedOn: snmpEntityClass}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := pollSNMPPhysicalInventory(t.Context(), tc.conn)
+			if len(rows) != 0 || !errors.Is(err, errSNMPPhysicalInventory) {
+				t.Fatalf("required class column was reported complete: rows=%v err=%v", rows, err)
+			}
+		})
+	}
+}
 
 func TestSNMPPhysicalInventoryUsesOriginalEntityRow(t *testing.T) {
 	integer := func(suffix, index string, value int) gosnmp.SnmpPDU {
