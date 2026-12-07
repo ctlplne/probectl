@@ -171,6 +171,9 @@ func TestFlowCaptureConsumerRefusesPartialUnscopedAndMismatchedResolution(t *tes
 			if err == nil || store.Len() != 0 || ((mode == "memory" || mode == "work" || mode == "aggregate-memory" || mode == "foreign-context") && calls != 0) {
 				t.Fatal("partial or foreign capture batch reached storage or was acknowledged", err, store.Len(), calls)
 			}
+			if (mode == "wrong-key" || mode == "missing-clock" || mode == "partial-receipts") && !errors.Is(err, errFlowCaptureReference) {
+				t.Fatal("partial or foreign capture batch reached storage or was acknowledged", err, store.Len(), calls)
+			}
 		})
 	}
 }
