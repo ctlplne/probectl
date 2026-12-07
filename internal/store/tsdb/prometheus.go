@@ -46,15 +46,17 @@ type Prometheus struct {
 	// so the per-target-breaker fix landed for the ClickHouse silos and not
 	// for metrics. One transport, one classification, one place to fix.
 	conn              *chclient.Conn
-	rejectedPermanent atomic.Uint64 // samples remote-write rejected with a 4xx (CORRECT-003)
+	rejectedPermanent atomic.Uint64 // samples remote-write rejected with a 4xx other than 429 (CORRECT-003)
 }
 
 // ErrPermanentReject marks a remote-write rejection the server will NEVER
-// accept on retry: a 4xx status. By far the most common cause is a sample that
+// accept on retry: a 4xx status other than 429. By far the most common cause is
+// a sample that
 // is out-of-order or older than the TSDB's out-of-order ingestion window
 // (Prometheus rejects these with HTTP 400). Retrying such a sample only burns
-// the backoff budget and delays the DLQ, so the pipeline retry loops treat it
-// as permanent and dead-letter it immediately rather than retrying (CORRECT-003).
+// the backoff budget, so the result and device pipelines count it as a
+// terminal rejection without putting the same sample on a replayable DLQ
+// (CORRECT-003).
 //
 // To let legitimately-late samples (store-and-forward backlog drains after an
 // agent reconnects) actually land instead of being rejected, widen the
@@ -62,10 +64,10 @@ type Prometheus struct {
 // (>=0; we recommend at least the max store-and-forward buffer horizon) or
 // VictoriaMetrics `-search.maxStalenessInterval` / `-dedup.minScrapeInterval`.
 // See docs/configuration.md and docs/ops/dead-letter-replay.md.
-var ErrPermanentReject = errors.New("tsdb: remote-write permanently rejected (4xx; out-of-order or too-old sample, or malformed request)")
+var ErrPermanentReject = errors.New("tsdb: remote-write permanently rejected (4xx other than 429; out-of-order or too-old sample, or malformed request)")
 
 // RejectedPermanent reports the cumulative count of samples the upstream
-// remote-write endpoint rejected with a 4xx (CORRECT-003 observability).
+// remote-write endpoint rejected with a 4xx other than 429 (CORRECT-003 observability).
 func (p *Prometheus) RejectedPermanent() uint64 { return p.rejectedPermanent.Load() }
 
 // NewPrometheus returns a remote-write writer targeting the base URL (e.g.
@@ -365,11 +367,10 @@ func (p *Prometheus) write(ctx context.Context, series []Series) error {
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		// CORRECT-003: a 4xx is the server saying "I will never accept this" —
-		// almost always an out-of-order / too-old sample. Mark it permanent so
-		// the retry loop dead-letters it immediately instead of retrying (which
-		// can never succeed). 5xx / network errors stay transient (retryable).
-		if resp.StatusCode/100 == 4 {
+		// Remote Write 1.0 permits retrying 429 overload, while all other
+		// 4xx responses are terminal. The result and device pipelines must not
+		// discard samples merely because the receiver is rate-limiting.
+		if resp.StatusCode/100 == 4 && resp.StatusCode != http.StatusTooManyRequests {
 			p.rejectedPermanent.Add(1)
 			return fmt.Errorf("tsdb: remote-write status %d: %s: %w", resp.StatusCode, body, ErrPermanentReject)
 		}

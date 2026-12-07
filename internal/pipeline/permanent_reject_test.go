@@ -30,9 +30,9 @@ func (w *permWriter) Write(context.Context, []tsdb.Series) error {
 }
 func (w *permWriter) Close() error { return nil }
 
-// CORRECT-003: a permanent (4xx) remote-write rejection must NOT be retried —
-// retrying an out-of-order/too-old sample can never succeed and only delays the
-// DLQ. The retry loop must short-circuit on the first attempt.
+// CORRECT-003: a permanent (4xx other than 429) remote-write rejection must
+// NOT be retried. An out-of-order/too-old sample cannot succeed unchanged;
+// the retry loop must short-circuit so the terminal path counts it once.
 func TestPermanentRejectNotRetried(t *testing.T) {
 	w := &permWriter{}
 	c := &Consumer{tsdb: w, maxRetries: 3, retryBase: time.Millisecond, sleep: func(context.Context, time.Duration) {}}

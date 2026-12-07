@@ -9,6 +9,7 @@ package tsdb
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"testing"
@@ -159,5 +160,43 @@ func TestTSDBBreakerStatsReportsTheBreakerDoUses(t *testing.T) {
 	if got := p.BreakerStats(); got.State != breaker.StateOpen || got.Trips != 1 {
 		t.Fatalf("BreakerStats = %+v after 5 faults through promDo; it is reporting a different "+
 			"breaker than Do consults, so the fallback metric would say healthy while writes short-circuit", got)
+	}
+}
+
+// Remote Write 1.0 permits retrying 429, but no other 4xx. Calling 429
+// permanent would cause result/device consumers to drop samples during overload.
+func TestRemoteWrite429IsRetryableOther4xxTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		permanent bool
+	}{
+		{"rate limited", http.StatusTooManyRequests, false},
+		{"request timeout", http.StatusRequestTimeout, true},
+		{"too early", http.StatusTooEarly, true},
+		{"malformed sample", http.StatusBadRequest, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			p := NewPrometheusWithClient("http://tsdb.invalid", &http.Client{
+				Transport: statusTripper{status: tc.status, calls: &calls},
+			})
+			err := p.Write(context.Background(), []Series{{
+				Metric: "probe_up", Labels: map[string]string{TenantLabel: "tenant-a"}, Value: 1,
+			}})
+			if err == nil || errors.Is(err, ErrPermanentReject) != tc.permanent {
+				t.Fatalf("remote-write %d error = %v, permanent=%t", tc.status, err, tc.permanent)
+			}
+			if calls != 1 {
+				t.Fatalf("remote-write %d calls = %d, want one", tc.status, calls)
+			}
+			wantCount := uint64(0)
+			if tc.permanent {
+				wantCount = 1
+			}
+			if got := p.RejectedPermanent(); got != wantCount {
+				t.Fatalf("remote-write %d permanent count = %d, want %d", tc.status, got, wantCount)
+			}
+		})
 	}
 }

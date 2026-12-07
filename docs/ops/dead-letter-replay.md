@@ -24,7 +24,7 @@ A failed write ends in one of four places:
 | Outcome | When it happens | Replayable? | What you see |
 | --- | --- | --- | --- |
 | Dead-lettered | The write failed on every attempt, and the failure was not a permanent reject. | Yes | `probectl_pipeline_<signal>_dead_lettered_total` rises, and the control plane logs the topic. |
-| Terminally rejected | The time-series database ([TSDB](../glossary.md#tsdb)) answered a result or device write with an [HTTP](../glossary.md#http) (Hypertext Transfer Protocol) 4xx status. | No | `probectl_pipeline_results_terminally_rejected_total` or `probectl_pipeline_device_terminally_rejected_total` rises. |
+| Terminally rejected | The time-series database ([TSDB](../glossary.md#tsdb)) answered a result or device write with an [HTTP](../glossary.md#http) (Hypertext Transfer Protocol) 4xx status other than 429. | No | `probectl_pipeline_results_terminally_rejected_total` or `probectl_pipeline_device_terminally_rejected_total` rises. |
 | [DLQ](../glossary.md#dlq) unconfirmed | The write failed and the broker did not confirm the dead-letter publish. | The source offset stays uncommitted for redelivery; broker redelivery and retention limits still apply. | `probectl_pipeline_<signal>_dropped_total` counts the failed handling attempt, and the log says `DLQ UNCONFIRMED` or `DLQ UNAVAILABLE`. |
 | Unknown outcome | The consumer's context was cancelled or its deadline passed during the write, so the write may have landed. | No. The consumer returns the error without dead-lettering or counting it, and the bus redelivers the record. | Nothing on the counters above. |
 
@@ -294,9 +294,11 @@ with it, and the lane that reads it applies its own tenant rules again.
 
 ## Permanent rejects are not replayable
 
-When Prometheus answers a result or device write with any 4xx status, the code treats
-the sample as one the store will never accept. The usual cause is a sample that
-is out of order or older than the receiver's out-of-order window
+When Prometheus answers a result or device write with a 4xx status other than
+429, the Remote Write 1.0 protocol treats it as terminal. A 429 stays on the
+retry path because the receiver can clear the rate limit. The usual permanent
+cause is a sample that is out of order or older
+than the receiver's out-of-order window
 ([`prometheus.go`](../../internal/store/tsdb/prometheus.go) lines 363-375). The
 result and device consumers do not retry it or dead-letter it. They count it on
 `probectl_pipeline_results_terminally_rejected_total` or
@@ -308,13 +310,14 @@ the source topic, be rejected again and land back on the dead-letter topic, and
 the drain would never end. [`replay_permanent_reject_test.go`](../../internal/pipeline/replay_permanent_reject_test.go)
 pins this behavior.
 
-If the counter rises during or after a replay, the records are older than the
-TSDB accepts. Widen the out-of-order window of the Prometheus receiver
-(`tsdb.out_of_order_time_window`, per the code comment in
-[`prometheus.go`](../../internal/store/tsdb/prometheus.go) lines 58-64) and send
-the samples again from their source. Replay cannot land them. The repository
-ships no setting for that window in its Prometheus manifests, so it is your
-receiver's own configuration. The same comment names a VictoriaMetrics flag
+If the counter rises during or after a replay, inspect the receiver's status
+and response body before changing settings: a 400 may mean an out-of-order or
+too-old sample, while another permanent 4xx may mean a malformed request or
+authorization problem. For old samples, widen the Prometheus receiver's
+out-of-order window (`tsdb.out_of_order_time_window`) and resend the samples
+from their source. Replay cannot land them until the cause is fixed. The
+repository ships no setting for that window in its Prometheus manifests, so
+configure it on your receiver. The same comment names a VictoriaMetrics flag
 *(unverified: the repository does not show that flag's effect)*.
 
 The device regression checks both pooled and tenant-namespaced lanes and
