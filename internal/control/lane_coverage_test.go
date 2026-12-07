@@ -174,7 +174,7 @@ func laneConsumerRegistry() []laneConsumerSpec {
 			name:   "topology",
 			topics: []string{bus.EBPFFlowsTopic, bus.BGPEventsTopic, bus.DeviceMetricsTopic},
 			run: func(ctx context.Context, b bus.Bus, ns map[string]string) error {
-				return NewTopologyConsumer(b, nil, log).WithNamespaceTenants(ns).Run(ctx)
+				return NewTopologyConsumer(b, nil, log).WithTenantBinding(okBinding{}).WithNamespaceTenants(ns).Run(ctx)
 			},
 		},
 		{

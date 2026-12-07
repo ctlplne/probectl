@@ -146,12 +146,7 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) error
 	}
 	graph, err := s.topo.ForTenant(tid)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"items":            []deviceInventoryItem{},
-			"topology_running": false,
-			"effective_limit":  limit,
-		})
-		return nil
+		return apierror.Forbidden("tenant topology scope is invalid").Wrap(err)
 	}
 	snap := graph.Latest()
 	items := devicesFromSnapshot(snap)

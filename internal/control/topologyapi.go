@@ -329,6 +329,9 @@ func (s *Server) simulateWhatIf(r *http.Request, req whatIfRequest) (topology.Im
 	if req.Target == "" {
 		return topology.Impact{}, apierror.BadRequest("target (node or edge id) is required")
 	}
+	if _, err := s.topo.ForTenant(tid); err != nil {
+		return topology.Impact{}, apierror.Forbidden("tenant topology scope is invalid").Wrap(err)
+	}
 	var at time.Time // zero = simulate over the live graph
 	if req.At != "" {
 		parsed, err := time.Parse(time.RFC3339, req.At)
@@ -439,7 +442,8 @@ func NewTopologyConsumer(b bus.Bus, st topology.Store, log *slog.Logger) *Topolo
 }
 
 // WithTenantBinding installs registry-backed tenant verification (TENANT-101)
-// for the agent-published planes this view derives from. nil = unit tests.
+// for the agent-published planes this view derives from. Run refuses nil;
+// isolated direct-handler unit tests may omit it.
 func (tc *TopologyConsumer) WithTenantBinding(b pipeline.TenantBinding) *TopologyConsumer {
 	tc.binding = b
 	return tc
@@ -484,6 +488,9 @@ func (tc *TopologyConsumer) rejectBatch(ctx context.Context, plane, laneTenant s
 // in the whole stream and builds the complete graph, making /v1/topology
 // coherent at any replica count (ARCH-003).
 func (tc *TopologyConsumer) Run(ctx context.Context) error {
+	if tc.binding == nil {
+		return errors.New("topology: tenant binding required to consume telemetry")
+	}
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		return pipeline.RunLanes(gctx, tc.bus, bus.EBPFFlowsTopic, viewGroup("topology-ebpf"), tc.nsTenants, tc.handleEBPFLane)

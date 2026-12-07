@@ -10,6 +10,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -21,6 +22,15 @@ import (
 )
 
 func t6Log() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+func TestTopologyConsumerRunRequiresTenantBinding(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	c := NewTopologyConsumer(bus.NewMemory(), topology.NewMemoryStore(), t6Log())
+	if err := c.Run(ctx); err == nil || !strings.Contains(err.Error(), "tenant binding required") {
+		t.Fatalf("topology consumer must fail closed without identity binding: %v", err)
+	}
+}
 
 // okBinding is a fake TenantBinding that VERIFIES anything — so the test proves
 // the edges-only rejection comes from the missing agent identity (TENANT-006),

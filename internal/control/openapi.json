@@ -8668,7 +8668,8 @@
                 }
               }
             }
-          }
+          },
+          "403": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -12045,7 +12046,8 @@
                 }
               }
             }
-          }
+          },
+          "403": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -12265,7 +12267,8 @@
                 }
               }
             }
-          }
+          },
+          "403": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },

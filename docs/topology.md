@@ -106,7 +106,15 @@ In the Topology page, select **Show [Kubernetes](glossary.md#kubernetes) invento
 
 `TopologyConsumer` ([`topologyapi.go`](../internal/control/topologyapi.go)) folds the streams the control plane already receives into the graph. It subscribes to `probectl.ebpf.flows`, `probectl.bgp.events`, `probectl.device.metrics`, `probectl.device.neighbors` and `probectl.device.collection-outcomes` ([`topologyapi.go:487-501`](../internal/control/topologyapi.go)). Path discoveries fold in when they are saved. The graph is a view held in memory, with one consumer group per replica, so each replica builds the whole graph ([`topologyapi.go:482-485`](../internal/control/topologyapi.go)).
 
-Every batch's claimed tenant is checked against the agent registry whenever a tenant binding is set. `rejectBatch` skips the check only when there is no binding and the lane is not strict ([`topologyapi.go:467-470`](../internal/control/topologyapi.go)), and the serve runtime always sets the binding ([`serve_runtime.go:477`](../cmd/probectl-control/serve_runtime.go)). The consumer rejects a batch whose tenant cannot be verified and counts records without a tenant as unscoped ([`topologyapi.go:467-476`](../internal/control/topologyapi.go), [`topologyapi.go:636-645`](../internal/control/topologyapi.go)). `TestEdgesOnlyEBPFBatchRejectedFailClosed` ([`topology_ingest_isolation_test.go:37`](../internal/control/topology_ingest_isolation_test.go)) covers one injection case. This is guardrail 1 in [Guardrails](guardrails.md).
+The serving consumer refuses to subscribe without a tenant registry binding;
+the serve runtime supplies one. Agent-published batches then verify claimed
+tenant and agent against that registry before graph mutation. Direct-handler
+unit tests may omit the binding, but cannot start the bus consumer that way
+([`topologyapi.go`](../internal/control/topologyapi.go),
+[`topology_ingest_isolation_test.go`](../internal/control/topology_ingest_isolation_test.go)).
+Unverifiable batches are rejected, and records without a tenant are counted as
+unscoped. `TestEdgesOnlyEBPFBatchRejectedFailClosed` covers the edges-only
+injection case. This is guardrail 1 in [Guardrails](guardrails.md).
 
 ### LLDP and CDP neighbor snapshots
 

@@ -57,7 +57,7 @@ func TestTenantStoreBoundary(t *testing.T) {
 				t.Fatalf("unexpected store type %T", tc.store)
 			}
 
-			for _, tenant := range []string{"", " ", "../tenant-b", "tenant/b", "tenant\x00b"} {
+			for _, tenant := range []string{"", " ", ".", "..", "../tenant-b", "tenant/b", "tenant\\b", "tenant\x00b", " tenant-a", "tenant-a "} {
 				if _, err := tc.store.ForTenant(tenant); err == nil {
 					t.Fatalf("ForTenant(%q) succeeded; want fail closed", tenant)
 				} else if strings.TrimSpace(tenant) == "" && !errors.Is(err, ErrNoTenant) {
