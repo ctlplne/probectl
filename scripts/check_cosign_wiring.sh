@@ -221,12 +221,16 @@ grep -q 'cosign verify-blob' "$INSTALL"     || grep -q 'cosign \\' "$INSTALL" ||
 grep -q 'VERIFIED_SRC="${STAGE}"' "$INSTALL" || { echo "install.sh: missing TOCTOU-safe staging snapshot (ING-36)"; fail=1; }
 grep -q 'install -m 0755 "${VERIFIED_SRC}"' "$INSTALL" || { echo "install.sh: does not install the verified staged bytes (ING-36 TOCTOU)"; fail=1; }
 grep -q 'PROBECTL_COSIGN_IDENTITY_OVERRIDE_ACK' "$INSTALL" || { echo "install.sh: cosign identity/issuer override is not ack-gated (ING-36)"; fail=1; }
+grep -Fq 'COSIGN_IDENTITY_FLAGS=(--certificate-identity "$DEFAULT_COSIGN_IDENTITY")' "$INSTALL" || { echo "install.sh: default identity is not bound to the requested release tag"; fail=1; }
+grep -Fq 'refs/tags/${RELEASE_TAG}' "$INSTALL" || { echo "install.sh: requested release tag does not reach the cosign identity"; fail=1; }
+grep -Fq 'probectl_version | regex_escape' deploy/ansible/roles/probectl_agents/defaults/main.yml || { echo "ansible: release identity is not bound to escaped requested version"; fail=1; }
+grep -Fq 'probectl_version is match(' "$TASKS" || { echo "ansible: package release version is not validated"; fail=1; }
 # ING-36 functional: overriding the pinned identity without the ack must refuse.
-override_out="$(PROBECTL_COSIGN_IDENTITY_REGEXP='^https://github.com/attacker/' bash "$INSTALL" --verify /nonexistent-bin 2>&1 || true)"
+override_out="$(PROBECTL_COSIGN_IDENTITY_REGEXP='^https://github.com/attacker/' bash "$INSTALL" --verify --release-tag v1.2.3 /nonexistent-bin 2>&1 || true)"
 if ! grep -q 'moves the trust anchor' <<<"$override_out"; then
   echo "install.sh: identity override without the ack was NOT refused (ING-36): $override_out"; fail=1
 fi
-override_ack_out="$(PROBECTL_COSIGN_IDENTITY_REGEXP='^https://github.com/attacker/' PROBECTL_COSIGN_IDENTITY_OVERRIDE_ACK=allow-custom-cosign-identity bash "$INSTALL" --verify /nonexistent-bin 2>&1 || true)"
+override_ack_out="$(PROBECTL_COSIGN_IDENTITY_REGEXP='^https://github.com/attacker/' PROBECTL_COSIGN_IDENTITY_OVERRIDE_ACK=allow-custom-cosign-identity bash "$INSTALL" --verify --release-tag v1.2.3 /nonexistent-bin 2>&1 || true)"
 if grep -q 'moves the trust anchor' <<<"$override_ack_out"; then
   echo "install.sh: identity override ack did not unblock the override gate (ING-36)"; fail=1
 fi
@@ -304,7 +308,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 printf '#!/bin/true\n' > "$tmp/bin"; chmod +x "$tmp/bin"
 
 # (a) cosign missing on PATH -> must refuse by DEFAULT before installing.
-if PATH="/usr/bin:/bin" bash "$INSTALL" "$tmp/bin" >/dev/null 2>&1; then
+if PATH="/usr/bin:/bin" bash "$INSTALL" --release-tag v1.2.3 "$tmp/bin" >/dev/null 2>&1; then
   echo "install.sh SUCCEEDED by default with cosign absent (must fail closed)"; fail=1
 fi
 
@@ -360,8 +364,44 @@ exit 2
 SH
 chmod +x "$stub/docker"
 if PATH="$stub:/usr/bin:/bin" PROBECTL_COSIGN_SIG="$tmp/missing.sig" \
-     bash "$INSTALL" "$tmp/bin" >/dev/null 2>&1; then
+     bash "$INSTALL" --release-tag v1.2.3 "$tmp/bin" >/dev/null 2>&1; then
   echo "install.sh SUCCEEDED with the signature absent (must fail closed)"; fail=1
+fi
+
+# (b2) a certificate from an older release must not authorize a requested
+# newer release. This fake verifier checks the identity flag without executing
+# the binary or installing anything.
+mkdir -p "$tmp/tag-path"
+cat > "$tmp/tag-path/cosign" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+identity=''; certificate=''
+while (($#)); do
+  case "$1" in
+    --certificate-identity) identity="$2"; shift 2 ;;
+    --certificate) certificate="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[[ -n "$identity" && "$(cat "$certificate")" == "$identity" ]]
+SH
+chmod +x "$tmp/tag-path/cosign"
+printf 'signed fixture\n' > "$tmp/tag-bin"
+printf 'sig\n' > "$tmp/tag-bin.sig"
+printf '%s\n' 'https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/v1.2.2' > "$tmp/tag-bin.pem"
+tag_log="$tmp/tag.log"
+PATH="$tmp/tag-path:/usr/bin:/bin" bash "$INSTALL" "$tmp/tag-bin" > "$tag_log" 2>&1 && fail=1
+if ! grep -q 'requires --release-tag' "$tag_log"; then
+  echo "install.sh did not refuse a verified install with no independent release tag"; fail=1
+fi
+PATH="$tmp/tag-path:/usr/bin:/bin" bash "$INSTALL" --release-tag v1.2.3 "$tmp/tag-bin" > "$tag_log" 2>&1 && fail=1
+if grep -q 'cosign verification OK' "$tag_log"; then
+  echo "install.sh accepted an older release signature for the requested tag"; fail=1
+fi
+printf '%s\n' 'https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/v1.2.3' > "$tmp/tag-bin.pem"
+PATH="$tmp/tag-path:/usr/bin:/bin" bash "$INSTALL" --release-tag v1.2.3 "$tmp/tag-bin" > "$tag_log" 2>&1 && fail=1
+if ! grep -q 'cosign verification OK' "$tag_log" || ! grep -q 'run as root' "$tag_log"; then
+  echo "install.sh refused a matching release signature before root preflight"; fail=1
 fi
 
 # (c) --no-verify is break-glass, not a silent bypass.

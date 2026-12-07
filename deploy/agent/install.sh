@@ -2,7 +2,7 @@
 #
 # install.sh — VM/bare-metal installer for the probectl eBPF agent (U-016).
 #
-#   sudo ./install.sh <path-to-probectl-ebpf-agent-binary> [config.yaml]
+#   sudo ./install.sh --release-tag vX.Y.Z <path-to-probectl-ebpf-agent-binary> [config.yaml]
 #
 # Verification is ON by default (SUPPLY-002): before installing, verify the binary
 # against its cosign keyless signature. Looks for <binary>.sig + <binary>.pem
@@ -34,23 +34,40 @@ case "${VERIFY}" in
   0|false|FALSE|no|NO) VERIFY=0 ;;
   *) echo "install.sh: PROBECTL_VERIFY_COSIGN must be true/false" >&2; exit 1 ;;
 esac
-while [ "${1:-}" = "--verify" ] || [ "${1:-}" = "--no-verify" ]; do
+RELEASE_TAG=""
+while [ "${1:-}" = "--verify" ] || [ "${1:-}" = "--no-verify" ] || [ "${1:-}" = "--release-tag" ]; do
   case "$1" in
     --verify) VERIFY=1 ;;
     --no-verify) VERIFY=0 ;;
+    --release-tag)
+      [ "$#" -ge 2 ] || { echo "install.sh: --release-tag requires vX.Y.Z" >&2; exit 1; }
+      RELEASE_TAG="$2"
+      shift ;;
   esac
   shift
 done
+# The expected tag is supplied independently by the operator. Do not derive
+# it from the downloaded filename or execute unverified binary code to ask for
+# its version: a mirror controlling the artifact could choose either value.
+if [ "$VERIFY" = 1 ]; then
+  [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]] || {
+    echo "install.sh: verified install requires --release-tag vX.Y.Z" >&2
+    exit 1
+  }
+fi
 DEFAULT_COSIGN_ISSUER="https://token.actions.githubusercontent.com"
-DEFAULT_COSIGN_IDENTITY_REGEXP="^https://github.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/"
+DEFAULT_COSIGN_IDENTITY="https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/${RELEASE_TAG}"
 COSIGN_ISSUER="${PROBECTL_COSIGN_ISSUER:-$DEFAULT_COSIGN_ISSUER}"
-COSIGN_IDENTITY_REGEXP="${PROBECTL_COSIGN_IDENTITY_REGEXP:-$DEFAULT_COSIGN_IDENTITY_REGEXP}"
+COSIGN_IDENTITY_FLAGS=(--certificate-identity "$DEFAULT_COSIGN_IDENTITY")
+if [ -n "${PROBECTL_COSIGN_IDENTITY_REGEXP:-}" ]; then
+  COSIGN_IDENTITY_FLAGS=(--certificate-identity-regexp "$PROBECTL_COSIGN_IDENTITY_REGEXP")
+fi
 UNVERIFIED_ACK_VALUE="allow-unsigned-cap-bpf-code"
 # ING-36: overriding the pinned signer identity/issuer moves the trust anchor —
 # a maliciously-signed binary would then "verify". It is break-glass, gated by
 # its own acknowledgment, not a silent env override.
 IDENTITY_OVERRIDE_ACK_VALUE="allow-custom-cosign-identity"
-if [ "${VERIFY}" = "1" ] && { [ "${COSIGN_ISSUER}" != "${DEFAULT_COSIGN_ISSUER}" ] || [ "${COSIGN_IDENTITY_REGEXP}" != "${DEFAULT_COSIGN_IDENTITY_REGEXP}" ]; }; then
+if [ "${VERIFY}" = "1" ] && { [ "${COSIGN_ISSUER}" != "${DEFAULT_COSIGN_ISSUER}" ] || [ -n "${PROBECTL_COSIGN_IDENTITY_REGEXP:-}" ]; }; then
   if [ "${PROBECTL_COSIGN_IDENTITY_OVERRIDE_ACK:-}" != "${IDENTITY_OVERRIDE_ACK_VALUE}" ]; then
     echo "install.sh: overriding the pinned cosign signer identity/issuer moves the trust anchor (SUPPLY-002)." >&2
     echo "install.sh: for break-glass set PROBECTL_COSIGN_IDENTITY_OVERRIDE_ACK=${IDENTITY_OVERRIDE_ACK_VALUE} to acknowledge." >&2
@@ -59,7 +76,7 @@ if [ "${VERIFY}" = "1" ] && { [ "${COSIGN_ISSUER}" != "${DEFAULT_COSIGN_ISSUER}"
   echo "install.sh: BREAK-GLASS — verifying against a NON-DEFAULT cosign identity/issuer." >&2
 fi
 
-BIN="${1:?usage: install.sh [--verify|--no-verify] <path-to-probectl-ebpf-agent-binary> [config.yaml]}"
+BIN="${1:?usage: install.sh [--verify|--no-verify] [--release-tag vX.Y.Z] <path-to-probectl-ebpf-agent-binary> [config.yaml]}"
 [ -f "${BIN}" ] || { echo "install.sh: no binary at ${BIN}" >&2; exit 1; }
 
 # ING-36: the exact bytes we verify are the exact bytes we install. We snapshot
@@ -80,12 +97,12 @@ if [ "${VERIFY}" = "1" ]; then
   CERT="${PROBECTL_COSIGN_CERT:-${BIN}.pem}"
   [ -f "${SIG}" ]  || { echo "install.sh: --verify: signature not found at ${SIG} (set PROBECTL_COSIGN_SIG)" >&2; exit 1; }
   [ -f "${CERT}" ] || { echo "install.sh: --verify: certificate not found at ${CERT} (set PROBECTL_COSIGN_CERT)" >&2; exit 1; }
-  echo "install.sh: verifying ${BIN} with cosign (identity ${COSIGN_IDENTITY_REGEXP})..."
+  echo "install.sh: verifying ${BIN} with cosign (release ${RELEASE_TAG})..."
   cosign verify-blob \
     --certificate "${CERT}" \
     --signature "${SIG}" \
     --certificate-oidc-issuer "${COSIGN_ISSUER}" \
-    --certificate-identity-regexp "${COSIGN_IDENTITY_REGEXP}" \
+    "${COSIGN_IDENTITY_FLAGS[@]}" \
     "${VERIFIED_SRC}" || {
       echo "install.sh: COSIGN VERIFICATION FAILED for ${BIN} — refusing to install (SUPPLY-002, fail closed)" >&2
       exit 1

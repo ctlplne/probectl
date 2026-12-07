@@ -56,10 +56,13 @@ copies or enables anything. Put `<binary>.sig` and `<binary>.pem` next to the
 binary (or set `PROBECTL_COSIGN_SIG` / `PROBECTL_COSIGN_CERT`) and run:
 
 ```sh
-sudo ./install.sh ./probectl-ebpf-agent ./probectl-ebpf-agent.example.yml
+sudo ./install.sh --release-tag v0.7.7 ./probectl-ebpf-agent ./probectl-ebpf-agent.example.yml
 ```
 
-If an air-gapped site verifies the artifact out of band, the unverified install
+Choose the exact signed release tag independently of the downloaded file name.
+The installer requires it for verified installs and rejects a valid signature
+from any other release tag. If an air-gapped site verifies the artifact out of
+band, the unverified install
 path is explicit break-glass:
 
 ```sh

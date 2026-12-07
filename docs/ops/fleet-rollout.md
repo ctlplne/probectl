@@ -216,7 +216,7 @@ that wave with your tool, by digest:
   release signature on that digest. A new `image.repository` or attestor needs
   the policy re-applied first; see [Image-integrity
   admission](image-admission.md#image-integrity-admission-kubernetes).
-- **VMs:** run `sudo deploy/agent/install.sh ./probectl-ebpf-agent-<version>` on
+- **VMs:** run `sudo deploy/agent/install.sh --release-tag v<version> ./probectl-ebpf-agent-<version>` on
   the wave's hosts, after `cosign verify-blob`.
 - **Managed endpoints:** advancing also makes the pinned installer eligible for
   `probectl-endpoint stage-update` on enrolled devices of that tenant. A person
