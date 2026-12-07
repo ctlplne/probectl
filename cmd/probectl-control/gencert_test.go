@@ -68,3 +68,42 @@ func TestGenCertIfMissingRejectsIncompleteBundle(t *testing.T) {
 		}
 	}
 }
+
+func TestGenCertRefusesExistingOutputsWithoutClobber(t *testing.T) {
+	for _, entry := range []string{"symlink", "regular"} {
+		t.Run(entry, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "certs")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			victim := filepath.Join(root, "victim")
+			const original = "operator data"
+			if err := os.WriteFile(victim, []byte(original), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cert := filepath.Join(dir, "tls.crt")
+			if entry == "symlink" {
+				if err := os.Symlink(victim, cert); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(cert, []byte(original), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := genCert([]string{dir}); err == nil {
+				t.Fatal("gen-cert replaced an existing output entry")
+			}
+			for _, path := range []string{victim, cert} {
+				body, err := os.ReadFile(path)
+				if err != nil || string(body) != original {
+					t.Fatalf("existing file %s changed: %q, %v", path, body, err)
+				}
+			}
+			for _, name := range []string{"tls.key", "ca.crt"} {
+				if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+					t.Fatalf("%s created after refusal: %v", name, err)
+				}
+			}
+		})
+	}
+}

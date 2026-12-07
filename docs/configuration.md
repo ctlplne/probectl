@@ -77,7 +77,7 @@ the feature sections that follow add more.
 | ---------- | ------------ | ---- |
 | `migrate` | applies database migrations | — |
 | `version` | prints the build version and the number of license trust anchors | — |
-| `gen-cert [--if-missing] [dir]` | writes a self-signed `tls.crt`, `tls.key` and `ca.crt` for an HTTPS quickstart. `PROBECTL_CERT_HOSTS` (default `localhost,127.0.0.1`) sets the certificate's host names. `--if-missing` keeps a complete existing bundle and rejects a partial one instead of rotating it. Production brings its own CA-issued certificate | — |
+| `gen-cert [--if-missing] [dir]` | writes a self-signed `tls.crt`, `tls.key` and `ca.crt` for an HTTPS quickstart. `PROBECTL_CERT_HOSTS` (default `localhost,127.0.0.1`) sets the certificate's host names. Existing output entries are never overwritten. `--if-missing` keeps a complete existing bundle; a partial bundle is always refused. Use a new empty directory for deliberate rotation. Production brings its own CA-issued certificate | — |
 | `stage-binary <destination>` | internal, shell-free helper that the [Helm](glossary.md#helm) backup and restore Jobs run in a distroless init container | — |
 | `agent-ca init\|renew\|export`, `enroll-token`, `revoke-agent` | agent transport and enrollment | [Agent enrollment](agent/enrollment.md) |
 | `scim-token` | System for Cross-domain Identity Management ([SCIM](glossary.md#scim)) provisioning token | [SSO & RBAC](#sso--rbac) |

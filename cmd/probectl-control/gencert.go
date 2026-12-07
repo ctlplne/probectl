@@ -9,6 +9,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,15 +40,16 @@ func genCert(args []string) error {
 	if len(args) > 0 && args[0] != "" {
 		dir = args[0]
 	}
-	if ifMissing {
-		complete, err := certBundleComplete(dir)
-		if err != nil {
-			return err
-		}
-		if complete {
+	complete, err := certBundleComplete(dir)
+	if err != nil {
+		return err
+	}
+	if complete {
+		if ifMissing {
 			fmt.Fprintf(os.Stdout, "kept existing tls.crt, tls.key, ca.crt in %s\n", dir)
 			return nil
 		}
+		return fmt.Errorf("certificate bundle in %s already exists; move it to a new directory for deliberate rotation", dir)
 	}
 
 	hosts := []string{"localhost", "127.0.0.1"}
@@ -78,12 +80,34 @@ func genCert(args []string) error {
 		{"ca.crt", ca.CertPEM(), 0o644},
 	}
 	for _, f := range files {
-		if err := os.WriteFile(filepath.Join(dir, f.name), f.data, f.mode); err != nil {
+		if err := writeNewCertFile(filepath.Join(dir, f.name), f.data, f.mode); err != nil {
 			return fmt.Errorf("write %s: %w", f.name, err)
 		}
 	}
 	fmt.Fprintf(os.Stdout, "wrote tls.crt, tls.key, ca.crt to %s (SANs: %s; valid 365d)\n", dir, strings.Join(hosts, ","))
 	return nil
+}
+
+// O_EXCL is the final fence after the bundle preflight: a concurrent creator
+// cannot make a symlink or other entry at one of these paths and have it
+// followed or truncated by the certificate writer.
+func writeNewCertFile(path string, data []byte, mode os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	n, writeErr := f.Write(data)
+	if writeErr == nil && n != len(data) {
+		writeErr = io.ErrShortWrite
+	}
+	if writeErr == nil {
+		writeErr = f.Sync()
+	}
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
 }
 
 func certBundleComplete(dir string) (bool, error) {
