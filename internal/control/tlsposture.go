@@ -37,10 +37,9 @@ func (s *Server) WithTLSPosture(ps *threat.PostureStore) *Server {
 // support bundle (DPR-200). nil is a no-op: WORM export is a deployment choice,
 // and a deployment that has not configured it must not grow a check that is
 // permanently unhappy about its absence.
-func (s *Server) WithAuditWORMStatus(dir string, status func() audit.WormExportStatus) *Server {
+func (s *Server) WithAuditWORMStatus(status func() audit.WormExportStatus) *Server {
 	if status != nil {
 		s.auditWORMStatus = status
-		s.auditWORMDir = dir
 	}
 	return s
 }

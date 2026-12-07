@@ -122,10 +122,9 @@ func (s *Server) deepHealth(ctx context.Context) support.Health {
 	if s.auditWORMStatus != nil {
 		checks["audit_worm"] = func(context.Context) support.Check {
 			st := s.auditWORMStatus()
-			where := s.auditWORMDir
-			if where == "" {
-				where = "the configured audit WORM volume"
-			}
+			// docs/guardrails.md G7-1: tenant diagnostics and support bundles
+			// must not expose deployment-host paths to a tenant principal.
+			const where = "the configured audit WORM volume"
 			switch {
 			case st.ChainFailures > 0:
 				// A verification failure is a different and worse thing than not

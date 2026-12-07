@@ -226,6 +226,10 @@ The provider's signed audit export writes to a write-once volume ([WORM](glossar
 
 A chain failure outranks a write failure. If you see `readiness.audit_worm_chain`, stop and follow [preserve evidence before you remediate](security/incident-response.md#preserve-evidence-before-you-remediate) before any restart. `TestAuditWORMCheckSaysWhatTheVolumeIsDoing` ([`diagnostics_worm_test.go`](../internal/control/diagnostics_worm_test.go) line 29) covers each row, including that a deployment without the volume has no `audit_worm` check at all.
 
+The tenant diagnostics finding names the configured WORM volume generically.
+Check `PROBECTL_AUDIT_WORM_DIR` on the control host for its actual path; tenant
+responses and support bundles do not disclose that deployment-host path.
+
 ### Findings
 
 Every `degraded` or `down` check carries exactly one finding, and an `ok` check carries none (`normalizeFinding`, [`health.go`](../internal/support/health.go) line 168). The id is sanitized first: lower-cased, every character outside `a-z`, `0-9`, `_` and `-` becomes `_`, and an empty result becomes `component` (lines 186-188, 212-225).

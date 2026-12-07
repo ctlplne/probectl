@@ -607,7 +607,7 @@ func (rt *serveRuntime) startLifecycleAndServe() error {
 	// Before this it had a Prometheus counter and a log line, and a deployment
 	// whose WORM volume was 100% full reported `overall: ok`.
 	if worm != nil {
-		rt.srv.WithAuditWORMStatus(rt.cfg.AuditWORMDir, worm.ExportStatus)
+		rt.srv.WithAuditWORMStatus(worm.ExportStatus)
 	}
 	if err := attachEE(rt.gctx, rt.srv, rt.cfg, rt.log, rt.lic, rt.db.Pool(), rt.latestResults,
 		rt.flowStore, rt.pathCH, rt.ebpfStore, rt.otelStore, rt.endpointStore, rt.lifeEngine,

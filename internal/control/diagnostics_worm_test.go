@@ -38,7 +38,7 @@ func TestAuditWORMCheckSaysWhatTheVolumeIsDoing(t *testing.T) {
 	}
 	run := func(st audit.WormExportStatus) support.Check {
 		t.Helper()
-		s := &Server{auditWORMDir: dir, auditWORMStatus: func() audit.WormExportStatus { return st }}
+		s := &Server{auditWORMStatus: func() audit.WormExportStatus { return st }}
 		got, ok := find(s.deepHealth(context.Background()), "audit_worm")
 		if !ok {
 			t.Fatal("no audit_worm check — a full WORM volume is invisible again")
@@ -57,7 +57,7 @@ func TestAuditWORMCheckSaysWhatTheVolumeIsDoing(t *testing.T) {
 		}
 	})
 
-	t.Run("an export that cannot write is degraded and names the volume", func(t *testing.T) {
+	t.Run("an export that cannot write is degraded without exposing the host path", func(t *testing.T) {
 		got := run(audit.WormExportStatus{ExportFailures: 3})
 		if got.Status != support.StatusDegraded {
 			t.Fatalf("status = %v, want degraded — this is the state the lab was in", got.Status)
@@ -69,8 +69,8 @@ func TestAuditWORMCheckSaysWhatTheVolumeIsDoing(t *testing.T) {
 			t.Fatal("a degraded check must carry a finding an operator can act on")
 		}
 		body := got.Finding.Evidence + got.Finding.Summary
-		if !strings.Contains(body, dir) {
-			t.Errorf("the finding must name the volume to look at: %q", body)
+		if strings.Contains(body, dir) || !strings.Contains(body, "configured audit WORM volume") {
+			t.Errorf("tenant diagnostics must name the volume generically, without its host path: %q", body)
 		}
 		// The two things an operator most needs to know, in this order.
 		if !strings.Contains(body, "nothing is lost") {
@@ -100,6 +100,9 @@ func TestAuditWORMCheckSaysWhatTheVolumeIsDoing(t *testing.T) {
 		}
 		if !strings.Contains(got.Finding.Evidence, "not something to clear by restarting") {
 			t.Errorf("an operator's first instinct is a restart; the finding must head it off: %q", got.Finding.Evidence)
+		}
+		if strings.Contains(got.Finding.Evidence, dir) {
+			t.Errorf("tenant diagnostics leaked the WORM host path: %q", got.Finding.Evidence)
 		}
 	})
 
