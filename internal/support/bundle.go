@@ -215,7 +215,10 @@ func Generate(w io.Writer, src Sources) (Manifest, error) {
 		}
 		raw = scrub(raw)
 		if len(raw) > maxFileBytes {
-			raw = raw[:maxFileBytes]
+			// A byte slice of a serialized object is not necessarily JSON.
+			// Keep the archive machine-readable and make lost diagnostics explicit.
+			raw = []byte(`{"truncated":true,"error":"support bundle file exceeds 4 MiB limit"}`)
+			man.Notes = append(man.Notes, f.name+" omitted after exceeding the 4 MiB file limit")
 		}
 		if err := writeTar(tw, f.name, raw, now); err != nil {
 			return man, err

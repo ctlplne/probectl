@@ -87,6 +87,29 @@ func TestBundleHasNoSecrets(t *testing.T) {
 	}
 }
 
+func TestBundleOversizedFileRemainsValidJSON(t *testing.T) {
+	var buf bytes.Buffer
+	manifest, err := Generate(&buf, Sources{
+		ConfigRedacted: map[string]any{"oversized": strings.Repeat("x", maxFileBytes)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := ReadBundle(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range files {
+		if len(data) > maxFileBytes || !json.Valid(data) {
+			t.Fatalf("support bundle %s is oversized or invalid JSON: %d bytes", name, len(data))
+		}
+	}
+	if !bytes.Contains(files["config-redacted.json"], []byte(`"truncated":true`)) ||
+		len(manifest.Notes) < 2 || !strings.Contains(manifest.Notes[len(manifest.Notes)-1], "config-redacted.json omitted") {
+		t.Fatal("oversized support file was not explicitly omitted in content and manifest")
+	}
+}
+
 // TestScrubberSkipsTrivial: the scrubber ignores short values (so it never
 // mangles legitimate content by matching "" or "ok").
 func TestScrubberSkipsTrivial(t *testing.T) {

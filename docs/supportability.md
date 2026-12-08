@@ -49,7 +49,7 @@ The ten files, in the order `Generate` writes them ([`bundle.go`](../internal/su
 | `runtime.json` | Go version, OS, architecture, goroutines, allocated memory, GC count, uptime | the running server | the short-lived command |
 | `manifest.json` | `format_version` (1), `generated_at`, `probectl_version`, the file list, and notes | same | same, plus a note that the bundle came from the offline command |
 
-Each file is cut at 4 MiB (`maxFileBytes`, [`bundle.go`](../internal/support/bundle.go) line 25) after the scrub, so a file that large would end in the middle of its JSON.
+Each diagnostic file is limited to 4 MiB (`maxFileBytes`, [`bundle.go`](../internal/support/bundle.go)). If a scrubbed file exceeds that limit, its archive entry becomes a valid JSON omission record with `truncated: true`, and `manifest.json` names the omitted file in its notes. The omitted diagnostics are not partially exported.
 
 `TestBundleCompleteness` ([`completeness_test.go`](../internal/support/completeness_test.go) line 26) pins the file set. It fails when a file is dropped, when the manifest lists a file the archive lacks or omits one it holds, when a file is not valid JSON, or when the manifest loses its `SECRET-STRIPPED` note.
 
