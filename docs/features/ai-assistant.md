@@ -115,7 +115,7 @@ A root cause can come from the change, routing, path, threat and event planes.
 After citation grounding, the analyzer derives `silent_planes` from the
 authorized evidence for every adapter, including remote models. It names
 those layers in the headline as unverified rather than clean and lowers high
-confidence to medium when only one distinct plane spoke. Routing/BGP and
+confidence to medium when only one distinct plane spoke. Routing/[BGP](../glossary.md#bgp) and
 network/path names count as one plane each
 ([`rca.go`](../../internal/ai/rca.go),
 [`model_builtin.go`](../../internal/ai/model_builtin.go)). A silent plane may

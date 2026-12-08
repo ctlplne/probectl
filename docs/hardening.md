@@ -564,7 +564,7 @@ may reach a pod (ingress) and which peers the pod may reach (egress).
 The default Helm profile renders a NetworkPolicy. Its API ingress is narrowed
 to the `ingress-nginx` namespace. When NetworkPolicy is enabled, the chart
 refuses to render without named ingress peers and an explicit egress allow-list.
-Name the database, bus, store, IdP and feed proxy CIDRs and ports in an
+Name the database, bus, store, [IdP](glossary.md#idp) and feed proxy CIDRs and ports in an
 operator-owned values file. The **strict profile** supplies a private-range
 reference list for regulated and air-gapped deployments; narrow it to your
 actual peers.

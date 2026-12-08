@@ -163,7 +163,7 @@ missing it does nothing.
 
 The SDK does not wrap application `fetch` or XHR. In an application's existing
 failure handler, call `window.probectlRUM.reportFailedRequest()` after consent
-to count a failed API call in this page view. The method accepts no URL, status,
+to count a failed [API](glossary.md#api) call in this page view. The method accepts no URL, status,
 headers or response body, counts nothing before consent or after the page
 beacon, and caps the count at 10000. Browsers that do not expose navigation
 `responseStatus` cannot contribute a navigation failure automatically.

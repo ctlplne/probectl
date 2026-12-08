@@ -17,6 +17,7 @@ render() {
   # $1 = chart dir, rest = extra --set args
   local chart="$1"; shift
   "$HELM" template probectl "$chart" \
+    -f "$repo_root/test/fixtures/helm-control-egress.yaml" \
     --set image.digest="$DIGEST" \
     --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls \
     --set 'control.trustedProxies={10.244.0.0/16}' \

@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/change"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
@@ -186,7 +187,7 @@ type ChangeEventPage struct {
 // can hide an older causal change behind unrelated newer changes.
 func (ChangeEvents) BetweenPage(ctx context.Context, s tenancy.Scope, start, end, before time.Time, beforeID string, limit int) (ChangeEventPage, error) {
 	if limit < 1 || limit > 500 || end.Before(start) {
-		return ChangeEventPage{}, fmt.Errorf("change events: invalid page window or limit")
+		return ChangeEventPage{}, apierror.Validation("change events: invalid page window or limit")
 	}
 	events, err := queryChanges(ctx, s, `SELECT `+changeCols+`
 		FROM change_events

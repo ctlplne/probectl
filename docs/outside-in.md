@@ -43,7 +43,7 @@ that does it.
 | --- | --- | --- |
 | 1. Declare | You set `agent.labels` (at least `site` and `region`) in the sensor's YAML (YAML Ain't Markup Language, a text config format), or the [Terraform](glossary.md#terraform) module sets them. The sensor sends them on its mTLS registration; the control plane validates and stores them on the agent's row. | [`agent/config.go`](../internal/agent/config.go) line 598, [`agentlabel/labels.go`](../internal/agentlabel/labels.go), [migration 0063](../migrations/0063_agent_coverage_labels.sql) |
 | 2. Define tests | You create tests on the server, or write `canaries:` in the sensor's YAML. | [Active testing](features/active-testing.md#the-test-definition) |
-| 3. Collect evidence | An authenticated, agent-bound result with an exact test ID enters a tenant-RLS PostgreSQL projection: up to 5,000 latest test/agent series and 2,048 recent rounds per tenant. The full-detail latest and history routes still have separate process-memory views. | [`coverage_evidence_consumer.go`](../internal/control/coverage_evidence_consumer.go), [`store/coverage_evidence.go`](../internal/store/coverage_evidence.go) |
+| 3. Collect evidence | An authenticated, agent-bound result with an exact test ID enters a tenant-RLS [PostgreSQL](glossary.md#postgres) projection: up to 5,000 latest test/agent series and 2,048 recent rounds per tenant. The full-detail latest and history routes still have separate process-memory views. | [`coverage_evidence_consumer.go`](../internal/control/coverage_evidence_consumer.go), [`store/coverage_evidence.go`](../internal/store/coverage_evidence.go) |
 | 4. Join | A read joins every enabled test of the caller's tenant to every agent of that tenant that can run its probe family. | [`store/coverage.go`](../internal/store/coverage.go) lines 116-157 |
 | 5. Classify | The control plane scores each row from the join and durable evidence. | [`coverage.go`](../internal/control/coverage.go) |
 
@@ -58,7 +58,7 @@ geolocation and no network lookup
 The coverage projection survives a control-plane restart and is shared across
 replicas. The consumer acknowledges a result only after its tenant-scoped
 transaction commits; a database outage leaves the broker record pending. The
-API returns 503 if the projection cannot be read, rather than returning an
+[API](glossary.md#api) returns 503 if the projection cannot be read, rather than returning an
 empty `uncovered` matrix. `evidence_running` means the durable reader is wired;
 it is not a last-delivery health signal. A new tenant's cadence history is
 incomplete until a full cadence window has elapsed, and pruning the oldest

@@ -16,7 +16,7 @@ Three words first.
   (`SemConvVersion` in [`conventions.go`](../internal/otel/conventions.go)).
 - A **resource** is the set of attributes that says who produced a signal (which [tenant](glossary.md#tenant), which agent) rather than what the signal says.
 
-probectl models exported signal attributes on these conventions. The probe result retains legacy `voice.*` and `a2a.*` keys for its local UI and mesh checks; the OTLP resource maps those keys into the `probectl.*` namespace. The OTLP layer is in [OTLP](otlp.md); this page owns the exported names.
+probectl models exported signal attributes on these conventions. The probe result retains legacy `voice.*` and `a2a.*` keys for its local UI and mesh checks; the [OTLP](glossary.md#otlp) resource maps those keys into the `probectl.*` namespace. The OTLP layer is in [OTLP](otlp.md); this page owns the exported names.
 
 ## How it works
 
@@ -106,14 +106,14 @@ The probe result: the active-testing signal from a [canary](glossary.md#canary).
 | `server_port` | `server.port` | Omitted when 0 |
 | `network_transport` | `network.transport` | `tcp`, `udp` or `icmp`. Omitted when empty |
 | `network_protocol_name` | `network.protocol.name` | `http`, `dns` and so on. Omitted when empty |
-| `attributes{}` | declared result keys only; voice/A2A aliases normalized | See below. Raw API results retain their original map |
+| `attributes{}` | declared result keys only; voice/A2A aliases normalized | See below. Raw [API](glossary.md#api) results retain their original map |
 | `start_time_unix_nano` | metric timestamp | Nanosecond epoch. Used on the OTLP side, not as an attribute |
 | `duration_nano` | duration | Series `probectl_probe_duration_seconds`; OTLP `probectl.probe.duration` in `ns` |
 | `success` | outcome | Series `probectl_probe_success` (1 or 0); OTLP `probectl.probe.success` |
 | `metrics{}` | one data point per entry | Series `probectl_probe_<name>`; OTLP `probectl.metric.<name>` |
 | `error_message` | none | The failure detail the [API](glossary.md#api) surfaces ([`resultview.go:269`](../internal/control/resultview.go), [`endpointview.go:100`](../internal/control/endpointview.go)); the conventions layer does not promote it to an `error.message` attribute |
 
-**The `attributes{}` map.** `ResultAttributes` admits only the declared Result keys below. An unregistered key is omitted from the OTLP resource even when it starts with `probectl.` or names another telemetry plane. The typed Result identity overwrites `probectl.tenant.id`, `probectl.agent.id` and `probectl.canary.type`; a canary cannot replace the tenant resource attribute. Raw result details retain their original keys for the local UI and A2A mesh verifier. Shipped `voice.*` and `a2a.*` keys become `probectl.voice.*` and `probectl.a2a.*` only in the mapped resource; a supplied canonical key takes precedence over its legacy alias. The conformance and negative tests cover declared keys, the aliases, unregistered keys and tenant identity.
+**The `attributes{}` map.** `ResultAttributes` admits only the declared Result keys below. An unregistered key is omitted from the OTLP resource even when it starts with `probectl.` or names another [telemetry plane](glossary.md#telemetry-plane). The typed Result identity overwrites `probectl.tenant.id`, `probectl.agent.id` and `probectl.canary.type`; a canary cannot replace the tenant resource attribute. Raw result details retain their original keys for the local UI and A2A mesh verifier. Shipped `voice.*` and `a2a.*` keys become `probectl.voice.*` and `probectl.a2a.*` only in the mapped resource; a supplied canonical key takes precedence over its legacy alias. The conformance and negative tests cover declared keys, the aliases, unregistered keys and tenant identity.
 
 | Family | Registered keys |
 | --- | --- |

@@ -263,7 +263,7 @@ and approving are separate people, and the control plane enforces that.
 **File a proposal from a detection.** In the **Threat detections** card choose
 **Propose response** on a row, or in the detail view. The button appears only when
 the remediation feature is licensed. It files a proposal of kind `open_ticket`
-whose target is `host:<ip>` for an IP detection (or the original `entity` for
+whose target is `host:<ip>` for an [IP](../glossary.md#ip) detection (or the original `entity` for
 other detection values), whose incident is the detection's
 `incident_id`, and whose rationale quotes the detection's ID, kind, severity,
 confidence, indicator and source

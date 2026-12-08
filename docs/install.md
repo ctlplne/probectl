@@ -424,7 +424,7 @@ values files: Helm stores supplied values in its release metadata.
 Create `./private/probectl-egress.yaml` from the
 [Helm egress example](../deploy/helm/README.md#install-single-tenant--sovereign)
 and replace its CIDRs and ports with this cluster's database, bus, store,
-IdP and feed proxy peers. Helm refuses to render with an empty control egress
+[IdP](glossary.md#idp) and feed proxy peers. Helm refuses to render with an empty control egress
 list.
 
 ```sh

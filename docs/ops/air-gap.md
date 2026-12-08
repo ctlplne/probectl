@@ -239,7 +239,7 @@ Routing) means an address range such as `10.244.0.0/16`, and SAN (Subject
 Alternative Name) means a host name inside a certificate. Set
 `control.trustedProxies` to the real ingress controller pod network, not
 the example range and not a catch-all. Replace the example egress CIDR with
-the database peer and add every other required bus, IdP, TSDB, store, SIEM and
+the database peer and add every other required bus, [IdP](../glossary.md#idp), [TSDB](../glossary.md#tsdb), store, [SIEM](../glossary.md#siem) and
 feed peer and port; the chart refuses an empty egress list. Login throttling uses it to find the
 client behind your trusted ingress. The database, the [TLS](../glossary.md#tls) Secrets and the
 `probectl-secrets` Secret must already exist inside the isolated network;
