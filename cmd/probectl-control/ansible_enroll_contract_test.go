@@ -131,7 +131,7 @@ func TestAnsibleManagedEndpointUsesItsTenantAndControlTransport(t *testing.T) {
 		"probectl_tenant_id | to_json":                 `"tenant-b"`,
 		"probectl_agent_id | to_json":                  `"managed-endpoint"`,
 		"probectl_endpoint_grpc_address | to_json":     `"control.example:8444"`,
-		"probectl_control_grpc_addr | to_json":         `"https://control.example:8443"`,
+		"probectl_control_api_url | to_json":           `"https://control.example:8443"`,
 		"(probectl_state_dir ~ '/identity') | to_json": `"/var/lib/probectl-endpoint/identity"`,
 		"probectl_endpoint_interval | to_json":         `"60s"`,
 		"probectl_endpoint_targets | to_json":          `["https://portal.example"]`,
