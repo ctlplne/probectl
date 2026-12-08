@@ -108,18 +108,28 @@ func TestIncidentShareArtifactTenantIsolationAndExpiry(t *testing.T) {
 		t.Fatalf("revoke audit missing: %d %s", rec.Code, rec.Body)
 	}
 
+	expiredID := "share_" + strings.Repeat("f", 32)
 	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantA.ID)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		if _, err := (store.IncidentShares{}).Create(ctx, sc, store.IncidentShareInput{
+			ID: expiredID, IncidentID: inc.ID, Payload: []byte(`{}`), CreatedBy: "fixture",
+			ExpiresAt: time.Now().UTC().Add(time.Hour),
+		}); err != nil {
+			return err
+		}
 		_, err := sc.Q.Exec(ctx, `UPDATE incident_share_artifacts
 			SET created_at = clock_timestamp() - interval '2 days',
 			    expires_at = clock_timestamp() - interval '1 second'
-			WHERE tenant_id = $1 AND id = $2`, tenantA.ID, artifact.ID)
+			WHERE tenant_id = $1 AND id = $2`, tenantA.ID, expiredID)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	expiredRead := apiReq(t, h, http.MethodGet, "/v1/incident-shares/"+artifact.ID, tenantA.ID, nil)
+	expiredRead := apiReq(t, h, http.MethodGet, "/v1/incident-shares/"+expiredID, tenantA.ID, nil)
 	if expiredRead.Code != http.StatusNotFound {
 		t.Fatalf("expired artifact status=%d body=%s", expiredRead.Code, expiredRead.Body)
+	}
+	if expiredRevoke := apiReq(t, h, http.MethodDelete, "/v1/incident-shares/"+expiredID, tenantA.ID, nil); expiredRevoke.Code != http.StatusNotFound {
+		t.Fatalf("expired artifact revoke=%d body=%s", expiredRevoke.Code, expiredRevoke.Body)
 	}
 }
 
