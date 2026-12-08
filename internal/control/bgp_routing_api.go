@@ -148,7 +148,7 @@ func bgpRoutingConfigurationError(err error) error {
 	switch {
 	case errors.Is(err, store.ErrBGPRoutingBindingConflict):
 		return apierror.Conflict("routing configuration changed; read its current epoch and retry")
-	case errors.Is(err, store.ErrBGPRoutingBudget):
+	case errors.Is(err, store.ErrBGPRoutingBudget), errors.Is(err, entity.ErrInterfaceRoleBudget):
 		return apierror.RateLimited("complete routing configuration exceeds operation admission")
 	case errors.Is(err, store.ErrBGPRoutingSourceUnavailable), errors.Is(err, pgx.ErrNoRows):
 		return apierror.NotFound("current routing source configuration is unavailable")

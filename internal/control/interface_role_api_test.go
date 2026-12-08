@@ -9,7 +9,18 @@ package control
 import (
 	"net/http"
 	"testing"
+
+	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/entity"
 )
+
+func TestBGPRoutingPublicationBudgetMapsToRateLimit(t *testing.T) {
+	err := bgpRoutingConfigurationError(entity.ErrInterfaceRoleBudget)
+	domain, ok := apierror.As(err)
+	if !ok || domain.Kind != apierror.KindRateLimited {
+		t.Fatalf("response budget mapped to %v, want rate limit", err)
+	}
+}
 
 func TestInterfaceRoleConfigurationRoutesRequireSeparateReadAndWriteGrants(t *testing.T) {
 	s := &Server{}
