@@ -1008,7 +1008,22 @@ func disambiguateAgentName(name, agentID string) string {
 // material for the LIVE handshake deny-list, and blocks future issuance for
 // the id (Sprint 12, WIRE-003 residual). Callers audit and feed the list.
 func (s *Service) Revoke(ctx context.Context, tenantID, agentID, revokedBy string) (serials []string, spiffeID string, err error) {
-	serials, spiffeID, err = store.NewAgentIdentities(s.pool).RevokeAgent(ctx, tenantID, agentID, revokedBy)
+	return s.revoke(ctx, tenantID, agentID, revokedBy, nil)
+}
+
+// RevokeWithAudit lets a one-shot operator command append both receipts
+// before the identity revocation commits.
+func (s *Service) RevokeWithAudit(ctx context.Context, tenantID, agentID, revokedBy string, appendAudit func(context.Context, tenancy.Scope, []string, string) error) (serials []string, spiffeID string, err error) {
+	return s.revoke(ctx, tenantID, agentID, revokedBy, appendAudit)
+}
+
+func (s *Service) revoke(ctx context.Context, tenantID, agentID, revokedBy string, appendAudit func(context.Context, tenancy.Scope, []string, string) error) (serials []string, spiffeID string, err error) {
+	identities := store.NewAgentIdentities(s.pool)
+	if appendAudit == nil {
+		serials, spiffeID, err = identities.RevokeAgent(ctx, tenantID, agentID, revokedBy)
+	} else {
+		serials, spiffeID, err = identities.RevokeAgentWithAudit(ctx, tenantID, agentID, revokedBy, appendAudit)
+	}
 	if err != nil {
 		return nil, "", err
 	}

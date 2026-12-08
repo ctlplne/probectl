@@ -9,7 +9,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,18 +20,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/enroll"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/tenantcrypto"
 )
 
 // TestOneShotCredentialCommandsAreAudited is the AUD-09 regression. The one-shot
 // probectl-control credential commands minted/revoked tokens with no audit
 // record (only a slog line), while the equivalent API routes audited. Each such
-// command must now append exactly one tenant audit event carrying the token id
-// (never the secret) plus a provider-stream event. Covered here end-to-end:
-// scim-token and mcp-token (the two with no agent-CA/global-state dependency);
-// enroll-token, register-collector and revoke-agent route through the same
-// auditCredentialOneShot helper.
+// command must append exactly one tenant audit event carrying the token id
+// (never the secret) plus a provider-stream event. This test covers scim-token,
+// mcp-token, and revoke-enroll-token; fault tests below cover rollback.
 func TestOneShotCredentialCommandsAreAudited(t *testing.T) {
 	db := setupEnvelopeRewrapDB(t)
 	ctx := context.Background()
@@ -287,5 +289,141 @@ func TestMCPOneShotProviderAuditFailureDoesNotMintToken(t *testing.T) {
 	}
 	if tokens != 0 || locators != 0 || tenantReceipts != 0 {
 		t.Fatalf("provider audit failure: tokens=%d locators=%d tenant_receipts=%d", tokens, locators, tenantReceipts)
+	}
+}
+
+func TestRevokeEnrollTokenProviderAuditFailureRollsBackBothTenants(t *testing.T) {
+	db := setupEnvelopeRewrapDB(t)
+	ctx := context.Background()
+	owner, err := store.NewTenants(db.Pool()).Create(ctx, fmt.Sprintf("revoke-audit-owner-%d", time.Now().UnixNano()), "Revoke audit owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sibling, err := store.NewTenants(db.Pool()).Create(ctx, fmt.Sprintf("revoke-audit-sibling-%d", time.Now().UnixNano()), "Revoke audit sibling")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newToken := func(tenant, name string) string {
+		t.Helper()
+		id, err := store.NewEnrollTokens(db.Pool()).Create(ctx, tenant, "", name, "cli-test", []byte(fmt.Sprintf("%s-%d", name, time.Now().UnixNano())), time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	ownedID, siblingID := newToken(owner.ID, "revoke-audit-owned"), newToken(sibling.ID, "revoke-audit-sibling")
+	if _, err := db.Pool().Exec(ctx, `CREATE OR REPLACE FUNCTION public.revoke_enroll_provider_failure_test() RETURNS trigger
+		LANGUAGE plpgsql AS $$ BEGIN
+			IF NEW.action = 'agent.enroll_token_revoked' THEN
+				RAISE EXCEPTION 'injected provider audit failure';
+			END IF;
+			RETURN NEW;
+		END $$`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool().Exec(ctx, `CREATE TRIGGER revoke_enroll_provider_failure_test BEFORE INSERT ON public.provider_audit_events
+		FOR EACH ROW EXECUTE FUNCTION public.revoke_enroll_provider_failure_test()`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.Pool().Exec(context.Background(), `DROP TRIGGER IF EXISTS revoke_enroll_provider_failure_test ON public.provider_audit_events`)
+		_, _ = db.Pool().Exec(context.Background(), `DROP FUNCTION IF EXISTS public.revoke_enroll_provider_failure_test()`)
+	})
+	if err := runRevokeEnrollToken(ctx, db, []string{"--id", ownedID}); err == nil {
+		t.Fatal("expected injected provider audit failure")
+	}
+	var ownedRevoked, siblingRevoked bool
+	for _, item := range []struct {
+		tenant string
+		id     string
+		out    *bool
+	}{{owner.ID, ownedID, &ownedRevoked}, {sibling.ID, siblingID, &siblingRevoked}} {
+		if err := db.Pool().QueryRow(ctx, `SELECT revoked_at IS NOT NULL FROM agent_enroll_tokens WHERE tenant_id=$1::uuid AND id=$2::uuid`, item.tenant, item.id).Scan(item.out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var tenantReceipts, providerReceipts int
+	if err := db.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE tenant_id=$1::uuid AND action='agent.enroll_token_revoked' AND target=$2`, owner.ID, ownedID).Scan(&tenantReceipts); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool().QueryRow(ctx, `SELECT count(*) FROM provider_audit_events WHERE action='agent.enroll_token_revoked' AND target=$1`, ownedID).Scan(&providerReceipts); err != nil {
+		t.Fatal(err)
+	}
+	if ownedRevoked || siblingRevoked || tenantReceipts != 0 || providerReceipts != 0 {
+		t.Fatalf("failed provider audit left split state: owner_revoked=%t sibling_revoked=%t tenant_receipts=%d provider_receipts=%d", ownedRevoked, siblingRevoked, tenantReceipts, providerReceipts)
+	}
+}
+
+func TestRevokeAgentProviderAuditFailureRollsBackBothTenants(t *testing.T) {
+	db := setupEnvelopeRewrapDB(t)
+	ctx := context.Background()
+	tenantcrypto.Reset()
+	t.Cleanup(tenantcrypto.Reset)
+	sealer, err := tenantcrypto.NewEnvelopeSealer("revoke-agent-audit", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x43}, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenantcrypto.SetPrimary(sealer)
+	if _, err := enroll.InitCA(ctx, db.Pool()); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := store.NewTenants(db.Pool()).Create(ctx, fmt.Sprintf("revoke-agent-owner-%d", time.Now().UnixNano()), "Revoke agent owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sibling, err := store.NewTenants(db.Pool()).Create(ctx, fmt.Sprintf("revoke-agent-sibling-%d", time.Now().UnixNano()), "Revoke agent sibling")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const agentID = "legacy-collector"
+	serial := func(tenant string) string { return fmt.Sprintf("audit-%s-%d", tenant, time.Now().UnixNano()) }
+	ownerSerial, siblingSerial := serial(owner.ID), serial(sibling.ID)
+	identities := store.NewAgentIdentities(db.Pool())
+	for _, item := range []struct{ tenant, serial string }{{owner.ID, ownerSerial}, {sibling.ID, siblingSerial}} {
+		if err := identities.Record(ctx, item.tenant, agentID, "spiffe://audit/"+item.tenant+"/"+agentID, item.serial, time.Now().Add(time.Hour), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Pool().Exec(ctx, `CREATE OR REPLACE FUNCTION public.revoke_agent_provider_failure_test() RETURNS trigger
+		LANGUAGE plpgsql AS $$ BEGIN
+			IF NEW.action = 'agent.revoked' THEN
+				RAISE EXCEPTION 'injected agent provider audit failure';
+			END IF;
+			RETURN NEW;
+		END $$`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool().Exec(ctx, `CREATE TRIGGER revoke_agent_provider_failure_test BEFORE INSERT ON public.provider_audit_events
+		FOR EACH ROW EXECUTE FUNCTION public.revoke_agent_provider_failure_test()`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.Pool().Exec(context.Background(), `DROP TRIGGER IF EXISTS revoke_agent_provider_failure_test ON public.provider_audit_events`)
+		_, _ = db.Pool().Exec(context.Background(), `DROP FUNCTION IF EXISTS public.revoke_agent_provider_failure_test()`)
+	})
+	if err := runRevokeAgent(ctx, db, []string{"--tenant", owner.ID, "--agent", agentID}); err == nil {
+		t.Fatal("expected injected provider audit failure")
+	}
+	for _, item := range []struct{ tenant, serial string }{{owner.ID, ownerSerial}, {sibling.ID, siblingSerial}} {
+		var revoked bool
+		if err := db.Pool().QueryRow(ctx, `SELECT revoked_at IS NOT NULL FROM agent_identities WHERE tenant_id=$1::uuid AND serial=$2`, item.tenant, item.serial).Scan(&revoked); err != nil {
+			t.Fatal(err)
+		}
+		if revoked {
+			t.Fatalf("failed audit revoked identity %s", item.serial)
+		}
+	}
+	var denylistRows, tenantReceipts, providerReceipts int
+	if err := db.Pool().QueryRow(ctx, `SELECT count(*) FROM agent_identity_revocations WHERE serial=$1`, ownerSerial).Scan(&denylistRows); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE tenant_id=$1::uuid AND action='agent.revoked'`, owner.ID).Scan(&tenantReceipts); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Pool().QueryRow(ctx, `SELECT count(*) FROM provider_audit_events WHERE action='agent.revoked' AND target=$1`, agentID).Scan(&providerReceipts); err != nil {
+		t.Fatal(err)
+	}
+	if denylistRows != 0 || tenantReceipts != 0 || providerReceipts != 0 {
+		t.Fatalf("failed audit left denylist=%d tenant_receipts=%d provider_receipts=%d", denylistRows, tenantReceipts, providerReceipts)
 	}
 }

@@ -183,6 +183,13 @@ func (e EnrollTokens) Revoke(ctx context.Context, id string) (bool, error) {
 // revocation to the right tenant's audit chain (AUD-09). tenantID is non-empty
 // only when revoked is true.
 func (e EnrollTokens) RevokeReturningTenant(ctx context.Context, id string) (revoked bool, tenantID string, err error) {
+	return e.RevokeReturningTenantWithAudit(ctx, id, nil)
+}
+
+// RevokeReturningTenantWithAudit runs the caller's audit append before the
+// revocation transaction commits. An audit failure rolls back the token and
+// its pre-tenant locator together with any receipts written by the callback.
+func (e EnrollTokens) RevokeReturningTenantWithAudit(ctx context.Context, id string, appendAudit func(context.Context, tenancy.Scope) error) (revoked bool, tenantID string, err error) {
 	resolved, err := resolveCredentialID(
 		ctx, e.pool, credentialAgentEnroll, id,
 	)
@@ -213,6 +220,11 @@ func (e EnrollTokens) RevokeReturningTenant(ctx context.Context, id string) (rev
 				ctx, sc, credentialAgentEnroll, tokenHash,
 			); err != nil {
 				return err
+			}
+			if appendAudit != nil {
+				if err := appendAudit(ctx, sc); err != nil {
+					return err
+				}
 			}
 			revoked = true
 			return nil
@@ -418,6 +430,12 @@ func (c AgentCA) Load(ctx context.Context, kind string) (certPEM, sealedKey stri
 // The operator supplies the tenant explicitly (including from the CLI), so the
 // whole revocation remains inside that tenant's RLS transaction.
 func (a AgentIdentities) RevokeAgent(ctx context.Context, tenantID, agentID, revokedBy string) (serials []string, spiffeID string, err error) {
+	return a.RevokeAgentWithAudit(ctx, tenantID, agentID, revokedBy, nil)
+}
+
+// RevokeAgentWithAudit keeps the caller's receipts in the same tenant
+// transaction as the identity, pre-tenant deny-list, and source revocation.
+func (a AgentIdentities) RevokeAgentWithAudit(ctx context.Context, tenantID, agentID, revokedBy string, appendAudit func(context.Context, tenancy.Scope, []string, string) error) (serials []string, spiffeID string, err error) {
 	// TENANT-009: known tenant => run the whole operator revocation UNDER
 	// InTenant so RLS confines every statement to this tenant.
 	err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), a.pool, func(ctx context.Context, sc tenancy.Scope) error {
@@ -511,6 +529,9 @@ func (a AgentIdentities) RevokeAgent(ctx context.Context, tenantID, agentID, rev
 			  AND (expires_at IS NULL OR expires_at > statement_timestamp())`,
 			tenantID, agentID); err != nil {
 			return err
+		}
+		if appendAudit != nil {
+			return appendAudit(ctx, sc, serials, spiffeID)
 		}
 		return nil
 	})

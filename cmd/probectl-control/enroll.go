@@ -441,13 +441,12 @@ func runRevokeAgent(ctx context.Context, db *store.DB, args []string) error {
 	if err != nil {
 		return err
 	}
-	serials, spiffeID, err := svc.Revoke(ctx, *tenant, *agent, "cli")
+	// The identity, pre-tenant deny-list, source closures and both audit
+	// receipts must either commit together or all roll back.
+	serials, spiffeID, err := svc.RevokeWithAudit(ctx, *tenant, *agent, "cli", func(ctx context.Context, sc tenancy.Scope, serials []string, spiffeID string) error {
+		return auditCredentialInTenantTx(ctx, sc, "agent.revoked", *agent, map[string]any{"spiffe_id": spiffeID, "live_serials": len(serials)})
+	})
 	if err != nil {
-		return err
-	}
-	// AUD-09: audit the revocation in the tenant and provider streams, matching
-	// the DELETE /v1/agents/{id} route.
-	if err := auditCredentialOneShot(ctx, db.Pool(), *tenant, "agent.revoked", *agent, map[string]any{"spiffe_id": spiffeID, "live_serials": len(serials)}); err != nil {
 		return err
 	}
 	fmt.Printf("revoked %s (%s): %d live serial(s) denied; a running control plane refuses its handshakes within 30s; re-enrollment/rotation refused immediately\n",
@@ -469,17 +468,14 @@ func runRevokeEnrollToken(ctx context.Context, db *store.DB, args []string) erro
 	if *id == "" {
 		return fmt.Errorf("usage: probectl-control revoke-enroll-token -id <token-id>")
 	}
-	revoked, tenantID, err := store.NewEnrollTokens(db.Pool()).RevokeReturningTenant(ctx, *id)
+	revoked, _, err := store.NewEnrollTokens(db.Pool()).RevokeReturningTenantWithAudit(ctx, *id, func(ctx context.Context, sc tenancy.Scope) error {
+		return auditCredentialInTenantTx(ctx, sc, "agent.enroll_token_revoked", *id, nil)
+	})
 	if err != nil {
 		return err
 	}
 	if !revoked {
 		return fmt.Errorf("no unredeemed token with id %s — it was already redeemed, already revoked, or never existed; nothing changed (a redeemed token's agent is revoked with revoke-agent)", *id)
-	}
-	// AUD-09: a revocation from the control host is audited like the mint, in the
-	// token's own tenant chain (resolved from the id) and the provider stream.
-	if err := auditCredentialOneShot(ctx, db.Pool(), tenantID, "agent.enroll_token_revoked", *id, nil); err != nil {
-		return err
 	}
 	fmt.Printf("voided enroll token %s: it can no longer be redeemed (it was single-use and expiring anyway — this just ends it early)\n", *id)
 	return nil
