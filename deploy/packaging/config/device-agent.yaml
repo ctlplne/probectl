@@ -6,7 +6,7 @@
 # itself (guardrail 6). Bus credentials come from PROBECTL_DEVICE_BUS_*.
 apiVersion: probectl.io/device-agent/v1
 tenant_id: ""                 # REQUIRED: binds every metric to one tenant (F50)
-agent_id: ""                  # defaults to the OS hostname
+agent_id: ""                  # set the registered collector UUID before Kafka/NATS or evidence; hostname fallback is local memory mode only
 collection_profile: topology-rich # compiled local profile; no downloaded catalog
 bus:
   mode: kafka                 # memory | kafka

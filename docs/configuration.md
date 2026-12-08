@@ -2008,7 +2008,7 @@ counter_work_units must be positive` (`config.go` lines 370-377 and 180-182;
 | ------------------------------- | ----------- | ----------------------------------------------------------------- |
 | `PROBECTL_DEVICE_CONFIG`         | (none)      | path to the YAML config (`-config` flag overrides)                |
 | `PROBECTL_DEVICE_TENANT`         | (required)  | the tenant every device metric is stamped with; the agent refuses to start without it |
-| `PROBECTL_DEVICE_AGENT_ID`       | OS hostname | agent identifier                                                  |
+| `PROBECTL_DEVICE_AGENT_ID`       | OS hostname | agent identifier; networked Kafka/NATS delivery and evidence require the registered collector UUID, checked by `config-check` before startup |
 | `PROBECTL_DEVICE_EVIDENCE_CONTROL_ADDR` | (none) | `host:port` of the control plane's agent gRPC listener for evidence; needs the other evidence settings |
 | `PROBECTL_DEVICE_EVIDENCE_ROTATE_URL` | (none) | HTTPS control-plane base URL that renews the evidence certificate |
 | `PROBECTL_DEVICE_EVIDENCE_CERT_FILE` | (none) | evidence certificate file; its tenant and agent must match this collector |

@@ -34,6 +34,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/ctlplne/probectl/internal/agent"
 	agentmetrics "github.com/ctlplne/probectl/internal/agent/metrics"
 	"github.com/ctlplne/probectl/internal/bus"
@@ -89,6 +91,9 @@ func runConfigCheck(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := validateRegisteredIdentity(cfg); err != nil {
+		return err
+	}
 	preview, err := cfg.EffectiveCollectionPreview()
 	if err != nil {
 		return err
@@ -108,6 +113,9 @@ func run() error {
 
 	cfg, err := device.Load(*configPath)
 	if err != nil {
+		return err
+	}
+	if err := validateRegisteredIdentity(cfg); err != nil {
 		return err
 	}
 
@@ -199,6 +207,22 @@ func run() error {
 			})
 	}
 	return metricsRuntime.RunTogether(ctx, rt.Run)
+}
+
+// validateRegisteredIdentity checks the shape of the registry keys before a
+// networked producer or evidence client starts. The control plane remains the
+// authority for the actual tenant/agent binding (docs/guardrails.md G7-1).
+func validateRegisteredIdentity(cfg *device.Config) error {
+	if cfg.Bus.Mode != "kafka" && cfg.Bus.Mode != "nats" && !cfg.Evidence.Enabled() {
+		return nil
+	}
+	if id, err := uuid.Parse(cfg.TenantID); err != nil || id == uuid.Nil {
+		return fmt.Errorf("device: networked delivery or evidence requires a registered UUID tenant_id; set the enrolled tenant ID")
+	}
+	if id, err := uuid.Parse(cfg.AgentID); err != nil || id == uuid.Nil {
+		return fmt.Errorf("device: networked delivery or evidence requires a registered UUID agent_id; set the collector registry ID instead of the hostname")
+	}
+	return nil
 }
 
 type observedDeviceEvidence struct {

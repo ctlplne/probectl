@@ -132,6 +132,10 @@ trust the agent's claim. Five steps keep a record in its tenant.
    certificate's tenant and agent equal its own configuration
    ([`main.go`](../cmd/probectl-device-agent/main.go)). Raw device metrics still
    publish to the bus when the evidence service is unavailable.
+   For a networked bus or this evidence channel, set `tenant_id` and `agent_id`
+   to the enrolled tenant and collector UUIDs. The hostname fallback is only
+   useful for local memory-mode previews; `config-check` refuses it before a
+   networked collector starts. The control plane still verifies registration.
 4. **The control plane re-verifies every batch.** Each device consumer calls
    `VerifyBatchTenantStrict` in
    [`tenantverify.go`](../internal/pipeline/tenantverify.go): the metrics
