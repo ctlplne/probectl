@@ -1,7 +1,7 @@
 # probectl local development dependency stack.
 #
-# Brings up the four backing services the control plane talks to during local
-# development: Postgres, Kafka (KRaft, no ZooKeeper), ClickHouse, and Prometheus.
+# Brings up five backing services for local development: Postgres, Kafka
+# (KRaft, no ZooKeeper), NATS JetStream, ClickHouse, and Prometheus.
 #
 #   make compose-up     # docker compose -f deploy/compose/dev.yml up -d --wait
 #   make compose-down
