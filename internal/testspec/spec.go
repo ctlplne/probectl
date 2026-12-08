@@ -35,7 +35,7 @@ type Spec struct {
 // ValidTypes is the set of canary types (mirrors the agent's plugin registry).
 var ValidTypes = map[string]bool{
 	"icmp": true, "tcp": true, "udp": true, "noop": true,
-	"dns": true, "http": true, "a2a": true, "voice": true, "browser": true,
+	"dns": true, "http": true, "voice": true, "browser": true,
 }
 
 // Defaults applied by Normalize.

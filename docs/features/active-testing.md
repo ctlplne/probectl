@@ -90,7 +90,7 @@ Central tests have these fields. `probectl test create`, `POST /v1/tests` and
 | Field | Rule |
 | --- | --- |
 | `name` | Required, 1 to 200 characters, unique inside the tenant (a duplicate returns 409). |
-| `type` | One of `icmp`, `tcp`, `udp`, `dns`, `http`, `browser`, `voice`, `noop`, `a2a`. |
+| `type` | One of `icmp`, `tcp`, `udp`, `dns`, `http`, `browser`, `voice`, `noop`. A2A uses brokered sessions. |
 | `target` | Required for every type except `noop`. Its form depends on the type. |
 | `interval_seconds` | 1 to 86400. Default 60. |
 | `timeout_seconds` | 1 to 300. Default 3. |
@@ -226,9 +226,9 @@ control plane brokers it. The broker picks a responder and an initiator, relays
 the responder's listen endpoint to the initiator, and hands each sensor its task
 when the sensor polls. A2A is not a scheduled plugin: one sensor's timer cannot
 safely sequence two tenant-bound peers, and no sensor registers an `a2a`
-plugin. Do not create a central test of type `a2a`. The API accepts the name,
-but every sensor refuses it with `type_not_allowed`. Start a pair or a site mesh
-instead:
+plugin. A central test of type `a2a` is rejected at creation because no
+sensor can run it. Older stored definitions may still appear in lists; delete
+those and start a pair or a site mesh instead:
 
 | Action | Route | Permission | CLI |
 | --- | --- | --- | --- |

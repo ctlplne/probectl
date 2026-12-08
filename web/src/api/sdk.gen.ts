@@ -5351,7 +5351,7 @@ export interface TestRequest {
   params?: { [key: string]: string }
   target?: string
   timeout_seconds?: number
-  type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "a2a" | "noop" | "voice"
+  type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "noop" | "voice"
 }
 
 export interface TestSpec {
@@ -5361,7 +5361,7 @@ export interface TestSpec {
   params?: { [key: string]: string }
   target?: string
   timeout_seconds?: number
-  type?: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "a2a" | "noop" | "voice"
+  type?: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "noop" | "voice"
 }
 
 export interface TestTagContextInput {

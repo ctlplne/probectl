@@ -58,6 +58,13 @@ func TestBrowserIsSchedulableType(t *testing.T) {
 	}
 }
 
+func TestA2ARequiresBrokeredSessionInsteadOfScheduledTest(t *testing.T) {
+	_, err := Clean(Spec{Name: "between agents", Type: "a2a", Target: "peer-agent"})
+	if err == nil || !strings.Contains(err.Error(), "type must be one of") {
+		t.Fatalf("scheduled A2A test accepted without a matching agent plugin: %v", err)
+	}
+}
+
 func TestTypesSorted(t *testing.T) {
 	got := Types()
 	if len(got) != len(ValidTypes) {

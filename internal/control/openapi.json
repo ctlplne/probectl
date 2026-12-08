@@ -27864,7 +27864,6 @@
               "dns",
               "http",
               "browser",
-              "a2a",
               "noop",
               "voice"
             ]
@@ -27903,48 +27902,35 @@
         ]
       },
       "Test": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/TestRequest"
+        "type": "object",
+        "description": "A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead.",
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 200},
+          "type": {
+            "type": "string",
+            "enum": ["icmp", "tcp", "udp", "dns", "http", "browser", "a2a", "noop", "voice"]
           },
-          {
+          "target": {"type": "string"},
+          "interval_seconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+          "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+          "params": {"type": "object", "additionalProperties": {"type": "string"}},
+          "enabled": {"type": "boolean"},
+          "config": {
             "type": "object",
+            "description": "The receipt for the enrolled agent (DPR-065): the exact canaries: entry to add to the agent config, in the agent's own keys, including this definition's test_id.",
             "properties": {
-              "config": {
+              "canary": {
                 "type": "object",
-                "description": "The receipt for the enrolled agent (DPR-065): the exact canaries: entry to add to the agent config, in the agent's own keys, including this definition's test_id.",
-                "properties": {
-                  "canary": {
-                    "type": "object",
-                    "description": "One entry of the agent's canaries: list (type, target, interval, timeout, params, test_id); render it as YAML."
-                  }
-                }
-              },
-              "id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "tenant_id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time"
+                "description": "One entry of the agent's canaries: list (type, target, interval, timeout, params, test_id); render it as YAML."
               }
-            },
-            "required": [
-              "id",
-              "tenant_id",
-              "created_at",
-              "updated_at"
-            ]
-          }
-        ]
+            }
+          },
+          "id": {"type": "string", "format": "uuid"},
+          "tenant_id": {"type": "string", "format": "uuid"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "updated_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["name", "type", "id", "tenant_id", "created_at", "updated_at"]
       },
       "TestList": {
         "type": "object",
@@ -33316,7 +33302,6 @@
               "dns",
               "http",
               "browser",
-              "a2a",
               "noop",
               "voice"
             ]

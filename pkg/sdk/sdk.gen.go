@@ -5510,6 +5510,7 @@ type TenantKeyList struct {
 	Items []TenantKeyInfo `json:"items"`
 }
 
+// A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead.
 type Test struct {
 	Config          map[string]any    `json:"config,omitempty"`
 	CreatedAt       string            `json:"created_at"`
