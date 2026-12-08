@@ -23,7 +23,7 @@ const helpGroupNameWidth = 24
 // never drift from the schema the control plane validates against — the bug in
 // INV-07, where browser and voice were missing. TestCLIHelpProbeTypesMatchOpenAPI
 // binds this list back to that enum so a future enum change fails loudly here.
-var probeTypeHelpOrder = []string{"icmp", "tcp", "udp", "dns", "http", "browser", "a2a", "noop", "voice"}
+var probeTypeHelpOrder = []string{"icmp", "tcp", "udp", "dns", "http", "browser", "noop", "voice"}
 
 // probeTypeHelpList renders the probe types as the pipe-joined `--type` choices.
 func probeTypeHelpList() string {
