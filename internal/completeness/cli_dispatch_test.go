@@ -536,6 +536,18 @@ func TestGenericCommandCalleeMustExecuteRawOperation(t *testing.T) {
 			want:        "securely execute the tenant-scoped HTTP client request",
 		},
 		{
+			name:        "usage signer pin registration removed",
+			old:         `fs.StringVar(&cfg.ExpectedUsageFingerprint, "expected-fingerprint", "", "operator-published usage signer fingerprint (sha256:...)")`,
+			replacement: `fs.StringVar(&discardedFingerprint, "expected-fingerprint", "", "operator-published usage signer fingerprint (sha256:...)")`,
+			want:        "securely execute the tenant-scoped HTTP client request",
+		},
+		{
+			name:        "usage signer pin validation bypassed",
+			old:         `if fingerprintSet && !validUsageFingerprint(cfg.ExpectedUsageFingerprint) {`,
+			replacement: `if false {`,
+			want:        "securely execute the tenant-scoped HTTP client request",
+		},
+		{
 			name:        "request unreachable",
 			old:         `if err := newClient(cfg).do(op.Method, path, body, &raw);`,
 			replacement: `return 2; if err := newClient(cfg).do(op.Method, path, body, &raw);`,

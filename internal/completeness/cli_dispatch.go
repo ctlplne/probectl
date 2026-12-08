@@ -252,6 +252,9 @@ const runRawOperationWithStdinSpine = `{
 	}
 	query := queryFlag{}
 	fs.Var(&query, "query", "query parameter k=v (repeatable)")
+	if isSignedDownloadRoute(op.Method, path) {
+		fs.StringVar(&cfg.ExpectedUsageFingerprint, "expected-fingerprint", "", "operator-published usage signer fingerprint (sha256:...)")
+	}
 	pairs := registerBodyPairs(fs, op)
 	var maxDownloadBytes int64 = 256 << 20
 	if op.VerifiedDownload {
@@ -268,15 +271,21 @@ const runRawOperationWithStdinSpine = `{
 		fmt.Fprintf(stderr, "unexpected args: %s\n", strings.Join(fs.Args(), " "))
 		return 2
 	}
-	var bodySet, bodyFileSet bool
+	var bodySet, bodyFileSet, fingerprintSet bool
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "body":
 			bodySet = true
 		case "body-file":
 			bodyFileSet = true
+		case "expected-fingerprint":
+			fingerprintSet = true
 		}
 	})
+	if fingerprintSet && !validUsageFingerprint(cfg.ExpectedUsageFingerprint) {
+		fmt.Fprintln(stderr, "--expected-fingerprint must be sha256: followed by 64 lowercase hex digits")
+		return 2
+	}
 	if bodySet && bodyFileSet {
 		fmt.Fprintln(stderr, "--body and --body-file cannot be combined")
 		return 2
