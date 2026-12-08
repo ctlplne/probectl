@@ -84,12 +84,17 @@ type coverageGroup struct {
 	agentIDs        map[string]struct{}
 }
 
+type coverageEvidenceReader interface {
+	Snapshot(context.Context, tenancy.Scope) (store.CoverageEvidenceSnapshot, error)
+}
+
 func buildCoverageMatrix(
 	candidates []store.CoverageCandidate,
 	results []ResultView,
 	recent []ResultView,
 	recentIncompleteThrough time.Time,
 	evidenceRunning bool,
+	evidenceTruncated bool,
 	now time.Time,
 ) []coverageMatrixItem {
 	exactEvidence := make(map[string]ResultView, len(results))
@@ -184,6 +189,8 @@ func buildCoverageMatrix(
 			item.AgentReadiness = "ready"
 		}
 		switch {
+		case item.LastEvidenceAt == nil && evidenceTruncated && len(group.agentIDs) > 0:
+			item.Status = "unknown"
 		case item.LastEvidenceAt == nil:
 			item.Status = "uncovered"
 		case item.LastEvidenceAt == nil ||
@@ -200,7 +207,7 @@ func buildCoverageMatrix(
 				item.NextAction = &coverageNextAction{
 					Kind: "enroll_vantage", Label: "Enroll or restore a vantage", Href: "/admin",
 				}
-			case item.Status == "stale" || item.Status == "uncovered":
+			case item.Status == "stale" || item.Status == "uncovered" || item.Status == "unknown":
 				item.NextAction = &coverageNextAction{
 					Kind: "inspect_test", Label: "Inspect test and result delivery",
 					Href: "/targets?test_id=" + url.QueryEscape(item.TestID) + "#tests",
@@ -438,14 +445,16 @@ func missedCadenceRounds(gap, interval, grace time.Duration) int {
 
 func coverageStatusRank(status string) int {
 	switch status {
-	case "uncovered":
+	case "unknown":
 		return 0
-	case "stale":
+	case "uncovered":
 		return 1
-	case "non_redundant":
+	case "stale":
 		return 2
-	default:
+	case "non_redundant":
 		return 3
+	default:
+		return 4
 	}
 }
 
@@ -473,22 +482,31 @@ func (s *Server) handleCoverageMatrix(w http.ResponseWriter, r *http.Request) er
 		limit = store.DefaultCoverageCandidateLimit
 	}
 
+	if s.coverageEvidence == nil {
+		return apierror.Unavailable("coverage evidence store is not configured")
+	}
 	results := []ResultView{}
 	recent := []ResultView{}
 	var recentIncompleteThrough time.Time
-	evidenceRunning := s.latestResults != nil
-	if evidenceRunning {
-		results = s.latestResults.List(tenantID)
-		recent, recentIncompleteThrough = s.latestResults.RecentSnapshot(tenantID)
-	}
+	var evidenceTruncated bool
+	evidenceRunning := true
 
 	var candidates []store.CoverageCandidate
-	if err := s.inTenant(r, func(ctx context.Context, scope tenancy.Scope) error {
-		rows, queryErr := (store.Agents{}).CoverageCandidates(ctx, scope, limit+1, coverageEvidenceRefs(results, recent)...)
-		candidates = rows
-		return queryErr
-	}); err != nil {
-		return err
+	if err := tenancy.InTenantReadSnapshot(tenancy.WithTenant(r.Context(), tenancy.ID(tenantID)), s.pool,
+		func(ctx context.Context, scope tenancy.Scope) error {
+			snapshot, readErr := s.coverageEvidence.Snapshot(ctx, scope)
+			if readErr != nil {
+				return readErr
+			}
+			results = coverageObservationViews(snapshot.Latest)
+			recent = coverageObservationViews(snapshot.Recent)
+			recentIncompleteThrough = snapshot.IncompleteThrough
+			evidenceTruncated = snapshot.LatestTruncated
+			rows, queryErr := (store.Agents{}).CoverageCandidates(ctx, scope, limit+1, coverageEvidenceRefs(results, recent)...)
+			candidates = rows
+			return queryErr
+		}); err != nil {
+		return apierror.Unavailable("coverage evidence store is unavailable").Wrap(err)
 	}
 	truncated := len(candidates) > limit
 	if truncated {
@@ -501,13 +519,35 @@ func (s *Server) handleCoverageMatrix(w http.ResponseWriter, r *http.Request) er
 		recent,
 		recentIncompleteThrough,
 		evidenceRunning,
+		evidenceTruncated,
 		now,
 	)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items": items, "as_of": now, "evidence_running": evidenceRunning,
 		"candidate_limit": limit, "truncated": truncated,
+		"evidence_truncated": evidenceTruncated,
 	})
 	return nil
+}
+
+// WithCoverageEvidence enables the durable tenant-scoped coverage read model.
+func (s *Server) WithCoverageEvidence() *Server {
+	s.coverageEvidence = &store.CoverageEvidenceRecords{}
+	return s
+}
+
+func coverageObservationViews(observations []store.CoverageObservation) []ResultView {
+	out := make([]ResultView, 0, len(observations))
+	for _, o := range observations {
+		out = append(out, ResultView{
+			ResultID: o.ResultID, AgentID: o.AgentID, Type: o.ProbeFamily,
+			Target: o.Target, ObservedAt: o.ObservedAt.UTC(),
+			Attributes: map[string]string{
+				otel.AttrTestID: o.TestID, otel.AttrTestInterval: o.IntervalSeconds,
+			},
+		})
+	}
+	return out
 }
 
 // coverageEvidenceRefs keeps evidence discovery bounded by the already bounded

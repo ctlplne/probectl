@@ -7,7 +7,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from './client'
 
-export type CoverageStatus = 'uncovered' | 'stale' | 'non_redundant' | 'covered'
+export type CoverageStatus = 'unknown' | 'uncovered' | 'stale' | 'non_redundant' | 'covered'
 export type CoverageReadiness = 'ready' | 'degraded' | 'unavailable'
 export type ExecutionCadenceState = 'on_cadence' | 'gaps_observed' | 'never_observed' | 'unknown'
 export type ExecutionCadenceReason =
@@ -67,6 +67,7 @@ export interface CoverageMatrixResponse {
   items: CoverageMatrixItem[]
   as_of: string
   evidence_running: boolean
+  evidence_truncated: boolean
   candidate_limit: number
   truncated: boolean
 }

@@ -353,6 +353,7 @@ func TestSubjectPostgresClassificationFailsClosedOnUnknownTenantTable(t *testing
 
 	classified, err := classifySubjectPostgresTables([]string{
 		"users",
+		"coverage_evidence_state", "coverage_evidence_latest", "coverage_evidence_recent",
 		"audit_events",
 		"ai_feedback",
 		"incident_correlation_overrides",

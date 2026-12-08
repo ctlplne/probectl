@@ -43,6 +43,7 @@ func TestBuildCoverageMatrixStatesAndTenantResultPartition(t *testing.T) {
 		recent,
 		evictedThrough,
 		true,
+		false,
 		now,
 	)
 	byID := map[string]coverageMatrixItem{}
@@ -67,6 +68,18 @@ func TestBuildCoverageMatrixStatesAndTenantResultPartition(t *testing.T) {
 	}
 	if got := byID["covered"]; got.Status != "covered" || got.IndependentVantageCount != 2 || got.NextAction != nil {
 		t.Fatalf("covered = %+v", got)
+	}
+}
+
+func TestCoverageMatrixCallsEvictedEvidenceUnknown(t *testing.T) {
+	now := time.Date(2026, 12, 8, 6, 0, 0, 0, time.UTC)
+	items := buildCoverageMatrix([]store.CoverageCandidate{{
+		TestID: "evicted-test", TestName: "evicted", ProbeFamily: "tcp", Target: "example:443",
+		IntervalSeconds: 60, AgentID: "agent", AgentStatus: "online", LastSeenAt: timePointer(now),
+	}}, nil, nil, now.Add(-time.Hour), true, true, now)
+	if len(items) != 1 || items[0].Status != "unknown" || items[0].NextAction == nil ||
+		items[0].NextAction.Kind != "inspect_test" {
+		t.Fatalf("evicted evidence was claimed uncovered: %+v", items)
 	}
 }
 
@@ -109,7 +122,7 @@ func TestExecutionCadenceReceiptIsExactDeduplicatedAndTwoTenantScoped(t *testing
 
 	recent, evictedThrough := latest.RecentSnapshot("tenant-a")
 	items := buildCoverageMatrix(
-		candidates, latest.List("tenant-a"), recent, evictedThrough, true, now,
+		candidates, latest.List("tenant-a"), recent, evictedThrough, true, false, now,
 	)
 	if len(items) != 1 {
 		t.Fatalf("items = %+v", items)
@@ -516,7 +529,7 @@ func TestCoverageHistoricalEvidenceDoesNotImplyCurrentCapability(t *testing.T) {
 	latest.Record("red", ResultView{AgentID: candidate.AgentID, Type: "dns", Target: candidate.Target,
 		ObservedAt: now.Add(time.Hour), Attributes: map[string]string{"probectl.test.id": candidate.TestID}})
 	recent, incomplete := latest.RecentSnapshot("blue")
-	items := buildCoverageMatrix([]store.CoverageCandidate{candidate}, latest.List("blue"), recent, incomplete, true, now)
+	items := buildCoverageMatrix([]store.CoverageCandidate{candidate}, latest.List("blue"), recent, incomplete, true, false, now)
 	if len(items) != 1 {
 		t.Fatalf("items = %+v", items)
 	}
@@ -557,7 +570,7 @@ func TestCoverageRedundancyRequiresIndividuallyFreshTenantEvidence(t *testing.T)
 				latest.Record("tenant-b", ResultView{AgentID: agent, Type: "http", Target: "https://example.test", Attributes: map[string]string{"probectl.test.id": "same-test"}, ObservedAt: now})
 			}
 			recent, evicted := latest.RecentSnapshot("tenant-a")
-			items := buildCoverageMatrix(candidates, latest.List("tenant-a"), recent, evicted, true, now)
+			items := buildCoverageMatrix(candidates, latest.List("tenant-a"), recent, evicted, true, false, now)
 			if len(items) != 1 {
 				t.Fatalf("items=%+v", items)
 			}

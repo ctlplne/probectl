@@ -140,7 +140,10 @@ func TestSiloedPhysicalSeparation(t *testing.T) {
 		`SELECT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = $1)`, schema).Scan(&schemaExists); err != nil || !schemaExists {
 		t.Fatalf("schema %s must exist: %v", schema, err)
 	}
-	for _, table := range []string{"tests", "agents", "audit_events"} {
+	for _, table := range []string{
+		"tests", "agents", "audit_events",
+		"coverage_evidence_state", "coverage_evidence_latest", "coverage_evidence_recent",
+	} {
 		var ok bool
 		if err := pool.QueryRow(ctx,
 			`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2)`,

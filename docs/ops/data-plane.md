@@ -199,7 +199,8 @@ They carry no tenant label.
 | `probectl_bus_failed` | Records accepted into the producer buffer that later failed after retries. | Kafka, NATS |
 | `probectl_bus_shed` | Records dropped because the in-flight buffer was full. | Kafka, NATS |
 | `probectl_bus_buffered` | Records currently in flight in the producer. | Kafka, NATS |
-| `probectl_bus_handler_errors` | Consumed records whose handler returned an error. The record stays unacknowledged and the bus redelivers it. NATS stops after 5 deliveries and counts the record as handler-lost ([`nats.go`](../../internal/bus/nats.go) lines 106-111, 437-470). Kafka withholds the commit, and the code shows no cap. | Kafka, NATS |
+| `probectl_bus_handler_errors` | Consumed records whose handler returned an error. The record stays unacknowledged and the bus redelivers it. NATS stops ordinary poison records after 5 deliveries, while `RetryableDelivery` infrastructure failures remain pending until recovery ([`nats.go`](../../internal/bus/nats.go)). Kafka withholds the commit. | Kafka, NATS |
+| `probectl_coverage_evidence_retry_total` | Exact-test coverage records kept pending after a tenant-binding or PostgreSQL failure. The durable coverage consumer never acknowledges a failed write. | Kafka, NATS |
 | `probectl_bus_ack_confirmation_errors_total`, `probectl_bus_ack_unconfirmed_total` | JetStream acknowledgements that failed after a handler succeeded, and messages left for redelivery after the retries. They stay raised after recovery. | NATS only (zero on Kafka) |
 | `probectl_bus_nak_errors_total`, `probectl_bus_nak_unconfirmed_total` | The same two counts for the negative acknowledgements sent after a handler error. | NATS only (zero on Kafka) |
 | `probectl_bus_consumer_lag_max` | The most records not yet consumed across this process's assignments. | All |

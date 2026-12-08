@@ -221,6 +221,9 @@ type Server struct {
 	// Latest synthetic results (S-FE5): newest full result per (type, target,
 	// agent). Set via WithLatestResults; nil reports collector_running=false.
 	latestResults *LatestResults
+	// Coverage evidence is an RLS-enforced PostgreSQL projection shared across
+	// replicas. A nil reader makes the coverage endpoints unavailable.
+	coverageEvidence coverageEvidenceReader
 
 	// Secret-backend health (S41): the secrets resolver's operational
 	// snapshot. Set via WithSecrets; nil reports resolver_running=false.

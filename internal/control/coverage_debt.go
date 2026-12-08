@@ -453,30 +453,37 @@ func (s *Server) handleCoverageDebt(w http.ResponseWriter, r *http.Request) erro
 		entityLimit = defaultCoverageDebtEntityLimit
 	}
 
+	if s.coverageEvidence == nil {
+		return apierror.Unavailable("coverage evidence store is not configured")
+	}
 	results := []ResultView{}
 	resultsTruncated := false
-	evidenceRunning := s.latestResults != nil
-	if evidenceRunning {
-		results, resultsTruncated = s.latestResults.ListWithTruncation(tenantID)
-	}
+	evidenceRunning := true
 
 	var (
 		candidates    []store.CoverageCandidate
 		registrations store.CoverageProducerCounts
 	)
-	if err := s.inTenant(r, func(ctx context.Context, scope tenancy.Scope) error {
-		rows, queryErr := (store.Agents{}).CoverageCandidates(
-			ctx, scope, store.DefaultCoverageCandidateLimit+1, coverageEvidenceRefs(results)...,
-		)
-		if queryErr != nil {
+	if err := tenancy.InTenantReadSnapshot(tenancy.WithTenant(r.Context(), tenancy.ID(tenantID)), s.pool,
+		func(ctx context.Context, scope tenancy.Scope) error {
+			snapshot, readErr := s.coverageEvidence.Snapshot(ctx, scope)
+			if readErr != nil {
+				return readErr
+			}
+			results = coverageObservationViews(snapshot.Latest)
+			resultsTruncated = snapshot.LatestTruncated
+			rows, queryErr := (store.Agents{}).CoverageCandidates(
+				ctx, scope, store.DefaultCoverageCandidateLimit+1, coverageEvidenceRefs(results)...,
+			)
+			if queryErr != nil {
+				return queryErr
+			}
+			candidates = rows
+			counts, queryErr := (store.Agents{}).CoverageProducers(ctx, scope)
+			registrations = counts
 			return queryErr
-		}
-		candidates = rows
-		counts, queryErr := (store.Agents{}).CoverageProducers(ctx, scope)
-		registrations = counts
-		return queryErr
-	}); err != nil {
-		return err
+		}); err != nil {
+		return apierror.Unavailable("coverage evidence store is unavailable").Wrap(err)
 	}
 	candidatesTruncated := len(candidates) > store.DefaultCoverageCandidateLimit
 	if candidatesTruncated {

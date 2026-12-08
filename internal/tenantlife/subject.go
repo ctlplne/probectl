@@ -165,6 +165,19 @@ type subjectTablePolicy struct {
 var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 
 	"abac_policies": {plane: "postgres:abac_policies", disposition: subjectTableNoSubject},
+	// Exact synthetic coverage rows may name an agent subject or a target
+	// address/URI containing a subject alias. Their bounded storage does not
+	// make them exempt from subject export and erasure. The state row contains
+	// only a tenant id, timestamps, counts and truncation metadata.
+	"coverage_evidence_state": {plane: "postgres:coverage_evidence_state", disposition: subjectTableNoSubject},
+	"coverage_evidence_latest": {
+		plane: "postgres:coverage_evidence_latest", disposition: subjectTableDeleteMatches,
+		exact: []string{"agent_id", "target"}, contains: []string{"target"},
+	},
+	"coverage_evidence_recent": {
+		plane: "postgres:coverage_evidence_recent", disposition: subjectTableDeleteMatches,
+		exact: []string{"agent_id", "target"}, contains: []string{"target"},
+	},
 	"instant_test_runs": {
 		plane: "postgres:instant_test_runs", disposition: subjectTableDeleteMatches,
 		exact: []string{"requested_by"},

@@ -1571,7 +1571,7 @@ export interface CoverageMatrixItem {
   region: string
   site: string
   stale_after_seconds: number
-  status: "uncovered" | "stale" | "non_redundant" | "covered"
+  status: "unknown" | "uncovered" | "stale" | "non_redundant" | "covered"
   target: string
   test_id: string
   test_name: string
@@ -1581,6 +1581,7 @@ export interface CoverageMatrixResponse {
   as_of: string
   candidate_limit: number
   evidence_running: boolean
+  evidence_truncated: boolean
   items: CoverageMatrixItem[]
   truncated: boolean
 }

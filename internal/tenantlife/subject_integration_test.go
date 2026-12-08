@@ -1281,6 +1281,32 @@ func TestSubjectErasureCompleteCoversEveryTenantTableAndStaysTenantScoped(t *tes
 	// Deliberately place tenant A's opaque user identifier in tenant B too. The
 	// eraser must use tenant scope before its subject predicate.
 	bystanderRows := seedOmittedTables(bystander, victimUserID, "bystander")
+	// Coverage evidence is a new tenant-owned projection. An exact target
+	// alias must be erased in the victim while the same text in a sibling
+	// tenant remains; the state watermark has no subject-bearing field.
+	for _, tenantID := range []string{victim, bystander} {
+		err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), pool,
+			func(ctx context.Context, sc tenancy.Scope) error {
+				if _, err := sc.Q.Exec(ctx, `INSERT INTO coverage_evidence_state
+					(tenant_id,recent_count) VALUES ($1::uuid,1)`, tenantID); err != nil {
+					return err
+				}
+				if _, err := sc.Q.Exec(ctx, `INSERT INTO coverage_evidence_latest
+					(tenant_id,test_id,agent_id,probe_family,target,observed_at,result_id,interval_seconds)
+					VALUES ($1::uuid,gen_random_uuid(),gen_random_uuid(),'http',$2,now(),'subject-fixture','60')`,
+					tenantID, subject); err != nil {
+					return err
+				}
+				_, err := sc.Q.Exec(ctx, `INSERT INTO coverage_evidence_recent
+					(tenant_id,result_id,test_id,agent_id,probe_family,target,observed_at,interval_seconds)
+					VALUES ($1::uuid,'subject-fixture',gen_random_uuid(),gen_random_uuid(),'http',$2,now(),'60')`,
+					tenantID, subject)
+				return err
+			})
+		if err != nil {
+			t.Fatalf("seed coverage subject evidence for %s: %v", tenantID, err)
+		}
+	}
 
 	sink := func(ctx context.Context, actor, action, target string, data map[string]any) error {
 		_, err := audit.ProviderAppend(ctx, pool, actor, action, target, data)
@@ -1306,6 +1332,14 @@ func TestSubjectErasureCompleteCoversEveryTenantTableAndStaysTenantScoped(t *tes
 	for table, n := range remaining {
 		if n != 0 {
 			t.Errorf("victim subject survived in %s: %d", table, n)
+		}
+	}
+	for _, table := range []string{"coverage_evidence_latest", "coverage_evidence_recent"} {
+		if got := countRows(t, pool, `SELECT count(*) FROM `+pgIdent(table)+` WHERE tenant_id=$1::uuid`, victim); got != 0 {
+			t.Errorf("victim subject survived in %s: %d", table, got)
+		}
+		if got := countRows(t, pool, `SELECT count(*) FROM `+pgIdent(table)+` WHERE tenant_id=$1::uuid`, bystander); got != 1 {
+			t.Errorf("bystander coverage evidence changed in %s: %d", table, got)
 		}
 	}
 	if t.Failed() && report.Complete {

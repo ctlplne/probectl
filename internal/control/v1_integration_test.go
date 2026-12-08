@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,13 +21,18 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/ctlplne/probectl/internal/agent"
 	"github.com/ctlplne/probectl/internal/browser"
 	"github.com/ctlplne/probectl/internal/browsercanary"
+	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/canary"
 	"github.com/ctlplne/probectl/internal/crypto"
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
 	"github.com/ctlplne/probectl/internal/lifecycle"
+	"github.com/ctlplne/probectl/internal/otel"
+	"github.com/ctlplne/probectl/internal/pipeline"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/topology"
@@ -92,8 +98,8 @@ func TestFleetHealthTenantIsolation(t *testing.T) {
 
 func TestCoverageAPITenantIsolation(t *testing.T) {
 	latest := NewLatestResults(20)
-	latest.recentStartedAt = time.Now().Add(-cadenceMinimumWindow - time.Minute)
 	srv, db := setupAPIServerWithLatest(t, latest)
+	srv.WithCoverageEvidence()
 	ctx := context.Background()
 
 	type fixture struct {
@@ -140,20 +146,34 @@ func TestCoverageAPITenantIsolation(t *testing.T) {
 			observedAt.Add(-time.Minute),
 			observedAt,
 		} {
-			latest.Record(tenant.ID, ResultView{
-				ResultID: fmt.Sprintf("%s-result-%d", prefix, i),
-				AgentID:  f.agentID, Type: "tcp", Target: f.target, ObservedAt: at,
-				Attributes: map[string]string{
-					"probectl.test.id":               f.testID,
-					"probectl.test.interval_seconds": "60",
-				},
-			})
+			err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant.ID)), db.Pool(),
+				func(ctx context.Context, sc tenancy.Scope) error {
+					_, err := (store.CoverageEvidenceRecords{}).Record(ctx, sc, store.CoverageObservation{
+						ResultID: fmt.Sprintf("%s-result-%d", prefix, i),
+						TestID:   f.testID, AgentID: f.agentID, ProbeFamily: "tcp",
+						Target: f.target, IntervalSeconds: "60", ObservedAt: at,
+					})
+					return err
+				})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The synthetic fixture represents a consumer with a completed five-
+		// minute observation window. Production records this watermark itself.
+		if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant.ID)), db.Pool(),
+			func(ctx context.Context, sc tenancy.Scope) error {
+				_, err := sc.Q.Exec(ctx, `UPDATE coverage_evidence_state SET started_at=$2
+					WHERE tenant_id=$1::uuid`, tenant.ID, observedAt.Add(-10*time.Minute))
+				return err
+			}); err != nil {
+			t.Fatal(err)
 		}
 		return f
 	}
 
 	aTime := time.Now().Add(-time.Minute).UTC().Truncate(time.Second)
-	bTime := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	bTime := time.Now().Add(-2 * time.Minute).UTC().Truncate(time.Second)
 	a := seed("coverage-api-a", aTime)
 	b := seed("coverage-api-b", bTime)
 	topo := topology.NewIndexedStore()
@@ -187,6 +207,46 @@ func TestCoverageAPITenantIsolation(t *testing.T) {
 			t.Fatalf("coverage response leaked tenant B evidence %q: %s", denied, body)
 		}
 	}
+	// A fresh server with an empty process-local result view reads the same
+	// durable evidence. Its tenant B request must still exclude tenant A.
+	replica, _ := setupAPIServerWithLatest(t, NewLatestResults(20))
+	replica.WithCoverageEvidence()
+	for _, tc := range []struct{ tenant, want, deny string }{
+		{a.tenantID, a.target, b.target}, {b.tenantID, b.target, a.target},
+	} {
+		response := apiReq(t, replica.Handler(), http.MethodGet, "/v1/coverage/vantages", tc.tenant, nil)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), tc.want) ||
+			strings.Contains(response.Body.String(), tc.deny) {
+			t.Fatalf("replica coverage for %s = %d: %s", tc.tenant, response.Code, response.Body)
+		}
+	}
+	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(a.tenantID)), db.Pool(),
+		func(ctx context.Context, sc tenancy.Scope) error {
+			var foreign int
+			if err := sc.Q.QueryRow(ctx, `SELECT count(*) FROM public.coverage_evidence_latest
+				WHERE tenant_id=$1::uuid`, b.tenantID).Scan(&foreign); err != nil {
+				return err
+			}
+			if foreign != 0 {
+				return fmt.Errorf("tenant A read %d tenant B coverage evidence rows", foreign)
+			}
+			return nil
+		}); err != nil {
+		t.Fatal(err)
+	}
+	// The app role cannot write tenant B's table through tenant A's scope,
+	// even if a future handler or bus message supplies B's identifiers.
+	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(a.tenantID)), db.Pool(),
+		func(ctx context.Context, sc tenancy.Scope) error {
+			_, err := sc.Q.Exec(ctx, `INSERT INTO public.coverage_evidence_latest
+				(tenant_id,test_id,agent_id,probe_family,target,observed_at,result_id,interval_seconds)
+				VALUES ($1::uuid,$2::uuid,$3::uuid,'tcp',$4,now(),'forged','60')`,
+				b.tenantID, b.testID, b.agentID, b.target)
+			return err
+		})
+	if err == nil || (!strings.Contains(err.Error(), "row-level security") && !strings.Contains(err.Error(), "tenant write fence")) {
+		t.Fatalf("foreign coverage evidence insert escaped RLS/write fence: %v", err)
+	}
 
 	debt := apiReq(t, h, http.MethodGet, "/v1/coverage/debt", a.tenantID, nil)
 	if debt.Code != http.StatusOK {
@@ -210,6 +270,64 @@ func TestCoverageAPITenantIsolation(t *testing.T) {
 			t.Fatalf("coverage debt leaked tenant B evidence %q: %s", denied, debtBody)
 		}
 	}
+	// Exercise the actual authenticated result consumer, including a forged
+	// shared-lane key and an accepted record visible to another replica.
+	consumer := NewCoverageEvidenceConsumer(nil, db.Pool(), pipeline.NewRegistryBinding(db.Pool()), nil)
+	encoded, err := proto.Marshal(&resultv1.Result{
+		TenantId: a.tenantID, AgentId: a.agentID, ResultId: "coverage-bus-accepted",
+		CanaryType: "tcp", ServerAddress: a.target,
+		StartTimeUnixNano: time.Now().Add(-10 * time.Second).UnixNano(),
+		Attributes:        map[string]string{otel.AttrTestID: a.testID, otel.AttrTestInterval: "60"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := bus.Message{Topic: bus.NetworkResultsTopic, Key: bus.TenantKey(b.tenantID, "forged"), Value: encoded}
+	if err := consumer.handleLane(ctx, msg, ""); err != nil {
+		t.Fatalf("forged result delivery: %v", err)
+	}
+	msg.Key = bus.TenantKey(a.tenantID, "accepted")
+	if err := consumer.handleLane(ctx, msg, ""); err != nil {
+		t.Fatalf("authenticated result delivery: %v", err)
+	}
+	replicated := apiReq(t, replica.Handler(), http.MethodGet, "/v1/coverage/vantages", a.tenantID, nil)
+	var replicaBody struct {
+		Items []struct {
+			LastEvidenceAt time.Time `json:"last_evidence_at"`
+		} `json:"items"`
+	}
+	if replicated.Code != http.StatusOK || json.Unmarshal(replicated.Body.Bytes(), &replicaBody) != nil ||
+		len(replicaBody.Items) != 1 || !replicaBody.Items[0].LastEvidenceAt.After(aTime) ||
+		strings.Contains(replicated.Body.String(), b.target) {
+		t.Fatalf("replica did not read accepted tenant A result: %d %s", replicated.Code, replicated.Body)
+	}
+	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(a.tenantID)), db.Pool(),
+		func(ctx context.Context, sc tenancy.Scope) error {
+			snapshot, err := (store.CoverageEvidenceRecords{}).Snapshot(ctx, sc)
+			if err != nil {
+				return err
+			}
+			if len(snapshot.Latest) != 1 || snapshot.Latest[0].ResultID != "coverage-bus-accepted" {
+				return fmt.Errorf("accepted bus result missing from tenant RLS projection: %+v", snapshot.Latest)
+			}
+			return nil
+		}); err != nil {
+		t.Fatal(err)
+	}
+	// Database read failures must never become an empty/uncovered 200.
+	srv.coverageEvidence = unavailableCoverageEvidence{}
+	for _, path := range []string{"/v1/coverage/vantages", "/v1/coverage/debt"} {
+		failed := apiReq(t, srv.Handler(), http.MethodGet, path, a.tenantID, nil)
+		if failed.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s during coverage-store outage = %d: %s", path, failed.Code, failed.Body)
+		}
+	}
+}
+
+type unavailableCoverageEvidence struct{}
+
+func (unavailableCoverageEvidence) Snapshot(context.Context, tenancy.Scope) (store.CoverageEvidenceSnapshot, error) {
+	return store.CoverageEvidenceSnapshot{}, errors.New("simulated coverage database outage")
 }
 
 func setupAPIWithLatest(t *testing.T, latest *LatestResults) (http.Handler, *store.DB) {

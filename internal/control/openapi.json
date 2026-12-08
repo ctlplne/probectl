@@ -12292,7 +12292,7 @@
         "x-required-permission": "test.read",
         "operationId": "listCoverageDebt",
         "summary": "List tenant-local cross-plane coverage debt",
-        "description": "Returns a bounded, read-only entity/site by signal-plane map derived only from the caller tenant's registered agents/collectors, latest synthetic results, and persisted local topology evidence. Covered requires fresh exact evidence for that entity and plane. Registration, topology existence, IP geolocation, and external inventory never imply covered. Missing correlation and unwired or truncated producers are explicit unknowns. The endpoint performs no outbound lookup and no remediation.",
+        "description": "Returns a bounded, read-only entity/site by signal-plane map derived only from the caller tenant's registered agents/collectors, durable tenant-RLS exact-test synthetic evidence, and persisted local topology evidence. Covered requires fresh exact evidence for that entity and plane. Registration, topology existence, IP geolocation, and external inventory never imply covered. Missing correlation and unwired or truncated producers are explicit unknowns. The endpoint performs no outbound lookup and no remediation.",
         "tags": [
           "tests",
           "agents",
@@ -12335,6 +12335,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The tenant-scoped coverage evidence store is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-probectl-pagination": {
@@ -12349,7 +12359,7 @@
         "x-required-permission": "test.read",
         "operationId": "listVantageCoverage",
         "summary": "List the tenant's owned-vantage coverage matrix",
-        "description": "Returns a read-only matrix derived only from authenticated agent placement labels, enabled test definitions, and the caller tenant's bounded latest and recent result partitions. Region and site are operator declarations; the server performs no IP geolocation or network lookup. No evidence is uncovered, old evidence is stale, and one independent vantage is non_redundant. execution_cadence separately reports exact test-id round gaps and history completeness while current_assignment_verified remains false because the control plane does not read or push local agent YAML. The endpoint never enrolls an agent, creates a test, assigns work, or rebalances an agent.",
+        "description": "Returns a read-only matrix derived only from authenticated agent placement labels, enabled test definitions, and the caller tenant's bounded, tenant-RLS PostgreSQL latest and recent exact-test result evidence. Coverage evidence requires an agent event time; timestamp-free results cannot establish freshness, future skew is clamped, and broker replays cannot refresh the latest row. Region and site are operator declarations; the server performs no IP geolocation or network lookup. No retained evidence is uncovered, old evidence is stale, and one independent vantage is non_redundant. If the latest-series bound evicted evidence, missing rows are unknown. execution_cadence separately reports exact test-id round gaps and history completeness while current_assignment_verified remains false because the control plane does not read or push local agent YAML. The endpoint never enrolls an agent, creates a test, assigns work, or rebalances an agent.",
         "tags": [
           "tests",
           "agents"
@@ -12384,6 +12394,16 @@
           },
           "403": {
             "description": "The principal lacks test.read or agent.read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The tenant-scoped coverage evidence store is unavailable.",
             "content": {
               "application/json": {
                 "schema": {
@@ -38490,6 +38510,7 @@
           "status": {
             "type": "string",
             "enum": [
+              "unknown",
               "uncovered",
               "stale",
               "non_redundant",
@@ -38537,6 +38558,10 @@
           "evidence_running": {
             "type": "boolean"
           },
+          "evidence_truncated": {
+            "type": "boolean",
+            "description": "A latest-series row was evicted at the per-tenant bound; missing evidence is unknown."
+          },
           "candidate_limit": {
             "type": "integer",
             "minimum": 1,
@@ -38550,6 +38575,7 @@
           "items",
           "as_of",
           "evidence_running",
+          "evidence_truncated",
           "candidate_limit",
           "truncated"
         ]

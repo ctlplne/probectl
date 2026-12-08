@@ -349,6 +349,7 @@ func (rt *serveRuntime) buildAPIServer() error {
 		WithOpenDataStatus(rt.ipEnricher, rt.iocStore, rt.iocRefresher).
 		WithEndpointViews(rt.endpointViews).
 		WithLatestResults(rt.latestResults).
+		WithCoverageEvidence().
 		WithHopGeo(rt.hopGeo).
 		WithPathChangeObserver(control.NotifyObserver(rt.dispatcher, rt.log)).
 		WithSecrets(rt.secretsResolver).
@@ -895,6 +896,12 @@ func (rt *serveRuntime) startSignalConsumers() error {
 				WithViewGroup("result-read-views").
 				WithNamespaceTenants(snap.tenants).
 				Run(ctx)
+		})
+	})
+	rt.g.Go(func() error {
+		return superviseBusLaneRestart(rt.gctx, "coverage-evidence", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
+			return control.NewCoverageEvidenceConsumer(rt.resultBus, rt.db.Pool(), rt.tenantBinding,
+				rt.log).WithNamespaceTenants(snap.tenants).Run(ctx)
 		})
 	})
 	return nil

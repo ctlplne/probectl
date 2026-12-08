@@ -1686,11 +1686,12 @@ type CoverageMatrixItem struct {
 }
 
 type CoverageMatrixResponse struct {
-	AsOf            string               `json:"as_of"`
-	CandidateLimit  int                  `json:"candidate_limit"`
-	EvidenceRunning bool                 `json:"evidence_running"`
-	Items           []CoverageMatrixItem `json:"items"`
-	Truncated       bool                 `json:"truncated"`
+	AsOf              string               `json:"as_of"`
+	CandidateLimit    int                  `json:"candidate_limit"`
+	EvidenceRunning   bool                 `json:"evidence_running"`
+	EvidenceTruncated bool                 `json:"evidence_truncated"`
+	Items             []CoverageMatrixItem `json:"items"`
+	Truncated         bool                 `json:"truncated"`
 }
 
 type CoverageNextAction struct {

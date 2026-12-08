@@ -506,6 +506,11 @@ interval. The Targets & Tests screen reads the same routes
 for `icmp`, `tcp` and `udp`, voice and browser views, and a named-field fallback
 so no type shows raw JSON ([`ResultDetail.tsx`](../../web/src/routes/ResultDetail.tsx)).
 
+The coverage and cadence routes use a separate bounded PostgreSQL projection
+of authenticated exact-test results. That projection survives a restart and is
+shared across replicas; a storage read failure returns 503. Full per-result
+metrics and attributes in the two routes above remain process-local.
+
 ## Thresholds and alerts
 
 A test has no latency or loss threshold of its own. The plugin alone decides

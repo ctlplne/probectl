@@ -44,6 +44,7 @@ import styles from './pages.module.css'
 import { FilterBar } from './listControls'
 
 const statusLabels: Record<CoverageStatus, string> = {
+  unknown: 'Unknown',
   uncovered: 'Uncovered',
   stale: 'Stale',
   non_redundant: 'Non-redundant',
@@ -51,6 +52,7 @@ const statusLabels: Record<CoverageStatus, string> = {
 }
 
 const statusTones: Record<CoverageStatus, BadgeTone> = {
+  unknown: 'neutral',
   uncovered: 'danger',
   stale: 'warning',
   non_redundant: 'warning',
@@ -246,7 +248,13 @@ export function CoveragePanel({ canCreateTest }: { canCreateTest: boolean }) {
       header: 'Evidence',
       render: (item) => (
         <span className={styles.fleetCell}>
-          {item.last_evidence_at ? <DateTime value={item.last_evidence_at} /> : 'Never'}
+          {item.last_evidence_at ? (
+            <DateTime value={item.last_evidence_at} />
+          ) : item.status === 'unknown' ? (
+            'Unknown'
+          ) : (
+            'Never'
+          )}
           <small>
             {item.independent_vantage_count}{' '}
             {item.independent_vantage_count === 1 ? 'independent vantage' : 'independent vantages'}
@@ -338,6 +346,12 @@ export function CoveragePanel({ canCreateTest }: { canCreateTest: boolean }) {
                 <p role="status" className={styles.fleetNotice}>
                   Candidate scan reached its {data.candidate_limit}-row safety bound. Refine the
                   tenant inventory before treating this snapshot as complete.
+                </p>
+              ) : null}
+              {data?.evidence_truncated ? (
+                <p role="status" className={styles.fleetNotice}>
+                  The tenant evidence store reached its 5,000-series safety bound. Rows with no
+                  retained result are unknown until fresh exact-test evidence arrives.
                 </p>
               ) : null}
               <FilterBar>

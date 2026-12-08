@@ -1535,6 +1535,9 @@ func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.
 	m.Gauge("probectl_pipeline_tenant_rejected_total",
 		"Records dropped fail-closed by tenant verification (cross-tenant injection attempts / shared-lane refusals, WIRE-001).",
 		func() float64 { return float64(pipeline.TenantRejectedTotal()) })
+	m.CounterFunc("probectl_coverage_evidence_retry_total",
+		"Exact-test coverage records kept pending for broker redelivery after a tenant-binding or PostgreSQL failure.",
+		func() float64 { return float64(control.CoverageEvidenceRetryTotal()) })
 	registerQuarantineGauges(m)
 	m.CounterFunc("probectl_pipeline_quarantine_dropped_total",
 		"Shared-lane records of quarantined tenants acknowledged without being processed (D-62); their own lanes are left unconsumed instead.",

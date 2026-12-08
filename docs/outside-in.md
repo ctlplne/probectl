@@ -43,9 +43,9 @@ that does it.
 | --- | --- | --- |
 | 1. Declare | You set `agent.labels` (at least `site` and `region`) in the sensor's YAML (YAML Ain't Markup Language, a text config format), or the [Terraform](glossary.md#terraform) module sets them. The sensor sends them on its mTLS registration; the control plane validates and stores them on the agent's row. | [`agent/config.go`](../internal/agent/config.go) line 598, [`agentlabel/labels.go`](../internal/agentlabel/labels.go), [migration 0063](../migrations/0063_agent_coverage_labels.sql) |
 | 2. Define tests | You create tests on the server, or write `canaries:` in the sensor's YAML. | [Active testing](features/active-testing.md#the-test-definition) |
-| 3. Collect evidence | Each result goes into a per-tenant, in-memory store: the newest result per series (up to 5,000 per tenant) plus a ring of the latest 2,000. | [`resultview.go`](../internal/control/resultview.go) lines 48, 54, 103-116 |
+| 3. Collect evidence | An authenticated, agent-bound result with an exact test ID enters a tenant-RLS PostgreSQL projection: up to 5,000 latest test/agent series and 2,048 recent rounds per tenant. The full-detail latest and history routes still have separate process-memory views. | [`coverage_evidence_consumer.go`](../internal/control/coverage_evidence_consumer.go), [`store/coverage_evidence.go`](../internal/store/coverage_evidence.go) |
 | 4. Join | A read joins every enabled test of the caller's tenant to every agent of that tenant that can run its probe family. | [`store/coverage.go`](../internal/store/coverage.go) lines 116-157 |
-| 5. Classify | The control plane scores each row from the join and the in-memory evidence. | [`coverage.go`](../internal/control/coverage.go) lines 86-222 |
+| 5. Classify | The control plane scores each row from the join and durable evidence. | [`coverage.go`](../internal/control/coverage.go) |
 
 The caller's tenant comes from the authenticated principal, never from a
 request field ([`coverage.go`](../internal/control/coverage.go) line 460), and
@@ -55,18 +55,22 @@ lines 110-114, [Isolation](isolation.md)). The read is local. It does no
 geolocation and no network lookup
 ([`openapi.json`](../internal/control/openapi.json) line 12334).
 
-Two limits follow from step 3:
-
-- The evidence store lives in the control plane's memory. After a restart, rows
-  read `uncovered` until new results arrive, and any cadence window that crosses
-  the restart is incomplete ([`coverage.go`](../internal/control/coverage.go) lines 252, 408-410;
-  nothing reloads the store at startup: [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 303).
-- `evidence_running` reports only whether the store object exists. The control
-  plane always creates it ([`coverage.go`](../internal/control/coverage.go) line 472,
-  [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 303), so the flag stays
-  `true` after a restart and does not reveal one. What shows a restart is rows
-  reading `uncovered` until results arrive again, and cadence receipts with
-  `history_complete: false` ([`resultview.go`](../internal/control/resultview.go) lines 66-69, 87).
+The coverage projection survives a control-plane restart and is shared across
+replicas. The consumer acknowledges a result only after its tenant-scoped
+transaction commits; a database outage leaves the broker record pending. The
+API returns 503 if the projection cannot be read, rather than returning an
+empty `uncovered` matrix. `evidence_running` means the durable reader is wired;
+it is not a last-delivery health signal. A new tenant's cadence history is
+incomplete until a full cadence window has elapsed, and pruning the oldest
+recent rounds preserves an eviction watermark so truncated history cannot be
+reported as complete. If the 5,000-series latest bound evicts a row,
+`evidence_truncated: true` makes missing evidence `unknown` until new results
+arrive ([`coverage.go`](../internal/control/coverage.go),
+[`coverage_evidence.go`](../internal/store/coverage_evidence.go)).
+The consumer requires an agent event time for freshness, clamps a small future
+clock skew to receive time, and does not refresh the latest row on a replayed
+result ID. Older timestamp-free results still reach their other result
+consumers but cannot establish this durable coverage claim.
 
 ## Label the vantages
 
@@ -133,7 +137,8 @@ forgot; the review table below is where you record that gap.
 
 | `status` | Meaning | Rule |
 | --- | --- | --- |
-| `uncovered` | No exact evidence for any agent in the row. | `last_evidence_at` is empty. |
+| `unknown` | A latest-series row was evicted, so absence cannot be proven for a registered vantage. | `last_evidence_at` is empty, the row has an agent and `evidence_truncated` is true. |
+| `uncovered` | No retained exact evidence for any agent in the row. | `last_evidence_at` is empty and the latest partition has not evicted rows. |
 | `stale` | The newest evidence is old. | Older than the larger of three test intervals or five minutes (`stale_after_seconds`). |
 | `non_redundant` | One fresh independent vantage. | `independent_vantage_count` is 1. |
 | `covered` | Two or more fresh independent vantages. | Each counted agent has its own fresh result. |
@@ -150,7 +155,7 @@ Rules that follow from the code:
   when none are (lines 24, 136-138, 177-184). An online agent cannot make
   missing results look green.
 - `next_action` links to enrollment (`/admin`) when no agent is ready, to the
-  filtered test and result view (`/targets?test_id=<id>#tests`) when evidence is missing or stale,
+  filtered test and result view (`/targets?test_id=<id>#tests`) when evidence is missing, unknown or stale,
   or to test authoring (`/targets?create=test`) for one fresh vantage. It never
   changes the fleet (lines 196-210).
 - An agent that changed its advertised capabilities still contributes its exact
@@ -163,7 +168,9 @@ Rules that follow from the code:
   caller's tenant, and the observed test ID, probe family and target must match
   the enabled definition. A legacy result without a test ID cannot recover an
   incompatible vantage ([`store/coverage.go`](../internal/store/coverage.go) lines 138-149;
-  [`coverage.go`](../internal/control/coverage.go) lines 142-145).
+  [`coverage.go`](../internal/control/coverage.go) lines 142-145). The durable
+  projection accepts only exact test IDs; legacy results without them cannot
+  establish coverage after a restart.
 - Filters in the panel run in your browser and delete nothing
   ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) lines 175-185, 377-378).
 
@@ -223,6 +230,10 @@ The join reads at most 5,000 agent-by-test rows, or the lower `limit` you pass
 [`store/coverage.go`](../internal/store/coverage.go) line 21). `truncated: true`
 means more rows existed than `candidate_limit`, and the snapshot is not complete
 ([`coverage.go`](../internal/control/coverage.go) lines 486-502).
+`evidence_truncated: true` is separate: it means the latest evidence partition
+reached its per-tenant 5,000-series bound. The recent round partition trims its
+oldest 128 rows at the 2,048-row high-water mark and carries the newest evicted
+timestamp into the cadence receipt.
 
 ### Review table
 
@@ -412,7 +423,8 @@ Check these before you claim outside-in coverage:
 
 | Symptom | Cause | What to do |
 | --- | --- | --- |
-| Every row says `uncovered` after a control-plane restart. | The evidence store is in memory. | Wait for new results. `evidence_running` stays `true`, so read `uncovered` rows and `history_complete` instead. |
+| The coverage API returns 503. | The tenant-scoped PostgreSQL evidence projection cannot be read. | Restore the database and retry; no empty matrix is presented as coverage truth. |
+| A row says `unknown` with `evidence_truncated: true`. | The 5,000-series tenant bound evicted older evidence. | Narrow or retire unused tests and wait for fresh exact-test results. |
 | One row group named `unlabeled`. | Sensors have no `site` or `region` label. | Set `agent.labels` in the sensor's config. |
 | A branch probe of an internal host fails to start. | The private-target guard refuses it. | Set `allow_private_targets` to `true` on that test (needs `test.allow_private`). |
 | `execution_cadence.state` stays `unknown`. | No `test_id` on the result, or an interval mismatch. | Read `reason`; add `test_id` to the local canary. |
