@@ -40,7 +40,7 @@ tests:
               instance: node-1
             exp_annotations:
               summary: an eBPF agent's control-plane channel certificate is about to expire
-              description: The eBPF agent has not renewed its policy-channel certificate (see probectl_ebpf_control_plane_cert_rotation_failures_total and the agent log). At expiry the channel fails closed and consented L7 capture stops; flows continue.
+              description: The eBPF agent has not renewed its policy-channel certificate (see probectl_ebpf_control_plane_cert_rotation_failures_total and the agent log). If the certificate expires, reconnect may fail. Three failed policy checks detach headers/full L7 capture; metadata/length capture and L4 flows may continue.
               runbook_url: https://github.com/ctlplne/probectl/blob/main/docs/runbooks/probectl-self-alerts.md#probectlebpfchannelcertexpiring
   # Renewed at 16 h (a new 24 h certificate): never fires.
   - interval: 1m

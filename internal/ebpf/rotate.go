@@ -260,7 +260,7 @@ func (a *Agent) runRotation(ctx context.Context) {
 	for {
 		if _, err := a.rotator.check(ctx); err != nil {
 			a.rotationFailures.Add(1)
-			a.log.Error("ebpf control-plane certificate rotation FAILED (retried; the policy channel stops when it expires)", "error", err.Error())
+			a.log.Error("ebpf control-plane certificate rotation FAILED (retried; new policy-channel handshakes may fail after expiry)", "error", err.Error())
 		}
 		select {
 		case <-ctx.Done():

@@ -18,8 +18,9 @@ spec:
       rules:
         # D-43 R3: the policy channel's certificate lives a day and is renewed
         # at two thirds of its lifetime. Less than channelCertExpirySeconds
-        # left means renewals have been failing for hours; at expiry the
-        # channel fails closed and consented L7 capture stops.
+        # left means renewals may have been failing for hours. After expiry a
+        # new mTLS connection may fail; three failed policy checks detach
+        # headers/full L7 capture, while metadata/length and L4 may continue.
         - alert: ProbectlEBPFChannelCertExpiring
           expr: (probectl_ebpf_control_plane_cert_not_after_unix_seconds > 0) - time() < {{ $rule.channelCertExpirySeconds }}
           for: {{ $rule.channelCertExpiryFor }}
@@ -28,6 +29,6 @@ spec:
             probectl_component: ebpf-agent
           annotations:
             summary: an eBPF agent's control-plane channel certificate is about to expire
-            description: The eBPF agent has not renewed its policy-channel certificate (see probectl_ebpf_control_plane_cert_rotation_failures_total and the agent log). At expiry the channel fails closed and consented L7 capture stops; flows continue.
+            description: The eBPF agent has not renewed its policy-channel certificate (see probectl_ebpf_control_plane_cert_rotation_failures_total and the agent log). If the certificate expires, reconnect may fail. Three failed policy checks detach headers/full L7 capture; metadata/length capture and L4 flows may continue.
             runbook_url: {{ printf "%s#probectlebpfchannelcertexpiring" $rule.runbookBaseURL | quote }}
 {{- end }}

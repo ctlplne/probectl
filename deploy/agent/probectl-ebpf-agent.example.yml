@@ -8,9 +8,10 @@
 # On any build without it, set fixture_path to replay recorded flows (the
 # no-kernel path). Every key below is overridable via PROBECTL_EBPF_* env vars.
 
-# Tenant the agent's flows belong to (F50). In production, derive this from the
-# agent's SPIFFE client-cert identity (like probectl-agent); the explicit field is
-# for the lightweight / single-tenant deploy.
+# Tenant the agent's flows belong to (F50). Set this from the enrolled deployment
+# identity. The agent publishes straight to the bus, and the control plane
+# verifies its tenant/agent pair on ingest; when an L7 policy channel is enabled,
+# its SPIFFE certificate must match these configured IDs.
 apiVersion: probectl.io/ebpf-agent/v1
 tenant_id: "00000000-0000-0000-0000-000000000001"
 # agent_id: the collector identity this tenant registered for the host

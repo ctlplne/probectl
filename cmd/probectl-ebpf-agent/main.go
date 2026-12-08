@@ -176,7 +176,7 @@ func run(args []string) error {
 		"Expiry of the policy channel's certificate (unix seconds; 0 = no channel). The agent renews it at two thirds of its lifetime (D-43).",
 		func() float64 { return float64(agent.ChannelCertNotAfter()) })
 	metricsRuntime.WatchGauge("probectl_ebpf_control_plane_cert_rotation_failures_total",
-		"Failed renewals of the policy channel's short-lived certificate (D-43); the channel stops when it expires.",
+		"Failed renewals of the policy channel's short-lived certificate (D-43); new policy-channel handshakes may fail after expiry.",
 		func() float64 { return float64(agent.CertRotationFailures()) })
 	metricsRuntime.WatchGauge("probectl_ebpf_l7_capture_channel_refused",
 		"1 while consented L7 capture is refused because the control-plane channel is missing, cannot record the capture posture, or presents another identity (D-43).",

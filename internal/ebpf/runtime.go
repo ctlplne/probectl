@@ -149,8 +149,8 @@ func (a *Agent) L7CaptureActive() bool { return a.l7live.Load() }
 func (a *Agent) CertRotationFailures() uint64 { return a.rotationFailures.Load() }
 
 // ChannelCertNotAfter is the policy channel certificate's expiry in unix
-// seconds, or 0 without a channel (D-43 R3: exported so an expiring channel
-// alerts before consented capture stops).
+// seconds, or 0 without a channel (D-43 R3: exported before renewal failure
+// can make new policy-channel handshakes fail).
 func (a *Agent) ChannelCertNotAfter() int64 {
 	if a.rotator == nil {
 		return 0

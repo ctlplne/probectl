@@ -6,7 +6,8 @@
 
 // Package l7 parses application-protocol calls (HTTP/1.1, HTTP/2, gRPC, DNS,
 // Kafka) from the plaintext byte streams the eBPF agent captures (S21) — via
-// TLS-library uprobes (plaintext-before-encryption) or directly from sockets.
+// TLS-library uprobes (plaintext-before-encryption). Recorded fixtures exercise
+// the same parser without a live capture source.
 //
 // Each Parser consumes a single connection's ordered DataEvents (one direction
 // at a time) and emits Calls with method / resource / status / latency, which

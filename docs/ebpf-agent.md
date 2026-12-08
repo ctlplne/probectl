@@ -543,7 +543,7 @@ The emitted gauges are:
 | `probectl_ebpf_l7_capture_channel_refused` | 1 while consented capture is refused because the control-plane channel is missing, cannot record the posture, or presents another identity. |
 | `probectl_ebpf_l7_capture_floor_refused` | 1 while consented capture is refused because `l7_capture_redaction` is looser than the tenant's floor. |
 | `probectl_ebpf_control_plane_cert_not_after_unix_seconds` | Expiry of the policy channel's certificate; 0 means no channel. |
-| `probectl_ebpf_control_plane_cert_rotation_failures_total` | Failed renewals of the channel certificate; the channel stops when it expires. |
+| `probectl_ebpf_control_plane_cert_rotation_failures_total` | Failed renewals of the channel certificate; new mTLS policy connections may fail after expiry. |
 
 **Alert on `probectl_ebpf_l7_capture_requested == 1 and
 probectl_ebpf_l7_capture_active == 0`.** That is a consented, scoped capture

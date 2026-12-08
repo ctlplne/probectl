@@ -254,9 +254,10 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   `probectl_ebpf_control_plane_cert_not_after_unix_seconds` (0 without a channel). The chart's opt-in [alert](glossary.md#alert) pack
   (`metrics.prometheusRule.enabled`) fires `ProbectlEBPFChannelCertExpiring` when less than 6 hours remain for 10 minutes
   ([`prometheusrule.yaml:23-32`](../deploy/helm/probectl-agent/templates/prometheusrule.yaml),
-  [`values.yaml:344-345`](../deploy/helm/probectl-agent/values.yaml)). After expiry the handshake fails. A *new* start then cannot record its
-  posture and the channel fails closed: consented capture is refused. An existing `full` live capture stops after three failed floor checks;
-  its maximum kernel plaintext window cannot safely fall back to metadata. **Limitation:** a node that joins after the registration
+  [`values.yaml:344-345`](../deploy/helm/probectl-agent/values.yaml)). After expiry a new mTLS handshake may fail; an existing connection
+  can continue until it reconnects. A start without a working channel cannot record its posture, so consented capture is refused.
+  Running `headers` or `full` capture detaches after three failed floor checks; metadata or length capture may continue.
+  A live full-mode source cannot safely fall back to metadata while its kernel plaintext window is active. **Limitation:** a node that joins after the registration
   Secret's certificate has expired has nothing valid to seed from. Re-register (`POST /v1/collectors/register`) and update the Secret
   ([`values.yaml:171-177`](../deploy/helm/probectl-agent/values.yaml)).
 - **Uninstalling leaves the node identity behind.** `helm uninstall` (or removing the [systemd](glossary.md#systemd) unit) does not delete the node identity
