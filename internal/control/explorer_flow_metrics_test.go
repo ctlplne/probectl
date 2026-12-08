@@ -10,9 +10,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +163,67 @@ func TestNativeFlowMetricsSharedServicesStayTenantFreeAndCountOnce(t *testing.T)
 		if !strings.Contains(body, "probectl_flow_explorer_"+operation+"_active 0\n") {
 			t.Fatal("active operation leaked", operation)
 		}
+	}
+}
+
+func TestNativeFlowMetricsCoverIncidentChangeAndCarrierServices(t *testing.T) {
+	s := testServer(fakePinger{})
+	for _, operation := range []string{"incident_impact", "change_effects", "carrier_sla_calculate"} {
+		m := s.flowOperationMetrics[operation]
+		if m == nil {
+			t.Errorf("%s service operation is absent from the fixed metrics registry", operation)
+			continue
+		}
+		finish := s.beginFlowOperation(t.Context(), operation)
+		finish(nil)
+		finish(nil)
+		if got := m.outcomes["success"].Value(); got != 1 {
+			t.Errorf("%s success count = %d, want one completed service operation", operation, got)
+		}
+	}
+}
+
+func TestNativeFlowMetricRegistryCoversServiceCallSites(t *testing.T) {
+	paths, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered := map[string]bool{}
+	for _, operation := range otel.FlowExplorerOperations() {
+		registered[operation] = true
+	}
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			selector, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || selector.Sel.Name != "beginFlowOperation" {
+				return true
+			}
+			if len(call.Args) != 2 {
+				t.Errorf("%s: service operation call must name one fixed operation", path)
+				return true
+			}
+			literal, ok := call.Args[1].(*ast.BasicLit)
+			if !ok || literal.Kind != token.STRING {
+				t.Errorf("%s: dynamic operation name could bypass the fixed metrics registry", path)
+				return true
+			}
+			operation, err := strconv.Unquote(literal.Value)
+			if err != nil || !registered[operation] {
+				t.Errorf("%s: service operation %q has no metrics registration", path, operation)
+			}
+			return true
+		})
 	}
 }
 

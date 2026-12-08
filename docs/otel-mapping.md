@@ -292,7 +292,7 @@ For each operation `<op>`, three instruments exist:
 
 The `outcome` label is `probectl.flow.explorer.outcome` in OpenTelemetry naming ([`flow_explorer.go:24-25`](../internal/otel/flow_explorer.go)).
 
-**Operations.** The registered operations are `plan`, `query`, `comparison`, `page`, `comparison_page`, `csv_prepare`, `peering_estimate`, `capacity_bill_check`, `capacity_forecast`, `topology_failure` and `routing_transfer_estimate`. Internal comparison and coverage passes add no logical queries ([`flow_explorer.go:18-19`](../internal/otel/flow_explorer.go), tested at [`flow_explorer_test.go:104-108`](../internal/otel/flow_explorer_test.go)). Any other name does not map and cannot create a new metric name (`FlowExplorerMetrics`, tested by `TestFlowExplorerMetricNamesStayBoundedAndDistinctFromDatabase`).
+**Operations.** The registered operations are `plan`, `query`, `comparison`, `page`, `comparison_page`, `csv_prepare`, `peering_estimate`, `capacity_bill_check`, `capacity_forecast`, `topology_failure`, `routing_transfer_estimate`, `incident_impact`, `change_effects` and `carrier_sla_calculate`. Internal comparison and coverage passes add no logical queries ([`flow_explorer.go`](../internal/otel/flow_explorer.go), tested by `TestFlowExplorerMetricNamesStayBoundedAndDistinctFromDatabase`). Any other name does not map and cannot create a new metric name.
 
 **Outcomes.** There are seven: `success`, `validation`, `budget`, `coverage`, `canceled`, `unavailable` and `authorization`. The control plane picks one from the error ([`explorer_flow_metrics.go:68-95`](../internal/control/explorer_flow_metrics.go)):
 
@@ -320,4 +320,4 @@ The `outcome` label is `probectl.flow.explorer.outcome` in OpenTelemetry naming 
 - **Unregistered canary keys pass.** `ResultAttributes` copies any key in `attributes{}`. Only the conformance test's example canary sets prove names conform.
 - **No `error.message`.** A failure text is on the Result but in no attribute.
 - **Missing label.** A series has `test_id` only when the Result carries `probectl.test.id`.
-- **Metrics dropped from the explorer set.** `beginFlowOperation` returns a no-op for an operation that is not in `FlowExplorerOperations()`, so `incident_impact`, `change_effects` and `carrier_sla_calculate`, which call it, record no metric ([`explorer_flow_metrics.go:50-54`](../internal/control/explorer_flow_metrics.go)).
+- **Unknown operation names.** `beginFlowOperation` returns a no-op for an operation outside `FlowExplorerOperations()` so caller-supplied names cannot create unbounded metric series ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go)). The three incident, change and carrier services above are registered and counted.
