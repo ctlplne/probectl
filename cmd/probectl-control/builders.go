@@ -1512,8 +1512,8 @@ func buildIngestWriter(cfg *config.Config, tsdbWriter tsdb.Writer) (tsdb.Writer,
 	return bw, bw.Close
 }
 
-// registerLossGauges exposes the pipeline/bus/clock-skew loss counters that
-// already exist as sampled gauges on /metrics (CORRECT-009) — probectl observes
+// registerLossGauges exposes the pipeline/bus/clock-skew loss counts on
+// /metrics (CORRECT-009) — probectl observes
 // probectl (§8), so operators can alert on data loss instead of it being
 // invisible until a customer notices missing data. Safe to call once at boot.
 func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.Writer) {
@@ -1543,13 +1543,13 @@ func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.
 	// Kafka: an operator who moves to the durable lightweight bus keeps the
 	// same dashboard (DPR-119).
 	if sb, ok := resultBus.(bus.StatsReporter); ok {
-		m.Gauge("probectl_bus_produced", "Broker-acked records published to the bus.",
+		m.CounterFunc("probectl_bus_produced", "Broker-acked records published to the bus.",
 			func() float64 { return float64(sb.Stats().Produced) })
-		m.Gauge("probectl_bus_failed", "Records accepted into the producer buffer that failed asynchronously after retries.",
+		m.CounterFunc("probectl_bus_failed", "Records accepted into the producer buffer that failed asynchronously after retries.",
 			func() float64 { return float64(sb.Stats().Failed) })
-		m.Gauge("probectl_bus_shed", "Records shed at the full in-flight buffer (broker degraded backpressure drop).",
+		m.CounterFunc("probectl_bus_shed", "Records shed at the full in-flight buffer (broker degraded backpressure drop).",
 			func() float64 { return float64(sb.Stats().Shed) })
-		m.Gauge("probectl_bus_handler_errors", "Consumed records whose handler errored, leaving the record unacknowledged for redelivery (SCALE-007/CODE-007).",
+		m.CounterFunc("probectl_bus_handler_errors", "Consumed records whose handler errored, leaving the record unacknowledged for redelivery (SCALE-007/CODE-007).",
 			func() float64 { return float64(sb.Stats().HandlerErrors) })
 		m.CounterFunc("probectl_bus_ack_confirmation_errors_total", "JetStream ACK confirmation attempts that failed after a handler succeeded (DPR-507); zero for other transports.",
 			func() float64 { return float64(sb.Stats().AckErrors) })
@@ -1593,15 +1593,15 @@ func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.
 	// returns an error so upstream agent ACKs fail closed rather than deleting
 	// buffered frames.
 	if mb, ok := resultBus.(*bus.Memory); ok {
-		m.Gauge("probectl_bus_memory_dropped", "Messages dropped by the explicit in-memory bus drop policy when a subscriber buffer was full (RESIL-002). Nonzero also means Publish returned an error.",
+		m.CounterFunc("probectl_bus_memory_dropped", "Messages dropped by the explicit in-memory bus drop policy when a subscriber buffer was full (RESIL-002). Nonzero also means Publish returned an error.",
 			func() float64 { return float64(mb.Dropped()) })
-		m.Gauge("probectl_bus_memory_handler_lost", "Records dropped after the in-memory bus exhausted its redelivery budget (a permanently-failing handler, CORRECT-007).",
+		m.CounterFunc("probectl_bus_memory_handler_lost", "Records dropped after the in-memory bus exhausted its redelivery budget (a permanently-failing handler, CORRECT-007).",
 			func() float64 { return float64(mb.HandlerLost()) })
-		m.Gauge("probectl_bus_memory_handler_errors", "Consumed records whose handler returned an error on the in-memory bus (CORRECT-007).",
+		m.CounterFunc("probectl_bus_memory_handler_errors", "Consumed records whose handler returned an error on the in-memory bus (CORRECT-007).",
 			func() float64 { return float64(mb.HandlerErrors()) })
-		m.Gauge("probectl_bus_memory_handler_panics", "Consumed records whose handler PANICKED and was recovered on the in-memory bus — counted and routed through redelivery, never a process crash (ING-40).",
+		m.CounterFunc("probectl_bus_memory_handler_panics", "Consumed records whose handler PANICKED and was recovered on the in-memory bus — counted and routed through redelivery, never a process crash (ING-40).",
 			func() float64 { return float64(mb.HandlerPanics()) })
-		m.Gauge("probectl_bus_memory_no_subscriber", "Records the in-memory bus discarded because the topic had NO subscriber at publish time — a live pub/sub has no backlog, so this is real telemetry loss, not a silent success (ING-19).",
+		m.CounterFunc("probectl_bus_memory_no_subscriber", "Records the in-memory bus discarded because the topic had NO subscriber at publish time — a live pub/sub has no backlog, so this is real telemetry loss, not a silent success (ING-19).",
 			func() float64 { return float64(mb.NoSubscriberDrops()) })
 	}
 	if p, ok := tsdbWriter.(*tsdb.Prometheus); ok {
@@ -1713,9 +1713,9 @@ func registerClickHouseBreakerGaugeSet(m *metrics.Registry, plane string, src br
 			}
 			return 1
 		})
-	m.Gauge(prefix+"trips_total", "ClickHouse circuit-breaker trips observed by the "+plane+" store.",
+	m.CounterFunc(prefix+"trips_total", "ClickHouse circuit-breaker trips observed by the "+plane+" store.",
 		func() float64 { return float64(src.BreakerStats().Trips) })
-	m.Gauge(prefix+"short_circuits_total", "ClickHouse calls short-circuited by the "+plane+" store breaker.",
+	m.CounterFunc(prefix+"short_circuits_total", "ClickHouse calls short-circuited by the "+plane+" store breaker.",
 		func() float64 { return float64(src.BreakerStats().ShortCircuits) })
 }
 
