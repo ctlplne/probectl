@@ -8,9 +8,11 @@ package control
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sort"
 	"strings"
@@ -35,6 +37,28 @@ func parseOpenAPIDoc(t *testing.T) openAPIDoc {
 		t.Fatalf("parse openapi.json: %v", err)
 	}
 	return doc
+}
+
+func TestBGPVisibilityHistoryDocumentsMalformedLimit(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/v1/bgp/visibility/id?limit=invalid", nil)
+	if _, err := intParam(request, "limit", 100); err == nil {
+		t.Fatal("malformed visibility limit was accepted")
+	} else {
+		var domain *apierror.Error
+		if !errors.As(err, &domain) || domain.Kind != apierror.KindBadRequest {
+			t.Fatalf("malformed visibility limit error = %v, want HTTP 400 category", err)
+		}
+	}
+	doc := parseOpenAPIDoc(t)
+	var operation struct {
+		Responses map[string]json.RawMessage `json:"responses"`
+	}
+	if err := json.Unmarshal(doc.Paths["/v1/bgp/visibility/{id}"]["get"], &operation); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := operation.Responses["400"]; !ok {
+		t.Fatal("GET BGP visibility history omits the malformed-limit HTTP 400 response")
+	}
 }
 
 type lifecycleExtension struct {

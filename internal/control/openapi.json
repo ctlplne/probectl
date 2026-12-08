@@ -7219,6 +7219,7 @@
         "responses": {
           "200": {"description": "Stored history and original source receipts for the monitor", "content": {"application/json": {
             "schema": {"$ref": "#/components/schemas/BGPVisibilityHistory"}}}},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
           "404": {"$ref": "#/components/responses/ErrorResponse"},
           "422": {"$ref": "#/components/responses/ErrorResponse"},
           "503": {"$ref": "#/components/responses/ErrorResponse"}
