@@ -131,7 +131,7 @@ The metric read is tenant-scoped in both supported modes. Lightweight deployment
 
 Readiness stays HTTP 200, because the API can still serve and keep rule configuration. The explicit degraded field is the signal for automation. The active-alert routes return `evaluator_running: false` instead of an empty list that looks like an all clear.
 
-**Several replicas.** Only the leader evaluates, but every replica serves the API. A non-leader reads the published active set and the persisted operator state, and it writes silences and acknowledgements to `alert_ops`. The leader applies them on its next pass, so an action taken on another replica takes effect within one evaluation interval. `evaluator_running` is true on a non-leader when the leader's heartbeat in `alert_evaluator_status` is newer than three intervals ([`alertsshared.go`](../internal/control/alertsshared.go), migration [`0095`](../migrations/0095_alert_shared_state.sql)).
+**Several replicas.** Only the leader evaluates, but every replica serves the API. A non-leader reads the published active set and the persisted operator state, and commits silences and acknowledgements to `alert_ops` together with their audit events. The leader applies committed actions on its next pass, so an action taken on another replica takes effect within one evaluation interval. `evaluator_running` is true on a non-leader when the leader's heartbeat in `alert_evaluator_status` is newer than three intervals ([`alertsshared.go`](../internal/control/alertsshared.go), migration [`0095`](../migrations/0095_alert_shared_state.sql)).
 
 ## Trap rules
 
@@ -177,10 +177,10 @@ Each firing series carries an opaque `fingerprint`: the identity of the pair (ru
 
 - **Tenant-scoped.** The caller's tenant selects its own engine. If no evaluator serves that tenant, the route answers 503, and an unknown fingerprint answers 404. They never reach another tenant's engine.
 - **Audited.** `alert.silence` and `alert.acknowledge` append to the tenant's audit stream, which is hash-chained and tamper-evident ([Audit](audit.md)).
-- **Persisted with the audit event.** The stored operator row and the audit event are written in one tenant transaction. If that transaction fails, the request fails and returns no receipt.
-- **Receipts.** The response carries the engine's updated view plus actor, reason, start, expiry and an `audit_ref`, so the UI can show the write at once while the workflow read catches up.
+- **Persisted with the audit event.** The firing-series check, stored operator row, and audit event run in one tenant transaction. If the write or audit fails, the route returns 503, leaves the evaluator unchanged, and returns no receipt.
+- **Receipts.** The response carries the committed operator view plus actor, reason, start, expiry and an `audit_ref`, so the UI can show the write at once while the leader's next pass picks up a replica's action.
 
-Note on failure: the engine is changed before the transaction runs, and the handler does not undo that change when the transaction fails. A failed write leaves an in-memory silence that is not in `alert_ops`. On the leader, the next pass reloads `alert_ops` and zeroes any silence it lacks (`ApplyOps`, [`engine.go`](../internal/alert/engine.go) lines 186-190), so the silence lasts under one evaluation interval. Maintenance windows do roll back on a failed write ([`alertsmaintenance.go`](../internal/control/alertsmaintenance.go)).
+The leader applies a committed action to its local evaluator after the transaction commits. If that local apply races with an episode resolving, the committed row remains authoritative until the next evaluation pass reconciles the evaluator (`ApplyOps`, [`engine.go`](../internal/alert/engine.go)). Maintenance windows likewise roll back on a failed write ([`alertsmaintenance.go`](../internal/control/alertsmaintenance.go)).
 
 ### Alert identity upgrade
 

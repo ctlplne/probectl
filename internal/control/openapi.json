@@ -13911,7 +13911,8 @@
                   },
                   "duration_minutes": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 10080
                   },
                   "reason": {
                     "type": "string",
@@ -13937,7 +13938,7 @@
             "description": "No firing alert with that fingerprint."
           },
           "503": {
-            "description": "The alert evaluator is not running for this tenant."
+            "description": "The alert evaluator is unavailable, or the tenant operator-state/audit transaction failed; no action was applied."
           }
         }
       }
@@ -13993,7 +13994,7 @@
             "description": "No firing alert with that fingerprint."
           },
           "503": {
-            "description": "The alert evaluator is not running for this tenant."
+            "description": "The alert evaluator is unavailable, or the tenant operator-state/audit transaction failed; no action was applied."
           }
         }
       }

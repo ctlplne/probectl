@@ -25,9 +25,10 @@ import (
 )
 
 // Active-alert surface (S-FE1): the read/act side of S16 alerting. The
-// evaluator's engine is the single source of truth — these handlers only
-// expose its state and forward operator actions; nothing is derived or stored
-// client-side. The engine is per tenant (one evaluator per tenant; the default
+// evaluator's engine is the source of firing state, while the tenant database
+// is authoritative for operator actions and their audit receipts. These
+// handlers expose that state; nothing is stored client-side. The engine is per
+// tenant (one evaluator per tenant; the default
 // deployment runs the default tenant's), so the caller's tenant selects the
 // engine FIRST and an unknown tenant fails closed (docs/guardrails.md G7-1).
 
@@ -128,6 +129,51 @@ type alertActionResponse struct {
 	AuditRef           string    `json:"audit_ref,omitempty"`
 }
 
+func activeAlertForAction(ctx context.Context, sc tenancy.Scope, src AlertStateSource, fingerprint string) (alert.ActiveAlert, error) {
+	var items []alert.ActiveAlert
+	if _, shared := src.(*persistedAlertState); shared {
+		// A replica reads the leader's published set through this transaction.
+		// A storage error must not be mistaken for an unknown fingerprint.
+		var err error
+		items, err = (store.AlertActiveState{}).List(ctx, sc)
+		if err != nil {
+			return alert.ActiveAlert{}, err
+		}
+		ops, err := (store.AlertOps{}).List(ctx, sc)
+		if err != nil {
+			return alert.ActiveAlert{}, err
+		}
+		for i := range items {
+			if items[i].Fingerprint != fingerprint {
+				continue
+			}
+			for _, op := range ops {
+				if op.Fingerprint == fingerprint {
+					items[i].SilencedUntil = op.SilencedUntil
+					items[i].AckedBy, items[i].AckedAt = op.AckedBy, op.AckedAt
+					break
+				}
+			}
+			break
+		}
+	} else {
+		items = src.Active()
+	}
+	for _, current := range items {
+		if current.Fingerprint == fingerprint {
+			return current, nil
+		}
+	}
+	return alert.ActiveAlert{}, alert.ErrNotActive
+}
+
+func (s *Server) appendAlertActionAudit(ctx context.Context, sc tenancy.Scope, actor, action, target string, data map[string]any) (audit.Event, error) {
+	if s.alertActionAudit != nil {
+		return s.alertActionAudit(ctx, sc, actor, action, target, data)
+	}
+	return audit.TenantAppend(ctx, sc, actor, action, target, data)
+}
+
 // handleSilenceAlert serves POST /v1/alerts/active/silence.
 func (s *Server) handleSilenceAlert(w http.ResponseWriter, r *http.Request) error {
 	src, _, err := s.alertStateFor(r)
@@ -144,18 +190,39 @@ func (s *Server) handleSilenceAlert(w http.ResponseWriter, r *http.Request) erro
 	if req.Fingerprint == "" {
 		return apierror.Validation("fingerprint is required")
 	}
-	a, serr := src.Silence(req.Fingerprint, time.Duration(req.DurationMinutes)*time.Minute)
+	if req.DurationMinutes < 0 || req.DurationMinutes > int(alert.MaxSilence/time.Minute) {
+		return apierror.Validation("silence duration is outside the allowed range")
+	}
+	duration := time.Duration(req.DurationMinutes) * time.Minute
+	startedAt := time.Now().UTC()
+	var a alert.ActiveAlert
+	var serr error
+	if s.pool == nil {
+		a, serr = src.Silence(req.Fingerprint, duration)
+	}
 	if serr != nil {
 		if errors.Is(serr, alert.ErrNotActive) {
 			return apierror.NotFound("no firing alert with that fingerprint")
 		}
 		return apierror.Validation(serr.Error())
 	}
-	startedAt := time.Now().UTC()
 	reason := boundedAlertReason(req.Reason, "Operator silence")
 	auditRef := ""
 	if s.pool != nil {
 		if aerr := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+			// The active check, operator row, and audit are one tenant-scoped
+			// transaction. No local evaluator state changes until it commits.
+			var err error
+			a, err = activeAlertForAction(ctx, sc, src, req.Fingerprint)
+			if err != nil {
+				return err
+			}
+			if duration == 0 {
+				a.SilencedUntil = nil
+			} else {
+				until := startedAt.Add(duration)
+				a.SilencedUntil = &until
+			}
 			// ARCH-005: persist the operator action so it survives a restart.
 			if req.DurationMinutes <= 0 && a.AckedBy == "" {
 				if derr := (store.AlertOps{}).Delete(ctx, sc, a.Fingerprint); derr != nil {
@@ -174,14 +241,22 @@ func (s *Server) handleSilenceAlert(w http.ResponseWriter, r *http.Request) erro
 			if a.SilencedUntil != nil {
 				data["expires_at"] = a.SilencedUntil
 			}
-			ev, err := audit.TenantAppend(ctx, sc, auditActor(r), "alert.silence", a.RuleID, data)
+			ev, err := s.appendAlertActionAudit(ctx, sc, auditActor(r), "alert.silence", a.RuleID, data)
 			if err == nil {
 				auditRef = alertAuditReference(ev)
 			}
 			return err
 		}); aerr != nil {
+			if errors.Is(aerr, alert.ErrNotActive) {
+				return apierror.NotFound("no firing alert with that fingerprint")
+			}
 			s.log.Warn("alert.silence persist/audit failed", "error", aerr)
-			return aerr
+			return apierror.Unavailable("alert silence could not be audited and persisted")
+		}
+		if _, shared := src.(*persistedAlertState); !shared {
+			if _, applyErr := src.Silence(req.Fingerprint, duration); applyErr != nil {
+				s.log.Warn("committed alert silence awaits evaluator reconciliation", "error", applyErr)
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, alertActionResponse{
@@ -221,18 +296,28 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) error {
 			by = p.UserID
 		}
 	}
-	a, aerr := src.Acknowledge(req.Fingerprint, by)
+	startedAt := time.Now().UTC()
+	var a alert.ActiveAlert
+	var aerr error
+	if s.pool == nil {
+		a, aerr = src.Acknowledge(req.Fingerprint, by)
+	}
 	if aerr != nil {
 		if errors.Is(aerr, alert.ErrNotActive) {
 			return apierror.NotFound("no firing alert with that fingerprint")
 		}
 		return apierror.Validation(aerr.Error())
 	}
-	startedAt := time.Now().UTC()
 	reason := boundedAlertReason(req.Reason, "Investigation accepted")
 	auditRef := ""
 	if s.pool != nil {
 		if auErr := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+			var err error
+			a, err = activeAlertForAction(ctx, sc, src, req.Fingerprint)
+			if err != nil {
+				return err
+			}
+			a.AckedBy, a.AckedAt = by, &startedAt
 			// ARCH-005: persist the ack so it survives a restart.
 			if perr := (store.AlertOps{}).Upsert(ctx, sc, store.AlertOp{
 				Fingerprint: a.Fingerprint, RuleID: a.RuleID,
@@ -240,7 +325,7 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) error {
 			}); perr != nil {
 				return perr
 			}
-			ev, err := audit.TenantAppend(ctx, sc, auditActor(r), "alert.acknowledge", a.RuleID,
+			ev, err := s.appendAlertActionAudit(ctx, sc, auditActor(r), "alert.acknowledge", a.RuleID,
 				map[string]any{
 					"fingerprint": a.Fingerprint, "by": by, "reason": reason,
 					"starts_at": startedAt,
@@ -250,8 +335,16 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) error {
 			}
 			return err
 		}); auErr != nil {
+			if errors.Is(auErr, alert.ErrNotActive) {
+				return apierror.NotFound("no firing alert with that fingerprint")
+			}
 			s.log.Warn("alert.acknowledge audit failed", "error", auErr)
-			return auErr
+			return apierror.Unavailable("alert acknowledgement could not be audited and persisted")
+		}
+		if _, shared := src.(*persistedAlertState); !shared {
+			if _, applyErr := src.Acknowledge(req.Fingerprint, by); applyErr != nil {
+				s.log.Warn("committed alert acknowledgement awaits evaluator reconciliation", "error", applyErr)
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, alertActionResponse{

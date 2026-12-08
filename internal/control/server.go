@@ -185,6 +185,10 @@ type Server struct {
 	// (empty list / 503 on actions).
 	alertStateMu sync.RWMutex
 	alertState   map[string]AlertStateSource
+	// alertActionAudit is a failure-injection seam for the transaction that
+	// persists an operator action and its tenant audit event. Nil uses the
+	// production hash-chain append.
+	alertActionAudit func(context.Context, tenancy.Scope, string, string, string, map[string]any) (audit.Event, error)
 
 	// Alert-channel dependencies shared with the evaluator (mail sender,
 	// webhook client). Set via WithAlertChannelDeps so the channel-test

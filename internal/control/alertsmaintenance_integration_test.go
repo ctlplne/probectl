@@ -10,6 +10,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/alert"
+	"github.com/ctlplne/probectl/internal/audit"
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/logging"
@@ -203,5 +205,130 @@ func TestAlertWorkflowTenantIsolationAndConnectorReceipt(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "tenant B investigation") ||
 		!strings.Contains(rec.Body.String(), "B-200") || strings.Contains(rec.Body.String(), "A-100") {
 		t.Fatalf("tenant B workflow = %d: %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAlertActionAuditFailureDoesNotChangeTenantState(t *testing.T) {
+	srv, db := setupMaintenanceAPI(t)
+	blocked := freshTenant(t, db, "alert-audit-blocked")
+	other := freshTenant(t, db, "alert-audit-other")
+	blockedState, otherState := newStubAlertState(), newStubAlertState()
+	srv.WithAlertState(blocked, blockedState).WithAlertState(other, otherState)
+	srv.alertActionAudit = func(ctx context.Context, sc tenancy.Scope, actor, action, target string, data map[string]any) (audit.Event, error) {
+		if sc.Tenant.String() == blocked {
+			return audit.Event{}, errors.New("injected audit failure")
+		}
+		return audit.TenantAppend(ctx, sc, actor, action, target, data)
+	}
+	for _, tc := range []struct {
+		path string
+		body map[string]any
+	}{
+		{"/v1/alerts/active/silence", map[string]any{"fingerprint": "fp-1", "duration_minutes": 30}},
+		{"/v1/alerts/active/ack", map[string]any{"fingerprint": "fp-1"}},
+	} {
+		rec := apiReq(t, srv.Handler(), http.MethodPost, tc.path, blocked, tc.body)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s audit failure status=%d body=%s", tc.path, rec.Code, rec.Body)
+		}
+		if state := blockedState.items["fp-1"]; state.SilencedUntil != nil || state.AckedBy != "" {
+			t.Fatalf("%s changed the evaluator before audit committed: %+v", tc.path, state)
+		}
+	}
+	if err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(blocked)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		var ops, events int
+		if err := sc.Q.QueryRow(ctx, `SELECT count(*) FROM alert_ops WHERE fingerprint='fp-1'`).Scan(&ops); err != nil {
+			return err
+		}
+		if err := sc.Q.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action IN ('alert.silence','alert.acknowledge')`).Scan(&events); err != nil {
+			return err
+		}
+		if ops != 0 || events != 0 {
+			t.Fatalf("failed action survived in the tenant store: ops=%d audit=%d", ops, events)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := apiReq(t, srv.Handler(), http.MethodPost, "/v1/alerts/active/ack", other,
+		map[string]any{"fingerprint": "fp-1"})
+	if rec.Code != http.StatusOK || otherState.items["fp-1"].AckedBy == "" {
+		t.Fatalf("independent tenant action was blocked: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestReplicaAlertActionsCommitWithAuditAndPreserveOperatorState(t *testing.T) {
+	srv, db := setupMaintenanceAPI(t)
+	blocked := freshTenant(t, db, "replica-audit-blocked")
+	other := freshTenant(t, db, "replica-audit-other")
+	srv.sharedAlerts = pgSharedAlertStore{pool: db.Pool()}
+	for _, tenant := range []string{blocked, other} {
+		err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+			return (store.AlertActiveState{}).Replace(ctx, sc, []alert.ActiveAlert{*newStubAlertState().items["fp-1"]}, time.Now(), 30*time.Second)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv.alertActionAudit = func(ctx context.Context, sc tenancy.Scope, actor, action, target string, data map[string]any) (audit.Event, error) {
+		if sc.Tenant.String() == blocked {
+			return audit.Event{}, errors.New("injected audit failure")
+		}
+		return audit.TenantAppend(ctx, sc, actor, action, target, data)
+	}
+	h := srv.Handler()
+	for _, path := range []string{"/v1/alerts/active/silence", "/v1/alerts/active/ack"} {
+		body := map[string]any{"fingerprint": "fp-1"}
+		if strings.HasSuffix(path, "/silence") {
+			body["duration_minutes"] = 30
+		}
+		rec := apiReq(t, h, http.MethodPost, path, blocked, body)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("replica %s audit failure = %d: %s", path, rec.Code, rec.Body)
+		}
+	}
+	for _, path := range []string{"/v1/alerts/active/silence", "/v1/alerts/active/ack"} {
+		body := map[string]any{"fingerprint": "fp-1"}
+		if strings.HasSuffix(path, "/silence") {
+			body["duration_minutes"] = 30
+		}
+		rec := apiReq(t, h, http.MethodPost, path, other, body)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"audit_ref":"audit:`) {
+			t.Fatalf("replica %s other tenant = %d: %s", path, rec.Code, rec.Body)
+		}
+	}
+	for _, tc := range []struct {
+		tenant string
+		wantOp bool
+	}{
+		{blocked, false}, {other, true},
+	} {
+		err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tc.tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+			ops, err := (store.AlertOps{}).List(ctx, sc)
+			if err != nil {
+				return err
+			}
+			if len(ops) != 0 && !tc.wantOp || len(ops) != 1 && tc.wantOp {
+				t.Fatalf("tenant %s ops = %+v", tc.tenant, ops)
+			}
+			if tc.wantOp && (ops[0].SilencedUntil == nil || ops[0].AckedBy == "") {
+				t.Fatalf("replica ack discarded prior silence: %+v", ops[0])
+			}
+			var count int
+			if err := sc.Q.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE action IN ('alert.silence','alert.acknowledge')`).Scan(&count); err != nil {
+				return err
+			}
+			want := 0
+			if tc.wantOp {
+				want = 2
+			}
+			if count != want {
+				t.Fatalf("tenant %s audit actions = %d, want %d", tc.tenant, count, want)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
