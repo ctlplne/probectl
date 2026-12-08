@@ -263,7 +263,8 @@ and approving are separate people, and the control plane enforces that.
 **File a proposal from a detection.** In the **Threat detections** card choose
 **Propose response** on a row, or in the detail view. The button appears only when
 the remediation feature is licensed. It files a proposal of kind `open_ticket`
-whose target is the detection's `entity`, whose incident is the detection's
+whose target is `host:<ip>` for an IP detection (or the original `entity` for
+other detection values), whose incident is the detection's
 `incident_id`, and whose rationale quotes the detection's ID, kind, severity,
 confidence, indicator and source
 ([`proposalFromDetection`](../../web/src/routes/SecurityPage.tsx)). From the CLI,
@@ -279,11 +280,12 @@ target's failure would touch. That count is the **blast radius**
 ([`Estimator.Estimate`](../../ee/remediation/estimator.go)). The what-if looks the
 target up as a node or edge ID of the tenant's topology graph, and the builder's
 node IDs are prefixed (`hop:<ip>`, `host:<ip>`,
-[`builder.go`](../../internal/topology/builder.go)). A bare address such as
-`203.0.113.7` is not a node ID, so the button's proposal gets an unknown blast
-radius, and an unknown radius cannot be approved. To get an approvable proposal,
-file it through the API or CLI with the node ID as `target`, as above. Whether
-`host:203.0.113.7` exists depends on what your tests and flows have observed.
+[`builder.go`](../../internal/topology/builder.go)). The Security button maps an
+IP detection to its `host:<ip>` node ID. The CLI/API caller must supply a node
+ID directly. If that host is absent from the tenant graph, or a non-IP entity
+is not already a node ID, the dry run reports an unknown blast radius and
+approval remains blocked. Check the Topology page and file a new proposal with
+an observed node ID after confirming the entity match.
 
 **List and read.** `probectl --json remediation list` returns `items` and
 `approvals_enabled`. Each proposal has `state`, `proposed_by`, `incident_id` and

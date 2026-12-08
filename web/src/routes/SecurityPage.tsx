@@ -200,10 +200,19 @@ function proposalFromDetection(d: Detection): CreateProposalInput {
   const confidence = ` confidence ${formatThreatConfidence(d.confidence, 'en')}`
   const indicator = d.indicator ? ` indicator ${d.indicator}` : ' no matched indicator recorded'
   const incident = d.incident_id ? ` Correlated incident ${d.incident_id}.` : ''
+  // Path discovery stores a target IP as host:<ip>. The remediation dry-run
+  // accepts graph node IDs, not bare detection entities. Other entity types
+  // keep their original value and remain subject to the unknown-radius gate.
+  const entity = d.entity.trim()
+  const ipv4 =
+    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(entity) &&
+    entity.split('.').every((part) => Number(part) <= 255)
+  const ipv6 = entity.includes(':') && /^[0-9a-f:.]+$/i.test(entity)
+  const topologyTarget = ipv4 || ipv6 ? `host:${entity}` : entity
   return {
     kind: 'open_ticket',
     title: `Investigate ${d.entity} ${d.kind} detection`,
-    target: d.entity,
+    target: topologyTarget,
     ...(d.incident_id ? { incident_id: d.incident_id } : {}),
     rationale: [
       `Detection ${d.id} (${d.kind}, ${d.severity}${confidence}) observed entity ${d.entity};${indicator}.`,

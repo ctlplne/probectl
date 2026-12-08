@@ -36,6 +36,12 @@ func TestEstimatorReadOnlyWhatIf(t *testing.T) {
 	if dry.BlastRadius < 0 || dry.Note == noteUnknown {
 		t.Fatalf("known target should simulate, got %+v", dry)
 	}
+	// The Security page proposes IP detections as host:<ip>, matching the
+	// discovered path target. The dry-run must accept that node ID as well.
+	dry = est.Estimate(context.Background(), "t1", "host:203.0.113.10")
+	if dry.BlastRadius < 0 || dry.Note == noteUnknown {
+		t.Fatalf("known detection host should simulate, got %+v", dry)
+	}
 
 	// An unknown element: Simulate errors → fail closed (unknown radius).
 	dry = est.Estimate(context.Background(), "t1", "hop:does-not-exist")

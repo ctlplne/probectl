@@ -270,7 +270,7 @@ describe('threat/IOC triage surface (S-FE3)', () => {
     expect(state.proposalBody).toMatchObject({
       kind: 'open_ticket',
       title: 'Investigate 203.0.113.66 ioc.botnet detection',
-      target: '203.0.113.66',
+      target: 'host:203.0.113.66',
       incident_id: 'inc-42',
     })
     expect(String(state.proposalBody?.rationale)).toContain('Detection det-2')
