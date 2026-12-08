@@ -29,6 +29,25 @@ const (
 	installTestVersion = "9.9.9"
 )
 
+func TestInstallManagedEndpointKeepsSeparateControlAddresses(t *testing.T) {
+	p := installPlan{ControlURL: "https://control.example:8443", AgentAddress: "control.example:9443"}
+	vars := map[string]any{
+		"probectl_control_grpc_addr": p.AgentAddress,
+		"probectl_control_api_url":   p.ControlURL,
+	}
+	installSensorVars(vars, p, t.TempDir(), installUnit{Sensor: "endpoint", Site: installSite{Target: "https://app.example"}})
+	for key, want := range map[string]string{
+		"probectl_control_grpc_addr":     p.AgentAddress,
+		"probectl_control_api_url":       p.ControlURL,
+		"probectl_endpoint_grpc_address": p.AgentAddress,
+		"probectl_endpoint_transport":    "control",
+	} {
+		if got := vars[key]; got != want {
+			t.Errorf("%s = %v, want %q", key, got, want)
+		}
+	}
+}
+
 // installFixture is a sealed bundle, a mock control plane and stub deployment
 // tools. The stubs record what they were asked to do and never see a
 // PROBECTL_* credential; the tests assert both.

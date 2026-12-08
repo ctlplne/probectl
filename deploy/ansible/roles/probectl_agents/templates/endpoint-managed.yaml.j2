@@ -3,7 +3,7 @@ tenant_id: {{ probectl_tenant_id | to_json }}
 agent_id: {{ probectl_agent_id | to_json }}
 control:
   address: {{ probectl_endpoint_grpc_address | to_json }}
-  enrollment_url: {{ probectl_control_grpc_addr | to_json }}
+  enrollment_url: {{ probectl_control_api_url | to_json }}
   identity_dir: {{ (probectl_state_dir ~ '/identity') | to_json }}
 interval: {{ probectl_endpoint_interval | to_json }}
 targets: {{ probectl_endpoint_targets | to_json }}

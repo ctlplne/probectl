@@ -4,18 +4,20 @@
 # play (see playbooks/upgrade.yml) drives this respecting the N/N-1 skew gate.
 
 - name: Assert required vars
+  tags: [probectl_transport_preflight]
   ansible.builtin.assert:
     that:
       - probectl_agent_type in probectl_supported_agent_types
       - probectl_version | length > 0
       - probectl_version is match('^[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$')
-      - probectl_control_grpc_addr | length > 0
+      - probectl_agent_type != 'agent' or probectl_control_grpc_addr | length > 0
       - probectl_install_method in ['airgap', 'package_url', 'repo']
       - not (probectl_verify_registry_heartbeat | bool) or probectl_control_api_url | length > 0
       - not (probectl_verify_registry_heartbeat | bool) or probectl_control_api_token | length > 0
       - not (probectl_verify_registry_heartbeat | bool) or probectl_registry_agent_id | length > 0
     fail_msg: >-
-      probectl_version and probectl_control_grpc_addr are required. When
+      probectl_version is required; the canary agent also needs
+      probectl_control_grpc_addr. When
       probectl_verify_registry_heartbeat=true, probectl_control_api_url,
       probectl_control_api_token, and probectl_registry_agent_id are also
       required so the role can prove the tenant-scoped control-plane heartbeat.
@@ -78,25 +80,29 @@
     fail_msg: "endpoint requires at least one target URL and a supported transport before install."
 
 - name: Assert managed endpoint identity inputs
+  tags: [probectl_transport_preflight]
   when: probectl_agent_type == 'endpoint' and probectl_agent_uses_mtls | bool
   ansible.builtin.assert:
     that:
       - probectl_tenant_id | length > 0
       - probectl_agent_id | length > 0
       - probectl_endpoint_grpc_address | length > 0
+      - probectl_control_api_url is match('^https://[^/]+/?$')
+      - probectl_endpoint_enroll_ca_file | length > 0
       - probectl_state_dir == '/var/lib/probectl-endpoint'
     fail_msg: >-
-      Managed endpoints require a tenant, agent name, and gRPC address.
+      Managed endpoints require a tenant, agent name, gRPC address, HTTPS
+      enrollment origin, and local control-plane CA path.
       The packaged service keeps its identity under /var/lib/probectl-endpoint.
 
 - name: Stage the trusted control-plane CA before package installation
   when:
-    - probectl_agent_type == 'agent'
+    - probectl_agent_uses_mtls | bool
     - probectl_enroll_ca_source_file | length > 0
   block:
-    - name: Ensure the agent config directory exists
+    - name: Ensure the trusted CA destination directory exists
       ansible.builtin.file:
-        path: /etc/probectl
+        path: "{{ (probectl_enroll_ca_file if probectl_agent_type == 'agent' else probectl_endpoint_enroll_ca_file) | dirname }}"
         state: directory
         owner: root
         group: root
@@ -104,15 +110,15 @@
     - name: Install the public control-plane CA
       ansible.builtin.copy:
         src: "{{ probectl_enroll_ca_source_file }}"
-        dest: "{{ probectl_enroll_ca_file }}"
+        dest: "{{ probectl_enroll_ca_file if probectl_agent_type == 'agent' else probectl_endpoint_enroll_ca_file }}"
         owner: root
         group: root
         mode: "0644"
 
 - name: Check the trusted control-plane CA exists
-  when: probectl_agent_type == 'agent'
+  when: probectl_agent_uses_mtls | bool
   ansible.builtin.stat:
-    path: "{{ probectl_enroll_ca_file }}"
+    path: "{{ probectl_enroll_ca_file if probectl_agent_type == 'agent' else probectl_endpoint_enroll_ca_file }}"
   register: probectl_enroll_ca
 
 - name: Stage the public site-probe CA before network checks
@@ -136,7 +142,7 @@
         mode: "0644"
 
 - name: Require a trusted control-plane CA before first contact
-  when: probectl_agent_type == 'agent'
+  when: probectl_agent_uses_mtls | bool
   ansible.builtin.assert:
     that:
       - probectl_enroll_ca.stat.exists
@@ -144,21 +150,30 @@
     fail_msg: "The trusted control-plane CA is missing on the agent host."
 
 - name: Confirm the control plane is reachable with trusted HTTPS
-  when: probectl_agent_type == 'agent'
+  when: probectl_agent_uses_mtls | bool
   ansible.builtin.uri:
     url: "{{ probectl_control_api_url | regex_replace('/+$', '') }}/readyz"
     method: GET
     validate_certs: true
-    ca_path: "{{ probectl_enroll_ca_file }}"
+    ca_path: "{{ probectl_enroll_ca_file if probectl_agent_type == 'agent' else probectl_endpoint_enroll_ca_file }}"
     status_code: 200
     timeout: 10
   changed_when: false
 
 - name: Confirm the mTLS agent listener is reachable
-  when: probectl_agent_uses_mtls | bool
+  when: probectl_agent_type == 'agent'
   ansible.builtin.wait_for:
     host: "{{ ('https://' ~ probectl_control_grpc_addr) | urlsplit('hostname') }}"
     port: "{{ ('https://' ~ probectl_control_grpc_addr) | urlsplit('port') | int }}"
+    timeout: 15
+    state: started
+  changed_when: false
+
+- name: Confirm the managed endpoint mTLS listener is reachable
+  when: probectl_agent_type == 'endpoint' and probectl_agent_uses_mtls | bool
+  ansible.builtin.wait_for:
+    host: "{{ ('https://' ~ probectl_endpoint_grpc_address) | urlsplit('hostname') }}"
+    port: "{{ ('https://' ~ probectl_endpoint_grpc_address) | urlsplit('port') | int }}"
     timeout: 15
     state: started
   changed_when: false
@@ -601,7 +616,7 @@
     return_content: true
     status_code: 200
     validate_certs: true
-    ca_path: "{{ probectl_enroll_ca_file if probectl_agent_type == 'agent' else omit }}"
+    ca_path: "{{ probectl_enroll_ca_file if probectl_agent_type == 'agent' else (probectl_endpoint_enroll_ca_file if probectl_agent_uses_mtls | bool else omit) }}"
   register: probectl_registry_agent
   changed_when: false
   no_log: true

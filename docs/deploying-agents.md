@@ -293,11 +293,13 @@ A second run is safe. The `airgap` method skips the package when the installed v
 | --- | --- |
 | `probectl_agent_type` | `agent`, `ebpf-agent`, `flow-agent`, `device-agent` or `endpoint` |
 | `probectl_version` | required; the release to install |
-| `probectl_control_grpc_addr` | required; the agent listener as `host:port`, with no scheme |
+| `probectl_control_grpc_addr` | required for `agent`; the agent listener as `host:port`, with no scheme |
+| `probectl_control_api_url` | HTTPS origin for managed endpoint enrollment; also required when registry heartbeat verification is enabled |
 | `probectl_install_method` | `airgap` (default), `package_url` or `repo` |
 | `probectl_tenant_id`, `probectl_agent_id` | the registered identity; `probectl_agent_id` defaults to the inventory host name |
 | `probectl_bus_mode`, `probectl_bus_brokers`, `probectl_bus_namespace` | bus settings for collectors |
 | `probectl_enroll_token`, `probectl_enroll_ca_file` | for `agent`: a one-time token from your vault and the trusted CA file; never put the token in the playbook |
+| `probectl_enroll_ca_source_file`, `probectl_endpoint_enroll_ca_file` | for a managed endpoint: optional controller-side public CA source and required CA destination on the device; the role checks the destination before network contact |
 | `probectl_verify_registry_heartbeat` | default `true`; then `probectl_control_api_url`, `probectl_control_api_token` and `probectl_registry_agent_id` are required |
 | `probectl_verify_cosign` | default `true`; [cosign](glossary.md#sigstore) (the signature tool from the [Sigstore](glossary.md#sigstore) project) verifies the package before install |
 

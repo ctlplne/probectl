@@ -22,8 +22,8 @@ probectl_collector_agent_types:
   - endpoint
 probectl_collector_plane: ""          # ebpf|flow|device for the register-collector hint; defaults from the type
 probectl_version: ""                  # required: the release to install (e.g. 0.2.0)
-probectl_control_grpc_addr: ""        # required mTLS listener: control-host:9443 (host:port, no URL scheme)
-probectl_control_api_url: ""          # required when registry heartbeat verification is enabled, e.g. https://control-host:8443
+probectl_control_grpc_addr: ""        # canary agent mTLS listener: control-host:9443 (host:port, no URL scheme)
+probectl_control_api_url: ""          # HTTPS origin for managed endpoint enrollment and registry heartbeat checks
 probectl_control_api_token: ""        # vault-sourced bearer token with agent.read; never logged
 probectl_registry_agent_id: ""        # expected control-plane registry id for this host
 probectl_registry_expected_version: "{{ probectl_version }}"
@@ -49,7 +49,7 @@ probectl_cosign_trusted_root_source_file: "" # offline TUF-verified Sigstore tru
 #   probectl_enroll_token: "{{ lookup('community.hashi_vault.vault_kv2_get', 'probectl/enroll').secret.token }}"
 probectl_enroll_token: ""
 probectl_enroll_ca_file: ""        # trusted control-plane CA PEM on the agent host (required for canary enrollment)
-probectl_enroll_ca_source_file: "" # optional controller-side public CA PEM copied before enrollment
+probectl_enroll_ca_source_file: "" # optional controller-side public CA PEM copied to the canary or managed endpoint
 probectl_verify_cosign: true          # SUPPLY-002: cosign-verify the package before install (package_url method; fail-closed)
 # The release workflow signs keyless; these pin WHO may have signed (the probectl
 # release workflow on a tag). Override only for a fork/private build pipeline.

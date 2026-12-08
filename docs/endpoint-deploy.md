@@ -239,9 +239,10 @@ uses the bus route by default. To use the enrolled route, set these variables
 | `probectl_tenant_id` | Becomes `tenant_id` |
 | `probectl_agent_id` | Becomes `agent_id`. It defaults to the inventory host name. |
 | `probectl_endpoint_grpc_address` | Becomes `control.address`: the agent listener's `host:port` |
-| `probectl_control_grpc_addr` | Becomes `control.enrollment_url`, so it must be an HTTPS origin |
+| `probectl_control_api_url` | Becomes `control.enrollment_url`; set the HTTPS control-plane origin |
 | `probectl_endpoint_targets` | At least one target is required |
-| `probectl_endpoint_enroll_ca_file` | Path of the control-plane CA PEM on the device. The role does not copy it there. |
+| `probectl_endpoint_enroll_ca_file` | Path of the control-plane CA PEM on the device. The role requires it before first contact. |
+| `probectl_enroll_ca_source_file` | Optional controller-side public CA PEM; the role copies it to `probectl_endpoint_enroll_ca_file` before first contact. |
 | `probectl_enroll_token` | The one-time token, from your vault |
 
 The role requires the state directory to stay `/var/lib/probectl-endpoint` and
@@ -253,14 +254,9 @@ the task output
 The installer's Linux plan sets these variables itself
 ([`install_plan.go`](../internal/cli/install_plan.go); [Install probectl](ops/install-front-door.md)).
 
-Known defect: the role uses `probectl_control_grpc_addr` two ways. The
-endpoint template writes it into `control.enrollment_url`, which must be an
-HTTPS origin. The role's own reachability check prepends `https://` to the
-same variable and expects `host:port` (see "Confirm the mTLS agent listener is
-reachable" in `tasks/main.yml`). Python's `urlsplit` on `https://https://control.example:8443`
-returns the host `https` and no port. This comes from reading the role and
-running that one call, not from running the play, so test the play on one
-device before you scale it.
+The role checks `/readyz` over trusted HTTPS and tests the managed endpoint's
+`probectl_endpoint_grpc_address` listener separately. Run the play on one
+device before scaling it across the fleet.
 
 ### macOS managed package
 

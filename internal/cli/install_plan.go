@@ -401,7 +401,6 @@ func installSensorVars(vars map[string]any, p installPlan, dir string, u install
 		// and streams over the mTLS listener, so it needs no bus credential.
 		vars["probectl_endpoint_transport"] = "control"
 		vars["probectl_endpoint_grpc_address"] = p.AgentAddress
-		vars["probectl_control_grpc_addr"] = p.ControlURL // the endpoint template reads its enrollment URL from this var
 		vars["probectl_endpoint_enroll_ca_file"] = "/etc/probectl/control-ca.pem"
 		vars["probectl_endpoint_targets"] = []string{s.Target}
 	case "flow":
