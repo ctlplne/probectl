@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -399,6 +400,70 @@ func TestSCIMTokenCreateStoresExpiryWithinTenant(t *testing.T) {
 	}
 	if _, err := store.NewScimTokens(db.Pool()).Authenticate(context.Background(), hash); err != store.ErrInvalidScimToken {
 		t.Fatalf("expired minted token authentication err=%v, want invalid token", err)
+	}
+}
+
+func TestSCIMMetadataPatchPreservesLocalSuspensionAcrossTenants(t *testing.T) {
+	h, db := setupAPI(t)
+	a := freshTenant(t, db, "scimholdA")
+	b := freshTenant(t, db, "scimholdB")
+	aBearer := scimToken(t, db, a, "idp-a")
+	bBearer := scimToken(t, db, b, "idp-b")
+	aID := scimID(t, scimReq(t, h, http.MethodPost, "/scim/v2/Users", aBearer,
+		scimUserBody("held@example.test", "held-a", "held")))
+	bID := scimID(t, scimReq(t, h, http.MethodPost, "/scim/v2/Users", bBearer,
+		scimUserBody("active@example.test", "active-b", "active")))
+	if err := tenancy.InTenant(tenancy.WithTenant(context.Background(), tenancy.ID(a)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `UPDATE users SET status = 'suspended' WHERE id = $1`, aID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	patch := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"displayName","value":"Still held"}]}`
+	if rec := scimReq(t, h, http.MethodPatch, "/scim/v2/Users/"+aID, aBearer, patch); rec.Code != http.StatusOK {
+		t.Fatalf("metadata patch status=%d: %s", rec.Code, rec.Body)
+	}
+	for _, tc := range []struct{ tenant, id, want string }{{a, aID, "suspended"}, {b, bID, "active"}} {
+		ctx := tenancy.WithTenant(context.Background(), tenancy.ID(tc.tenant))
+		var got string
+		if err := tenancy.InTenant(ctx, db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+			return sc.Q.QueryRow(ctx, `SELECT status FROM users WHERE id = $1`, tc.id).Scan(&got)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Fatalf("tenant %s user status=%q, want %q", tc.tenant, got, tc.want)
+		}
+	}
+	var updates, deprovisions int
+	if err := tenancy.InTenant(tenancy.WithTenant(context.Background(), tenancy.ID(a)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		return sc.Q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action = 'directory.update'),
+			count(*) FILTER (WHERE action = 'directory.deprovision')
+			FROM audit_events WHERE target = $1`, aID).Scan(&updates, &deprovisions)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if updates != 1 || deprovisions != 0 {
+		t.Fatalf("metadata patch audit update=%d deprovision=%d, want 1/0", updates, deprovisions)
+	}
+	deactivate := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"active":false}}]}`
+	if rec := scimReq(t, h, http.MethodPatch, "/scim/v2/Users/"+aID, aBearer, deactivate); rec.Code != http.StatusOK {
+		t.Fatalf("explicit deprovision status=%d: %s", rec.Code, rec.Body)
+	}
+	if err := tenancy.InTenant(tenancy.WithTenant(context.Background(), tenancy.ID(a)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		var status string
+		if err := sc.Q.QueryRow(ctx, `SELECT status FROM users WHERE id = $1`, aID).Scan(&status); err != nil {
+			return err
+		}
+		if status != "disabled" {
+			return fmt.Errorf("explicit active=false status=%q, want disabled", status)
+		}
+		return sc.Q.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE target = $1 AND action = 'directory.deprovision'`, aID).Scan(&deprovisions)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if deprovisions != 1 {
+		t.Fatalf("explicit deprovision audit rows=%d, want 1", deprovisions)
 	}
 }
 

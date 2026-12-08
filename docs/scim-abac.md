@@ -220,7 +220,7 @@ A user maps to the `users` table. These fields are stored:
 | `externalId` | `external_id`; unique per tenant |
 | `emails` | the primary address, else the first; falls back to `userName` when absent |
 | `displayName`, else `name.formatted` | `display_name` |
-| `active` | `status`: `true` gives `active`, `false` gives `disabled` |
+| `active` | `status`: `true` gives `active`, `false` gives `disabled`; a metadata-only PATCH preserves an existing local `suspended` hold |
 | `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User` `department` | `attributes.department` |
 
 Other SCIM fields are ignored on create and replace
@@ -319,6 +319,12 @@ unusable value, such as `active` set to `"maybe"`, returns `400`
 change would be a hole: if a `department` change were dropped silently, an
 ABAC policy on `department=contractor` would stay unenforced. The group
 `PATCH` parser has no such strictness (see [Known limits](#known-limits)).
+
+A metadata-only PATCH preserves a locally suspended user's `suspended` status.
+An explicit `active=false`, including the no-path object form, deprovisions
+that user and writes `directory.deprovision`; `active=true` follows the guarded
+reactivation path. A metadata update to an already inactive user writes
+`directory.update`.
 
 ### Errors
 
@@ -804,10 +810,6 @@ These are facts about the code, not promises.
   seed SQL; not run.)*
 - **The discovery sheet carries a placeholder `documentationUri`**
   (`https://docs.probectl.example/scim`).
-- **A `PATCH` to any user field resets a `suspended` user to `disabled`.** The
-  patch starts from `active = (status == "active")` and writes `active` or
-  `disabled` back.
-- **Token expiry has no setter** (see [Mint a token](#mint-a-token)).
 - **Migration `0277` retires a legacy authentication path.** The unused
   `pretenant_authenticate_scim_token` function from migration `0070` now checks
   expiry and is no longer executable by request-serving or provider roles.

@@ -310,8 +310,33 @@ func (s *Server) scimPatchUser(w http.ResponseWriter, r *http.Request, tenantID 
 			}
 			return store.User{}, errSCIMInvalidUserPatch
 		}
-		return scimToUser(su), nil
+		next := scimToUser(su)
+		// SCIM has one inactive bit; the local directory also has a distinct
+		// suspended operator hold. A metadata-only PATCH must preserve that
+		// hold, while an explicit active=false deprovisions the user.
+		if cur.Status == "suspended" && next.Status == "disabled" && !scimPatchSetsActive(patch.Operations) {
+			next.Status = "suspended"
+		}
+		return next, nil
 	})
+}
+
+func scimPatchSetsActive(ops []scim.PatchOperation) bool {
+	for _, op := range ops {
+		path := strings.TrimSpace(op.Path)
+		if strings.EqualFold(path, "active") {
+			return true
+		}
+		if path == "" {
+			var attrs map[string]json.RawMessage
+			if json.Unmarshal(op.Value, &attrs) == nil {
+				if _, ok := attrs["active"]; ok {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // applyUserWrite loads the user, computes the next state via mutate and persists
@@ -354,7 +379,7 @@ func (s *Server) applyUserWrite(
 		out = u
 		deactivated = u.Status != "active"
 		action := "directory.update"
-		if deactivated {
+		if cur.Status != next.Status && next.Status == "disabled" {
 			action = "directory.deprovision"
 		}
 		return auditSCIM(ctx, sc, action, u.ID, map[string]any{"active": !deactivated})
