@@ -249,7 +249,12 @@ func scrubber(values []string) func([]byte) []byte {
 	var secrets []string
 	for _, v := range values {
 		if len(v) >= 6 { // avoid scrubbing trivial strings
-			secrets = append(secrets, v)
+			// Files have already been JSON-encoded. Match the encoded form so
+			// quotes, control bytes and HTML-escaped characters are scrubbed too.
+			encoded, err := json.Marshal(v)
+			if err == nil {
+				secrets = append(secrets, string(encoded[1:len(encoded)-1]))
+			}
 		}
 	}
 	if len(secrets) == 0 {

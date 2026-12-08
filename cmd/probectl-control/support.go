@@ -93,16 +93,7 @@ func supportBundle(args []string) error {
 	return nil
 }
 
-// offlineSecrets gathers sensitive config values to scrub from the bundle.
+// offlineSecrets shares the in-memory scrub inventory with the live bundle.
 func offlineSecrets(c *config.Config) []string {
-	cand := []string{c.EnvelopeKey, c.OIDCClientSecret, c.CMDBSecret, c.AIModelToken, c.EvidenceSigningKey, c.TestSyncSigningKey,
-		c.OutageRadarToken, c.ProviderBootstrapToken, c.SIEMToken, c.ObjectStoreS3SecretKey, c.ObjectStoreS3SessionToken}
-	cand = append(cand, c.DatabaseCredentialValues()...)
-	out := cand[:0]
-	for _, v := range cand {
-		if v != "" {
-			out = append(out, v)
-		}
-	}
-	return out
+	return c.SupportBundleSecretValues()
 }

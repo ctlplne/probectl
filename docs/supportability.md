@@ -75,22 +75,11 @@ The allowlist is the rule; the 21-field test is a sample of it, not a list of ev
 
 Proof: `TestSupportBundleTopologyTwoTenantIsolation` (`diagnostics_test.go` line 486; it uses a fixture querier, so it proves the summary logic, not the database filter, which is in `diagnostics.go` lines 481-535), `TestDiagnosticsBundleRedactsDependencyErrors` (line 543), `TestSupportBundleAnonymizesDeviceCollectionReceipts` (line 316) and `TestSupportBundleAnonymizesFlowQualityReceipts` (line 355).
 
-**3. A final scrub removes the secret values this deployment holds.** Before each file is written, `scrubber` ([`bundle.go`](../internal/support/bundle.go) line 245) replaces every occurrence of each listed value with `***REDACTED***`. It skips values shorter than 6 bytes, so it does not mangle ordinary words. It runs on every file, `manifest.json` included. The two callers pass different lists. A database setting in keyword form (`host=... password=...`) does not parse as a URL, so `DatabaseCredentialValues` ([`config.go`](../internal/config/config.go) line 2615) skips it and its password is in neither list. The allowlist still keeps it out, because `redactURL` writes `invalid-database-url` for such a setting. The scrub does not cover it.
+**3. A final scrub removes listed secret values.** Both live and offline bundles now use `Config.SupportBundleSecretValues` ([`config.go`](../internal/config/config.go)) as their shared in-memory inventory. It includes database credentials from serve, reader, migration and key-store URLs; envelope, WORM, evidence and test-sync keys; session and OTLP freshness HMAC keys in hex; bus, metrics scrape, SMTP, OIDC, CMDB, AI, provider, SIEM and object-store credentials; and tokens or secrets from per-tenant OTLP export, syslog sources, change webhooks and on-call connectors. Tenant export endpoints and connector webhook URLs are also scrub targets because their paths can carry credentials. `scrubber` ([`bundle.go`](../internal/support/bundle.go)) matches each value as JSON-encoded text, so quotes and escaped control bytes are covered. It runs on every file, including `manifest.json`, and skips values shorter than 6 bytes to avoid overmatching ordinary words.
 
-| Value | Live bundle (`knownSecrets`) | Offline bundle (`offlineSecrets`) |
-| --- | --- | --- |
-| envelope key | yes | yes |
-| envelope opener keys, and the key part of each | yes | no |
-| [OIDC](glossary.md#sso) (OpenID Connect) client secret, [CMDB](glossary.md#cmdb) (configuration management database) secret, AI model token, outage radar token, provider bootstrap token, [SIEM](glossary.md#siem) (security information and event management) token | yes | yes |
-| database passwords, from a `postgres://` or `postgresql://` URL (userinfo, and the `password` and `sslpassword` query keys) | yes | yes |
-| session [HMAC](glossary.md#hmac) (hash-based message authentication code) key, in hex | yes | no |
-| [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) protocol) tokens | yes | no |
-| evidence signing key, test-sync signing key | no | yes |
-| object-store S3 secret key and session token | no | yes |
+A database setting in keyword form (`host=... password=...`) does not parse as a URL, so `DatabaseCredentialValues` skips its password. The config allowlist still keeps it out: `redactURL` writes `invalid-database-url` for that setting. The scrub cannot cover that password, values absent from its inventory, or values shorter than 6 bytes. Source allowlisting and tenant scoping remain the primary protection.
 
-Proof: `TestBundleHasNoSecrets` ([`support_test.go`](../internal/support/support_test.go) line 24) feeds three fake secrets through `Generate` and fails if any appears in any file. `TestScrubberSkipsTrivial` (line 92) pins the 6-byte floor. `TestOfflineSupportRedactsDatabaseQueryCredentials` ([`support_test.go`](../cmd/probectl-control/support_test.go) line 19) covers the offline command.
-
-The scrub is the last line of defense, not the rule. The allowlist and the scoping are what keep a secret out, because the scrub only knows the values on the table above.
+Proof: `TestBundleHasNoSecrets` and `TestScrubberCoversJSONEscapedSecret` ([`support_test.go`](../internal/support/support_test.go)) check assembled bundle bytes and escaped secret text. `TestSupportBundleRedactsDatabaseQueryCredentials` ([`diagnostics_test.go`](../internal/control/diagnostics_test.go)) and `TestOfflineSupportRedactsDatabaseQueryCredentials` ([`support_test.go`](../cmd/probectl-control/support_test.go)) check both callers' lists and the offline assembled archive.
 
 ### Getting a bundle
 

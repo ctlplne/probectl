@@ -2696,14 +2696,15 @@ func redactURL(raw string) string {
 
 // DatabaseCredentialValues returns the database credentials that support
 // bundles must scrub as defense in depth. It covers writer and reader DSNs,
-// both URL userinfo and PostgreSQL's password/sslpassword query forms. Callers
+// both URL userinfo and PostgreSQL's password/sslpassword query forms across
+// serve, reader, migration and key-store connections. Callers
 // must use the values only as in-memory scrub targets and must never log them.
 func (c *Config) DatabaseCredentialValues() []string {
 	if c == nil {
 		return nil
 	}
 	var out []string
-	for _, raw := range []string{c.DatabaseURL, c.DatabaseReadURL} {
+	for _, raw := range []string{c.DatabaseURL, c.DatabaseReadURL, c.MigrateDatabaseURL, c.KeyDatabaseURL} {
 		u, err := parseDatabaseURL(raw)
 		if err != nil {
 			continue
@@ -2722,6 +2723,60 @@ func (c *Config) DatabaseCredentialValues() []string {
 					out = append(out, value)
 				}
 			}
+		}
+	}
+	return out
+}
+
+// SupportBundleSecretValues is the shared final scrub inventory for live and
+// offline support bundles. It contains resolved in-memory credentials only;
+// callers must never log or return these values. The bundle's allowlisted
+// source fields remain the primary protection.
+func (c *Config) SupportBundleSecretValues() []string {
+	if c == nil {
+		return nil
+	}
+	candidates := []string{
+		c.EnvelopeKey, c.EnvelopeOpenerKeys, c.KeyDatabasePassword,
+		c.MetricsScrapeToken, c.BusSASLPassword, c.WormSigningKey, c.IRUnlockKey,
+		c.ObjectStoreS3AccessKey, c.ObjectStoreS3SecretKey, c.ObjectStoreS3SessionToken,
+		c.TestSyncSigningKey, c.EvidenceSigningKey, c.AlertSMTPPassword,
+		c.OIDCClientSecret, c.CMDBSecret, c.OTLPExportToken, c.AIModelToken,
+		c.OutageRadarToken, c.ProviderBootstrapToken, c.SIEMToken,
+	}
+	candidates = append(candidates, c.DatabaseCredentialValues()...)
+	for _, key := range [][]byte{c.SessionHMACKey, c.OTLPFreshnessHMACKey} {
+		if len(key) > 0 {
+			candidates = append(candidates, hex.EncodeToString(key))
+		}
+	}
+	for _, item := range strings.Split(c.EnvelopeOpenerKeys, ",") {
+		if _, key, ok := strings.Cut(item, "="); ok {
+			candidates = append(candidates, strings.TrimSpace(key))
+		}
+	}
+	for token := range c.OTLPTokens {
+		candidates = append(candidates, token)
+	}
+	for _, target := range c.OTLPExportTenantEndpoints {
+		candidates = append(candidates, target.Token, target.Endpoint)
+	}
+	for _, source := range c.SyslogSources {
+		candidates = append(candidates, source.HMACSecret)
+	}
+	for _, webhook := range c.ChangeWebhooks {
+		candidates = append(candidates, webhook.Secret)
+	}
+	for _, connector := range c.NotifyConnectors {
+		candidates = append(candidates, connector.Secret, connector.Endpoint)
+	}
+	for _, inbound := range c.NotifyInbound {
+		candidates = append(candidates, inbound.Secret)
+	}
+	out := candidates[:0]
+	for _, value := range candidates {
+		if value != "" {
+			out = append(out, value)
 		}
 	}
 	return out

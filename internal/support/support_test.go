@@ -124,6 +124,22 @@ func TestScrubberSkipsTrivial(t *testing.T) {
 	}
 }
 
+func TestScrubberCoversJSONEscapedSecret(t *testing.T) {
+	secret := "sensitive\"line\nvalue"
+	encoded, err := json.Marshal(map[string]string{"note": secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scrubbed := scrubber([]string{secret})(encoded)
+	var decoded map[string]string
+	if err := json.Unmarshal(scrubbed, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(decoded["note"], secret) {
+		t.Fatal("JSON escaped secret survived support-bundle scrub")
+	}
+}
+
 // TestDeepHealthAggregates: RunChecks reports each component and aggregates to
 // the worst status; ordering is stable.
 func TestDeepHealthAggregates(t *testing.T) {

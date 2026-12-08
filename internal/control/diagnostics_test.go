@@ -174,11 +174,17 @@ func TestSupportBundleRedactsDatabaseQueryCredentials(t *testing.T) {
 		DatabaseReadURL:        "postgres://reader@read-db:5432/probectl?sslmode=verify-full&password=" + readerQueryPassword + "&sslpassword=" + readerSSLPassword + "&application_name=read-replica",
 		EnvelopeKey:            envKey,
 		ProviderBootstrapToken: bootstrap,
-		Region:                 "us-east",
+		WormSigningKey:         "worm-signing-secret-7654",
+		MetricsScrapeToken:     "metrics-scrape-secret-7654",
+		OTLPExportTenantEndpoints: map[string]config.OTLPExportTarget{
+			"tenant-a": {Token: "tenant-export-secret-7654"},
+		},
+		Region: "us-east",
 	}
 	srv := New(cfg, logging.New(io.Discard, "error", "json"), okPinger{}, nil, nil, nil)
 	knownSecrets := strings.Join(srv.knownSecrets(), "\n")
-	for _, secret := range []string{writerQueryPassword, writerSSLPassword, readerQueryPassword, readerSSLPassword} {
+	for _, secret := range []string{writerQueryPassword, writerSSLPassword, readerQueryPassword, readerSSLPassword,
+		"worm-signing-secret-7654", "metrics-scrape-secret-7654", "tenant-export-secret-7654"} {
 		if !strings.Contains(knownSecrets, secret) {
 			t.Fatalf("database query credential missing from defense-in-depth scrub list")
 		}

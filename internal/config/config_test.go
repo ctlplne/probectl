@@ -9,6 +9,7 @@ package config
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"strings"
@@ -2096,6 +2097,49 @@ func TestFlowIXPrefixLocalConfigKeepsNoEgressAndPositiveFreshness(t *testing.T) 
 	for _, value := range []string{"0s", "-1h"} {
 		if _, err := Load(envFunc(map[string]string{"PROBECTL_FLOW_ENRICH_IX_PREFIX_MAX_AGE": value})); err == nil {
 			t.Fatal("nonpositive IX source freshness was accepted", value)
+		}
+	}
+}
+
+func TestSupportBundleSecretInventoryCoversConfiguredCredentialClasses(t *testing.T) {
+	cfg := &Config{
+		MigrateDatabaseURL:        "postgres://migrator:migrate-secret@db/probectl",
+		KeyDatabaseURL:            "postgres://key-reader@db/probectl?password=key-url-secret",
+		KeyDatabasePassword:       "key-password-secret",
+		EnvelopeOpenerKeys:        "old=opener-secret",
+		MetricsScrapeToken:        "scrape-token-secret",
+		BusSASLPassword:           "bus-password-secret",
+		WormSigningKey:            "worm-signing-secret",
+		IRUnlockKey:               "ir-unlock-secret",
+		ObjectStoreS3SecretKey:    "s3-key-secret",
+		ObjectStoreS3SessionToken: "s3-session-secret",
+		AlertSMTPPassword:         "smtp-password-secret",
+		OTLPExportToken:           "otlp-export-secret",
+		SessionHMACKey:            []byte("session-key-material"),
+		OTLPFreshnessHMACKey:      []byte("freshness-key-material"),
+		OTLPTokens:                map[string]string{"otlp-ingest-secret": "tenant-a"},
+		OTLPExportTenantEndpoints: map[string]OTLPExportTarget{"tenant-a": {Token: "tenant-export-secret", Endpoint: "https://tenant-secret.example/otlp"}},
+		SyslogSources:             []SyslogSourceConfig{{HMACSecret: "syslog-source-secret"}},
+		ChangeWebhooks:            map[string]ChangeWebhook{"change": {Secret: "change-webhook-secret"}},
+		NotifyConnectors:          []NotifyConnector{{Secret: "notify-connector-secret", Endpoint: "https://hooks.example/connector-secret"}},
+		NotifyInbound:             map[string]NotifyInbound{"inbound": {Secret: "notify-inbound-secret"}},
+	}
+	values := make(map[string]bool)
+	for _, value := range cfg.SupportBundleSecretValues() {
+		values[value] = true
+	}
+	for _, want := range []string{
+		"migrate-secret", "key-url-secret", "key-password-secret", "opener-secret",
+		"scrape-token-secret", "bus-password-secret", "worm-signing-secret", "ir-unlock-secret",
+		"s3-key-secret", "s3-session-secret", "smtp-password-secret", "otlp-export-secret",
+		"otlp-ingest-secret", "tenant-export-secret", "syslog-source-secret",
+		"change-webhook-secret", "notify-connector-secret", "notify-inbound-secret",
+		"https://tenant-secret.example/otlp", "https://hooks.example/connector-secret",
+		hex.EncodeToString(cfg.SessionHMACKey),
+		hex.EncodeToString(cfg.OTLPFreshnessHMACKey),
+	} {
+		if !values[want] {
+			t.Fatalf("support bundle scrub inventory omitted a configured credential class")
 		}
 	}
 }

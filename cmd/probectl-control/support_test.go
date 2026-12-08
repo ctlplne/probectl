@@ -22,12 +22,18 @@ func TestOfflineSupportRedactsDatabaseQueryCredentials(t *testing.T) {
 	const readerQueryPassword = "offline_reader_query_password_7654"
 	const readerSSLPassword = "offline_reader_ssl_password_7654"
 	cfg := &config.Config{
-		DatabaseURL:     "postgres://writer@db:5432/probectl?sslmode=require&password=" + writerQueryPassword + "&sslpassword=" + writerSSLPassword + "&application_name=offline-control",
-		DatabaseReadURL: "postgres://reader@read-db:5432/probectl?sslmode=verify-full&password=" + readerQueryPassword + "&sslpassword=" + readerSSLPassword + "&application_name=offline-reader",
+		DatabaseURL:        "postgres://writer@db:5432/probectl?sslmode=require&password=" + writerQueryPassword + "&sslpassword=" + writerSSLPassword + "&application_name=offline-control",
+		DatabaseReadURL:    "postgres://reader@read-db:5432/probectl?sslmode=verify-full&password=" + readerQueryPassword + "&sslpassword=" + readerSSLPassword + "&application_name=offline-reader",
+		WormSigningKey:     "worm-signing-secret-7654",
+		MetricsScrapeToken: "metrics-scrape-secret-7654",
+		OTLPExportTenantEndpoints: map[string]config.OTLPExportTarget{
+			"tenant-a": {Token: "tenant-export-secret-7654"},
+		},
 	}
 	secrets := offlineSecrets(cfg)
 	joinedSecrets := strings.Join(secrets, "\n")
-	for _, secret := range []string{writerQueryPassword, writerSSLPassword, readerQueryPassword, readerSSLPassword} {
+	for _, secret := range []string{writerQueryPassword, writerSSLPassword, readerQueryPassword, readerSSLPassword,
+		"worm-signing-secret-7654", "metrics-scrape-secret-7654", "tenant-export-secret-7654"} {
 		if !strings.Contains(joinedSecrets, secret) {
 			t.Fatalf("database query credential missing from offline defense-in-depth scrub list")
 		}
@@ -36,7 +42,7 @@ func TestOfflineSupportRedactsDatabaseQueryCredentials(t *testing.T) {
 	var bundle bytes.Buffer
 	if _, err := support.Generate(&bundle, support.Sources{
 		ConfigRedacted: cfg.Redacted(),
-		Notes:          []string{"scrub check " + writerQueryPassword + " " + readerSSLPassword},
+		Notes:          []string{"scrub check " + writerQueryPassword + " " + readerSSLPassword + " worm-signing-secret-7654 metrics-scrape-secret-7654 tenant-export-secret-7654"},
 		RedactValues:   secrets,
 	}); err != nil {
 		t.Fatal(err)
@@ -49,7 +55,8 @@ func TestOfflineSupportRedactsDatabaseQueryCredentials(t *testing.T) {
 	for _, body := range files {
 		all.Write(body)
 	}
-	for _, secret := range []string{writerQueryPassword, writerSSLPassword, readerQueryPassword, readerSSLPassword} {
+	for _, secret := range []string{writerQueryPassword, writerSSLPassword, readerQueryPassword, readerSSLPassword,
+		"worm-signing-secret-7654", "metrics-scrape-secret-7654", "tenant-export-secret-7654"} {
 		if bytes.Contains(all.Bytes(), []byte(secret)) {
 			t.Fatalf("database query credential leaked into offline support bundle")
 		}

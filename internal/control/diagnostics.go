@@ -8,7 +8,6 @@ package control
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
@@ -537,36 +536,10 @@ func topologySummaryFromTenant(ctx context.Context, sum support.TopologySummary,
 	return sum
 }
 
-// knownSecrets gathers the deployment's sensitive config VALUES so the bundle
-// scrubber can guarantee they never appear, even if a field were ever
-// reflected by accident. Never logged, never returned to a client — only used
-// as scrub targets.
+// knownSecrets shares the in-memory scrub inventory with the offline bundle.
+// It is a defense in depth behind the bundle's allowlisted source fields.
 func (s *Server) knownSecrets() []string {
-	c := s.cfg
-	cand := []string{
-		c.EnvelopeKey, c.EnvelopeOpenerKeys, c.OIDCClientSecret, c.CMDBSecret, c.AIModelToken,
-		c.OutageRadarToken, c.ProviderBootstrapToken, c.SIEMToken,
-	}
-	cand = append(cand, c.DatabaseCredentialValues()...)
-	if len(c.SessionHMACKey) > 0 {
-		cand = append(cand, hex.EncodeToString(c.SessionHMACKey))
-	}
-	for _, item := range strings.Split(c.EnvelopeOpenerKeys, ",") {
-		_, keyB64, ok := strings.Cut(item, "=")
-		if ok {
-			cand = append(cand, strings.TrimSpace(keyB64))
-		}
-	}
-	for tok := range c.OTLPTokens {
-		cand = append(cand, tok)
-	}
-	out := cand[:0]
-	for _, v := range cand {
-		if v != "" {
-			out = append(out, v)
-		}
-	}
-	return out
+	return s.cfg.SupportBundleSecretValues()
 }
 
 // pastIssuingRenewalPoint is true once the issuing intermediate has spent
