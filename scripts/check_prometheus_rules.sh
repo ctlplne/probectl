@@ -12,6 +12,7 @@ scratch="$(mktemp -d /tmp/probectl-promtool.XXXXXX)"
 trap 'rm -rf "$scratch"' EXIT
 
 helm template probectl "$root/deploy/helm/probectl" \
+  -f "$root/test/fixtures/helm-control-egress.yaml" \
   --show-only templates/prometheusrule.yaml \
   --set metrics.prometheusRule.enabled=true \
   --set ingress.host=h.example.com \
