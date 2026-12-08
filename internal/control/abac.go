@@ -442,10 +442,21 @@ func isHierarchyScopedPermission(perm string) bool {
 }
 
 func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) error {
-	var req auth.Policy
-	if err := decodeJSON(r, &req); err != nil {
+	var body struct {
+		auth.Policy
+		Enabled *bool `json:"enabled"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
 		return err
 	}
+	// A missing boolean otherwise becomes false in Policy, so an operator can
+	// appear to install a deny while leaving it inert. Require an explicit
+	// activation choice; false remains available for staged policies (G7-5).
+	if body.Enabled == nil {
+		return apierror.Validation("enabled must be explicitly true or false")
+	}
+	req := body.Policy
+	req.Enabled = *body.Enabled
 	if req.Effect != auth.PolicyAllow && req.Effect != auth.PolicyDeny {
 		return apierror.Validation("effect must be \"allow\" or \"deny\"")
 	}

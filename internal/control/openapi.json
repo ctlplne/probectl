@@ -36927,7 +36927,7 @@
       },
       "ABACPolicy": {
         "type": "object",
-        "description": "An ABAC policy evaluated after RBAC (deny-override).",
+        "description": "An ABAC policy evaluated after RBAC (deny-override). Creation requires an explicit enabled boolean so an omitted field cannot silently leave a deny inactive.",
         "properties": {
           "id": {
             "type": "string"
@@ -36967,7 +36967,8 @@
         },
         "required": [
           "effect",
-          "permission"
+          "permission",
+          "enabled"
         ]
       },
       "ABACPolicyList": {

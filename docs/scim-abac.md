@@ -537,13 +537,14 @@ grant. It exposes no branch ids and widens nothing
 | Route | Permission | Notes |
 | --- | --- | --- |
 | `GET /v1/abac/policies` | `directory.read` | At most 500 policies, highest priority first. |
-| `POST /v1/abac/policies` | `directory.write` | `201` with `Location`. `422` for a bad effect or an unsupported resource key. |
+| `POST /v1/abac/policies` | `directory.write` | `201` with `Location`. `422` for missing `enabled`, a bad effect, or an unsupported resource key. |
 | `DELETE /v1/abac/policies/{id}` | `directory.write` | `204`. |
 
 The CLI is `probectl abac list|create|delete`. The console form defaults
-`enabled` to on. **An API or CLI create that omits `enabled` stores `false`**,
-and the policy is inert until you send `"enabled": true`
-([`abac.go`](../internal/control/abac.go) lines 444-470;
+`enabled` to on. API and CLI creates must send `enabled` explicitly; omission
+returns `422` so a deny cannot appear installed while remaining inactive.
+Send `"enabled": false` only when intentionally staging an inactive policy
+([`abac.go`](../internal/control/abac.go) `handleCreatePolicy`;
 [`IdentityCard.tsx`](../web/src/routes/admin/IdentityCard.tsx) line 168).
 There is no update route: delete and create again. Creating and deleting write
 `abac.policy_create` and `abac.policy_delete`.
@@ -795,7 +796,8 @@ These are facts about the code, not promises.
   not enforce `userName` ([`scim.go`](../internal/control/scim.go) lines 221-231
   and 528-530).
 - **A higher-priority `allow` policy cancels a lower-priority `deny`.**
-- **API creates default `enabled` to false.**
+- **API creates require an explicit `enabled` boolean.** An omitted value returns
+  `422`; `false` deliberately stages an inactive policy.
 - **Viewer and Editor roles hold `directory.read`.** It exposes ABAC policies,
   SCIM token metadata and the user and role lists to every viewer. *(Read from the
   seed SQL; not run.)*

@@ -69,6 +69,48 @@ func authz15Session(t *testing.T, srv *Server, tenant, uid, email string) *http.
 	return &http.Cookie{Name: auth.SessionCookie, Value: sess}
 }
 
+func TestABACCreateRequiresExplicitEnabledAndKeepsTenantScope(t *testing.T) {
+	srv, db := setupSessionAPI(t, auth.Identity{})
+	h := srv.Handler()
+	a := freshTenant(t, db, "abacenabled-a")
+	b := freshTenant(t, db, "abacenabled-b")
+	aEmail, bEmail := "abac-enabled-a@example.test", "abac-enabled-b@example.test"
+	aUser := createUserWithPerms(t, db, a, aEmail, nil, permDirectoryWrite)
+	bUser := createUserWithPerms(t, db, b, bEmail, nil, permDirectoryWrite)
+	post := func(tenant, user, email, body string) int {
+		t.Helper()
+		cookie := authz15Session(t, srv, tenant, user, email)
+		return sessionReq(t, h, http.MethodPost, "/v1/abac/policies", cookie, body).Code
+	}
+	base := `{"name":"deny without activation choice","effect":"deny","permission":"test.write"`
+	if got := post(a, aUser, aEmail, base+`}`); got != http.StatusUnprocessableEntity {
+		t.Fatalf("omitted enabled created an inert deny: status=%d, want 422", got)
+	}
+	if got := post(a, aUser, aEmail, base+`,"enabled":false}`); got != http.StatusCreated {
+		t.Fatalf("explicitly disabled policy status=%d, want 201", got)
+	}
+	if got := post(b, bUser, bEmail, base+`,"enabled":true}`); got != http.StatusCreated {
+		t.Fatalf("tenant B enabled policy status=%d, want 201", got)
+	}
+	for _, tc := range []struct {
+		tenant string
+		want   bool
+	}{{a, false}, {b, true}} {
+		ctx := tenancy.WithTenant(context.Background(), tenancy.ID(tc.tenant))
+		var policies []auth.Policy
+		if err := tenancy.InTenant(ctx, db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+			var err error
+			policies, err = (store.ABACPolicies{}).List(ctx, sc)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(policies) != 1 || policies[0].Enabled != tc.want {
+			t.Fatalf("tenant %s policies=%+v, want one with enabled=%t", tc.tenant, policies, tc.want)
+		}
+	}
+}
+
 // TestAUTHZ15PolicyResourceKeyValidation: a deny whose resource keys no route
 // supplies for its permission is REJECTED at create time (422), so it can never
 // be stored as an unenforceable (silently failing-open) policy. Hierarchy-scoped
