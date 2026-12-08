@@ -187,9 +187,15 @@ func (s *Server) handleIncidentChanges(w http.ResponseWriter, r *http.Request) e
 		if e != nil {
 			return e
 		}
-		evs, e := store.ChangeEvents{}.Since(ctx, sc, inc.StartedAt.Add(-window), 500)
+		// Bound SQL before LIMIT: later changes outside the causality/skew
+		// window must not crowd out a relevant pre-incident change.
+		evs, e := store.ChangeEvents{}.Between(ctx, sc,
+			inc.StartedAt.Add(-window), inc.StartedAt.Add(change.CorrelationSkew), incidentCandidateLimit+1)
 		if e != nil {
 			return e
+		}
+		if len(evs) > incidentCandidateLimit {
+			evs, candidatesTruncated = evs[:incidentCandidateLimit], true
 		}
 		projected, e := projectedConfigChanges(ctx, s.deviceOps, sc.Tenant.String())
 		if e != nil {

@@ -382,6 +382,60 @@ func TestIncidentChangesCorrelation(t *testing.T) {
 	}
 }
 
+func TestIncidentChangesKeepPreIncidentCandidateAfterLaterChangeFlood(t *testing.T) {
+	db := changeDB(t)
+	h := buildChangeHandler(db, nil)
+	tenantA := freshTenant(t, db, "chg-flood-a")
+	tenantB := freshTenant(t, db, "chg-flood-b")
+	incidentAt := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	seedChange(t, db, tenantA, change.Event{Source: "generic", Kind: change.KindDeploy,
+		Title: "owned pre-incident deploy", Target: "api.example.com", OccurredAt: incidentAt.Add(-5 * time.Minute)})
+	seedChange(t, db, tenantB, change.Event{Source: "generic", Kind: change.KindDeploy,
+		Title: "foreign pre-incident deploy", Target: "api.example.com", OccurredAt: incidentAt.Add(-5 * time.Minute)})
+	seedChange(t, db, tenantA, change.Event{Source: "generic", Kind: change.KindDeploy,
+		Title: "owned skew-grace deploy", Target: "api.example.com", OccurredAt: incidentAt.Add(4 * time.Minute)})
+	correlator := BuildCorrelator(db.Pool(), 5*time.Minute, quietLog())
+	inc, err := correlator.Ingest(context.Background(), incident.Signal{TenantID: tenantA, Plane: "network",
+		Kind: "alert.firing", Severity: incident.SeverityWarning, Title: "latency to api",
+		Target: "api.example.com", OccurredAt: incidentAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := tenancy.WithTenant(context.Background(), tenancy.ID(tenantA))
+	if err := tenancy.InTenant(ctx, db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `INSERT INTO change_events
+			(tenant_id, source, kind, title, target, attributes, occurred_at, received_at)
+			SELECT $1, 'generic', 'deploy', 'later change ' || n, $2, '{}'::jsonb, $3, now()
+			FROM generate_series(1, 501) AS n`, tenantA, "api.example.com", incidentAt.Add(30*time.Minute))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := apiReq(t, h, http.MethodGet, "/v1/incidents/"+inc.ID+"/changes", tenantA, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "owned pre-incident deploy") ||
+		!strings.Contains(rec.Body.String(), "owned skew-grace deploy") ||
+		strings.Contains(rec.Body.String(), "foreign pre-incident deploy") ||
+		strings.Contains(rec.Body.String(), "later change") {
+		t.Fatalf("incident change window lost the owned causal candidate or crossed tenant/time scope: %d %s", rec.Code, rec.Body)
+	}
+	// A flood inside the eligible window can exhaust the source limit. The
+	// response must say that its candidate view is incomplete, even if none of
+	// the retained rows matches the incident target.
+	if err := tenancy.InTenant(ctx, db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `INSERT INTO change_events
+			(tenant_id, source, kind, title, target, attributes, occurred_at, received_at)
+			SELECT $1, 'generic', 'deploy', 'unrelated in-window ' || n, 'unrelated.example', '{}'::jsonb, $2, now()
+			FROM generate_series(1, 501) AS n`, tenantA, incidentAt.Add(-time.Minute))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec = apiReq(t, h, http.MethodGet, "/v1/incidents/"+inc.ID+"/changes", tenantA, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"truncated":true`) {
+		t.Fatalf("bounded candidate query hid source truncation: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // The redacted device archive is projected into both change surfaces at read
 // time. The projection stays tenant-bound, exposes only identifiers/hashes, and
 // correlates to an incident only when target and time match.

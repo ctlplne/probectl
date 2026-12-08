@@ -436,8 +436,10 @@ Two parts of probectl read the timeline, and they answer different questions.
 | The incident RCA's changes source | Which changes concern this incident's subject? | A **yes/no match**: `change.Relevant` keeps a change when it has any topology match with the subject, and gives it no score | [`change.go`](../internal/control/change.go) line 425; [`correlate.go`](../internal/change/correlate.go) lines 77-80 |
 
 **The ranking endpoint.** `GET /v1/incidents/{id}/changes` loads the incident,
-reads the newest changes at or after `started_at - window` (at most 500), merges
-in the configuration projections, and ranks them
+reads at most 500 stored changes between `started_at - window` and
+`started_at + five minutes` (the clock-skew grace) before merging configuration
+projections and ranking them. Later changes cannot use up the stored candidate
+limit for an earlier incident
 ([`change.go`](../internal/control/change.go) lines 177-226;
 [`changes.go`](../internal/store/changes.go) lines 160-166). The route needs
 `incident.read` ([`v1.go`](../internal/control/v1.go) line 71). Candidates bound
@@ -445,7 +447,9 @@ to configuration or routing evidence also need the current grants for that
 evidence, including `change.read`, `metrics.read` and `entities.read`
 ([`config_event_authority.go`](../internal/control/config_event_authority.go) lines
 109-150). The reply holds `items`, `correlation_running`, `effective_limit` (500)
-and `truncated`.
+and `truncated`. `truncated: true` also means more than 500 stored changes were
+inside the eligible window before ranking. Even an empty candidate list can be
+incomplete in that case; inspect the tenant's full change timeline.
 
 **The RCA's changes source.** When the incident RCA gathers evidence, it asks
 the events source for changes. That source

@@ -10094,7 +10094,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Recent changes correlated to the incident, ranked as candidate causes.",
+            "description": "Changes from incident start minus the configured lookback through incident start plus five minutes of clock-skew grace are selected before the 500-row limit, then ranked as candidate causes.",
             "content": {
               "application/json": {
                 "schema": {
@@ -36868,7 +36868,7 @@
           },
           "truncated": {
             "type": "boolean",
-            "description": "True when more candidate changes fell in the window than effective_limit."
+            "description": "True when more than effective_limit stored changes were present in the bounded causal window before ranking, or the ranked candidate list exceeded the limit. Items may be incomplete; inspect the change timeline."
           },
           "items": {
             "type": "array",

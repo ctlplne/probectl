@@ -22,10 +22,10 @@ type Candidate struct {
 	Reason string  `json:"reason"` // why it correlated (topology + recency)
 }
 
-// correlationSkew tolerates a change logged slightly AFTER an incident started
+// CorrelationSkew tolerates a change logged slightly AFTER an incident started
 // (clock skew across sources — the S29 watch-out), so a near-simultaneous deploy
-// still correlates.
-const correlationSkew = 5 * time.Minute
+// still correlates. Storage prefilters must use this same upper bound.
+const CorrelationSkew = 5 * time.Minute
 
 // Candidates ranks recent changes as candidate causes for an incident at time
 // `at` concerning target/prefix, considering only changes within `window` before
@@ -46,7 +46,7 @@ func Candidates(changes []Event, target, prefix string, at time.Time, window tim
 			continue
 		}
 		dt := at.Sub(ev.OccurredAt) // >0 means the change preceded the incident
-		if dt < -correlationSkew || dt > window {
+		if dt < -CorrelationSkew || dt > window {
 			continue // outside the causal window
 		}
 		topo, why := topoScore(target, prefix, ev)
@@ -174,7 +174,7 @@ func CandidatesForIdentity(changes []Event, target, prefix, contextID, deviceID 
 				continue
 			}
 			dt := at.Sub(event.OccurredAt)
-			if dt < -correlationSkew || dt > window {
+			if dt < -CorrelationSkew || dt > window {
 				continue
 			}
 			out = append(out, Candidate{Event: event, Score: round2(0.6 + 0.4*timeScore(dt, window)), Reason: "same canonical router/context; observed " + reference.View + " " + reference.Action + "; no forwarding-state claim"})
@@ -188,7 +188,7 @@ func CandidatesForIdentity(changes []Event, target, prefix, contextID, deviceID 
 			continue
 		}
 		dt := at.Sub(event.OccurredAt)
-		if dt < -correlationSkew || dt > window {
+		if dt < -CorrelationSkew || dt > window {
 			continue
 		}
 		out = append(out, Candidate{Event: event, Score: round2(0.6 + 0.4*timeScore(dt, window)), Reason: "same canonical device/context; operator archive, collection unattested"})
