@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -178,7 +179,7 @@ func TestOpenDataEnrichmentRoute(t *testing.T) {
 	if rec := do(srv, http.MethodGet, "/v1/opendata/enrichment"); rec.Code != http.StatusBadRequest {
 		t.Fatalf("missing ip status = %d, want 400", rec.Code)
 	}
-	if rec := do(testServer(fakePinger{}), http.MethodGet, "/v1/opendata/enrichment?ip=192.0.2.7"); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("unconfigured enrichment status = %d, want 503", rec.Code)
+	if rec := do(testServer(fakePinger{}), http.MethodGet, "/v1/opendata/enrichment?ip=192.0.2.7"); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "PROBECTL_FLOW_ENRICH_*") {
+		t.Fatalf("unconfigured enrichment status/body = %d %s, want 503 with every source family", rec.Code, rec.Body.String())
 	}
 }

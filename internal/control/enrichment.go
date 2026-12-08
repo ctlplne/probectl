@@ -120,7 +120,7 @@ func (s *Server) handleOpenDataEnrichment(w http.ResponseWriter, r *http.Request
 		return err
 	}
 	if s.openDataEnricher == nil {
-		return apierror.Unavailable("no open-data enrichment source configured (set PROBECTL_FLOW_ENRICH_ASN, _GEOIP_DB, _RIR_DIR or _IXP)")
+		return apierror.Unavailable("no open-data enrichment source configured (set a PROBECTL_FLOW_ENRICH_* source; see docs/configuration.md)")
 	}
 	ip := r.URL.Query().Get("ip")
 	if _, err := netip.ParseAddr(ip); err != nil {
