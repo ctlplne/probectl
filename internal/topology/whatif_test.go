@@ -132,7 +132,7 @@ func TestWhatIfCoverageHonesty(t *testing.T) {
 		t.Fatalf("coverage = %+v", c)
 	}
 	// SLO engine not wired → reported, not silent.
-	if !containsSub(c.Notes, "slo impact not wired") {
+	if !containsSub(c.Notes, "SLO impact unavailable: no SLO source is configured") || containsSub(c.Notes, "S45") {
 		t.Fatalf("notes = %v", c.Notes)
 	}
 	if imp.Confidence.Level != "high" || imp.Confidence.Score != 80 ||
@@ -171,7 +171,7 @@ func TestWhatIfSLOSeamAndUnknownTarget(t *testing.T) {
 	if len(imp.ImpactedSLOs) != 1 || imp.ImpactedSLOs[0] != "slo:checkout-availability" {
 		t.Fatalf("slos = %v", imp.ImpactedSLOs)
 	}
-	if containsSub(imp.Coverage.Notes, "slo impact not wired") {
+	if containsSub(imp.Coverage.Notes, "SLO impact unavailable") {
 		t.Fatalf("wired SLO source still flagged: %v", imp.Coverage.Notes)
 	}
 	if imp.Confidence.Score != 100 || imp.Confidence.Level != "high" {

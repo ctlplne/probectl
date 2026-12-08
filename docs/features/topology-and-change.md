@@ -41,7 +41,7 @@ change webhooks ─► change timeline ─┬─► scored ranking ─► GET /v
                                      └─► subject match ──► RCA
 ```
 
-The graph and the change timeline are separate stores. They meet at the incident. You can read the graph at a past instant with `?at=`, but the incident root-cause analysis ([RCA](../glossary.md#rca)) reads the current graph (it sets no `at`: [`incidentevidence.go`](../../internal/control/incidentevidence.go) line 75, [`ai/query.go`](../../internal/ai/query.go) line 24).
+The graph and the change timeline are separate stores. They meet at the incident. You can read the graph at a past instant with `?at=`. A signed incident evidence export asks its root-cause analysis ([RCA](../glossary.md#rca)) for the topology as of the incident's last signal, so later topology changes cannot rewrite that historical context ([`incidentevidence.go`](../../internal/control/incidentevidence.go)). A general AI question without an `at` still reads the current graph.
 
 ### The graph
 

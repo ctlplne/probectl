@@ -344,7 +344,7 @@ func SimulateWithBudget(s Store, tenant, target string, at time.Time, slo SLOSou
 		imp.ImpactedSLOs = slo.ImpactedSLOs(tenant, imp.ImpactedServices, hosts)
 	} else {
 		imp.Coverage.Notes = append(imp.Coverage.Notes,
-			"slo impact not wired (S45) — paths/services only")
+			"SLO impact unavailable: no SLO source is configured — paths/services only")
 	}
 	imp.Confidence = simulationConfidence(imp.Coverage, slo != nil)
 

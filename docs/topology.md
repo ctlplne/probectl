@@ -57,7 +57,7 @@ Moved to [Cloud inventory](cloud-inventory.md#cloud-inventory).
 
 ## Versioning / temporal (designed in, not bolted on)
 
-Every node and edge carries a **validity interval**, `[FirstSeen, LastSeen]`. Seeing an element again extends its interval and merges its attributes. The graph is a ledger of sightings, not a photo that gets repainted. You can replay the ledger to any moment with `SnapshotAt` or `?at=`. The incident RCA does not do this today: it sets only a start and end time and leaves the topology instant empty, which means the latest graph ([`incidentevidence.go:75`](../internal/control/incidentevidence.go), [`query.go:24`](../internal/ai/query.go), [`planner.go:235-241`](../internal/ai/planner.go)).
+Every node and edge carries a **validity interval**, `[FirstSeen, LastSeen]`. Seeing an element again extends its interval and merges its attributes. The graph is a ledger of sightings, not a photo that gets repainted. You can replay the ledger to any moment with `SnapshotAt` or `?at=`. A signed incident evidence export uses the topology as of its last signal; a general AI question with no `at` uses the latest graph ([`incidentevidence.go`](../internal/control/incidentevidence.go), [`query.go`](../internal/ai/query.go), [`planner.go`](../internal/ai/planner.go)).
 
 - `ForTenant(tenant).SnapshotAt(t)` returns the graph as it was at time `t`.
 - `ForTenant(tenant).Latest()` returns the full current graph.
@@ -154,7 +154,7 @@ The fields are the `Impact` struct in [`whatif.go:93-109`](../internal/topology/
 Four rules keep the result honest.
 
 1. **An unknown target is an error.** It is never an empty "no impact", so a typo cannot look like a clean result. The API answers `404` ([`whatif.go:213`](../internal/topology/whatif.go), [`topologyapi.go:350-352`](../internal/control/topologyapi.go)).
-2. **Every result carries a coverage block.** It holds per-plane edge counts, physical edges included, and notes for missing planes. One note reads "no flow-plane (eBPF) edges — service impact may be incomplete". When the SLO engine is absent, the result adds a note that SLO impact is missing and only paths and services are covered ([`whatif.go:345-348`](../internal/topology/whatif.go)). Read the block like the station count on a weather forecast: trust the prediction in proportion to how many stations reported.
+2. **Every result carries a coverage block.** It holds per-plane edge counts, physical edges included, and notes for missing planes. One note reads "no flow-plane (eBPF) edges — service impact may be incomplete". When no SLO source is configured, the result says "SLO impact unavailable: no SLO source is configured — paths/services only" ([`whatif.go:345-348`](../internal/topology/whatif.go)). Read the block like the station count on a weather forecast: trust the prediction in proportion to how many stations reported.
 3. **The simulation is bounded.** The served routes run under an explicit budget. When the budget runs out, the traversal stops and the result is marked partial, with a note that the impact is a lower bound ([`whatif.go:189-190`](../internal/topology/whatif.go), [`whatif.go:331-337`](../internal/topology/whatif.go), [`topologyapi.go:346-350`](../internal/control/topologyapi.go), [`topologyapi.go:936-945`](../internal/control/topologyapi.go)).
 4. **The simulation is observe-only and read-only.** It runs on a copy and never changes the graph. Acting on a prediction is a separate, human-gated capability ([Remediation](remediation.md)). probectl predicts and a person decides.
 
