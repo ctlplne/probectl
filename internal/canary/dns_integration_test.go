@@ -11,10 +11,7 @@ package canary_test
 import (
 	"context"
 	"crypto"
-	"io"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"time"
@@ -119,34 +116,11 @@ func TestDNSResolverNXDOMAIN(t *testing.T) {
 	}
 }
 
-func TestDNSOverHTTPS(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
-		req := new(dns.Msg)
-		if err := req.Unpack(body); err != nil {
-			http.Error(w, "bad", http.StatusBadRequest)
-			return
-		}
-		m := new(dns.Msg)
-		m.SetReply(req)
-		m.Answer = []dns.RR{aRecord(req.Question[0].Name, "198.51.100.7")}
-		wire, _ := m.Pack()
-		w.Header().Set("Content-Type", "application/dns-message")
-		_, _ = w.Write(wire)
-	}))
-	defer srv.Close()
-
+func TestDNSRejectsPlaintextDoH(t *testing.T) {
 	c, err := canary.NewDNS(canary.Config{Type: "dns", Target: "example.org", Timeout: 2 * time.Second,
-		Params: map[string]string{"allow_private_targets": "true", "transport": "doh", "server": srv.URL}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := c.Run(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Success || res.Attributes["probectl.dns.answer"] != "A 198.51.100.7" {
-		t.Fatalf("doh: success=%v answer=%q err=%q", res.Success, res.Attributes["probectl.dns.answer"], res.Error)
+		Params: map[string]string{"allow_private_targets": "true", "transport": "doh", "server": "http://127.0.0.1/dns-query"}})
+	if err == nil || c != nil {
+		t.Fatalf("plaintext DoH resolver accepted: canary=%v error=%v", c, err)
 	}
 }
 

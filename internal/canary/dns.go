@@ -15,11 +15,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/miekg/dns"
+
+	probcrypto "github.com/ctlplne/probectl/internal/crypto"
 )
 
 const dnsType = "dns"
@@ -59,6 +62,9 @@ type dnsCanary struct {
 	// trace hop (DPR-023): a hint in loopback/private space needs
 	// allow_private_targets, exactly as the baked roots and delegations do.
 	rootHints []string
+	// Tests may install a client that trusts a disposable TLS resolver. The
+	// production path always constructs the hardened client in newDoHClient.
+	dohClient *http.Client
 }
 
 // NewDNS builds a DNS canary. Target is the query name. Params: server (resolver
@@ -77,18 +83,6 @@ func NewDNS(cfg Config) (Canary, error) {
 	c.server = strings.TrimSpace(p["server"])
 	c.explicitServer = c.server != ""
 	c.guard = GuardFromParams(cfg.Params)
-	// SSRF guard (U-002): an EXPLICIT resolver target is validated (and
-	// enforced again at dial time). The system default from /etc/resolv.conf
-	// is exempt — it is the host's own resolver, not request-supplied.
-	if c.server != "" {
-		host := c.server
-		if h, _, err := net.SplitHostPort(c.server); err == nil {
-			host = h
-		}
-		if err := c.guard.CheckHost(host); err != nil {
-			return nil, fmt.Errorf("dns: %w", err)
-		}
-	}
 	if v := p["type"]; v != "" {
 		t, ok := dns.StringToType[strings.ToUpper(v)]
 		if !ok {
@@ -103,6 +97,24 @@ func NewDNS(cfg Config) (Canary, error) {
 		c.transport = p["transport"]
 	default:
 		return nil, fmt.Errorf("dns: unknown transport %q (want udp|tcp|dot|doh)", p["transport"])
+	}
+	// SSRF guard (U-002): an explicit resolver is checked before use and again
+	// at dial time. DoH additionally requires a real HTTPS URL: otherwise the
+	// advertised encrypted transport could send DNS questions in plaintext.
+	if c.server != "" {
+		host := c.server
+		if c.transport == "doh" {
+			u, err := url.Parse(c.server)
+			if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.Opaque != "" {
+				return nil, errors.New("dns: doh server must be an HTTPS URL without credentials, query, or fragment")
+			}
+			host = u.Hostname()
+		} else if h, _, err := net.SplitHostPort(c.server); err == nil {
+			host = h
+		}
+		if err := c.guard.CheckHost(host); err != nil {
+			return nil, fmt.Errorf("dns: %w", err)
+		}
 	}
 	switch p["mode"] {
 	case "", "resolver":
@@ -253,12 +265,9 @@ func (c *dnsCanary) queryDoH(ctx context.Context, endpoint string, m *dns.Msg) (
 	req.Header.Set("Accept", "application/dns-message")
 
 	start := time.Now()
-	dohClient := &http.Client{Timeout: c.timeout}
-	if c.guardsResolverDial() {
-		dohClient.Transport = &http.Transport{DialContext: (&net.Dialer{
-			Timeout: c.timeout,
-			Control: c.guard.DialControl(nil),
-		}).DialContext}
+	dohClient := c.dohClient
+	if dohClient == nil {
+		dohClient = c.newDoHClient()
 	}
 	resp, err := dohClient.Do(req)
 	rtt := time.Since(start)
@@ -275,6 +284,21 @@ func (c *dnsCanary) queryDoH(ctx context.Context, endpoint string, m *dns.Msg) (
 		return nil, rtt, fmt.Errorf("doh decode: %w", err)
 	}
 	return r, rtt, nil
+}
+
+func (c *dnsCanary) newDoHClient() *http.Client {
+	client := probcrypto.HardenedHTTPClient(c.timeout)
+	// A resolver redirect can disclose a DNS question to a different origin or
+	// downgrade HTTPS. DoH endpoints do not need redirects; return the 3xx as a
+	// failed measurement without contacting the Location target.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	transport := client.Transport.(*http.Transport)
+	transport.Proxy = nil // preserve the canary's explicit direct-resolver path
+	transport.DialContext = (&net.Dialer{
+		Timeout: c.timeout,
+		Control: c.guard.DialControl(nil),
+	}).DialContext
+	return client
 }
 
 // --- helpers ---

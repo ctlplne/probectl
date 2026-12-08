@@ -114,6 +114,33 @@ func TestNewDNSErrors(t *testing.T) {
 	}
 }
 
+func TestNewDNSRefusesPlaintextDoH(t *testing.T) {
+	for _, server := range []string{
+		"http://203.0.113.5/dns-query",
+		"https://user:pass@resolver.example/dns-query",
+		"https://resolver.example/dns-query?token=secret",
+		"https://resolver.example/dns-query#fragment",
+		"https:resolver.example/dns-query",
+	} {
+		_, err := NewDNS(Config{Target: "example.com", Params: map[string]string{
+			"transport": "doh", "server": server,
+		}})
+		if err == nil {
+			t.Errorf("DoH accepted an unsafe resolver URL: %q", server)
+		}
+	}
+	if _, err := NewDNS(Config{Target: "example.com", Params: map[string]string{
+		"transport": "doh", "server": "https://resolver.example/dns-query",
+	}}); err != nil {
+		t.Fatalf("valid HTTPS DoH resolver refused: %v", err)
+	}
+	if _, err := NewDNS(Config{Target: "example.com", Params: map[string]string{
+		"transport": "doh", "server": "https://127.0.0.1/dns-query",
+	}}); err == nil {
+		t.Fatal("DoH bypassed the private-target guard at construction")
+	}
+}
+
 // signedA builds an A RRset, a DNSKEY, and an RRSIG over the RRset signed by that
 // key — an in-memory, signed answer needing no network, so DNSSEC validation is
 // exercised against real signatures (not a trusted AD bit).
