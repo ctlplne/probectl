@@ -6,6 +6,10 @@
     "version": "v1",
     "description": "The MSP operator surface: tenant lifecycle, fleet-across-tenants health, audited break-glass. Operators are a privilege domain distinct from tenant users (mandatory TOTP MFA); they hold NO implicit access to tenant telemetry \u2014 the only telemetry path is an active, tenant-consented, time-bounded grant, and every access is written to the separate provider audit stream."
   },
+  "security": [
+    {"providerCookie": []},
+    {"providerBearer": []}
+  ],
   "paths": {
     "/provider/v1/tenants/{id}/prospect-report": {
       "get": {
@@ -380,6 +384,7 @@
     },
     "/provider/v1/auth/bootstrap": {
       "post": {
+        "security": [],
         "summary": "Create the first admin from the deployment bootstrap token (single-use)",
         "requestBody": {
           "required": true,
@@ -410,6 +415,7 @@
     },
     "/provider/v1/auth/enroll/start": {
       "post": {
+        "security": [],
         "summary": "Exchange an enrollment token for the TOTP binding (secret returned once)",
         "requestBody": {
           "required": true,
@@ -430,6 +436,7 @@
     },
     "/provider/v1/auth/enroll/complete": {
       "post": {
+        "security": [],
         "summary": "Verify the first TOTP code, set the password, activate the operator",
         "requestBody": {
           "required": true,
@@ -450,6 +457,7 @@
     },
     "/provider/v1/auth/login": {
       "post": {
+        "security": [],
         "summary": "Operator login: email + password + TOTP (MFA mandatory)",
         "requestBody": {
           "required": true,
@@ -470,6 +478,7 @@
     },
     "/provider/v1/auth/logout": {
       "post": {
+        "security": [],
         "summary": "End the operator session",
         "x-probectl-request-body": "none: the session token in the Authorization header identifies what to tear down",
         "responses": {
@@ -842,6 +851,7 @@
     },
     "/provider/v1/consent": {
       "get": {
+        "security": [{"tenantCookie": []}],
         "summary": "Grants the caller's tenant can act on (tenant session): pending requests to approve or deny and active grants to revoke, each with its effective state",
         "responses": {
           "200": {
@@ -858,6 +868,7 @@
     },
     "/provider/v1/consent/{id}": {
       "post": {
+        "security": [{"tenantCookie": []}],
         "summary": "Approve or deny a grant (tenant session; tenant-first directory.write RBAC plus ABAC)",
         "requestBody": {
           "required": true,
@@ -890,6 +901,7 @@
     },
     "/provider/v1/consent/{id}/revoke": {
       "post": {
+        "security": [{"tenantCookie": []}],
         "summary": "Revoke a grant the tenant consented to (tenant session; tenant-first directory.write RBAC plus ABAC). Provider revocation ends access immediately; a durable marker retries a failed tenant-chain audit receipt without duplicating the provider event.",
         "x-probectl-request-body": "none: the path identifies the grant; revocation takes no parameters",
         "responses": {
@@ -1100,6 +1112,11 @@
     }
   },
   "components": {
+    "securitySchemes": {
+      "providerCookie": {"type": "apiKey", "in": "cookie", "name": "probectl_provider_session", "description": "Provider-operator session issued after password and mandatory TOTP login."},
+      "providerBearer": {"type": "http", "scheme": "bearer", "description": "Provider-operator session token for CLI clients; tenant API tokens do not authorize this plane."},
+      "tenantCookie": {"type": "apiKey", "in": "cookie", "name": "probectl_session", "description": "Tenant session for the consent endpoints; tenant-first RBAC and ABAC still apply."}
+    },
     "schemas": {
       "ProspectReportRequest": {
         "type": "object",

@@ -9,10 +9,108 @@ package provider
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
 )
+
+type providerSecurityDoc struct {
+	Security []map[string][]string `json:"security"`
+	Paths    map[string]map[string]struct {
+		Security json.RawMessage `json:"security"`
+	} `json:"paths"`
+	Components struct {
+		SecuritySchemes map[string]map[string]any `json:"securitySchemes"`
+	} `json:"components"`
+}
+
+var providerSessionSecurity = []map[string][]string{{"providerCookie": {}}, {"providerBearer": {}}}
+var tenantConsentSecurity = []map[string][]string{{"tenantCookie": {}}}
+
+var providerTenantConsentPatterns = map[string]bool{
+	"GET /provider/v1/consent":              true,
+	"POST /provider/v1/consent/{id}":        true,
+	"POST /provider/v1/consent/{id}/revoke": true,
+}
+
+func providerSecurityMismatches(doc providerSecurityDoc) []string {
+	var problems []string
+	if !reflect.DeepEqual(doc.Security, providerSessionSecurity) {
+		problems = append(problems, "provider root security must require the provider cookie or bearer session")
+	}
+	for name, want := range map[string]map[string]any{
+		"providerCookie": {"type": "apiKey", "in": "cookie", "name": "probectl_provider_session"},
+		"providerBearer": {"type": "http", "scheme": "bearer"},
+		"tenantCookie":   {"type": "apiKey", "in": "cookie", "name": "probectl_session"},
+	} {
+		got, ok := doc.Components.SecuritySchemes[name]
+		if !ok {
+			problems = append(problems, "missing security scheme "+name)
+			continue
+		}
+		for field, value := range want {
+			if got[field] != value {
+				problems = append(problems, fmt.Sprintf("security scheme %s has incorrect %s", name, field))
+			}
+		}
+	}
+	for path, methods := range doc.Paths {
+		for method, op := range methods {
+			label := strings.ToUpper(method) + " " + path
+			var explicit []map[string][]string
+			if op.Security != nil {
+				if err := json.Unmarshal(op.Security, &explicit); err != nil {
+					problems = append(problems, label+": invalid security requirement")
+					continue
+				}
+			}
+			switch {
+			case providerPublicAuthPatterns[label] != "":
+				if strings.TrimSpace(string(op.Security)) != "[]" {
+					problems = append(problems, label+": public auth route must explicitly opt out of provider session")
+				}
+			case providerTenantConsentPatterns[label]:
+				if !reflect.DeepEqual(explicit, tenantConsentSecurity) {
+					problems = append(problems, label+": consent must use the tenant cookie")
+				}
+			case op.Security != nil && !reflect.DeepEqual(explicit, providerSessionSecurity):
+				problems = append(problems, label+": provider route overrides provider session security")
+			}
+		}
+	}
+	sort.Strings(problems)
+	return problems
+}
+
+func TestProviderOpenAPISecurityMatchesPrivilegeDomains(t *testing.T) {
+	var doc providerSecurityDoc
+	if err := json.Unmarshal(providerSpec, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, problem := range providerSecurityMismatches(doc) {
+		t.Error(problem)
+	}
+}
+
+func TestProviderOpenAPISecurityGateCatchesPlantedDrift(t *testing.T) {
+	var doc providerSecurityDoc
+	if err := json.Unmarshal(providerSpec, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc.Security = nil
+	if !strings.Contains(strings.Join(providerSecurityMismatches(doc), "\n"), "provider root security must require") {
+		t.Fatal("missing global provider authentication was not detected")
+	}
+	doc.Security = providerSessionSecurity
+	consent := doc.Paths["/provider/v1/consent"]["get"]
+	consent.Security = nil
+	doc.Paths["/provider/v1/consent"]["get"] = consent
+	if !strings.Contains(strings.Join(providerSecurityMismatches(doc), "\n"), "GET /provider/v1/consent: consent must use the tenant cookie") {
+		t.Fatal("consent inheriting the operator session was not detected")
+	}
+}
 
 //go:embed openapi.json
 var providerSpec []byte
