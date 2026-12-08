@@ -9,15 +9,93 @@
 package ebpf
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
+
+func TestParseOnlineCPUsKeepsSparseHostCPUSet(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  []int
+	}{
+		{"0", []int{0}},
+		{"0-2,4,7-8\n", []int{0, 1, 2, 4, 7, 8}},
+	} {
+		got, err := parseOnlineCPUs(tc.input)
+		if err != nil || !slices.Equal(got, tc.want) {
+			t.Fatalf("online CPUs %q = %v, %v; want %v", tc.input, got, err, tc.want)
+		}
+	}
+	for _, input := range []string{"", "0-", "3-1", "0,0", "0-2,2", "-1", "0-70000", "0,,2", "0-9223372036854775807"} {
+		if _, err := parseOnlineCPUs(input); err == nil {
+			t.Errorf("invalid online CPU list %q accepted", input)
+		}
+	}
+}
+
+func TestUprobeOpensEveryCPUAndRollsBackPartialFailure(t *testing.T) {
+	openFake := func(cpu int) (int, error) {
+		return unix.Open("/dev/null", unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	}
+	att := &uprobeAttachment{}
+	var opened []int
+	if err := att.openOnCPUs([]int{0, 2, 7}, func(cpu int) (int, error) {
+		opened = append(opened, cpu)
+		return openFake(cpu)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(opened, []int{0, 2, 7}) || len(att.perfFDs) != 3 {
+		t.Fatalf("opened CPUs %v with %d descriptors", opened, len(att.perfFDs))
+	}
+	fds := slices.Clone(att.perfFDs)
+	if err := att.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, fd := range fds {
+		if _, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0); !errors.Is(err, unix.EBADF) {
+			t.Fatalf("perf fd %d remained open: %v", fd, err)
+		}
+	}
+
+	event := filepath.Join(t.TempDir(), "uprobe_events")
+	if err := os.WriteFile(event, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	partial := &uprobeAttachment{eventsPath: event, group: "probectl-test", name: "fixture"}
+	var firstFD int
+	err := partial.openOnCPUs([]int{0, 2}, func(cpu int) (int, error) {
+		if cpu == 2 {
+			return -1, unix.EPERM
+		}
+		fd, openErr := openFake(cpu)
+		if openErr != nil {
+			return -1, openErr
+		}
+		firstFD = fd
+		return fd, nil
+	})
+	if err == nil || !errors.Is(err, unix.EPERM) {
+		t.Fatalf("partial CPU attachment did not fail closed: %v", err)
+	}
+	if _, err := unix.FcntlInt(uintptr(firstFD), unix.F_GETFD, 0); !errors.Is(err, unix.EBADF) {
+		t.Fatalf("partial perf fd remained open: %v", err)
+	}
+	data, err := os.ReadFile(event)
+	if err != nil || string(data) != "-:probectl-test/fixture\n" {
+		t.Fatalf("partial tracefs event cleanup = %q, %v", data, err)
+	}
+}
 
 func TestUprobeCloseRetainsFailedEventRemovalForRetry(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "absent", "uprobe_events")
-	att := &uprobeAttachment{perfFD: -1, eventsPath: path, group: "probectl-test", name: "fixture"}
+	att := &uprobeAttachment{eventsPath: path, group: "probectl-test", name: "fixture"}
 	if err := att.Close(); err == nil {
 		t.Fatal("missing event path must fail removal")
 	}

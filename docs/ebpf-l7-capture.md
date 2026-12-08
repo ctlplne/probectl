@@ -569,7 +569,8 @@ repository fixture shows them)*. The agent therefore has a second attach path, t
 The tracefs attach registers the probe by writing the node's `uprobe_events` file, so the chart mounts the node's tracefs writable, only when
 `l7Capture.enabled` ([`daemonset.yaml:306-317,383-391`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). A probe registered this way
 is a kernel-global event that outlives the process, so the agent removes it on close
-([`source_live_l7_linux.go:463-475`](../internal/ebpf/source_live_l7_linux.go)). The repository no longer supports treating L7 as unavailable on
+([`source_live_l7_linux.go`](../internal/ebpf/source_live_l7_linux.go)). The tracefs fallback opens one perf event per CPU online at attachment time, including sparse CPU IDs. If any CPU refuses the attach, the agent closes the partial set and reports an attach failure instead of silently monitoring only part of the host ([`uprobe_tracefs_linux.go`](../internal/ebpf/uprobe_tracefs_linux.go)). CPU hotplug after attachment requires an agent restart to refresh that set; dynamic hotplug remains a visibility limitation.
+The repository no longer supports treating L7 as unavailable on
 Debian-family nodes. The `probectl_ebpf_l7_capture_active` gauge shows whether a given node attached. L4 flow and the service map are unaffected either way. An uprobe that does not attach loses the `encrypted_unknown` records
 the uprobe would have produced ([`l7chunk.go:68-69`](../internal/ebpf/l7chunk.go)).
 

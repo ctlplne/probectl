@@ -49,13 +49,25 @@ func attachUprobeViaTracefs(libPath, symbol string, prog *cebpf.Program, ret boo
 	if err != nil {
 		return nil, err
 	}
-	if err := unix.IoctlSetInt(att.perfFD, unix.PERF_EVENT_IOC_SET_BPF, prog.FD()); err != nil {
+	if err := activatePerfEvents(att.perfFDs, att.cpus, prog.FD(), unix.IoctlSetInt); err != nil {
 		_ = att.Close()
 		return nil, fmt.Errorf("uprobe: attach program to %s/%s: %w", att.group, att.name, err)
 	}
-	if err := unix.IoctlSetInt(att.perfFD, unix.PERF_EVENT_IOC_ENABLE, 0); err != nil {
-		_ = att.Close()
-		return nil, fmt.Errorf("uprobe: enable %s/%s: %w", att.group, att.name, err)
-	}
 	return att, nil
+}
+
+// Set the program on every descriptor before enabling any CPU. A failed ioctl
+// leaves cleanup to the caller, which closes every descriptor and the event.
+func activatePerfEvents(fds, cpus []int, programFD int, ioctl func(int, uint, int) error) error {
+	for i, fd := range fds {
+		if err := ioctl(fd, unix.PERF_EVENT_IOC_SET_BPF, programFD); err != nil {
+			return fmt.Errorf("set BPF on CPU %d: %w", cpus[i], err)
+		}
+	}
+	for i, fd := range fds {
+		if err := ioctl(fd, unix.PERF_EVENT_IOC_ENABLE, 0); err != nil {
+			return fmt.Errorf("enable CPU %d: %w", cpus[i], err)
+		}
+	}
+	return nil
 }

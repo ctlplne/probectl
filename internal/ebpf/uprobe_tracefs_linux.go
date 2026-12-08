@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -150,7 +151,8 @@ func sanitizeEventName(s string) string {
 // and removes the tracefs event; leaving events behind would accumulate across
 // agent restarts until the kernel's limit is hit.
 type uprobeAttachment struct {
-	perfFD     int
+	perfFDs    []int
+	cpus       []int
 	eventsPath string
 	group      string
 	name       string
@@ -158,12 +160,13 @@ type uprobeAttachment struct {
 
 func (a *uprobeAttachment) Close() error {
 	var errs []error
-	if a.perfFD >= 0 {
-		if err := unix.Close(a.perfFD); err != nil {
-			errs = append(errs, fmt.Errorf("close perf event: %w", err))
+	for i, fd := range a.perfFDs {
+		if err := unix.Close(fd); err != nil {
+			errs = append(errs, fmt.Errorf("close perf event on CPU %d: %w", a.cpus[i], err))
 		}
-		a.perfFD = -1
 	}
+	a.perfFDs = nil
+	a.cpus = nil
 	if a.eventsPath != "" {
 		if err := appendToFile(a.eventsPath, fmt.Sprintf("-:%s/%s\n", a.group, a.name)); err != nil {
 			errs = append(errs, fmt.Errorf("remove tracefs event %s/%s: %w", a.group, a.name, err))
@@ -172,6 +175,81 @@ func (a *uprobeAttachment) Close() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// parseOnlineCPUs reads the kernel's CPU list, including sparse CPU ids. A
+// system-wide tracepoint needs one perf event for every online CPU; silently
+// assuming CPU 0 drops TLS calls scheduled anywhere else.
+func parseOnlineCPUs(raw string) ([]int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, errors.New("online CPU list is empty")
+	}
+	const maxAttachedCPUs = 1 << 16
+	var cpus []int
+	seen := make(map[int]struct{})
+	for _, part := range strings.Split(raw, ",") {
+		bounds := strings.Split(part, "-")
+		if len(bounds) == 0 || len(bounds) > 2 {
+			return nil, fmt.Errorf("invalid online CPU range %q", part)
+		}
+		start, err := strconv.Atoi(bounds[0])
+		if err != nil || start < 0 {
+			return nil, fmt.Errorf("invalid online CPU id %q", part)
+		}
+		end := start
+		if len(bounds) == 2 {
+			end, err = strconv.Atoi(bounds[1])
+			if err != nil || end < start {
+				return nil, fmt.Errorf("invalid online CPU range %q", part)
+			}
+		}
+		if end-start >= maxAttachedCPUs-len(cpus) {
+			return nil, fmt.Errorf("online CPU list exceeds %d entries", maxAttachedCPUs)
+		}
+		for cpu := start; cpu <= end; cpu++ {
+			if _, exists := seen[cpu]; exists {
+				return nil, fmt.Errorf("duplicate online CPU %d", cpu)
+			}
+			seen[cpu] = struct{}{}
+			cpus = append(cpus, cpu)
+		}
+	}
+	return cpus, nil
+}
+
+func onlineCPUs() ([]int, error) {
+	f, err := os.Open("/sys/devices/system/cpu/online")
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 1<<16+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > 1<<16 {
+		return nil, errors.New("online CPU list exceeds 64 KiB")
+	}
+	return parseOnlineCPUs(string(data))
+}
+
+// openOnCPUs owns every opened descriptor and removes the tracefs event if
+// even one online CPU refuses attachment. A partial capture is worse than an
+// explicit degraded fallback.
+func (a *uprobeAttachment) openOnCPUs(cpus []int, open func(cpu int) (int, error)) error {
+	if len(cpus) == 0 {
+		return errors.Join(errors.New("no online CPUs to attach"), a.Close())
+	}
+	for _, cpu := range cpus {
+		fd, err := open(cpu)
+		if err != nil {
+			return errors.Join(fmt.Errorf("open perf event on CPU %d: %w", cpu, err), a.Close())
+		}
+		a.perfFDs = append(a.perfFDs, fd)
+		a.cpus = append(a.cpus, cpu)
+	}
+	return nil
 }
 
 // openUprobePerfEvent does everything up to attaching a BPF program: resolve
@@ -217,7 +295,7 @@ func openUprobePerfEvent(libPath, symbol string, ret bool) (*uprobeAttachment, e
 	if err := appendToFile(eventsPath, line); err != nil {
 		return nil, fmt.Errorf("uprobe: register %s at %s+0x%x: %w", symbol, libPath, offset, err)
 	}
-	att := &uprobeAttachment{perfFD: -1, eventsPath: eventsPath, group: group, name: name}
+	att := &uprobeAttachment{eventsPath: eventsPath, group: group, name: name}
 
 	id, err := readTraceEventID(dir, group, name)
 	if err != nil {
@@ -233,14 +311,17 @@ func openUprobePerfEvent(libPath, symbol string, ret bool) (*uprobeAttachment, e
 		Sample:      1,
 		Wakeup:      1,
 	}
-	// pid -1 with cpu 0 is the system-wide form: the perf event is the
-	// attachment's lifetime handle, and the BPF program runs for hits on every
-	// CPU regardless of which one this event names.
-	fd, err := unix.PerfEventOpen(&attr, -1, 0, -1, unix.PERF_FLAG_FD_CLOEXEC)
+	// pid -1 is system-wide only for the named CPU. Attach every online CPU,
+	// including sparse ids, so process scheduling cannot silently hide hits.
+	cpus, err := onlineCPUs()
 	if err != nil {
 		_ = att.Close()
-		return nil, fmt.Errorf("uprobe: open perf event for %s/%s: %w", group, name, err)
+		return nil, fmt.Errorf("uprobe: enumerate online CPUs: %w", err)
 	}
-	att.perfFD = fd
+	if err := att.openOnCPUs(cpus, func(cpu int) (int, error) {
+		return unix.PerfEventOpen(&attr, -1, cpu, -1, unix.PERF_FLAG_FD_CLOEXEC)
+	}); err != nil {
+		return nil, fmt.Errorf("uprobe: open perf events for %s/%s: %w", group, name, err)
+	}
 	return att, nil
 }

@@ -50,7 +50,7 @@ func TestLiveUprobeAttachesToAPackagedLibrary(t *testing.T) {
 				t.Errorf("%s %s probe: %v", sym, kind, err)
 				continue
 			}
-			t.Logf("%s %s probe: attached (tracefs event %s/%s, perf fd %d)", sym, kind, att.group, att.name, att.perfFD)
+			t.Logf("%s %s probe: attached (tracefs event %s/%s, %d online CPUs)", sym, kind, att.group, att.name, len(att.perfFDs))
 			if err := att.Close(); err != nil {
 				t.Errorf("%s %s probe: detach: %v", sym, kind, err)
 			}
