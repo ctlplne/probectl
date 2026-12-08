@@ -50,7 +50,7 @@ func TestOpticalFleetNativeTLSAndStdioKeepCurrentTenantMetricAuthority(t *testin
 	args := map[string]any{"limit": 50000}
 	check := func(lane int, result nativeDeviceMetrics) {
 		t.Helper()
-		if len(result.Items) != 5632 || result.EffectiveLimit != 50000 || !result.MetricsRunning {
+		if len(result.Items) != 5632 || result.EffectiveLimit != 50000 || !result.MetricsRunning || result.Truncated {
 			t.Fatal("native optical result lost its complete admitted fleet", len(result.Items), result.EffectiveLimit)
 		}
 		seen := map[string]bool{}
@@ -68,6 +68,11 @@ func TestOpticalFleetNativeTLSAndStdioKeepCurrentTenantMetricAuthority(t *testin
 			var result nativeDeviceMetrics
 			call(tenant, "device_metrics", args, &result, true)
 			check(lane, result)
+			var page nativeDeviceMetrics
+			call(tenant, "device_metrics", map[string]any{"limit": 1}, &page, true)
+			if len(page.Items) != 1 || !page.Truncated || page.EffectiveLimit != 1 {
+				t.Fatal("native optical page lost its truncation signal")
+			}
 			call(tenant, "device_metrics", map[string]any{"tenant_id": f.tenants[1-lane], "limit": 50000}, nil, false)
 		}
 	}

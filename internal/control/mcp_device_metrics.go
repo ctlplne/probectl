@@ -24,6 +24,7 @@ type nativeDeviceMetrics struct {
 	Items          []deviceMetricSummary `json:"items"`
 	MetricsRunning bool                  `json:"metrics_running"`
 	EffectiveLimit int                   `json:"effective_limit"`
+	Truncated      bool                  `json:"truncated"`
 	Source         string                `json:"source,omitempty"`
 }
 
