@@ -34,6 +34,12 @@ const (
 	deviceMetricPrefix = "probectl_device_"
 )
 
+// syslogAuditWriter commits the device event and its audit receipt together.
+type syslogAuditWriter interface {
+	RecordSyslogWithCommit(context.Context, device.SyslogEvent,
+		func(context.Context, tenancy.Scope, device.SyslogEvent) error) (device.SyslogEvent, error)
+}
+
 type deviceInventoryItem struct {
 	ID        string            `json:"id"`
 	Address   string            `json:"address"`
@@ -187,10 +193,7 @@ func (s *Server) handleIngestDeviceSyslog(w http.ResponseWriter, r *http.Request
 	}
 	var row device.SyslogEvent
 	if s.pool != nil {
-		writer, ok := s.deviceOps.(interface {
-			RecordSyslogWithCommit(context.Context, device.SyslogEvent,
-				func(context.Context, tenancy.Scope, device.SyslogEvent) error) (device.SyslogEvent, error)
-		})
+		writer, ok := s.deviceOps.(syslogAuditWriter)
 		if !ok {
 			return apierror.Unavailable("device syslog audit transaction is unavailable")
 		}
