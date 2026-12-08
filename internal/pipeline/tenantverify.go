@@ -37,6 +37,11 @@ func TenantRejectedTotal() uint64 { return tenantRejected.Load() }
 // by every consumer's reject path in addition to its own per-consumer counter.
 func noteTenantRejection() { tenantRejected.Add(1) }
 
+// RecordTenantRejection counts a whole batch discarded by a derived consumer
+// outside pipeline after tenant verification failed. It shares the operator's
+// aggregate rejection signal with the primary consumers (G7-1).
+func RecordTenantRejection() { noteTenantRejection() }
+
 // TENANT-101 / WIRE-001: the bus-published planes (flow, device, eBPF,
 // endpoint) used to trust the payload's tenant_id — whatever tenant the agent
 // CONFIG claimed, the server stored. This file makes the server side

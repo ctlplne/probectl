@@ -221,7 +221,7 @@ The model provider is `builtin` (deterministic, inside the control plane), `olla
 | Control plane unreachable | Agent logs reconnects. Results queue on disk. They drain on reconnect | The buffer decouples probing from the link |
 | Agent buffer full | Newest results dropped, logged `dropping result (buffer full)` | Bounded buffer ([`host.go:298`](../internal/agent/host.go)) |
 | Bus flush fails | Agent gets `Unavailable`, retries the batch | No acknowledgement before durability ([`service.go:493`](../internal/agenttransport/service.go)) |
-| Payload tenant differs from the bus key | Record dropped, `probectl_pipeline_tenant_rejected_total` rises | [`consumer.go:572`](../internal/pipeline/consumer.go) |
+| Payload tenant differs from the bus key | Record dropped, `probectl_pipeline_tenant_rejected_total` rises; a derived topology consumer also counts a batch it rejects after tenant verification | [`consumer.go:572`](../internal/pipeline/consumer.go), [`topologyapi.go`](../internal/control/topologyapi.go) |
 | Siloed tenant's lane cannot be resolved | Result dropped with an error, agent retries | No fallback to the shared lane ([`service.go:593`](../internal/agenttransport/service.go)) |
 | `memory` bus with a separate collector process | Every batch dropped, loud startup warning | The memory bus delivers only inside one process ([`bus.go:375`](../internal/bus/bus.go)) |
 | Store write fails | Record goes to a dead-letter topic for replay | [`consumer.go:443`](../internal/pipeline/consumer.go) |

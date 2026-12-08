@@ -477,10 +477,15 @@ func (tc *TopologyConsumer) rejectBatch(ctx context.Context, plane, laneTenant s
 			[]string{"topology", plane, ids[0].Tenant, ids[0].Agent, err.Error()},
 			"view", "topology", "plane", plane, "claimed_tenant", ids[0].Tenant,
 			"agent_id", ids[0].Agent, "error", err.Error())
-		tc.ledger.addRejected(plane, 1)
+		tc.rejectTenant(plane)
 		return true
 	}
 	return false
+}
+
+func (tc *TopologyConsumer) rejectTenant(plane string) {
+	tc.ledger.addRejected(plane, 1)
+	pipeline.RecordTenantRejection()
 }
 
 // Run subscribes until ctx is canceled. The topology graph is a pure in-RAM
@@ -543,7 +548,7 @@ func (tc *TopologyConsumer) handleEBPFLane(ctx context.Context, msg bus.Message,
 	// this rejects only the spoof shape, not legitimate traffic. (Unit tests
 	// run with no binding and keep the prior in-RAM behavior.)
 	if tc.binding != nil && len(ids) == 0 && len(batch.GetEdges()) > 0 {
-		tc.ledger.addRejected("ebpf", 1)
+		tc.rejectTenant("ebpf")
 		tc.log.Error("REJECTED batch: edges-only eBPF batch has no agent identity to verify (TENANT-006, fail closed)",
 			"view", "topology", "plane", "ebpf", "edges", len(batch.GetEdges()),
 			"claimed_tenant", batch.GetEdges()[0].GetTenantId())
@@ -552,7 +557,7 @@ func (tc *TopologyConsumer) handleEBPFLane(ctx context.Context, msg bus.Message,
 	if len(ids) > 0 {
 		for _, e := range batch.GetEdges() {
 			if e.GetTenantId() != "" && e.GetTenantId() != ids[0].Tenant {
-				tc.ledger.addRejected("ebpf", 1)
+				tc.rejectTenant("ebpf")
 				tc.log.Error("REJECTED batch: edge tenant differs from flow tenant (TENANT-101, fail closed)",
 					"view", "topology", "flow_tenant", ids[0].Tenant, "edge_tenant", e.GetTenantId())
 				return nil
@@ -634,7 +639,7 @@ func (tc *TopologyConsumer) handleBGPLane(_ context.Context, msg bus.Message, la
 		if errors.Is(err, errBGPMissingTenantEnvelope) {
 			tc.ledger.addUnscoped("bgp", 1)
 		} else {
-			tc.ledger.addRejected("bgp", 1)
+			tc.rejectTenant("bgp")
 		}
 		tc.log.Error("topology: rejecting bgp event tenant envelope (RED-005/AUTHZ-11, fail closed)",
 			"key_tenant", string(msg.Key), "lane_tenant", laneTenant, "payload_tenant", ev.GetTenantId(), "error", err.Error())
@@ -774,7 +779,7 @@ func (tc *TopologyConsumer) handleDeviceCollectionOutcomeLane(ctx context.Contex
 	ids := make([]pipeline.Identity, 0, len(batch.GetOutcomes()))
 	for _, raw := range batch.GetOutcomes() {
 		if raw.GetTenantId() != first.GetTenantId() || raw.GetAgentId() != first.GetAgentId() {
-			tc.ledger.addRejected("device", 1)
+			tc.rejectTenant("device")
 			tc.log.Error("REJECTED device collection outcome batch: mixed tenant or agent identities",
 				"tenant_id", first.GetTenantId(), "agent_id", first.GetAgentId())
 			return nil
@@ -811,7 +816,7 @@ func (tc *TopologyConsumer) handleDeviceCollectionOutcomeLane(ctx context.Contex
 	for _, valid := range validated {
 		if err := tc.collectionOutcomes.UpsertCollectionOutcome(ctx, valid.TenantID, valid); err != nil {
 			if tenancy.IsProspectCollectionEnded(err) {
-				tc.ledger.addRejected("device", 1)
+				tc.rejectTenant("device")
 				return nil
 			}
 			tc.ledger.addPersistFailed("device", 1)
@@ -846,7 +851,7 @@ func (tc *TopologyConsumer) handleDeviceNeighborLane(ctx context.Context, msg bu
 	ids := []pipeline.Identity{{Tenant: batch.GetTenantId(), Agent: batch.GetAgentId()}}
 	for _, n := range batch.GetNeighbors() {
 		if n.GetAgentId() != "" && n.GetAgentId() != batch.GetAgentId() {
-			tc.ledger.addRejected("device", 1)
+			tc.rejectTenant("device")
 			tc.log.Error("REJECTED device neighbor snapshot: mixed agent identities", "agent_id", batch.GetAgentId())
 			return nil
 		}
@@ -881,7 +886,7 @@ func (tc *TopologyConsumer) handleDeviceNeighborLane(ctx context.Context, msg bu
 	if tc.neighbors != nil {
 		if err := tc.neighbors.ReplaceSnapshot(ctx, valid.TenantID, valid); err != nil {
 			if tenancy.IsProspectCollectionEnded(err) {
-				tc.ledger.addRejected("device", 1)
+				tc.rejectTenant("device")
 				return nil
 			}
 			tc.ledger.addPersistFailed("device", 1)

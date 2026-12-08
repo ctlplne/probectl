@@ -87,6 +87,7 @@ func TestTopologyIntegrityCountsMalformedInputs(t *testing.T) {
 
 func TestTopologyRejectsBGPEnvelopePayloadTenantMismatch(t *testing.T) {
 	ctx := context.Background()
+	beforeTenantRejections := pipeline.TenantRejectedTotal()
 	store := topology.NewMemoryStore()
 	tc := NewTopologyConsumer(nil, store, t6Log())
 	raw := mustTopologyProto(t, &bgpv1.BGPEvent{
@@ -108,10 +109,14 @@ func TestTopologyRejectsBGPEnvelopePayloadTenantMismatch(t *testing.T) {
 			t.Fatalf("tenant %s topology mutated by mismatched bgp event: nodes=%d edges=%d", tenant, len(snap.Nodes), len(snap.Edges))
 		}
 	}
+	if got := pipeline.TenantRejectedTotal() - beforeTenantRejections; got != 1 {
+		t.Fatalf("shared tenant-rejection counter grew by %d, want one cross-tenant BGP refusal", got)
+	}
 }
 
 func TestTopologyIntegrityCountsRejectedInputs(t *testing.T) {
 	ctx := context.Background()
+	beforeTenantRejections := pipeline.TenantRejectedTotal()
 	reg := metrics.New("test", "abc")
 	tc := NewTopologyConsumer(nil, topology.NewMemoryStore(), t6Log()).
 		WithMetrics(reg).
@@ -164,6 +169,9 @@ func TestTopologyIntegrityCountsRejectedInputs(t *testing.T) {
 	}
 	if got := reg.Counter("probectl_topology_device_rejected_total", "").Value(); got != 1 {
 		t.Fatalf("device rejected metric = %d, want 1", got)
+	}
+	if got := pipeline.TenantRejectedTotal() - beforeTenantRejections; got != 4 {
+		t.Fatalf("shared tenant-rejection counter grew by %d, want four rejected topology batches", got)
 	}
 }
 
