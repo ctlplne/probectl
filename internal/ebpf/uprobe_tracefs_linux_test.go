@@ -40,7 +40,7 @@ func TestParseOnlineCPUsKeepsSparseHostCPUSet(t *testing.T) {
 }
 
 func TestUprobeOpensEveryCPUAndRollsBackPartialFailure(t *testing.T) {
-	openFake := func(cpu int) (int, error) {
+	openFake := func(_ int) (int, error) {
 		return unix.Open("/dev/null", unix.O_RDONLY|unix.O_CLOEXEC, 0)
 	}
 	att := &uprobeAttachment{}
