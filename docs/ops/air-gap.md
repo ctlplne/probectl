@@ -80,7 +80,7 @@ release-asset limit (comment in `release.yml`).
 The layout comes from `scripts/airgap-bundle.sh`. The gate
 [`scripts/check_airgap_bundle.sh`](../../scripts/check_airgap_bundle.sh) builds
 a fixture bundle with stubbed `docker` and `cosign` and asserts it: 12 image
-archives, 20 binaries, 2 charts, 20 packages, a sealed and signed ledger on
+archives, 22 binaries, 2 charts, 20 packages, a sealed and signed ledger on
 both bundles, and an `arm64` bundle that holds only `arm64` archives.
 
 Not every release carries a bundle. It exists only when the image, binary,
@@ -304,10 +304,18 @@ the chart value `license.existingSecret`; the chart mounts it and sets
 ([`values.yaml`](../../deploy/helm/probectl/values.yaml)). The control plane
 checks the Ed25519 signature locally against public keys linked into its binary
 at build time ([`license.go`](../../internal/license/license.go)), so
-verification needs no network. The `probectl-license` tool is not in the
-bundle (`BINARY_COMPONENTS` in `scripts/airgap-bundle.sh`), so a bad license
-file shows only when the control plane starts: it stops, because
-`license.Load` returns an error for a present but invalid file. What expiry
+verification needs no network. Before starting the control plane, use the
+matching architecture's signed `bin/probectl-license_<tag>_linux_<arch>` from
+the air-gap bundle to check the file against that build's baked public keys:
+
+```sh
+./bin/probectl-license_<tag>_linux_<arch> verify -file /secure/license.json
+```
+
+Replace `<tag>` and `<arch>` with the bundle's release tag and host
+architecture. `inspect` only prints claims; it does not verify the signature.
+An invalid file still stops the control plane because `license.Load` returns
+an error. What expiry
 does is in [Editions](../editions.md#runtime-states-the-expiry-ladder), and
 [Configuration](../configuration.md#editions--license) lists the keys. To check
 it worked, read the license state on **Admin → Editions** or `GET /v1/editions`

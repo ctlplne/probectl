@@ -29,6 +29,10 @@ have_images="$(script_list "$bundle_script" COMPONENTS)"
 want_bins="$(script_list "${repo_root}/scripts/build-release-binaries.sh" BINARIES)"
 have_bins="$(script_list "$bundle_script" BINARY_COMPONENTS)"
 [ -n "$want_images" ] && [ -n "$want_bins" ] || { echo "airgap gate: could not read the release component lists" >&2; exit 1; }
+grep -qx 'probectl-license' <<<"$want_bins" || {
+  echo "airgap gate: the offline license verifier is missing from release binaries" >&2
+  exit 1
+}
 [ "$want_images" = "$have_images" ] || {
   echo "airgap gate: airgap-bundle.sh COMPONENTS != release.yml images (less partner-only):" >&2
   diff <(printf '%s\n' "$want_images") <(printf '%s\n' "$have_images") >&2 || true
@@ -279,7 +283,7 @@ image_count="$(find "$bundle/images" -type f -name '*.tar' | wc -l | tr -d '[:sp
 binary_count="$(find "$bundle/bin" -type f ! -name '*.sig' ! -name '*.pem' ! -name '*.sigstore.json' | wc -l | tr -d '[:space:]')"
 package_count="$(find "$bundle/packages" -type f ! -name '*.sig' ! -name '*.pem' ! -name '*.sigstore.json' | wc -l | tr -d '[:space:]')"
 [ "$image_count" -eq 12 ] || { echo "airgap success fixture: image count $image_count != 12" >&2; exit 1; }
-[ "$binary_count" -eq 20 ] || { echo "airgap success fixture: binary count $binary_count != 20" >&2; exit 1; }
+[ "$binary_count" -eq 22 ] || { echo "airgap success fixture: binary count $binary_count != 22" >&2; exit 1; }
 [ "$package_count" -eq 20 ] || { echo "airgap success fixture: package count $package_count != 20" >&2; exit 1; }
 
 grep -q '^image archives:$' "$bundle/MANIFEST.txt"
@@ -287,6 +291,7 @@ grep -q 'probectl-control_linux_amd64.tar' "$bundle/MANIFEST.txt"
 grep -qx 'docker pull --platform linux/amd64 registry.invalid/probectl/probectl-control:9.9.9' "$log"
 grep -q 'docker save --platform linux/amd64 registry.invalid/probectl/probectl-control:9.9.9' "$log"
 grep -q "probectl_${tag}_linux_amd64" "$bundle/MANIFEST.txt"
+grep -q "probectl-license_${tag}_linux_amd64" "$bundle/MANIFEST.txt"
 grep -q "probectl-endpoint-${version}-1.aarch64.rpm" "$bundle/MANIFEST.txt"
 grep -q 'cosign verify-blob' "$log"
 grep -Fq -- '--certificate-identity https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/v9.9.9' "$log" || {
@@ -368,4 +373,4 @@ fi
 grep -q "_linux_arm64.tar holds architecture 'amd64', expected arm64" "$tmp/wrongarch.log" || {
   echo "airgap gate: wrong-architecture refusal did not name the archive" >&2; cat "$tmp/wrongarch.log" >&2; exit 1; }
 
-echo "airgap success gate: OK (deployment + air-gap bundles sealed, signed and self-verified; 12 verified amd64 image archives and an arm64 bundle with 12 arm64 ones, 20 signed binaries, 2 signed charts, 20 signed packages, complete signed checksum ledger, lists match the release)"
+echo "airgap success gate: OK (deployment + air-gap bundles sealed, signed and self-verified; 12 verified amd64 image archives and an arm64 bundle with 12 arm64 ones, ${binary_count} signed binaries, 2 signed charts, 20 signed packages, complete signed checksum ledger, lists match the release)"

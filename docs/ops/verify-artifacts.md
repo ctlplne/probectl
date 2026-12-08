@@ -56,12 +56,13 @@ only which workflow signed the bytes you hold.
 | An [SPDX](../glossary.md#spdx) (Software Package Data Exchange) SBOM of each image | `cosign attest --yes --type spdxjson` | stored in the registry beside the image | `images`, 365-375 |
 | Build provenance for everything in `dist/` | `actions/attest-build-provenance` | a GitHub attestation, not a `.sig` and `.pem` pair | `binaries`, 502-505 |
 
-The `binaries` job builds the ten programs that
+The `binaries` job builds the ten image-backed Go programs plus the offline
+`probectl-license` verifier that
 [Releasing](../releasing.md#binaries-packages-and-bundles) lists
 ([`build-release-binaries.sh`](../../scripts/build-release-binaries.sh) lines
 18-19). Each file is named `<program>_<tag>_linux_<arch>` (line 151). The
-license-signing tool `probectl-license` is not on that list, so no release
-ships it.
+license tool `probectl-license` is on that list and in the air-gap bundle. Its
+presence supplies local `verify` and `inspect`; no private signing key ships.
 
 `checksums.txt` is written at build time from `probectl*` and
 `terraform-provider-probectl_*` in `dist/` (line 162). The SBOM, packages,

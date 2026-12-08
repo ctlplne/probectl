@@ -32,7 +32,7 @@ case " ${BUNDLE_KINDS} " in *" deploy "*) WANT_DEPLOY=1 ;; *) WANT_DEPLOY=0 ;; e
 [ "$WANT_AIRGAP" = 1 ] || [ "$WANT_DEPLOY" = 1 ] || { echo "airgap: PROBECTL_BUNDLE_KINDS must name airgap, deploy or both" >&2; exit 1; }
 DIST="${DIST:-dist}"
 COMPONENTS="probectl-control probectl-agent probectl-ebpf-agent probectl-endpoint probectl-flow-agent probectl-device-agent probectl-cloud-metrics probectl-bgp-analyzer probectl-browser-agent probectl-bmp-listener terraform-provider-probectl probectl"
-BINARY_COMPONENTS="probectl-control probectl-agent probectl-ebpf-agent probectl-endpoint probectl-flow-agent probectl-device-agent probectl-cloud-metrics terraform-provider-probectl probectl probectl-bmp-listener"
+BINARY_COMPONENTS="probectl-control probectl-agent probectl-ebpf-agent probectl-endpoint probectl-flow-agent probectl-device-agent probectl-cloud-metrics terraform-provider-probectl probectl probectl-bmp-listener probectl-license"
 # Both lists track the release: check_airgap_bundle.sh compares COMPONENTS with
 # release.yml's images matrix (less partner-only images) and BINARY_COMPONENTS
 # with build-release-binaries.sh, so a new component cannot be left out again.
