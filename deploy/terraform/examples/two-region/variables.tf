@@ -8,6 +8,7 @@ variable "region_a" {
     tls_secret           = string
     backend_trust_secret = string
     database_read_url    = string
+    egress_values_file   = string
   })
   sensitive = true
 
@@ -33,6 +34,7 @@ variable "region_b" {
     tls_secret           = string
     backend_trust_secret = string
     database_read_url    = string
+    egress_values_file   = string
   })
   sensitive = true
 

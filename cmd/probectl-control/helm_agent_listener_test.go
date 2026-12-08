@@ -16,6 +16,7 @@ func renderHelmAgentListener(t *testing.T, showOnly string, extra ...string) (st
 	t.Helper()
 	args := []string{
 		"template", "probectl", "deploy/helm/probectl",
+		"-f", "test/fixtures/helm-control-egress.yaml",
 		"--set", "control.trustedProxies={10.244.0.0/16}",
 		"--namespace", "probectl",
 		"--show-only", showOnly,

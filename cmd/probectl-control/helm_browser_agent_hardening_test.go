@@ -22,6 +22,7 @@ func renderHelmBrowserAgent(t *testing.T, extra ...string) (string, error) {
 	t.Helper()
 	args := []string{
 		"template", "probectl", "deploy/helm/probectl",
+		"-f", "test/fixtures/helm-control-egress.yaml",
 		"--namespace", "probectl",
 		"--show-only", "templates/browser-agent.yaml",
 		"--set", "browserAgent.enabled=true",

@@ -84,6 +84,7 @@ module "probectl" {
   ingress_tls_secret = var.ingress_tls_secret
   trusted_proxies    = var.trusted_proxies
   image_digest       = var.image_digest
+  values_files       = [var.egress_values_file]
 
   database_url     = var.database_url
   envelope_key     = var.envelope_key
@@ -112,6 +113,11 @@ terraform apply
 
 No credential reaches the ConfigMap or the release values. A precondition
 stops the apply when no image digest is set.
+Create an operator-owned `./private/probectl-egress.yaml` and set
+`egress_values_file` to its path before applying. It must contain a non-empty
+`networkPolicy.egressTo` list with the deployment's exact peer CIDRs and ports;
+see the [Helm install example](../deploy/helm/README.md#install-single-tenant--sovereign).
+The two-region example takes a separate egress file for each region.
 
 **What you should see.** The plan shows `kubernetes_namespace`,
 `kubernetes_secret` and `helm_release` resources. After the apply, the module
@@ -309,7 +315,7 @@ Requires Terraform at least 1.5, `hashicorp/helm` `~> 2.12` and
 | `ingress_backend_tls_server_name` | `""` | Expected certificate name; empty uses `ingress_host` |
 | `trusted_proxies` | `[]` | CIDRs for `control.trustedProxies`; the chart needs it when the ingress is on |
 | `oidc_issuer`, `oidc_client_id`, `oidc_client_secret`, `oidc_redirect_url` | `""` | Single sign-on settings. The secret goes to the Secret, the rest to chart values |
-| `values_files` | `[]` | Extra values files applied after the size file |
+| `values_files` | `[]` | Extra values files applied after the size file; supply an operator-owned control egress allow-list when NetworkPolicy is enabled |
 | `set_values` | `{}` | Extra Helm `--set` overrides, applied last |
 | `atomic` | `true` | Roll back on a failed install or upgrade |
 

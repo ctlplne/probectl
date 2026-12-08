@@ -3,7 +3,7 @@
 # Migration DDL credentials must never reach the long-running control container.
 set -euo pipefail
 chart="${CHART:-deploy/helm/probectl}"
-args=(probectl "$chart" --set secrets.existingSecret=runtime-credentials
+args=(probectl "$chart" -f test/fixtures/helm-control-egress.yaml --set secrets.existingSecret=runtime-credentials
   --set control.tls.existingSecret=listener-tls --set ingress.enabled=false
   --set-string image.digest=sha256:0000000000000000000000000000000000000000000000000000000000000000
   --set database.migrationExistingSecret=migration-credentials)

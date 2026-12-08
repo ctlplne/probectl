@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: BUSL-1.1
+# Render-only fixture. Production installs must name their actual peers and ports.
+networkPolicy:
+  egressTo:
+    - to:
+        - ipBlock: { cidr: 10.0.0.0/8 }
+      ports:
+        - { protocol: TCP, port: 5432 }

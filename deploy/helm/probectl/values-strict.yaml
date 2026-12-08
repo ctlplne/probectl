@@ -1,10 +1,10 @@
 # probectl — STRICT / regulated profile (OPS-004).
 #
 # The DEFAULT profile (values.yaml, U-086/WIRE-002) ships NetworkPolicy on with
-# the API ingress already narrowed to the named ingress controller. It still has
-# allow-all egress so a first install can reach its database, IdP, bus, and
-# feeds. THIS profile closes the remaining egress hole for regulated/air-gapped
-# deployments and adds a monitoring namespace ingress selector for /metrics.
+# the API ingress already narrowed to the named ingress controller. An empty
+# egress list now fails Helm rendering. THIS profile provides a private-range
+# reference list for regulated/air-gapped deployments and adds a monitoring
+# namespace ingress selector for /metrics.
 # Nothing else is reachable unless it is named here.
 #
 # OPERATOR-SUPPLIED VALUES (RTO-14): this overlay sets PROBECTL_DEPLOYMENT_PROFILE
@@ -95,9 +95,9 @@ networkPolicy:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: monitoring
-  # HOLE 2 CLOSED: egress beyond DNS is restricted to the datastores, bus,
-  # IdP, and feeds this deployment actually reaches. Tune CIDRs/ports to your
-  # environment. (DNS 53 is always allowed by the template.)
+  # Egress beyond DNS is restricted to the example private datastore/bus
+  # range. Replace it with exact peers in your cluster, and explicitly add
+  # any IdP or feed proxy destination you need. DNS 53 is always allowed.
   egressTo:
     - to:
         - ipBlock: { cidr: 10.0.0.0/8 } # in-cluster / private datastore range
@@ -107,10 +107,6 @@ networkPolicy:
         - { protocol: TCP, port: 9440 } # ClickHouse native TLS
         - { protocol: TCP, port: 9093 } # Kafka TLS
         - { protocol: TCP, port: 443 }  # Prometheus/VictoriaMetrics HTTPS remote-write
-    - to:
-        - ipBlock: { cidr: 0.0.0.0/0 } # IdP / OIDC + open-data/threat feeds
-      ports:
-        - { protocol: TCP, port: 443 } # HTTPS only — no plaintext egress
 
 # OPS-005: scrape /metrics via the Prometheus Operator (the monitoring
 # namespace is the second ingress selector above).

@@ -131,6 +131,8 @@ more than one replica also needs shared backends
 ([High availability](ha.md#shared-backends-are-a-precondition)). For a full
 two-cluster build, see
 [`deploy/terraform/examples/two-region`](../deploy/terraform/examples/two-region).
+That example requires separate operator-owned `egress_values_file` overlays
+for each region so its NetworkPolicy names the actual regional peers.
 
 Every key and default is in [Configuration](configuration.md#multi-region--active-active-ha-core).
 Read the result from a replica with an authenticated call:

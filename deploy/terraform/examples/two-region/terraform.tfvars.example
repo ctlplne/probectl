@@ -13,6 +13,7 @@ region_a = {
   tls_secret           = "probectl-us-east-tls"
   backend_trust_secret = "probectl-us-east-backend-ca"
   database_read_url    = "postgres://probectl:REDACTED@pg-read-us-east.example:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt"
+  egress_values_file   = "./private/us-east-egress.yaml" # create and tune before apply
 }
 
 region_b = {
@@ -23,4 +24,5 @@ region_b = {
   tls_secret           = "probectl-us-west-tls"
   backend_trust_secret = "probectl-us-west-backend-ca"
   database_read_url    = "postgres://probectl:REDACTED@pg-read-us-west.example:5432/probectl?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca-certificates.crt"
+  egress_values_file   = "./private/us-west-egress.yaml" # create and tune before apply
 }

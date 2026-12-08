@@ -146,9 +146,30 @@ Omit the OIDC and test-set lines when those integrations are unused.
 The Secret contents remain outside Helm release values. Grant Kubernetes
 Secret read access only to the required runtime and migration identities.
 
+Create an operator-owned `./private/probectl-egress.yaml` before installing.
+Replace the example CIDRs with your actual database, bus, store, IdP and feed
+proxy peers, and include only the ports those peers serve. The chart refuses
+to render an empty list. DNS is added separately by the chart. For example:
+
+```yaml
+networkPolicy:
+  egressTo:
+    - to:
+        - ipBlock: { cidr: 10.20.0.0/16 } # replace with store/bus peers
+      ports:
+        - { protocol: TCP, port: 5432 } # PostgreSQL
+        - { protocol: TCP, port: 8443 } # ClickHouse HTTPS
+        - { protocol: TCP, port: 9093 } # Kafka TLS
+    - to:
+        - ipBlock: { cidr: 203.0.113.0/24 } # replace with IdP/feed proxy
+      ports:
+        - { protocol: TCP, port: 443 }
+```
+
 ```sh
 helm install probectl deploy/helm/probectl \
   --namespace probectl --create-namespace \
+  -f ./private/probectl-egress.yaml \
   --set database.migrationExistingSecret=probectl-migrations \
   --set ingress.host=probectl.example.com \
   --set ingress.tlsSecretName=probectl-tls \
@@ -291,6 +312,7 @@ same tenant principal rule.
 ```sh
 helm install probectl deploy/helm/probectl \
   -f deploy/helm/probectl/values-multitenant.yaml \
+  -f ./private/probectl-egress.yaml \
   --set ingress.host=probectl.msp.example.com \
   --set ingress.tlsSecretName=probectl-msp-tls \
   --set ingress.backendTLS.trustSecret=probectl-backend-ca \
@@ -699,7 +721,7 @@ Pick a sizing profile and layer your overrides on top:
 | single-tenant default | [`probectl/values.yaml`](probectl/values.yaml) | 1 replica |
 | small | [`probectl/values-small.yaml`](probectl/values-small.yaml) | lab / pilot |
 | medium | [`probectl/values-medium.yaml`](probectl/values-medium.yaml) | 3 replicas + PDB + spread |
-| large | [`probectl/values-large.yaml`](probectl/values-large.yaml) | HPA 4–12 + PDB + filled NetworkPolicy egress allow-list |
+| large | [`probectl/values-large.yaml`](probectl/values-large.yaml) | HPA 4–12 + PDB + operator-supplied NetworkPolicy egress list |
 | provider (MSP) | [`probectl/values-multitenant.yaml`](probectl/values-multitenant.yaml) | 3 replicas + anti-affinity + PDB |
 | multi-region | [`probectl/values-multiregion.yaml`](probectl/values-multiregion.yaml) | active-active HA, one release per region ([`docs/multi-region.md`](../../docs/multi-region.md)) |
 | strict | [`probectl/values-strict.yaml`](probectl/values-strict.yaml) | regulated/air-gapped: egress hole closed, monitored HTTPS listener, PrometheusRule self-alerts, backup CronJobs |
@@ -741,14 +763,12 @@ control process and the scrape authorization header; no token goes in values.
 **NetworkPolicy is ON by default** in every profile. API ingress is already
 restricted to the named ingress-controller namespace, and that path uses TLS
 to the pod listener too. Adjust
-`networkPolicy.ingressFrom` to your ingress controller's labels. The remaining
-deliberate hole is egress: empty `egressTo` allows all non-DNS egress until you
-name your datastore, bus, IdP, and feed destinations.
-`values-large.yaml` ships the filled reference egress allow-list (datastores/
-bus/TSDB on private ranges + a clearly-marked HTTPS-anywhere rule for IdP and
-open-data feeds — delete that rule when air-gapped); `values-strict.yaml`
-closes the egress hole for regulated/air-gapped clusters (and adds the
-monitoring namespace ingress selector for /metrics). Enforcement needs a
+`networkPolicy.ingressFrom` to your ingress controller's labels. An empty
+`networkPolicy.egressTo` now stops Helm rendering; supply an operator-owned
+allow-list for your datastore, bus, IdP and feed peers. The large profile no
+longer supplies a broad private-range/HTTPS-anywhere list. The regulated
+profile supplies a private-range reference that must be narrowed to your
+cluster; add exact IdP/feed proxy peers if used. Enforcement needs a
 NetworkPolicy-capable CNI (the cluster's container-network plugin, e.g.
 Calico or Cilium — without an enforcing one the object is accepted but inert);
 the gate asserts the default ingress selector renders.

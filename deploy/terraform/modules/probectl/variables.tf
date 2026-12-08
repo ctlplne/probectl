@@ -45,7 +45,7 @@ variable "size" {
 }
 
 variable "values_files" {
-  description = "Additional values files (applied after the size preset)."
+  description = "Additional values files (applied after the size preset). Supply an operator-owned networkPolicy.egressTo list here when NetworkPolicy is enabled; an empty list fails Helm rendering."
   type        = list(string)
   default     = []
 }

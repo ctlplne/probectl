@@ -26,6 +26,20 @@ spec:
   # to use a full size preset, copy values-medium.yaml here or reference it via
   # valuesFrom a ConfigMap.
   values:
+    # Replace these example CIDRs with the deployment's exact peers before
+    # sync. The chart refuses an empty control egress list.
+    networkPolicy:
+      egressTo:
+        - to:
+            - ipBlock: { cidr: 10.20.0.0/16 }
+          ports:
+            - { protocol: TCP, port: 5432 }
+            - { protocol: TCP, port: 8443 }
+            - { protocol: TCP, port: 9093 }
+        - to:
+            - ipBlock: { cidr: 203.0.113.0/24 }
+          ports:
+            - { protocol: TCP, port: 443 }
     replicaCount: 3
     podDisruptionBudget:
       enabled: true

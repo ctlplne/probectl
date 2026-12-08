@@ -56,6 +56,7 @@ module "probectl_region_a" {
   }
 
   chart        = "../../../helm/probectl"
+  values_files = [var.region_a.egress_values_file]
   size         = "multiregion"
   release_name = "probectl-${var.region_a.name}"
   namespace    = "probectl"
@@ -111,6 +112,7 @@ module "probectl_region_b" {
   }
 
   chart        = "../../../helm/probectl"
+  values_files = [var.region_b.egress_values_file]
   size         = "multiregion"
   release_name = "probectl-${var.region_b.name}"
   namespace    = "probectl"

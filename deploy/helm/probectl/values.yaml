@@ -471,11 +471,8 @@ autoscaling:
 
 # NetworkPolicy: default-deny ingress + egress, with explicit allows. ON by
 # default (U-086/WIRE-002). The policy allows the HTTPS API only from the named
-# ingress-controller namespace. It still carries one DOCUMENTED HOLE until you
-# tighten egress per deployment:
-#   HOLE: egressTo EMPTY ⇒ all egress is allowed (plus DNS, always allowed).
-#           Set the datastore/bus/IdP/feed allow-list to close it —
-#           values-large.yaml ships a filled reference list.
+# ingress-controller namespace. Egress beyond DNS requires an explicit
+# deployment-specific allow-list; an empty list fails chart rendering.
 # Requires a CNI that enforces NetworkPolicy (Calico/Cilium/...); without one
 # the object is inert. Set enabled: false only with an equivalent external
 # control (and note it in your hardening review).
@@ -532,9 +529,10 @@ networkPolicy:
   # Agents that run OUTSIDE the cluster reach this endpoint through the ingress
   # and need nothing here.
   agentEnrollmentFrom: []
-  # Egress beyond DNS (which is always allowed): the Postgres/bus/IdP/SIEM/feeds
-  # this deployment must reach. EMPTY ⇒ the HOLE above (allow-all egress); see
-  # values-large.yaml for the filled reference allow-list.
+  # Egress beyond DNS (which is always allowed): name the Postgres/bus/IdP/
+  # SIEM/feed destinations this deployment must reach. An empty list fails
+  # rendering. Each rule must name both peers and ports. values-large.yaml
+  # shows the format; narrow its reference CIDRs for your cluster.
   egressTo: []
     # - to:
     #     - ipBlock: { cidr: 10.0.0.0/8 }

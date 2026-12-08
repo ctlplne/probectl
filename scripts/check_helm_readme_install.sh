@@ -61,6 +61,9 @@ render_readme_cmd() {
   cmd="${cmd//deploy\/helm\/probectl/${repo_root}/deploy/helm/probectl}"
   cmd="${cmd//-f deploy\/helm\/probectl/-f ${repo_root}/deploy/helm/probectl}"
   cmd="${cmd//sha256:<release-digest>/sha256:0000000000000000000000000000000000000000000000000000000000000000}"
+  # The install examples require an operator-owned network overlay. The
+  # render gate substitutes a narrow, checked-in fixture for that local file.
+  cmd="${cmd//.\/private\/probectl-egress.yaml/test\/fixtures\/helm-control-egress.yaml}"
   cmd="${cmd//oidc.issuer=.../oidc.issuer=https://idp.example/}"
   cmd="${cmd//oidc.clientId=.../oidc.clientId=probectl}"
   # The multitenant profile (replicaCount>1) requires the operator-supplied
@@ -79,7 +82,7 @@ render_readme_cmd() {
   done
   # values-multitenant.yaml already points -f at the repo path above; eval the
   # transformed command and fail loudly if it does not render.
-  if ! eval "$cmd" >/dev/null 2>/tmp/helm_readme_render.log; then
+  if ! (cd "$repo_root" && eval "$cmd") >/dev/null 2>/tmp/helm_readme_render.log; then
     echo "::error::the README MSP install command does not render (SUP-07):"
     sed 's/^/    /' /tmp/helm_readme_render.log >&2
     return 1

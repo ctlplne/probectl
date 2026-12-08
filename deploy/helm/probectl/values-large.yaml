@@ -4,9 +4,9 @@
 #     -f deploy/helm/probectl/values-large.yaml \
 #     --set-string image.digest='sha256:<release-digest>' ...
 #
-# HPA-driven scaling (4–12), a PDB, strict node spread, and NetworkPolicy ON
-# (default-deny with an allow-all-egress baseline — tighten egressTo to the exact
-# datastores/bus/IdP/feeds in production). Pair with values-multitenant.yaml for
+# HPA-driven scaling (4–12), a PDB, strict node spread, and NetworkPolicy ON.
+# Supply egressTo for the exact datastores/bus/IdP/feeds in this deployment;
+# an absent list now fails Helm rendering. Pair with values-multitenant.yaml for
 # the MSP/provider posture.
 
 replicaCount: 4   # baseline only; ignored once autoscaling owns scaling
@@ -37,8 +37,8 @@ topologySpreadConstraints:
       matchLabels:
         app.kubernetes.io/name: probectl
 
-# Default-deny network posture. Ingress is restricted to the API port; egress is
-# permit-all UNTIL you fill egressTo (then it is restricted to those targets + DNS).
+# Default-deny network posture. Ingress is restricted to the API port. Supply
+# the deployment-specific egress list in an operator-owned values overlay.
 networkPolicy:
   enabled: true
   # Only the ingress controller reaches the API port. ADJUST the namespace
@@ -48,32 +48,3 @@ networkPolicy:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: ingress-nginx
-  # Filled egress allow-list (U-086). DNS is always allowed by the template.
-  egressTo:
-    # Datastores + bus + TSDB on private ranges: Postgres 5432; ClickHouse
-    # 8123 (HTTP) / 8443 (HTTPS) / 9000 (native) / 9440 (native TLS); Kafka
-    # 9092 (plain, dev) / 9093 (TLS); Prometheus 9090 / VictoriaMetrics 8428.
-    # NARROW the CIDRs to your actual service/pod ranges.
-    - to:
-        - ipBlock: { cidr: 10.0.0.0/8 }
-        - ipBlock: { cidr: 172.16.0.0/12 }
-        - ipBlock: { cidr: 192.168.0.0/16 }
-      ports:
-        - { protocol: TCP, port: 5432 }
-        - { protocol: TCP, port: 8123 }
-        - { protocol: TCP, port: 8443 }
-        - { protocol: TCP, port: 9000 }
-        - { protocol: TCP, port: 9440 }
-        - { protocol: TCP, port: 9092 }
-        - { protocol: TCP, port: 9093 }
-        - { protocol: TCP, port: 9090 }
-        - { protocol: TCP, port: 8428 }
-    # DOCUMENTED HOLE: HTTPS to anywhere — the IdP/OIDC endpoint, open-data
-    # feeds (RouteViews, RIPE RIS/Atlas, RPKI, PeeringDB, CT logs, IODA),
-    # threat-intel, SIEM/webhook/ITSM endpoints. Air-gapped deployments should
-    # DELETE this rule (probectl degrades gracefully without feeds, U-006);
-    # otherwise narrow it to your egress proxy or provider CIDRs.
-    - to:
-        - ipBlock: { cidr: 0.0.0.0/0 }
-      ports:
-        - { protocol: TCP, port: 443 }

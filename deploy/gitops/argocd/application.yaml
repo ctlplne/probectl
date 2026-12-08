@@ -23,6 +23,21 @@ spec:
       # Pick the sizing profile (small | medium | large), and/or the provider one.
       valueFiles:
         - values-medium.yaml
+      # Replace these example CIDRs with the deployment's exact peers before
+      # sync. The chart refuses an empty control egress list.
+      values: |
+        networkPolicy:
+          egressTo:
+            - to:
+                - ipBlock: { cidr: 10.20.0.0/16 }
+              ports:
+                - { protocol: TCP, port: 5432 }
+                - { protocol: TCP, port: 8443 }
+                - { protocol: TCP, port: 9093 }
+            - to:
+                - ipBlock: { cidr: 203.0.113.0/24 }
+              ports:
+                - { protocol: TCP, port: 443 }
       parameters:
         - name: ingress.host
           value: probectl.example.com

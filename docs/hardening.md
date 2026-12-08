@@ -561,14 +561,13 @@ them.
 A **NetworkPolicy** is Kubernetes's pod-level firewall rule: it says which peers
 may reach a pod (ingress) and which peers the pod may reach (egress).
 
-The default Helm profile renders a NetworkPolicy. Its API ingress is already
-narrowed to the `ingress-nginx` namespace, and the template fails if
-`networkPolicy.ingressFrom` is empty
-([`values.yaml:462-470`](../deploy/helm/probectl/values.yaml)). Its egress is open:
-`egressTo` is empty, so a first install can reach its database, identity
-provider, bus and feeds ([`values-strict.yaml:1-8`](../deploy/helm/probectl/values-strict.yaml)).
-The **strict profile** closes that hole for regulated and air-gapped
-deployments.
+The default Helm profile renders a NetworkPolicy. Its API ingress is narrowed
+to the `ingress-nginx` namespace. When NetworkPolicy is enabled, the chart
+refuses to render without named ingress peers and an explicit egress allow-list.
+Name the database, bus, store, IdP and feed proxy CIDRs and ports in an
+operator-owned values file. The **strict profile** supplies a private-range
+reference list for regulated and air-gapped deployments; narrow it to your
+actual peers.
 
 ### Install the strict profile
 
@@ -618,13 +617,12 @@ front probectl with your own ingress, set `ingress.enabled=false` and point
 
 - **Ingress** allows the `ingress-nginx` and `monitoring` namespaces only
   ([`values-strict.yaml:76-84`](../deploy/helm/probectl/values-strict.yaml)).
-- **Egress** beyond [DNS](glossary.md#dns) (Domain Name System) is limited to an allow-list: ports 5432, 8443, 9440, 9093
-  and 443 to `10.0.0.0/8`, and [TCP](glossary.md#tcp-and-udp) 443 to `0.0.0.0/0` for the identity provider
-  and open-data feeds ([`values-strict.yaml:86-99`](../deploy/helm/probectl/values-strict.yaml)).
-  **That last rule lets the pod reach any host on port 443**, so tighten it to your
-  identity provider's and feeds' addresses for a stricter posture. It is a
-  reference, so match every selector and CIDR to your cluster. A wrong selector
-  makes the API unreachable, which is the safe direction.
+- **Egress** beyond [DNS](glossary.md#dns) (Domain Name System) is limited to a
+  reference private-range allow-list: ports 5432, 8443, 9440, 9093 and 443 to
+  `10.0.0.0/8` ([`values-strict.yaml`](../deploy/helm/probectl/values-strict.yaml)).
+  There is no default internet-wide rule. Replace the range with your exact
+  database, bus and store peers, and add an exact [TCP](glossary.md#tcp-and-udp)
+  443 peer for an external identity provider or feed proxy if used.
 - **Monitoring** turns on the ServiceMonitor (the Prometheus operator's scrape
   object), the PrometheusRule alert pack and the backup CronJobs
   ([`values-strict.yaml:107-130`](../deploy/helm/probectl/values-strict.yaml)).

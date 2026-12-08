@@ -39,6 +39,7 @@ module "probectl" {
   ingress_tls_secret = var.ingress_tls_secret
   trusted_proxies    = var.trusted_proxies
   image_digest       = var.image_digest
+  values_files       = [var.egress_values_file]
 
   database_url     = var.database_url
   envelope_key     = var.envelope_key

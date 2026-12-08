@@ -2,6 +2,24 @@
 {{- if empty .Values.networkPolicy.ingressFrom }}
 {{- fail "networkPolicy.ingressFrom must name at least one ingress-controller source when networkPolicy.enabled=true (WIRE-002: do not expose the in-cluster API broadly)" }}
 {{- end }}
+{{- if empty .Values.networkPolicy.egressTo }}
+{{- fail "networkPolicy.egressTo must name at least one explicit destination when networkPolicy.enabled=true; configure datastore, bus, IdP and feed peers for this deployment" }}
+{{- end }}
+{{- range $i, $rule := .Values.networkPolicy.egressTo }}
+{{- if or (empty $rule.to) (empty $rule.ports) }}
+{{- fail (printf "networkPolicy.egressTo[%d] must name non-empty to and ports; an empty rule permits arbitrary egress" $i) }}
+{{- end }}
+{{- range $j, $peer := $rule.to }}
+{{- if empty $peer }}
+{{- fail (printf "networkPolicy.egressTo[%d].to[%d] must name a peer; an empty peer permits arbitrary destinations" $i $j) }}
+{{- end }}
+{{- end }}
+{{- range $j, $port := $rule.ports }}
+{{- if empty $port.port }}
+{{- fail (printf "networkPolicy.egressTo[%d].ports[%d] must name a port; an empty port permits arbitrary ports" $i $j) }}
+{{- end }}
+{{- end }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -98,12 +116,6 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-    {{- with .Values.networkPolicy.egressTo }}
-    {{- toYaml . | nindent 4 }}
-    {{- else }}
-    # No explicit egress allow-list configured ⇒ permit all other egress (the
-    # datastores/bus/IdP/feeds are reachable). Tighten this in production by
-    # setting networkPolicy.egressTo.
-    - {}
-    {{- end }}
+    # Every additional peer and port is named by the operator for this cluster.
+    {{- toYaml .Values.networkPolicy.egressTo | nindent 4 }}
 {{- end }}

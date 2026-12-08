@@ -34,6 +34,7 @@ func TestHelmRenderedHSTSConfigLoads(t *testing.T) {
 	)
 	common := []string{
 		"template", "probectl", "deploy/helm/probectl",
+		"-f", "test/fixtures/helm-control-egress.yaml",
 		"--set", "control.trustedProxies={10.244.0.0/16}",
 		"--show-only", "templates/configmap.yaml",
 		"--set", "ingress.host=h.example.com",

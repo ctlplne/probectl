@@ -47,6 +47,8 @@ below. Pinning that local mirror remains a separate release-provenance gap.
 ```bash
 cd deploy/terraform/examples/kubernetes
 cp terraform.tfvars.example terraform.tfvars   # fill in (never commit real secrets)
+# Create ./private/probectl-egress.yaml and set egress_values_file in terraform.tfvars.
+# Name the actual database, bus, store, IdP and feed proxy CIDRs and ports.
 terraform init -lockfile=readonly
 terraform apply
 ```
@@ -159,7 +161,7 @@ assigning canaries. [Agent enrollment and rotation](../../docs/agent/enrollment.
 | `image_digest` | string | `""` (fails precondition) | required signed control image digest, `sha256:<64 lowercase hex>` |
 | `image_tag` | string | `""` | deprecated compatibility input; accepts only `<version>@sha256:<digest>` and passes only the digest |
 | `oidc_issuer` / `oidc_client_id` / `oidc_client_secret` / `oidc_redirect_url` | string | `""` | SSO config (secret goes to the Secret, not the ConfigMap) |
-| `values_files` | list(string) | `[]` | extra values files applied after the size preset |
+| `values_files` | list(string) | `[]` | extra values files applied after the size preset; supply the operator-owned control egress allow-list here |
 | `set_values` | map(string) | `{}` | extra Helm `--set` overrides |
 | `atomic` | bool | `true` | roll back automatically on a failed install/upgrade |
 
@@ -201,8 +203,10 @@ and encryption as the secrets themselves.
 the same module twice with provider aliases, once for each independent
 Kubernetes API failure domain. Both releases use the hardened
 `values-multiregion.yaml` profile and the same stable, fenced writer endpoint;
-each receives its own local read-replica DSN through a Secret. The declared
-metadata contract is synchronous PostgreSQL replication, RPO `0`, and RTO
+each receives its own local read-replica DSN through a Secret. The
+`region_a.egress_values_file` and `region_b.egress_values_file` paths supply
+separate NetworkPolicy peers and ports for each cluster; create both files
+before applying. The declared metadata contract is synchronous PostgreSQL replication, RPO `0`, and RTO
 `<=60s`. Those are test thresholds, not a promise: a deployment receipt must
 measure them before making the claim.
 

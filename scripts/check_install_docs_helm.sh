@@ -48,6 +48,7 @@ DUMMY_DIGEST="sha256:00000000000000000000000000000000000000000000000000000000000
 render="$(printf '%s' "$cmd" \
   | sed -e 's/helm[[:space:]]\{1,\}install/helm template/' \
         -e 's/--create-namespace//' \
+        -e 's|\./private/probectl-egress.yaml|test/fixtures/helm-control-egress.yaml|' \
         -e "s|sha256:<release-digest>|${DUMMY_DIGEST}|")"
 
 # 3. Run it. A schema violation (RTO-09's bug: missing ingress.backendTLS.*) or any

@@ -73,6 +73,7 @@ func renderMediumConfigMap(t *testing.T, extra ...string) ([]byte, error) {
 	t.Helper()
 	args := []string{
 		"template", "probectl", "deploy/helm/probectl",
+		"-f", "test/fixtures/helm-control-egress.yaml",
 		"-f", "deploy/helm/probectl/values-medium.yaml",
 		"--show-only", "templates/configmap.yaml",
 		"--set", "ingress.host=h.example.com",

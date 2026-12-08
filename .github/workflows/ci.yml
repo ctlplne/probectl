@@ -898,6 +898,7 @@ jobs:
             --set-string image.tag="0.6.6@${PROBECTL_HELM_TEST_IMAGE_DIGEST}" \
             | /tmp/kubeconform -strict -summary -skip ValidatingPolicy,ImageValidatingPolicy
           helm template probectl deploy/helm/probectl \
+            -f test/fixtures/helm-control-egress.yaml \
             --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls \
             --set 'control.trustedProxies={10.244.0.0/16}' \
             --set ingress.backendTLS.trustSecret=probectl-backend-ca \
@@ -958,6 +959,7 @@ jobs:
           # from var.trusted_proxies and the GitOps manifests set it inline, so
           # this value set faithfully represents both install paths.)
           common=(
+            -f test/fixtures/helm-control-egress.yaml
             --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls
             --set 'control.trustedProxies={10.244.0.0/16}'
             --set ingress.backendTLS.trustSecret=probectl-backend-ca

@@ -57,8 +57,8 @@ topologySpreadConstraints:
         app.kubernetes.io/name: probectl
 
 # NetworkPolicy is ON by default (U-086/WIRE-002). API ingress is already limited
-# to the ingress-controller namespace; close the remaining allow-all egress hole
-# by setting egressTo. values-large.yaml ships the filled reference shape:
+# to the ingress-controller namespace. The chart requires an operator-supplied
+# egressTo list; an empty list fails at render time. Example shape:
 #   networkPolicy:
 #     ingressFrom:
 #       - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } }

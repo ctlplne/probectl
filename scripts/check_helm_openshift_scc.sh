@@ -32,6 +32,7 @@ DIGEST="sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
 render() { # render <extra helm args...> -> manifests on stdout
   "$HELM" template probectl "$CHART" \
+    -f "$repo_root/test/fixtures/helm-control-egress.yaml" \
     --set image.digest="$DIGEST" \
     --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls \
     --set 'control.trustedProxies={10.244.0.0/16}' \

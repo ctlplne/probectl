@@ -10,6 +10,15 @@ variable "size" {
   default     = "small"
 }
 
+variable "egress_values_file" {
+  description = "Path to an operator-owned Helm values file naming networkPolicy.egressTo peers and ports for this cluster."
+  type        = string
+  validation {
+    condition     = trimspace(var.egress_values_file) != ""
+    error_message = "egress_values_file must name an operator-owned control egress values file."
+  }
+}
+
 variable "ingress_host" {
   description = "External hostname for the probectl HTTPS ingress."
   type        = string

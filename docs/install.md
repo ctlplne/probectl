@@ -421,9 +421,16 @@ It holds the restricted runtime `PROBECTL_DATABASE_URL` with
 keys, and the OIDC client secret. Keep these values out of Helm arguments and
 values files: Helm stores supplied values in its release metadata.
 
+Create `./private/probectl-egress.yaml` from the
+[Helm egress example](../deploy/helm/README.md#install-single-tenant--sovereign)
+and replace its CIDRs and ports with this cluster's database, bus, store,
+IdP and feed proxy peers. Helm refuses to render with an empty control egress
+list.
+
 ```sh
 helm install probectl deploy/helm/probectl \
   --namespace probectl --create-namespace \
+  -f ./private/probectl-egress.yaml \
   --set database.migrationExistingSecret=probectl-migrations \
   --set ingress.host=probectl.example.com \
   --set ingress.tlsSecretName=probectl-tls \
@@ -457,6 +464,7 @@ which renders and installs nothing):
 | `ingress.backendTLS.serverName` | A [DNS](glossary.md#dns) name on the control listener's certificate. | `at '/ingress/backendTLS/serverName': minLength: got 0, want 1` |
 | `database.url` | The runtime DSN. No default credential ships. The schema requires it only when `secrets.existingSecret` is unset (its `$comment` on `database` explains why). | `at '/database/url': minLength: got 0, want 1` |
 | `control.trustedProxies` | The ingress controller's pod range, as a list. Required when the ingress is enabled. | `control.trustedProxies must be set when ingress.enabled=true (the ingress controller's pod CIDR, e.g. --set 'control.trustedProxies={10.244.0.0/16}'); otherwise the per-IP auth throttle keys every user on the ingress IP and one client can lock out all logins (AUTHZ-04)` |
+| `networkPolicy.egressTo` | An operator-owned allow-list of destination peers and ports, loaded from `./private/probectl-egress.yaml`. Required when NetworkPolicy is enabled. | `networkPolicy.egressTo must name at least one explicit destination when networkPolicy.enabled=true` |
 | `ingress.tlsSecretName` | The Secret the ingress serves publicly (cert-manager can create it: add the issuer to `ingress.annotations`). It defaults to `probectl-tls`, so it fails only when you set it empty. | `ingress.tlsSecretName is required (HTTPS-by-default): provide a TLS secret or use cert-manager` |
 | `secrets.envelopeKey` | Base64 of 32 bytes: the KEK, supplied by the external runtime Secret in this recipe. | `secrets.envelopeKey is required (base64 32-byte KEK) unless secrets.existingSecret is set` |
 | `secrets.sessionHMACKey` | Hex of 32 bytes, supplied by the external runtime Secret in this recipe. | `secrets.sessionHMACKey is required (hex 32-byte session HMAC key) unless secrets.existingSecret is set` |

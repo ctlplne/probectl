@@ -41,6 +41,7 @@ fail() {
 
 render() {
   helm template probectl "$CHART" \
+    -f test/fixtures/helm-control-egress.yaml \
     --set ingress.host=h.example.com \
     --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
     --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
@@ -322,6 +323,7 @@ need_file "apiVersion: probectl.io/ebpf-agent/v1" "test/e2e/e2e_test.go" "e2e fi
 #    and NO trustedProxies must FAIL closed, with every other required input
 #    supplied so the ONLY missing piece is the trusted-proxy declaration.
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls \
   --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
   --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \
@@ -338,6 +340,7 @@ authz04_render="$(render --set 'control.trustedProxies={10.244.0.0/16}')"
 need_fixed 'PROBECTL_TRUSTED_PROXIES: "10.244.0.0/16"' "$authz04_render" "trustedProxies render must bind PROBECTL_TRUSTED_PROXIES to the declared proxy CIDR (AUTHZ-04)"
 # ...and disabling the ingress lifts the requirement (operator fronts it themselves).
 if ! helm template probectl "$CHART" --set ingress.enabled=false \
+  -f test/fixtures/helm-control-egress.yaml \
   --set control.tls.existingSecret="$CONTROL_TLS_SECRET" \
   --set image.digest="$CONTROL_IMAGE_DIGEST" \
   --set secrets.envelopeKey="$KEY" \
@@ -349,6 +352,7 @@ fi
 # 1. No default credentials: rendering without required secret material (and no
 #    existingSecret) must FAIL closed.
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
   --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
   --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \
@@ -362,6 +366,7 @@ fi
 #     serving-certificate Secret must fail during rendering, before any pod can
 #     start or expose a plaintext fallback.
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
   --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
   --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \
@@ -377,6 +382,7 @@ fi
 #     must fail too — an operator who forgets to override must never materialize a
 #     known password into a Kubernetes Secret.
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
   --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
   --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \
@@ -386,6 +392,7 @@ if helm template probectl "$CHART" \
   fail "chart rendered with no database.url — that would be a blank/default DB credential (OPS-001)"
 fi
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
   --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
   --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \
@@ -396,6 +403,7 @@ if helm template probectl "$CHART" \
   fail "chart rendered with no secrets.sessionHMACKey — production sessions would lose keyed hashing (KEYS-002/OPS-006)"
 fi
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
   --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
   --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \
@@ -407,6 +415,7 @@ if helm template probectl "$CHART" \
   fail "chart rendered an invalid secrets.sessionHMACKey (KEYS-002/OPS-006)"
 fi
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
   --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
   --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \
@@ -489,6 +498,7 @@ fi
 # channel. Both trust inputs are mandatory, and generic annotations cannot turn
 # the chart-owned verification controls off.
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
   --set control.tls.existingSecret="$CONTROL_TLS_SECRET" \
   --set image.digest="$CONTROL_IMAGE_DIGEST" \
@@ -600,6 +610,7 @@ fi
 # the old tag-only input and malformed digests must fail before rendering.
 need_digest_pinned_control_images "default chart" "$base" 2
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
   --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
   --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \
@@ -611,6 +622,7 @@ if helm template probectl "$CHART" \
   fail "chart rendered a tag-only primary control image (SUPPLY-deb3c967)"
 fi
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
   --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
   --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \
@@ -623,6 +635,7 @@ if helm template probectl "$CHART" \
   fail "chart accepted obsolete image.tag alongside image.digest; migrate values with --reset-values (SUPPLY-deb3c967)"
 fi
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
   --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
   --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \
@@ -672,7 +685,20 @@ if grep -qE 'namespaceSelector:[[:space:]]*\{\}' <<<"$rto13_good"; then fail "RT
 grep -Fq 'kubernetes.io/metadata.name: default' <<<"$rto13_good" || fail "RTO-13 selftest: the namespace-scope matcher failed on the fixed shape"
 if grep -Fq 'kubernetes.io/metadata.name: default' <<<"$rto13_bad"; then fail "RTO-13 selftest: the namespace-scope matcher matched the pre-fix shape"; fi
 grep -q "ALL" <<<"$base" || fail "capabilities drop ALL not present"
+# A complete install with no explicit control egress destination must fail at
+# render time. Reject an explicit empty rule too: Kubernetes treats it as allow-all.
+for bad_egress in '[]' '[{}]' '[{"to":[{}],"ports":[{"protocol":"TCP","port":5432}]}]' '[{"to":[{"ipBlock":{"cidr":"10.0.0.0/8"}}],"ports":[{}]}]'; do
+  if render --set-json "networkPolicy.egressTo=$bad_egress" >/dev/null 2>&1; then
+    fail "chart accepted networkPolicy.egressTo=$bad_egress (arbitrary egress)"
+  fi
+done
+network_policy="$(render --show-only templates/networkpolicy.yaml)"
+need_fixed 'cidr: 10.0.0.0/8' "$network_policy" "explicit control egress peer missing"
+if grep -qE '^    - \{\}$' <<<"$network_policy"; then
+  fail "control NetworkPolicy contains an allow-all egress rule"
+fi
 if helm template probectl "$CHART" \
+  -f test/fixtures/helm-control-egress.yaml \
   --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
   --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
   --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \
@@ -1091,6 +1117,7 @@ fi
 #     same operator mistakes while rendering so a bad Secret/ConfigMap is never
 #     applied.
 if helm template probectl "$CHART" -f "$CHART/values-multitenant.yaml" \
+  -f test/fixtures/helm-control-egress.yaml \
   "${HA_DURABLE[@]}" \
   --set ingress.host=h.example.com \
   --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
@@ -1185,7 +1212,11 @@ need_fixed 'PROBECTL_DATAPLANES: "us=https://clickhouse-us:8443"' "$multitenant_
 for f in values.yaml $(cd "$CHART" && ls values-*.yaml); do
   # PLAT-02: HA profiles (replicaCount>1) now require durable bus/TSDB/stores;
   # supply them so lint renders a complete deployment (harmless at replicaCount=1).
-  helm lint "$CHART" -f "$CHART/$f" "${HA_DURABLE[@]}" \
+  lint_values=(-f test/fixtures/helm-control-egress.yaml -f "$CHART/$f")
+  if [ "$f" = values.yaml ]; then
+    lint_values=(-f "$CHART/$f" -f test/fixtures/helm-control-egress.yaml)
+  fi
+  helm lint "$CHART" "${lint_values[@]}" "${HA_DURABLE[@]}" \
     --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls --set 'control.trustedProxies={10.244.0.0/16}' \
     --set ingress.backendTLS.trustSecret="$BACKEND_TLS_SECRET" \
     --set ingress.backendTLS.serverName="$BACKEND_TLS_SERVER_NAME" \

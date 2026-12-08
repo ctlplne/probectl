@@ -9,6 +9,7 @@ set -euo pipefail
 chart=deploy/helm/probectl
 args=(
   -f "$chart/values-multitenant.yaml"
+  -f test/fixtures/helm-control-egress.yaml
   --set replicaCount=1
   --set image.digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   --set control.tls.existingSecret=test-tls
