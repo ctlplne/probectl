@@ -394,7 +394,6 @@ func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 	if p == nil || p.TenantID == "" {
 		return apierror.Unauthorized("authentication required")
 	}
-	usage.Record(p.TenantID, usage.MeterAICalls, 1) // metering seam (S-T3)
 	q := strings.TrimSpace(req.Question)
 	if q == "" || len(q) > 2000 {
 		return apierror.Validation("question is required (1–2000 characters)")
@@ -484,6 +483,9 @@ func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 	if prepared == nil && len(configScope.selected()) == 0 {
 		s.persistAnswer(r, ans)
 	}
+	// Count only completed, audited answers. Rejected questions and failed
+	// analysis must not appear as delivered AI usage (S-T3).
+	usage.Record(p.TenantID, usage.MeterAICalls, 1)
 	writeJSON(w, http.StatusOK, json.RawMessage(body))
 	return nil
 }

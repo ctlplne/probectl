@@ -47,7 +47,7 @@ A **counter** only rises, so a period's value is the sum. A **gauge** is a level
 | `results_ingested` | counter | count | A result's series lands in the store ([`consumer.go:655-662`](../internal/pipeline/consumer.go)). Cardinality-dropped and dead-lettered results do not count. |
 | `ingest_bytes` | counter | bytes | The payload bytes of that same result. |
 | `flow_events` | counter | count | A flow batch lands in the flow store, by the number of flows in it. A dead-lettered batch does not count ([`flow.go:287-293`](../internal/pipeline/flow.go)). |
-| `ai_calls` | counter | count | An AI question arrives at `handleAIAsk`. The count happens before the question is validated, so an empty or oversized question still counts ([`ai.go:394`](../internal/control/ai.go)). |
+| `ai_calls` | counter | count | An AI answer passes validation, analysis, and its required audit append, immediately before the successful response is written ([`ai.go`](../internal/control/ai.go)). Rejected questions and failed analysis do not count. |
 
 Fairness uses some of the same names (`results_ingested`, `ingest_bytes`, `flow_events`) for its admission buckets. It also bounds `device_metrics` and `ndr_flow_events`, which are processing meters and not billing meters ([`fairness.go:65-84`](../internal/fairness/fairness.go)). Fairness owns throttling: see [Tenant fairness](fairness.md).
 

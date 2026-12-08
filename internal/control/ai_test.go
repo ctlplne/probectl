@@ -25,7 +25,65 @@ import (
 	"github.com/ctlplne/probectl/internal/ai/mcp"
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/config"
+	"github.com/ctlplne/probectl/internal/usage"
 )
+
+type aiMeterRecorder struct{ counts map[string]int64 }
+
+func (r *aiMeterRecorder) Record(tenantID, meter string, delta int64) {
+	if meter == usage.MeterAICalls {
+		r.counts[tenantID] += delta
+	}
+}
+
+func TestAIAskMetersOnlyAnsweredQuestionsByTenant(t *testing.T) {
+	const tenantA = "00000000-0000-0000-0000-0000000000a1"
+	const tenantB = "00000000-0000-0000-0000-0000000000b2"
+	meter := &aiMeterRecorder{counts: make(map[string]int64)}
+	usage.SetRecorder(meter)
+	t.Cleanup(func() { usage.SetRecorder(nil) })
+	srv := testServer(nil)
+	auditFails := false
+	srv.routeAudit = func(*http.Request, string, string, map[string]any) error {
+		if auditFails {
+			return errors.New("injected audit failure")
+		}
+		return nil
+	}
+	h := srv.Handler()
+	request := func(tenant string, body any) int {
+		t.Helper()
+		req := aiTestReq(http.MethodPost, "/v1/ai/ask", body)
+		req.Header.Set("X-Probectl-Tenant", tenant)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if got := request(tenantA, map[string]any{"question": " "}); got != http.StatusUnprocessableEntity {
+		t.Fatalf("empty question status = %d, want 422", got)
+	}
+	if got := request(tenantB, map[string]any{"question": "why?", "subject": map[string]string{"tenant_id": tenantA}}); got != http.StatusUnprocessableEntity {
+		t.Fatalf("foreign tenant subject status = %d, want 422", got)
+	}
+	if meter.counts[tenantA] != 0 || meter.counts[tenantB] != 0 {
+		t.Fatalf("rejected questions were metered: %+v", meter.counts)
+	}
+	for _, tenant := range []string{tenantA, tenantB} {
+		if got := request(tenant, map[string]any{"question": "why is api.example.com slow?"}); got != http.StatusOK {
+			t.Fatalf("tenant %s answer status = %d, want 200", tenant, got)
+		}
+	}
+	if meter.counts[tenantA] != 1 || meter.counts[tenantB] != 1 {
+		t.Fatalf("answered questions must count once per tenant: %+v", meter.counts)
+	}
+	auditFails = true
+	if got := request(tenantA, map[string]any{"question": "why is api.example.com slow?"}); got != http.StatusServiceUnavailable {
+		t.Fatalf("audit refusal status = %d, want 503", got)
+	}
+	if meter.counts[tenantA] != 1 || meter.counts[tenantB] != 1 {
+		t.Fatalf("unaudited answer was metered: %+v", meter.counts)
+	}
+}
 
 func aiTestReq(method, path string, body any) *http.Request {
 	b, _ := json.Marshal(body)
