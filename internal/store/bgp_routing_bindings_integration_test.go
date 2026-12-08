@@ -203,12 +203,44 @@ func TestRoutingBindingManifestKeepsTenantEpochTargetsAndWholeAdmission(t *testi
 	if _, err := put(0, first.Epoch, inputs, budget); !errors.Is(err, ErrBGPRoutingBudget) || read(0).Epoch != first.Epoch {
 		t.Fatal("unadmitted routing metadata replaced current complete bindings", err)
 	}
+	limitedRead := routingViewBudget()
+	limitedRead.MemoryBytes = 8192 // one binding fits preparation, but its JSON exceeds the 32-byte read limit
+	if _, err := put(0, first.Epoch, inputs[:1], limitedRead); !errors.Is(err, ErrBGPRoutingBudget) || read(0).Epoch != first.Epoch || read(1).Epoch != second.Epoch {
+		t.Fatal("write stranded the tenant with a manifest that a later read cannot admit", err)
+	}
 	empty, err := put(0, first.Epoch, nil, routingViewBudget())
 	if err != nil || empty.Epoch == first.Epoch || len(read(0).Bindings) != 0 || read(1).Epoch != second.Epoch {
 		t.Fatal("explicit empty routing manifest revived legacy or foreign sources", err)
 	}
 	if _, err := put(0, first.Epoch, inputs, routingViewBudget()); !errors.Is(err, errRoutingBindingConflict) {
 		t.Fatal("old routing epoch revived withdrawn bindings", err)
+	}
+}
+
+func TestRoutingBindingReadRefusesRevokedCollectorWithoutAffectingAnotherTenant(t *testing.T) {
+	f := newRoleInputsFixture(t)
+	for _, tenant := range f.tenants {
+		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
+			_, err := loadRoutingSourceConfiguration(ctx, sc, "role-listener", "role-router", routingViewBudget())
+			return err
+		})
+	}
+	f.in(f.tenants[0], func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `UPDATE agent_identities SET revoked_at=clock_timestamp(),revoked_by='fixture'
+ WHERE tenant_id=$1 AND agent_id='role-listener'`, f.tenants[0])
+		return err
+	})
+	for lane, tenant := range f.tenants {
+		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
+			_, err := loadRoutingSourceConfiguration(ctx, sc, "role-listener", "role-router", routingViewBudget())
+			if lane == 0 && !errors.Is(err, ErrBGPRoutingSourceUnavailable) {
+				t.Fatal("revoked collector retained readable current routing configuration", err)
+			}
+			if lane == 1 && err != nil {
+				t.Fatal("another tenant's revoked collector changed this tenant's routing read", err)
+			}
+			return nil
+		})
 	}
 }
 

@@ -56,6 +56,7 @@ func loadRoutingSourceConfiguration(ctx context.Context, sc tenancy.Scope, colle
 	if normalized, err := key.Normalize(); err != nil || normalized != key {
 		return routingSourceConfiguration{}, entity.ErrInvalidClaim
 	}
+	manifestReadLimit := routingManifestReadLimit(budget)
 	if err := routingBatchCharge(&budget, 4096, 512); err != nil {
 		return routingSourceConfiguration{}, err
 	}
@@ -76,8 +77,9 @@ func loadRoutingSourceConfiguration(ctx context.Context, sc tenancy.Scope, colle
  WHERE source.tenant_id=$1 AND source.agent_id=$2 AND source.source_kind='bmp_peer' AND source.source_ref=$3
  AND source.assigned_at<=clock_timestamp() AND assignment.assigned_at<=clock_timestamp()
  AND (source.expires_at IS NULL OR source.expires_at>clock_timestamp())
- AND (assignment.expires_at IS NULL OR assignment.expires_at>clock_timestamp())`,
-		tenant.String(), collector, origin, budget.MemoryBytes/128).
+ AND (assignment.expires_at IS NULL OR assignment.expires_at>clock_timestamp())
+ AND NOT EXISTS(SELECT 1 FROM agent_identities revoked WHERE revoked.tenant_id=source.tenant_id AND revoked.agent_id=source.agent_id AND revoked.revoked_at IS NOT NULL AND revoked.revoked_by IS DISTINCT FROM 'entity_registry_delete')`,
+		tenant.String(), collector, origin, manifestReadLimit).
 		Scan(&out.BaseContextID, &out.BaseRouterID, &epoch, &assigned, &raw, &baseAssigned, &agentAssigned, &asOf)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return routingSourceConfiguration{}, ErrBGPRoutingSourceUnavailable

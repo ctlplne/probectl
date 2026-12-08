@@ -8555,6 +8555,9 @@
           },
           "404": {
             "description": "Current source configuration unavailable."
+          },
+          "429": {
+            "description": "Complete configuration exceeds read admission."
           }
         }
       },

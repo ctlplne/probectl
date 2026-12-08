@@ -20,6 +20,7 @@ import (
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/entity"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -82,7 +83,7 @@ func (s *Server) bgpRoutingBindings(r *http.Request) (json.RawMessage, error) {
 			checked[record.ContextID] = true
 			return s.authorize(ctx, principal, permission, auth.RBACGlobal, entityContextResource(record))
 		}
-		profile := store.BGPRoutingBudget{MemoryBytes: budget.MemoryBytes - budget.MemoryBytes/4, WorkUnits: budget.MemoryBytes / 2, StateBytes: 1 << 30}
+		profile := s.bgpRoutingBudget(budget)
 		configuration := store.BGPRouting{}
 		var out store.BGPRoutingBindingConfiguration
 		if r.Method == http.MethodPut {
@@ -127,6 +128,11 @@ func (s *Server) bgpRoutingBindings(r *http.Request) (json.RawMessage, error) {
 		err = s.inTenant(r, operation)
 	}
 	return body, bgpRoutingConfigurationError(err)
+}
+
+func (s *Server) bgpRoutingBudget(budget flowstore.ExplorerBudget) store.BGPRoutingBudget {
+	return store.BGPRoutingBudget{MemoryBytes: budget.MemoryBytes - budget.MemoryBytes/4,
+		WorkUnits: budget.MemoryBytes / 2, StateBytes: int64(s.cfg.BGPRoutingStateBytes)}
 }
 
 func (s *Server) currentRoutingAuthority(ctx context.Context, sc tenancy.Scope, actor *auth.Principal, permission string) (context.Context, *auth.Principal, error) {

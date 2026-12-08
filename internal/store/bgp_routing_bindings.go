@@ -118,6 +118,12 @@ func putRoutingBindings(ctx context.Context, sc tenancy.Scope, collector, origin
 	if err := sc.Q.QueryRow(ctx, `SELECT octet_length($1::jsonb::text)::bigint+128`, string(body)).Scan(&nextBytes); err != nil {
 		return routingSourceManifest{}, err
 	}
+	// A replacement must fit the same bounded manifest read that GET and the
+	// next epoch-conditional PUT require. Otherwise the tenant could no longer
+	// inspect or replace its own configuration.
+	if nextBytes-128 > routingManifestReadLimit(budget) {
+		return routingSourceManifest{}, ErrBGPRoutingBudget
+	}
 	used, err := routingStateBytesInScope(ctx, sc)
 	if err != nil {
 		return routingSourceManifest{}, err
@@ -140,6 +146,13 @@ func putRoutingBindings(ctx context.Context, sc tenancy.Scope, collector, origin
 		return routingSourceManifest{}, err
 	}
 	return routingSourceManifest{Epoch: epoch, Bindings: prepared, AssignedAt: assignedAt}, nil
+}
+
+func routingManifestReadLimit(budget BGPRoutingBudget) int64 {
+	if budget.MemoryBytes <= 4096 {
+		return 0
+	}
+	return (budget.MemoryBytes - 4096) / 128
 }
 
 func prepareRoutingBindings(ctx context.Context, bindings []routingSourceBinding, budget BGPRoutingBudget) ([]routingSourceBinding, error) {

@@ -17,6 +17,9 @@ import (
 )
 
 func TestRoutingBindingManifestKeepsExactSelectorsAndRefusesAmbiguity(t *testing.T) {
+	if got := routingManifestReadLimit(BGPRoutingBudget{MemoryBytes: 8192}); got != 32 {
+		t.Fatalf("manifest read limit = %d, want 32", got)
+	}
 	binding := routingSourceBinding{ContextID: "11111111-1111-4111-8111-111111111111", RouterID: "22222222-2222-4222-8222-222222222222", Distinguisher: "ffffffffffffffff", BGPIdentifier: "0.0.0.0", Families: []uint16{2, 1}}
 	got, err := prepareRoutingBindings(t.Context(), []routingSourceBinding{binding}, routingViewBudget())
 	if err != nil || len(got) != 1 || got[0].ID == "" || got[0].Distinguisher != binding.Distinguisher || got[0].BGPIdentifier != binding.BGPIdentifier || !reflect.DeepEqual(got[0].Families, []uint16{1, 2}) || binding.Families[0] != 2 {

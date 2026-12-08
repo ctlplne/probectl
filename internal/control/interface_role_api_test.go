@@ -11,8 +11,18 @@ import (
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/entity"
+	"github.com/ctlplne/probectl/internal/store/flowstore"
 )
+
+func TestBGPRoutingBudgetUsesConfiguredSharedStateAllowance(t *testing.T) {
+	s := &Server{cfg: &config.Config{BGPRoutingStateBytes: 5 << 30}}
+	profile := s.bgpRoutingBudget(flowstore.ExplorerBudget{MemoryBytes: 2 << 30})
+	if profile.StateBytes != 5<<30 || profile.MemoryBytes != 3<<29 || profile.WorkUnits != 1<<30 {
+		t.Fatalf("routing budget = %+v, want configured shared state and Explorer operation limits", profile)
+	}
+}
 
 func TestBGPRoutingPublicationBudgetMapsToRateLimit(t *testing.T) {
 	err := bgpRoutingConfigurationError(entity.ErrInterfaceRoleBudget)
