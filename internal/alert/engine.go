@@ -103,8 +103,8 @@ type Engine struct {
 	// last-notified that dedupe/renotify decisions are made against lived only
 	// in this engine's memory, so a singleton-leader failover re-sent a
 	// still-firing renotify=0 ("notify once") alert. They are now durable:
-	// onNotify persists them on every delivery (called outside the lock), and a
-	// newly-elected leader's fresh engine rehydrates them through
+	// onNotify persists them after each firing attempt, outside the lock.
+	// A newly-elected leader's fresh engine rehydrates them through
 	// RestoreNotifications so a continuously-firing alert is not re-notified and
 	// a renotify cadence resumes relative to the persisted timestamp.
 	// restoredNotify holds rows awaiting their series to fire again (mirrors
@@ -221,10 +221,10 @@ func (en *Engine) ReplaceMaintenanceWindows(windows []MaintenanceWindow) {
 func (en *Engine) SetResolveHook(fn func(fingerprint string)) { en.onResolve = fn }
 
 // SetNotifyHook wires the durable persistence of notification state (RTO-20):
-// fn is called — outside the engine lock — whenever a firing notification is
-// delivered, so a newly-elected singleton leader rehydrates it through
-// RestoreNotifications and honors renotify across failover. Persistence failure
-// is the caller's to log; it never blocks delivery.
+// fn is called — outside the engine lock — after each firing attempt. An
+// all-channel failure records a zero LastNotified so a newly-elected leader
+// retries; a successful send records its timestamp for renotify. Persistence
+// failure is the caller's to log; it never blocks delivery.
 func (en *Engine) SetNotifyHook(fn func(key string, ns NotifyState)) { en.onNotify = fn }
 
 // EngineOption configures an Engine.
@@ -316,8 +316,11 @@ func (en *Engine) Evaluate(ctx context.Context, rule Rule) ([]Alert, error) {
 		en.recordEvaluation(ctx, receipt)
 		if notify {
 			alert.sourceIncidentPublished = read.SourceIncidents && alert.State == StateFiring
-			en.deliver(ctx, rule, alert)
-			// RTO-20: persist the notification bookkeeping after delivery, on the
+			delivered := en.deliver(ctx, rule, alert)
+			if pending != nil && len(rule.Channels) != 0 && delivered == 0 && !en.markUndelivered(pending) {
+				pending = nil // a newer episode owns the state; never persist the stale attempt
+			}
+			// RTO-20: persist the notification bookkeeping after the attempt, on the
 			// evaluation goroutine. The scheduler serializes each rule, so the
 			// write order matches delivery and a failover rehydrates the latest.
 			if pending != nil && en.onNotify != nil {
@@ -331,13 +334,32 @@ func (en *Engine) Evaluate(ctx context.Context, rule Rule) ([]Alert, error) {
 }
 
 // deliver sends one acted alert to the rule's channels and the alert sink.
-func (en *Engine) deliver(ctx context.Context, rule Rule, alert Alert) {
+// The return value counts successful external channel deliveries.
+func (en *Engine) deliver(ctx context.Context, rule Rule, alert Alert) int {
+	delivered := 0
 	if en.notifier != nil {
-		en.notifier.Deliver(ctx, rule, alert)
+		delivered = en.notifier.Deliver(ctx, rule, alert)
 	}
 	if en.sink != nil && !alert.sourceIncidentPublished {
 		en.sink(ctx, alert)
 	}
+	return delivered
+}
+
+// markUndelivered keeps a firing episode eligible for the next evaluation
+// when every configured channel failed. Persist its zero timestamp as well so
+// a new singleton leader retries after failover instead of treating an attempt
+// as a successful notify-once delivery.
+func (en *Engine) markUndelivered(pending *pendingNotify) bool {
+	en.mu.Lock()
+	defer en.mu.Unlock()
+	st := en.states[pending.key]
+	if st == nil || !st.firing || !st.since.Equal(pending.state.FiringSince) || !st.lastNotified.Equal(pending.state.LastNotified) {
+		return false
+	}
+	st.lastNotified = time.Time{}
+	pending.state.LastNotified = time.Time{}
+	return true
 }
 
 // staleTrapReason explains a restart resolution whose series the trap source

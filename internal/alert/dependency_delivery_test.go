@@ -9,6 +9,7 @@ package alert
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +135,31 @@ func TestTopologyDependencyEngineKeepsDetectionVisibleAndReleasesPersistentEpiso
 		if f.mail.sent != 2 || len(en.Active()) != 0 || len(f.ordinary) != 1 || f.ordinary[0].State != StateResolved {
 			t.Fatal("delivered episode lost its ordinary resolution", f.mail.sent, en.Active(), f.ordinary)
 		}
+	}
+}
+
+func TestDependencyRoutedFailedFirstChannelRetries(t *testing.T) {
+	f := newDependencyEngineFixture(dependencyTenantA)
+	f.independent = true
+	f.rule.RenotifySeconds = 0
+	f.mail.err = io.ErrClosedPipe
+	en := f.leader(t)
+	f.evaluate(t, en)
+	key := stateKey(f.rule.ID, f.source.samples[0].Labels)
+	if f.mail.sent != 0 || !f.persisted[key].LastNotified.IsZero() {
+		t.Fatalf("failed dependency send was marked delivered: sent=%d state=%+v", f.mail.sent, f.persisted[key])
+	}
+	f.mail.err = nil
+	f.now = f.now.Add(time.Minute)
+	restarted := f.leader(t)
+	restarted.RestoreNotifications(f.persisted)
+	f.evaluate(t, restarted)
+	if f.mail.sent != 1 || f.persisted[key].LastNotified.IsZero() {
+		t.Fatalf("dependency send was not retried after failover: sent=%d state=%+v", f.mail.sent, f.persisted[key])
+	}
+	f.evaluate(t, restarted)
+	if f.mail.sent != 1 {
+		t.Fatalf("successful notify-once dependency send repeated: sent=%d", f.mail.sent)
 	}
 }
 

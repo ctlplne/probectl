@@ -37,11 +37,13 @@ func (f *fakeSource) Current(context.Context, string, map[string]string) ([]Samp
 type fakeDoer struct {
 	status   int
 	err      error
+	attempts int
 	lastReq  *http.Request
 	lastBody []byte
 }
 
 func (f *fakeDoer) Do(req *http.Request) (*http.Response, error) {
+	f.attempts++
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -305,6 +307,60 @@ func TestEngineRenotify(t *testing.T) {
 	now = now.Add(31 * time.Second) // 61s total
 	if a, _ := en.Evaluate(context.Background(), rule); len(a) != 1 {
 		t.Fatalf("after renotify window: want 1, got %d", len(a))
+	}
+}
+
+func TestFailedFirstWebhookRetriesWithoutRenotify(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0).UTC()
+	src := &fakeSource{samples: []Sample{sample(0.9, map[string]string{"x": "y"})}}
+	webhook := &fakeDoer{err: io.ErrClosedPipe}
+	en := NewEngine(src, NewNotifier(ChannelDeps{HTTPClient: webhook}, discard()), discard())
+	en.clock = func() time.Time { return now }
+	persisted := map[string]NotifyState{}
+	en.SetNotifyHook(func(key string, ns NotifyState) { persisted[key] = ns })
+	rule := thresholdRule()
+	rule.ForN = 1
+	rule.RenotifySeconds = 0
+	rule.Channels = []ChannelSpec{{Type: "webhook", URL: "https://hooks.example/alert"}}
+	if _, err := en.Evaluate(t.Context(), rule); err != nil {
+		t.Fatal(err)
+	}
+	key := stateKey(rule.ID, src.samples[0].Labels)
+	if webhook.attempts != 1 || !persisted[key].LastNotified.IsZero() {
+		t.Fatalf("failed first send was marked delivered: attempts=%d state=%+v", webhook.attempts, persisted[key])
+	}
+	webhook.err = nil
+	now = now.Add(time.Minute)
+	if _, err := en.Evaluate(t.Context(), rule); err != nil {
+		t.Fatal(err)
+	}
+	if webhook.attempts != 2 || persisted[key].LastNotified.IsZero() {
+		t.Fatalf("failed notify-once send was not retried: attempts=%d state=%+v", webhook.attempts, persisted[key])
+	}
+	if _, err := en.Evaluate(t.Context(), rule); err != nil || webhook.attempts != 2 {
+		t.Fatalf("successful notify-once send was repeated: attempts=%d err=%v", webhook.attempts, err)
+	}
+}
+
+func TestPartialChannelSuccessDoesNotRepeatSuccessfulSend(t *testing.T) {
+	src := &fakeSource{samples: []Sample{sample(0.9, map[string]string{"x": "y"})}}
+	webhook := &fakeDoer{err: io.ErrClosedPipe}
+	mail := &fakeMail{}
+	en := NewEngine(src, NewNotifier(ChannelDeps{HTTPClient: webhook, Mail: mail}, discard()), discard())
+	rule := thresholdRule()
+	rule.ForN = 1
+	rule.RenotifySeconds = 0
+	rule.Channels = []ChannelSpec{
+		{Type: "webhook", URL: "https://hooks.example/alert"},
+		{Type: "email", Recipients: []string{"ops@example.com"}},
+	}
+	for range 2 {
+		if _, err := en.Evaluate(t.Context(), rule); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if webhook.attempts != 1 || mail.sent != 1 {
+		t.Fatalf("partial success repeated the successful channel: webhook=%d email=%d", webhook.attempts, mail.sent)
 	}
 }
 

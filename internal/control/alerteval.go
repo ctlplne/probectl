@@ -401,7 +401,7 @@ func BuildAlertEvaluator(pool *pgxpool.Pool, writer any, deps alert.ChannelDeps,
 		log.Warn("alert operator-state reload failed (silences/acks or maintenance windows from before the restart are unavailable)",
 			"tenant", tenant.String(), "error", err.Error())
 	}
-	// RTO-20: persist notification bookkeeping on every delivery so a leader
+	// RTO-20: persist notification bookkeeping after every firing attempt so a leader
 	// failover rehydrates it (RestoreNotifications above). The hook runs outside
 	// the engine lock; a persist failure is logged but never blocks delivery.
 	engine.SetNotifyHook(func(key string, ns alert.NotifyState) {

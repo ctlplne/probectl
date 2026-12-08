@@ -9,6 +9,7 @@ package alert
 import (
 	"context"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -46,13 +47,15 @@ func TestSeasonalAlertRequiresCitedPublicationAndRetriesTheSameObservation(t *te
 		return Sample{Labels: map[string]string{"tenant_id": tenant}, Value: value, Seasonal: &result[0]}
 	}
 	source := &seasonalSourceFixture{sample: makeSample(at, 70)}
-	rule := Rule{ID: "rule-a", TenantID: tenant, Type: Baseline, Metric: "rate", Enabled: true, HasSeasonalSource: true, UpdatedAt: at.Add(-time.Hour)}
+	rule := Rule{ID: "rule-a", TenantID: tenant, Type: Baseline, Metric: "rate", Enabled: true, HasSeasonalSource: true, UpdatedAt: at.Add(-time.Hour),
+		Channels: []ChannelSpec{{Type: "webhook", URL: "https://hooks.example/seasonal"}}}
+	webhook := &fakeDoer{err: io.ErrClosedPipe}
 	blocked := errors.New("fixture incident store unavailable")
 	var publishes []State
 	var channelReceipt, resolved int
 	var engine *Engine
 	var receipts []EvaluationReceipt
-	engine = NewEngine(source, nil, nil, WithAlertSink(func(context.Context, Alert) { t.Fatal("seasonal path bypassed cited publication") }),
+	engine = NewEngine(source, NewNotifier(ChannelDeps{HTTPClient: webhook}, discard()), nil, WithAlertSink(func(context.Context, Alert) { t.Fatal("seasonal path bypassed cited publication") }),
 		WithEvaluationSink(func(_ context.Context, receipt EvaluationReceipt) error {
 			receipts = append(receipts, receipt)
 			return nil
@@ -67,13 +70,16 @@ func TestSeasonalAlertRequiresCitedPublicationAndRetriesTheSameObservation(t *te
 				return "", blocked
 			}
 			visible := engine.Active()
-			if (a.State == StateResolved && len(visible) != 1) || (a.State == StateFiring && len(visible) != 0) {
+			if (a.State == StateResolved && len(visible) != 1) ||
+				(a.State == StateFiring && len(publishes) == 2 && len(visible) != 0) ||
+				(a.State == StateFiring && len(publishes) > 2 && len(visible) != 1) {
 				t.Fatal("the prior published alert state changed before incident commit")
 			}
 			return "owned-incident", nil
 		}))
 	engine.clock = func() time.Time { return at }
-	engine.SetNotifyHook(func(string, NotifyState) { channelReceipt++ })
+	var lastNotify NotifyState
+	engine.SetNotifyHook(func(_ string, state NotifyState) { channelReceipt++; lastNotify = state })
 	engine.SetResolveHook(func(string) { resolved++ })
 	if out, err := engine.Evaluate(t.Context(), rule); !errors.Is(err, blocked) || len(out) != 0 || len(engine.Active()) != 0 || channelReceipt != 0 {
 		t.Fatal("unpublished finding escaped the incident boundary", err)
@@ -81,11 +87,20 @@ func TestSeasonalAlertRequiresCitedPublicationAndRetriesTheSameObservation(t *te
 	if out, err := engine.Evaluate(t.Context(), rule); err != nil || len(out) != 1 || out[0].State != StateFiring || len(engine.Active()) != 1 || channelReceipt != 1 {
 		t.Fatal("the same observed event did not retry cleanly", err)
 	}
+	if webhook.attempts != 1 || !lastNotify.LastNotified.IsZero() {
+		t.Fatal("failed seasonal channel was recorded as delivered", webhook.attempts, lastNotify)
+	}
 	if engine.Active()[0].IncidentID != "owned-incident" || len(receipts) != 1 || receipts[0].Expectation.Seasonal.IncidentID != "owned-incident" {
 		t.Fatal("the live alert or its persisted receipt lost the exact incident link")
 	}
 	if out, err := engine.Evaluate(t.Context(), rule); err != nil || len(out) != 0 || len(publishes) != 2 {
 		t.Fatal("repeated clock evaluation inflated the observed population", err)
+	}
+	webhook.err = nil
+	at = at.Add(30 * time.Second)
+	source.sample = makeSample(at, 70)
+	if out, err := engine.Evaluate(t.Context(), rule); err != nil || len(out) != 1 || webhook.attempts != 2 || lastNotify.LastNotified.IsZero() {
+		t.Fatal("failed seasonal channel was not retried at the next observation", out, err, webhook.attempts, lastNotify)
 	}
 	at = at.Add(time.Minute)
 	source.sample = makeSample(at, 40)

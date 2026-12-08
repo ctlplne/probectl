@@ -182,11 +182,15 @@ func (en *Engine) applyDependencyDelivery(ctx context.Context, rule Rule, entry 
 	// Never send a resolution for a firing that was held from its first
 	// attempt. Existing delivered episodes retain ordinary resolve behavior.
 	send := entry.attempt.NotificationDue && (a.State != StateResolved || !entry.attempt.PreviouslyHeld || !entry.lastNotified.IsZero())
+	delivered := 0
 	if send && en.notifier != nil {
-		en.notifier.Deliver(ctx, rule, a)
+		delivered = en.notifier.Deliver(ctx, rule, a)
 	}
 	if !outcome.IncidentPublished && !a.sourceIncidentPublished && (entry.attempt.NotificationDue || entry.attempt.PreviouslyHeld) && en.sink != nil {
 		en.sink(ctx, a)
+	}
+	if send && a.State == StateFiring && len(rule.Channels) != 0 && delivered == 0 && entry.pending != nil && !en.markUndelivered(entry.pending) {
+		entry.pending = nil // a newer episode superseded this failed attempt
 	}
 	if entry.pending != nil && en.onNotify != nil {
 		entry.pending.state.Dependency = &DependencyNotificationState{}

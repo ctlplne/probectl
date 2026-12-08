@@ -290,13 +290,20 @@ func (en *Engine) finishSeasonalSample(ctx context.Context, rule Rule, attempt s
 	}
 	note := NotifyState{FiringSince: st.since, LastNotified: st.lastNotified}
 	en.mu.Unlock()
+	delivered := 0
 	if channelDue && en.notifier != nil {
-		en.notifier.Deliver(ctx, rule, attempt.alert)
+		delivered = en.notifier.Deliver(ctx, rule, attempt.alert)
+	}
+	persistNotify := true
+	if channelDue && attempt.alert.State == StateFiring && len(rule.Channels) != 0 && delivered == 0 {
+		pending := &pendingNotify{key: attempt.key, state: note}
+		persistNotify = en.markUndelivered(pending)
+		note = pending.state
 	}
 	if attempt.alert.State == StateResolved && en.onResolve != nil {
 		en.onResolve(attempt.key)
 	}
-	if attempt.alert.State == StateFiring && en.onNotify != nil {
+	if attempt.alert.State == StateFiring && persistNotify && en.onNotify != nil {
 		en.onNotify(attempt.key, note)
 	}
 }
