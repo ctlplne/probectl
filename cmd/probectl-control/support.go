@@ -56,6 +56,10 @@ func supportBundle(args []string) error {
 		ConfigRedacted: cfg.Redacted(),
 		Health:         health,
 		SelfMetrics:    support.SelfSnapshot(time.Now()),
+		Topology: support.TopologySummary{
+			Partial: true,
+			Errors:  []string{"offline_topology_unavailable"},
+		},
 		DeviceCollection: support.DeviceCollectionSummary{
 			ContractVersion: "probectl.device-collection-outcomes/v1",
 			Receipts:        []support.DeviceCollectionReceipt{},

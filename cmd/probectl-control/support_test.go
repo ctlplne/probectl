@@ -9,12 +9,38 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/support"
 )
+
+func TestOfflineSupportBundleMarksTopologyUnavailable(t *testing.T) {
+	t.Setenv("PROBECTL_DATABASE_URL", "postgres://probectl:test-only@127.0.0.1:1/probectl?sslmode=disable")
+	t.Setenv("PROBECTL_SESSION_HMAC_KEY", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+	path := t.TempDir() + "/support.tar.gz"
+	if err := supportBundle([]string{"-o", path}); err != nil {
+		t.Fatalf("offline support bundle: %v", err)
+	}
+	archive, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	files, err := support.ReadBundle(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var topology support.TopologySummary
+	if err := json.Unmarshal(files["topology-summary.json"], &topology); err != nil {
+		t.Fatal(err)
+	}
+	if !topology.Partial || len(topology.Errors) != 1 || topology.Errors[0] != "offline_topology_unavailable" {
+		t.Fatalf("offline topology is indistinguishable from observed zero counts: %+v", topology)
+	}
+}
 
 func TestOfflineSupportRedactsDatabaseQueryCredentials(t *testing.T) {
 	const writerQueryPassword = "offline_writer_query_password_7654"
