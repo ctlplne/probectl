@@ -179,5 +179,14 @@ func verifyRouterPathOriginals(t *testing.T, encoded []byte, reg edgeFlowRegistr
 		}
 		return
 	}
-	t.Fatal("shipped path process omitted the original routed interface")
+	observed := make([]string, 0, len(result.Items))
+	for _, item := range result.Items {
+		healthStatus, interfaceID := "none", "none"
+		if item.Health != nil {
+			healthStatus, interfaceID = item.Health.Status, item.Health.InterfaceId
+		}
+		observed = append(observed, fmt.Sprintf("%s:%s:%s:%s", item.IP, item.Resolution.Status, healthStatus, interfaceID))
+	}
+	t.Fatalf("shipped path process omitted the original routed interface: path_status=%s coverage=%s expected_interface=%s observed=%v",
+		result.Status, result.Coverage, expected.InterfaceId, observed)
 }

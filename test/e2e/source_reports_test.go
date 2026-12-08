@@ -34,6 +34,7 @@ type releaseFlowReport struct {
 	packetPrefixCustomer                                                        string
 	body, frozen                                                                []byte
 	packetImpactInput, packetImpact                                             json.RawMessage
+	snapshotExpires                                                             time.Time
 }
 
 // Generated NetFlow wire -> actual registered collector -> TLS/SASL Kafka ->
@@ -89,7 +90,8 @@ func proveReleaseSourceReportsForSender(t *testing.T, root, work, ca, cert, key,
 				Rows   []json.RawMessage `json:"rows"`
 			} `json:"flow"`
 			Paging struct {
-				ID string `json:"snapshot_id"`
+				ID        string    `json:"snapshot_id"`
+				ExpiresAt time.Time `json:"expires_at"`
 			} `json:"flow_paging"`
 		}
 		ingested := false
@@ -117,6 +119,7 @@ func proveReleaseSourceReportsForSender(t *testing.T, root, work, ca, cert, key,
 			}
 		}
 		p.snapshot = observed.Paging.ID
+		p.snapshotExpires = observed.Paging.ExpiresAt
 		code, frozen := p.api.do(t, http.MethodGet, "/v1/explorer/flow-snapshots/"+p.snapshot+"/csv", nil)
 		if code != http.StatusOK || !bytes.Contains(frozen, []byte(p.address)) {
 			t.Fatal("release encrypted snapshot object did not read back its own address", code)
@@ -405,7 +408,18 @@ func (p *releaseFlowReport) recheck(t *testing.T) {
 	for path, want := range map[string][]byte{"/v1/dashboard-report-artifacts/" + p.artifact: p.body,
 		"/v1/explorer/flow-snapshots/" + p.snapshot + "/csv": p.frozen} {
 		if code, body := p.api.do(t, http.MethodGet, path, nil); code != http.StatusOK || !bytes.Equal(body, want) {
-			t.Fatal("release restart changed persisted report/object bytes", code)
+			kind := "flow-snapshot"
+			if strings.HasPrefix(path, "/v1/dashboard-report-artifacts/") {
+				kind = "report-artifact"
+			}
+			var problem struct {
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			_ = json.Unmarshal(body, &problem)
+			t.Fatalf("release restart changed persisted %s bytes: status=%d error_code=%s received_bytes=%d expected_bytes=%d snapshot_expires_at=%s snapshot_expired=%t",
+				kind, code, problem.Error.Code, len(body), len(want), p.snapshotExpires.Format(time.RFC3339Nano), !p.snapshotExpires.After(time.Now().UTC()))
 		}
 	}
 }

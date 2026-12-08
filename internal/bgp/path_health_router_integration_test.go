@@ -37,6 +37,8 @@ import (
 
 type routerPathHealth struct {
 	ContextID string `json:"context_id"`
+	Status    string `json:"status"`
+	Coverage  string `json:"coverage"`
 	Items     []struct {
 		IP         string                   `json:"ip"`
 		Resolution entity.Resolution        `json:"resolution"`
@@ -203,7 +205,13 @@ func proveRouterPathHealth(t *testing.T, st *shipped.Stack, lab *routingLab, fir
 			query := url.Values{"include_health": {"true"}, "health_from": {from.Format(time.RFC3339Nano)}, "health_to": {frozenWindows[lane].Format(time.RFC3339Nano)}}
 			code, body := st.Do(t, reg.cookie, http.MethodGet, "/v1/tests/"+tests[lane]+"/path/entities?"+query.Encode(), nil)
 			if code != http.StatusOK {
-				t.Fatal("original routed path did not survive the control restart", code)
+				var problem struct {
+					Error struct {
+						Code string `json:"code"`
+					} `json:"error"`
+				}
+				_ = json.Unmarshal(body, &problem)
+				t.Fatalf("original routed path did not survive the control restart: status=%d error_code=%s", code, problem.Error.Code)
 			}
 			verifyRouterPathOriginals(t, body, reg, originals[lane])
 		}
