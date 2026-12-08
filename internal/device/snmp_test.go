@@ -34,6 +34,47 @@ type fakeConn struct {
 	closed  bool
 }
 
+// A responsive device can keep a BulkWalk alive indefinitely by returning
+// fresh OIDs before each per-request timeout. The fake streams rows without
+// allocating a table fixture, so the regression is safe to run locally.
+type floodSNMPConn struct {
+	*fakeConn
+	visited int
+}
+
+func (f *floodSNMPConn) BulkWalk(root string, fn gosnmp.WalkFunc) error {
+	if root != oidIfDescr {
+		return f.fakeConn.BulkWalk(root, fn)
+	}
+	for i := 1; i <= 32769; i++ {
+		f.visited++
+		if err := fn(gosnmp.SnmpPDU{Name: fmt.Sprintf("%s.%d", root, i), Value: []byte("port")}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func TestPollSNMPRejectsUnboundedBulkWalk(t *testing.T) {
+	conn := &floodSNMPConn{fakeConn: healthyConn()}
+	metrics, inv, err := pollSNMP(t.Context(), conn, Target{Address: "192.0.2.1", Transport: TransportSNMPv2c}, "tenant-a", "agent-a", pollTime)
+	if !errors.Is(err, errSNMPPollBudget) || len(metrics) != 0 || len(inv.Interfaces) != 0 {
+		t.Fatalf("unbounded device walk accepted: visited=%d metrics=%d interfaces=%d error=%v", conn.visited, len(metrics), len(inv.Interfaces), err)
+	}
+	if conn.visited > 32769 {
+		t.Fatalf("walk did not stop at its row budget: visited=%d", conn.visited)
+	}
+}
+
+func TestPollSNMPRejectsOversizedIdentityValue(t *testing.T) {
+	conn := healthyConn()
+	conn.scalars[oidSysDescr] = pdu([]byte(strings.Repeat("x", snmpMaxValueBytes+1)))
+	metrics, inv, err := pollSNMP(t.Context(), conn, Target{Address: "192.0.2.1", Transport: TransportSNMPv2c}, "tenant-a", "agent-a", pollTime)
+	if !errors.Is(err, errSNMPPollBudget) || len(metrics) != 0 || inv.SysDescr != "" {
+		t.Fatalf("oversized device identity accepted: metrics=%d descr_bytes=%d error=%v", len(metrics), len(inv.SysDescr), err)
+	}
+}
+
 func (f *fakeConn) Get(oids []string) ([]gosnmp.SnmpPDU, error) {
 	if f.getErr != nil {
 		return nil, f.getErr

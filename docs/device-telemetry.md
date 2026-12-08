@@ -198,6 +198,7 @@ neighbors and collection receipts enforce the tenant at the storage layer; see
 | SNMP session | One new UDP session per cycle: timeout `5s`, one retry, at most 32 OIDs per request | [`snmp.go`](../internal/device/snmp.go) `dialSNMP` |
 | Dial or credential content error (no community, no username, unknown auth or privacy protocol, or a privacy passphrase with no auth passphrase) | The cycle fails. `poll_errors` rises, a `snmp dial failed` warning is logged, and the next cycle runs on the normal interval | agent log and stats line |
 | System group fails (device unreachable or mis-authenticated) | The whole poll fails. `poll_errors` rises and `snmp poll failed` is logged. No partial metrics are published | agent log and stats line |
+| SNMP peer returns too many or oversized rows | A poll is limited to 32,768 response rows and 32 MiB of response names/values across all walks, with at most 64 KiB per value. Exhaustion stops the walk and fails the whole poll; partial inventory and metrics are discarded. `poll_errors` rises and `snmp poll failed` names the response budget | agent log, stats line and failed collection outcome |
 | One table walk fails (no HOST-RESOURCES, no [sensor](glossary.md#sensor) table) | That table yields no samples. The rest of the poll still publishes | metrics absent for that table |
 | Credential re-resolution fails | The agent skips the cycle, increments `cred_errors` and logs a warning. It never polls with stale material. Neighbor-enabled targets emit a `failed` receipt with reason `credential_unavailable` | agent log; [collection receipts](#physical-adjacency--direct-lldpcdp-evidence) |
 | Counter decreases between polls (reboot or wrap) | The agent drops that cycle's counter samples from the TSDB stream and counts `counter_resets`. The exact-counter lane keeps the original words | [Device metrics](#how-it-works--one-model-two-transports) |
@@ -412,7 +413,8 @@ still flow. Think of a survey whose sections are each optional: a skipped
 section yields blanks, not a voided form — only an unreachable respondent
 voids it. Only an unreachable or mis-authenticated device (the system group
 itself fails) fails the whole poll. You get partial truth instead of an all-or-
-nothing error.
+nothing error. A response-budget failure also voids the poll so truncated
+interface identity cannot be mistaken for a complete inventory.
 
 ## Built-in evidence-budget profiles
 

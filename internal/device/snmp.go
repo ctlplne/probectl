@@ -188,6 +188,8 @@ func pollSNMP(ctx context.Context, conn snmpConn, dev Target, tenant, agent stri
 	if peer, ok := conn.(interface{ peerAddress() netip.Addr }); ok {
 		inv.peerAddress = peer.peerAddress()
 	}
+	budget := newSNMPPollBudgetConn(ctx, conn)
+	conn = budget
 	base := Metric{TenantID: tenant, AgentID: agent, Device: dev.Address, Source: SourceSNMP, At: now}
 	var out []Metric
 	var uptimeTicks uint32
@@ -371,6 +373,12 @@ func pollSNMP(ctx context.Context, conn snmpConn, dev Target, tenant, agent stri
 		if !now.IsZero() {
 			counter.PollStartedAt, counter.PollCompletedAt = now, completed
 		}
+	}
+	// Optional MIB walkers swallow ordinary unsupported-column errors. A
+	// response-budget error is different: partial inventory must never look
+	// like a healthy device poll or reach the metric/correlation stores.
+	if budget.err != nil {
+		return nil, Inventory{Device: dev.Address}, fmt.Errorf("device %s: %w", dev.Address, budget.err)
 	}
 	return out, inv, nil
 }
