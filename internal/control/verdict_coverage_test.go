@@ -131,10 +131,30 @@ var (
 	provenanceField = regexp.MustCompile(
 		`_running$|_configured$|^coverage$|^measurement_fidelity$|^methodology$|^silent_planes$|^configured$|^degraded$|^freshness$|^partial_reasons$|^state$|^visibility$`)
 	completenessField = regexp.MustCompile(
-		`^truncated$|^response_truncated$|^effective_limit$|^next$|^next_cursor$|^next_index$|^limit$|^candidates_truncated$|^entities_truncated$`)
+		`^truncated$|^response_truncated$|^next$|^next_cursor$|^next_index$|^candidates_truncated$|^entities_truncated$`)
 	// A bound the server applies is visible in the spec as one of these.
 	boundField = regexp.MustCompile(`^effective_limit$|^limit$|^next$|^next_cursor$|^next_index$|^truncated$`)
 )
+
+func TestVerdictCoverageBoundNeedsIndependentCompletenessDeclaration(t *testing.T) {
+	for _, tc := range []struct {
+		field        string
+		bound        bool
+		completeness bool
+	}{
+		{"effective_limit", true, false},
+		{"limit", true, false},
+		{"truncated", true, true},
+		{"next_cursor", true, true},
+	} {
+		if got := boundField.MatchString(tc.field); got != tc.bound {
+			t.Errorf("%s bound=%t, want %t", tc.field, got, tc.bound)
+		}
+		if got := completenessField.MatchString(tc.field); got != tc.completeness {
+			t.Errorf("%s completeness=%t, want %t", tc.field, got, tc.completeness)
+		}
+	}
+}
 
 type openapiSpec struct {
 	Paths      map[string]map[string]json.RawMessage `json:"paths"`

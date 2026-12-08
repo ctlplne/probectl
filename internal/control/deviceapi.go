@@ -34,6 +34,15 @@ const (
 	deviceMetricPrefix = "probectl_device_"
 )
 
+// trimVerdictItems keeps one-row lookahead internal while reporting whether
+// the response is a complete bounded view.
+func trimVerdictItems[T any](items []T, limit int) ([]T, bool) {
+	if limit > 0 && len(items) > limit {
+		return items[:limit], true
+	}
+	return items, false
+}
+
 // syslogAuditWriter commits the device event and its audit receipt together.
 type syslogAuditWriter interface {
 	RecordSyslogWithCommit(context.Context, device.SyslogEvent,
@@ -147,6 +156,7 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) error
 			"items":            []deviceInventoryItem{},
 			"topology_running": false,
 			"effective_limit":  limit,
+			"truncated":        false,
 		})
 		return nil
 	}
@@ -156,14 +166,13 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) error
 	}
 	snap := graph.Latest()
 	items := devicesFromSnapshot(snap)
-	if len(items) > limit {
-		items = items[:limit]
-	}
+	items, truncated := trimVerdictItems(items, limit)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":            items,
 		"topology_running": true,
 		"at":               snap.At.UTC(),
 		"effective_limit":  limit,
+		"truncated":        truncated,
 	})
 	return nil
 }
@@ -228,15 +237,17 @@ func (s *Server) handleListDeviceSyslog(w http.ResponseWriter, r *http.Request) 
 	}
 	rows, err := s.deviceOps.ListSyslog(r.Context(), tid, device.OpsFilter{
 		Device: strings.TrimSpace(r.URL.Query().Get("device")),
-		Limit:  limit,
+		Limit:  limit + 1,
 	})
 	if err != nil {
 		return err
 	}
+	rows, truncated := trimVerdictItems(rows, limit)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":           rows,
 		"syslog_running":  true,
 		"effective_limit": limit,
+		"truncated":       truncated,
 	})
 	return nil
 }
@@ -338,12 +349,13 @@ func (s *Server) handleListDeviceConfigs(w http.ResponseWriter, r *http.Request)
 	}
 	rows, err := s.deviceOps.ListConfigs(r.Context(), tid, device.OpsFilter{
 		Device:    strings.TrimSpace(r.URL.Query().Get("device")),
-		Limit:     limit,
+		Limit:     limit + 1,
 		ConfigIDs: ids,
 	})
 	if err != nil {
 		return err
 	}
+	rows, truncated := trimVerdictItems(rows, limit)
 	if len(ids) > 0 {
 		if len(rows) != len(unique) {
 			return apierror.NotFound("original configuration selection is unavailable")
@@ -360,7 +372,7 @@ func (s *Server) handleListDeviceConfigs(w http.ResponseWriter, r *http.Request)
 			boundRows = true
 		}
 	}
-	response := map[string]any{"items": rows, "archive_running": true, "effective_limit": limit, "redaction_policy": "common network secrets are redacted before storage"}
+	response := map[string]any{"items": rows, "archive_running": true, "effective_limit": limit, "truncated": truncated, "redaction_policy": "common network secrets are redacted before storage"}
 	if boundRows {
 		body, err := json.Marshal(response)
 		if err != nil {
@@ -483,6 +495,7 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) err
 				"items":           []deviceMetricSummary{},
 				"metrics_running": false,
 				"effective_limit": limit,
+				"truncated":       false,
 			})
 			return nil
 		}
@@ -506,11 +519,13 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) err
 		}
 		remaining -= charge
 	}
-	items := latestDeviceMetricSummaries(series, tid, deviceFilter, metricFilter, limit)
+	items := latestDeviceMetricSummaries(series, tid, deviceFilter, metricFilter, 0)
+	items, truncated := trimVerdictItems(items, limit)
 	response := map[string]any{
 		"items":           items,
 		"metrics_running": true,
 		"effective_limit": limit,
+		"truncated":       truncated,
 	}
 	if source != "" {
 		response["source"] = source

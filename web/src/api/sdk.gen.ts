@@ -664,6 +664,7 @@ export interface BGPEventList {
   bgp_running?: boolean
   effective_limit?: number
   items?: BGPEvent[]
+  truncated?: boolean
 }
 
 export interface BGPIRRRouteReceipt {
@@ -1855,6 +1856,7 @@ export interface DeviceConfigList {
   effective_limit?: number
   items?: DeviceConfigVersion[]
   redaction_policy?: string
+  truncated?: boolean
 }
 
 export interface DeviceConfigPolicyArchiveEvaluation {
@@ -2014,6 +2016,7 @@ export interface DeviceInventoryList {
   effective_limit?: number
   items?: DeviceInventory[]
   topology_running?: boolean
+  truncated?: boolean
 }
 
 export interface DeviceInventoryReferenceFlags {
@@ -2066,6 +2069,7 @@ export interface DeviceMetricSummaryList {
   items?: DeviceMetricSummary[]
   metrics_running?: boolean
   source?: "tsdb"
+  truncated?: boolean
 }
 
 export interface DeviceNeighborEvidence {
@@ -2146,6 +2150,7 @@ export interface DeviceSyslogList {
   effective_limit?: number
   items?: DeviceSyslogEvent[]
   syslog_running?: boolean
+  truncated?: boolean
 }
 
 export interface DeviceSyslogPattern {
@@ -2308,6 +2313,7 @@ export interface EBPFServiceMap {
   effective_limit?: number
   items?: EBPFServiceEdge[]
   source?: string
+  truncated?: boolean
 }
 
 export interface EntityClaim {
@@ -3129,6 +3135,7 @@ export interface FlowTopList {
   items?: FlowTopRow[]
   series?: FlowSeriesPoint[]
   series_limit?: number
+  truncated?: boolean
   window?: string
 }
 

@@ -34628,6 +34628,10 @@
           },
           "effective_limit": {
             "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when more tenant BGP events matched than fit in items."
           }
         }
       },
@@ -35593,6 +35597,10 @@
           "effective_limit": {
             "type": "integer"
           },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when more tenant topology devices exist than fit in items."
+          },
           "at": {
             "type": "string",
             "format": "date-time"
@@ -35935,6 +35943,10 @@
           },
           "effective_limit": {
             "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when more selected tenant metric summaries exist than fit in items."
           },
           "source": {
             "type": "string",
@@ -36668,6 +36680,10 @@
           },
           "effective_limit": {
             "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when more tenant syslog events matched than fit in items."
           }
         }
       },
@@ -36773,6 +36789,10 @@
           "effective_limit": {
             "type": "integer"
           },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when more tenant configuration versions matched than fit in items. Exact ID selections must be complete or return an error."
+          },
           "redaction_policy": {
             "type": "string"
           }
@@ -36838,6 +36858,10 @@
           },
           "effective_limit": {
             "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when more tenant service edges matched than fit in items."
           }
         }
       },
@@ -37588,6 +37612,10 @@
           },
           "effective_limit": {
             "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when more tenant top-talker groups matched than fit in items."
           },
           "series_limit": {
             "type": "integer",

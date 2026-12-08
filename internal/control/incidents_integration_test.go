@@ -502,6 +502,10 @@ func TestBGPEventsAPIReadsTenantScopedDurableSignals(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "tenant B hijack") || strings.Contains(rec.Body.String(), "198.51.100.0/24") {
 		t.Fatalf("BGP event view leaked wrong rows: %s", rec.Body)
 	}
+	rec = apiReq(t, h, http.MethodGet, "/v1/bgp/events?limit=1", tnA, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"truncated":true`) || strings.Contains(rec.Body.String(), "tenant B hijack") {
+		t.Fatalf("bounded tenant BGP events concealed another event or leaked a tenant: %d %s", rec.Code, rec.Body)
+	}
 
 	rec = apiReq(t, h, http.MethodGet, "/v1/bgp/events?prefix=192.0.2.0/24&asn=64500", tn.ID, nil)
 	if !strings.Contains(rec.Body.String(), "tenant B hijack") || strings.Contains(rec.Body.String(), "possible hijack 192.0.2.0/24") {

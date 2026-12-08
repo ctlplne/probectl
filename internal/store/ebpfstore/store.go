@@ -86,8 +86,8 @@ func clampLimit(n int) int {
 	if n <= 0 {
 		return 100
 	}
-	if n > 1000 {
-		return 1000
+	if n > 1001 {
+		return 1001
 	}
 	return n
 }

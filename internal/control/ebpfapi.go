@@ -73,17 +73,19 @@ func (s *Server) handleEBPFServiceMap(w http.ResponseWriter, r *http.Request) er
 
 	if s.ebpfStore != nil {
 		edges, err := s.ebpfStore.TopEdges(r.Context(), tid, ebpfstore.EdgeQuery{
-			Since: since, Until: until, SrcLike: source, Limit: limit,
+			Since: since, Until: until, SrcLike: source, Limit: limit + 1,
 		})
 		if err != nil {
 			s.log.Warn("ebpf service-map query failed", "error", err)
 			return apierror.Unavailable("ebpf service-map store unavailable")
 		}
+		edges, truncated := trimVerdictItems(edges, limit)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"items":           serviceEdgesFromStore(edges),
 			"ebpf_running":    true,
 			"source":          "store",
 			"effective_limit": limit,
+			"truncated":       truncated,
 		})
 		return nil
 	}
@@ -93,6 +95,7 @@ func (s *Server) handleEBPFServiceMap(w http.ResponseWriter, r *http.Request) er
 			"ebpf_running":    false,
 			"source":          "none",
 			"effective_limit": limit,
+			"truncated":       false,
 		})
 		return nil
 	}
@@ -103,15 +106,18 @@ func (s *Server) handleEBPFServiceMap(w http.ResponseWriter, r *http.Request) er
 			"ebpf_running":    false,
 			"source":          "none",
 			"effective_limit": limit,
+			"truncated":       false,
 		})
 		return nil
 	}
-	items := serviceEdgesFromTopology(graph.Latest(), source, limit)
+	items := serviceEdgesFromTopology(graph.Latest(), source, limit+1)
+	items, truncated := trimVerdictItems(items, limit)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":           items,
 		"ebpf_running":    len(items) > 0,
 		"source":          "topology",
 		"effective_limit": limit,
+		"truncated":       truncated,
 	})
 	return nil
 }

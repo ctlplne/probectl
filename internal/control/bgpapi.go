@@ -54,6 +54,7 @@ func (s *Server) handleListBGPEvents(w http.ResponseWriter, r *http.Request) err
 			"items":           []bgpEventItem{},
 			"bgp_running":     false,
 			"effective_limit": limit,
+			"truncated":       false,
 		})
 		return nil
 	}
@@ -63,7 +64,7 @@ func (s *Server) handleListBGPEvents(w http.ResponseWriter, r *http.Request) err
 	var items []bgpEventItem
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		var e error
-		items, e = listBGPEventItems(ctx, sc, prefix, asn, limit)
+		items, e = listBGPEventItems(ctx, sc, prefix, asn, limit+1)
 		return e
 	}); err != nil {
 		return err
@@ -71,10 +72,12 @@ func (s *Server) handleListBGPEvents(w http.ResponseWriter, r *http.Request) err
 	if items == nil {
 		items = []bgpEventItem{}
 	}
+	items, truncated := trimVerdictItems(items, limit)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":           items,
 		"bgp_running":     true,
 		"effective_limit": limit,
+		"truncated":       truncated,
 	})
 	return nil
 }

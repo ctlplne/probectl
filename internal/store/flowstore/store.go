@@ -321,8 +321,8 @@ func (q *TopQuery) normalize() error {
 	if q.Limit <= 0 {
 		q.Limit = 10
 	}
-	if q.Limit > 1000 {
-		q.Limit = 1000
+	if q.Limit > 1001 {
+		q.Limit = 1001
 	}
 	if q.Bucket <= 0 {
 		q.Bucket = q.Window / 20

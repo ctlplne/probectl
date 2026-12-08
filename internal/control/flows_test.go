@@ -91,6 +91,10 @@ func TestFlowTopTalkersAPI(t *testing.T) {
 	if len(resp.Series) != 2 {
 		t.Fatalf("series = %+v, want two tenant-local buckets", resp.Series)
 	}
+	rec = do(srv, http.MethodGet, "/v1/flows/top?by=src&window=1h&bucket=1m&limit=1")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"truncated":true`) || strings.Contains(rec.Body.String(), "172.16.9.9") {
+		t.Fatalf("bounded tenant top talkers concealed another group or leaked a tenant: %d %s", rec.Code, rec.Body)
+	}
 	for _, point := range resp.Series {
 		if point.Key == "172.16.9.9" {
 			t.Fatalf("CROSS-TENANT SERIES LEAK: %+v", point)

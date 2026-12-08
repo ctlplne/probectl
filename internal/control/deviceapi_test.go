@@ -52,6 +52,11 @@ func TestDeviceInventoryAPIReadsTenantTopology(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "secret-sw") || strings.Contains(rec.Body.String(), "10.0.0.99") {
 		t.Fatalf("CROSS-TENANT LEAK: %s", rec.Body.String())
 	}
+	topo.ObserveDevice(def, topology.DeviceInput{Address: "10.0.0.2", Name: "edge-r2"}, now)
+	rec = do(srv, http.MethodGet, "/v1/devices?limit=1")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"truncated":true`) || strings.Contains(rec.Body.String(), "secret-sw") {
+		t.Fatalf("bounded tenant inventory concealed more devices or leaked another tenant: %d %s", rec.Code, rec.Body)
+	}
 }
 
 func TestDeviceMetricsAPILatestSummariesAreTenantScoped(t *testing.T) {
@@ -96,6 +101,10 @@ func TestDeviceMetricsAPILatestSummariesAreTenantScoped(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "secret-sw") || strings.Contains(rec.Body.String(), "10.0.0.99") {
 		t.Fatalf("CROSS-TENANT LEAK: %s", rec.Body.String())
+	}
+	rec = do(srv, http.MethodGet, "/v1/device/metrics?device=10.0.0.1&limit=1")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"truncated":true`) || strings.Contains(rec.Body.String(), "secret-sw") {
+		t.Fatalf("bounded tenant metric view concealed more series or leaked another tenant: %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -218,6 +227,12 @@ func TestDeviceSyslogAPITenantScoped(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "tenant-b") || strings.Contains(rec.Body.String(), "edge-b") {
 		t.Fatalf("CROSS-TENANT SYSLOG LEAK: %s", rec.Body.String())
 	}
+	postJSONAsTenant(t, srv, http.MethodPost, "/v1/device/syslog", def,
+		`{"raw":"<134>Jul  2 12:36:00 edge-a Interface Gi0/2 down"}`)
+	rec = do(srv, http.MethodGet, "/v1/device/syslog?limit=1")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"truncated":true`) || strings.Contains(rec.Body.String(), "tenant-b") {
+		t.Fatalf("bounded tenant syslog concealed more rows or leaked another tenant: %d %s", rec.Code, rec.Body)
+	}
 }
 
 func TestDeviceConfigArchiveAPIRedactsAndScopesTenant(t *testing.T) {
@@ -251,6 +266,10 @@ func TestDeviceConfigArchiveAPIRedactsAndScopesTenant(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "tenant-b-only") || strings.Contains(rec.Body.String(), "edge-b") {
 		t.Fatalf("CROSS-TENANT CONFIG LEAK: %s", rec.Body.String())
+	}
+	rec = do(srv, http.MethodGet, "/v1/device/configs?device=edge-a&limit=1")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"truncated":true`) || strings.Contains(rec.Body.String(), "tenant-b-only") {
+		t.Fatalf("bounded tenant archive concealed more versions or leaked another tenant: %d %s", rec.Code, rec.Body)
 	}
 }
 

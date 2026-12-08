@@ -755,6 +755,7 @@ type BGPEventList struct {
 	BgpRunning     *bool      `json:"bgp_running,omitempty"`
 	EffectiveLimit int        `json:"effective_limit,omitempty"`
 	Items          []BGPEvent `json:"items,omitempty"`
+	Truncated      *bool      `json:"truncated,omitempty"`
 }
 
 type BGPIRRRouteReceipt struct {
@@ -1967,6 +1968,7 @@ type DeviceConfigList struct {
 	EffectiveLimit  int                   `json:"effective_limit,omitempty"`
 	Items           []DeviceConfigVersion `json:"items,omitempty"`
 	RedactionPolicy string                `json:"redaction_policy,omitempty"`
+	Truncated       *bool                 `json:"truncated,omitempty"`
 }
 
 type DeviceConfigPolicyArchiveEvaluation struct {
@@ -2127,6 +2129,7 @@ type DeviceInventoryList struct {
 	EffectiveLimit  int               `json:"effective_limit,omitempty"`
 	Items           []DeviceInventory `json:"items,omitempty"`
 	TopologyRunning *bool             `json:"topology_running,omitempty"`
+	Truncated       *bool             `json:"truncated,omitempty"`
 }
 
 type DeviceInventoryReferenceFlags struct {
@@ -2180,6 +2183,7 @@ type DeviceMetricSummaryList struct {
 	Items          []DeviceMetricSummary `json:"items,omitempty"`
 	MetricsRunning *bool                 `json:"metrics_running,omitempty"`
 	Source         string                `json:"source,omitempty"`
+	Truncated      *bool                 `json:"truncated,omitempty"`
 }
 
 type DeviceNeighborEvidence struct {
@@ -2260,6 +2264,7 @@ type DeviceSyslogList struct {
 	EffectiveLimit int                 `json:"effective_limit,omitempty"`
 	Items          []DeviceSyslogEvent `json:"items,omitempty"`
 	SyslogRunning  *bool               `json:"syslog_running,omitempty"`
+	Truncated      *bool               `json:"truncated,omitempty"`
 }
 
 type DeviceSyslogPattern struct {
@@ -2427,6 +2432,7 @@ type EBPFServiceMap struct {
 	EffectiveLimit int               `json:"effective_limit,omitempty"`
 	Items          []EBPFServiceEdge `json:"items,omitempty"`
 	Source         string            `json:"source,omitempty"`
+	Truncated      *bool             `json:"truncated,omitempty"`
 }
 
 type EntityClaim struct {
@@ -3281,6 +3287,7 @@ type FlowTopList struct {
 	Items          []FlowTopRow      `json:"items,omitempty"`
 	Series         []FlowSeriesPoint `json:"series,omitempty"`
 	SeriesLimit    int               `json:"series_limit,omitempty"`
+	Truncated      *bool             `json:"truncated,omitempty"`
 	Window         string            `json:"window,omitempty"`
 }
 

@@ -66,6 +66,10 @@ func TestEBPFServiceMapAPIReadsTenantScopedStore(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "secret") || strings.Contains(rec.Body.String(), "vault") {
 		t.Fatalf("CROSS-TENANT LEAK: %s", rec.Body.String())
 	}
+	rec = do(srv, http.MethodGet, "/v1/ebpf/service-map?limit=1")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"truncated":true`) || strings.Contains(rec.Body.String(), "vault") {
+		t.Fatalf("bounded tenant eBPF store view concealed another edge or leaked a tenant: %d %s", rec.Code, rec.Body)
+	}
 }
 
 func TestEBPFServiceMapAPIFallsBackToTenantTopology(t *testing.T) {
@@ -101,5 +105,12 @@ func TestEBPFServiceMapAPIFallsBackToTenantTopology(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), "secret") || strings.Contains(rec.Body.String(), "vault") {
 		t.Fatalf("CROSS-TENANT LEAK: %s", rec.Body.String())
+	}
+	topo.ObserveServiceEdge(def, topology.ServiceEdgeInput{
+		Source: "api", Destination: "cache", DestPort: 6379, Protocol: "redis",
+	}, now)
+	rec = do(srv, http.MethodGet, "/v1/ebpf/service-map?limit=1")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"truncated":true`) || strings.Contains(rec.Body.String(), "vault") {
+		t.Fatalf("bounded tenant topology fallback concealed another edge or leaked a tenant: %d %s", rec.Code, rec.Body)
 	}
 }

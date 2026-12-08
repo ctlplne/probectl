@@ -178,7 +178,11 @@ runs in four steps:
    requires at least one provenance field, matched by name with the pattern
    `_running$`, `_configured$`, `coverage`, `measurement_fidelity`,
    `methodology`, `silent_planes`, `configured`, `degraded`, `freshness`,
-   `partial_reasons`, `state` or `visibility`.
+   `partial_reasons`, `state` or `visibility`. A bounded verdict also needs a
+   separate completeness declaration such as `truncated` or `next_cursor`;
+   `effective_limit` and `limit` alone say how many rows fit, not whether more
+   matched. The gate plants that negative case so the completeness check cannot
+   pass vacuously.
 
 A row in the map that no longer matches an operation also fails, so a deleted
 route cannot keep a classification. You run the test with:

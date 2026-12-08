@@ -146,17 +146,8 @@ func (s *Server) handleFlowTop(w http.ResponseWriter, r *http.Request) error {
 		Limit:    limit,
 		Filters:  filters,
 	}
-	rows, err := s.flowStore.TopTalkers(r.Context(), q)
-	if err != nil {
-		return apierror.BadRequest(err.Error())
-	}
-	series, err := s.flowStore.TopSeries(r.Context(), q, rows)
-	if err != nil {
-		return apierror.BadRequest(err.Error())
-	}
-	// CORRECT-016: echo the EFFECTIVE limit the store applied (it clamps to
-	// <=1000), so a caller that asked for more knows its request was bounded
-	// rather than silently assuming it got everything.
+	// CORRECT-016: echo the public <=1000 limit. Ask the store for one more
+	// aggregate so the response can report whether its top-N view is clipped.
 	effLimit := limit
 	if effLimit <= 0 {
 		effLimit = 10
@@ -164,11 +155,22 @@ func (s *Server) handleFlowTop(w http.ResponseWriter, r *http.Request) error {
 	if effLimit > 1000 {
 		effLimit = 1000
 	}
+	q.Limit = effLimit + 1
+	rows, err := s.flowStore.TopTalkers(r.Context(), q)
+	if err != nil {
+		return apierror.BadRequest(err.Error())
+	}
+	rows, truncated := trimVerdictItems(rows, effLimit)
+	series, err := s.flowStore.TopSeries(r.Context(), q, rows)
+	if err != nil {
+		return apierror.BadRequest(err.Error())
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":           rows,
 		"ingest_running":  s.flowIngestRunning(),
 		"series":          series,
 		"effective_limit": effLimit,
+		"truncated":       truncated,
 		"series_limit":    min(len(rows), 6),
 		"window":          window.String(),
 		"bucket":          bucket.String(),
