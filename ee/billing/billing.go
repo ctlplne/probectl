@@ -78,7 +78,11 @@ type Quota struct {
 
 // Store persists usage records and quotas.
 type Store interface {
-	// AddCounters adds deltas into (tenant, meter, period) counter rows. When
+	// RecordEvent commits a source claim and all of its counter increments in
+	// one transaction. A duplicate (tenant, eventID) is a no-op across restarts.
+	RecordEvent(ctx context.Context, tenantID, eventID string, deltas []CounterDelta) error
+	// AddCounters supports direct backfill batches into (tenant, meter, period)
+	// counter rows. Live counted events use the durable event journal. When
 	// the deltas carry a non-empty BatchID the call is IDEMPOTENT on that id:
 	// a batch that already landed durably is a no-op, so a commit-then-client-
 	// error retry re-applies nothing (AUD-21 — counts are never doubled). An
@@ -100,8 +104,8 @@ type CounterDelta struct {
 	Meter    string
 	Period   time.Time
 	Delta    int64
-	// BatchID ties every delta in one flush to a single idempotency key (set
-	// by the Recorder). A retry of a batch the store already applied carries
+	// BatchID ties every delta in a direct backfill batch to a single
+	// idempotency key. A retry of a batch the store already applied carries
 	// the SAME id, so the store dedups it (AUD-21). Empty = no idempotency key.
 	BatchID string
 }

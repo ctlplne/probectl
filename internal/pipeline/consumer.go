@@ -468,7 +468,9 @@ func (c *Consumer) writeOne(ctx context.Context, it writeItem) error {
 		}
 		return nil // dead-lettered: replayable, safe to commit
 	}
-	c.meterStored(it.r, it.bytes) // CORRECT-005: meter stored-only
+	if err := c.meterStored(ctx, it.r, it.bytes, it.msg); err != nil {
+		return bus.RetryableDelivery(err) // source offset stays uncommitted, including past NATS poison limits
+	}
 	c.ledger.addStored(1)
 	return nil
 }
@@ -652,9 +654,10 @@ func (c *Consumer) recordWriteQueueSaturation() {
 // the store (CORRECT-005). Billing reflects STORED work — cardinality-dropped
 // and dead-lettered results are never metered, mirroring flow.go. A no-op
 // unless the ee/billing recorder is installed at the attach seam (S-T3).
-func (c *Consumer) meterStored(r *resultv1.Result, bytes int) {
-	usage.Record(r.GetTenantId(), usage.MeterResultsIngested, 1)
-	usage.Record(r.GetTenantId(), usage.MeterIngestBytes, int64(bytes))
+func (c *Consumer) meterStored(ctx context.Context, r *resultv1.Result, bytes int, msg bus.Message) error {
+	return usage.RecordEvent(ctx, r.GetTenantId(), msg.DeliveryID,
+		usage.Delta{Meter: usage.MeterResultsIngested, Value: 1},
+		usage.Delta{Meter: usage.MeterIngestBytes, Value: int64(bytes)})
 }
 
 // writeWithRetry attempts the store write up to 1+maxRetries times with

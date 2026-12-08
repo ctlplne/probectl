@@ -69,26 +69,19 @@ func (*commitThenErrStore) Query(context.Context, time.Time, time.Time, string) 
 func (*commitThenErrStore) QuotaFor(context.Context, string) (Quota, error) { return Quota{}, nil }
 func (*commitThenErrStore) SetQuota(context.Context, Quota) error           { return nil }
 
-// TestFlushNeverDoubleCountsOnCommitThenError is the AUD-21 regression for the
-// recorder: a flush whose store COMMITTED the batch but then reported an error
-// used to merge the deltas back and re-apply them on the next flush — double-
-// counting billing data while docs/metering.md promised "never double-counted".
-// The retried batch must keep its idempotency key so the store dedups it; two
-// flushes net a SINGLE application.
-func TestFlushNeverDoubleCountsOnCommitThenError(t *testing.T) {
+// Direct batch/backfill writers still use AddCounters with a stable batch key.
+// A committed batch whose acknowledgement was lost is not applied again.
+func TestAddCountersNeverDoubleCountsOnCommitThenError(t *testing.T) {
 	store := newCommitThenErrStore(1) // first AddCounters persists, then errors
-	rec := NewRecorder(store, testLog()).withClock(func() time.Time { return t0 })
 	ctx := context.Background()
+	batch := []CounterDelta{{TenantID: "tnA", Meter: usage.MeterResultsIngested,
+		Period: PeriodStart(t0), Delta: 10, BatchID: "backfill-1"}}
 
-	rec.Record("tnA", usage.MeterResultsIngested, 10)
-
-	// Flush 1: the store durably applies the batch, then the client sees an error.
-	if err := rec.Flush(ctx); err == nil {
-		t.Fatal("the fault-injected flush must surface the store error")
+	if err := store.AddCounters(ctx, batch); err == nil {
+		t.Fatal("the fault-injected batch must surface the store error")
 	}
-	// Flush 2: the recorder retries the SAME batch id; the store dedups it.
-	if err := rec.Flush(ctx); err != nil {
-		t.Fatalf("retry flush: %v", err)
+	if err := store.AddCounters(ctx, batch); err != nil {
+		t.Fatalf("retry batch: %v", err)
 	}
 
 	if got := store.total("tnA", usage.MeterResultsIngested, PeriodStart(t0)); got != 10 {
@@ -96,27 +89,102 @@ func TestFlushNeverDoubleCountsOnCommitThenError(t *testing.T) {
 	}
 	// The retry must really have re-presented the batch (not silently dropped it).
 	if store.calls < 2 {
-		t.Fatalf("expected the recorder to retry the batch; got %d AddCounters calls", store.calls)
+		t.Fatalf("expected the backfill to retry the batch; got %d AddCounters calls", store.calls)
 	}
 }
 
-// TestFlushDropsAnErasedTenantsUsage: the recorder buffers counts for a minute.
-// A tenant erased inside that window had its usage rows deleted and verified
-// gone, then the next flush wrote the buffered counts back. Behind the tenant
-// writer fence the erased tenant's deltas are dropped, not retried, and the
-// other tenants' still land.
-func TestFlushDropsAnErasedTenantsUsage(t *testing.T) {
+func TestDurableEventSurvivesRecorderRestartAndDedupsTwoTenants(t *testing.T) {
+	store := NewMemStore()
+	ctx := context.Background()
+	first := NewRecorder(store, testLog()).withClock(func() time.Time { return t0 })
+	resultDeltas := []usage.Delta{
+		{Meter: usage.MeterResultsIngested, Value: 1},
+		{Meter: usage.MeterIngestBytes, Value: 512},
+	}
+	if err := first.RecordEvent(ctx, "tnA", "kafka:results:0:42", resultDeltas); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.RecordEvent(ctx, "tnB", "kafka:results:0:42", resultDeltas); err != nil {
+		t.Fatal(err)
+	}
+	// Lose the process-local recorder, then replay the same broker delivery in
+	// the next hour. Its original transaction is still present in the store.
+	restarted := NewRecorder(store, testLog()).withClock(func() time.Time { return t0.Add(time.Hour) })
+	if err := restarted.RecordEvent(ctx, "tnA", "kafka:results:0:42", resultDeltas); err != nil {
+		t.Fatal(err)
+	}
+	store.failNextAdd()
+	if err := restarted.RecordEvent(ctx, "tnA", "kafka:results:0:43", resultDeltas); err == nil {
+		t.Fatal("store outage must fail the counted source event")
+	}
+	if err := restarted.RecordEvent(ctx, "tnA", "kafka:results:0:43", resultDeltas); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.RecordEvent(ctx, "tnA", "kafka:results:0:43", resultDeltas); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.Query(ctx, t0.Add(-time.Hour), t0.Add(2*time.Hour), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int64{}
+	for _, row := range rows {
+		counts[row.TenantID+"|"+row.Meter+"|"+row.PeriodStart.Format("15:04")] = row.Value
+	}
+	if counts["tnA|results_ingested|14:00"] != 1 || counts["tnA|ingest_bytes|14:00"] != 512 ||
+		counts["tnB|results_ingested|14:00"] != 1 || counts["tnB|ingest_bytes|14:00"] != 512 ||
+		counts["tnA|results_ingested|15:00"] != 1 || counts["tnA|ingest_bytes|15:00"] != 512 {
+		t.Fatalf("crash/replay or tenant isolation changed usage: %+v", counts)
+	}
+}
+
+type acknowledgedLateEventStore struct {
+	*MemStore
+	failOnce bool
+}
+
+func (s *acknowledgedLateEventStore) RecordEvent(ctx context.Context, tenantID, eventID string, deltas []CounterDelta) error {
+	if err := s.MemStore.RecordEvent(ctx, tenantID, eventID, deltas); err != nil {
+		return err
+	}
+	if s.failOnce {
+		s.failOnce = false
+		return context.DeadlineExceeded // committed, but the client missed the acknowledgement
+	}
+	return nil
+}
+
+func TestDurableEventCommitThenLostAckDoesNotDoubleOnRestart(t *testing.T) {
+	store := &acknowledgedLateEventStore{MemStore: NewMemStore(), failOnce: true}
+	ctx := context.Background()
+	deltas := []usage.Delta{{Meter: usage.MeterFlowEvents, Value: 17}}
+	first := NewRecorder(store, testLog()).withClock(func() time.Time { return t0 })
+	if err := first.RecordEvent(ctx, "tnA", "nats:flow:24", deltas); err == nil {
+		t.Fatal("lost commit acknowledgement was not reported")
+	}
+	restarted := NewRecorder(store, testLog()).withClock(func() time.Time { return t0.Add(time.Hour) })
+	if err := restarted.RecordEvent(ctx, "tnA", "nats:flow:24", deltas); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := store.Query(ctx, t0.Add(-time.Hour), t0.Add(2*time.Hour), "tnA")
+	if err != nil || len(rows) != 1 || rows[0].Value != 17 || !rows[0].PeriodStart.Equal(PeriodStart(t0)) {
+		t.Fatalf("ambiguous commit redelivery counted twice: rows=%+v err=%v", rows, err)
+	}
+}
+
+// An erased tenant cannot create a fresh durable usage event; the active
+// sibling can still record one through the same fenced recorder.
+func TestDurableEventDropsAnErasedTenantsUsage(t *testing.T) {
 	store := NewMemStore()
 	r := NewRecorder(store, nil).WithWriterFence(erasedTenantFence{tenant: "tnErased"})
-	r.Record("tnA", usage.MeterResultsIngested, 3)
-	r.Record("tnErased", usage.MeterResultsIngested, 5)
-	if err := r.Flush(context.Background()); err != nil {
-		t.Fatalf("an erased tenant must not fail the flush: %v", err)
+	ctx := context.Background()
+	if err := r.RecordEvent(ctx, "tnA", "result-a", []usage.Delta{{Meter: usage.MeterResultsIngested, Value: 3}}); err != nil {
+		t.Fatal(err)
 	}
-	if err := r.Flush(context.Background()); err != nil {
-		t.Fatalf("second flush: %v", err)
+	if err := r.RecordEvent(ctx, "tnErased", "result-erased", []usage.Delta{{Meter: usage.MeterResultsIngested, Value: 5}}); err != nil {
+		t.Fatalf("erased tenant must be fenced before the store write: %v", err)
 	}
-	all, err := store.Query(context.Background(), time.Time{}, time.Now().Add(Period), "")
+	all, err := store.Query(ctx, time.Time{}, time.Now().Add(Period), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +198,7 @@ func TestFlushDropsAnErasedTenantsUsage(t *testing.T) {
 		}
 	}
 	if kept != 3 || erased != 0 {
-		t.Fatalf("usage after the flushes: tnA=%d, erased tenant=%d; want 3 and 0", kept, erased)
+		t.Fatalf("usage after fenced writes: tnA=%d, erased tenant=%d; want 3 and 0", kept, erased)
 	}
 }
 

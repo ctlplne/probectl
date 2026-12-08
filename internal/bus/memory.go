@@ -9,9 +9,12 @@ package bus
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/ctlplne/probectl/internal/crypto"
 )
 
 var (
@@ -244,7 +247,11 @@ func (m *Memory) Publish(ctx context.Context, topic string, key, value []byte) e
 		return nil
 	}
 
-	msg := Message{Topic: topic, Key: key, Value: value}
+	id, err := crypto.UUIDv4()
+	if err != nil {
+		return fmt.Errorf("bus: mint delivery identity: %w", err)
+	}
+	msg := Message{Topic: topic, Key: key, Value: value, DeliveryID: "memory:" + id}
 	var dropped bool
 	for _, ch := range chans {
 		if m.dropOn {

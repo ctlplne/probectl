@@ -26,13 +26,12 @@ Metering is an MSP-tier feature. The license feature `metering` belongs to the M
 ## How it works
 
 ```text
-core call sites ──usage.Record──▶ Recorder (memory, hourly buckets)
-                                      │ flush every 1 min, one transaction, one batch key
-                                      ▼
-Collector (every 15 min) ─gauges─▶ usage_records (Postgres) ◀── GET /provider/v1/usage
-                                      │                         GET /provider/v1/usage/export (signed)
-tenant_quotas ◀── PUT …/quotas        │
-      │                               ▼
+verified result / flow / AI ──usage.RecordEvent──▶ usage_event_journal + usage_records
+                                                 (one PostgreSQL transaction)
+Collector (every 15 min) ─gauges────────────────▶ usage_records ◀── GET /provider/v1/usage
+                                                                  GET /provider/v1/usage/export (signed)
+tenant_quotas ◀── PUT …/quotas
+      │
       └──▶ QuotaChecker ◀── usage.AllowCreate in test and agent creation paths
 ```
 
@@ -51,21 +50,19 @@ A **counter** only rises, so a period's value is the sum. A **gauge** is a level
 
 Fairness uses some of the same names (`results_ingested`, `ingest_bytes`, `flow_events`) for its admission buckets. It also bounds `device_metrics` and `ndr_flow_events`, which are processing meters and not billing meters ([`fairness.go:65-84`](../internal/fairness/fairness.go)). Fairness owns throttling: see [Tenant fairness](fairness.md).
 
-There is no second metering pipeline. The counters ride on the tenant-tagged streams that already flow, and the call sites call `usage.Record`.
+There is no second metering pipeline. The counters ride on the tenant-tagged streams that already flow, and the call sites call `usage.RecordEvent` with a stable source identity.
 
-### Why a counter is never lost or doubled
+### Crash durability and replay
 
-The recorder puts each increment into an hourly bucket at the moment of recording, so an hour boundary is exact. It holds the buckets in memory and flushes them to Postgres every minute ([`recorder.go`](../ee/billing/recorder.go)). The result is that counts are never lost and never double-counted, with one exception below.
+When a result or flow batch lands in its telemetry store, its consumer passes the verified tenant, the broker delivery identity and the meter increments to the recorder. [Kafka](glossary.md#kafka) uses topic, partition and offset; [NATS](glossary.md#nats) uses stream and sequence. The in-process development bus mints an identity when it publishes. An answered AI question uses the answer ID. A missing source identity makes licensed metering fail closed ([`bus.go`](../internal/bus/bus.go), [`recorder.go`](../ee/billing/recorder.go)).
 
-1. Each flush takes the new buckets as one batch with a fresh batch ID.
-2. `AddCounters` claims that ID in the `usage_flush_batches` table inside the same transaction as the counter upserts ([`store.go:40-74`](../ee/billing/store.go), migration [`0119`](../migrations/0119_usage_flush_batch_idempotency.sql)).
-3. If the commit fails, the recorder keeps the exact batch with the same ID and retries it on the next tick. New activity waits in a separate buffer.
-4. If the commit succeeded but the recorder saw an error, the retry finds the ID already claimed and applies nothing. Test `TestFlushNeverDoubleCountsOnCommitThenError` covers this.
-5. The store prunes batch IDs older than two days.
+The recorder claims a hash of that identity in `usage_event_journal` and increments all of its hourly counters in **one PostgreSQL transaction** ([`store.go`](../ee/billing/store.go), migration [`0284`](../migrations/0284_usage_event_journal.sql)). It returns only after commit; the process holds no unflushed counter buffer. A restarted replica or an uncertain commit acknowledgement can retry the same event: the existing claim makes the retry a no-op, including across an hour boundary. The marker stays until the tenant is erased, so a late replay cannot double-count a prior period. The journal carries the tenant ID and identity digest, not the source payload; each counted source event adds one marker row, so size the provider PostgreSQL store for that volume. Direct backfill batches still have their separate `usage_flush_batches` idempotency table ([`0119`](../migrations/0119_usage_flush_batch_idempotency.sql)).
 
-The exceptions are bounded. At shutdown the recorder makes one final flush with a 5 second budget, and a failed final flush loses the unconfirmed deltas with a warning in the log. A process that dies without that flush loses the up-to-one-minute buffer held in memory. The code does not persist the buffer.
+Each live event waits for its own provider transaction. This makes PostgreSQL write capacity part of licensed ingest capacity. Benchmark the licensed path against the intended tier before sizing or claiming its ingest floor; the [L/XL/XXL scale gate](scale-gate.md) does not yet record a licensed metering receipt. If the provider database cannot keep up, ingest backpressures rather than silently dropping usage.
 
-A tenant under erasure is fenced: the flush drops its deltas, so the erasure's deletion is not written back (test `TestFlushDropsAnErasedTenantsUsage`).
+If the journal transaction fails after a result or flow store write, the consumer leaves its source message unacknowledged and retries it; NATS treats this as infrastructure failure rather than exhausting its ordinary poison-message limit. This can pause counted ingest until PostgreSQL recovers. An AI answer returns `503` without its answer body if metering fails after the required audit append. The source store and billing database are separate systems: the retry may repeat a telemetry write, and an AI answer can be counted after its audit append but before the [HTTP](glossary.md#http) client receives it. Those delivery windows remain outside one atomic transaction.
+
+A tenant under erasure is fenced at the recorder and database trigger, so an old source cannot recreate usage after deletion. The provider erasure finalization removes and verifies the tenant's journal markers along with its billing rows (tests `TestDurableEventDropsAnErasedTenantsUsage` and `TestPGDurableUsageEventSurvivesRestartAndKeepsTenantScope`).
 
 ### Why the gauges are exact
 
@@ -75,7 +72,7 @@ A failing tenant is logged and skipped, so one tenant's trouble does not blank t
 
 ### Where the data lives
 
-`usage_records` and `tenant_quotas` come from migration [`0026_metering.sql`](../migrations/0026_metering.sql). Both carry `tenant_id` and the standard tenant isolation policy, enforced at the storage layer (`FORCE RLS`). Both also have an explicit `probectl_provider` policy, because the [provider plane](glossary.md#provider-plane) writes and reads them across tenants. They are never copied into silo schemas, so billing stays pooled. The app role holds `SELECT` on them, but no tenant-facing route reads them. No route outside the provider store reads them, so a tenant cannot view its own usage through the API today.
+`usage_records` and `tenant_quotas` come from migration [`0026_metering.sql`](../migrations/0026_metering.sql); the event journal comes from migration [`0284`](../migrations/0284_usage_event_journal.sql). All three carry `tenant_id` and FORCE RLS. The provider role may write and read billing rows across tenants for showback; the app role has no grant on journal identities. They stay pooled and are never copied into silo schemas. The app role can read its own usage and quota rows under RLS, but no tenant-facing route serves usage today.
 
 ## The provider routes
 
@@ -204,11 +201,11 @@ Nothing in `ee/billing` or `internal/usage` sends meter values to probectl. The 
 | Every metering route answers `404` | The license lacks `metering`, or the deployment is core-only | Check Admin → Editions ([Editions and licensing](editions.md)). |
 | Export returns `500` and no body | The export could not be signed | Read the control plane log, which carries the real reason. |
 | `probectl billing export` prints "refused" | Missing or invalid signature, or key and fingerprint disagree | Do not use the file. Fetch it again and compare the fingerprint header with the published one. |
-| Counters lag a minute or more | A flush failed and the batch is waiting for the next tick | Read the `metering: flush failed` warning. The batch keeps its key and lands once. |
+| Counted result or flow ingest stalls, or AI ask returns `503` | The durable usage transaction failed | Restore the provider PostgreSQL connection and storage capacity; the source message stays pending and retries with its original identity. |
 | A tenant is over its quota | The cap was set below the tenant's current count | Raise the cap, or remove resources. A quota gates creation and deletes nothing. |
 | Quota write returns `license_read_only` | The license is past its grace period | Renew the license. |
 | Creation is allowed past a quota | The quota or count lookup failed, so the gate allowed it | Fix the database fault. The gate degrades open by design. |
 
 ## Configuration
 
-Metering has no configuration keys of its own. The flush interval (1 minute), snapshot interval (15 minutes) and quota cache (30 seconds) are fixed in code. The only related keys are the evidence signing key and the two PSA keys, and [Configuration](configuration.md#per-tenant-metering--quotas-ee) lists them.
+Metering has no configuration keys of its own. Counter events commit before acknowledgement; the gauge snapshot interval (15 minutes) and quota cache (30 seconds) are fixed in code. The only related keys are the evidence signing key and the two PSA keys, and [Configuration](configuration.md#per-tenant-metering--quotas-ee) lists them.

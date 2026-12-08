@@ -28,12 +28,21 @@ import (
 	"github.com/ctlplne/probectl/internal/usage"
 )
 
-type aiMeterRecorder struct{ counts map[string]int64 }
+type aiMeterRecorder struct {
+	counts map[string]int64
+	fail   bool
+}
 
-func (r *aiMeterRecorder) Record(tenantID, meter string, delta int64) {
-	if meter == usage.MeterAICalls {
-		r.counts[tenantID] += delta
+func (r *aiMeterRecorder) RecordEvent(_ context.Context, tenantID, _ string, deltas []usage.Delta) error {
+	if r.fail {
+		return errors.New("metering database unavailable")
 	}
+	for _, d := range deltas {
+		if d.Meter == usage.MeterAICalls {
+			r.counts[tenantID] += d.Value
+		}
+	}
+	return nil
 }
 
 func TestAIAskMetersOnlyAnsweredQuestionsByTenant(t *testing.T) {
@@ -82,6 +91,14 @@ func TestAIAskMetersOnlyAnsweredQuestionsByTenant(t *testing.T) {
 	}
 	if meter.counts[tenantA] != 1 || meter.counts[tenantB] != 1 {
 		t.Fatalf("unaudited answer was metered: %+v", meter.counts)
+	}
+	auditFails = false
+	meter.fail = true
+	if got := request(tenantA, map[string]any{"question": "why is api.example.com slow?"}); got != http.StatusServiceUnavailable {
+		t.Fatalf("metering refusal status = %d, want 503", got)
+	}
+	if meter.counts[tenantA] != 1 || meter.counts[tenantB] != 1 {
+		t.Fatalf("unmetered answer was served or counted: %+v", meter.counts)
 	}
 }
 

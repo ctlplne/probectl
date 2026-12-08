@@ -497,14 +497,19 @@ func (n *NATS) handleMessage(ctx context.Context, msg jetstream.Msg, handler Han
 	// count on the same metadata is what bounds redelivery.
 	var numDelivered uint64 = 1
 	var streamSeq uint64
+	var deliveryStream string
 	if md, err := msg.Metadata(); err == nil {
 		n.recordLag(int64(md.NumPending))
 		streamSeq = md.Sequence.Stream
+		deliveryStream = md.Stream
 		if md.NumDelivered > 0 {
 			numDelivered = md.NumDelivered
 		}
 	}
 	m := Message{Topic: msg.Subject(), Value: msg.Data()}
+	if deliveryStream != "" && streamSeq != 0 {
+		m.DeliveryID = fmt.Sprintf("nats:%s:%d", deliveryStream, streamSeq)
+	}
 	if h := msg.Headers().Get(natsKeyHeader); h != "" {
 		m.Key = []byte(h)
 	}

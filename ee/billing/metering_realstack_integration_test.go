@@ -49,7 +49,7 @@ import (
 //     agent runs an HTTP canary (results_ingested, ingest_bytes), A's admin
 //     asks the AI assistant two questions and B's admin three (ai_calls), and
 //     B's shipped flow agent receives NetFlow from a stand-in router
-//     (flow_events). The usage recorder flushes them once a minute.
+//     (flow_events). Each counted event commits before acknowledgement.
 //  2. Attribution: the usage API reports A with exactly 2 AI calls and no
 //     flow events, B with exactly 3 and its flows, each with results of its
 //     own; the tenant filter returns only that tenant's rows.
@@ -126,7 +126,7 @@ flush_interval: 1s
 `, B.id, B.agent, strings.Join(testsupport.KafkaBrokers(), `","`), posture.LaneNamespace.Namespace, udp))
 	go shipped.ExportNetFlow(t.Context(), udp, [3]byte{10, 55, 0})
 
-	// 2. Attribution through the usage API, once the recorder has flushed.
+	// 2. Attribution through the usage API, after counted events commit.
 	var usage f53Meters
 	shipped.Await(t, "both tenants' metered usage", 180*time.Second, func() bool {
 		usage = usageMeters(t, st, op, "")

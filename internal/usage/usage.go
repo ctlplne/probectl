@@ -4,9 +4,10 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-// Package usage is the core metering seam (S-T3, F53): a zero-cost hook the
-// tenant-tagged data paths call as they already flow (results, flow batches,
-// AI calls) plus a quota gate the resource-creation paths consult.
+// Package usage is the core metering seam (S-T3, F53): tenant-tagged data
+// paths call it as they already flow (results, flow batches, AI answers),
+// plus a quota gate the resource-creation paths consult. The core default is
+// inert; a licensed recorder durably commits or returns an error.
 //
 // The seam follows the tenancy.SetRouter pattern: core ships no-op defaults
 // (community deployments meter nothing and allow everything); the ee/billing
@@ -17,6 +18,7 @@ package usage
 
 import (
 	"context"
+	"errors"
 	"sync"
 )
 
@@ -43,10 +45,24 @@ func Meters() []string {
 	}
 }
 
-// Recorder receives usage deltas. Implementations must be cheap and
-// non-blocking (they sit on hot ingest paths) and tolerate concurrent use.
+// Delta is one meter increment for a single, source-identified event.
+type Delta struct {
+	Meter string
+	Value int64
+}
+
+var (
+	ErrMissingTenant = errors.New("usage: counted event has no tenant")
+	ErrMissingEvent  = errors.New("usage: counted event has no durable source identity")
+	ErrInvalidDelta  = errors.New("usage: invalid counter delta")
+)
+
+// Recorder durably commits all deltas for one source event before returning.
+// An implementation must deduplicate the same (tenant, eventID) across
+// redelivery and process restart. An error must reach the caller so the source
+// is not acknowledged as successfully counted (docs/guardrails.md G7-1).
 type Recorder interface {
-	Record(tenantID, meter string, delta int64)
+	RecordEvent(ctx context.Context, tenantID, eventID string, deltas []Delta) error
 }
 
 // QuotaChecker gates control-plane RESOURCE CREATION (tests, agents) against
@@ -62,7 +78,7 @@ type QuotaChecker interface {
 
 type nopRecorder struct{}
 
-func (nopRecorder) Record(string, string, int64) {}
+func (nopRecorder) RecordEvent(context.Context, string, string, []Delta) error { return nil }
 
 type allowAll struct{}
 
@@ -99,19 +115,35 @@ func SetQuotaChecker(q QuotaChecker) {
 	quotas = q
 }
 
-// Record reports a usage delta for a tenant. A no-op unless a recorder is
-// installed; empty tenants and non-positive deltas are ignored.
-func Record(tenantID, meter string, delta int64) {
-	if tenantID == "" || delta <= 0 {
-		return
-	}
+// RecordEvent commits a source event's counters as one idempotent unit. The
+// community build is inert; an attached commercial recorder fails closed on
+// missing tenant/identity or malformed deltas.
+func RecordEvent(ctx context.Context, tenantID, eventID string, deltas ...Delta) error {
 	mu.RLock()
 	r, on := rec, enabled
 	mu.RUnlock()
 	if !on {
-		return
+		return nil
 	}
-	r.Record(tenantID, meter, delta)
+	if tenantID == "" {
+		return ErrMissingTenant
+	}
+	if eventID == "" {
+		return ErrMissingEvent
+	}
+	positive := make([]Delta, 0, len(deltas))
+	for _, d := range deltas {
+		if d.Meter == "" || d.Value < 0 {
+			return ErrInvalidDelta
+		}
+		if d.Value > 0 {
+			positive = append(positive, d)
+		}
+	}
+	if len(positive) == 0 {
+		return nil
+	}
+	return r.RecordEvent(ctx, tenantID, eventID, positive)
 }
 
 // AllowCreate consults the installed quota gate (allow-all by default).

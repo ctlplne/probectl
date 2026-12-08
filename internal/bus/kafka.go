@@ -497,7 +497,10 @@ func (k *Kafka) Subscribe(ctx context.Context, topic, group string, handler Hand
 		// (offset left uncommitted → redelivered, bounded by the firstFail ceiling
 		// + at-least-once restart) instead of crashing this consumer goroutine and
 		// the whole process. Counted on handlerPanic; logged without the payload.
-		if herr := recoverHandler(ctx, handler, Message{Topic: r.Topic, Key: r.Key, Value: r.Value}, &k.handlerPanic); herr != nil {
+		if herr := recoverHandler(ctx, handler, Message{
+			Topic: r.Topic, Key: r.Key, Value: r.Value,
+			DeliveryID: fmt.Sprintf("kafka:%s:%d:%d", r.Topic, r.Partition, r.Offset),
+		}, &k.handlerPanic); herr != nil {
 			k.handlerErr.Add(1)
 			return false
 		}

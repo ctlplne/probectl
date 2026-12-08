@@ -10,6 +10,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -25,8 +27,8 @@ var t0 = time.Date(2026, 6, 5, 14, 23, 45, 0, time.UTC) // mid-hour
 func testLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 // TestMeteringAccuracy is the sprint's named accuracy test: known activity →
-// exact counts, bucketed at record time, across hour boundaries, concurrent
-// writers, and a failed flush (lossless: delayed, never lost or doubled).
+// exact counts, bucketed at durable commit time, across hour boundaries,
+// concurrent writers, and a failed store call (the source retries it).
 func TestMeteringAccuracy(t *testing.T) {
 	store := NewMemStore()
 	now := t0
@@ -35,34 +37,42 @@ func TestMeteringAccuracy(t *testing.T) {
 
 	// Known activity: 100 results + bytes from 10 concurrent writers.
 	var wg sync.WaitGroup
+	errs := make(chan error, 100)
 	for w := 0; w < 10; w++ {
 		wg.Add(1)
-		go func() {
+		go func(worker int) {
 			defer wg.Done()
 			for i := 0; i < 10; i++ {
-				rec.Record("tnA", usage.MeterResultsIngested, 1)
-				rec.Record("tnA", usage.MeterIngestBytes, 512)
+				if err := rec.RecordEvent(ctx, "tnA", fmt.Sprintf("result-%d-%d", worker, i), []usage.Delta{
+					{Meter: usage.MeterResultsIngested, Value: 1},
+					{Meter: usage.MeterIngestBytes, Value: 512},
+				}); err != nil {
+					errs <- err
+				}
 			}
-		}()
+		}(w)
 	}
 	wg.Wait()
-	rec.Record("tnB", usage.MeterAICalls, 3)
-
-	// A failed flush loses nothing.
-	store.failNextAdd()
-	if err := rec.Flush(ctx); err == nil {
-		t.Fatal("forced flush failure must surface")
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
 	}
-	// Activity continues after the failure, same buckets.
-	rec.Record("tnA", usage.MeterResultsIngested, 5)
-	if err := rec.Flush(ctx); err != nil {
+	if err := rec.RecordEvent(ctx, "tnB", "answer-1", []usage.Delta{{Meter: usage.MeterAICalls, Value: 3}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A failed durable write leaves the source unacknowledged for retry.
+	store.failNextAdd()
+	if err := rec.RecordEvent(ctx, "tnA", "result-failed", []usage.Delta{{Meter: usage.MeterResultsIngested, Value: 5}}); err == nil {
+		t.Fatal("forced store failure must surface")
+	}
+	if err := rec.RecordEvent(ctx, "tnA", "result-failed", []usage.Delta{{Meter: usage.MeterResultsIngested, Value: 5}}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Cross the hour boundary: new records land in the NEXT bucket.
 	now = t0.Add(45 * time.Minute) // 15:08 — next hour bucket
-	rec.Record("tnA", usage.MeterResultsIngested, 7)
-	if err := rec.Flush(ctx); err != nil {
+	if err := rec.RecordEvent(ctx, "tnA", "result-next", []usage.Delta{{Meter: usage.MeterResultsIngested, Value: 7}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -86,7 +96,7 @@ func TestMeteringAccuracy(t *testing.T) {
 	if byKey["tnB|ai_calls|14:00"] != 3 {
 		t.Fatalf("ai calls: %+v", byKey)
 	}
-	// Exactly the expected rows — nothing doubled by the failed flush.
+	// Exactly the expected rows — nothing doubled by the failed write/retry.
 	if len(recs) != 4 {
 		t.Fatalf("row count: %d (%+v)", len(recs), recs)
 	}
@@ -140,12 +150,15 @@ func TestMeteringWorkersPreserveTenantUsageAtShutdown(t *testing.T) {
 			return 5, 7, nil
 		}, testLog()).withClock(func() time.Time { return t0 })
 	recorder := NewRecorder(store, testLog()).withClock(func() time.Time { return t0 })
-	recorder.Record("alpha", usage.MeterResultsIngested, 11)
-	recorder.Record("beta", usage.MeterResultsIngested, 13)
+	if err := recorder.RecordEvent(t.Context(), "alpha", "result-a", []usage.Delta{{Meter: usage.MeterResultsIngested, Value: 11}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := recorder.RecordEvent(t.Context(), "beta", "result-b", []usage.Delta{{Meter: usage.MeterResultsIngested, Value: 13}}); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	collector.Run(ctx, 0)
-	recorder.Run(ctx, 0)
 	for tenant, want := range map[string]map[string]int64{
 		"alpha": {usage.MeterAgents: 2, usage.MeterTests: 3, usage.MeterResultsIngested: 11},
 		"beta":  {usage.MeterAgents: 5, usage.MeterTests: 7, usage.MeterResultsIngested: 13},
@@ -325,7 +338,7 @@ func TestQuotaCacheInvalidation(t *testing.T) {
 	}
 }
 
-// TestUsageSeamWiring: the core seam routes Record calls into the recorder
+// TestUsageSeamWiring: the core seam routes durable events into the recorder
 // and AllowCreate into the checker; uninstalled = no-op/allow-all.
 func TestUsageSeamWiring(t *testing.T) {
 	store := NewMemStore()
@@ -333,10 +346,14 @@ func TestUsageSeamWiring(t *testing.T) {
 	usage.SetRecorder(rec)
 	defer usage.SetRecorder(nil)
 
-	usage.Record("tnA", usage.MeterResultsIngested, 2)
-	usage.Record("", usage.MeterResultsIngested, 2)    // ignored: no tenant
-	usage.Record("tnA", usage.MeterResultsIngested, 0) // ignored: zero delta
-	if err := rec.Flush(context.Background()); err != nil {
+	ctx := context.Background()
+	if err := usage.RecordEvent(ctx, "tnA", "source-1", usage.Delta{Meter: usage.MeterResultsIngested, Value: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := usage.RecordEvent(ctx, "", "source-2", usage.Delta{Meter: usage.MeterResultsIngested, Value: 2}); !errors.Is(err, usage.ErrMissingTenant) {
+		t.Fatalf("missing tenant must fail closed: %v", err)
+	}
+	if err := usage.RecordEvent(ctx, "tnA", "source-3", usage.Delta{Meter: usage.MeterResultsIngested, Value: 0}); err != nil {
 		t.Fatal(err)
 	}
 	recs, _ := store.Query(context.Background(), t0.Add(-time.Hour), t0.Add(time.Hour), "tnA")

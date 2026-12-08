@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -31,8 +32,49 @@ func (s *PGStore) in(ctx context.Context, fn func(context.Context, tenancy.Queri
 	return tenancy.InProvider(ctx, s.pool, fn)
 }
 
-// AddCounters adds deltas with one UPSERT per row (rows are few: tenants ×
-// meters per hour), all in ONE transaction, so the batch lands or it does not.
+// RecordEvent claims one source identity and applies every counter increment
+// in the same provider transaction. A lost commit acknowledgement followed by
+// broker redelivery finds the durable claim and makes no further increment.
+// Unlike a minute buffer, a process crash cannot lose an accepted count.
+func (s *PGStore) RecordEvent(ctx context.Context, tenantID, eventID string, deltas []CounterDelta) error {
+	if tenantID == "" || eventID == "" {
+		return errors.New("billing: tenant and source event identity are required")
+	}
+	if len(deltas) == 0 {
+		return nil
+	}
+	for _, d := range deltas {
+		if d.TenantID != tenantID || d.Meter == "" || d.Delta <= 0 {
+			return errors.New("billing: invalid tenant or meter delta")
+		}
+	}
+	return s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+		tag, err := q.Exec(ctx, `
+			INSERT INTO public.usage_event_journal (tenant_id, event_hash)
+			VALUES ($1::uuid, $2) ON CONFLICT (tenant_id, event_hash) DO NOTHING`,
+			tenantID, crypto.Hash([]byte(eventID)))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		for _, d := range deltas {
+			if _, err := q.Exec(ctx, `
+				INSERT INTO public.usage_records (tenant_id, meter, kind, period_start, period_end, value)
+				VALUES ($1::uuid, $2, 'counter', $3, $4, $5)
+				ON CONFLICT (tenant_id, meter, period_start)
+				DO UPDATE SET value = usage_records.value + EXCLUDED.value, updated_at = now()`,
+				tenantID, d.Meter, d.Period, d.Period.Add(Period), d.Delta); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// AddCounters is the direct backfill path: one UPSERT per aggregate row, all
+// in ONE transaction, so the batch lands or it does not.
 // AUD-21: a batch carrying an idempotency key (BatchID) first claims that key
 // in usage_flush_batches IN THE SAME TRANSACTION; if the row already exists the
 // batch landed on an earlier attempt (a commit the recorder only saw fail), so
@@ -174,17 +216,53 @@ func setQuota(ctx context.Context, q tenancy.Querier, quota Quota) error {
 
 // MemStore is a thread-safe in-memory Store. Slugs render as the tenant ID.
 type MemStore struct {
-	mu      sync.Mutex
-	records map[counterKey]*UsageRecord
-	quotas  map[string]Quota
-	slugs   map[string]string
-	applied map[string]bool // batch ids already applied (AUD-21 idempotency)
-	failAdd bool            // tests: force one AddCounters failure
+	mu       sync.Mutex
+	records  map[counterKey]*UsageRecord
+	quotas   map[string]Quota
+	slugs    map[string]string
+	applied  map[string]bool // batch ids already applied (AUD-21 idempotency)
+	recorded map[string]bool // durable source event IDs already applied
+	failAdd  bool            // tests: force one AddCounters failure
 }
 
 // NewMemStore returns an empty store.
 func NewMemStore() *MemStore {
-	return &MemStore{records: map[counterKey]*UsageRecord{}, quotas: map[string]Quota{}, slugs: map[string]string{}, applied: map[string]bool{}}
+	return &MemStore{records: map[counterKey]*UsageRecord{}, quotas: map[string]Quota{}, slugs: map[string]string{}, applied: map[string]bool{}, recorded: map[string]bool{}}
+}
+
+func (m *MemStore) RecordEvent(_ context.Context, tenantID, eventID string, deltas []CounterDelta) error {
+	if tenantID == "" || eventID == "" {
+		return errors.New("billing: tenant and source event identity are required")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.failAdd {
+		m.failAdd = false
+		return context.DeadlineExceeded
+	}
+	key := tenantID + "\x00" + eventID
+	if m.recorded[key] {
+		return nil
+	}
+	for _, d := range deltas {
+		if d.TenantID != tenantID || d.Meter == "" || d.Delta <= 0 {
+			return errors.New("billing: invalid tenant or meter delta")
+		}
+	}
+	for _, d := range deltas {
+		k := counterKey{tenant: tenantID, meter: d.Meter, period: d.Period}
+		if rec, ok := m.records[k]; ok {
+			rec.Value += d.Delta
+			continue
+		}
+		m.records[k] = &UsageRecord{
+			TenantID: tenantID, TenantSlug: m.slug(tenantID), Meter: d.Meter,
+			Kind: KindCounter, PeriodStart: d.Period, PeriodEnd: d.Period.Add(Period),
+			Value: d.Delta, Unit: MeterUnit(d.Meter),
+		}
+	}
+	m.recorded[key] = true
+	return nil
 }
 
 // SetSlug names a tenant (export tests).

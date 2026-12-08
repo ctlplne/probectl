@@ -27,9 +27,11 @@ func TestMemoryRedeliversOnHandlerError(t *testing.T) {
 		defer cancel()
 
 		var calls atomic.Int32
+		var deliveryIDs []string
 		done := make(chan struct{})
 		go func() {
-			_ = m.Subscribe(ctx, "t", "g", func(context.Context, Message) error {
+			_ = m.Subscribe(ctx, "t", "g", func(_ context.Context, msg Message) error {
+				deliveryIDs = append(deliveryIDs, msg.DeliveryID)
 				n := calls.Add(1)
 				if n < 3 { // fail the first two deliveries, then succeed
 					return errors.New("transient")
@@ -50,6 +52,9 @@ func TestMemoryRedeliversOnHandlerError(t *testing.T) {
 		}
 		if calls.Load() != 3 {
 			t.Fatalf("handler called %d times, want 3 (2 failures + 1 success)", calls.Load())
+		}
+		if len(deliveryIDs) != 3 || deliveryIDs[0] == "" || deliveryIDs[0] != deliveryIDs[1] || deliveryIDs[1] != deliveryIDs[2] {
+			t.Fatalf("redelivery changed or omitted the source identity: %q", deliveryIDs)
 		}
 		if m.HandlerErrors() != 2 {
 			t.Fatalf("HandlerErrors = %d, want 2", m.HandlerErrors())

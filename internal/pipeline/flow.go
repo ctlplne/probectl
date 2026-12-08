@@ -290,7 +290,10 @@ func (c *FlowConsumer) handleLane(ctx context.Context, msg bus.Message, laneTopi
 	}
 	c.ledger.addStored(1)
 	// Metering (S-T3): stored flow events, tagged by the VERIFIED tenant.
-	usage.Record(tenant, usage.MeterFlowEvents, int64(len(batch.Flows)))
+	if err := usage.RecordEvent(ctx, tenant, msg.DeliveryID,
+		usage.Delta{Meter: usage.MeterFlowEvents, Value: int64(len(batch.Flows))}); err != nil {
+		return bus.RetryableDelivery(err)
+	}
 	return nil
 }
 

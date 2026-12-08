@@ -23,17 +23,24 @@ import (
 	"github.com/ctlplne/probectl/internal/usage"
 )
 
-// meterSpy captures usage.Record calls so a test can assert what was metered.
+// meterSpy captures durable usage events and can refuse a write.
 type meterSpy struct {
-	mu sync.Mutex
-	m  map[string]int64 // tenant|meter -> sum
+	mu   sync.Mutex
+	m    map[string]int64 // tenant|meter -> sum
+	fail bool
 }
 
 func newMeterSpy() *meterSpy { return &meterSpy{m: map[string]int64{}} }
-func (s *meterSpy) Record(tenant, meter string, delta int64) {
+func (s *meterSpy) RecordEvent(_ context.Context, tenant, _ string, deltas []usage.Delta) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.m[tenant+"|"+meter] += delta
+	if s.fail {
+		return errors.New("metering database unavailable")
+	}
+	for _, d := range deltas {
+		s.m[tenant+"|"+d.Meter] += d.Value
+	}
+	return nil
 }
 func (s *meterSpy) count(tenant, meter string) int64 {
 	s.mu.Lock()
@@ -56,7 +63,7 @@ func resultMsg(t *testing.T, tenant, agent string) bus.Message {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return bus.Message{Topic: bus.NetworkResultsTopic, Key: []byte(tenant), Value: raw}
+	return bus.Message{Topic: bus.NetworkResultsTopic, Key: []byte(tenant), Value: raw, DeliveryID: "test:" + tenant + ":" + agent}
 }
 
 // CORRECT-005: result metering must count STORED results, not ingested-and-
@@ -124,6 +131,29 @@ func TestMeteringIsStoredOnly(t *testing.T) {
 		}
 		if got := spy.count("t-ok", usage.MeterResultsIngested); got != 1 {
 			t.Fatalf("stored result not metered: results_ingested=%d, want 1", got)
+		}
+	})
+
+	t.Run("metering_outage_keeps_source_pending", func(t *testing.T) {
+		c := NewConsumer(bus.NewMemory(), tsdb.NewMemory(), "test", log)
+		msg := resultMsg(t, "t-retry", "a1")
+		spy.mu.Lock()
+		spy.fail = true
+		spy.mu.Unlock()
+		if err := c.handle(ctx, msg); !errors.Is(err, bus.ErrRetryableDelivery) {
+			t.Fatalf("metering outage must keep source pending: %v", err)
+		}
+		if got := spy.count("t-retry", usage.MeterResultsIngested); got != 0 {
+			t.Fatalf("failed metering counted %d results", got)
+		}
+		spy.mu.Lock()
+		spy.fail = false
+		spy.mu.Unlock()
+		if err := c.handle(ctx, msg); err != nil {
+			t.Fatalf("redelivery after metering recovery: %v", err)
+		}
+		if got := spy.count("t-retry", usage.MeterResultsIngested); got != 1 {
+			t.Fatalf("recovered result counted %d times", got)
 		}
 	})
 }

@@ -125,12 +125,18 @@ func TestNATSDeliversAtLeastOnceAndAcksOnlyAfterTheHandler(t *testing.T) {
 
 	var mu sync.Mutex
 	var seen []string
+	seenIDs := map[string]string{}
+	badIdentity := false
 	failFirst := map[string]bool{"b": true}
 	done := make(chan struct{})
 	go func() {
 		_ = b.Subscribe(ctx, topic, group, func(_ context.Context, m Message) error {
 			mu.Lock()
 			seen = append(seen, string(m.Value))
+			if m.DeliveryID == "" || (seenIDs[string(m.Value)] != "" && seenIDs[string(m.Value)] != m.DeliveryID) {
+				badIdentity = true
+			}
+			seenIDs[string(m.Value)] = m.DeliveryID
 			first := failFirst[string(m.Value)]
 			if first {
 				failFirst[string(m.Value)] = false
@@ -171,6 +177,9 @@ func TestNATSDeliversAtLeastOnceAndAcksOnlyAfterTheHandler(t *testing.T) {
 	}
 	if count["a"] == 0 || count["c"] == 0 {
 		t.Errorf("every record must arrive: %v", seen)
+	}
+	if badIdentity {
+		t.Errorf("broker delivery identity missing or changed on redelivery: %v", seenIDs)
 	}
 	if b.Stats().HandlerErrors == 0 {
 		t.Error("a handler error must be counted")

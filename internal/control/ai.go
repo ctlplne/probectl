@@ -478,14 +478,18 @@ func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 			return apierror.Unavailable("the AI audit trail is temporarily unavailable")
 		}
 	}
-	// U-093: best-effort persistence follows the durable audit append. Path
-	// evidence remains on the live/stateless path with its current sources.
+	// A completed answer cannot be acknowledged until its tenant usage event
+	// is durable. Failed metering returns a retriable 503 and serves no answer.
+	if err := usage.RecordEvent(r.Context(), p.TenantID, ans.ID,
+		usage.Delta{Meter: usage.MeterAICalls, Value: 1}); err != nil {
+		s.log.Warn("ai answer usage metering failed", "tenant_id", p.TenantID, "error", err)
+		return apierror.Unavailable("usage metering is temporarily unavailable")
+	}
+	// U-093: best-effort persistence follows the durable audit and usage
+	// append. Path evidence remains on the live/stateless path.
 	if prepared == nil && len(configScope.selected()) == 0 {
 		s.persistAnswer(r, ans)
 	}
-	// Count only completed, audited answers. Rejected questions and failed
-	// analysis must not appear as delivered AI usage (S-T3).
-	usage.Record(p.TenantID, usage.MeterAICalls, 1)
 	writeJSON(w, http.StatusOK, json.RawMessage(body))
 	return nil
 }

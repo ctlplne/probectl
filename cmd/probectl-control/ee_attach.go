@@ -74,7 +74,6 @@ func attachMetering(ctx context.Context, cfg *config.Config, lic *license.Manage
 	}
 	bstore := billing.NewPGStore(pool)
 	recorder := billing.NewRecorder(bstore, log).WithWriterFence(tenancy.NewPostgresWriterFence(pool))
-	usage.SetRecorder(recorder)
 	checker := attachQuotaChecker(lic, pool)
 	collector := billing.NewCollector(bstore, billing.PGTenantLister(pool), billing.PGTenantCounter(pool), log)
 	// AUD-21: every usage/billing export is signed with the deployment signing
@@ -84,9 +83,9 @@ func attachMetering(ctx context.Context, cfg *config.Config, lic *license.Manage
 	if err != nil {
 		return nil, err
 	}
-	go recorder.Run(ctx, time.Minute)
+	usage.SetRecorder(recorder)
 	go collector.Run(ctx, 15*time.Minute)
-	log.Info("per-tenant metering attached (S-T3)", "flush", "1m", "snapshot", "15m", "export_signing", "ed25519")
+	log.Info("per-tenant metering attached (S-T3)", "counter_write", "durable_event", "snapshot", "15m", "export_signing", "ed25519")
 	return &provider.Metering{Store: bstore, Quotas: checker, SignKey: signKey}, nil
 }
 

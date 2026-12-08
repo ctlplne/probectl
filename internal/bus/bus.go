@@ -186,6 +186,9 @@ type Message struct {
 	Topic string
 	Key   []byte
 	Value []byte
+	// DeliveryID names the broker record, constant across redelivery. Billing
+	// uses it only after tenant verification and a successful store write.
+	DeliveryID string
 }
 
 // Handler processes a consumed message.
