@@ -52,7 +52,7 @@ From [`parseInstallFlags`](../../internal/cli/install.go):
 | Limit | Value |
 | --- | --- |
 | Sites per plan | 1 to 1000 |
-| Intent or plan file size | 4 MiB (4,194,304 bytes) |
+| Intent, plan or CSV sites file size | 4 MiB (4,194,304 bytes) each; a larger sites file is rejected rather than truncated |
 | `rollout.verify_minutes` | 0 to 120; 0 or unset means 5 |
 | `rollout.max_failed_percent` | 0 to 100; unset means 20, explicit 0 stops after any failed host in a batch |
 | Site or unit name | letters, digits, `_` and `-`, starting with a letter or digit, at most 63 characters |
@@ -87,7 +87,7 @@ refused ([`installPlan`](../../internal/cli/install.go)).
 | `control.values`, `namespace`, `release`, `kube_context`, `root_key_out` | when `kubernetes` | See [Deploy the control plane](install-front-door.md#deploy-the-control-plane). |
 | `control.image_digest` | in `airgap` mode with `kubernetes` | The control-plane image digest in your registry, as `sha256:` and 64 hexadecimal characters. |
 | `sites` | `sites`, `sites_file` or both | The sites as a JSON list. |
-| `sites_file` | `sites`, `sites_file` or both | The sites as a CSV (comma-separated values) file. Columns: `name`, `host` (required), `environment` (default `linux`), `telemetry` (`+`-joined, default `synthetic`), `target`, `target_ca_file`, `allow_private_target`, `ssh_user`. |
+| `sites_file` | `sites`, `sites_file` or both | The sites as a CSV (comma-separated values) file. Columns: `name`, `host` (required), `environment` (default `linux`), `telemetry` (`+`-joined, default `synthetic`), `target`, `target_ca_file`, `allow_private_target`, `ssh_user`, `ssh_port`, `agent_id`, `sensor_ids`, plus the flat per-site columns below. |
 | `bus.brokers` | for flow, device or [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter) sensors | The [message bus](../glossary.md#message-bus) brokers, as `host:port` entries. |
 | `bus.credentials` | no | `dropin` (default) or `none`. |
 | `rollout.max_failed_percent` | no | 0 to 100. Unset means 20; explicit 0 stops after any failed host in a batch. |
@@ -100,7 +100,8 @@ The planner adds `bundle_directory`, `bundle_digest`, `signer_identity` and
 ## Per-site settings
 
 From [`validateInstallTelemetry` and `validateInstallSiteRoute`](../../internal/cli/install_sensors.go).
-Only the JSON `sites` form can carry these:
+Both JSON `sites` and CSV `sites_file` can carry these. CSV names use underscores
+where the JSON path uses a dot:
 
 | Site needs | Settings |
 | --- | --- |
@@ -111,3 +112,12 @@ Only the JSON `sites` form can carry these:
 | environment `aws`, `azure` or `gcp` | `cloud.region`, `cloud.enrollment_secret` (the name of the cloud secret, never the token itself) and a `cloud.placement` object. |
 | environment `rmm` | `rmm.vendor` (`ninjaone`, `connectwise-rmm` or `datto-rmm`) and `rmm.site_id`. |
 | any | Optional `agent_id` to keep an existing identity, `ssh_port`, and `sensor_ids`. |
+
+| JSON site setting | CSV column |
+| --- | --- |
+| `flow.allowed_sources` | `flow_allowed_sources` (`+`-joined CIDRs) |
+| `device.address`, `device.transport`, `device.credential` | `device_address`, `device_transport`, `device_credential` |
+| `kubernetes.kube_context`, `.namespace`, `.release`, `.values` | `kubernetes_kube_context`, `kubernetes_namespace`, `kubernetes_release`, `kubernetes_values` |
+| `cloud.region`, `.enrollment_secret`, `.placement` | `cloud_region`, `cloud_enrollment_secret`, `cloud_placement` (JSON object in one CSV cell) |
+| `rmm.vendor`, `.site_id` | `rmm_vendor`, `rmm_site_id` |
+| `sensor_ids` | `sensor_ids` (JSON object in one CSV cell) |

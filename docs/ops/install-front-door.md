@@ -291,21 +291,25 @@ Only `name` and `host` are required columns. `environment` defaults to
 `linux`. `telemetry` is one or more of `synthetic`, `flow`, `device`, `ebpf`
 and `endpoint`, joined with `+`, and defaults to `synthetic`. `target` is the
 HTTPS address a synthetic or endpoint sensor measures from that site; a Linux
-host needs one. The optional columns are `target_ca_file`,
-`allow_private_target` and `ssh_user`
+host needs one. The optional columns include `target_ca_file`,
+`allow_private_target`, `ssh_user`, `ssh_port`, `agent_id` and `sensor_ids`
 ([`readInstallSitesCSV`](../../internal/cli/install_sensors.go)).
 
-**The CSV form cannot carry per-site settings.** Flow, device, Kubernetes,
-cloud and RMM sites need settings that only the JSON `sites` list can hold. A
-CSV row that asks for `flow` is refused:
+For a flow and device collector, use their per-site columns:
 
-```text
-$ probectl install plan --file intent.json --out deployment
-install plan: site branch-pune-02: flow telemetry needs flow.allowed_sources, the exporter CIDRs this collector accepts
+```csv
+name,host,environment,telemetry,flow_allowed_sources,device_address,device_transport,device_credential
+branch-pune-02,branch-pune-02.example,linux,flow+device,10.0.0.0/8+192.0.2.0/24,10.0.0.1,snmpv3,snmp-prod-ref
 ```
 
-[Per-site settings](install-reference.md#per-site-settings) lists the
-settings each telemetry type and path needs in the JSON form.
+Also set `"bus":{"brokers":["broker.example:9092"],"credentials":"dropin"}`
+at the top of the intent. The CIDRs in `flow_allowed_sources` are joined with
+`+`; `device_credential` is a runtime secret *reference name*, not the secret.
+Kubernetes, cloud and RMM sites have corresponding flat CSV columns listed in
+[Per-site settings](install-reference.md#per-site-settings). For
+`cloud_placement` and `sensor_ids`, put a JSON object in one CSV cell, quoting
+internal double quotes according to CSV rules. The same plan validation applies
+to CSV and JSON sites; incomplete settings are refused before deployment.
 
 A target on a private address needs `allow_private_target` set to `true`, and
 `target_ca_file` when it uses a private certificate authority. The first lifts

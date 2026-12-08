@@ -7,6 +7,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"net"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 )
@@ -254,15 +256,23 @@ func mapValues(m map[string]string) []string {
 }
 
 // readInstallSitesCSV reads a site list a customer already keeps in a
-// spreadsheet. Header: name,host,environment,telemetry,target. telemetry is a
-// "+"-joined list (synthetic+flow); environment defaults to linux.
+// spreadsheet. telemetry and flow_allowed_sources are "+"-joined lists;
+// environment defaults to linux. Nested site settings use flat column names.
 func readInstallSitesCSV(path string) ([]installSite, error) {
 	f, err := os.Open(path) // #nosec G304 -- operator-named site list
 	if err != nil {
 		return nil, fmt.Errorf("sites_file: %w", err)
 	}
 	defer f.Close()
-	rows, err := csv.NewReader(io.LimitReader(f, 4<<20)).ReadAll()
+	const maxSitesFileBytes = 4 << 20
+	data, err := io.ReadAll(io.LimitReader(f, maxSitesFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("sites_file: %w", err)
+	}
+	if len(data) > maxSitesFileBytes {
+		return nil, errors.New("sites_file exceeds 4 MiB")
+	}
+	rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
 	if err != nil || len(rows) < 2 {
 		return nil, errors.New("sites_file must be CSV with a header row and at least one site")
 	}
@@ -282,16 +292,51 @@ func readInstallSitesCSV(path string) ([]installSite, error) {
 		return ""
 	}
 	var sites []installSite
-	for _, row := range rows[1:] {
+	for rowNumber, row := range rows[1:] {
 		s := installSite{Name: cell(row, "name"), Host: cell(row, "host"), Environment: cell(row, "environment"), Target: cell(row, "target")}
 		s.TargetCAFile = cell(row, "target_ca_file")
-		s.AllowPrivateTarget = strings.EqualFold(cell(row, "allow_private_target"), "true")
+		if v := cell(row, "allow_private_target"); v != "" {
+			s.AllowPrivateTarget, err = strconv.ParseBool(v)
+			if err != nil {
+				return nil, fmt.Errorf("sites_file row %d: allow_private_target must be true or false", rowNumber+2)
+			}
+		}
 		s.SSHUser = cell(row, "ssh_user")
+		if v := cell(row, "ssh_port"); v != "" {
+			s.SSHPort, err = strconv.Atoi(v)
+			if err != nil {
+				return nil, fmt.Errorf("sites_file row %d: ssh_port must be a number", rowNumber+2)
+			}
+		}
+		s.AgentID = cell(row, "agent_id")
+		if v := cell(row, "sensor_ids"); v != "" {
+			if err := json.Unmarshal([]byte(v), &s.SensorIDs); err != nil || s.SensorIDs == nil {
+				return nil, fmt.Errorf("sites_file row %d: sensor_ids must be a JSON object of sensor UUIDs", rowNumber+2)
+			}
+		}
 		if s.Environment == "" {
 			s.Environment = "linux"
 		}
 		if t := cell(row, "telemetry"); t != "" {
 			s.Telemetry = strings.Split(t, "+")
+		}
+		if v := cell(row, "flow_allowed_sources"); v != "" {
+			s.Flow = &installFlow{AllowedSources: strings.Split(v, "+")}
+			for i := range s.Flow.AllowedSources {
+				s.Flow.AllowedSources[i] = strings.TrimSpace(s.Flow.AllowedSources[i])
+			}
+		}
+		if address, transport, credential := cell(row, "device_address"), cell(row, "device_transport"), cell(row, "device_credential"); address != "" || transport != "" || credential != "" {
+			s.Device = &installDevice{Address: address, Transport: transport, Credential: credential}
+		}
+		if context, namespace, release, values := cell(row, "kubernetes_kube_context"), cell(row, "kubernetes_namespace"), cell(row, "kubernetes_release"), cell(row, "kubernetes_values"); context != "" || namespace != "" || release != "" || values != "" {
+			s.Kubernetes = &installKubernetes{KubeContext: context, Namespace: namespace, Release: release, Values: values}
+		}
+		if region, secret, placement := cell(row, "cloud_region"), cell(row, "cloud_enrollment_secret"), cell(row, "cloud_placement"); region != "" || secret != "" || placement != "" {
+			s.Cloud = &installCloud{Region: region, EnrollmentSecret: secret, Placement: json.RawMessage(placement)}
+		}
+		if vendor, siteID := cell(row, "rmm_vendor"), cell(row, "rmm_site_id"); vendor != "" || siteID != "" {
+			s.RMM = &installRMM{Vendor: vendor, SiteID: siteID}
 		}
 		sites = append(sites, s)
 	}
