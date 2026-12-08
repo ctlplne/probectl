@@ -900,6 +900,7 @@ function coldFixture(path: string): Response | null {
         items: [],
         as_of: '2026-06-04T12:00:00Z',
         evidence_running: true,
+        evidence_truncated: false,
         candidate_limit: 5000,
         truncated: false,
       })
@@ -1436,6 +1437,7 @@ export function fixtureFetch(
         ],
         as_of: '2026-06-04T12:00:00Z',
         evidence_running: true,
+        evidence_truncated: false,
         candidate_limit: 5000,
         truncated: false,
       })

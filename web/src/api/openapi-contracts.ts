@@ -1064,6 +1064,13 @@ export const API_CALL_CONTRACTS = [
   },
   {
     file: 'api/incidents.ts',
+    method: 'DELETE',
+    path: '`/incident-shares/${encodeURIComponent(id)}`',
+    response: 'void',
+    generated: 'RevokeIncidentShareResponse',
+  },
+  {
+    file: 'api/incidents.ts',
     method: 'POST',
     path: "`/incidents/${encodeURIComponent(id ?? '')}/correlation-overrides`",
     response:
