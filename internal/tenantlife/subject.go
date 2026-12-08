@@ -608,7 +608,7 @@ func (e *Engine) ExportSubject(ctx context.Context, tenantID, subject string, w 
 	}
 	redact = redact || pol.RedactExport
 	if redact && pol.RedactFrom == govern.ClassUnset {
-		pol = govern.DefaultPIIPolicy()
+		pol.RedactFrom = govern.ClassPII
 	}
 	man := SubjectManifest{
 		FormatVersion: 1,

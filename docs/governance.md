@@ -288,8 +288,8 @@ What happens inside, for the tenant export
    subject export returns an error in the same case
    ([`subject.go:588-591`](../internal/tenantlife/subject.go)).
 3. Mask if the request asked for it or if the tenant's `redact_export` is true.
-4. If masking is on and the tenant left `redact_from` empty, replace the whole
-   policy with the default `pii`-floor policy.
+4. If masking is on and the tenant left `redact_from` empty, set its floor to
+   `pii` while keeping tenant classification overrides and strategies.
 5. Mask each row column by column, and write `"redacted": true` in the manifest.
 
 Any line that does not parse as a JSON object passes through unmasked,
@@ -297,12 +297,10 @@ including a valid JSON array or a bare scalar, so the archive stays well-formed 
 `subject_keys`, a duplicate index of identity values, is nulled in a masked
 export ([`redact.go:406-411`](../internal/govern/redact.go)).
 
-Step 4 has a side effect. A tenant that sets `classifications` but leaves
-`redact_from` empty loses those overrides in every masked export, because the
-default policy replaces the tenant's policy
-([`export.go:117-119`](../internal/tenantlife/export.go),
-[`subject.go:593-595`](../internal/tenantlife/subject.go)). Set `redact_from`
-explicitly (for example `pii`) whenever you set `classifications`.
+`TestTenantAndSubjectExportsPreserveGovernanceOverrideWithDefaultThreshold`
+([`subject_policy_test.go`](../internal/tenantlife/subject_policy_test.go))
+proves a `restricted` IP classification drops the address in both exports even
+when `redact_from` is empty, and the sibling tenant's row stays out.
 
 Without the `governance` feature, the `?redact=true` toggle works with the
 default policy, and a stored `redact_export` is not read.

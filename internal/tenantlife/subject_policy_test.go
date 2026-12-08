@@ -22,6 +22,52 @@ type subjectPolicyFlowReader struct {
 	tenants []string
 }
 
+type restrictedIPWithoutThreshold struct{}
+
+func (restrictedIPWithoutThreshold) PolicyFor(_ context.Context, tenant string) (govern.Policy, bool, error) {
+	if tenant != "owned-red" {
+		return govern.Policy{}, false, nil
+	}
+	return govern.Policy{RedactExport: true, Overrides: map[govern.Category]govern.Class{
+		govern.CatIPAddress: govern.ClassRestricted,
+	}}, true, nil
+}
+
+func TestTenantAndSubjectExportsPreserveGovernanceOverrideWithDefaultThreshold(t *testing.T) {
+	t.Cleanup(govern.Reset)
+	govern.SetSource(restrictedIPWithoutThreshold{})
+	const subject = "owned-subject@example.test"
+	flows := flowstore.NewMemory()
+	if err := flows.Insert(t.Context(), []flowstore.Row{
+		{TenantID: "owned-red", AgentID: subject, TS: t0, SrcAddr: "198.51.100.17", Bytes: 64},
+		{TenantID: "owned-blue", AgentID: subject, TS: t0, SrcAddr: "192.0.2.77", Bytes: 128},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	engine := New(nil, flows, nil, nil, (&capturedAudit{}).sink, "", testLog())
+	for name, export := range map[string]func(*bytes.Buffer) error{
+		"tenant": func(buf *bytes.Buffer) error {
+			_, err := engine.ExportRedacted(t.Context(), "owned-red", buf, true)
+			return err
+		},
+		"subject": func(buf *bytes.Buffer) error {
+			_, err := engine.ExportSubject(t.Context(), "owned-red", subject, buf, true)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var bundle bytes.Buffer
+			if err := export(&bundle); err != nil {
+				t.Fatal(err)
+			}
+			row := flowsFromBundle(t, bytes.NewBuffer(bundle.Bytes()))
+			if row["src_addr"] != "" || row["bytes"] != float64(64) || strings.Contains(readTarGz(t, bundle.Bytes())["flows.jsonl"], "192.0.2.77") {
+				t.Fatal("export lost restricted IP classification or tenant scope", row)
+			}
+		})
+	}
+}
+
 func (s *subjectPolicyFlowReader) ExportTenant(ctx context.Context, tenant string, w io.Writer) (int64, error) {
 	s.tenants = append(s.tenants, tenant)
 	return s.Store.ExportTenant(ctx, tenant, w)

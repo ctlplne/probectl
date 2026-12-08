@@ -116,7 +116,7 @@ func (e *Engine) exportBundle(ctx context.Context, tenantID string, w io.Writer,
 	}
 	redact = redact || pol.RedactExport
 	if redact && pol.RedactFrom == govern.ClassUnset {
-		pol = govern.DefaultPIIPolicy()
+		pol.RedactFrom = govern.ClassPII
 	}
 	man := Manifest{
 		FormatVersion: 1, TenantID: tenantID, ExportedAt: e.now().UTC(),
