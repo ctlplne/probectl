@@ -1395,7 +1395,7 @@ function FairnessCard({
     <Card>
       <CardHeader
         title="Fairness"
-        description="Noisy-neighbor protection: per-tenant ingest bounds and query-cost guards (0/blank = unlimited). Shed work is counted and attributable — never silent. Enforcement is core; tenants see their own view at /v1/fairness."
+        description="Noisy-neighbor protection: per-tenant ingest bounds and query-cost guards. 0 or blank inherits the deployment default. Shed work is counted and attributable — never silent. Enforcement is core; tenants see their own view at /v1/fairness."
       />
       <CardBody>
         {snaps === null ? (

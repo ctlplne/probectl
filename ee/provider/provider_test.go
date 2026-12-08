@@ -1212,6 +1212,19 @@ func TestFairnessProviderRoundTripDeviceAndOTLPOverrides(t *testing.T) {
 	}
 }
 
+func TestFairnessInvalidBoundExplainsInheritance(t *testing.T) {
+	f := newFixture(t, licenseManager(t, license.TierMSP, 0, 90*24*time.Hour))
+	token := f.bootstrapAndLoginFast(t)
+	f.h.WithFairness(&Fairness{Store: &memFairnessStore{policies: map[string]fairness.Policy{}}})
+	rec := f.doAuthed(t, token, http.MethodPut, "/provider/v1/tenants/tn-limit/fairness", map[string]any{"results_per_sec": -1})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "0 inherits the deployment default") {
+		t.Fatalf("invalid fairness bound status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if f.audit.count("provider.fairness_set") != 0 {
+		t.Fatal("invalid policy was audited as a write")
+	}
+}
+
 func TestFairnessAuditFailureLeavesPolicyUnchanged(t *testing.T) {
 	f := newFixture(t, licenseManager(t, license.TierMSP, 0, 90*24*time.Hour))
 	token := f.bootstrapAndLoginFast(t)

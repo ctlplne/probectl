@@ -64,7 +64,7 @@ func (h *Handler) handlePutFairness(w http.ResponseWriter, r *http.Request, op O
 	if in.ResultsPerSec < 0 || in.FlowEventsPerSec < 0 || in.IngestBytesPerSec < 0 ||
 		in.DeviceMetricsPerSec < 0 || in.OTLPSeriesPerSec < 0 || in.BurstSeconds < 0 ||
 		in.QueryConcurrency < 0 || in.QueriesPerMin < 0 || in.Weight < 0 {
-		return errBadJSON{strErr("fairness bounds must be >= 0 (0 = unlimited / deployment default)")}
+		return errBadJSON{strErr("fairness bounds must be >= 0 (0 inherits the deployment default)")}
 	}
 	tenantID := r.PathValue("id")
 	if err := h.fairness.Store.UpsertAudited(r.Context(), tenantID, in, op.Email, func(ctx context.Context, q tenancy.Querier) error {

@@ -434,6 +434,7 @@ describe('provider console (S-T1)', () => {
     vi.stubGlobal('fetch', stub)
     renderApp('/provider')
     expect(await screen.findByRole('heading', { name: 'Fairness' })).toBeInTheDocument()
+    expect(screen.getByText(/0 or blank inherits the deployment default/i)).toBeInTheDocument()
     // tn_1 shows shed units + query rejections; tn_2 is unbounded.
     expect(await screen.findByText('40')).toBeInTheDocument()
     expect(screen.getByText('13')).toBeInTheDocument()

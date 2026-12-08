@@ -132,12 +132,10 @@ What to know about each card:
   metering](metering.md). The card disappears when `/provider/v1/usage` answers 404. A quota field left blank means
   unlimited, and a value that is not a whole number blocks the save.
 - **Fairness.** The card shows the policy and accounting from the [fairness
-  gate](fairness.md). The card's own description says "0/blank = unlimited",
-  but the server stores a 0 or blank override as "inherit": the tenant gets the
-  deployment default, not an unlimited bound
-  ([`ProviderConsole.tsx:1398`](../ee/web/provider/ProviderConsole.tsx);
-  [`store.go:69-70`](../internal/fairness/store.go); see
-  [Fairness](fairness.md)). The card also disappears on a 404.
+  gate](fairness.md). A 0 or blank override inherits the deployment default,
+  which may still impose a bound ([`ProviderConsole.tsx`](../ee/web/provider/ProviderConsole.tsx);
+  [`store.go`](../internal/fairness/store.go); see [Fairness](fairness.md)).
+  The card also disappears on a 404.
 - **Break-glass.** The console only requests and revokes. The tenant's own admin
   approves or denies the request in the tenant app, under **Admin**. The
   security model, the consent step and the audit rules are in the
