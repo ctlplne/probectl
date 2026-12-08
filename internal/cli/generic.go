@@ -50,7 +50,7 @@ func printOperationUsage(w io.Writer, op apiOp) {
 	fmt.Fprint(w, " [--query k=v]")
 	if op.SensitiveBody {
 		fmt.Fprint(w, " --body-file <0600-file|->")
-	} else {
+	} else if op.Method != http.MethodGet {
 		fmt.Fprint(w, " [--body JSON | --body-file <0600-file|->]")
 	}
 	if op.SessionAuth {

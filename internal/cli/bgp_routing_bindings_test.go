@@ -101,3 +101,22 @@ func TestBGPRoutingBindingsNamedAndRawCLIKeepWholeTenantConfiguration(t *testing
 		}
 	}
 }
+
+func TestBGPRoutingBindingHelpShowsBodyOnlyForReplacement(t *testing.T) {
+	for _, tc := range []struct {
+		name, method string
+		wantBody     bool
+	}{
+		{"read", http.MethodGet, false},
+		{"replace", http.MethodPut, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var help bytes.Buffer
+			printOperationUsage(&help, surfaceCommands["routing-bindings"].Ops[tc.name])
+			hasBody := strings.Contains(help.String(), "--body")
+			if hasBody != tc.wantBody {
+				t.Fatalf("%s help has body flag = %t, want %t: %s", tc.method, hasBody, tc.wantBody, help.String())
+			}
+		})
+	}
+}
