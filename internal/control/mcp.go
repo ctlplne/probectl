@@ -612,8 +612,9 @@ func (b mcpBackend) queryEvents(ctx context.Context, p *auth.Principal, sel map[
 		}
 		retained = true
 	}
-	// Engine.Query returns RAW store rows — only Correlate reduced them. This
-	// boundary is external, so the same per-domain allow-list runs here.
+	// Engine.Query returns raw store rows. The internal, test-only correlate
+	// helper applies its own reduction. This boundary is external, so the same
+	// per-domain allow-list runs here.
 	rows := mcp.SanitizeEventRows(res.Rows)
 	for _, row := range rows {
 		if reference, ok := row["routing"].(*change.RouteReference); ok && reference != nil {

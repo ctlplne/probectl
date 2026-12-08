@@ -2070,7 +2070,7 @@ func validateExternalEndpoints(l *loader, cfg *Config) {
 		}
 	}
 	if remoteAIEndpoint(cfg) && cfg.AIEgressAck != AIEgressAckPhrase {
-		l.errf("PROBECTL_AI_MODEL_ENDPOINT is a REMOTE endpoint: tenant telemetry would leave the network (U-013). "+
+		l.errf("PROBECTL_AI_MODEL_ENDPOINT is a REMOTE endpoint: tenant telemetry would leave the network. "+
 			"Acknowledge explicitly with PROBECTL_AI_EGRESS_ACK=%q (see docs/ai-egress.md), or use a loopback local model / the builtin", AIEgressAckPhrase)
 	}
 	if strings.TrimSpace(cfg.AIModelCAFile) != "" {

@@ -1673,7 +1673,7 @@ func TestAIConfig(t *testing.T) {
 		"PROBECTL_AI_MODEL_PROVIDER": "openai",
 		"PROBECTL_AI_MODEL_ENDPOINT": "https://model.example.com",
 		"PROBECTL_AI_MODEL_NAME":     "gpt-test",
-	})); err == nil || !strings.Contains(err.Error(), "PROBECTL_AI_EGRESS_ACK") {
+	})); err == nil || !strings.Contains(err.Error(), "PROBECTL_AI_EGRESS_ACK") || strings.Contains(err.Error(), "U-013") {
 		t.Errorf("remote https ai endpoint without egress ack should fail closed, got %v", err)
 	}
 

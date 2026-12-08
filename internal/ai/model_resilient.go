@@ -39,7 +39,8 @@ import (
 //     Synthesis carries Degraded=true and the root cause is prefixed with a
 //     partial-result banner. An answer always comes back.
 //
-// The local/builtin default path never gets wrapped (nothing to break).
+// The builtin default needs no wrapper. Configured adapters, including
+// loopback local models, get the breaker and builtin fallback.
 type ResilientModel struct {
 	remote   ModelAdapter
 	fallback ModelAdapter

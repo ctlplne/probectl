@@ -22,9 +22,10 @@ import (
 //
 // The weakness was structural, not accidental. `store.Test` carries TenantID and
 // a free-form Params map; `incident.Signal` carries a free-form Attributes map;
-// `Engine.Query` returns raw store rows (only Correlate reduced them). Adding a
-// column to any of those tables published it to every MCP client, silently, with
-// no code change anywhere near this package.
+// `Engine.Query` returns raw store rows (the internal correlate test helper
+// reduces its rows separately). Adding a column to any of those tables
+// published it to every MCP client, silently, with no code change anywhere
+// near this package.
 //
 // These types are the fix: each one enumerates the fields that may cross, so the
 // default for a new column is DROPPED. The one genuinely map-shaped payload —

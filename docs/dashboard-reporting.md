@@ -451,6 +451,11 @@ There are two destination kinds. Only one sends anything out.
 | `tenant-report-inbox` | local | No. The artifact stays in the tenant's tables. | `Kind: "local"` ([`report_email_destinations.go`](../internal/control/report_email_destinations.go) line 53); `outbound_default: false` ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) line 807) |
 | Configured email destination | email | Yes, over SMTP (Simple Mail Transfer Protocol) | `Kind: "email"`, `Outbound: true` ([`report_email_destinations.go`](../internal/control/report_email_destinations.go) line 60) |
 
+Migration `0061_dashboard_reporting.sql` describes the original local-only
+destination. Later report-email migrations and the configured delivery worker
+added the optional SMTP destination shown here; its old comment is historical,
+not the current outbound-delivery contract.
+
 An unknown or reconfigured destination fails validation with `422` and the
 message "report destination is not configured for this tenant or its
 recipients changed"

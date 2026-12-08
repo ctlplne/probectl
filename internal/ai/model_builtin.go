@@ -67,9 +67,10 @@ func severityWeight(sev string) int {
 	}
 }
 
-// Synthesize ranks the evidence by cause-likelihood (plane) × severity × recency,
-// names the top-ranked signal as the probable root cause, and emits one grounded
-// finding per contributing signal — each citing real evidence by construction.
+// Synthesize ranks evidence by a weighted plane score plus severity; recency
+// breaks equal-score ties. It names the top-ranked signal as the probable root
+// cause and emits one grounded finding per contributing signal, each citing
+// real evidence by construction.
 func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis, error) {
 	if len(in.Evidence) == 0 {
 		return Synthesis{
