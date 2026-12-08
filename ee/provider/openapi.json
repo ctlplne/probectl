@@ -430,6 +430,9 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "403": {
+            "description": "The enrollment token is invalid, expired, or has already bound an authenticator."
           }
         }
       }
@@ -451,6 +454,9 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "403": {
+            "description": "The token is invalid or expired, the authenticator has not been bound, the TOTP code is invalid, or enrollment was already completed."
           }
         }
       }

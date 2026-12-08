@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -1011,6 +1012,80 @@ func TestPGEnrollStartTOTPAndAuditAreAtomic(t *testing.T) {
 	}
 	if auditRows != 1 {
 		t.Fatalf("audit rows for committed TOTP mutation = %d, want 1", auditRows)
+	}
+}
+
+func TestPGEnrollmentTokenTransitionsAreOneShot(t *testing.T) {
+	pool := pgPool(t)
+	defer pool.Close()
+	ctx := context.Background()
+	store := NewPGStore(pool)
+	tokenHash := crypto.Hash([]byte(fmt.Sprintf("one-shot-%d", time.Now().UnixNano())))
+	op, err := store.CreateOperator(ctx, Operator{
+		Email: fmt.Sprintf("one-shot-%d@msp.example", time.Now().UnixNano()),
+		Name:  "One Shot", Role: RoleOperator,
+	}, tokenHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Both callers present a token that was valid at lookup time. The row
+	// mutation, not that stale lookup, decides which TOTP binding survives.
+	var start sync.WaitGroup
+	ready := make(chan struct{})
+	bindings := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		start.Add(1)
+		go func(i int) {
+			defer start.Done()
+			<-ready
+			bindings <- store.BindEnrollmentTOTP(ctx, op.ID, tokenHash, crypto.Sealed{
+				KeyID: fmt.Sprintf("test-%d", i), WrappedDEK: []byte{1}, Ciphertext: []byte{2},
+			})
+		}(i)
+	}
+	close(ready)
+	start.Wait()
+	close(bindings)
+	assertOneEnrollmentWinner := func(stage string, results <-chan error) {
+		t.Helper()
+		var won, refused int
+		for err := range results {
+			switch {
+			case err == nil:
+				won++
+			case errors.Is(err, ErrForbidden):
+				refused++
+			default:
+				t.Fatalf("%s returned unexpected error: %v", stage, err)
+			}
+		}
+		if won != 1 || refused != 1 {
+			t.Fatalf("%s winners=%d refused=%d, want one each", stage, won, refused)
+		}
+	}
+	assertOneEnrollmentWinner("TOTP bind", bindings)
+
+	ready = make(chan struct{})
+	completions := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		start.Add(1)
+		go func(i int) {
+			defer start.Done()
+			<-ready
+			completions <- store.CompleteEnrollment(ctx, op.ID, tokenHash, fmt.Sprintf("test-password-%d", i))
+		}(i)
+	}
+	close(ready)
+	start.Wait()
+	close(completions)
+	assertOneEnrollmentWinner("activation", completions)
+	got, cred, err := store.OperatorByEmail(ctx, op.Email)
+	if err != nil || !got.Enrolled || got.Status != "active" || cred.PasswordHash == "" {
+		t.Fatalf("one-shot enrollment did not activate exactly one credential: operator=%+v error=%v", got, err)
+	}
+	if _, err := store.OperatorByEnrollHash(ctx, tokenHash); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("consumed enrollment token remained valid: %v", err)
 	}
 }
 

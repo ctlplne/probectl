@@ -223,6 +223,10 @@ deployment and how every later operator enrolls.
    - `enroll/complete` checks the first TOTP code, sets the password (at least 12
      characters) and activates the account
      ([`service.go`](../ee/provider/service.go), `EnrollComplete`).
+   - The TOTP binding and activation each consume a single database state
+     transition. A second `enroll/start`, a completion before binding, or a
+     completion racing another successful completion is refused with `403`;
+     the losing request cannot replace the authenticator or password.
 3. **Log in** with email, password and TOTP. Every credential failure
    returns the same `403 forbidden`, so an attacker cannot tell a wrong
    password from a wrong code or an unknown email. Login attempts are

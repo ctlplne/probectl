@@ -235,6 +235,45 @@ func (s *PGStore) SetOperatorTOTP(ctx context.Context, id string, sealed crypto.
 	}))
 }
 
+func (s *PGStore) BindEnrollmentTOTP(ctx context.Context, id string, tokenHash []byte, sealed crypto.Sealed) error {
+	return mapPGErr(s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+		// The token, expiry and unbound state are checked by this UPDATE. A
+		// concurrent second start waits on the row lock, then affects no rows.
+		tag, err := q.Exec(ctx,
+			`UPDATE provider_operators
+			    SET totp_key_id=$3, totp_wrapped_dek=$4, totp_ciphertext=$5, updated_at=now()
+			  WHERE id=$1 AND enroll_token_hash=$2
+			    AND enroll_expires_at > now() AND status='disabled' AND password_hash=''
+			    AND totp_key_id='' AND coalesce(octet_length(totp_wrapped_dek),0)=0
+			    AND coalesce(octet_length(totp_ciphertext),0)=0`,
+			id, tokenHash, sealed.KeyID, sealed.WrappedDEK, sealed.Ciphertext)
+		if err == nil && tag.RowsAffected() != 1 {
+			return ErrForbidden
+		}
+		return err
+	}))
+}
+
+func (s *PGStore) CompleteEnrollment(ctx context.Context, id string, tokenHash []byte, passwordHash string) error {
+	return mapPGErr(s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+		// Competing completions may both verify the same TOTP before this
+		// mutation. Only the first can consume the still-live token.
+		tag, err := q.Exec(ctx,
+			`UPDATE provider_operators
+			    SET password_hash=$3, status='active', enroll_token_hash=NULL,
+			        enroll_expires_at=NULL, updated_at=now()
+			  WHERE id=$1 AND enroll_token_hash=$2
+			    AND enroll_expires_at > now() AND status='disabled' AND password_hash=''
+			    AND totp_key_id<>'' AND coalesce(octet_length(totp_wrapped_dek),0)>0
+			    AND coalesce(octet_length(totp_ciphertext),0)>0`,
+			id, tokenHash, passwordHash)
+		if err == nil && tag.RowsAffected() != 1 {
+			return ErrForbidden
+		}
+		return err
+	}))
+}
+
 // OperatorTOTP is one operator's id and its envelope-sealed TOTP secret, for
 // deployment-envelope rewrap (PLAT-04).
 type OperatorTOTP struct {

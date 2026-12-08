@@ -454,7 +454,8 @@ func (s *Service) Bootstrap(ctx context.Context, configuredToken, presentedToken
 // secret is generated server-side, sealed at rest, and returned ONCE (over
 // TLS) for the operator's authenticator app.
 func (s *Service) EnrollStart(ctx context.Context, enrollToken string) (Operator, string, string, error) {
-	op, err := s.store.OperatorByEnrollHash(ctx, crypto.Hash([]byte(enrollToken)))
+	tokenHash := crypto.Hash([]byte(enrollToken))
+	op, err := s.store.OperatorByEnrollHash(ctx, tokenHash)
 	if err != nil {
 		return Operator{}, "", "", ErrForbidden // an invalid token gets no detail
 	}
@@ -467,7 +468,7 @@ func (s *Service) EnrollStart(ctx context.Context, enrollToken string) (Operator
 		return Operator{}, "", "", err
 	}
 	if err := s.store.WithAuditedMutation(ctx, s.audit, func(ctx context.Context, store MutationStore, audit AuditSink) error {
-		if err := store.SetOperatorTOTP(ctx, op.ID, sealed); err != nil {
+		if err := store.BindEnrollmentTOTP(ctx, op.ID, tokenHash, sealed); err != nil {
 			return err
 		}
 		// The event proves the credential binding changed without recording the
@@ -482,7 +483,8 @@ func (s *Service) EnrollStart(ctx context.Context, enrollToken string) (Operator
 // EnrollComplete verifies the operator's first TOTP code (proving the
 // authenticator is bound), sets the password, and activates the account.
 func (s *Service) EnrollComplete(ctx context.Context, enrollToken, password, totpCode string) (Operator, error) {
-	op, err := s.store.OperatorByEnrollHash(ctx, crypto.Hash([]byte(enrollToken)))
+	tokenHash := crypto.Hash([]byte(enrollToken))
+	op, err := s.store.OperatorByEnrollHash(ctx, tokenHash)
 	if err != nil {
 		return Operator{}, ErrForbidden
 	}
@@ -492,6 +494,9 @@ func (s *Service) EnrollComplete(ctx context.Context, enrollToken, password, tot
 	_, cred, err := s.store.OperatorByEmail(ctx, op.Email)
 	if err != nil {
 		return Operator{}, err
+	}
+	if cred.TOTP.KeyID == "" || len(cred.TOTP.WrappedDEK) == 0 || len(cred.TOTP.Ciphertext) == 0 {
+		return Operator{}, ErrForbidden
 	}
 	secret, err := s.envelope.Open(ctx, cred.TOTP, []byte("provider-totp:"+op.ID))
 	if err != nil {
@@ -505,7 +510,7 @@ func (s *Service) EnrollComplete(ctx context.Context, enrollToken, password, tot
 		return Operator{}, err
 	}
 	if err := s.store.WithAuditedMutation(ctx, s.audit, func(ctx context.Context, store MutationStore, audit AuditSink) error {
-		if err := store.ActivateOperator(ctx, op.ID, hash); err != nil {
+		if err := store.CompleteEnrollment(ctx, op.ID, tokenHash, hash); err != nil {
 			return err
 		}
 		return audit.Append(ctx, op.Email, "provider.operator_enrolled", op.ID, nil)

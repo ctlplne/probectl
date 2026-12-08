@@ -145,6 +145,10 @@ type MutationStore interface {
 	BootstrapOperator(ctx context.Context, op Operator, enrollTokenHash []byte) (Operator, error)
 	SetOperatorTOTP(ctx context.Context, id string, sealed crypto.Sealed) error
 	ActivateOperator(ctx context.Context, id, passwordHash string) error
+	// Enrollment transitions consume the presented token hash at the database
+	// row boundary. A stale lookup cannot rebind MFA or overwrite a password.
+	BindEnrollmentTOTP(ctx context.Context, id string, tokenHash []byte, sealed crypto.Sealed) error
+	CompleteEnrollment(ctx context.Context, id string, tokenHash []byte, passwordHash string) error
 	SetOperatorStatus(ctx context.Context, id, status string) error
 	CreateTenant(ctx context.Context, slug, name, isolationModel, residency string, tenantBand int) (Tenant, error)
 	CreateTenantProvision(ctx context.Context, slug, name, isolationModel, residency string) (Tenant, error)
@@ -436,6 +440,36 @@ func (m *MemStore) SetOperatorTOTP(_ context.Context, id string, sealed crypto.S
 		return ErrNotFound
 	}
 	x.cred.TOTP = sealed
+	return nil
+}
+
+func (m *MemStore) BindEnrollmentTOTP(_ context.Context, id string, tokenHash []byte, sealed crypto.Sealed) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	x, ok := m.operators[id]
+	if !ok || len(x.enroll) == 0 || !crypto.ConstantTimeEqual(x.enroll, tokenHash) ||
+		!time.Now().Before(x.enrollExpires) || x.op.Enrolled || x.cred.TOTP.KeyID != "" ||
+		len(x.cred.TOTP.WrappedDEK) != 0 || len(x.cred.TOTP.Ciphertext) != 0 {
+		return ErrForbidden
+	}
+	x.cred.TOTP = sealed
+	return nil
+}
+
+func (m *MemStore) CompleteEnrollment(_ context.Context, id string, tokenHash []byte, passwordHash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	x, ok := m.operators[id]
+	if !ok || len(x.enroll) == 0 || !crypto.ConstantTimeEqual(x.enroll, tokenHash) ||
+		!time.Now().Before(x.enrollExpires) || x.op.Enrolled || x.cred.TOTP.KeyID == "" ||
+		len(x.cred.TOTP.WrappedDEK) == 0 || len(x.cred.TOTP.Ciphertext) == 0 {
+		return ErrForbidden
+	}
+	x.cred.PasswordHash = passwordHash
+	x.op.Enrolled = true
+	x.op.Status = "active"
+	x.enroll = nil
+	x.enrollExpires = time.Time{}
 	return nil
 }
 

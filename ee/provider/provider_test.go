@@ -550,6 +550,42 @@ func TestEnrollStartRollsBackTOTPWhenAuditFails(t *testing.T) {
 	}
 }
 
+func TestEnrollmentTokenBindsTOTPOnlyOnce(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemStore()
+	token := "one-shot-provider-enrollment"
+	_, err := store.CreateOperator(ctx, Operator{Email: "one-shot@msp.example", Name: "One Shot", Role: RoleOperator}, crypto.Hash([]byte(token)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(store, &memAudit{}, licenseManager(t, license.TierMSP, 0, 90*24*time.Hour), fakeTelemetry{}, testEnvelope(t), 4*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, secret, _, err := svc.EnrollStart(ctx, token); err != nil || secret == "" {
+		t.Fatalf("first enrollment start: secret_present=%t error=%v", secret != "", err)
+	}
+	if _, _, _, err := svc.EnrollStart(ctx, token); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("enrollment token rebound the TOTP secret: %v", err)
+	}
+}
+
+func TestEnrollmentCompleteBeforeBindingIsForbidden(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemStore()
+	token := "unbound-provider-enrollment"
+	if _, err := store.CreateOperator(ctx, Operator{Email: "unbound@msp.example", Role: RoleOperator}, crypto.Hash([]byte(token))); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(store, &memAudit{}, licenseManager(t, license.TierMSP, 0, 90*24*time.Hour), fakeTelemetry{}, testEnvelope(t), 4*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.EnrollComplete(ctx, token, "long-enough-password", "000000"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("unbound enrollment returned a non-uniform credential error: %v", err)
+	}
+}
+
 type countingTelemetry struct {
 	calls int
 }
