@@ -22,8 +22,11 @@ import (
 func TestOIDCCAFileFailsClosed(t *testing.T) {
 	with := func(caFile string) map[string]string {
 		return map[string]string{
-			"PROBECTL_OIDC_ISSUER":  "https://dex.probectl.svc.cluster.local:5556/dex",
-			"PROBECTL_OIDC_CA_FILE": caFile,
+			"PROBECTL_OIDC_ISSUER":        "https://dex.probectl.svc.cluster.local:5556/dex",
+			"PROBECTL_OIDC_CLIENT_ID":     "probectl-test",
+			"PROBECTL_OIDC_CLIENT_SECRET": "test-secret",
+			"PROBECTL_OIDC_REDIRECT_URL":  "https://probectl.example.test/auth/callback",
+			"PROBECTL_OIDC_CA_FILE":       caFile,
 		}
 	}
 	dir := t.TempDir()

@@ -1426,6 +1426,21 @@ func loadAuthIngressConfig(l *loader, cfg *Config) {
 	cfg.OIDCClientSecret = l.str("PROBECTL_OIDC_CLIENT_SECRET", "")
 	cfg.OIDCRedirectURL = l.str("PROBECTL_OIDC_REDIRECT_URL", "")
 	cfg.OIDCCAFile = l.str("PROBECTL_OIDC_CA_FILE", "")
+	// An incomplete deployment IdP cannot complete login. Keep the tenant
+	// identity provider path available when all deployment OIDC inputs are unset.
+	if cfg.OIDCIssuer != "" || cfg.OIDCClientID != "" || cfg.OIDCClientSecret != "" ||
+		cfg.OIDCRedirectURL != "" || cfg.OIDCCAFile != "" {
+		for _, entry := range []struct{ name, value string }{
+			{"PROBECTL_OIDC_ISSUER", cfg.OIDCIssuer},
+			{"PROBECTL_OIDC_CLIENT_ID", cfg.OIDCClientID},
+			{"PROBECTL_OIDC_CLIENT_SECRET", cfg.OIDCClientSecret},
+			{"PROBECTL_OIDC_REDIRECT_URL", cfg.OIDCRedirectURL},
+		} {
+			if strings.TrimSpace(entry.value) == "" {
+				l.errf("%s is required when deployment OIDC is configured", entry.name)
+			}
+		}
+	}
 	// A deployment IdP is operator-owned and may use a private address, but
 	// its issuer and callback still require verified HTTPS. Refuse a broken
 	// login configuration at startup rather than at the first login attempt.

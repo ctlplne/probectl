@@ -260,8 +260,14 @@ HTTPS directly, including behind an ingress.
 | `PROBECTL_OIDC_CLIENT_SECRET`      | (none)                                                           | OIDC client secret (kept out of logs/URLs)            |
 | `PROBECTL_OIDC_REDIRECT_URL`       | (none)                                                           | The control plane's `/auth/callback` URL registered with the IdP; when set, it must be an absolute HTTPS URL without credentials or fragment or startup refuses it |
 | `PROBECTL_OIDC_CA_FILE`            | (none)                                                           | PEM trust bundle for the deployment IdP (`PROBECTL_OIDC_ISSUER`) behind a private CA — a self-hosted IdP on the operator's network. It replaces the system roots for that connection; certificate validation is never disabled, and a missing or certificate-less bundle refuses startup. Unset means the system trust store. Tenant-configured IdPs never use it |
+
 | `PROBECTL_REQUIRE_MFA`             | `false`                                                         | require multi-factor auth. The session's multi-factor authentication ([MFA](glossary.md#mfa)) state comes from the ID token's `amr`/`acr` claims. Supported `acr` class names are listed in [identity provider configuration](auth/self-hosted-idp.md). When `true`, every authenticated `/v1` request from a principal without a satisfied second factor gets 403, enforced at request time. Bearer, API and MCP tokens carry no second factor, so they are refused too. Off by default |
 | `PROBECTL_METRICS_SCRAPE_TOKEN`    | (none)                                                         | Scrape credential for the control-plane `GET /metrics` exposition. The Prometheus text carries build provenance (`probectl_build_info{version,commit}`) and pipeline counters — a fingerprinting surface — so on the public API listener an anonymous scrape is refused `401`. Set this to a high-entropy secret; when Helm enables its ServiceMonitor, `metrics.serviceMonitor.authorizationSecret.name/key` reference one Secret used by both the control container and Prometheus Operator. A mismatched or absent credential gets `401`. Empty on a non-dev deployment means `/metrics` fails closed (no anonymous exposition). Kept out of logs and the support bundle. A local `dev`-auth build (loopback-only) serves `/metrics` without it |
+
+When any deployment OIDC setting is present, issuer, client ID, client secret
+and redirect URL are all required at startup. Leave all five settings unset
+when only tenant-configured IdPs are used. The optional CA file alone also
+counts as an incomplete deployment IdP configuration.
 
 Invalid values fail fast: `probectl-control` reports **all** configuration problems
 at once and exits non-zero. The database password is redacted from logs.

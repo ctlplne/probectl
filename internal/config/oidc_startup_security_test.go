@@ -38,3 +38,20 @@ func TestDeploymentOIDCURLsFailAtConfigLoad(t *testing.T) {
 		t.Fatalf("operator-owned private HTTPS IdP was rejected: %v", err)
 	}
 }
+
+func TestDeploymentOIDCConfigurationIsCompleteAtStartup(t *testing.T) {
+	keys := []string{"PROBECTL_OIDC_ISSUER", "PROBECTL_OIDC_CLIENT_ID", "PROBECTL_OIDC_CLIENT_SECRET", "PROBECTL_OIDC_REDIRECT_URL"}
+	for _, missing := range keys {
+		t.Run(missing, func(t *testing.T) {
+			env := singleOIDCSessionEnv()
+			delete(env, missing)
+			_, err := Load(envFunc(env))
+			if err == nil || !strings.Contains(err.Error(), missing) {
+				t.Fatalf("incomplete deployment OIDC configuration booted without %s: %v", missing, err)
+			}
+		})
+	}
+	if _, err := Load(envFunc(singleOIDCSessionEnv())); err != nil {
+		t.Fatalf("complete deployment IdP rejected: %v", err)
+	}
+}
