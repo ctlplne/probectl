@@ -95,8 +95,9 @@ func (Users) CreateSCIM(ctx context.Context, s tenancy.Scope, in User) (*User, e
 }
 
 // CreateSCIMLimited provisions a SCIM user only while the tenant remains under
-// maxUsers. The cap check lives in the INSERT statement so the database, not a
-// pre-handler slice, is the growth boundary.
+// maxUsers. The per-tenant transaction lock serializes concurrent SCIM creates
+// before the INSERT takes its count snapshot; the database remains the growth
+// boundary even when several authenticated requests arrive together.
 func (Users) CreateSCIMLimited(ctx context.Context, s tenancy.Scope, in User, maxUsers int) (*User, error) {
 	attrs, _ := json.Marshal(orEmptyAttrs(in.Attributes))
 	var u User
@@ -105,6 +106,9 @@ func (Users) CreateSCIMLimited(ctx context.Context, s tenancy.Scope, in User, ma
 	args := []any{s.Tenant.String(), in.Email, in.DisplayName, statusOrActive(in.Status),
 		strOrNil(in.ExternalID), strOrNil(in.UserName), attrs}
 	if maxUsers > 0 {
+		if _, err := s.Q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('scim-users:' || $1::text, 0))`, s.Tenant.String()); err != nil {
+			return nil, mapWriteErr("user", err)
+		}
 		sql = `INSERT INTO users (tenant_id, email, display_name, status, external_id, user_name, attributes)
 		 SELECT $1,$2,$3,$4,$5,$6,$7::jsonb
 		  WHERE (SELECT count(*) FROM users) < $8
