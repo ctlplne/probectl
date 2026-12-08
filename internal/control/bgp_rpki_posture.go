@@ -33,7 +33,7 @@ func (s *Server) handleBGPRPKIPosture(w http.ResponseWriter, r *http.Request) er
 	if text := params.Get("intended_asn"); text != "" {
 		value, err := strconv.ParseUint(text, 10, 32)
 		if err != nil || value == 0 || value == 23456 {
-			return apierror.Validation("intended_asn must identify an explicit nonzero origin")
+			return apierror.Validation("intended_asn must be a nonzero 32-bit ASN other than AS_TRANS (23456)")
 		}
 		query.IntendedASN = uint32(value)
 	}

@@ -12533,7 +12533,7 @@
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
           {"name": "context_id", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}},
           {"name": "prefix_id", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}},
-          {"name": "intended_asn", "in": "query", "description": "Optional intended origin for an exact ROA suggestion. The same origin must be observed in a current owned path.", "schema": {"type": "integer", "minimum": 1, "maximum": 4294967295}}
+          {"name": "intended_asn", "in": "query", "description": "Optional nonzero 32-bit intended origin other than AS_TRANS (23456) for an exact ROA suggestion. The same origin must be observed in a current owned path.", "schema": {"type": "integer", "minimum": 1, "maximum": 4294967295}}
         ],
         "responses": {
           "200": {"description": "Current tenant-owned paths and original validator evidence", "content": {"application/json": {
