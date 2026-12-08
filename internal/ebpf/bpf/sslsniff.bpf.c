@@ -26,10 +26,10 @@
 // len is the bytes actually copied (len <= orig_len, and data[:len] is the
 // only valid region — the D-001/U-003 invariant).
 //
-// OBSERVE-ONLY (CLAUDE.md §7 guardrail 8): this program only reads buffers and
+// OBSERVE-ONLY (docs/guardrails.md G7-8): this program only reads buffers and
 // reports them; it attaches no enforcement hook and alters no traffic. Go's
 // crypto/tls does not use libssl and needs the separate strategy documented in
-// docs/ebpf-feasibility.md §7.
+// docs/adr/ebpf-design.md D5.
 //
 // Built into the agent only under -tags ebpf (bpf2go). See docs/ebpf-agent.md.
 
