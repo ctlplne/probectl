@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 )
 
 const pdbNetixlan = `{"data":[
@@ -67,5 +68,49 @@ func TestPeeringDBErrorStatus(t *testing.T) {
 	}}
 	if err := NewPeeringDB(doer).Enrich(context.Background(), netip.Addr{}, &Enrichment{ASN: 1}); err == nil {
 		t.Fatal("a non-200 status should error")
+	}
+}
+
+func TestPeeringDBCacheExpiresAndDoesNotShareMutableResults(t *testing.T) {
+	doer := &fakeDoer{fn: func(*http.Request) (*http.Response, error) {
+		return jsonResp(http.StatusOK, pdbNetixlan), nil
+	}}
+	s := NewPeeringDB(doer).(*peeringDBSource)
+	now := time.Date(2026, 6, 5, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	first := &Enrichment{ASN: 13335}
+	if err := s.Enrich(t.Context(), netip.Addr{}, first); err != nil || len(first.IXPs) != 2 {
+		t.Fatal("first PeeringDB result unavailable", err)
+	}
+	first.IXPs[0].Name = "caller-mutated"
+	second := &Enrichment{ASN: 13335}
+	if err := s.Enrich(t.Context(), netip.Addr{}, second); err != nil || second.IXPs[0].Name != "DE-CIX Frankfurt" || doer.calls != 1 {
+		t.Fatalf("cached public data aliased a caller or refetched early: %+v, calls=%d, err=%v", second.IXPs, doer.calls, err)
+	}
+	now = now.Add(peeringDBCacheTTL)
+	if err := s.Enrich(t.Context(), netip.Addr{}, &Enrichment{ASN: 13335}); err != nil || doer.calls != 2 {
+		t.Fatalf("stale PeeringDB ASN entry was never refreshed: calls=%d, err=%v", doer.calls, err)
+	}
+}
+
+func TestPeeringDBASNCacheAndResponseHaveFiniteBounds(t *testing.T) {
+	doer := &fakeDoer{fn: func(*http.Request) (*http.Response, error) {
+		return jsonResp(http.StatusOK, `{"data":[]}`), nil
+	}}
+	s := NewPeeringDB(doer).(*peeringDBSource)
+	s.maxEntries = 2
+	for _, asn := range []uint32{1, 2, 3, 1} {
+		if err := s.Enrich(t.Context(), netip.Addr{}, &Enrichment{ASN: asn}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if doer.calls != 4 || len(s.cache) != 2 {
+		t.Fatalf("ASN cache escaped its cap or failed to evict: calls=%d entries=%d", doer.calls, len(s.cache))
+	}
+	large := &fakeDoer{fn: func(*http.Request) (*http.Response, error) {
+		return jsonResp(http.StatusOK, strings.Repeat(" ", (1<<20)+1)), nil
+	}}
+	if err := NewPeeringDB(large).Enrich(t.Context(), netip.Addr{}, &Enrichment{ASN: 42}); err == nil {
+		t.Fatal("oversized PeeringDB response escaped complete input admission")
 	}
 }

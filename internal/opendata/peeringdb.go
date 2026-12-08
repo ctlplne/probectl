@@ -7,6 +7,7 @@
 package opendata
 
 import (
+	"container/list"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -26,15 +27,26 @@ type Doer interface {
 
 const peeringDBBase = "https://www.peeringdb.com/api"
 
+const peeringDBCacheTTL = 24 * time.Hour
+
+type peeringDBCacheEntry struct {
+	asn     uint32
+	ixps    []IXP
+	expires time.Time
+}
+
 // peeringDBSource adds IXP / facility presence for an ASN from PeeringDB. It keys
-// on the ASN another source (Team Cymru) resolved, and caches per ASN so a
-// rate-limited API is queried at most once per ASN (ingest once — S15).
+// on the ASN another source resolved, and caches each result for one cadence
+// so the rate-limited API is not queried for each flow (ingest once — S15).
 type peeringDBSource struct {
 	client  Doer
 	baseURL string
 
-	mu    sync.Mutex
-	cache map[uint32][]IXP
+	mu         sync.Mutex
+	cache      map[uint32]*list.Element
+	order      *list.List
+	maxEntries int
+	now        func() time.Time
 }
 
 // NewPeeringDB builds the PeeringDB IXP source. A nil client uses the hardened
@@ -43,7 +55,8 @@ func NewPeeringDB(client Doer) Source {
 	if client == nil {
 		client = crypto.HardenedHTTPClient(10 * time.Second)
 	}
-	return &peeringDBSource{client: client, baseURL: peeringDBBase, cache: make(map[uint32][]IXP)}
+	return &peeringDBSource{client: client, baseURL: peeringDBBase,
+		cache: make(map[uint32]*list.Element), order: list.New(), maxEntries: DefaultCacheMaxEntries, now: time.Now}
 }
 
 func (p *peeringDBSource) Descriptor() Descriptor { return peeringDBDescriptor() }
@@ -52,7 +65,7 @@ func peeringDBDescriptor() Descriptor {
 	return Descriptor{
 		Name:    "peeringdb",
 		Kind:    KindIXP,
-		Cadence: 24 * time.Hour,
+		Cadence: peeringDBCacheTTL,
 		AUP: AUP{
 			License:        "PeeringDB Acceptable Use Policy",
 			URL:            "https://www.peeringdb.com/aup",
@@ -83,11 +96,18 @@ func (p *peeringDBSource) Enrich(ctx context.Context, _ netip.Addr, e *Enrichmen
 
 func (p *peeringDBSource) ixpsFor(ctx context.Context, asn uint32) ([]IXP, error) {
 	p.mu.Lock()
-	cached, ok := p.cache[asn]
-	p.mu.Unlock()
-	if ok {
-		return cached, nil
+	if element, ok := p.cache[asn]; ok {
+		entry := element.Value.(*peeringDBCacheEntry)
+		if p.now().Before(entry.expires) {
+			p.order.MoveToFront(element)
+			ixps := append([]IXP(nil), entry.ixps...)
+			p.mu.Unlock()
+			return ixps, nil
+		}
+		p.order.Remove(element)
+		delete(p.cache, asn)
 	}
+	p.mu.Unlock()
 
 	url := fmt.Sprintf("%s/netixlan?asn=%d", p.baseURL, asn)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -105,9 +125,12 @@ func (p *peeringDBSource) ixpsFor(ctx context.Context, asn uint32) ([]IXP, error
 		return nil, fmt.Errorf("status %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(body) > 1<<20 {
+		return nil, fmt.Errorf("PeeringDB response exceeds 1 MiB admission")
 	}
 	var payload struct {
 		Data []struct {
@@ -127,7 +150,20 @@ func (p *peeringDBSource) ixpsFor(ctx context.Context, asn uint32) ([]IXP, error
 		ixps = append(ixps, IXP{Name: d.Name, IXID: d.IXID, IPv4: d.IPAddr4, IPv6: d.IPAddr6, SpeedM: d.Speed})
 	}
 	p.mu.Lock()
-	p.cache[asn] = ixps
+	if p.maxEntries > 0 {
+		if existing, ok := p.cache[asn]; ok {
+			p.order.Remove(existing)
+			delete(p.cache, asn)
+		}
+		if len(p.cache) >= p.maxEntries {
+			oldest := p.order.Back()
+			if oldest != nil {
+				delete(p.cache, oldest.Value.(*peeringDBCacheEntry).asn)
+				p.order.Remove(oldest)
+			}
+		}
+		p.cache[asn] = p.order.PushFront(&peeringDBCacheEntry{asn: asn, ixps: ixps, expires: p.now().Add(peeringDBCacheTTL)})
+	}
 	p.mu.Unlock()
-	return ixps, nil
+	return append([]IXP(nil), ixps...), nil
 }

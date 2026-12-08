@@ -1349,7 +1349,7 @@ The listener assumes `probectl_bmp_revocation_reader`, which can execute only `p
 | ASN local file | `asn` | `PROBECTL_FLOW_ENRICH_ASN_FILE=<path>` | IP→ASN/AS-name/prefix from an **operator-supplied** MaxMind GeoLite2-ASN CSV (or any compatible `network,asn,organization` CSV). Local file, no egress — **air-gap friendly**. **Supersedes** `PROBECTL_FLOW_ENRICH_ASN`: when set, the Team Cymru DNS source is not registered, so no outbound DNS is issued |
 | MaxMind GeoLite2 | `geo` | `PROBECTL_FLOW_ENRICH_GEOIP_DB=<path>` | country/city/lat-lon from an **operator-supplied** `.mmdb` (not shipped); local file, no egress |
 | [RIR](glossary.md#rir) delegated-stats | `allocation` | `PROBECTL_FLOW_ENRICH_RIR_DIR=<dir>` | RIR, allocation country, status and date from uncompressed local delegated-extended statistics. Files are parsed once with no egress. A directory without usable IPv4 or IPv6 records leaves the source unavailable |
-| PeeringDB | `ixp` | `PROBECTL_FLOW_ENRICH_IXP=true` | IXP/facility presence via the PeeringDB REST API (outbound HTTPS); cached per ASN; requires `PROBECTL_FLOW_ENRICH_ASN` or `PROBECTL_FLOW_ENRICH_ASN_FILE` |
+| PeeringDB | `ixp` | `PROBECTL_FLOW_ENRICH_IXP=true` | IXP/facility presence via the PeeringDB REST API (outbound HTTPS); cached per ASN for 24 hours, up to 65,536 entries; requires `PROBECTL_FLOW_ENRICH_ASN` or `PROBECTL_FLOW_ENRICH_ASN_FILE` |
 
 The table lists the primary switch for each source. The remaining `PROBECTL_FLOW_ENRICH_*` keys (cache size, the IX prefix and membership files, the RPKI, IRR and service-range files, and their age and budget limits) are in the [Flow collector](#flow-collector-probectl-flow-agent) table.
 
