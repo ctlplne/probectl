@@ -290,6 +290,9 @@ func TestSupportBundleScopesDeploymentInfraToProviderPlane(t *testing.T) {
 			t.Fatalf("tenant bundle config leaks deployment infra value %q: %s", sentinel, configRedacted)
 		}
 	}
+	if bytes.Contains(files["topology-summary.json"], []byte(cfg.Region)) {
+		t.Fatalf("tenant bundle topology leaks deployment region: %s", files["topology-summary.json"])
+	}
 	// The tenant still gets a safe operational view (not an empty map): the
 	// non-endpoint posture a tenant-admin legitimately reads to self-diagnose.
 	if cfgMap["auth_mode"] != "dev" {
@@ -299,6 +302,9 @@ func TestSupportBundleScopesDeploymentInfraToProviderPlane(t *testing.T) {
 	// --- Provider plane: the full deployment view is retained. ---
 	tid := tenancy.DefaultTenantID.String()
 	provider := srv.supportSources(context.Background(), tid, true)
+	if provider.Topology.Region != cfg.Region {
+		t.Fatalf("provider bundle lost deployment region: %+v", provider.Topology)
+	}
 	for _, key := range infraKeys {
 		if _, present := provider.ConfigRedacted[key]; !present {
 			t.Fatalf("provider-plane bundle must RETAIN deployment infra field %q: %#v", key, provider.ConfigRedacted)
@@ -306,6 +312,9 @@ func TestSupportBundleScopesDeploymentInfraToProviderPlane(t *testing.T) {
 	}
 	// ...and the same builder with a tenant context omits them (the gate itself).
 	tenant := srv.supportSources(context.Background(), tid, false)
+	if tenant.Topology.Region != "" {
+		t.Fatalf("tenant-context builder leaks deployment region: %+v", tenant.Topology)
+	}
 	for _, key := range infraKeys {
 		if _, present := tenant.ConfigRedacted[key]; present {
 			t.Fatalf("tenant-context builder leaks deployment infra field %q: %#v", key, tenant.ConfigRedacted)

@@ -333,7 +333,7 @@ func (s *Server) supportSources(ctx context.Context, tenant string, includeDeplo
 		ConfigRedacted:   configRedacted,
 		Health:           s.deepHealth(ctx),
 		SelfMetrics:      support.SelfSnapshot(s.startedAt),
-		Topology:         s.topologySummary(ctx, tenant),
+		Topology:         s.topologySummary(ctx, tenant, includeDeploymentInfra),
 		DeviceCollection: s.supportDeviceCollection(ctx, tenant),
 		FlowQuality:      s.supportFlowQuality(ctx, tenant),
 		L7Capture:        s.supportL7Capture(ctx, tenant, includeDeploymentInfra),
@@ -475,10 +475,14 @@ func (s *Server) supportDeviceCollection(ctx context.Context, tenant string) sup
 	return out
 }
 
-// topologySummary returns ANONYMIZED counts for the authenticated tenant (no
-// identifiers or telemetry). Empty when there is no pool or tenant.
-func (s *Server) topologySummary(ctx context.Context, tenant string) support.TopologySummary {
-	sum := support.TopologySummary{Region: s.cfg.Region, IsolationModels: map[string]int{}}
+// topologySummary returns anonymized counts for the authenticated tenant.
+// Deployment region is included only for the provider privilege domain.
+// Counts are empty when there is no pool or tenant.
+func (s *Server) topologySummary(ctx context.Context, tenant string, includeDeploymentInfra bool) support.TopologySummary {
+	sum := support.TopologySummary{IsolationModels: map[string]int{}}
+	if includeDeploymentInfra {
+		sum.Region = s.cfg.Region
+	}
 	if s.pool == nil || tenant == "" {
 		return sum
 	}
