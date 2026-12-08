@@ -7,9 +7,9 @@
 <a href="LICENSING.md"><img alt="license: BUSL-1.1 core · MPL-2.0 client · commercial ee/" src="docs/assets/badges/license.svg"></a>
 </p>
 
-**Start here:** [Install probectl](docs/ops/install-front-door.md) to deploy it
-for a customer, or [Getting started](docs/getting-started.md) to see first data
-on a laptop.
+**Start here:** To deploy for a customer, follow
+[Install probectl: start here](docs/ops/install-front-door.md). To see first
+data on a laptop, follow [Getting started](docs/getting-started.md).
 
 ## What probectl is
 
