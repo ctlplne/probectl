@@ -97,7 +97,7 @@ cannot be framed. The recovery page described under
 in the [provider console](provider-console.md). Only a provider `admin` sees the button
 ([`TenantsCard.tsx`](../ee/web/provider/TenantsCard.tsx)). The editor loads the saved brand and its
 revision first, and keeps every field disabled until that load succeeds
-([`TenantBrandEditor.tsx`](../ee/web/provider/TenantBrandEditor.tsx)). The name box limits input to 120 characters, not bytes, so a multibyte name can pass the box and then get a 400 from the server, which counts bytes. The editor checks only that a logo is a PNG file of at most 32 KiB; only the server checks pixel size. The palette is a JSON object.
+([`TenantBrandEditor.tsx`](../ee/web/provider/TenantBrandEditor.tsx)). The name box limits input to 120 characters, and the editor also checks the server's 120 UTF-8 byte limit before submitting. The editor checks only that a logo is a PNG file of at most 32 KiB; only the server checks pixel size. The palette is a JSON object.
 
 **With the API.** Both routes need a provider operator session with the `admin`
 role ([`handler.go`](../ee/provider/handler.go)). Reading also writes an audit event,

@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { describe, expect, test, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { axe } from 'jest-axe'
@@ -110,6 +110,44 @@ test('the provider brand editor keeps the selected customer and saved revision t
   )
   expect(await within(form).findByText('Customer brand saved.')).toBeInTheDocument()
   expect(within(form).queryByLabelText(/powered by/i)).not.toBeInTheDocument()
+})
+
+test('the provider brand editor applies the server byte limit to multibyte names', async () => {
+  const user = userEvent.setup()
+  const fallback = providerStub()
+  let writes = 0
+  let writtenName = ''
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/tn_1/brand')) {
+        if (init?.method === 'PUT') {
+          writes += 1
+          writtenName = (JSON.parse(String(init.body)) as { name: string }).name
+          return new Response(JSON.stringify({ name: writtenName }), {
+            headers: { ETag: '"8"' },
+          })
+        }
+        return new Response(JSON.stringify({ name: 'Saved Acme' }), {
+          headers: { ETag: '"7"' },
+        })
+      }
+      return fallback(input, init)
+    }),
+  )
+  renderApp('/provider')
+  await user.click(await screen.findByRole('button', { name: 'Brand Acme Industries' }))
+  const form = await screen.findByRole('form', { name: 'Brand for Acme Industries' })
+  const name = within(form).getByLabelText('Product name')
+  await waitFor(() => expect(name).toHaveValue('Saved Acme'))
+  fireEvent.change(name, { target: { value: '界'.repeat(41) } })
+  await user.click(within(form).getByRole('button', { name: 'Save brand' }))
+  expect(await within(form).findByRole('alert')).toHaveTextContent('120 UTF-8 bytes')
+  expect(writes).toBe(0)
+  fireEvent.change(name, { target: { value: '界'.repeat(40) } })
+  await user.click(within(form).getByRole('button', { name: 'Save brand' }))
+  await waitFor(() => expect(writes).toBe(1))
+  expect(writtenName).toBe('界'.repeat(40))
 })
 const fleet = [
   {
@@ -508,6 +546,20 @@ describe('provider console (S-T1)', () => {
       (c) => `${(c[1] as RequestInit | undefined)?.method ?? 'GET'} ${String(c[0])}`,
     )
     expect(calls.some((c) => c === 'POST /provider/v1/tenants/tn_1/suspend')).toBe(true)
+  })
+
+  test('offboard confirmation says data and isolated stores remain', async () => {
+    vi.stubGlobal('fetch', providerStub())
+    renderApp('/provider')
+    const tenantsTable = await screen.findByRole('table', {
+      name: /tenant inventory/i,
+    })
+    const acmeRow = within(tenantsTable).getByText('acme').closest('tr')!
+    await userEvent.click(within(acmeRow).getByRole('button', { name: /offboard/i }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Confirm offboard' })
+    expect(dialog).toHaveTextContent('Data and isolated stores remain')
+    expect(dialog).toHaveTextContent('verifiable deletion')
+    expect(dialog).not.toHaveTextContent('removes a siloed/hybrid tenant')
   })
 
   test('read-only license degrade is loud and disables mutations', async () => {

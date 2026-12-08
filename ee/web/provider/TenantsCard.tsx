@@ -54,8 +54,8 @@ export function TenantsCard({
   const [name, setName] = useState("");
   const [isolation, setIsolation] = useState("pooled");
   const [residency, setResidency] = useState("");
-  // UX-005: offboard is destructive (removes a siloed tenant's isolated stores),
-  // so it is gated behind a typed-slug confirm rather than a one-click button.
+  // UX-005: offboard stops access and frees a licensed slot, so it is gated
+  // behind a typed-slug confirmation rather than a one-click button.
   const [confirmTenant, setConfirmTenant] = useState<Tenant | null>(null);
   const [confirmText, setConfirmText] = useState("");
   const [brandTenant, setBrandTenant] = useState<Tenant | null>(null);
@@ -306,9 +306,10 @@ function OffboardConfirm({
       className={styles.note}
     >
       <p>
-        Offboarding <strong>{tenant.name}</strong> is destructive: it removes a
-        siloed/hybrid tenant&apos;s isolated stores and cannot be undone. Type
-        the slug <code>{tenant.slug}</code> to confirm.
+        Offboarding <strong>{tenant.name}</strong> stops access and frees its
+        licensed-band slot. Data and isolated stores remain until the separate
+        verifiable deletion flow. Type the slug <code>{tenant.slug}</code> to
+        confirm.
       </p>
       <span className={styles.row}>
         <span className={styles.grow}>

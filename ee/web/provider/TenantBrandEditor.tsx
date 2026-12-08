@@ -76,6 +76,9 @@ export function TenantBrandEditor({
     setError("");
     setMessage("");
     try {
+      if (new TextEncoder().encode(brand.name.trim()).byteLength > 120) {
+        throw new Error("Product name must be at most 120 UTF-8 bytes.");
+      }
       const colors: unknown = JSON.parse(palette);
       if (
         !colors ||

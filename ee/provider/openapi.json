@@ -1617,7 +1617,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "name": {"type": "string", "maxLength": 120},
+          "name": {"type": "string", "maxLength": 120, "description": "Customer display name, at most 120 UTF-8 bytes."},
           "logo_data_uri": {"type": "string", "description": "Inline PNG, at most 32 KiB after decoding and 512 by 512 pixels."},
           "colors": {"type": "object", "additionalProperties": {"type": "string"}},
           "domain": {"type": "string", "maxLength": 253}
