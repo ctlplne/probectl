@@ -89,23 +89,20 @@ Planning fails closed. It refuses a plan when:
 - the artifact record lacks a version, a digest of the form `sha256:<64 hex>`,
   a verification method that names `cosign verify` or `cosign verify-blob`, or
   a verifier;
-- the target version is outside the default skew window against the control plane;
+- the target version is outside the configured skew window or below the configured minimum against the control plane;
 - no live agent needs the target.
 
-Two checks use the skew policy, with different settings. Planning uses the
-default policy: a window of one minor version on either side, within the same major version, and no floor
-([`rolloutapi.go`](../../internal/control/rolloutapi.go)). Agent registration
-uses the keys `PROBECTL_AGENT_SKEW_WINDOW` and `PROBECTL_AGENT_MIN_VERSION`
+Planning and agent registration use the same configured policy from
+`PROBECTL_AGENT_SKEW_WINDOW` and `PROBECTL_AGENT_MIN_VERSION`
 ([Configuration](../configuration.md) has their defaults). An agent outside that
 window, on a different major version, below the floor or with an unparseable
 version is refused at registration with gRPC `FailedPrecondition`, which means
 "upgrade required"; retrying does not help
 ([`service.go`](../../internal/agenttransport/service.go) lines 221-230). A
 development build on either side skips the check
-([`Policy.Check`](../../internal/lifecycle/version.go) lines 128-152). Because the two can
-differ once you change the keys, planning and registration can disagree: a
-plan can pass and its agents still be refused at registration, or a plan can
-be refused that registration would accept.
+([`Policy.Check`](../../internal/lifecycle/version.go) lines 128-152). A
+release target that fails this policy is refused at planning before a signed
+artifact can enter a rollout.
 
 ## Run a rollout
 

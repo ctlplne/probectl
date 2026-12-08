@@ -20,11 +20,27 @@ import (
 	"github.com/ctlplne/probectl/internal/agent"
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/auth"
+	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/lifecycle"
 	"github.com/ctlplne/probectl/internal/objectstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
+
+func TestRolloutPlanningUsesConfiguredRegistrationPolicy(t *testing.T) {
+	const controlVersion = "v0.4.0"
+	now := time.Now()
+	fleet := []agent.FleetAgent{{ID: "agent-a", TenantID: "tenant-a", Version: "v0.1.0", LastSeen: now}}
+	artifact := agent.VerifiedArtifact{Version: "v0.2.0", Digest: "sha256:" + strings.Repeat("a", 64), Method: "cosign verify", VerifiedBy: "operator"}
+	s := &Server{cfg: &config.Config{AgentSkewWindow: 2, AgentMinVersion: "v0.2.0"}}
+	if _, err := agent.PlanRolloutAt(fleet, artifact, lifecycle.DefaultSplit(), controlVersion, s.rolloutVersionPolicy(), now); err != nil {
+		t.Fatalf("configured window should allow a signed target two minors behind control: %v", err)
+	}
+	s.cfg.AgentMinVersion = "v0.3.0"
+	if _, err := agent.PlanRolloutAt(fleet, artifact, lifecycle.DefaultSplit(), controlVersion, s.rolloutVersionPolicy(), now); err == nil || !strings.Contains(err.Error(), "required minimum") {
+		t.Fatalf("configured registration floor did not reject an older rollout target: %v", err)
+	}
+}
 
 func TestStagedEndpointPackageChecksExactDigest(t *testing.T) {
 	const tenant = "10000000-0000-4000-8000-000000000001"

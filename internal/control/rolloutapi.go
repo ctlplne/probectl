@@ -189,6 +189,10 @@ func decodeRolloutPlan(rec *store.RolloutRecord) (*agent.RolloutPlan, error) {
 	return &p, nil
 }
 
+func (s *Server) rolloutVersionPolicy() lifecycle.Policy {
+	return lifecycle.Policy{Window: s.cfg.AgentSkewWindow, Min: s.cfg.AgentMinVersion}
+}
+
 // handleCreateRollout plans a wave-staged rollout over the caller's live fleet.
 func (s *Server) handleCreateRollout(w http.ResponseWriter, r *http.Request) error {
 	var req rolloutCreateRequest
@@ -230,7 +234,7 @@ func (s *Server) handleCreateRollout(w http.ResponseWriter, r *http.Request) err
 		if req.CanaryPercent > 0 || req.EarlyPercent > 0 {
 			split = lifecycle.Split{CanaryPercent: req.CanaryPercent, EarlyPercent: req.EarlyPercent}
 		}
-		p, perr := agent.PlanRolloutAt(fleet, artifact, split, version.Get().Version, lifecycle.DefaultPolicy(), time.Now())
+		p, perr := agent.PlanRolloutAt(fleet, artifact, split, version.Get().Version, s.rolloutVersionPolicy(), time.Now())
 		if perr != nil {
 			return apierror.BadRequest(perr.Error())
 		}
