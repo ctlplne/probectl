@@ -7,6 +7,7 @@
 package otel
 
 import (
+	"maps"
 	"strconv"
 
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
@@ -71,6 +72,8 @@ var KnownAttributes = map[string]bool{
 	"network.protocol.version": true,
 	// OTel HTTP semantic conventions (semconv 1.27.0) — emitted by HTTP canary.
 	"http.response.status_code": true,
+	"http.request.method":       true,
+	"url.full":                  true,
 	// OTel TLS semantic conventions (semconv 1.27.0) — emitted by HTTP canary.
 	"tls.protocol.version": true,
 	"tls.cipher.suite":     true, // was "tls.cipher" — renamed to OTel standard (ARCH-001)
@@ -100,6 +103,32 @@ var KnownAttributes = map[string]bool{
 	"probectl.tls.server.cert":           true,
 	// probectl.* namespace: voice/RTP canary specifics (no OTel standard).
 	"probectl.voice.jitter_buffer_ms": true,
+	"probectl.voice.codec":            true,
+	"probectl.voice.model":            true,
+	"probectl.voice.method":           true,
+	"probectl.voice.one_way_estimate": true,
+	// probectl.* namespace: agent-to-agent mesh result specifics.
+	"probectl.a2a.role":          true,
+	"probectl.a2a.mode":          true,
+	"probectl.a2a.peer_agent_id": true,
+}
+
+// resultKnownAttributes is frozen before the other signal mappings register
+// their own keys into KnownAttributes. A probe result must not be able to
+// inject flow, BGP or arbitrary agent keys into the OTLP resource.
+var resultKnownAttributes = maps.Clone(KnownAttributes)
+
+// Raw probe results keep these shipped keys for the UI and mesh verifier. The
+// OTLP resource uses the namespaced form; a supplied canonical key wins over
+// the legacy alias when both are present.
+var resultAttributeAliases = map[string]string{
+	"voice.codec":            "probectl.voice.codec",
+	"voice.model":            "probectl.voice.model",
+	"voice.method":           "probectl.voice.method",
+	"voice.one_way_estimate": "probectl.voice.one_way_estimate",
+	"a2a.role":               "probectl.a2a.role",
+	"a2a.mode":               "probectl.a2a.mode",
+	"a2a.peer_agent_id":      "probectl.a2a.peer_agent_id",
 }
 
 // identityAttrs are the keys whose values come from the result's own identity
@@ -113,10 +142,10 @@ var identityAttrs = map[string]bool{
 
 // ResultAttributes maps a Result to its OTel resource + network attributes — the
 // canonical mapping the TSDB labels (S6) and the OTLP layer (S22) build on. The
-// result's own attributes map is passed through; canaries populate it with
-// OTel-convention keys. Identity keys are written from the result's identity
-// fields and cannot be overridden by an attribute of the same name: tenant_id
-// is the TSDB isolation label (docs/guardrails.md G7-1).
+// result's own attributes map contributes only declared result keys; shipped
+// voice/A2A aliases become namespaced OTLP keys. Identity keys are written from
+// the result's identity fields and cannot be overridden by the attributes map:
+// tenant_id is the TSDB isolation label (docs/guardrails.md G7-1).
 func ResultAttributes(r *resultv1.Result) map[string]string {
 	attrs := make(map[string]string, len(r.GetAttributes())+8)
 	if v := r.GetServerAddress(); v != "" {
@@ -132,10 +161,16 @@ func ResultAttributes(r *resultv1.Result) map[string]string {
 		attrs[AttrNetworkProtocol] = v
 	}
 	for k, v := range r.GetAttributes() {
-		if identityAttrs[k] {
-			continue
+		if !identityAttrs[k] && resultKnownAttributes[k] {
+			attrs[k] = v
 		}
-		attrs[k] = v
+	}
+	for legacy, canonical := range resultAttributeAliases {
+		if value, ok := r.GetAttributes()[legacy]; ok {
+			if _, supplied := r.GetAttributes()[canonical]; !supplied {
+				attrs[canonical] = value
+			}
+		}
 	}
 	attrs[AttrTenantID] = r.GetTenantId()
 	attrs[AttrAgentID] = r.GetAgentId()

@@ -16,7 +16,7 @@ Three words first.
   (`SemConvVersion` in [`conventions.go`](../internal/otel/conventions.go)).
 - A **resource** is the set of attributes that says who produced a signal (which [tenant](glossary.md#tenant), which agent) rather than what the signal says.
 
-probectl modeled its signal schemas on these conventions from their first field, so [OTLP](glossary.md#otlp) (OpenTelemetry Protocol) export does not translate a different model. It writes out the names the signals already carry. The OTLP layer is in [OTLP](otlp.md); this page owns the names.
+probectl models exported signal attributes on these conventions. The probe result retains legacy `voice.*` and `a2a.*` keys for its local UI and mesh checks; the OTLP resource maps those keys into the `probectl.*` namespace. The OTLP layer is in [OTLP](otlp.md); this page owns the exported names.
 
 ## How it works
 
@@ -24,9 +24,9 @@ Each signal has one mapping function in [`internal/otel`](../internal/otel/) tha
 
 1. **Name rule.** An attribute is an OpenTelemetry standard name, an [ECS](glossary.md#cef-and-ecs) (Elastic Common Schema) name where OpenTelemetry has none, or a name in the `probectl.*` namespace. OpenTelemetry defines no tenancy attribute, so tenant and agent identity are `probectl.tenant.id` and `probectl.agent.id`.
 2. **Tenant rule.** Every mapping writes `probectl.tenant.id`. The tenant is the outermost scope ([tenant isolation](isolation.md)).
-3. **Omit rule.** An empty string or a zero number is left out, not written as an empty attribute. The exceptions are in the tables below.
+3. **Omit rule.** Typed optional fields are left out when empty or zero. A declared free-form probe attribute keeps its supplied value, including an empty string.
 
-Each file registers its keys into the shared `KnownAttributes` set. The Result keys are in the set's literal in `conventions.go`, and every other file adds its keys from an `init` function. [`TestAllSignalMappingsConform`](../internal/otel/conformance_test.go) then builds one example of each signal and fails if any attribute is outside the set or if the tenant is missing. A new field fails CI only if the conformance example populates it, so a field the example leaves empty is not checked.
+Each file registers its keys into the shared `KnownAttributes` set. The Result keys are in the set's literal in `conventions.go`; a separate frozen result-key set prevents a probe from emitting another plane's keys or arbitrary agent keys. Other files add their own keys from an `init` function. [`TestAllSignalMappingsConform`](../internal/otel/conformance_test.go) checks representative signals, and negative result tests inject an unregistered key, a forged tenant key, and the shipped voice/A2A aliases. A new field in another plane still needs its conformance example populated to be checked.
 
 ### Which mappings a running path uses
 
@@ -51,7 +51,7 @@ The commands below were run at this commit with a throwaway program, compiled th
 
 What happens inside, in order:
 
-1. `ResultAttributes` ([`conventions.go:120`](../internal/otel/conventions.go)) copies the typed fields to their standard names, copies the free-form `attributes{}` map, and then writes the three identity keys from the Result's own fields.
+1. `ResultAttributes` ([`conventions.go`](../internal/otel/conventions.go)) copies typed fields to their standard names, admits only declared result attributes, maps legacy voice/A2A keys to `probectl.*`, and writes the three identity keys from the Result's own fields.
 2. `ResultToSeries` ([`pipeline/convert.go:39`](../internal/pipeline/convert.go)) turns the result into time series and keeps five attributes as labels.
 3. `MetricsForResult` ([`otlp/convert.go:86`](../internal/otel/otlp/convert.go)) turns the same result into an OTLP metrics request.
 
@@ -106,26 +106,27 @@ The probe result: the active-testing signal from a [canary](glossary.md#canary).
 | `server_port` | `server.port` | Omitted when 0 |
 | `network_transport` | `network.transport` | `tcp`, `udp` or `icmp`. Omitted when empty |
 | `network_protocol_name` | `network.protocol.name` | `http`, `dns` and so on. Omitted when empty |
-| `attributes{}` | passed through unchanged | See below |
+| `attributes{}` | declared result keys only; voice/A2A aliases normalized | See below. Raw API results retain their original map |
 | `start_time_unix_nano` | metric timestamp | Nanosecond epoch. Used on the OTLP side, not as an attribute |
 | `duration_nano` | duration | Series `probectl_probe_duration_seconds`; OTLP `probectl.probe.duration` in `ns` |
 | `success` | outcome | Series `probectl_probe_success` (1 or 0); OTLP `probectl.probe.success` |
 | `metrics{}` | one data point per entry | Series `probectl_probe_<name>`; OTLP `probectl.metric.<name>` |
 | `error_message` | none | The failure detail the [API](glossary.md#api) surfaces ([`resultview.go:269`](../internal/control/resultview.go), [`endpointview.go:100`](../internal/control/endpointview.go)); the conventions layer does not promote it to an `error.message` attribute |
 
-**The `attributes{}` map.** `ResultAttributes` copies every key in the map, whether or not it is registered, except `probectl.tenant.id`, `probectl.agent.id` and `probectl.canary.type`, which the Result's own fields overwrite so a canary cannot spoof identity. The registered keys are the ones below. The conformance test populates the [ICMP](glossary.md#icmp), DNS, HTTP, [TLS](glossary.md#tls) and voice keys in the shape a canary writes them; it does not populate `probectl.test.id` or `probectl.test.interval_seconds`. A canary that writes an unregistered key still has it passed through. The test catches that only for the canaries the test lists.
+**The `attributes{}` map.** `ResultAttributes` admits only the declared Result keys below. An unregistered key is omitted from the OTLP resource even when it starts with `probectl.` or names another telemetry plane. The typed Result identity overwrites `probectl.tenant.id`, `probectl.agent.id` and `probectl.canary.type`; a canary cannot replace the tenant resource attribute. Raw result details retain their original keys for the local UI and A2A mesh verifier. Shipped `voice.*` and `a2a.*` keys become `probectl.voice.*` and `probectl.a2a.*` only in the mapped resource; a supplied canonical key takes precedence over its legacy alias. The conformance and negative tests cover declared keys, the aliases, unregistered keys and tenant identity.
 
 | Family | Registered keys |
 | --- | --- |
 | Test definition | `probectl.test.id` (stable join to the test definition; also the `test_id` label), `probectl.test.interval_seconds` (effective interval on the agent; not a label) |
 | Network peer | `network.peer.address`, `network.peer.port`, `network.protocol.version` |
-| HTTP | `http.response.status_code` |
+| HTTP | `http.response.status_code`, `http.request.method`, `url.full` |
 | [TLS](glossary.md#tls) (Transport Layer Security) | `tls.protocol.version`, `tls.cipher.suite`, `probectl.tls.resumed`, `probectl.tls.verification_disabled`, `probectl.tls.server.verified`, `.subject`, `.issuer`, `.not_before`, `.not_after`, `.san`, `.chain`, `.cert` (each under `probectl.tls.server.`) |
 | [ICMP](glossary.md#icmp) (Internet Control Message Protocol) | `probectl.icmp.mode`, `probectl.icmp.dropped_seqs`, `probectl.icmp.drop_send_offsets_ms` |
 | [DNS](glossary.md#dns) (Domain Name System) | `probectl.dns.rcode`, `.answer`, `.dnssec`, `.trace`, `.qtype`, `.transport`, `.mode`, `.server` (each under `probectl.dns.`) |
-| Voice | `probectl.voice.jitter_buffer_ms` |
+| Voice | `probectl.voice.codec`, `.model`, `.method`, `.one_way_estimate`, `.jitter_buffer_ms` (each under `probectl.voice.`) |
+| Agent-to-agent | `probectl.a2a.role`, `.mode`, `.peer_agent_id` (each under `probectl.a2a.`) |
 
-Source: [`conventions.go:56-103`](../internal/otel/conventions.go).
+Source: [`conventions.go`](../internal/otel/conventions.go).
 
 ## Time-series metric and label schema
 
@@ -317,7 +318,7 @@ The `outcome` label is `probectl.flow.explorer.outcome` in OpenTelemetry naming 
 ## Limits and failure modes
 
 - **A registered name is not an emitted name.** Rows marked "Not exported today" are defined and tested, but nothing running produces them as OTLP.
-- **Unregistered canary keys pass.** `ResultAttributes` copies any key in `attributes{}`. Only the conformance test's example canary sets prove names conform.
+- **Unregistered canary keys stay in the raw result, not OTLP.** The mapping admits only declared Result keys. Add a new emitted key to the result registry and its negative/conformance tests before relying on it in an exported dashboard.
 - **No `error.message`.** A failure text is on the Result but in no attribute.
 - **Missing label.** A series has `test_id` only when the Result carries `probectl.test.id`.
 - **Unknown operation names.** `beginFlowOperation` returns a no-op for an operation outside `FlowExplorerOperations()` so caller-supplied names cannot create unbounded metric series ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go)). The three incident, change and carrier services above are registered and counted.

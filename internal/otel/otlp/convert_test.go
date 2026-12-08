@@ -60,6 +60,20 @@ func TestResultResourceMetricsConform(t *testing.T) {
 	}
 }
 
+func TestResultExportResourceRejectsUnknownAndKeepsTenantAuthority(t *testing.T) {
+	r := &resultv1.Result{TenantId: "tenant-a", AgentId: "agent-a", CanaryType: "voice",
+		Attributes: map[string]string{
+			otel.AttrTenantID: "tenant-b", "voice.codec": "g711", "a2a.role": "initiator",
+			"unregistered.agent.key": "secret-like-value",
+		}}
+	attrs := resourceAttrs(MetricsForResult(r).GetResourceMetrics()[0])
+	if attrs[otel.AttrTenantID] != "tenant-a" || attrs["probectl.voice.codec"] != "g711" ||
+		attrs["probectl.a2a.role"] != "initiator" || attrs["voice.codec"] != "" ||
+		attrs["a2a.role"] != "" || attrs["unregistered.agent.key"] != "" {
+		t.Fatalf("OTLP result resource admitted unregistered/foreign authority: %+v", attrs)
+	}
+}
+
 func TestEveryConverterCarriesTenantAndConforms(t *testing.T) {
 	rms := []*metricspb.ResourceMetrics{
 		resultResourceMetrics(&resultv1.Result{TenantId: "t", AgentId: "a", CanaryType: "icmp"}),

@@ -61,3 +61,43 @@ func TestResultAttributesOmitsEmptyOptionals(t *testing.T) {
 		t.Errorf("expected only the 3 identity attributes, got %v", attrs)
 	}
 }
+
+func TestResultAttributesRejectsUnknownAndMapsLegacyProbeKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name, legacy, canonical string
+	}{
+		{"voice codec", "voice.codec", "probectl.voice.codec"},
+		{"voice model", "voice.model", "probectl.voice.model"},
+		{"voice method", "voice.method", "probectl.voice.method"},
+		{"voice estimate", "voice.one_way_estimate", "probectl.voice.one_way_estimate"},
+		{"mesh role", "a2a.role", "probectl.a2a.role"},
+		{"mesh mode", "a2a.mode", "probectl.a2a.mode"},
+		{"mesh peer", "a2a.peer_agent_id", "probectl.a2a.peer_agent_id"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &resultv1.Result{TenantId: "owned-tenant", AgentId: "owned-agent", CanaryType: "voice",
+				Attributes: map[string]string{
+					tc.legacy: "legacy", "unregistered.agent.key": "must-not-export",
+					AttrTenantID: "forged-tenant", AttrAgentID: "forged-agent",
+					AttrCanaryType: "forged-type", AttrBGPPrefix: "198.51.100.0/24",
+				}}
+			attrs := ResultAttributes(r)
+			if attrs[tc.canonical] != "legacy" || attrs[tc.legacy] != "" ||
+				attrs["unregistered.agent.key"] != "" || attrs[AttrBGPPrefix] != "" ||
+				attrs[AttrTenantID] != "owned-tenant" || attrs[AttrAgentID] != "owned-agent" ||
+				attrs[AttrCanaryType] != "voice" || r.GetAttributes()[tc.legacy] != "legacy" {
+				t.Fatalf("result mapping changed raw result or exported an unsafe key: %+v", attrs)
+			}
+			r.Attributes[tc.canonical] = "canonical"
+			if got := ResultAttributes(r)[tc.canonical]; got != "canonical" {
+				t.Fatalf("canonical key lost precedence over legacy alias: %q", got)
+			}
+		})
+	}
+	attrs := ResultAttributes(&resultv1.Result{TenantId: "t", Attributes: map[string]string{
+		"url.full": "https://example.invalid/", "http.request.method": "GET", "probectl.unknown": "drop",
+	}})
+	if attrs["url.full"] == "" || attrs["http.request.method"] != "GET" || attrs["probectl.unknown"] != "" {
+		t.Fatalf("registered OTel keys lost or unknown probectl key exported: %+v", attrs)
+	}
+}

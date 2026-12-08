@@ -202,6 +202,11 @@ Each run produces one result. These are its fields.
 | `probectl.voice.jitter_buffer_ms` | attribute | The modeled jitter buffer, in whole milliseconds. |
 | `network.transport`, `server.address`, `server.port` | attribute | `udp`, and the target host and port. |
 
+The table names the raw result attributes used by the UI. In OTLP export,
+`voice.codec`, `voice.model`, `voice.method` and `voice.one_way_estimate` become
+`probectl.voice.codec`, `.model`, `.method` and `.one_way_estimate` respectively;
+the raw result remains unchanged ([OTel mapping](otel-mapping.md)).
+
 The result-detail page in the web interface shows MOS first, as a coloured badge:
 4.0 and above is good, 3.6 and above is fair, and anything lower is poor. Next to
 it are the R-factor, jitter, loss with the packet counts, the one-way estimate,

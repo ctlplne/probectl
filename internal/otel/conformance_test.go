@@ -48,6 +48,8 @@ func TestAllSignalMappingsConform(t *testing.T) {
 	}
 	// tlsAttrs represents the attribute set the HTTP canary writes for a TLS probe.
 	tlsAttrs := map[string]string{
+		"url.full":                           "https://example.com/health",
+		"http.request.method":                "GET",
 		"http.response.status_code":          "200",
 		"network.protocol.version":           "HTTP/1.1",
 		"network.peer.address":               "93.184.216.34",
@@ -67,7 +69,15 @@ func TestAllSignalMappingsConform(t *testing.T) {
 	}
 	// voiceAttrs represents the attribute set the voice/RTP canary writes.
 	voiceAttrs := map[string]string{
+		"voice.codec":                     "g711",
+		"voice.model":                     "itu-t-g107-e-model-simplified",
+		"voice.method":                    "rtp-udp-echo-reflection",
+		"voice.one_way_estimate":          "rtt/2 + codec + jitter buffer",
 		"probectl.voice.jitter_buffer_ms": "20",
+	}
+	a2aAttrs := map[string]string{
+		"a2a.role": "initiator", "a2a.mode": "udp", "a2a.peer_agent_id": "peer-a",
+		AttrTestID: "test-a", AttrTestInterval: "60",
 	}
 	mappings := map[string]map[string]string{
 		// Canary passthrough: exercise each plugin's attribute set so the gate
@@ -91,6 +101,10 @@ func TestAllSignalMappingsConform(t *testing.T) {
 			TenantId: "t", AgentId: "a", CanaryType: "voice",
 			ServerAddress: "203.0.113.1", ServerPort: 5004, NetworkTransport: "udp",
 			Attributes: voiceAttrs,
+		}),
+		"result/a2a": ResultAttributes(&resultv1.Result{
+			TenantId: "t", AgentId: "a", CanaryType: "a2a",
+			NetworkTransport: "udp", Attributes: a2aAttrs,
 		}),
 		// Original minimal case (no passthrough — still must pass).
 		"result": ResultAttributes(&resultv1.Result{
