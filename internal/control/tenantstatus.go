@@ -171,7 +171,12 @@ func checkTenantLifecycleContext(ctx context.Context, source TenantStatusSource,
 		return apierror.Forbidden("tenant is suspended").WithCode("tenant_suspended")
 	case "offboarding", "deleted":
 		return apierror.Forbidden("tenant is offboarded").WithCode("tenant_offboarded")
-	default:
+	case "active":
 		return nil
+	default:
+		// A future or corrupt state is not permission to serve tenant requests.
+		// The current PostgreSQL CHECK limits stored states, but this boundary
+		// also protects alternate status sources and schema transitions.
+		return apierror.Unavailable("tenant lifecycle state is temporarily unavailable")
 	}
 }

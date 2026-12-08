@@ -339,7 +339,11 @@ every request, after resolving the principal. It caches each status for 15
 seconds. The cache never relaxes a known suspension on a read error, and with
 nothing cached a read error answers `503` rather than assuming `active`. A
 status of `offboarding` or `deleted` is cached for good
-([`tenantstatus.go`](../internal/control/tenantstatus.go)). When offboarding
+([`tenantstatus.go`](../internal/control/tenantstatus.go)). Only `active`
+passes the lifecycle gate; an unrecognized state answers `503` without exposing
+the stored value. The tenant table constrains stored states to the four named
+values, and this refusal also protects future status-source implementations.
+When offboarding
 races a cached `active` status, a database fence still refuses the write and
 the API answers `403 tenant_offboarded`
 ([`errors.go`](../internal/control/errors.go), lines 93-101;

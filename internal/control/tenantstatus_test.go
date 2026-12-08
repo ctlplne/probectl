@@ -99,4 +99,26 @@ func TestTenantLifecycleFailsClosedOnStatusError(t *testing.T) {
 	}
 }
 
+func TestTenantLifecycleUnknownStateFailsClosedWithoutBlockingSibling(t *testing.T) {
+	unknown := "11111111-1111-1111-1111-111111111111"
+	healthy := "22222222-2222-2222-2222-222222222222"
+	src := &fakeStatus{statuses: map[string]string{unknown: "future_unknown", healthy: "active"}}
+	srv := testServer(fakePinger{}).WithTenantStatus(src)
+
+	denied := doAsTenant(srv, http.MethodGet, "/v1/editions", unknown)
+	if denied.Code != http.StatusServiceUnavailable || !contains(denied.Body.String(), `"code":"unavailable"`) {
+		t.Fatalf("unknown lifecycle state must fail closed: %d %s", denied.Code, denied.Body.String())
+	}
+	if contains(denied.Body.String(), "future_unknown") {
+		t.Fatal("lifecycle refusal exposed the untrusted status value")
+	}
+	allowed := doAsTenant(srv, http.MethodGet, "/v1/editions", healthy)
+	if allowed.Code != http.StatusOK {
+		t.Fatalf("unknown state in one tenant blocked active sibling: %d %s", allowed.Code, allowed.Body.String())
+	}
+	if len(src.asked) != 2 || src.asked[0] != unknown || src.asked[1] != healthy {
+		t.Fatalf("status source queried outside each principal tenant: %v", src.asked)
+	}
+}
+
 func contains(s, sub string) bool { return strings.Contains(s, sub) }

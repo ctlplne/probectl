@@ -45,6 +45,9 @@ func TestMCPPolicyFailsClosedOnUnknownLifecycle(t *testing.T) {
 	if len(source.seen) != 2 || source.seen[0] != "unreadable" || source.seen[1] != "healthy-sibling" {
 		t.Fatal("lifecycle lookup used another tenant")
 	}
+	if err := (mcpAuthenticator{status: fixedTenantStatus("future_unknown")}).checkTenantPolicy(t.Context(), "owned"); !errors.As(err, &domain) || domain.Kind != apierror.KindUnavailable {
+		t.Fatalf("unrecognized MCP tenant state must fail closed, got %v", err)
+	}
 }
 
 func TestMCPPolicyKnownLifecycleAndMFA(t *testing.T) {
