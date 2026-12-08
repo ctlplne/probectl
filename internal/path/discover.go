@@ -16,9 +16,9 @@ type tracer interface {
 	traceFlow(ctx context.Context, cfg Config, targetIP string, flowID uint16) (flowTrace, error)
 }
 
-// discover runs cfg.TraceCount Paris traces with distinct flow identifiers (so an
-// ECMP load-balancer keeps each on its own stable path, exploring the branches)
-// and merges them into one multi-path Path.
+// discover runs cfg.TraceCount traces with distinct flow identifiers and merges
+// them into one multi-path Path. ICMP uses those identifiers as fixed checksums
+// to explore ECMP branches; TCP holds its tuple per trace but ignores flowID.
 func discover(ctx context.Context, tr tracer, cfg Config) (*Path, error) {
 	if err := cfg.normalize(); err != nil {
 		return nil, err

@@ -25,7 +25,7 @@ A plain traceroute breaks on networks that use [ECMP](glossary.md#ecmp)
 of several equal routes, and a traceroute changes those fields from probe to
 probe. The probes then wander across routes and the answer is a smear.
 
-`internal/path` is the path engine. It uses the **Paris traceroute** technique:
+`internal/path` is the path engine. The API's ICMP mode uses the **Paris traceroute** technique:
 
 1. Each trace holds one **flow identifier** constant for the whole trace, so a
    load-balancing router keeps the trace on one stable route.
