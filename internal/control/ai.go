@@ -285,6 +285,9 @@ func (s incidentEntitiesSource) QueryEntities(ctx context.Context, tenant string
 		// request without another anchor needs only one incident, while the
 		// evidence limit still allows its cross-plane signals to be returned.
 		listLimit := store.DefaultIncidentListLimit
+		if limit > listLimit {
+			listLimit = limit
+		}
 		latest := sel["latest_incident"] == "true" && sel["incident_id"] == ""
 		if latest && sel["target"] == "" && sel["prefix"] == "" {
 			listLimit = 1

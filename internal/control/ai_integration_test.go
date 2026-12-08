@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/ai"
+	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/change"
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/incident"
@@ -48,6 +49,38 @@ type aiAnswer struct {
 			EvidenceID string `json:"evidence_id"`
 		} `json:"citations"`
 	} `json:"findings"`
+}
+
+func TestAIIncidentEvidenceReportsSourceTruncation(t *testing.T) {
+	db := changeDB(t)
+	owned := freshTenant(t, db, "ai-limit-owned")
+	foreign := freshTenant(t, db, "ai-limit-foreign")
+	correlator := BuildCorrelator(db.Pool(), 5*time.Minute, quietLog())
+	for _, tc := range []struct{ tenant, title, target string }{
+		{owned, "owned first", "one.example"},
+		{owned, "owned second", "two.example"},
+		{foreign, "foreign", "foreign.example"},
+	} {
+		if _, err := correlator.Ingest(t.Context(), incident.Signal{TenantID: tc.tenant,
+			Plane: "network", Kind: "alert.firing", Severity: incident.SeverityWarning,
+			Title: tc.title, Target: tc.target, OccurredAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	engine := ai.NewEngine(ai.WithEntities(incidentEntitiesSource{pool: db.Pool()}))
+	result, err := engine.Query(t.Context(), &auth.Principal{TenantID: owned,
+		Permissions: map[string]bool{ai.PermEntitiesRead: true}}, ai.Query{Domain: ai.DomainEntities, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rows) != 1 || !result.Truncated {
+		t.Fatalf("one returned incident concealed more authorized evidence: %+v", result)
+	}
+	for _, row := range result.Rows {
+		if row["target"] == "foreign.example" || result.Tenant != owned {
+			t.Fatalf("foreign incident crossed the tenant source: %+v", result)
+		}
+	}
 }
 
 // AIRCA-002: production RCA must gather direct evidence from the promised

@@ -131,6 +131,10 @@ engine ([`ai.go:72`](../../internal/control/ai.go)). The engine's own 1000-row
 default applies only when no cap is set
 ([`engine.go:68`](../../internal/ai/engine.go),
 [`engine.go:86`](../../internal/ai/engine.go)).
+Each investigation step records `truncated` when more evidence rows were
+available than its return limit. The incident source reads one extra
+tenant-scoped row, so reaching the limit does not falsely say its incident
+evidence is complete.
 [`PROBECTL_AI_MAX_CONCURRENT`](../configuration.md#ai-assistant) bounds how many
 analyses run at once across the process; extra requests fail fast
 ([`ai.go:162`](../../internal/control/ai.go),

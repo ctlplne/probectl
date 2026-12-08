@@ -86,7 +86,7 @@ const DefaultIncidentListLimit = 500
 // honest way to know the difference between "that is everything" and "that is
 // the first 500".
 func (Incidents) List(ctx context.Context, s tenancy.Scope, limit int) ([]incident.Incident, bool, error) {
-	if limit <= 0 || limit > 1000 {
+	if limit <= 0 || limit > 1001 {
 		limit = DefaultIncidentListLimit
 	}
 	rows, err := queryIncidents(ctx, s, `SELECT `+incidentCols+`

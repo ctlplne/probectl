@@ -33114,7 +33114,8 @@
             "type": "integer"
           },
           "truncated": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "The evidence step had more rows than its returned limit. Incident evidence probes one extra tenant-scoped row to detect an exact-limit clip."
           }
         }
       },

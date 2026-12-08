@@ -110,11 +110,17 @@ func (e *Engine) Query(ctx context.Context, p *auth.Principal, q Query) (Result,
 	}
 
 	limit := e.capLimit(q.Limit)
+	// The incident source stops at its requested count. Ask it for one extra
+	// row so an exact-cap result can distinguish complete from clipped.
+	sourceLimit := limit
+	if q.Domain == DomainEntities {
+		sourceLimit++
+	}
 	ctx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
 
 	start := time.Now()
-	rows, err := e.dispatch(ctx, p.TenantID, q, limit)
+	rows, err := e.dispatch(ctx, p.TenantID, q, sourceLimit)
 	if err != nil {
 		return Result{}, err
 	}
