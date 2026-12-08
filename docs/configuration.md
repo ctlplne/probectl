@@ -2539,7 +2539,7 @@ APIs need `directory.read` or `directory.write`, and `/scim/v2/*` answers `401`
 without a valid SCIM token.
 
 ```sh
-probectl-control scim-token --tenant <tenant-uuid> --name okta
+probectl-control scim-token --tenant <tenant-uuid> --name okta --expires-at 2027-01-01T00:00:00Z
 ```
 
 SCIM provisioning is bounded per tenant by built-in constants, because it has no

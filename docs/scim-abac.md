@@ -148,15 +148,15 @@ token once:
 
 | Way | Command or route | Notes |
 | --- | --- | --- |
-| Console | **Admin & Settings → Identity administration** | Needs `directory.write`. |
-| API | `POST /v1/directory/scim-tokens` with `{"name":"okta"}` | Returns `id`, `name` and `token`. Writes audit event `directory.scim_token_create`. |
-| Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta` | Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The token and its tenant/provider audit receipts commit in one database transaction; any audit error rolls back the mint ([`scim.go`](../cmd/probectl-control/scim.go)). |
+| Console | **Admin & Settings → Identity administration** | Needs `directory.write`; the optional expiry field uses your browser's local time zone. |
+| API | `POST /v1/directory/scim-tokens` with `{"name":"okta","expires_at":"2027-01-01T00:00:00Z"}` | `expires_at` is optional but must be a future RFC3339 timestamp when present. Returns `id`, `name`, `token`, and the expiry when set. Writes audit event `directory.scim_token_create`. |
+| Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta --expires-at 2027-01-01T00:00:00Z` | `--expires-at` is optional. Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The token and its tenant/provider audit receipts commit in one database transaction; any audit error rolls back the mint ([`scim.go`](../cmd/probectl-control/scim.go)). |
 | CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 610-614). |
 
 `GET /v1/directory/scim-tokens` lists metadata only: `id`, `tenant_id`,
-`name`, `created_at`, `last_used_at`, `revoked_at`. It never returns the
+`name`, `created_at`, `last_used_at`, `revoked_at`, and optional `expires_at`. It never returns the
 token or its hash. `DELETE /v1/directory/scim-tokens/{id}` sets `revoked_at`;
-the next SCIM request with that token gets `401`. Revoking a token twice, or
+the next SCIM request with that token gets `401`; expiry has the same authentication result. Revoking a token twice, or
 another tenant's token, returns `404`
 ([`scimtokensapi.go`](../internal/control/scimtokensapi.go) lines 33-161).
 Revocation and its audit row (`directory.scim_token_revoke`) share one
@@ -175,9 +175,10 @@ The API token is 64 hex characters (32 bytes). The command-line token is 32 hex
 characters (16 bytes) ([`manager.go`](../internal/auth/manager.go) lines
 291-297). Both are random, and the server stores an unkeyed SHA-256 of them.
 
-Tokens can carry an `expires_at` that the server enforces, but no API, command
-or console field sets it ([`0120_scim_token_expiry.sql`](../migrations/0120_scim_token_expiry.sql)).
-A token lives until you revoke it.
+The API and control-plane command accept an optional future `expires_at` that
+the server enforces ([`0120_scim_token_expiry.sql`](../migrations/0120_scim_token_expiry.sql)).
+The console also accepts an optional expiry in your browser's local time zone.
+A token created without an expiry lives until you revoke it.
 
 ## SCIM routes
 

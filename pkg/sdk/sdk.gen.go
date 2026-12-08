@@ -100,10 +100,10 @@ type A2AMeshTopology struct {
 	Topology []A2AMeshEdge `json:"topology"`
 }
 
-// An ABAC policy evaluated after RBAC (deny-override).
+// An ABAC policy evaluated after RBAC (deny-override). Creation requires an explicit enabled boolean so an omitted field cannot silently leave a deny inactive.
 type ABACPolicy struct {
 	Effect     string            `json:"effect"`
-	Enabled    *bool             `json:"enabled,omitempty"`
+	Enabled    bool              `json:"enabled"`
 	Id         string            `json:"id,omitempty"`
 	Name       string            `json:"name,omitempty"`
 	Permission string            `json:"permission"`
@@ -5197,6 +5197,7 @@ type RoutingTransferWithdrawalInput struct {
 // A SCIM bearer-token metadata row. The token hash and plaintext token are never returned from list/get responses.
 type SCIMToken struct {
 	CreatedAt  string `json:"created_at"`
+	ExpiresAt  string `json:"expires_at,omitempty"`
 	Id         string `json:"id"`
 	LastUsedAt string `json:"last_used_at,omitempty"`
 	Name       string `json:"name"`
@@ -5205,14 +5206,16 @@ type SCIMToken struct {
 }
 
 type SCIMTokenCreate struct {
-	Name string `json:"name,omitempty"`
+	ExpiresAt string `json:"expires_at,omitempty"`
+	Name      string `json:"name,omitempty"`
 }
 
 // The one-time SCIM bearer token response. The token value is never retrievable again.
 type SCIMTokenCreated struct {
-	Id    string `json:"id"`
-	Name  string `json:"name"`
-	Token string `json:"token"`
+	ExpiresAt string `json:"expires_at,omitempty"`
+	Id        string `json:"id"`
+	Name      string `json:"name"`
+	Token     string `json:"token"`
 }
 
 type SCIMTokenList struct {

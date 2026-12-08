@@ -37110,6 +37110,11 @@
           "revoked_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Optional token expiry; an expired token is rejected before provisioning."
           }
         },
         "required": [
@@ -37346,6 +37351,11 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Optional future RFC3339 expiry; omitted tokens do not expire automatically."
           }
         }
       },
@@ -37361,6 +37371,10 @@
           },
           "token": {
             "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [

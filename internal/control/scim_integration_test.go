@@ -353,6 +353,55 @@ func TestSCIMTokenAdminLifecycleAndTenantIsolation(t *testing.T) {
 	}
 }
 
+func TestSCIMTokenCreateStoresExpiryWithinTenant(t *testing.T) {
+	h, db := setupAPI(t)
+	a := freshTenant(t, db, "scimexpiryA")
+	b := freshTenant(t, db, "scimexpiryB")
+	expires := time.Now().UTC().Add(90 * time.Minute).Truncate(time.Second)
+	for _, raw := range []string{"invalid", time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)} {
+		if rec := apiReq(t, h, http.MethodPost, "/v1/directory/scim-tokens", a,
+			map[string]any{"name": "expiring", "expires_at": raw}); rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("invalid expiry %q status=%d, want 422: %s", raw, rec.Code, rec.Body)
+		}
+	}
+	rec := apiReq(t, h, http.MethodPost, "/v1/directory/scim-tokens", a,
+		map[string]any{"name": "expiring", "expires_at": expires.Format(time.RFC3339)})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create expiring token status=%d: %s", rec.Code, rec.Body)
+	}
+	var created struct {
+		ID        string     `json:"id"`
+		Token     string     `json:"token"`
+		ExpiresAt *time.Time `json:"expires_at"`
+	}
+	mustJSON(t, rec, &created)
+	if created.ExpiresAt == nil || !created.ExpiresAt.Equal(expires) {
+		t.Fatalf("create receipt expiry=%v, want %s", created.ExpiresAt, expires)
+	}
+	listA := apiReq(t, h, http.MethodGet, "/v1/directory/scim-tokens", a, nil)
+	listB := apiReq(t, h, http.MethodGet, "/v1/directory/scim-tokens", b, nil)
+	if !strings.Contains(listA.Body.String(), created.ID) || !strings.Contains(listA.Body.String(), `"expires_at"`) {
+		t.Fatalf("tenant A list omitted expiry metadata: %s", listA.Body)
+	}
+	if strings.Contains(listB.Body.String(), created.ID) {
+		t.Fatalf("tenant B list exposed A's expiring token: %s", listB.Body)
+	}
+	hash := crypto.Hash([]byte(created.Token))
+	if tenant, err := store.NewScimTokens(db.Pool()).Authenticate(context.Background(), hash); err != nil || tenant != a {
+		t.Fatalf("unexpired token tenant=%q err=%v", tenant, err)
+	}
+	ctx := tenancy.WithTenant(context.Background(), tenancy.ID(a))
+	if err := tenancy.InTenant(ctx, db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `UPDATE scim_tokens SET expires_at = now() - interval '1 second' WHERE id = $1`, created.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.NewScimTokens(db.Pool()).Authenticate(context.Background(), hash); err != store.ErrInvalidScimToken {
+		t.Fatalf("expired minted token authentication err=%v, want invalid token", err)
+	}
+}
+
 // --- deprovision → IMMEDIATE session revocation (the S31 Done-when) ---
 
 func TestSCIMDeprovisionRevokesSession(t *testing.T) {

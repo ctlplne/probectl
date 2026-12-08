@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { describe, expect, test, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { axe } from 'jest-axe'
 import { renderApp } from './renderApp'
@@ -196,9 +196,17 @@ describe('Admin identity surface', () => {
     const capture = await openAdmin()
     await userEvent.clear(screen.getByLabelText(/scim token name/i))
     await userEvent.type(screen.getByLabelText(/scim token name/i), 'entra')
+    fireEvent.change(screen.getByLabelText(/scim token expiry/i), {
+      target: { value: '2030-01-02T03:04' },
+    })
     await userEvent.click(screen.getByRole('button', { name: /create scim token/i }))
     expect(await screen.findByText(/plain-scim-token/i)).toBeInTheDocument()
-    await waitFor(() => expect(capture.tokenBody).toEqual({ name: 'entra' }))
+    await waitFor(() =>
+      expect(capture.tokenBody).toEqual({
+        name: 'entra',
+        expires_at: new Date('2030-01-02T03:04').toISOString(),
+      }),
+    )
 
     const oktaRow = (await screen.findByText('okta')).closest('tr')
     expect(oktaRow).not.toBeNull()
@@ -208,6 +216,16 @@ describe('Admin identity surface', () => {
       within(await screen.findByRole('dialog')).getByRole('button', { name: /revoke token/i }),
     )
     await waitFor(() => expect(capture.revoked).toBe('scim-1'))
+  })
+
+  test('refuses a past SCIM expiry before sending a create request', async () => {
+    const capture = await openAdmin()
+    fireEvent.change(screen.getByLabelText(/scim token expiry/i), {
+      target: { value: '2020-01-02T03:04' },
+    })
+    await userEvent.click(screen.getByRole('button', { name: /create scim token/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/expiry must be a future/i)
+    expect(capture.tokenBody).toBeUndefined()
   })
 
   test('creates and deletes an ABAC policy through the session-backed API', async () => {

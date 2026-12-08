@@ -121,10 +121,17 @@ func TestOneShotCredentialCommandsAreAudited(t *testing.T) {
 		}
 	}
 
+	scimExpiry := time.Now().UTC().Add(90 * time.Minute).Truncate(time.Second)
 	scimSecret := runCapture(t, func() error {
-		return runSCIMToken(log, db, []string{"--tenant", tn.ID, "--name", "aud09-scim"})
+		return runSCIMToken(log, db, []string{"--tenant", tn.ID, "--name", "aud09-scim", "--expires-at", scimExpiry.Format(time.RFC3339)})
 	})
 	assertAudited(t, "directory.scim_token_create", scimSecret)
+	var storedExpiry time.Time
+	if err := db.Pool().QueryRow(ctx,
+		`SELECT expires_at FROM scim_tokens WHERE tenant_id = $1::uuid AND name = 'aud09-scim'`, tn.ID,
+	).Scan(&storedExpiry); err != nil || !storedExpiry.Equal(scimExpiry) {
+		t.Fatalf("one-shot SCIM expiry=%s err=%v, want %s", storedExpiry, err, scimExpiry)
+	}
 
 	mcpSecret := runCapture(t, func() error {
 		return runMCPToken(log, db, []string{"--tenant", tn.ID, "--user", userID, "--name", "aud09-mcp"})

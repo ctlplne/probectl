@@ -77,10 +77,19 @@ func (s *Server) handleSCIMTokenCreate(w http.ResponseWriter, r *http.Request) e
 	}
 
 	var in struct {
-		Name string `json:"name"`
+		Name      string `json:"name"`
+		ExpiresAt string `json:"expires_at"`
 	}
 	if err := decodeJSON(r, &in); err != nil {
 		return err
+	}
+	var expiresAt *time.Time
+	if in.ExpiresAt != "" {
+		parsed, err := time.Parse(time.RFC3339, in.ExpiresAt)
+		if err != nil || !parsed.After(time.Now()) {
+			return apierror.Validation("expires_at must be a future RFC3339 timestamp")
+		}
+		expiresAt = &parsed
 	}
 	if in.Name == "" {
 		in.Name = "scim-" + time.Now().UTC().Format("20060102150405")
@@ -96,13 +105,13 @@ func (s *Server) handleSCIMTokenCreate(w http.ResponseWriter, r *http.Request) e
 	var id string
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		var createErr error
-		id, createErr = st.CreateScoped(ctx, sc, in.Name, tokenHash)
+		id, createErr = st.CreateScopedWithExpiry(ctx, sc, in.Name, tokenHash, expiresAt)
 		if createErr != nil {
 			s.log.Warn("scim token create failed", "tenant", tid, "error", createErr)
 			return apierror.Internal("failed to persist SCIM token").Wrap(createErr)
 		}
 		if auditErr := recordSCIMTokenAudit(s, ctx, sc, r, "directory.scim_token_create", tid, map[string]any{
-			"id": id, "name": in.Name,
+			"id": id, "name": in.Name, "expires_at": expiresAt,
 		}); auditErr != nil {
 			s.log.Warn("scim token create audit failed", "tenant", tid, "id", id, "error", auditErr)
 			return apierror.Internal("failed to audit SCIM token creation").Wrap(auditErr)
@@ -112,11 +121,15 @@ func (s *Server) handleSCIMTokenCreate(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 
-	writeJSON(w, http.StatusCreated, map[string]any{
+	response := map[string]any{
 		"id":    id,
 		"name":  in.Name,
 		"token": token,
-	})
+	}
+	if expiresAt != nil {
+		response["expires_at"] = expiresAt
+	}
+	writeJSON(w, http.StatusCreated, response)
 	return nil
 }
 

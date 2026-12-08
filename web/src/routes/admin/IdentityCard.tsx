@@ -157,6 +157,7 @@ export function IdentityCard() {
   const [personError, setPersonError] = useState('')
 
   const [tokenName, setTokenName] = useState('okta')
+  const [tokenExpiry, setTokenExpiry] = useState('')
   const [createdToken, setCreatedToken] = useState('')
   const [tokenError, setTokenError] = useState('')
   const [policyName, setPolicyName] = useState('contractor write guard')
@@ -202,11 +203,14 @@ export function IdentityCard() {
       render: (t) =>
         t.revoked_at ? (
           <StatusDot tone="neutral" label="Revoked" />
+        ) : t.expires_at && new Date(t.expires_at).getTime() <= Date.now() ? (
+          <StatusDot tone="neutral" label="Expired" />
         ) : (
           <StatusDot tone="success" label="Live" />
         ),
     },
     { key: 'created', header: 'Created', render: (t) => <DateTime value={t.created_at} /> },
+    { key: 'expires', header: 'Expires', render: (t) => <DateTime value={t.expires_at} /> },
     { key: 'last', header: 'Last used', render: (t) => <DateTime value={t.last_used_at} /> },
     {
       key: 'action',
@@ -392,9 +396,22 @@ export function IdentityCard() {
     if (!canWrite) return
     setTokenError('')
     setCreatedToken('')
+    let expiresAt: string | undefined
+    if (tokenExpiry) {
+      const parsed = new Date(tokenExpiry)
+      if (!Number.isFinite(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+        setTokenError('SCIM token expiry must be a future date and time.')
+        return
+      }
+      expiresAt = parsed.toISOString()
+    }
     try {
-      const out = await createToken.mutateAsync({ name: tokenName || 'scim' })
+      const out = await createToken.mutateAsync({
+        name: tokenName || 'scim',
+        ...(expiresAt ? { expires_at: expiresAt } : {}),
+      })
       setCreatedToken(out.token)
+      setTokenExpiry('')
     } catch (err) {
       setTokenError((err as Error).message)
     }
@@ -610,6 +627,13 @@ export function IdentityCard() {
             value={tokenName}
             onChange={(e) => setTokenName(e.target.value)}
             placeholder="okta"
+          />
+          <Field
+            label="SCIM token expiry"
+            type="datetime-local"
+            hint="Optional. The identity provider must rotate the token before this date and time."
+            value={tokenExpiry}
+            onChange={(e) => setTokenExpiry(e.target.value)}
           />
           <Button type="submit" variant="primary" disabled={!canWrite || createToken.isPending}>
             Create SCIM token

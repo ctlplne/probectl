@@ -9,6 +9,7 @@ package store
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -48,10 +49,16 @@ func (s ScimTokens) Create(ctx context.Context, tenantID, name string, tokenHash
 // CreateScoped stores a token inside the caller's tenant transaction. Use this
 // from mutation handlers that must commit the token row and audit row together.
 func (s ScimTokens) CreateScoped(ctx context.Context, sc tenancy.Scope, name string, tokenHash []byte) (string, error) {
+	return s.CreateScopedWithExpiry(ctx, sc, name, tokenHash, nil)
+}
+
+// CreateScopedWithExpiry stores an optional expiry in the same tenant-RLS
+// transaction as the credential locator and the caller's audit append.
+func (s ScimTokens) CreateScopedWithExpiry(ctx context.Context, sc tenancy.Scope, name string, tokenHash []byte, expiresAt *time.Time) (string, error) {
 	var id string
 	if err := sc.Q.QueryRow(ctx,
-		`INSERT INTO scim_tokens (tenant_id, name, token_hash) VALUES ($1, $2, $3) RETURNING id::text`,
-		sc.Tenant.String(), name, tokenHash).Scan(&id); err != nil {
+		`INSERT INTO scim_tokens (tenant_id, name, token_hash, expires_at) VALUES ($1, $2, $3, $4) RETURNING id::text`,
+		sc.Tenant.String(), name, tokenHash, expiresAt).Scan(&id); err != nil {
 		return "", mapWriteErr("scim_token", err)
 	}
 	if err := registerCredential(ctx, sc, credentialSCIM, id, tokenHash); err != nil {
@@ -119,7 +126,7 @@ func (s ScimTokens) list(ctx context.Context, tenantID string) ([]ScimToken, err
 // isolation, not handler filtering, is the outer boundary.
 func (s ScimTokens) ListScoped(ctx context.Context, sc tenancy.Scope) ([]ScimToken, error) {
 	rows, err := sc.Q.Query(ctx,
-		`SELECT id::text, tenant_id::text, name, created_at, last_used_at, revoked_at
+		`SELECT id::text, tenant_id::text, name, created_at, last_used_at, revoked_at, expires_at
 		 FROM scim_tokens ORDER BY created_at DESC LIMIT 500`)
 	if err != nil {
 		return nil, err
@@ -128,7 +135,7 @@ func (s ScimTokens) ListScoped(ctx context.Context, sc tenancy.Scope) ([]ScimTok
 	out := []ScimToken{}
 	for rows.Next() {
 		var t ScimToken
-		if err := rows.Scan(&t.ID, &t.TenantID, &t.Name, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.TenantID, &t.Name, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt, &t.ExpiresAt); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

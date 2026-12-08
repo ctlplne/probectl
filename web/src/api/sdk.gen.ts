@@ -28,7 +28,7 @@ export interface A2AMeshTopology {
 
 export interface ABACPolicy {
   effect: "allow" | "deny"
-  enabled?: boolean
+  enabled: boolean
   id?: string
   name?: string
   permission: string
@@ -5014,6 +5014,7 @@ export interface RoutingTransferWithdrawalInput {
 
 export interface SCIMToken {
   created_at: string
+  expires_at?: string
   id: string
   last_used_at?: string
   name: string
@@ -5022,10 +5023,12 @@ export interface SCIMToken {
 }
 
 export interface SCIMTokenCreate {
+  expires_at?: string
   name?: string
 }
 
 export interface SCIMTokenCreated {
+  expires_at?: string
   id: string
   name: string
   token: string
