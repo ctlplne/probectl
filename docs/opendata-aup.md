@@ -186,5 +186,5 @@ This page records no output for the command. The CLI maps to the same route
 | A source shows `unavailable` with a load error | The configured file is missing, unreadable or invalid. For the RPKI, IX prefix and service-range sources, also an expired snapshot ([`enricher.go:134-148`](../internal/opendata/enricher.go)) | Fix the file or its path and restart. The control plane keeps serving. |
 | A source shows `degraded` | Its last lookup failed or timed out | Read `last_error`. The other sources still contribute. |
 | `GET /v1/opendata/enrichment` returns `503` | No enrichment key is set | Enable a source in [Configuration](configuration.md#open-data-enrichment). |
-| The control plane refuses to start with the IXP key set | `PROBECTL_FLOW_ENRICH_IXP` needs `PROBECTL_FLOW_ENRICH_ASN=true` | Enable both, or use the local IX files instead ([`config.go:1327-1329`](../internal/config/config.go)). |
+| The control plane refuses to start with the IXP key set | `PROBECTL_FLOW_ENRICH_IXP` needs the Team Cymru ASN switch or a local ASN file | Enable one ASN source, or use the local IX files instead ([`config.go`](../internal/config/config.go)). |
 | An enriched record has no city or country | The matching source is off, unavailable or degraded | Check the status route. Missing enrichment makes records plainer, not absent. |

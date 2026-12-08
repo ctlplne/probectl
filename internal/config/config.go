@@ -584,8 +584,8 @@ type Config struct {
 	// path degrades honestly — the source appears as "unavailable" in
 	// GET /v1/threat/intel/status instead of silently missing. FlowEnrichIXP
 	// opts in to PeeringDB IXP lookups (an OUTBOUND HTTPS dependency, off by
-	// default per the no-phone-home guardrail); it keys on the ASN the Team
-	// Cymru source resolves, so it requires FlowEnrichASN.
+	// default per the no-phone-home guardrail); it keys on the ASN resolved
+	// by either the Team Cymru source or the local ASN file.
 	FlowEnrichGeoDB  string
 	FlowEnrichRIRDir string
 	FlowEnrichIXP    bool
@@ -1336,8 +1336,8 @@ func loadTelemetryStoreConfig(l *loader, cfg *Config, chScopeDefault bool) {
 		l.errf("PROBECTL_FLOW_ENRICH_IX_MEMBERSHIP_MAX_AGE must be positive")
 	}
 	cfg.FlowEnrichIXP = l.boolean("PROBECTL_FLOW_ENRICH_IXP", false)
-	if cfg.FlowEnrichIXP && !cfg.FlowEnrichASN {
-		l.errf("PROBECTL_FLOW_ENRICH_IXP requires PROBECTL_FLOW_ENRICH_ASN=true (PeeringDB keys on the ASN the Team Cymru source resolves; without it the IXP source can never contribute)")
+	if cfg.FlowEnrichIXP && !cfg.FlowEnrichASN && cfg.FlowEnrichASNFile == "" {
+		l.errf("PROBECTL_FLOW_ENRICH_IXP requires PROBECTL_FLOW_ENRICH_ASN=true or PROBECTL_FLOW_ENRICH_ASN_FILE (PeeringDB needs an ASN source)")
 	}
 	// TENANT-004: profile-defaulted DB-level ClickHouse scoping.
 	cfg.FlowCHTenantScoping = l.boolean("PROBECTL_FLOWSTORE_TENANT_SCOPING", chScopeDefault)

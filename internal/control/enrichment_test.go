@@ -43,6 +43,21 @@ func TestBuildEnrichmentNothingConfigured(t *testing.T) {
 	}
 }
 
+func TestBuildEnrichmentLocalASNFileFeedsPeeringDBWithoutDNS(t *testing.T) {
+	asnPath := filepath.Join(t.TempDir(), "asn.csv")
+	if err := os.WriteFile(asnPath, []byte("network,autonomous_system_number,autonomous_system_organization\n192.0.2.0/24,64500,EXAMPLE-NET\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	en, enabled := BuildEnrichment(&config.Config{FlowEnrichASNFile: asnPath, FlowEnrichIXP: true}, statusQuietLog())
+	if !enabled || en == nil {
+		t.Fatal("local ASN file did not enable PeeringDB enrichment")
+	}
+	status := en.Status()
+	if len(status) != 2 || status[0].Descriptor.Name != "asn-file" || status[1].Descriptor.Name != "peeringdb" {
+		t.Fatalf("local ASN file did not precede PeeringDB or DNS was registered: %+v", status)
+	}
+}
+
 func TestBuildMembershipInputKeepsUnavailableVisibleWithoutOutboundSources(t *testing.T) {
 	cfg := &config.Config{FlowEnrichIXMembershipFile: filepath.Join(t.TempDir(), "missing.json"), FlowEnrichIXMembershipMaxAge: time.Hour, FlowQueryMemoryBytes: 128 << 20}
 	en, enabled := BuildEnrichment(cfg, statusQuietLog())

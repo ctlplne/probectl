@@ -1849,11 +1849,17 @@ func TestFlowEnrichmentSourceConfig(t *testing.T) {
 			cfg.FlowEnrichGeoDB, cfg.FlowEnrichRIRDir, cfg.FlowEnrichIXP)
 	}
 
-	// PeeringDB keys on the ASN Cymru resolves: IXP without ASN is a source
-	// that can never contribute, and the loader refuses to construct it.
+	// PeeringDB needs either the Cymru ASN source or an air-gapped local ASN file.
 	_, err = Load(envFunc(map[string]string{"PROBECTL_FLOW_ENRICH_IXP": "true"}))
 	if err == nil || !strings.Contains(err.Error(), "PROBECTL_FLOW_ENRICH_IXP") {
 		t.Fatalf("IXP without ASN should fail closed, got %v", err)
+	}
+	cfg, err = Load(envFunc(map[string]string{
+		"PROBECTL_FLOW_ENRICH_IXP":      "true",
+		"PROBECTL_FLOW_ENRICH_ASN_FILE": "/data/asn.csv",
+	}))
+	if err != nil || !cfg.FlowEnrichIXP || cfg.FlowEnrichASN {
+		t.Fatalf("IXP with local ASN file required outbound DNS opt-in: %+v (%v)", cfg, err)
 	}
 }
 

@@ -99,7 +99,7 @@ It adds the regional internet registry (RIR) that allocated an address block, th
 
 **What leaves your network.** The AS number, in the query string of an HTTPS request. No address and no tenant detail is sent.
 
-**Default state.** Off. `PROBECTL_FLOW_ENRICH_IXP` defaults to `false`, and the control plane refuses to start with it set unless `PROBECTL_FLOW_ENRICH_ASN` is `true` ([`config.go`](../internal/config/config.go), lines 1326-1329). The check looks at the DNS key only. When the ASN file is also set, Team Cymru is not registered, and PeeringDB takes its AS numbers from the file.
+**Default state.** Off. `PROBECTL_FLOW_ENRICH_IXP` defaults to `false`, and the control plane refuses to start with it set unless either `PROBECTL_FLOW_ENRICH_ASN` is `true` or `PROBECTL_FLOW_ENRICH_ASN_FILE` is set ([`config.go`](../internal/config/config.go)). When the ASN file is set, Team Cymru is not registered, and PeeringDB takes its AS numbers from the file.
 
 **Cache and degrade.** The source keeps a per-AS-number cache for the life of the process. It stores only successful answers (lines 86-91 and 130-131), so an AS number is fetched once and a failure is retried on the next lookup. A failure marks the source `degraded`. The rating is `restricted`: PeeringDB's policy ties commercial use to written permission ([`peeringdb.go`](../internal/opendata/peeringdb.go), line 53).
 

@@ -96,8 +96,8 @@ Any one of these keys turns enrichment on ([`enrichment.go`](../../internal/cont
 `PROBECTL_FLOW_ENRICH_ASN`, `_ASN_FILE`, `_GEOIP_DB`, `_RIR_DIR`, `_IXP`,
 `_IX_PREFIX_FILE`, `_IX_MEMBERSHIP_FILE`, `_RPKI_FILE`, `_IRR_MANIFEST` and
 `_SERVICE_FILE`, all prefixed `PROBECTL_FLOW_ENRICH` (`_CACHE_MAX` only sizes the
-cache). `PROBECTL_FLOW_ENRICH_IXP` also requires `PROBECTL_FLOW_ENRICH_ASN=true`,
-and the [control plane](../glossary.md#control-plane) refuses to start without it
+cache). `PROBECTL_FLOW_ENRICH_IXP` also requires the Team Cymru ASN switch or a
+local ASN file, and the [control plane](../glossary.md#control-plane) refuses to start without either
 ([`config.go`](../../internal/config/config.go) lines 1327-1329). Defaults are in
 [Configuration: open-data enrichment](../configuration.md#open-data-enrichment).
 A source whose local data is stale also reports `unavailable`, for RPKI, IX
