@@ -10,7 +10,8 @@
  *     handling (and the server refuses payloads carrying unknown fields).
  *
  * Performance: passive PerformanceObservers + one navigator.sendBeacon on
- * pagehide. No synchronous XHR, no long tasks, < 2 KiB minified.
+ * pagehide. No synchronous XHR or long tasks. The shipped file is readable
+ * source; docs/rum.md records its measured size without a size-budget claim.
  *
  * Embed (see docs/rum.md):
  *   <script src="https://probectl.example/probectl-rum.js"

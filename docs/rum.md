@@ -156,7 +156,7 @@ the control plane except the beacon `POST`.
 </script>
 ```
 
-The file is not minified: `web/public/probectl-rum.js` is 5,335 bytes, or 2,177
+The file is not minified: `web/public/probectl-rum.js` is 5,423 bytes, or 2,226
 bytes gzip-compressed (measured with `wc -c` and `gzip -c`). No test or build
 step enforces a size budget. The script reads `data-key` and `data-endpoint` from its own tag. If either is
 missing it does nothing.

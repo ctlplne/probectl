@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // The RUM SDK is a browser IIFE keyed off document.currentScript's data-*
 // attributes; load it by evaluating the shipped source in jsdom (WEB-12).
@@ -26,6 +26,7 @@ describe('probectl RUM SDK honours Global Privacy Control (WEB-12)', () => {
   afterEach(() => {
     delete (window as unknown as Record<string, unknown>).probectlRUM
     delete (navigator as unknown as Record<string, unknown>).globalPrivacyControl
+    delete (navigator as unknown as Record<string, unknown>).sendBeacon
   })
 
   it('does not arm when navigator.globalPrivacyControl is set', () => {
@@ -37,5 +38,18 @@ describe('probectl RUM SDK honours Global Privacy Control (WEB-12)', () => {
   it('arms normally when no privacy signal is present', () => {
     loadSDK()
     expect((window as unknown as Record<string, unknown>).probectlRUM).toBeDefined()
+  })
+
+  it('sends no pagehide beacon before consent and only one after consent', () => {
+    const sendBeacon = vi.fn(() => true)
+    Object.defineProperty(navigator, 'sendBeacon', { value: sendBeacon, configurable: true })
+    loadSDK()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(sendBeacon).not.toHaveBeenCalled()
+    const sdk = (window as unknown as { probectlRUM: { consent(): void } }).probectlRUM
+    sdk.consent()
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pagehide'))
+    expect(sendBeacon).toHaveBeenCalledTimes(1)
   })
 })

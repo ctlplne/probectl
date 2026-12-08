@@ -125,14 +125,28 @@
     "docs/configuration.md",
     "docs/mcp.md",
     "docs/operating-cost.md",
-    "docs/pov-demo-script.md",
-    "docs/rum.md"
+    "docs/pov-demo-script.md"
    ],
    "code": [
     "internal/ai/egressgate.go"
    ],
    "proof": [
     "selftest-label:DOCS-S03"
+   ]
+  },
+  {
+   "id": "CLM-RUM-CONSENT",
+   "kind": "capability",
+   "statement": "The browser RUM beacon sends nothing until its local consent callback is called and refuses to arm under privacy signals.",
+   "pattern": "consent-gated",
+   "surfaces": [
+    "docs/rum.md"
+   ],
+   "code": [
+    "web/public/probectl-rum.js"
+   ],
+   "proof": [
+    "test:web/src/test/rum-sdk-gpc.test.ts"
    ]
   },
   {
