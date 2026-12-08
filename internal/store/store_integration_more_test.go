@@ -339,9 +339,9 @@ func TestChangeEventsStore(t *testing.T) {
 		if err != nil || len(all) != 2 {
 			t.Fatalf("list: %v / %d", err, len(all))
 		}
-		since, err := (ChangeEvents{}).Since(ctx, s, time.Now().UTC().Add(-time.Hour), 10)
-		if err != nil || len(since) != 1 || since[0].Title != "recent deploy" {
-			t.Fatalf("since: %v / %+v", err, since)
+		between, err := (ChangeEvents{}).Between(ctx, s, time.Now().UTC().Add(-time.Hour), time.Now().UTC(), 10)
+		if err != nil || len(between) != 1 || between[0].Title != "recent deploy" {
+			t.Fatalf("between: %v / %+v", err, between)
 		}
 		future := time.Now().UTC().Add(2 * time.Hour)
 		if _, err := (ChangeEvents{}).Create(ctx, s, change.Event{

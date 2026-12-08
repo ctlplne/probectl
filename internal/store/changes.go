@@ -155,16 +155,6 @@ func (WebhookDeliveries) Record(ctx context.Context, s tenancy.Scope, d WebhookD
 	return fresh, nil
 }
 
-// Since returns the tenant's change events at/after `since`, newest first — the
-// correlation candidate set for an incident's lookback window.
-func (ChangeEvents) Since(ctx context.Context, s tenancy.Scope, since time.Time, limit int) ([]change.Event, error) {
-	if limit <= 0 || limit > 1000 {
-		limit = 500
-	}
-	return queryChanges(ctx, s, `SELECT `+changeCols+`
-		FROM change_events WHERE occurred_at >= $1 ORDER BY occurred_at DESC LIMIT $2`, since, limit)
-}
-
 // Between returns the tenant's change events inside an inclusive time window,
 // newest first. AI/RCA evidence uses this instead of Since so a future-dated
 // change cannot appear in an answer for a bounded question window.
