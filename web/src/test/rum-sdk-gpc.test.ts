@@ -24,6 +24,7 @@ function loadSDK() {
 
 describe('probectl RUM SDK honours Global Privacy Control (WEB-12)', () => {
   afterEach(() => {
+    vi.unstubAllGlobals()
     delete (window as unknown as Record<string, unknown>).probectlRUM
     delete (navigator as unknown as Record<string, unknown>).globalPrivacyControl
     delete (navigator as unknown as Record<string, unknown>).sendBeacon
@@ -51,5 +52,39 @@ describe('probectl RUM SDK honours Global Privacy Control (WEB-12)', () => {
     window.dispatchEvent(new Event('pagehide'))
     window.dispatchEvent(new Event('pagehide'))
     expect(sendBeacon).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts only consented, explicitly reported API failures without request details', () => {
+    const payloads: string[] = []
+    const sendBeacon = vi.fn(() => true)
+    Object.defineProperty(navigator, 'sendBeacon', { value: sendBeacon, configurable: true })
+    vi.stubGlobal(
+      'Blob',
+      class {
+        constructor(parts: string[]) {
+          payloads.push(parts.join(''))
+        }
+      },
+    )
+    loadSDK()
+    const sdk = (
+      window as unknown as {
+        probectlRUM: { consent(): void; revoke(): void; reportFailedRequest(): void }
+      }
+    ).probectlRUM
+    sdk.reportFailedRequest()
+    sdk.consent()
+    sdk.reportFailedRequest()
+    sdk.revoke()
+    sdk.reportFailedRequest()
+    sdk.consent()
+    sdk.reportFailedRequest()
+    window.dispatchEvent(new Event('pagehide'))
+    sdk.reportFailedRequest()
+    expect(sendBeacon).toHaveBeenCalledTimes(1)
+    expect(payloads).toHaveLength(1)
+    const beacon = JSON.parse(payloads[0]) as Record<string, unknown>
+    expect(beacon.failed_requests).toBe(2)
+    expect(beacon).not.toHaveProperty('url')
   })
 })

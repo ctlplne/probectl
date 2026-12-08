@@ -113,7 +113,7 @@
       vitals: vitals,
       errors: errors,
       failed_requests: failed,
-      sdk: '0.1.0',
+      sdk: '0.1.1',
     }
     try {
       // text/plain avoids a CORS preflight; the server parses JSON regardless.
@@ -163,6 +163,11 @@
     },
     revoke: function () {
       consented = false
+    },
+    // The host app may report failed fetch/XHR calls after consent. Only a
+    // count is retained; URLs, methods, headers and response bodies stay local.
+    reportFailedRequest: function () {
+      if (consented && !sent && failed < 10000) failed++
     },
   }
 })()

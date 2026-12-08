@@ -53,7 +53,7 @@ type Beacon struct {
 	Browser string `json:"browser,omitempty"`
 	Vitals  Vitals `json:"vitals"`
 	Errors  int    `json:"errors"`          // JS errors during the view
-	Failed  int    `json:"failed_requests"` // failed fetch/XHR during the view
+	Failed  int    `json:"failed_requests"` // failed navigation plus consented host-reported fetch/XHR failures
 	SDK     string `json:"sdk,omitempty"`   // SDK version string
 	_       struct{}
 }

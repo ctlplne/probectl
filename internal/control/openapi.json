@@ -13428,7 +13428,8 @@
                     "type": "integer"
                   },
                   "failed_requests": {
-                    "type": "integer"
+                    "type": "integer",
+                    "description": "Failed navigation when browser responseStatus is available, plus host-reported API failures after consent; the shipped SDK does not intercept fetch or XHR."
                   },
                   "sdk": {
                     "type": "string"

@@ -156,10 +156,17 @@ the control plane except the beacon `POST`.
 </script>
 ```
 
-The file is not minified: `web/public/probectl-rum.js` is 5,423 bytes, or 2,226
+The file is not minified: `web/public/probectl-rum.js` is 5,683 bytes, or 2,342
 bytes gzip-compressed (measured with `wc -c` and `gzip -c`). No test or build
 step enforces a size budget. The script reads `data-key` and `data-endpoint` from its own tag. If either is
 missing it does nothing.
+
+The SDK does not wrap application `fetch` or XHR. In an application's existing
+failure handler, call `window.probectlRUM.reportFailedRequest()` after consent
+to count a failed API call in this page view. The method accepts no URL, status,
+headers or response body, counts nothing before consent or after the page
+beacon, and caps the count at 10000. Browsers that do not expose navigation
+`responseStatus` cannot contribute a navigation failure automatically.
 
 **3. See what the endpoint accepts.** A visitor who consented leaves a checkout
 page. The script sends this body (it is the shape in
@@ -170,7 +177,7 @@ illustrative):
 {"v": 1, "id": "5f0c2a9e8d7b41c6a3e2b1d0c9f8e7a6", "key": "pk_storefront", "consent": true,
  "host": "shop.example.com", "page": "/checkout/12345", "browser": "chrome",
  "vitals": {"ttfb_ms": 120, "fcp_ms": 900, "lcp_ms": 1800, "cls": 0.02, "inp_ms": 180, "load_ms": 2400},
- "errors": 0, "failed_requests": 0, "sdk": "0.1.0"}
+ "errors": 0, "failed_requests": 0, "sdk": "0.1.1"}
 ```
 
 The endpoint answers `202` with `{"accepted":true}`. It publishes a result whose
@@ -209,7 +216,7 @@ into `/`.
 | `browser` | string | no | Mapped to `chrome`, `firefox`, `safari`, `edge` or `other`. An empty value becomes `unknown`. |
 | `vitals` | object | no | Optional numbers `ttfb_ms`, `fcp_ms`, `lcp_ms`, `inp_ms`, `load_ms` (0 to 600000) and `cls` (0 to 100). A vital that is `0` or absent is not stored. |
 | `errors` | integer | no | Absent is `0`. JavaScript errors in the view, 0 to 10000. |
-| `failed_requests` | integer | no | Absent is `0`. Failed requests in the view, 0 to 10000. |
+| `failed_requests` | integer | no | Absent is `0`. The shipped SDK counts a failed main navigation when the browser exposes `responseStatus`, plus failed API calls that the host explicitly reports after consent. It does not intercept fetch or XHR. Capped at 10000. |
 | `sdk` | string | no | The script version, cut to 32 characters. |
 
 (`Beacon` and `ParseBeacon` in [`beacon.go`](../internal/rum/beacon.go); the
