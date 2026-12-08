@@ -35,6 +35,44 @@ func counterLifecycleFixture(t *testing.T, history *flowstore.Memory, tenant str
 	}
 }
 
+func TestCounterRetentionKeepsTwoTenantSnapshotsWhenNoRowsAreEligible(t *testing.T) {
+	const red = "11111111-1111-4111-8111-111111111111"
+	const blue = "66666666-6666-4666-8666-666666666666"
+	now := time.Now().UTC()
+	history := flowstore.NewMemory()
+	for _, tenant := range []string{red, blue} {
+		counterLifecycleFixture(t, history, tenant, now)
+	}
+	var invalidated []string
+	lifecycle := &fixtureSnapshotLifecycle{fn: func(ctx context.Context, tenant string, mutate func(context.Context) error) error {
+		invalidated = append(invalidated, tenant)
+		return mutate(ctx)
+	}}
+	engine := New(nil, history, nil, nil, func(context.Context, string, string, string, map[string]any) error { return nil }, "QA retention", nil).
+		WithCounterHistory(history, 90).WithClock(func() time.Time { return now })
+	engine.flowSnapshots = lifecycle
+	policy := func(tenant string) retentionSweepPolicy {
+		return retentionSweepPolicy{tenant: tenant, days: map[string]int{"flows": 1}}
+	}
+	for _, tenant := range []string{red, blue} {
+		if err := engine.sweepCounterRetention(t.Context(), policy(tenant)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(invalidated) != 0 {
+		t.Fatalf("no-op counter retention invalidated live snapshots: %v", invalidated)
+	}
+	counterLifecycleFixture(t, history, red, now.Add(-48*time.Hour))
+	for _, tenant := range []string{blue, red} {
+		if err := engine.sweepCounterRetention(t.Context(), policy(tenant)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(invalidated) != 1 || invalidated[0] != red {
+		t.Fatalf("eligible red counter did not invalidate only red: %v", invalidated)
+	}
+}
+
 func TestDeviceCounterTenantErasureVerifiesOnlyOwnedHistory(t *testing.T) {
 	const red = "11111111-1111-4111-8111-111111111111"
 	const blue = "66666666-6666-4666-8666-666666666666"

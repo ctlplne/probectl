@@ -1750,6 +1750,14 @@ func (e *Engine) sweepFlowRetention(ctx context.Context, p retentionSweepPolicy)
 	}
 	return e.runRetentionPrune(ctx, p.tenant, "flows", cutoff, days, "tenant_policy", nil,
 		func() (int64, error) {
+			if probe, ok := e.flows.(interface {
+				HasTenantBefore(context.Context, string, time.Time) (bool, error)
+			}); ok {
+				eligible, err := probe.HasTenantBefore(ctx, p.tenant, cutoff)
+				if err != nil || !eligible {
+					return 0, err // fail closed on probe errors; no source mutation on a no-op
+				}
+			}
 			mutate := func(ctx context.Context) error { return e.flows.DeleteTenantBefore(ctx, p.tenant, cutoff) }
 			if e.pool == nil && e.flowSnapshots == nil {
 				return 0, mutate(ctx)

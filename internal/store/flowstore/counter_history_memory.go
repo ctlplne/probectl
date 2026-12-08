@@ -313,6 +313,26 @@ func (m *Memory) deleteCounterRows(ctx context.Context, tenant string, match fun
 	return int64(len(keys)), 0, nil
 }
 
+// HasCountersBefore checks only the requested tenant's original poll rows.
+func (m *Memory) HasCountersBefore(ctx context.Context, tenant string, cutoff time.Time) (bool, error) {
+	if err := validateCounterTenant(ctx, tenant); err != nil {
+		return false, err
+	}
+	if !counterClock(cutoff) {
+		return false, ErrCounterHistoryInput
+	}
+	m.counterMu.Lock()
+	defer m.counterMu.Unlock()
+	if own := m.counters.tenants[tenant]; own != nil {
+		for _, row := range own.rows {
+			if row.PollStartedAt.Before(cutoff) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 func (m *Memory) DeleteCountersBefore(ctx context.Context, tenant string, cutoff time.Time) error {
 	if err := validateCounterTenant(ctx, tenant); err != nil {
 		return err

@@ -237,6 +237,35 @@ func (c *ClickHouse) DeleteCounterSubjects(ctx context.Context, tenant string, s
 	return before - remaining, remaining + markers, nil
 }
 
+// HasCountersBefore reads both complete poll markers and their raw points
+// through the tenant-policy reader. A partial historical row still requires
+// the cache barrier before retention removes it.
+func (c *ClickHouse) HasCountersBefore(ctx context.Context, tenant string, cutoff time.Time) (bool, error) {
+	if !counterClock(cutoff) {
+		return false, ErrCounterHistoryInput
+	}
+	target, table, err := c.counterLifecycleTarget(ctx, tenant)
+	if err != nil {
+		return false, err
+	}
+	polls, err := counterPollTableFor(target)
+	if err != nil {
+		return false, err
+	}
+	params := chParams{"tenant": tenant, "cutoff": strconv.FormatInt(cutoff.UnixNano(), 10)}
+	for _, name := range []string{polls, table} {
+		rows, err := c.queryScoped(ctx, target, tenant,
+			"SELECT 1 AS present FROM "+name+" WHERE tenant_id={tenant:String} AND poll_started_unix_nanos<{cutoff:Int64} LIMIT 1", params)
+		if err != nil {
+			return false, err
+		}
+		if len(rows) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (c *ClickHouse) DeleteCountersBefore(ctx context.Context, tenant string, cutoff time.Time) error {
 	if !counterClock(cutoff) {
 		return ErrCounterHistoryInput

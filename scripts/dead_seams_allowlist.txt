@@ -24,6 +24,10 @@ symbol github.com/ctlplne/probectl/internal/crypto.NewStaticKeyProvider — cryp
 symbol github.com/ctlplne/probectl/internal/store/ebpfstore.HasTenantWriteFence — isolation-suite probe: asserts the fence wrapper is present on the shipping store
 symbol github.com/ctlplne/probectl/internal/store/endpointstore.HasTenantWriteFence — isolation-suite probe: asserts the fence wrapper is present on the shipping store
 symbol github.com/ctlplne/probectl/internal/store/flowstore.HasTenantWriteFence — isolation-suite probe: asserts the fence wrapper is present on the shipping store
+symbol github.com/ctlplne/probectl/internal/store/flowstore.ClickHouse.HasTenantBefore — shipping tenantlife flow-retention eligibility probe uses interface dispatch; reader lane checks raw and rollup rows before cache invalidation
+symbol github.com/ctlplne/probectl/internal/store/flowstore.Memory.HasTenantBefore — shipping tenantlife flow-retention eligibility probe uses interface dispatch; memory store keeps live snapshots across no-op sweeps
+symbol github.com/ctlplne/probectl/internal/store/flowstore.ClickHouse.HasCountersBefore — shipping tenantlife counter-retention eligibility probe uses interface dispatch; reader lane checks poll markers and points
+symbol github.com/ctlplne/probectl/internal/store/flowstore.Memory.HasCountersBefore — shipping tenantlife counter-retention eligibility probe uses interface dispatch; memory store checks tenant-owned poll rows
 symbol github.com/ctlplne/probectl/internal/store/otelstore.HasTenantWriteFence — isolation-suite probe: asserts the fence wrapper is present on the shipping store
 symbol github.com/ctlplne/probectl/internal/store/pathstore.HasTenantWriteFence — isolation-suite probe: asserts the fence wrapper is present on the shipping store
 symbol github.com/ctlplne/probectl/internal/agenttransport.Server.HasTenantWriteFence — isolation-suite probe: the write-fence inventory asserts artifact ingest carries the injected fence

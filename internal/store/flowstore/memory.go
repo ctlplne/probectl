@@ -452,6 +452,24 @@ func (m *Memory) DeleteSubject(_ context.Context, tenantID, subject string) (del
 	return deleted, remaining, nil
 }
 
+// HasTenantBefore checks whether a tenant has raw rows eligible for retention.
+func (m *Memory) HasTenantBefore(ctx context.Context, tenantID string, cutoff time.Time) (bool, error) {
+	if tenantID == "" {
+		return false, ErrNoTenant
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, entry := range m.rows {
+		if entry.row.TenantID == tenantID && entry.row.TS.Before(cutoff) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // DeleteTenantBefore removes one tenant's flows older than cutoff (S-T5).
 func (m *Memory) DeleteTenantBefore(_ context.Context, tenantID string, cutoff time.Time) error {
 	m.mu.Lock()

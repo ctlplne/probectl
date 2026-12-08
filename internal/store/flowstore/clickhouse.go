@@ -1246,6 +1246,42 @@ func (c *ClickHouse) DeleteSubject(ctx context.Context, tenantID, subject string
 	return before - rawRemaining, remaining, nil
 }
 
+// HasTenantBefore checks the policy-bound reader lane for raw rows or retained
+// rollup inputs that the next retention mutation would remove.
+func (c *ClickHouse) HasTenantBefore(ctx context.Context, tenantID string, cutoff time.Time) (bool, error) {
+	if tenantID == "" {
+		return false, ErrNoTenant
+	}
+	target, err := c.route(ctx, tenantID)
+	if err != nil {
+		return false, err
+	}
+	table, err := tableFor(target)
+	if err != nil {
+		return false, err
+	}
+	rows, err := c.queryScoped(ctx, target, tenantID,
+		"SELECT 1 AS present FROM "+table+" WHERE tenant_id={tenant:String} AND ts < {cutoff:DateTime64(3)} LIMIT 1",
+		chParams{"tenant": tenantID, "cutoff": chTimeParam(cutoff)})
+	if err != nil {
+		return false, err
+	}
+	if len(rows) > 0 {
+		return true, nil
+	}
+	rollup, err := rollupTableFor(target)
+	if err != nil {
+		return false, err
+	}
+	rows, err = c.queryScoped(ctx, target, tenantID,
+		"SELECT 1 AS present FROM "+rollup+" WHERE tenant_id={tenant:String} AND coverage_version=1 AND ts < {cutoff:DateTime64(3)} LIMIT 1",
+		chParams{"tenant": tenantID, "cutoff": chTimeParam(cutoff)})
+	if err != nil {
+		return false, err
+	}
+	return len(rows) > 0, nil
+}
+
 // DeleteTenantBefore removes one tenant's flows older than cutoff (S-T5
 // per-tenant retention), on the tenant's routed store.
 func (c *ClickHouse) DeleteTenantBefore(ctx context.Context, tenantID string, cutoff time.Time) error {

@@ -73,6 +73,10 @@ func (e *Engine) sweepCounterRetention(ctx context.Context, policy retentionSwee
 	cutoff := e.now().Add(-time.Duration(days) * 24 * time.Hour)
 	ctx = tenancy.WithTenant(ctx, tenancy.ID(policy.tenant))
 	return e.runRetentionPrune(ctx, policy.tenant, "device_counters", cutoff, days, "flow_retention_policy", nil, func() (int64, error) {
+		eligible, err := e.counterRetentionEligible(ctx, policy.tenant, cutoff)
+		if err != nil || !eligible {
+			return 0, err
+		}
 		mutate := func(ctx context.Context) error {
 			if err := e.counterHistory.DeleteCountersBefore(ctx, policy.tenant, cutoff); err != nil {
 				return err
@@ -97,6 +101,27 @@ func (e *Engine) sweepCounterRetention(ctx context.Context, policy retentionSwee
 		}
 		return 0, lifecycle.Invalidate(ctx, policy.tenant, mutate)
 	})
+}
+
+func (e *Engine) counterRetentionEligible(ctx context.Context, tenant string, cutoff time.Time) (bool, error) {
+	if probe, ok := e.counterHistory.(interface {
+		HasCountersBefore(context.Context, string, time.Time) (bool, error)
+	}); ok {
+		eligible, err := probe.HasCountersBefore(ctx, tenant, cutoff)
+		if err != nil || eligible {
+			return eligible, err
+		}
+	} else {
+		return true, nil // unknown backend: keep the conservative cache barrier
+	}
+	if e.pool == nil {
+		return false, nil
+	}
+	var found bool
+	err := tenancy.InTenant(ctx, e.pool, func(ctx context.Context, scope tenancy.Scope) error {
+		return scope.Q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM device_counter_capture_sources WHERE tenant_id=$1 AND poll_started_unix_nanos<$2)`, tenant, cutoff.UnixNano()).Scan(&found)
+	})
+	return found, err
 }
 
 // The stable directory aliases were captured before the same PostgreSQL

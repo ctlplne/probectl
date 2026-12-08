@@ -29,6 +29,45 @@ func (f *fixtureSnapshotLifecycle) Invalidate(ctx context.Context, tenant string
 	return f.fn(ctx, tenant, mutate)
 }
 
+func TestFlowRetentionKeepsTwoTenantSnapshotsWhenNoRowsAreEligible(t *testing.T) {
+	now := time.Now().UTC()
+	flows := flowstore.NewMemory()
+	for _, tenant := range []string{"tenant-a", "tenant-b"} {
+		if err := flows.Insert(t.Context(), []flowstore.Row{{TenantID: tenant, TS: now, Exporter: tenant, SrcAddr: "192.0.2.1", DstAddr: "192.0.2.2", Bytes: 1}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var invalidated []string
+	lifecycle := &fixtureSnapshotLifecycle{fn: func(ctx context.Context, tenant string, mutate func(context.Context) error) error {
+		invalidated = append(invalidated, tenant)
+		return mutate(ctx)
+	}}
+	engine := New(nil, flows, nil, nil, func(context.Context, string, string, string, map[string]any) error { return nil }, "QA retention", nil)
+	engine.flowSnapshots = lifecycle
+	policy := func(tenant string) retentionSweepPolicy {
+		return retentionSweepPolicy{tenant: tenant, days: map[string]int{"flows": 1}}
+	}
+	for _, tenant := range []string{"tenant-a", "tenant-b"} {
+		if err := engine.sweepFlowRetention(t.Context(), policy(tenant)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(invalidated) != 0 || flows.Len() != 2 {
+		t.Fatalf("no-op retention invalidated live snapshots or flows: invalidated=%v rows=%d", invalidated, flows.Len())
+	}
+	if err := flows.Insert(t.Context(), []flowstore.Row{{TenantID: "tenant-a", TS: now.Add(-48 * time.Hour), Exporter: "old-a", SrcAddr: "192.0.2.3", DstAddr: "192.0.2.4", Bytes: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tenant := range []string{"tenant-b", "tenant-a"} {
+		if err := engine.sweepFlowRetention(t.Context(), policy(tenant)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(invalidated, []string{"tenant-a"}) || flows.Len() != 2 {
+		t.Fatalf("eligible red flow did not invalidate only red: invalidated=%v rows=%d", invalidated, flows.Len())
+	}
+}
+
 func TestSubjectFlowSnapshotInvalidationWrapsSourceErasureAndRefusesBadSelector(t *testing.T) {
 	for _, name := range []string{"successful purge", "purge failed", "invalid selector"} {
 		t.Run(name, func(t *testing.T) {

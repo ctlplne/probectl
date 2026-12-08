@@ -19,6 +19,44 @@ import (
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
+func TestClickHouseRetentionEligibilityUsesTenantReaderScope(t *testing.T) {
+	store := explorerIntegrationStore(t)
+	red, blue := uuid.NewString(), uuid.NewString()
+	t.Cleanup(func() {
+		cleanupExplorerFixtureTenant(t, store, red)
+		cleanupExplorerFixtureTenant(t, store, blue)
+	})
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, sample := range []struct {
+		tenant string
+		at     time.Time
+	}{{red, now.Add(-48 * time.Hour)}, {blue, now}} {
+		row := explorerFixtureRow(sample.tenant)
+		row.TS, row.StartTS = sample.at, sample.at.Add(-time.Second)
+		if err := store.Insert(tenancy.WithTenant(t.Context(), tenancy.ID(sample.tenant)), []Row{row}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cutoff := now.Add(-24 * time.Hour)
+	for _, item := range []struct {
+		tenant string
+		want   bool
+	}{{red, true}, {blue, false}} {
+		found, err := store.HasTenantBefore(tenancy.WithTenant(t.Context(), tenancy.ID(item.tenant)), item.tenant, cutoff)
+		if err != nil || found != item.want {
+			t.Fatalf("tenant %s retention eligibility=%t, want %t: %v", item.tenant, found, item.want, err)
+		}
+	}
+	// ClickHouse may have TTL-pruned raw rows before the daily sweep. The
+	// retained input columns still require that tenant's cache barrier.
+	if err := store.exec(t.Context(), "", "DELETE FROM "+sharedFlowsTable+" WHERE tenant_id={tenant:String} SETTINGS mutations_sync=2", chParams{"tenant": red}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := store.HasTenantBefore(tenancy.WithTenant(t.Context(), tenancy.ID(red)), red, cutoff); err != nil || !found {
+		t.Fatalf("retained red inputs were missed after raw TTL: found=%t err=%v", found, err)
+	}
+}
+
 func TestClickHousePublishedServiceFieldsKeepRawRetainedTotalsAndTwoTenantPolicy(t *testing.T) {
 	store := explorerIntegrationStore(t)
 	tenants := []string{uuid.NewString(), uuid.NewString()}

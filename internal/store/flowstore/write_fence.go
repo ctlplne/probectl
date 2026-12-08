@@ -101,6 +101,16 @@ func (s *writeFencedStore) DeleteTenantBefore(
 	return s.next.DeleteTenantBefore(ctx, tenantID, cutoff)
 }
 
+func (s *writeFencedStore) HasTenantBefore(ctx context.Context, tenantID string, cutoff time.Time) (bool, error) {
+	probe, ok := s.next.(interface {
+		HasTenantBefore(context.Context, string, time.Time) (bool, error)
+	})
+	if !ok {
+		return true, nil // unknown backend: retain the existing conservative barrier
+	}
+	return probe.HasTenantBefore(ctx, tenantID, cutoff)
+}
+
 func (s *writeFencedStore) ExportTenant(
 	ctx context.Context,
 	tenantID string,

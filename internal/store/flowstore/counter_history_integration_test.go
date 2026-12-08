@@ -89,8 +89,17 @@ func TestCounterHistoryClickHouseRealWholePollsAndReaderLifecycle(t *testing.T) 
 		t.Fatal("real subject erasure changed sibling original evidence", n, err)
 	}
 	cutoff := counterHistoryRows(t, tenants[1])[0].PollCompletedAt
+	if eligible, err := store.HasCountersBefore(blue, tenants[1], cutoff); err != nil || !eligible {
+		t.Fatal("tenant reader missed the blue poll eligible for retention", eligible, err)
+	}
 	if err := store.DeleteCountersBefore(blue, tenants[1], cutoff); err != nil {
 		t.Fatal(err)
+	}
+	if eligible, err := store.HasCountersBefore(blue, tenants[1], cutoff); err != nil || eligible {
+		t.Fatal("blue poll still appeared eligible after retention", eligible, err)
+	}
+	if eligible, err := store.HasCountersBefore(red, tenants[0], cutoff.Add(time.Hour)); err != nil || eligible {
+		t.Fatal("red subject erasure did not remain separate from blue retention", eligible, err)
 	}
 	for _, table := range []string{sharedCounterHistoryTable, sharedCounterPollTable} {
 		remaining, err := store.counterCount(blue, Target{}, tenants[1], table, "tenant_id={tenant:String}", chParams{"tenant": tenants[1]})
