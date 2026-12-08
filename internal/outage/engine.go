@@ -45,8 +45,9 @@ type AffectedTest struct {
 // EventView is one outage event with the CALLER-tenant's correlated impact.
 type EventView struct {
 	Event
-	Ongoing  bool           `json:"ongoing"`
-	Affected []AffectedTest `json:"affected_tests,omitempty"`
+	Ongoing       bool           `json:"ongoing"`
+	EvidenceStale bool           `json:"evidence_stale,omitempty"` // vantage episode has no result in the current window
+	Affected      []AffectedTest `json:"affected_tests,omitempty"`
 }
 
 // Snapshot is one tenant's collective outage view (the /v1/outages payload).
@@ -327,8 +328,15 @@ func (e *Engine) Snapshot(tenant string) Snapshot {
 			})
 		}
 	}
+	freshScopes := map[string]bool{}
+	for _, obs := range ts.targets {
+		observed, _, _, _ := obs.windowStats(now)
+		if observed {
+			freshScopes[obs.scope.Key()] = true
+		}
+	}
 	for _, ev := range ts.active {
-		v := EventView{Event: *ev, Ongoing: true, Affected: affectedLocked(ts, *ev, now)}
+		v := EventView{Event: *ev, Ongoing: true, EvidenceStale: !freshScopes[ev.Scope.Key()], Affected: affectedLocked(ts, *ev, now)}
 		snap.Vantage = append(snap.Vantage, v)
 	}
 	snap.Vantage = append(snap.Vantage, historyViews(ts.history)...)

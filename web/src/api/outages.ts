@@ -42,6 +42,7 @@ export interface OutageEvent {
   end?: string
   evidence_url?: string
   ongoing: boolean
+  evidence_stale?: boolean
   affected_tests?: AffectedTest[]
 }
 

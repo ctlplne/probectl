@@ -13107,7 +13107,13 @@
                     "vantage_events": {
                       "type": "array",
                       "items": {
-                        "type": "object"
+                        "type": "object",
+                        "properties": {
+                          "evidence_stale": {
+                            "type": "boolean",
+                            "description": "True when an active tenant vantage episode has no observations in the current 15-minute window; silence does not prove recovery."
+                          }
+                        }
                       }
                     },
                     "feeds": {

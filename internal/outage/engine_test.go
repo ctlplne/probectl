@@ -80,6 +80,28 @@ func TestVantageDetectionFiresLatchedAndClears(t *testing.T) {
 	}
 }
 
+func TestSilentVantageEvidenceIsStaleWithoutInferringRecoveryOrCrossingTenant(t *testing.T) {
+	e := NewEngine(nil, asnResolver)
+	e.clock = func() time.Time { return at(3) }
+	feed(e, "tenant-a", "a.example:443", "10.1.0.1", false, 3, at(0))
+	feed(e, "tenant-a", "b.example:443", "10.1.0.2", false, 3, at(0))
+	if snap := e.Snapshot("tenant-a"); len(snap.Vantage) != 1 || snap.Vantage[0].EvidenceStale {
+		t.Fatalf("current vantage evidence was marked stale: %+v", snap.Vantage)
+	}
+	e.clock = func() time.Time { return at(20) }
+	if snap := e.Snapshot("tenant-a"); len(snap.Vantage) != 1 || !snap.Vantage[0].Ongoing || !snap.Vantage[0].EvidenceStale {
+		t.Fatalf("silent vantage implied recovery or hid stale evidence: %+v", snap.Vantage)
+	}
+	if snap := e.Snapshot("tenant-b"); len(snap.Vantage) != 0 {
+		t.Fatalf("another tenant saw the stale vantage episode: %+v", snap.Vantage)
+	}
+	e.Observe("tenant-a", "icmp", "a.example:443", "10.1.0.1", true, at(21))
+	e.clock = func() time.Time { return at(21) }
+	if snap := e.Snapshot("tenant-a"); len(snap.Vantage) != 1 || snap.Vantage[0].Ongoing || snap.Vantage[0].EvidenceStale {
+		t.Fatalf("observed recovery did not close the stale episode: %+v", snap.Vantage)
+	}
+}
+
 func TestVantageSignalShape(t *testing.T) {
 	e := NewEngine(nil, asnResolver)
 	start := at(0)

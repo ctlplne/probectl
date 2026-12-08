@@ -228,7 +228,9 @@ function makeEventColumns(t: T): Column<OutageEvent>[] {
       key: 'state',
       header: t('outages.column.status'),
       render: (e) =>
-        e.ongoing ? (
+        e.evidence_stale ? (
+          <Badge tone="warning">{t('outages.status.stale')}</Badge>
+        ) : e.ongoing ? (
           <Badge tone="warning">{t('outages.status.ongoing')}</Badge>
         ) : (
           <Badge tone="neutral">{t('outages.status.ended')}</Badge>

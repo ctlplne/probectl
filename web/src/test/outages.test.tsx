@@ -65,6 +65,7 @@ function fixture(): OutagesResponse {
           '2 of 2 observed targets in Testland Telecom (AS64500) failing over the last 15m0s',
         start: '2026-06-05T10:05:00Z',
         ongoing: true,
+        evidence_stale: true,
       },
     ],
     feeds: [
@@ -129,6 +130,7 @@ describe('outages / collective internet-outage view (S47a)', () => {
     expect(
       within(vantage).getByText('Vantage-detected outage: Testland Telecom (AS64500)'),
     ).toBeInTheDocument()
+    expect(within(vantage).getByText('evidence stale')).toBeInTheDocument()
 
     // Honesty note is front and center.
     const note = screen.getByRole('note', { name: /coverage notes/i })

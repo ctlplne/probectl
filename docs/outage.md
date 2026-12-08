@@ -405,7 +405,7 @@ because the test does not run in the unit lane.
 | A feed shows `failed` | The fetch errored, the [HTTP](glossary.md#http) (Hypertext Transfer Protocol) status was not 200, or the body did not decode | Read `last_error`. The last good events stay in the view |
 | `scope_resolution` is `false` | No enricher, so no result gets a scope | Enable an ASN or country source in [Open-data enrichment](configuration.md#open-data-enrichment) |
 | A vantage outage never fires | Fewer than two distinct failing targets in one scope, or fewer than two samples per target in 15 minutes | Expected. One failing target is a job for ordinary alerting |
-| A vantage outage stays open | The engine clears only when a new result lands in the scope | It clears on the next result after recovery |
+| A vantage outage stays open after all tests go silent | Silence does not prove recovery; the episode remains open but `evidence_stale` becomes true after the 15-minute observation window, and the console labels it **evidence stale** | Restore the test stream; a new result reevaluates the episode |
 | Events vanish after a restart | The store and engine are in memory | They refill after the first successful refresh and new results |
 | A tenant with more than 1,024 targets sees new ones ignored | The per-tenant target index is bounded | Expected limit ([`engine.go:124-126`](../internal/outage/engine.go)) |
 
