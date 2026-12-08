@@ -11741,7 +11741,7 @@ func (c *Client) GetV1SecurityKeys(ctx context.Context, req GetV1SecurityKeysReq
 	return &out, nil
 }
 
-// Rotate the tenant's key: managed re-key or BYOK via an S41 secret reference (validated-resolvable BEFORE activation — the lockout guard); retired versions stay decrypt-only (no downtime). A license that transitions past grace denies rotation with license_read_only while status and decrypt remain available
+// Rotate the tenant's key: managed re-key or BYOK via a tenant-scoped secret reference allowed by deployment policy (validated before activation); retired versions stay decrypt-only. A license that transitions past grace denies rotation with license_read_only while status and decrypt remain available
 type PostV1SecurityKeysRotateRequest struct {
 	Body *KeyRotateRequest `json:"-"`
 }

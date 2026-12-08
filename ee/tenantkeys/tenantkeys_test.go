@@ -1056,6 +1056,11 @@ func TestBYOKRefPolicyRESTGenericError(t *testing.T) {
 	}
 
 	bare := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
+	if code, msg := post(`{"mode":"byok"}`); code != http.StatusUnprocessableEntity ||
+		!strings.Contains(msg, "tenant-scoped secret reference") ||
+		strings.Contains(msg, "S41") || strings.Contains(msg, "vault:kv/path#key") {
+		t.Fatalf("missing BYOK reference guidance: status=%d message=%q", code, msg)
+	}
 	bad := []string{
 		`{"mode":"byok","byok_ref":"env:PROBECTL_SESSION_HMAC_KEY"}`,
 		`{"mode":"byok","byok_ref":"env:NOPE"}`,

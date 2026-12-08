@@ -7,6 +7,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -39,6 +40,25 @@ func (f *fakeReaderLane) VerifyReaderIsolation(_ context.Context, user string) e
 }
 
 func discardLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+func TestServePostureLogDoesNotClaimBypassProtectionUnderOverride(t *testing.T) {
+	for _, tc := range []struct {
+		name, wantLevel, want, forbidden string
+		override                         bool
+	}{
+		{"strict", "INFO", "serve login + app role non-bypass", "override enabled", false},
+		{"sandbox override", "WARN", "override enabled", "serve login + app role non-bypass", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			logServePostureResult(slog.New(slog.NewTextHandler(&out, nil)), tc.override)
+			got := out.String()
+			if !strings.Contains(got, "level="+tc.wantLevel) || !strings.Contains(got, tc.want) || strings.Contains(got, tc.forbidden) {
+				t.Fatalf("posture log = %q, want level=%s and %q without %q", got, tc.wantLevel, tc.want, tc.forbidden)
+			}
+		})
+	}
+}
 
 // writeCredential writes one owner-only basic-auth credential file.
 func writeCredential(t *testing.T, username, password string) string {

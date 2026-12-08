@@ -80,7 +80,7 @@ func (s *Server) handleKeysRotate(w http.ResponseWriter, r *http.Request) error 
 		return apierror.Validation("mode must be managed or byok")
 	}
 	if in.Mode == "byok" && in.BYOKRef == "" {
-		return apierror.Validation("byok requires byok_ref (an S41 secret reference, e.g. vault:kv/path#key)")
+		return apierror.Validation("byok requires byok_ref (a tenant-scoped secret reference allowed by deployment policy)")
 	}
 	kv, err := m.RotateKey(r.Context(), tid, auditActor(r), in.Mode, in.BYOKRef)
 	if err != nil {

@@ -184,7 +184,7 @@ func verifyServePosture(ctx context.Context, cfg *config.Config, db *store.DB, l
 	if err := tenancy.AssertIsolationPosture(ctx, db.Pool()); err != nil {
 		return fmt.Errorf("tenant isolation self-check failed: %w", err)
 	}
-	log.Info("tenant isolation posture verified (RLS forced, serve login + app role non-bypass)")
+	logServePostureResult(log, cfg.AllowSuperuserDB)
 	if cfg.AuditRetention > 0 {
 		var canAssumePruner, canExecutePrune, canDeleteProviderAudit bool
 		if err := db.Pool().QueryRow(ctx, `SELECT
@@ -214,6 +214,16 @@ func verifyServePosture(ctx context.Context, cfg *config.Config, db *store.DB, l
 	}
 	log.Info("deployment profile posture verified", "profile", cfg.DeploymentProfile, "ch_tenant_scoped", chScoped)
 	return nil
+}
+
+// logServePostureResult must not claim a non-bypass serve login when the
+// explicit sandbox override skipped that check (docs/guardrails.md G7-1).
+func logServePostureResult(log *slog.Logger, allowSuperuserDB bool) {
+	if allowSuperuserDB {
+		log.Warn("tenant isolation app-role posture verified; dangerous serve-login override enabled (bare-pool paths may bypass RLS)")
+	} else {
+		log.Info("tenant isolation posture verified (RLS forced, serve login + app role non-bypass)")
+	}
 }
 
 // buildServeStores constructs the bus + every datastore the serve path needs,
