@@ -56,7 +56,11 @@ func newRoleExplanationAPIFixture(t *testing.T, logs ...*slog.Logger) *roleExpla
 	t.Helper()
 	_, db := setupAPIServerWithLatest(t, nil)
 	pool := db.Pool()
-	cfg := &config.Config{AuthMode: "session", HSTSEnabled: true, HSTSMaxAge: time.Hour}
+	// This fixture constructs Config directly, bypassing config.Load. Keep the
+	// shared routing-state admission at its production default; zero is an
+	// intentionally unusable budget, not a valid strict-default read profile.
+	cfg := &config.Config{AuthMode: "session", HSTSEnabled: true, HSTSMaxAge: time.Hour,
+		BGPRoutingStateBytes: 64 << 30}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if len(logs) > 0 && logs[0] != nil {
 		log = logs[0]

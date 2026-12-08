@@ -191,7 +191,8 @@ func RenderUI(t testing.TB, spec RenderSpec) RenderResult {
 	if spec.Accessibility {
 		proof := res.Accessibility
 		if proof == nil || !proof.Executed || proof.Passes == 0 {
-			t.Fatal("served accessibility proof was missing or unexecuted")
+			t.Fatalf("served accessibility proof was missing or unexecuted: proof=%+v missing=%q forbidden=%q page_errors=%q title=%q url=%q",
+				proof, res.Missing, res.Present, res.Errors, res.Title, res.URL)
 		}
 		if len(proof.Violations) != 0 {
 			t.Fatalf("served accessibility violations: %+v", proof.Violations)
