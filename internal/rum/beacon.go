@@ -86,9 +86,15 @@ type Vitals struct {
 type RejectReason string
 
 const (
-	RejectMalformed RejectReason = "malformed"
-	RejectNoConsent RejectReason = "no_consent"
-	RejectBadField  RejectReason = "invalid_field"
+	RejectMalformed  RejectReason = "malformed"
+	RejectNoConsent  RejectReason = "no_consent"
+	RejectBadField   RejectReason = "invalid_field"
+	RejectOrigin     RejectReason = "origin"
+	RejectHost       RejectReason = "host"
+	RejectRateLimit  RejectReason = "rate_limited"
+	RejectUnknownKey RejectReason = "unknown_key"
+	RejectTooLarge   RejectReason = "too_large"
+	RejectBodyRead   RejectReason = "body_read_error"
 )
 
 // ParseBeacon strictly decodes and validates one beacon payload. The privacy

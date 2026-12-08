@@ -217,6 +217,80 @@ func TestRUMBeaconIngestRejections(t *testing.T) {
 	}
 }
 
+func TestRUMRefusalReasonsAndDuplicateCountersStayTenantScoped(t *testing.T) {
+	fb := &fakeRUMBus{}
+	srv, eng := rumTestServer(t, fb)
+	first := tenancy.DefaultTenantID.String()
+	srv.rumApps["pk_abc"] = RUMApp{Tenant: first, App: "storefront", AllowedOrigins: []string{"https://shop.example"}, AllowedHosts: []string{"web.acme.example"}}
+	request := func(body, origin string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/ingest/rum", strings.NewReader(body))
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := request(rumBeaconBody("pk_abc"), "https://evil.example"); rec.Code != http.StatusForbidden {
+		t.Fatalf("origin refusal = %d", rec.Code)
+	}
+	forgedHost := strings.Replace(rumBeaconBody("pk_abc"), "web.acme.example", "forged.example", 1)
+	if rec := request(forgedHost, "https://shop.example"); rec.Code != http.StatusForbidden {
+		t.Fatalf("host refusal = %d", rec.Code)
+	}
+	body := rumBeaconBodyWithID("pk_abc", "one-view")
+	for i := 0; i < 2; i++ {
+		if rec := request(body, "https://shop.example"); rec.Code != http.StatusAccepted {
+			t.Fatalf("beacon %d = %d", i, rec.Code)
+		}
+	}
+	srv.rumLimiter = newKeyLimiter(1)
+	if rec := request(rumBeaconBody("pk_abc"), "https://shop.example"); rec.Code != http.StatusAccepted {
+		t.Fatalf("first rate bucket beacon = %d", rec.Code)
+	}
+	if rec := request(rumBeaconBody("pk_abc"), "https://shop.example"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("rate refusal = %d", rec.Code)
+	}
+	if rec := request(rumBeaconBody("unknown"), ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown key refusal = %d", rec.Code)
+	}
+	if rec := request(strings.Repeat("x", rum.MaxBeaconBytes+1), ""); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversize refusal = %d", rec.Code)
+	}
+	if rec := request(rumBeaconBody("pk_other"), ""); rec.Code != http.StatusAccepted {
+		t.Fatalf("second tenant beacon = %d", rec.Code)
+	}
+	firstJSON, _ := json.Marshal(eng.Snapshot(first).Privacy)
+	secondJSON, _ := json.Marshal(eng.Snapshot("other-tenant").Privacy)
+	var firstValues, secondValues map[string]json.RawMessage
+	if err := json.Unmarshal(firstJSON, &firstValues); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(secondJSON, &secondValues); err != nil {
+		t.Fatal(err)
+	}
+	for field, want := range map[string]int{"rejected_origin": 1, "rejected_host": 1, "rejected_rate_limited": 1, "suppressed_duplicates": 1, "rejected_invalid_field": 0} {
+		firstRaw, firstPresent := firstValues[field]
+		secondRaw, secondPresent := secondValues[field]
+		var firstCount, secondCount int
+		firstErr := json.Unmarshal(firstRaw, &firstCount)
+		secondErr := json.Unmarshal(secondRaw, &secondCount)
+		if !firstPresent || !secondPresent || firstErr != nil || secondErr != nil || firstCount != want || secondCount != 0 {
+			t.Errorf("%s escaped tenant scope or was not counted: first=%s second=%s", field, firstJSON, secondJSON)
+		}
+	}
+	metrics := httptest.NewRecorder()
+	srv.Metrics().Handler().ServeHTTP(metrics, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	for _, sample := range []string{
+		`probectl_rum_beacon_refusals_total{reason="unknown_key"} 1`,
+		`probectl_rum_beacon_refusals_total{reason="too_large"} 1`,
+	} {
+		if !strings.Contains(metrics.Body.String(), sample) {
+			t.Errorf("deployment metrics missing %s", sample)
+		}
+	}
+}
+
 func TestRUMBeaconTooLargeUsesAPIErrorEnvelope(t *testing.T) {
 	fb := &fakeRUMBus{}
 	srv, _ := rumTestServer(t, fb)

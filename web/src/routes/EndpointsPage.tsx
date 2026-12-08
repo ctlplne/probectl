@@ -549,14 +549,18 @@ function RUMCard() {
         ) : (rum.data.apps?.length ?? 0) === 0 ? (
           <EmptyState
             title="No real-user views in the window"
-            description="Instrumented pages report here once users (who consented) browse them — see docs/rum.md for the embed snippet."
+            description={`Instrumented pages report here once users (who consented) browse them — see docs/rum.md for the embed snippet. This replica counted ${rum.data.privacy?.rejected_origin ?? 0} origin and ${rum.data.privacy?.rejected_host ?? 0} host refusals, plus ${rum.data.privacy?.rejected_rate_limited ?? 0} rate-limited beacons.`}
           />
         ) : (
           <>
             <p role="note" aria-label="rum privacy posture" className={styles.notice}>
               <Badge tone="info">privacy</Badge> consent required · URLs redacted · IP never stored
-              · {rum.data.privacy?.rejected_no_consent ?? 0} beacons rejected without consent.{' '}
-              {rum.data.coverage_notes?.[0] ?? ''}
+              · {rum.data.privacy?.rejected_no_consent ?? 0} beacons rejected without consent. This
+              replica counted {rum.data.privacy?.rejected_origin ?? 0} origin,{' '}
+              {rum.data.privacy?.rejected_host ?? 0} host and{' '}
+              {rum.data.privacy?.rejected_rate_limited ?? 0} rate-limit refusals;{' '}
+              {rum.data.privacy?.suppressed_duplicates ?? 0} duplicate IDs were acknowledged without
+              republishing. {rum.data.coverage_notes?.[0] ?? ''}
             </p>
             <Table
               caption="RUM convergence by application"

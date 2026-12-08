@@ -50,6 +50,10 @@ export interface RUMPrivacy {
   rejected_no_consent: number
   rejected_malformed: number
   rejected_invalid_field: number
+  rejected_origin: number
+  rejected_host: number
+  rejected_rate_limited: number
+  suppressed_duplicates: number
   accepted_page_views: number
 }
 

@@ -72,13 +72,17 @@ type AppStatus struct {
 
 // Privacy is the served privacy posture + rejection honesty counters.
 type Privacy struct {
-	ConsentRequired   bool `json:"consent_required"`
-	URLRedaction      bool `json:"url_redaction"`
-	IPStored          bool `json:"ip_stored"` // always false — structural
-	RejectedNoConsent int  `json:"rejected_no_consent"`
-	RejectedMalformed int  `json:"rejected_malformed"`
-	RejectedBadField  int  `json:"rejected_invalid_field"`
-	AcceptedPageViews int  `json:"accepted_page_views"`
+	ConsentRequired      bool `json:"consent_required"`
+	URLRedaction         bool `json:"url_redaction"`
+	IPStored             bool `json:"ip_stored"` // always false — structural
+	RejectedNoConsent    int  `json:"rejected_no_consent"`
+	RejectedMalformed    int  `json:"rejected_malformed"`
+	RejectedBadField     int  `json:"rejected_invalid_field"`
+	RejectedOrigin       int  `json:"rejected_origin"`
+	RejectedHost         int  `json:"rejected_host"`
+	RejectedRateLimit    int  `json:"rejected_rate_limited"`
+	SuppressedDuplicates int  `json:"suppressed_duplicates"`
+	AcceptedPageViews    int  `json:"accepted_page_views"`
 }
 
 // Snapshot is one tenant's RUM convergence view (the /v1/rum payload).
@@ -97,11 +101,12 @@ type Engine struct {
 }
 
 type tenantState struct {
-	apps      map[string]*appAgg   // app|host → aggregate
-	synthetic map[string]*hostObs  // host → synthetic outcome window
-	rejects   map[RejectReason]int // honesty counters
-	accepted  int
-	alerted   map[string]Verdict // app|host → last signaled verdict (latched)
+	apps       map[string]*appAgg   // app|host → aggregate
+	synthetic  map[string]*hostObs  // host → synthetic outcome window
+	rejects    map[RejectReason]int // honesty counters
+	duplicates int
+	accepted   int
+	alerted    map[string]Verdict // app|host → last signaled verdict (latched)
 }
 
 type appAgg struct {
@@ -156,6 +161,16 @@ func (e *Engine) RecordReject(tenant string, reason RejectReason) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.tenant(tenant).rejects[reason]++
+}
+
+// RecordDuplicate counts a repeat ID that was acknowledged without republishing.
+func (e *Engine) RecordDuplicate(tenant string) {
+	if tenant == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.tenant(tenant).duplicates++
 }
 
 // ObserveRUM folds one normalized RUM result (canary_type "rum") into the
@@ -473,13 +488,17 @@ func (e *Engine) Snapshot(tenant string) Snapshot {
 	snap := Snapshot{
 		Apps: []AppStatus{},
 		Privacy: Privacy{
-			ConsentRequired:   true,
-			URLRedaction:      true,
-			IPStored:          false,
-			RejectedNoConsent: ts.rejects[RejectNoConsent],
-			RejectedMalformed: ts.rejects[RejectMalformed],
-			RejectedBadField:  ts.rejects[RejectBadField],
-			AcceptedPageViews: ts.accepted,
+			ConsentRequired:      true,
+			URLRedaction:         true,
+			IPStored:             false,
+			RejectedNoConsent:    ts.rejects[RejectNoConsent],
+			RejectedMalformed:    ts.rejects[RejectMalformed],
+			RejectedBadField:     ts.rejects[RejectBadField],
+			RejectedOrigin:       ts.rejects[RejectOrigin],
+			RejectedHost:         ts.rejects[RejectHost],
+			RejectedRateLimit:    ts.rejects[RejectRateLimit],
+			SuppressedDuplicates: ts.duplicates,
+			AcceptedPageViews:    ts.accepted,
 		},
 	}
 	for _, agg := range ts.apps {

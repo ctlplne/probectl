@@ -263,9 +263,17 @@ assumes a hostile client. The server enforces these rules in
 - **No client address, no user agent.** The result has no field for either. The
   browser family is the only trace of the user agent.
 - **Client clocks are ignored.** The stored time is the server's receive time.
-- **Rejections are counted and served.** `GET /v1/rum` returns the per-tenant
-  counters `rejected_no_consent`, `rejected_malformed` and
-  `rejected_invalid_field`. It also returns a coverage note: absence of RUM data
+- **Rejections are counted and served.** `GET /v1/rum` returns this replica's
+  per-tenant counters `rejected_no_consent`, `rejected_malformed`,
+  `rejected_invalid_field`, `rejected_origin`, `rejected_host` and
+  `rejected_rate_limited`, plus `suppressed_duplicates` for replayed beacon IDs
+  acknowledged without a second publish. Unknown app keys and oversized or
+  unreadable bodies cannot be bound to a tenant; `/metrics` reports those as
+  fixed-reason `probectl_rum_beacon_refusals_total` series without a tenant or
+  key label. These counters are process-local and reset on restart; a replica's
+  view does not sum sibling replicas. A public key holder can generate attempts,
+  so refusal counts are request counts, not proof of real visitor activity.
+  The API also returns a coverage note: absence of RUM data
   is not proof of health, because visitors who did not consent and pages without
   the script are invisible.
 
@@ -397,8 +405,9 @@ The response is the calling tenant's snapshot only. It holds:
   `window_views`, `error_rate`, `p75_lcp_ms`, `p75_ttfb_ms`, `rum_degraded`,
   `synthetic_observed`, `synthetic_degraded`, `verdict`, `evidence_trust` and a
   `pages` list;
-- `privacy`: `consent_required`, `url_redaction`, `ip_stored`, the three
-  rejection counters and `accepted_page_views`;
+- `privacy`: `consent_required`, `url_redaction`, `ip_stored`, the six
+  tenant-attributed rejection counters, `suppressed_duplicates` and
+  `accepted_page_views`;
 - `coverage_notes`.
 
 `evidence_trust` is `observed` for `healthy`, `synthetic_only_annotation` for

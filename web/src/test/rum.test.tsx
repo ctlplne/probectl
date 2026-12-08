@@ -63,6 +63,10 @@ function fixture(): RUMResponse {
       rejected_no_consent: 7,
       rejected_malformed: 1,
       rejected_invalid_field: 0,
+      rejected_origin: 2,
+      rejected_host: 3,
+      rejected_rate_limited: 4,
+      suppressed_duplicates: 5,
       accepted_page_views: 220,
     },
     coverage_notes: [
@@ -102,6 +106,8 @@ describe('rum convergence on the DEM surface (S47b)', () => {
     const note = screen.getByRole('note', { name: /rum privacy posture/i })
     expect(within(note).getByText(/consent required/)).toBeInTheDocument()
     expect(within(note).getByText(/7 beacons rejected without consent/)).toBeInTheDocument()
+    expect(within(note).getByText(/2 origin/)).toBeInTheDocument()
+    expect(within(note).getByText(/5 duplicate IDs/)).toBeInTheDocument()
     expect(within(note).getByText(/absence of RUM data is not proof of health/)).toBeInTheDocument()
   })
 

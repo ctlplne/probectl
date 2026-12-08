@@ -305,6 +305,10 @@ type Server struct {
 	rumPublish RUMPublisher
 	rumLimiter *keyLimiter
 	rumDedupe  *rumDedupe
+	// Fixed reason labels keep deployment-level RUM refusal metrics bounded;
+	// no public app key, tenant or payload becomes a Prometheus label.
+	rumRefusalCounters  map[rum.RejectReason]*metrics.Counter
+	rumDuplicateCounter *metrics.Counter
 
 	// Carbon/power estimation (S48). Set via WithCarbon; nil reports
 	// carbon_running=false.

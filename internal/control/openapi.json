@@ -13310,6 +13310,18 @@
                         "rejected_invalid_field": {
                           "type": "integer"
                         },
+                        "rejected_origin": {
+                          "type": "integer"
+                        },
+                        "rejected_host": {
+                          "type": "integer"
+                        },
+                        "rejected_rate_limited": {
+                          "type": "integer"
+                        },
+                        "suppressed_duplicates": {
+                          "type": "integer"
+                        },
                         "accepted_page_views": {
                           "type": "integer"
                         }

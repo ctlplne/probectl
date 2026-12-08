@@ -33,6 +33,7 @@ import (
 	"github.com/ctlplne/probectl/internal/config"
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
 	"github.com/ctlplne/probectl/internal/incident"
+	"github.com/ctlplne/probectl/internal/metrics"
 	"github.com/ctlplne/probectl/internal/pipeline"
 	"github.com/ctlplne/probectl/internal/rum"
 )
@@ -230,8 +231,32 @@ func (s *Server) WithRUM(e *rum.Engine, apps map[string]RUMApp, publish RUMPubli
 		s.rumPublish = publish
 		s.rumLimiter = newKeyLimiter(ratePerMin)
 		s.rumDedupe = newRUMDedupe(10*time.Minute, 65536)
+		reasons := []rum.RejectReason{rum.RejectBodyRead, rum.RejectTooLarge, rum.RejectUnknownKey,
+			rum.RejectOrigin, rum.RejectRateLimit, rum.RejectMalformed, rum.RejectNoConsent,
+			rum.RejectBadField, rum.RejectHost}
+		labels := make([]string, len(reasons))
+		for i, reason := range reasons {
+			labels[i] = string(reason)
+		}
+		counters := s.metrics.LabeledCounter("probectl_rum_beacon_refusals_total",
+			"RUM beacon refusals on this control replica by fixed reason; pre-key reasons have no tenant attribution.", "reason", labels)
+		s.rumRefusalCounters = make(map[rum.RejectReason]*metrics.Counter, len(reasons))
+		for _, reason := range reasons {
+			s.rumRefusalCounters[reason] = counters[string(reason)]
+		}
+		s.rumDuplicateCounter = s.metrics.Counter("probectl_rum_beacon_duplicates_total",
+			"RUM duplicate IDs acknowledged without republishing on this control replica.")
 	}
 	return s
+}
+
+func (s *Server) recordRUMRefusal(tenant string, reason rum.RejectReason) {
+	if tenant != "" {
+		s.rumEngine.RecordReject(tenant, reason)
+	}
+	if counter := s.rumRefusalCounters[reason]; counter != nil {
+		counter.Inc()
+	}
 }
 
 // rumCORS sets the beacon CORS surface: browsers post cross-origin, the
@@ -307,10 +332,12 @@ func (s *Server) handleRUMBeacon(w http.ResponseWriter, r *http.Request) error {
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, rum.MaxBeaconBytes+1))
 	if err != nil {
+		s.recordRUMRefusal("", rum.RejectBodyRead)
 		rumCORS(w, r.Header.Get("Origin"), nil)
 		return apierror.BadRequest("cannot read request body")
 	}
 	if len(body) > rum.MaxBeaconBytes {
+		s.recordRUMRefusal("", rum.RejectTooLarge)
 		rumCORS(w, r.Header.Get("Origin"), nil)
 		return apierror.TooLarge("beacon exceeds size cap")
 	}
@@ -323,30 +350,36 @@ func (s *Server) handleRUMBeacon(w http.ResponseWriter, r *http.Request) error {
 	rumCORS(w, reqOrigin, s.rumAllowedOriginsFor(key))
 	app, ok := s.rumApps[key]
 	if !ok {
+		s.recordRUMRefusal("", rum.RejectUnknownKey)
 		return apierror.Unauthorized("unknown app key")
 	}
 	if len(app.AllowedOrigins) > 0 && !rumOriginAllowed(reqOrigin, app.AllowedOrigins) {
-		s.rumEngine.RecordReject(app.Tenant, rum.RejectBadField)
+		s.recordRUMRefusal(app.Tenant, rum.RejectOrigin)
 		return apierror.Forbidden("rum origin not allowed")
 	}
 	if !s.rumLimiter.allow(key) {
+		s.recordRUMRefusal(app.Tenant, rum.RejectRateLimit)
 		w.Header().Set("Retry-After", "60")
 		return apierror.RateLimited("beacon rate exceeded")
 	}
 
 	beacon, reason, err := rum.ParseBeacon(body)
 	if err != nil {
-		s.rumEngine.RecordReject(app.Tenant, reason)
+		s.recordRUMRefusal(app.Tenant, reason)
 		return apierror.BadRequest("beacon rejected: " + string(reason))
 	}
 	// WEB-11: a key that enumerates its hosts refuses a beacon for any other
 	// host — the forged-host vector closed at the door. beacon.Host is already
 	// normalized (lowercased, bare) by ParseBeacon, matching the configured list.
 	if len(app.AllowedHosts) > 0 && !rumHostAllowed(beacon.Host, app.AllowedHosts) {
-		s.rumEngine.RecordReject(app.Tenant, rum.RejectBadField)
+		s.recordRUMRefusal(app.Tenant, rum.RejectHost)
 		return apierror.Forbidden("rum host not allowed")
 	}
 	if beacon.ID != "" && s.rumDedupe.remember(app.Tenant+"|"+app.App+"|"+beacon.ID) {
+		s.rumEngine.RecordDuplicate(app.Tenant)
+		if s.rumDuplicateCounter != nil {
+			s.rumDuplicateCounter.Inc()
+		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"accepted": true, "duplicate": true})
 		return nil
 	}
