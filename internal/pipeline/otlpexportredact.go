@@ -73,8 +73,8 @@ func redactTracesForExport(ctx context.Context, req *coltracepb.ExportTraceServi
 	}
 }
 
-// redactLogsForExport masks log bodies and log/resource attributes in place with
-// the storage-equivalent telemetry redaction (mirrors convertLogsWithContext).
+// redactLogsForExport masks log bodies, severity text, and log/resource
+// attributes in place with the storage-equivalent telemetry redaction.
 func redactLogsForExport(ctx context.Context, req *collogspb.ExportLogsServiceRequest, tenant string) {
 	if req == nil {
 		return
@@ -90,6 +90,7 @@ func redactLogsForExport(ctx context.Context, req *collogspb.ExportLogsServiceRe
 				if lr == nil {
 					continue
 				}
+				lr.SeverityText = normalizedOTLPSeverityText(pol, lr.GetSeverityText())
 				redactStringValueText(pol, lr.GetBody())
 				redactKVAttrsForExport(pol, lr.GetAttributes())
 			}

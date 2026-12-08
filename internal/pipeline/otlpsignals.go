@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -41,6 +43,9 @@ const otlpMaxAttrs = 12
 
 // otlpMaxBody bounds a stored log body (a log line, not a blob store).
 const otlpMaxBody = 8 << 10
+
+// SeverityText is a display token, not an alternate unbounded log body.
+const otlpMaxSeverityText = 256
 
 // OTLPTraceConsumer drains probectl.otlp.traces into the otelstore.
 type OTLPTraceConsumer struct {
@@ -380,9 +385,13 @@ func convertLogsWithContext(ctx context.Context, req *collogspb.ExportLogsServic
 				if ts == 0 {
 					ts = lr.GetObservedTimeUnixNano()
 				}
-				// CORRECT-006: clamp a far-future log timestamp so it cannot poison
-				// time-window queries / newest-first ordering.
-				logTS := clampFutureTime(time.Unix(0, int64(ts)).UTC(), time.Now())
+				// An OTLP timestamp is uint64; casting values above MaxInt64
+				// wraps them into 1969 and hides the row from retention/query windows.
+				receivedAt := time.Now()
+				logTS := receivedAt.UTC()
+				if ts > 0 && ts <= uint64(1<<63-1) {
+					logTS = clampFutureTime(time.Unix(0, int64(ts)).UTC(), receivedAt)
+				}
 				body := govern.RedactTelemetryText(pol, anyValueString(lr.GetBody()))
 				if len(body) > otlpMaxBody {
 					body = body[:otlpMaxBody]
@@ -391,7 +400,7 @@ func convertLogsWithContext(ctx context.Context, req *collogspb.ExportLogsServic
 					TenantID:     tenant,
 					TS:           logTS,
 					SeverityNum:  int32(lr.GetSeverityNumber()),
-					SeverityText: lr.GetSeverityText(),
+					SeverityText: normalizedOTLPSeverityText(pol, lr.GetSeverityText()),
 					Service:      service,
 					Body:         body,
 					TraceID:      hex.EncodeToString(lr.GetTraceId()),
@@ -402,6 +411,25 @@ func convertLogsWithContext(ctx context.Context, req *collogspb.ExportLogsServic
 		}
 	}
 	return out
+}
+
+func normalizedOTLPSeverityText(pol govern.Policy, value string) string {
+	value = strings.ToValidUTF8(value, "")
+	value = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, value)
+	value = govern.RedactTelemetryText(pol, strings.TrimSpace(value))
+	if len(value) > otlpMaxSeverityText {
+		end := otlpMaxSeverityText
+		for end > 0 && !utf8.RuneStart(value[end]) {
+			end--
+		}
+		value = value[:end]
+	}
+	return value
 }
 
 // --- shared conversion helpers ---

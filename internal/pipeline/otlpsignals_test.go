@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
@@ -468,4 +469,50 @@ func postSignalCode(t *testing.T, h http.Handler, req proto.Message) int {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w.Code
+}
+
+func TestOTLPLogSeverityTextFollowsGovernanceAtStoreAndExport(t *testing.T) {
+	const privateEmail = "alice@example.com"
+	req := &collogspb.ExportLogsServiceRequest{ResourceLogs: []*logspb.ResourceLogs{{
+		ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{{
+			TimeUnixNano: uint64(time.Now().UnixNano()),
+			SeverityText: "ERROR " + privateEmail,
+			Body:         &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: privateEmail}},
+		}}}},
+	}}}
+	rows := convertLogsWithContext(context.Background(), req, "tenant-a")
+	if len(rows) != 1 || strings.Contains(rows[0].Body, privateEmail) {
+		t.Fatalf("log body governance fixture failed: %+v", rows)
+	}
+	if strings.Contains(rows[0].SeverityText, privateEmail) {
+		t.Fatalf("stored severity text bypassed tenant PII policy: %q", rows[0].SeverityText)
+	}
+	redactLogsForExport(context.Background(), req, "tenant-a")
+	if got := req.ResourceLogs[0].ScopeLogs[0].LogRecords[0].SeverityText; strings.Contains(got, privateEmail) {
+		t.Fatalf("exported severity text bypassed tenant PII policy: %q", got)
+	}
+}
+
+func TestOTLPLogSeverityTextAndTimestampAreBounded(t *testing.T) {
+	req := &collogspb.ExportLogsServiceRequest{ResourceLogs: []*logspb.ResourceLogs{{
+		ScopeLogs: []*logspb.ScopeLogs{{LogRecords: []*logspb.LogRecord{{
+			TimeUnixNano: ^uint64(0),
+			SeverityText: strings.Repeat("🔥", 300) + "\n",
+		}}}},
+	}}}
+	before := time.Now().Add(-time.Second)
+	rows := convertLogsWithContext(context.Background(), req, "tenant-a")
+	if len(rows) != 1 {
+		t.Fatalf("log conversion returned %d rows", len(rows))
+	}
+	if rows[0].TS.Before(before) || rows[0].TS.After(time.Now().Add(time.Second)) {
+		t.Fatalf("overflowed OTLP timestamp was not normalized to ingest time: %s", rows[0].TS)
+	}
+	if len(rows[0].SeverityText) > 256 || !utf8.ValidString(rows[0].SeverityText) || strings.ContainsAny(rows[0].SeverityText, "\r\n") {
+		t.Fatalf("stored severity text was not a bounded UTF-8 token: %q", rows[0].SeverityText)
+	}
+	redactLogsForExport(context.Background(), req, "tenant-a")
+	if got := req.ResourceLogs[0].ScopeLogs[0].LogRecords[0].SeverityText; len(got) > 256 || !utf8.ValidString(got) || strings.ContainsAny(got, "\r\n") {
+		t.Fatalf("exported severity text was not a bounded UTF-8 token: %q", got)
+	}
 }

@@ -189,12 +189,15 @@ gRPC `Unauthenticated` or HTTP `401` (`receiver.go:325-328`, `auth.go:223-226`).
 | Distinct metric series per tenant | `PROBECTL_INGEST_MAX_SERIES_PER_TENANT`; the built-in cap is in [Configuration](configuration.md). A new series over the cap is dropped and counted; known series keep flowing | `pipeline/otlp.go:112-120`, `:189`, `cardinality.go:34` | yes |
 | Stored attributes per span or log row | 12 | `pipeline/otlpsignals.go:40` | no |
 | Stored log body | 8 KiB, truncated | `pipeline/otlpsignals.go:43`, `:387-388` | no |
+| Stored and re-exported log severity text | 256 UTF-8 bytes after tenant-policy redaction; control characters become spaces | `pipeline/otlpsignals.go`, `pipeline/otlpexportredact.go` | no |
 | Labels per metric series | 12; further attributes are not added to the series | `pipeline/otlp.go:75`, `:459-477` | no |
 | Label count and value length per series identity | a series with more than 32 labels is dropped and counted; a label value over 256 characters is truncated | `pipeline/cardinality.go:42-55` | no |
 | Event time in the future | clamped to the receive time only when more than 5 minutes ahead; smaller skew passes through | `pipeline/clockskew.go:26`, `:40-52` | no |
 
 The table covers the limits the code sets for OTLP; the cardinality caps apply to metrics only. Spans and logs are bounded by the
-attribute and body limits and by the admission rate.
+attribute, body and severity-text limits and by the admission rate. A log timestamp
+outside the signed nanosecond range is normalized to receive time rather than
+wrapping into 1969.
 
 ## What happens to bad data
 
@@ -262,7 +265,7 @@ API credential with `metrics.read` in the same tenant (`v1.go:136-137`). An OTLP
 ingest token cannot authenticate them.
 
 Before a span or log reaches the trace-and-log store, the span name, the service and
-resource attributes, the span and log attributes, and the log body go through
+resource attributes, the span and log attributes, the log body and severity text go through
 the governance redactor (`pipeline/otlpsignals.go:176`, `:386`, `:420-425`). The redactor
 masks secrets, URL query data, email addresses and [IP](glossary.md#ip) (Internet Protocol) addresses found in text, and
 masks identifying values by attribute key, such as `enduser.id`
