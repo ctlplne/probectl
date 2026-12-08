@@ -9462,6 +9462,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The device store or tenant audit transaction is unavailable; no event is committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -9652,7 +9662,7 @@
             }
           },
           "503": {
-            "description": "Current configuration archive is unavailable or changed during publication.",
+            "description": "Current configuration archive or tenant audit transaction is unavailable, or changed during publication; no archive is committed on an audit failure.",
             "content": {
               "application/json": {
                 "schema": {

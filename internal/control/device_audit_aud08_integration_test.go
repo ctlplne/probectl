@@ -12,9 +12,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/device"
 	"github.com/ctlplne/probectl/internal/store"
 )
 
@@ -25,7 +27,9 @@ import (
 // tenant's audit chain. Posting to each route must now land exactly the declared
 // action on that tenant's chain — no more, no fewer.
 func TestDeviceMutationRoutesAuditExplicitAction(t *testing.T) {
-	h, db := setupAPI(t)
+	srv, db := setupAPIServerWithLatest(t, nil)
+	srv.WithDeviceOps(device.NewPostgresOpsStore(db.Pool()))
+	h := srv.Handler()
 	ctx := context.Background()
 
 	tenant, err := store.NewTenants(db.Pool()).Create(
@@ -96,5 +100,62 @@ func TestDeviceMutationRoutesAuditExplicitAction(t *testing.T) {
 	acts := tenantActions(t)
 	if len(acts) != 2 || acts[0] != "device.syslog_ingest" || acts[1] != "device.config_archive" {
 		t.Fatalf("AUD-08: tenant audit chain = %v, want [device.syslog_ingest device.config_archive]", acts)
+	}
+}
+
+func TestDeviceMutationAuditFailureRollsBackStoredRows(t *testing.T) {
+	srv, db := setupAPIServerWithLatest(t, nil)
+	srv.WithDeviceOps(device.NewPostgresOpsStore(db.Pool()))
+	h := srv.Handler()
+	ctx := context.Background()
+	var tenants [2]string
+	for i, slug := range []string{"audit-device-a", "audit-device-b"} {
+		row, err := store.NewTenants(db.Pool()).Create(ctx, fmt.Sprintf("%s-%d", slug, time.Now().UnixNano()), slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tenants[i] = row.ID
+	}
+	for _, path := range []string{"/v1/device/syslog", "/v1/device/configs"} {
+		body := map[string]any{"device": "edge-b", "raw": "<134>Dec  8 12:35:00 edge-b Interface up"}
+		if path == "/v1/device/configs" {
+			body = map[string]any{"device": "edge-b", "source": "startup-config", "content": "hostname edge-b"}
+		}
+		if rec := apiReq(t, h, http.MethodPost, path, tenants[1], body); rec.Code != http.StatusCreated {
+			t.Fatalf("seed sibling %s: status=%d body=%s", path, rec.Code, rec.Body.String())
+		}
+	}
+	fault := "device_audit_fault_" + strings.ReplaceAll(uuid(t), "-", "")
+	if _, err := db.Pool().Exec(ctx, `CREATE FUNCTION public.`+fault+`() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN IF NEW.tenant_id='`+tenants[0]+`'::uuid AND NEW.action IN ('device.syslog_ingest','device.config_archive')
+THEN RAISE EXCEPTION 'QA device audit refused'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER `+fault+` BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION public.`+fault+`()`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := db.Pool().Exec(context.Background(), `DROP TRIGGER IF EXISTS `+fault+` ON audit_events; DROP FUNCTION IF EXISTS public.`+fault+`() `); err != nil {
+			t.Error("device audit fault cleanup failed")
+		}
+	})
+	for _, path := range []string{"/v1/device/syslog", "/v1/device/configs"} {
+		body := map[string]any{"device": "edge-a", "raw": "<134>Dec  8 12:35:00 edge-a Interface down"}
+		if path == "/v1/device/configs" {
+			body = map[string]any{"device": "edge-a", "source": "startup-config", "content": "hostname edge-a"}
+		}
+		if rec := apiReq(t, h, http.MethodPost, path, tenants[0], body); rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("audit-refused %s status=%d, want 503", path, rec.Code)
+		}
+	}
+	for _, tc := range []struct{ table string }{{"device_syslog"}, {"device_configs"}} {
+		var a, b int
+		if err := db.Pool().QueryRow(ctx, `SELECT count(*) FROM `+tc.table+` WHERE tenant_id=$1::uuid`, tenants[0]).Scan(&a); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Pool().QueryRow(ctx, `SELECT count(*) FROM `+tc.table+` WHERE tenant_id=$1::uuid`, tenants[1]).Scan(&b); err != nil {
+			t.Fatal(err)
+		}
+		if a != 0 || b != 1 {
+			t.Fatalf("audit failure changed %s rows: denied_tenant=%d sibling=%d", tc.table, a, b)
+		}
 	}
 }

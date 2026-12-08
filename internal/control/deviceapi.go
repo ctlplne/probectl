@@ -185,21 +185,26 @@ func (s *Server) handleIngestDeviceSyslog(w http.ResponseWriter, r *http.Request
 	if strings.TrimSpace(req.Message) != "" && req.Raw == "" {
 		ev.Raw = req.Message
 	}
-	row, err := s.deviceOps.RecordSyslog(r.Context(), ev)
-	if err != nil {
-		return apierror.BadRequest(err.Error())
-	}
-	// AUD-08 (docs/guardrails.md G7): this mutation is declared explicit-mode in
-	// the audit-policy matrix, so the handler — not the route wrapper — must
-	// append the declared tenant-chain event once the ingest has persisted. A
-	// pool-less lightweight server has no audit chain to write, so it skips the
-	// append (matching the explicit-mode pattern in handleOncallTest).
+	var row device.SyslogEvent
 	if s.pool != nil {
-		if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+		writer, ok := s.deviceOps.(interface {
+			RecordSyslogWithCommit(context.Context, device.SyslogEvent,
+				func(context.Context, tenancy.Scope, device.SyslogEvent) error) (device.SyslogEvent, error)
+		})
+		if !ok {
+			return apierror.Unavailable("device syslog audit transaction is unavailable")
+		}
+		row, err = writer.RecordSyslogWithCommit(r.Context(), ev, func(ctx context.Context, sc tenancy.Scope, row device.SyslogEvent) error {
 			return s.recordAudit(ctx, sc, r, "device.syslog_ingest", row.Device,
 				map[string]any{"syslog_id": row.ID, "severity": row.Severity})
-		}); err != nil {
-			return err
+		})
+		if err != nil {
+			return apierror.Unavailable("device syslog ingest is temporarily unavailable")
+		}
+	} else {
+		row, err = s.deviceOps.RecordSyslog(r.Context(), ev)
+		if err != nil {
+			return apierror.BadRequest(err.Error())
 		}
 	}
 	writeJSON(w, http.StatusCreated, row)
@@ -265,11 +270,21 @@ func (s *Server) handleArchiveDeviceConfig(w http.ResponseWriter, r *http.Reques
 		ObservedAt: req.ObservedAt,
 		Binding:    binding,
 	}
-	writer, supportsPolicyCommit := s.deviceOps.(deviceConfigArchiveCommitter)
-	atomicArchive := supportsPolicyCommit && binding != nil && s.pool != nil
 	var row device.ConfigVersion
-	if atomicArchive {
-		row, err = s.archiveConfigWithPolicy(r, writer, config)
+	if s.pool != nil {
+		writer, ok := s.deviceOps.(deviceConfigArchiveCommitter)
+		if !ok {
+			return apierror.Unavailable("device configuration audit transaction is unavailable")
+		}
+		if binding != nil {
+			row, err = s.archiveConfigWithPolicy(r, writer, config)
+		} else {
+			row, err = writer.ArchiveConfigWithCommit(r.Context(), config,
+				func(ctx context.Context, sc tenancy.Scope, row device.ConfigVersion) error {
+					return s.recordAudit(ctx, sc, r, "device.config_archive", row.Device,
+						map[string]any{"config_id": row.ID, "version": row.Version, "drifted": row.Drifted})
+				})
+		}
 	} else {
 		row, err = s.deviceOps.ArchiveConfig(r.Context(), config)
 	}
@@ -285,18 +300,6 @@ func (s *Server) handleArchiveDeviceConfig(w http.ResponseWriter, r *http.Reques
 			return apierror.NotFound("the owned canonical device/source assignment is unavailable")
 		}
 		return apierror.Unavailable("device configuration archive is temporarily unavailable")
-	}
-	// AUD-08 (docs/guardrails.md G7): config archive is declared explicit-mode in
-	// the audit-policy matrix, so the handler appends the declared tenant-chain
-	// event after the snapshot is stored. Pool-less lightweight servers have no
-	// audit chain and skip the append (see handleOncallTest for the pattern).
-	if s.pool != nil && !atomicArchive {
-		if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-			return s.recordAudit(ctx, sc, r, "device.config_archive", row.Device,
-				map[string]any{"config_id": row.ID, "version": row.Version, "drifted": row.Drifted})
-		}); err != nil {
-			return err
-		}
 	}
 	if binding != nil {
 		if err := s.authorizeConfigArchiveBinding(r, row.Binding, permMetricsWrite); err != nil {

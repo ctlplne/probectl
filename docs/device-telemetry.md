@@ -1056,6 +1056,11 @@ turning probectl into a vendor-managed collector:
   previous hash produce an explicit drift flag on version 2+. `GET
   /v1/device/configs` lists the tenant's config versions, newest first.
 
+On a PostgreSQL-backed control plane, each of these POSTs commits its tenant
+audit event in the same transaction as the device row. If the audit append is
+unavailable, the API returns `503` and rolls the device row back; a missing
+transaction-capable device store also fails closed.
+
 The native **Planes → Device → Config archive** can compare a changed version
 with its exact archived predecessor. The action appears only when the selected
 row's `previous_hash` matches the immediately preceding original version's

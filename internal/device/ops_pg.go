@@ -48,7 +48,14 @@ func (s *PostgresOpsStore) RecordSyslog(ctx context.Context, ev SyslogEvent) (Sy
 // RecordSyslogForPatternSource derives a pattern using the authenticated
 // receiver's configured source family in the original write transaction.
 func (s *PostgresOpsStore) RecordSyslogForPatternSource(ctx context.Context, ev SyslogEvent, source SyslogPatternSource) (SyslogEvent, error) {
-	return s.recordSyslogForPatternSource(ctx, ev, source, "", time.Time{})
+	return s.recordSyslogForPatternSource(ctx, ev, source, "", time.Time{}, nil)
+}
+
+// RecordSyslogWithCommit joins an operator API audit append to the tenant's
+// syslog insert. A failed callback rolls back both rows (G7-7).
+func (s *PostgresOpsStore) RecordSyslogWithCommit(ctx context.Context, ev SyslogEvent,
+	commit func(context.Context, tenancy.Scope, SyslogEvent) error) (SyslogEvent, error) {
+	return s.recordSyslogForPatternSource(ctx, ev, SyslogPatternSource{}, "", time.Time{}, commit)
 }
 
 // RecordSignedSyslogForPatternSource consumes a source nonce and inserts its
@@ -58,10 +65,11 @@ func (s *PostgresOpsStore) RecordSignedSyslogForPatternSource(ctx context.Contex
 	if source.Name == "" || nonce == "" || signedAt.IsZero() {
 		return SyslogEvent{}, errors.New("device ops: signed syslog requires source, nonce and timestamp")
 	}
-	return s.recordSyslogForPatternSource(ctx, ev, source, nonce, signedAt)
+	return s.recordSyslogForPatternSource(ctx, ev, source, nonce, signedAt, nil)
 }
 
-func (s *PostgresOpsStore) recordSyslogForPatternSource(ctx context.Context, ev SyslogEvent, source SyslogPatternSource, nonce string, signedAt time.Time) (SyslogEvent, error) {
+func (s *PostgresOpsStore) recordSyslogForPatternSource(ctx context.Context, ev SyslogEvent, source SyslogPatternSource, nonce string, signedAt time.Time,
+	commit func(context.Context, tenancy.Scope, SyslogEvent) error) (SyslogEvent, error) {
 	if ev.TenantID == "" {
 		return SyslogEvent{}, errors.New("device ops: tenant_id is required")
 	}
@@ -111,13 +119,21 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, NULLIF($13, 0)
 RETURNING id::text`,
 			ev.TenantID, ev.Device, ev.SourceAddress, ev.Facility, ev.Severity, ev.SeverityText,
 			ev.Hostname, ev.AppName, ev.Message, ev.Raw, string(labels), ev.ObservedAt, ev.PatternVersion, ev.PatternID, string(ev.PatternKind)).Scan(&ev.ID)
-		if err != nil || fault.target == "" {
+		if err != nil {
 			return err
 		}
-		_, err = sc.Q.Exec(ctx, `
+		if fault.target != "" {
+			_, err = sc.Q.Exec(ctx, `
 INSERT INTO device_syslog_fault_queue (tenant_id, event_id, target, subject, observed_at)
 VALUES ($1, $2, $3, $4, $5)`, ev.TenantID, ev.ID, fault.target, fault.subject, ev.ObservedAt)
-		return err
+			if err != nil {
+				return err
+			}
+		}
+		if commit != nil {
+			return commit(ctx, sc, ev)
+		}
+		return nil
 	})
 	if err != nil {
 		if errors.Is(err, ErrSyslogReplay) {
