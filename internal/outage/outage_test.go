@@ -7,12 +7,28 @@
 package outage
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
 
 func at(minutes int) time.Time {
 	return time.Date(2026, 6, 5, 12, 0, 0, 0, time.UTC).Add(time.Duration(minutes) * time.Minute)
+}
+
+func TestOngoingOutageOmitsZeroEndFromAPIJSON(t *testing.T) {
+	view := EventView{Event: extEvent("vantage:active", Scope{Kind: ScopeASN, Code: "AS64500"}, at(0), time.Time{}), Ongoing: true}
+	body, err := json.Marshal(view)
+	if err != nil || strings.Contains(string(body), `"end"`) || !strings.Contains(string(body), `"ongoing":true`) {
+		t.Fatalf("ongoing event serialized a zero end: %s (%v)", body, err)
+	}
+	view.End = at(1)
+	view.Ongoing = false
+	body, err = json.Marshal(view)
+	if err != nil || !strings.Contains(string(body), `"end":"2026-06-05T12:01:00Z"`) {
+		t.Fatalf("ended event lost its end: %s (%v)", body, err)
+	}
 }
 
 func extEvent(id string, scope Scope, start, end time.Time) Event {

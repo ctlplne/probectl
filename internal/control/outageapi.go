@@ -153,7 +153,7 @@ func outageCoverageNotes(feedsEnabled, scopeResolution bool) []string {
 		notes = append(notes, "external feeds are disabled (PROBECTL_OUTAGE_FEEDS_ENABLED) — the view shows only your own vantage detections")
 	}
 	if !scopeResolution {
-		notes = append(notes, "IP→ASN/geo enrichment is off (PROBECTL_FLOW_ENRICH_ASN) — vantage detection and impact correlation are unavailable")
+		notes = append(notes, "IP scope enrichment is off (configure an ASN or country PROBECTL_FLOW_ENRICH_* source) — vantage detection and impact correlation are unavailable")
 	}
 	return notes
 }

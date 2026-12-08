@@ -57,7 +57,7 @@ type Event struct {
 	Title      string    `json:"title"`
 	Summary    string    `json:"summary,omitempty"`
 	Start      time.Time `json:"start"`
-	End        time.Time `json:"end,omitempty"` // zero = ongoing
+	End        time.Time `json:"end,omitzero"` // zero = ongoing
 	Evidence   string    `json:"evidence_url,omitempty"`
 }
 

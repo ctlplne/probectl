@@ -112,7 +112,7 @@ Every source produces one normalized `Event`
 | `severity` | `info`, `warning` or `critical` |
 | `confidence` | A number from 0 to 1. A heuristic documented in code, not a vendor-calibrated probability ([`feeds.go:190-192`](../internal/outage/feeds.go)) |
 | `title`, `summary` | Human text |
-| `start`, `end` | The event window. An ongoing event has the zero `end`, `0001-01-01T00:00:00Z` (see [Product notes](#product-notes)) |
+| `start`, `end` | The event window. `end` is omitted while the event is ongoing. |
 | `evidence_url` | A link to the source's own page for the event |
 
 The scope's join key is `kind:code`, such as `asn:AS64500`
@@ -319,7 +319,7 @@ healthy.
 | State | `coverage_notes` adds | The console shows |
 | --- | --- | --- |
 | Feeds off | `external feeds are disabled (PROBECTL_OUTAGE_FEEDS_ENABLED) ...` | A hint that points at the opt-in key |
-| No enricher | `IP→ASN/geo enrichment is off (PROBECTL_FLOW_ENRICH_ASN) ...` | The coverage note, and the quiet empty state when events are empty |
+| No enricher | `IP scope enrichment is off (configure an ASN or country PROBECTL_FLOW_ENRICH_* source) ...` | The coverage note, and the quiet empty state when events are empty |
 | Both off, and no events | both notes above | **Outage detection not configured**: an unavailable-coverage state, not a quiet window |
 | Engine off | none: the body is `{"outage_running": false}` | The unwired state |
 | A feed failed | none; the feed's `status` is `failed` | A degraded state, and the feed health table |
@@ -327,9 +327,8 @@ healthy.
 Sources: [`outageapi.go:148-159`](../internal/control/outageapi.go),
 [`OutagesPage.tsx:40-125`](../web/src/routes/OutagesPage.tsx), and the test
 `empty source readiness` ([`outages.test.tsx:165-196`](../web/src/test/outages.test.tsx)).
-The note names `PROBECTL_FLOW_ENRICH_ASN` only, but any enrichment source builds
-the enricher ([`enrichment.go:31-34`](../internal/control/enrichment.go)); a source
-that yields no ASN or country still leaves the engine with nothing to join on.
+An enabled enrichment source that yields no ASN or country still leaves the
+engine with nothing to join on ([`enrichment.go`](../internal/control/enrichment.go)).
 
 ## Configuration
 
@@ -412,12 +411,8 @@ because the test does not run in the unit lane.
 
 ## Product notes
 
-- **`end` of an ongoing event.** The `Event.End` field is a `time.Time` with
-  `omitempty`, which Go does not omit for a struct. The API therefore returns
-  `"end":"0001-01-01T00:00:00Z"` for an ongoing event instead of leaving it out
-  ([`outage.go:60`](../internal/outage/outage.go)). Read `ongoing`, not `end`, to
-  tell whether an event is live.
-- **Coverage note names one key.** See [Degraded modes](#degraded-modes).
+- **Ongoing events.** `end` is omitted until a recorded end is available;
+  `ongoing` is the explicit live-state indicator ([`outage.go`](../internal/outage/outage.go)).
 
 ## Out of scope
 

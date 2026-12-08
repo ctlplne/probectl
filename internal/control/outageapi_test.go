@@ -24,6 +24,13 @@ import (
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
+func TestOutageCoverageNoteNamesAllScopeSourceOptions(t *testing.T) {
+	notes := strings.Join(outageCoverageNotes(false, false), " | ")
+	if !strings.Contains(notes, "PROBECTL_FLOW_ENRICH_*") || strings.Contains(notes, "PROBECTL_FLOW_ENRICH_ASN)") {
+		t.Fatalf("scope coverage note incorrectly names one enrichment switch: %s", notes)
+	}
+}
+
 func outageTestResolver(ip string) (outage.Scope, bool) {
 	if strings.HasPrefix(ip, "10.9.") {
 		return outage.Scope{Kind: outage.ScopeASN, Code: "AS64500", Name: "Testland Telecom"}, true
