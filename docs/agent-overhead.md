@@ -129,8 +129,7 @@ test below produces that row.
 The 2026-06-07 row above predates the current benchmark code, so a re-run does
 not reproduce its per-operation figures (see [Source of the recorded
 figures](#source-of-the-recorded-figures)). This is a real run of the same test
-and benchmarks at commit `e4aa2d0` (`internal/ebpf` and `scripts/bench` are
-unchanged since), on a shared Apple M1 Max Mac (macOS,
+and benchmarks at commit `e4aa2d0`, on a shared Apple M1 Max Mac (macOS,
 arm64) with other work running on it. Treat it as a second data point on a noisy
 host, not as a replacement row.
 
@@ -148,13 +147,11 @@ BenchmarkPipelineObserveDrainEmit-10    200000     6421 ns/op    1774 B/op   5 a
 BenchmarkRedactPayloadHeaders-10        200000     5707 ns/op  198.19 MB/s   0 B/op   0 allocs/op
 ```
 
-The `maxrss=40566784 KiB` figure on this macOS run is bytes, about 38.7 MiB:
-read as KiB it would be about 38.7 GiB for a process whose heap is a few MiB.
-The test labels the value `KiB` on every platform
-([`bench_test.go:163`](../internal/ebpf/bench_test.go)), and the Linux live
-smoke treats the same field as KiB (`Maxrss/1024` reported as MiB,
-[`live_smoke_ebpf_test.go:700`](../internal/ebpf/live_smoke_ebpf_test.go)).
-Read that field as KiB only on Linux. The run passed the 20,000 events/s floor.
+At that commit, the `maxrss=40566784 KiB` output mislabeled a macOS byte
+count: it is 39,616 KiB, about 38.7 MiB. The current
+[`bench_test.go`](../internal/ebpf/bench_test.go) converts Darwin bytes to KiB
+before printing; Linux `Getrusage` already reports KiB. The historical run
+passed the 20,000 events/s floor.
 
 ### Source of the recorded figures
 

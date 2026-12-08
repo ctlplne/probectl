@@ -32,6 +32,30 @@ import (
 	"github.com/ctlplne/probectl/internal/testsupport"
 )
 
+// rusageMaxRSSKiB normalizes Darwin's byte count to Linux's KiB unit.
+func rusageMaxRSSKiB(maxRSS int64, goos string) int64 {
+	if goos == "darwin" {
+		return maxRSS / 1024
+	}
+	return maxRSS
+}
+
+func TestRusageMaxRSSKiB(t *testing.T) {
+	for _, tc := range []struct {
+		name, goos  string
+		input, want int64
+	}{
+		{"darwin bytes", "darwin", 40_566_784, 39_616},
+		{"linux KiB", "linux", 39_616, 39_616},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := rusageMaxRSSKiB(tc.input, tc.goos); got != tc.want {
+				t.Fatalf("maxrss = %d KiB, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 // trafficProfile is the defined synthetic shape: a host talking to a
 // bounded service fan-out (50 peers × 8 ports), mixed ingress/egress —
 // realistic ServiceMap cardinality rather than a degenerate single edge.
@@ -160,7 +184,7 @@ func TestAgentOverheadReport(t *testing.T) {
 	t.Logf("AGENT OVERHEAD (userspace pipeline, %d events, profile: 50 peers × 8 ports): "+
 		"%.0f events/s wall; %.2f µs CPU/event (%.2fs CPU total); heap_inuse=%.1f MiB sys=%.1f MiB; maxrss=%d KiB",
 		events, eps, usPerEvent, cpu.Seconds(),
-		float64(ms.HeapInuse)/(1<<20), float64(ms.Sys)/(1<<20), ruEnd.Maxrss)
+		float64(ms.HeapInuse)/(1<<20), float64(ms.Sys)/(1<<20), rusageMaxRSSKiB(ruEnd.Maxrss, runtime.GOOS))
 	t.Logf("at 1k flows/s this CPU cost is ~%.3f%% of one core", usPerEvent*1000/1e6*100)
 
 	if testsupport.RaceEnabled {
