@@ -101,23 +101,33 @@ func (c *cache) get(key string) (Enrichment, bool) {
 }
 
 func (c *cache) put(key string, e Enrichment) {
+	c.putWithTTL(key, e, 0)
+}
+
+// putWithTTL shortens a degraded result's lifetime without extending the
+// configured healthy-result TTL or removing the upstream protection cache.
+func (c *cache) putWithTTL(key string, e Enrichment, requestedTTL time.Duration) {
 	if c.ttl <= 0 || c.max <= 0 {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
+	ttl := c.ttl
+	if requestedTTL > 0 && requestedTTL < ttl {
+		ttl = requestedTTL
+	}
 	if el, exists := c.m[key]; exists {
 		ent := el.Value.(*cacheEntry)
 		ent.e = e
-		ent.exp = now.Add(c.ttl)
+		ent.exp = now.Add(ttl)
 		c.ll.MoveToFront(el)
 		return
 	}
 	if len(c.m) >= c.max {
 		c.evictOverflowLocked(now)
 	}
-	el := c.ll.PushFront(&cacheEntry{key: key, e: e, exp: now.Add(c.ttl)})
+	el := c.ll.PushFront(&cacheEntry{key: key, e: e, exp: now.Add(ttl)})
 	c.m[key] = el
 }
 

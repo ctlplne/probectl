@@ -92,12 +92,16 @@ func validateServiceRangeDocument(ctx context.Context, publisher string, raw []b
 	if !utf8.Valid(raw) {
 		return errors.New("published text range document must be valid UTF-8")
 	}
+	if _, zoom := zoomRangePublishers[publisher]; zoom && strings.TrimSpace(string(raw)) == "" {
+		return serviceRangeDecodeError("Zoom published prefixes")
+	}
 	return nil
 }
 
 func parseZoomServiceRanges(ctx context.Context, raw []byte, dataset *serviceRangeDataset, remaining *int64, source zoomRangePublisher) error {
 	dataset.status.Version = "sha256:" + dataset.status.Digest
 	dataset.status.TermsURL = zoomRangeTermsURL
+	count := 0
 	for original := range strings.FieldsSeq(string(raw)) {
 		prefix, err := serviceRangeAddressPrefix(original)
 		if err != nil {
@@ -109,6 +113,10 @@ func parseZoomServiceRanges(ctx context.Context, raw []byte, dataset *serviceRan
 		if err := dataset.add(ctx, prefix, source.service, "", remaining); err != nil {
 			return err
 		}
+		count++
+	}
+	if count == 0 {
+		return serviceRangeDecodeError("Zoom published prefixes")
 	}
 	return ctx.Err()
 }

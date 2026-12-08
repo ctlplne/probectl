@@ -20,6 +20,7 @@ import (
 const (
 	defaultSourceTimeout = 5 * time.Second
 	defaultCacheTTL      = time.Hour
+	degradedCacheTTL     = time.Minute
 )
 
 // managedSource pairs a registered source with its mutable health.
@@ -167,15 +168,23 @@ func (en *Enricher) Enrich(ctx context.Context, ip string) (Enrichment, error) {
 	en.mu.Unlock()
 
 	e := Enrichment{IP: ip}
+	degraded := false
 	for _, ms := range snapshot {
 		if !en.enabled(ms) {
 			continue
 		}
 		serr := en.runSource(ctx, ms.src, addr, &e)
 		en.recordHealth(ms, ms.src.Descriptor().Name, serr)
+		if serr != nil {
+			degraded = true
+		}
 	}
 
-	en.cache.put(ip, e)
+	if degraded {
+		en.cache.putWithTTL(ip, e, degradedCacheTTL)
+	} else {
+		en.cache.put(ip, e)
+	}
 	return en.withCurrentServices(ctx, addr, e), nil
 }
 

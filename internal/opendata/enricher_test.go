@@ -98,6 +98,33 @@ func TestEnricherDegradesOnFailure(t *testing.T) {
 	}
 }
 
+func TestDegradedEnrichmentRetriesBeforeHealthyCacheTTL(t *testing.T) {
+	en := NewEnricher(discardLogger())
+	now := time.Date(2026, 6, 5, 12, 0, 0, 0, time.UTC)
+	en.cache.now = func() time.Time { return now }
+	recovered := false
+	src := &fakeSource{desc: Descriptor{Name: "flaky"}, fn: func(_ netip.Addr, e *Enrichment) error {
+		if !recovered {
+			return errors.New("temporary source failure")
+		}
+		e.CountryCode = "US"
+		return nil
+	}}
+	en.Register(src)
+	if partial, err := en.Enrich(t.Context(), "192.0.2.1"); err != nil || partial.CountryCode != "" || src.calls != 1 {
+		t.Fatalf("first degraded lookup = %+v, calls=%d, err=%v", partial, src.calls, err)
+	}
+	recovered = true
+	now = now.Add(30 * time.Second)
+	if _, err := en.Enrich(t.Context(), "192.0.2.1"); err != nil || src.calls != 1 {
+		t.Fatalf("short degraded cache did not shield the upstream: calls=%d, err=%v", src.calls, err)
+	}
+	now = now.Add(degradedCacheTTL)
+	if complete, err := en.Enrich(t.Context(), "192.0.2.1"); err != nil || complete.CountryCode != "US" || src.calls != 2 {
+		t.Fatalf("degraded cache hid source recovery for the healthy TTL: %+v, calls=%d, err=%v", complete, src.calls, err)
+	}
+}
+
 func TestEnricherSkipsDisabledSource(t *testing.T) {
 	en := NewEnricher(discardLogger(), withCacheTTL(0))
 	src := &fakeSource{desc: Descriptor{Name: "src"}, fn: func(_ netip.Addr, e *Enrichment) error {

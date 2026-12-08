@@ -91,6 +91,8 @@ func TestZoomPublishedBulkKeepsEveryProductFamilyOriginalTextAndUnknownDependenc
 				body = "2001:db8::/32\n\xff"
 			case "incomplete publisher response":
 				body = "<html>source unavailable</html>"
+			case "empty publisher response":
+				body = " \r\n "
 			}
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
@@ -168,7 +170,7 @@ func TestZoomPublishedBulkKeepsEveryProductFamilyOriginalTextAndUnknownDependenc
 			t.Fatal("stale text source retained an attribution", status)
 		}
 	}
-	for _, mode := range []string{"wrong family", "invalid UTF-8", "incomplete publisher response"} {
+	for _, mode := range []string{"wrong family", "invalid UTF-8", "incomplete publisher response", "empty publisher response"} {
 		bad = mode
 		if err := FetchServiceRangeCache(t.Context(), path, []string{"zoom"}, time.Hour, 16<<20, client); err == nil {
 			t.Fatal("untrusted source partially replaced the bundle", mode)
