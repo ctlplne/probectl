@@ -293,7 +293,7 @@ The [self-alerts runbook](runbooks/probectl-self-alerts.md) lists each alert and
 
 - `scripts/check_helm_hardening.sh` renders both charts, requires the rules when the switch is on, and refuses a default render that includes them.
 - `TestRunOpsPrometheusRuleMetricsAreRegistered` ([`prometheusrule_contract_test.go`](../cmd/probectl-control/prometheusrule_contract_test.go) line 144) fails when one of the eight run-operations alerts names a series the control plane never registers.
-- Two `promtool` (Prometheus's rule-testing command) fixtures ([control plane](../deploy/helm/probectl/tests/prometheusrule-runops.promtool.yaml), [agent](../deploy/helm/probectl-agent/tests/prometheusrule.promtool.yaml)) describe firing and clear cases. You run them by hand with the command in each header. No workflow or script in the repository runs them, so no automated check shows these alerts firing.
+- Two `promtool` (Prometheus's rule-testing command) fixtures ([control plane](../deploy/helm/probectl/tests/prometheusrule-runops.promtool.yaml), [agent](../deploy/helm/probectl-agent/tests/prometheusrule.promtool.yaml)) describe firing and clear cases. The Helm CI job runs both against the rendered rules through [`check_prometheus_rules.sh`](../scripts/check_prometheus_rules.sh) in a pinned, network-isolated Prometheus image.
 
 ## Failure modes and limits
 

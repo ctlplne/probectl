@@ -44,3 +44,18 @@ docker run --rm --network none --entrypoint /bin/promtool \
   -v "$root/deploy/helm/probectl/tests/prometheusrule-runops.promtool.yaml:/tmp/probectl-runops.test.yaml:ro" \
   prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218 \
   test rules /tmp/probectl-runops.test.yaml
+
+helm template agent "$root/deploy/helm/probectl-agent" \
+  --set tenantID=t --set agentID=a --set 'bus.brokers={kafka:9093}' \
+  --set-string image.tag=0.4.0@sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+  --set metrics.enabled=true --set metrics.tls.existingSecret=agent-metrics-tls \
+  --set metrics.prometheusRule.enabled=true \
+  --show-only templates/prometheusrule.yaml > "$scratch/agent-rendered.yaml"
+awk '/^  groups:$/ { found = 1 } found { sub(/^  /, ""); print } END { if (!found) exit 1 }' \
+  "$scratch/agent-rendered.yaml" > "$scratch/probectl-agent.rules.yaml"
+
+docker run --rm --network none --entrypoint /bin/promtool \
+  -v "$scratch/probectl-agent.rules.yaml:/tmp/probectl-agent.rules.yaml:ro" \
+  -v "$root/deploy/helm/probectl-agent/tests/prometheusrule.promtool.yaml:/tmp/probectl-agent.test.yaml:ro" \
+  prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218 \
+  test rules /tmp/probectl-agent.test.yaml
