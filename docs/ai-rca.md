@@ -385,7 +385,9 @@ Four facts are specific to RCA:
 - **Events use the plan's time window.** With no `range` in the request, the
   planner's last-hour window applies, so the change timeline covers the last
   hour ([`planner.go`](../internal/ai/planner.go) lines 235-242;
-  [`change.go`](../internal/control/change.go) lines 320-333).
+  [`change.go`](../internal/control/change.go)). The incident evidence export
+  alone extends the change source back by the configured correlation window;
+  its other evidence planes keep the incident's own range.
 - **An unanchored metrics question returns no rows**
   ([`ai_sources.go`](../internal/control/ai_sources.go) lines 37 and 91-98).
 - **Topology is context, never a cause by itself.** When it is the only evidence,

@@ -26,9 +26,26 @@ func TestIncidentEvidenceRCAUsesHistoricalTenantTopology(t *testing.T) {
 
 	question := incidentEvidenceQuestion(&incident.Incident{
 		ID: "incident-a", Target: "owned", StartedAt: at.Add(-time.Minute), LastSeenAt: at,
-	})
+	}, 24*time.Hour)
 	if !question.Range.At.Equal(at) || !question.Range.Start.Equal(at.Add(-time.Minute)) || !question.Range.End.Equal(at) {
 		t.Fatalf("incident RCA used a live or unrelated topology instant: %+v", question.Range)
+	}
+	if !question.Range.ChangeStart().Equal(at.Add(-time.Minute - 24*time.Hour)) {
+		t.Fatalf("incident RCA omitted the change-only lookback: %+v", question.Range)
+	}
+	var eventPlan, otherPlan bool
+	for _, query := range (ai.HeuristicPlanner{}).Plan(question) {
+		if !query.Range.Start.Equal(at.Add(-time.Minute)) {
+			t.Fatalf("incident RCA widened a non-change plane: %+v", query.Range)
+		}
+		if query.Domain == ai.DomainEvents {
+			eventPlan = query.Range.ChangeStart().Equal(at.Add(-time.Minute - 24*time.Hour))
+		} else {
+			otherPlan = true
+		}
+	}
+	if !eventPlan || !otherPlan {
+		t.Fatalf("incident RCA planner lost change-only lookback or other planes: %+v", question)
 	}
 	engine := ai.NewEngine(ai.WithTopology(ai.NewTopologySource(graph)))
 	for _, tc := range []struct {

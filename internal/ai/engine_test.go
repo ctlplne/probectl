@@ -213,6 +213,27 @@ func TestQueryCostGuardTruncates(t *testing.T) {
 	}
 }
 
+type cappedEventSource struct {
+	rows      []Row
+	requested int
+}
+
+func (s *cappedEventSource) QueryEvents(_ context.Context, _ string, _ map[string]string, _ TimeRange, limit int) ([]Row, error) {
+	s.requested = limit
+	return s.rows[:min(limit, len(s.rows))], nil
+}
+
+func TestEventQueryExactCapReportsTruncation(t *testing.T) {
+	src := &cappedEventSource{rows: []Row{{"id": "one"}, {"id": "two"}}}
+	result, err := NewEngine(WithEvents(src)).Query(t.Context(), principal("tenant-a", PermEventsRead), Query{Domain: DomainEvents, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.requested != 2 || len(result.Rows) != 1 || !result.Truncated {
+		t.Fatalf("exact-cap event query concealed a second row: requested=%d result=%+v", src.requested, result)
+	}
+}
+
 func TestQueryNoSourceAndUnknownDomain(t *testing.T) {
 	e := NewEngine() // no sources
 	if _, err := e.Query(context.Background(), principal("t", PermMetricsRead), Query{Domain: DomainMetrics}); !errors.Is(err, ErrNoSource) {

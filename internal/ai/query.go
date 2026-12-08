@@ -26,6 +26,24 @@ type TimeRange struct {
 	Start time.Time
 	End   time.Time
 	At    time.Time
+	// changeStart is an internal incident-RCA lookback. Only the change-event
+	// source reads it; metrics, flow, entities, and topology keep Start.
+	changeStart time.Time
+}
+
+// WithChangeStart extends only the change-event lookback for a trusted
+// incident investigation. It is not a JSON field clients can set.
+func (r TimeRange) WithChangeStart(start time.Time) TimeRange {
+	r.changeStart = start.UTC()
+	return r
+}
+
+// ChangeStart returns the source-specific start, or the ordinary range start.
+func (r TimeRange) ChangeStart() time.Time {
+	if !r.changeStart.IsZero() {
+		return r.changeStart
+	}
+	return r.Start
 }
 
 // Query is a typed, store-agnostic query. There is deliberately NO tenant field:

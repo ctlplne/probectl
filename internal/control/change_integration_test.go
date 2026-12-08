@@ -436,6 +436,56 @@ func TestIncidentChangesKeepPreIncidentCandidateAfterLaterChangeFlood(t *testing
 	}
 }
 
+func TestAIChangeSourceKeepsRelevantCandidateAfterUnrelatedFlood(t *testing.T) {
+	db := changeDB(t)
+	tenantA := freshTenant(t, db, "ai-change-flood-a")
+	tenantB := freshTenant(t, db, "ai-change-flood-b")
+	incidentAt := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	for _, tenant := range []string{tenantA, tenantB} {
+		seedChange(t, db, tenant, change.Event{Source: "generic", Kind: change.KindDeploy,
+			Title: "relevant pre-incident deploy", Target: "api.example.com", OccurredAt: incidentAt.Add(-5 * time.Minute)})
+	}
+	if err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenantA)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `INSERT INTO change_events
+			(tenant_id, source, kind, title, target, attributes, occurred_at, received_at)
+			SELECT $1, 'generic', 'deploy', 'unrelated change ' || n, 'other.example.com', '{}'::jsonb, $2, now()
+			FROM generate_series(1, 501) AS n`, tenantA, incidentAt.Add(-time.Minute))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rng := incidentEvidenceQuestion(&incident.Incident{
+		ID: "ai-change-flood", Target: "api.example.com", StartedAt: incidentAt, LastSeenAt: incidentAt.Add(5 * time.Minute),
+	}, 24*time.Hour).Range
+	src := changeEventsSource{pool: db.Pool()}
+	for _, tc := range []struct {
+		tenant string
+		want   string
+	}{
+		{tenantA, "relevant pre-incident deploy"}, {tenantB, "relevant pre-incident deploy"},
+	} {
+		rows, err := src.QueryEvents(t.Context(), tc.tenant, map[string]string{"target": "api.example.com"}, rng, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0]["title"] != tc.want {
+			t.Fatalf("tenant %s AI change evidence lost its relevant row: %+v", tc.tenant, rows)
+		}
+	}
+	if err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenantA)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `INSERT INTO change_events
+			(tenant_id, source, kind, title, target, attributes, occurred_at, received_at)
+			SELECT $1, 'generic', 'deploy', 'scan-budget canary ' || n, 'other.example.com', '{}'::jsonb, $2, now()
+			FROM generate_series(1, 10000) AS n`, tenantA, incidentAt.Add(-30*time.Second))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := src.QueryEvents(t.Context(), tenantA, map[string]string{"target": "api.example.com"}, rng, 2); err == nil || !strings.Contains(err.Error(), "bounded scan budget") {
+		t.Fatalf("incomplete scan appeared complete: rows=%+v err=%v", rows, err)
+	}
+}
+
 // The redacted device archive is projected into both change surfaces at read
 // time. The projection stays tenant-bound, exposes only identifiers/hashes, and
 // correlates to an incident only when target and time match.

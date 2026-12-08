@@ -68,7 +68,11 @@ func (s *Server) handleExportIncidentEvidence(w http.ResponseWriter, r *http.Req
 	}); err != nil {
 		return err
 	}
-	answer, err := s.analyzer.Analyze(r.Context(), p, incidentEvidenceQuestion(inc))
+	window := s.cfg.ChangeCorrelationWindow
+	if window <= 0 {
+		window = 24 * time.Hour
+	}
+	answer, err := s.analyzer.Analyze(r.Context(), p, incidentEvidenceQuestion(inc, window))
 	if err != nil {
 		switch {
 		case errors.Is(err, ai.ErrEgressDenied):
@@ -190,13 +194,13 @@ func (s *Server) handleExportIncidentEvidence(w http.ResponseWriter, r *http.Req
 	return nil
 }
 
-func incidentEvidenceQuestion(inc *incident.Incident) ai.Question {
+func incidentEvidenceQuestion(inc *incident.Incident, changeWindow time.Duration) ai.Question {
 	return ai.Question{
 		Text: fmt.Sprintf("What caused incident %s affecting %s? Correlate routing, path, flow, device, host, and change evidence.",
 			inc.ID, firstNonEmpty(inc.Target, inc.Prefix, inc.Title)),
 		Subject: map[string]string{"incident_id": inc.ID, "target": inc.Target, "prefix": inc.Prefix},
 		// The RCA's topology is the graph as of the last incident signal,
 		// never a later live graph that may have changed after the incident.
-		Range: ai.TimeRange{Start: inc.StartedAt, End: inc.LastSeenAt, At: inc.LastSeenAt},
+		Range: (ai.TimeRange{Start: inc.StartedAt, End: inc.LastSeenAt, At: inc.LastSeenAt}).WithChangeStart(inc.StartedAt.Add(-changeWindow)),
 	}
 }

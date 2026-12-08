@@ -110,10 +110,10 @@ func (e *Engine) Query(ctx context.Context, p *auth.Principal, q Query) (Result,
 	}
 
 	limit := e.capLimit(q.Limit)
-	// The incident source stops at its requested count. Ask it for one extra
-	// row so an exact-cap result can distinguish complete from clipped.
+	// Incident and event sources stop at their requested count. Ask for one
+	// extra row so an exact-cap result distinguishes complete from clipped.
 	sourceLimit := limit
-	if q.Domain == DomainEntities {
+	if q.Domain == DomainEntities || q.Domain == DomainEvents {
 		sourceLimit++
 	}
 	ctx, cancel := context.WithTimeout(ctx, e.timeout)

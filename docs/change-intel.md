@@ -451,46 +451,34 @@ and `truncated`. `truncated: true` also means more than 500 stored changes were
 inside the eligible window before ranking. Even an empty candidate list can be
 incomplete in that case; inspect the tenant's full change timeline.
 
-**The RCA's changes source.** When the incident RCA gathers evidence, it asks
-the events source for changes. That source
-([`changeEventsSource`](../internal/control/change.go), lines 228-318) reads
-stored changes between the question's start and end, which for an incident are
-its `started_at` and `last_seen_at`
-([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 70-76;
-[`changes.go`](../internal/store/changes.go) lines 168-182). It then keeps a
-change only if `changeMatches` accepts it. That function calls `change.Relevant`,
-a yes/no test that returns true when the topology score is above zero. When the
-subject has no target and no prefix, it keeps every change in the window
-([`change.go`](../internal/control/change.go) lines 419-426). The source
-never reads a tenant from the query. The engine passes the principal's tenant,
-and the source opens a tenant-scoped transaction
-([`change.go`](../internal/control/change.go) lines 246-247). The incident
-evidence export requires `ai.query`, and the events domain requires
-`events.read` ([`incidentevidence.go`](../internal/control/incidentevidence.go)
-lines 49-58; [`permissions.go`](../internal/ai/permissions.go) lines 14-24).
+**The RCA's changes source.** Incident RCA keeps the ordinary start-to-last-seen
+window for metrics, flow, entities and topology, while change evidence starts at
+`started_at - PROBECTL_CHANGE_CORRELATION_WINDOW` (24 hours by default).
+The change source pages stored rows inside that time window in a stable order,
+then applies the subject match before counting rows toward its evidence limit.
+That match calls `change.Relevant` for a target or prefix; with neither anchor,
+all in-window changes are context. The source stops after 10,000 scanned stored
+rows and fails the evidence read if it cannot prove completeness within that
+budget. A second matching row beyond the response limit sets `truncated` on
+the AI query and investigation step. The source never takes a tenant from the
+query: the engine supplies the principal's tenant, and forced RLS scopes every
+page ([`change.go`](../internal/control/change.go);
+[`changes.go`](../internal/store/changes.go)). The incident evidence export
+requires `ai.query`, and the events domain also requires `events.read`.
 
-Because the RCA reads its changes from the incident's own start-to-last-seen
-window, it does not apply the ranking endpoint's lookback before `started_at`.
-See [Known gaps in the readers](#known-gaps-in-the-readers).
-
-**Topology is the current graph.** The incident RCA reads the topology graph as it
-is now, not as it was at the incident. The incident question sets only a start
-and an end. It never sets `At`
-([`incidentevidence.go`](../internal/control/incidentevidence.go) line 75), and a
-zero `At` means "latest" ([`query.go`](../internal/ai/query.go) line 24). The
-topology source then reads the latest snapshot for a neighbor query and uses the
-current time for a path query
-([`source.go`](../internal/ai/source.go) lines 53-66). For a historical graph,
-use the `at` parameter that [Topology graph](topology.md) documents.
+**Topology uses the incident instant.** The incident RCA sets `At` to the last
+incident signal, so a later topology observation cannot rewrite the historical
+investigation ([`incidentevidence.go`](../internal/control/incidentevidence.go);
+[`query.go`](../internal/ai/query.go)).
 
 ### Known gaps in the readers
 
 - The ranking endpoint reads at most the newest 500 changes since the window
   start before it scores. On a very busy tenant, older changes inside the window
   may not be scored.
-- The RCA's changes source filters by the incident's start-to-last-seen window.
-  A deploy that landed before `started_at` is not in that evidence even when the
-  ranking endpoint would score it.
+- The RCA's stored change scan has a 10,000-row budget. An overloaded tenant
+  gets an unavailable evidence read rather than an apparently complete answer.
+  The separately projected device configuration list has its own source limit.
 
 ## Before and after a change (preview)
 

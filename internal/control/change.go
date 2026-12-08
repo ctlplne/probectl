@@ -242,20 +242,49 @@ type changeEventsSource struct {
 	owner   *Server
 }
 
+const aiChangeScanBudget = 10_000
+
 func (s changeEventsSource) QueryEvents(ctx context.Context, tenant string, sel map[string]string, r ai.TimeRange, limit int) ([]ai.Row, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
 	var rows []ai.Row
 	typ := strings.ToLower(sel["type"])
 	if typ == "" || typ == "change" || typ == "bgp" || typ == "routing" {
 		start, end := changeEvidenceWindow(r)
+		target, prefix, eventID := sel["target"], sel["prefix"], sel["id"]
+		selected := func(ev change.Event) bool {
+			return (eventID == "" || ev.ID == eventID) &&
+				configChangeMatches(ev, sel, target, prefix) && eventTypeMatches(ev, typ)
+		}
 		var evs []change.Event
 		if s.pool != nil {
-			if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant)), s.pool, func(ctx context.Context, sc tenancy.Scope) error {
-				stored, err := (store.ChangeEvents{}).Between(ctx, sc, start, end, limit)
-				if err != nil {
-					return err
+			if err := tenancy.InTenantReadSnapshot(tenancy.WithTenant(ctx, tenancy.ID(tenant)), s.pool, func(ctx context.Context, sc tenancy.Scope) error {
+				var before time.Time
+				var beforeID string
+				scanned := 0
+				for len(evs) < limit && scanned < aiChangeScanBudget {
+					page, err := (store.ChangeEvents{}).BetweenPage(ctx, sc, start, end, before, beforeID, 500)
+					if err != nil {
+						return err
+					}
+					for _, ev := range page.Events {
+						if selected(ev) {
+							evs = append(evs, ev)
+							if len(evs) == limit {
+								break
+							}
+						}
+					}
+					scanned += len(page.Events)
+					if !page.More || len(evs) == limit {
+						return nil
+					}
+					last := page.Events[len(page.Events)-1]
+					before, beforeID = last.OccurredAt, last.ID
 				}
-				evs = stored
-				return nil
+				// An incomplete scan must not produce a confident, incomplete RCA.
+				return apierror.Unavailable("change evidence exceeds the bounded scan budget")
 			}); err != nil {
 				return nil, err
 			}
@@ -268,11 +297,9 @@ func (s changeEventsSource) QueryEvents(ctx context.Context, tenant string, sel 
 			inWindow := changesBetween(projected, start, end)
 			evs = mergeChangeEvents(len(evs)+len(inWindow), evs, inWindow)
 		}
-		target, prefix, eventID := sel["target"], sel["prefix"], sel["id"]
 		for i := range evs {
 			ev := evs[i]
-			if (eventID != "" && ev.ID != eventID) ||
-				!configChangeMatches(ev, sel, target, prefix) || !eventTypeMatches(ev, typ) {
+			if !selected(ev) {
 				continue
 			}
 			if (ev.Config != nil && ev.Config.Binding != nil) || ev.Routing != nil {
@@ -330,7 +357,7 @@ func changeEvidenceWindow(r ai.TimeRange) (time.Time, time.Time) {
 	} else {
 		end = end.UTC()
 	}
-	start := r.Start
+	start := r.ChangeStart()
 	if start.IsZero() {
 		start = end.Add(-24 * time.Hour)
 	} else {

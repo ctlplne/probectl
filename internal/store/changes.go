@@ -184,6 +184,35 @@ func (ChangeEvents) Between(ctx context.Context, s tenancy.Scope, start, end tim
 		ORDER BY occurred_at DESC LIMIT $3`, start, end, limit)
 }
 
+// ChangeEventPage is a stable, bounded slice of the tenant's change timeline.
+// More is true only when another stored row exists after this page.
+type ChangeEventPage struct {
+	Events []change.Event
+	More   bool
+}
+
+// BetweenPage walks one tenant's bounded change window using a stable cursor.
+// Callers can apply subject relevance while paging; limiting before relevance
+// can hide an older causal change behind unrelated newer changes.
+func (ChangeEvents) BetweenPage(ctx context.Context, s tenancy.Scope, start, end, before time.Time, beforeID string, limit int) (ChangeEventPage, error) {
+	if limit < 1 || limit > 500 || end.Before(start) {
+		return ChangeEventPage{}, fmt.Errorf("change events: invalid page window or limit")
+	}
+	events, err := queryChanges(ctx, s, `SELECT `+changeCols+`
+		FROM change_events
+		WHERE occurred_at >= $1 AND occurred_at <= $2
+		  AND ($3 = '' OR occurred_at < $4 OR (occurred_at = $4 AND id::text > $3))
+		ORDER BY occurred_at DESC, id::text ASC LIMIT $5`, start, end, beforeID, before, limit+1)
+	if err != nil {
+		return ChangeEventPage{}, err
+	}
+	page := ChangeEventPage{Events: events, More: len(events) > limit}
+	if page.More {
+		page.Events = events[:limit]
+	}
+	return page, nil
+}
+
 func queryChanges(ctx context.Context, s tenancy.Scope, sql string, args ...any) ([]change.Event, error) {
 	rows, err := s.Q.Query(ctx, sql, args...)
 	if err != nil {
