@@ -545,7 +545,7 @@ warning when `bus.mode` is `memory`
 | `enroll: supplied CA bundle differs from the enrolled device's control-plane trust` | The device is enrolled against another CA | Pass the original bundle, or revoke and re-enroll |
 | `enroll: existing identity does not match the expected tenant` | `tenant_id` differs from the certificate in `identity_dir` | Fix `tenant_id`, or use a new identity directory |
 | `enroll: existing identity is incomplete or cannot be used`, or `... certificate is invalid or expired` | The identity directory is non-empty but unusable. Enrollment never replaces it. | Remove the directory after you revoke the device, then enroll again |
-| `enroll: --if-needed requires an identity directory and a canonical --expected-tenant UUID` | `tenant_id` is not a lowercase canonical UUID, or `identity_dir` is empty. The message names flags this command does not have. | Fix `tenant_id` |
+| `enroll: an identity directory and canonical expected tenant UUID are required` | `tenant_id` is not a lowercase canonical UUID, or `control.identity_dir` is empty. | Fix `tenant_id` and `control.identity_dir` in the endpoint config |
 | `endpoint enrollment returned HTTP 401` | The token is wrong, used or expired | Mint a new token ([Agent enrollment](agent/enrollment.md)) |
 | `endpoint: enroll the device before starting its control transport` | The agent started before enrollment | Run Step 2 |
 | `endpoint: control transport requires identity_dir and no direct bus configuration` | `control:` and `bus:` are both set | Keep one route |

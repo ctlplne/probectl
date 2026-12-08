@@ -105,7 +105,7 @@ type EnrollmentStore interface {
 // closed so a retried deployment cannot replace it or consume another token.
 func CheckExistingEnrollment(dir, tenant string) (bool, error) {
 	if !validEnrollmentTenant(tenant) || dir == "" {
-		return false, errors.New("enroll: --if-needed requires an identity directory and a canonical --expected-tenant UUID")
+		return false, errors.New("enroll: an identity directory and canonical expected tenant UUID are required")
 	}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
