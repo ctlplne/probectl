@@ -92,6 +92,7 @@ func TestVerifyTable(t *testing.T) {
 		"MSP feature on enterprise": {
 			V: 1, Tier: TierEnterprise, Features: []Feature{FeatureProviderPlane}, IssuedAt: now, ExpiresAt: now.Add(time.Hour),
 		},
+		"unknown feature": {V: 1, Tier: TierMSP, Features: []Feature{"unknown_feature"}, IssuedAt: now, ExpiresAt: now.Add(time.Hour)},
 		"inverted window": {V: 1, Tier: TierEnterprise, IssuedAt: now, ExpiresAt: now.Add(-time.Hour)},
 	} {
 		raw, err := Sign(c, priv)

@@ -276,32 +276,47 @@ func Verify(raw []byte, trustedPubPEMs [][]byte) (*Claims, error) {
 	if err := json.Unmarshal(payload, &c); err != nil {
 		return nil, fmt.Errorf("license: malformed claims: %w", err)
 	}
-	if c.V != 1 {
-		return nil, fmt.Errorf("license: unsupported license version %d", c.V)
-	}
 	// Compatibility is applied only after signature verification: the signed
 	// bytes stay untouched, while callers receive the current tier vocabulary.
 	if c.Tier == legacyTierProvider {
 		c.Tier = TierMSP
 	}
+	if c.PricingModel == "" {
+		c.PricingModel = DefaultPricingModel(c.Tier)
+	}
+	if err := ValidateClaims(c); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// ValidateClaims applies the same issuance rules to the offline signer and
+// the verifier. Sign remains a low-level primitive so tests can produce
+// correctly signed, invalid claims and prove Verify rejects them.
+func ValidateClaims(c Claims) error {
+	if c.V != 1 {
+		return fmt.Errorf("license: unsupported license version %d", c.V)
+	}
 	if c.Tier != TierEnterprise && c.Tier != TierMSP {
-		return nil, fmt.Errorf("license: unknown tier %q", c.Tier)
+		return fmt.Errorf("license: unknown tier %q", c.Tier)
 	}
 	if c.PricingModel == "" {
 		c.PricingModel = DefaultPricingModel(c.Tier)
 	}
 	if c.PricingModel != PricingModelFlat && c.PricingModel != PricingModelConsumption {
-		return nil, fmt.Errorf("license: unknown pricing model %q", c.PricingModel)
+		return fmt.Errorf("license: unknown pricing model %q", c.PricingModel)
 	}
-	if c.Tier != TierMSP {
-		for _, f := range c.Features {
-			if FeatureTier(f) == TierMSP {
-				return nil, fmt.Errorf("license: feature %q is MSP-only", f)
-			}
+	for _, f := range c.Features {
+		minTier := FeatureTier(f)
+		if minTier == TierCore {
+			return fmt.Errorf("license: unknown feature %q", f)
+		}
+		if minTier == TierMSP && c.Tier != TierMSP {
+			return fmt.Errorf("license: feature %q is MSP-only", f)
 		}
 	}
 	if c.ExpiresAt.IsZero() || c.IssuedAt.IsZero() || !c.ExpiresAt.After(c.IssuedAt) {
-		return nil, fmt.Errorf("license: invalid validity window")
+		return fmt.Errorf("license: invalid validity window")
 	}
 	// CRY-08 (not-before): reject a correctly-signed but future-dated license.
 	// The lifecycle ladder (State) only ever consulted ExpiresAt, so a license
@@ -310,9 +325,9 @@ func Verify(raw []byte, trustedPubPEMs [][]byte) (*Claims, error) {
 	// load time (independent of any per-manager test clock), with a skew
 	// tolerance for honest issuer/verifier clock drift.
 	if c.IssuedAt.After(time.Now().Add(maxIssuanceSkew)) {
-		return nil, fmt.Errorf("license: not yet valid (issued_at %s is in the future)", c.IssuedAt.UTC().Format(time.RFC3339))
+		return fmt.Errorf("license: not yet valid (issued_at %s is in the future)", c.IssuedAt.UTC().Format(time.RFC3339))
 	}
-	return &c, nil
+	return nil
 }
 
 // Load reads and verifies the license at path. path == "" means Core

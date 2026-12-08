@@ -112,6 +112,27 @@ func TestSignIssuedFlagBackdatesTheLicense(t *testing.T) {
 	}
 }
 
+func TestSignRefusesUnverifiableFeatureClaims(t *testing.T) {
+	dir := t.TempDir()
+	priv, pub := filepath.Join(dir, "k.key"), filepath.Join(dir, "k.pub")
+	if err := genKey([]string{"-out-priv", priv, "-out-pub", pub}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ tier, feature, want string }{
+		{"enterprise", "provider_plane", "MSP-only"},
+		{"msp", "unknown_feature", "unknown feature"},
+	} {
+		out := filepath.Join(dir, tc.tier+"-"+tc.feature+".json")
+		err := sign([]string{"-key", priv, "-customer", "Drill", "-tier", tc.tier, "-features", tc.feature, "-expires", "2099-01-01", "-out", out})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("sign(%s, %s) = %v, want %q", tc.tier, tc.feature, err, tc.want)
+		}
+		if _, statErr := os.Stat(out); !os.IsNotExist(statErr) {
+			t.Errorf("invalid %s feature wrote a license file: %v", tc.feature, statErr)
+		}
+	}
+}
+
 // DPR-024: verify without -pub checks the file against the anchors baked into
 // this build. The test binary is keyless, so that path must refuse clearly,
 // while an explicit -pub keeps working.

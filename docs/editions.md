@@ -130,13 +130,11 @@ license is needed ([`license.go:108-111`](../internal/license/license.go)):
 A license may carry `features`: extra feature keys on top of its tier set
 ([`license.go:179`](../internal/license/license.go)). `granted` checks the tier
 set first, then these extras
-([`license.go:495-512`](../internal/license/license.go)). One rule applies: a
-non-MSP license that lists an MSP-only feature fails verification with
-`feature "…" is MSP-only` ([`license.go:296-302`](../internal/license/license.go)).
-Verification does not check that a listed key names a real feature
-([`license.go:296-302`](../internal/license/license.go) tests only the MSP-only
-case). The `probectl-license sign -features` flag takes the same
-comma-separated list ([`main.go`](../cmd/probectl-license/main.go), `sign`).
+([`license.go`](../internal/license/license.go)). Signing and verification
+both refuse unknown feature keys and an MSP-only feature on an Enterprise
+license. The `probectl-license sign -features` flag takes a comma-separated
+list ([`main.go`](../cmd/probectl-license/main.go), `sign`); invalid claims
+fail before a license file is written.
 
 ## The license file
 
@@ -171,7 +169,7 @@ Verification rejects the file when any of these hold
 - the file or its base64 is malformed;
 - the signature fails against every trusted key;
 - `v` is not `1`, the tier is unknown, or the pricing model is unknown;
-- a non-MSP license lists an MSP-only feature;
+- a feature key is unknown, or a non-MSP license lists an MSP-only feature;
 - the validity window is empty or inverted;
 - `issued_at` is more than 24 hours ahead of the verifier's clock
   ([`license.go:64`](../internal/license/license.go),

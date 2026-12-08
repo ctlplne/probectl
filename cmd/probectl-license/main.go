@@ -196,6 +196,9 @@ func sign(args []string) error {
 			c.Features = append(c.Features, license.Feature(strings.TrimSpace(f)))
 		}
 	}
+	if err := license.ValidateClaims(c); err != nil {
+		return err
+	}
 	raw, err := license.Sign(c, priv)
 	if err != nil {
 		return err
