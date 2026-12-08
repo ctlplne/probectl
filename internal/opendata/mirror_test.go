@@ -175,3 +175,28 @@ func TestFileMirrorRefusesPathsOutsideItsDirectory(t *testing.T) {
 		t.Fatalf("%d file request(s) reached the network client", blocked.calls)
 	}
 }
+
+func TestFileMirrorRefusesSymlinkOutsideItsDirectory(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "mirror")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(parent, "outside-feed")
+	if err := os.WriteFile(outside, []byte("203.0.113.42\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "feodo_tracker")); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodGet, "file://"+root+"/feodo_tracker", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := NewMirror("file://" + root).Client(nil).Do(req)
+	if err == nil {
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		t.Fatalf("mirror followed an in-root symlink to an outside file: %q", body)
+	}
+}

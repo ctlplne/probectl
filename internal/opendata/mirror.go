@@ -102,8 +102,8 @@ func (d mirrorDoer) Do(req *http.Request) (*http.Response, error) {
 // readFileResponse serves a file:// request from the mirror directory root.
 // Any query string (the feed adapters append one) is ignored — a static mirror
 // file holds the whole dataset. The request path must resolve inside root: a
-// path that climbs out with "..", or names a file elsewhere on the host, is
-// refused before anything is opened, so a mirror request reads only the
+// path that climbs out with "..", names a file elsewhere on the host, or
+// follows a symlink outside the root is refused, so a mirror request reads only the
 // operator's mirror. The body stays UNTRUSTED and is size-capped by the
 // caller's LimitReader; a missing file returns a transport-shaped error so the
 // refresher records the failure and keeps last-good (graceful degradation,
@@ -113,7 +113,12 @@ func readFileResponse(root string, req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(filepath.Join(root, rel))
+	rootDir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("opendata mirror: open root: %w", err)
+	}
+	defer rootDir.Close()
+	f, err := rootDir.Open(rel)
 	if err != nil {
 		return nil, fmt.Errorf("opendata mirror: open %q: %w", req.URL.Path, err)
 	}
