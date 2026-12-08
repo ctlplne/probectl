@@ -46,7 +46,7 @@ func TestRootCauseGroundingRequiresContentSupport(t *testing.T) {
 			name:           "claim sharing salient terms with cited evidence stays grounded",
 			rootCause:      "core-rtr-1 CPU saturation is degrading packet forwarding.",
 			wantGrounded:   true,
-			wantConfidence: ConfidenceHigh,
+			wantConfidence: ConfidenceMedium,
 		},
 	}
 

@@ -308,6 +308,32 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 		syn.Confidence = ConfidenceLow
 		rcCitations = nil
 	}
+	// DPR-143: silence and corroboration are properties of the authorized,
+	// gathered evidence, not claims supplied by a model adapter. Apply the
+	// same rule to remote and builtin synthesis after citation grounding.
+	seenPlanes := make(map[string]bool)
+	for _, item := range evidence {
+		if !recoveryEvidence(item) {
+			plane := strings.ToLower(strings.TrimSpace(item.Plane))
+			switch plane {
+			case "routing":
+				plane = "bgp"
+			case "network":
+				plane = "path"
+			}
+			if plane != "" {
+				seenPlanes[plane] = true
+			}
+		}
+	}
+	syn.Silent = silentPlanes(seenPlanes)
+	if len(seenPlanes) == 1 && len(syn.Silent) > 0 && syn.Confidence == ConfidenceHigh {
+		syn.Confidence = ConfidenceMedium
+	}
+	if len(syn.Silent) > 0 && !strings.Contains(syn.RootCause, "unverified rather than clean") {
+		syn.RootCause += fmt.Sprintf(" No signal from the %s plane%s in this window, so those layers are unverified rather than clean.",
+			strings.Join(syn.Silent, ", "), plural(len(syn.Silent)))
+	}
 
 	// U-092: the API response carries only allow-listed evidence fields — the
 	// raw row (which may include keys a future source adds) stays in-process.

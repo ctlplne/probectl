@@ -9,6 +9,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,6 +99,56 @@ func TestAnalyzeGoldenRootCauseClassAndCitations(t *testing.T) {
 	}
 	if !citationsResolve(ans) {
 		t.Errorf("every finding must cite real evidence; findings=%+v evidence=%+v", ans.Findings, ans.Evidence)
+	}
+}
+
+func TestAnalyzeRemoteModelCannotCallSinglePlaneEvidenceCorroborated(t *testing.T) {
+	fs := fixtureSource{entities: []Row{{
+		"id": "inc-bgp", "kind": "incident", "plane": "bgp", "severity": "critical",
+		"title": "prefix hijack for 10.0.0.0/24", "occurred_at": time.Now(),
+	}}}
+	model := citingModel{build: func(in SynthesisInput) Synthesis {
+		return Synthesis{
+			RootCause:          "prefix hijack for 10.0.0.0/24",
+			RootCauseCitations: []Citation{{EvidenceID: in.Evidence[0].ID}},
+			Confidence:         ConfidenceHigh,
+			Findings:           []Finding{{Statement: "prefix hijack", Citations: []Citation{{EvidenceID: in.Evidence[0].ID}}}},
+		}
+	}}
+	ans, err := NewAnalyzer(engineWith(fs), WithModel(model)).Analyze(t.Context(),
+		principal("tenant-a", PermEntitiesRead), Question{Text: "why did the prefix fail?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ans.Confidence != ConfidenceMedium || !ans.RootCauseGrounded {
+		t.Fatalf("one grounded BGP plane cannot claim high corroboration: %+v", ans)
+	}
+	for _, want := range []string{"change", "path", "threat", "events"} {
+		if !slices.Contains(ans.SilentPlanes, want) {
+			t.Errorf("silent planes %v omitted %q", ans.SilentPlanes, want)
+		}
+	}
+	if slices.Contains(ans.SilentPlanes, "bgp") || !strings.Contains(ans.RootCause, "unverified rather than clean") {
+		t.Fatalf("single-plane headline or silence is misleading: %+v", ans)
+	}
+}
+
+func TestAnalyzeRoutingAliasDoesNotCreateSecondPlane(t *testing.T) {
+	fs := fixtureSource{
+		entities: []Row{{"id": "inc-bgp", "kind": "incident", "plane": "bgp", "severity": "critical", "title": "prefix hijack"}},
+		events:   []Row{{"id": "route-1", "kind": "route_change", "plane": "routing", "severity": "critical", "title": "route origin change"}},
+	}
+	model := citingModel{build: func(in SynthesisInput) Synthesis {
+		return Synthesis{RootCause: in.Evidence[0].Title, RootCauseCitations: []Citation{{EvidenceID: in.Evidence[0].ID}},
+			Confidence: ConfidenceHigh, Findings: []Finding{{Statement: in.Evidence[0].Title, Citations: []Citation{{EvidenceID: in.Evidence[0].ID}}}}}
+	}}
+	ans, err := NewAnalyzer(engineWith(fs), WithModel(model)).Analyze(t.Context(),
+		principal("tenant-a", PermEventsRead, PermEntitiesRead), Question{Text: "did a route change cause this prefix hijack?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ans.Confidence != ConfidenceMedium || slices.Contains(ans.SilentPlanes, "bgp") {
+		t.Fatalf("routing alias counted as independent corroboration: %+v", ans)
 	}
 }
 

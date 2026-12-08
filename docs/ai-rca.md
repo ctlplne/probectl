@@ -464,8 +464,9 @@ corroborate it ([`model_builtin.go`](../internal/ai/model_builtin.go) lines
 | not strong | 2 or more | `medium` |
 | not strong | 1 | `low` |
 
-The builtin also names the cause-bearing planes that contributed nothing, and
-caps confidence when the verdict rests on one plane while others were silent.
+The analyzer also names the cause-bearing planes that contributed no authorized
+evidence, and caps confidence when the verdict rests on one plane while others
+were silent, regardless of the model adapter.
 [AI assistant](features/ai-assistant.md#silent-planes) owns that behavior.
 
 The builtin is also the baseline for the RCA quality harness in

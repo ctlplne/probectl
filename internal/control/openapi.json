@@ -33160,7 +33160,7 @@
           },
           "silent_planes": {
             "type": "array",
-            "description": "Cause-bearing planes that contributed no evidence to this verdict. A silent plane is unverified, not clean: it may have nothing wrong, or it may not be deployed. The root_cause text says so as well, and confidence is capped when the verdict rests on a single plane while others were silent.",
+            "description": "Cause-bearing planes that contributed no authorized evidence to this verdict, derived by the analyzer for every model adapter. A silent plane is unverified, not clean: it may be healthy, unavailable to this caller, or undeployed. The root_cause text says so as well, and high confidence is capped at medium when the verdict rests on one distinct plane while others were silent.",
             "items": {
               "type": "string"
             }

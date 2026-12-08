@@ -215,7 +215,7 @@ func TestCitedRootCausePassesWithValidatedCitations(t *testing.T) {
 	if !ans.RootCauseGrounded || len(ans.RootCauseCitations) == 0 {
 		t.Fatalf("a properly cited root cause must pass grounded: grounded=%v cits=%v", ans.RootCauseGrounded, ans.RootCauseCitations)
 	}
-	if ans.Confidence != ConfidenceHigh {
-		t.Fatalf("grounded answer keeps its confidence: %s", ans.Confidence)
+	if ans.Confidence != ConfidenceMedium {
+		t.Fatalf("grounded single-plane answer must not claim corroboration: %s", ans.Confidence)
 	}
 }

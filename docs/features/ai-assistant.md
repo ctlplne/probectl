@@ -112,15 +112,15 @@ turn it on.
 ## Silent planes
 
 A root cause can come from the change, routing, path, threat and event planes.
-When the builtin adapter builds a verdict, it names the planes that contributed
-no evidence in `silent_planes` and says in the headline that those layers are
-unverified rather than clean. If only one plane spoke while others were silent,
-the adapter lowers a high confidence to medium
-([`model_builtin.go:135`](../../internal/ai/model_builtin.go),
-[`model_builtin.go:293`](../../internal/ai/model_builtin.go)). Only the builtin adapter fills `silent_planes`; the remote adapters in
-[`model_http.go`](../../internal/ai/model_http.go) set none. A silent plane
-may be healthy or may not be deployed for that tenant. The verdict cannot tell
-which, and says so. [Every verdict names what it could not see](../verdict-coverage.md)
+After citation grounding, the analyzer derives `silent_planes` from the
+authorized evidence for every adapter, including remote models. It names
+those layers in the headline as unverified rather than clean and lowers high
+confidence to medium when only one distinct plane spoke. Routing/BGP and
+network/path names count as one plane each
+([`rca.go`](../../internal/ai/rca.go),
+[`model_builtin.go`](../../internal/ai/model_builtin.go)). A silent plane may
+be healthy, unavailable to this caller, or undeployed for that tenant. The
+verdict cannot tell which, and says so. [Every verdict names what it could not see](../verdict-coverage.md)
 lists the surfaces that follow this rule.
 
 ## Limits on one answer
