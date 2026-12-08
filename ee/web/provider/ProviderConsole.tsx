@@ -1661,10 +1661,16 @@ interface ActivityRow {
  *  it never appends to it. Admin-only (a governance view). */
 function ActivityCard() {
   const [actionFilter, setActionFilter] = useState("");
-  const [applied, setApplied] = useState("");
+  const [actorFilter, setActorFilter] = useState("");
+  const [targetFilter, setTargetFilter] = useState("");
+  const [applied, setApplied] = useState({ action: "", actor: "", target: "" });
+  const params = new URLSearchParams({ order: "desc", limit: "50" });
+  if (applied.action) params.set("action", applied.action);
+  if (applied.actor) params.set("actor", applied.actor);
+  if (applied.target) params.set("target", applied.target);
   const query = useProviderData<{ items: ActivityRow[]; next: number }>(
-    ["audit", applied],
-    `/provider/v1/audit?order=desc&limit=50${applied ? `&action=${encodeURIComponent(applied)}` : ""}`,
+    ["audit", applied.action, applied.actor, applied.target],
+    `/provider/v1/audit?${params.toString()}`,
   );
   const rows = query.data?.items ?? [];
   const queryError = query.error ? query.error.message : "";
@@ -1706,7 +1712,11 @@ function ActivityCard() {
           aria-label="Filter activity"
           onSubmit={(e) => {
             e.preventDefault();
-            setApplied(actionFilter.trim());
+            setApplied({
+              action: actionFilter.trim(),
+              actor: actorFilter.trim(),
+              target: targetFilter.trim(),
+            });
           }}
         >
           <Field
@@ -1714,6 +1724,18 @@ function ActivityCard() {
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
             placeholder="breakglass, tenant, operator…"
+          />
+          <Field
+            label="Actor contains"
+            value={actorFilter}
+            onChange={(e) => setActorFilter(e.target.value)}
+            placeholder="operator email…"
+          />
+          <Field
+            label="Target contains"
+            value={targetFilter}
+            onChange={(e) => setTargetFilter(e.target.value)}
+            placeholder="tenant or grant id…"
           />
           <Button type="submit">Filter</Button>
         </form>

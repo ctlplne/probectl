@@ -677,6 +677,18 @@ describe('provider console (S-T1)', () => {
         ),
       ).toBe(true),
     )
+    await userEvent.type(within(form).getByLabelText('Actor contains'), ' root@msp.example ')
+    await userEvent.type(within(form).getByLabelText('Target contains'), ' tn_1 ')
+    await userEvent.click(within(form).getByRole('button', { name: 'Filter' }))
+    await waitFor(() =>
+      expect(
+        (fetchStub as ReturnType<typeof vi.fn>).mock.calls.some(([input]) =>
+          String(input).includes(
+            '/provider/v1/audit?order=desc&limit=50&action=breakglass&actor=root%40msp.example&target=tn_1',
+          ),
+        ),
+      ).toBe(true),
+    )
   })
 
   test('S-T3 quotas: the admin editor PUTs the right payload (blank = unlimited)', async () => {

@@ -103,7 +103,7 @@ returns 403 to an `operator` role even if you reach the route.
 | Break-glass | Request access (tenant ID, reason, a time to live ([TTL](glossary.md#ttl)) of 30 minutes, 1 hour or 4 hours), list grants with their audited-use counts, and **Revoke** a pending or active grant. | `GET/POST /breakglass`, `POST /breakglass/{id}/revoke` | any |
 | Data governance | Load one tenant's composed view (residency, isolation, retention, [BYOK](glossary.md#byok), redaction) and, as admin, change the redaction policy. | `GET/PUT /tenants/{id}/governance` | any; edit admin |
 | Operators | Provider operators with status, and a form that creates one and shows a one-time [enrollment token](glossary.md#enrollment-token). **Dismiss** clears the token from the page. | `GET/POST /operators` | admin |
-| Activity | The provider plane's own audit stream, newest first, 50 rows a page, with an "Action contains" filter. | `GET /audit?order=desc&limit=50` | admin |
+| Activity | The provider plane's own audit stream, newest first, 50 rows shown, with action, actor and target substring filters. | `GET /audit?order=desc&limit=50` | admin |
 
 What to know about each card:
 
@@ -144,8 +144,8 @@ What to know about each card:
   [Data governance](governance.md). The card disables **Save governance** if you
   edit the tenant field after loading, so a save cannot reach a different tenant
   than the one on screen. It hides on a 404.
-- **Activity.** The API also accepts `actor` and `target` filters; the console
-  exposes only the action filter. The card text lists the events it covers:
+- **Activity.** The console applies the API's `action`, `actor` and `target`
+  substring filters together. The card text lists the events it covers:
   bootstrap, logins and lockouts, operator changes, tenant lifecycle, break-glass
   request, consent, audited access and revoke, and provisioning outcomes.
   Reading never appends to the stream. The same
