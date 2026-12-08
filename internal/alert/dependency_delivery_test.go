@@ -163,6 +163,27 @@ func TestDependencyRoutedFailedFirstChannelRetries(t *testing.T) {
 	}
 }
 
+func TestDependencyStaleFailedAttemptDoesNotPersistOlderEpisode(t *testing.T) {
+	f := newDependencyEngineFixture(dependencyTenantA)
+	f.mail.err = io.ErrClosedPipe
+	en := NewEngine(nil, NewNotifier(ChannelDeps{Mail: f.mail}, discard()), discard())
+	key := "older-episode"
+	oldSince := f.now.Add(-time.Minute)
+	en.states[key] = &seriesState{firing: true, since: f.now}
+	var writes int
+	en.SetNotifyHook(func(string, NotifyState) { writes++ })
+	entry := dependencyDelivery{
+		key: key, since: oldSince,
+		attempt: DependencyAttempt{Alert: Alert{TenantID: f.tenant, RuleID: f.rule.ID, State: StateFiring},
+			NotificationDue: true, PreviouslyHeld: true},
+		pending: &pendingNotify{key: key, state: NotifyState{FiringSince: oldSince, LastNotified: oldSince}},
+	}
+	en.applyDependencyDelivery(t.Context(), f.rule, entry, DependencyOutcome{})
+	if writes != 0 {
+		t.Fatalf("stale failed send overwrote the newer episode: writes=%d", writes)
+	}
+}
+
 func TestTopologyDependencyEngineRestoresHeldClockWithoutFalseResolution(t *testing.T) {
 	for _, tenant := range []string{dependencyTenantA, dependencyTenantB} {
 		f := newDependencyEngineFixture(tenant)

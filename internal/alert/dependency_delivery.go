@@ -189,13 +189,15 @@ func (en *Engine) applyDependencyDelivery(ctx context.Context, rule Rule, entry 
 	if !outcome.IncidentPublished && !a.sourceIncidentPublished && (entry.attempt.NotificationDue || entry.attempt.PreviouslyHeld) && en.sink != nil {
 		en.sink(ctx, a)
 	}
+	superseded := false
 	if send && a.State == StateFiring && len(rule.Channels) != 0 && delivered == 0 && entry.pending != nil && !en.markUndelivered(entry.pending) {
 		entry.pending = nil // a newer episode superseded this failed attempt
+		superseded = true
 	}
 	if entry.pending != nil && en.onNotify != nil {
 		entry.pending.state.Dependency = &DependencyNotificationState{}
 		en.onNotify(entry.pending.key, entry.pending.state)
-	} else if entry.attempt.PreviouslyHeld && a.State == StateFiring && en.onNotify != nil {
+	} else if !superseded && entry.attempt.PreviouslyHeld && a.State == StateFiring && en.onNotify != nil {
 		en.onNotify(entry.key, NotifyState{FiringSince: entry.since, LastNotified: entry.lastNotified, Dependency: &DependencyNotificationState{}})
 	}
 	if a.State == StateResolved && en.onResolve != nil {
