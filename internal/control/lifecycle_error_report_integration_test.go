@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -52,8 +53,16 @@ func TestLifecycleEraseReturnsUnverifiedReportOnEngineFailure(t *testing.T) {
 		},
 	}
 	srv.tenantLife = life
-	rec := apiReq(t, srv.Handler(), http.MethodPost, "/v1/lifecycle/erase", tn.ID,
-		map[string]string{"confirm": slug})
+	erase := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/lifecycle/erase",
+			strings.NewReader(`{"confirm":"`+slug+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Probectl-Tenant", tn.ID)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	rec := erase()
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("failed erase status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -77,8 +86,7 @@ func TestLifecycleEraseReturnsUnverifiedReportOnEngineFailure(t *testing.T) {
 	// An engine bug returning another tenant's report must be redacted before
 	// the tenant API writes any response body.
 	life.report.TenantID = "00000000-0000-4000-8000-000000000099"
-	rec = apiReq(t, srv.Handler(), http.MethodPost, "/v1/lifecycle/erase", tn.ID,
-		map[string]string{"confirm": slug})
+	rec = erase()
 	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "partial-digest") {
 		t.Fatalf("foreign report escaped tenant boundary: %d %s", rec.Code, rec.Body.String())
 	}
