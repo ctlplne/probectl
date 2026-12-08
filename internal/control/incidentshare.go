@@ -199,6 +199,26 @@ func (s *Server) handleGetIncidentShare(w http.ResponseWriter, r *http.Request) 
 	return nil
 }
 
+func (s *Server) handleRevokeIncidentShare(w http.ResponseWriter, r *http.Request) error {
+	if s.pool == nil {
+		return apierror.Unavailable("incident sharing is unavailable")
+	}
+	shareID := r.PathValue("id")
+	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+		incidentID, err := (store.IncidentShares{}).Revoke(ctx, sc, shareID)
+		if err != nil {
+			return err
+		}
+		return s.recordAudit(ctx, sc, r, "incident.share_revoke", shareID, map[string]any{
+			"incident_id": incidentID,
+		})
+	}); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func shareResponse(row *store.IncidentShareArtifact, payload incidentSharePayload) incidentShareResponse {
 	return incidentShareResponse{
 		ID: row.ID, Incident: payload.Incident, Context: payload.Context, Answer: payload.Answer,

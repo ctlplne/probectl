@@ -25,6 +25,7 @@ import {
 import {
   severityTone,
   useCreateIncidentShare,
+  useRevokeIncidentShare,
   useCreateIncidentCorrelationOverride,
   useExportIncidentEvidence,
   useIncident,
@@ -173,6 +174,7 @@ export function IncidentRoom({
   const remediations = useRemediations(!sharedArtifactID)
   const createProposal = useCreateRemediationProposal()
   const createShare = useCreateIncidentShare(incidentId)
+  const revokeShare = useRevokeIncidentShare()
   const exportEvidence = useExportIncidentEvidence(incidentId)
   const createCorrelationOverride = useCreateIncidentCorrelationOverride(incidentId)
   const reverseCorrelationOverride = useReverseIncidentCorrelationOverride(incidentId)
@@ -277,6 +279,22 @@ export function IncidentRoom({
     },
     [createShare, pivotContext, push, t],
   )
+
+  const revokeCitedShare = (id: string) => {
+    revokeShare.mutate(id, {
+      onSuccess: () => {
+        setLastShare(undefined)
+        setShareLink(undefined)
+        if (sharedArtifactID === id) {
+          const next = new URLSearchParams(params)
+          next.delete('share')
+          setParams(next, { replace: true })
+        }
+        push({ tone: 'success', title: t('incidents.share.revoked') })
+      },
+      onError: () => push({ tone: 'danger', title: t('incidents.share.revokeFailed') }),
+    })
+  }
 
   // WEB-13: a ?task=incident-share URL must NOT create a share on load —
   // createShare is a persisting POST (a fresh server-side RCA), so a crafted or
@@ -584,6 +602,15 @@ export function IncidentRoom({
                 <dd>{pivotContext.selection ? <code>{pivotContext.selection.id}</code> : '—'}</dd>
               </div>
             </dl>
+            {canWriteIncident ? (
+              <Button
+                variant="secondary"
+                onClick={() => revokeCitedShare(sharedArtifactID)}
+                disabled={revokeShare.isPending}
+              >
+                {t('incidents.share.revoke')}
+              </Button>
+            ) : null}
           </CardBody>
         </Card>
       ) : explanation ? (
@@ -609,6 +636,15 @@ export function IncidentRoom({
                   : t('incidents.export.download')}
               </Button>
               {shareLink ? <a href={shareLink}>{t('incidents.share.open')}</a> : null}
+              {lastShare && canWriteIncident ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => revokeCitedShare(lastShare.id)}
+                  disabled={revokeShare.isPending}
+                >
+                  {t('incidents.share.revoke')}
+                </Button>
+              ) : null}
             </div>
           </CardBody>
         </Card>

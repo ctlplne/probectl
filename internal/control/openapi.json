@@ -4514,6 +4514,29 @@
             "$ref": "#/components/responses/ErrorResponse"
           }
         }
+      },
+      "delete": {
+        "x-required-permission": "incident.write",
+        "operationId": "revokeIncidentShare",
+        "summary": "Revoke a live incident share in the caller's tenant",
+        "description": "Atomically revokes the tenant's live share and appends an audit event. Missing, expired, already revoked, and cross-tenant IDs return the same not-found response. Requires incident.write.",
+        "tags": ["incidents"],
+        "parameters": [
+          {"$ref": "#/components/parameters/TenantHeader"},
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Opaque incident-share artifact id.",
+            "schema": {"type": "string", "pattern": "^share_[a-f0-9]{32}$"}
+          }
+        ],
+        "responses": {
+          "204": {"description": "The incident share was revoked."},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "503": {"$ref": "#/components/responses/ErrorResponse"}
+        }
       }
     },
     "/v1/incidents/{id}/drafts": {

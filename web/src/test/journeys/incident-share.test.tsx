@@ -289,4 +289,49 @@ describe('J2 cited incident sharing', () => {
     expect(requests.some((r) => r.method === 'POST')).toBe(false)
     expect(requests.some((r) => r.path.endsWith('/shares'))).toBe(false)
   })
+
+  test('an incident writer revokes the current shared snapshot with a tenant-free request', async () => {
+    const user = userEvent.setup()
+    const shareId = 'share_0123456789abcdef'
+    const artifact = {
+      id: shareId,
+      incident: { ...incident, tenant_id: '' },
+      context: { from: incident.started_at, to: incident.last_seen_at, filters: {} },
+      answer: { ...answer, tenant: '' },
+      created_at: '2026-07-14T12:06:00Z',
+      expires_at: '2026-07-21T12:06:00Z',
+    }
+    const requests: { method: string; path: string }[] = []
+    const base = defaultFetch()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        assertNoDoublePrefix(input)
+        const path = pathOf(input)
+        const method = init?.method ?? 'GET'
+        requests.push({ method, path })
+        if (path === `/v1/incident-shares/${shareId}` && method === 'GET')
+          return jsonResponse(artifact)
+        if (path === `/v1/incident-shares/${shareId}` && method === 'DELETE')
+          return new Response(null, { status: 204 })
+        if (path === '/v1/incidents') return jsonResponse({ items: [incident] })
+        if (path === '/v1/incidents/inc-share') return jsonResponse(incident)
+        if (path === '/v1/incidents/inc-share/changes') return jsonResponse({ items: [] })
+        return base(input, init)
+      }),
+    )
+
+    renderApp(`/incidents?share=${shareId}`, {
+      me: { permissions: ['incident.read', 'incident.write', 'ai.query'] },
+    })
+    await user.click(await screen.findByRole('button', { name: /revoke share/i }))
+    await waitFor(() =>
+      expect(requests).toContainEqual({
+        method: 'DELETE',
+        path: `/v1/incident-shares/${shareId}`,
+      }),
+    )
+    expect(requests.some((r) => r.path.includes(tenantID))).toBe(false)
+    expect(await screen.findByText('Incident share revoked')).toBeInTheDocument()
+  })
 })

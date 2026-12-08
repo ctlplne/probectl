@@ -6920,6 +6920,12 @@ export interface GetIncidentShareRequest {
 
 export type GetIncidentShareResponse = IncidentShareArtifact
 
+export interface RevokeIncidentShareRequest {
+  id: string
+}
+
+export type RevokeIncidentShareResponse = void
+
 export interface ListIncidentsRequest {
 }
 
@@ -9365,6 +9371,13 @@ export class ProbectlSDKClient {
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
     return this.requestJSON<GetIncidentShareResponse>("GET", path, query, undefined)
+  }
+
+  async revokeIncidentShare(request: RevokeIncidentShareRequest): Promise<RevokeIncidentShareResponse> {
+    let path = "/v1/incident-shares/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
   }
 
   async listIncidents(): Promise<ListIncidentsResponse> {

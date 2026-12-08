@@ -177,7 +177,9 @@ The response holds the share `id` (prefix `share_`), the redacted incident, the 
 
 A missing, expired, revoked or other-tenant ID all return the same not-found error. The query filters on `tenant_id`, `revoked_at IS NULL` and `expires_at > clock_timestamp()` ([`incidentshares.go`](../internal/store/incidentshares.go) lines 52-67), so a caller cannot tell the cases apart. Test: [`TestIncidentShareArtifactTenantIsolationAndExpiry`](../internal/control/incidentshare_integration_test.go).
 
-The schema has a `revoked_at` column and the read honors it. No route or other Go code in this repository sets it, so revocation is not an operator action today. A snapshot ends at its expiry or when its tenant is erased.
+### Revoke a snapshot
+
+`DELETE /v1/incident-shares/{id}` requires `incident.write`; the CLI form is `probectl incident share-revoke <share-id>`. A writer can also revoke a snapshot from its incident room. The server changes only a live share in the authenticated tenant's FORCE-RLS transaction and appends `incident.share_revoke` with the incident ID in the same transaction. If the audit append fails, the revocation rolls back. A missing, foreign, expired, or already revoked ID returns the same 404. After a successful 204, replay and new journal citations to the share fail closed; existing journal entries retain their text but their cited evidence resolves as unavailable. The snapshot also ends at its expiry or tenant erasure.
 
 ### What redaction removes
 
@@ -419,6 +421,7 @@ The acceptance test `TestGoldenIntermittentISPExportIsOneTenantScopedVerifiableI
 | `GET`, `POST /v1/incidents/{id}/journal` | `incident.read`, `incident.write` | [The investigation journal](#the-investigation-journal) |
 | `POST /v1/incidents/{id}/shares` | `incident.read` and `ai.query` | [Shared snapshots](#shared-snapshots) |
 | `GET /v1/incident-shares/{id}` | `incident.read` | [Shared snapshots](#shared-snapshots) |
+| `DELETE /v1/incident-shares/{id}` | `incident.write` | [Shared snapshots](#shared-snapshots) |
 | `POST /v1/incidents/{id}/exports` | `incident.read` and `ai.query` | [Signed package contents](#signed-package-contents) |
 | `POST /v1/incidents/{id}/impact` | `incident.read` and the source permissions | [Observed impact comparison](#observed-impact-comparison-preview) |
 | `POST /v1/incidents/{id}/verdict` | `incident.read` and the source permissions | [Fault-domain verdict](#fault-domain-verdict-preview) |

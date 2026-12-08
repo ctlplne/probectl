@@ -1384,7 +1384,7 @@ The incident correlator (`internal/incident`) groups related signals across plan
 - `GET /v1/incidents/{id}` returns an incident with its time-ordered signal timeline.
 - `PATCH /v1/incidents/{id}` with `{"status":"resolved"}` resolves an incident.
 - `POST /v1/incidents/{id}/shares` creates an audited, redacted, cited snapshot. It also requires `ai.query`. The default seven-day expiry is capped by the tenant's `object_retention_days` policy.
-- `GET /v1/incident-shares/{id}` replays a live snapshot through the calling tenant's [RLS](glossary.md#rls) scope. A missing, expired, revoked or foreign ID returns the same not-found response.
+- `GET /v1/incident-shares/{id}` replays a live snapshot through the calling tenant's [RLS](glossary.md#rls) scope. `DELETE /v1/incident-shares/{id}` requires `incident.write` and revokes that tenant's live snapshot with an atomic audit event. A missing, expired, revoked or foreign ID returns the same not-found response.
 
 Signals correlate into one incident when they are **close in time** (within `PROBECTL_INCIDENT_WINDOW`, default `10m`) **and related in target**: the same target, an IP inside the other's prefix (either direction), or overlapping prefixes. A network alert on `192.0.2.10` and a BGP event on `192.0.2.0/24` therefore land together. An incident's severity is the highest severity among its signals. A signal without a tenant is rejected. A `Signal` carries a free-form `plane`, `kind` and an `attributes` map, so the change, threat, cost and [SLO](glossary.md#slo) planes attach as more signal types without a schema change. AI root-cause analysis runs over the timeline.
 
@@ -1415,7 +1415,7 @@ The `tenant_idp` table has forced [RLS](glossary.md#rls) from its first migratio
 | `alert.read`      | viewer, editor, admin       | `GET /v1/alerts*` |
 | `alert.write`     | editor, admin               | `POST/PUT/DELETE /v1/alerts*` |
 | `incident.read`   | viewer, editor, admin       | `GET /v1/incidents*`, `GET /v1/incident-shares/*`, `POST /v1/incidents/*/shares` |
-| `incident.write`  | editor, admin               | `PATCH /v1/incidents/{id}` |
+| `incident.write`  | editor, admin               | `PATCH /v1/incidents/{id}`, `DELETE /v1/incident-shares/{id}` |
 
 The seeded system roles are **admin**, **editor** and **viewer**. [The system roles](admin.md#the-system-roles) in the admin guide holds the full permission list for each, including the differences for the default tenant. `GET /v1/me` requires only authentication, with no specific permission ([`v1.go`](../internal/control/v1.go)).
 
@@ -1510,7 +1510,7 @@ These journeys have CLI coverage today:
 
 | Operator journey | CLI command family | Primary API path |
 | ---------------- | ------------------ | ---------------- |
-| Incident triage, cited sharing, and tenant-local journal | `probectl incident list\|get\|changes\|journal\|journal-append\|cis\|share\|shared` | `/v1/incidents*`, `/v1/incident-shares/*` |
+| Incident triage, cited sharing, and tenant-local journal | `probectl incident list\|get\|changes\|journal\|journal-append\|cis\|share\|shared\|share-revoke` | `/v1/incidents*`, `/v1/incident-shares/*` |
 | Alert review and response | `probectl alert active\|ack\|silence` | `/v1/alerts*` |
 | Topology and path investigation | `probectl topology show\|whatif` plus `probectl test path <id>` | `/v1/topology*`, `/v1/tests/{id}/path` |
 | Ask and [RCA](glossary.md#rca) (root cause analysis) answer, with a local Markdown handoff | `probectl ai ask --body JSON`; add `--handoff` for the versioned point-in-time artifact | `/v1/ai/ask` |

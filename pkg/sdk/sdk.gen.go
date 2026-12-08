@@ -9940,6 +9940,21 @@ func (c *Client) GetIncidentShare(ctx context.Context, req GetIncidentShareReque
 	return &out, nil
 }
 
+// Revoke a live incident share in the caller's tenant
+type RevokeIncidentShareRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) RevokeIncidentShare(ctx context.Context, req RevokeIncidentShareRequest) error {
+	path := "/v1/incident-shares/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
+}
+
 // List incidents
 type ListIncidentsRequest struct {
 }

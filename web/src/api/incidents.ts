@@ -294,6 +294,14 @@ export function useCreateIncidentShare(id: string | undefined) {
   })
 }
 
+/** Revocation is tenant scoped and audited by the server. */
+export function useRevokeIncidentShare() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<void>(`/incident-shares/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  })
+}
+
 /** Downloads the exact signed bytes of a probectl-evidence/v1 package. */
 export function useExportIncidentEvidence(id: string | undefined) {
   return useMutation({

@@ -448,6 +448,10 @@ var surfaceCommands = map[string]surfaceCommand{
 			Method: http.MethodGet, Path: "/v1/incident-shares/{id}", ArgName: "id",
 			Description: "read an authenticated same-tenant incident snapshot",
 		},
+		"share-revoke": {
+			Method: http.MethodDelete, Path: "/v1/incident-shares/{id}", ArgName: "id",
+			Description: "revoke a live same-tenant incident snapshot; requires incident.write",
+		},
 	}},
 	"inventory-view": {Name: "inventory-view", Summary: "saved inventory list views", Ops: map[string]apiOp{
 		"list":   {Method: http.MethodGet, Path: "/v1/inventory/views"},

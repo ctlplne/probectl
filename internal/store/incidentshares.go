@@ -66,6 +66,24 @@ func (IncidentShares) Get(ctx context.Context, s tenancy.Scope, id string) (*Inc
 	return &out, nil
 }
 
+// Revoke disables one live artifact in the caller's tenant transaction. The
+// caller appends its audit event before commit so an audit failure rolls back
+// the revocation as well. Missing, foreign, expired, and already revoked IDs
+// are deliberately indistinguishable.
+func (IncidentShares) Revoke(ctx context.Context, s tenancy.Scope, id string) (string, error) {
+	var incidentID string
+	err := s.Q.QueryRow(ctx, `
+		UPDATE incident_share_artifacts
+		   SET revoked_at = clock_timestamp()
+		 WHERE tenant_id = $1 AND id = $2
+		   AND revoked_at IS NULL AND expires_at > clock_timestamp()
+		RETURNING incident_id::text`, s.Tenant.String(), id).Scan(&incidentID)
+	if err != nil {
+		return "", notFound("incident share artifact", err)
+	}
+	return incidentID, nil
+}
+
 // Prune removes expired/revoked rows for this tenant. Creation calls it
 // opportunistically; share volume is intentionally low.
 func (IncidentShares) Prune(ctx context.Context, s tenancy.Scope) (int64, error) {

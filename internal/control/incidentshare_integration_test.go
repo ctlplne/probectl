@@ -11,12 +11,14 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
@@ -86,6 +88,25 @@ func TestIncidentShareArtifactTenantIsolationAndExpiry(t *testing.T) {
 		t.Fatalf("cross-tenant and missing artifacts must be indistinguishable: foreign=%d %s missing=%d %s",
 			foreignRead.Code, foreignRead.Body, missingRead.Code, missingRead.Body)
 	}
+	foreignRevoke := apiReq(t, h, http.MethodDelete, "/v1/incident-shares/"+artifact.ID, tenantB.ID, nil)
+	missingRevoke := apiReq(t, h, http.MethodDelete, "/v1/incident-shares/share_missing", tenantB.ID, nil)
+	assertSameNotFound(t, foreignRevoke, missingRevoke)
+	if rec := apiReq(t, h, http.MethodGet, "/v1/incident-shares/"+artifact.ID, tenantA.ID, nil); rec.Code != http.StatusOK {
+		t.Fatalf("foreign revoke changed owner artifact: %d %s", rec.Code, rec.Body)
+	}
+	ownerRevoke := apiReq(t, h, http.MethodDelete, "/v1/incident-shares/"+artifact.ID, tenantA.ID, nil)
+	if ownerRevoke.Code != http.StatusNoContent {
+		t.Fatalf("owner revoke: status=%d body=%s", ownerRevoke.Code, ownerRevoke.Body)
+	}
+	if rec := apiReq(t, h, http.MethodGet, "/v1/incident-shares/"+artifact.ID, tenantA.ID, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("revoked artifact read: %d %s", rec.Code, rec.Body)
+	}
+	if rec := apiReq(t, h, http.MethodDelete, "/v1/incident-shares/"+artifact.ID, tenantA.ID, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("repeat revoke: %d %s", rec.Code, rec.Body)
+	}
+	if rec := apiReq(t, h, http.MethodGet, "/v1/audit", tenantA.ID, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "incident.share_revoke") {
+		t.Fatalf("revoke audit missing: %d %s", rec.Code, rec.Body)
+	}
 
 	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantA.ID)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
 		_, err := sc.Q.Exec(ctx, `UPDATE incident_share_artifacts
@@ -99,5 +120,47 @@ func TestIncidentShareArtifactTenantIsolationAndExpiry(t *testing.T) {
 	expiredRead := apiReq(t, h, http.MethodGet, "/v1/incident-shares/"+artifact.ID, tenantA.ID, nil)
 	if expiredRead.Code != http.StatusNotFound {
 		t.Fatalf("expired artifact status=%d body=%s", expiredRead.Code, expiredRead.Body)
+	}
+}
+
+func TestIncidentShareRevokeRequiresWritePermission(t *testing.T) {
+	srv, db := setupSessionAPI(t, auth.Identity{})
+	tenant := freshTenant(t, db, "share-rbac")
+	shareID := "share_" + strings.Repeat("e", 32)
+	if err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := (store.IncidentShares{}).Create(ctx, sc, store.IncidentShareInput{
+			ID: shareID, IncidentID: uuid(t), Payload: []byte(`{}`), CreatedBy: "fixture",
+			ExpiresAt: time.Now().UTC().Add(time.Hour),
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reader := createUserWithPerms(t, db, tenant, "reader-share@test.invalid", nil, permIncidentRead)
+	writer := createUserWithPerms(t, db, tenant, "writer-share@test.invalid", nil, permIncidentWrite)
+	path := "/v1/incident-shares/" + shareID
+	auditFault := errors.New("injected audit append failure")
+	err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		if _, err := (store.IncidentShares{}).Revoke(ctx, sc, shareID); err != nil {
+			return err
+		}
+		return auditFault
+	})
+	if !errors.Is(err, auditFault) {
+		t.Fatalf("failed audit transaction = %v, want injected failure", err)
+	}
+	if err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := (store.IncidentShares{}).Get(ctx, sc, shareID)
+		return err
+	}); err != nil {
+		t.Fatalf("revoke survived audit rollback: %v", err)
+	}
+	if rec := sessionReq(t, srv.Handler(), http.MethodDelete, path,
+		authz15Session(t, srv, tenant, reader, "reader-share@test.invalid"), ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("read-only user revoked share: %d %s", rec.Code, rec.Body)
+	}
+	if rec := sessionReq(t, srv.Handler(), http.MethodDelete, path,
+		authz15Session(t, srv, tenant, writer, "writer-share@test.invalid"), ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("incident writer could not revoke share: %d %s", rec.Code, rec.Body)
 	}
 }

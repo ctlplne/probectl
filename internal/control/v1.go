@@ -77,6 +77,7 @@ func (s *Server) apiRoutes() []apiRoute {
 		{http.MethodPost, "/v1/incidents/{id}/correlation-overrides", s.handleCreateIncidentCorrelationOverride, permIncidentWrite},
 		{http.MethodPost, "/v1/incidents/{id}/correlation-overrides/{override_id}/reverse", s.handleReverseIncidentCorrelationOverride, permIncidentWrite},
 		{http.MethodGet, "/v1/incident-shares/{id}", s.handleGetIncidentShare, permIncidentRead},
+		{http.MethodDelete, "/v1/incident-shares/{id}", s.handleRevokeIncidentShare, permIncidentWrite},
 		{http.MethodPatch, "/v1/incidents/{id}", s.handlePatchIncident, permIncidentWrite},
 		{http.MethodGet, "/v1/oncall/status", s.handleOncallStatus, permIncidentRead},
 		{http.MethodPost, "/v1/oncall/test", s.handleOncallTest, permIncidentWrite},

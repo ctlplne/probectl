@@ -1112,6 +1112,23 @@
    "proof": [
     "test:internal/crypto/guarded_client_test.go#TestGuardedProxyRejectsSplitHorizonPublicName"
    ]
+  },
+  {
+   "id": "CLM-INCIDENT-SHARE-REVOKE",
+   "kind": "capability",
+   "statement": "An incident writer can revoke a live same-tenant share, and the mutation and audit event commit together.",
+   "pattern": "The server changes only a live share",
+   "surfaces": [
+    "docs/incident-evidence.md"
+   ],
+   "code": [
+    "internal/control/incidentshare.go",
+    "internal/store/incidentshares.go"
+   ],
+   "proof": [
+    "test:internal/control/incidentshare_integration_test.go#TestIncidentShareArtifactTenantIsolationAndExpiry",
+    "test:internal/control/incidentshare_integration_test.go#TestIncidentShareRevokeRequiresWritePermission"
+   ]
   }
  ]
 }

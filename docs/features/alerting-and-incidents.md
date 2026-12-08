@@ -103,7 +103,7 @@ Change events are evidence for correlation and RCA. The change ingest route neve
 The room holds two tenant-scoped records that no other page describes in full:
 
 - **Investigation journal.** A human note, or a checkpoint that cites one exact evidence item of a live share. `GET /v1/incidents/{id}/journal` needs `incident.read` and `POST` needs `incident.write` ([`v1.go`](../../internal/control/v1.go) lines 72-73). The text is inert plain text: a model never reads it and nothing executes it ([AI root-cause analysis](../ai-rca.md)).
-- **Cited share.** `POST /v1/incidents/{id}/shares` makes one fixed, redacted evidence snapshot, and `GET /v1/incident-shares/{id}` replays it for an authenticated user ([`v1.go`](../../internal/control/v1.go) lines 74 and 79). It is not a public link.
+- **Cited share.** `POST /v1/incidents/{id}/shares` makes one fixed, redacted evidence snapshot, `GET /v1/incident-shares/{id}` replays it for an authenticated user, and `DELETE /v1/incident-shares/{id}` revokes it for a tenant incident writer. It is not a public link.
 
 Limits, audit events and expiry of both records are in [Data retention](../data-retention.md) and [AI root-cause analysis](../ai-rca.md). These two records are planned to move into [Incident evidence](../incident-evidence.md).
 
@@ -125,7 +125,7 @@ Detection is a signal, never an [IPS](../glossary.md#ips) (intrusion prevention 
 | Resolve or reopen an incident | `PATCH /v1/incidents/{id}` | `incident.write` | [Incident evidence](../incident-evidence.md) |
 | Rank candidate changes | `GET /v1/incidents/{id}/changes` | `incident.read` | [Change intelligence](../change-intel.md) |
 | Read or append the journal | `GET`, `POST /v1/incidents/{id}/journal` | `incident.read`, `incident.write` | [Incident evidence](../incident-evidence.md) (planned home; kept here for now) |
-| Create or replay a cited share | `POST /v1/incidents/{id}/shares`, `GET /v1/incident-shares/{id}` | `incident.read` (and `ai.query` to create) | [Incident evidence](../incident-evidence.md) (planned home; kept here for now) |
+| Create, replay or revoke a cited share | `POST /v1/incidents/{id}/shares`, `GET` or `DELETE /v1/incident-shares/{id}` | `incident.read` (and `ai.query` to create); `incident.write` to revoke | [Incident evidence](../incident-evidence.md) |
 
 Routes and permissions come from [`v1.go`](../../internal/control/v1.go) lines 66-80 and 309-341. The CLI mirrors them as `probectl alert ...` and `probectl incident ...` ([Configuration](../configuration.md)).
 

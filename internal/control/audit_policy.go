@@ -360,6 +360,7 @@ var auditPolicyMatrix = map[string]auditRoutePolicy{
 	"POST /v1/incidents/{id}/correlation-overrides":                       auditExplicit(auditFacetMutation, "incident.correlation_override_create"),
 	"POST /v1/incidents/{id}/correlation-overrides/{override_id}/reverse": auditExplicit(auditFacetMutation, "incident.correlation_override_reverse"),
 	"GET /v1/incident-shares/{id}":                                        auditExplicit(auditFacetSensitiveRead, "incident.share_read"),
+	"DELETE /v1/incident-shares/{id}":                                     auditExplicit(auditFacetMutation, "incident.share_revoke"),
 	"PATCH /v1/incidents/{id}":                                            auditExplicit(auditFacetMutation, "incident.resolve|incident.reopen"),
 	"GET /v1/oncall/status":                                               auditWrapped(auditFacetSensitiveRead),
 	"POST /v1/oncall/test":                                                auditExplicit(auditFacetMutation, "notify.test_delivery"),
