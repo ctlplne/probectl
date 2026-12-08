@@ -699,8 +699,8 @@ func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostn
 	if plane == "bmp" {
 		// DPR-356: a BMP router is a metered agent like every other collector
 		// (DPR-081); this branch issued its certificate without asking.
-		if qerr := usage.AllowCreate(ctx, tenantID, usage.MeterAgents); qerr != nil {
-			return nil, fmt.Errorf("%w: %v", ErrQuotaExceeded, qerr)
+		if err := s.checkCollectorQuota(ctx, tenantID, pinned); err != nil {
+			return nil, err
 		}
 		svid, err := s.issueCollector(ctx, tenantID, agentID, hostname, csrPEM, "bmp")
 		if err != nil {
@@ -716,7 +716,7 @@ func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostn
 		}, nil
 	}
 	if plane == "ebpf" && strings.TrimSpace(csrPEM) != "" {
-		return s.registerEBPFCollectorWithSVID(ctx, tenantID, agentID, hostname, csrPEM)
+		return s.registerEBPFCollectorWithSVID(ctx, tenantID, agentID, pinned, hostname, csrPEM)
 	}
 	spiffe := crypto.AgentSPIFFEID(tenantID, agentID)
 	name := hostname
@@ -727,8 +727,8 @@ func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostn
 	// DPR-081: a collector is a metered agent. The gRPC registration path
 	// consulted the quota seam; this path minted a fresh identity every time
 	// and never did, so an MSP tenant capped at five agents ran twelve.
-	if qerr := usage.AllowCreate(ctx, tenantID, usage.MeterAgents); qerr != nil {
-		return nil, fmt.Errorf("%w: %v", ErrQuotaExceeded, qerr)
+	if err := s.checkCollectorQuota(ctx, tenantID, pinned); err != nil {
+		return nil, err
 	}
 	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool,
 		func(ctx context.Context, sc tenancy.Scope) error {
@@ -770,9 +770,9 @@ func (s *Service) issueCollector(ctx context.Context, tenantID, agentID, hostnam
 // own agent_id, so the records it publishes and the policy it fetches name the
 // same registry row; the private key never leaves the collector host (the CSR
 // is signed, the key is not sent). Metered like every collector (DPR-081).
-func (s *Service) registerEBPFCollectorWithSVID(ctx context.Context, tenantID, agentID, hostname, csrPEM string) (*CollectorIdentity, error) {
-	if qerr := usage.AllowCreate(ctx, tenantID, usage.MeterAgents); qerr != nil {
-		return nil, fmt.Errorf("%w: %v", ErrQuotaExceeded, qerr)
+func (s *Service) registerEBPFCollectorWithSVID(ctx context.Context, tenantID, agentID, pinned, hostname, csrPEM string) (*CollectorIdentity, error) {
+	if err := s.checkCollectorQuota(ctx, tenantID, pinned); err != nil {
+		return nil, err
 	}
 	svid, err := s.issueCollector(ctx, tenantID, agentID, hostname, csrPEM, "ebpf")
 	if err != nil {
@@ -781,6 +781,42 @@ func (s *Service) registerEBPFCollectorWithSVID(ctx context.Context, tenantID, a
 	s.log.Info("ebpf collector registered with an agent-channel SVID",
 		"tenant_id", tenantID, "agent_id", agentID, "hostname", hostname)
 	return &CollectorIdentity{TenantID: tenantID, AgentID: agentID, Plane: "ebpf", SVID: svid}, nil
+}
+
+// checkCollectorQuota charges only a new collector row. A pinned token can
+// renew the same tenant's existing row at the cap; a foreign or absent ID is
+// never an exemption. The lookup runs inside tenant storage scope, above the
+// commercial quota gate (docs/guardrails.md G7-1).
+func (s *Service) checkCollectorQuota(ctx context.Context, tenantID, pinned string) error {
+	if pinned != "" {
+		var existing bool
+		err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool,
+			func(ctx context.Context, sc tenancy.Scope) error {
+				var status string
+				err := sc.Q.QueryRow(ctx, `SELECT status FROM agents WHERE tenant_id=$1 AND id=$2`, tenantID, pinned).Scan(&status)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				if status == "revoked" {
+					return refuseTenant(tenantID, ErrRevoked)
+				}
+				existing = true
+				return nil
+			})
+		if err != nil {
+			return err
+		}
+		if existing {
+			return nil
+		}
+	}
+	if qerr := usage.AllowCreate(ctx, tenantID, usage.MeterAgents); qerr != nil {
+		return fmt.Errorf("%w: %v", ErrQuotaExceeded, qerr)
+	}
+	return nil
 }
 
 // newAgentID mints a random v4 UUID for an agent. The agents registry keys on

@@ -808,6 +808,89 @@ func TestCollectorRegistrationHonoursTheAgentQuota(t *testing.T) {
 	}
 }
 
+func TestCollectorPinnedRenewalAtQuotaKeepsTenantBoundary(t *testing.T) {
+	ctx := context.Background()
+	pool, svc, _ := setup(ctx, t)
+	defer pool.Close()
+	t.Cleanup(func() { usage.SetQuotaChecker(nil) })
+	for _, tc := range []struct {
+		plane   string
+		withCSR bool
+	}{
+		{"flow", false}, {"bmp", true}, {"ebpf", true},
+	} {
+		t.Run(tc.plane, func(t *testing.T) {
+			tenantA, err := store.NewTenants(pool).Create(ctx, fmt.Sprintf("renew-a-%s-%d", tc.plane, time.Now().UnixNano()), "quota")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tenantB, err := store.NewTenants(pool).Create(ctx, fmt.Sprintf("renew-b-%s-%d", tc.plane, time.Now().UnixNano()), "quota")
+			if err != nil {
+				t.Fatal(err)
+			}
+			csr := ""
+			if tc.withCSR {
+				request, _, err := crypto.CreateCSR(tc.plane + "-renew")
+				if err != nil {
+					t.Fatal(err)
+				}
+				csr = string(request)
+			}
+			usage.SetQuotaChecker(denyAgentQuota{allow: true})
+			initialToken, _, err := svc.MintToken(ctx, tenantA.ID, "", tc.plane+"-collector", "test", time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			initial, err := svc.RegisterCollectorForTenant(ctx, tenantA.ID, initialToken, tc.plane+"-renew", tc.plane, csr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			usage.SetQuotaChecker(denyAgentQuota{})
+			renewToken, _, err := svc.MintToken(ctx, tenantA.ID, initial.AgentID, tc.plane+"-renewal", "test", time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			renewed, err := svc.RegisterCollectorForTenant(ctx, tenantA.ID, renewToken, tc.plane+"-renew", tc.plane, csr)
+			if err != nil || renewed.AgentID != initial.AgentID {
+				t.Fatalf("same-tenant pinned renewal at cap = (%+v, %v)", renewed, err)
+			}
+			foreignToken, _, err := svc.MintToken(ctx, tenantB.ID, initial.AgentID, tc.plane+"-foreign", "test", time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.RegisterCollectorForTenant(ctx, tenantB.ID, foreignToken, tc.plane+"-foreign", tc.plane, csr); !errors.Is(err, enroll.ErrQuotaExceeded) {
+				t.Fatalf("foreign tenant pinned ID bypassed quota: %v", err)
+			}
+			for _, scope := range []struct {
+				tenant string
+				want   int
+			}{{tenantA.ID, 1}, {tenantB.ID, 0}} {
+				err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(scope.tenant)), pool,
+					func(ctx context.Context, sc tenancy.Scope) error {
+						var rows int
+						if err := sc.Q.QueryRow(ctx, `SELECT count(*) FROM agents WHERE tenant_id=$1 AND id=$2`, scope.tenant, initial.AgentID).Scan(&rows); err != nil {
+							return err
+						}
+						if rows != scope.want {
+							t.Errorf("tenant %s sees %d pinned rows, want %d", scope.tenant, rows, scope.want)
+						}
+						return nil
+					})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			freshToken, _, err := svc.MintToken(ctx, tenantA.ID, "", tc.plane+"-fresh", "test", time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.RegisterCollectorForTenant(ctx, tenantA.ID, freshToken, tc.plane+"-fresh", tc.plane, csr); !errors.Is(err, enroll.ErrQuotaExceeded) {
+				t.Fatalf("new collector bypassed quota: %v", err)
+			}
+		})
+	}
+}
+
 // DPR-194: the renewal a running control plane never noticed. This is the round
 // trip the unit test cannot make: renew through the store, then ask a Service
 // that was loaded BEFORE the renewal what its issuing window is. Before the fix

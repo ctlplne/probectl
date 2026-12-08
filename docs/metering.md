@@ -177,7 +177,7 @@ A quota gates creation of control-plane resources and nothing else. `AllowCreate
 | Register a new agent over [gRPC](glossary.md#grpc) ([`service.go:248-259`](../internal/agenttransport/service.go)) | gRPC `ResourceExhausted` |
 | Register a bus collector, `POST /v1/collectors/register` ([`enroll.go:622-745`](../internal/enroll/enroll.go), [`enrollapi.go:267-270`](../internal/control/enrollapi.go)) | `403` with code `quota_exceeded` |
 
-The gRPC path checks only an agent the registry does not know, so a running agent that re-registers after a restart is never refused. The collector path has no such exemption: it asks the quota for every non-`entity` registration, including one that reuses a pinned agent ID ([`enroll.go:622-682`](../internal/enroll/enroll.go)). A collector that re-registers while its tenant is at the cap is therefore refused.
+The gRPC path checks only an agent the registry does not know, so a running agent that re-registers after a restart is never refused. The collector path also exempts a pinned ID only when the same tenant's registry row already exists ([`enroll.go`](../internal/enroll/enroll.go)). A new or foreign-tenant ID still passes the quota gate; an existing collector can renew at the cap.
 
 A quota is a billing control and not a security boundary:
 
