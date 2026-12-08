@@ -19,6 +19,7 @@
 # A complete, installable invocation (match every value to your cluster):
 #
 #   helm install probectl deploy/helm/probectl -f deploy/helm/probectl/values-strict.yaml \
+#     -f ./private/probectl-egress.yaml \
 #     --set-string image.digest='sha256:<release-digest>' \
 #     --set control.tls.existingSecret=probectl-metrics-tls \
 #     --set ingress.host=probectl.example.com \
@@ -95,18 +96,10 @@ networkPolicy:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: monitoring
-  # Egress beyond DNS is restricted to the example private datastore/bus
-  # range. Replace it with exact peers in your cluster, and explicitly add
-  # any IdP or feed proxy destination you need. DNS 53 is always allowed.
-  egressTo:
-    - to:
-        - ipBlock: { cidr: 10.0.0.0/8 } # in-cluster / private datastore range
-      ports:
-        - { protocol: TCP, port: 5432 } # PostgreSQL with verified TLS on the same port
-        - { protocol: TCP, port: 8443 } # ClickHouse HTTPS
-        - { protocol: TCP, port: 9440 } # ClickHouse native TLS
-        - { protocol: TCP, port: 9093 } # Kafka TLS
-        - { protocol: TCP, port: 443 }  # Prometheus/VictoriaMetrics HTTPS remote-write
+  # Supply exact datastore, bus, IdP and feed peers in a private overlay.
+  # This profile does not guess a private-range allow-list; an empty list
+  # fails Helm rendering. DNS 53 is the chart's separate discovery rule.
+  egressTo: []
 
 # OPS-005: scrape /metrics via the Prometheus Operator (the monitoring
 # namespace is the second ingress selector above).

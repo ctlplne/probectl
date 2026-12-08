@@ -918,6 +918,7 @@ jobs:
           # documents, so this render proves the COMPLETE strict manifest is valid k8s.
           helm template probectl deploy/helm/probectl \
             -f deploy/helm/probectl/values-strict.yaml \
+            -f test/fixtures/helm-control-egress.yaml \
             --set ingress.host=h.example.com --set ingress.tlsSecretName=probectl-tls \
             --set 'control.trustedProxies={10.244.0.0/16}' \
             --set ingress.backendTLS.trustSecret=probectl-backend-ca \

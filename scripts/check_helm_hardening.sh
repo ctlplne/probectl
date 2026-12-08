@@ -723,7 +723,10 @@ need "kind: HorizontalPodAutoscaler" "$large" "large profile missing HorizontalP
 #     RTO-14: the regulated profile also requires the durable bus/TSDB/stores
 #     the control plane validates at startup, so render with them supplied (the
 #     operator-supplied durable backends documented in values-strict.yaml).
-strict="$(render -f "$CHART/values-strict.yaml" "${HA_DURABLE[@]}")"
+strict_egress_err="$(render -f "$CHART/values-strict.yaml" "${HA_DURABLE[@]}" 2>&1 >/dev/null || true)"
+need_fixed "networkPolicy.egressTo must name at least one explicit destination" "$strict_egress_err" \
+  "strict profile rendered without an operator-supplied egress allow-list"
+strict="$(render -f "$CHART/values-strict.yaml" -f test/fixtures/helm-control-egress.yaml "${HA_DURABLE[@]}")"
 need "kind: NetworkPolicy"          "$strict" "strict profile missing NetworkPolicy"
 need "ingress-nginx"                "$strict" "strict profile: ingress selector hole not closed (HOLE 1)"
 need "port: 5432"                   "$strict" "strict profile: datastore egress allow-list missing (HOLE 2)"
@@ -775,7 +778,7 @@ need_fixed 'nginx.ingress.kubernetes.io/proxy-ssl-verify: "on"' "$strict_ing" "s
 need_fixed "nginx.ingress.kubernetes.io/proxy-ssl-secret: \"default/$BACKEND_TLS_SECRET\"" "$strict_ing" "strict ingress does not use the backend CA Secret (CRYPTO-bced5da5)"
 need_fixed "nginx.ingress.kubernetes.io/proxy-ssl-name: \"$BACKEND_TLS_SERVER_NAME\"" "$strict_ing" "strict ingress does not verify the backend name (CRYPTO-bced5da5)"
 need "name: https" "$strict_ing" "strict ingress backend does not route to the https Service port (RUNOPS-004)"
-if render -f "$CHART/values-strict.yaml" "${HA_DURABLE[@]}" --set control.tls.enabled=false >/dev/null 2>&1; then
+if render -f "$CHART/values-strict.yaml" -f test/fixtures/helm-control-egress.yaml "${HA_DURABLE[@]}" --set control.tls.enabled=false >/dev/null 2>&1; then
   fail "strict ServiceMonitor rendered an HTTPS scrape without an HTTPS control listener (RUNOPS-004)"
 fi
 need "kind: PrometheusRule"         "$strict" "strict profile missing self-alert PrometheusRule (OPS-004)"
@@ -1213,7 +1216,7 @@ for f in values.yaml $(cd "$CHART" && ls values-*.yaml); do
   # PLAT-02: HA profiles (replicaCount>1) now require durable bus/TSDB/stores;
   # supply them so lint renders a complete deployment (harmless at replicaCount=1).
   lint_values=(-f test/fixtures/helm-control-egress.yaml -f "$CHART/$f")
-  if [ "$f" = values.yaml ]; then
+  if [ "$f" = values.yaml ] || [ "$f" = values-strict.yaml ]; then
     lint_values=(-f "$CHART/$f" -f test/fixtures/helm-control-egress.yaml)
   fi
   helm lint "$CHART" "${lint_values[@]}" "${HA_DURABLE[@]}" \

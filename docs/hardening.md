@@ -617,12 +617,11 @@ front probectl with your own ingress, set `ingress.enabled=false` and point
 
 - **Ingress** allows the `ingress-nginx` and `monitoring` namespaces only
   ([`values-strict.yaml:76-84`](../deploy/helm/probectl/values-strict.yaml)).
-- **Egress** beyond [DNS](glossary.md#dns) (Domain Name System) is limited to a
-  reference private-range allow-list: ports 5432, 8443, 9440, 9093 and 443 to
-  `10.0.0.0/8` ([`values-strict.yaml`](../deploy/helm/probectl/values-strict.yaml)).
-  There is no default internet-wide rule. Replace the range with your exact
-  database, bus and store peers, and add an exact [TCP](glossary.md#tcp-and-udp)
-  443 peer for an external identity provider or feed proxy if used.
+- **Egress** beyond [DNS](glossary.md#dns) (Domain Name System) has no preset
+  destinations ([`values-strict.yaml`](../deploy/helm/probectl/values-strict.yaml)).
+  Supply an operator-owned values overlay with exact database, bus, store,
+  identity-provider and feed-proxy peers and ports. The chart refuses an empty
+  list. See [Install](install.md) for the `networkPolicy.egressTo` shape.
 - **Monitoring** turns on the ServiceMonitor (the Prometheus operator's scrape
   object), the PrometheusRule alert pack and the backup CronJobs
   ([`values-strict.yaml:107-130`](../deploy/helm/probectl/values-strict.yaml)).

@@ -6,3 +6,7 @@ networkPolicy:
         - ipBlock: { cidr: 10.0.0.0/8 }
       ports:
         - { protocol: TCP, port: 5432 }
+        - { protocol: TCP, port: 8443 }
+        - { protocol: TCP, port: 9440 }
+        - { protocol: TCP, port: 9093 }
+        - { protocol: TCP, port: 443 }

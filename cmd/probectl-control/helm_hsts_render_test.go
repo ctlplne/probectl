@@ -67,7 +67,7 @@ func TestHelmRenderedHSTSConfigLoads(t *testing.T) {
 		// so this renders a complete, installable strict config — the same inputs
 		// values-strict.yaml documents.
 		{name: "strict", extra: append(
-			append([]string{"-f", "deploy/helm/probectl/values-strict.yaml"}, haDurableSets("")...),
+			append([]string{"-f", "deploy/helm/probectl/values-strict.yaml", "-f", "test/fixtures/helm-control-egress.yaml"}, haDurableSets("")...),
 			"--set-string", "control.extraEnv.PROBECTL_BUS_TLS_ENABLED=true",
 		), want: wantAge},
 		// PLAT-02: the multi-replica profiles require shared durable backends, so

@@ -724,7 +724,7 @@ Pick a sizing profile and layer your overrides on top:
 | large | [`probectl/values-large.yaml`](probectl/values-large.yaml) | HPA 4–12 + PDB + operator-supplied NetworkPolicy egress list |
 | provider (MSP) | [`probectl/values-multitenant.yaml`](probectl/values-multitenant.yaml) | 3 replicas + anti-affinity + PDB |
 | multi-region | [`probectl/values-multiregion.yaml`](probectl/values-multiregion.yaml) | active-active HA, one release per region ([`docs/multi-region.md`](../../docs/multi-region.md)) |
-| strict | [`probectl/values-strict.yaml`](probectl/values-strict.yaml) | regulated/air-gapped: egress hole closed, monitored HTTPS listener, PrometheusRule self-alerts, backup CronJobs |
+| strict | [`probectl/values-strict.yaml`](probectl/values-strict.yaml) | regulated/air-gapped: operator-supplied egress allow-list required, monitored HTTPS listener, PrometheusRule self-alerts, backup CronJobs |
 
 `values.schema.json` types every key (Helm validates it). The security defaults
 (non-root pinned uid, read-only root FS, drop-ALL caps, NetworkPolicy/PDB/HPA,
