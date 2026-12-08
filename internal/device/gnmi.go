@@ -69,41 +69,57 @@ type gnmiCollector struct {
 }
 
 // run is the reconnect loop. Each failure backs off exponentially (1s..30s);
-// a successful stream resets the backoff.
+// a stream that received a response resets the backoff.
 func (c *gnmiCollector) run(ctx context.Context) {
+	c.runWith(ctx, c.streamOnce, func(ctx context.Context, delay time.Duration) bool {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return true
+		}
+	})
+}
+
+func (c *gnmiCollector) runWith(ctx context.Context, stream func(context.Context) (bool, error), wait func(context.Context, time.Duration) bool) {
 	backoff := time.Second
 	for ctx.Err() == nil {
-		err := c.streamOnce(ctx)
+		received, err := stream(ctx)
 		if ctx.Err() != nil {
 			return
+		}
+		if received {
+			backoff = time.Second
 		}
 		if err != nil {
 			c.log.Warn("gnmi stream ended; reconnecting",
 				"device", c.dev.Address, "backoff", backoff.String(), "error", err.Error())
 		}
-		select {
-		case <-ctx.Done():
+		if !wait(ctx, backoff) {
 			return
-		case <-time.After(backoff):
 		}
-		if backoff < 30*time.Second {
-			backoff *= 2
+		if !received {
+			backoff = min(backoff*2, 30*time.Second)
 		}
 	}
 }
 
 // streamOnce dials, subscribes, and pumps notifications until the stream ends.
-func (c *gnmiCollector) streamOnce(ctx context.Context) error {
+// It reports whether a response arrived so a healthy stream can reset retry
+// backoff even when the device eventually closes it with an error or EOF.
+func (c *gnmiCollector) streamOnce(ctx context.Context) (bool, error) {
 	cred := c.cred
 	if c.credFn != nil {
 		var err error
 		if cred, err = c.credFn(); err != nil {
-			return fmt.Errorf("gnmi credential resolve %s: %w", c.dev.Address, err)
+			return false, fmt.Errorf("gnmi credential resolve %s: %w", c.dev.Address, err)
 		}
 	}
 	opts, err := c.transport()
 	if err != nil {
-		return err
+		return false, err
 	}
 	opts = append(opts, grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(c.recvMsgSize())))
 	opts = append(opts, c.dialOpts...)
@@ -113,7 +129,7 @@ func (c *gnmiCollector) streamOnce(ctx context.Context) error {
 	}
 	conn, err := grpc.NewClient(target, opts...)
 	if err != nil {
-		return fmt.Errorf("gnmi dial %s: %w", target, err)
+		return false, fmt.Errorf("gnmi dial %s: %w", target, err)
 	}
 	defer conn.Close()
 
@@ -124,19 +140,21 @@ func (c *gnmiCollector) streamOnce(ctx context.Context) error {
 	}
 	stream, err := gnmipb.NewGNMIClient(conn).Subscribe(sctx)
 	if err != nil {
-		return fmt.Errorf("gnmi subscribe %s: %w", target, err)
+		return false, fmt.Errorf("gnmi subscribe %s: %w", target, err)
 	}
 	if err := stream.Send(c.subscribeRequest()); err != nil {
-		return fmt.Errorf("gnmi subscribe request %s: %w", target, err)
+		return false, fmt.Errorf("gnmi subscribe request %s: %w", target, err)
 	}
 	c.log.Info("gnmi subscribed", "device", c.dev.Address,
 		"paths", len(c.dev.GNMI.Paths), "sample", c.dev.GNMI.SampleInterval.String())
 
+	received := false
 	for {
 		resp, err := stream.Recv()
 		if err != nil {
-			return err
+			return received, err
 		}
+		received = true
 		if n := resp.GetUpdate(); n != nil {
 			if ms := c.normalize(n); len(ms) > 0 {
 				if err := c.emit.Emit(ctx, ms); err != nil {

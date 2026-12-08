@@ -71,7 +71,7 @@ func TestGNMIOpticalTLSRetainsComponentChannelZeroUnitsAndTenant(t *testing.T) {
 			tenant: tenant, agent: "owned-agent", emit: emitter, log: slog.New(slog.NewTextHandler(io.Discard, nil)), targetOverride: "passthrough:///bufnet",
 			dialOpts: []grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) })}}
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		_ = collector.streamOnce(ctx) // The modeled target closes after its one complete notification.
+		_, _ = collector.streamOnce(ctx) // The modeled target closes after its one complete notification.
 		cancel()
 		metrics := emitter.snapshot()
 		if len(metrics) != 7 {

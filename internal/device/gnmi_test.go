@@ -9,6 +9,7 @@ package device
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"log/slog"
 	"math"
 	"net"
@@ -298,9 +299,66 @@ func TestGNMICollectorRejectsOversizedResponse(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	err := c.streamOnce(ctx)
+	received, err := c.streamOnce(ctx)
+	if received {
+		t.Fatal("oversized response was treated as a healthy stream")
+	}
 	if status.Code(err) != codes.ResourceExhausted {
 		t.Fatalf("streamOnce error = %v, want ResourceExhausted from explicit receive cap", err)
+	}
+}
+
+func TestGNMIStreamOnceReportsReceivedResponse(t *testing.T) {
+	lis, caFile := startTLSGNMITarget(t, &mockGNMI{gotSubs: make(chan *gnmipb.SubscriptionList, 1)})
+	c := &gnmiCollector{
+		dev: Target{Address: "192.0.2.50", Port: 9339, GNMI: GNMIConfig{
+			CAFile: caFile, Paths: []string{"/interfaces/interface/state/counters"}, SampleInterval: time.Second,
+		}},
+		tenant: "t-a", agent: "agent-1", emit: &captureEmitter{}, log: slog.Default(),
+		targetOverride: "passthrough:///bufnet",
+		dialOpts: []grpc.DialOption{grpc.WithContextDialer(
+			func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) })},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	received, err := c.streamOnce(ctx)
+	if !received || err == nil || ctx.Err() != nil {
+		t.Fatalf("received=%t err=%v context=%v, want completed stream followed by server close", received, err, ctx.Err())
+	}
+}
+
+func TestGNMIReconnectDelayCapsAndResetsAfterReceivedStream(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		healthy  []bool
+		expected []time.Duration
+	}{
+		{"uninterrupted failures", []bool{false, false, false, false, false, false, false, false},
+			[]time.Duration{1, 2, 4, 8, 16, 30, 30, 30}},
+		{"received stream resets retries", []bool{false, false, false, true, false, false},
+			[]time.Duration{1, 2, 4, 1, 1, 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &gnmiCollector{dev: Target{Address: "192.0.2.50"}, log: slog.Default()}
+			var got []time.Duration
+			attempt := 0
+			c.runWith(context.Background(), func(context.Context) (bool, error) {
+				healthy := tc.healthy[attempt]
+				attempt++
+				return healthy, errors.New("modeled stream close")
+			}, func(_ context.Context, delay time.Duration) bool {
+				got = append(got, delay)
+				return len(got) < len(tc.expected)
+			})
+			if len(got) != len(tc.expected) {
+				t.Fatalf("waits = %v, want %v", got, tc.expected)
+			}
+			for i := range got {
+				if got[i] != tc.expected[i]*time.Second {
+					t.Fatalf("wait %d = %s, want %ds", i, got[i], tc.expected[i])
+				}
+			}
+		})
 	}
 }
 
