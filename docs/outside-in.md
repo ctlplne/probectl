@@ -149,8 +149,10 @@ Rules that follow from the code:
   `online` and seen within five minutes, `degraded` when some are, `unavailable`
   when none are (lines 24, 136-138, 177-184). An online agent cannot make
   missing results look green.
-- `next_action` only links to the enrollment page (`/admin`) or to test
-  authoring (`/targets?create=test`). It never changes the fleet (lines 196-206).
+- `next_action` links to enrollment (`/admin`) when no agent is ready, to the
+  filtered test and result view (`/targets?test_id=<id>#tests`) when evidence is missing or stale,
+  or to test authoring (`/targets?create=test`) for one fresh vantage. It never
+  changes the fleet (lines 196-210).
 - An agent that changed its advertised capabilities still contributes its exact
   historical results to evidence and cadence. It does not count toward
   `agent_count` or `ready_agent_count` ([`coverage.go`](../internal/control/coverage.go) lines 134-140,

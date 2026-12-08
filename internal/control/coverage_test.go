@@ -20,6 +20,7 @@ func TestBuildCoverageMatrixStatesAndTenantResultPartition(t *testing.T) {
 	seen := now.Add(-time.Minute)
 	candidates := []store.CoverageCandidate{
 		{TestID: "uncovered", TestName: "no-vantage", ProbeFamily: "icmp", Target: "uncovered.example", IntervalSeconds: 60, Region: "unlabeled", Site: "unlabeled"},
+		{TestID: "uncovered-ready", TestName: "no-result", ProbeFamily: "dns", Target: "ready.example", IntervalSeconds: 60, AgentID: "a1", Region: "eu", Site: "dub", AgentStatus: "online", LastSeenAt: &seen},
 		{TestID: "stale", TestName: "old", ProbeFamily: "dns", Target: "stale.example", IntervalSeconds: 60, AgentID: "a1", Region: "eu", Site: "dub", AgentStatus: "online", LastSeenAt: &seen},
 		{TestID: "single", TestName: "single", ProbeFamily: "tcp", Target: "single.example:443", IntervalSeconds: 60, AgentID: "a1", Region: "eu", Site: "dub", AgentStatus: "online", LastSeenAt: &seen},
 		{TestID: "covered", TestName: "covered", ProbeFamily: "http", Target: "https://covered.example", IntervalSeconds: 60, AgentID: "a1", Region: "us", Site: "iad", AgentStatus: "online", LastSeenAt: &seen},
@@ -51,7 +52,13 @@ func TestBuildCoverageMatrixStatesAndTenantResultPartition(t *testing.T) {
 	if got := byID["uncovered"]; got.Status != "uncovered" || got.IndependentVantageCount != 0 {
 		t.Fatalf("uncovered = %+v", got)
 	}
-	if got := byID["stale"]; got.Status != "stale" || got.LastEvidenceAt == nil {
+	if got := byID["uncovered-ready"]; got.Status != "uncovered" || got.AgentReadiness != "ready" ||
+		got.NextAction == nil || got.NextAction.Kind != "inspect_test" ||
+		got.NextAction.Href != "/targets?test_id=uncovered-ready#tests" {
+		t.Fatalf("ready test without a result = %+v", got)
+	}
+	if got := byID["stale"]; got.Status != "stale" || got.LastEvidenceAt == nil ||
+		got.NextAction == nil || got.NextAction.Kind != "inspect_test" || got.NextAction.Href != "/targets?test_id=stale#tests" {
 		t.Fatalf("stale = %+v", got)
 	}
 	if got := byID["single"]; got.Status != "non_redundant" ||

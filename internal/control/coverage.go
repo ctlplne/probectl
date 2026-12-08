@@ -10,6 +10,7 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"time"
@@ -194,11 +195,17 @@ func buildCoverageMatrix(
 			item.Status = "covered"
 		}
 		if item.Status != "covered" {
-			if item.AgentCount == 0 || item.AgentReadiness == "unavailable" {
+			switch {
+			case item.AgentCount == 0 || item.AgentReadiness == "unavailable":
 				item.NextAction = &coverageNextAction{
 					Kind: "enroll_vantage", Label: "Enroll or restore a vantage", Href: "/admin",
 				}
-			} else {
+			case item.Status == "stale" || item.Status == "uncovered":
+				item.NextAction = &coverageNextAction{
+					Kind: "inspect_test", Label: "Inspect test and result delivery",
+					Href: "/targets?test_id=" + url.QueryEscape(item.TestID) + "#tests",
+				}
+			default:
 				item.NextAction = &coverageNextAction{
 					Kind: "author_test", Label: "Author another test", Href: "/targets?create=test",
 				}

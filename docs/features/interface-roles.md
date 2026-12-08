@@ -247,7 +247,8 @@ Mapping: [`interface_role_api.go:246-262`](../../internal/control/interface_role
 [`errors.go:32-58`](../../internal/control/errors.go),
 [`v1.go:831-843`](../../internal/control/v1.go),
 [`entityapi_admin.go:216-217`](../../internal/control/entityapi_admin.go). The
-OpenAPI file documents every code above except 415.
+OpenAPI documents 413 and 415 only for the JSON body methods (`PUT` and
+`DELETE`); a `GET` has no request body admission.
 
 ## Worked example
 

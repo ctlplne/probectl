@@ -40,7 +40,7 @@ export interface ExecutionCadenceReceipt {
 }
 
 export interface CoverageNextAction {
-  kind: 'enroll_vantage' | 'author_test'
+  kind: 'enroll_vantage' | 'inspect_test' | 'author_test'
   label: string
   href: string
 }

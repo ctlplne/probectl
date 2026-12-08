@@ -1587,7 +1587,7 @@ export interface CoverageMatrixResponse {
 
 export interface CoverageNextAction {
   href: string
-  kind: "enroll_vantage" | "author_test"
+  kind: "enroll_vantage" | "inspect_test" | "author_test"
   label: string
 }
 

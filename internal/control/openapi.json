@@ -412,7 +412,7 @@
         ],
         "operationId": "getInterfaceRoleExplanation",
         "summary": "Explain the current owned interface role",
-        "description": "Current tenant user and actual credential ceiling must both hold entities.read, metrics.read and events.read for this routing context. Tenant RLS, current canonical parent, explicit BMP origin anchor, complete same-router SNMP prefixes and current sender/source bindings precede association. An owned override wins, followed by ordered description rules and compatible automatic evidence. Missing or ambiguous evidence remains other. Every selected source and configuration is rechecked before publication; changing authority refuses the response. Classification describes evidence, not BGP session health. PeeringDB IX-prefix wiring is not yet enabled on this route. No source/authority cache or retained role state.",
+        "description": "Current tenant user and actual credential ceiling must both hold entities.read, metrics.read and events.read for this routing context. Tenant RLS, current canonical parent, explicit BMP origin anchor, complete same-router SNMP prefixes and current sender/source bindings precede association. An owned override wins, followed by ordered description rules and compatible automatic evidence. Missing or ambiguous evidence remains other. Every selected source and configuration is rechecked before publication; changing authority refuses the response. Classification describes evidence, not BGP session health. A current PeeringDB IX-prefix snapshot contributes to the role explanation when available. No source/authority cache or retained role state.",
         "parameters": [
           {
             "name": "context_id",
@@ -486,16 +486,6 @@
           },
           "409": {
             "description": "Stale configuration ID/revision",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Complete input exceeds operation admission",
             "content": {
               "application/json": {
                 "schema": {
@@ -612,16 +602,6 @@
               }
             }
           },
-          "413": {
-            "description": "Complete input exceeds operation admission",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "429": {
             "description": "Tenant fairness or operation memory admission exhausted",
             "content": {
@@ -725,7 +705,17 @@
             }
           },
           "413": {
-            "description": "Complete input exceeds operation admission",
+            "description": "JSON request body exceeds its size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Form-safe Content-Type is refused; send application/json",
             "content": {
               "application/json": {
                 "schema": {
@@ -857,16 +847,6 @@
               }
             }
           },
-          "413": {
-            "description": "Complete input exceeds operation admission",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "429": {
             "description": "Tenant fairness or operation memory admission exhausted",
             "content": {
@@ -979,7 +959,17 @@
             }
           },
           "413": {
-            "description": "Complete input exceeds operation admission",
+            "description": "JSON request body exceeds its size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Form-safe Content-Type is refused; send application/json",
             "content": {
               "application/json": {
                 "schema": {
@@ -1103,7 +1093,17 @@
             }
           },
           "413": {
-            "description": "Complete input exceeds operation admission",
+            "description": "JSON request body exceeds its size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Form-safe Content-Type is refused; send application/json",
             "content": {
               "application/json": {
                 "schema": {
@@ -38323,6 +38323,7 @@
             "type": "string",
             "enum": [
               "enroll_vantage",
+              "inspect_test",
               "author_test"
             ]
           },
