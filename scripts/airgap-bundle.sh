@@ -275,7 +275,22 @@ cp docs/third-party-licenses.md "$OUT/evidence/third-party-licenses.md"
 # 6. Signatures + the offline procedure.
 cp -r deploy/packaging "$OUT/packaging" 2>/dev/null || true
 cp -r deploy/ansible "$OUT/packaging/ansible"
-cp docs/ops/air-gap.md "$OUT/INSTALL.md"
+# INSTALL.md must be usable after the archive crosses an air gap. The source
+# page links to repository files that do not travel in this bundle; preserve
+# their readable labels but remove the dead Markdown destinations.
+python3 - docs/ops/air-gap.md "$OUT/INSTALL.md" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+source = Path(sys.argv[1]).read_text()
+standalone = re.sub(r'(?<!!)\[([^]]+)\]\(([^)]+)\)', lambda match: match.group(1), source)
+if '](' in standalone:
+    raise SystemExit('airgap: INSTALL.md still contains a repository link')
+Path(sys.argv[2]).write_text(
+    '<!-- Standalone offline copy: repository link labels are plain text. -->\n\n' + standalone
+)
+PY
 
 # 7. Manifest with digests so the far side can verify nothing was swapped.
 {

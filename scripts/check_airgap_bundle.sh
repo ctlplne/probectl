@@ -67,7 +67,7 @@ mkdir -p \
 # dependency-inventory correctness remains owned by third-party-gate.
 printf 'fixture notice\n' > "$fixture/NOTICE"
 printf '# Fixture third-party inventory\n' > "$fixture/docs/third-party-licenses.md"
-printf '# Fixture offline install\n' > "$fixture/docs/ops/air-gap.md"
+cp "${repo_root}/docs/ops/air-gap.md" "$fixture/docs/ops/air-gap.md"
 printf 'fixture packaging\n' > "$fixture/deploy/packaging/README"
 printf '%s\n' '---' > "$fixture/deploy/ansible/roles/probectl_agents/tasks/main.yml"
 # The installer's own inputs: the real launcher, one playbook, one Terraform
@@ -235,6 +235,11 @@ test -s "$bundle/packaging/ansible/roles/probectl_agents/tasks/main.yml"
 test -s "$bundle/evidence/NOTICE"
 test -s "$bundle/evidence/third-party-licenses.md"
 test -s "$bundle/INSTALL.md"
+grep -q '## Worked example' "$bundle/INSTALL.md"
+if grep -Fq '](' "$bundle/INSTALL.md"; then
+  echo "airgap gate: INSTALL.md contains a link that cannot resolve offline" >&2
+  exit 1
+fi
 
 # The deployment bundle: the same verified inputs without the image archives,
 # with only the installer CLI in bin/, and with its own signed ledger.
@@ -250,6 +255,10 @@ for b in "$bundle" "$deploy"; do
   test -s "$b/packaging/ansible/playbooks/install.yml"
   test -s "$b/trusted-root.json"
   test -s "$b/IMAGE-VERIFICATION.txt"
+  if grep -Fq '](' "$b/INSTALL.md"; then
+    echo "airgap gate: ${b}/INSTALL.md contains a link that cannot resolve offline" >&2
+    exit 1
+  fi
 done
 test ! -e "$deploy/images"
 test ! -e "$deploy/MANIFEST.txt"

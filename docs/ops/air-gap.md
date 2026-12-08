@@ -75,7 +75,7 @@ release-asset limit (comment in `release.yml`).
 | `terraform/modules/` and `rmm/` | The cloud vantage modules and the [RMM](../glossary.md#rmm) site script that the installer prepares kits from. `rmm/` appears when the builder has the script. |
 | `evidence/` | `NOTICE` and `third-party-licenses.md`, the attribution inventory, readable offline. |
 | `MANIFEST.txt` | Human-readable digests of images, image archives, charts, binaries, packages and evidence. |
-| `INSTALL.md` | A copy of this page. Its relative links do not resolve inside the bundle. |
+| `INSTALL.md` | A standalone copy of this procedure. Repository links become plain labels so the instructions read without broken links inside the bundle. |
 
 The layout comes from `scripts/airgap-bundle.sh`. The gate
 [`scripts/check_airgap_bundle.sh`](../../scripts/check_airgap_bundle.sh) builds
