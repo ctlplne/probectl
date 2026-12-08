@@ -375,13 +375,14 @@ func TestDeviceAndOTLPOverridesGateServedMeters(t *testing.T) {
 	}
 }
 
-// TestPolicyLifecycle: overrides apply after the async fetch; a store outage
-// degrades to the deployment defaults (still enforced); Invalidate picks up
-// a provider change without waiting for the TTL.
+// TestPolicyLifecycle: overrides apply after the async fetch; an outage keeps
+// the last known per-tenant limit; Invalidate picks up a provider change
+// without waiting for the TTL.
 func TestPolicyLifecycle(t *testing.T) {
 	src := &memSource{policies: map[string]Policy{}}
 	defaults := Policy{ResultsPerSec: 1000}
-	g := NewGate(defaults, src).WithPolicyTTL(time.Hour)
+	clock := newFakeClock()
+	g := NewGate(defaults, src).WithPolicyTTL(time.Hour).WithNow(clock.now)
 	ctx := context.Background()
 
 	// No override: the deployment default is the effective policy.
@@ -401,15 +402,41 @@ func TestPolicyLifecycle(t *testing.T) {
 		t.Fatalf("merged burst default: %+v", p)
 	}
 
-	// A policy-store outage keeps the LAST KNOWN policy through TTL and
-	// degrades to defaults on refresh — never an open gate panic, never a
-	// blocked ingest path.
+	// A policy-store outage must not silently widen this tenant's known limit
+	// to the deployment default, including just after invalidation.
 	src.mu.Lock()
 	src.fail = true
 	src.mu.Unlock()
 	g.Invalidate("tnA")
+	if got := g.EffectivePolicy(ctx, "tnA").ResultsPerSec; got != 50 {
+		t.Fatalf("known tenant limit widened during outage: %v", got)
+	}
+	eventually(t, func() bool {
+		sh := g.shardFor("tnA")
+		sh.mu.Lock()
+		defer sh.mu.Unlock()
+		return !sh.tenants["tnA"].policyFetching && sh.tenants["tnA"].policy.ResultsPerSec == 50
+	})
+	if got := g.EffectivePolicy(ctx, "tnA").ResultsPerSec; got != 50 {
+		t.Fatalf("failed refresh widened known tenant limit: %v", got)
+	}
+	src.mu.Lock()
+	failedFetches := src.fetches
+	src.fail = false
+	src.policies["tnA"] = Policy{ResultsPerSec: 25}
+	src.mu.Unlock()
+	for range 10 {
+		g.EffectivePolicy(ctx, "tnA")
+	}
+	src.mu.Lock()
+	gotFetches := src.fetches
+	src.mu.Unlock()
+	if gotFetches != failedFetches {
+		t.Fatalf("outage retry ignored backoff: %d -> %d fetches", failedFetches, gotFetches)
+	}
+	clock.advance(5 * time.Second)
 	g.EffectivePolicy(ctx, "tnA")
-	eventually(t, func() bool { return g.EffectivePolicy(ctx, "tnA").ResultsPerSec == 1000 })
+	eventually(t, func() bool { return g.EffectivePolicy(ctx, "tnA").ResultsPerSec == 25 })
 }
 
 // TestUnlimitedByDefault: with nothing configured the gate admits everything

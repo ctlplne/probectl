@@ -249,6 +249,7 @@ type tenantState struct {
 	policyKnown            bool
 	policyFetching         bool
 	policyFetchInvalidated bool
+	policyRetryAt          time.Time
 
 	// lastSeen is the last time this tenant touched the gate (an admit or a
 	// query). The amortized idle sweep (SCALE-002 / RED-003b) evicts state idle
@@ -405,19 +406,21 @@ func (g *Gate) evictedCount() uint64 { return g.evicted.Load() }
 // lock (held by the caller). The stored
 // override is fetched ASYNCHRONOUSLY: admission never blocks on Postgres —
 // a slow policy store would otherwise be a noisy neighbor to every tenant.
-// Until the first fetch lands (and whenever the source errors) the
-// deployment defaults apply — availability first, bounds still enforced.
+// Until the first fetch lands the deployment defaults apply. A failed refresh
+// retains the last known tenant policy and retries after a short backoff;
+// neither a store outage nor invalidation widens an established limit.
 func (g *Gate) policyFor(_ context.Context, st *tenantState, tenantID string) Policy {
-	if st.policyKnown && g.now().Sub(st.policyFetched) < g.policyTTL {
+	now := g.now()
+	if st.policyKnown && now.Sub(st.policyFetched) < g.policyTTL {
 		return st.policy
 	}
 	if !st.policyKnown {
 		// First sight of this tenant: enforce defaults immediately.
 		st.policy = g.defaults
 		st.policyKnown = true
-		st.policyFetched = g.now()
+		st.policyFetched = now
 	}
-	if g.source != nil && !st.policyFetching {
+	if g.source != nil && !st.policyFetching && !now.Before(st.policyRetryAt) {
 		st.policyFetching = true
 		go g.refresh(tenantID)
 	} else if g.source == nil {
@@ -431,7 +434,8 @@ func (g *Gate) refresh(tenantID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	eff := g.defaults
-	if p, ok, err := g.source.PolicyFor(ctx, tenantID); err == nil && ok {
+	p, ok, err := g.source.PolicyFor(ctx, tenantID)
+	if err == nil && ok {
 		eff = p.merged(g.defaults)
 	}
 	sh := g.shardFor(tenantID)
@@ -444,12 +448,20 @@ func (g *Gate) refresh(tenantID string) {
 		// predate the write, so leave the cache stale and let the next call
 		// fetch current policy. Never install the old result for a full TTL.
 		st.policyFetchInvalidated = false
-		st.policyKnown = false
+		st.policyFetched = time.Time{}
+		return
+	}
+	if err != nil {
+		// Keep the last known override. Retry independently of the normal
+		// policy TTL without hammering a failed store on every admission.
+		st.policyFetched = time.Time{}
+		st.policyRetryAt = g.now().Add(5 * time.Second)
 		return
 	}
 	st.policy = eff
 	st.policyKnown = true
 	st.policyFetched = g.now()
+	st.policyRetryAt = time.Time{}
 }
 
 // EffectivePolicy is the tenant's policy as enforced right now (defaults +
@@ -467,7 +479,8 @@ func (g *Gate) Invalidate(tenantID string) {
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	if st, ok := sh.tenants[tenantID]; ok {
-		st.policyKnown = false
+		st.policyFetched = time.Time{}
+		st.policyRetryAt = time.Time{}
 		if st.policyFetching {
 			st.policyFetchInvalidated = true
 		}

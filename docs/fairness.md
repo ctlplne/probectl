@@ -218,18 +218,23 @@ goroutine and caches it for one minute
 installs the deployment defaults, and a slow or down database never stalls ingest.
 
 When a provider changes an override, the handler calls `Invalidate` on the tenant. The next
-admission resets the tenant to the deployment defaults and starts an asynchronous fetch, so
-the override applies only after that fetch lands. In that short window a looser override is
-clamped to the defaults
+admission keeps its last known policy and starts an asynchronous fetch, so the
+new override applies only after that fetch lands. During that short window the
+old policy is still enforced, so a newly tightened limit is not active until
+the fetch finishes
 ([`fairness.go:410`](../internal/fairness/fairness.go),
 [`fairness.go:465`](../internal/fairness/fairness.go)). A fetch already in flight when the write lands is
-discarded rather than cached, so a stale read cannot outlive the update
+discarded rather than cached as a fresh policy; the previous known limit stays
+in force until the next fetch
 ([`fairness.go:465`](../internal/fairness/fairness.go), test
 `TestInvalidationDiscardsPolicyFetchAlreadyInFlight`).
 
-A store outage drops a stricter stored override too: while the fetch fails, the tenant runs
-on the deployment defaults ([`fairness.go:430`](../internal/fairness/fairness.go), test
-`TestPolicyLifecycle`).
+A store outage preserves a fetched tenant override and retries after five
+seconds, avoiding a silent widening to deployment defaults. On a tenant's first
+request, before any successful policy fetch, the deployment defaults still
+apply, even if the store is unavailable. This first-fetch window remains a
+separate limit of the asynchronous policy design ([`fairness.go`](../internal/fairness/fairness.go),
+test `TestPolicyLifecycle`).
 
 ### Where overrides are stored
 
