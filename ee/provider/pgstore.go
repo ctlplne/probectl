@@ -26,8 +26,8 @@ import (
 // PGStore is the production Store. Every query runs inside
 // tenancy.InProvider — the probectl_provider role — so the provider plane's
 // reach is bounded by that role's grants AT THE STORAGE LAYER: lifecycle
-// tables, the provider audit chain, and SELECT over agents via the explicit
-// fleet policy. It cannot read tests, results, or any telemetry table even
+// tables, the provider audit chain, and aggregate fleet views. It has no raw
+// agents grant and cannot read tests, results, or any telemetry table even
 // if this code were buggy (defense-in-depth, guardrail 1).
 type PGStore struct {
 	pool *pgxpool.Pool

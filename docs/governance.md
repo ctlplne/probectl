@@ -492,7 +492,7 @@ one home.
 | --- | --- | --- |
 | Masking is not anonymization | `partial` keeps a network prefix and `hash` is unsalted, so a masked value can still link records. Use erasure when a value must go. | [`redact.go:91-105`](../internal/govern/redact.go), [`redact.go:70-73`](../internal/govern/redact.go) |
 | Policy store unreadable during an export | A tenant export masks at the default floor; a subject export returns an error | [`export.go:107-115`](../internal/tenantlife/export.go), [`subject.go:588-591`](../internal/tenantlife/subject.go) |
-| Policy store unreadable on other read paths | `PolicyFor` returns the zero policy, which masks nothing until a caller asks | [`govern.go:218-233`](../internal/govern/govern.go) |
+| Policy store unreadable during telemetry ingest or provider viewing | Telemetry uses a restrictive redaction fallback; the provider governance view returns an error | [`redact.go:141-153`](../internal/govern/redact.go), [`governance.go:62-65`](../ee/provider/governance.go) |
 | Tenant `PUT` omits a field | The field resets; omitting `ai_remote_egress` withdraws consent | [`governanceapi.go:117-126`](../internal/control/governanceapi.go) |
 | Operator sets `ai_remote_egress` | `403 forbidden_tenant_consent` | [`handler.go:898-901`](../ee/provider/handler.go) |
 | License is read-only | Edits return `403 license_read_only`, except a bare consent withdrawal | [`writegate.go:46-57`](../internal/govern/writegate.go) |

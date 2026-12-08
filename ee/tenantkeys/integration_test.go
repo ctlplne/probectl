@@ -29,7 +29,7 @@ import (
 )
 
 // The S-T6 integration leg (live Postgres): the key chain persists through
-// the provider-role store — provision, rotate, destroy round-trip across
+// the dedicated online-key role store — provision, rotate, destroy across
 // KEYRING RESTARTS (state lives in tenant_keys, not memory), per-tenant
 // isolation holds against the real table, and a destroyed chain stays
 // destroyed for a fresh keyring (crypto-offboarding is durable).

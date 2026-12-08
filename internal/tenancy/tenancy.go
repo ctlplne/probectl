@@ -64,9 +64,9 @@ type Scope struct {
 }
 
 // ProviderRole is the least-privilege Postgres role the provider/management
-// plane assumes (S-T1). Its grants are deliberately minimal: SELECT over agents
-// (via the explicit provider_fleet_read policy) + the tenant registry + the
-// provider-plane tables. It can NEVER read tests, results, incidents, or any
+// plane assumes (S-T1). Its grants are deliberately minimal: aggregate fleet
+// views, the tenant registry, and the provider-plane tables. It has no raw
+// agents grant and can NEVER read tests, results, incidents, or any
 // telemetry table — the storage layer itself confines the provider plane to
 // operational metadata (docs/guardrails.md G7-1).
 const ProviderRole = "probectl_provider"

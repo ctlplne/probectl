@@ -16,8 +16,8 @@
 //     stream (audit.ProviderAppend).
 //   - Operators get NO implicit read access to tenant telemetry. The storage
 //     layer itself enforces this: every provider query runs as the
-//     probectl_provider role (tenancy.InProvider), whose only telemetry-table
-//     grant is SELECT over agents via an explicit fleet policy.
+//     probectl_provider role (tenancy.InProvider), which has aggregate fleet
+//     views but no raw telemetry-table or agents grant.
 //   - The ONLY path to tenant telemetry is an explicit, time-bounded,
 //     tenant-CONSENTED break-glass grant, and every single access through it
 //     is written to the provider audit stream before data is returned.

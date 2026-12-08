@@ -22,10 +22,9 @@ import (
 
 // Operator sessions (S-T1): a privilege domain DISTINCT from tenant sessions —
 // different cookie, different store, different lifetime. Tokens are opaque;
-// only their hash is held (a memory/heap read cannot mint a session). The
-// store is in-memory by design: operator sessions are few, short-lived, and
-// re-login after a control-plane restart is an acceptable (even desirable)
-// property for a high-privilege domain.
+// only their keyed hash is held (reading a session row cannot mint a session).
+// Production sessions persist in PostgreSQL so revocation reaches every
+// replica; the in-memory map is used only when no SessionStore is attached.
 
 // SessionCookie is the provider-domain session cookie name. It is sourced from
 // the core auth package so the core CSRF guard and this plane agree on the one
@@ -40,7 +39,8 @@ type opSession struct {
 	lastActivity time.Time
 }
 
-// Sessions is the in-memory operator-session store.
+// Sessions manages operator sessions through the attached persistent store;
+// its in-memory fallback supports isolated tests and single-process use.
 type Sessions struct {
 	mu      sync.Mutex
 	byH     map[string]opSession
