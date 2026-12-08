@@ -19,7 +19,7 @@ import (
 type Credential struct {
 	// SNMP v2c.
 	Community string
-	// SNMP v3 (USM). AuthProto: sha | sha256 | md5; PrivProto: aes | aes256 | des.
+	// SNMP v3 (USM). AuthProto: sha | sha256 | sha512 | md5; PrivProto: aes | aes256 | des.
 	Username  string
 	AuthProto string
 	AuthPass  string
