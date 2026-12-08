@@ -67,6 +67,26 @@ func TestStrictTenantPolicyExpression(t *testing.T) {
 	}
 }
 
+func TestProviderPolicyRequiresExactTenantEquality(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		expr *string
+		want bool
+	}{
+		{name: "canonical tenant equality", expr: policyExpr("(tenant_id = (NULLIF(current_setting('probectl.tenant_id'::text, true), ''::text))::uuid)"), want: true},
+		{name: "migration tenant equality", expr: policyExpr("tenant_id = NULLIF(current_setting('probectl.tenant_id', true), '')::uuid"), want: true},
+		{name: "tautology with tenant words", expr: policyExpr("tenant_id = tenant_id AND current_setting('probectl.tenant_id', true) IS NOT NULL")},
+		{name: "unrestricted OR", expr: policyExpr("tenant_id = NULLIF(current_setting('probectl.tenant_id', true), '')::uuid OR true")},
+		{name: "missing", expr: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := providerPolicyIsTenantScoped(tc.expr); got != tc.want {
+				t.Fatalf("providerPolicyIsTenantScoped(%v) = %t, want %t", tc.expr, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestStrictSiloSchemaPolicyExpression(t *testing.T) {
 	const tenantID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	tests := []struct {

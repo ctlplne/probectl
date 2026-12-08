@@ -359,6 +359,56 @@ func TestAssertIsolationPostureCatchesUnconstrainedProviderRead(t *testing.T) {
 	}
 }
 
+// A provider policy can mention both tenant_id and the tenant GUC yet still
+// authorize every row. Prove the read against two tenants inside a rolled-back
+// transaction, then require boot posture to refuse that policy.
+func TestAssertIsolationPostureRejectsTautologicalProviderRead(t *testing.T) {
+	ctx := context.Background()
+	pool := setup(ctx, t)
+	defer pool.Close()
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var tenants [2]string
+	for i, slug := range []string{"posture-provider-a", "posture-provider-b"} {
+		if err := tx.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ($1, $1) RETURNING id`, slug).Scan(&tenants[i]); err != nil {
+			t.Fatalf("seed tenant %d: %v", i, err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO agents (tenant_id, name) VALUES ($1::uuid, $2)`, tenants[i], slug); err != nil {
+			t.Fatalf("seed agent %d: %v", i, err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `GRANT SELECT ON agents TO probectl_provider`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `CREATE POLICY planted_provider_tautology ON agents FOR SELECT TO probectl_provider
+		USING (tenant_id = tenant_id AND current_setting('probectl.tenant_id', true) IS NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL ROLE probectl_provider`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('probectl.tenant_id', $1, true)`, tenants[0]); err != nil {
+		t.Fatal(err)
+	}
+	var visible int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM agents WHERE tenant_id IN ($1::uuid, $2::uuid)`, tenants[0], tenants[1]).Scan(&visible); err != nil {
+		t.Fatal(err)
+	}
+	if visible != 2 {
+		t.Fatalf("planted provider policy exposed %d agent rows, want both tenants", visible)
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL ROLE probectl_app`); err != nil {
+		t.Fatal(err)
+	}
+	if err := tenancy.AssertPostureTx(ctx, tx); err == nil || !strings.Contains(err.Error(), "agents.planted_provider_tautology") {
+		t.Fatalf("boot posture accepted cross-tenant provider policy: %v", err)
+	}
+}
+
 // And the sanctioned shape must PASS: a provider policy scoped by the tenant
 // GUC (migration 0045's audit_events pattern) is least privilege, not a
 // violation — otherwise the assertion would be unusable and get disabled.

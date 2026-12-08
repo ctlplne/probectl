@@ -797,18 +797,11 @@ func assertProviderDomainTablesNoAppAccess(ctx context.Context, q postureQuerier
 	return nil
 }
 
-// providerPolicyIsTenantScoped reports whether a provider policy's USING
-// expression constrains rows to the tenant GUC. An absent or `true` predicate
-// is precisely the unconstrained shape.
+// providerPolicyIsTenantScoped requires the same exact tenant equality as an
+// application policy. A provider policy that merely mentions tenant_id and the
+// GUC can still be a tautology and expose every tenant's rows (G7-1).
 func providerPolicyIsTenantScoped(expr *string) bool {
-	if expr == nil {
-		return false
-	}
-	e := strings.ToLower(strings.Join(strings.Fields(*expr), " "))
-	if e == "true" || e == "" {
-		return false
-	}
-	return strings.Contains(e, "probectl.tenant_id") && strings.Contains(e, "tenant_id")
+	return strictTenantPolicyExpression(expr)
 }
 
 func strictTenantPolicyExpression(expr *string) bool {
