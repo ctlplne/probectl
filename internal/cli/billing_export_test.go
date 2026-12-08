@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/crypto"
@@ -42,11 +43,16 @@ func TestBillingExportDeliversTheSignedFeed(t *testing.T) {
 		name        string
 		body        string
 		headers     map[string]string
+		expected    string
 		wantRefusal bool
 	}{
 		{name: "signed", body: feed},
+		{name: "signed with pinned deployment key", body: feed, expected: fingerprint},
+		{name: "different signer than pinned deployment", body: feed, expected: "sha256:" + strings.Repeat("0", 64), wantRefusal: true},
 		{name: "tampered body", body: strings.Replace(feed, ",2,count", ",9,count", 1), wantRefusal: true},
 		{name: "unsigned", body: feed, headers: map[string]string{"X-Probectl-Usage-Signature": ""}, wantRefusal: true},
+		{name: "unsigned JSON without attachment", body: `{"value":9}`, headers: map[string]string{
+			"Content-Disposition": "", "Content-Type": "application/json", "X-Probectl-Usage-Signature": ""}, wantRefusal: true},
 		{name: "key does not match its fingerprint", body: feed, headers: map[string]string{
 			"X-Probectl-Usage-Signing-Key-Fingerprint": "sha256:" + strings.Repeat("0", 64)}, wantRefusal: true},
 	} {
@@ -70,7 +76,11 @@ func TestBillingExportDeliversTheSignedFeed(t *testing.T) {
 			defer srv.Close()
 			env := map[string]string{"PROBECTL_API_URL": srv.URL, "PROBECTL_API_TOKEN": "operator-session"}
 			var stdout, stderr bytes.Buffer
-			code := RunWithStdin([]string{"--json", "billing", "export", "--query", "format=csv"},
+			args := []string{"--json", "billing", "export", "--query", "format=csv"}
+			if tc.expected != "" {
+				args = append(args, "--expected-fingerprint", tc.expected)
+			}
+			code := RunWithStdin(args,
 				func(k string) string { return env[k] }, strings.NewReader(""), &stdout, &stderr)
 			if tc.wantRefusal {
 				if code == 0 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "refused") {
@@ -82,5 +92,30 @@ func TestBillingExportDeliversTheSignedFeed(t *testing.T) {
 				t.Fatalf("exit %d, stderr %q; stdout %q, want the feed exactly as served", code, stderr.String(), stdout.String())
 			}
 		})
+	}
+}
+
+func TestBillingExportRejectsMalformedFingerprintBeforeRequest(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	for _, value := range []string{"", "sha256:XYZ", "sha256:" + strings.Repeat("A", 64)} {
+		var stdout, stderr bytes.Buffer
+		code := RunWithStdin([]string{"billing", "export", "--expected-fingerprint", value},
+			func(k string) string {
+				if k == "PROBECTL_API_URL" {
+					return srv.URL
+				}
+				return ""
+			}, strings.NewReader(""), &stdout, &stderr)
+		if code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "--expected-fingerprint") {
+			t.Fatalf("fingerprint %q: exit %d stdout %q stderr %q", value, code, stdout.String(), stderr.String())
+		}
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("malformed signer pin sent %d requests", got)
 	}
 }

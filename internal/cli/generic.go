@@ -48,6 +48,9 @@ func wantsHelp(args []string) bool {
 func printOperationUsage(w io.Writer, op apiOp) {
 	fmt.Fprintf(w, "usage: %s %s", op.Method, op.Path)
 	fmt.Fprint(w, " [--query k=v]")
+	if isSignedDownloadRoute(op.Method, op.Path) {
+		fmt.Fprint(w, " [--expected-fingerprint sha256:...]")
+	}
 	if op.SensitiveBody {
 		fmt.Fprint(w, " --body-file <0600-file|->")
 	} else if op.Method != http.MethodGet {
@@ -235,6 +238,9 @@ func runRawOperationWithStdin(cfg Config, op apiOp, args []string, stdin io.Read
 	}
 	query := queryFlag{}
 	fs.Var(&query, "query", "query parameter k=v (repeatable)")
+	if isSignedDownloadRoute(op.Method, path) {
+		fs.StringVar(&cfg.ExpectedUsageFingerprint, "expected-fingerprint", "", "operator-published usage signer fingerprint (sha256:...)")
+	}
 	pairs := registerBodyPairs(fs, op)
 	var maxDownloadBytes int64 = 256 << 20
 	if op.VerifiedDownload {
@@ -252,15 +258,21 @@ func runRawOperationWithStdin(cfg Config, op apiOp, args []string, stdin io.Read
 		fmt.Fprintf(stderr, "unexpected args: %s\n", strings.Join(fs.Args(), " "))
 		return 2
 	}
-	var bodySet, bodyFileSet bool
+	var bodySet, bodyFileSet, fingerprintSet bool
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "body":
 			bodySet = true
 		case "body-file":
 			bodyFileSet = true
+		case "expected-fingerprint":
+			fingerprintSet = true
 		}
 	})
+	if fingerprintSet && !validUsageFingerprint(cfg.ExpectedUsageFingerprint) {
+		fmt.Fprintln(stderr, "--expected-fingerprint must be sha256: followed by 64 lowercase hex digits")
+		return 2
+	}
 	if bodySet && bodyFileSet {
 		fmt.Fprintln(stderr, "--body and --body-file cannot be combined")
 		return 2

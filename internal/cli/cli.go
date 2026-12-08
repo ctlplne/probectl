@@ -51,6 +51,9 @@ type Config struct {
 	// Operator HTTP admission, expressed as flag/environment strings and
 	// validated before network IO; empty retains the existing finite defaults.
 	RequestTimeout, DownloadTimeout, MaxResponseBytes string
+	// ExpectedUsageFingerprint pins the operator-published signer for one
+	// usage export. Empty means signature integrity only, not signer identity.
+	ExpectedUsageFingerprint string
 }
 
 // run executes one CLI invocation and returns a process exit code. It is pure
@@ -433,16 +436,22 @@ func (c *client) doVersioned(method, path string, body any, out any, revision *b
 		}
 		return fmt.Errorf("unexpected status %d", resp.StatusCode)
 	}
+	signedDownload := isSignedDownloadRoute(method, path)
+	if signedDownload {
+		if !isDownload(resp) || len(data) == 0 {
+			return errors.New("the signed export is missing its attachment body; refused")
+		}
+		if err := verifySignedDownload(method, path, resp.Header, data, c.cfg.ExpectedUsageFingerprint); err != nil {
+			return err
+		}
+	}
 	if revision != nil {
 		revision.etag = resp.Header.Get("ETag")
 	}
 	if out != nil && (len(data) > 0 || isYAMLResponse(resp)) {
-		if isDownload(resp) || isYAMLResponse(resp) {
+		if signedDownload || isDownload(resp) || isYAMLResponse(resp) {
 			// A download (a CSV or JSON Lines billing export, for one) goes
 			// out exactly as served, once its signature verifies.
-			if err := verifySignedDownload(method, path, resp.Header, data); err != nil {
-				return err
-			}
 			if raw, ok := out.(*any); ok {
 				*raw = rawBody(data)
 				return nil
@@ -475,15 +484,37 @@ func isDownload(resp *http.Response) bool {
 // (docs/metering.md).
 var signedDownloads = []string{"/provider/v1/usage/export"}
 
-// verifySignedDownload refuses a signed route's download unless the signature
-// headers are present and consistent (the key matches its fingerprint) and
-// the signature verifies over exactly the body.
-func verifySignedDownload(method, path string, h http.Header, body []byte) error {
-	signed := false
-	for _, route := range signedDownloads {
-		signed = signed || (method == http.MethodGet && requestPath(path) == route)
+// isSignedDownloadRoute covers the usage export even when a compromised peer
+// omits or changes Content-Disposition. The route, not that response header,
+// decides whether signature verification is mandatory.
+func isSignedDownloadRoute(method, path string) bool {
+	if method != http.MethodGet {
+		return false
 	}
-	if !signed {
+	u, err := url.Parse(path)
+	if err != nil {
+		return false
+	}
+	for _, route := range signedDownloads {
+		if u.Path == route {
+			return true
+		}
+	}
+	return false
+}
+
+func validUsageFingerprint(value string) bool {
+	if len(value) != len("sha256:")+64 || !strings.HasPrefix(value, "sha256:") {
+		return false
+	}
+	bytes, err := hex.DecodeString(value[len("sha256:"):])
+	return err == nil && hex.EncodeToString(bytes) == value[len("sha256:"):]
+}
+
+// verifySignedDownload checks the exact bytes and, when configured, requires
+// the signer key fingerprint the operator obtained through another channel.
+func verifySignedDownload(method, path string, h http.Header, body []byte, expectedFingerprint string) error {
+	if !isSignedDownloadRoute(method, path) {
 		return nil
 	}
 	if alg := h.Get("X-Probectl-Usage-Signature-Alg"); alg != "ed25519" {
@@ -494,8 +525,12 @@ func verifySignedDownload(method, path string, h http.Header, body []byte) error
 	if keyErr != nil || sigErr != nil || len(key) == 0 || len(sig) == 0 {
 		return errors.New("the export's signature or signing key is missing or malformed; refused")
 	}
-	if h.Get("X-Probectl-Usage-Signing-Key-Fingerprint") != "sha256:"+hex.EncodeToString(crypto.Hash(key)) {
+	fingerprint := "sha256:" + hex.EncodeToString(crypto.Hash(key))
+	if h.Get("X-Probectl-Usage-Signing-Key-Fingerprint") != fingerprint {
 		return errors.New("the export's signing key does not match its fingerprint; refused")
+	}
+	if expectedFingerprint != "" && expectedFingerprint != fingerprint {
+		return errors.New("the export's signer does not match the expected fingerprint; refused")
 	}
 	if ok, err := crypto.VerifyEd25519(key, body, sig); err != nil || !ok {
 		return errors.New("the export's signature does not verify over its bytes; refused")

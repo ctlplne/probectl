@@ -136,9 +136,15 @@ The handler renders the body into a buffer, signs the exact bytes with Ed25519 (
 
 The signing key is the deployment's incident-evidence key, `PROBECTL_EVIDENCE_SIGNING_KEY` or `PROBECTL_EVIDENCE_SIGNING_KEY_FILE`; [Configuration](configuration.md) owns both keys ([`ee_attach.go:92-122`](../cmd/probectl-control/ee_attach.go)). With neither set, the [control plane](glossary.md#control-plane) mints an ephemeral key at boot and logs a warning. The exports still verify against the public key in their own headers, but the key changes on every restart, so pin a stable key. An export that cannot be signed fails closed: the handler returns an error and no body (test `TestUsageExportFailsClosedWithoutSigningKey`).
 
-`probectl billing export` verifies before it writes ([`cli.go:473-503`](../internal/cli/cli.go)). It refuses the export, writes nothing and exits non-zero when the algorithm is not `ed25519`, the signature or key is missing, the key does not match the fingerprint header, or the signature does not verify over the body. Test `TestBillingExportDeliversTheSignedFeed` covers the signed, tampered, unsigned and mismatched-fingerprint cases.
+`probectl billing export` verifies before it writes ([`cli.go`](../internal/cli/cli.go)). It refuses the export, writes nothing and exits non-zero when the attachment is missing, the algorithm is not `ed25519`, the signature or key is missing, the key does not match the fingerprint header, or the signature does not verify over the body. Test `TestBillingExportDeliversTheSignedFeed` covers signed, tampered, unsigned, mismatched-fingerprint and missing-attachment cases.
 
-The fingerprint check inside the CLI only proves the response is self-consistent, because both come from the same response. To prove origin, compare `X-Probectl-Usage-Signing-Key-Fingerprint` with a fingerprint the deployment publishes through another channel.
+Without a pin, the key and fingerprint arrive in the same response, so verification proves integrity but not which deployment signed it. Obtain the signer fingerprint from the deployment operator through a separate trusted channel, then pin it on every export:
+
+```sh
+probectl billing export --expected-fingerprint 'sha256:<operator-published-64-hex>' --query format=csv --query tenant_id=<tenant-uuid>
+```
+
+The CLI rejects a malformed pin before sending a request and rejects a self-consistent export signed by another key without writing its body. An omitted pin retains the prior integrity-only behavior for existing scripts; do not treat that as origin authentication.
 
 The CLI subcommands, as built from this tree:
 
