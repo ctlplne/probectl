@@ -80,7 +80,10 @@ func supportBundle(args []string) error {
 
 	w := os.Stdout
 	if *out != "" {
-		f, err := os.Create(*out)
+		// The bundle is redacted but still carries operational details. Create
+		// it privately and refuse pre-existing paths (including symlinks), so a
+		// shared-host user cannot read or redirect a predictable output file.
+		f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return err
 		}

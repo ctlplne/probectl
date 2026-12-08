@@ -123,6 +123,8 @@ l7-capture.json  runtime.json  manifest.json
 
 **Offline alternative.** On the control host, `probectl-control support-bundle -o file` builds a bundle without a running server. It loads the full configuration, so it needs the same environment as `serve`: a database URL, a session key (`PROBECTL_SESSION_HMAC_KEY`, 64 hex characters) or dev auth, and an envelope key. `envelope_key_configured` is `true` when `PROBECTL_ENVELOPE_KEY` or `PROBECTL_ENVELOPE_KEY_FILE` is set ([Configuration](../configuration.md)). The database URL keeps its user with the password replaced.
 
+The `-o` path must be new. The command creates it with `0600` permissions and refuses an existing file or symlink.
+
 ```sh
 PROBECTL_DATABASE_URL='postgres://probectl:<password>@127.0.0.1:1/probectl' \
 PROBECTL_SESSION_HMAC_KEY=<64 hex characters> \
