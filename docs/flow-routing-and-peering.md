@@ -381,12 +381,12 @@ unavailable:
 count mismatch: complete IX membership manifest and original observation time are required
 partial:        complete IX membership manifest and original observation time are required
 future:         complete IX membership manifest and original observation time are required
-null field:     null IX prefix object field
+null field:     null IX membership object field
 ```
 
-The `null field` text says "IX prefix" because the membership loader reuses the
-prefix loader's strict decoder
-([`peeringdb_prefixes.go:75-106`](../internal/opendata/peeringdb_prefixes.go)).
+The membership loader reuses the prefix loader's strict decoder with a
+membership-specific error label
+([`peeringdb_prefixes.go`](../internal/opendata/peeringdb_prefixes.go)).
 The tests `TestIXMembershipCacheKeepsCompletePortsExactSelectorsAndOriginalFreshness`
 and `TestIXMembershipCacheRefusesPartialCorruptOrUnadmittedWholeManifests` in
 [`peeringdb_memberships_test.go`](../internal/opendata/peeringdb_memberships_test.go)

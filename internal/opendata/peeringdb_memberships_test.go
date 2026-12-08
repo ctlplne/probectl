@@ -128,8 +128,12 @@ func TestIXMembershipCacheRefusesPartialCorruptOrUnadmittedWholeManifests(t *tes
 				bad.ID = 0
 				manifest["data"], manifest["record_count"] = []ixMembershipRecord{row, bad}, 2
 			}
-			if partial, err := LoadPeeringDBIXMemberships(t.Context(), membershipFile(t, manifest), time.Hour, 1<<20, time.Now()); err == nil || partial != nil {
+			partial, err := LoadPeeringDBIXMemberships(t.Context(), membershipFile(t, manifest), time.Hour, 1<<20, time.Now())
+			if err == nil || partial != nil {
 				t.Fatal("partial or invalid membership source became current", defect, err)
+			}
+			if defect == "null" && err.Error() != "null IX membership object field" {
+				t.Fatalf("membership error names the wrong input: %v", err)
 			}
 		})
 	}

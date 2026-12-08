@@ -72,7 +72,7 @@ type ixPrefixManifest struct {
 // Reject duplicate/unknown fields instead of letting the last key silently
 // replace a completeness assertion. The schema is flat except the data array;
 // nested records apply this same check independently during typed decoding.
-func strictIXJSON(raw []byte, value any, required []string, optional ...string) error {
+func strictIXJSON(kind string, raw []byte, value any, required []string, optional ...string) error {
 	allowed := map[string]bool{}
 	for _, key := range required {
 		allowed[key] = true
@@ -83,7 +83,7 @@ func strictIXJSON(raw []byte, value any, required []string, optional ...string) 
 	d := json.NewDecoder(bytes.NewReader(raw))
 	token, err := d.Token()
 	if err != nil || token != json.Delim('{') {
-		return errors.New("IX prefix object is required")
+		return fmt.Errorf("IX %s object is required", kind)
 	}
 	seen := map[string]bool{}
 	for d.More() {
@@ -93,7 +93,7 @@ func strictIXJSON(raw []byte, value any, required []string, optional ...string) 
 		}
 		key, ok := token.(string)
 		if !ok || seen[key] || !allowed[key] {
-			return errors.New("duplicate or unknown IX prefix object field")
+			return fmt.Errorf("duplicate or unknown IX %s object field", kind)
 		}
 		seen[key] = true
 		var field json.RawMessage
@@ -101,18 +101,18 @@ func strictIXJSON(raw []byte, value any, required []string, optional ...string) 
 			return err
 		}
 		if bytes.Equal(bytes.TrimSpace(field), []byte("null")) {
-			return errors.New("null IX prefix object field")
+			return fmt.Errorf("null IX %s object field", kind)
 		}
 	}
 	if _, err := d.Token(); err != nil {
 		return err
 	}
 	if _, err := d.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("trailing IX prefix input")
+		return fmt.Errorf("trailing IX %s input", kind)
 	}
 	for _, key := range required {
 		if !seen[key] {
-			return errors.New("missing IX prefix object field")
+			return fmt.Errorf("missing IX %s object field", kind)
 		}
 	}
 	d = json.NewDecoder(bytes.NewReader(raw))
@@ -121,7 +121,7 @@ func strictIXJSON(raw []byte, value any, required []string, optional ...string) 
 }
 func (r *ixPrefixRecord) UnmarshalJSON(raw []byte) error {
 	type record ixPrefixRecord
-	return strictIXJSON(raw, (*record)(r), []string{"id", "ixlan_id", "protocol", "prefix", "status"}, "created", "updated", "in_dfz")
+	return strictIXJSON("prefix", raw, (*record)(r), []string{"id", "ixlan_id", "protocol", "prefix", "status"}, "created", "updated", "in_dfz")
 }
 
 // LoadPeeringDBIXPrefixes admits the ENTIRE regular file plus decode/index
@@ -168,7 +168,7 @@ func LoadPeeringDBIXPrefixes(ctx context.Context, path string, maxAge time.Durat
 		return nil, ErrIXPrefixBudget
 	}
 	var manifest ixPrefixManifest
-	if err := strictIXJSON(raw, &manifest, []string{"version", "object", "observed_at", "complete", "record_count", "data"}); err != nil {
+	if err := strictIXJSON("prefix", raw, &manifest, []string{"version", "object", "observed_at", "complete", "record_count", "data"}); err != nil {
 		return nil, fmt.Errorf("decode complete IX prefix snapshot: %w", err)
 	}
 	if manifest.Version != 1 || manifest.Object != "ixpfx" || !manifest.Complete || manifest.Data == nil ||

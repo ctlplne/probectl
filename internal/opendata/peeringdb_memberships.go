@@ -53,7 +53,7 @@ type ixMembershipRecord struct {
 
 func (r *ixMembershipRecord) UnmarshalJSON(raw []byte) error {
 	type record ixMembershipRecord
-	return strictIXJSON(raw, (*record)(r), []string{"id", "ix_id", "ixlan_id", "asn", "status", "operational"})
+	return strictIXJSON("membership", raw, (*record)(r), []string{"id", "ix_id", "ixlan_id", "asn", "status", "operational"})
 }
 
 // LoadPeeringDBIXMemberships validates all rows before publishing any index.
@@ -114,7 +114,7 @@ func LoadPeeringDBIXMemberships(ctx context.Context, path string, maxAge time.Du
 		RecordCount int64                `json:"record_count"`
 		Data        []ixMembershipRecord `json:"data"`
 	}
-	if err := strictIXJSON(raw, &manifest, []string{"version", "object", "observed_at", "complete", "record_count", "data"}); err != nil {
+	if err := strictIXJSON("membership", raw, &manifest, []string{"version", "object", "observed_at", "complete", "record_count", "data"}); err != nil {
 		return nil, err
 	}
 	if manifest.Version != 1 || manifest.Object != "netixlan" || !manifest.Complete || manifest.Data == nil || manifest.RecordCount != int64(len(manifest.Data)) || manifest.ObservedAt.IsZero() || manifest.ObservedAt.After(now) {
