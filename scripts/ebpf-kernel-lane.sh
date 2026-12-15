@@ -108,7 +108,7 @@ fi
 # which makes every guest instruction fetch crawl; the shim swaps in the IMPDEF
 # algorithm, which is identical from the guest's point of view.
 docker build -q -t "$image" - <<'EOF' >/dev/null
-FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0
+FROM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
 RUN apt-get update -q \
  && apt-get install -y -q --no-install-recommends qemu-system-arm qemu-system-x86 iproute2 util-linux \
  && rm -rf /var/lib/apt/lists/*

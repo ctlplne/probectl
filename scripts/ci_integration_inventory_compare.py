@@ -252,7 +252,7 @@ def compare_execution(baselines, candidates, expected_sha):
 def selftest():
     context = {
         "github_sha": "a" * 40,
-        "go_version": "1.26.11",
+        "go_version": "1.26.12",
         "runner_os": "Linux",
         "runner_arch": "X64",
     }

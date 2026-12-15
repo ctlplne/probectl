@@ -35,7 +35,7 @@ func TestGoNetReleaseIncludesHTMLSecurityFixes(t *testing.T) {
 	if selected.Path != "golang.org/x/net" || len(selected.Replace) != 0 {
 		t.Fatal("x/net must resolve to an auditable upstream release, without a replacement")
 	}
-	if !semver.IsValid(selected.Version) || semver.Compare(selected.Version, "v0.62.0") < 0 {
-		t.Fatalf("GO-2026-6860/6866 require x/net >= v0.62.0; selected %s", selected.Version)
+	if !semver.IsValid(selected.Version) || semver.Compare(selected.Version, "v0.64.0") < 0 {
+		t.Fatalf("GO-2026-6860/6866 and GO-2026-7051/7052 require x/net >= v0.64.0; selected %s", selected.Version)
 	}
 }

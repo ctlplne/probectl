@@ -16,7 +16,7 @@ three numbers, `MAJOR.MINOR.PATCH`. The patch number is the one that carries
 only fixes.
 
 probectl builds with the official upstream Go release, pinned to one exact
-patch version: `1.26.11`. The repository has no custom, forked or vendored
+patch version: `1.26.12`. The repository has no custom, forked or vendored
 compiler. Anyone auditing a build can reproduce it from the public upstream
 release.
 
@@ -27,16 +27,16 @@ home for the pin. Other pages link here.
 
 | File | Line | What it sets |
 | --- | --- | --- |
-| [`go.mod`](../../go.mod) | `go 1.26.11` | The language and version floor for the main module. |
-| [`test/go.mod`](../../test/go.mod) | `go 1.26.11` and `toolchain go1.26.11` | The same for the integration-test module. |
-| [`go.work`](../../go.work) | `go 1.26.11` and `toolchain go1.26.11` | The workspace file that ties the two modules together for local builds. |
-| [`ci.yml`](../../.github/workflows/ci.yml), [`release.yml`](../../.github/workflows/release.yml), [`nightly.yml`](../../.github/workflows/nightly.yml), [`security-scan.yml`](../../.github/workflows/security-scan.yml), [`ci-speed-prefix-qualification.yml`](../../.github/workflows/ci-speed-prefix-qualification.yml) | `GO_VERSION: "1.26.11"` | The version `actions/setup-go` installs. |
-| [`codeql.yml`](../../.github/workflows/codeql.yml) | `go-version: "1.26.11"` (line 64) | A literal in the analysis job, not `GO_VERSION`. |
+| [`go.mod`](../../go.mod) | `go 1.26.12` | The language and version floor for the main module. |
+| [`test/go.mod`](../../test/go.mod) | `go 1.26.12` and `toolchain go1.26.12` | The same for the integration-test module. |
+| [`go.work`](../../go.work) | `go 1.26.12` and `toolchain go1.26.12` | The workspace file that ties the two modules together for local builds. |
+| [`ci.yml`](../../.github/workflows/ci.yml), [`release.yml`](../../.github/workflows/release.yml), [`nightly.yml`](../../.github/workflows/nightly.yml), [`security-scan.yml`](../../.github/workflows/security-scan.yml), [`ci-speed-prefix-qualification.yml`](../../.github/workflows/ci-speed-prefix-qualification.yml) | `GO_VERSION: "1.26.12"` | The version `actions/setup-go` installs. |
+| [`codeql.yml`](../../.github/workflows/codeql.yml) | `go-version: "1.26.12"` (line 64) | A literal in the analysis job, not `GO_VERSION`. |
 | [`endpoint-package-standins.yml`](../../.github/workflows/endpoint-package-standins.yml), [`routing-transfer.yml`](../../.github/workflows/routing-transfer.yml) | `go-version-file: go.mod` | These two read the version from `go.mod`, so a bump needs no edit here. |
-| [`deploy/docker/Dockerfile`](../../deploy/docker/Dockerfile), [`Dockerfile.bgp-analyzer`](../../deploy/docker/Dockerfile.bgp-analyzer), [`Dockerfile.browser-agent`](../../deploy/docker/Dockerfile.browser-agent) | `ARG GO_VERSION=1.26.11` | The Go version of each image builder stage. The main builder image is also pinned by digest. |
-| [`deploy/docker/Dockerfile.ebpf`](../../deploy/docker/Dockerfile.ebpf) | `ARG GO_VERSION=1.26.11` at lines 20 and 25 | Two stages each declare the argument, so change both lines. |
-| [`scripts/ebpf-kernel-lane.sh`](../../scripts/ebpf-kernel-lane.sh) (line 111), [`scripts/kyverno_admission_smoke.sh`](../../scripts/kyverno_admission_smoke.sh) (line 204) | `golang:1.26.11-bookworm@sha256:...` | A builder image pinned by tag and digest. The kyverno script also names the version in a comment at line 78. |
-| [`scripts/govulncheck_packages.sh`](../../scripts/govulncheck_packages.sh) (line 35), [`scripts/ci_integration_inventory_compare.py`](../../scripts/ci_integration_inventory_compare.py) (line 255) | `go 1.26.11` and `"go_version": "1.26.11"` | Self-test literals. They are test inputs, but a bump should keep them equal to the pin. |
+| [`deploy/docker/Dockerfile`](../../deploy/docker/Dockerfile), [`Dockerfile.bgp-analyzer`](../../deploy/docker/Dockerfile.bgp-analyzer), [`Dockerfile.browser-agent`](../../deploy/docker/Dockerfile.browser-agent) | `ARG GO_VERSION=1.26.12` | The Go version of each image builder stage. The main builder image is also pinned by digest. |
+| [`deploy/docker/Dockerfile.ebpf`](../../deploy/docker/Dockerfile.ebpf) | `ARG GO_VERSION=1.26.12` at lines 20 and 25 | Two stages each declare the argument, so change both lines. |
+| [`scripts/ebpf-kernel-lane.sh`](../../scripts/ebpf-kernel-lane.sh) (line 111), [`scripts/kyverno_admission_smoke.sh`](../../scripts/kyverno_admission_smoke.sh) (line 204) | `golang:1.26.12-bookworm@sha256:...` | A builder image pinned by tag and digest. The kyverno script also names the version in a comment at line 78. |
+| [`scripts/govulncheck_packages.sh`](../../scripts/govulncheck_packages.sh) (line 35), [`scripts/ci_integration_inventory_compare.py`](../../scripts/ci_integration_inventory_compare.py) (line 255) | `go 1.26.12` and `"go_version": "1.26.12"` | Self-test literals. They are test inputs, but a bump should keep them equal to the pin. |
 
 A bump changes every row above except the two that read `go.mod`. Complete CI on the exact resulting
 commit qualifies it (see [CI qualification](ci-qualification.md)).
@@ -55,7 +55,7 @@ commit qualifies it (see [CI qualification](ci-qualification.md)).
    "sumdb-verified on download")*.
 2. **Pinning.** The directive names the exact patch, not a loose `1.26`, so
    every developer machine resolves to the same compiler. A machine running an
-   older Go fetches and checks `1.26.11` before it compiles anything. The
+   older Go fetches and checks `1.26.12` before it compiles anything. The
    workflows that build and gate shipped artifacts install the same patch
    through `GO_VERSION`.
 3. **The `GOTOOLCHAIN=local` modes.** Some builds forbid any download. They set
@@ -72,7 +72,7 @@ commit qualifies it (see [CI qualification](ci-qualification.md)).
 **Exact-patch pinning keeps `govulncheck` honest.** `govulncheck`, Go's
 official vulnerability scanner, attributes standard-library findings by Go
 version. A bare `go 1.26` scans as `1.26.0` and would report every
-already-patched standard-library vulnerability. Naming `1.26.11` makes the scan
+already-patched standard-library vulnerability. Naming `1.26.12` makes the scan
 reflect the real, patched toolchain. The comment at the top of `go.mod` says
 the same.
 
@@ -84,7 +84,7 @@ fetch a newer toolchain, and under `GOTOOLCHAIN=local` it never can. A
 in `go.work` records that failure (SUPPLY-007). Keep the `go` and `toolchain`
 lines of `go.work` in step with `go.mod`.
 
-**`1.26.11` is pinned forward on purpose.** The pin carries the upstream
+**`1.26.12` is pinned forward on purpose.** The pin carries the upstream
 standard-library security fixes released up to that patch. The comment in
 [`go.work`](../../go.work) lists the advisories each recent patch fixed, for
 example `GO-2026-6809` in 1.26.10 and `GO-2026-6859` in 1.26.11, and is the

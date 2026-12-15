@@ -182,10 +182,13 @@ floor below is a narrower, named check and does not replace either scan.
 
 ### Version floor for `golang.org/x/net`
 
-The effective `golang.org/x/net` release must be at least `v0.62.0`, which
-fixes [GO-2026-6860](https://pkg.go.dev/vuln/GO-2026-6860) and
+The effective `golang.org/x/net` release must be at least `v0.64.0`. `v0.62.0`
+fixed [GO-2026-6860](https://pkg.go.dev/vuln/GO-2026-6860) and
 [GO-2026-6866](https://pkg.go.dev/vuln/GO-2026-6866) in its HTML parser and
-renderer. `TestGoNetReleaseIncludesHTMLSecurityFixes`
+renderer, and `v0.64.0` fixes
+[GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051) and
+[GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052) in its
+internationalized-name handling and trailer forwarding. `TestGoNetReleaseIncludesHTMLSecurityFixes`
 ([`patched_net_dependency_test.go`](../internal/cipolicy/patched_net_dependency_test.go))
 resolves the module as `go` selects it, and fails on a `replace` directive or
 on a version below the floor. [`go.mod`](../go.mod) holds the selected

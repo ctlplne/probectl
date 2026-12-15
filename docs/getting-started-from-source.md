@@ -37,7 +37,7 @@ server, which this page does not use.
 
 | You need | Version or detail | Where the repository says so |
 | --- | --- | --- |
-| Go | 1.26.11 (the `go` line is exact on purpose) | [`go.mod`](../go.mod) |
+| Go | 1.26.12 (the `go` line is exact on purpose) | [`go.mod`](../go.mod) |
 | Docker with Compose | A release whose `docker compose` command accepts `up -d --wait` | [`Makefile`](../Makefile) target `compose-up` |
 | Free local ports | 5432 (Postgres), 9092 (Kafka), 8123 (ClickHouse [HTTP](glossary.md#http)), 9090 (Prometheus), 8443 (control plane HTTPS), 9443 (agent gRPC) | [`dev.yml`](../deploy/compose/dev.yml) `ports`, and the commands below |
 | Node and npm, only to build the web UI | Node `>=26 <27`, npm `>=11 <12` | [`web/package.json`](../web/package.json) `engines` |
