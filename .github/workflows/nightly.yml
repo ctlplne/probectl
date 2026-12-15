@@ -16,12 +16,12 @@ on:
 permissions:
   contents: read
 
-# Exact patch pin, in lockstep with go.work + go.mod (`go 1.26.11` /
-# `toolchain go1.26.11`, SUPPLY-007) and ci.yml's GO_VERSION. A bare "1.26" let
+# Exact patch pin, in lockstep with go.work + go.mod (`go 1.26.12` /
+# `toolchain go1.26.12`, SUPPLY-007) and ci.yml's GO_VERSION. A bare "1.26" let
 # setup-go resolve a different patch on the runner than the toolchain the
 # modules require — the skew that broke a build job; pin the patch everywhere.
 env:
-  GO_VERSION: "1.26.11"
+  GO_VERSION: "1.26.12"
 
 jobs:
   e2e:
@@ -83,10 +83,13 @@ jobs:
     # The per-PR fuzz-smoke is seconds-long; this runs each untrusted-input
     # fuzz target for a real budget every night. TEST-003 shards by discovered
     # target, so every target gets its budget (a calibrated count, else 10m)
-    # without one job trying to spend target_count * 10m inside a 15m timeout.
+    # without one job trying to spend target_count * 10m inside one timeout.
+    # A count budget is a fixed amount of work, not a fixed time: on a slower
+    # runner the same count ran past 15 minutes and the job was cancelled, on
+    # three to five targets a night. The timeout only guards against a hang.
     needs: discover-fuzz-targets
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
