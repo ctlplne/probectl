@@ -288,7 +288,7 @@ def selftest():
         [first],
         [first, first, second],
         [first, dict(second, github_sha="b" * 40)],
-        [first, dict(second, go_version="1.26.12")],
+        [first, dict(second, go_version="1.26.13")],
     ]
     changed = deepcopy(second)
     changed["tests"][0].update({"pass": 0, "skip": 1})
