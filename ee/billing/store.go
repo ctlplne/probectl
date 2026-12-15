@@ -9,6 +9,7 @@ package billing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -49,6 +50,11 @@ func (s *PGStore) RecordEvent(ctx context.Context, tenantID, eventID string, del
 		}
 	}
 	return s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+		// The journal's provider policy admits one tenant at a time
+		// (docs/guardrails.md G7-1), so bind this event's tenant first.
+		if _, err := q.Exec(ctx, `SELECT set_config('probectl.tenant_id', $1::uuid::text, true)`, tenantID); err != nil {
+			return fmt.Errorf("billing: bind tenant scope for usage event: %w", err)
+		}
 		tag, err := q.Exec(ctx, `
 			INSERT INTO public.usage_event_journal (tenant_id, event_hash)
 			VALUES ($1::uuid, $2) ON CONFLICT (tenant_id, event_hash) DO NOTHING`,

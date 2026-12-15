@@ -1259,6 +1259,12 @@ func eraseProviderRowsTx(
 		}
 		deleted += n
 	}
+	// A provider policy scoped to the tenant GUC (usage_event_journal) shows
+	// this role no rows without it, and the zero check below would then pass
+	// over rows it could not see. Bind the tenant being erased first.
+	if _, err := q.Exec(ctx, `SELECT set_config('probectl.tenant_id', $1::uuid::text, true)`, tenantID); err != nil {
+		return StoreResult{}, fmt.Errorf("bind tenant scope for provider rows: %w", err)
+	}
 	for _, table := range tenancy.ProviderOwnedTenantTables() {
 		qualified := `public.` + pgIdent(table)
 		tag, err := q.Exec(

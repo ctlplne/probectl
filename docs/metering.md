@@ -72,7 +72,7 @@ A failing tenant is logged and skipped, so one tenant's trouble does not blank t
 
 ### Where the data lives
 
-`usage_records` and `tenant_quotas` come from migration [`0026_metering.sql`](../migrations/0026_metering.sql); the event journal comes from migration [`0284`](../migrations/0284_usage_event_journal.sql). All three carry `tenant_id` and FORCE RLS. The provider role may write and read billing rows across tenants for showback; the app role has no grant on journal identities. They stay pooled and are never copied into silo schemas. The app role can read its own usage and quota rows under RLS, but no tenant-facing route serves usage today.
+`usage_records` and `tenant_quotas` come from migration [`0026_metering.sql`](../migrations/0026_metering.sql); the event journal comes from migration [`0284`](../migrations/0284_usage_event_journal.sql). All three carry `tenant_id` and FORCE RLS. The provider role may write and read usage and quota rows across tenants for showback. Journal identities are narrower: the provider role reaches them one tenant at a time, after binding that tenant, and the app role has no grant on them. They stay pooled and are never copied into silo schemas. The app role can read its own usage and quota rows under RLS, but no tenant-facing route serves usage today.
 
 ## The provider routes
 

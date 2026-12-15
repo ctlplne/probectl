@@ -26,8 +26,13 @@ CREATE POLICY tenant_isolation ON public.usage_event_journal
     USING (tenant_id = NULLIF(current_setting('probectl.tenant_id', true), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('probectl.tenant_id', true), '')::uuid);
 DROP POLICY IF EXISTS provider_metering ON public.usage_event_journal;
+-- The provider role reaches one tenant's identities at a time: the recorder and
+-- the erasure finalizer bind probectl.tenant_id first, so this policy is not an
+-- unconstrained cross-tenant read (docs/guardrails.md G7-1).
 CREATE POLICY provider_metering ON public.usage_event_journal
-    FOR ALL TO probectl_provider USING (true) WITH CHECK (true);
+    FOR ALL TO probectl_provider
+    USING (tenant_id = NULLIF(current_setting('probectl.tenant_id', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('probectl.tenant_id', true), '')::uuid);
 REVOKE ALL ON public.usage_event_journal FROM PUBLIC, probectl_app;
 GRANT SELECT, INSERT, DELETE ON public.usage_event_journal TO probectl_provider;
 

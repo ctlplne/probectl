@@ -88,6 +88,31 @@ func TestPGDurableUsageEventSurvivesRestartAndKeepsTenantScope(t *testing.T) {
 	}); err == nil {
 		t.Fatal("tenant app role could read provider-owned usage event identities")
 	}
+	// The provider role itself reaches one tenant's identities at a time
+	// (docs/guardrails.md G7-1): none without a bound tenant, and only the
+	// bound tenant's with one, even when the query names the sibling.
+	for bound, want := range map[string][2]int{"": {0, 0}, ids[0]: {1, 0}, ids[1]: {0, 1}} {
+		if err := tenancy.InProvider(ctx, pool, func(ctx context.Context, q tenancy.Querier) error {
+			if bound != "" {
+				if _, err := q.Exec(ctx, `SELECT set_config('probectl.tenant_id', $1, true)`, bound); err != nil {
+					return err
+				}
+			}
+			for i, tenant := range ids {
+				var n int
+				if err := q.QueryRow(ctx,
+					`SELECT count(*) FROM public.usage_event_journal WHERE tenant_id = $1::uuid`, tenant).Scan(&n); err != nil {
+					return err
+				}
+				if n != want[i] {
+					t.Errorf("provider bound to %q saw %d identities of tenant %d, want %d", bound, n, i, want[i])
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Even a caller that forgot the Go writer fence cannot recreate usage
 	// after the lifecycle transition: the journal's database trigger refuses
 	// the insert. The active sibling continues to count.

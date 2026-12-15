@@ -254,6 +254,11 @@ func assertPublicTenantWriteFenceCoverage(
 		want := !tenancy.ProviderOwnedTable(table) &&
 			table != "audit_events" &&
 			table != "audit_subject_erasures"
+		// Provider-owned, yet fenced on purpose: a redelivered event must not
+		// recreate usage for a tenant that is being erased (migration 0284).
+		if table == "usage_event_journal" {
+			want = true
+		}
 		if fenced != want {
 			t.Errorf(
 				"public table %s tenant write fence = %t, want %t",
