@@ -943,6 +943,16 @@
       "id": "CLM-TENANT-IDP-PROXY-SSRF",
       "kind": "governed-claim",
       "owner": "release/docs"
+    },
+    {
+      "id": "CLM-RUM-CONSENT",
+      "kind": "governed-claim",
+      "owner": "release/docs"
+    },
+    {
+      "id": "CLM-INCIDENT-SHARE-REVOKE",
+      "kind": "governed-claim",
+      "owner": "release/docs"
     }
   ]
 }
