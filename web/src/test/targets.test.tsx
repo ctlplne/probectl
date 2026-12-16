@@ -331,12 +331,14 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
     await waitFor(() => expect(within(inventory).getAllByRole('row')).toHaveLength(2))
     expect(within(inventory).getByText('1.1.1.1')).toBeInTheDocument()
     expect(within(inventory).queryByText('9.9.9.9')).not.toBeInTheDocument()
+    await user.click(within(inventory).getByRole('button', { name: 'Actions for edge-dns' }))
     expect(
-      within(inventory).getByRole('button', { name: 'Results for edge-dns' }),
+      within(inventory).getByRole('menuitem', { name: 'Results for edge-dns' }),
     ).toBeInTheDocument()
     expect(
-      within(inventory).getByRole('button', { name: 'View YAML for edge-dns' }),
+      within(inventory).getByRole('menuitem', { name: 'View YAML for edge-dns' }),
     ).toBeInTheDocument()
+    await user.keyboard('{Escape}')
 
     const inventoryCard = document.querySelector<HTMLElement>('[data-targets-inventory]')
     if (!inventoryCard) throw new Error('missing the scoped test inventory card')
@@ -499,7 +501,9 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
     for (const button of screen.getAllByRole('button', { name: 'New test' })) {
       expect(button).toBeDisabled()
     }
-    expect(within(inventory).getByRole('button', { name: 'Delete edge-dns' })).toBeDisabled()
+    await userEvent.click(within(inventory).getByRole('button', { name: 'Actions for edge-dns' }))
+    expect(within(inventory).getByRole('menuitem', { name: 'Delete edge-dns' })).toBeDisabled()
+    await userEvent.keyboard('{Escape}')
     expect(screen.getByLabelText('View name')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Save view' })).toBeDisabled()
     expect(screen.getByRole('heading', { name: 'Read-only access' })).toBeInTheDocument()
@@ -561,15 +565,9 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
     expect(mobileTest).toHaveTextContent('edge-dns')
     expect(mobileTest).toHaveTextContent('1.1.1.1')
     expect(mobileTest).toHaveTextContent('30s')
-    expect(mobileTest).toHaveTextContent('Enabled')
+    expect(mobileTest).toHaveTextContent('No results yet')
     expect(
-      within(mobileTest!).getByRole('button', { name: 'Results for edge-dns', hidden: true }),
-    ).toBeInTheDocument()
-    expect(
-      within(mobileTest!).getByRole('button', { name: 'View YAML for edge-dns', hidden: true }),
-    ).toBeInTheDocument()
-    expect(
-      within(mobileTest!).getByRole('button', { name: 'Delete edge-dns', hidden: true }),
+      within(mobileTest!).getByRole('button', { name: 'Actions for edge-dns', hidden: true }),
     ).toBeInTheDocument()
     const testsHeading = screen.getByRole('heading', { name: /^tests$/i })
     const authoringHeading = screen.getByRole('heading', { name: /author with ai/i })
@@ -596,7 +594,7 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
 
     // The new row appears (list invalidated + refetched). Assert via its delete
     // action, which is unique to the row (the success toast also says "my-test").
-    await within(testTable).findByRole('button', { name: /delete my-test/i })
+    await within(testTable).findByRole('button', { name: /actions for my-test/i })
 
     const postCall = fetchMock.mock.calls.find(
       ([url, init]) => pathOf(url) === '/v1/tests' && init?.method === 'POST',
@@ -615,14 +613,15 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
       'assert_status',
     ])
 
-    await user.click(within(testTable).getByRole('button', { name: /delete my-test/i }))
+    await user.click(within(testTable).getByRole('button', { name: /actions for my-test/i }))
+    await user.click(within(testTable).getByRole('menuitem', { name: /delete my-test/i }))
     // WEB-21/G8: the row only opens the gate; the delete fires from the dialog.
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: /delete test/i }),
     )
     await waitFor(() =>
       expect(
-        within(testTable).queryByRole('button', { name: /delete my-test/i }),
+        within(testTable).queryByRole('button', { name: /actions for my-test/i }),
       ).not.toBeInTheDocument(),
     )
   })

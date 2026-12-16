@@ -1,0 +1,69 @@
+.wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--density-touch-target);
+  min-inline-size: var(--density-touch-target);
+  padding: var(--space-1);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: hsl(var(--muted-foreground));
+  cursor: pointer;
+}
+
+.trigger:hover,
+.trigger[aria-expanded='true'] {
+  border-color: hsl(var(--border));
+  color: hsl(var(--foreground));
+}
+
+.trigger:focus-visible,
+.item:focus-visible {
+  outline: 2px solid hsl(var(--focus));
+  outline-offset: 2px;
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  inset-inline-end: 0;
+  display: grid;
+  min-inline-size: max-content;
+  padding: var(--space-1);
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-control);
+  box-shadow: var(--elevation-2);
+  z-index: var(--z-overlay);
+}
+
+.item {
+  padding: var(--space-2) var(--space-3);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: hsl(var(--foreground));
+  font-size: var(--font-size-data);
+  text-align: start;
+  cursor: pointer;
+}
+
+.item:hover:not(:disabled) {
+  background: hsl(var(--brand-accent) / 0.12);
+  color: hsl(var(--brand-accent));
+}
+
+.item:disabled {
+  color: hsl(var(--muted-foreground));
+  cursor: not-allowed;
+}
+
+.danger:not(:disabled) {
+  color: hsl(var(--destructive));
+}

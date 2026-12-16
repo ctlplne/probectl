@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { Sparkline, StatusDot } from '../components'
+import type { Test } from '../api/tests'
+import { useTime } from '../time/useTime'
+import { useI18n } from '../i18n/useI18n'
+import { relativeAge } from '../time/relative'
+import styles from './TestHealthCells.module.css'
+
+/** The status an operator should believe: disabled, won't run, failing, passing or no data. */
+export function TestStatus({ test }: { test: Test }) {
+  if (!test.enabled) return <StatusDot tone="neutral" label="Disabled" />
+  const check = test.run_check
+  if (check && check.state !== 'ok') {
+    return (
+      <span className={styles.status} title={check.detail}>
+        <StatusDot
+          tone="warning"
+          label={check.state === 'will_not_run' ? "Won't run" : 'Refused by agents'}
+        />
+        <small className={styles.reason}>{check.reason?.replace(/_/g, ' ')}</small>
+      </span>
+    )
+  }
+  const health = test.health
+  switch (health?.state) {
+    case 'failing':
+      return (
+        <span className={styles.status} title={health.last_error}>
+          <StatusDot
+            tone="danger"
+            label={
+              health.agents_reporting > 1
+                ? `Failing on ${health.agents_failing} of ${health.agents_reporting}`
+                : 'Failing'
+            }
+          />
+          {health.last_error ? <small className={styles.reason}>{health.last_error}</small> : null}
+        </span>
+      )
+    case 'passing':
+      return <StatusDot tone="success" label="Passing" />
+    default:
+      return <StatusDot tone="neutral" label="No results yet" />
+  }
+}
+
+export function TestLastRun({ test }: { test: Test }) {
+  const time = useTime()
+  const { locale } = useI18n()
+  const at = test.health?.last_run_at
+  if (!at) return <span className={styles.muted}>—</span>
+  return (
+    <time dateTime={at} title={time.format(at).text} className={styles.value}>
+      {relativeAge(at, Date.now(), locale)}
+    </time>
+  )
+}
+
+function formatMs(ms: number): string {
+  return ms >= 100 ? `${Math.round(ms)} ms` : `${ms.toFixed(1)} ms`
+}
+
+/** Latency of the latest passing runs, with the recent trend beside it. */
+export function TestLatency({ test }: { test: Test }) {
+  const health = test.health
+  const series = (health?.recent ?? [])
+    .filter((p) => p.success && typeof p.duration_ms === 'number')
+    .map((p) => p.duration_ms as number)
+  if (typeof health?.latency_ms !== 'number') return <span className={styles.muted}>—</span>
+  return (
+    <span className={styles.trend}>
+      <span className={styles.value}>{formatMs(health.latency_ms)}</span>
+      {series.length > 1 ? (
+        <span className={styles.spark}>
+          <Sparkline data={series} label={`${test.name} latency, last ${series.length} runs`} />
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+export function TestLoss({ test }: { test: Test }) {
+  const loss = test.health?.loss_ratio
+  if (typeof loss !== 'number') return <span className={styles.muted}>—</span>
+  return (
+    <span className={styles.value}>{(loss * 100).toFixed(loss > 0 && loss < 0.01 ? 2 : 0)}%</span>
+  )
+}

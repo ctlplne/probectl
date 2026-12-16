@@ -265,7 +265,13 @@ func (a *Agent) session(ctx context.Context, client *Client) error {
 			return nil
 		case <-ticker.C:
 			if applied := a.sync.appliedVersion(); time.Since(lastHB) >= hbInterval || applied != reported {
-				hb, err := client.Heartbeat(ctx, &agentv1.HeartbeatRequest{AgentId: a.agentID, ConfigEpoch: applied, ExecutableDigest: executable})
+				req := &agentv1.HeartbeatRequest{AgentId: a.agentID, ConfigEpoch: applied, ExecutableDigest: executable}
+				if applied != reported && applied != 0 {
+					// The applied set changed (or this is the session's first
+					// report): say which of its tests this agent refused.
+					req.TestRefusals = a.sync.refusalReport()
+				}
+				hb, err := client.Heartbeat(ctx, req)
 				if err != nil {
 					return fmt.Errorf("heartbeat: %w", err)
 				}

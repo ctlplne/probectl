@@ -5325,15 +5325,28 @@ export interface Test {
   config?: JsonObject
   created_at: string
   enabled?: boolean
+  health?: TestHealth
   id: string
   interval_seconds?: number
   name: string
   params?: { [key: string]: string }
+  run_check?: TestRunCheck
   target?: string
   tenant_id: string
   timeout_seconds?: number
   type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "a2a" | "noop" | "voice"
   updated_at: string
+}
+
+export interface TestHealth {
+  agents_failing: number
+  agents_reporting: number
+  last_error?: string
+  last_run_at?: string
+  latency_ms?: number
+  loss_ratio?: number
+  recent: JsonObject[]
+  state: "passing" | "failing" | "no_data"
 }
 
 export interface TestList {
@@ -5355,6 +5368,13 @@ export interface TestRequest {
   target?: string
   timeout_seconds?: number
   type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "noop" | "voice"
+}
+
+export interface TestRunCheck {
+  detail?: string
+  reason?: string
+  refusing_agents?: JsonObject[]
+  state: "ok" | "will_not_run" | "refused"
 }
 
 export interface TestSpec {

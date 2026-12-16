@@ -430,10 +430,45 @@ func (svc *service) Heartbeat(ctx context.Context, req *agentv1.HeartbeatRequest
 			return nil, status.Error(codes.Internal, "heartbeat failed")
 		}
 	}
+	if report := req.GetTestRefusals(); report != nil && process == nil {
+		svc.recordTestRefusals(ctx, id.TenantID, id.AgentID, report)
+	}
 	return &agentv1.HeartbeatResponse{
 		ConfigStale:              svc.testSetStale(ctx, id.TenantID, applied),
 		HeartbeatIntervalSeconds: heartbeatIntervalSeconds,
 	}, nil
+}
+
+// recordTestRefusals stores the agent's refusal report for the test set it
+// applied. The tenant and agent come from the certificate, never the report.
+// A malformed or unstorable report is logged and dropped: it must not cost
+// the agent its heartbeat.
+func (svc *service) recordTestRefusals(ctx context.Context, tenantID, agentID string, report *agentv1.TestRefusalReport) {
+	if svc.pool == nil {
+		return
+	}
+	if len(report.GetRefusals()) > store.MaxAgentTestRefusals {
+		svc.log.Warn("agent test refusal report refused: too many entries", "tenant", tenantID, "agent", agentID,
+			"entries", len(report.GetRefusals()))
+		return
+	}
+	// Keep the entries the console can attribute to a stored test; an entry
+	// for a non-UUID id (a hand-written canary, a malformed bundle) is dropped
+	// alone rather than costing the agent its whole report.
+	refusals := make([]store.TestRefusal, 0, len(report.GetRefusals()))
+	for _, r := range report.GetRefusals() {
+		entry := store.TestRefusal{TestID: r.GetTestId(), Reason: r.GetReason()}
+		if store.ValidateTestRefusals([]store.TestRefusal{entry}) == nil {
+			refusals = append(refusals, entry)
+		}
+	}
+	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), svc.pool,
+		func(ctx context.Context, sc tenancy.Scope) error {
+			return (store.Agents{}).SetTestRefusals(ctx, sc, agentID, report.GetConfigEpoch(), refusals)
+		})
+	if err != nil {
+		svc.log.Warn("agent test refusal report not stored", "tenant", tenantID, "agent", agentID, "error", err.Error())
+	}
 }
 
 // StreamConfig is an EXPLICIT DENY (Sprint 13, ARCH-003; ADR

@@ -775,6 +775,15 @@ central test stamps its server `test_id` on every result. The design is in
 ([`testsync.go:238-262`](../internal/agent/testsync.go),
 [`bundle.go:80-116`](../internal/testsync/bundle.go).)
 
+A test the agent refuses is not run, and the console says so. The heartbeat
+that first reports a newly applied set also reports which of its tests the
+agent refused and why (at most 500 entries). The control plane stores that
+report on the agent's own row and returns it in each test's `run_check`, which
+`GET /v1/tests` and the Targets & Tests page show as **Refused by agents** with
+the reason. A test aimed at a private or loopback address without the per-test
+`allow_private_targets` exception reads **Won't run** as soon as it is saved,
+because every agent refuses it.
+
 `probectl-agent enroll` and first-boot enrollment write the public key as
 `testsync.pub` beside `cert.pem`, and so does every identity rotation. An agent
 enrolled before central test distribution was on gets the key at its next

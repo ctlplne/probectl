@@ -5518,15 +5518,29 @@ type Test struct {
 	Config          map[string]any    `json:"config,omitempty"`
 	CreatedAt       string            `json:"created_at"`
 	Enabled         *bool             `json:"enabled,omitempty"`
+	Health          TestHealth        `json:"health,omitzero"`
 	Id              string            `json:"id"`
 	IntervalSeconds int               `json:"interval_seconds,omitempty"`
 	Name            string            `json:"name"`
 	Params          map[string]string `json:"params,omitempty"`
+	RunCheck        TestRunCheck      `json:"run_check,omitzero"`
 	Target          string            `json:"target,omitempty"`
 	TenantId        string            `json:"tenant_id"`
 	TimeoutSeconds  int               `json:"timeout_seconds,omitempty"`
 	Type            string            `json:"type"`
 	UpdatedAt       string            `json:"updated_at"`
+}
+
+// The test's latest result on each agent and its recent runs, from the control plane's in-memory result view (empty after a restart until results arrive).
+type TestHealth struct {
+	AgentsFailing   int              `json:"agents_failing"`
+	AgentsReporting int              `json:"agents_reporting"`
+	LastError       string           `json:"last_error,omitempty"`
+	LastRunAt       string           `json:"last_run_at,omitempty"`
+	LatencyMs       float64          `json:"latency_ms,omitempty"`
+	LossRatio       float64          `json:"loss_ratio,omitempty"`
+	Recent          []map[string]any `json:"recent"`
+	State           string           `json:"state"`
 }
 
 type TestList struct {
@@ -5549,6 +5563,14 @@ type TestRequest struct {
 	Target          string            `json:"target,omitempty"`
 	TimeoutSeconds  int               `json:"timeout_seconds,omitempty"`
 	Type            string            `json:"type"`
+}
+
+// Whether agents will run the test. will_not_run: every agent refuses the definition (a private or loopback target without params.allow_private_targets). refused: at least one agent reported refusing it after applying the tenant's test set.
+type TestRunCheck struct {
+	Detail         string           `json:"detail,omitempty"`
+	Reason         string           `json:"reason,omitempty"`
+	RefusingAgents []map[string]any `json:"refusing_agents,omitempty"`
+	State          string           `json:"state"`
 }
 
 type TestSpec struct {

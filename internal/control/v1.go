@@ -455,14 +455,20 @@ func (s *Server) handleListTests(w http.ResponseWriter, r *http.Request) error {
 	after := r.URL.Query().Get("after")
 	limit := intQuery(r, "limit", store.DefaultTestPageSize)
 	var tests []store.Test
+	var refusals []store.AgentTestRefusal
+	var tenant string
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		t, e := store.Tests{}.ListPage(ctx, sc, after, limit)
-		tests = t
+		if e != nil {
+			return e
+		}
+		tests, tenant = t, sc.Tenant.String()
+		refusals, e = store.Agents{}.TestRefusals(ctx, sc)
 		return e
 	}); err != nil {
 		return err
 	}
-	resp := map[string]any{"items": tests}
+	resp := map[string]any{"items": s.testListItems(tenant, tests, refusals)}
 	// next_cursor is the last id; absent when the page wasn't full (end of set).
 	if len(tests) == limit && limit > 0 {
 		resp["next_cursor"] = tests[len(tests)-1].ID
@@ -480,6 +486,11 @@ func (s *Server) handleListTests(w http.ResponseWriter, r *http.Request) error {
 type testReceipt struct {
 	*store.Test
 	Config testConfigHint `json:"config"`
+	// RunCheck says whether agents will run the test; Health summarizes its
+	// latest results. Create and update return the run check so a test no
+	// agent will run is flagged when it is saved, not discovered later.
+	RunCheck *testRunCheck `json:"run_check,omitempty"`
+	Health   *testHealth   `json:"health,omitempty"`
 }
 
 type testConfigHint struct {
@@ -501,7 +512,8 @@ func newTestReceipt(t *store.Test) testReceipt {
 	if len(t.Params) > 0 {
 		canary["params"] = t.Params
 	}
-	return testReceipt{Test: t, Config: testConfigHint{Canary: canary}}
+	check := staticRunCheck(*t)
+	return testReceipt{Test: t, Config: testConfigHint{Canary: canary}, RunCheck: &check}
 }
 
 func (s *Server) handleCreateTest(w http.ResponseWriter, r *http.Request) error {
@@ -548,15 +560,43 @@ func (s *Server) handleCreateTest(w http.ResponseWriter, r *http.Request) error 
 func (s *Server) handleGetTest(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
 	var t *store.Test
+	var refusals []store.AgentTestRefusal
+	var tenant string
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		x, e := store.Tests{}.Get(ctx, sc, id)
-		t = x
+		if e != nil {
+			return e
+		}
+		t, tenant = x, sc.Tenant.String()
+		refusals, e = store.Agents{}.TestRefusals(ctx, sc)
 		return e
 	}); err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, newTestReceipt(t))
+	receipt := newTestReceipt(t)
+	item := s.testListItems(tenant, []store.Test{*t}, refusals)[0]
+	receipt.RunCheck, receipt.Health = &item.RunCheck, item.Health
+	writeJSON(w, http.StatusOK, receipt)
 	return nil
+}
+
+// testListItems adds each test's run check and result health. The result view
+// is the caller's tenant partition only.
+func (s *Server) testListItems(tenant string, tests []store.Test, refusals []store.AgentTestRefusal) []testListItem {
+	ids := make(map[string]bool, len(tests))
+	for _, t := range tests {
+		ids[t.ID] = true
+	}
+	var healths map[string]*testHealth
+	if s.latestResults != nil && tenant != "" {
+		recent, _ := s.latestResults.RecentSnapshot(tenant)
+		healths = testHealths(s.latestResults.List(tenant), recent, ids)
+	}
+	items := make([]testListItem, 0, len(tests))
+	for _, t := range tests {
+		items = append(items, testListItem{Test: t, RunCheck: runCheck(t, refusals), Health: healths[t.ID]})
+	}
+	return items
 }
 
 func (s *Server) handleUpdateTest(w http.ResponseWriter, r *http.Request) error {

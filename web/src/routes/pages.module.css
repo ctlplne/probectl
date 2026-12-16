@@ -95,6 +95,22 @@
   display: none;
 }
 
+.testTarget {
+  overflow-wrap: anywhere;
+}
+
+.testTypeCell {
+  display: inline-grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.testTypeCell small {
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}
+
 .testTableActions {
   display: flex;
   justify-content: flex-end;

@@ -27944,9 +27944,61 @@
           "id": {"type": "string", "format": "uuid"},
           "tenant_id": {"type": "string", "format": "uuid"},
           "created_at": {"type": "string", "format": "date-time"},
-          "updated_at": {"type": "string", "format": "date-time"}
+          "updated_at": {"type": "string", "format": "date-time"},
+          "run_check": {"$ref": "#/components/schemas/TestRunCheck"},
+          "health": {"$ref": "#/components/schemas/TestHealth"}
         },
         "required": ["name", "type", "id", "tenant_id", "created_at", "updated_at"]
+      },
+      "TestRunCheck": {
+        "type": "object",
+        "description": "Whether agents will run the test. will_not_run: every agent refuses the definition (a private or loopback target without params.allow_private_targets). refused: at least one agent reported refusing it after applying the tenant's test set.",
+        "properties": {
+          "state": {"type": "string", "enum": ["ok", "will_not_run", "refused"]},
+          "reason": {"type": "string", "description": "The agent admission reason, for example private_target, type_not_allowed or interval_below_floor."},
+          "detail": {"type": "string", "description": "What to change so agents run the test."},
+          "refusing_agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agent_id": {"type": "string"},
+                "agent_name": {"type": "string"},
+                "reason": {"type": "string"}
+              },
+              "required": ["agent_id", "agent_name", "reason"]
+            }
+          }
+        },
+        "required": ["state"]
+      },
+      "TestHealth": {
+        "type": "object",
+        "description": "The test's latest result on each agent and its recent runs, from the control plane's in-memory result view (empty after a restart until results arrive).",
+        "properties": {
+          "state": {"type": "string", "enum": ["passing", "failing", "no_data"]},
+          "last_run_at": {"type": "string", "format": "date-time"},
+          "agents_reporting": {"type": "integer", "minimum": 0},
+          "agents_failing": {"type": "integer", "minimum": 0},
+          "latency_ms": {"type": "number", "description": "Mean duration of the passing agents' latest runs."},
+          "loss_ratio": {"type": "number", "minimum": 0, "maximum": 1, "description": "The highest packet loss among the agents' latest runs, when the test type measures it."},
+          "last_error": {"type": "string", "description": "The newest error among failing agents."},
+          "recent": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {"type": "string", "format": "date-time"},
+                "success": {"type": "boolean"},
+                "duration_ms": {"type": "number"},
+                "loss_ratio": {"type": "number"}
+              },
+              "required": ["at", "success"]
+            }
+          }
+        },
+        "required": ["state", "agents_reporting", "agents_failing", "recent"]
       },
       "TestList": {
         "type": "object",

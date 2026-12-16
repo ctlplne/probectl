@@ -11,11 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -93,9 +90,12 @@ type testSyncer struct {
 	applied atomic.Uint64 // version verified and applied (0 = none)
 	nudged  atomic.Bool   // the last heartbeat said the tenant's set is newer
 
-	mu        sync.Mutex // serializes accept; guards lastPull/serverOff
+	mu        sync.Mutex // serializes accept; guards lastPull/serverOff/refused
 	lastPull  time.Time
 	serverOff bool
+	// refused is the refusal set of the applied version, reported to the
+	// control plane so a test this agent will never run is visible there.
+	refused []*agentv1.TestRefusal
 }
 
 // newTestSyncer returns nil when central test sync is not active for this
@@ -158,6 +158,25 @@ func (s *testSyncer) appliedVersion() uint64 {
 		return 0
 	}
 	return s.applied.Load()
+}
+
+// maxReportedRefusals bounds one heartbeat's refusal report; the control
+// plane refuses a larger one.
+const maxReportedRefusals = 500
+
+// refusalReport is the refusal set of the applied version, for the heartbeat
+// that first reports that version.
+func (s *testSyncer) refusalReport() *agentv1.TestRefusalReport {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	refusals := s.refused
+	if len(refusals) > maxReportedRefusals {
+		refusals = refusals[:maxReportedRefusals]
+	}
+	return &agentv1.TestRefusalReport{ConfigEpoch: s.applied.Load(), Refusals: append([]*agentv1.TestRefusal(nil), refusals...)}
 }
 
 // nudge records a heartbeat's config_stale: pull at the next session tick.
@@ -254,7 +273,8 @@ func (s *testSyncer) accept(signed []byte, persist bool) error {
 	if len(b.Tests) > s.cfg.MaxTests {
 		return s.refuse("over_cap", fmt.Errorf("bundle has %d tests, test_sync.max_tests is %d", len(b.Tests), s.cfg.MaxTests))
 	}
-	defs := s.admit(b.Tests)
+	defs, refused := s.admit(b.Tests)
+	s.refused = refused
 	started, stopped := s.host.applyCentral(defs)
 	s.applied.Store(uint64(b.Epoch))
 	if s.metrics != nil {
@@ -292,9 +312,10 @@ func verifyRefusal(err error) string {
 
 // admit applies the per-test policy and builds the canaries; a refused test
 // is dropped (and counted), the rest of the bundle still applies.
-func (s *testSyncer) admit(tests []testsync.Test) []centralDef {
+func (s *testSyncer) admit(tests []testsync.Test) ([]centralDef, []*agentv1.TestRefusal) {
 	seen := make(map[string]bool, len(tests))
 	defs := make([]centralDef, 0, len(tests))
+	var refused []*agentv1.TestRefusal
 	for _, t := range tests {
 		reason, def := s.admitOne(t, seen)
 		if reason != "" {
@@ -302,12 +323,15 @@ func (s *testSyncer) admit(tests []testsync.Test) []centralDef {
 				s.metrics.TestSyncRefused(reason)
 			}
 			s.log.Warn("test sync: refused a central test", "test_id", t.ID, "type", t.Type, "reason", reason)
+			if checkTestID(t.ID) == nil {
+				refused = append(refused, &agentv1.TestRefusal{TestId: t.ID, Reason: reason})
+			}
 			continue
 		}
 		seen[t.ID] = true
 		defs = append(defs, def)
 	}
-	return defs
+	return defs, refused
 }
 
 func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool) (string, centralDef) {
@@ -323,7 +347,7 @@ func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool) (string, ce
 	}
 	// The noop probe never dials a target and its definition permits no target.
 	targetlessNoop := t.Type == "noop" && t.Target == ""
-	isPrivate := !targetlessNoop && privateTarget(t.Target)
+	isPrivate := !targetlessNoop && canary.PrivateTarget(t.Target)
 	allowsPrivate := t.Params[canary.AllowPrivateParam] == "true"
 	if !s.cfg.AllowPrivateTargets && (allowsPrivate || isPrivate) {
 		return "private_target", centralDef{}
@@ -350,31 +374,6 @@ func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool) (string, ce
 		return "invalid_test", centralDef{}
 	}
 	return "", centralDef{id: t.ID, hash: hash, sched: scheduled{canary: c, interval: interval, testID: t.ID, definitionHash: hash}}
-}
-
-// privateTarget reports a target whose host is a literal private, loopback,
-// link-local or ambiguous-numeric address, or a localhost name. Hostnames that
-// RESOLVE to such addresses are still denied at dial time by the canary's own
-// SSRF guard.
-func privateTarget(target string) bool {
-	host := targetHost(target)
-	h := strings.ToLower(strings.TrimSuffix(host, "."))
-	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
-		return true
-	}
-	return canary.NewTargetGuard(false).CheckHost(host) != nil
-}
-
-func targetHost(target string) string {
-	if strings.Contains(target, "://") {
-		if u, err := url.Parse(target); err == nil {
-			return u.Hostname()
-		}
-	}
-	if h, _, err := net.SplitHostPort(target); err == nil {
-		return h
-	}
-	return strings.Trim(target, "[]")
 }
 
 func copyParams(p map[string]string) map[string]string {

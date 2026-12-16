@@ -22,7 +22,6 @@ import {
   LoadingState,
   Modal,
   Select,
-  StatusDot,
   Table,
   TextArea,
   useToast,
@@ -41,6 +40,8 @@ import { useI18n } from '../i18n/useI18n'
 import { useAuth } from '../auth/useAuth'
 import { canRunInstantTest } from '../api/instantTests'
 import { InstantTestRunDialog } from './InstantTestRunDialog'
+import { RowActionsMenu } from '../components/RowActionsMenu'
+import { TestLastRun, TestLatency, TestLoss, TestStatus } from './TestHealthCells'
 
 // --- Targets & Tests (live /v1/tests CRUD) ---
 
@@ -322,49 +323,39 @@ export function TargetsPage() {
     })
   }
 
-  const testActions = (test: Test, mobile = false) => (
-    <div
-      className={mobile ? styles.testRecordActions : styles.testTableActions}
-      role="group"
-      aria-label={`Actions for ${test.name}`}
-    >
-      <Button
-        variant={mobile ? 'secondary' : 'ghost'}
-        size="sm"
-        onClick={() => setResultsFor(test)}
-        aria-label={`Results for ${test.name}`}
-      >
-        Results
-      </Button>
-      {canRunInstant ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setInstantFor(test)}
-          aria-label={t('instant.runNamedTest', { name: test.name })}
-        >
-          {t('instant.run')}
-        </Button>
-      ) : null}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => setCodeFor(test)}
-        aria-label={`View YAML for ${test.name}`}
-      >
-        View as YAML
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => setConfirmDelete(test)}
-        aria-label={`Delete ${test.name}`}
-        disabled={!canCreateTest}
-        title={!canCreateTest ? 'Requires test.write permission' : undefined}
-      >
-        Delete
-      </Button>
-    </div>
+  const testActions = (test: Test) => (
+    <RowActionsMenu
+      label={`Actions for ${test.name}`}
+      actions={[
+        {
+          label: 'Results',
+          ariaLabel: `Results for ${test.name}`,
+          onSelect: () => setResultsFor(test),
+        },
+        ...(canRunInstant
+          ? [
+              {
+                label: t('instant.run'),
+                ariaLabel: t('instant.runNamedTest', { name: test.name }),
+                onSelect: () => setInstantFor(test),
+              },
+            ]
+          : []),
+        {
+          label: 'View as YAML',
+          ariaLabel: `View YAML for ${test.name}`,
+          onSelect: () => setCodeFor(test),
+        },
+        {
+          label: 'Delete',
+          ariaLabel: `Delete ${test.name}`,
+          onSelect: () => setConfirmDelete(test),
+          disabled: !canCreateTest,
+          disabledReason: 'Requires test.write permission',
+          tone: 'danger' as const,
+        },
+      ]}
+    />
   )
 
   const columns: Column<Test>[] = [
@@ -372,20 +363,22 @@ export function TargetsPage() {
     {
       key: 'type',
       header: 'Type',
-      render: (t) => <Badge tone="neutral">{testTypeLabel(t)}</Badge>,
+      render: (t) => (
+        <span className={styles.testTypeCell}>
+          <Badge tone="neutral">{testTypeLabel(t)}</Badge>
+          <small>every {t.interval_seconds}s</small>
+        </span>
+      ),
     },
-    { key: 'target', header: 'Target', render: (t) => <code>{t.target || '—'}</code> },
-    { key: 'interval', header: 'Interval', numeric: true, render: (t) => `${t.interval_seconds}s` },
     {
-      key: 'status',
-      header: 'Status',
-      render: (t) =>
-        t.enabled ? (
-          <StatusDot tone="success" label="Enabled" />
-        ) : (
-          <StatusDot tone="neutral" label="Disabled" />
-        ),
+      key: 'target',
+      header: 'Target',
+      render: (t) => <code className={styles.testTarget}>{t.target || '—'}</code>,
     },
+    { key: 'status', header: 'Status', render: (t) => <TestStatus test={t} /> },
+    { key: 'last_run', header: 'Last run', render: (t) => <TestLastRun test={t} /> },
+    { key: 'latency', header: 'Latency', render: (t) => <TestLatency test={t} /> },
+    { key: 'loss', header: 'Loss', numeric: true, render: (t) => <TestLoss test={t} /> },
     {
       key: 'actions',
       header: <span className="sr-only">Actions</span>,
@@ -557,14 +550,23 @@ export function TargetsPage() {
                       <div>
                         <dt>Status</dt>
                         <dd>
-                          <StatusDot
-                            tone={test.enabled ? 'success' : 'neutral'}
-                            label={test.enabled ? 'Enabled' : 'Disabled'}
-                          />
+                          <TestStatus test={test} />
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Last run</dt>
+                        <dd>
+                          <TestLastRun test={test} />
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Latency</dt>
+                        <dd>
+                          <TestLatency test={test} />
                         </dd>
                       </div>
                     </dl>
-                    {testActions(test, true)}
+                    <div className={styles.testRecordActions}>{testActions(test)}</div>
                   </li>
                 ))}
                 {filteredTests.length === 0 ? <li>{emptyInventory}</li> : null}

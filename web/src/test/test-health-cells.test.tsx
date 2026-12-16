@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { describe, expect, test, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { RowActionsMenu } from '../components/RowActionsMenu'
+import { TestLatency, TestLoss, TestStatus } from '../routes/TestHealthCells'
+import type { Test } from '../api/tests'
+
+vi.mock('../time/useTime', () => ({
+  useTime: () => ({ format: (at: string) => ({ text: at }) }),
+}))
+
+const base: Test = {
+  id: 't1',
+  tenant_id: '00000000-0000-0000-0000-000000000001',
+  name: 'legacy-tcp',
+  type: 'tcp',
+  target: '127.0.0.1:1',
+  enabled: true,
+  created_at: '2026-12-16T00:00:00Z',
+  updated_at: '2026-12-16T00:00:00Z',
+}
+
+function wrap(node: React.ReactNode) {
+  return <>{node}</>
+}
+
+function cell(node: React.ReactNode) {
+  return render(wrap(node))
+}
+
+describe('test health cells', () => {
+  test('a test no agent will run reads as a warning with its reason, never as healthy', () => {
+    cell(
+      <TestStatus
+        test={{
+          ...base,
+          run_check: {
+            state: 'will_not_run',
+            reason: 'private_target',
+            detail: 'set the exception',
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText("Won't run")).toBeInTheDocument()
+    expect(screen.getByText('private target')).toBeInTheDocument()
+    expect(screen.queryByText(/enabled|passing/i)).not.toBeInTheDocument()
+  })
+
+  test('failing shows the agents and the error; passing and no data are distinct', () => {
+    const { rerender } = cell(
+      <TestStatus
+        test={{
+          ...base,
+          run_check: { state: 'ok' },
+          health: {
+            state: 'failing',
+            agents_reporting: 2,
+            agents_failing: 1,
+            last_error: 'connection refused',
+            recent: [],
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText('Failing on 1 of 2')).toBeInTheDocument()
+    expect(screen.getByText('connection refused')).toBeInTheDocument()
+    rerender(
+      wrap(
+        <TestStatus
+          test={{
+            ...base,
+            health: { state: 'passing', agents_reporting: 1, agents_failing: 0, recent: [] },
+          }}
+        />,
+      ),
+    )
+    expect(screen.getByText('Passing')).toBeInTheDocument()
+    rerender(wrap(<TestStatus test={{ ...base, enabled: false }} />))
+    expect(screen.getByText('Disabled')).toBeInTheDocument()
+  })
+
+  test('latency shows the value and a trend; loss shows a percentage', () => {
+    cell(
+      <>
+        <TestLatency
+          test={{
+            ...base,
+            health: {
+              state: 'passing',
+              agents_reporting: 1,
+              agents_failing: 0,
+              latency_ms: 12.34,
+              loss_ratio: 0.25,
+              recent: [
+                { at: '2026-12-16T00:00:00Z', success: true, duration_ms: 10 },
+                { at: '2026-12-16T00:00:10Z', success: true, duration_ms: 14 },
+              ],
+            },
+          }}
+        />
+        <TestLoss
+          test={{
+            ...base,
+            health: {
+              state: 'passing',
+              agents_reporting: 1,
+              agents_failing: 0,
+              loss_ratio: 0.25,
+              recent: [],
+            },
+          }}
+        />
+      </>,
+    )
+    expect(screen.getByText('12.3 ms')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'legacy-tcp latency, last 2 runs' })).toBeInTheDocument()
+    expect(screen.getByText('25%')).toBeInTheDocument()
+  })
+})
+
+describe('row actions menu', () => {
+  test('opens from the keyboard, moves with arrows, skips disabled items and closes on Escape', async () => {
+    const user = userEvent.setup()
+    const results = vi.fn()
+    render(
+      <RowActionsMenu
+        label="Actions for edge-dns"
+        actions={[
+          { label: 'Results', onSelect: results },
+          {
+            label: 'Delete',
+            onSelect: vi.fn(),
+            disabled: true,
+            disabledReason: 'Requires test.write',
+          },
+          { label: 'View as YAML', onSelect: vi.fn() },
+        ]}
+      />,
+    )
+    const trigger = screen.getByRole('button', { name: 'Actions for edge-dns' })
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    trigger.focus()
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'Results' })).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'View as YAML' })).toHaveFocus()
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    await user.click(trigger)
+    await user.click(screen.getByRole('menuitem', { name: 'Results' }))
+    expect(results).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+})
+
+describe('relative age', () => {
+  test('rounds to the largest whole unit and never goes into the future', async () => {
+    const { relativeAge } = await import('../time/relative')
+    const now = Date.parse('2026-12-16T12:00:00Z')
+    expect(relativeAge('2026-12-16T11:59:48Z', now, 'en')).toBe('12 sec. ago')
+    expect(relativeAge('2026-12-16T11:55:00Z', now, 'en')).toBe('5 min. ago')
+    expect(relativeAge('2026-12-16T09:00:00Z', now, 'en')).toBe('3 hr. ago')
+    expect(relativeAge('2026-12-14T12:00:00Z', now, 'en')).toBe('2 days ago')
+    expect(relativeAge('2026-12-16T12:00:30Z', now, 'en')).toBe('0 sec. ago')
+  })
+})

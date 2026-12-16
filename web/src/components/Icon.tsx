@@ -17,6 +17,7 @@ import {
   LayoutDashboard,
   Menu,
   MonitorSmartphone,
+  MoreHorizontal,
   Moon,
   Route,
   Search,
@@ -58,6 +59,7 @@ export type IconName =
   | 'check'
   | 'alert'
   | 'info'
+  | 'more'
 
 const glyphs: Record<IconName, LucideIcon> = {
   targets: Target,
@@ -83,6 +85,7 @@ const glyphs: Record<IconName, LucideIcon> = {
   check: Check,
   alert: AlertTriangle,
   info: Info,
+  more: MoreHorizontal,
 }
 
 /** Runtime list of every icon (for the design-system gallery). */

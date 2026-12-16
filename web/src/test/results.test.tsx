@@ -265,7 +265,8 @@ async function openResults(name: string) {
   const row = within(table)
     .getAllByRole('row')
     .find((candidate) => within(candidate).queryByText(name))
-  await userEvent.click(within(row!).getByRole('button', { name: `Results for ${name}` }))
+  await userEvent.click(within(row!).getByRole('button', { name: `Actions for ${name}` }))
+  await userEvent.click(screen.getByRole('menuitem', { name: `Results for ${name}` }))
   return screen.findByRole('dialog')
 }
 

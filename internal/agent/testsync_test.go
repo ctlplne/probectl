@@ -246,6 +246,23 @@ func TestTestSyncPolicyFiltersTests(t *testing.T) {
 	if got := f.host.centralIDs(); !slices.Equal(got, []string{"ok-http", "ok-noop"}) {
 		t.Fatalf("admitted = %v, want [ok-http ok-noop]", got)
 	}
+	// The heartbeat reports what this set refused, against the applied epoch,
+	// so the console can show a test that will never run on this agent.
+	report := f.sync.refusalReport()
+	refused := map[string]string{}
+	for _, r := range report.GetRefusals() {
+		refused[r.GetTestId()] = r.GetReason()
+	}
+	if report.GetConfigEpoch() != 1 || refused["private-literal"] != "private_target" ||
+		refused["not-allowed-type"] != "type_not_allowed" || refused["too-fast"] != "interval_below_floor" {
+		t.Fatalf("refusal report = %+v", report)
+	}
+	if _, ok := refused["ok-http"]; ok {
+		t.Fatal("an admitted test must not be reported as refused")
+	}
+	if _, ok := refused["bad id with spaces"]; ok {
+		t.Fatal("an id the agent rejects as malformed must not be reported back")
+	}
 	reasons := map[string]string{}
 	for _, tc := range tests {
 		reason, _ := f.sync.admitOne(tc, map[string]bool{})

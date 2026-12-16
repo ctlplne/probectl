@@ -114,6 +114,24 @@ message HeartbeatRequest {
   // The executable digest this process registered with. A heartbeat carrying
   // the registered value renews the time the control plane last observed it.
   string executable_digest = 3;
+  // The central tests this agent refused when it applied config_epoch, and
+  // why. Sent when that set changes (absent means unchanged), so the console
+  // can show a test that will never run on this agent instead of a green
+  // "enabled". Bounded: at most 500 entries, each reason one of the agent's
+  // admission reasons (private_target, type_not_allowed, interval_below_floor,
+  // invalid_test, ...).
+  TestRefusalReport test_refusals = 4;
+}
+
+// TestRefusalReport is the complete refusal set for one applied test set.
+message TestRefusalReport {
+  uint64 config_epoch = 1;
+  repeated TestRefusal refusals = 2;
+}
+
+message TestRefusal {
+  string test_id = 1;
+  string reason = 2;
 }
 
 message HeartbeatResponse {
