@@ -776,3 +776,11 @@ func TestClickHouseRefusesUnscopedQueries(t *testing.T) {
 		t.Fatalf("top SQL lost the leading bound tenant predicate: %s %v", sql, params)
 	}
 }
+
+func TestUnknownGroupingListsTheValidOnes(t *testing.T) {
+	q := TopQuery{TenantID: "t1", By: "bogus"}
+	err := q.normalize()
+	if err == nil || !strings.Contains(err.Error(), "use one of src, dst, pair") || !strings.Contains(err.Error(), "exporter") {
+		t.Fatalf("error = %v", err)
+	}
+}

@@ -66,12 +66,38 @@ func printTests(w io.Writer, tests []Test) {
 		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tNAME\tTYPE\tTARGET\tINTERVAL\tENABLED")
+	fmt.Fprintln(tw, "ID\tNAME\tTYPE\tTARGET\tINTERVAL\tENABLED\tSTATUS\tLATENCY")
 	for _, t := range tests {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%ds\t%t\n",
-			clean(t.ID), clean(t.Name), clean(t.Type), clean(t.Target), t.IntervalSeconds, t.Enabled)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%ds\t%t\t%s\t%s\n",
+			clean(t.ID), clean(t.Name), clean(t.Type), clean(t.Target), t.IntervalSeconds, t.Enabled,
+			clean(testStatus(t)), testLatency(t))
 	}
 	_ = tw.Flush()
+}
+
+// testStatus is the one word an operator needs: won't run (and why), failing,
+// passing or no data.
+func testStatus(t Test) string {
+	if !t.Enabled {
+		return "disabled"
+	}
+	if t.RunCheck != nil && t.RunCheck.State != "" && t.RunCheck.State != "ok" {
+		return strings.ReplaceAll(t.RunCheck.State, "_", " ") + ": " + strings.ReplaceAll(t.RunCheck.Reason, "_", " ")
+	}
+	if t.Health == nil || t.Health.State == "" {
+		return "-"
+	}
+	if t.Health.State == "failing" && t.Health.LastError != "" {
+		return "failing: " + t.Health.LastError
+	}
+	return strings.ReplaceAll(t.Health.State, "_", " ")
+}
+
+func testLatency(t Test) string {
+	if t.Health == nil || t.Health.LatencyMs == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%.1fms", *t.Health.LatencyMs)
 }
 
 func printTest(w io.Writer, t Test) {

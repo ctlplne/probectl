@@ -707,7 +707,9 @@ func genericDisplayFields(m map[string]any) (id, name, status, summary string) {
 	if observation := flowExporterObservation(m); observation != "" {
 		id = firstString(m, "key")
 		name = strings.Join(nonEmptyStrings(id, firstString(m, "detail")), " -> ")
-		summary = observation
+		// The volume is what a top-talkers table is for; it used to appear
+		// only in --json.
+		summary = strings.Join(nonEmptyStrings(flowVolume(m), observation), "; ")
 		return id, name, status, summary
 	}
 	// Flow quality receipts use exporter + protocol as their tenant-local
@@ -743,6 +745,30 @@ func genericDisplayFields(m map[string]any) (id, name, status, summary string) {
 	status = firstString(m, "status", "severity", "state", "confidence")
 	summary = firstString(m, "summary", "description", "root_cause", "model")
 	return id, name, status, summary
+}
+
+// flowVolume is a flow aggregate's bytes, packets and flows in words.
+func flowVolume(m map[string]any) string {
+	bytesN, okB := m["bytes"].(float64)
+	packets, okP := m["packets"].(float64)
+	flows, okF := m["flows"].(float64)
+	if !okB && !okP && !okF {
+		return ""
+	}
+	return fmt.Sprintf("%s, %.0f packets, %.0f flows", humanBytes(uint64(bytesN)), packets, flows)
+}
+
+func humanBytes(n uint64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := uint64(unit), 0
+	for v := n / unit; v >= unit; v /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
 func flowExporterObservation(m map[string]any) string {
@@ -803,6 +829,13 @@ func firstString(m map[string]any, keys ...string) string {
 
 func printSurfaceUsage(w io.Writer, spec surfaceCommand) {
 	fmt.Fprintf(w, "%s — %s\n\n", spec.Name, spec.Summary)
+	if len(spec.Ops) == 1 {
+		// One subcommand: say exactly what to run rather than leave a bare
+		// `probectl me` looking like it did nothing.
+		for name := range spec.Ops {
+			fmt.Fprintf(w, "Run: probectl %s %s\n\n", spec.Name, name)
+		}
+	}
 	fmt.Fprintln(w, "Subcommands:")
 	names := make([]string, 0, len(spec.Ops))
 	for name := range spec.Ops {

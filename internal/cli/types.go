@@ -24,6 +24,24 @@ type Test struct {
 	Enabled         bool              `json:"enabled"`
 	CreatedAt       time.Time         `json:"created_at"`
 	UpdatedAt       time.Time         `json:"updated_at"`
+	// RunCheck and Health are the server's view of whether agents will run
+	// the test and how its latest runs went (blind test F1/F2).
+	RunCheck *TestRunCheck `json:"run_check,omitempty"`
+	Health   *TestHealth   `json:"health,omitempty"`
+}
+
+// TestRunCheck says whether agents will run a test.
+type TestRunCheck struct {
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// TestHealth summarizes a test's latest results.
+type TestHealth struct {
+	State     string   `json:"state"`
+	LatencyMs *float64 `json:"latency_ms,omitempty"`
+	LastError string   `json:"last_error,omitempty"`
 }
 
 // testRequest is the create/update body.

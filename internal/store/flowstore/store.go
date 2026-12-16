@@ -303,6 +303,10 @@ func NewWithClient(mode, url string, retentionDays int, client *http.Client) (St
 
 // --- query normalization (shared by both implementations) -------------------
 
+// TopGroupings is every grouping a top-talkers query accepts, in the order an
+// error lists them.
+var TopGroupings = []string{BySrc, ByDst, ByPair, BySrcASN, ByDstASN, ByASName, BySrcCountry, ByDstCountry, ByPort, ByProtocol, ByExporter}
+
 func (q *TopQuery) normalize() error {
 	if q.TenantID == "" {
 		return errors.New("flowstore: tenant required")
@@ -313,7 +317,7 @@ func (q *TopQuery) normalize() error {
 	case BySrc, ByDst, ByPair, BySrcASN, ByDstASN, ByASName,
 		BySrcCountry, ByDstCountry, ByPort, ByProtocol, ByExporter:
 	default:
-		return fmt.Errorf("flowstore: unknown top-talkers grouping %q", q.By)
+		return fmt.Errorf("flowstore: unknown top-talkers grouping %q; use one of %s", q.By, strings.Join(TopGroupings, ", "))
 	}
 	if q.Window <= 0 {
 		q.Window = time.Hour

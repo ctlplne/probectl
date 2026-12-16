@@ -53,6 +53,10 @@ type apiOp struct {
 // auditColumns is the table shape of an audit event (tenant or provider stream).
 var auditColumns = []string{"seq", "created_at", "actor", "action", "target"}
 
+// resultColumns is what an operator reads from a synthetic result: what ran,
+// where, on which agent, whether it passed, how long it took and why it failed.
+var resultColumns = []string{"type", "target", "agent_id", "success", "duration_ms", "error", "observed_at"}
+
 // argNames splits ArgName into the ordered positional path parameters.
 func (op apiOp) argNames() []string {
 	if op.ArgName == "" {
@@ -389,9 +393,9 @@ var surfaceCommands = map[string]surfaceCommand{
 	}},
 	"flow": {Name: "flow", Summary: "flow analytics", Ops: map[string]apiOp{
 		"quality":   {Method: http.MethodGet, Path: "/v1/flows/ingest-quality", Description: "show bounded per-exporter ingest quality receipts"},
-		"top":       {Method: http.MethodGet, Path: "/v1/flows/top", Description: "pivot top contributors with observed-by exporter counts and bucketed history; repeat --query filter=field:value to narrow"},
-		"capacity":  {Method: http.MethodGet, Path: "/v1/flows/capacity"},
-		"anomalies": {Method: http.MethodGet, Path: "/v1/flows/anomalies"},
+		"top":       {Method: http.MethodGet, Path: "/v1/flows/top", Description: "pivot top contributors with observed-by exporter counts and bucketed history; --query by=src|dst|pair|src_asn|dst_asn|as_name|src_country|dst_country|port|protocol|exporter; repeat --query filter=field:value to narrow"},
+		"capacity":  {Method: http.MethodGet, Path: "/v1/flows/capacity", Columns: []string{"ts", "exporter", "iface", "bps", "pps"}},
+		"anomalies": {Method: http.MethodGet, Path: "/v1/flows/anomalies", Columns: []string{"ts", "exporter", "iface", "current_bps", "baseline_bps", "sigma", "model"}},
 	}},
 	"governance": {Name: "governance", Summary: "data-governance policy (tenant self-service + provider)", Ops: map[string]apiOp{
 		"policy":     {Method: http.MethodGet, Path: "/v1/governance/policy", Description: "read the calling tenant's own governance policy incl ai_remote_egress (Enterprise governance feature; AUD-12)"},
@@ -582,8 +586,8 @@ var surfaceCommands = map[string]surfaceCommand{
 		"reject":            {Method: http.MethodPost, Path: "/v1/remediation/proposals/{id}/reject", ArgName: "id"},
 	}},
 	"result": {Name: "result", Summary: "synthetic results", Ops: map[string]apiOp{
-		"latest":  {Method: http.MethodGet, Path: "/v1/results/latest"},
-		"history": {Method: http.MethodGet, Path: "/v1/results/history", Description: "recent results inside the trailing window (oldest first)"},
+		"latest":  {Method: http.MethodGet, Path: "/v1/results/latest", Columns: resultColumns},
+		"history": {Method: http.MethodGet, Path: "/v1/results/history", Description: "recent results inside the trailing window (oldest first)", Columns: resultColumns},
 	}},
 	"rollout": {Name: "rollout", Summary: "fleet rollouts", Ops: map[string]apiOp{
 		"list": {Method: http.MethodGet, Path: "/v1/rollouts"},
