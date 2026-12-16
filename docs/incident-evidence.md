@@ -66,12 +66,15 @@ A silenced alert stops both its notifications and its incident signal, while the
 4. It loads the tenant's active correlation overrides and skips any incident an operator excluded the signal from ([`correlator.go`](../internal/incident/correlator.go) lines 357-368).
 5. It joins the signal to an open incident of the same tenant when both tests pass ([`correlate.go`](../internal/incident/correlate.go) lines 18-37):
    - The signal is close in time. It may arrive up to one window before the incident started and up to one window after its last activity. `PROBECTL_INCIDENT_WINDOW` sets the window; [Configuration](configuration.md) holds the default.
-   - The signal shares a target or prefix: the same target, an address inside the other's prefix (either direction), or overlapping prefixes ([`correlate.go`](../internal/incident/correlate.go) lines 50-62).
-6. No match opens a new incident. An incident's severity is the highest severity among its signals ([`incident.go`](../internal/incident/incident.go) lines 59-67; [`correlator.go`](../internal/incident/correlator.go) line 589).
+   - The signal shares a target or prefix: the same target, an address inside the other's prefix (either direction), or overlapping prefixes ([`correlate.go`](../internal/incident/correlate.go) `targetsRelated`).
+   - Two services on one host stay apart. A synthetic test alert names the probed port (`10.0.0.5:5432`), and a TLS finding names its URL, so two failures on different ports of one address are two incidents. A signal that names only the host (an address from BGP, a device, an [eBPF](glossary.md#ebpf) edge) still joins any of them.
+6. No match opens a new incident. An alert's incident is titled after its test and the newest error that test reported, for example `checkout failing: connection refused` ([`alert_describe.go`](../internal/control/alert_describe.go)); other alerts name the rule and the target. An incident's severity is the highest severity among its signals ([`incident.go`](../internal/incident/incident.go) lines 59-67; [`correlator.go`](../internal/incident/correlator.go) line 589).
 
 When a signal or an incident went through an authenticated entity lookup that could not resolve a device, the two join only if they carry the same resolved context and entity. A reused private address never joins them ([`correlate.go`](../internal/incident/correlate.go) lines 22-35).
 
 The join is the payoff. A loss alert on `192.0.2.10` and a BGP possible-hijack on `192.0.2.0/24` land in one incident because the address is inside the prefix. The operator reads one story, not two alerts.
+
+Every HTTPS result re-observes the same certificate, so an unchanged TLS finding on the same target is sent once an hour, not once per probe ([`finding_repeats.go`](../internal/control/finding_repeats.go)).
 
 The bus delivers events at least once, and analyzers re-run. So every signal carries a content fingerprint of its tenant, plane, kind, target, prefix, time, text and attributes, and an event already on the timeline changes nothing ([`incident.go`](../internal/incident/incident.go) lines 104-132; [`correlator.go`](../internal/incident/correlator.go) lines 576-582; [`store/incidents.go`](../internal/store/incidents.go) line 475).
 

@@ -53,6 +53,7 @@ type TLSPostureConsumer struct {
 	siem       *siem.Forwarder
 	log        *slog.Logger
 	nsTenants  map[string]string
+	repeats    *findingRepeats
 }
 
 // NewTLSPostureConsumer builds the consumer.
@@ -60,7 +61,7 @@ func NewTLSPostureConsumer(b bus.Bus, c *incident.Correlator, a *threat.Analyzer
 	if log == nil {
 		log = slog.Default()
 	}
-	return &TLSPostureConsumer{bus: b, correlator: c, analyzer: a, log: log}
+	return &TLSPostureConsumer{bus: b, correlator: c, analyzer: a, log: log, repeats: newFindingRepeats(tlsFindingRepeatEvery, tlsFindingRepeatCap)}
 }
 
 // WithSIEM forwards each TLS/cert posture signal to the SIEM (S32) in addition to
@@ -103,6 +104,12 @@ func (cs *TLSPostureConsumer) SinkPosture(ctx context.Context, r *resultv1.Resul
 // SinkResult analyzes one DECODED result (shared immutable — never mutated).
 func (cs *TLSPostureConsumer) SinkResult(ctx context.Context, r *resultv1.Result) error {
 	for _, sig := range cs.analyzeAndRecord(ctx, r) {
+		// Every HTTPS result re-observes the same certificate. An unchanged
+		// finding on the same target is one signal an hour, not one per probe
+		// (a lab's self-signed certificate grew an incident to 18 signals).
+		if cs.repeats != nil && !cs.repeats.admit(sig.TenantID+"\x00"+sig.Target+"\x00"+sig.Kind, time.Now()) {
+			continue
+		}
 		inc, err := cs.correlator.Ingest(ctx, sig)
 		if err != nil {
 			cs.log.Warn("correlate tls posture into incident failed", "error", err)

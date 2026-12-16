@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -358,9 +359,19 @@ func BuildCorrelator(pool *pgxpool.Pool, window time.Duration, log *slog.Logger,
 
 // AlertSink returns an alert sink that correlates each fired/resolved alert into
 // an incident. A correlation failure is logged, never fatal.
-func AlertSink(c *incident.Correlator, log *slog.Logger) func(context.Context, alert.Alert) {
+func AlertSink(c *incident.Correlator, log *slog.Logger, describe ...AlertDescriber) func(context.Context, alert.Alert) {
 	return func(ctx context.Context, a alert.Alert) {
-		if _, err := c.Ingest(ctx, signalFromAlert(a)); err != nil {
+		sig := signalFromAlert(a)
+		for _, d := range describe {
+			if d == nil {
+				continue
+			}
+			if title, summary := d(ctx, a); title != "" {
+				sig.Title, sig.Summary = title, firstNonEmptyString(summary, sig.Summary)
+				break
+			}
+		}
+		if _, err := c.Ingest(ctx, sig); err != nil {
 			log.Warn("correlate alert into incident failed", "rule", a.RuleName, "error", err)
 		}
 	}
@@ -368,6 +379,11 @@ func AlertSink(c *incident.Correlator, log *slog.Logger) func(context.Context, a
 
 func signalFromAlert(a alert.Alert) incident.Signal {
 	target := a.Labels["server_address"]
+	if port := a.Labels["server_port"]; target != "" && port != "" {
+		// The probed service, not just the host: an HTTPS check and a TCP
+		// check on two ports of one host are not one incident.
+		target = net.JoinHostPort(target, port)
+	}
 	plane := "network"
 	if a.Metric == alert.TrapMetric {
 		plane = "device"
@@ -414,12 +430,25 @@ func signalFromAlert(a alert.Alert) incident.Signal {
 		Plane:      plane,
 		Kind:       "alert." + string(a.State),
 		Severity:   incident.Severity(a.Severity),
-		Title:      fmt.Sprintf("%s %s", a.RuleName, a.State),
+		Title:      alertSignalTitle(a, target),
 		Summary:    a.Reason,
 		Target:     target,
 		OccurredAt: a.At,
 		Attributes: attributes,
 	}
+}
+
+// alertSignalTitle names the rule and what it is about. The state is the
+// signal's kind; repeating "firing" in every title was noise.
+func alertSignalTitle(a alert.Alert, target string) string {
+	title := a.RuleName
+	if target != "" && !strings.Contains(target, ":"+a.RuleID+":") {
+		title += " on " + target
+	}
+	if a.State == alert.StateResolved {
+		title += " (resolved)"
+	}
+	return title
 }
 
 func signalFromBGPEvent(e *bgpv1.BGPEvent) incident.Signal {

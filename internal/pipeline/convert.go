@@ -31,6 +31,10 @@ var labelNames = map[string]string{
 	// apart. test_id is bounded by the number of definitions (one series per
 	// agent and definition, exactly what the agent already emits).
 	otel.AttrTestID: "test_id",
+	// The probed port tells two services on one host apart (an HTTPS check on
+	// 443 and a TCP check on 5432), so the incident correlator does not merge
+	// their failures into one incident. Bounded by the test definition too.
+	otel.AttrServerPort: "server_port",
 }
 
 // ResultToSeries converts a probe Result into time series with OTel-aligned,

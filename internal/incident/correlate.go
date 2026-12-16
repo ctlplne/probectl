@@ -9,6 +9,8 @@ package incident
 import (
 	"net"
 	"net/netip"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -51,6 +53,15 @@ func targetsRelated(incTarget, incPrefix, sigTarget, sigPrefix string) bool {
 	if incTarget != "" && incTarget == sigTarget {
 		return true
 	}
+	// One host, two services: a synthetic alert names the probed port
+	// (host:port). Two DIFFERENT ports on the same host are different services
+	// whose failures are not one incident; a bare host from any other plane
+	// (a BGP prefix, a device, an eBPF edge, a TLS finding) still joins either.
+	if incHost, incPort, ok := splitServiceTarget(incTarget); ok {
+		if sigHost, sigPort, ok := splitServiceTarget(sigTarget); ok && incHost == sigHost {
+			return incPort == "" || sigPort == "" || incPort == sigPort
+		}
+	}
 	// The signal's IP target inside the incident's prefix (or vice versa).
 	if ipInPrefix(sigTarget, incPrefix) || ipInPrefix(incTarget, sigPrefix) {
 		return true
@@ -69,6 +80,37 @@ func targetsRelated(incTarget, incPrefix, sigTarget, sigPrefix string) bool {
 // (DPR-298).
 func TargetsRelated(incTarget, incPrefix, target, prefix string) bool {
 	return targetsRelated(incTarget, incPrefix, target, prefix)
+}
+
+// splitServiceTarget splits a target into its host and port ("" when there is
+// no port). Only an IP host qualifies; a DNS name or prefix does not.
+func splitServiceTarget(target string) (host, port string, ok bool) {
+	if strings.Contains(target, "://") {
+		// A URL names a service too (a TLS finding is keyed by the probed URL):
+		// its host, and its explicit port or the scheme's default.
+		u, err := url.Parse(target)
+		if err != nil {
+			return "", "", false
+		}
+		a, err := netip.ParseAddr(u.Hostname())
+		if err != nil {
+			return "", "", false
+		}
+		port := u.Port()
+		if port == "" {
+			port = map[string]string{"https": "443", "http": "80"}[strings.ToLower(u.Scheme)]
+		}
+		return a.String(), port, true
+	}
+	if a, err := netip.ParseAddr(target); err == nil {
+		return a.String(), "", true
+	}
+	if h, p, err := net.SplitHostPort(target); err == nil {
+		if a, err := netip.ParseAddr(h); err == nil {
+			return a.String(), p, true
+		}
+	}
+	return "", "", false
 }
 
 // asAddr extracts an IP from a target that may be a bare IP, a host:port, or a
