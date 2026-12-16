@@ -94,7 +94,7 @@ for (const theme of ['light', 'dark'] as const) {
       })
       try {
         const state = prefixRegistry(tenant)
-        const view = renderApp('/admin', {
+        const view = renderApp('/admin?section=inventory', {
           me: { tenant_id: tenant, permissions: ['entities.read', 'agent.write'] },
         })
         const context = await view.findByRole('combobox', { name: /^Routing context$/ })
@@ -187,7 +187,9 @@ for (const theme of ['light', 'dark'] as const) {
 test('prefix network reader sees the range and has no mutation controls', async () => {
   const tenant = '00000000-0000-4000-8000-000000000101'
   const state = prefixRegistry(tenant)
-  const view = renderApp('/admin', { me: { tenant_id: tenant, permissions: ['entities.read'] } })
+  const view = renderApp('/admin?section=inventory', {
+    me: { tenant_id: tenant, permissions: ['entities.read'] },
+  })
   const context = await view.findByRole('combobox', { name: /^Routing context$/ })
   const card = within(context.closest('[data-entity-registry]') as HTMLElement)
   await card.findByRole('option', { name: 'West DC / Private' })

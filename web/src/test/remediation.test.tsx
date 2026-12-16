@@ -85,9 +85,9 @@ async function tabUntil(user: ReturnType<typeof userEvent.setup>, target: HTMLEl
 describe('guarded remediation (S-EE5)', () => {
   test('hidden-unlicensed: the default 404 renders no card at all', async () => {
     vi.stubGlobal('fetch', defaultFetch())
-    renderApp('/admin')
+    renderApp('/admin?section=operations')
     // Anchor on a sibling card so the page is fully rendered first.
-    expect(await screen.findByText(/data lifecycle/i)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /support/i })).toBeInTheDocument()
     expect(screen.queryByText(/ai remediation proposals/i)).not.toBeInTheDocument()
   })
 
@@ -98,7 +98,7 @@ describe('guarded remediation (S-EE5)', () => {
       'fetch',
       licensedFetch({ approvals: false, onDecide: (url, body) => calls.push({ url, body }) }),
     )
-    const { container } = renderApp('/admin')
+    const { container } = renderApp('/admin?section=operations')
     expect(await screen.findByText(/ai remediation proposals/i)).toBeInTheDocument()
     expect(screen.getByText(/reroute around failing hop/i)).toBeInTheDocument()
     expect(screen.getByText(/advisory-only/i)).toBeInTheDocument()
@@ -136,7 +136,7 @@ describe('guarded remediation (S-EE5)', () => {
       'fetch',
       licensedFetch({ approvals: true, onDecide: (url, body) => calls.push({ url, body }) }),
     )
-    renderApp('/admin')
+    renderApp('/admin?section=operations')
     const review = await screen.findByRole('button', { name: /review/i })
     await tabUntil(user, review)
     await user.keyboard('{Enter}')
@@ -158,7 +158,7 @@ describe('guarded remediation (S-EE5)', () => {
       'fetch',
       licensedFetch({ approvals: true, onDecide: (url, body) => calls.push({ url, body }) }),
     )
-    renderApp('/admin')
+    renderApp('/admin?section=operations')
     await user.click(await screen.findByRole('button', { name: /review/i }))
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: /cancel/i }))
@@ -261,7 +261,7 @@ describe('guarded remediation (S-EE5)', () => {
       }
       return base(input, init)
     })
-    renderApp('/admin', {
+    renderApp('/admin?section=operations', {
       me: {
         permissions: [
           'remediation.propose',
@@ -339,7 +339,7 @@ describe('guarded remediation (S-EE5)', () => {
         onDecide: decision,
       }),
     )
-    renderApp('/admin', { me: { permissions: ['remediation.approve'] } })
+    renderApp('/admin?section=operations', { me: { permissions: ['remediation.approve'] } })
     await user.click(await screen.findByRole('button', { name: /review/i }))
     const dialog = await screen.findByRole('dialog')
     const approve = within(dialog).getByRole('button', { name: /approve/i })
@@ -369,7 +369,7 @@ describe('guarded remediation (S-EE5)', () => {
         onDecide: decide,
       }),
     )
-    renderApp('/admin', { me: { permissions: ['remediation.approve'] } })
+    renderApp('/admin?section=operations', { me: { permissions: ['remediation.approve'] } })
     await user.click(await screen.findByRole('button', { name: /review/i }))
     const dialog = within(await screen.findByRole('dialog'))
     expect(await dialog.findByRole('alert')).toHaveTextContent(

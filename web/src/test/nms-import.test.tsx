@@ -65,7 +65,7 @@ test('RMM sync follows the signed-in tenant and works with import permissions al
     }),
   )
   const permissions = ['nms.import.read', 'nms.import.write']
-  renderApp('/admin', {
+  renderApp('/admin?section=inventory', {
     me: {
       tenant_id: '00000000-0000-4000-8000-000000000300',
       permissions,
@@ -84,7 +84,7 @@ test('RMM sync follows the signed-in tenant and works with import permissions al
   ])
   cleanup()
 
-  renderApp('/admin', {
+  renderApp('/admin?section=inventory', {
     me: { tenant_id: '00000000-0000-4000-8000-000000000304', permissions },
   })
   expect(await screen.findByRole('button', { name: 'Start inert plan' })).toBeInTheDocument()
@@ -188,7 +188,7 @@ test('Admin export preview uploads documented pages within each selected tenant'
         return fallback(input, init)
       }),
     )
-    renderApp('/admin', {
+    renderApp('/admin?section=inventory', {
       me: {
         tenant_id: fixture.tenant,
         permissions: ['agent.read', 'agent.write', 'nms.import.read', 'nms.import.write'],
@@ -370,7 +370,7 @@ test('Admin import requires explicit tenant-context review before an inert dry r
     }),
   )
 
-  renderApp('/admin', {
+  renderApp('/admin?section=inventory', {
     me: {
       tenant_id: '00000000-0000-4000-8000-000000000300',
       permissions: ['agent.read', 'agent.write', 'nms.import.read', 'nms.import.write'],
@@ -453,7 +453,7 @@ test('Admin import requires explicit tenant-context review before an inert dry r
       )
     return blueFallback(input, init)
   })
-  renderApp('/admin', {
+  renderApp('/admin?section=inventory', {
     me: {
       tenant_id: '00000000-0000-4000-8000-000000000304',
       permissions: ['nms.import.read', 'nms.import.write'],
@@ -513,7 +513,7 @@ test('Admin review can refresh an exact source group without an entity target', 
     return fallback(input, init)
   })
 
-  renderApp('/admin', {
+  renderApp('/admin?section=inventory', {
     me: {
       tenant_id: '00000000-0000-4000-8000-000000000300',
       permissions: ['nms.import.read', 'nms.import.write'],
@@ -587,7 +587,7 @@ test('Admin offers removal only for a generated member candidate', async () => {
     }
     return fallback(input, init)
   })
-  renderApp('/admin', {
+  renderApp('/admin?section=inventory', {
     me: {
       tenant_id: '00000000-0000-4000-8000-000000000300',
       permissions: ['nms.import.read', 'nms.import.write'],
@@ -678,7 +678,7 @@ test('Admin alert review creates only the exact disabled target and clears it ac
     }
     return fallback(input, init)
   })
-  renderApp('/admin', {
+  renderApp('/admin?section=inventory', {
     me: {
       tenant_id: preview.tenant_id,
       permissions: ['nms.import.read', 'nms.import.write', 'entities.read', 'alert.write'],
@@ -733,7 +733,7 @@ test('Admin alert review creates only the exact disabled target and clears it ac
       })
     return fallback(input, init)
   })
-  renderApp('/admin', {
+  renderApp('/admin?section=inventory', {
     me: {
       tenant_id: '00000000-0000-4000-8000-000000000304',
       permissions: ['nms.import.read', 'nms.import.write', 'entities.read'],

@@ -58,7 +58,7 @@ function siemFetch(status: Partial<SIEMStatus> | 'error') {
 describe('SIEM delivery posture card', () => {
   test('shows what is forwarded, where, and under what back-pressure policy', async () => {
     vi.stubGlobal('fetch', siemFetch({}))
-    renderApp('/admin', { me: { permissions: ['threat.read'] } })
+    renderApp('/admin?section=data', { me: { permissions: ['threat.read'] } })
 
     expect(await screen.findByText('SIEM export posture')).toBeInTheDocument()
     const table = await screen.findByRole('table', { name: /SIEM delivery posture/i })
@@ -73,7 +73,7 @@ describe('SIEM delivery posture card', () => {
 
   test('configured destination does not imply a running threat worker', async () => {
     vi.stubGlobal('fetch', siemFetch({ siem_running: false }))
-    renderApp('/admin', { me: { permissions: ['threat.read'] } })
+    renderApp('/admin?section=data', { me: { permissions: ['threat.read'] } })
 
     expect(await screen.findByText(/Threat worker not running/i)).toBeInTheDocument()
     const table = await screen.findByRole('table', { name: /SIEM delivery posture/i })
@@ -90,7 +90,7 @@ describe('SIEM delivery posture card', () => {
         endpoint_host: '127.0.0.1:514',
       }),
     )
-    renderApp('/admin', { me: { permissions: ['threat.read'] } })
+    renderApp('/admin?section=data', { me: { permissions: ['threat.read'] } })
 
     const table = await screen.findByRole('table', { name: /SIEM delivery posture/i })
     expect(table).toHaveTextContent('Configured WITHOUT TLS')
@@ -100,7 +100,7 @@ describe('SIEM delivery posture card', () => {
 
   test('a drop-oldest buffer says the SIEM copy can be incomplete', async () => {
     vi.stubGlobal('fetch', siemFetch({ no_drop_delivery: false, buffer_size: 250 }))
-    renderApp('/admin', { me: { permissions: ['threat.read'] } })
+    renderApp('/admin?section=data', { me: { permissions: ['threat.read'] } })
 
     const table = await screen.findByRole('table', { name: /SIEM delivery posture/i })
     expect(table).toHaveTextContent('Drop oldest when full')
@@ -113,7 +113,7 @@ describe('SIEM delivery posture card', () => {
       'fetch',
       siemFetch({ configured: false, siem_running: false, reason: 'insecure_endpoint' }),
     )
-    renderApp('/admin', { me: { permissions: ['threat.read'] } })
+    renderApp('/admin?section=data', { me: { permissions: ['threat.read'] } })
 
     expect(await screen.findByText(/Endpoint refused \(not TLS\)/i)).toBeInTheDocument()
     expect(screen.getByText(/reason=insecure_endpoint/)).toBeInTheDocument()
@@ -129,7 +129,7 @@ describe('SIEM delivery posture card', () => {
     // would send an operator to check an environment variable the server never
     // mentioned.
     vi.stubGlobal('fetch', siemFetch({ configured: false, siem_running: false, reason: undefined }))
-    renderApp('/admin', { me: { permissions: ['threat.read'] } })
+    renderApp('/admin?section=data', { me: { permissions: ['threat.read'] } })
 
     expect(await screen.findByText(/reason not reported/i)).toBeInTheDocument()
     expect(screen.getByText(/sent no reason code/i)).toBeInTheDocument()
@@ -138,7 +138,7 @@ describe('SIEM delivery posture card', () => {
 
   test('an unreachable status endpoint does not read as "forwarding is fine"', async () => {
     vi.stubGlobal('fetch', siemFetch('error'))
-    renderApp('/admin', { me: { permissions: ['threat.read'] } })
+    renderApp('/admin?section=data', { me: { permissions: ['threat.read'] } })
 
     await waitFor(() =>
       expect(screen.getByText(/Absence here is not evidence/i)).toBeInTheDocument(),
@@ -157,7 +157,7 @@ describe('SIEM delivery posture card', () => {
         } as unknown as Partial<SIEMStatus>),
       }),
     )
-    const { container } = renderApp('/admin', { me: { permissions: ['threat.read'] } })
+    const { container } = renderApp('/admin?section=data', { me: { permissions: ['threat.read'] } })
 
     await screen.findByRole('table', { name: /SIEM delivery posture/i })
     expect(container.textContent).not.toContain('SUPERSECRET')

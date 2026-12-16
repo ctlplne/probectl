@@ -142,7 +142,7 @@ for (const theme of ['light', 'dark']) {
       })
       try {
         const fixture = roleFixture(tenant)
-        const view = renderApp('/admin', {
+        const view = renderApp('/admin?section=inventory', {
           me: {
             tenant_id: tenant,
             permissions: ['entities.read', 'agent.write', 'metrics.read', 'events.read'],
@@ -242,7 +242,7 @@ for (const theme of ['light', 'dark']) {
 
 test('read-only role configuration exposes no mutation controls', async () => {
   const fixture = roleFixture('tenant-reader')
-  const view = renderApp('/admin', {
+  const view = renderApp('/admin?section=inventory', {
     me: { tenant_id: 'tenant-reader', permissions: ['entities.read'] },
   })
   const context = await view.findByRole('combobox', { name: 'Interface role routing context' })

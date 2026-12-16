@@ -20,7 +20,7 @@ const admin = { me: { permissions: ['directory.read', 'directory.write', 'audit.
 describe('break-glass consent', () => {
   test('shows the pending request with who, why, and until when, approves it, then revokes it', async () => {
     vi.stubGlobal('fetch', providerFetch())
-    const { container } = renderApp('/admin', admin)
+    const { container } = renderApp('/admin?section=identity', admin)
     const table = await screen.findByRole('table', {
       name: 'Break-glass requests and active grants',
     })
@@ -58,7 +58,7 @@ describe('break-glass consent', () => {
 
   test('denies a request and records the decision', async () => {
     vi.stubGlobal('fetch', providerFetch())
-    renderApp('/admin', admin)
+    renderApp('/admin?section=identity', admin)
     const table = await screen.findByRole('table', {
       name: 'Break-glass requests and active grants',
     })
@@ -76,7 +76,7 @@ describe('break-glass consent', () => {
 
   test('is absent when the deployment has no provider plane', async () => {
     vi.stubGlobal('fetch', defaultFetch())
-    renderApp('/admin', admin)
+    renderApp('/admin?section=identity', admin)
     await screen.findByRole('table', { name: 'People & roles' })
     await waitFor(() => expect(screen.queryByText('Break-glass requests')).toBeNull())
   })

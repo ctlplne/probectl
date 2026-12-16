@@ -157,7 +157,9 @@ describe('Tenant tag definitions in Admin', () => {
         return base(input, init)
       }),
     )
-    renderApp('/admin', { me: { permissions: ['tags.read', 'tags.write', 'entities.read'] } })
+    renderApp('/admin?section=tags', {
+      me: { permissions: ['tags.read', 'tags.write', 'entities.read'] },
+    })
     expect(await screen.findByText('Assignment tag keys could not be loaded.')).toBeInTheDocument()
     expect(await screen.findByText('Rule tag keys could not be loaded.')).toBeInTheDocument()
     const assignments = screen
@@ -175,7 +177,9 @@ describe('Tenant tag definitions in Admin', () => {
   test('writes only through the authenticated tenant API and confirms destructive deletion', async () => {
     const capture: { bodies: unknown[]; deleted: string[] } = { bodies: [], deleted: [] }
     vi.stubGlobal('fetch', tagFetch(capture))
-    const app = renderApp('/admin', { me: { permissions: ['tags.read', 'tags.write'] } })
+    const app = renderApp('/admin?section=tags', {
+      me: { permissions: ['tags.read', 'tags.write'] },
+    })
     const card = (await screen.findByRole('table', { name: 'Tenant tag definitions' })).closest(
       '[data-tenant-tags]',
     ) as HTMLElement
@@ -206,7 +210,7 @@ describe('Tenant tag definitions in Admin', () => {
 
   test('read-only tenant has no mutation controls; tenant without tags.read sees no card', async () => {
     vi.stubGlobal('fetch', tagFetch({ bodies: [], deleted: [] }))
-    const first = renderApp('/admin', { me: { permissions: ['tags.read'] } })
+    const first = renderApp('/admin?section=tags', { me: { permissions: ['tags.read'] } })
     const table = await screen.findByRole('table', { name: 'Tenant tag definitions' })
     expect(within(table).getByText('customer')).toBeInTheDocument()
     const card = table.closest('[data-tenant-tags]') as HTMLElement
@@ -226,7 +230,7 @@ describe('Tenant tag definitions in Admin', () => {
       within(assignments).queryByRole('button', { name: 'Edit assignment assignment-1' }),
     ).not.toBeInTheDocument()
     first.unmount()
-    renderApp('/admin', { me: { permissions: [] } })
+    renderApp('/admin?section=tags', { me: { permissions: [] } })
     expect(screen.queryByRole('table', { name: 'Tenant tag definitions' })).not.toBeInTheDocument()
     expect(
       screen.queryByRole('table', { name: 'Tag rules in selected routing context' }),
@@ -239,7 +243,7 @@ describe('Tenant tag definitions in Admin', () => {
   test('preserves exact formatted SNMP text and rejects malformed or oversized input', async () => {
     const capture: TagCapture = { bodies: [], deleted: [], ruleBodies: [] }
     vi.stubGlobal('fetch', tagFetch(capture))
-    renderApp('/admin', { me: { permissions: ['tags.read', 'tags.write'] } })
+    renderApp('/admin?section=tags', { me: { permissions: ['tags.read', 'tags.write'] } })
     const table = await screen.findByRole('table', {
       name: 'Tag rules in selected routing context',
     })
@@ -266,7 +270,7 @@ describe('Tenant tag definitions in Admin', () => {
   test.each(['agent', 'test', 'prefix'])('preserves the canonical %s CIDR side', async (side) => {
     const capture: TagCapture = { bodies: [], deleted: [], ruleBodies: [] }
     vi.stubGlobal('fetch', tagFetch(capture))
-    renderApp('/admin', { me: { permissions: ['tags.read', 'tags.write'] } })
+    renderApp('/admin?section=tags', { me: { permissions: ['tags.read', 'tags.write'] } })
     const table = await screen.findByRole('table', {
       name: 'Tag rules in selected routing context',
     })
@@ -288,7 +292,7 @@ describe('Tenant tag definitions in Admin', () => {
   test('creates, edits and confirms deletion of a context-scoped rule', async () => {
     const capture: TagCapture = { bodies: [], deleted: [], ruleBodies: [], deletedRules: [] }
     vi.stubGlobal('fetch', tagFetch(capture))
-    renderApp('/admin', { me: { permissions: ['tags.read', 'tags.write'] } })
+    renderApp('/admin?section=tags', { me: { permissions: ['tags.read', 'tags.write'] } })
     const table = await screen.findByRole('table', {
       name: 'Tag rules in selected routing context',
     })
@@ -337,7 +341,9 @@ describe('Tenant tag definitions in Admin', () => {
     )
     const capture: TagCapture = { bodies: [], deleted: [], assignmentBodies: [] }
     vi.stubGlobal('fetch', tagFetch(capture))
-    const app = renderApp('/admin', { me: { permissions: ['tags.read', 'tags.write'] } })
+    const app = renderApp('/admin?section=tags', {
+      me: { permissions: ['tags.read', 'tags.write'] },
+    })
     const table = await screen.findByRole('table', {
       name: 'Tag assignments in selected routing context',
     })
@@ -372,7 +378,7 @@ describe('Tenant tag definitions in Admin', () => {
       deletedAssignments: [],
     }
     vi.stubGlobal('fetch', tagFetch(capture))
-    renderApp('/admin', { me: { permissions: ['tags.read', 'tags.write'] } })
+    renderApp('/admin?section=tags', { me: { permissions: ['tags.read', 'tags.write'] } })
     const table = await screen.findByRole('table', {
       name: 'Tag assignments in selected routing context',
     })

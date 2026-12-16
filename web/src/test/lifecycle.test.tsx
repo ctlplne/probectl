@@ -95,7 +95,9 @@ describe('tenant data lifecycle (S-T5)', () => {
         return base(input, init)
       }),
     )
-    renderApp('/admin', { me: { permissions: ['lifecycle.erase', 'lifecycle.export'] } })
+    renderApp('/admin?section=operations', {
+      me: { permissions: ['lifecycle.erase', 'lifecycle.export'] },
+    })
     const report = await screen.findByLabelText('Assessment report')
     await user.selectOptions(report, 'owned-report')
     expect(
@@ -148,7 +150,7 @@ describe('tenant data lifecycle (S-T5)', () => {
 
   test('the card renders export, isolation visibility, and the retention control', async () => {
     vi.stubGlobal('fetch', defaultFetch())
-    renderApp('/admin')
+    renderApp('/admin?section=data')
     expect(await screen.findByText(/data lifecycle/i)).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: /export my data/i })).toHaveAttribute(
       'href',
@@ -185,7 +187,7 @@ describe('tenant data lifecycle (S-T5)', () => {
         return base(input, init)
       }),
     )
-    renderApp('/admin')
+    renderApp('/admin?section=data')
     expect(await screen.findByText('siloed')).toBeInTheDocument()
     expect(screen.getByText(/residency eu/i)).toBeInTheDocument()
   })
@@ -211,7 +213,7 @@ describe('tenant data lifecycle (S-T5)', () => {
       return base(input, init)
     }) as unknown as typeof fetch
     vi.stubGlobal('fetch', stub)
-    renderApp('/admin')
+    renderApp('/admin?section=data')
     // The form pre-fills the loaded policy; editing only Flow must not clear the
     // others (previously every un-retyped field was sent as null and reset).
     const flow = await screen.findByLabelText(/flow days/i)
@@ -242,7 +244,7 @@ describe('tenant data lifecycle (S-T5)', () => {
         return base(input, init)
       }),
     )
-    renderApp('/admin')
+    renderApp('/admin?section=data')
     await userEvent.type(await screen.findByLabelText(/flow days/i), '0')
     await userEvent.click(screen.getByRole('button', { name: /save retention/i }))
     expect(await screen.findByText(/flow_retention_days must be >= 1/)).toHaveAttribute(
@@ -263,7 +265,7 @@ describe('tenant data lifecycle (S-T5)', () => {
         return base(input, init)
       }),
     )
-    renderApp('/admin')
+    renderApp('/admin?section=data')
     await userEvent.type(await screen.findByLabelText(/flow days/i), '14')
     await userEvent.click(screen.getByRole('button', { name: /save retention/i }))
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/auth/login'))
@@ -313,7 +315,7 @@ describe('tenant data lifecycle (S-T5)', () => {
       }),
     )
 
-    renderApp('/admin')
+    renderApp('/admin?section=data')
     await userEvent.click(await screen.findByRole('button', { name: /^erase tenant data$/i }))
     const dialog = await screen.findByRole('dialog', { name: /erase tenant data/i })
     const confirm = within(dialog).getByLabelText(/tenant slug confirmation/i)
@@ -373,7 +375,7 @@ describe('tenant data lifecycle (S-T5)', () => {
         return base(input, init)
       }),
     )
-    renderApp('/admin')
+    renderApp('/admin?section=data')
     await userEvent.click(await screen.findByRole('button', { name: /^erase tenant data$/i }))
     const dialog = await screen.findByRole('dialog', { name: /erase tenant data/i })
     await userEvent.type(within(dialog).getByLabelText(/tenant slug confirmation/i), 'acme-prod')
@@ -434,7 +436,7 @@ describe('tenant data lifecycle (S-T5)', () => {
       }),
     )
 
-    renderApp('/admin')
+    renderApp('/admin?section=data')
     await userEvent.click(await screen.findByRole('button', { name: /^erase tenant data$/i }))
     const dialog = await screen.findByRole('dialog', { name: /erase tenant data/i })
     await userEvent.type(within(dialog).getByLabelText(/tenant slug confirmation/i), 'acme-prod')

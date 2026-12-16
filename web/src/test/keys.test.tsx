@@ -47,15 +47,15 @@ function licensedFetch(onRotate?: (body: unknown) => void) {
 describe('per-tenant keys / BYOK (S-T6)', () => {
   test('hidden-unlicensed: the default 404 renders no card at all', async () => {
     vi.stubGlobal('fetch', defaultFetch())
-    renderApp('/admin')
+    renderApp('/admin?section=identity')
     // Anchor on a sibling card so the page is fully rendered first.
-    expect(await screen.findByText(/data lifecycle/i)).toBeInTheDocument()
+    expect(await screen.findByText('Identity administration')).toBeInTheDocument()
     expect(screen.queryByText(/encryption keys/i)).not.toBeInTheDocument()
   })
 
   test('licensed: the chain renders with active + retired states', async () => {
     vi.stubGlobal('fetch', licensedFetch())
-    renderApp('/admin')
+    renderApp('/admin?section=identity')
     expect(await screen.findByText(/encryption keys/i)).toBeInTheDocument()
     expect(await screen.findByText('v2')).toBeInTheDocument()
     expect(screen.getByText('v1')).toBeInTheDocument()
@@ -69,7 +69,7 @@ describe('per-tenant keys / BYOK (S-T6)', () => {
       'fetch',
       licensedFetch((b) => bodies.push(b)),
     )
-    renderApp('/admin')
+    renderApp('/admin?section=identity')
     const field = await screen.findByLabelText(/byok secret reference/i)
     await userEvent.type(field, 'vault:kv/tenants/acme#kek')
     await userEvent.click(screen.getByRole('button', { name: /activate byok/i }))

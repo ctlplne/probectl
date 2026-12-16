@@ -16,7 +16,7 @@ import { renderApp } from './renderApp'
 describe('people & roles', () => {
   test('lists people with their roles and adds a teammate with a role', async () => {
     vi.stubGlobal('fetch', defaultFetch())
-    renderApp('/admin', {
+    renderApp('/admin?section=identity', {
       me: { permissions: ['directory.read', 'directory.write', 'audit.read'] },
     })
     const table = await screen.findByRole('table', { name: 'People & roles' })
@@ -33,7 +33,7 @@ describe('people & roles', () => {
 
   test('grants and revokes a role, and refuses to remove the last administrator', async () => {
     vi.stubGlobal('fetch', defaultFetch())
-    renderApp('/admin', {
+    renderApp('/admin?section=identity', {
       me: { permissions: ['directory.read', 'directory.write', 'audit.read'] },
     })
     const table = await screen.findByRole('table', { name: 'People & roles' })
@@ -70,7 +70,7 @@ describe('people & roles', () => {
   test('delegates a role to one org and removes the delegation', async () => {
     const fetchMock = vi.fn(defaultFetch())
     vi.stubGlobal('fetch', fetchMock)
-    renderApp('/admin', {
+    renderApp('/admin?section=identity', {
       me: { permissions: ['directory.read', 'directory.write', 'org.read', 'audit.read'] },
     })
     const table = await screen.findByRole('table', { name: 'People & roles' })

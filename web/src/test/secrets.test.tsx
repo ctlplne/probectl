@@ -43,7 +43,7 @@ function stubWith(health: SecretsHealthResponse | { resolver_running: false; bac
 describe('secret backends card (S41)', () => {
   test('lists per-backend health: counters, live leases, redacted last error', async () => {
     vi.stubGlobal('fetch', stubWith(healthFixture()))
-    renderApp('/admin')
+    renderApp('/admin?section=identity')
 
     const table = await screen.findByRole('table', {
       name: /secret backend health/i,
@@ -62,7 +62,7 @@ describe('secret backends card (S41)', () => {
 
   test('honesty: an unwired resolver renders as "not wired", not healthy-empty', async () => {
     vi.stubGlobal('fetch', stubWith({ resolver_running: false, backends: [] }))
-    renderApp('/admin')
+    renderApp('/admin?section=identity')
 
     expect(await screen.findByText(/secrets resolver not wired/i)).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /secret backend health/i })).toBeNull()

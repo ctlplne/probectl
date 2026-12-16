@@ -30,7 +30,7 @@ describe('support & diagnostics (S-EE4)', () => {
         return jsonResponse(health)
       }),
     )
-    renderApp('/ui/admin', { basename: '/ui' })
+    renderApp('/ui/admin?section=operations', { basename: '/ui' })
     const link = await screen.findByRole('link', { name: 'Storage configuration' })
     expect(link).toHaveAttribute('href', '/ui/docs/api#configuration')
     expect(link).not.toHaveAttribute('download')
@@ -72,7 +72,7 @@ describe('support & diagnostics (S-EE4)', () => {
       buildField,
     }) => {
       vi.stubGlobal('fetch', defaultFetch())
-      renderApp('/admin', { locale })
+      renderApp('/admin?section=operations', { locale })
 
       expect(await screen.findByText(title)).toBeInTheDocument()
       const processMetrics = screen.getByRole('table', { name: metricsCaption })
@@ -93,7 +93,7 @@ describe('support & diagnostics (S-EE4)', () => {
 
   test('renders native self-observability, findings, component checks, and the bundle link', async () => {
     vi.stubGlobal('fetch', defaultFetch())
-    renderApp('/admin')
+    renderApp('/admin?section=operations')
 
     expect(await screen.findByText('Support & diagnostics')).toBeInTheDocument()
     // The secret-stripped bundle download.
@@ -157,7 +157,7 @@ describe('support & diagnostics (S-EE4)', () => {
       ),
     )
 
-    renderApp('/admin')
+    renderApp('/admin?section=operations')
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/missing finding details/i)
     expect(screen.getByText('Finding details unavailable')).toBeInTheDocument()
@@ -189,7 +189,7 @@ describe('support & diagnostics (S-EE4)', () => {
       }),
     )
 
-    renderApp('/admin')
+    renderApp('/admin?section=operations')
 
     expect(
       await screen.findByText(/could not load diagnostics.*no healthy state is being inferred/i, {

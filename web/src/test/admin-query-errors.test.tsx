@@ -9,16 +9,17 @@ import { screen } from '@testing-library/react'
 import { renderApp } from './renderApp'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
 
-const restrictedPaths = [
-  '/v1/lifecycle/retention',
-  '/v1/security/keys',
-  '/v1/secrets/health',
-  '/v1/editions',
-  '/v1/diagnostics',
-  '/v1/remediation/proposals',
+// Each read belongs to the Admin section whose card makes it.
+const restrictedPaths: [string, string][] = [
+  ['/v1/lifecycle/retention', 'data'],
+  ['/v1/security/keys', 'identity'],
+  ['/v1/secrets/health', 'identity'],
+  ['/v1/editions', 'editions'],
+  ['/v1/diagnostics', 'operations'],
+  ['/v1/remediation/proposals', 'operations'],
 ]
 
-test.each(restrictedPaths)('Admin identifies permission denial for %s', async (path) => {
+test.each(restrictedPaths)('Admin identifies permission denial for %s', async (path, section) => {
   const base = defaultFetch()
   vi.stubGlobal(
     'fetch',
@@ -26,7 +27,7 @@ test.each(restrictedPaths)('Admin identifies permission denial for %s', async (p
       pathOf(input) === path ? jsonResponse({ message: 'Forbidden' }, 403) : base(input, init),
     ),
   )
-  renderApp('/admin')
+  renderApp(`/admin?section=${section}`)
   expect(await screen.findByRole('heading', { name: 'Permission denied' })).toBeInTheDocument()
   expect(
     screen.getByText(
@@ -48,7 +49,7 @@ test('lifecycle service failure does not imply missing configuration or permissi
         : base(input, init),
     ),
   )
-  renderApp('/admin')
+  renderApp('/admin?section=data')
   expect(
     await screen.findByText(
       'Could not load tenant lifecycle. Configuration and health are unknown.',
@@ -69,7 +70,7 @@ test.each([403, 503])(
           : base(input, init),
       ),
     )
-    renderApp('/admin')
+    renderApp('/admin?section=operations')
     if (status === 403) {
       await screen.findByRole('heading', { name: 'Permission denied' })
     } else {

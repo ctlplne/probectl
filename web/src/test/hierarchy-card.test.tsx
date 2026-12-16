@@ -126,7 +126,7 @@ describe('tenant hierarchy card', () => {
   test('renders organizations, teams and projects with what each sits within', async () => {
     const { stub } = hierarchyFetch()
     vi.stubGlobal('fetch', stub)
-    renderApp('/admin', { me: { permissions: ['org.read'] } })
+    renderApp('/admin?section=inventory', { me: { permissions: ['org.read'] } })
 
     const table = await screen.findByRole('table', {
       name: /Tenant organization, team and project hierarchy/i,
@@ -142,7 +142,7 @@ describe('tenant hierarchy card', () => {
     const { stub, calls } = hierarchyFetch()
     vi.stubGlobal('fetch', stub)
     const user = userEvent.setup()
-    renderApp('/admin', { me: { permissions: ['org.read', 'org.write'] } })
+    renderApp('/admin?section=inventory', { me: { permissions: ['org.read', 'org.write'] } })
 
     await screen.findByRole('table', { name: /Tenant organization, team and project/i })
     await user.type(screen.getByLabelText('Name'), 'Security Engineering')
@@ -161,7 +161,7 @@ describe('tenant hierarchy card', () => {
     const { stub, calls } = hierarchyFetch()
     vi.stubGlobal('fetch', stub)
     const user = userEvent.setup()
-    renderApp('/admin', { me: { permissions: ['org.read', 'org.write'] } })
+    renderApp('/admin?section=inventory', { me: { permissions: ['org.read', 'org.write'] } })
 
     await screen.findByRole('table', { name: /Tenant organization, team and project/i })
     await user.selectOptions(screen.getByLabelText('Level'), 'team')
@@ -182,7 +182,7 @@ describe('tenant hierarchy card', () => {
     const { stub } = hierarchyFetch({ createStatus: 409 })
     vi.stubGlobal('fetch', stub)
     const user = userEvent.setup()
-    renderApp('/admin', { me: { permissions: ['org.read', 'org.write'] } })
+    renderApp('/admin?section=inventory', { me: { permissions: ['org.read', 'org.write'] } })
 
     await screen.findByRole('table', { name: /Tenant organization, team and project/i })
     await user.type(screen.getByLabelText('Name'), 'Platform Engineering')
@@ -195,7 +195,7 @@ describe('tenant hierarchy card', () => {
   test('an empty tree says ABAC may be withholding branches, not that the tenant is flat', async () => {
     const { stub } = hierarchyFetch({ empty: true })
     vi.stubGlobal('fetch', stub)
-    renderApp('/admin', { me: { permissions: ['org.read'] } })
+    renderApp('/admin?section=inventory', { me: { permissions: ['org.read'] } })
 
     expect(await screen.findByText('No organizations yet')).toBeInTheDocument()
     expect(screen.getByText(/ABAC withholds every branch/i)).toBeInTheDocument()
@@ -220,7 +220,7 @@ describe('tenant hierarchy card', () => {
       },
     })
     vi.stubGlobal('fetch', stub)
-    renderApp('/admin', { me: { permissions: ['org.read'] } })
+    renderApp('/admin?section=inventory', { me: { permissions: ['org.read'] } })
 
     const table = await screen.findByRole('table', {
       name: /Tenant organization, team and project hierarchy/i,
@@ -234,7 +234,7 @@ test('uses scoped server capabilities rather than flattening delegated org.write
   scoped.can_create_organization = false
   const { stub, calls } = hierarchyFetch({ wire: scoped })
   vi.stubGlobal('fetch', stub)
-  renderApp('/admin', { me: { permissions: ['org.read'] } })
+  renderApp('/admin?section=inventory', { me: { permissions: ['org.read'] } })
   expect(await screen.findByRole('button', { name: 'Create organization' })).toBeDisabled()
   const user = userEvent.setup()
   await user.selectOptions(screen.getByLabelText('Level'), 'team')
@@ -255,7 +255,7 @@ test('missing or denied creation capabilities fail closed for viewers', async ()
   wire.items[0].teams[0].can_create_project = false
   const { stub, calls } = hierarchyFetch({ wire })
   vi.stubGlobal('fetch', stub)
-  renderApp('/admin', { me: { permissions: ['org.read'] } })
+  renderApp('/admin?section=inventory', { me: { permissions: ['org.read'] } })
   expect(await screen.findByRole('button', { name: 'Create organization' })).toBeDisabled()
   const user = userEvent.setup()
   await user.selectOptions(screen.getByLabelText('Level'), 'team')

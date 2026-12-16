@@ -16,6 +16,22 @@ database, so enrolling and revoking agents is day-2 work (see
 first producer, follow [Getting started](getting-started.md). [Deploying
 agents](deploying-agents.md) lists every kind.
 
+## Finding a setting in the console
+
+**Admin & Settings** is split into sections, listed down its left side, and opens on **Agents & collectors**:
+
+| Section | What it holds |
+| --- | --- |
+| Agents & collectors | The agent fleet, enrollment, collector registration, staged rollouts, flow ingest quality and device collection outcomes |
+| Identity & access | People, roles, single sign-on, [SCIM](glossary.md#scim) and attribute rules, per-tenant keys, secret backends and break-glass consent |
+| Inventory & topology | Routing contexts and the entity registry, interface roles, [BGP](glossary.md#bgp) routing bindings, the site hierarchy and NMS import |
+| Tags | Tag definitions, rules, assignments, subject resolution and the NetBox preview |
+| Data & retention | Data lifecycle (retention, export, erasure) and [SIEM](glossary.md#siem) forwarding posture |
+| Operations & support | Remediation proposals, the support bundle and prospect engagement |
+| Editions & license | What this deployment's license unlocks |
+
+**Find a setting** above the list narrows it by what each section contains: type `scim`, `netbox` or `license`. Each section has its own address (`/ui/admin?section=identity`), so a link can open the right one ([`adminSectionList.ts`](../web/src/routes/admin/adminSectionList.ts)).
+
 ## How a request is decided
 
 A request carries one credential, and the credential names exactly one tenant.

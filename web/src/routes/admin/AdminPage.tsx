@@ -8,6 +8,9 @@ import { AdminQueryError } from './AdminQueryError'
 import { useAuth } from '../../auth/useAuth'
 import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { AdminSectionNav } from './AdminSections'
+import { adminSection } from './adminSectionList'
+import sectionStyles from './AdminSections.module.css'
 import {
   Badge,
   Button,
@@ -773,6 +776,7 @@ function TenantAdminPage() {
   const [collectorOpen, setCollectorOpen] = useState(false)
   const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null)
   const [params, setParams] = useSearchParams()
+  const section = adminSection(params.get('section'))
   const collectorPlaneParam = params.get('register_collector')
   const deepLinkedCollectorPlane = isCollectorPlane(collectorPlaneParam)
     ? collectorPlaneParam
@@ -980,174 +984,199 @@ function TenantAdminPage() {
 
   return (
     <Page title={t('admin.page.title')} subtitle={t('admin.page.subtitle')}>
-      {!canEnroll && deepLinkedCollectorPlane ? (
-        <p role="status">Collector registration requires agent.write permission.</p>
-      ) : null}
-      <Card>
-        <CardHeader
-          title={t('admin.agents.title')}
-          description={t('admin.agents.description')}
-          actions={
-            <span className={styles.actions}>
-              <Button
-                variant="secondary"
-                disabled={!canEnroll}
-                title={!canEnroll ? 'Requires agent.write permission' : undefined}
-                onClick={() => setCollectorOpen(true)}
-              >
-                <Icon name="admin" /> {t('admin.action.registerCollector')}
-              </Button>
-              <Button
-                variant="primary"
-                disabled={!canEnroll}
-                title={!canEnroll ? 'Requires agent.write permission' : undefined}
-                onClick={() => setEnrollOpen(true)}
-              >
-                <Icon name="admin" /> {t('admin.action.enrollAgent')}
-              </Button>
-            </span>
-          }
-        />
-        <CardBody>
-          {!fleet.rolloutsAvailable && !isPending ? (
-            <p role="status" className={styles.fleetNotice}>
-              {t('admin.fleet.rollout.unavailableNotice')}
-            </p>
+      <div className={sectionStyles.layout}>
+        <AdminSectionNav current={section} />
+        <div className={sectionStyles.content}>
+          {!canEnroll && deepLinkedCollectorPlane ? (
+            <p role="status">Collector registration requires agent.write permission.</p>
           ) : null}
-          <FilterBar>
-            <Field
-              label={t('admin.filter.find')}
-              value={q}
-              onChange={(e) => setFilter({ agent_q: e.target.value })}
-              placeholder={t('admin.filter.placeholder')}
-            />
-            <Select
-              label={t('admin.filter.status')}
-              value={status}
-              onChange={(e) => setFilter({ agent_status: e.target.value })}
-              options={[
-                { value: 'all', label: t('admin.filter.allStatuses') },
-                { value: 'online', label: t('admin.filter.online') },
-                { value: 'offline', label: t('admin.filter.offline') },
-                { value: 'registered', label: t('admin.filter.registered') },
-              ]}
-            />
-            <Select
-              label={t('admin.fleet.filter.health')}
-              value={health}
-              onChange={(e) => setFilter({ agent_health: e.target.value })}
-              options={[
-                { value: 'all', label: t('admin.fleet.filter.allHealth') },
-                { value: 'needs_action', label: t('admin.fleet.filter.needsAction') },
-                { value: 'ready', label: t('admin.fleet.health.ready') },
-                { value: 'stale', label: t('admin.fleet.health.stale') },
-                { value: 'version_skew', label: t('admin.fleet.health.versionSkew') },
-                { value: 'never_connected', label: t('admin.fleet.health.neverConnected') },
-                {
-                  value: 'unsupported_capability',
-                  label: t('admin.fleet.health.capabilityGap'),
-                },
-              ]}
-            />
-            <Select
-              label={t('admin.filter.capability')}
-              value={capability}
-              onChange={(e) => setFilter({ agent_capability: e.target.value })}
-              options={[
-                { value: 'all', label: t('admin.filter.allCapabilities') },
-                ...capabilities.map((c) => ({ value: c, label: c })),
-              ]}
-            />
-            <SavedViews
-              surface="agents"
-              filters={filtersForSave(params, defaults)}
-              onApply={(filters) =>
-                setURLFilters(params, setParams, defaults, {
-                  agent_q: filters.agent_q ?? '',
-                  agent_status: filters.agent_status ?? 'all',
-                  agent_capability: filters.agent_capability ?? 'all',
-                  agent_health: filters.agent_health ?? 'all',
-                })
-              }
-              placeholder={t('admin.saved.placeholder')}
-            />
-          </FilterBar>
-          {isPending ? (
-            <LoadingState label={t('admin.loadingAgents')} />
-          ) : isError ? (
-            <ErrorState description={t('admin.errorAgents')} />
-          ) : (
-            <>
-              <Table
-                caption={t('admin.table.registeredAgents')}
-                columns={columns}
-                rows={filteredAgents}
-                rowKey={(a) => a.id}
-                empty={
-                  <EmptyState
-                    icon="admin"
-                    title={t('admin.empty.agents.title')}
-                    description={t('admin.empty.agents.description')}
-                  />
+          {section === 'fleet' ? (
+            <Card>
+              <CardHeader
+                title={t('admin.agents.title')}
+                description={t('admin.agents.description')}
+                actions={
+                  <span className={styles.actions}>
+                    <Button
+                      variant="secondary"
+                      disabled={!canEnroll}
+                      title={!canEnroll ? 'Requires agent.write permission' : undefined}
+                      onClick={() => setCollectorOpen(true)}
+                    >
+                      <Icon name="admin" /> {t('admin.action.registerCollector')}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      disabled={!canEnroll}
+                      title={!canEnroll ? 'Requires agent.write permission' : undefined}
+                      onClick={() => setEnrollOpen(true)}
+                    >
+                      <Icon name="admin" /> {t('admin.action.enrollAgent')}
+                    </Button>
+                  </span>
                 }
               />
-              {hasNextPage && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void fetchNextPage()
-                  }}
-                  disabled={isFetchingNextPage}
-                >
-                  {isFetchingNextPage ? t('admin.loadMore.loading') : t('admin.loadMore')}
-                </button>
-              )}
+              <CardBody>
+                {!fleet.rolloutsAvailable && !isPending ? (
+                  <p role="status" className={styles.fleetNotice}>
+                    {t('admin.fleet.rollout.unavailableNotice')}
+                  </p>
+                ) : null}
+                <FilterBar>
+                  <Field
+                    label={t('admin.filter.find')}
+                    value={q}
+                    onChange={(e) => setFilter({ agent_q: e.target.value })}
+                    placeholder={t('admin.filter.placeholder')}
+                  />
+                  <Select
+                    label={t('admin.filter.status')}
+                    value={status}
+                    onChange={(e) => setFilter({ agent_status: e.target.value })}
+                    options={[
+                      { value: 'all', label: t('admin.filter.allStatuses') },
+                      { value: 'online', label: t('admin.filter.online') },
+                      { value: 'offline', label: t('admin.filter.offline') },
+                      { value: 'registered', label: t('admin.filter.registered') },
+                    ]}
+                  />
+                  <Select
+                    label={t('admin.fleet.filter.health')}
+                    value={health}
+                    onChange={(e) => setFilter({ agent_health: e.target.value })}
+                    options={[
+                      { value: 'all', label: t('admin.fleet.filter.allHealth') },
+                      { value: 'needs_action', label: t('admin.fleet.filter.needsAction') },
+                      { value: 'ready', label: t('admin.fleet.health.ready') },
+                      { value: 'stale', label: t('admin.fleet.health.stale') },
+                      { value: 'version_skew', label: t('admin.fleet.health.versionSkew') },
+                      { value: 'never_connected', label: t('admin.fleet.health.neverConnected') },
+                      {
+                        value: 'unsupported_capability',
+                        label: t('admin.fleet.health.capabilityGap'),
+                      },
+                    ]}
+                  />
+                  <Select
+                    label={t('admin.filter.capability')}
+                    value={capability}
+                    onChange={(e) => setFilter({ agent_capability: e.target.value })}
+                    options={[
+                      { value: 'all', label: t('admin.filter.allCapabilities') },
+                      ...capabilities.map((c) => ({ value: c, label: c })),
+                    ]}
+                  />
+                  <SavedViews
+                    surface="agents"
+                    filters={filtersForSave(params, defaults)}
+                    onApply={(filters) =>
+                      setURLFilters(params, setParams, defaults, {
+                        agent_q: filters.agent_q ?? '',
+                        agent_status: filters.agent_status ?? 'all',
+                        agent_capability: filters.agent_capability ?? 'all',
+                        agent_health: filters.agent_health ?? 'all',
+                      })
+                    }
+                    placeholder={t('admin.saved.placeholder')}
+                  />
+                </FilterBar>
+                {isPending ? (
+                  <LoadingState label={t('admin.loadingAgents')} />
+                ) : isError ? (
+                  <ErrorState description={t('admin.errorAgents')} />
+                ) : (
+                  <>
+                    <Table
+                      caption={t('admin.table.registeredAgents')}
+                      columns={columns}
+                      rows={filteredAgents}
+                      rowKey={(a) => a.id}
+                      empty={
+                        <EmptyState
+                          icon="admin"
+                          title={t('admin.empty.agents.title')}
+                          description={t('admin.empty.agents.description')}
+                        />
+                      }
+                    />
+                    {hasNextPage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void fetchNextPage()
+                        }}
+                        disabled={isFetchingNextPage}
+                      >
+                        {isFetchingNextPage ? t('admin.loadMore.loading') : t('admin.loadMore')}
+                      </button>
+                    )}
+                  </>
+                )}
+              </CardBody>
+            </Card>
+          ) : null}
+          <AgentEnrollDialog open={enrollOpen} onClose={() => setEnrollOpen(false)} />
+          <FleetActionDialog
+            agent={selectedAgent}
+            rolloutsAvailable={fleet.rolloutsAvailable}
+            onClose={() => setSelectedAgent(null)}
+          />
+          <CollectorRegisterDialog
+            open={collectorOpen}
+            onClose={closeCollectorDialog}
+            initialPlane={deepLinkedCollectorPlane}
+          />
+          {section === 'fleet' ? (
+            <>
+              <RolloutCard available={isPending ? undefined : fleet.rolloutsAvailable} />
+              <FlowIngestQualityCard />
+              <DeviceCollectionOutcomesCard />
             </>
-          )}
-        </CardBody>
-      </Card>
-      <AgentEnrollDialog open={enrollOpen} onClose={() => setEnrollOpen(false)} />
-      <FleetActionDialog
-        agent={selectedAgent}
-        rolloutsAvailable={fleet.rolloutsAvailable}
-        onClose={() => setSelectedAgent(null)}
-      />
-      <CollectorRegisterDialog
-        open={collectorOpen}
-        onClose={closeCollectorDialog}
-        initialPlane={deepLinkedCollectorPlane}
-      />
-      <RolloutCard available={isPending ? undefined : fleet.rolloutsAvailable} />
-      <FlowIngestQualityCard />
-      <DeviceCollectionOutcomesCard />
-      <SecretBackendsCard />
-      <IdentityCard />
-      <EntityRegistryCard />
-      <InterfaceRolesCard />
-      <BGPRoutingBindingsCard />
-      <TenantTagsCard />
-      <TenantTagRulesCard />
-      <TenantTagAssignmentsCard />
-      <TagSubjectResolutionCard />
-      <NetBoxTagPreviewCard />
-      <NMSImportCard />
-      <KeysCard />
-      <LifecycleCard />
-      <RemediationCard />
-      <Suspense fallback={null}>
-        <BreakGlassConsentCard />
-      </Suspense>
-      {/* DPR-254: both cards sit AFTER RemediationCard deliberately. The
-          hierarchy form adds five focusable controls, and placing it earlier
-          lengthened the keyboard path to Approve/Reject on the human-gated
-          remediation card — a safety control (§7 guardrail 8) whose reach
-          should not get worse because an administration card was added.
-          web/src/test/remediation.test.tsx tabs to those buttons and caught it. */}
-      <HierarchyCard />
-      <SIEMPostureCard />
-      <ProspectEngagementCard />
-      <SupportCard />
-      <EditionsCard />
+          ) : null}
+          {section === 'identity' ? (
+            <>
+              <IdentityCard />
+              <KeysCard />
+              <SecretBackendsCard />
+              <Suspense fallback={null}>
+                <BreakGlassConsentCard />
+              </Suspense>
+            </>
+          ) : null}
+          {section === 'inventory' ? (
+            <>
+              <EntityRegistryCard />
+              <InterfaceRolesCard />
+              <BGPRoutingBindingsCard />
+              <HierarchyCard />
+              <NMSImportCard />
+            </>
+          ) : null}
+          {section === 'tags' ? (
+            <>
+              <TenantTagsCard />
+              <TenantTagRulesCard />
+              <TenantTagAssignmentsCard />
+              <TagSubjectResolutionCard />
+              <NetBoxTagPreviewCard />
+            </>
+          ) : null}
+          {section === 'data' ? (
+            <>
+              <LifecycleCard />
+              <SIEMPostureCard />
+            </>
+          ) : null}
+          {section === 'operations' ? (
+            <>
+              <RemediationCard />
+              <SupportCard />
+              <ProspectEngagementCard />
+            </>
+          ) : null}
+          {section === 'editions' ? <EditionsCard /> : null}
+        </div>
+      </div>
     </Page>
   )
 }

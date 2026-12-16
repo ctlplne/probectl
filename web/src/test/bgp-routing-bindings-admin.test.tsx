@@ -109,7 +109,7 @@ for (const theme of ['light', 'dark']) {
       })
       try {
         const writes = install(tenant)
-        const view = renderApp('/admin', {
+        const view = renderApp('/admin?section=inventory', {
           me: { tenant_id: tenant, permissions: ['entities.read', 'agent.write'] },
         })
         const card = await choose(view, tenant)
@@ -175,7 +175,7 @@ test('routing source change rejects a late former-source reply', async () => {
   const tenant = '00000000-0000-4000-8000-000000000703'
   try {
     install(tenant, pending)
-    const view = renderApp('/admin', {
+    const view = renderApp('/admin?section=inventory', {
       me: { tenant_id: tenant, permissions: ['entities.read', 'agent.write'] },
     })
     const card = await choose(view, tenant)
@@ -206,7 +206,9 @@ test('routing configuration readers have no replacement control', async () => {
   const tenant = '00000000-0000-4000-8000-000000000704'
   try {
     const writes = install(tenant)
-    const view = renderApp('/admin', { me: { tenant_id: tenant, permissions: ['entities.read'] } })
+    const view = renderApp('/admin?section=inventory', {
+      me: { tenant_id: tenant, permissions: ['entities.read'] },
+    })
     const card = await choose(view, tenant)
     fireEvent.click(card.getByRole('button', { name: 'Read current routing bindings' }))
     const editor = await card.findByRole('textbox', { name: 'Complete routing binding array' })

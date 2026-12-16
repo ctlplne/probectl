@@ -97,14 +97,18 @@ function stubRegistry(tenant: string, contextID: string, entityID: string, label
 
 test('Admin entity registry keeps paired tenants in their own context and has named controls', async () => {
   const redRequests = stubRegistry(red, redContext, red, 'Router red')
-  const redView = renderApp('/admin', { me: { tenant_id: red, permissions: ['entities.read'] } })
+  const redView = renderApp('/admin?section=inventory', {
+    me: { tenant_id: red, permissions: ['entities.read'] },
+  })
   const redCard = await redView.findByText('Router red')
   expect(redCard).toBeInTheDocument()
   expect(redRequests.some((request) => request.includes('tenant_id='))).toBe(false)
   cleanup()
 
   const blueRequests = stubRegistry(blue, blueContext, blue, 'Router blue')
-  const blueView = renderApp('/admin', { me: { tenant_id: blue, permissions: ['entities.read'] } })
+  const blueView = renderApp('/admin?section=inventory', {
+    me: { tenant_id: blue, permissions: ['entities.read'] },
+  })
   const card = (await blueView.findByText('Router blue')).closest('[data-entity-registry]')
   expect(card).not.toBeNull()
   expect(within(card as HTMLElement).queryByText('Router red')).not.toBeInTheDocument()
@@ -155,7 +159,7 @@ test('Admin source assignment sends only the chosen context and source, with no 
     }
     return rest(input, init)
   })
-  const view = renderApp('/admin', {
+  const view = renderApp('/admin?section=inventory', {
     me: { tenant_id: red, permissions: ['entities.read', 'agent.write'] },
   })
   const card = (await view.findByText('Canonical entity registry')).closest(

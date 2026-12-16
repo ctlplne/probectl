@@ -187,7 +187,7 @@ export function CommandPalette({
         icon: 'admin',
         changesRoute: true,
         disabledReason: readOnly ? t('command.unavailable.readOnly') : undefined,
-        run: () => void navigate('/admin#support-bundle'),
+        run: () => void navigate('/admin?section=operations#support-bundle'),
       },
       {
         id: 'task:register-collector',

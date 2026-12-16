@@ -73,7 +73,9 @@ describe('effective subject tags', () => {
         return response(url.searchParams.get('target_kind') ?? '', `${tenant}-value`)
       }),
     )
-    renderApp('/admin', { me: { tenant_id: tenant, permissions: ['tags.read', 'entities.read'] } })
+    renderApp('/admin?section=tags', {
+      me: { tenant_id: tenant, permissions: ['tags.read', 'entities.read'] },
+    })
     document.documentElement.setAttribute('data-theme', theme)
     document.documentElement.classList.toggle('dark', theme === 'dark')
     const card = await chooseContext()
@@ -124,7 +126,7 @@ describe('effective subject tags', () => {
         return response('device', 'current-value')
       }),
     )
-    renderApp('/admin', { me: { permissions: ['tags.read', 'entities.read'] } })
+    renderApp('/admin?section=tags', { me: { permissions: ['tags.read', 'entities.read'] } })
     const card = await chooseContext()
     const field = within(card).getByLabelText('Effective-tag subject ID')
     fireEvent.change(field, { target: { value: 'old-target' } })
@@ -150,7 +152,7 @@ describe('effective subject tags', () => {
       'fetch',
       subjectFetch(async () => jsonResponse({ error: { message: 'unavailable' } }, 503)),
     )
-    renderApp('/admin', { me: { permissions: ['tags.read', 'entities.read'] } })
+    renderApp('/admin?section=tags', { me: { permissions: ['tags.read', 'entities.read'] } })
     const card = await chooseContext()
     fireEvent.change(within(card).getByLabelText('Effective-tag subject ID'), {
       target: { value: 'owned-target' },
@@ -164,7 +166,7 @@ describe('effective subject tags', () => {
 
   test('hides the inspector without tags.read', async () => {
     vi.stubGlobal('fetch', defaultFetch())
-    renderApp('/admin')
+    renderApp('/admin?section=tags')
     await screen.findByRole('heading', { level: 1 })
     expect(screen.queryByText('Effective subject tags')).not.toBeInTheDocument()
   })

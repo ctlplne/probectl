@@ -56,7 +56,7 @@ function stubWith(info: EditionsInfo) {
 describe('editions card (S-T0)', () => {
   test('core truth: CORE tier, full feature table, everything unlicensed', async () => {
     vi.stubGlobal('fetch', defaultFetch()) // default stub = community shape
-    renderApp('/admin')
+    renderApp('/admin?section=editions')
 
     expect(await screen.findByText('CORE')).toBeInTheDocument()
     expect(screen.getByText(/the full core, free forever/i)).toBeInTheDocument()
@@ -73,7 +73,7 @@ describe('editions card (S-T0)', () => {
 
   test('licensed truth: tier, customer, expiry, band; grants enabled, rest unlicensed', async () => {
     vi.stubGlobal('fetch', stubWith(licensedFixture()))
-    renderApp('/admin')
+    renderApp('/admin?section=editions')
 
     expect(await screen.findByText('MSP')).toBeInTheDocument()
     expect(screen.getByText(/licensed to Reseller GmbH/)).toBeInTheDocument()
@@ -106,7 +106,7 @@ describe('editions card (S-T0)', () => {
         },
       }),
     )
-    const { unmount } = renderApp('/admin')
+    const { unmount } = renderApp('/admin?section=editions')
     expect(await screen.findByText(/FIPS mode active · v1\.0\.0/)).toBeInTheDocument()
     expect(screen.getByText(/crypto self-test passed/i)).toBeInTheDocument()
     unmount()
@@ -114,7 +114,7 @@ describe('editions card (S-T0)', () => {
     // A standard build reports no FIPS block → no indicator at all (it is a
     // status indicator only, never lockware).
     vi.stubGlobal('fetch', stubWith(licensedFixture()))
-    renderApp('/admin')
+    renderApp('/admin?section=editions')
     await screen.findByText('MSP')
     expect(screen.queryByText(/FIPS mode active/)).toBeNull()
   })
@@ -124,7 +124,7 @@ describe('editions card (S-T0)', () => {
       'fetch',
       stubWith({ tier: 'core', state: 'community', trust_anchors: 0, features: [] }),
     )
-    renderApp('/admin')
+    renderApp('/admin?section=editions')
     expect(await screen.findByText('CORE')).toBeInTheDocument()
     expect(screen.getByText('keyless build')).toBeInTheDocument()
     expect(screen.getByText(/license files cannot be verified/)).toBeInTheDocument()
@@ -132,7 +132,7 @@ describe('editions card (S-T0)', () => {
 
   test('expiry ladder renders: read-only state is loud, never silent', async () => {
     vi.stubGlobal('fetch', stubWith({ ...licensedFixture(), state: 'read_only' }))
-    renderApp('/admin')
+    renderApp('/admin?section=editions')
 
     expect(await screen.findByText(/expired — read-only/i)).toBeInTheDocument()
   })
@@ -157,8 +157,9 @@ describe('editions card (S-T0)', () => {
         }
         return fallback(input)
       })
-      renderApp('/admin')
-      await screen.findByText(state === 'read_only' ? /expired — read-only/i : 'MSP')
+      // Key rotation lives with the keys card under Identity & access; the
+      // license state it honors comes from the same editions read.
+      renderApp('/admin?section=identity')
       const rotate = await screen.findByRole('button', { name: 'Rotate managed key' })
       const reference = screen.getByLabelText('BYOK secret reference (blank = managed rotation)')
       if (state === 'read_only') {
@@ -176,7 +177,7 @@ describe('editions card (S-T0)', () => {
 
   test('a11y: the admin page with the editions card has no axe violations', async () => {
     vi.stubGlobal('fetch', stubWith(licensedFixture()))
-    const { container } = renderApp('/admin')
+    const { container } = renderApp('/admin?section=editions')
     await screen.findByText('MSP')
     expect(await axe(container)).toHaveNoViolations()
   })
