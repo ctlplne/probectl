@@ -78,6 +78,7 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/directory/scim-tokens' },
   { method: 'GET', path: '/v1/directory/users' },
   { method: 'GET', path: '/v1/editions' },
+  { method: 'GET', path: '/v1/egress-allowlist' },
   { method: 'GET', path: '/v1/endpoints' },
   { method: 'GET', path: '/v1/hierarchy' },
   { method: 'GET', path: '/v1/identity/settings' },

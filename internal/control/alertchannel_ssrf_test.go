@@ -28,7 +28,7 @@ import (
 // The exact rejection the guard must return (same code + message everywhere).
 const (
 	wantWebhookRejectCode    = "validation"
-	wantWebhookRejectMessage = "alert: channel webhook url must be an https endpoint on a public, non-internal host"
+	wantWebhookRejectMessage = "alert: channel webhook url must be an https endpoint on a public host, or on an internal destination a tenant admin approved under Admin → Operations & support → Internal destinations"
 )
 
 // acceptingDoer is an alert webhook client that reports success WITHOUT opening

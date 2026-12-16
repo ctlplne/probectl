@@ -23,6 +23,11 @@ func (b mcpTagMutationBackend) AlertPathHealthCreate(ctx context.Context, actor 
 		return alert.Rule{}, apierror.Unavailable("path-health alerts are unavailable")
 	}
 	req := alertRequest{Name: input.Name, Enabled: input.Enabled, PathHealthSource: &input.PathHealthSource, ForN: input.ForN, RenotifySeconds: input.RenotifySeconds, Severity: input.Severity, Channels: input.Channels}
+	approved, err := tenantInternalDestinations(ctx, b.server.pool, actor.TenantID)
+	if err != nil {
+		return alert.Rule{}, err
+	}
+	req.approved = approved
 	rule, err := req.toRule()
 	if err != nil {
 		return alert.Rule{}, err

@@ -4475,6 +4475,133 @@
         }
       }
     },
+    "/v1/egress-allowlist": {
+      "get": {
+        "x-required-permission": "alert.read",
+        "operationId": "listEgressAllowlist",
+      "x-probectl-pagination": {
+        "mode": "bounded",
+        "max_items": 64,
+        "reason": "A tenant may approve at most 64 internal destinations, so the whole list is returned."
+      },
+        "summary": "List the tenant's approved internal destinations",
+        "description": "The internal destinations the tenant's admin approved for outbound alert deliveries. An approved destination is an exact hostname or a private (RFC 1918, unique-local or carrier-grade NAT) address or CIDR no wider than /16 (IPv4) or /48 (IPv6). Alert webhooks and Slack, Teams, PagerDuty and Opsgenie endpoints may then reach it over HTTPS; loopback, link-local and cloud-metadata addresses stay refused whatever the list holds, and an approved destination's redirects are not followed. Requires alert.read.",
+        "tags": [
+          "alerts"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tenant's approved internal destinations, oldest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EgressAllowlist"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "post": {
+        "x-required-permission": "test.allow_private",
+        "operationId": "addEgressAllowlistEntry",
+        "summary": "Approve an internal destination for alert deliveries",
+        "description": "An approved destination is an exact hostname or a private (RFC 1918, unique-local or carrier-grade NAT) address or CIDR no wider than /16 (IPv4) or /48 (IPv6). Alert webhooks and Slack, Teams, PagerDuty and Opsgenie endpoints may then reach it over HTTPS; loopback, link-local and cloud-metadata addresses stay refused whatever the list holds, and an approved destination's redirects are not followed. The entry is stored in canonical form and the change is audited in the same transaction. Requires test.allow_private, the grant that approves private test targets.",
+        "tags": [
+          "alerts"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EgressAllowRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The approved entry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EgressAllowEntry"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/egress-allowlist/{id}": {
+      "delete": {
+        "x-required-permission": "test.allow_private",
+        "operationId": "removeEgressAllowlistEntry",
+        "summary": "Remove an approved internal destination",
+        "description": "Removes one entry and audits the change in the same transaction. Deliveries to the destination are refused again from the next attempt. Missing and cross-tenant IDs return the same not-found response. Requires test.allow_private.",
+        "tags": [
+          "alerts"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Entry id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The entry was removed."
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/incident-shares/{id}": {
       "get": {
         "x-required-permission": "incident.read",
@@ -30477,6 +30604,74 @@
           },
           "policy": {
             "$ref": "#/components/schemas/AlertDependencyPolicyInput"
+          }
+        }
+      },
+      "EgressAllowEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenant_id",
+          "entry",
+          "note",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entry": {
+            "type": "string",
+            "description": "Canonical hostname, address or CIDR."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "created_by": {
+            "type": "string",
+            "description": "User id of the approving admin."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EgressAllowRequest": {
+        "type": "object",
+        "required": [
+          "entry"
+        ],
+        "properties": {
+          "entry": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "Exact hostname, private address, or private CIDR (at most /16 IPv4, /48 IPv6)."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      "EgressAllowlist": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EgressAllowEntry"
+            }
           }
         }
       },

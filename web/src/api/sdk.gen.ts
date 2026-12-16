@@ -2316,6 +2316,24 @@ export interface EBPFServiceMap {
   truncated?: boolean
 }
 
+export interface EgressAllowEntry {
+  created_at: string
+  created_by: string
+  entry: string
+  id: string
+  note: string
+  tenant_id: string
+}
+
+export interface EgressAllowRequest {
+  entry: string
+  note?: string
+}
+
+export interface EgressAllowlist {
+  items: EgressAllowEntry[]
+}
+
 export interface EntityClaim {
   alias: JsonObject
   entity_id: string
@@ -6320,6 +6338,23 @@ export interface GetEditionsRequest {
 
 export type GetEditionsResponse = JsonObject
 
+export interface ListEgressAllowlistRequest {
+}
+
+export type ListEgressAllowlistResponse = EgressAllowlist
+
+export interface AddEgressAllowlistEntryRequest {
+  body: EgressAllowRequest
+}
+
+export type AddEgressAllowlistEntryResponse = EgressAllowEntry
+
+export interface RemoveEgressAllowlistEntryRequest {
+  id: string
+}
+
+export type RemoveEgressAllowlistEntryResponse = void
+
 export interface ListEndpointsRequest {
 }
 
@@ -8720,6 +8755,25 @@ export class ProbectlSDKClient {
     let path = "/v1/editions"
     const query = new URLSearchParams()
     return this.requestJSON<GetEditionsResponse>("GET", path, query, undefined)
+  }
+
+  async listEgressAllowlist(): Promise<ListEgressAllowlistResponse> {
+    let path = "/v1/egress-allowlist"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListEgressAllowlistResponse>("GET", path, query, undefined)
+  }
+
+  async addEgressAllowlistEntry(request: AddEgressAllowlistEntryRequest): Promise<AddEgressAllowlistEntryResponse> {
+    let path = "/v1/egress-allowlist"
+    const query = new URLSearchParams()
+    return this.requestJSON<AddEgressAllowlistEntryResponse>("POST", path, query, request.body)
+  }
+
+  async removeEgressAllowlistEntry(request: RemoveEgressAllowlistEntryRequest): Promise<RemoveEgressAllowlistEntryResponse> {
+    let path = "/v1/egress-allowlist/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
   }
 
   async listEndpoints(): Promise<ListEndpointsResponse> {

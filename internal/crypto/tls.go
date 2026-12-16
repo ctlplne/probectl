@@ -300,7 +300,7 @@ func reservedAddr(addr netip.Addr) error {
 // re-checked by the hardened policy. Use it for requests to destinations a
 // tenant or other untrusted caller controls (webhooks, notification channels).
 func GuardedHTTPClient(timeout time.Duration) *http.Client {
-	return guardedHTTPClient(timeout, hardenedTLS(), envProxyAddrs(httpproxy.FromEnvironment()))
+	return guardedHTTPClient(timeout, hardenedTLS(), envProxyAddrs(httpproxy.FromEnvironment()), nil)
 }
 
 // GuardedHTTPClientWithCAFile is GuardedHTTPClient whose server-certificate
@@ -315,7 +315,7 @@ func GuardedHTTPClientWithCAFile(timeout time.Duration, caFile string) (*http.Cl
 	if err != nil {
 		return nil, err
 	}
-	return guardedHTTPClient(timeout, tlsCfg, envProxyAddrs(httpproxy.FromEnvironment())), nil
+	return guardedHTTPClient(timeout, tlsCfg, envProxyAddrs(httpproxy.FromEnvironment()), nil), nil
 }
 
 // guardedHTTPClient builds the SSRF-guarded client. proxyAddrs are the
@@ -327,7 +327,11 @@ func GuardedHTTPClientWithCAFile(timeout time.Duration, caFile string) (*http.Cl
 // An operator egress proxy may sit on a private or loopback address. Its own
 // dial is exempt, but guardedProxy only allows a public literal-IP target:
 // proxy DNS for tenant-controlled hostnames cannot be verified here (G7-1).
-func guardedHTTPClient(timeout time.Duration, tlsCfg *tls.Config, proxyAddrs map[string]bool) *http.Client {
+//
+// permit, when set, admits a reserved address the tenant's admin approved
+// (InternalDestinations). It is consulted only after reservedAddr refuses, and
+// never for an address in an always-forbidden range.
+func guardedHTTPClient(timeout time.Duration, tlsCfg *tls.Config, proxyAddrs map[string]bool, permit func(netip.Addr) bool) *http.Client {
 	direct := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	guarded := &net.Dialer{
 		Timeout:   10 * time.Second,
@@ -341,7 +345,11 @@ func guardedHTTPClient(timeout time.Duration, tlsCfg *tls.Config, proxyAddrs map
 			if err != nil {
 				return fmt.Errorf("crypto: unparseable dial address %q", address)
 			}
-			return reservedAddr(a)
+			err = reservedAddr(a)
+			if err != nil && permit != nil && !alwaysForbidden(a) && permit(a.Unmap()) {
+				return nil
+			}
+			return err
 		},
 	}
 	dial := func(ctx context.Context, network, address string) (net.Conn, error) {

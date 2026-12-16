@@ -51,7 +51,8 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   {
     id: 'operations',
     title: 'Operations & support',
-    keywords: 'remediation approvals support bundle prospect engagement design partner',
+    keywords:
+      'internal destinations webhook allowlist egress private remediation approvals support bundle prospect engagement design partner',
   },
   {
     id: 'editions',

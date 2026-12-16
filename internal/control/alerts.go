@@ -14,6 +14,7 @@ import (
 	"github.com/ctlplne/probectl/internal/alert"
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/auth"
+	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
@@ -68,6 +69,9 @@ type alertRequest struct {
 	QuerySource      *alert.QuerySourceInput      `json:"query_source,omitempty"`
 	PathHealthSource *alert.PathHealthSourceInput `json:"path_health_source,omitempty"`
 	SeasonalSource   *alert.SeasonalBaselineInput `json:"seasonal_source,omitempty"`
+	// approved is the caller's tenant egress allowlist, set by the handler
+	// before toRule; unset means the default guard only (fail closed).
+	approved crypto.InternalDestinations
 }
 
 func (req alertRequest) toRule() (alert.Rule, error) {
@@ -130,7 +134,7 @@ func (req alertRequest) toRule() (alert.Rule, error) {
 	// SSRF + HTTPS guard the channel-test path applies — a private/link-local/
 	// metadata/loopback (or non-https) destination must not even be stored. The
 	// rejection is identical to the test path's, so neither surface is an oracle.
-	if err := guardAlertChannels(r.Channels); err != nil {
+	if err := guardAlertChannels(r.Channels, req.approved); err != nil {
 		return alert.Rule{}, err
 	}
 	return r, nil
@@ -200,6 +204,11 @@ func (s *Server) handleCreateAlert(w http.ResponseWriter, r *http.Request) error
 	if err := decodeJSON(r, &req); err != nil {
 		return err
 	}
+	approved, err := s.internalDestinationsFor(r.Context())
+	if err != nil {
+		return err
+	}
+	req.approved = approved
 	rule, err := req.toRule()
 	if err != nil {
 		return err
@@ -265,6 +274,11 @@ func (s *Server) handleUpdateAlert(w http.ResponseWriter, r *http.Request) error
 	if req.SeasonalSource != nil {
 		return apierror.Validation("change the weekly source through the seasonal-source operation")
 	}
+	approved, err := s.internalDestinationsFor(r.Context())
+	if err != nil {
+		return err
+	}
+	req.approved = approved
 	rule, err := req.toRule()
 	if err != nil {
 		return err

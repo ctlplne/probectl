@@ -42,7 +42,7 @@ var webhookTargetGuard = canary.NewTargetGuard(false)
 // apart from a bad scheme or a parse error. A fresh *apierror.Error is built per
 // call because handlers may Wrap/WithCode the value they return.
 func rejectedWebhookDestination() *apierror.Error {
-	return apierror.Validation("alert: channel webhook url must be an https endpoint on a public, non-internal host")
+	return apierror.Validation("alert: channel webhook url must be an https endpoint on a public host, or on an internal destination a tenant admin approved under Admin → Operations & support → Internal destinations")
 }
 
 // guardOutboundWebhookURL applies the HTTPS-only rule and the deny-by-default
@@ -52,12 +52,14 @@ func rejectedWebhookDestination() *apierror.Error {
 // socket is opened; a public hostname passes and is re-checked against its
 // RESOLVED address by the GuardedHTTPClient dialer at delivery time, so a host
 // that resolves (or DNS-rebinds) into a reserved range still never connects.
-func guardOutboundWebhookURL(raw string) error {
+func guardOutboundWebhookURL(raw string, approved crypto.InternalDestinations) error {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "https") {
 		return rejectedWebhookDestination()
 	}
-	if err := webhookTargetGuard.CheckHost(u.Hostname()); err != nil {
+	if err := webhookTargetGuard.CheckHost(u.Hostname()); err != nil && !approved.PermitsHost(u.Hostname()) {
+		// A literal internal address passes only when the tenant's admin
+		// approved it (the egress allowlist); HTTPS is required either way.
 		return rejectedWebhookDestination()
 	}
 	return nil
@@ -70,18 +72,18 @@ func guardOutboundWebhookURL(raw string) error {
 // called on BOTH the create/update path (toRule) and the channel-test path, so
 // a private destination can neither be stored nor probed, and both surfaces
 // return the identical rejection.
-func guardAlertChannels(channels []alert.ChannelSpec) error {
+func guardAlertChannels(channels []alert.ChannelSpec, approved crypto.InternalDestinations) error {
 	for _, c := range channels {
 		switch c.Type {
 		case "webhook", alert.ChannelSlack, alert.ChannelTeams:
-			if err := guardOutboundWebhookURL(c.URL); err != nil {
+			if err := guardOutboundWebhookURL(c.URL, approved); err != nil {
 				return err
 			}
 		case alert.ChannelPagerDuty, alert.ChannelOpsgenie:
 			if c.URL == "" {
 				continue // the provider's public endpoint
 			}
-			if err := guardOutboundWebhookURL(c.URL); err != nil {
+			if err := guardOutboundWebhookURL(c.URL, approved); err != nil {
 				return err
 			}
 		}
@@ -265,7 +267,11 @@ func (s *Server) handleAlertChannelTest(w http.ResponseWriter, r *http.Request) 
 	// whether an internal/metadata host answers. The guard returns one identical
 	// error for every rejection reason (private/metadata/http/malformed), closing
 	// the oracle; it is the same guard the create path (toRule) applies.
-	if err := guardAlertChannels(rule.Channels); err != nil {
+	approved, err := s.internalDestinationsFor(r.Context())
+	if err != nil {
+		return err
+	}
+	if err := guardAlertChannels(rule.Channels, approved); err != nil {
 		return err
 	}
 	if s.pool != nil {

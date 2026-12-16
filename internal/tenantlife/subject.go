@@ -515,6 +515,11 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 		exact:    []string{"created_by"},
 		contains: []string{"body"},
 	},
+	"tenant_egress_allowlist": {
+		plane: "postgres:tenant_egress_allowlist", disposition: subjectTableDeleteMatches,
+		exact:    []string{"created_by"},
+		contains: []string{"note"},
+	},
 	"incident_share_artifacts": {
 		plane: "postgres:incident_share_artifacts", disposition: subjectTableDeleteMatches,
 		exact:    []string{"created_by"},

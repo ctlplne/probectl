@@ -335,6 +335,11 @@ var surfaceCommands = map[string]surfaceCommand{
 	"collector": {Name: "collector", Summary: "collector registration", Ops: map[string]apiOp{
 		"register": {Method: http.MethodPost, Path: "/v1/collectors/register", Description: "register a bus collector from a one-time token"},
 	}},
+	"egress-allowlist": {Name: "egress-allowlist", Summary: "internal destinations approved for alert deliveries", Ops: map[string]apiOp{
+		"list":   {Method: http.MethodGet, Path: "/v1/egress-allowlist", Columns: []string{"id", "entry", "note", "created_at"}},
+		"add":    {Method: http.MethodPost, Path: "/v1/egress-allowlist", Description: "approve an exact hostname or private CIDR (--body '{\"entry\":\"10.20.30.0/24\"}'); requires test.allow_private"},
+		"remove": {Method: http.MethodDelete, Path: "/v1/egress-allowlist/{id}", ArgName: "id", Description: "remove an approved destination; requires test.allow_private"},
+	}},
 	"cost": {Name: "cost", Summary: "network cost summary", Ops: map[string]apiOp{
 		"summary": {Method: http.MethodGet, Path: "/v1/cost/summary"},
 	}},

@@ -54,6 +54,11 @@ func (b mcpTagMutationBackend) AlertQueryCreate(ctx context.Context, p *auth.Pri
 		return alert.Rule{}, apierror.Unavailable("saved-query alerts are unavailable")
 	}
 	req := alertRequest{Name: input.Name, Enabled: input.Enabled, QuerySource: &input.QuerySource, ForN: input.ForN, RenotifySeconds: input.RenotifySeconds, Severity: input.Severity, Channels: input.Channels}
+	approved, err := tenantInternalDestinations(ctx, b.server.pool, p.TenantID)
+	if err != nil {
+		return alert.Rule{}, err
+	}
+	req.approved = approved
 	rule, err := req.toRule()
 	if err != nil {
 		return alert.Rule{}, err

@@ -27,7 +27,7 @@ agents](deploying-agents.md) lists every kind.
 | Inventory & topology | Routing contexts and the entity registry, interface roles, [BGP](glossary.md#bgp) routing bindings, the site hierarchy and NMS import |
 | Tags | Tag definitions, rules, assignments, subject resolution and the NetBox preview |
 | Data & retention | Data lifecycle (retention, export, erasure) and [SIEM](glossary.md#siem) forwarding posture |
-| Operations & support | Remediation proposals, the support bundle and prospect engagement |
+| Operations & support | Internal destinations for [alert](glossary.md#alert) deliveries, remediation proposals, the support bundle and prospect engagement |
 | Editions & license | What this deployment's license unlocks |
 
 **Find a setting** above the list narrows it by what each section contains: type `scim`, `netbox` or `license`. Each section has its own address (`/ui/admin?section=identity`), so a link can open the right one ([`adminSectionList.ts`](../web/src/routes/admin/adminSectionList.ts)).

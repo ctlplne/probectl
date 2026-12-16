@@ -2566,6 +2566,8 @@ export function fixtureFetch(
           },
         ],
       })
+    if (path === '/v1/egress-allowlist' && (init?.method ?? 'GET') === 'GET')
+      return jsonResponse({ items: [] })
     if (path === '/v1/siem/status')
       return jsonResponse({
         id: 'siem-export',

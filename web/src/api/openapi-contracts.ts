@@ -1063,6 +1063,27 @@ export const API_CALL_CONTRACTS = [
     generated: 'GetIncidentShareResponse',
   },
   {
+    file: 'api/egress.ts',
+    method: 'GET',
+    path: '/egress-allowlist',
+    response: '{ items: EgressAllowEntry[] }',
+    generated: 'ListEgressAllowlistResponse',
+  },
+  {
+    file: 'api/egress.ts',
+    method: 'POST',
+    path: '/egress-allowlist',
+    response: 'EgressAllowEntry',
+    generated: 'AddEgressAllowlistEntryResponse',
+  },
+  {
+    file: 'api/egress.ts',
+    method: 'DELETE',
+    path: '`/egress-allowlist/${encodeURIComponent(id)}`',
+    response: 'void',
+    generated: 'RemoveEgressAllowlistEntryResponse',
+  },
+  {
     file: 'api/incidents.ts',
     method: 'DELETE',
     path: '`/incident-shares/${encodeURIComponent(id)}`',

@@ -2435,6 +2435,24 @@ type EBPFServiceMap struct {
 	Truncated      *bool             `json:"truncated,omitempty"`
 }
 
+type EgressAllowEntry struct {
+	CreatedAt string `json:"created_at"`
+	CreatedBy string `json:"created_by"`
+	Entry     string `json:"entry"`
+	Id        string `json:"id"`
+	Note      string `json:"note"`
+	TenantId  string `json:"tenant_id"`
+}
+
+type EgressAllowRequest struct {
+	Entry string `json:"entry"`
+	Note  string `json:"note,omitempty"`
+}
+
+type EgressAllowlist struct {
+	Items []EgressAllowEntry `json:"items"`
+}
+
 type EntityClaim struct {
 	Alias             map[string]any `json:"alias"`
 	EntityId          string         `json:"entity_id"`
@@ -8105,6 +8123,50 @@ func (c *Client) GetEditions(ctx context.Context, req GetEditionsRequest) (map[s
 		return nil, err
 	}
 	return out, nil
+}
+
+// List the tenant's approved internal destinations
+type ListEgressAllowlistRequest struct {
+}
+
+func (c *Client) ListEgressAllowlist(ctx context.Context, req ListEgressAllowlistRequest) (*EgressAllowlist, error) {
+	path := "/v1/egress-allowlist"
+	query := url.Values{}
+	var out EgressAllowlist
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Approve an internal destination for alert deliveries
+type AddEgressAllowlistEntryRequest struct {
+	Body *EgressAllowRequest `json:"-"`
+}
+
+func (c *Client) AddEgressAllowlistEntry(ctx context.Context, req AddEgressAllowlistEntryRequest) (*EgressAllowEntry, error) {
+	path := "/v1/egress-allowlist"
+	query := url.Values{}
+	var out EgressAllowEntry
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Remove an approved internal destination
+type RemoveEgressAllowlistEntryRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) RemoveEgressAllowlistEntry(ctx context.Context, req RemoveEgressAllowlistEntryRequest) error {
+	path := "/v1/egress-allowlist/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
 // Endpoint DEM fleet: WiFi/gateway/last-mile health + slowdown attribution

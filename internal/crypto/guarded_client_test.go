@@ -65,7 +65,7 @@ func TestGuardedHTTPClientBlocksReservedDestinationsPreConnect(t *testing.T) {
 // its DNS view may point to private or metadata space despite our own answer.
 func TestGuardedHTTPClientRefusesHostnameThroughEgressProxy(t *testing.T) {
 	proxy, tunnels := connectProxy(t, "127.0.0.1:1")
-	c := guardedHTTPClient(3*time.Second, hardenedTLS(), envProxyAddrs(&httpproxy.Config{HTTPSProxy: proxy}))
+	c := guardedHTTPClient(3*time.Second, hardenedTLS(), envProxyAddrs(&httpproxy.Config{HTTPSProxy: proxy}), nil)
 	c.Transport.(*http.Transport).Proxy = guardedProxy(http.ProxyURL(&url.URL{Scheme: "http", Host: proxy}))
 	resp, err := c.Post("https://example.com/hook", "application/json", strings.NewReader("{}"))
 	if resp != nil {
@@ -147,7 +147,7 @@ func connectProxy(t *testing.T, upstream string) (string, *atomic.Int64) {
 // at the proxy, so even a public local DNS answer is insufficient.
 func TestGuardedProxyRefusesReservedDestinations(t *testing.T) {
 	proxy, tunnels := connectProxy(t, "127.0.0.1:1")
-	c := guardedHTTPClient(3*time.Second, hardenedTLS(), envProxyAddrs(&httpproxy.Config{HTTPSProxy: proxy}))
+	c := guardedHTTPClient(3*time.Second, hardenedTLS(), envProxyAddrs(&httpproxy.Config{HTTPSProxy: proxy}), nil)
 	c.Transport.(*http.Transport).Proxy = guardedProxy(http.ProxyURL(&url.URL{Scheme: "http", Host: proxy}))
 
 	for _, dest := range []string{

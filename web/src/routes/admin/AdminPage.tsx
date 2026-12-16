@@ -47,6 +47,7 @@ import {
 import { useSecretsHealth, type SecretBackendHealth } from '../../api/secrets'
 import { RemediationCard, KeysCard } from './AdminCards'
 import { LifecycleCard, SupportCard, EditionsCard } from './LifecycleCards'
+import { EgressAllowlistCard } from './EgressAllowlistCard'
 import { ProspectEngagementCard } from './ProspectEngagementCard'
 import { IdentityCard } from './IdentityCard'
 import { EntityRegistryCard } from './EntityRegistryCard'
@@ -1169,6 +1170,7 @@ function TenantAdminPage() {
           ) : null}
           {section === 'operations' ? (
             <>
+              <EgressAllowlistCard />
               <RemediationCard />
               <SupportCard />
               <ProspectEngagementCard />

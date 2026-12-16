@@ -22,7 +22,7 @@ func TestGuardAlertChannelsCoversEveryURLBearingChannel(t *testing.T) {
 		{Type: alert.ChannelPagerDuty, Secret: "k", URL: "https://169.254.169.254/enqueue"},
 		{Type: alert.ChannelOpsgenie, Secret: "k", URL: "https://[::1]/v2/alerts"},
 	} {
-		if err := guardAlertChannels([]alert.ChannelSpec{c}); err == nil {
+		if err := guardAlertChannels([]alert.ChannelSpec{c}, nil); err == nil {
 			t.Fatalf("%s destination %q must be refused", c.Type, c.URL)
 		}
 	}
@@ -31,7 +31,7 @@ func TestGuardAlertChannelsCoversEveryURLBearingChannel(t *testing.T) {
 		{Type: alert.ChannelOpsgenie, Secret: "k"},
 		{Type: "email", Recipients: []string{"noc@example.com"}},
 	} {
-		if err := guardAlertChannels([]alert.ChannelSpec{c}); err != nil {
+		if err := guardAlertChannels([]alert.ChannelSpec{c}, nil); err != nil {
 			t.Fatalf("%s with the public endpoint must pass: %v", c.Type, err)
 		}
 	}

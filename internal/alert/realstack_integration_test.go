@@ -416,7 +416,7 @@ func (tn *alertTenant) refusesPrivateWebhook(t *testing.T, st *shipped.Stack) {
 	t.Helper()
 	body := ruleBody("private hook "+tn.mark, []map[string]any{{"type": "webhook", "url": "https://" + tn.receiver.addr + "/probectl/alerts"}})
 	out, errOut, code := st.CLI(tn.env(), "alert", "create", "--body-file", st.SecretFile(t, body))
-	if code == 0 || !strings.Contains(out+errOut, "public, non-internal host") {
+	if code == 0 || !strings.Contains(out+errOut, "on a public host, or on an internal destination") {
 		t.Errorf("probectl alert create with a webhook on %s as %s = exit %d: %.300s%.300s, want the SSRF refusal",
 			tn.receiver.addr, tn.slug, code, errOut, out)
 	}
@@ -427,7 +427,7 @@ func (tn *alertTenant) refusesPrivateWebhook(t *testing.T, st *shipped.Stack) {
 // resolves here to loopback is accepted as a name but never delivered to.
 func (tn *alertTenant) refusesInternalDestinations(t *testing.T, st *shipped.Stack) {
 	t.Helper()
-	const refusal = "public, non-internal host"
+	const refusal = "on a public host, or on an internal destination"
 	for _, literal := range []string{"https://10.0.0.5/probectl/alerts", "https://169.254.169.254/latest/meta-data/"} {
 		hook := []map[string]any{{"type": "webhook", "url": literal, "secret": tn.secret}}
 		if code, raw := st.Do(t, tn.cookie, http.MethodPost, "/v1/alerts", ruleBody("internal hook "+tn.mark, hook)); code == http.StatusCreated || !strings.Contains(string(raw), refusal) {
