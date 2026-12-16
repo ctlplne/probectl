@@ -454,6 +454,12 @@ func (rt *serveRuntime) buildAPIServer() error {
 		fairness.RunMetrics(rt.gctx, rt.tenantTSDBWriter, rt.fairGate, 30*time.Second, rt.log)
 		return nil
 	})
+	// probectl_agent_up feeds the default "Agent offline" rule: the 0 has to
+	// be written, because a series that stops arriving keeps its last value.
+	rt.g.Go(func() error {
+		control.RunAgentLiveness(rt.gctx, rt.db.Pool(), rt.tenantTSDBWriter, 30*time.Second, rt.log)
+		return nil
+	})
 	supportStart := time.Now()
 	rt.g.Go(func() error {
 		support.RunSelfMetrics(rt.gctx, rt.tsdbWriter, supportStart, 30*time.Second, rt.log)

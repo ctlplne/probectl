@@ -226,11 +226,13 @@ fed it. (Source of truth: `internal/device/model.go`.)
 | Metric | Source (SNMP) | Source (gNMI/OpenConfig) | Unit |
 | --- | --- | --- | --- |
 | `probectl.device.uptime.seconds` | sysUpTime | — | seconds |
+| `probectl.device.reachable` | 1 after a poll that answered, 0 after a failed dial or poll | — | 1 / 0 |
 | `probectl.device.if.oper.status` | IF-MIB ifOperStatus | `state/oper-status` | 1 up / 0 not |
 | `probectl.device.if.speed.mbps` | ifHighSpeed | — | Mbps |
 | `probectl.device.if.{in,out}.octets` | ifHC{In,Out}Octets | `state/counters/{in,out}-octets` | octets (cumulative) |
 | `probectl.device.if.{in,out}.{errors,discards}` | ifTable | `state/counters/...` | packets |
 | `probectl.device.if.in.{fcs,alignment}.errors` | EtherLike-MIB dot3HCStats / dot3Stats | — | packets (cumulative) |
+| `probectl.device.if.errors.increase` | Derived on the agent: input plus output errors since the previous poll; withheld on a first sample or a counter reset | — | packets |
 | `probectl.device.cpu.utilization` | hrProcessorLoad (avg) | — | percent |
 | `probectl.device.memory.{used,total}.bytes` | hrStorageTable (RAM row) | — | bytes |
 | `probectl.device.sensor.temperature.celsius` | ENTITY-SENSOR (opt-in) | — | °C |

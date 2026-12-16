@@ -69,6 +69,36 @@ Saved-query, owned-interface (path-health) and seasonal rules are variants that 
 
 A baseline rule keeps a rolling window of the last `window` samples of each series. It fires when a new value is further from the window's mean than `sensitivity` times the window's standard deviation. When the standard deviation is zero, any value other than the mean counts. The rule **warms up** first: it never fires until the window is full, so a fresh deployment does not alarm on its first samples. The window adapts, because each new value joins it after it is judged ([`eval.go`](../internal/alert/eval.go)).
 
+### Default rules
+
+Every tenant starts with four enabled threshold rules, so a failing test or a
+silent agent raises an alert and an incident before anyone writes a rule
+([`defaults.go`](../internal/alert/defaults.go)). Each must breach on two
+evaluations in a row (`for_n` 2) before it fires.
+
+| Rule | Metric | Fires when | Severity |
+| --- | --- | --- | --- |
+| Test failing | `probectl_probe_success` | A test run fails (value `lt` 1), per test and agent. | critical |
+| Agent offline | `probectl_agent_up` | An agent that has connected stops heartbeating for five minutes. | warning |
+| Device unreachable | `probectl_device_reachable` | A polled device stops answering SNMP. | critical |
+| Interface errors increasing | `probectl_device_if_errors_increase` | An interface counts new input or output errors since its previous poll (`gt` 0). | warning |
+
+The rules carry no notification channels: the alert shows on the Alerts page
+and its incident on the Incidents page. Add a channel to a rule, or turn on
+notification routing, to page someone.
+
+A tenant gets the pack once, when it is created. Tenants that existed before
+were given it by migration `0286_default_alert_rules.sql`. A rule you edit or
+delete stays that way, and a rule of your own that already uses one of these
+names is left alone.
+
+The control plane writes `probectl_agent_up` every 30 seconds: 1 for an agent
+the fleet view shows online, 0 for one it shows offline. An agent that never
+connected has no series ([`agent_liveness.go`](../internal/control/agent_liveness.go)).
+The device agent writes `probectl_device_reachable` on every poll, including a
+failed one, and derives the error increase from the cumulative counters; see
+[Device telemetry](device-telemetry.md).
+
 ### Rule fields
 
 | Field | Meaning | Rule |

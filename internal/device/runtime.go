@@ -302,6 +302,7 @@ func (r *Runtime) pollOnce(ctx context.Context, dev Target, cred Credential) {
 		failedAt := time.Now().UTC()
 		r.emitFailedOutcomes(ctx, dev, failedAt, CollectionReasonTransportUnreachable)
 		r.emitSNMPFault(ctx, dev, failedAt)
+		r.emitReachability(ctx, dev, failedAt, false)
 		r.log.Warn("snmp dial failed", "device", dev.Address, "error", err.Error())
 		return
 	}
@@ -313,6 +314,7 @@ func (r *Runtime) pollOnce(ctx context.Context, dev Target, cred Credential) {
 		r.stats.PollErrors.Add(1)
 		r.emitFailedOutcomes(ctx, dev, observedAt, CollectionReasonBasePollFailed)
 		r.emitSNMPFault(ctx, dev, observedAt)
+		r.emitReachability(ctx, dev, observedAt, false)
 		r.log.Warn("snmp poll failed", "device", dev.Address, "error", err.Error())
 		return
 	}
@@ -358,7 +360,9 @@ func (r *Runtime) pollOnce(ctx context.Context, dev Target, cred Credential) {
 	// CORRECT-001: preserve the legacy float-series reset/gap policy. A decrease
 	// alone cannot distinguish reset from wrap; exact billing evaluates the
 	// original source/clock/width evidence separately and never guesses one.
-	metrics = r.filterCounterResets(metrics)
+	metrics, increases := r.filterCountersAndErrorIncreases(metrics)
+	metrics = append(metrics, increases...)
+	metrics = append(metrics, r.reachabilityMetric(dev, inv.SysName, observedAt, true))
 
 	if err := r.emit.Emit(ctx, metrics); err != nil {
 		r.stats.EmitErrors.Add(1)
@@ -461,7 +465,16 @@ func (r *Runtime) pruneCorrelator(now time.Time) {
 // a decrease vs the previous cycle (counter wrap on device reboot), and updates
 // the cache. Non-counter metrics pass through unchanged.
 func (r *Runtime) filterCounterResets(metrics []Metric) []Metric {
+	out, _ := r.filterCountersAndErrorIncreases(metrics)
+	return out
+}
+
+// filterCountersAndErrorIncreases is filterCounterResets that also returns
+// one probectl.device.if.errors.increase sample per interface, derived from
+// the same previous values the reset filter compares against.
+func (r *Runtime) filterCountersAndErrorIncreases(metrics []Metric) ([]Metric, []Metric) {
 	out := metrics[:0:len(metrics)] // reuse backing array; capacity unchanged
+	errs := newErrorIncreases()
 	r.counterMu.Lock()
 	defer r.counterMu.Unlock()
 	for _, m := range metrics {
@@ -472,6 +485,7 @@ func (r *Runtime) filterCounterResets(metrics []Metric) []Metric {
 		k := counterKey{device: m.Device, ifIndex: m.IfIndex, name: m.Name}
 		prev, seen := r.counterCache[k]
 		r.counterCache[k] = m.Value
+		errs.observe(m, prev, seen)
 		if seen && m.Value < prev {
 			// Counter decreased: device reset or counter wrapped. Drop this
 			// sample — the TSDB will see a gap, not a negative rate spike.
@@ -485,7 +499,7 @@ func (r *Runtime) filterCounterResets(metrics []Metric) []Metric {
 		}
 		out = append(out, m)
 	}
-	return out
+	return out, errs.metrics()
 }
 
 // isCounter reports whether a metric name is a cumulative counter (vs a gauge

@@ -377,6 +377,18 @@ func signalFromAlert(a alert.Alert) incident.Signal {
 			target = a.Labels["device"]
 		}
 	}
+	switch a.Metric {
+	case alert.AgentUpMetric:
+		// The fleet plane: the agent itself is what failed, so name it.
+		plane = "fleet"
+		target = "agent:" + firstNonEmptyString(a.Labels["agent_name"], a.Labels["agent_id"])
+	case alert.DeviceReachableMetric, alert.DeviceIfErrorsIncreaseMetric:
+		plane = "device"
+		target = firstNonEmptyString(a.Labels["device_name"], a.Labels["device"])
+		if name := firstNonEmptyString(a.Labels["if_name"], a.Labels["if_index"]); name != "" {
+			target += " " + name
+		}
+	}
 	if a.Metric == alert.QueryMetric {
 		plane = "flow"
 		target = "query:" + a.RuleID + ":" + a.Labels["query_group"]

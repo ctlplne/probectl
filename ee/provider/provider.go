@@ -151,10 +151,16 @@ func Build(cfg *config.Config, d Deps) (http.Handler, error) {
 	svc.WithTenantAudit(providerTenantAudit{pool: d.Pool})
 	// DPR-035: a published tenant must carry admin/editor/viewer, or nobody can
 	// ever be granted access to it. Seeded inside the tenant's own scope so the
-	// storage layer, not this code, decides which store the rows land in.
+	// storage layer, not this code, decides which store the rows land in. The
+	// same scope seeds the default alert rule pack, so a new customer's failing
+	// test raises an alert before anyone writes a rule.
 	svc.WithRoleSeeder(func(ctx context.Context, tenantID string) error {
 		return tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), d.Pool, func(ctx context.Context, sc tenancy.Scope) error {
-			return (store.Roles{}).EnsureSystemRoles(ctx, sc)
+			if err := (store.Roles{}).EnsureSystemRoles(ctx, sc); err != nil {
+				return err
+			}
+			_, err := (store.AlertRules{}).EnsureDefaultRules(ctx, sc)
+			return err
 		})
 	})
 

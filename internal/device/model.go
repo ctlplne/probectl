@@ -19,6 +19,14 @@ import (
 // namespace where they don't). SNMP and gNMI emit the SAME names.
 const (
 	MetricUptimeSeconds = "probectl.device.uptime.seconds"
+	// MetricReachable is 1 after a poll that reached the device and 0 after a
+	// failed dial or poll. It is written on failure too, so an alert can see a
+	// device stop answering instead of a series that merely stops arriving.
+	MetricReachable = "probectl.device.reachable"
+	// MetricIfErrorsIncrease is how many input plus output errors an interface
+	// counted since the previous poll. Derived on the agent from the cumulative
+	// counters; never negative, and absent across a counter reset.
+	MetricIfErrorsIncrease = "probectl.device.if.errors.increase"
 
 	MetricIfOperStatus        = "probectl.device.if.oper.status" // 1 = up, 0 = not up
 	MetricIfSpeedMbps         = "probectl.device.if.speed.mbps"
