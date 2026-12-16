@@ -284,7 +284,7 @@ func (c *client) raw(method, path string, body any, limit int64) ([]byte, error)
 		if ok, formatted := formatAPIError(data, c.cfg.Locale); ok {
 			return nil, formatted
 		}
-		return nil, fmt.Errorf("unexpected status %d", resp.StatusCode)
+		return nil, statusError(resp.StatusCode, path)
 	}
 	return data, nil
 }

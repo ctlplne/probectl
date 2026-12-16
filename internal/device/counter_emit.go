@@ -52,7 +52,10 @@ func (r *Runtime) emitExactCounters(ctx context.Context, metrics []Metric) {
 	}
 	if err := emitter.EmitCounters(ctx, owned); err != nil {
 		r.stats.ExactCounterEmitErrors.Add(1)
-		r.log.Error("exact counter delivery failed", "tenant_id", r.cfg.TenantID, "samples", len(owned), "reason", "delivery_failed")
+		// The cause is what an operator needs to fix this (an unreachable bus, a
+		// refused topic, a missing ACL), so log it rather than a fixed reason.
+		r.log.Error("exact counter delivery failed", "tenant_id", r.cfg.TenantID, "samples", len(owned),
+			"reason", "delivery_failed", "error", err.Error())
 		return
 	}
 	r.stats.ExactCounterBatches.Add(1)

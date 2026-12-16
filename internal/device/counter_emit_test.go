@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/gosnmp/gosnmp"
@@ -145,5 +146,17 @@ func TestExactCounterCaptureRefusesMixedScopeOwnsMetadataAndKeepsLegacyOnFailure
 	unavailable.emitExactCounters(t.Context(), []Metric{base})
 	if unavailable.stats.ExactCounterUnavailable.Load() != 1 || unavailable.stats.ExactCounterBatches.Load() != 0 {
 		t.Fatal("missing exact counter delivery channel invented a successful capture")
+	}
+}
+
+func TestExactCounterDeliveryFailureLogsItsCause(t *testing.T) {
+	var logs strings.Builder
+	capture := &rawCounterCapture{fail: true}
+	runtime := counterCaptureRuntime("red", capture)
+	runtime.log = slog.New(slog.NewTextHandler(&logs, nil))
+	base := Metric{TenantID: "red", AgentID: "same-agent", Source: SourceSNMP, Device: "192.0.2.9", IfIndex: 1, Name: MetricIfInOctets, ExactCounter: &CounterValue{Value: 42, Width: 64}}
+	runtime.emitExactCounters(t.Context(), []Metric{base})
+	if !strings.Contains(logs.String(), "exact counter delivery failed") || !strings.Contains(logs.String(), "modeled exact counter delivery failure") {
+		t.Fatalf("delivery failure must log its cause: %q", logs.String())
 	}
 }

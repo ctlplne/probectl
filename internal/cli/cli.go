@@ -434,7 +434,7 @@ func (c *client) doVersioned(method, path string, body any, out any, revision *b
 			}
 			return err
 		}
-		return fmt.Errorf("unexpected status %d", resp.StatusCode)
+		return statusError(resp.StatusCode, path)
 	}
 	signedDownload := isSignedDownloadRoute(method, path)
 	if signedDownload {
@@ -600,7 +600,7 @@ func (c *client) stream(method, path string, body any, w io.Writer) error {
 		if ok, err := formatAPIError(data, c.cfg.Locale); ok {
 			return err
 		}
-		return fmt.Errorf("unexpected status %d", resp.StatusCode)
+		return statusError(resp.StatusCode, path)
 	}
 	_, err = io.Copy(w, resp.Body)
 	return err
@@ -615,6 +615,23 @@ func readBufferedResponse(resp *http.Response, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("read API response body (limit %d bytes): %w", limit, err)
 	}
 	return data, nil
+}
+
+// statusError explains a non-2xx answer that carried no structured API error.
+// A bare 404 is how the server hides a route this deployment does not offer:
+// commercial routes stay hidden until their license is installed, so say which
+// license and where to check rather than printing only the status code.
+func statusError(status int, path string) error {
+	if status != http.StatusNotFound {
+		return fmt.Errorf("unexpected status %d", status)
+	}
+	route := requestPath(path)
+	if strings.HasPrefix(route, "/provider/") {
+		return fmt.Errorf("not available on this deployment (HTTP 404 at %s): the provider API needs an MSP license; "+
+			"Admin → Editions in the web UI shows what this deployment's license unlocks", route)
+	}
+	return fmt.Errorf("not available on this deployment (HTTP 404 at %s): the server has no such route; "+
+		"a commercial feature stays hidden until its license is installed (Admin → Editions shows what is unlocked)", route)
 }
 
 func formatAPIError(data []byte, locale string) (bool, error) {
