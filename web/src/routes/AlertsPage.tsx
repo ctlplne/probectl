@@ -1531,7 +1531,12 @@ export function AlertsPage() {
       header: <span className="sr-only">Actions</span>,
       align: 'end',
       render: (a) => (
-        <Button size="sm" variant="ghost" onClick={() => openAlertDetail(a)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`Details for ${a.rule_name}`}
+          onClick={() => openAlertDetail(a)}
+        >
           Details
         </Button>
       ),

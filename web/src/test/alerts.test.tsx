@@ -418,7 +418,7 @@ describe('alerting surface (S-FE1)', () => {
       vi.stubGlobal('fetch', fetcher)
       const permissions = allowed ? ['alert.read', 'incident.read'] : ['alert.read']
       renderApp('/alerts', { me: { permissions } })
-      const details = await screen.findAllByRole('button', { name: 'Details' })
+      const details = await screen.findAllByRole('button', { name: /^Details for / })
       await userEvent.click(details[0])
       await waitFor(() => {
         const requests = state.requests
@@ -457,7 +457,7 @@ describe('alerting surface (S-FE1)', () => {
       vi.stubGlobal('fetch', fetcher)
       renderApp('/alerts', { me: { permissions: ['alert.read', 'incident.read'] } })
       await screen.findByRole('table', { name: 'Alert rules' })
-      await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0])
+      await userEvent.click(screen.getAllByRole('button', { name: /^Details for / })[0])
       const panel = await screen.findByRole('region', { name: 'Notification dependency' })
       expect(within(panel).getByText(stateName.replace(/_/g, ' '))).toBeInTheDocument()
       expect(within(panel).getByText('Collection and detection remain active.')).toBeInTheDocument()
@@ -498,7 +498,7 @@ describe('alerting surface (S-FE1)', () => {
     ).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Create rule' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0])
+    await userEvent.click(screen.getAllByRole('button', { name: /^Details for / })[0])
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('button', { name: 'Silence' })).toBeDisabled()
     expect(within(dialog).getByRole('button', { name: 'Acknowledge' })).toBeDisabled()
@@ -687,7 +687,7 @@ describe('alerting surface (S-FE1)', () => {
     })
     renderApp('/alerts', { me: { permissions: ['alert.read'] } })
     await screen.findByRole('table', { name: 'Active alerts' })
-    await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0])
+    await userEvent.click(screen.getAllByRole('button', { name: /^Details for / })[0])
     const dialog = await screen.findByRole('dialog')
     const timeline = await within(dialog).findByRole('list', {
       name: 'Deterministic evaluation receipts',
@@ -735,7 +735,7 @@ describe('alerting surface (S-FE1)', () => {
     })
     renderApp('/alerts', { me: { permissions: ['alert.read'] } })
     await screen.findByRole('table', { name: 'Active alerts' })
-    await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0])
+    await userEvent.click(screen.getAllByRole('button', { name: /^Details for / })[0])
     const timeline = await within(await screen.findByRole('dialog')).findByRole('list', {
       name: 'Deterministic evaluation receipts',
     })
@@ -764,7 +764,7 @@ describe('alerting surface (S-FE1)', () => {
     expect(
       within(await screen.findByRole('table', { name: 'Active alerts' })).getByText(/target=db/),
     ).toBeDefined()
-    await userEvent.click(screen.getAllByRole('button', { name: 'Details' })[0])
+    await userEvent.click(screen.getAllByRole('button', { name: /^Details for / })[0])
     const dialog = await screen.findByRole('dialog')
     const timeline = await within(dialog).findByRole('list', {
       name: 'Deterministic evaluation receipts',

@@ -269,7 +269,7 @@ describe('alert-to-postmortem round trip (X11)', () => {
 
     let interactions = 0
     const activeTable = await screen.findByRole('table', { name: 'Active alerts' })
-    await userEvent.click(within(activeTable).getByRole('button', { name: 'Details' }))
+    await userEvent.click(within(activeTable).getByRole('button', { name: /^Details for / }))
     interactions += 1
     let dialog = await screen.findByRole('dialog', { name: 'Database latency' })
     const evaluationTimeline = await within(dialog).findByRole('list', {
@@ -379,7 +379,7 @@ describe('alert-to-postmortem round trip (X11)', () => {
 
     const activeTable = await screen.findByRole('table', { name: 'Active alerts' })
     expect(within(activeTable).getByText('firing')).toBeInTheDocument()
-    await userEvent.click(within(activeTable).getByRole('button', { name: 'Details' }))
+    await userEvent.click(within(activeTable).getByRole('button', { name: /^Details for / }))
     const dialog = await screen.findByRole('dialog', { name: 'Database latency' })
     expect(await within(dialog).findByText('silence expired · firing resumed')).toBeInTheDocument()
     const blocked = within(dialog)

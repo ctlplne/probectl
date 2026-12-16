@@ -40,12 +40,16 @@ func TestDescribeProbeAlertUsesTheTestNameAndRealError(t *testing.T) {
 	if title, _ := describeProbeAlert(a, "legacy-tcp", ""); title != "legacy-tcp failing" {
 		t.Fatalf("no-error title = %q", title)
 	}
+	a.RuleName = "service down"
+	if title, _ := describeProbeAlert(a, "checkout", "refused"); title != "checkout failing (service down): refused" {
+		t.Fatalf("a custom rule must stay named next to the default one: %q", title)
+	}
 	a.Metric, a.RuleName = "probectl_probe_duration_seconds", "checkout slow"
 	if title, _ := describeProbeAlert(a, "checkout", strings.Repeat("x", 300)); !strings.HasPrefix(title, "checkout: checkout slow: ") || len(title) > 160 {
 		t.Fatalf("long error must be shortened in the title: %q", title)
 	}
 	a.State = alert.StateResolved
-	if title, _ := describeProbeAlert(a, "checkout", "x"); title != "checkout recovered" {
+	if title, _ := describeProbeAlert(a, "checkout", "x"); title != "checkout recovered (checkout slow)" {
 		t.Fatalf("resolved title = %q", title)
 	}
 }

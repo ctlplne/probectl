@@ -280,7 +280,7 @@ canaries:
 		}
 	}
 	testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL:            st.BaseURL + "/ui/admin",
+		URL:            st.BaseURL + "/ui/admin?section=data",
 		Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: admins[H]}},
 		TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile,
 		Expect: []string{"Data lifecycle", "Isolation:", "hybrid"},

@@ -656,7 +656,9 @@ func (tn *rcaTenant) checkIncidents(t *testing.T, st *shipped.Stack) {
 		if s.Plane == "bgp" && s.Prefix != tn.prefix {
 			t.Errorf("%s's incident holds a BGP signal for %s, not its own %s", tn.slug, s.Prefix, tn.prefix)
 		}
-		if s.Plane == "network" && s.Target != serviceHost {
+		// A TCP test's alert names its service as host:port, so the port is
+		// part of the signal's identity; the host must be the tenant's service.
+		if host := hostOf(s.Target); s.Plane == "network" && host != serviceHost {
 			t.Errorf("%s's incident holds an alert on %q, want its service %s", tn.slug, s.Target, serviceHost)
 		}
 	}
@@ -1511,4 +1513,12 @@ func keys[V any](m map[string]V) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// hostOf is the host of a host:port target, or the target itself.
+func hostOf(target string) string {
+	if host, _, err := net.SplitHostPort(target); err == nil {
+		return host
+	}
+	return target
 }

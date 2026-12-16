@@ -142,7 +142,7 @@ func proveNativeSavedQueryAlerts(t *testing.T, st *shipped.Stack, addr string, l
 				proofs[j].lane.sendAlertWire(t, proofs[j].high, sequence)
 			}
 			sequence++
-			testsupport.RenderUI(t, testsupport.RenderSpec{URL: st.BaseURL + "/ui/alerts", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: p.lane.cookie}}, TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile, Theme: theme, Accessibility: true, Expect: []string{p.rule.Name}, Absent: []string{other.rule.Name}, Steps: []testsupport.RenderStep{{Click: "Details", Expect: []string{"Current query group"}}, {Click: "Inspect current group", Expect: []string{nativeAlertSource, "Exact current value", "not a historical firing receipt"}}}})
+			testsupport.RenderUI(t, testsupport.RenderSpec{URL: st.BaseURL + "/ui/alerts", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: p.lane.cookie}}, TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile, Theme: theme, Accessibility: true, Expect: []string{p.rule.Name}, Absent: []string{other.rule.Name}, Steps: []testsupport.RenderStep{{Click: "Details for " + p.rule.Name, Expect: []string{"Current query group"}}, {Click: "Inspect current group", Expect: []string{nativeAlertSource, "Exact current value", "not a historical firing receipt"}}}})
 		}
 	}
 	// Continued low traffic keeps the group present while every high input ages

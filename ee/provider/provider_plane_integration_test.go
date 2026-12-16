@@ -204,7 +204,7 @@ func TestProviderPlaneRealStack(t *testing.T) {
 		t.Fatalf("tenant B's consent list = %v, want its own request %s and not tenant A's %s", ids, g2.ID, g1.ID)
 	}
 	testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL:     ps.baseURL + "/ui/admin",
+		URL:     ps.baseURL + "/ui/admin?section=identity",
 		Cookies: []testsupport.RenderCookie{{Name: alice.cookie.Name, Value: alice.cookie.Value}},
 		Expect:  []string{"Break-glass requests", reasonA, op.email},
 		Absent:  []string{reasonB},

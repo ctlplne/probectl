@@ -33,6 +33,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ctlplne/probectl/internal/alert"
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/testsupport"
@@ -187,6 +188,9 @@ func TestAlertingRealStack(t *testing.T) {
 	A.rules = []alertRuleRef{A.hookRule, A.mailRule}
 	B.rules = []alertRuleRef{B.hookRule}
 	for _, tn := range tenants {
+		tn.loadDefaultRules(t, st)
+	}
+	for _, tn := range tenants {
 		tn.checkRules(t, st, tn.other(A, B))
 	}
 	checkSecretsSealed(t, st, A.secret, B.secret)
@@ -299,6 +303,9 @@ type alertTenant struct {
 	receiver                 *hookReceiver
 	hookRule, mailRule       alertRuleRef
 	rules                    []alertRuleRef
+	// defaults is the tenant's own copy of the default rule pack, seeded at
+	// provisioning; its "Test failing" rule fires alongside the test's rules.
+	defaults []alertRuleRef
 }
 
 func (tn *alertTenant) other(a, b *alertTenant) *alertTenant {
@@ -323,7 +330,7 @@ func (tn *alertTenant) get(t *testing.T, st *shipped.Stack, path string, out any
 }
 
 func (tn *alertTenant) ownsRule(id string) bool {
-	for _, r := range tn.rules {
+	for _, r := range append(append([]alertRuleRef{}, tn.rules...), tn.defaults...) {
 		if r.ID == id {
 			return true
 		}
@@ -560,10 +567,10 @@ func (tn *alertTenant) checkRules(t *testing.T, st *shipped.Stack, other *alertT
 				}
 			}
 		}
-		if len(items) != len(tn.rules) {
-			t.Errorf("%s as %s lists %d rules, want exactly its %d", surface, tn.slug, len(items), len(tn.rules))
+		if want := len(tn.rules) + len(tn.defaults); len(items) != want {
+			t.Errorf("%s as %s lists %d rules, want exactly its %d (%d default)", surface, tn.slug, len(items), want, len(tn.defaults))
 		}
-		for _, r := range tn.rules {
+		for _, r := range append(append([]alertRuleRef{}, tn.rules...), tn.defaults...) {
 			if !ids[r.ID] {
 				t.Errorf("%s as %s lacks its rule %s", surface, tn.slug, r.Name)
 			}
@@ -661,10 +668,61 @@ func (tn *alertTenant) active(t *testing.T, st *shipped.Stack) []activeAlert {
 	return out.Items
 }
 
+// loadDefaultRules records the tenant's own copy of the default rule pack and
+// requires every default rule, each exactly once.
+func (tn *alertTenant) loadDefaultRules(t *testing.T, st *shipped.Stack) {
+	t.Helper()
+	var api struct {
+		Items []ruleView `json:"items"`
+	}
+	tn.get(t, st, "/v1/alerts", &api)
+	tn.defaults = nil
+	for _, def := range alert.DefaultRules() {
+		var found []ruleView
+		for _, r := range api.Items {
+			if r.Name == def.Name && r.TenantID == tn.id {
+				found = append(found, r)
+			}
+		}
+		if len(found) != 1 {
+			t.Fatalf("%s holds %d copies of the default rule %q, want exactly 1", tn.slug, len(found), def.Name)
+		}
+		tn.defaults = append(tn.defaults, alertRuleRef{ID: found[0].ID, Name: def.Name})
+	}
+}
+
+func (tn *alertTenant) defaultRule(t *testing.T, name string) alertRuleRef {
+	t.Helper()
+	for _, r := range tn.defaults {
+		if r.Name == name {
+			return r
+		}
+	}
+	t.Fatalf("%s has no default rule %q", tn.slug, name)
+	return alertRuleRef{}
+}
+
 // checkActive: the API and the CLI show the tenant exactly its own firing
 // rules on its own series, and nothing of the other tenant's.
 func (tn *alertTenant) checkActive(t *testing.T, st *shipped.Stack, want []alertRuleRef, other *alertTenant) {
 	t.Helper()
+	if len(want) > 0 {
+		// A failing test also fires the tenant's default "Test failing" rule,
+		// which waits for two failing evaluations before it fires.
+		want = append(append([]alertRuleRef{}, want...), tn.defaultRule(t, "Test failing"))
+		shipped.Await(t, tn.slug+"'s default rule firing with its own", 60*time.Second, func() bool {
+			firing := map[string]bool{}
+			for _, a := range tn.active(t, st) {
+				firing[a.RuleID] = true
+			}
+			for _, r := range want {
+				if !firing[r.ID] {
+					return false
+				}
+			}
+			return true
+		})
+	}
 	var cli struct {
 		Items []activeAlert `json:"items"`
 	}
@@ -715,7 +773,7 @@ func (tn *alertTenant) renderAlerts(t *testing.T, st *shipped.Stack, firing []al
 		spec.Absent = append(spec.Absent, "No active alerts")
 	}
 	if details {
-		spec.Steps = []testsupport.RenderStep{{Click: "Details", Expect: []string{firing[0].Name, "firing", alertMetric}}}
+		spec.Steps = []testsupport.RenderStep{{Click: "Details for " + firing[0].Name, Expect: []string{firing[0].Name, "firing", alertMetric}}}
 	}
 	testsupport.RenderUI(t, spec)
 }

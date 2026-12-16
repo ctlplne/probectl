@@ -31,10 +31,13 @@ const (
 // existed before it); a rule an operator edits or deletes stays that way.
 // The rules carry no notification channels: alerts and incidents appear in
 // the console, and notification routing decides who is paged.
+// TestFailingRuleName names the default rule that fires when a test fails.
+const TestFailingRuleName = "Test failing"
+
 func DefaultRules() []Rule {
 	return []Rule{
 		{
-			Name: "Test failing", Enabled: true, Metric: ProbeSuccessMetric,
+			Name: TestFailingRuleName, Enabled: true, Metric: ProbeSuccessMetric,
 			Type: Threshold, Comparison: LT, Threshold: 1, ForN: 2, Severity: SeverityCritical,
 		},
 		{

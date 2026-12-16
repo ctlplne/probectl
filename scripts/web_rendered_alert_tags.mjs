@@ -317,15 +317,13 @@ export async function runAlertTagChecks({
           if (mode === "foreign") {
             record.execution_clock_verified =
               (await page
-                .getByRole("button", { name: "Details", exact: true })
+                .getByRole("button", { name: /^Details for / })
                 .count()) === 0;
             if (!record.execution_clock_verified)
               throw Error("foreign rule exposed receipt detail");
             await inspect("receipt");
           } else {
-            await page
-              .getByRole("button", { name: "Details", exact: true })
-              .click();
+            await page.getByRole("button", { name: /^Details for / }).click();
             const detail = page.getByRole("dialog", {
               name: "Tag criterion rule",
               exact: true,

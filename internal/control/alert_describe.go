@@ -73,12 +73,18 @@ func latestProbeError(latest *LatestResults, tenant, testID, agentID string) str
 }
 
 func describeProbeAlert(a alert.Alert, name, errText string) (string, string) {
+	// Several rules can watch one test; a rule other than the default
+	// "Test failing" stays named so each signal says which rule fired.
+	rule := ""
+	if a.RuleName != "" && a.RuleName != alert.TestFailingRuleName {
+		rule = " (" + a.RuleName + ")"
+	}
 	if a.State == alert.StateResolved {
-		return name + " recovered", a.Reason
+		return name + " recovered" + rule, a.Reason
 	}
 	title := name + ": " + a.RuleName
 	if a.Metric == alert.ProbeSuccessMetric {
-		title = name + " failing"
+		title = name + " failing" + rule
 	}
 	summary := a.Reason
 	if errText != "" {
