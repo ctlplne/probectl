@@ -111,7 +111,9 @@ services:
   certgen:
     build: *control-eval-build
     image: probectl-control-eval:dev
-    command: ["gen-cert", "/certs"]
+    # --if-missing: a second `up` (or `make first-data` after a plain eval
+    # `up`) keeps the existing bundle instead of failing the whole stack.
+    command: ["gen-cert", "--if-missing", "/certs"]
     environment:
       PROBECTL_CERT_HOSTS: localhost,127.0.0.1,control
     volumes:
