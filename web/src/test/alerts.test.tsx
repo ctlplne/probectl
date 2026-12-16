@@ -877,6 +877,47 @@ describe('alerting surface (S-FE1)', () => {
     expect(created.channels).toEqual([{ type: 'slack', url: 'https://hooks.slack.example/T/B/x' }])
   })
 
+  // G7 (blind test): a test can alert on being slower than its own normal,
+  // with no threshold to pick: a one-sided baseline on its duration.
+  test('builds a slower-than-usual baseline rule for one test', async () => {
+    const { state, fetcher } = alertsBackend()
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/alerts', {
+      me: { permissions: ['alert.read', 'alert.write', 'incident.read', 'incident.write'] },
+    })
+    await screen.findByRole('table', { name: 'Active alerts' })
+    await userEvent.click(screen.getByRole('button', { name: 'Create rule' }))
+    const chooser = await screen.findByRole('dialog', { name: 'What do you want to watch?' })
+    await userEvent.click(within(chooser).getByRole('radio', { name: /slower than usual/i }))
+    await userEvent.click(within(chooser).getByRole('button', { name: 'Continue' }))
+    const subject = await screen.findByRole('dialog', { name: 'A test is slower than usual' })
+    await within(subject).findByRole('option', { name: /legacy-tcp/ })
+    await userEvent.selectOptions(
+      within(subject).getByLabelText('Which test'),
+      '84a4f3df-a503-4ee8-8d80-3679dba2a2ef',
+    )
+    await userEvent.click(within(subject).getByRole('button', { name: 'Continue' }))
+    const form = await screen.findByRole('dialog')
+    expect(
+      within(form).getByText('Test legacy-tcp takes clearly longer than its recent normal'),
+    ).toBeInTheDocument()
+    expect(within(form).getByLabelText<HTMLSelectElement>('Type').value).toBe('baseline')
+    expect(within(form).getByLabelText<HTMLSelectElement>('Fires when the value is').value).toBe(
+      'gt',
+    )
+    expect(within(form).queryByLabelText('Threshold')).not.toBeInTheDocument()
+    await userEvent.click(within(form).getByRole('button', { name: 'Create rule' }))
+    await waitFor(() => expect(state.rules.length).toBe(2))
+    const created = state.rules[1]
+    expect(created.name).toBe('legacy-tcp slower than usual')
+    expect(created.metric).toBe('probectl_probe_duration_seconds')
+    expect(created.type).toBe('baseline')
+    expect(created.comparison).toBe('gt')
+    expect(created.window).toBe(20)
+    expect(created.sensitivity).toBe(3)
+    expect(created.match).toEqual({ test_id: '84a4f3df-a503-4ee8-8d80-3679dba2a2ef' })
+  })
+
   // D-61: a trap rule is made in the same form; it has no metric and posts
   // its trap match.
   test('creates an SNMP trap alert rule through the form', async () => {

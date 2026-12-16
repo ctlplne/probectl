@@ -35,7 +35,20 @@ func newBaseline(window int) *baseline {
 // evaluate compares value against the established baseline, then records it (the
 // baseline is adaptive). It returns whether value is anomalous and whether the
 // baseline is still warming up.
+// baselineMinChange is the smallest relative move a one-sided baseline treats
+// as a deviation. A very steady series has a tiny standard deviation, so
+// without it a 1 ms wobble on a 20 ms test would page.
+const baselineMinChange = 0.2
+
 func (b *baseline) evaluate(value, sensitivity float64) baselineEvaluation {
+	return b.evaluateDirection(value, sensitivity, "")
+}
+
+// evaluateDirection is evaluate for a one-sided baseline: direction GT fires
+// only above the band, LT only below it, and either needs the value to move
+// at least baselineMinChange of the mean. An empty direction keeps the
+// two-sided rule exactly as before.
+func (b *baseline) evaluateDirection(value, sensitivity float64, direction Comparison) baselineEvaluation {
 	if len(b.buf) < b.window {
 		b.add(value)
 		mean, std := meanStd(b.buf)
@@ -45,9 +58,16 @@ func (b *baseline) evaluate(value, sensitivity float64) baselineEvaluation {
 	}
 	mean, std := meanStd(b.buf)
 	anomalous := false
-	if std == 0 {
+	switch {
+	case direction == GT || direction == LT:
+		delta := value - mean
+		if direction == LT {
+			delta = -delta
+		}
+		anomalous = delta > sensitivity*std && delta >= baselineMinChange*math.Abs(mean) && delta > 0
+	case std == 0:
 		anomalous = value != mean
-	} else {
+	default:
 		anomalous = math.Abs(value-mean) > sensitivity*std
 	}
 	b.add(value)

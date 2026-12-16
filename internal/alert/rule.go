@@ -208,6 +208,9 @@ func (r Rule) Validate() error {
 		if r.Sensitivity <= 0 {
 			return fmt.Errorf("alert: baseline sensitivity must be > 0")
 		}
+		if r.Comparison != "" && r.Comparison != GT && r.Comparison != LT && !r.HasSeasonalSource {
+			return fmt.Errorf("alert: a baseline's comparison is empty (either side), gt (above only) or lt (below only)")
+		}
 	default:
 		return fmt.Errorf("alert: type must be threshold, baseline or trap")
 	}

@@ -692,7 +692,7 @@ func (en *Engine) breached(rule Rule, st *seriesState, s Sample) evaluationDecis
 		if st.base == nil {
 			st.base = newBaseline(rule.Window)
 		}
-		evaluation := st.base.evaluate(value, rule.Sensitivity)
+		evaluation := st.base.evaluateDirection(value, rule.Sensitivity, rule.Comparison)
 		expectation := EvaluationExpectation{
 			Kind:   Baseline,
 			Mean:   floatRef(evaluation.mean),
@@ -710,6 +710,12 @@ func (en *Engine) breached(rule Rule, st *seriesState, s Sample) evaluationDecis
 		reason := fmt.Sprintf("%s=%g is within its baseline band", rule.Metric, value)
 		if evaluation.anomalous {
 			reason = fmt.Sprintf("%s=%g deviates from its baseline (>%g sigma)", rule.Metric, value, rule.Sensitivity)
+			switch rule.Comparison {
+			case GT:
+				reason = fmt.Sprintf("%s=%g is above its usual %g (>%g sigma and at least %g%% higher)", rule.Metric, value, evaluation.mean, rule.Sensitivity, baselineMinChange*100)
+			case LT:
+				reason = fmt.Sprintf("%s=%g is below its usual %g (>%g sigma and at least %g%% lower)", rule.Metric, value, evaluation.mean, rule.Sensitivity, baselineMinChange*100)
+			}
 		}
 		return evaluationDecision{
 			breached:    evaluation.anomalous,

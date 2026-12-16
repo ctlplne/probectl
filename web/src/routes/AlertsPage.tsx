@@ -787,7 +787,7 @@ function RuleForm({
   const [metric, setMetric] = useState(rule?.metric ?? preset?.metric ?? '')
   const [customMetric, setCustomMetric] = useState(!preset)
   const metricListID = useId()
-  const [type, setType] = useState<AlertRule['type']>(rule?.type ?? 'threshold')
+  const [type, setType] = useState<AlertRule['type']>(rule?.type ?? preset?.type ?? 'threshold')
   const [trapOID, setTrapOID] = useState(rule?.trap?.trap_oid ?? '')
   const [clearTrapOID, setClearTrapOID] = useState(rule?.trap?.clear_trap_oid ?? '')
   const [trapDevice, setTrapDevice] = useState(rule?.trap?.device ?? '')
@@ -796,8 +796,20 @@ function RuleForm({
   const [holdSeconds, setHoldSeconds] = useState(String(rule?.trap?.hold_seconds ?? '900'))
   const [comparison, setComparison] = useState(rule?.comparison ?? preset?.comparison ?? 'gt')
   const [threshold, setThreshold] = useState(String(rule?.threshold ?? preset?.threshold ?? '100'))
-  const [windowN, setWindowN] = useState(String(rule?.window ?? '20'))
-  const [sensitivity, setSensitivity] = useState(String(rule?.sensitivity ?? '3'))
+  const [windowN, setWindowN] = useState(String(rule?.window ?? preset?.window ?? '20'))
+  const [sensitivity, setSensitivity] = useState(
+    String(rule?.sensitivity ?? preset?.sensitivity ?? '3'),
+  )
+  const initialSide = rule
+    ? rule.type === 'baseline'
+      ? rule.comparison
+      : undefined
+    : preset?.type === 'baseline'
+      ? preset.comparison
+      : undefined
+  const [baselineSide, setBaselineSide] = useState<'' | 'gt' | 'lt'>(
+    initialSide === 'gt' || initialSide === 'lt' ? initialSide : '',
+  )
   const [severity, setSeverity] = useState(rule?.severity ?? preset?.severity ?? 'warning')
   const [forN, setForN] = useState(String(rule?.for_n ?? preset?.forN ?? '1'))
   const [renotify, setRenotify] = useState(String(rule?.renotify_seconds ?? '0'))
@@ -888,7 +900,11 @@ function RuleForm({
       ...(type === 'threshold'
         ? { comparison: comparison, threshold: Number(threshold) }
         : type === 'baseline'
-          ? { window: Number(windowN) || 20, sensitivity: Number(sensitivity) || 3 }
+          ? {
+              window: Number(windowN) || 20,
+              sensitivity: Number(sensitivity) || 3,
+              ...(baselineSide ? { comparison: baselineSide } : {}),
+            }
           : { metric: '', match: undefined, trap: trapMatch() }),
     }
     save.mutate(
@@ -1040,6 +1056,16 @@ function RuleForm({
           </>
         ) : (
           <>
+            <Select
+              label={t('alerts.rule.baselineSide')}
+              value={baselineSide}
+              onChange={(e) => setBaselineSide(e.target.value as '' | 'gt' | 'lt')}
+              options={[
+                { value: '', label: t('alerts.rule.baselineEither') },
+                { value: 'gt', label: t('alerts.rule.baselineAbove') },
+                { value: 'lt', label: t('alerts.rule.baselineBelow') },
+              ]}
+            />
             <Field
               label={t('alerts.rule.windowSamples')}
               type="number"

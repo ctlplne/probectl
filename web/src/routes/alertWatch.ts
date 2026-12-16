@@ -50,6 +50,7 @@ export function watchMetricLabel(metric: string): string | undefined {
 export type WatchKind =
   | 'test-fails'
   | 'test-slow'
+  | 'test-unusual'
   | 'test-loss'
   | 'agent-offline'
   | 'device-unreachable'
@@ -79,6 +80,13 @@ export const WATCH_OPTIONS: WatchOption[] = [
     kind: 'test-slow',
     title: 'A test gets slow',
     description: 'Alert when a test takes longer than a time you set.',
+    subject: 'test',
+  },
+  {
+    kind: 'test-unusual',
+    title: 'A test is slower than usual',
+    description:
+      'Alert when a test takes clearly longer than its own recent normal. No threshold to pick.',
     subject: 'test',
   },
   {
@@ -146,6 +154,10 @@ export interface RulePreset {
   watching: string
   /** Unit of the threshold, when the operator sets one. */
   thresholdUnit?: string
+  /** A baseline preset learns the normal instead of taking a threshold. */
+  type?: 'threshold' | 'baseline'
+  window?: number
+  sensitivity?: number
 }
 
 export interface WatchSubject {
@@ -188,6 +200,22 @@ export function presetFor(kind: WatchKind, subject: WatchSubject): RulePreset | 
           ? `Test ${who} takes longer than the threshold`
           : 'Any test takes longer than the threshold',
         thresholdUnit: 'seconds',
+      }
+    case 'test-unusual':
+      return {
+        name: who ? `${who} slower than usual` : 'Any test slower than usual',
+        metric: 'probectl_probe_duration_seconds',
+        match,
+        type: 'baseline',
+        comparison: 'gt',
+        threshold: 0,
+        window: 20,
+        sensitivity: 3,
+        severity: 'warning',
+        forN: 3,
+        watching: who
+          ? `Test ${who} takes clearly longer than its recent normal`
+          : 'Any test takes clearly longer than its recent normal',
       }
     case 'test-loss':
       return {

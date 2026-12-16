@@ -634,7 +634,7 @@ func TestCLIJourneyCriticalSurfaceCommands(t *testing.T) {
 	})
 	mux.HandleFunc("GET /v1/alerts/active", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
-			{"id": "alert-1", "name": "packet loss", "severity": "warning", "description": "synthetic probe loss"},
+			{"rule_id": "r1", "rule_name": "packet loss", "severity": "warning", "metric": "probectl_probe_loss_ratio", "value": 0.2, "since": "2026-12-16T10:00:00Z"},
 		}})
 	})
 	mux.HandleFunc("GET /v1/alerts/r1/evaluations", func(w http.ResponseWriter, r *http.Request) {

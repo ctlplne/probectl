@@ -69,6 +69,8 @@ Saved-query, owned-interface (path-health) and seasonal rules are variants that 
 
 A baseline rule keeps a rolling window of the last `window` samples of each series. It fires when a new value is further from the window's mean than `sensitivity` times the window's standard deviation. When the standard deviation is zero, any value other than the mean counts. The rule **warms up** first: it never fires until the window is full, so a fresh deployment does not alarm on its first samples. The window adapts, because each new value joins it after it is judged ([`eval.go`](../internal/alert/eval.go)).
 
+A baseline is two-sided unless you give it a direction. With `comparison` set to `gt` it fires only when the value is **higher than usual**, and with `lt` only when it is **lower than usual**. A one-sided baseline also needs the value to move at least 20% away from the window's mean, so a steady series does not page on a millisecond wobble; a flat series counts the same way. In the form this is **Fires when the value is**. **A test is slower than usual** in the rule chooser builds exactly this for one test, or every test: `probectl_probe_duration_seconds`, higher than usual, a 20-sample window, 3 standard deviations and three failing evaluations in a row, so there is no threshold to guess. The window lives in the evaluator's memory: after a control-plane restart a baseline warms up again before it can fire. A baseline saved before this change with `comparison` `gt` or `lt` is one-sided from now on; any other stored value stays two-sided.
+
 ### Default rules
 
 Every tenant starts with four enabled threshold rules, so a failing test or a
@@ -109,6 +111,7 @@ failed one, and derives the error increase from the cumulative counters; see
 | `type` | `threshold`, `baseline` or `trap`. | Required. |
 | `comparison`, `threshold` | The line a threshold rule compares against. | `comparison` is one of six values. |
 | `window`, `sensitivity` | Baseline history length and band width in standard deviations. | `window` at least 2, `sensitivity` above 0. |
+| `comparison` on a baseline | Which side fires: empty for either, `gt` for higher than usual, `lt` for lower than usual. | Empty, `gt` or `lt`. |
 | `for_n` | **Debounce**: consecutive breaching evaluations before the rule fires. | `0` or unset acts as 1. A negative value is refused ("for_n and renotify_seconds must be non-negative"). |
 | `renotify_seconds` | How often a still-firing alert may repeat its notification. | `0` means notify once per episode. A negative value is refused. |
 | `severity` | `info`, `warning` or `critical`. | Defaults to `warning`. |
@@ -132,7 +135,7 @@ A rule delivers through zero or more channels. The notifier tries each channel o
 
 **PagerDuty and Opsgenie.** A page through the PagerDuty Events API v2 (the secret is the integration, or routing, key) or the Opsgenie Alerts API (the secret is the API key). Each series of a rule gets a stable key, so when the alert resolves the same page is resolved or the same Opsgenie alert is closed. The URL is optional: leave it empty for the public endpoint, or set the EU endpoint. The key is sealed at rest like a webhook secret and redacted in responses.
 
-The rule form starts from **what you want to watch** (a test, an agent, a device or interface, a saved flow query, a path's errors, a seasonal flow baseline, or a custom metric) and fills in the metric and condition; it shows the metric name only under **Use a custom metric**, with a picker of the metrics the control plane writes.
+The rule form starts from **what you want to watch** (a test failing, getting slow or slower than usual, an agent, a device or interface, a saved flow query, a path's errors, a seasonal flow baseline, or a custom metric) and fills in the metric and condition; it shows the metric name only under **Use a custom metric**, with a picker of the metrics the control plane writes.
 
 **Webhook safety.** A webhook URL is tenant-supplied, so the control plane applies a server-side request forgery (SSRF) guard twice. It refuses a non-`https://`, private, loopback, link-local or metadata destination when the rule is saved, and again when the connection opens, against the address the name resolves to ([`alerts.go`](../internal/control/alerts.go), [`tls.go`](../internal/crypto/tls.go)). With `HTTPS_PROXY`, a hostname destination fails closed: the proxy could resolve it to a private address even when the control plane resolves it publicly. `NO_PROXY` permits a direct, guarded connection; a public literal-IP destination can use the proxy. Certificates are always validated. A receiver behind an enterprise [CA](glossary.md#ca) is trusted with `PROBECTL_ALERT_WEBHOOK_CA_FILE`, and an SMTP relay with `PROBECTL_ALERT_SMTP_CA_FILE` ([Configuration](configuration.md)).
 
