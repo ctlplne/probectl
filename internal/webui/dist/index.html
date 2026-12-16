@@ -26,9 +26,10 @@
       </h1>
       <p>The web UI is not bundled in this build.</p>
       <p>
-        Build it with <code>npm --prefix web ci &amp;&amp; npm --prefix web run build</code>
-        and rebuild the control plane (release builds do this automatically), or
-        use the API at <code>/v1</code> and the CLI in the meantime.
+        From the repository root, run <code>make ui</code> (it builds the web app and
+        copies it into the control plane's embed directory), then rebuild the control
+        plane. Release builds do this automatically. The API at <code>/v1</code> and
+        the CLI work in the meantime.
       </p>
     </main>
   </body>

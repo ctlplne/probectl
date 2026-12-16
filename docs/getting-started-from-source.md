@@ -41,13 +41,13 @@ server, which this page does not use.
 | Docker with Compose | A release whose `docker compose` command accepts `up -d --wait` | [`Makefile`](../Makefile) target `compose-up` |
 | Free local ports | 5432 (Postgres), 9092 (Kafka), 8123 (ClickHouse [HTTP](glossary.md#http)), 9090 (Prometheus), 8443 (control plane HTTPS), 9443 (agent gRPC) | [`dev.yml`](../deploy/compose/dev.yml) `ports`, and the commands below |
 | Node and npm, only to build the web UI | Node `>=26 <27`, npm `>=11 <12` | [`web/package.json`](../web/package.json) `engines` |
-| `psql`, only for the token step | any | the command below calls it |
+| `psql`, or the dev stack's Postgres container | any | `make dev-bootstrap` uses the host's `psql` when there is one, and otherwise the `postgres` container that `make compose-up` starts |
 | `clang`, `bpftool` and a kernel with [BTF](glossary.md#btf), only for the live eBPF build | Linux host | [`Makefile`](../Makefile) target `ebpf-agent` |
 
 [Development](development.md#install-the-toolchain) lists the full toolchain, and [Where the pin is written](build/toolchain.md#where-the-pin-is-written) shows where the Go version is pinned. Run `go version` to check yours.
 
-`make help` lists every target. The ones this page uses are `build`,
-`build-devauth`, `compose-up`, `compose-down` and `ebpf-agent`.
+`make help` lists every target. The ones this page uses are `build`, `ui`,
+`build-devauth`, `compose-up`, `dev-bootstrap`, `compose-down` and `ebpf-agent`.
 
 ### Shared setup: one control plane for all three paths
 
@@ -55,8 +55,14 @@ server, which this page does not use.
 
 ```sh
 make build           # ./bin/probectl-control, probectl-agent, probectl-ebpf-agent, ...
+make ui              # the web UI, embedded by the next control-plane build (needs Node and npm)
 make build-devauth   # ./bin/probectl-control-devauth  (LOCAL EVALUATION ONLY)
 ```
+
+Run `make ui` before `make build-devauth`, or the control plane serves a
+placeholder page at `/ui/` and logs `web UI is not bundled in this binary` at
+start. [Build the web UI into the binary](#build-the-web-ui-into-the-binary)
+explains what the target does.
 
 `make build` compiles every binary in the `BINARIES` list of the
 [`Makefile`](../Makefile) into `./bin` with `CGO_ENABLED=0`.
@@ -86,50 +92,38 @@ This stack is for local work only. Its listeners are plaintext and its
 credentials are defaults. Stop it with `make compose-down`, which also removes
 its volumes (`down -v`).
 
-#### 3. Prepare the database, the agent CA and the certificates
-
-Every `probectl-control` subcommand, including the one-shot ones below, loads
-the full configuration before it does anything else, so each one needs the same
-environment the server needs. The default authentication mode, `session`,
-needs a session key to load. Export the dev environment of step 4
-once, and run the one-shots with the dev-auth binary:
+#### 3. Bootstrap the database, keys and certificates
 
 ```sh
-export PROBECTL_AUTH_MODE=dev
-export PROBECTL_DEV_AUTH_ACK=i-understand
-export PROBECTL_HTTP_ADDR=127.0.0.1:8443
-export PROBECTL_DATABASE_URL='postgres://probectl:probectl@localhost:5432/probectl?sslmode=disable'
-export PROBECTL_REQUIRE_AT_REST_ENCRYPTION=false
-export PROBECTL_ALLOW_KEYLESS_DEV=true
+make dev-bootstrap
 ```
 
-Then run four one-time commands:
+The control plane checks its own safety before it serves anything, and two of
+those checks need setup that a fresh Postgres does not have. It refuses to store
+the agent [CA](glossary.md#ca)'s private key unless an envelope key seals it, and it refuses to
+serve as a database superuser, because a superuser bypasses the row-level
+security that keeps tenants apart. `make dev-bootstrap`
+([`dev_bootstrap.sh`](../scripts/dev_bootstrap.sh)) does every step those checks
+need, in order, and keeps what already exists when you run it again:
 
-```sh
-# Apply the schema once.
-./bin/probectl-control-devauth migrate
-
-# Create the agent certificate hierarchy once (Path 1 uses it; harmless otherwise).
-# The root key prints ONCE — copy it somewhere safe; runtime never needs it again.
-./bin/probectl-control-devauth agent-ca init
-
-# A self-signed server cert (tls.crt, tls.key, ca.crt). The control plane serves
-# HTTPS with it, and Path 1's agent enrollment reuses it. It names localhost and 127.0.0.1.
-./bin/probectl-control-devauth gen-cert ./certs
-
-# Export the agent CA's PUBLIC trust bundle (root + intermediate certificates,
-# never a key). This is the file the gRPC listener checks agent certificates against.
-./bin/probectl-control-devauth agent-ca export ./certs/agent-ca.crt
-```
-
-What each command does:
-
-| Command | What happens inside | Source |
+| Step | What happens | Why |
 | --- | --- | --- |
-| `migrate` | Applies the sequential Postgres migrations to the database in `PROBECTL_DATABASE_URL`. | [`builders.go`](../cmd/probectl-control/builders.go) `dispatchDBCommand` |
-| `agent-ca init` | Generates the agent [CA](glossary.md#ca) hierarchy (a 10-year root and a 1-year issuing intermediate), stores the intermediate sealed in the database, and prints the root private key once. It refuses to print the key to a non-terminal unless you pass `-key-out <file>` or `-print-key`, and it refuses to run against an existing CA. With `-if-missing` an existing CA is left untouched: the command prints `agent CA already initialized — left untouched (-if-missing)` and exits 0. | [`enroll.go`](../cmd/probectl-control/enroll.go) `runAgentCAInit` |
-| `gen-cert ./certs` | Writes `tls.crt`, `tls.key` and `ca.crt` into `./certs`. The certificate names `localhost` and `127.0.0.1`. Set `PROBECTL_CERT_HOSTS` to change the names. | [`gencert.go`](../cmd/probectl-control/gencert.go) |
-| `agent-ca export <file>` | Writes the public trust bundle (root and intermediate) to the file. | [`builders.go`](../cmd/probectl-control/builders.go) `agent-ca` case |
+| Envelope key | Generates `.probectl-dev/envelope.key`, owner-only. | Secrets at rest, including the agent CA's intermediate key, are sealed with it. Without it `agent-ca init` refuses (`refusing to persist the agent-CA intermediate key as plaintext`). Back it up like any key. |
+| Schema | Runs `migrate` as the database owner (`probectl`, a superuser in `dev.yml`). | Migrations create tables and roles, so they need the owner. |
+| Runtime login | Creates `probectl_runtime`, a login with no superuser or `BYPASSRLS`, using [`provision-app-login.sql`](../deploy/compose/provision-app-login.sql) and a generated password. | The control plane refuses to serve as a superuser (`the control plane's Postgres LOGIN role "probectl" is a SUPERUSER`). |
+| Agent CA | Runs `agent-ca init -if-missing` and writes the root private key to `.probectl-dev/agent-ca-root.key`. | Agents enroll against it over [mTLS](glossary.md#mtls). Move the root key offline: runtime never needs it. |
+| Certificates | Runs `gen-cert` (HTTPS certificate for `localhost` and `127.0.0.1`) and `agent-ca export` (the agents' trust bundle) into `.probectl-dev/certs/`. | The control plane serves HTTPS only. |
+| Environment | Writes `.probectl-dev/env`, owner-only. | Every setting step 4 needs. |
+
+`.probectl-dev/` is in `.gitignore`. The script reads these optional settings:
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `PROBECTL_DEV_OWNER_DATABASE_URL` | `postgres://probectl:probectl@localhost:5432/probectl?sslmode=disable` | Your own Postgres instead of `dev.yml`. The user must be able to create roles. |
+| `PROBECTL_DEV_POSTGRES_PORT`, `PROBECTL_DEV_HTTP_PORT`, `PROBECTL_DEV_AGENT_GRPC_PORT` | `5432`, `8443`, `9443` | Ports, when the defaults are taken. |
+| `PROBECTL_DEV_STREAMS` | `kafka` | `none` leaves out the Kafka bus and ClickHouse settings (Path 1 does not need them). |
+| `PROBECTL_DEV_PSQL` | host `psql`, else the `dev.yml` container | A different command to run SQL as the owner, for example `docker exec -i my-postgres psql -U probectl -d probectl`. |
+| `PROBECTL_DEV_DIR` | `.probectl-dev` | Where the files go. |
 
 Keep the root key somewhere offline. The rotation procedure that uses it is in
 [Agent enrollment](agent/enrollment.md#renewing-the-issuing-ca-once-a-year-with-the-offline-root).
@@ -138,33 +132,11 @@ Keep the root key somewhere offline. The rotation procedure that uses it is in
 
 Run this in its own terminal. It stays in the foreground.
 
-Write the ClickHouse login that `dev.yml` creates (user and password both
-`probectl`) to an owner-only file. The control plane reads it through
-`PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE`:
+Load the environment that `make dev-bootstrap` wrote, then start the server:
 
 ```sh
-umask 077
-printf '{"username":"probectl","password":"probectl"}' > ./certs/clickhouse-auth.json
-```
-
-The dev environment from step 3 is still exported in this terminal. If you use
-a new terminal, export it again. Then add the rest and start the server:
-
-```sh
-PROBECTL_TLS_CERT_FILE=./certs/tls.crt \
-PROBECTL_TLS_KEY_FILE=./certs/tls.key \
-PROBECTL_BUS_MODE=kafka \
-PROBECTL_BUS_BROKERS=localhost:9092 \
-PROBECTL_BUS_ALLOW_PLAINTEXT=true \
-PROBECTL_FLOWSTORE_MODE=clickhouse \
-PROBECTL_FLOWSTORE_URL=http://localhost:8123 \
-PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE=./certs/clickhouse-auth.json \
-PROBECTL_AGENT_GRPC_ADDR=127.0.0.1:9443 \
-PROBECTL_AGENT_TLS_CERT_FILE=./certs/tls.crt \
-PROBECTL_AGENT_TLS_KEY_FILE=./certs/tls.key \
-PROBECTL_AGENT_TLS_CA_FILE=./certs/agent-ca.crt \
-PROBECTL_TESTSYNC_SIGNING_KEY_FILE=./certs/testsync-signing.pem \
-  ./bin/probectl-control-devauth
+. .probectl-dev/env
+./bin/probectl-control-devauth
 ```
 
 This environment turns on what every path needs. [Configuration](configuration.md)
@@ -174,10 +146,10 @@ is the home for each key and its default. Here is why each group is set:
 | --- | --- |
 | `PROBECTL_AUTH_MODE=dev`, `PROBECTL_DEV_AUTH_ACK`, `PROBECTL_HTTP_ADDR=127.0.0.1:8443` | Dev auth: the three locks in the box below. |
 | `PROBECTL_TLS_CERT_FILE`, `PROBECTL_TLS_KEY_FILE` | Set as a pair (config load rejects one without the other). The HTTPS listener serves the certificate from `gen-cert`. |
-| `PROBECTL_DATABASE_URL` | The Postgres from `dev.yml`. |
-| `PROBECTL_REQUIRE_AT_REST_ENCRYPTION=false`, `PROBECTL_ALLOW_KEYLESS_DEV=true` | Without an envelope key the control plane refuses to start ([`builders.go`](../cmd/probectl-control/builders.go) `no envelope key is resolvable`). These two let a laptop run without one; the defaults are in [Configuration](configuration.md). Never set them in a real deployment. |
+| `PROBECTL_DATABASE_URL`, `PROBECTL_MIGRATE_ON_BOOT=false` | The Postgres from `dev.yml`, as the `probectl_runtime` login. That login cannot change the schema, so migrations run only from `make dev-bootstrap`. |
+| `PROBECTL_ENVELOPE_KEY_FILE` | Seals secrets at rest. Without an envelope key the control plane refuses to start ([`builders.go`](../cmd/probectl-control/builders.go) `no envelope key is resolvable`). |
 | `PROBECTL_BUS_MODE=kafka`, `PROBECTL_BUS_BROKERS`, `PROBECTL_BUS_ALLOW_PLAINTEXT=true` | Path 2 needs the Kafka bus. The dev broker has no TLS, and Kafka mode refuses a plaintext broker unless you opt in ([`security.go`](../internal/bus/security.go) line 66). |
-| `PROBECTL_FLOWSTORE_MODE=clickhouse`, `PROBECTL_FLOWSTORE_URL`, `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE` | The ClickHouse event store for the bus-based producers. The URL carries no credentials: the control plane authenticates to ClickHouse with the JSON login file ([`builders.go`](../cmd/probectl-control/builders.go) `datastoreBasicAuthFactory`), which must be owner-only. |
+| `PROBECTL_FLOWSTORE_MODE=clickhouse`, `PROBECTL_FLOWSTORE_URL`, `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE` | The ClickHouse event store for the bus-based producers. The URL carries no credentials: the control plane authenticates to ClickHouse with the JSON login file that `make dev-bootstrap` writes ([`builders.go`](../cmd/probectl-control/builders.go) `datastoreBasicAuthFactory`), which must be owner-only. |
 | `PROBECTL_AGENT_GRPC_ADDR` and the three `PROBECTL_AGENT_TLS_*` files | The agent gRPC listener with [mTLS](glossary.md#mtls) (mutual [TLS](glossary.md#tls)). The control plane refuses to start with the address but without all three files ([`config.go`](../internal/config/config.go) line 1646). It reads the cert files at startup, so `gen-cert` and `agent-ca export` must run first. |
 | `PROBECTL_TESTSYNC_SIGNING_KEY_FILE` | Turns on central test distribution. The control plane loads the Ed25519 key from this file, or generates it on first start ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 547). Every agent you enroll receives the public half, so tests you create in the console, the API or the CLI reach your agents without editing their config. |
 
@@ -211,7 +183,7 @@ that) and also serves HTTPS from the certificate you generated. Check that it
 is up. Pass the generated CA so `curl` trusts the self-signed certificate:
 
 ```sh
-curl --cacert ./certs/ca.crt https://127.0.0.1:8443/readyz
+curl --cacert .probectl-dev/certs/ca.crt https://127.0.0.1:8443/readyz
 ```
 
 A ready control plane answers HTTP 200 with `{"status":"ready"}`
@@ -245,7 +217,7 @@ Then mint a bearer token for that user. The token uses the same hash-only
 ```sh
 export TENANT_ID=00000000-0000-0000-0000-000000000001
 export USER_ID="$(
-  psql "$PROBECTL_DATABASE_URL" -At \
+  psql 'postgres://probectl:probectl@localhost:5432/probectl?sslmode=disable' -At \
     -v tenant="$TENANT_ID" -v email=operator@example.com \
     -c "SELECT id FROM users WHERE tenant_id = :'tenant'::uuid AND email = :'email' LIMIT 1;"
 )"
@@ -261,7 +233,7 @@ The token's lifetime is set by `-expires-days`; the flag table is in [Getting st
 user's tenant and [RBAC](glossary.md#rbac-and-abac) permissions. Make a read:
 
 ```sh
-curl --cacert ./certs/ca.crt \
+curl --cacert .probectl-dev/certs/ca.crt \
   -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
   -H "X-Probectl-Tenant: $TENANT_ID" \
   https://127.0.0.1:8443/v1/me
@@ -277,7 +249,7 @@ reads `PROBECTL_API_URL`, `PROBECTL_API_TOKEN` and `PROBECTL_TENANT`
 
 ```sh
 PROBECTL_API_URL=https://127.0.0.1:8443 \
-PROBECTL_CA_FILE=./certs/ca.crt \
+PROBECTL_CA_FILE=.probectl-dev/certs/ca.crt \
 PROBECTL_API_TOKEN="$PROBECTL_API_TOKEN" \
 PROBECTL_TENANT="$TENANT_ID" \
   probectl --json result latest
@@ -289,7 +261,7 @@ from `gen-cert`, whose names include `127.0.0.1`, so the URL above verifies. The
 CLI's default URL is `https://localhost:8443`
 ([`cli.go`](../internal/cli/cli.go) line 68).
 
-### Optional: build the web UI into the binary
+### Build the web UI into the binary
 
 The control plane serves the web UI from inside its own binary at `/ui/`
 (`/` redirects there), behind the same TLS and content-security policy as the
@@ -297,20 +269,24 @@ API ([`embed.go`](../internal/webui/embed.go)). A from-source build embeds only 
 placeholder page that says the UI is not bundled. The API at `/v1` works either
 way.
 
-The release image bundles the real UI in three steps
-([`Dockerfile`](../deploy/docker/Dockerfile) lines 24-54 and 100):
+Build it in before the control plane:
 
-1. In `web/`, run `npm ci`, then `npm run build`. The build writes `web/dist/`.
-2. Copy `web/dist/` over `internal/webui/dist/`.
-3. Rebuild the control plane (`make build-devauth` for this page).
+```sh
+make ui
+make build-devauth
+```
 
-The `npm run build` script type-checks, then runs `vite build`
-([`package.json`](../web/package.json) `scripts.build`), and first runs a
-rendered-browser self-test (`prebuild`). `PROBECTL_WEB_EDITION` picks the
-`core` or `ee` bundle and defaults to `ee` in
+`make ui` runs `npm ci` and `npm run build` in `web/`, then copies `web/dist/`
+into `internal/webui/dist/`, the directory the control plane embeds. The
+release image does the same ([`Dockerfile`](../deploy/docker/Dockerfile) lines
+24-54 and 100). The `npm run build` script type-checks, runs a rendered-browser
+self-test (`prebuild`), then runs `vite build`
+([`package.json`](../web/package.json) `scripts.build`). `PROBECTL_WEB_EDITION`
+picks the `core` or `ee` bundle and defaults to `ee` in
 [`vite.config.ts`](../web/vite.config.ts) (the release image passes `core`).
-*(unverified: the steps above come from the Dockerfile and were not run for this page.)* The placeholder `internal/webui/dist/index.html` is tracked in git,
-so restore it before you commit.
+
+The placeholder `internal/webui/dist/index.html` is tracked in git, and `make ui`
+overwrites it. Run `make ui-clean` to put it back before you commit.
 
 ---
 
@@ -331,7 +307,7 @@ short-lived certificate whose identity names its tenant, an
 `spiffe://probectl/tenant/<tenantID>/<plane>/<agentID>`
 ([`spiffe.go`](../internal/crypto/spiffe.go)). The agent CA you created in the
 shared setup issues those certificates. `agent-ca export` wrote its public trust
-bundle to `./certs/agent-ca.crt`, the file `PROBECTL_AGENT_TLS_CA_FILE` points
+bundle to `.probectl-dev/certs/agent-ca.crt`, the file `PROBECTL_AGENT_TLS_CA_FILE` points
 at. The trust wiring is done. All that is left is to give one agent an identity.
 
 ### 1. Mint a one-time join token
@@ -342,8 +318,8 @@ operator command works directly against the control plane's database. Setting
 also makes it print the pin of the serving certificate.
 
 ```sh
-PROBECTL_TLS_CERT_FILE=./certs/tls.crt \
-PROBECTL_TLS_KEY_FILE=./certs/tls.key \
+PROBECTL_TLS_CERT_FILE=.probectl-dev/certs/tls.crt \
+PROBECTL_TLS_KEY_FILE=.probectl-dev/certs/tls.key \
   ./bin/probectl-control-devauth enroll-token \
   -tenant 00000000-0000-0000-0000-000000000001 \
   -name laptop
@@ -365,7 +341,7 @@ process command line.
   --token-stdin \
   --expected-tenant 00000000-0000-0000-0000-000000000001 \
   --dir ./identity \
-  --ca-file ./certs/ca.crt
+  --ca-file .probectl-dev/certs/ca.crt
 ```
 
 Paste the token at standard input, press Enter, then Ctrl-D. In automation,
@@ -380,7 +356,7 @@ redeems the token over HTTPS, and writes these files into `--dir`
 | `cert.pem` | The agent's SVID. |
 | `key.pem` | The agent's private key. |
 | `ca.pem` | The agent CA trust bundle, the same public bundle `agent-ca export` wrote. |
-| `server-ca.pem` | The trust the agent used to verify the control plane, here a copy of `./certs/ca.crt`. |
+| `server-ca.pem` | The trust the agent used to verify the control plane, here a copy of `.probectl-dev/certs/ca.crt`. |
 | `testsync.pub` | The deployment's test-bundle public key. |
 
 On success it prints `enrolled: <spiffe id>`, the SVID expiry, and an agent
@@ -392,7 +368,7 @@ agent CA since you started it.
 
 > **Two CAs, two jobs.** Two trust checks happen on the gRPC handshake. The
 > agent verifies the control plane's server certificate against its
-> `tls.ca_file`, here `server-ca.pem`, a copy of `./certs/ca.crt`. The control
+> `tls.ca_file`, here `server-ca.pem`, a copy of `.probectl-dev/certs/ca.crt`. The control
 > plane verifies the agent's client certificate against
 > `PROBECTL_AGENT_TLS_CA_FILE`, the agent CA bundle. `ca.pem` verifies the
 > server only in a deployment that issues the gRPC server certificate from the
@@ -464,7 +440,7 @@ The agent connects to the control plane, then runs the `http` probe every
 ### 5. See the result
 
 ```sh
-curl --cacert ./certs/ca.crt https://127.0.0.1:8443/v1/results/latest
+curl --cacert .probectl-dev/certs/ca.crt https://127.0.0.1:8443/v1/results/latest
 ```
 
 The response is the latest synthetic result per target: your
@@ -476,7 +452,7 @@ look at the agent's log: an mTLS error there points at the wrong `ca_file` or
 `server_name`.
 
 The `probectl` CLI reads the same `/v1` API. Give it the same certificate with
-`PROBECTL_CA_FILE=./certs/ca.crt` (see the optional token section above).
+`PROBECTL_CA_FILE=.probectl-dev/certs/ca.crt` (see the optional token section above).
 
 For the full enrollment lifecycle (rotation, revocation, the bootstrap threat
 model), see [Agent enrollment](agent/enrollment.md).
@@ -604,7 +580,7 @@ Either option emits batches every `flush_interval`; the value is in
 ### See the service map
 
 ```sh
-curl --cacert ./certs/ca.crt https://127.0.0.1:8443/v1/topology
+curl --cacert .probectl-dev/certs/ca.crt https://127.0.0.1:8443/v1/topology
 ```
 
 The response is the dependency graph: nodes for the hosts and services seen,
@@ -640,8 +616,8 @@ You now have synthetic results (Path 1) and a service map (Path 2) behind one
 tenant on one control plane. Check that both are populated:
 
 ```sh
-curl --cacert ./certs/ca.crt https://127.0.0.1:8443/v1/results/latest   # synthetic plane
-curl --cacert ./certs/ca.crt https://127.0.0.1:8443/v1/topology         # eBPF service map
+curl --cacert .probectl-dev/certs/ca.crt https://127.0.0.1:8443/v1/results/latest   # synthetic plane
+curl --cacert .probectl-dev/certs/ca.crt https://127.0.0.1:8443/v1/topology         # eBPF service map
 ```
 
 ### See a correlated incident
@@ -650,8 +626,8 @@ The control plane groups related signals across planes into one tenant-scoped
 incident. List what it has correlated, then open one:
 
 ```sh
-curl --cacert ./certs/ca.crt https://127.0.0.1:8443/v1/incidents
-curl --cacert ./certs/ca.crt https://127.0.0.1:8443/v1/incidents/<id>
+curl --cacert .probectl-dev/certs/ca.crt https://127.0.0.1:8443/v1/incidents
+curl --cacert .probectl-dev/certs/ca.crt https://127.0.0.1:8443/v1/incidents/<id>
 ```
 
 When a synthetic probe to a service fails and that service is a node in the
@@ -667,7 +643,7 @@ UI shows it in the **Incidents** view.
 | The control plane exits at start naming `PROBECTL_AUTH_MODE=dev refused` | One of the three dev-auth locks is open the wrong way: a binary built without `-tags devauth`, a missing `PROBECTL_DEV_AUTH_ACK`, or a non-loopback `PROBECTL_HTTP_ADDR` | Run `./bin/probectl-control-devauth` with all three set ([`builders.go`](../cmd/probectl-control/builders.go) `validateDevAuthMode`) |
 | The control plane exits naming `PROBECTL_AGENT_GRPC_ADDR requires mTLS` | The gRPC address is set without all three `PROBECTL_AGENT_TLS_*` files | Set all three, after `gen-cert` and `agent-ca export` ([`config.go`](../internal/config/config.go) line 1646) |
 | A Kafka-mode process refuses to start with a plaintext-broker error | The dev broker has no TLS and you did not opt in | Set `PROBECTL_BUS_ALLOW_PLAINTEXT=true` (control plane) or `PROBECTL_EBPF_BUS_ALLOW_PLAINTEXT=true` (eBPF agent) |
-| `curl` reports a certificate error | You left out `--cacert ./certs/ca.crt` | Add it |
+| `curl` reports a certificate error | You left out `--cacert .probectl-dev/certs/ca.crt` | Add it |
 | `/v1/results/latest` stays empty | The agent has not run a probe yet, or its mTLS handshake fails | Wait one `interval`, then read the agent log |
 | `make compose-up` fails | A port from "Before you start" is taken | Free the port, or set one of the `PROBECTL_DEV_*_PORT` variables that `dev.yml` reads |
 

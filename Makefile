@@ -712,6 +712,19 @@ compose-down: ## Stop and remove the local dev stack.
 	docker compose -f $(COMPOSE_DEV) down -v
 
 # ---- housekeeping --------------------------------------------------------
+.PHONY: ui ui-clean dev-bootstrap
+ui: ## Build the web UI and embed it in the next control-plane build (Node >=26 <27, npm >=11 <12). Undo with `make ui-clean`.
+	npm --prefix web ci
+	npm --prefix web run build
+	cp -R web/dist/. internal/webui/dist/
+
+ui-clean: ## Put the placeholder UI back in internal/webui/dist (undoes `make ui`).
+	rm -rf internal/webui/dist/assets internal/webui/dist/probectl-rum.js internal/webui/dist/.vite
+	git show HEAD:internal/webui/dist/index.html > internal/webui/dist/index.html
+
+dev-bootstrap: ## LOCAL EVALUATION ONLY: envelope key, schema, least-privilege runtime login, agent CA and certificates for a from-source control plane; writes .probectl-dev/env.
+	./scripts/dev_bootstrap.sh
+
 .PHONY: build-devauth
 build-devauth: ## Build probectl-control WITH dev auth compiled in (-tags devauth) — LOCAL EVALUATION ONLY (RED-001). Release targets never use this tag.
 	$(GO) build -tags devauth -o $(BIN_DIR)/probectl-control-devauth ./cmd/probectl-control

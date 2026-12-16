@@ -56,6 +56,11 @@ func built() bool {
 // return index.html so client-side routing works). It is mounted behind the
 // server's CSP + security headers, so it inherits the no-third-party-calls
 // posture (guardrail 11). Mount it under a prefix (e.g. "/ui/").
+// Bundled reports whether this binary embeds the real web UI rather than the
+// placeholder page, so the control plane can say so at startup instead of
+// leaving a from-source evaluator to discover a blank screen.
+func Bundled() bool { return built() }
+
 func Handler(prefix string) http.Handler {
 	sub, err := fs.Sub(dist, "dist")
 	if err != nil {

@@ -78,3 +78,6 @@ web/coverage/
 
 # Generated diligence exports (scripts/export-receipts.sh) — never committed.
 dataroom-receipts-*/
+
+# Local from-source evaluation state written by scripts/dev_bootstrap.sh (keys, passwords).
+/.probectl-dev/

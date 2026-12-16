@@ -66,6 +66,7 @@ import (
 	"github.com/ctlplne/probectl/internal/testsync"
 	"github.com/ctlplne/probectl/internal/threat"
 	"github.com/ctlplne/probectl/internal/topology"
+	"github.com/ctlplne/probectl/internal/webui"
 )
 
 type serveRuntime struct {
@@ -334,7 +335,19 @@ func (rt *serveRuntime) loadEnrollment() error {
 	return nil
 }
 
+// warnIfUIPlaceholder says at startup when the binary carries only the
+// placeholder page at /ui/, which is what a from-source build embeds until the
+// web bundle is built into it.
+func warnIfUIPlaceholder(log *slog.Logger, bundled bool) {
+	if bundled {
+		return
+	}
+	log.Warn("web UI is not bundled in this binary: /ui/ serves a placeholder page; " +
+		"run `make ui` and rebuild the control plane to embed the real UI (the API at /v1 works either way)")
+}
+
 func (rt *serveRuntime) buildAPIServer() error {
+	warnIfUIPlaceholder(rt.log, webui.Bundled())
 	rt.srv = control.New(rt.cfg, rt.log, rt.db, rt.db.Pool(), rt.pathStore, nil).
 		WithDispatcher(rt.dispatcher).
 		WithEndpointPackageStore(rt.objectStore).
