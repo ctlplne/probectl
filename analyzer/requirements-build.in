@@ -6,7 +6,7 @@
 # Exact build dependency set for editable analyzer installs.
 editables==0.6
 hatchling==1.33.0
-packaging==26.3
+packaging==26.4
 pathspec==1.1.1
 pluggy==1.7.0
 tomlkit==0.15.3
