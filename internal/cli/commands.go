@@ -150,12 +150,8 @@ func testCreate(cfg Config, c *client, args []string, stdout, stderr io.Writer) 
 
 func cmdAgent(cfg Config, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "agent: expected a subcommand (list|get|delete|patch|enroll-token|ci|revoke)")
+		fmt.Fprintln(stderr, "agent: expected a subcommand (list|get|delete)")
 		return 2
-	}
-	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintln(stdout, "agent — the agent fleet\n\nSubcommands: list, get <id>, delete <id>, patch <id>, enroll-token, ci, revoke <id>\nRun probectl agent <subcommand> -h for its flags.")
-		return 0
 	}
 	c := newClient(cfg)
 	switch args[0] {
@@ -226,6 +222,10 @@ func cmdAgent(cfg Config, args []string, stdout, stderr io.Writer) int {
 		}
 		return runRawOperation(cfg, apiOp{Method: http.MethodPost, Path: "/v1/agents/{id}/revoke", ArgName: "id"}, args[1:], stdout, stderr)
 	default:
+		if wantsHelp(args[:1]) || args[0] == "help" {
+			fmt.Fprintln(stdout, "agent — the agent fleet\n\nSubcommands: list, get <id>, delete <id>, patch <id>, enroll-token, ci, revoke <id>\nRun probectl agent <subcommand> -h for its flags.")
+			return 0
+		}
 		fmt.Fprintf(stderr, "agent: unknown subcommand %q\n", args[0])
 		return 2
 	}
