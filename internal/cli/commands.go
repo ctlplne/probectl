@@ -150,8 +150,12 @@ func testCreate(cfg Config, c *client, args []string, stdout, stderr io.Writer) 
 
 func cmdAgent(cfg Config, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "agent: expected a subcommand (list|get|delete)")
+		fmt.Fprintln(stderr, "agent: expected a subcommand (list|get|delete|patch|enroll-token|ci|revoke)")
 		return 2
+	}
+	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprintln(stdout, "agent — the agent fleet\n\nSubcommands: list, get <id>, delete <id>, patch <id>, enroll-token, ci, revoke <id>\nRun probectl agent <subcommand> -h for its flags.")
+		return 0
 	}
 	c := newClient(cfg)
 	switch args[0] {

@@ -252,7 +252,10 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) error {
 		return nil
 	}
 
+	// PROBECTL_FLOW_TENANT_ID matches the other agents' name; the older
+	// PROBECTL_FLOW_TENANT keeps working, and the canonical name wins.
 	set("PROBECTL_FLOW_TENANT", &c.TenantID)
+	set("PROBECTL_FLOW_TENANT_ID", &c.TenantID)
 	set("PROBECTL_FLOW_BUS_NAMESPACE", &c.Bus.Namespace)
 	set("PROBECTL_FLOW_AGENT_ID", &c.AgentID)
 	set("PROBECTL_FLOW_EVIDENCE_CONTROL_ADDR", &c.Evidence.ControlAddr)
@@ -321,7 +324,7 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if c.TenantID == "" {
-		return errors.New("flow: tenant_id is required (PROBECTL_FLOW_TENANT)")
+		return errors.New("flow: tenant_id is required (PROBECTL_FLOW_TENANT_ID)")
 	}
 	if strings.TrimSpace(c.AgentID) == "" || len(c.AgentID) > 128 {
 		return errors.New("flow: bounded agent_id is required (PROBECTL_FLOW_AGENT_ID)")

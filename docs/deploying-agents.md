@@ -220,8 +220,8 @@ The config unmarshals strictly. An unknown key stops the synthetic agent at star
 
 ```text
 probectl-agent: a config file is required (-config or PROBECTL_AGENT_CONFIG)
-probectl-flow-agent: flow: tenant_id is required (PROBECTL_FLOW_TENANT)
-probectl-device-agent: device: tenant_id is required (PROBECTL_DEVICE_TENANT)
+probectl-flow-agent: flow: tenant_id is required (PROBECTL_FLOW_TENANT_ID)
+probectl-device-agent: device: tenant_id is required (PROBECTL_DEVICE_TENANT_ID)
 probectl-ebpf-agent: ebpf: tenant_id is required (PROBECTL_EBPF_TENANT_ID or config)
 probectl-endpoint: endpoint: tenant_id is required (PROBECTL_ENDPOINT_TENANT_ID or config)
 ```

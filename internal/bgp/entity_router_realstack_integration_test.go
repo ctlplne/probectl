@@ -516,7 +516,7 @@ func startShippedEdgeSNMP(t *testing.T, st *shipped.Stack, reg edgeFlowRegistrat
 	raw := register(mint(""), "device", "")
 	if raw.TenantID != reg.tenantID || raw.AgentID == "" || raw.Plane != "device" ||
 		raw.SVID != nil || raw.Config.Env == nil ||
-		raw.Config.Env["PROBECTL_DEVICE_TENANT"] != reg.tenantID ||
+		raw.Config.Env["PROBECTL_DEVICE_TENANT_ID"] != reg.tenantID ||
 		raw.Config.Env["PROBECTL_DEVICE_AGENT_ID"] != raw.AgentID {
 		t.Fatal("shipped raw device registration lost tenant/agent binding")
 	}

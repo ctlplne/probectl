@@ -333,7 +333,7 @@ func (tn *deviceTenant) bind(t *testing.T, surface string, reg registration) {
 	env, yaml := reg.Config.Env, reg.Config.YAML
 	lane, _ := yaml["bus"].(map[string]any)
 	if reg.TenantID != tn.id || reg.Plane != "device" || reg.AgentID == "" ||
-		env["PROBECTL_DEVICE_TENANT"] != tn.id || env["PROBECTL_DEVICE_AGENT_ID"] != reg.AgentID ||
+		env["PROBECTL_DEVICE_TENANT_ID"] != tn.id || env["PROBECTL_DEVICE_AGENT_ID"] != reg.AgentID ||
 		env["PROBECTL_DEVICE_PROFILE"] != tn.profile || env["PROBECTL_DEVICE_BUS_NAMESPACE"] == "" ||
 		yaml["tenant_id"] != tn.id || yaml["agent_id"] != reg.AgentID || yaml["collection_profile"] != tn.profile ||
 		lane == nil || lane["namespace"] != env["PROBECTL_DEVICE_BUS_NAMESPACE"] {

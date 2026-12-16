@@ -185,8 +185,8 @@ type ControlPlaneConfig struct {
 
 // BusConfig selects the bus backend for emission.
 type BusConfig struct {
-	Mode    string   `yaml:"mode"`    // memory | kafka
-	Brokers []string `yaml:"brokers"` // kafka mode
+	Mode    string   `yaml:"mode"`    // memory | nats | kafka
+	Brokers []string `yaml:"brokers"` // nats or kafka mode
 	// Namespace routes this tenant's batches onto its SILOED bus lane
 	// (TENANT-107): topics become probectl.<namespace>.<...>. Empty = the
 	// shared (pooled) lane. A malformed value refuses agent start (RED-006).
@@ -449,13 +449,15 @@ func (c *Config) validate() error {
 	if len(c.AgentID) > maxAgentIDBytes || strings.ContainsFunc(c.AgentID, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
 		return fmt.Errorf("ebpf: agent_id must be the registered collector id (printable, no whitespace, at most %d bytes)", maxAgentIDBytes)
 	}
+	// Every bus-based agent speaks the same buses: the durable lightweight NATS
+	// bus works here as it does for the flow, device and endpoint agents.
 	switch c.Bus.Mode {
-	case "memory", "kafka":
+	case "memory", "nats", "kafka":
 	default:
-		return fmt.Errorf("ebpf: invalid bus mode %q (memory|kafka)", c.Bus.Mode)
+		return fmt.Errorf("ebpf: invalid bus mode %q (memory|nats|kafka)", c.Bus.Mode)
 	}
-	if c.Bus.Mode == "kafka" && len(c.Bus.Brokers) == 0 {
-		return fmt.Errorf("ebpf: kafka bus requires brokers")
+	if c.Bus.Mode != "memory" && len(c.Bus.Brokers) == 0 {
+		return fmt.Errorf("ebpf: %s bus requires brokers", c.Bus.Mode)
 	}
 	if c.FlushInterval <= 0 {
 		return fmt.Errorf("ebpf: flush_interval must be > 0")

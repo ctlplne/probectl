@@ -1569,7 +1569,7 @@ The central idea in the keys below: **capture of [L7](glossary.md#l4-and-l7) (ap
 | `PROBECTL_EBPF_TENANT_ID`      | (required)  | the tenant the agent stamps on every flow. The agent refuses to start without it |
 | `PROBECTL_EBPF_HOST`           | OS hostname | observing host name, carried as each record's `host`. Also the `agent_id` fallback when no collector identity is set (single-node lightweight mode only) |
 | `PROBECTL_EBPF_AGENT_ID`       | (none)      | the registered collector identity every record carries as `agent_id`: the ID minted by `register-collector -plane ebpf` or `POST /v1/collectors/register`. The control plane checks the (tenant, `agent_id`) pair against the tenant's registry before it accepts a batch, so the control plane rejects every batch from an unregistered identity ([Tenant binding](ebpf-agent.md#tenant-binding-and-the-path-to-the-control-plane)). Printable, no whitespace, at most 128 bytes. Required with `PROBECTL_EBPF_CONTROL_PLANE_GRPC_ADDR` |
-| `PROBECTL_EBPF_BUS_MODE`       | `memory`    | `memory` (volatile, dev only) \| `kafka`. The agent refuses any other value at startup ([`config.go`](../internal/ebpf/config.go)). Kafka mode needs brokers. |
+| `PROBECTL_EBPF_BUS_MODE`       | `memory`    | `memory` (volatile, dev only) \| `nats` \| `kafka`, as for the flow, device and endpoint agents. The agent refuses any other value at startup ([`config.go`](../internal/ebpf/config.go)). NATS and Kafka modes need brokers. |
 | `PROBECTL_EBPF_BUS_BROKERS`    | (none)      | comma-separated Kafka brokers (kafka mode)                     |
 | `PROBECTL_EBPF_BUS_NAMESPACE`  | (none)      | publish on this tenant's siloed bus lane (`probectl.<ns>.ebpf.flows`) instead of the shared topic; for per-tenant-namespaced (siloed) deployments. A malformed value refuses agent start |
 | `PROBECTL_EBPF_CONTROL_PLANE_GRPC_ADDR` | (none) | the control plane's agent gRPC listener (`host:port`): the agent's mTLS **policy channel**. Over it the agent fetches its tenant's L7 capture redaction floor and reports its capture posture. It carries policy only; flows still go to the bus. **Required for consented live L7 capture.** When it is unset, the agent refuses consented live capture (`probectl_ebpf_l7_capture_channel_refused` = 1), and the chart refuses `l7Capture.enabled` without `controlPlane.grpcAddr`. Setting it also requires `AGENT_ID`, `ROTATE_URL`, `CERT_FILE`, `KEY_FILE` and `CA_FILE`, or the agent refuses to start. The recorded fixture replay needs no channel |
@@ -1696,7 +1696,7 @@ The collector reads a YAML file and then applies the `PROBECTL_FLOW_*` environme
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PROBECTL_FLOW_CONFIG` | (none) | Path to the YAML config. The `-config` flag overrides it. |
-| `PROBECTL_FLOW_TENANT` | (required) | The [tenant](glossary.md#tenant) every record is stamped with. The collector refuses to start without it. |
+| `PROBECTL_FLOW_TENANT_ID` | (required) | The [tenant](glossary.md#tenant) every record is stamped with. The collector refuses to start without it. Same name as the other agents use; the older `PROBECTL_FLOW_TENANT` still works, and `PROBECTL_FLOW_TENANT_ID` wins when both are set. |
 | `PROBECTL_FLOW_BUS_NAMESPACE` | (none) | Publish this agent's batches on its tenant's own bus lane, `probectl.<namespace>.flow.events`, instead of the shared topic. The collector refuses to start on a malformed value. The device, eBPF and endpoint agents have the same key: `PROBECTL_DEVICE_BUS_NAMESPACE`, `PROBECTL_EBPF_BUS_NAMESPACE`, `PROBECTL_ENDPOINT_BUS_NAMESPACE`. |
 | `PROBECTL_FLOW_AGENT_ID` | OS hostname | Collector identifier. It must be non-blank and at most 128 bytes. |
 | `PROBECTL_FLOW_BUS_MODE` | `memory` | `memory` (volatile, development only), `nats` (durable) or `kafka`. Any other value refuses start. |
@@ -2022,7 +2022,7 @@ counter_work_units must be positive` (`config.go` lines 370-377 and 180-182;
 | Variable                       | Default     | Meaning                                                          |
 | ------------------------------- | ----------- | ----------------------------------------------------------------- |
 | `PROBECTL_DEVICE_CONFIG`         | (none)      | path to the YAML config (`-config` flag overrides)                |
-| `PROBECTL_DEVICE_TENANT`         | (required)  | the tenant every device metric is stamped with; the agent refuses to start without it |
+| `PROBECTL_DEVICE_TENANT_ID`      | (required)  | the tenant every device metric is stamped with; the agent refuses to start without it. Same name as the other agents use; the older `PROBECTL_DEVICE_TENANT` still works, and `PROBECTL_DEVICE_TENANT_ID` wins when both are set |
 | `PROBECTL_DEVICE_AGENT_ID`       | OS hostname | agent identifier; networked Kafka/NATS delivery and evidence require the registered collector UUID, checked by `config-check` before startup |
 | `PROBECTL_DEVICE_EVIDENCE_CONTROL_ADDR` | (none) | `host:port` of the control plane's agent gRPC listener for evidence; needs the other evidence settings |
 | `PROBECTL_DEVICE_EVIDENCE_ROTATE_URL` | (none) | HTTPS control-plane base URL that renews the evidence certificate |

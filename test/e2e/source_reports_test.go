@@ -232,7 +232,7 @@ func startReleaseReportCollector(t *testing.T, p *releaseFlowReport, collector, 
 	p.api.json(t, http.StatusCreated, http.MethodPost, "/v1/collectors/register",
 		map[string]string{"token": token, "plane": "flow", "hostname": hostname}, &registration)
 	env := registration.Config.Env
-	if registration.TenantID != p.tenant || registration.AgentID != agent || env["PROBECTL_FLOW_TENANT"] != p.tenant ||
+	if registration.TenantID != p.tenant || registration.AgentID != agent || env["PROBECTL_FLOW_TENANT_ID"] != p.tenant ||
 		env["PROBECTL_FLOW_AGENT_ID"] != agent || env["PROBECTL_FLOW_BUS_NAMESPACE"] == "" {
 		t.Fatal("release flow registration did not bind current tenant, collector and bus lane")
 	}

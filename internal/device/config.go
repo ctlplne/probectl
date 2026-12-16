@@ -257,7 +257,12 @@ func decodeConfigYAML(raw []byte, cfg *Config) error {
 
 // applyEnv layers PROBECTL_DEVICE_* overrides (getenv seam for tests).
 func (c *Config) applyEnv(getenv func(string) string) {
+	// PROBECTL_DEVICE_TENANT_ID matches the other agents' name; the older
+	// PROBECTL_DEVICE_TENANT keeps working, and the canonical name wins.
 	if v := getenv("PROBECTL_DEVICE_TENANT"); v != "" {
+		c.TenantID = v
+	}
+	if v := getenv("PROBECTL_DEVICE_TENANT_ID"); v != "" {
 		c.TenantID = v
 	}
 	if v := getenv("PROBECTL_DEVICE_AGENT_ID"); v != "" {
@@ -365,7 +370,7 @@ func (c *Config) applyEnv(getenv func(string) string) {
 // per-device defaults.
 func (c *Config) Validate() error {
 	if c.TenantID == "" {
-		return errors.New("device: tenant_id is required (PROBECTL_DEVICE_TENANT)")
+		return errors.New("device: tenant_id is required (PROBECTL_DEVICE_TENANT_ID)")
 	}
 	if c.CounterMemoryBytes == 0 {
 		c.CounterMemoryBytes = defaultCounterResourceBytes

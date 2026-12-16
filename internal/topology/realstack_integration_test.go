@@ -596,7 +596,7 @@ type registration struct {
 func (tn *topoTenant) bindDevice(t *testing.T, surface string, reg registration) {
 	t.Helper()
 	env := reg.Config.Env
-	if reg.TenantID != tn.id || reg.Plane != "device" || reg.AgentID == "" || env["PROBECTL_DEVICE_TENANT"] != tn.id ||
+	if reg.TenantID != tn.id || reg.Plane != "device" || reg.AgentID == "" || env["PROBECTL_DEVICE_TENANT_ID"] != tn.id ||
 		env["PROBECTL_DEVICE_BUS_NAMESPACE"] == "" || reg.Config.YAML["collection_profile"] != tn.profile {
 		t.Fatalf("%s as %s returned %+v, want a device collector bound to the tenant with its lane and the %s profile", surface, tn.slug, reg, tn.profile)
 	}

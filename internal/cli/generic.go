@@ -830,10 +830,12 @@ func firstString(m map[string]any, keys ...string) string {
 func printSurfaceUsage(w io.Writer, spec surfaceCommand) {
 	fmt.Fprintf(w, "%s — %s\n\n", spec.Name, spec.Summary)
 	if len(spec.Ops) == 1 {
-		// One subcommand: say exactly what to run rather than leave a bare
-		// `probectl me` looking like it did nothing.
-		for name := range spec.Ops {
-			fmt.Fprintf(w, "Run: probectl %s %s\n\n", spec.Name, name)
+		// One argument-free read: say exactly what to run rather than leave a
+		// bare `probectl me` looking like it did nothing.
+		for name, op := range spec.Ops {
+			if op.Method == http.MethodGet && len(op.argNames()) == 0 {
+				fmt.Fprintf(w, "Run: probectl %s %s\n\n", spec.Name, name)
+			}
 		}
 	}
 	fmt.Fprintln(w, "Subcommands:")

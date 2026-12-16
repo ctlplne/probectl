@@ -368,12 +368,12 @@ func collectorConfig(plane, tenantID, agentID, collectionProfile, busNamespace s
 		h.YAML["router_id"] = agentID
 		h.YAML["identity_plane"] = "bmp"
 	case "flow":
-		h.Env["PROBECTL_FLOW_TENANT"] = tenantID
+		h.Env["PROBECTL_FLOW_TENANT_ID"] = tenantID
 		h.Env["PROBECTL_FLOW_AGENT_ID"] = agentID
 		h.YAML["agent_id"] = agentID
 		lane("PROBECTL_FLOW_BUS_NAMESPACE")
 	case "device":
-		h.Env["PROBECTL_DEVICE_TENANT"] = tenantID
+		h.Env["PROBECTL_DEVICE_TENANT_ID"] = tenantID
 		h.Env["PROBECTL_DEVICE_AGENT_ID"] = agentID
 		h.Env["PROBECTL_DEVICE_PROFILE"] = collectionProfile
 		h.YAML["agent_id"] = agentID

@@ -502,38 +502,36 @@ recorded data on any OS, with no privileges. The control plane verifies every
 batch against its agent registry first: see the registration step below.
 
 Register the collector first. The agent stamps its own id on every batch, and
-the control plane rejects batches whose (tenant, agent) pair is not in the
-`agents` table. The evaluation stack does this with one SQL statement
-([`eval.yml`](../deploy/compose/eval.yml) service `eval-registry`); do the same
-once against your Postgres. *(unverified: copied from `eval.yml` and not run
-against a live database for this page.)*
+the control plane rejects batches whose (tenant, agent) pair it has not
+registered. Mint a one-time token, then redeem it for a collector identity
+([`enrollapi.go`](../internal/control/enrollapi.go)):
 
 ```sh
-psql "$PROBECTL_DATABASE_URL" -v ON_ERROR_STOP=1 -c "
-  BEGIN;
-  SELECT set_config('probectl.tenant_id', '00000000-0000-0000-0000-000000000001', true);
-  INSERT INTO agents (id, tenant_id, name, hostname, status, capabilities, spiffe_id, last_seen_at)
-  VALUES ('00000000-0000-0000-0000-000000000101',
-          '00000000-0000-0000-0000-000000000001',
-          'sample-ebpf', 'sample-node', 'online',
-          '[\"collector\",\"ebpf\"]'::jsonb,
-          'spiffe://probectl/tenant/00000000-0000-0000-0000-000000000001/agent/00000000-0000-0000-0000-000000000101',
-          now())
-  ON CONFLICT (id) DO NOTHING;
-  COMMIT;"
+export PROBECTL_API_URL=https://127.0.0.1:8443 PROBECTL_CA_FILE=.probectl-dev/certs/ca.crt
+TOKEN="$(probectl --json agent enroll-token --body '{"name":"sample-ebpf"}' | jq -r .token)"
+probectl --json collector register \
+  --body "{\"token\":\"$TOKEN\",\"plane\":\"ebpf\",\"hostname\":\"sample-node\"}"
 ```
 
-Then run the agent with that id:
+The answer carries the new `agent_id` and a `config` block with the exact
+environment (`PROBECTL_EBPF_AGENT_ID`, `PROBECTL_EBPF_TENANT_ID`,
+`PROBECTL_EBPF_BUS_NAMESPACE`) and the same settings as YAML. Every bus-based
+agent names its tenant `PROBECTL_<AGENT>_TENANT_ID`. Then run the agent with
+those values:
 
 ```sh
-PROBECTL_EBPF_AGENT_ID=00000000-0000-0000-0000-000000000101 \
+PROBECTL_EBPF_AGENT_ID=<agent_id from the answer> \
 PROBECTL_EBPF_TENANT_ID=00000000-0000-0000-0000-000000000001 \
+PROBECTL_EBPF_BUS_NAMESPACE=t-default \
 PROBECTL_EBPF_FIXTURE_PATH=internal/ebpf/testdata/flows.json \
 PROBECTL_EBPF_BUS_MODE=kafka \
 PROBECTL_EBPF_BUS_BROKERS=localhost:9092 \
 PROBECTL_EBPF_BUS_ALLOW_PLAINTEXT=true \
   ./bin/probectl-ebpf-agent
 ```
+
+The eBPF agent also runs on the NATS bus (`PROBECTL_EBPF_BUS_MODE=nats`), as the
+flow, device and endpoint agents do.
 
 The fixture holds a few recorded connections, not traffic on your machine. It
 is enough to see the pipeline work end to end.
