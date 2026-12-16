@@ -137,7 +137,7 @@ func TestSCIMABACAndDelegatedAdminRealStack(t *testing.T) {
 	// and the admin ends the engineer's delegation with its control.
 	removeDan := "Remove admin on org Alpha from " + dan
 	testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL:            st.baseURL + "/ui/admin",
+		URL:            st.baseURL + "/ui/admin?section=identity",
 		Cookies:        []testsupport.RenderCookie{{Name: "probectl_session", Value: adaS.cookie}},
 		TrustCertFiles: st.trustCerts, CAFile: st.caFile,
 		Expect: []string{"People & roles", carla, dan, "admin · Org Alpha", "contractor write guard", "contractor hierarchy guard"},

@@ -152,7 +152,7 @@ func renderStockNetBoxPreview(t *testing.T, f *tagImportSubjectFixture, origin, 
 	const card = "[data-tenant-netbox-tag-preview]"
 	field := func(label, tag string) string { return card + " label:text-is('" + label + "') + div " + tag }
 	testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL: origin + "/ui/admin", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
+		URL: origin + "/ui/admin?section=tags", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
 		CAFile: ca, TrustCertFiles: []string{ca}, Theme: theme, Accessibility: true, TimeoutMs: 60000,
 		Expect: []string{"NetBox tag preview"},
 		Steps: []testsupport.RenderStep{

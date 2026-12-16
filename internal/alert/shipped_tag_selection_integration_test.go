@@ -148,7 +148,15 @@ func TestShippedAlertTagFilterFollowsCurrentOwnedTests(t *testing.T) {
 	waitForEvaluation(owner, owner.decoy.testID, "firing", before)
 	for i, allowed := range []string{owner.decoy.testID, ""} {
 		tenant := &lanes[i]
-		active := tenant.active(t, st)
+		// Only this proof's tag-filtered rule is under test: every tenant also
+		// carries the default rule pack, whose "Test failing" rule rightly
+		// fires on the deliberately failing decoy probe.
+		var active []activeAlert
+		for _, a := range tenant.active(t, st) {
+			if a.RuleID == tenant.rule.ID {
+				active = append(active, a)
+			}
+		}
 		if allowed == "" {
 			if len(active) != 0 {
 				t.Fatal("the sibling's failed but unselected probe raised an alert")

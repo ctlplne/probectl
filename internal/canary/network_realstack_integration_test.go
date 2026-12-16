@@ -284,14 +284,16 @@ func TestNetworkTestsRealStack(t *testing.T) {
 		}
 		targets.Absent = append(targets.Absent, other.mark, other.agent)
 		targets.Steps = []testsupport.RenderStep{
-			{Click: "Results for " + tn.icmp.Name, Expect: []string{tn.icmp.Name + " — latest results", tn.agent, "ok", "3/3 received", "RTT"}},
+			{Click: "Actions for " + tn.icmp.Name},
+			{Click: "Results for " + tn.icmp.Name, Role: "menuitem", Expect: []string{tn.icmp.Name + " — latest results", tn.agent, "ok", "3/3 received", "RTT"}},
 			{Click: "Close dialog", Gone: true},
-			{Click: "Results for " + tn.tcp.Name, Expect: []string{tn.tcp.Name + " — latest results", tn.agent, "ok", "3/3 received", "Connect"}},
+			{Click: "Actions for " + tn.tcp.Name},
+			{Click: "Results for " + tn.tcp.Name, Role: "menuitem", Expect: []string{tn.tcp.Name + " — latest results", tn.agent, "ok", "3/3 received", "Connect"}},
 			{Click: "Close dialog", Gone: true},
 		}
 		if tn == B {
-			targets.Steps = append(targets.Steps, testsupport.RenderStep{
-				Click: "Results for " + B.closed.Name, Expect: []string{B.agent, "failed", "TCP connects to " + B.closed.Target + " failed", "0/3 received"},
+			targets.Steps = append(targets.Steps, testsupport.RenderStep{Click: "Actions for " + B.closed.Name}, testsupport.RenderStep{
+				Click: "Results for " + B.closed.Name, Role: "menuitem", Expect: []string{B.agent, "failed", "TCP connects to " + B.closed.Target + " failed", "0/3 received"},
 			})
 		}
 		testsupport.RenderUI(t, targets)

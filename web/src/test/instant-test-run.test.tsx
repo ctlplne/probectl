@@ -234,7 +234,10 @@ test('closes the first tenant stream and discards its delayed results when a sec
   })
 
   const tenantA = renderApp('/targets', { me: { permissions: launchPermissions } })
-  await user.click((await screen.findAllByRole('button', { name: 'Run First synthetic now' }))[0])
+  await user.click(
+    (await screen.findAllByRole('button', { name: 'Actions for First synthetic' }))[0],
+  )
+  await user.click(screen.getByRole('menuitem', { name: 'Run First synthetic now' }))
   const firstDialog = within(screen.getByRole('dialog', { name: 'Run a test now' }))
   await user.selectOptions(
     firstDialog.getByLabelText('Selected agents'),
@@ -256,7 +259,10 @@ test('closes the first tenant stream and discards its delayed results when a sec
       permissions: launchPermissions,
     },
   })
-  await user.click((await screen.findAllByRole('button', { name: 'Run Second synthetic now' }))[0])
+  await user.click(
+    (await screen.findAllByRole('button', { name: 'Actions for Second synthetic' }))[0],
+  )
+  await user.click(screen.getByRole('menuitem', { name: 'Run Second synthetic now' }))
   const secondDialog = within(screen.getByRole('dialog', { name: 'Run a test now' }))
   expect(secondDialog.queryByRole('option', { name: 'First agent' })).not.toBeInTheDocument()
   await user.selectOptions(

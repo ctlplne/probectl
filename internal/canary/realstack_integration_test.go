@@ -228,7 +228,8 @@ func TestSyntheticProbesRealStack(t *testing.T) {
 		targets.Absent = []string{other.http.Name, other.dns.Name, other.voice.Name}
 		for _, test := range []synthTest{tn.http, tn.dns, tn.voice} {
 			targets.Steps = append(targets.Steps,
-				testsupport.RenderStep{Click: "Results for " + test.Name, Expect: []string{test.Name + " — latest results", tn.agent, "ok"}},
+				testsupport.RenderStep{Click: "Actions for " + test.Name},
+				testsupport.RenderStep{Click: "Results for " + test.Name, Role: "menuitem", Expect: []string{test.Name + " — latest results", tn.agent, "ok"}},
 				testsupport.RenderStep{Click: "Close dialog", Gone: true})
 		}
 		testsupport.RenderUI(t, targets)

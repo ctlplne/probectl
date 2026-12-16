@@ -228,7 +228,7 @@ func (p *snmpTagProof) renderMetadata(t *testing.T, st *shipped.Stack, foreign *
 	for _, theme := range []string{"light", "dark"} {
 		if !t.Run(p.tenant.model+"/"+theme, func(t *testing.T) {
 			spec := testsupport.RenderSpec{
-				URL: st.BaseURL + "/ui/admin", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: p.tenant.cookie}},
+				URL: st.BaseURL + "/ui/admin?section=tags", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: p.tenant.cookie}},
 				TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile,
 				Expect:   []string{p.tenant.name, "Effective subject tags"},
 				Absent:   []string{foreign.initialValue, foreign.changedValue, foreign.tenant.name},

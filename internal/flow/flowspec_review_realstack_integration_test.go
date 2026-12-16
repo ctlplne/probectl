@@ -154,7 +154,7 @@ func assertFlowSpecHandoffWithdrawal(t *testing.T, stack *shipped.Stack, reviewe
 			steps = append(steps, testsupport.RenderStep{Click: "Withdraw handoff", Expect: []string{"Withdrawal requested"}})
 		}
 		testsupport.RenderUI(t, testsupport.RenderSpec{
-			URL: stack.BaseURL + "/ui/admin", TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile, Accessibility: true, Theme: theme,
+			URL: stack.BaseURL + "/ui/admin?section=operations", TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile, Accessibility: true, Theme: theme,
 			Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: reviewer.cookie}},
 			Expect:  []string{"AI remediation proposals"}, Steps: steps,
 		})
@@ -251,7 +251,7 @@ func assertScopedFlowSpecRouterProfile(t *testing.T, stack *shipped.Stack, revie
 func assertFlowSpecReviewConsole(t *testing.T, stack *shipped.Stack, reviewer, sibling *nativeLane, title string, review remediation.FlowSpecReview) {
 	t.Helper()
 	spec := testsupport.RenderSpec{
-		URL: stack.BaseURL + "/ui/admin", TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
+		URL: stack.BaseURL + "/ui/admin?section=operations", TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
 		Accessibility: true, Theme: "dark",
 		Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: reviewer.cookie}},
 		Expect:  []string{"AI remediation proposals", title},

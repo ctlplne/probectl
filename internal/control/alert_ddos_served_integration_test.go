@@ -127,9 +127,12 @@ func renderScheduledDDoSEditor(t *testing.T, origin, ca, cookie, theme, name, si
 	testsupport.RenderUI(t, testsupport.RenderSpec{
 		URL: origin + "/ui/alerts", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
 		TrustCertFiles: []string{ca}, CAFile: ca, Theme: theme, Accessibility: true, TimeoutMs: 60000,
-		Expect: []string{"Alert rules", create}, Absent: []string{sibling},
+		Expect: []string{"Alert rules", "Create rule"}, Absent: []string{sibling},
 		Steps: []testsupport.RenderStep{
-			{Click: create, ExpectWithin: dialog, Expect: []string{"Saved query", "Condition"}, Absent: []string{sibling}},
+			// Create rule asks what to watch first (blind test F3).
+			{Click: "Create rule", Expect: []string{"What do you want to watch?"}},
+			{Click: "A saved flow query matches", Role: "radio"},
+			{Click: "Continue", Within: dialog, ExpectWithin: dialog, Expect: []string{"Saved query", "Condition"}, Absent: []string{sibling}},
 			{Fill: field("Rule name", "input"), Value: name},
 			{Select: field("Saved query", "select"), Value: view},
 			{Select: field("Condition", "select"), Value: "ddos_assessment"},

@@ -144,7 +144,7 @@ func TestBYOKExternalKeyLifecycleRealStack(t *testing.T) {
 	vault.put(keyPath(A, "kek-2"), randomKey(t))
 	const refField = `input[placeholder="vault:kv/tenants/acme#kek"]`
 	testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL:     st.baseURL + "/ui/admin",
+		URL:     st.baseURL + "/ui/admin?section=identity",
 		Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: ada.cookie}},
 		Expect:  []string{"Encryption keys", "Tenant key chain", "byok", "Retired (decrypt-only)", "Active"},
 		Steps: []testsupport.RenderStep{
@@ -166,7 +166,7 @@ func TestBYOKExternalKeyLifecycleRealStack(t *testing.T) {
 
 	// 6. Tenant B: its own managed chain, rotated through the same card.
 	testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL:     st.baseURL + "/ui/admin",
+		URL:     st.baseURL + "/ui/admin?section=identity",
 		Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: bob.cookie}},
 		Expect:  []string{"Encryption keys", "Tenant key chain"},
 		Steps:   []testsupport.RenderStep{{Click: "Rotate managed key", Expect: []string{"Rotated — new data seals under v2."}}},

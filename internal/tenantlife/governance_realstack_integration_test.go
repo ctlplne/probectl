@@ -152,7 +152,7 @@ func TestShippedGovernanceAppliesScopedExportPolicy(t *testing.T) {
 
 	uiDownload := filepath.Join(t.TempDir(), "governed-red.tar.gz")
 	testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL: stack.BaseURL + "/ui/admin", Theme: "light",
+		URL: stack.BaseURL + "/ui/admin?section=data", Theme: "light",
 		Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: lanes[0].cookie}},
 		TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
 		Expect: []string{"Data lifecycle"},

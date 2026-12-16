@@ -94,7 +94,6 @@ symbol github.com/ctlplne/probectl/internal/change.ProviderNames — webhook-pro
 symbol github.com/ctlplne/probectl/internal/govern.RequiredDataInventoryIDs — governance-census contract consumed by docs accuracy tests
 symbol github.com/ctlplne/probectl/internal/compliance.VerifySignedEvidence — signed-evidence (Ed25519) verifier exercised by the compliance evidence-signing tests
 symbol github.com/ctlplne/probectl/internal/bus.NATS.HandlerLost — redelivery-exhaustion counter mirroring Memory.HandlerLost, asserted by the NATS poison-message test
-symbol github.com/ctlplne/probectl/internal/control.LatestResults.RecentSnapshot — test fixture for bounded process-local result history; shipping coverage reads the durable tenant-RLS projection, while legacy result-view tests still exercise the in-memory ring
 symbol github.com/ctlplne/probectl/internal/otel/otlp.NewBusSink — no-limit metrics sink constructor exercised by the OTLP receiver + pipeline isolation tests (production uses NewBusSinkWithLimit)
 symbol github.com/ctlplne/probectl/internal/otel/otlp.NewBusTraceSink — no-limit trace sink constructor exercised by the OTLP signals + pipeline isolation tests (production uses NewBusTraceSinkWithLimit)
 symbol github.com/ctlplne/probectl/internal/otel/otlp.NewBusLogSink — no-limit log sink constructor exercised by the OTLP signals + pipeline isolation tests (production uses NewBusLogSinkWithLimit)
@@ -152,7 +151,6 @@ symbol github.com/ctlplne/probectl/internal/nmsimport.CaptureStore.CaptureLibreN
 symbol github.com/ctlplne/probectl/internal/nmsimport.CaptureStore.CaptureConfiguredLibreNMSDevices — FX-2b draft live-device proof; direct real-source test uses it until the full authorized route is wired
 symbol github.com/ctlplne/probectl/internal/nmsimport.CaptureStore.CaptureConfiguredLibreNMSInventory — FX-2b draft complete live-source capture; direct real-source test uses it until the authorized route is wired
 symbol github.com/ctlplne/probectl/internal/govern.Reset — process-global reset for governance test hermeticity
-symbol github.com/ctlplne/probectl/internal/alert.SeverityCritical — severity vocabulary member constructed by dependent packages' fixtures
 symbol github.com/ctlplne/probectl/internal/remediation.StateApplied — remediation state vocabulary member asserted by ee workflow tests
 
 # ---- topology: pre-ForTenant tenant-string methods --------------------------

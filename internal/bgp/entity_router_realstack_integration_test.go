@@ -314,7 +314,7 @@ func renderRouterRegistryTenants(t *testing.T, st *shipped.Stack,
 	for _, pair := range [][2]edgeFlowRegistration{{first, second}, {second, first}} {
 		own, other := pair[0], pair[1]
 		testsupport.RenderUI(t, testsupport.RenderSpec{
-			URL:            st.BaseURL + "/ui/admin",
+			URL:            st.BaseURL + "/ui/admin?section=inventory",
 			Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: own.cookie}},
 			TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile,
 			Expect: []string{"Canonical entity registry", "FX-2 West DC / Customer A", own.deviceID},

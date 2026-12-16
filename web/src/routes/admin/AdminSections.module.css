@@ -11,13 +11,20 @@
     grid-template-columns: calc(var(--space-6) * 6.5) minmax(0, 1fr);
     align-items: start;
   }
+
+  /* Only beside the content does the list stay in view while it scrolls; it
+     never sits over the content, so it needs no backdrop of its own. */
+  .nav {
+    position: sticky;
+    top: var(--space-4);
+    background: hsl(var(--background));
+  }
 }
 
 .nav {
   display: grid;
   gap: var(--space-3);
-  position: sticky;
-  top: var(--space-4);
+  align-content: start;
 }
 
 .list {

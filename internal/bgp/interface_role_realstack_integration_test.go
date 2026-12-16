@@ -625,7 +625,7 @@ func renderRoleRouterSurfaces(t *testing.T, st *shipped.Stack, first, second edg
 			label := theme + "/" + pair.name
 			t.Run(label+"/admin", func(t *testing.T) {
 				testsupport.RenderUI(t, testsupport.RenderSpec{
-					URL: st.BaseURL + "/ui/admin", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: pair.reg.cookie}},
+					URL: st.BaseURL + "/ui/admin?section=inventory", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: pair.reg.cookie}},
 					TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile, Theme: theme, Accessibility: true,
 					Expect: []string{"Interface roles"}, Absent: []string{pair.other.deviceID},
 					Steps: []testsupport.RenderStep{

@@ -120,7 +120,7 @@ func assertShippedDiversionStop(t *testing.T, stack *shipped.Stack, owner, revie
 func proveDiversionConsole(t *testing.T, stack *shipped.Stack, lane *nativeLane, theme string, steps []testsupport.RenderStep) {
 	t.Helper()
 	testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL: stack.BaseURL + "/ui/admin", TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
+		URL: stack.BaseURL + "/ui/admin?section=operations", TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
 		Accessibility: true, Theme: theme, Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: lane.cookie}},
 		Expect: []string{"AI remediation proposals"}, Steps: steps,
 	})

@@ -36,7 +36,7 @@ func proveReleaseTagAdmin(t *testing.T, root, certificate string, tenants [2]api
 			foreign := []string{stableIDs[1-i], key(1-i, "created"), key(1-i, "renamed")}
 			t.Run(fmt.Sprintf("%d/%s", i, theme), func(t *testing.T) {
 				renderReleaseBrowser(t, root, map[string]any{
-					"url": tenant.base + "/ui/admin", "theme": theme,
+					"url": tenant.base + "/ui/admin?section=tags", "theme": theme,
 					"cookies":        []map[string]string{{"name": "probectl_session", "value": sessions[i].Cookie}},
 					"trustCertFiles": []string{certificate}, "timeoutMs": 60_000,
 					"expect": []string{"Tenant tag definitions", initial, stableIDs[i]},

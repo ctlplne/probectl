@@ -65,7 +65,7 @@ func TestProspectEngagementServedInBothThemes(t *testing.T) {
 		t.Run(themes[lane], func(t *testing.T) {
 			cookie := auditorTestSession(t, f, tenant)
 			const card = "[data-prospect-engagement]"
-			spec := testsupport.RenderSpec{URL: socket.URL + "/ui/admin", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
+			spec := testsupport.RenderSpec{URL: socket.URL + "/ui/admin?section=operations", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
 				TrustCertFiles: []string{ca}, CAFile: ca, Theme: themes[lane], Accessibility: true, TimeoutMs: 90000,
 				Expect: []string{"Prospect engagement", "Assessment report"}, Absent: []string{names[1-lane]},
 				Controls: []testsupport.RenderControl{{Role: "combobox", Name: "Assessment report", Count: 1,

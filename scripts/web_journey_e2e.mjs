@@ -359,7 +359,7 @@ async function main() {
           methodology.includes("not measured"),
           "carbon estimate omitted not-measured label",
         );
-        await goto(page, baseURL, "/admin");
+        await goto(page, baseURL, "/admin?section=data");
         await page
           .getByRole("heading", { name: "Data lifecycle", exact: true })
           .waitFor();
@@ -387,7 +387,7 @@ async function main() {
 
     results.push(
       await runJourney(browser, baseURL, canonicalJourneys[5], async (page) => {
-        await goto(page, baseURL, "/admin");
+        await goto(page, baseURL, "/admin?section=operations");
         await page
           .getByRole("heading", { name: "Support & diagnostics", exact: true })
           .waitFor();

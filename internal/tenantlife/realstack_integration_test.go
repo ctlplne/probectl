@@ -172,7 +172,7 @@ func TestTenantExportAndErasureRealStack(t *testing.T) {
 	H.checkBundle(t, "the CLI export", []byte(stdout), all)
 	download := filepath.Join(t.TempDir(), "console-export.tar.gz")
 	testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL:            st.BaseURL + "/ui/admin",
+		URL:            st.BaseURL + "/ui/admin?section=data",
 		Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: S.cookie}},
 		TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile,
 		Expect: []string{"Data lifecycle"},
@@ -205,7 +205,7 @@ func TestTenantExportAndErasureRealStack(t *testing.T) {
 	st.Stop(t, S.agentLabel())
 	kept := filepath.Join(t.TempDir(), "console-receipt.json")
 	receipt := testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL:            st.BaseURL + "/ui/admin",
+		URL:            st.BaseURL + "/ui/admin?section=data",
 		Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: S.cookie}},
 		TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile,
 		Expect: []string{"Data lifecycle"},

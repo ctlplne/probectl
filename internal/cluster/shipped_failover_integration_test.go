@@ -839,7 +839,7 @@ func TestShippedRegionFailoverPromotesReplicaAndFencesStalePrimary(t *testing.T)
 	}
 	// The console tells the tenant's administrator the same thing.
 	testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL:            stack.BaseURL + "/ui/admin",
+		URL:            stack.BaseURL + "/ui/admin?section=operations",
 		Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: A.cookie}},
 		TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
 		Expect: []string{"Control-plane writes are temporarily fenced"},
@@ -857,7 +857,7 @@ func TestShippedRegionFailoverPromotesReplicaAndFencesStalePrimary(t *testing.T)
 		})
 	}
 	testsupport.RenderUI(t, testsupport.RenderSpec{
-		URL:            stack.BaseURL + "/ui/admin",
+		URL:            stack.BaseURL + "/ui/admin?section=operations",
 		Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: A.cookie}},
 		TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
 		Expect: []string{"Actionable readiness findings"},

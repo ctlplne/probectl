@@ -64,10 +64,12 @@ export function WatchChooser({
                 value={option.kind}
                 checked={picked?.kind === option.kind}
                 onChange={() => setPicked(option)}
+                aria-label={option.title}
+                aria-describedby={`${groupName}-${option.kind}`}
               />
               <span>
                 <strong>{option.title}</strong>
-                <small>{option.description}</small>
+                <small id={`${groupName}-${option.kind}`}>{option.description}</small>
               </span>
             </label>
           ))}
@@ -126,6 +128,13 @@ function SubjectStep({
         }}
         className={styles.stack}
       >
+        {(option.subject === 'test' && tests.isError) ||
+        (option.subject === 'agent' && agents.isError) ? (
+          <p role="alert" className={styles.error}>
+            Could not load the {option.subject === 'test' ? 'tests' : 'agents'} to choose from.
+            Continue to watch every {option.subject}, or retry later.
+          </p>
+        ) : null}
         {option.subject === 'test' ? (
           <Select
             label="Which test"

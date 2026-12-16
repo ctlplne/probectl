@@ -193,7 +193,7 @@ func assertShippedReviewDecision(t *testing.T, stack *shipped.Stack, owner, revi
 func assertShippedReviewConsole(t *testing.T, stack *shipped.Stack, reviewer, sibling *nativeLane, title string, review remediation.RTBHReview) {
 	t.Helper()
 	spec := testsupport.RenderSpec{
-		URL: stack.BaseURL + "/ui/admin", TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
+		URL: stack.BaseURL + "/ui/admin?section=operations", TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
 		Accessibility: true, Theme: "dark",
 		Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: reviewer.cookie}},
 		Expect:  []string{"AI remediation proposals", title},

@@ -363,9 +363,12 @@ func (tn *alertTenant) createRuleInConsole(t *testing.T, st *shipped.Stack) stri
 		URL:            st.BaseURL + "/ui/alerts",
 		Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: tn.cookie}},
 		TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile,
-		Expect: []string{"Alerts", "No alert rules"},
+		Expect: []string{"Alerts", "Alert rules"},
 		Steps: []testsupport.RenderStep{
-			{Click: "Create rule", Expect: []string{"Create alert rule"}},
+			// Create rule asks what to watch; a custom metric opens the full form.
+			{Click: "Create rule", Expect: []string{"What do you want to watch?"}},
+			{Click: "A custom metric", Role: "radio"},
+			{Click: "Continue", Within: "[role=dialog]", Expect: []string{"Create alert rule"}},
 			{Fill: field("Name"), Value: tn.hookRule.Name},
 			{Fill: field("Metric"), Value: alertMetric},
 			{Select: choice("Comparison"), Value: "lt"},

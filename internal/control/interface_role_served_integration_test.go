@@ -104,7 +104,7 @@ func TestInterfaceRoleAdminServedKeepsTenantWritesAndBothThemes(t *testing.T) {
 					before = []string{string(overrides[lane].Role), "operator override", overrides[lane].ID}
 				}
 				testsupport.RenderUI(t, testsupport.RenderSpec{
-					URL: socket.URL + "/ui/admin", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookies[lane]}},
+					URL: socket.URL + "/ui/admin?section=inventory", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookies[lane]}},
 					TrustCertFiles: []string{ca}, CAFile: ca, Theme: theme, Accessibility: true, TimeoutMs: 90000,
 					Expect: []string{"Interface roles"}, Absent: []string{foreign, "The override changed. Reload before editing or resetting it."},
 					Steps: []testsupport.RenderStep{

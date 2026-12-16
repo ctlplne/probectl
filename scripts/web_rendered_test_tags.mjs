@@ -466,8 +466,15 @@ export async function runTestTagContextChecks({
             if (!record.theme_verified)
               throw Error("requested theme was not active");
             if (surface === "results") {
+              // Row actions live behind one menu button (blind test F2).
               await page
                 .getByRole("button", {
+                  name: "Actions for Tag proof probe",
+                  exact: true,
+                })
+                .click();
+              await page
+                .getByRole("menuitem", {
                   name: "Results for Tag proof probe",
                   exact: true,
                 })

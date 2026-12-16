@@ -245,6 +245,9 @@ async function loadVite() {
   );
 }
 
+// web/src/routes/admin/adminSectionList.ts, after the default fleet section.
+const adminSections = ["identity", "inventory", "tags", "data", "operations", "editions"];
+
 async function nativeRoutes() {
   const src = await readFile(join(webRoot, "src/surfaces.ts"), "utf8");
   const routes = new Set();
@@ -256,6 +259,11 @@ async function nativeRoutes() {
   }
   if (routes.size === 0)
     throw new Error("no native routes found in web/src/surfaces.ts");
+  // Admin & Settings is split into sections; /admin is the first. Visit every
+  // section so each card keeps its rendered accessibility check.
+  if (routes.has("/admin")) {
+    for (const section of adminSections) routes.add(`/admin?section=${section}`);
+  }
   return [...routes].sort();
 }
 
@@ -1887,11 +1895,8 @@ async function targetsHierarchyCheck(page, viewportName) {
         const labels = controls.map(
           (control) => control.getAttribute("aria-label") ?? "",
         );
-        const expected = [
-          `Results for ${testName}`,
-          `View YAML for ${testName}`,
-          `Delete ${testName}`,
-        ];
+        // Row actions live behind one menu button per record (blind test F2).
+        const expected = [`Actions for ${testName}`];
         if (!testName || expected.some((label) => !labels.includes(label))) {
           problems.push(
             `mobile Tests record ${index + 1} does not expose all row actions`,
@@ -4110,24 +4115,26 @@ async function main() {
                 );
               }
             }
-            if (route === "/admin") {
+            if (route === "/admin?section=tags") {
               if (!(await page.locator("[data-tenant-tags]").isVisible())) {
-                failures.push(`${viewport.name} ${theme} /admin: tenant tag card did not render`);
+                failures.push(`${viewport.name} ${theme} /admin?section=tags: tenant tag card did not render`);
               }
               if (!(await page.locator("[data-tenant-tag-rules]").isVisible())) {
-                failures.push(`${viewport.name} ${theme} /admin: tenant tag rules did not render`);
+                failures.push(`${viewport.name} ${theme} /admin?section=tags: tenant tag rules did not render`);
               }
               if (!(await page.locator("[data-tenant-tag-assignments]").isVisible())) {
-                failures.push(`${viewport.name} ${theme} /admin: tenant tag assignments did not render`);
+                failures.push(`${viewport.name} ${theme} /admin?section=tags: tenant tag assignments did not render`);
               }
               record.longTagValue = await longTagValueChecks(page, axeSource);
               if (record.longTagValue.length > 0) {
-                failures.push(`${viewport.name} ${theme} /admin: tag value disclosure violations\n  ${record.longTagValue.join("\n  ")}`);
+                failures.push(`${viewport.name} ${theme} /admin?section=tags: tag value disclosure violations\n  ${record.longTagValue.join("\n  ")}`);
               }
               record.netBoxTagPreview = await netBoxTagPreviewChecks(page, axeSource);
               if (record.netBoxTagPreview.length > 0) {
-                failures.push(`${viewport.name} ${theme} /admin: NetBox tag preview violations\n  ${record.netBoxTagPreview.join("\n  ")}`);
+                failures.push(`${viewport.name} ${theme} /admin?section=tags: NetBox tag preview violations\n  ${record.netBoxTagPreview.join("\n  ")}`);
               }
+            }
+            if (route === "/admin") {
               record.fleetTestSet = await fleetTestSetChecks(page);
               if (record.fleetTestSet.length > 0) {
                 failures.push(

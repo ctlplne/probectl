@@ -97,7 +97,7 @@ func TestShippedSIEMAuditReachesOpenSearchWithExactTenantIdentity(t *testing.T) 
 		stack.MustCLI(t, map[string]string{"PROBECTL_API_TOKEN": token}, &output, "siem", "status")
 		checkSIEMReceiptPosture(t, target, http.StatusOK, output)
 		testsupport.RenderUI(t, testsupport.RenderSpec{
-			URL: stack.BaseURL + "/ui/admin", CAFile: stack.CAFile, TrustCertFiles: stack.TrustCerts(),
+			URL: stack.BaseURL + "/ui/admin?section=data", CAFile: stack.CAFile, TrustCertFiles: stack.TrustCerts(),
 			Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: lane.cookie}},
 			Expect:  []string{"SIEM export posture"},
 			Absent:  []string{target.writerPassword, target.password, target.index},

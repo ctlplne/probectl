@@ -89,9 +89,12 @@ func renderSeasonalFlowEditor(t *testing.T, origin, ca, cookie, theme, name stri
 	testsupport.RenderUI(t, testsupport.RenderSpec{
 		URL: origin + "/ui/alerts", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
 		TrustCertFiles: []string{ca}, CAFile: ca, Theme: theme, Accessibility: true, TimeoutMs: 60000,
-		Expect: []string{"Active alerts", create}, Absent: []string{sibling},
+		Expect: []string{"Active alerts", "Create rule"}, Absent: []string{sibling},
 		Steps: []testsupport.RenderStep{
-			{Click: create, ExpectWithin: dialog, Expect: []string{"Find saved flow views", "Flow measure"}, Absent: []string{sibling}},
+			// Create rule asks what to watch first (blind test F3).
+			{Click: "Create rule", Expect: []string{"What do you want to watch?"}},
+			{Click: "Flow leaves its normal pattern", Role: "radio"},
+			{Click: "Continue", Within: dialog, ExpectWithin: dialog, Expect: []string{"Find saved flow views", "Flow measure"}, Absent: []string{sibling}},
 			{Fill: field("Name", "input"), Value: name},
 			{Select: field("Saved flow view", "select"), Value: source.ID},
 			{Select: field("Flow measure", "select"), Value: "bytes:total"},
