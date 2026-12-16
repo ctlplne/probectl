@@ -268,12 +268,13 @@ export function OnboardingPage() {
   // The enrollment token is intentionally setup-only. Keep it visible in the
   // checklist, but use the server's operational milestone count so minting a
   // credential can never inflate readiness before a producer connects.
+  const setupProgress = progress.filter((item) => item.id === 'credential')
   const operationalProgress = progress.filter((item) => item.id !== 'credential')
   const progressTotal = persistedProgress?.readiness_steps_total ?? operationalProgress.length
   const progressComplete =
     persistedProgress?.readiness_steps_complete ??
     operationalProgress.filter((item) => item.done).length
-  const activeProgressIndex = progress.findIndex((item) => !item.done)
+  const activeProgressId = progress.find((item) => !item.done)?.id
 
   function submitAgent(e: FormEvent) {
     e.preventDefault()
@@ -369,16 +370,36 @@ export function OnboardingPage() {
             })}
           </Badge>
         </div>
-        <ul className={styles.progressList} role="list">
-          {progress.map((item, index) => (
-            <ProgressItem
-              key={item.id}
-              {...item}
-              active={index === activeProgressIndex}
-              readyLabel={t('onboarding.progress.ready', { label: item.label })}
-            />
-          ))}
-        </ul>
+        {/* The setup token is shown apart from the readiness steps it is not
+            counted in, so the badge's total matches the cards under it. */}
+        {[
+          {
+            key: 'setup',
+            label: t('onboarding.progress.group.setup'),
+            items: setupProgress,
+          },
+          {
+            key: 'readiness',
+            label: t('onboarding.progress.group.readiness'),
+            items: operationalProgress,
+          },
+        ].map((group) =>
+          group.items.length === 0 ? null : (
+            <div key={group.key} className={styles.progressGroup}>
+              <h3 className={styles.progressGroupLabel}>{group.label}</h3>
+              <ul className={styles.progressList} role="list">
+                {group.items.map((item) => (
+                  <ProgressItem
+                    key={item.id}
+                    {...item}
+                    active={item.id === activeProgressId}
+                    readyLabel={t('onboarding.progress.ready', { label: item.label })}
+                  />
+                ))}
+              </ul>
+            </div>
+          ),
+        )}
       </section>
 
       {onboardingProgress.isError ? (

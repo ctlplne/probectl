@@ -1111,7 +1111,9 @@ const en = {
   'onboarding.action.admin': 'Admin',
   'onboarding.progress.aria': 'First-run progress',
   'onboarding.progress.title': 'Operational readiness',
-  'onboarding.progress.count': '{complete} of {total} operational steps',
+  'onboarding.progress.count': '{complete} of {total} readiness steps',
+  'onboarding.progress.group.setup': 'Setup (not counted)',
+  'onboarding.progress.group.readiness': 'Readiness',
   'onboarding.progress.ready': '{label} ready',
   'onboarding.progress.credential': 'Token minted (setup only)',
   'onboarding.progress.credential.created':
@@ -2914,7 +2916,9 @@ const es: Record<MessageKey, string> = {
   'onboarding.action.admin': 'Admin',
   'onboarding.progress.aria': 'Progreso de configuracion inicial',
   'onboarding.progress.title': 'Preparacion operativa',
-  'onboarding.progress.count': '{complete} de {total} pasos operativos',
+  'onboarding.progress.count': '{complete} de {total} pasos de preparacion',
+  'onboarding.progress.group.setup': 'Configuracion (no cuenta)',
+  'onboarding.progress.group.readiness': 'Preparacion',
   'onboarding.progress.ready': '{label} listo',
   'onboarding.progress.credential': 'Token emitido (solo configuracion)',
   'onboarding.progress.credential.created':
@@ -4668,7 +4672,9 @@ const ar: Record<MessageKey, string> = {
   'onboarding.action.admin': 'الإدارة',
   'onboarding.progress.aria': 'تقدم إعداد التشغيل الأول',
   'onboarding.progress.title': 'الجاهزية التشغيلية',
-  'onboarding.progress.count': '{complete} من {total} خطوات تشغيلية',
+  'onboarding.progress.count': '{complete} من {total} خطوات جاهزية',
+  'onboarding.progress.group.setup': 'الإعداد (غير محسوب)',
+  'onboarding.progress.group.readiness': 'الجاهزية',
   'onboarding.progress.ready': '{label} جاهز',
   'onboarding.progress.credential': 'تم إصدار الرمز (إعداد فقط)',
   'onboarding.progress.credential.created':
