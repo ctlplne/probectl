@@ -199,7 +199,8 @@ The First-run setup page shows the same progress from server-side state.
 `probectl onboarding progress` calls the same route,
 `GET /v1/onboarding/progress` (permission `agent.read`,
 [`v1.go`](../../internal/control/v1.go) line 59). The page counts four
-operational steps, and the count ignores token and test creation
+readiness steps, and the count ignores token and test creation; the minted
+token shows in its own Setup (not counted) group
 ([`onboardingapi.go`](../../internal/control/onboardingapi.go) lines 261 to
 273). Results are read in the `allowed(permTestRead) && s.latestResults != nil` branch of the handler:
 
@@ -241,7 +242,7 @@ catalogs every other sensor and the channel each one uses.
 
 ## You are done when
 
-The First-run setup page shows **4 of 4 operational steps** and a named finding
+The First-run setup page shows **4 of 4 readiness steps** and a named finding
 receipt. A minted token or a saved test alone does not complete it. The loop is
 then proven for your tenant: a sensor observed, the control plane consumed it,
 and the API served it back. The web journey gate asserts the budget for this
