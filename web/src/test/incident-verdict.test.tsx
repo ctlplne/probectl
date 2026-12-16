@@ -14,6 +14,7 @@ import type { IncidentVerdictResponse } from '../api/sdk.gen'
 import { IncidentVerdictCard } from '../routes/IncidentVerdictCard'
 import { TimeProvider } from '../time/TimeProvider'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
+import { pickCustomWindow } from './pickWindow'
 
 const id = '11111111-1111-4111-8111-111111111111'
 const incident: Incident = {
@@ -178,14 +179,9 @@ for (const theme of ['light', 'dark'])
     expect(
       screen.getByText(/current interface, probe, and routing observations inform the verdict/i),
     ).toBeInTheDocument()
-    const start = '2026-11-01T00:00:00.000000001Z',
-      end = '2026-11-01T00:00:00.000000002Z'
-    fireEvent.change(screen.getByLabelText('Verdict from (ISO 8601 with offset)'), {
-      target: { value: start },
-    })
-    fireEvent.change(screen.getByLabelText('Verdict to (exclusive, ISO 8601 with offset)'), {
-      target: { value: end },
-    })
+    const start = '2026-11-01T00:00:00.001Z',
+      end = '2026-11-01T00:00:00.002Z'
+    pickCustomWindow('Verdict', start, end)
     fireEvent.click(screen.getByRole('button', { name: 'Evaluate fault domain' }))
     expect(await screen.findByText('red-source')).toBeInTheDocument()
     expect(screen.getByText(/HTTPS peer ranges.*AWS.*S3/)).toBeInTheDocument()

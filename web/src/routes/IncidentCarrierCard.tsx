@@ -7,7 +7,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { useExportIncidentEvidence, type Incident } from '../api/incidents'
-import { Button, Card, CardBody, CardHeader, ErrorState, Field } from '../components'
+import { Button, Card, CardBody, CardHeader, ErrorState } from '../components'
+import { IncidentWindowPicker } from './IncidentWindowPicker'
 import styles from './flowExplorer.module.css'
 
 const required = [
@@ -46,8 +47,12 @@ export function IncidentCarrierCard({ incident }: { incident: Incident }) {
 function CarrierForm({ incident }: { incident: Incident }) {
   const exportEvidence = useExportIncidentEvidence(incident.id)
   const filename = `probectl-incident-${incident.id}-carrier.json`
-  const [from, setFrom] = useState(incident.started_at)
-  const [to, setTo] = useState(incident.last_seen_at)
+  const [incidentWindow] = useState(() => ({
+    from: incident.started_at,
+    to: incident.last_seen_at,
+  }))
+  const [from, setFrom] = useState(incidentWindow.from)
+  const [to, setTo] = useState(incidentWindow.to)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [downloaded, setDownloaded] = useState(false)
@@ -124,22 +129,15 @@ function CarrierForm({ incident }: { incident: Incident }) {
         onSubmit={(event) => void download(event)}
       >
         <div className={styles.grid}>
-          <Field
-            label="Carrier from (ISO 8601 with offset)"
-            required
-            value={from}
-            onChange={(event) => {
+          <IncidentWindowPicker
+            subject="Carrier"
+            incident={incidentWindow}
+            from={from}
+            to={to}
+            onChange={(nextFrom, nextTo) => {
               invalidate()
-              setFrom(event.target.value)
-            }}
-          />
-          <Field
-            label="Carrier to (exclusive, ISO 8601 with offset)"
-            required
-            value={to}
-            onChange={(event) => {
-              invalidate()
-              setTo(event.target.value)
+              setFrom(nextFrom)
+              setTo(nextTo)
             }}
           />
         </div>

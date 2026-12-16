@@ -44,7 +44,6 @@ func TestCarrierBrowserDownloadsPinnedTenantEvidenceInBothThemes(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: socket.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	field := func(label string) string { return "label:text-is(" + strconv.Quote(label) + ") + div input" }
 	for lane, tenant := range f.tenants {
 		foreign := f.tenants[1-lane]
 		var grants []auth.PermissionGrant
@@ -57,7 +56,10 @@ func TestCarrierBrowserDownloadsPinnedTenantEvidenceInBothThemes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		window := proof.windows[tenant]
+		// The window picker takes a custom range to the millisecond, so the
+		// browser asks for the fixture window widened outward to whole
+		// milliseconds (nothing is recorded in the added sliver).
+		window := incident.CarrierInput{From: proof.windows[tenant].From.Truncate(time.Millisecond), To: ceilMillisecond(proof.windows[tenant].To)}
 		for _, theme := range []string{"light", "dark"} {
 			t.Run(strconv.Itoa(lane)+"/"+theme, func(t *testing.T) {
 				download := filepath.Join(t.TempDir(), "carrier.json")
@@ -68,18 +70,19 @@ func TestCarrierBrowserDownloadsPinnedTenantEvidenceInBothThemes(t *testing.T) {
 					Expect: []string{"Carrier ticket pack", "separate trusted channel", "probectl-incident-" + proof.ids[tenant] + "-carrier.json --trusted-key-fingerprint"},
 					Absent: []string{proof.ids[foreign]},
 					Steps: []testsupport.RenderStep{
-						{Fill: field("Carrier from (ISO 8601 with offset)"), Value: window.From.Format(time.RFC3339Nano)},
-						{Fill: field("Carrier to (exclusive, ISO 8601 with offset)"), Value: window.To.Format(time.RFC3339Nano)},
+						{Select: `select[name="carrier-window"]`, Value: "custom"},
+						{Fill: `input[name="carrier-window-from"]`, Value: datetimeLocalUTC(window.From)},
+						{Fill: `input[name="carrier-window-to"]`, Value: datetimeLocalUTC(window.To)},
 						{Click: "Download carrier ticket pack", Within: `form[aria-label="Carrier ticket evidence"]`, Download: download},
 					},
 				})
-				verifyCarrierBrowserDownload(t, download, proof, tenant, foreign, lane)
+				verifyCarrierBrowserDownload(t, download, proof, window, tenant, foreign, lane)
 			})
 		}
 	}
 }
 
-func verifyCarrierBrowserDownload(t *testing.T, filename string, proof carrierExportFixture, tenant, foreign string, lane int) {
+func verifyCarrierBrowserDownload(t *testing.T, filename string, proof carrierExportFixture, window incident.CarrierInput, tenant, foreign string, lane int) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	env := func(string) string { return "" }
@@ -97,7 +100,6 @@ func verifyCarrierBrowserDownload(t *testing.T, filename string, proof carrierEx
 		}
 	}
 	manifest, err := evidence.Verify(raw)
-	window := proof.windows[tenant]
 	if err != nil || manifest.Profile != "carrier" || manifest.Incident.ID != proof.ids[tenant] ||
 		!manifest.Window.From.Equal(window.From) || !manifest.Window.To.Equal(window.To) {
 		t.Fatal("browser download changed the signed incident, profile or window", err)

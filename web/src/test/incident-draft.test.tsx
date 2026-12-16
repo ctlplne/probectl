@@ -13,6 +13,7 @@ import { AuthContext } from '../auth/AuthProvider'
 import { I18nProvider } from '../i18n/I18nProvider'
 import { IncidentDraftCard } from '../routes/IncidentDraftCard'
 import { jsonResponse, pathOf } from './fetchStub'
+import { pickCustomWindow } from './pickWindow'
 
 const incident: Incident = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -113,14 +114,9 @@ test('uses the selected evidence window and downloads the matching draft and sou
     await user.selectOptions(screen.getByLabelText('Draft type'), 'executive_summary')
     await user.click(screen.getByLabelText('Include observed customer and traffic impact'))
     await user.click(screen.getByLabelText('Include the fault-domain evaluation'))
-    const from = '2026-11-01T00:00:05Z'
-    const to = '2026-11-01T00:00:45Z'
-    fireEvent.change(screen.getByLabelText('Evidence start (ISO 8601 with offset)'), {
-      target: { value: from },
-    })
-    fireEvent.change(screen.getByLabelText('Evidence end (exclusive, ISO 8601 with offset)'), {
-      target: { value: to },
-    })
+    const from = '2026-11-01T00:00:05.000Z'
+    const to = '2026-11-01T00:00:45.000Z'
+    pickCustomWindow('Evidence', from, to)
     await user.click(screen.getByRole('button', { name: 'Generate draft' }))
     expect(await screen.findByText('red link observation')).toBeInTheDocument()
     const [input, init] = request.mock.calls[0]

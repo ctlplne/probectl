@@ -9,7 +9,8 @@ import { apiFetch } from '../api/client'
 import { useExportIncidentEvidence, type Incident } from '../api/incidents'
 import type { IncidentVerdictCitation, IncidentVerdictResponse } from '../api/sdk.gen'
 import { useAuth } from '../auth/useAuth'
-import { Button, Card, CardBody, CardHeader, ErrorState, Field } from '../components'
+import { Button, Card, CardBody, CardHeader, ErrorState } from '../components'
+import { IncidentWindowPicker } from './IncidentWindowPicker'
 import { DateTime } from '../time/DateTime'
 import styles from './flowExplorer.module.css'
 
@@ -58,8 +59,12 @@ function VerdictForm({ incident }: { incident: Incident }) {
   const { permissions } = useAuth()
   const exportEvidence = useExportIncidentEvidence(incident.id)
   const [exported, setExported] = useState(false)
-  const [from, setFrom] = useState(incident.started_at)
-  const [to, setTo] = useState(() => new Date().toISOString())
+  const [incidentWindow] = useState(() => ({
+    from: incident.started_at,
+    to: new Date().toISOString(),
+  }))
+  const [from, setFrom] = useState(incidentWindow.from)
+  const [to, setTo] = useState(incidentWindow.to)
   const [result, setResult] = useState<IncidentVerdictResponse>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -181,22 +186,15 @@ function VerdictForm({ incident }: { incident: Incident }) {
         aria-label="Incident fault domain"
       >
         <div className={styles.grid}>
-          <Field
-            label="Verdict from (ISO 8601 with offset)"
-            required
-            value={from}
-            onChange={(event) => {
+          <IncidentWindowPicker
+            subject="Verdict"
+            incident={incidentWindow}
+            from={from}
+            to={to}
+            onChange={(nextFrom, nextTo) => {
               clear()
-              setFrom(event.target.value)
-            }}
-          />
-          <Field
-            label="Verdict to (exclusive, ISO 8601 with offset)"
-            required
-            value={to}
-            onChange={(event) => {
-              clear()
-              setTo(event.target.value)
+              setFrom(nextFrom)
+              setTo(nextTo)
             }}
           />
           <Button type="submit" disabled={busy}>

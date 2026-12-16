@@ -40,7 +40,7 @@ func TestIncidentImpactBrowserDownloadsCompleteOwnedEvidenceInBothThemes(t *test
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: socket.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	to := time.Now().UTC()
+	to := time.Now().UTC().Truncate(time.Millisecond)
 	from := to.Add(-time.Minute)
 	for lane, tenant := range f.tenants {
 		foreign := f.tenants[1-lane]
@@ -65,8 +65,9 @@ func TestIncidentImpactBrowserDownloadsCompleteOwnedEvidenceInBothThemes(t *test
 					Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}}, TrustCertFiles: []string{ca}, CAFile: ca,
 					Theme: theme, Accessibility: true, Expect: []string{"Traffic and customer impact"}, Absent: []string{"customer-" + foreign},
 					Steps: []testsupport.RenderStep{
-						{Fill: field("Impact from (ISO 8601 with offset)"), Value: from.Format(time.RFC3339Nano)},
-						{Fill: field("Impact to (exclusive, ISO 8601 with offset)"), Value: to.Format(time.RFC3339Nano)},
+						{Select: `select[name="impact-window"]`, Value: "custom"},
+						{Fill: `input[name="impact-window-from"]`, Value: datetimeLocalUTC(from)},
+						{Fill: `input[name="impact-window-to"]`, Value: datetimeLocalUTC(to)},
 						{Fill: field("Customer tag key (optional)"), Value: "customer"},
 						{Click: "Compare incident impact", ExpectWithin: result, Expect: []string{"Current observed traffic", wantBytes, "One week earlier", "No observed records in this window", "customer-" + tenant}},
 						{Click: "Export signed impact evidence", Within: result, Download: download},

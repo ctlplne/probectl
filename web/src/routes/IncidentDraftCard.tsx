@@ -12,7 +12,8 @@ import type {
   IncidentDraftResponse,
 } from '../api/sdk.gen'
 import { useAuth } from '../auth/useAuth'
-import { Badge, Button, Card, CardBody, CardHeader, ErrorState, Field, Select } from '../components'
+import { Badge, Button, Card, CardBody, CardHeader, ErrorState, Select } from '../components'
+import { IncidentWindowPicker } from './IncidentWindowPicker'
 import type { MessageKey } from '../i18n/messages'
 import { useI18n } from '../i18n/useI18n'
 import styles from './flowExplorer.module.css'
@@ -97,8 +98,12 @@ function DraftForm({
 }) {
   const { t } = useI18n()
   const [kind, setKind] = useState<IncidentDraftKind>('postmortem')
-  const [from, setFrom] = useState(incident.started_at)
-  const [to, setTo] = useState(incident.last_seen_at)
+  const [incidentWindow] = useState(() => ({
+    from: incident.started_at,
+    to: incident.last_seen_at,
+  }))
+  const [from, setFrom] = useState(incidentWindow.from)
+  const [to, setTo] = useState(incidentWindow.to)
   const [impact, setImpact] = useState(false)
   const [verdict, setVerdict] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -209,22 +214,15 @@ function DraftForm({
         ) : null}
         {useWindow ? (
           <div className={styles.grid}>
-            <Field
-              label={t('incidents.draft.from')}
-              required
-              value={from}
-              onChange={(event) => {
+            <IncidentWindowPicker
+              subject={t('incidents.draft.subject')}
+              incident={incidentWindow}
+              from={from}
+              to={to}
+              onChange={(nextFrom, nextTo) => {
                 clearDraft()
-                setFrom(event.target.value)
-              }}
-            />
-            <Field
-              label={t('incidents.draft.to')}
-              required
-              value={to}
-              onChange={(event) => {
-                clearDraft()
-                setTo(event.target.value)
+                setFrom(nextFrom)
+                setTo(nextTo)
               }}
             />
           </div>

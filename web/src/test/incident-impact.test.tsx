@@ -14,6 +14,7 @@ import { TimeProvider } from '../time/TimeProvider'
 import type { Incident } from '../api/incidents'
 import type { IncidentImpactResponse } from '../api/sdk.gen'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
+import { pickCustomWindow } from './pickWindow'
 
 const id = '11111111-1111-4111-8111-111111111111'
 const context = '22222222-2222-4222-8222-222222222222'
@@ -310,10 +311,10 @@ test('late incident impact completion cannot disclose the previous tenant', asyn
   view.unmount()
 })
 
-test('impact query and signed export preserve a one-nanosecond window and discard a late foreign download', async () => {
+test('impact query and signed export preserve a one-millisecond custom window and discard a late foreign download', async () => {
   const fallback = defaultFetch()
-  const from = '2026-11-01T00:00:00.123456789Z',
-    to = '2026-11-01T00:00:00.123456790Z'
+  const from = '2026-11-01T00:00:00.123Z',
+    to = '2026-11-01T00:00:00.124Z'
   let selected: Record<string, string> | undefined
   let exported: { impact: Record<string, string> } | undefined
   let finish: ((value: Response) => void) | undefined
@@ -348,12 +349,7 @@ test('impact query and signed export preserve a one-nanosecond window and discar
     </Providers>,
   )
   try {
-    fireEvent.change(screen.getByLabelText('Impact from (ISO 8601 with offset)'), {
-      target: { value: from },
-    })
-    fireEvent.change(screen.getByLabelText('Impact to (exclusive, ISO 8601 with offset)'), {
-      target: { value: to },
-    })
+    pickCustomWindow('Impact', from, to)
     fireEvent.change(screen.getByLabelText('Customer tag key (optional)'), {
       target: { value: 'customer' },
     })

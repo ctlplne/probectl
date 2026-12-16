@@ -12,6 +12,7 @@ import { AuthContext } from '../auth/AuthProvider'
 import { IncidentCarrierCard } from '../routes/IncidentCarrierCard'
 import type { Incident } from '../api/incidents'
 import { defaultFetch, pathOf } from './fetchStub'
+import { pickCustomWindow } from './pickWindow'
 
 const id = '11111111-1111-4111-8111-111111111111'
 const incident: Incident = {
@@ -85,14 +86,9 @@ test('carrier download keeps the exact window and bytes and discards late tenant
     </Providers>,
   )
   try {
-    const from = '2026-11-01T00:00:00.000000001Z',
-      to = '2026-11-01T00:00:00.000000002Z'
-    fireEvent.change(screen.getByLabelText('Carrier from (ISO 8601 with offset)'), {
-      target: { value: from },
-    })
-    fireEvent.change(screen.getByLabelText('Carrier to (exclusive, ISO 8601 with offset)'), {
-      target: { value: to },
-    })
+    const from = '2026-11-01T00:00:00.001Z',
+      to = '2026-11-01T00:00:00.002Z'
+    pickCustomWindow('Carrier', from, to)
     fireEvent.click(screen.getByRole('button', { name: 'Download carrier ticket pack' }))
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
     expect(selection).toEqual({ carrier: { from, to } })
