@@ -128,9 +128,17 @@ A rule delivers through zero or more channels. The notifier tries each channel o
 
 **Email.** Sent through the SMTP (Simple Mail Transfer Protocol) endpoint set by the `PROBECTL_ALERT_SMTP_*` keys, which [Configuration](configuration.md) documents. [TLS](glossary.md#tls) is mandatory: `starttls` refuses a server that does not offer STARTTLS, and `implicit` speaks SMTPS from the first byte. There is no plaintext mail mode ([`channel.go`](../internal/alert/channel.go)). With no SMTP address configured, a rule with an email channel is skipped with a logged warning, and `POST /v1/alerts/test-channel` reports the failure.
 
+**Slack and Microsoft Teams.** A post to the incoming-webhook URL you paste in: one line naming the state, the rule, what it is about and why ([`channel_integrations.go`](../internal/alert/channel_integrations.go)). On a branded tenant the Powered by probectl line is added.
+
+**PagerDuty and Opsgenie.** A page through the PagerDuty Events API v2 (the secret is the integration, or routing, key) or the Opsgenie Alerts API (the secret is the API key). Each series of a rule gets a stable key, so when the alert resolves the same page is resolved or the same Opsgenie alert is closed. The URL is optional: leave it empty for the public endpoint, or set the EU endpoint. The key is sealed at rest like a webhook secret and redacted in responses.
+
+The rule form starts from **what you want to watch** (a test, an agent, a device or interface, a saved flow query, a path's errors, a seasonal flow baseline, or a custom metric) and fills in the metric and condition; it shows the metric name only under **Use a custom metric**, with a picker of the metrics the control plane writes.
+
 **Webhook safety.** A webhook URL is tenant-supplied, so the control plane applies a server-side request forgery (SSRF) guard twice. It refuses a non-`https://`, private, loopback, link-local or metadata destination when the rule is saved, and again when the connection opens, against the address the name resolves to ([`alerts.go`](../internal/control/alerts.go), [`tls.go`](../internal/crypto/tls.go)). With `HTTPS_PROXY`, a hostname destination fails closed: the proxy could resolve it to a private address even when the control plane resolves it publicly. `NO_PROXY` permits a direct, guarded connection; a public literal-IP destination can use the proxy. Certificates are always validated. A receiver behind an enterprise [CA](glossary.md#ca) is trusted with `PROBECTL_ALERT_WEBHOOK_CA_FILE`, and an SMTP relay with `PROBECTL_ALERT_SMTP_CA_FILE` ([Configuration](configuration.md)).
 
-Per-rule channels are only half of notification. Incident-level paging, chat and ticketing connectors (PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira) ride the incident pipeline, not alert rules: see [On-call and ticketing connectors](oncall-itsm.md).
+The same guard covers every URL a channel carries: a Slack or Teams incoming webhook, and a PagerDuty or Opsgenie endpoint override.
+
+Per-rule channels are half of notification. Incident-level paging, chat and ticketing connectors (PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira, [PSA](glossary.md#psa) tools) also ride the incident pipeline, configured for the deployment: see [On-call and ticketing connectors](oncall-itsm.md).
 
 <a id="alerting-engine"></a>
 

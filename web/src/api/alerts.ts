@@ -259,8 +259,11 @@ export function clearAlertTagFilter(tenantID: string, ruleID: string, signal: Ab
  * engine's updated view and the list re-polls the engine.
  */
 
+/** Where a rule delivers: an https webhook, email, or a Slack, Teams, PagerDuty or Opsgenie integration. */
+export type ChannelType = 'webhook' | 'email' | 'slack' | 'teams' | 'pagerduty' | 'opsgenie'
+
 export interface ChannelSpec {
-  type: 'webhook' | 'email'
+  type: ChannelType
   url?: string
   secret?: string
   recipients?: string[]

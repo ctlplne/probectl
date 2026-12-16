@@ -64,13 +64,23 @@ func guardOutboundWebhookURL(raw string) error {
 }
 
 // guardAlertChannels validates every tenant-supplied outbound destination on a
-// rule's channels. Webhook URLs clear the SSRF + HTTPS guard; email channels
-// carry no network target to guard here. It is called on BOTH the create/update
-// path (toRule) and the channel-test path, so a private webhook can neither be
-// stored nor probed, and both surfaces return the identical rejection.
+// rule's channels. Every URL a channel carries (a webhook, a Slack or Teams
+// incoming webhook, a PagerDuty or Opsgenie endpoint override) clears the SSRF
+// + HTTPS guard; email channels carry no network target to guard here. It is
+// called on BOTH the create/update path (toRule) and the channel-test path, so
+// a private destination can neither be stored nor probed, and both surfaces
+// return the identical rejection.
 func guardAlertChannels(channels []alert.ChannelSpec) error {
 	for _, c := range channels {
-		if c.Type == "webhook" {
+		switch c.Type {
+		case "webhook", alert.ChannelSlack, alert.ChannelTeams:
+			if err := guardOutboundWebhookURL(c.URL); err != nil {
+				return err
+			}
+		case alert.ChannelPagerDuty, alert.ChannelOpsgenie:
+			if c.URL == "" {
+				continue // the provider's public endpoint
+			}
 			if err := guardOutboundWebhookURL(c.URL); err != nil {
 				return err
 			}

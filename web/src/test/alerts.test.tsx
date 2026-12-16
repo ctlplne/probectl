@@ -344,6 +344,22 @@ function alertsBackend() {
       state.rules.push(rule)
       return jsonResponse(rule, 201)
     }
+    if (url.includes('/v1/tests') && method === 'GET') {
+      return jsonResponse({
+        items: [
+          {
+            id: '84a4f3df-a503-4ee8-8d80-3679dba2a2ef',
+            tenant_id: 't',
+            name: 'legacy-tcp',
+            type: 'tcp',
+            target: '127.0.0.1:1',
+            enabled: true,
+            created_at: since,
+            updated_at: since,
+          },
+        ],
+      })
+    }
     const ruleMatch = url.match(/\/v1\/alerts\/(r\d+)$/)
     if (ruleMatch && method === 'PUT') {
       const r = state.rules.find((x) => x.id === ruleMatch[1])
@@ -362,6 +378,14 @@ function alertsBackend() {
   }) as unknown as typeof fetch
 
   return { state, fetcher }
+}
+
+/** Create rule opens "what do you want to watch"; a custom metric opens the full form. */
+async function openCustomRuleForm() {
+  await userEvent.click(screen.getByRole('button', { name: 'Create rule' }))
+  const chooser = await screen.findByRole('dialog', { name: 'What do you want to watch?' })
+  await userEvent.click(within(chooser).getByRole('radio', { name: /a custom metric/i }))
+  await userEvent.click(within(chooser).getByRole('button', { name: 'Continue' }))
 }
 
 describe('alerting surface (S-FE1)', () => {
@@ -790,7 +814,7 @@ describe('alerting surface (S-FE1)', () => {
     expect(
       within(await screen.findByRole('table', { name: 'Active alerts' })).getByText(/target=db/),
     ).toBeDefined()
-    await userEvent.click(screen.getByRole('button', { name: 'Create rule' }))
+    await openCustomRuleForm()
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(/probectl_probe_rtt_avg_ms/)).toBeInTheDocument()
     expect(within(dialog).getByText(/dots with underscores/i)).toBeInTheDocument()
@@ -811,6 +835,48 @@ describe('alerting surface (S-FE1)', () => {
     })
   })
 
+  // F3/F4 (blind test): a rule starts from what to watch, never a metric
+  // name, and can page Slack directly.
+  test('builds a rule from what to watch and sends it to Slack', async () => {
+    const { state, fetcher } = alertsBackend()
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/alerts', {
+      me: { permissions: ['alert.read', 'alert.write', 'incident.read', 'incident.write'] },
+    })
+    await screen.findByRole('table', { name: 'Active alerts' })
+    await userEvent.click(screen.getByRole('button', { name: 'Create rule' }))
+    const chooser = await screen.findByRole('dialog', { name: 'What do you want to watch?' })
+    expect(within(chooser).queryByLabelText('Metric')).not.toBeInTheDocument()
+    await userEvent.click(within(chooser).getByRole('radio', { name: /a test fails/i }))
+    // Choosing is not continuing: the subject step waits for Continue.
+    expect(screen.queryByRole('dialog', { name: 'A test fails' })).not.toBeInTheDocument()
+    await userEvent.click(within(chooser).getByRole('button', { name: 'Continue' }))
+    const subject = await screen.findByRole('dialog', { name: 'A test fails' })
+    await within(subject).findByRole('option', { name: /legacy-tcp/ })
+    await userEvent.selectOptions(
+      within(subject).getByLabelText('Which test'),
+      '84a4f3df-a503-4ee8-8d80-3679dba2a2ef',
+    )
+    await userEvent.click(within(subject).getByRole('button', { name: 'Continue' }))
+    const form = await screen.findByRole('dialog')
+    expect(within(form).getByText('Test legacy-tcp fails')).toBeInTheDocument()
+    expect(within(form).queryByLabelText('Metric')).not.toBeInTheDocument()
+    await userEvent.selectOptions(within(form).getByLabelText('Delivery channel'), 'slack')
+    await userEvent.type(
+      within(form).getByLabelText('Slack incoming webhook URL'),
+      'https://hooks.slack.example/T/B/x',
+    )
+    await userEvent.click(within(form).getByRole('button', { name: 'Create rule' }))
+    await waitFor(() => expect(state.rules.length).toBe(2))
+    const created = state.rules[1]
+    expect(created.name).toBe('legacy-tcp failing')
+    expect(created.metric).toBe('probectl_probe_success')
+    expect(created.match).toEqual({ test_id: '84a4f3df-a503-4ee8-8d80-3679dba2a2ef' })
+    expect(created.comparison).toBe('lt')
+    expect(created.threshold).toBe(1)
+    expect(created.channels).toEqual([{ type: 'slack', url: 'https://hooks.slack.example/T/B/x' }])
+  })
+
   // D-61: a trap rule is made in the same form; it has no metric and posts
   // its trap match.
   test('creates an SNMP trap alert rule through the form', async () => {
@@ -821,7 +887,7 @@ describe('alerting surface (S-FE1)', () => {
     })
 
     await screen.findByRole('table', { name: 'Active alerts' })
-    await userEvent.click(screen.getByRole('button', { name: 'Create rule' }))
+    await openCustomRuleForm()
     const dialog = await screen.findByRole('dialog')
     await userEvent.type(within(dialog).getByLabelText('Name'), 'uplink down')
     await userEvent.selectOptions(within(dialog).getByLabelText('Type'), 'trap')
@@ -935,7 +1001,7 @@ describe('alerting surface (S-FE1)', () => {
     await userEvent.click(within(pagerDuty).getByRole('button', { name: 'Test' }))
     await waitFor(() => expect(state.connectorTests).toEqual(['pagerduty-1']))
 
-    await userEvent.click(screen.getByRole('button', { name: 'Create rule' }))
+    await openCustomRuleForm()
     const dialog = await screen.findByRole('dialog')
     await userEvent.type(within(dialog).getByLabelText('Name'), 'webhook delivery')
     await userEvent.type(within(dialog).getByLabelText('Metric'), 'probectl_result_loss_pct')

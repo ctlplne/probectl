@@ -61,7 +61,7 @@ const (
 // ChannelSpec configures one notification destination on a rule. The webhook
 // Secret (HMAC key) is sensitive and is redacted from API responses.
 type ChannelSpec struct {
-	Type       string   `json:"type"` // "webhook" | "email"
+	Type       string   `json:"type"` // "webhook" | "email" | "slack" | "teams" | "pagerduty" | "opsgenie"
 	URL        string   `json:"url,omitempty"`
 	Secret     string   `json:"secret,omitempty"`
 	Recipients []string `json:"recipients,omitempty"`
@@ -229,8 +229,16 @@ func (r Rule) validateDelivery() error {
 			if len(c.Recipients) == 0 {
 				return fmt.Errorf("alert: channel %d (email) requires recipients", i)
 			}
+		case ChannelSlack, ChannelTeams:
+			if strings.TrimSpace(c.URL) == "" {
+				return fmt.Errorf("alert: channel %d (%s) requires its incoming webhook url", i, c.Type)
+			}
+		case ChannelPagerDuty, ChannelOpsgenie:
+			if strings.TrimSpace(c.Secret) == "" {
+				return fmt.Errorf("alert: channel %d (%s) requires its integration key", i, c.Type)
+			}
 		default:
-			return fmt.Errorf("alert: channel %d type must be webhook or email", i)
+			return fmt.Errorf("alert: channel %d type must be webhook, email, slack, teams, pagerduty or opsgenie", i)
 		}
 	}
 	return nil

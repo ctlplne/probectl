@@ -71,6 +71,8 @@ func (n *Notifier) build(spec ChannelSpec) (Channel, error) {
 			return nil, fmt.Errorf("email channel requested but no mail sender is configured")
 		}
 		return NewEmailChannel(spec.Recipients, n.deps.Mail), nil
+	case ChannelSlack, ChannelTeams, ChannelPagerDuty, ChannelOpsgenie:
+		return NewIntegrationChannel(spec.Type, spec.URL, spec.Secret, n.deps.HTTPClient)
 	default:
 		return nil, fmt.Errorf("unknown channel type %q", spec.Type)
 	}

@@ -28890,16 +28890,21 @@
             "type": "string",
             "enum": [
               "webhook",
-              "email"
-            ]
+              "email",
+              "slack",
+              "teams",
+              "pagerduty",
+              "opsgenie"
+            ],
+            "description": "webhook and email as before; slack and teams post to an incoming-webhook url; pagerduty (Events API v2) and opsgenie (Alerts API) page with the integration key in secret and resolve the page when the alert resolves."
           },
           "url": {
             "type": "string",
-            "description": "Webhook endpoint (https)."
+            "description": "Https destination: the webhook endpoint, or the Slack or Teams incoming-webhook url. Optional for pagerduty and opsgenie, whose public endpoints are the default (set it for an EU region)."
           },
           "secret": {
             "type": "string",
-            "description": "Webhook HMAC secret; redacted (***) in responses."
+            "description": "Webhook HMAC secret, or the PagerDuty routing key or Opsgenie API key; sealed at rest and redacted (***) in responses."
           },
           "recipients": {
             "type": "array",

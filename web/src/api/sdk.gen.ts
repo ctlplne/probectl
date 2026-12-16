@@ -1430,7 +1430,7 @@ export interface ChangeGitLabPush {
 export interface ChannelSpec {
   recipients?: string[]
   secret?: string
-  type: "webhook" | "email"
+  type: "webhook" | "email" | "slack" | "teams" | "pagerduty" | "opsgenie"
   url?: string
 }
 

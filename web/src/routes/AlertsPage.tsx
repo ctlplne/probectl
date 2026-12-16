@@ -51,6 +51,7 @@ import {
   type AlertTrapMatch,
   type AlertWorkflowOperation,
   type ChannelSpec,
+  type ChannelType,
   type MaintenanceRecurrence,
   type MaintenanceWindow,
   type MaintenanceWindowInput,
@@ -72,6 +73,8 @@ import { AlertQuerySourceDialog } from './AlertQuerySourceDialog'
 import { AlertPathHealthSourceDialog } from './AlertPathHealthSourceDialog'
 import { AlertSeasonalSourceDialog } from './AlertSeasonalSourceDialog'
 import { AlertQueryGroupPanel } from './AlertQueryGroupPanel'
+import { WatchChooser } from './WatchChooser'
+import { WATCH_METRICS, presetFor, watchMetricLabel, type RulePreset } from './alertWatch'
 import {
   savedQueryAlertMetric,
   pathHealthAlertMetric,
@@ -765,14 +768,25 @@ function ActiveAlertDetail({
 
 /** RuleForm creates or edits one alert rule (server-validated; errors surface
  *  inline via toast). */
-function RuleForm({ rule, onClose }: { rule?: AlertRule; onClose: () => void }) {
+function RuleForm({
+  rule,
+  preset,
+  onClose,
+}: {
+  rule?: AlertRule
+  /** The watch the operator picked; fills the condition so no metric name is needed. */
+  preset?: RulePreset
+  onClose: () => void
+}) {
   const { t } = useI18n()
   const { push } = useToast()
   const save = useSaveAlertRule()
   const testChannel = useTestAlertChannel()
   const initialChannel = rule?.channels?.[0]
-  const [name, setName] = useState(rule?.name ?? '')
-  const [metric, setMetric] = useState(rule?.metric ?? '')
+  const [name, setName] = useState(rule?.name ?? preset?.name ?? '')
+  const [metric, setMetric] = useState(rule?.metric ?? preset?.metric ?? '')
+  const [customMetric, setCustomMetric] = useState(!preset)
+  const metricListID = useId()
   const [type, setType] = useState<AlertRule['type']>(rule?.type ?? 'threshold')
   const [trapOID, setTrapOID] = useState(rule?.trap?.trap_oid ?? '')
   const [clearTrapOID, setClearTrapOID] = useState(rule?.trap?.clear_trap_oid ?? '')
@@ -780,15 +794,15 @@ function RuleForm({ rule, onClose }: { rule?: AlertRule; onClose: () => void }) 
   const [varbindOID, setVarbindOID] = useState(rule?.trap?.varbind_oid ?? '')
   const [varbindValue, setVarbindValue] = useState(rule?.trap?.varbind_value ?? '')
   const [holdSeconds, setHoldSeconds] = useState(String(rule?.trap?.hold_seconds ?? '900'))
-  const [comparison, setComparison] = useState(rule?.comparison ?? 'gt')
-  const [threshold, setThreshold] = useState(String(rule?.threshold ?? '100'))
+  const [comparison, setComparison] = useState(rule?.comparison ?? preset?.comparison ?? 'gt')
+  const [threshold, setThreshold] = useState(String(rule?.threshold ?? preset?.threshold ?? '100'))
   const [windowN, setWindowN] = useState(String(rule?.window ?? '20'))
   const [sensitivity, setSensitivity] = useState(String(rule?.sensitivity ?? '3'))
-  const [severity, setSeverity] = useState(rule?.severity ?? 'warning')
-  const [forN, setForN] = useState(String(rule?.for_n ?? '1'))
+  const [severity, setSeverity] = useState(rule?.severity ?? preset?.severity ?? 'warning')
+  const [forN, setForN] = useState(String(rule?.for_n ?? preset?.forN ?? '1'))
   const [renotify, setRenotify] = useState(String(rule?.renotify_seconds ?? '0'))
   const [enabled, setEnabled] = useState(rule?.enabled ?? true)
-  const [channelType, setChannelType] = useState<'none' | 'webhook' | 'email'>(
+  const [channelType, setChannelType] = useState<ChannelType | 'none'>(
     initialChannel?.type ?? 'none',
   )
   const [channelURL, setChannelURL] = useState(initialChannel?.url ?? '')
@@ -796,18 +810,30 @@ function RuleForm({ rule, onClose }: { rule?: AlertRule; onClose: () => void }) 
   const [recipients, setRecipients] = useState(initialChannel?.recipients?.join(', ') ?? '')
 
   const currentChannel = (): ChannelSpec | null => {
-    if (channelType === 'none') return null
-    if (channelType === 'webhook') {
-      return { type: 'webhook', url: channelURL.trim(), secret: channelSecret.trim() }
+    switch (channelType) {
+      case 'none':
+        return null
+      case 'email':
+        return { type: 'email', recipients: recipientsText(recipients) }
+      case 'webhook':
+      case 'slack':
+      case 'teams':
+      case 'pagerduty':
+      case 'opsgenie':
+        return {
+          type: channelType,
+          ...(channelURL.trim() ? { url: channelURL.trim() } : {}),
+          ...(channelSecret.trim() ? { secret: channelSecret.trim() } : {}),
+        }
     }
-    return { type: 'email', recipients: recipientsText(recipients) }
   }
 
   const canTestChannel = () => {
     const ch = currentChannel()
     if (!ch) return false
-    if (ch.type === 'webhook') return !!ch.url
-    return (ch.recipients?.length ?? 0) > 0
+    if (ch.type === 'email') return (ch.recipients?.length ?? 0) > 0
+    if (ch.type === 'pagerduty' || ch.type === 'opsgenie') return !!ch.secret
+    return !!ch.url
   }
 
   const testCurrentChannel = () => {
@@ -833,7 +859,8 @@ function RuleForm({ rule, onClose }: { rule?: AlertRule; onClose: () => void }) 
   // other channel and widened a matched rule to every series of its metric.
   // What the form does not show is carried through unchanged.
   const keptChannels = rule?.channels?.slice(1) ?? []
-  const keptMatch = rule?.match && Object.keys(rule.match).length > 0 ? rule.match : undefined
+  const keptMatch =
+    rule?.match && Object.keys(rule.match).length > 0 ? rule.match : (preset?.match ?? undefined)
 
   // D-61: a trap rule watches the tenant's stored SNMP traps; empty optional
   // fields are omitted so the server applies its defaults.
@@ -909,19 +936,37 @@ function RuleForm({ rule, onClose }: { rule?: AlertRule; onClose: () => void }) 
             { value: 'trap', label: t('alerts.rule.typeTrap') },
           ]}
         />
-        {type !== 'trap' ? (
-          <Field
-            label={t('alerts.rule.metric')}
-            disabled={
-              rule?.metric === savedQueryAlertMetric ||
-              rule?.metric === pathHealthAlertMetric ||
-              rule?.metric === seasonalFlowAlertMetric
-            }
-            value={metric}
-            onChange={(e) => setMetric(e.target.value)}
-            required
-            hint={t('alerts.rule.metricHint')}
-          />
+        {type !== 'trap' && preset && !customMetric ? (
+          <div className={styles.watching} data-watching>
+            <span className={styles.muted}>Watching</span>
+            <strong>{preset.watching}</strong>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setCustomMetric(true)}>
+              Use a custom metric
+            </Button>
+          </div>
+        ) : type !== 'trap' ? (
+          <>
+            <Field
+              label={t('alerts.rule.metric')}
+              disabled={
+                rule?.metric === savedQueryAlertMetric ||
+                rule?.metric === pathHealthAlertMetric ||
+                rule?.metric === seasonalFlowAlertMetric
+              }
+              value={metric}
+              onChange={(e) => setMetric(e.target.value)}
+              list={metricListID}
+              required
+              hint={watchMetricLabel(metric) ?? t('alerts.rule.metricHint')}
+            />
+            <datalist id={metricListID}>
+              {WATCH_METRICS.map((m) => (
+                <option key={m.metric} value={m.metric}>
+                  {m.label} ({m.unit})
+                </option>
+              ))}
+            </datalist>
+          </>
         ) : null}
         {type === 'trap' ? (
           <>
@@ -986,9 +1031,11 @@ function RuleForm({ rule, onClose }: { rule?: AlertRule; onClose: () => void }) 
                 rule?.metric === savedQueryAlertMetric || rule?.metric === pathHealthAlertMetric
               }
               type="number"
+              step="any"
               value={threshold}
               onChange={(e) => setThreshold(e.target.value)}
               required
+              hint={preset?.thresholdUnit ?? WATCH_METRICS.find((m) => m.metric === metric)?.unit}
             />
           </>
         ) : (
@@ -1044,10 +1091,65 @@ function RuleForm({ rule, onClose }: { rule?: AlertRule; onClose: () => void }) 
             onChange={(e) => setChannelType(e.target.value as typeof channelType)}
             options={[
               { value: 'none', label: t('alerts.rule.channelNone') },
+              { value: 'slack', label: 'Slack' },
+              { value: 'teams', label: 'Microsoft Teams' },
+              { value: 'pagerduty', label: 'PagerDuty' },
+              { value: 'opsgenie', label: 'Opsgenie' },
               { value: 'webhook', label: t('alerts.rule.channelWebhook') },
               { value: 'email', label: t('alerts.rule.channelEmail') },
             ]}
           />
+          <p className={styles.muted}>
+            ServiceNow, Jira and PSA tickets open from incidents: see Notification routing below.
+          </p>
+          {channelType === 'slack' || channelType === 'teams' ? (
+            <Field
+              label={
+                channelType === 'slack'
+                  ? 'Slack incoming webhook URL'
+                  : 'Teams incoming webhook URL'
+              }
+              value={channelURL}
+              onChange={(e) => setChannelURL(e.target.value)}
+              placeholder={
+                channelType === 'slack'
+                  ? 'https://hooks.slack.com/services/…'
+                  : 'https://…webhook.office.com/…'
+              }
+              required
+            />
+          ) : null}
+          {channelType === 'pagerduty' || channelType === 'opsgenie' ? (
+            <>
+              <Field
+                label={
+                  channelType === 'pagerduty'
+                    ? 'PagerDuty integration (routing) key'
+                    : 'Opsgenie API key'
+                }
+                type="password"
+                value={channelSecret}
+                onChange={(e) => setChannelSecret(e.target.value)}
+                required={initialChannel?.secret !== '***'}
+                hint={
+                  initialChannel?.secret === '***'
+                    ? t('alerts.rule.secretStoredHint')
+                    : 'Stored sealed; the page resolves when the alert resolves.'
+                }
+              />
+              <Field
+                label="API endpoint (optional)"
+                value={channelURL}
+                onChange={(e) => setChannelURL(e.target.value)}
+                placeholder={
+                  channelType === 'pagerduty'
+                    ? 'https://events.pagerduty.com/v2/enqueue'
+                    : 'https://api.eu.opsgenie.com/v2/alerts'
+                }
+                hint="Leave empty for the provider's public endpoint; set it for an EU account."
+              />
+            </>
+          ) : null}
           {channelType === 'webhook' ? (
             <>
               <Field
@@ -1329,6 +1431,8 @@ export function AlertsPage() {
     scope: string
   } | null>(null)
   const [creating, setCreating] = useState(false)
+  const [choosing, setChoosing] = useState(false)
+  const [creatingPreset, setCreatingPreset] = useState<RulePreset | null>(null)
   const [editingWindow, setEditingWindow] = useState<MaintenanceWindow | null>(null)
   const [creatingWindow, setCreatingWindow] = useState(false)
   const [codeExport, setCodeExport] = useState<{ title: string; code: string } | null>(null)
@@ -1440,11 +1544,18 @@ export function AlertsPage() {
       key: 'metric',
       header: 'Metric',
       render: (r) =>
-        r.metric === savedQueryAlertMetric
-          ? 'Saved Explorer query'
-          : r.metric === pathHealthAlertMetric
-            ? 'Owned path error climb'
-            : r.metric,
+        r.metric === savedQueryAlertMetric ? (
+          'Saved Explorer query'
+        ) : r.metric === pathHealthAlertMetric ? (
+          'Owned path error climb'
+        ) : watchMetricLabel(r.metric) ? (
+          <span className={styles.metricCell}>
+            <span>{watchMetricLabel(r.metric)}</span>
+            <code>{r.metric}</code>
+          </span>
+        ) : (
+          r.metric
+        ),
     },
     {
       key: 'condition',
@@ -1781,22 +1892,9 @@ export function AlertsPage() {
             title="Alert rules"
             actions={
               <>
-                <Button disabled={!canWrite} onClick={() => setCreating(true)}>
+                <Button disabled={!canWrite} onClick={() => setChoosing(true)}>
                   Create rule
                 </Button>
-                <Button disabled={!canWrite} onClick={() => setQueryEditing(true)}>
-                  Create query alert
-                </Button>
-                <Button disabled={!canWrite} onClick={() => setPathEditing(true)}>
-                  Create path-error alert
-                </Button>
-                {canWrite &&
-                permissions.includes('flow.read') &&
-                permissions.includes('ai.query') ? (
-                  <Button onClick={() => setSeasonalEditing({ scope: metadataScope })}>
-                    Create seasonal flow alert
-                  </Button>
-                ) : null}
               </>
             }
           />
@@ -1850,7 +1948,31 @@ export function AlertsPage() {
           onClose={() => setSeasonalEditing(null)}
         />
       ) : null}
-      {creating ? <RuleForm onClose={() => setCreating(false)} /> : null}
+      {choosing ? (
+        <WatchChooser
+          allowSeasonal={
+            canWrite && permissions.includes('flow.read') && permissions.includes('ai.query')
+          }
+          onClose={() => setChoosing(false)}
+          onChoose={(kind, subject) => {
+            setChoosing(false)
+            if (kind === 'flow-query') return setQueryEditing(true)
+            if (kind === 'path-errors') return setPathEditing(true)
+            if (kind === 'seasonal-flow') return setSeasonalEditing({ scope: metadataScope })
+            setCreatingPreset(presetFor(kind, subject))
+            setCreating(true)
+          }}
+        />
+      ) : null}
+      {creating ? (
+        <RuleForm
+          preset={creatingPreset ?? undefined}
+          onClose={() => {
+            setCreating(false)
+            setCreatingPreset(null)
+          }}
+        />
+      ) : null}
       {editing ? <RuleForm rule={editing} onClose={() => setEditing(null)} /> : null}
       {metadataEditing?.scope === metadataScope ? (
         <AlertTagFilterDialog
