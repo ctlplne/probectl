@@ -9,6 +9,7 @@ package control
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -138,6 +139,8 @@ func capacityAgreementAPIError(err error) error {
 	case errors.Is(err, flow.ErrCapacityAgreementBudget):
 		return apierror.TooLarge("complete financial configuration exceeds resource admission")
 	default:
+		// The caller sees one stable answer; the operator's log keeps the cause.
+		slog.Default().Warn("capacity agreement operation unavailable", "error", err.Error())
 		return apierror.Unavailable("financial configuration is unavailable")
 	}
 }

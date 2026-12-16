@@ -61,6 +61,12 @@ func readCurrentUserAuthorityScope(ctx context.Context, sc tenancy.Scope, userID
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if !uuidRe.MatchString(userID) {
+		// A principal that is not a directory user (the local dev sign-in) has
+		// no stored authority to read. Say so, rather than letting the user-id
+		// lookup fail as an unavailable store.
+		return nil, apierror.Forbidden("this action belongs to a tenant directory user; sign in as one (the local dev sign-in is not a directory user)")
+	}
 	user, err := (store.Users{}).Get(ctx, sc, userID)
 	if err != nil {
 		return nil, err

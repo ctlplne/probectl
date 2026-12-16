@@ -649,6 +649,7 @@ UI shows it in the **Incidents** view.
 | `curl` reports a certificate error | You left out `--cacert .probectl-dev/certs/ca.crt` | Add it |
 | `/v1/results/latest` stays empty | The agent has not run a probe yet, or its mTLS handshake fails | Wait one `interval`, then read the agent log |
 | `make compose-up` fails | A port from "Before you start" is taken | Free the port, or set one of the `PROBECTL_DEV_*_PORT` variables that `dev.yml` reads |
+| A user-owned feature (capacity agreements, for one) answers 403 *this action belongs to a tenant directory user* | The dev sign-in is a synthetic principal, not a user in the tenant's directory, and these features record and re-check the owning user | Run in session mode, grant yourself admin with `bootstrap-admin` and sign in as that user (above) ([`current_user_authority.go`](../internal/control/current_user_authority.go)) |
 
 ## Where to go next
 
