@@ -11,7 +11,9 @@
 
 Read every entry between the release you run and the release you install. An entry applies to you only if its **Who this affects** line does.
 
-The repository keeps no changelog. The release for each entry below comes from the git history: the tag in which the entry's code first appears. The only dates the history gives are tag dates: the commit that tag `v0.7.0` points at is dated 2026-12-02, and the one for `v0.5.0` is dated 2026-06-14.
+**What changed in a release.** The repository keeps no hand-written changelog: the commit history, written as Conventional Commits, is the record. Each release's page under [Releases](https://github.com/ctlplne/probectl/releases) lists its changes, generated from those commits when the release is tagged ([`release.yml`](../.github/workflows/release.yml)). For any two versions, `make release-notes FROM=v0.7.6 TO=v0.7.7` prints the same list grouped into features, fixes, security, tests and documentation, and `make release-notes` with no arguments shows what is on `main` since the latest release ([`release_notes.sh`](../scripts/release_notes.sh)). This page is the short list of changes that need a step from you.
+
+The release for each entry below comes from the git history: the tag in which the entry's code first appears. The only dates the history gives are tag dates: the commit that tag `v0.7.0` points at is dated 2026-12-02, and the one for `v0.5.0` is dated 2026-06-14.
 
 v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.md#what-each-published-release-carries)). Its version bump (commit `28dd7b0`) came before some of the work below and after the rest. Every entry that mentions 0.6.6 was developed under the 0.6.6 version string and first published in v0.7.0. An install that goes from v0.6.5 to v0.7.0 meets all of them in one upgrade.
 

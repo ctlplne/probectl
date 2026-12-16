@@ -582,7 +582,7 @@ airgap-bundle: ## OPS-003: build the offline install bundle from signed dist/ in
 airgap-gate: ## OPS-003: network-free complete-bundle fixture + fail-closed signature/release wiring.
 	bash scripts/check_cosign_wiring.sh
 
-.PHONY: release-notes-gate
+.PHONY: release-notes release-notes-gate
 dco-gate: ## Verify every commit on this branch that origin has not seen carries a DCO sign-off.
 	@# The CI dco job only runs on pull_request, so a workflow that commits
 	@# straight to main never meets it — which is exactly how seven unsigned
@@ -591,6 +591,9 @@ dco-gate: ## Verify every commit on this branch that origin has not seen carries
 	@base=$$(git rev-parse --verify --quiet origin/$$(git rev-parse --abbrev-ref HEAD) || git rev-parse --verify --quiet origin/main); \
 	if [ -z "$$base" ]; then echo "dco-gate: no origin ref to compare against; nothing to check"; exit 0; fi; \
 	BASE_SHA=$$base HEAD_SHA=HEAD bash scripts/check_dco.sh
+
+release-notes: ## What changed: grouped Conventional Commits between FROM (default: latest tag) and TO (default: HEAD).
+	bash scripts/release_notes.sh $(FROM) $(TO)
 
 release-notes-gate: ## Release-note preview accounts for every non-merge commit exactly once.
 	bash scripts/check_release_notes.sh
