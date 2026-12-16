@@ -396,6 +396,11 @@ agent:
   capabilities: ["http"]
   heartbeat_interval: 30s
 
+buffer:
+  # Results wait here while the control plane is unreachable. The default,
+  # /var/lib/probectl-agent/buffer, is for the packaged agent and needs root.
+  dir: ./agent-buffer
+
 test_sync:
   # Single-tenant quickstart: you own both ends, so the agent may run central
   # tests whose audited per-test exception targets a private or loopback

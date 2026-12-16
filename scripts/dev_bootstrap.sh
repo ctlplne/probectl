@@ -75,7 +75,7 @@ say "applying the schema as the database owner"
 PROBECTL_DATABASE_URL="$owner_url" "$bin" migrate >/dev/null
 
 say "creating the least-privilege runtime login (probectl_runtime)"
-"${psql[@]}" -q -v ON_ERROR_STOP=1 -v app_password="$password" -f - \
+"${psql[@]}" -q -v ON_ERROR_STOP=1 -v app_password="$password" -c "SET client_min_messages TO warning" -f - \
   <"$root/deploy/compose/provision-app-login.sql" >/dev/null
 
 say "initialising the agent CA (sealed with the envelope key)"

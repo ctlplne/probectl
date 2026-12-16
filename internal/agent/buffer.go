@@ -93,7 +93,9 @@ func OpenBufferWithBytes(dir string, maxRecords int, maxBytes int64) (*Buffer, e
 		maxBytes = 0 // 0 internally means "no byte bound"
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("agent: buffer dir: %w", err)
+		// The default lives under /var/lib, which a packaged agent owns and a
+		// laptop or unprivileged run cannot write: name the setting to change.
+		return nil, fmt.Errorf("agent: buffer dir: %w (set buffer.dir in the agent config to a directory this user can write)", err)
 	}
 	b := &Buffer{path: filepath.Join(dir, bufferFileName), maxRecords: maxRecords, maxBytes: maxBytes, fsync: true}
 	frames, err := b.readAll()
