@@ -80,7 +80,22 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 		}, nil
 	}
 
-	ranked := rankRCAEvidence(in.Evidence)
+	// A question that names something ("why is legacy-tcp failing?") is about
+	// that thing: rank only the evidence that mentions it, and when none does,
+	// say so instead of answering with the tenant's loudest unrelated signal.
+	evidence := in.Evidence
+	if terms := questionSubjectTerms(in.Question); len(terms) > 0 {
+		evidence = evidenceMentioning(in.Evidence, terms)
+		if len(evidence) == 0 {
+			return Synthesis{
+				RootCause: fmt.Sprintf("I don't know: no signal in this window mentions %s. It may be healthy, "+
+					"named differently, or not monitored.", strings.Join(terms, ", ")),
+				Confidence:           ConfidenceLow,
+				InsufficientEvidence: true,
+			}, nil
+		}
+	}
+	ranked := rankRCAEvidence(evidence)
 	// A clear has the same plane/severity as its firing signal and is newer.
 	// It explains recovery, never the cause of the preceding degradation.
 	primaryIndex := -1

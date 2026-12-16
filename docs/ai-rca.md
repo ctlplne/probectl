@@ -77,6 +77,15 @@ The running example on this page is one question, "Why is checkout slow?",
 asked from the command line. [The worked example](#worked-example-why-is-checkout-slow)
 shows the answer.
 
+### Before the plan: what kind of question is it?
+
+Two questions are routed before planning ([`ai_question_routing.go`](../internal/control/ai_question_routing.go)):
+
+- **A traffic question** ("which hosts send the most traffic?", "top talkers") is not a failure to explain. It is answered from the tenant's flow records for the last hour, with each top talker cited as evidence. With no flow records, the answer says so instead of naming an unrelated root cause. It needs `flow.read`; without it the question goes to analysis.
+- **A question that names a test** ("why is legacy-tcp failing?") is scoped to that test's host before planning, when the caller has `test.read`.
+
+The builtin model then answers only from evidence that mentions a name the question asks about (a word joined by a hyphen or underscore, such as `legacy-tcp` or `edge_01`). When no signal mentions it, the answer is insufficient evidence rather than the tenant's loudest unrelated signal ([`question_subject.go`](../internal/ai/question_subject.go)). An [incident](glossary.md#incident) raised by a test alert carries the test's name and its newest error in its title, so that error is what the answer quotes.
+
 ### Step 1: plan
 
 **What it does.** Decides which data could answer the question. No model takes
