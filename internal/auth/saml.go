@@ -182,11 +182,9 @@ func NewSAMLServiceProvider(cfg SAMLConfig) (*SAMLServiceProvider, error) {
 	return &SAMLServiceProvider{sp: sp, cfg: cfg}, nil
 }
 
-// IDPEntityID is the trusted IdP's entity ID.
-func (p *SAMLServiceProvider) IDPEntityID() string { return p.sp.IDPMetadata.EntityID }
-
-// Metadata returns this service provider's metadata XML for the IdP admin.
-func (p *SAMLServiceProvider) Metadata() ([]byte, error) {
+// metadata returns this service provider's metadata XML, with the IdP
+// configured; the shipped metadata endpoint uses SAMLServiceProviderMetadata.
+func (p *SAMLServiceProvider) metadata() ([]byte, error) {
 	out, err := xml.MarshalIndent(p.sp.Metadata(), "", "  ")
 	if err != nil {
 		return nil, err

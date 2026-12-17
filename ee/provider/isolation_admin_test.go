@@ -21,7 +21,7 @@ func TestIsolationAdminIsATenantLifecycleSubset(t *testing.T) {
 	for _, r := range routes() {
 		full[r.Method+" "+r.Pattern] = true
 	}
-	for _, r := range IsolationAdminRoutes() {
+	for _, r := range isolationAdminRoutes {
 		if !full[r.Method+" "+r.Pattern] {
 			t.Errorf("isolation admin lists %s %s, which the provider plane does not serve", r.Method, r.Pattern)
 		}

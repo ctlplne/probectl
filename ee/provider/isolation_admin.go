@@ -44,9 +44,6 @@ var isolationAdminRoutes = []RouteDecl{
 	{http.MethodPost, "/provider/v1/tenants/provisioning/{id}/abandon"},
 }
 
-// IsolationAdminRoutes is the isolation admin's route table (a copy).
-func IsolationAdminRoutes() []RouteDecl { return append([]RouteDecl(nil), isolationAdminRoutes...) }
-
 // BuildIsolationAdmin constructs the isolation admin for a deployment licensed
 // for siloed isolation without the provider plane. It needs no IR sidecar
 // because break-glass is not mounted; every other requirement of Build holds.

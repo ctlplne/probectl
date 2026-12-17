@@ -547,6 +547,7 @@
    "surfaces": [
     "README.md",
     "docs/audit.md",
+    "docs/editions.md",
     "docs/guardrails.md",
     "docs/ux/design-principles.md"
    ],

@@ -64,7 +64,7 @@ func newTestSP(t *testing.T, ti *samlidp.IDP, tenant string) *SAMLServiceProvide
 
 func register(t *testing.T, ti *samlidp.IDP, sp *SAMLServiceProvider) {
 	t.Helper()
-	md, err := sp.Metadata()
+	md, err := sp.metadata()
 	if err != nil {
 		t.Fatal(err)
 	}
