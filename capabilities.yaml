@@ -52,8 +52,9 @@ capabilities:
     real_stack_proof: {refs: ["test:internal/canary/network_realstack_integration_test.go#TestNetworkTestsRealStack"]}
     migration: {none_by_design: "Agent-to-agent tests reuse the existing test and result stores; they introduce no capability-specific relational schema."}
 
-  # F3's real-stack receipt traces from the CONTROL PLANE, the only path
-  # vantage today (RTP-19; agent vantages are D7 under PD-2/D-45), and asserts
+  # F3's real-stack receipt traces from the CONTROL PLANE (agents with
+  # path.enabled report their own rounds under agent:<id>; see
+  # docs/path-discovery.md#where-traces-run-from), and asserts
   # that every path surface says so (vantage: control_plane). Unprivileged, the
   # control plane's trace is destination-only; the multi-hop raw-socket path is
   # proven by the path-raw-live lane (TestRunRawMultiHop), not this receipt.

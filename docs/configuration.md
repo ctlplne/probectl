@@ -755,6 +755,14 @@ socket needs `CAP_NET_RAW` *(unverified: the repository names the socket type
 but not the capability)*. Keep your route to the target scoped to the intended
 handoff.
 
+### Agent path tracing (`path`)
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `path.enabled` | `false` | trace the route from this agent to each of its tests' targets and report it, so the Path page can show the agent's own route ([Path discovery](path-discovery.md#where-traces-run-from)) |
+| `path.interval` | `5m` | time between rounds for each test; at least `1m` |
+| `path.unprivileged` | `false` | use datagram ICMP only. Without `CAP_NET_RAW` (Linux) or root (macOS) a trace sees only the destination, not the hops |
+
 ### Central tests (`test_sync`)
 
 Tests that you create in the console, the API or the CLI reach the tenant's

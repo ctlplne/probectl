@@ -69,6 +69,11 @@ service AgentService {
   // supplies tenant and agent; the operator-owned registry supplies context
   // and canonical entity. No field in this request may choose those identities.
   rpc SubmitEntityEvidence(SubmitEntityEvidenceRequest) returns (SubmitEntityEvidenceResponse);
+  // ReportPath stores one network path the calling agent traced toward one of
+  // its tenant's tests, under that agent's own vantage. The verified peer
+  // supplies tenant and agent; the control plane checks the test belongs to
+  // that tenant and bounds the trace before storing it.
+  rpc ReportPath(ReportPathRequest) returns (ReportPathResponse);
 }
 
 message RegisterRequest {
@@ -248,6 +253,16 @@ message ReportInstantTestResultRequest {
 }
 
 message ReportInstantTestResultResponse {}
+
+message ReportPathRequest {
+  string test_id = 1;
+  // JSON of the traced path (internal/path Path). Tenant, agent and vantage
+  // come from the peer certificate, never from this payload; an agent's clock
+  // never dates a stored round.
+  bytes path_json = 2;
+}
+
+message ReportPathResponse {}
 
 message FetchL7PolicyRequest {}
 

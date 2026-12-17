@@ -50,7 +50,11 @@ func (s *Server) handleGetPath(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	p, found, err := s.pathStore.Latest(r.Context(), tid, target)
+	key, err := s.pathVantageKey(r, target)
+	if err != nil {
+		return err
+	}
+	p, found, err := s.pathStore.Latest(r.Context(), tid, key)
 	if err != nil {
 		return apierror.Internal("path lookup failed").Wrap(err)
 	}
@@ -81,7 +85,11 @@ func (s *Server) handleGetPathHistory(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
-	rounds, err := s.readPathHistory(r.Context(), tid, target, query)
+	key, err := s.pathVantageKey(r, target)
+	if err != nil {
+		return err
+	}
+	rounds, err := s.readPathHistory(r.Context(), tid, key, query)
 	if err != nil {
 		return err
 	}
@@ -264,8 +272,34 @@ func normalizePathCollections(p *path.Path) {
 // only path writer there has ever been, so a stored round needs no vantage
 // column to be labeled truthfully. When agents trace paths (D7, PD-2/D-45),
 // the vantage must be stored per round and this stamp must go.
+// stampPathVantage names where a stored round was traced from: the control
+// plane, or the agent whose vantage key it was saved under. The served target
+// is always the bare host.
 func stampPathVantage(p *path.Path) {
-	p.Vantage = path.VantageControlPlane
+	p.Target, p.Vantage = path.SplitVantageKey(p.Target)
+}
+
+// pathVantageKey resolves the optional ?vantage= selector: empty or
+// control_plane for the control plane's own traces, or agent:<id> for one of
+// the tenant's agents. An agent outside the caller's tenant is not found.
+func (s *Server) pathVantageKey(r *http.Request, host string) (string, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get("vantage"))
+	if raw == "" || raw == path.VantageControlPlane {
+		return host, nil
+	}
+	agentID, ok := path.AgentOfVantage(raw)
+	if !ok || !uuidRe.MatchString(agentID) {
+		return "", apierror.Validation("vantage must be control_plane or agent:<agent id>")
+	}
+	if s.pool != nil {
+		if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+			_, err := (store.Agents{}).Get(ctx, sc, agentID)
+			return err
+		}); err != nil {
+			return "", apierror.NotFound("agent not found")
+		}
+	}
+	return path.VantageKey(host, raw), nil
 }
 
 // testTarget resolves the path target (the host) of the test named in the route.

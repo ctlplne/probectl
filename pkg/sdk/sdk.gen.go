@@ -4568,6 +4568,17 @@ type PathSnapshot struct {
 	Path        Path    `json:"path"`
 }
 
+type PathVantage struct {
+	AgentId   string `json:"agent_id,omitempty"`
+	AgentName string `json:"agent_name,omitempty"`
+	Label     string `json:"label"`
+	Vantage   string `json:"vantage"`
+}
+
+type PathVantageList struct {
+	Items []PathVantage `json:"items"`
+}
+
 type PeeringEstimateCoverage struct {
 	CompleteObservedInputs        bool `json:"complete_observed_inputs"`
 	CompleteRoutingClassification bool `json:"complete_routing_classification"`
@@ -12122,7 +12133,8 @@ func (c *Client) AssignPathTestEntityContext(ctx context.Context, req AssignPath
 
 // Latest discovered network path for a test (path-viz data)
 type GetTestPathRequest struct {
-	Id string `json:"-"`
+	Vantage *string `json:"-"`
+	Id      string  `json:"-"`
 }
 
 func (c *Client) GetTestPath(ctx context.Context, req GetTestPathRequest) (*Path, error) {
@@ -12132,6 +12144,9 @@ func (c *Client) GetTestPath(ctx context.Context, req GetTestPathRequest) (*Path
 	}
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
 	query := url.Values{}
+	if req.Vantage != nil {
+		query.Set("vantage", formatQueryValue(*req.Vantage))
+	}
 	var out Path
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
 		return nil, err
@@ -12200,6 +12215,7 @@ func (c *Client) GetPathEntities(ctx context.Context, req GetPathEntitiesRequest
 // List immutable path-discovery rounds for comparison and stable replay
 type ListTestPathHistoryRequest struct {
 	Id      string    `json:"-"`
+	Vantage *string   `json:"-"`
 	From    *string   `json:"-"`
 	To      *string   `json:"-"`
 	RoundId *[]string `json:"-"`
@@ -12213,6 +12229,9 @@ func (c *Client) ListTestPathHistory(ctx context.Context, req ListTestPathHistor
 	}
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
 	query := url.Values{}
+	if req.Vantage != nil {
+		query.Set("vantage", formatQueryValue(*req.Vantage))
+	}
 	if req.From != nil {
 		query.Set("from", formatQueryValue(*req.From))
 	}
@@ -12228,6 +12247,25 @@ func (c *Client) ListTestPathHistory(ctx context.Context, req ListTestPathHistor
 		query.Set("limit", formatQueryValue(*req.Limit))
 	}
 	var out PathHistory
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// List where a test's path can be read from
+type ListTestPathVantagesRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) ListTestPathVantages(ctx context.Context, req ListTestPathVantagesRequest) (*PathVantageList, error) {
+	path := "/v1/tests/{id}/path/vantages"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out PathVantageList
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
 		return nil, err
 	}

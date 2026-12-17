@@ -100,15 +100,34 @@ intermediate hops ([`tracer.go`](../internal/path/tracer.go)).
 
 ### Where traces run from
 
-Path discovery runs in the control-plane process. `POST /v1/tests/{id}/path`
-traces from the control-plane host, not from the test's [sensors](glossary.md#sensor).
-Every path the API returns says so with `vantage: control_plane`
-([`stampPathVantage`](../internal/control/paths.go)), and the Path page reads
-"Traced from the control plane, not from an agent"
-([`messages.ts`](../web/src/i18n/messages.ts)). The route from the control plane
-can differ from the route a sensor's probes take, so a hop on the page is a hop
-on the control plane's route. Tracing from a sensor is not built
-([`model.go`](../internal/path/model.go) names it as a later step).
+A path is traced from one of two places, and every path the API returns says
+which in `vantage` ([`stampPathVantage`](../internal/control/paths.go)).
+
+- **The control plane** (`vantage: control_plane`). `POST /v1/tests/{id}/path`
+  traces from the control-plane host. The Path page reads "Traced from the
+  control plane, not from an agent". That route can differ from the one a
+  [sensor](glossary.md#sensor)'s probes take.
+- **An agent** (`vantage: agent:<agent id>`). With `path.enabled: true` in its
+  configuration, an agent traces the route from its own network to each of its
+  tests' targets every `path.interval` (default five minutes) and reports each
+  round over its [mTLS](glossary.md#mtls) connection ([`path_vantage.go`](../internal/agent/path_vantage.go)).
+  The agent uses the same tracer and the test's own target guard: a private
+  target needs the test's audited `allow_private_targets` exception. The
+  control plane takes the [tenant](glossary.md#tenant) and agent from the agent's certificate, checks
+  that the test belongs to that tenant and that the trace is toward that test's
+  host, admits one round per agent and test every 30 seconds, and stores it
+  apart from the control plane's history ([`path_report.go`](../internal/agenttransport/path_report.go)).
+  An agent round has no trusted discovery clock, because the agent's clock never
+  dates a stored round. Per-hop visibility needs `CAP_NET_RAW` on Linux (root on
+  macOS); with `path.unprivileged: true` the agent sees only the destination.
+
+Read an agent's rounds with `?vantage=agent:<agent id>` on `GET /v1/tests/{id}/path`
+and `/path/history`, or `probectl test path <id> --query vantage=agent:<id>`.
+`GET /v1/tests/{id}/path/vantages` (`probectl test path-vantages <id>`) lists the
+control plane and every agent of your tenant that runs the test; on the Path
+page this is **Traced from**. Another tenant's agent is not found. Agent rounds
+do not yet feed path changes, the [incident](glossary.md#incident) fault-domain verdict or routing
+context, which read the control plane's rounds.
 
 ### Guards on the target
 

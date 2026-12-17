@@ -79,11 +79,10 @@ type MeasurementFidelity struct {
 }
 
 // VantageControlPlane is the vantage of a path the control plane traced from
-// its own host. It is the only vantage today: path discovery runs in the
-// control-plane process, not on agents (RTP-19; agent vantages are D7 under
-// PD-2/D-45). A path traced from the control plane shows the route from where
-// the control plane runs, which can differ from the route an agent's probes
-// take.
+// its own host. A path traced from the control plane shows the route from
+// where the control plane runs, which can differ from the route an agent's
+// probes take; agents with path tracing on report their own rounds under
+// AgentVantage (see vantage.go).
 const VantageControlPlane = "control_plane"
 
 // Path is the merged, multi-path result of a discovery.

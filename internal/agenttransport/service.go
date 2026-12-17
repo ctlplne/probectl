@@ -38,6 +38,7 @@ import (
 	"github.com/ctlplne/probectl/internal/lifecycle"
 	"github.com/ctlplne/probectl/internal/metrics"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/store/pathstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/threat/dnstap"
 	"github.com/ctlplne/probectl/internal/usage"
@@ -154,7 +155,10 @@ type service struct {
 	// fence is the deployment-wide erasure barrier for object-artifact ingest
 	// (S-a9f9db46): INJECTED from the runtime like every other plane's — never
 	// constructed ad hoc per call — so the write-fence inventory sees it.
-	fence           tenancy.WriterFence
+	fence tenancy.WriterFence
+	// paths stores agent-traced path rounds (blind test G1); nil = off.
+	paths           pathstore.Store
+	pathPacer       pathReportPacer
 	collectionFence tenancy.WriterFence
 	// Evidence RPCs use a separate tenant bucket from raw result admission.
 	// New() installs bounded defaults; the runtime injects its shared gate.

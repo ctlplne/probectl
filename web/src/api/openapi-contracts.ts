@@ -1198,9 +1198,16 @@ export const API_CALL_CONTRACTS = [
   {
     file: 'api/paths.ts',
     method: 'GET',
-    path: "`/tests/${encodeURIComponent(testId ?? '')}/path`",
+    path: "`/tests/${encodeURIComponent(testId ?? '')}/path${query ? `?${query}` : ''}`",
     response: 'Path',
     generated: 'GetTestPathResponse',
+  },
+  {
+    file: 'api/paths.ts',
+    method: 'GET',
+    path: "`/tests/${encodeURIComponent(testId ?? '')}/path/vantages`",
+    response: '{ items: PathVantage[] }',
+    generated: 'ListTestPathVantagesResponse',
   },
   {
     file: 'api/paths.ts',

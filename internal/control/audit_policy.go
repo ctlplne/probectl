@@ -243,6 +243,7 @@ var auditPolicyMatrix = map[string]auditRoutePolicy{
 	"GET /v1/tests/bundle":                                                auditWrapped(auditFacetExport),
 	"GET /v1/tests/{id}/path":                                             auditWrapped(auditFacetSensitiveRead),
 	"GET /v1/tests/{id}/path/history":                                     auditWrapped(auditFacetSensitiveRead),
+	"GET /v1/tests/{id}/path/vantages":                                    auditWrapped(auditFacetSensitiveRead),
 	"GET /v1/tests/{id}/path/entities":                                    auditWrapped(auditFacetSensitiveRead),
 	"PUT /v1/tests/{id}/entity-context":                                   auditExplicit(auditFacetMutation, "entity.path_context.assigned"),
 	"GET /v1/entity-contexts":                                             auditWrapped(auditFacetSensitiveRead),

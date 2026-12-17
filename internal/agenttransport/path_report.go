@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+package agenttransport
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	agentv1 "github.com/ctlplne/probectl/internal/gen/probectl/agent/v1"
+	"github.com/ctlplne/probectl/internal/path"
+	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/store/pathstore"
+	"github.com/ctlplne/probectl/internal/tenancy"
+)
+
+// Agent path vantages (blind test G1): an agent traces the route from its own
+// network toward a test's target and reports it here. The peer certificate
+// names the tenant and agent; the test must belong to that tenant and the
+// trace must be toward that test's own host. The round is stored under the
+// agent's vantage key, apart from the control plane's history, and dated by
+// the server, never the agent.
+
+const (
+	maxPathReportBytes   = 256 << 10
+	maxPathReportHops    = 64
+	maxPathReportNodes   = 16
+	minPathReportSpacing = 30 * time.Second
+)
+
+// WithPathStore turns agent path reports on. nil (the default) keeps ReportPath
+// refused with FailedPrecondition.
+func (s *Server) WithPathStore(st pathstore.Store) *Server {
+	s.svc.paths = st
+	return s
+}
+
+// pathReportPacer admits one stored round per agent and test every
+// minPathReportSpacing, so a misbehaving agent cannot flood the path store.
+type pathReportPacer struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}
+
+func (p *pathReportPacer) admit(key string, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.last == nil {
+		p.last = map[string]time.Time{}
+	}
+	if prev, ok := p.last[key]; ok && now.Sub(prev) < minPathReportSpacing {
+		return false
+	}
+	if len(p.last) > 100_000 {
+		p.last = map[string]time.Time{}
+	}
+	p.last[key] = now
+	return true
+}
+
+func validReportedPath(p *path.Path) bool {
+	if p == nil || len(p.Hops) == 0 || len(p.Hops) > maxPathReportHops || len(p.Links) > maxPathReportHops*maxPathReportNodes {
+		return false
+	}
+	for _, h := range p.Hops {
+		if h.TTL <= 0 || h.TTL > 255 || len(h.Nodes) > maxPathReportNodes {
+			return false
+		}
+	}
+	return true
+}
+
+// ReportPath stores one agent-traced path round.
+func (svc *service) ReportPath(ctx context.Context, req *agentv1.ReportPathRequest) (*agentv1.ReportPathResponse, error) {
+	id, err := svc.authenticate(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "regular agent identity is required")
+	}
+	if svc.paths == nil || svc.pool == nil {
+		return nil, status.Error(codes.FailedPrecondition, "agent path reports are not configured")
+	}
+	if !isCanonicalInstantID(req.GetTestId()) {
+		return nil, status.Error(codes.InvalidArgument, "invalid test id")
+	}
+	if len(req.GetPathJson()) == 0 || len(req.GetPathJson()) > maxPathReportBytes {
+		return nil, status.Error(codes.ResourceExhausted, "path report exceeds its budget")
+	}
+	var traced path.Path
+	if err := json.Unmarshal(req.GetPathJson(), &traced); err != nil || !validReportedPath(&traced) {
+		return nil, status.Error(codes.InvalidArgument, "invalid path report")
+	}
+	var host string
+	err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(id.TenantID)), svc.pool, func(ctx context.Context, sc tenancy.Scope) error {
+		test, err := (store.Tests{}).Get(ctx, sc, req.GetTestId())
+		if err != nil {
+			return err
+		}
+		if !test.Enabled {
+			return errPathTestUnavailable
+		}
+		host = path.TargetHost(test.Target)
+		return nil
+	})
+	switch {
+	case err != nil && !errors.Is(err, context.Canceled):
+		return nil, status.Error(codes.NotFound, "test is unavailable to this agent")
+	case err != nil:
+		return nil, status.FromContextError(err).Err()
+	}
+	if traced.Target != host {
+		return nil, status.Error(codes.InvalidArgument, "path report is not toward the test's target")
+	}
+	if !svc.pathPacer.admit(id.TenantID+"/"+id.AgentID+"/"+req.GetTestId(), time.Now()) {
+		return nil, status.Error(codes.ResourceExhausted, "path report too soon after the last one")
+	}
+	vantage := path.AgentVantage(id.AgentID)
+	traced.Target = path.VantageKey(host, vantage)
+	traced.Vantage = vantage
+	saveCtx := pathstore.WithDiscoveryTest(ctx, req.GetTestId())
+	saveCtx, _, err = pathstore.NewDiscoveryRound(saveCtx)
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "path round identity unavailable")
+	}
+	if err := tenancy.FencedTenantWrite(saveCtx, svc.fence, id.TenantID,
+		errors.New("agent transport: path report carries no tenant"),
+		func(ctx context.Context) error { return svc.paths.Save(ctx, id.TenantID, &traced) }); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, status.FromContextError(err).Err()
+		}
+		svc.log.Warn("agent path report not stored", "tenant", id.TenantID, "agent", id.AgentID, "error", err.Error())
+		return nil, status.Error(codes.Unavailable, "path store is unavailable")
+	}
+	return &agentv1.ReportPathResponse{}, nil
+}
+
+var errPathTestUnavailable = errors.New("agent transport: test is disabled")

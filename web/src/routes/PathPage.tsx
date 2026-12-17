@@ -36,6 +36,8 @@ import {
   type PathMeasurementFidelity,
   type PathSnapshot,
   type PathEntityHop,
+  controlPlaneVantage,
+  usePathVantages,
 } from '../api/paths'
 import { severityTone, useChanges, useIncidents } from '../api/incidents'
 import { RoutingChangeMetadata } from './RoutingChangeMetadata'
@@ -124,8 +126,21 @@ export function PathPage() {
     tests.data?.find((candidate) => candidate.target === requestedTarget)?.id ||
     tests.data?.[0]?.id
   const test = tests.data?.find((t) => t.id === testId)
-  const path = usePath(testId)
-  const history = usePathHistory(testId, { from: pivotContext.from, to: pivotContext.to })
+  // Where the path was traced from (blind test G1): the control plane, or one
+  // of the tenant's agents that runs this test.
+  const [vantageChoice, setVantageChoice] = useState<{ test?: string; vantage: string }>({
+    vantage: controlPlaneVantage,
+  })
+  const vantage = vantageChoice.test === testId ? vantageChoice.vantage : controlPlaneVantage
+  const vantages = usePathVantages(testId)
+  const vantageName =
+    vantages.data?.find((v) => v.vantage === vantage)?.agent_name ?? vantage.replace(/^agent:/, '')
+  const path = usePath(testId, vantage)
+  const history = usePathHistory(testId, {
+    from: pivotContext.from,
+    to: pivotContext.to,
+    vantage,
+  })
   const exactRoundIDs = useMemo(() => {
     if (!history.isSuccess) return []
     const inWindow = new Set((history.data ?? []).map((round) => round.id))
@@ -133,7 +148,7 @@ export function PathPage() {
   }, [history.data, history.isSuccess, requestedRoundIDs])
   const linkedHistory = usePathHistory(
     testId,
-    { roundIds: exactRoundIDs },
+    { roundIds: exactRoundIDs, vantage },
     exactRoundIDs.length > 0,
   )
   const discover = useDiscoverPath(testId)
@@ -156,7 +171,9 @@ export function PathPage() {
   const pathEntities = usePathEntities(
     testId,
     tenant.id,
-    permissions.includes('entities.read') && Boolean(displayedPath),
+    permissions.includes('entities.read') &&
+      Boolean(displayedPath) &&
+      vantage === controlPlaneVantage,
     permissions.includes('metrics.read'),
     { from: pivotContext.from, to: pivotContext.to },
   )
@@ -383,6 +400,8 @@ export function PathPage() {
   }
 
   function runDiscover() {
+    // A discovery traces from the control plane; show what it found.
+    setVantageChoice({ test: testId, vantage: controlPlaneVantage })
     discover.mutate(undefined, {
       onSuccess: () => push({ tone: 'success', title: 'Path discovered' }),
       onError: (e) => push({ tone: 'danger', title: 'Discovery failed', message: e.message }),
@@ -445,6 +464,27 @@ export function PathPage() {
               onChange={(e) => chooseTest(e.target.value)}
               options={(tests.data ?? []).map((t) => ({ value: t.id, label: t.name }))}
             />
+            <Select
+              label={t('path.vantage.select')}
+              className={styles.testSelect}
+              value={vantage}
+              onChange={(e) => setVantageChoice({ test: testId, vantage: e.target.value })}
+              options={(vantages.isError || !vantages.data
+                ? [{ vantage: controlPlaneVantage, label: 'Control plane' }]
+                : vantages.data
+              ).map((v) => ({
+                value: v.vantage,
+                label:
+                  v.vantage === controlPlaneVantage
+                    ? t('path.vantage.optionControlPlane')
+                    : t('path.vantage.optionAgent', { name: v.agent_name ?? v.vantage }),
+              }))}
+            />
+            {vantages.isError ? (
+              <span role="status" className="text-caption text-muted-foreground">
+                {t('path.vantage.listUnavailable')}
+              </span>
+            ) : null}
             {tests.hasNextPage ? (
               <Button
                 variant="secondary"
@@ -520,7 +560,9 @@ export function PathPage() {
                 <span data-path-vantage={displayedPath.vantage ?? 'unknown'}>
                   {displayedPath.vantage === 'control_plane'
                     ? t('path.vantage.controlPlane')
-                    : t('path.vantage.unknown')}
+                    : displayedPath.vantage?.startsWith('agent:')
+                      ? t('path.vantage.agent', { name: vantageName })
+                      : t('path.vantage.unknown')}
                 </span>
                 {displayedPath.inferred_mpls?.map((segment) => (
                   <span key={`${segment.ttl}-${segment.from}-${segment.to}`}>
@@ -630,7 +672,10 @@ export function PathPage() {
             </section>
           ) : null}
 
-          {displayedPath && permissions.includes('entities.read') ? (
+          {/* Routing-context identity is resolved from the control plane's rounds. */}
+          {displayedPath &&
+          permissions.includes('entities.read') &&
+          vantage === controlPlaneVantage ? (
             <Card data-path-entities>
               <CardHeader
                 title="Current path identity"
@@ -799,6 +844,12 @@ export function PathPage() {
                   <LoadingState label="Discovering path…" />
                 ) : path.isError && !displayedPath ? (
                   <ErrorState description={path.error?.message ?? 'Could not load the path.'} />
+                ) : !displayedPath && vantage !== controlPlaneVantage ? (
+                  <EmptyState
+                    icon="path"
+                    title={t('path.vantage.agentEmptyTitle', { name: vantageName })}
+                    description={t('path.vantage.agentEmptyBody')}
+                  />
                 ) : !displayedPath ? (
                   <EmptyState
                     icon="path"

@@ -41,6 +41,7 @@ const (
 	AgentService_FetchL7Policy_FullMethodName           = "/probectl.agent.v1.AgentService/FetchL7Policy"
 	AgentService_ReportL7Posture_FullMethodName         = "/probectl.agent.v1.AgentService/ReportL7Posture"
 	AgentService_SubmitEntityEvidence_FullMethodName    = "/probectl.agent.v1.AgentService/SubmitEntityEvidence"
+	AgentService_ReportPath_FullMethodName              = "/probectl.agent.v1.AgentService/ReportPath"
 )
 
 // AgentServiceClient is the client API for AgentService service.
@@ -100,6 +101,11 @@ type AgentServiceClient interface {
 	// supplies tenant and agent; the operator-owned registry supplies context
 	// and canonical entity. No field in this request may choose those identities.
 	SubmitEntityEvidence(ctx context.Context, in *SubmitEntityEvidenceRequest, opts ...grpc.CallOption) (*SubmitEntityEvidenceResponse, error)
+	// ReportPath stores one network path the calling agent traced toward one of
+	// its tenant's tests, under that agent's own vantage. The verified peer
+	// supplies tenant and agent; the control plane checks the test belongs to
+	// that tenant and bounds the trace before storing it.
+	ReportPath(ctx context.Context, in *ReportPathRequest, opts ...grpc.CallOption) (*ReportPathResponse, error)
 }
 
 type agentServiceClient struct {
@@ -242,6 +248,16 @@ func (c *agentServiceClient) SubmitEntityEvidence(ctx context.Context, in *Submi
 	return out, nil
 }
 
+func (c *agentServiceClient) ReportPath(ctx context.Context, in *ReportPathRequest, opts ...grpc.CallOption) (*ReportPathResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportPathResponse)
+	err := c.cc.Invoke(ctx, AgentService_ReportPath_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentServiceServer is the server API for AgentService service.
 // All implementations must embed UnimplementedAgentServiceServer
 // for forward compatibility.
@@ -299,6 +315,11 @@ type AgentServiceServer interface {
 	// supplies tenant and agent; the operator-owned registry supplies context
 	// and canonical entity. No field in this request may choose those identities.
 	SubmitEntityEvidence(context.Context, *SubmitEntityEvidenceRequest) (*SubmitEntityEvidenceResponse, error)
+	// ReportPath stores one network path the calling agent traced toward one of
+	// its tenant's tests, under that agent's own vantage. The verified peer
+	// supplies tenant and agent; the control plane checks the test belongs to
+	// that tenant and bounds the trace before storing it.
+	ReportPath(context.Context, *ReportPathRequest) (*ReportPathResponse, error)
 	mustEmbedUnimplementedAgentServiceServer()
 }
 
@@ -344,6 +365,9 @@ func (UnimplementedAgentServiceServer) ReportL7Posture(context.Context, *ReportL
 }
 func (UnimplementedAgentServiceServer) SubmitEntityEvidence(context.Context, *SubmitEntityEvidenceRequest) (*SubmitEntityEvidenceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SubmitEntityEvidence not implemented")
+}
+func (UnimplementedAgentServiceServer) ReportPath(context.Context, *ReportPathRequest) (*ReportPathResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportPath not implemented")
 }
 func (UnimplementedAgentServiceServer) mustEmbedUnimplementedAgentServiceServer() {}
 func (UnimplementedAgentServiceServer) testEmbeddedByValue()                      {}
@@ -564,6 +588,24 @@ func _AgentService_SubmitEntityEvidence_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentService_ReportPath_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportPathRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).ReportPath(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_ReportPath_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).ReportPath(ctx, req.(*ReportPathRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentService_ServiceDesc is the grpc.ServiceDesc for AgentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -610,6 +652,10 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SubmitEntityEvidence",
 			Handler:    _AgentService_SubmitEntityEvidence_Handler,
+		},
+		{
+			MethodName: "ReportPath",
+			Handler:    _AgentService_ReportPath_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -13,8 +13,9 @@ import (
 )
 
 // TargetHost is the exact destination key used by the control-plane path
-// store. A test's routing-context binding must use this same key: path rounds
-// are tenant+destination scoped until agent-dispatched tracing is available.
+// store. A test's routing-context binding must use this same key. Agent
+// rounds use VantageKey(TargetHost(target), AgentVantage(id)), so they never
+// share a key with the control plane's.
 func TargetHost(target string) string {
 	target = strings.TrimSpace(target)
 	if strings.Contains(target, "://") {

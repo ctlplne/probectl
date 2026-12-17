@@ -4300,7 +4300,7 @@ export interface Path {
   target: string
   target_ip?: string
   trace_count?: number
-  vantage: "control_plane"
+  vantage: string
 }
 
 export interface PathHealthAlertCreateInput {
@@ -4391,6 +4391,17 @@ export interface PathSnapshot {
   id: string
   observed_at: string
   path: Path
+}
+
+export interface PathVantage {
+  agent_id?: string
+  agent_name?: string
+  label: string
+  vantage: string
+}
+
+export interface PathVantageList {
+  items: PathVantage[]
 }
 
 export interface PeeringEstimateCoverage {
@@ -7729,6 +7740,7 @@ export interface AssignPathTestEntityContextRequest {
 export type AssignPathTestEntityContextResponse = EntityPathContextBinding
 
 export interface GetTestPathRequest {
+  vantage?: string
   id: string
 }
 
@@ -7753,6 +7765,7 @@ export type GetPathEntitiesResponse = EntityPathResult
 
 export interface ListTestPathHistoryRequest {
   id: string
+  vantage?: string
   from?: string
   to?: string
   roundId?: string[]
@@ -7760,6 +7773,12 @@ export interface ListTestPathHistoryRequest {
 }
 
 export type ListTestPathHistoryResponse = PathHistory
+
+export interface ListTestPathVantagesRequest {
+  id: string
+}
+
+export type ListTestPathVantagesResponse = PathVantageList
 
 export interface CreateInstantTestRunRequest {
   id: string
@@ -10261,6 +10280,7 @@ export class ProbectlSDKClient {
     let path = "/v1/tests/{id}/path"
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
+    if (request.vantage !== undefined) query.set("vantage", String(request.vantage))
     return this.requestJSON<GetTestPathResponse>("GET", path, query, undefined)
   }
 
@@ -10287,11 +10307,19 @@ export class ProbectlSDKClient {
     let path = "/v1/tests/{id}/path/history"
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
+    if (request.vantage !== undefined) query.set("vantage", String(request.vantage))
     if (request.from !== undefined) query.set("from", String(request.from))
     if (request.to !== undefined) query.set("to", String(request.to))
     if (request.roundId !== undefined) for (const value of request.roundId) query.append("round_id", String(value))
     if (request.limit !== undefined) query.set("limit", String(request.limit))
     return this.requestJSON<ListTestPathHistoryResponse>("GET", path, query, undefined)
+  }
+
+  async listTestPathVantages(request: ListTestPathVantagesRequest): Promise<ListTestPathVantagesResponse> {
+    let path = "/v1/tests/{id}/path/vantages"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<ListTestPathVantagesResponse>("GET", path, query, undefined)
   }
 
   async createInstantTestRun(request: CreateInstantTestRunRequest): Promise<CreateInstantTestRunResponse> {

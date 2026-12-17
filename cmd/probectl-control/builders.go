@@ -1080,6 +1080,8 @@ func startAgentTransport(
 	// G9 (D-41): agents pull their tenant's signed test set over this mTLS
 	// listener; nil keeps central test distribution off.
 	grpcSrv.WithTestBundles(testBundles)
+	// Agent path vantages (blind test G1): agents report their own traces.
+	grpcSrv.WithPathStore(srv.PathStore())
 	if source, ok := testBundles.(*testsync.Source); ok && source != nil && srv != nil && cfg.FairnessInstantTestAgentsPerSec > 0 {
 		grpcSrv.WithInstantTestPull(func(ctx context.Context, tenant, agent, serial string) ([]byte, error) {
 			return srv.PullInstantTestForAgent(ctx, source, tenant, agent, serial)

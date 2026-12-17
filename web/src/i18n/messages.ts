@@ -183,6 +183,14 @@ const en = {
   'path.graph.scrollRegion': 'Scrollable network path graph',
   'path.vantage.controlPlane': 'Traced from the control plane, not from an agent',
   'path.vantage.unknown': 'Trace vantage not recorded',
+  'path.vantage.select': 'Traced from',
+  'path.vantage.listUnavailable': 'Agent vantages are unavailable; showing the control plane',
+  'path.vantage.optionControlPlane': 'Control plane',
+  'path.vantage.optionAgent': 'Agent {name}',
+  'path.vantage.agent': 'Traced from agent {name}, the route its probes take',
+  'path.vantage.agentEmptyTitle': 'Agent {name} has not traced this test yet',
+  'path.vantage.agentEmptyBody':
+    'Turn on path tracing in the agent configuration (path.enabled). The agent traces each of its tests every few minutes; it needs CAP_NET_RAW (or root) to see the hops.',
   'path.mpls.inferred':
     'Inferred MPLS between hops {from} and {to} (quoted TTLs {fromTTL} and {toTTL})',
   'path.fidelity.title': 'Measurement fidelity',
@@ -1980,6 +1988,15 @@ const es: Record<MessageKey, string> = {
   'path.graph.scrollRegion': 'Gráfico desplazable de la ruta de red',
   'path.vantage.controlPlane': 'Trazada desde el plano de control, no desde un agente',
   'path.vantage.unknown': 'Punto de trazado no registrado',
+  'path.vantage.select': 'Trazada desde',
+  'path.vantage.listUnavailable':
+    'Los puntos de los agentes no estan disponibles; se muestra el plano de control',
+  'path.vantage.optionControlPlane': 'Plano de control',
+  'path.vantage.optionAgent': 'Agente {name}',
+  'path.vantage.agent': 'Trazada desde el agente {name}, la ruta de sus sondas',
+  'path.vantage.agentEmptyTitle': 'El agente {name} aun no ha trazado esta prueba',
+  'path.vantage.agentEmptyBody':
+    'Active el trazado de rutas en la configuracion del agente (path.enabled). El agente traza cada prueba cada pocos minutos; necesita CAP_NET_RAW (o root) para ver los saltos.',
   'path.mpls.inferred':
     'MPLS inferido entre los saltos {from} y {to} (TTL citados: {fromTTL} y {toTTL})',
   'path.fidelity.title': 'Fidelidad de la medición',
@@ -3801,6 +3818,14 @@ const ar: Record<MessageKey, string> = {
   'path.graph.scrollRegion': 'رسم مسار الشبكة القابل للتمرير',
   'path.vantage.controlPlane': 'تم التتبع من مستوى التحكم، وليس من وكيل',
   'path.vantage.unknown': 'نقطة التتبع غير مسجلة',
+  'path.vantage.select': 'تم التتبع من',
+  'path.vantage.listUnavailable': 'نقاط الوكلاء غير متاحة؛ يُعرض مستوى التحكم',
+  'path.vantage.optionControlPlane': 'مستوى التحكم',
+  'path.vantage.optionAgent': 'الوكيل {name}',
+  'path.vantage.agent': 'تم التتبع من الوكيل {name}، وهو مسار مجساته',
+  'path.vantage.agentEmptyTitle': 'لم يتتبع الوكيل {name} هذا الاختبار بعد',
+  'path.vantage.agentEmptyBody':
+    'فعّل تتبع المسار في إعدادات الوكيل (path.enabled). يتتبع الوكيل كل اختبار كل بضع دقائق، ويحتاج إلى CAP_NET_RAW أو صلاحية الجذر لرؤية القفزات.',
   'path.mpls.inferred':
     'استُدل على MPLS بين القفزتين {from} و{to} (قيم TTL المقتبسة: {fromTTL} و{toTTL})',
   'path.fidelity.title': 'دقة القياس',

@@ -67,11 +67,10 @@ export interface Path {
   /** Absent only for snapshots written before the fidelity receipt shipped. */
   measurement_fidelity?: PathMeasurementFidelity
   /**
-   * Where the trace ran from. Path discovery runs in the control plane today
-   * (RTP-19), so every path is traced from the control-plane host, not from an
-   * agent's vantage.
+   * Where the trace ran from: the control-plane host, or `agent:<id>` for a
+   * path an agent traced from its own network (blind test G1).
    */
-  vantage: 'control_plane'
+  vantage: 'control_plane' | `agent:${string}`
   hops: Hop[]
   links: Link[]
   inferred_mpls?: MPLSInference[]
@@ -87,6 +86,8 @@ export interface PathHistoryOptions {
   from?: string
   to?: string
   roundIds?: string[]
+  /** control_plane (default) or agent:<id>. */
+  vantage?: string
 }
 
 export type PathEntityHop = EntityPathHop
@@ -133,15 +134,44 @@ function normalizePath(path: Path): Path {
   }
 }
 
-/** usePath fetches the latest discovered path for a test; null when none exists. */
-export function usePath(testId: string | undefined) {
+/** One place a test's path can be read from: the control plane or an agent. */
+export interface PathVantage {
+  vantage: string
+  label: string
+  agent_id?: string
+  agent_name?: string
+}
+
+export const controlPlaneVantage = 'control_plane'
+
+function vantageQuery(vantage: string | undefined): string {
+  return vantage && vantage !== controlPlaneVantage ? `vantage=${encodeURIComponent(vantage)}` : ''
+}
+
+/** Where a test's path can be read from (blind test G1). */
+export function usePathVantages(testId: string | undefined) {
   return useQuery({
-    queryKey: ['path', testId],
+    queryKey: ['path-vantages', testId],
+    enabled: !!testId,
+    queryFn: () =>
+      apiFetch<{ items: PathVantage[] }>(
+        `/tests/${encodeURIComponent(testId ?? '')}/path/vantages`,
+      ).then((r) => r.items ?? []),
+  })
+}
+
+/** usePath fetches the latest discovered path for a test; null when none exists. */
+export function usePath(testId: string | undefined, vantage?: string) {
+  return useQuery({
+    queryKey: ['path', testId, vantage ?? controlPlaneVantage],
     enabled: !!testId,
     queryFn: async (): Promise<Path | null> => {
+      const query = vantageQuery(vantage)
       try {
         return normalizePath(
-          await apiFetch<Path>(`/tests/${encodeURIComponent(testId ?? '')}/path`),
+          await apiFetch<Path>(
+            `/tests/${encodeURIComponent(testId ?? '')}/path${query ? `?${query}` : ''}`,
+          ),
         )
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) return null
@@ -160,13 +190,22 @@ export function usePathHistory(
 ) {
   const roundIds = (options.roundIds ?? []).filter(Boolean).slice(0, 2)
   return useQuery({
-    queryKey: ['path-history', testId, options.from, options.to, roundIds],
+    queryKey: [
+      'path-history',
+      testId,
+      options.from,
+      options.to,
+      roundIds,
+      options.vantage ?? controlPlaneVantage,
+    ],
     enabled: !!testId && enabled,
     queryFn: async (): Promise<PathSnapshot[]> => {
       const params = new URLSearchParams({ limit: '50' })
       if (options.from) params.set('from', options.from)
       if (options.to) params.set('to', options.to)
       for (const id of roundIds) params.append('round_id', id)
+      if (options.vantage && options.vantage !== controlPlaneVantage)
+        params.set('vantage', options.vantage)
       return apiFetch<{ items: PathSnapshot[] }>(
         `/tests/${encodeURIComponent(testId ?? '')}/path/history?${params.toString()}`,
       ).then((response) =>
@@ -188,7 +227,7 @@ export function useDiscoverPath(testId: string | undefined) {
         normalizePath,
       ),
     onSuccess: (p) => {
-      qc.setQueryData(['path', testId], p)
+      qc.setQueryData(['path', testId, controlPlaneVantage], p)
       void qc.invalidateQueries({ queryKey: ['path-history', testId] })
       void qc.invalidateQueries({ queryKey: ['path-entities'] })
     },

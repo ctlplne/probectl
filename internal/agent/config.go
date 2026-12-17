@@ -70,6 +70,7 @@ type Config struct {
 	Canaries      []CanaryConfig      `yaml:"canaries"`
 	A2A           A2AConfig           `yaml:"a2a"`
 	TestSync      TestSyncConfig      `yaml:"test_sync"`
+	Path          PathConfig          `yaml:"path"`
 	Security      SecurityConfig      `yaml:"security"`
 
 	ProspectCollectionEndsAt configschema.ProspectCollectionEnd `yaml:"prospect_collection_ends_at,omitempty"`
@@ -591,6 +592,9 @@ func (c *Config) validate() error {
 	}
 	if c.TLS.CertFile == "" || c.TLS.KeyFile == "" || c.TLS.CAFile == "" {
 		return fmt.Errorf("config: tls.cert_file, tls.key_file, and tls.ca_file are required (mTLS)")
+	}
+	if err := c.Path.validate(); err != nil {
+		return fmt.Errorf("config: %w", err)
 	}
 	if c.Buffer.DrainMaxRecords < 0 {
 		return fmt.Errorf("config: buffer.drain_max_records must be >= 0")

@@ -108,6 +108,12 @@ func cmdTest(cfg Config, args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		return runRawOperation(cfg, apiOp{Method: http.MethodGet, Path: "/v1/tests/{id}/path/history", ArgName: "id"}, args[1:], stdout, stderr)
+	case "path-vantages":
+		if len(args) < 2 {
+			fmt.Fprintln(stderr, "test path-vantages: missing <id>")
+			return 2
+		}
+		return runRawOperation(cfg, apiOp{Method: http.MethodGet, Path: "/v1/tests/{id}/path/vantages", ArgName: "id"}, args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "test: unknown subcommand %q\n", args[0])
 		return 2

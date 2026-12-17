@@ -96,6 +96,7 @@ var verdictSurfaceKinds = map[string]string{
 	"GET /v1/abac/policies":                                recordSurface,
 	"GET /v1/alerts":                                       recordSurface,
 	"GET /v1/egress-allowlist":                             recordSurface,
+	"GET /v1/tests/{id}/path/vantages":                     recordSurface,
 	"GET /v1/bgp/visibility":                               recordSurface,
 	"POST /v1/alerts/maintenance/preview":                  recordSurface,
 	"GET /v1/audit":                                        recordSurface,

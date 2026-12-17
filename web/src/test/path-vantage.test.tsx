@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { describe, expect, test, vi } from 'vitest'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { renderApp } from './renderApp'
+import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
+import { samplePath } from './pathFixture'
+
+const agent = '0961176d-13bf-4dc4-9be7-5468c4882b59'
+const other = '22222222-2222-4222-8222-222222222222'
+
+// G1 (blind test): the Path page reads a test's route from the control plane
+// or from one of the agents that run it, and says which.
+describe('path vantages', () => {
+  test('switches between the control plane and an agent, and explains an agent with no trace', async () => {
+    const base = defaultFetch()
+    const reads: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'https://probectl.invalid')
+        const p = pathOf(input)
+        if (p === '/v1/tests' && (init?.method ?? 'GET') === 'GET')
+          return jsonResponse({
+            items: [
+              {
+                id: 't1',
+                name: 'shop',
+                type: 'http',
+                target: 'https://shop.example/',
+                interval_seconds: 60,
+                enabled: true,
+              },
+            ],
+          })
+        if (p === '/v1/tests/t1/path/vantages')
+          return jsonResponse({
+            items: [
+              { vantage: 'control_plane', label: 'Control plane' },
+              {
+                vantage: `agent:${agent}`,
+                label: 'Agent edge-paris',
+                agent_id: agent,
+                agent_name: 'edge-paris',
+              },
+              {
+                vantage: `agent:${other}`,
+                label: 'Agent edge-quiet',
+                agent_id: other,
+                agent_name: 'edge-quiet',
+              },
+            ],
+          })
+        if (p === '/v1/tests/t1/path') {
+          const vantage = url.searchParams.get('vantage') ?? 'control_plane'
+          reads.push(vantage)
+          if (vantage === `agent:${other}`)
+            return jsonResponse({ error: { code: 'not_found', message: 'no path' } }, 404)
+          return jsonResponse({ ...samplePath, vantage })
+        }
+        if (p === '/v1/tests/t1/path/history') return jsonResponse({ items: [] })
+        return base(input, init)
+      }),
+    )
+    renderApp('/path', { me: { permissions: ['test.read'] } })
+    expect(
+      await screen.findByText('Traced from the control plane, not from an agent'),
+    ).toBeInTheDocument()
+    const from = await screen.findByLabelText('Traced from')
+    await screen.findByRole('option', { name: 'Agent edge-paris' })
+    await userEvent.selectOptions(from, `agent:${agent}`)
+    expect(
+      await screen.findByText('Traced from agent edge-paris, the route its probes take'),
+    ).toBeInTheDocument()
+    await userEvent.selectOptions(from, `agent:${other}`)
+    expect(
+      await screen.findByText('Agent edge-quiet has not traced this test yet'),
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(reads).toEqual(['control_plane', `agent:${agent}`, `agent:${other}`]),
+    )
+  })
+})

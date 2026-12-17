@@ -169,4 +169,11 @@ func (c *Client) ReportEndpoint(ctx context.Context, sessionID, host string, por
 }
 
 // Close closes the connection.
+// ReportPath sends one agent-traced path round. Tenant and agent come from this
+// client's certificate.
+func (c *Client) ReportPath(ctx context.Context, req *agentv1.ReportPathRequest) error {
+	_, err := c.svc.ReportPath(ctx, req)
+	return err
+}
+
 func (c *Client) Close() error { return c.conn.Close() }

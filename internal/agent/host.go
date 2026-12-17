@@ -30,6 +30,9 @@ type scheduled struct {
 	interval       time.Duration
 	testID         string
 	definitionHash string
+	// target and params are the test's own, for agent path tracing.
+	target string
+	params map[string]string
 }
 
 const resultEnvelopeSchemaVersion uint32 = 1

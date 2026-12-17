@@ -2102,6 +2102,18 @@
         }
       ],
       "get": {
+        "parameters": [
+          {
+            "name": "vantage",
+            "in": "query",
+            "required": false,
+            "description": "Where the trace ran from: control_plane (the default) or agent:<agent id> for one of the tenant's agents. Another tenant's agent is not found.",
+            "schema": {
+              "type": "string",
+              "pattern": "^(control_plane|agent:[0-9a-fA-F-]{36})$"
+            }
+          }
+        ],
         "x-required-permission": "test.read",
         "operationId": "getTestPath",
         "summary": "Latest discovered network path for a test (path-viz data)",
@@ -2247,6 +2259,48 @@
         }
       }
     },
+    "/v1/tests/{id}/path/vantages": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TenantHeader"
+        },
+        {
+          "$ref": "#/components/parameters/IdPath"
+        }
+      ],
+      "get": {
+        "x-required-permission": "test.read",
+        "operationId": "listTestPathVantages",
+        "summary": "List where a test's path can be read from",
+        "description": "The control plane, and every agent of the caller's tenant that has reported a result for the test. An agent's path exists once that agent has traced one (path.enabled in its configuration).",
+        "tags": [
+          "tests"
+        ],
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "resource_admitted": true,
+          "reason": "One entry for the control plane plus the tenant's agents that run this test, read from the bounded latest-result view."
+        },
+        "responses": {
+          "200": {
+            "description": "Vantages, the control plane first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PathVantageList"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/tests/{id}/path/history": {
       "parameters": [
         {
@@ -2254,6 +2308,16 @@
         },
         {
           "$ref": "#/components/parameters/IdPath"
+        },
+        {
+          "name": "vantage",
+          "in": "query",
+          "required": false,
+          "description": "Where the trace ran from: control_plane (the default) or agent:<agent id> for one of the tenant's agents. Another tenant's agent is not found.",
+          "schema": {
+            "type": "string",
+            "pattern": "^(control_plane|agent:[0-9a-fA-F-]{36})$"
+          }
         },
         {
           "name": "from",
@@ -28900,6 +28964,41 @@
           "method": {"type": "string", "enum": ["quoted_ttl"]}
         }
       },
+      "PathVantage": {
+        "type": "object",
+        "required": [
+          "vantage",
+          "label"
+        ],
+        "properties": {
+          "vantage": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "agent_name": {
+            "type": "string"
+          }
+        }
+      },
+      "PathVantageList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PathVantage"
+            }
+          }
+        }
+      },
       "Path": {
         "type": "object",
         "description": "A merged, multi-path traceroute result.",
@@ -28933,10 +29032,8 @@
           },
           "vantage": {
             "type": "string",
-            "enum": [
-              "control_plane"
-            ],
-            "description": "Where the trace ran from. control_plane: the control plane traced the path from its own host, which can differ from the route an agent's probes take. Path discovery does not run on agents yet."
+            "pattern": "^(control_plane|agent:[0-9a-fA-F-]{36})$",
+            "description": "Where the trace ran from. control_plane: the control plane traced the path from its own host, which can differ from the route an agent's probes take. agent:<agent id>: that agent traced it from its own network (agent path tracing, enabled in the agent's path settings). Read an agent's rounds with ?vantage=agent:<agent id>."
           },
           "hops": {
             "type": "array",

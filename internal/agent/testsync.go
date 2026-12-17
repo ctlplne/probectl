@@ -373,7 +373,7 @@ func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool) (string, ce
 	if err != nil {
 		return "invalid_test", centralDef{}
 	}
-	return "", centralDef{id: t.ID, hash: hash, sched: scheduled{canary: c, interval: interval, testID: t.ID, definitionHash: hash}}
+	return "", centralDef{id: t.ID, hash: hash, sched: scheduled{canary: c, interval: interval, testID: t.ID, definitionHash: hash, target: t.Target, params: copyParams(t.Params)}}
 }
 
 func copyParams(p map[string]string) map[string]string {

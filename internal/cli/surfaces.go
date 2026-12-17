@@ -690,6 +690,7 @@ func specialCLICoverage() []cliCoverage {
 		{Method: http.MethodGet, Path: "/v1/tests/{id}/path", Command: "probectl test path <id>"},
 		{Method: http.MethodPost, Path: "/v1/tests/{id}/path", Command: "probectl test path <id> --body"},
 		{Method: http.MethodGet, Path: "/v1/tests/{id}/path/history", Command: "probectl test path-history <id>"},
+		{Method: http.MethodGet, Path: "/v1/tests/{id}/path/vantages", Command: "probectl test path-vantages <id>"},
 		{Method: http.MethodPost, Path: "/v1/tests/{id}/runs", Command: "probectl test run <id> --body-file <file>"},
 		{Method: http.MethodGet, Path: "/v1/test-runs/{id}", Command: "probectl test run-status <id>"},
 		{Method: http.MethodGet, Path: "/v1/test-runs/{id}/events", Command: "probectl test run-events <id>"},

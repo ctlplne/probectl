@@ -44,6 +44,8 @@ var errUnsupportedResultEnvelopeVersion = errors.New("agent: unsupported result 
 // drains the buffer to the control plane — reconnecting with backoff so probing
 // is never blocked by an outage.
 type Agent struct {
+	// pathOut queues agent-traced path rounds for the next session tick.
+	pathOut           *pathQueue
 	cfg               *Config
 	log               *slog.Logger
 	buffer            *Buffer
@@ -92,10 +94,10 @@ func New(cfg *Config, reg *canary.Registry, log *slog.Logger) (*Agent, error) {
 				return nil, err
 			}
 		}
-		sched = append(sched, scheduled{canary: c, interval: cc.Interval.Std(), testID: cc.TestID, definitionHash: digest})
+		sched = append(sched, scheduled{canary: c, interval: cc.Interval.Std(), testID: cc.TestID, definitionHash: digest, target: cc.Target, params: cc.Params})
 	}
 	host := &Host{scheduled: sched, buffer: buffer, tenantID: id.TenantID, agentID: id.AgentID, log: log}
-	a := &Agent{cfg: cfg, log: log, buffer: buffer, host: host, reg: reg, tenantID: id.TenantID, agentID: id.AgentID}
+	a := &Agent{cfg: cfg, log: log, buffer: buffer, host: host, reg: reg, tenantID: id.TenantID, agentID: id.AgentID, pathOut: &pathQueue{}}
 	// G9: the tenant from the CERTIFICATE is the only tenant whose bundle the
 	// agent accepts.
 	a.sync, err = newTestSyncer(cfg.TestSync, id.TenantID, reg, host, log)
@@ -145,6 +147,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	if a.coordinator != nil {
 		g.Go(func() error { return a.coordinator.Run(gctx) })
+	}
+	if a.cfg.Path.Enabled {
+		g.Go(func() error { a.runPathVantage(gctx); return nil })
 	}
 	return g.Wait()
 }
@@ -284,6 +289,7 @@ func (a *Agent) session(ctx context.Context, client *Client) error {
 			if err := a.drainOnce(ctx, client); err != nil {
 				return fmt.Errorf("drain: %w", err)
 			}
+			a.sendPathReports(ctx, client)
 		}
 	}
 }
