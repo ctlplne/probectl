@@ -140,14 +140,34 @@ func TestDeviceDiscoveryScanReviewAddStaysInItsTenant(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 2. Only tenant A's collector gets the job, once.
+	// 2. Only tenant A's collector gets the job, once. A pull is also the
+	// collector's heartbeat, so age its row first and watch who refreshes it.
+	in(tenantA, func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `UPDATE agents SET last_seen_at = now() - interval '2 hours', status = 'offline' WHERE id = $1`, collectorA)
+		return err
+	})
+	seenA := func() (*time.Time, string) {
+		t.Helper()
+		var at *time.Time
+		var status string
+		in(tenantA, func(ctx context.Context, sc tenancy.Scope) error {
+			return sc.Q.QueryRow(ctx, `SELECT last_seen_at, status FROM agents WHERE id = $1`, collectorA).Scan(&at, &status)
+		})
+		return at, status
+	}
 	if _, code := pull(tokB, collectorA); code != http.StatusNotFound {
 		t.Fatalf("tenant B pulled tenant A's collector: %d", code)
+	}
+	if at, status := seenA(); status != "offline" || at == nil || time.Since(*at) < time.Hour {
+		t.Fatalf("tenant B's refused pull touched tenant A's collector: %v %s", at, status)
 	}
 	work, code := pull(tokA, collectorA)
 	if code != http.StatusOK || len(work.Jobs) != 1 || work.Jobs[0].ID != created.ID || work.Jobs[0].TenantID != tenantA ||
 		work.Jobs[0].Credentials[0].Name != "snmp-lab" || len(work.Devices) != 0 {
 		t.Fatalf("first pull = %d %+v", code, work)
+	}
+	if at, status := seenA(); status != "online" || at == nil || time.Since(*at) > time.Minute {
+		t.Fatalf("a pull did not mark the collector seen: %v %s", at, status)
 	}
 	if again, _ := pull(tokA, collectorA); len(again.Jobs) != 0 {
 		t.Fatalf("a running job was handed out twice: %+v", again)
@@ -176,6 +196,9 @@ func TestDeviceDiscoveryScanReviewAddStaysInItsTenant(t *testing.T) {
 	}
 	if view.Job.Status != "review" || len(view.Results) != 2 || view.Job.NextRunAt == nil || time.Until(*view.Job.NextRunAt) < 23*time.Hour {
 		t.Fatalf("job after report = %+v (%d results)", view.Job, len(view.Results))
+	}
+	if view.Job.Answered != 2 || view.Job.Pending != 2 {
+		t.Fatalf("counts after report = answered %d, pending %d; want 2, 2", view.Job.Answered, view.Job.Pending)
 	}
 
 	// 4. Tenant B sees nothing and cannot review it.
@@ -219,6 +242,15 @@ func TestDeviceDiscoveryScanReviewAddStaysInItsTenant(t *testing.T) {
 	}
 	if decisions["127.0.0.1"] != "approved" || decisions["127.0.0.2"] != "ignored" {
 		t.Fatalf("decisions after rescan = %v", decisions)
+	}
+	// Nothing is left to decide, in the job and in the list.
+	var listA struct{ Items []store.DeviceDiscoveryJob }
+	if rec := as(cookieA, http.MethodGet, "/v1/device-discovery/jobs", nil); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &listA) != nil || len(listA.Items) != 1 {
+		t.Fatalf("tenant A list = %d %s", rec.Code, rec.Body)
+	}
+	if view.Job.Answered != 2 || view.Job.Pending != 0 || listA.Items[0].Answered != 2 || listA.Items[0].Pending != 0 {
+		t.Fatalf("counts after review = job %d/%d, list %d/%d; want answered 2, pending 0",
+			view.Job.Answered, view.Job.Pending, listA.Items[0].Answered, listA.Items[0].Pending)
 	}
 
 	// 7. Deleting the job stops polling its devices; every step was audited.

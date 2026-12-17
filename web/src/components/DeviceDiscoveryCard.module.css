@@ -39,6 +39,16 @@
   justify-items: start;
 }
 
+/* A short scan name stays on one line; a long one wraps between words. */
+.nameCell {
+  min-inline-size: calc(var(--space-8) * 3);
+}
+
+/* Status badges and collector host names never break mid-word. */
+.nowrap {
+  white-space: nowrap;
+}
+
 .heading {
   margin: 0;
   font-size: var(--font-size-sm);

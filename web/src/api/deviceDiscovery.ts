@@ -37,6 +37,10 @@ export interface DiscoveryJob {
   started_at?: string
   finished_at?: string
   created_at: string
+  /** Devices the job's scans found. */
+  answered: number
+  /** Found devices still waiting for an approve or ignore decision. */
+  pending: number
 }
 
 export interface DiscoveredDevice {

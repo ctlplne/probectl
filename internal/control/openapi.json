@@ -31948,7 +31948,9 @@
           "credentials",
           "rescan_hours",
           "status",
-          "created_at"
+          "created_at",
+          "answered",
+          "pending"
         ],
         "properties": {
           "id": {
@@ -32007,6 +32009,16 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "answered": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices the job's scans found."
+          },
+          "pending": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Found devices still waiting for an approve or ignore decision."
           }
         }
       },

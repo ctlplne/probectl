@@ -1988,6 +1988,7 @@ export interface DeviceDiscoveryCredential {
 }
 
 export interface DeviceDiscoveryJob {
+  answered: number
   collector_id: string
   created_at: string
   credentials: DeviceDiscoveryCredential[]
@@ -1996,6 +1997,7 @@ export interface DeviceDiscoveryJob {
   last_error?: string
   name: string
   next_run_at?: string
+  pending: number
   ranges: string[]
   rescan_hours: number
   started_at?: string

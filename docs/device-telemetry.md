@@ -800,7 +800,9 @@ file. An admin (`agent.write`) picks one of the tenant's registered device
 collectors, the ranges, the SNMP credential's *name* on that collector, and
 whether to repeat the scan (every 6, 12 or 24 hours, or weekly). The
 collector pulls the scan, runs it with the credential only it holds, and
-reports the devices that answered. The admin ticks the ones to keep and
+reports the devices that answered. The scan list shows how many devices
+answered and how many still wait for a decision, and a scan reads
+**Reviewed** once none waits. The admin ticks the ones to keep and
 chooses **Add selected to monitoring**; from its next pull the collector
 polls them with its own defaults and collection profile, as if they were in
 its `devices:` list. A device that is no longer approved (or whose scan is
@@ -836,7 +838,8 @@ probectl api-tokens create --body '{"name":"branch-collector discovery","scopes"
 ```
 
 The collector re-reads the file on every pull, so you can rotate it in place.
-A collector with discovery on may start with no static devices.
+A collector with discovery on may start with no static devices; each pull marks
+it seen, so it shows online in the fleet before it polls anything.
 
 ### From the command line
 

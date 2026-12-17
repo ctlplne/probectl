@@ -40,6 +40,10 @@ type DeviceDiscoveryJob struct {
 	StartedAt   *time.Time                  `json:"started_at,omitempty"`
 	FinishedAt  *time.Time                  `json:"finished_at,omitempty"`
 	CreatedAt   time.Time                   `json:"created_at"`
+	// Answered counts the devices the job's scans found; Pending counts those
+	// still waiting for an approve or ignore decision.
+	Answered int `json:"answered"`
+	Pending  int `json:"pending"`
 }
 
 // DeviceDiscoveryJobInput is a new job, validated by the API first.
@@ -79,14 +83,23 @@ const (
 	deviceDiscoveryStale = time.Hour
 )
 
+// The two counts are what a reviewer needs from the list: how many devices
+// answered the latest scans and how many still wait for a decision. They are
+// correlated on the row's own tenant and id, so they work in RETURNING too.
 const deviceDiscoveryJobColumns = `id::text, tenant_id::text, collector_id, name, ranges, credentials,
- rescan_hours, status, last_error, next_run_at, started_at, finished_at, created_at`
+ rescan_hours, status, last_error, next_run_at, started_at, finished_at, created_at,
+ (SELECT count(*) FROM device_discovery_results r
+   WHERE r.tenant_id = device_discovery_jobs.tenant_id AND r.job_id = device_discovery_jobs.id),
+ (SELECT count(*) FROM device_discovery_results r
+   WHERE r.tenant_id = device_discovery_jobs.tenant_id AND r.job_id = device_discovery_jobs.id
+     AND r.decision = 'pending')`
 
 func scanDeviceDiscoveryJob(row interface{ Scan(...any) error }) (DeviceDiscoveryJob, error) {
 	var j DeviceDiscoveryJob
 	var creds []byte
 	if err := row.Scan(&j.ID, &j.TenantID, &j.CollectorID, &j.Name, &j.Ranges, &creds, &j.RescanHours,
-		&j.Status, &j.LastError, &j.NextRunAt, &j.StartedAt, &j.FinishedAt, &j.CreatedAt); err != nil {
+		&j.Status, &j.LastError, &j.NextRunAt, &j.StartedAt, &j.FinishedAt, &j.CreatedAt,
+		&j.Answered, &j.Pending); err != nil {
 		return DeviceDiscoveryJob{}, notFound("device discovery job", err)
 	}
 	if err := json.Unmarshal(creds, &j.Credentials); err != nil {
@@ -287,6 +300,22 @@ func (DeviceDiscovery) DeviceCollectors(ctx context.Context, s tenancy.Scope) ([
 		err := r.Scan(&c.ID, &c.Name, &c.Hostname, &c.LastSeenAt)
 		return c, err
 	})
+}
+
+// MarkDeviceCollectorSeen records a pull from one of the tenant's device
+// collectors: the pull proves the collector runs and reaches the control
+// plane, so a collector that only scans (no devices yet) shows online in the
+// fleet instead of stale at its registration time. It reports false, and
+// changes nothing, for an id that is not a device collector of the tenant.
+func (DeviceDiscovery) MarkDeviceCollectorSeen(ctx context.Context, s tenancy.Scope, id string) (bool, error) {
+	tag, err := s.Q.Exec(ctx, `
+		UPDATE agents SET status = 'online', last_seen_at = now()
+		 WHERE tenant_id = $1 AND id::text = $2 AND collector_plane = 'device'`,
+		s.Tenant.String(), id)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 // IsDeviceCollector reports whether id is one of the tenant's device collectors.

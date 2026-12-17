@@ -2101,6 +2101,7 @@ type DeviceDiscoveryCredential struct {
 }
 
 type DeviceDiscoveryJob struct {
+	Answered    int                         `json:"answered"`
 	CollectorId string                      `json:"collector_id"`
 	CreatedAt   string                      `json:"created_at"`
 	Credentials []DeviceDiscoveryCredential `json:"credentials"`
@@ -2109,6 +2110,7 @@ type DeviceDiscoveryJob struct {
 	LastError   string                      `json:"last_error,omitempty"`
 	Name        string                      `json:"name"`
 	NextRunAt   string                      `json:"next_run_at,omitempty"`
+	Pending     int                         `json:"pending"`
 	Ranges      []string                    `json:"ranges"`
 	RescanHours int                         `json:"rescan_hours"`
 	StartedAt   string                      `json:"started_at,omitempty"`

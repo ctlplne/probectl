@@ -54,6 +54,8 @@ test('an admin starts a scan, reviews what answered and adds a device', async ()
     status: 'review',
     next_run_at: '2026-12-18T10:00:00Z',
     created_at: '2026-12-17T10:00:00Z',
+    answered: 2,
+    pending: 2,
   }
   const results = [
     {
@@ -105,9 +107,13 @@ test('an admin starts a scan, reviews what answered and adds a device', async ()
     if (path === `/v1/device-discovery/jobs/${JOB}/review`) {
       const body = JSON.parse(String(init?.body)) as { approve: string[]; ignore: string[] }
       reviews.push(body)
-      for (const r of results) if (body.approve.includes(r.address)) r.decision = 'approved'
-      job = { ...job }
-      return Promise.resolve(jsonResponse({ changed: body.approve.length }))
+      for (const r of results) {
+        if (body.approve.includes(r.address)) r.decision = 'approved'
+        if (body.ignore.includes(r.address)) r.decision = 'ignored'
+      }
+      job = { ...job, pending: results.filter((r) => r.decision === 'pending').length }
+      jobs = [job]
+      return Promise.resolve(jsonResponse({ changed: body.approve.length + body.ignore.length }))
     }
     return fallback(input, init)
   })
@@ -134,6 +140,10 @@ test('an admin starts a scan, reviews what answered and adds a device', async ()
   })
 
   expect(await screen.findByText('Ready to review')).toBeInTheDocument()
+  // The schedule rides under the status, so the table keeps four columns.
+  const scans = screen.getByRole('table', { name: 'Scans' })
+  expect(within(scans).getAllByRole('columnheader')).toHaveLength(4)
+  expect(within(scans).getByText(/Every day · Next scan/)).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Review branch' }))
   const panel = await screen.findByRole('region', { name: 'Devices that answered branch' })
   expect(within(panel).getByText('edge-r1')).toBeInTheDocument()
@@ -142,6 +152,16 @@ test('an admin starts a scan, reviews what answered and adds a device', async ()
   await userEvent.click(within(panel).getByRole('button', { name: 'Add selected to monitoring' }))
   await waitFor(() => expect(reviews).toEqual([{ approve: ['10.1.0.1'], ignore: [] }]))
   expect(await within(panel).findByText('Monitored')).toBeInTheDocument()
+  // One device still waits, so the scan still asks for review.
+  expect(await screen.findByText('2 answered · 1 to review')).toBeInTheDocument()
+  expect(screen.getByText('Ready to review')).toBeInTheDocument()
+  await userEvent.click(within(panel).getByRole('checkbox', { name: 'Select 10.1.0.2' }))
+  await userEvent.click(within(panel).getByRole('button', { name: 'Ignore selected' }))
+  await waitFor(() => expect(reviews).toHaveLength(2))
+  // Nothing is left to decide: the list says so instead of "Ready to review".
+  expect(await screen.findByText('Reviewed')).toBeInTheDocument()
+  expect(screen.getByText('2 answered · 0 to review')).toBeInTheDocument()
+  expect(screen.queryByText('Ready to review')).not.toBeInTheDocument()
 })
 
 test('without a device collector the card says how to get one, and readers cannot start scans', async () => {

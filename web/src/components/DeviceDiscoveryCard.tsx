@@ -15,6 +15,7 @@ import { Select } from './Select'
 import { EmptyState, LoadingState } from './States'
 import { Table } from './Table'
 import { TextArea } from './TextArea'
+import { cn } from '../lib/cn'
 import { useAuth } from '../auth/useAuth'
 import { useI18n } from '../i18n/useI18n'
 import { formatDecimal } from '../i18n/number'
@@ -33,11 +34,23 @@ import {
 } from '../api/deviceDiscovery'
 
 const RESCANS = [0, 6, 12, 24, 168] as const
-const STATUS_TONE: Record<DiscoveryStatus, BadgeTone> = {
+type Rescan = (typeof RESCANS)[number]
+const isRescan = (hours: number): hours is Rescan => (RESCANS as readonly number[]).includes(hours)
+// What the list shows: a finished scan reads "Ready to review" only while a
+// found device still waits for a decision.
+type ScanState = Exclude<DiscoveryStatus, 'review'> | 'review' | 'reviewed' | 'empty'
+const STATUS_TONE: Record<ScanState, BadgeTone> = {
   queued: 'neutral',
   running: 'info',
-  review: 'success',
+  review: 'warning',
+  reviewed: 'success',
+  empty: 'neutral',
   failed: 'danger',
+}
+const scanState = (j: DiscoveryJob): ScanState => {
+  if (j.status !== 'review') return j.status
+  if (j.pending > 0) return 'review'
+  return j.answered > 0 ? 'reviewed' : 'empty'
 }
 
 /**
@@ -195,7 +208,7 @@ function JobsTable({
   canWrite: boolean
   onReview: (id: string) => void
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const run = useRunDiscoveryJob()
   const remove = useDeleteDiscoveryJob()
   const [deleting, setDeleting] = useState<DiscoveryJob>()
@@ -211,9 +224,11 @@ function JobsTable({
             key: 'name',
             header: t('device.discovery.col.name'),
             render: (j) => (
-              <span className={styles.cellStack}>
+              <span className={cn(styles.cellStack, styles.nameCell)}>
                 <strong>{j.name}</strong>
-                <span className={styles.muted}>{collectorName(j.collector_id)}</span>
+                <span className={cn(styles.muted, styles.nowrap)}>
+                  {collectorName(j.collector_id)}
+                </span>
               </span>
             ),
           },
@@ -227,18 +242,29 @@ function JobsTable({
             header: t('device.discovery.col.status'),
             render: (j) => (
               <span className={styles.cellStack}>
-                <Badge tone={STATUS_TONE[j.status]}>
-                  {t(`device.discovery.status.${j.status}`)}
+                <Badge tone={STATUS_TONE[scanState(j)]} className={styles.nowrap}>
+                  {t(`device.discovery.status.${scanState(j)}`)}
                 </Badge>
+                {j.answered > 0 ? (
+                  <span className={styles.muted}>
+                    {t('device.discovery.counts', {
+                      answered: formatDecimal(j.answered, locale),
+                      pending: formatDecimal(j.pending, locale),
+                    })}
+                  </span>
+                ) : null}
+                <span className={styles.muted}>
+                  {isRescan(j.rescan_hours) ? t(`device.discovery.rescan.${j.rescan_hours}`) : null}
+                  {j.next_run_at ? (
+                    <>
+                      {' · '}
+                      {t('device.discovery.col.next')} <DateTime value={j.next_run_at} />
+                    </>
+                  ) : null}
+                </span>
                 {j.last_error ? <span className={styles.error}>{j.last_error}</span> : null}
               </span>
             ),
-          },
-          {
-            key: 'next',
-            header: t('device.discovery.col.next'),
-            render: (j) =>
-              j.next_run_at ? <DateTime value={j.next_run_at} /> : t('device.discovery.never'),
           },
           {
             key: 'actions',
@@ -383,7 +409,7 @@ function ReviewPanel({ jobID, canWrite }: { jobID: string; canWrite: boolean }) 
                 key: 'decision',
                 header: t('device.discovery.col.decision'),
                 render: (r) => (
-                  <Badge tone={decisionTone[r.decision]}>
+                  <Badge tone={decisionTone[r.decision]} className={styles.nowrap}>
                     {t(`device.discovery.decision.${r.decision}`)}
                   </Badge>
                 ),

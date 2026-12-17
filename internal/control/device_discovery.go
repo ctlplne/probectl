@@ -271,7 +271,7 @@ func (s *Server) handleDiscoveryWork(w http.ResponseWriter, r *http.Request) err
 	collector := strings.TrimSpace(pull.CollectorID)
 	work := deviceDiscoveryWork{Jobs: []device.DiscoveryJob{}, Devices: []device.ManagedDevice{}}
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		ok, err := (store.DeviceDiscovery{}).IsDeviceCollector(ctx, sc, collector)
+		ok, err := (store.DeviceDiscovery{}).MarkDeviceCollectorSeen(ctx, sc, collector)
 		if err != nil {
 			return err
 		}
@@ -288,7 +288,8 @@ func (s *Server) handleDiscoveryWork(w http.ResponseWriter, r *http.Request) err
 			claimed = append(claimed, j.ID)
 		}
 		// A pull that claims a scan changes state and is audited; an empty
-		// pull only re-reads the collector's own approved list (every 30 s).
+		// pull only marks the collector seen and re-reads its own approved
+		// list (every 30 s).
 		if len(claimed) > 0 {
 			if err := s.recordAudit(ctx, sc, r, "device.discovery_claim", collector, map[string]any{"jobs": claimed}); err != nil {
 				return err
