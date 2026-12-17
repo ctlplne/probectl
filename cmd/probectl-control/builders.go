@@ -832,11 +832,15 @@ func dispatchEarlyCommand(cmd string) (handled bool, err error) {
 	case "testsync":
 		// G9: print the test-bundle public key agents verify with.
 		return true, runTestSync(os.Args[2:], os.Getenv, os.Stdout)
+	case "quickstart":
+		// G8 (blind test): one existing PostgreSQL to a startable control
+		// plane with this binary alone; it runs the other subcommands itself.
+		return true, runQuickstart(os.Args[2:], os.Stdout)
 	case "serve", "migrate", "audit-retention", "audit-retention-check", "mcp-stdio", "mcp-token", "scim-token", "bootstrap-admin", "agent-ca", "enroll-token", "revoke-agent", "revoke-enroll-token", "register-collector", "replay-deadletter", "envelope-rewrap", "backup-control-state", "sync-cloud-topology":
 		// fall through to the configured path in run()
 		return false, nil
 	default:
-		return true, fmt.Errorf("unknown command %q (want: serve | migrate | audit-retention | audit-retention-check | audit-key-init | mcp-stdio | mcp-token | scim-token | bootstrap-admin | agent-ca | enroll-token | revoke-agent | revoke-enroll-token | register-collector | replay-deadletter | envelope-rewrap | bgp-analyzer | public-mrt-fetch | testsync | gen-cert | stage-binary | stage-credentials | ir-key-install | support-bundle | preflight | backup-seal | backup-open | backup-rewrap | backup-control-state | restore-control-state | sync-cloud-topology | version)", cmd)
+		return true, fmt.Errorf("unknown command %q (want: serve | migrate | audit-retention | audit-retention-check | audit-key-init | mcp-stdio | mcp-token | scim-token | bootstrap-admin | agent-ca | enroll-token | revoke-agent | revoke-enroll-token | register-collector | replay-deadletter | envelope-rewrap | bgp-analyzer | public-mrt-fetch | testsync | quickstart | gen-cert | stage-binary | stage-credentials | ir-key-install | support-bundle | preflight | backup-seal | backup-open | backup-rewrap | backup-control-state | restore-control-state | sync-cloud-topology | version)", cmd)
 	}
 }
 

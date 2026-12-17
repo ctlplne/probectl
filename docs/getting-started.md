@@ -69,7 +69,44 @@ Two things shape every step.
 | Docker and a clean checkout, and want data in one command | [Path A: the evaluation stack](#the-fastest-way-to-first-data-the-evaluation-stack) |
 | A control plane running in session auth (the production-shaped stack, [Helm](glossary.md#helm) or a bundle install) | [Path B: against a running control plane](#path-b-against-a-running-control-plane) |
 | Many sites to install | [Install probectl: start here](ops/install-front-door.md) |
+| The release binaries and an existing [PostgreSQL](glossary.md#postgres), but no Docker, [Kubernetes](glossary.md#kubernetes) or Go toolchain | [The native quickstart](#the-native-quickstart-one-binary-and-an-existing-postgresql) |
 | A Go toolchain and no containers | [Getting started from source](getting-started-from-source.md) |
+
+## The native quickstart: one binary and an existing PostgreSQL
+
+For a host where you cannot run Docker or Kubernetes and have no Go toolchain,
+`probectl-control quickstart` takes a PostgreSQL you already run (version 16 or
+later, as a login that owns the database) to a control plane that starts. It
+needs nothing else: no `psql`, no `openssl`, no source checkout
+([`quickstart.go`](../cmd/probectl-control/quickstart.go)).
+
+```sh
+probectl-control quickstart \
+  -database-url 'postgres://owner:<password>@127.0.0.1:5432/probectl' \
+  -dir ./probectl-quickstart -admin-email you@example.com
+. ./probectl-quickstart/control.env && probectl-control serve
+probectl-agent -config ./probectl-quickstart/agent.yml
+```
+
+It writes everything into the directory, owner-only (`0700`/`0600`), and a
+rerun keeps what exists: an envelope key file, a session key and a random
+password for the least-privilege `probectl_runtime` login it creates; the
+schema; the agent [CA](glossary.md#ca) (the root key goes to `agent-ca-root.key`, move it
+offline); a self-signed HTTPS certificate; the first administrator; an API token
+for the CLI (`api-token`, 30 days); a one-time join token; an `agent.yml` that
+enrolls itself on first start; and `control.env`, the settings the server
+starts with. The server serves as the runtime login, never as the owner.
+
+Sign-in is never weakened. A release binary serves real sessions: the CLI and
+API work at once with the token (`export PROBECTL_API_TOKEN=$(cat
+./probectl-quickstart/api-token)`), and the web UI needs an OIDC provider, either
+for the deployment (`-oidc-issuer`, `-oidc-client-id`, `-oidc-client-secret`) or
+set for the tenant afterwards ([Identity providers](auth/self-hosted-idp.md)).
+Only a from-source dev build (`make build-devauth`) uses the loopback dev
+sign-in. Results are held in memory (`PROBECTL_ALLOW_VOLATILE` is set) until you
+point the stores at [ClickHouse](glossary.md#clickhouse) and a bus ([Configuration](configuration.md)).
+From an empty PostgreSQL to an enrolled agent and a failing test that fires the
+default **Test failing** [alert](glossary.md#alert) takes about a minute.
 
 ## The fastest way to first data: the evaluation stack
 
