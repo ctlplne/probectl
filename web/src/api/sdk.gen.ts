@@ -1845,6 +1845,17 @@ export interface DeviceCollectionOutcomeResponse {
 
 export type DeviceCollectionOutcomeState = "ok_with_rows" | "healthy_empty" | "unsupported" | "failed" | "never_observed"
 
+export interface DeviceCollector {
+  hostname: string
+  id: string
+  last_seen_at?: string
+  name: string
+}
+
+export interface DeviceCollectorList {
+  items: DeviceCollector[]
+}
+
 export interface DeviceConfigArchiveBinding {
   agent_assigned_at: string
   agent_id: string
@@ -1968,6 +1979,79 @@ export interface DeviceConfigVersion {
   source?: string
   tenant_id?: string
   version?: number
+}
+
+export interface DeviceDiscoveryCredential {
+  name: string
+  port?: number
+  transport: "snmpv2c" | "snmpv3"
+}
+
+export interface DeviceDiscoveryJob {
+  collector_id: string
+  created_at: string
+  credentials: DeviceDiscoveryCredential[]
+  finished_at?: string
+  id: string
+  last_error?: string
+  name: string
+  next_run_at?: string
+  ranges: string[]
+  rescan_hours: number
+  started_at?: string
+  status: "queued" | "running" | "review" | "failed"
+  tenant_id: string
+}
+
+export interface DeviceDiscoveryJobList {
+  items: DeviceDiscoveryJob[]
+}
+
+export interface DeviceDiscoveryJobRequest {
+  collector_id: string
+  credentials: DeviceDiscoveryCredential[]
+  name: string
+  ranges: string[]
+  rescan_hours?: number
+}
+
+export interface DeviceDiscoveryJobView {
+  job: DeviceDiscoveryJob
+  results: DeviceDiscoveryResult[]
+}
+
+export interface DeviceDiscoveryReport {
+  collector_id: string
+  devices: JsonObject[]
+  error?: string
+}
+
+export interface DeviceDiscoveryReportResult {
+  kept: number
+}
+
+export interface DeviceDiscoveryResult {
+  address: string
+  decided_at?: string
+  decision: "pending" | "approved" | "ignored"
+  device: JsonObject
+  first_seen_at: string
+  job_id: string
+  last_seen_at: string
+}
+
+export interface DeviceDiscoveryReview {
+  approve?: string[]
+  ignore?: string[]
+}
+
+export interface DeviceDiscoveryReviewResult {
+  changed: number
+}
+
+export interface DeviceDiscoveryWork {
+  devices: JsonObject[]
+  jobs: JsonObject[]
 }
 
 export interface DeviceIdentityAffectedCorrelation {
@@ -6248,6 +6332,60 @@ export interface ExportDashboardManifestRequest {
 
 export type ExportDashboardManifestResponse = DashboardManifest
 
+export interface ListDeviceCollectorsRequest {
+}
+
+export type ListDeviceCollectorsResponse = DeviceCollectorList
+
+export interface ListDeviceDiscoveryJobsRequest {
+}
+
+export type ListDeviceDiscoveryJobsResponse = DeviceDiscoveryJobList
+
+export interface CreateDeviceDiscoveryJobRequest {
+  body: DeviceDiscoveryJobRequest
+}
+
+export type CreateDeviceDiscoveryJobResponse = DeviceDiscoveryJob
+
+export interface GetDeviceDiscoveryJobRequest {
+  id: string
+}
+
+export type GetDeviceDiscoveryJobResponse = DeviceDiscoveryJobView
+
+export interface DeleteDeviceDiscoveryJobRequest {
+  id: string
+}
+
+export type DeleteDeviceDiscoveryJobResponse = void
+
+export interface ReportDeviceDiscoveryResultsRequest {
+  id: string
+  body: DeviceDiscoveryReport
+}
+
+export type ReportDeviceDiscoveryResultsResponse = DeviceDiscoveryReportResult
+
+export interface ReviewDeviceDiscoveryJobRequest {
+  id: string
+  body: DeviceDiscoveryReview
+}
+
+export type ReviewDeviceDiscoveryJobResponse = DeviceDiscoveryReviewResult
+
+export interface RunDeviceDiscoveryJobRequest {
+  id: string
+}
+
+export type RunDeviceDiscoveryJobResponse = DeviceDiscoveryJob
+
+export interface PullDeviceDiscoveryWorkRequest {
+  body: JsonObject
+}
+
+export type PullDeviceDiscoveryWorkResponse = DeviceDiscoveryWork
+
 export interface ListDeviceCollectionOutcomesRequest {
   agentId?: string
   target?: string
@@ -8721,6 +8859,65 @@ export class ProbectlSDKClient {
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
     return this.requestJSON<ExportDashboardManifestResponse>("GET", path, query, undefined)
+  }
+
+  async listDeviceCollectors(): Promise<ListDeviceCollectorsResponse> {
+    let path = "/v1/device-discovery/collectors"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListDeviceCollectorsResponse>("GET", path, query, undefined)
+  }
+
+  async listDeviceDiscoveryJobs(): Promise<ListDeviceDiscoveryJobsResponse> {
+    let path = "/v1/device-discovery/jobs"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListDeviceDiscoveryJobsResponse>("GET", path, query, undefined)
+  }
+
+  async createDeviceDiscoveryJob(request: CreateDeviceDiscoveryJobRequest): Promise<CreateDeviceDiscoveryJobResponse> {
+    let path = "/v1/device-discovery/jobs"
+    const query = new URLSearchParams()
+    return this.requestJSON<CreateDeviceDiscoveryJobResponse>("POST", path, query, request.body)
+  }
+
+  async getDeviceDiscoveryJob(request: GetDeviceDiscoveryJobRequest): Promise<GetDeviceDiscoveryJobResponse> {
+    let path = "/v1/device-discovery/jobs/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<GetDeviceDiscoveryJobResponse>("GET", path, query, undefined)
+  }
+
+  async deleteDeviceDiscoveryJob(request: DeleteDeviceDiscoveryJobRequest): Promise<DeleteDeviceDiscoveryJobResponse> {
+    let path = "/v1/device-discovery/jobs/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
+  }
+
+  async reportDeviceDiscoveryResults(request: ReportDeviceDiscoveryResultsRequest): Promise<ReportDeviceDiscoveryResultsResponse> {
+    let path = "/v1/device-discovery/jobs/{id}/results"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<ReportDeviceDiscoveryResultsResponse>("POST", path, query, request.body)
+  }
+
+  async reviewDeviceDiscoveryJob(request: ReviewDeviceDiscoveryJobRequest): Promise<ReviewDeviceDiscoveryJobResponse> {
+    let path = "/v1/device-discovery/jobs/{id}/review"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<ReviewDeviceDiscoveryJobResponse>("POST", path, query, request.body)
+  }
+
+  async runDeviceDiscoveryJob(request: RunDeviceDiscoveryJobRequest): Promise<RunDeviceDiscoveryJobResponse> {
+    let path = "/v1/device-discovery/jobs/{id}/run"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<RunDeviceDiscoveryJobResponse>("POST", path, query, undefined)
+  }
+
+  async pullDeviceDiscoveryWork(request: PullDeviceDiscoveryWorkRequest): Promise<PullDeviceDiscoveryWorkResponse> {
+    let path = "/v1/device-discovery/work"
+    const query = new URLSearchParams()
+    return this.requestJSON<PullDeviceDiscoveryWorkResponse>("POST", path, query, request.body)
   }
 
   async listDeviceCollectionOutcomes(request: ListDeviceCollectionOutcomesRequest = {}): Promise<ListDeviceCollectionOutcomesResponse> {

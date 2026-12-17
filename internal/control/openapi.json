@@ -19824,6 +19824,436 @@
         }
       }
     },
+    "/v1/device-discovery/collectors": {
+      "get": {
+        "x-required-permission": "agent.read",
+        "operationId": "listDeviceCollectors",
+        "summary": "List the tenant's device collectors",
+        "description": "The registered device collectors a discovery job can run on. Requires agent.read.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device collectors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceCollectorList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        },
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "max_items": 500,
+          "reason": "Collector lists are SQL-limited to 500 per tenant."
+        }
+      }
+    },
+    "/v1/device-discovery/jobs": {
+      "get": {
+        "x-required-permission": "agent.read",
+        "operationId": "listDeviceDiscoveryJobs",
+        "summary": "List device discovery jobs",
+        "description": "Device discovery from the console: a tenant admin asks one of the tenant's device collectors to scan private IPv4 ranges (private, loopback or link-local; at most 1,024 hosts a job) with SNMP credentials configured on that collector, reviews the devices that answered and approves them; the collector then polls the approved devices. Only credential names are stored; secrets never leave the collector. Requires agent.read.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Jobs, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceDiscoveryJobList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        },
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "max_items": 200,
+          "reason": "A tenant holds at most 50 discovery jobs; lists are SQL-limited to 200."
+        }
+      },
+      "post": {
+        "x-required-permission": "agent.write",
+        "operationId": "createDeviceDiscoveryJob",
+        "summary": "Queue a device discovery scan",
+        "description": "Device discovery from the console: a tenant admin asks one of the tenant's device collectors to scan private IPv4 ranges (private, loopback or link-local; at most 1,024 hosts a job) with SNMP credentials configured on that collector, reviews the devices that answered and approves them; the collector then polls the approved devices. Only credential names are stored; secrets never leave the collector. The scan runs at the collector's next pull; rescan_hours repeats it. Audited (device.discovery_create). Requires agent.write.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceDiscoveryJobRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The queued job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceDiscoveryJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/device-discovery/jobs/{id}": {
+      "get": {
+        "x-required-permission": "agent.read",
+        "operationId": "getDeviceDiscoveryJob",
+        "summary": "Read a discovery job and the devices that answered",
+        "description": "Cross-tenant ids return the same not-found response. Requires agent.read.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Discovery job id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The job and its results.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceDiscoveryJobView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "delete": {
+        "x-required-permission": "agent.write",
+        "operationId": "deleteDeviceDiscoveryJob",
+        "summary": "Delete a discovery job",
+        "description": "Deletes the job and its results; devices approved through it stop being polled at the collector's next pull. Audited (device.discovery_delete). Requires agent.write.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Discovery job id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/device-discovery/jobs/{id}/run": {
+      "post": {
+        "x-required-permission": "agent.write",
+        "operationId": "runDeviceDiscoveryJob",
+        "summary": "Scan again",
+        "description": "Queues the job for the collector's next pull. Audited (device.discovery_run). Requires agent.write.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Discovery job id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The queued job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceDiscoveryJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/device-discovery/jobs/{id}/review": {
+      "post": {
+        "x-required-permission": "agent.write",
+        "operationId": "reviewDeviceDiscoveryJob",
+        "summary": "Approve or ignore discovered devices",
+        "description": "Approved devices are polled by the job's collector from its next pull. Audited (device.discovery_review). Requires agent.write.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Discovery job id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceDiscoveryReview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How many results changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceDiscoveryReviewResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/device-discovery/work": {
+      "post": {
+        "x-required-permission": "device.discovery.collect",
+        "operationId": "pullDeviceDiscoveryWork",
+        "summary": "Collector: pull due scans and approved devices",
+        "description": "Called by a device collector with a token that holds only device.discovery.collect. Returns the jobs due for it (marked running, audited as device.discovery_claim) in the device agent's job format, and the devices approved for it to poll.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "collector_id"
+                ],
+                "properties": {
+                  "collector_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Work for this collector.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceDiscoveryWork"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/device-discovery/jobs/{id}/results": {
+      "post": {
+        "x-required-permission": "device.discovery.collect",
+        "operationId": "reportDeviceDiscoveryResults",
+        "summary": "Collector: report a scan's results",
+        "description": "Stores the devices that answered a running job of this collector (addresses outside the job's ranges or with other credentials are dropped), or why the scan failed. Decisions already made are kept. Audited (device.discovery_result).",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Discovery job id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceDiscoveryReport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How many devices were kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceDiscoveryReportResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/dashboard-report-schedules": {
       "get": {
         "x-required-permission": "metrics.read",
@@ -31394,6 +31824,373 @@
             "items": {
               "$ref": "#/components/schemas/CustomDashboard"
             }
+          }
+        }
+      },
+      "DeviceDiscoveryCredential": {
+        "type": "object",
+        "required": [
+          "name",
+          "transport"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The SNMP credential's name on the collector; the secret never leaves it."
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "snmpv2c",
+              "snmpv3"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          }
+        }
+      },
+      "DeviceCollector": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "hostname"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DeviceCollectorList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceCollector"
+            }
+          }
+        }
+      },
+      "DeviceDiscoveryJobRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "collector_id",
+          "name",
+          "ranges",
+          "credentials"
+        ],
+        "properties": {
+          "collector_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "ranges": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "string"
+            },
+            "description": "IPv4 addresses or CIDRs; private, loopback or link-local only; 1,024 hosts at most in total."
+          },
+          "credentials": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/components/schemas/DeviceDiscoveryCredential"
+            }
+          },
+          "rescan_hours": {
+            "type": "integer",
+            "enum": [
+              0,
+              6,
+              12,
+              24,
+              168
+            ],
+            "description": "0 scans once."
+          }
+        }
+      },
+      "DeviceDiscoveryJob": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenant_id",
+          "collector_id",
+          "name",
+          "ranges",
+          "credentials",
+          "rescan_hours",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "collector_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ranges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "credentials": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceDiscoveryCredential"
+            }
+          },
+          "rescan_hours": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "review",
+              "failed"
+            ]
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "next_run_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DeviceDiscoveryJobList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceDiscoveryJob"
+            }
+          }
+        }
+      },
+      "DeviceDiscoveryResult": {
+        "type": "object",
+        "required": [
+          "job_id",
+          "address",
+          "device",
+          "decision",
+          "first_seen_at",
+          "last_seen_at"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "address": {
+            "type": "string"
+          },
+          "device": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What the device answered: sys_name, sys_descr, role, confidence, credential, transport, interfaces."
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "ignored"
+            ]
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DeviceDiscoveryJobView": {
+        "type": "object",
+        "required": [
+          "job",
+          "results"
+        ],
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/DeviceDiscoveryJob"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceDiscoveryResult"
+            }
+          }
+        }
+      },
+      "DeviceDiscoveryReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4096
+          },
+          "ignore": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4096
+          }
+        }
+      },
+      "DeviceDiscoveryReviewResult": {
+        "type": "object",
+        "required": [
+          "changed"
+        ],
+        "properties": {
+          "changed": {
+            "type": "integer"
+          }
+        }
+      },
+      "DeviceDiscoveryWork": {
+        "type": "object",
+        "required": [
+          "jobs",
+          "devices"
+        ],
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "address",
+                "transport",
+                "credential"
+              ],
+              "properties": {
+                "address": {
+                  "type": "string"
+                },
+                "port": {
+                  "type": "integer"
+                },
+                "transport": {
+                  "type": "string"
+                },
+                "credential": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "DeviceDiscoveryReport": {
+        "type": "object",
+        "required": [
+          "collector_id",
+          "devices"
+        ],
+        "properties": {
+          "collector_id": {
+            "type": "string"
+          },
+          "devices": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "error": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "DeviceDiscoveryReportResult": {
+        "type": "object",
+        "required": [
+          "kept"
+        ],
+        "properties": {
+          "kept": {
+            "type": "integer"
           }
         }
       },

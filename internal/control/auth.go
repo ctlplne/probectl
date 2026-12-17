@@ -100,6 +100,7 @@ var allPermissionKeys = []string{
 	permGovernanceRead, permGovernanceWrite,
 	permDiagnosticsRead,
 	permRemediationPropose, permRemediationApprove,
+	permDeviceDiscoveryCollect,
 	permAuditRead,
 	permIRInvestigate,
 	permAIQuery,

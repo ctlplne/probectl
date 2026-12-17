@@ -65,6 +65,7 @@ import { BGPVisibilityPanel } from './BGPVisibilityPanel'
 import { BMPSessionHistory } from './BMPSessionHistory'
 import { IdentityConflictsCard } from './IdentityConflictsCard'
 import { DeviceMetricsCard } from '../components/DeviceMetricsCard'
+import { DeviceDiscoveryCard } from '../components/DeviceDiscoveryCard'
 import { DeviceSyslogPatternsCard } from '../components/DeviceSyslogPatternsCard'
 import { ConfigDiffDialog, type ConfigComparison } from './ConfigDiffDialog'
 import { DeviceConfigPolicyAction } from './DeviceConfigPolicyDialog'
@@ -1277,6 +1278,7 @@ function DevicePanel({
             )}
           </CardBody>
         </Card>
+        <DeviceDiscoveryCard />
         <DeviceMetricsCard />
         <DevicePhysicalInventoryCard />
         <DeviceSyslogPatternsCard />

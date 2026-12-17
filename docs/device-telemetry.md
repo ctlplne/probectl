@@ -793,13 +793,61 @@ or outbound lookup participates.
 
 ## Discovery and import review
 
+### From the console: scan, review, add
+
+**Planes → Device → Discover devices** runs discovery without touching a
+file. An admin (`agent.write`) picks one of the tenant's registered device
+collectors, the ranges, the SNMP credential's *name* on that collector, and
+whether to repeat the scan (every 6, 12 or 24 hours, or weekly). The
+collector pulls the scan, runs it with the credential only it holds, and
+reports the devices that answered. The admin ticks the ones to keep and
+chooses **Add selected to monitoring**; from its next pull the collector
+polls them with its own defaults and collection profile, as if they were in
+its `devices:` list. A device that is no longer approved (or whose scan is
+deleted) stops being polled. Devices in the collector's own configuration are
+never touched. The same is on the API (`/v1/device-discovery/...`) and the
+command line (`probectl device-discovery collectors|list|create|get|run|review|delete`).
+
+The safety rules are the ones below: private, loopback or link-local IPv4 only,
+1,024 hosts at most a scan, credentials by name. The control plane keeps only
+the credential names, the ranges and what answered; a reported address outside
+the scan's ranges, or found with another credential, is dropped. Every step is
+audited (`device.discovery_create`, `_claim`, `_result`, `_review`, `_run`,
+`_delete`).
+
+Turn it on in the collector's configuration:
+
+```yaml
+discovery:
+  enabled: true
+  api_url: https://probectl.example.com:8443   # the control plane's HTTPS origin
+  ca_file: /etc/probectl/control-ca.pem         # optional; system roots otherwise
+  token_file: /etc/probectl/discovery-token     # holds only device.discovery.collect
+  # collector_id: defaults to agent_id
+  # interval: 30s                               # minimum 10s
+```
+
+The token is an API token scoped to `device.discovery.collect` alone, so it
+can pull this collector's scans and report results and do nothing else. A
+tenant admin (the admin role holds the permission) mints it once:
+
+```bash
+probectl api-tokens create --body '{"name":"branch-collector discovery","scopes":["device.discovery.collect"],"expires_in_hours":8760}'
+```
+
+The collector re-reads the file on every pull, so you can rotate it in place.
+A collector with discovery on may start with no static devices.
+
+### From the command line
+
 The device agent can also run a **review-only discovery job**:
 
 ```bash
 ./bin/probectl-device-agent discover -job discovery.json -out review.json
 ```
 
-Discovery is intentionally shaped like a flashlight, not a bulldozer. A job must
+Discovery is intentionally shaped like a flashlight, not a bulldozer, from the
+console or the command line. A job must
 name one tenant, one or more **safe IPv4 ranges**, and one or more tenant-owned
 credential references. Safe means private RFC1918, loopback, or link-local; a
 public range such as `8.8.8.0/24` is rejected before any probe runs. Jobs also

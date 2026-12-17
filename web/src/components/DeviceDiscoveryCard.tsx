@@ -1,0 +1,419 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { useMemo, useState, type FormEvent } from 'react'
+import styles from './DeviceDiscoveryCard.module.css'
+import { Badge, type BadgeTone } from './Badge'
+import { Button } from './Button'
+import { Card, CardBody, CardHeader } from './Card'
+import { ConfirmDialog } from './ConfirmDialog'
+import { Field } from './Input'
+import { Select } from './Select'
+import { EmptyState, LoadingState } from './States'
+import { Table } from './Table'
+import { TextArea } from './TextArea'
+import { useAuth } from '../auth/useAuth'
+import { useI18n } from '../i18n/useI18n'
+import { formatDecimal } from '../i18n/number'
+import { DateTime } from '../time/DateTime'
+import {
+  useCreateDiscoveryJob,
+  useDeleteDiscoveryJob,
+  useDeviceCollectors,
+  useDiscoveryJob,
+  useDiscoveryJobs,
+  useReviewDiscoveryJob,
+  useRunDiscoveryJob,
+  type DiscoveryJob,
+  type DiscoveryResult,
+  type DiscoveryStatus,
+} from '../api/deviceDiscovery'
+
+const RESCANS = [0, 6, 12, 24, 168] as const
+const STATUS_TONE: Record<DiscoveryStatus, BadgeTone> = {
+  queued: 'neutral',
+  running: 'info',
+  review: 'success',
+  failed: 'danger',
+}
+
+/**
+ * DeviceDiscoveryCard (blind test G3): scan, review, add. An admin starts a
+ * scan on one of the tenant's device collectors; the collector runs it with
+ * SNMP credentials only it holds; the admin adds the devices that answered.
+ */
+export function DeviceDiscoveryCard() {
+  const { t } = useI18n()
+  const { permissions } = useAuth()
+  const canRead = permissions.includes('agent.read')
+  const canWrite = permissions.includes('agent.write')
+  const collectors = useDeviceCollectors()
+  const jobs = useDiscoveryJobs()
+  const [selectedJob, setSelectedJob] = useState<string>()
+  if (!canRead) return null
+  const collectorName = (id: string) =>
+    collectors.data?.find((c) => c.id === id)?.name ?? id.slice(0, 8)
+  return (
+    <Card>
+      <CardHeader
+        title={t('device.discovery.title')}
+        description={t('device.discovery.subtitle')}
+      />
+      <CardBody className={styles.stack}>
+        {collectors.isLoading || jobs.isLoading ? (
+          <LoadingState />
+        ) : collectors.isError || jobs.isError ? (
+          <p className={styles.error}>{t('device.discovery.error')}</p>
+        ) : (collectors.data ?? []).length === 0 ? (
+          <EmptyState
+            headingLevel={3}
+            title={t('device.discovery.noCollector.title')}
+            description={t('device.discovery.noCollector.body')}
+          />
+        ) : (
+          <>
+            {canWrite ? <NewScanForm collectors={collectors.data ?? []} /> : null}
+            <JobsTable
+              jobs={jobs.data ?? []}
+              collectorName={collectorName}
+              canWrite={canWrite}
+              onReview={setSelectedJob}
+            />
+            {selectedJob ? <ReviewPanel jobID={selectedJob} canWrite={canWrite} /> : null}
+          </>
+        )}
+      </CardBody>
+    </Card>
+  )
+}
+
+function NewScanForm({ collectors }: { collectors: { id: string; name: string }[] }) {
+  const { t } = useI18n()
+  const create = useCreateDiscoveryJob()
+  const [collector, setCollector] = useState(collectors[0]?.id ?? '')
+  const [name, setName] = useState('')
+  const [ranges, setRanges] = useState('')
+  const [credential, setCredential] = useState('')
+  const [transport, setTransport] = useState<'snmpv2c' | 'snmpv3'>('snmpv2c')
+  const [rescan, setRescan] = useState(0)
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    create.mutate(
+      {
+        name: name.trim(),
+        collector_id: collector,
+        ranges: ranges
+          .split(/[\n,]+/)
+          .map((r) => r.trim())
+          .filter(Boolean),
+        credentials: [{ name: credential.trim(), transport }],
+        rescan_hours: rescan,
+      },
+      { onSuccess: () => setName('') },
+    )
+  }
+  return (
+    <form className={styles.form} onSubmit={submit} aria-label={t('device.discovery.form.label')}>
+      <div className={styles.grid}>
+        <Select
+          label={t('device.discovery.collector')}
+          value={collector}
+          onChange={(e) => setCollector(e.target.value)}
+          options={collectors.map((c) => ({ value: c.id, label: c.name }))}
+        />
+        <Field
+          label={t('device.discovery.name')}
+          value={name}
+          maxLength={120}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <Select
+          label={t('device.discovery.rescan')}
+          value={String(rescan)}
+          onChange={(e) => setRescan(Number(e.target.value))}
+          options={RESCANS.map((h) => ({
+            value: String(h),
+            label: t(`device.discovery.rescan.${h}`),
+          }))}
+        />
+      </div>
+      <TextArea
+        label={t('device.discovery.ranges')}
+        hint={t('device.discovery.rangesHint')}
+        rows={3}
+        value={ranges}
+        onChange={(e) => setRanges(e.target.value)}
+      />
+      <div className={styles.grid}>
+        <Field
+          label={t('device.discovery.credential')}
+          hint={t('device.discovery.credentialHint')}
+          value={credential}
+          maxLength={128}
+          onChange={(e) => setCredential(e.target.value)}
+        />
+        <Select
+          label={t('device.discovery.transport')}
+          value={transport}
+          onChange={(e) => setTransport(e.target.value as 'snmpv2c' | 'snmpv3')}
+          options={[
+            { value: 'snmpv2c', label: 'SNMPv2c' },
+            { value: 'snmpv3', label: 'SNMPv3' },
+          ]}
+        />
+      </div>
+      {create.isError ? (
+        <p className={styles.error} role="alert">
+          {create.error instanceof Error ? create.error.message : t('device.discovery.error')}
+        </p>
+      ) : null}
+      <div className={styles.actions}>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={create.isPending || !name.trim() || !ranges.trim() || !credential.trim()}
+        >
+          {create.isPending ? t('device.discovery.starting') : t('device.discovery.start')}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+function JobsTable({
+  jobs,
+  collectorName,
+  canWrite,
+  onReview,
+}: {
+  jobs: DiscoveryJob[]
+  collectorName: (id: string) => string
+  canWrite: boolean
+  onReview: (id: string) => void
+}) {
+  const { t } = useI18n()
+  const run = useRunDiscoveryJob()
+  const remove = useDeleteDiscoveryJob()
+  const [deleting, setDeleting] = useState<DiscoveryJob>()
+  if (jobs.length === 0) return null
+  return (
+    <>
+      <Table<DiscoveryJob>
+        caption={t('device.discovery.jobs')}
+        rows={jobs}
+        rowKey={(j) => j.id}
+        columns={[
+          {
+            key: 'name',
+            header: t('device.discovery.col.name'),
+            render: (j) => (
+              <span className={styles.cellStack}>
+                <strong>{j.name}</strong>
+                <span className={styles.muted}>{collectorName(j.collector_id)}</span>
+              </span>
+            ),
+          },
+          {
+            key: 'ranges',
+            header: t('device.discovery.col.ranges'),
+            render: (j) => <code dir="ltr">{j.ranges.join(', ')}</code>,
+          },
+          {
+            key: 'status',
+            header: t('device.discovery.col.status'),
+            render: (j) => (
+              <span className={styles.cellStack}>
+                <Badge tone={STATUS_TONE[j.status]}>
+                  {t(`device.discovery.status.${j.status}`)}
+                </Badge>
+                {j.last_error ? <span className={styles.error}>{j.last_error}</span> : null}
+              </span>
+            ),
+          },
+          {
+            key: 'next',
+            header: t('device.discovery.col.next'),
+            render: (j) =>
+              j.next_run_at ? <DateTime value={j.next_run_at} /> : t('device.discovery.never'),
+          },
+          {
+            key: 'actions',
+            header: t('device.discovery.col.actions'),
+            render: (j) => (
+              <span className={styles.actions}>
+                <Button
+                  size="sm"
+                  onClick={() => onReview(j.id)}
+                  aria-label={t('device.discovery.review', { name: j.name })}
+                >
+                  {t('device.discovery.reviewButton')}
+                </Button>
+                {canWrite ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={run.isPending || j.status === 'running'}
+                      onClick={() => run.mutate(j.id)}
+                      aria-label={t('device.discovery.runAgain', { name: j.name })}
+                    >
+                      ↻
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setDeleting(j)}
+                      aria-label={t('device.discovery.delete', { name: j.name })}
+                    >
+                      ✕
+                    </Button>
+                  </>
+                ) : null}
+              </span>
+            ),
+          },
+        ]}
+      />
+      {run.isError ? (
+        <p className={styles.error} role="alert">
+          {run.error instanceof Error ? run.error.message : t('device.discovery.error')}
+        </p>
+      ) : null}
+      <ConfirmDialog
+        open={deleting !== undefined}
+        title={t('device.discovery.deleteTitle')}
+        confirmLabel={t('device.discovery.deleteConfirm')}
+        confirmVariant="danger"
+        pending={remove.isPending}
+        onConfirm={() =>
+          deleting &&
+          remove.mutate(deleting.id, {
+            onSuccess: () => setDeleting(undefined),
+            onError: () => setDeleting(undefined),
+          })
+        }
+        onClose={() => setDeleting(undefined)}
+      >
+        <p>{t('device.discovery.deleteBody', { name: deleting?.name ?? '' })}</p>
+      </ConfirmDialog>
+    </>
+  )
+}
+
+function ReviewPanel({ jobID, canWrite }: { jobID: string; canWrite: boolean }) {
+  const { t, locale } = useI18n()
+  const view = useDiscoveryJob(jobID)
+  const review = useReviewDiscoveryJob()
+  const [chosen, setChosen] = useState<string[]>([])
+  const results = useMemo(() => view.data?.results ?? [], [view.data])
+  if (view.isLoading) return <LoadingState />
+  if (view.isError || !view.data)
+    return <p className={styles.error}>{t('device.discovery.error')}</p>
+  const decide = (approve: boolean) =>
+    review.mutate(
+      { id: jobID, approve: approve ? chosen : [], ignore: approve ? [] : chosen },
+      { onSuccess: () => setChosen([]) },
+    )
+  const decisionTone: Record<DiscoveryResult['decision'], BadgeTone> = {
+    pending: 'warning',
+    approved: 'success',
+    ignored: 'neutral',
+  }
+  return (
+    <section
+      className={styles.stack}
+      aria-label={t('device.discovery.results.title', { name: view.data.job.name })}
+    >
+      <h3 className={styles.heading}>
+        {t('device.discovery.results.title', { name: view.data.job.name })}
+      </h3>
+      {results.length === 0 ? (
+        <p className={styles.muted}>{t('device.discovery.results.empty')}</p>
+      ) : (
+        <>
+          <Table<DiscoveryResult>
+            caption={t('device.discovery.results.title', { name: view.data.job.name })}
+            rows={results}
+            rowKey={(r) => r.address}
+            columns={[
+              {
+                key: 'select',
+                header: t('device.discovery.col.select'),
+                render: (r) => (
+                  <input
+                    type="checkbox"
+                    disabled={!canWrite}
+                    aria-label={t('device.discovery.selectDevice', { address: r.address })}
+                    checked={chosen.includes(r.address)}
+                    onChange={(e) =>
+                      setChosen((c) =>
+                        e.target.checked ? [...c, r.address] : c.filter((a) => a !== r.address),
+                      )
+                    }
+                  />
+                ),
+              },
+              {
+                key: 'address',
+                header: t('device.discovery.col.address'),
+                render: (r) => <code dir="ltr">{r.address}</code>,
+              },
+              {
+                key: 'name',
+                header: t('device.discovery.col.sysName'),
+                render: (r) => r.device.sys_name || '—',
+              },
+              {
+                key: 'role',
+                header: t('device.discovery.col.role'),
+                render: (r) =>
+                  r.device.role
+                    ? `${r.device.role}${
+                        r.device.confidence
+                          ? ` (${formatDecimal(r.device.confidence * 100, locale, { maximumFractionDigits: 0 })}%)`
+                          : ''
+                      }`
+                    : '—',
+              },
+              {
+                key: 'decision',
+                header: t('device.discovery.col.decision'),
+                render: (r) => (
+                  <Badge tone={decisionTone[r.decision]}>
+                    {t(`device.discovery.decision.${r.decision}`)}
+                  </Badge>
+                ),
+              },
+            ]}
+          />
+          {canWrite ? (
+            <div className={styles.actions}>
+              <Button
+                variant="primary"
+                disabled={chosen.length === 0 || review.isPending}
+                onClick={() => decide(true)}
+              >
+                {t('device.discovery.approve')}
+              </Button>
+              <Button
+                disabled={chosen.length === 0 || review.isPending}
+                onClick={() => decide(false)}
+              >
+                {t('device.discovery.ignore')}
+              </Button>
+            </div>
+          ) : null}
+          {review.isError ? (
+            <p className={styles.error} role="alert">
+              {review.error instanceof Error ? review.error.message : t('device.discovery.error')}
+            </p>
+          ) : null}
+        </>
+      )}
+    </section>
+  )
+}

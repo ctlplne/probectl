@@ -88,7 +88,10 @@ type Runtime struct {
 	outcomeLastSuccess map[collectionOutcomeKey]time.Time
 
 	// dialSNMP/gnmiDialOpts are test seams (canned SNMP conns, bufconn gNMI).
-	dialSNMP func(Target, Credential) (snmpConn, error)
+	dialSNMP        func(Target, Credential) (snmpConn, error)
+	discoveryLink   DiscoveryLink
+	discoveryProber DiscoveryProber
+	managed         managedDevices
 }
 
 // New validates cfg and builds the runtime. creds defaults to the env source
@@ -205,6 +208,13 @@ func (r *Runtime) Run(ctx context.Context) error {
 				r.pollLoop(ctx, dev, credFn)
 			}()
 		}
+	}
+	if r.discoveryLink != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.discoveryLoop(ctx, &wg)
+		}()
 	}
 	profile := string(r.cfg.CollectionProfile)
 	if profile == "" {

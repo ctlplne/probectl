@@ -2131,6 +2131,21 @@ a per-device `ca_file`. A `plaintext: true` value is refused with
 455). [gNMI transport security](device-telemetry.md#gnmi-transport-security)
 has the channel rules.
 
+#### Console discovery
+
+The `discovery:` block lets the console's **Discover devices** wizard use this
+collector: it pulls scans, reports what answered and polls the devices the
+tenant approves ([From the console](device-telemetry.md#from-the-console-scan-review-add)).
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `discovery.enabled` | `false` | pull console scans and poll approved devices; a collector with it on may have no static devices |
+| `discovery.api_url` | (none) | the control plane's HTTPS origin; required when enabled |
+| `discovery.ca_file` | (none) | CA bundle that verifies the control plane; system roots when empty |
+| `discovery.token_file` | (none) | API token scoped to `device.discovery.collect` only, re-read on every pull; required when enabled |
+| `discovery.collector_id` | `agent_id` | this collector's registered ID |
+| `discovery.interval` | `30s` | time between pulls, at least `10s` |
+
 #### Discovery jobs
 
 `probectl-device-agent discover -job discovery.json -out review.json` runs a

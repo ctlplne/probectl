@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: BUSL-1.1
+ *
+ * Use of this source code is governed by the Business Source License 1.1
+ * in the LICENSE file at the root of this repository; on its Change Date
+ * each version converts to the Mozilla Public License 2.0.
+ */
+
+.stack {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width-thin) solid hsl(var(--border));
+  border-radius: var(--radius-control);
+}
+
+.grid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-8) * 6)), 1fr));
+  align-items: start;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cellStack {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.muted {
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-sm);
+}
+
+.error {
+  margin: 0;
+  color: hsl(var(--destructive));
+  font-size: var(--font-size-sm);
+}

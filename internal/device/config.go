@@ -170,6 +170,9 @@ type Config struct {
 
 	Devices []Target   `yaml:"devices"`
 	Traps   TrapConfig `yaml:"traps"`
+	// Discovery lets the console's discovery wizard use this collector
+	// (blind test G3): pull scans, report results, poll approved devices.
+	Discovery DiscoveryConfig `yaml:"discovery"`
 
 	legacyCollectionFields map[int][]string
 	profileExpanded        bool
@@ -390,8 +393,11 @@ func (c *Config) Validate() error {
 	if c.CorrelationRetention < 0 {
 		return errors.New("device: correlation_retention must be >= 0")
 	}
-	if len(c.Devices) == 0 && !c.Traps.Enabled {
+	if len(c.Devices) == 0 && !c.Traps.Enabled && !c.Discovery.Enabled {
 		return errors.New("device: no devices configured")
+	}
+	if err := c.Discovery.validate(c.AgentID); err != nil {
+		return err
 	}
 	if err := c.Traps.validate(); err != nil {
 		return err

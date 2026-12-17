@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { apiFetch } from './client'
+
+/** Device discovery from the console (blind test G3). */
+export interface DeviceCollector {
+  id: string
+  name: string
+  hostname: string
+  last_seen_at?: string
+}
+
+export interface DiscoveryCredential {
+  name: string
+  transport: 'snmpv2c' | 'snmpv3'
+  port?: number
+}
+
+export type DiscoveryStatus = 'queued' | 'running' | 'review' | 'failed'
+
+export interface DiscoveryJob {
+  id: string
+  tenant_id: string
+  collector_id: string
+  name: string
+  ranges: string[]
+  credentials: DiscoveryCredential[]
+  rescan_hours: number
+  status: DiscoveryStatus
+  last_error?: string
+  next_run_at?: string
+  started_at?: string
+  finished_at?: string
+  created_at: string
+}
+
+export interface DiscoveredDevice {
+  address: string
+  sys_name?: string
+  sys_descr?: string
+  role?: string
+  confidence?: number
+  credential?: string
+  transport?: string
+}
+
+export interface DiscoveryResult {
+  job_id: string
+  address: string
+  device: DiscoveredDevice
+  decision: 'pending' | 'approved' | 'ignored'
+  first_seen_at: string
+  last_seen_at: string
+  decided_at?: string
+}
+
+export interface DiscoveryJobView {
+  job: DiscoveryJob
+  results: DiscoveryResult[]
+}
+
+export interface DiscoveryJobRequest {
+  name: string
+  collector_id: string
+  ranges: string[]
+  credentials: DiscoveryCredential[]
+  rescan_hours: number
+}
+
+const key = ['device-discovery']
+const busy = (jobs: DiscoveryJob[] | undefined) =>
+  (jobs ?? []).some((j) => j.status === 'queued' || j.status === 'running')
+
+export function useDeviceCollectors() {
+  return useQuery({
+    queryKey: [...key, 'collectors'],
+    queryFn: () =>
+      apiFetch<{ items: DeviceCollector[] }>('/device-discovery/collectors').then((r) => r.items),
+  })
+}
+
+export function useDiscoveryJobs() {
+  return useQuery({
+    queryKey: [...key, 'jobs'],
+    queryFn: () =>
+      apiFetch<{ items: DiscoveryJob[] }>('/device-discovery/jobs').then((r) => r.items),
+    // Follow a scan while the collector runs it.
+    refetchInterval: (query) => (busy(query.state.data) ? 5_000 : false),
+  })
+}
+
+export function useDiscoveryJob(id: string | undefined) {
+  const jobID = id ?? ''
+  return useQuery({
+    queryKey: [...key, 'job', jobID],
+    enabled: jobID !== '',
+    queryFn: () =>
+      apiFetch<DiscoveryJobView>(`/device-discovery/jobs/${encodeURIComponent(jobID)}`),
+    refetchInterval: (query) => (query.state.data && busy([query.state.data.job]) ? 5_000 : false),
+  })
+}
+
+export function useCreateDiscoveryJob() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (request: DiscoveryJobRequest) =>
+      apiFetch<DiscoveryJob>('/device-discovery/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: key }),
+  })
+}
+
+export function useRunDiscoveryJob() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<DiscoveryJob>(`/device-discovery/jobs/${encodeURIComponent(id)}/run`, {
+        method: 'POST',
+      }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: key }),
+  })
+}
+
+export function useReviewDiscoveryJob() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, approve, ignore }: { id: string; approve: string[]; ignore: string[] }) =>
+      apiFetch<{ changed: number }>(`/device-discovery/jobs/${encodeURIComponent(id)}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approve, ignore }),
+      }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: key }),
+  })
+}
+
+export function useDeleteDiscoveryJob() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<void>(`/device-discovery/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: key }),
+  })
+}

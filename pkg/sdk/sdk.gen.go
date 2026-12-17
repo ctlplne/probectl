@@ -1956,6 +1956,17 @@ type DeviceCollectionOutcomeResponse struct {
 
 type DeviceCollectionOutcomeState string
 
+type DeviceCollector struct {
+	Hostname   string `json:"hostname"`
+	Id         string `json:"id"`
+	LastSeenAt string `json:"last_seen_at,omitempty"`
+	Name       string `json:"name"`
+}
+
+type DeviceCollectorList struct {
+	Items []DeviceCollector `json:"items"`
+}
+
 // Operator-declared association to one exact tenant-owned canonical device and configured source assignment. It is not a collector receipt or proof of device collection. Assignment epochs and bound_at come from Postgres.
 type DeviceConfigArchiveBinding struct {
 	AgentAssignedAt  string `json:"agent_assigned_at"`
@@ -2081,6 +2092,79 @@ type DeviceConfigVersion struct {
 	Source       string                      `json:"source,omitempty"`
 	TenantId     string                      `json:"tenant_id,omitempty"`
 	Version      int                         `json:"version,omitempty"`
+}
+
+type DeviceDiscoveryCredential struct {
+	Name      string `json:"name"`
+	Port      int    `json:"port,omitempty"`
+	Transport string `json:"transport"`
+}
+
+type DeviceDiscoveryJob struct {
+	CollectorId string                      `json:"collector_id"`
+	CreatedAt   string                      `json:"created_at"`
+	Credentials []DeviceDiscoveryCredential `json:"credentials"`
+	FinishedAt  string                      `json:"finished_at,omitempty"`
+	Id          string                      `json:"id"`
+	LastError   string                      `json:"last_error,omitempty"`
+	Name        string                      `json:"name"`
+	NextRunAt   string                      `json:"next_run_at,omitempty"`
+	Ranges      []string                    `json:"ranges"`
+	RescanHours int                         `json:"rescan_hours"`
+	StartedAt   string                      `json:"started_at,omitempty"`
+	Status      string                      `json:"status"`
+	TenantId    string                      `json:"tenant_id"`
+}
+
+type DeviceDiscoveryJobList struct {
+	Items []DeviceDiscoveryJob `json:"items"`
+}
+
+type DeviceDiscoveryJobRequest struct {
+	CollectorId string                      `json:"collector_id"`
+	Credentials []DeviceDiscoveryCredential `json:"credentials"`
+	Name        string                      `json:"name"`
+	Ranges      []string                    `json:"ranges"`
+	RescanHours int                         `json:"rescan_hours,omitempty"`
+}
+
+type DeviceDiscoveryJobView struct {
+	Job     DeviceDiscoveryJob      `json:"job"`
+	Results []DeviceDiscoveryResult `json:"results"`
+}
+
+type DeviceDiscoveryReport struct {
+	CollectorId string           `json:"collector_id"`
+	Devices     []map[string]any `json:"devices"`
+	Error       string           `json:"error,omitempty"`
+}
+
+type DeviceDiscoveryReportResult struct {
+	Kept int `json:"kept"`
+}
+
+type DeviceDiscoveryResult struct {
+	Address     string         `json:"address"`
+	DecidedAt   string         `json:"decided_at,omitempty"`
+	Decision    string         `json:"decision"`
+	Device      map[string]any `json:"device"`
+	FirstSeenAt string         `json:"first_seen_at"`
+	JobId       string         `json:"job_id"`
+	LastSeenAt  string         `json:"last_seen_at"`
+}
+
+type DeviceDiscoveryReview struct {
+	Approve []string `json:"approve,omitempty"`
+	Ignore  []string `json:"ignore,omitempty"`
+}
+
+type DeviceDiscoveryReviewResult struct {
+	Changed int `json:"changed"`
+}
+
+type DeviceDiscoveryWork struct {
+	Devices []map[string]any `json:"devices"`
+	Jobs    []map[string]any `json:"jobs"`
 }
 
 type DeviceIdentityAffectedCorrelation struct {
@@ -7696,6 +7780,157 @@ func (c *Client) ExportDashboardManifest(ctx context.Context, req ExportDashboar
 	query := url.Values{}
 	var out DashboardManifest
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// List the tenant's device collectors
+type ListDeviceCollectorsRequest struct {
+}
+
+func (c *Client) ListDeviceCollectors(ctx context.Context, req ListDeviceCollectorsRequest) (*DeviceCollectorList, error) {
+	path := "/v1/device-discovery/collectors"
+	query := url.Values{}
+	var out DeviceCollectorList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// List device discovery jobs
+type ListDeviceDiscoveryJobsRequest struct {
+}
+
+func (c *Client) ListDeviceDiscoveryJobs(ctx context.Context, req ListDeviceDiscoveryJobsRequest) (*DeviceDiscoveryJobList, error) {
+	path := "/v1/device-discovery/jobs"
+	query := url.Values{}
+	var out DeviceDiscoveryJobList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Queue a device discovery scan
+type CreateDeviceDiscoveryJobRequest struct {
+	Body *DeviceDiscoveryJobRequest `json:"-"`
+}
+
+func (c *Client) CreateDeviceDiscoveryJob(ctx context.Context, req CreateDeviceDiscoveryJobRequest) (*DeviceDiscoveryJob, error) {
+	path := "/v1/device-discovery/jobs"
+	query := url.Values{}
+	var out DeviceDiscoveryJob
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Read a discovery job and the devices that answered
+type GetDeviceDiscoveryJobRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) GetDeviceDiscoveryJob(ctx context.Context, req GetDeviceDiscoveryJobRequest) (*DeviceDiscoveryJobView, error) {
+	path := "/v1/device-discovery/jobs/{id}"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out DeviceDiscoveryJobView
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Delete a discovery job
+type DeleteDeviceDiscoveryJobRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) DeleteDeviceDiscoveryJob(ctx context.Context, req DeleteDeviceDiscoveryJobRequest) error {
+	path := "/v1/device-discovery/jobs/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
+}
+
+// Collector: report a scan's results
+type ReportDeviceDiscoveryResultsRequest struct {
+	Id   string                 `json:"-"`
+	Body *DeviceDiscoveryReport `json:"-"`
+}
+
+func (c *Client) ReportDeviceDiscoveryResults(ctx context.Context, req ReportDeviceDiscoveryResultsRequest) (*DeviceDiscoveryReportResult, error) {
+	path := "/v1/device-discovery/jobs/{id}/results"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out DeviceDiscoveryReportResult
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Approve or ignore discovered devices
+type ReviewDeviceDiscoveryJobRequest struct {
+	Id   string                 `json:"-"`
+	Body *DeviceDiscoveryReview `json:"-"`
+}
+
+func (c *Client) ReviewDeviceDiscoveryJob(ctx context.Context, req ReviewDeviceDiscoveryJobRequest) (*DeviceDiscoveryReviewResult, error) {
+	path := "/v1/device-discovery/jobs/{id}/review"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out DeviceDiscoveryReviewResult
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Scan again
+type RunDeviceDiscoveryJobRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) RunDeviceDiscoveryJob(ctx context.Context, req RunDeviceDiscoveryJobRequest) (*DeviceDiscoveryJob, error) {
+	path := "/v1/device-discovery/jobs/{id}/run"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out DeviceDiscoveryJob
+	if err := c.doJSON(ctx, http.MethodPost, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Collector: pull due scans and approved devices
+type PullDeviceDiscoveryWorkRequest struct {
+	Body *map[string]any `json:"-"`
+}
+
+func (c *Client) PullDeviceDiscoveryWork(ctx context.Context, req PullDeviceDiscoveryWorkRequest) (*DeviceDiscoveryWork, error) {
+	path := "/v1/device-discovery/work"
+	query := url.Values{}
+	var out DeviceDiscoveryWork
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

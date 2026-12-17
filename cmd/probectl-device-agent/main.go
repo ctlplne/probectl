@@ -206,6 +206,14 @@ func run() error {
 				rt.RefreshEvidenceAfterRotation()
 			})
 	}
+	if cfg.Discovery.Enabled {
+		link, err := device.NewHTTPDiscoveryLink(cfg.Discovery)
+		if err != nil {
+			return err
+		}
+		rt.WithDiscovery(link, device.SNMPDiscoveryProber{})
+		log.Info("console device discovery on", "collector_id", cfg.Discovery.CollectorID, "interval", cfg.Discovery.Interval.String())
+	}
 	return metricsRuntime.RunTogether(ctx, rt.Run)
 }
 

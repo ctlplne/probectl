@@ -361,6 +361,15 @@ var surfaceCommands = map[string]surfaceCommand{
 		"update": {Method: http.MethodPut, Path: "/v1/custom-dashboards/{id}", ArgName: "id", Description: "replace a board you own (same body as create)"},
 		"delete": {Method: http.MethodDelete, Path: "/v1/custom-dashboards/{id}", ArgName: "id", Description: "delete a board you own"},
 	}},
+	"device-discovery": {Name: "device-discovery", Summary: "scan private ranges with a device collector, review and add devices", Ops: map[string]apiOp{
+		"collectors": {Method: http.MethodGet, Path: "/v1/device-discovery/collectors", Columns: []string{"id", "name", "hostname", "last_seen_at"}},
+		"list":       {Method: http.MethodGet, Path: "/v1/device-discovery/jobs", Columns: []string{"id", "name", "collector_id", "status", "rescan_hours"}},
+		"create":     {Method: http.MethodPost, Path: "/v1/device-discovery/jobs", Description: "queue a scan (--body '{\"name\":\"branch\",\"collector_id\":\"<id>\",\"ranges\":[\"10.1.0.0/24\"],\"credentials\":[{\"name\":\"snmp-prod\",\"transport\":\"snmpv2c\"}]}')"},
+		"get":        {Method: http.MethodGet, Path: "/v1/device-discovery/jobs/{id}", ArgName: "id", Description: "a scan and the devices that answered"},
+		"run":        {Method: http.MethodPost, Path: "/v1/device-discovery/jobs/{id}/run", ArgName: "id", Description: "scan again at the collector's next pull"},
+		"review":     {Method: http.MethodPost, Path: "/v1/device-discovery/jobs/{id}/review", ArgName: "id", Description: "approve or ignore devices (--body '{\"approve\":[\"10.1.0.1\"]}'); approved devices are polled"},
+		"delete":     {Method: http.MethodDelete, Path: "/v1/device-discovery/jobs/{id}", ArgName: "id", Description: "delete a scan; devices approved through it stop being polled"},
+	}},
 	"dashboard-report": {Name: "dashboard-report", Summary: "local dashboard report inbox", Ops: map[string]apiOp{
 		"schedules":       {Method: http.MethodGet, Path: "/v1/dashboard-report-schedules"},
 		"create-schedule": {Method: http.MethodPost, Path: "/v1/dashboard-report-schedules"},
@@ -672,6 +681,8 @@ var surfaceCommands = map[string]surfaceCommand{
 
 var cliCoverageExceptions = []cliCoverage{
 	{Method: http.MethodPost, Path: "/v1/prometheus/write", Command: "none-by-design", Reason: "Prometheus remote-write is a snappy/protobuf ingest endpoint; use Prometheus remote_write, not the JSON CLI."},
+	{Method: http.MethodPost, Path: "/v1/device-discovery/work", Command: "none-by-design", Reason: "The device collector pulls its own discovery scans with a token scoped to device.discovery.collect; people start and review scans with probectl device-discovery."},
+	{Method: http.MethodPost, Path: "/v1/device-discovery/jobs/{id}/results", Command: "none-by-design", Reason: "The device collector reports what answered its scan; people read results with probectl device-discovery get."},
 }
 
 func cliImplementedCoverage() []cliCoverage {

@@ -71,3 +71,13 @@ devices:
     #   gnmi_paths:
     #     - /interfaces/interface/state/counters
     #     - /interfaces/interface/state/oper-status
+
+# Console discovery (Planes → Device → Discover devices): pull scans, report
+# what answered and poll the devices the tenant approves. The token holds
+# only device.discovery.collect.
+# discovery:
+#   enabled: true
+#   api_url: https://probectl.example.com:8443
+#   ca_file: /etc/probectl/control-ca.pem
+#   token_file: /etc/probectl/discovery-token
+#   interval: 30s

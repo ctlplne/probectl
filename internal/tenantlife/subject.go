@@ -596,6 +596,11 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 	// assertions already used; neither holds a subject-bearing column.
 	"tenant_saml_settings": {plane: "postgres:tenant_saml_settings", disposition: subjectTableNoSubject},
 	"saml_assertion_uses":  {plane: "postgres:saml_assertion_uses", disposition: subjectTableNoSubject},
+	// G3: console discovery scans (collector, private ranges, credential
+	// names) and the devices that answered (SNMP system data); no
+	// subject-bearing column.
+	"device_discovery_jobs":    {plane: "postgres:device_discovery_jobs", disposition: subjectTableNoSubject},
+	"device_discovery_results": {plane: "postgres:device_discovery_results", disposition: subjectTableNoSubject},
 	// G9: the tenant's central test-set version — tenant_id, a counter and a
 	// timestamp; no subject-bearing column. Erased with the tenant.
 	"tenant_test_set_versions": {plane: "postgres:tenant_test_set_versions", disposition: subjectTableNoSubject},

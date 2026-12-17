@@ -322,6 +322,15 @@ func (s *Server) deviceRoutes() []apiRoute {
 		{http.MethodGet, "/v1/device/config-policy", s.handleGetDeviceConfigPolicy, ai.PermMetricsRead},
 		{http.MethodPut, "/v1/device/config-policy", s.handlePutDeviceConfigPolicy, permMetricsWrite},
 		{http.MethodGet, "/v1/device/configs/{id}/policy-evaluation", s.handleGetDeviceConfigPolicyEvaluation, ai.PermMetricsRead},
+		{http.MethodGet, "/v1/device-discovery/collectors", s.handleListDeviceCollectors, permAgentRead},
+		{http.MethodGet, "/v1/device-discovery/jobs", s.handleListDiscoveryJobs, permAgentRead},
+		{http.MethodPost, "/v1/device-discovery/jobs", s.handleCreateDiscoveryJob, permAgentWrite},
+		{http.MethodGet, "/v1/device-discovery/jobs/{id}", s.handleGetDiscoveryJob, permAgentRead},
+		{http.MethodPost, "/v1/device-discovery/jobs/{id}/run", s.handleRunDiscoveryJob, permAgentWrite},
+		{http.MethodPost, "/v1/device-discovery/jobs/{id}/review", s.handleReviewDiscoveryJob, permAgentWrite},
+		{http.MethodDelete, "/v1/device-discovery/jobs/{id}", s.handleDeleteDiscoveryJob, permAgentWrite},
+		{http.MethodPost, "/v1/device-discovery/work", s.handleDiscoveryWork, permDeviceDiscoveryCollect},
+		{http.MethodPost, "/v1/device-discovery/jobs/{id}/results", s.handleDiscoveryResults, permDeviceDiscoveryCollect},
 	}
 }
 
