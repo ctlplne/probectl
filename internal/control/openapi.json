@@ -5472,6 +5472,143 @@
         }
       }
     },
+    "/auth/saml/{tenant}/login": {
+      "get": {
+        "security": [],
+        "operationId": "samlLogin",
+        "summary": "SAML: start SP-initiated sign-in for a tenant",
+        "description": "Redirects the browser to the tenant's SAML IdP with an AuthnRequest (HTTP-Redirect binding) and sets a short-lived, single-use cookie holding the request ID the response must answer. /auth/login sends a tenant with SAML enabled here.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "The tenant's UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the identity provider."
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/auth/saml/{tenant}/acs": {
+      "post": {
+        "security": [],
+        "operationId": "samlAssertionConsumer",
+        "summary": "SAML: assertion consumer service (HTTP-POST)",
+        "description": "Completes sign-in from the IdP's posted SAMLResponse. Refused unless the response holds exactly one assertion signed by a certificate in the tenant's IdP metadata, addressed to this tenant's service provider, answering the request this browser started, unexpired and not used before. The identity is then bound and provisioned exactly as for OIDC and a session cookie is set.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "The tenant's UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "SAMLResponse"
+                ],
+                "properties": {
+                  "SAMLResponse": {
+                    "type": "string",
+                    "description": "Base64 SAML Response."
+                  },
+                  "RelayState": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "303": {
+            "description": "Session established; redirect to the app."
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/auth/saml/{tenant}/metadata": {
+      "get": {
+        "security": [],
+        "operationId": "samlServiceProviderMetadata",
+        "summary": "SAML: this tenant's service provider metadata",
+        "description": "The service provider metadata (entity ID and ACS URL) to register at the IdP. Available before an IdP is configured.",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "The tenant's UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SAML metadata.",
+            "content": {
+              "application/samlmetadata+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/ai/ask": {
       "post": {
         "x-required-permission": "ai.query",
@@ -10489,6 +10626,113 @@
             "$ref": "#/components/responses/ErrorResponse"
           },
           "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/identity/saml": {
+      "get": {
+        "x-required-permission": "directory.read",
+        "operationId": "getTenantSAMLSettings",
+        "summary": "Read the tenant's SAML identity provider",
+        "description": "A tenant's SAML 2.0 identity provider. Sign-in is SP-initiated from /auth/saml/{tenant}/login (and /auth/login hands a SAML tenant there); the IdP posts back to /auth/saml/{tenant}/acs. Every assertion must carry its own valid signature from a certificate in this metadata, be addressed to this tenant's service provider, answer the request the browser started and be used once; encrypted assertions and transient NameIDs are refused. The verified identity is bound and provisioned exactly as for OIDC. The response also carries the service provider entity ID, ACS URL and login URL to register at the IdP, computed for the host the request arrived on; unavailable says why they cannot be computed (no PROBECTL_SAML_BASE_URL). Requires directory.read.",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tenant's SAML settings, or configured=false.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantSAMLSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "put": {
+        "x-required-permission": "directory.write",
+        "operationId": "putTenantSAMLSettings",
+        "summary": "Set the tenant's SAML identity provider",
+        "description": "A tenant's SAML 2.0 identity provider. Sign-in is SP-initiated from /auth/saml/{tenant}/login (and /auth/login hands a SAML tenant there); the IdP posts back to /auth/saml/{tenant}/acs. Every assertion must carry its own valid signature from a certificate in this metadata, be addressed to this tenant's service provider, answer the request the browser started and be used once; encrypted assertions and transient NameIDs are refused. The verified identity is bound and provisioned exactly as for OIDC. The pasted metadata must describe exactly one IdP with an HTTPS HTTP-Redirect single sign-on service and a signing certificate. The change is audited (identity.saml_update). Requires directory.write.",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantSAMLSettingsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantSAMLSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "delete": {
+        "x-required-permission": "directory.write",
+        "operationId": "deleteTenantSAMLSettings",
+        "summary": "Remove the tenant's SAML identity provider",
+        "description": "Removes the SAML IdP; sign-in falls back to the tenant's OIDC provider. The change is audited (identity.saml_delete). Requires directory.write.",
+        "tags": [
+          "identity"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
             "$ref": "#/components/responses/ErrorResponse"
           }
         }
@@ -31150,6 +31394,81 @@
             "items": {
               "$ref": "#/components/schemas/CustomDashboard"
             }
+          }
+        }
+      },
+      "TenantSAMLSettingsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "idp_metadata_xml"
+        ],
+        "properties": {
+          "idp_metadata_xml": {
+            "type": "string",
+            "maxLength": 262144,
+            "description": "The IdP's SAML metadata (an EntityDescriptor, or an EntitiesDescriptor holding exactly one IdP)."
+          },
+          "email_attribute": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Attribute carrying the email; empty tries the common email attributes, then an email-format NameID."
+          },
+          "name_attribute": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Attribute carrying the display name; empty tries the common ones."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Defaults to true. A disabled IdP keeps its settings and signs no one in."
+          }
+        }
+      },
+      "TenantSAMLSettings": {
+        "type": "object",
+        "required": [
+          "configured",
+          "enabled"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "idp_entity_id": {
+            "type": "string"
+          },
+          "idp_metadata_xml": {
+            "type": "string"
+          },
+          "email_attribute": {
+            "type": "string"
+          },
+          "name_attribute": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sp_entity_id": {
+            "type": "string",
+            "description": "This tenant's service provider entity ID (its metadata URL)."
+          },
+          "acs_url": {
+            "type": "string",
+            "description": "The assertion consumer service URL (HTTP-POST)."
+          },
+          "login_url": {
+            "type": "string",
+            "description": "Where SP-initiated sign-in starts."
+          },
+          "unavailable": {
+            "type": "string",
+            "description": "Why the service provider URLs cannot be computed on this host."
           }
         }
       },

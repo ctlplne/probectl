@@ -722,6 +722,9 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /auth/login", s.throttleAuth(s.handleLogin))
 	mux.Handle("GET /auth/callback", s.throttleAuth(s.handleCallback))
 	mux.Handle("POST /auth/logout", apiHandler(s.handleLogout))
+	mux.Handle("GET /auth/saml/{tenant}/login", s.throttleAuth(s.handleSAMLLogin))
+	mux.Handle("POST /auth/saml/{tenant}/acs", s.throttleAuth(s.handleSAMLACS))
+	mux.Handle("GET /auth/saml/{tenant}/metadata", apiHandler(s.handleSAMLMetadata))
 
 	// Agent enrollment (Sprint 11) — PRE-IDENTITY by design, so it mounts
 	// OFF /v1 (the /v1 surface ≡ the RBAC'd route table; this is a bootstrap

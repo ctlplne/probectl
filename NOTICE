@@ -25,8 +25,10 @@ docs/third-party-licenses.md.
 - font:web Syne Variable 5.2.7 (runtime, vendored web/src/styles/fonts/syne-latin-wght-normal.woff2 from @fontsource-variable/syne@5.2.7 latin wght WOFF2) - OFL-1.1
 - go github.com/agext/levenshtein v1.2.2 (runtime) - Apache-2.0
 - go github.com/apparentlymart/go-textseg/v15 v15.0.0 (runtime) - Apache-2.0
+- go github.com/beevik/etree v1.8.1 (runtime) - BSD
 - go github.com/cilium/ebpf v0.22.0 (runtime) - MIT
 - go github.com/coreos/go-oidc/v3 v3.18.0 (runtime) - Apache-2.0
+- go github.com/crewjam/saml v0.6.3 (runtime) - BSD
 - go github.com/fatih/color v1.16.0 (runtime) - MIT
 - go github.com/go-jose/go-jose/v4 v4.1.9 (runtime) - Apache-2.0
 - go github.com/go-text/typesetting v0.3.5 (runtime) - BSD
@@ -52,6 +54,7 @@ docs/third-party-licenses.md.
 - go github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 (runtime) - MIT
 - go github.com/jackc/pgx/v5 v5.12.0 (runtime) - MIT
 - go github.com/jackc/puddle/v2 v2.2.3 (runtime) - MIT
+- go github.com/jonboulle/clockwork v0.5.0 (runtime) - Apache-2.0
 - go github.com/klauspost/compress v1.20.2 (runtime) - Apache-2.0
 - go github.com/mattn/go-colorable v0.1.13 (runtime) - MIT
 - go github.com/mattn/go-isatty v0.0.20 (runtime) - MIT
@@ -67,6 +70,7 @@ docs/third-party-licenses.md.
 - go github.com/oklog/run v1.1.0 (runtime) - Apache-2.0
 - go github.com/oschwald/maxminddb-golang v1.13.1 (runtime) - ISC
 - go github.com/pierrec/lz4/v4 v4.1.26 (runtime) - BSD
+- go github.com/russellhaering/goxmldsig v1.6.1 (runtime) - Apache-2.0
 - go github.com/twmb/franz-go v1.21.2 (runtime) - BSD
 - go github.com/twmb/franz-go/pkg/kmsg v1.13.1 (runtime) - BSD
 - go github.com/vmihailenco/msgpack v4.0.4+incompatible (runtime) - BSD

@@ -80,6 +80,7 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/editions' },
   { method: 'GET', path: '/v1/custom-dashboards' },
   { method: 'GET', path: '/v1/egress-allowlist' },
+  { method: 'GET', path: '/v1/identity/saml' },
   { method: 'GET', path: '/v1/endpoints' },
   { method: 'GET', path: '/v1/hierarchy' },
   { method: 'GET', path: '/v1/identity/settings' },

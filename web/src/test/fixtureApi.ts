@@ -2568,6 +2568,15 @@ export function fixtureFetch(
       })
     if (path === '/v1/egress-allowlist' && (init?.method ?? 'GET') === 'GET')
       return jsonResponse({ items: [] })
+    if (path === '/v1/identity/saml' && (init?.method ?? 'GET') === 'GET')
+      return jsonResponse({
+        configured: false,
+        enabled: false,
+        sp_entity_id:
+          'https://probectl.test/auth/saml/00000000-0000-0000-0000-000000000001/metadata',
+        acs_url: 'https://probectl.test/auth/saml/00000000-0000-0000-0000-000000000001/acs',
+        login_url: 'https://probectl.test/auth/saml/00000000-0000-0000-0000-000000000001/login',
+      })
     if (path === '/v1/custom-dashboards' && (init?.method ?? 'GET') === 'GET')
       return jsonResponse({ items: [] })
     if (path === '/v1/siem/status')

@@ -33,8 +33,10 @@ duty in `docs/opendata-aup.md`).
 | font:web | `Syne Variable` | 5.2.7 | runtime (vendored) | OFL-1.1 | third_party/vendored-assets.json; web/src/styles/fonts/syne-latin-wght-normal.woff2; source @fontsource-variable/syne@5.2.7 latin wght WOFF2; sha256 68b623f0e45b905041b2edb9b2e4f563a505f13db1cd06b5f1946eb2e1f47048 |
 | go | `github.com/agext/levenshtein` | v1.2.2 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/apparentlymart/go-textseg/v15` | v15.0.0 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `github.com/beevik/etree` | v1.8.1 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/cilium/ebpf` | v0.22.0 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/coreos/go-oidc/v3` | v3.18.0 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `github.com/crewjam/saml` | v0.6.3 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/fatih/color` | v1.16.0 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/go-jose/go-jose/v4` | v4.1.9 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/go-text/typesetting` | v0.3.5 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
@@ -60,6 +62,7 @@ duty in `docs/opendata-aup.md`).
 | go | `github.com/jackc/pgservicefile` | v0.0.0-20240606120523-5a60cdf6a761 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/jackc/pgx/v5` | v5.12.0 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/jackc/puddle/v2` | v2.2.3 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `github.com/jonboulle/clockwork` | v0.5.0 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/klauspost/compress` | v1.20.2 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/mattn/go-colorable` | v0.1.13 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/mattn/go-isatty` | v0.0.20 | runtime | MIT | go list -deps ./...; module cache LICENSE/COPYING scan |
@@ -75,6 +78,7 @@ duty in `docs/opendata-aup.md`).
 | go | `github.com/oklog/run` | v1.1.0 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/oschwald/maxminddb-golang` | v1.13.1 | runtime | ISC | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/pierrec/lz4/v4` | v4.1.26 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
+| go | `github.com/russellhaering/goxmldsig` | v1.6.1 | runtime | Apache-2.0 | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/twmb/franz-go` | v1.21.2 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/twmb/franz-go/pkg/kmsg` | v1.13.1 | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |
 | go | `github.com/vmihailenco/msgpack` | v4.0.4+incompatible | runtime | BSD | go list -deps ./...; module cache LICENSE/COPYING scan |

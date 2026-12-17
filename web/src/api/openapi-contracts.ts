@@ -1107,6 +1107,27 @@ export const API_CALL_CONTRACTS = [
       'The Prometheus-compatible range API is documented as an open JSON object because its matrix shape is the Prometheus wire format; the panel reads data.result[].metric and values.',
   },
   {
+    file: 'api/saml.ts',
+    method: 'GET',
+    path: '/identity/saml',
+    response: 'TenantSAMLSettings',
+    generated: 'GetTenantSamlSettingsResponse',
+  },
+  {
+    file: 'api/saml.ts',
+    method: 'PUT',
+    path: '/identity/saml',
+    response: 'TenantSAMLSettings',
+    generated: 'PutTenantSamlSettingsResponse',
+  },
+  {
+    file: 'api/saml.ts',
+    method: 'DELETE',
+    path: '/identity/saml',
+    response: 'void',
+    generated: 'DeleteTenantSamlSettingsResponse',
+  },
+  {
     file: 'api/egress.ts',
     method: 'GET',
     path: '/egress-allowlist',

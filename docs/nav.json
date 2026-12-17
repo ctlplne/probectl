@@ -169,6 +169,7 @@
       "items": [
         { "route": "features/identity-and-access", "label": "Identity & access overview" },
         { "route": "auth/self-hosted-idp", "label": "Self-hosted IdP" },
+        { "route": "auth/saml", "label": "SAML sign-in" },
         { "route": "scim-abac", "label": "SCIM & ABAC" },
         { "route": "secrets", "label": "Secrets handling" },
         { "route": "byok", "label": "BYOK" },

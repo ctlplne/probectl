@@ -5578,6 +5578,27 @@ type TenantKeyList struct {
 	Items []TenantKeyInfo `json:"items"`
 }
 
+type TenantSAMLSettings struct {
+	AcsUrl         string `json:"acs_url,omitempty"`
+	Configured     bool   `json:"configured"`
+	EmailAttribute string `json:"email_attribute,omitempty"`
+	Enabled        bool   `json:"enabled"`
+	IdpEntityId    string `json:"idp_entity_id,omitempty"`
+	IdpMetadataXml string `json:"idp_metadata_xml,omitempty"`
+	LoginUrl       string `json:"login_url,omitempty"`
+	NameAttribute  string `json:"name_attribute,omitempty"`
+	SpEntityId     string `json:"sp_entity_id,omitempty"`
+	Unavailable    string `json:"unavailable,omitempty"`
+	UpdatedAt      string `json:"updated_at,omitempty"`
+}
+
+type TenantSAMLSettingsRequest struct {
+	EmailAttribute string `json:"email_attribute,omitempty"`
+	Enabled        *bool  `json:"enabled,omitempty"`
+	IdpMetadataXml string `json:"idp_metadata_xml"`
+	NameAttribute  string `json:"name_attribute,omitempty"`
+}
+
 // A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead.
 type Test struct {
 	Config          map[string]any    `json:"config,omitempty"`
@@ -5788,6 +5809,51 @@ func (c *Client) SsoLogout(ctx context.Context, req SsoLogoutRequest) error {
 	path := "/auth/logout"
 	query := url.Values{}
 	return c.doJSON(ctx, http.MethodPost, path, query, nil, nil)
+}
+
+// SAML: assertion consumer service (HTTP-POST)
+type SamlAssertionConsumerRequest struct {
+	Tenant string `json:"-"`
+}
+
+func (c *Client) SamlAssertionConsumer(ctx context.Context, req SamlAssertionConsumerRequest) error {
+	path := "/auth/saml/{tenant}/acs"
+	if req.Tenant == "" {
+		return fmt.Errorf("tenant is required")
+	}
+	path = strings.ReplaceAll(path, "{tenant}", url.PathEscape(req.Tenant))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodPost, path, query, nil, nil)
+}
+
+// SAML: start SP-initiated sign-in for a tenant
+type SamlLoginRequest struct {
+	Tenant string `json:"-"`
+}
+
+func (c *Client) SamlLogin(ctx context.Context, req SamlLoginRequest) error {
+	path := "/auth/saml/{tenant}/login"
+	if req.Tenant == "" {
+		return fmt.Errorf("tenant is required")
+	}
+	path = strings.ReplaceAll(path, "{tenant}", url.PathEscape(req.Tenant))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodGet, path, query, nil, nil)
+}
+
+// SAML: this tenant's service provider metadata
+type SamlServiceProviderMetadataRequest struct {
+	Tenant string `json:"-"`
+}
+
+func (c *Client) SamlServiceProviderMetadata(ctx context.Context, req SamlServiceProviderMetadataRequest) ([]byte, error) {
+	path := "/auth/saml/{tenant}/metadata"
+	if req.Tenant == "" {
+		return nil, fmt.Errorf("tenant is required")
+	}
+	path = strings.ReplaceAll(path, "{tenant}", url.PathEscape(req.Tenant))
+	query := url.Values{}
+	return c.doRaw(ctx, http.MethodGet, path, query, nil)
 }
 
 // Deployment and customer presentation
@@ -10108,6 +10174,45 @@ func (c *Client) CreateHierarchyProject(ctx context.Context, req CreateHierarchy
 		return nil, err
 	}
 	return &out, nil
+}
+
+// Read the tenant's SAML identity provider
+type GetTenantSamlSettingsRequest struct {
+}
+
+func (c *Client) GetTenantSamlSettings(ctx context.Context, req GetTenantSamlSettingsRequest) (*TenantSAMLSettings, error) {
+	path := "/v1/identity/saml"
+	query := url.Values{}
+	var out TenantSAMLSettings
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Set the tenant's SAML identity provider
+type PutTenantSamlSettingsRequest struct {
+	Body *TenantSAMLSettingsRequest `json:"-"`
+}
+
+func (c *Client) PutTenantSamlSettings(ctx context.Context, req PutTenantSamlSettingsRequest) (*TenantSAMLSettings, error) {
+	path := "/v1/identity/saml"
+	query := url.Values{}
+	var out TenantSAMLSettings
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Remove the tenant's SAML identity provider
+type DeleteTenantSamlSettingsRequest struct {
+}
+
+func (c *Client) DeleteTenantSamlSettings(ctx context.Context, req DeleteTenantSamlSettingsRequest) error {
+	path := "/v1/identity/saml"
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
 // Get the caller tenant's OIDC identity-provider settings

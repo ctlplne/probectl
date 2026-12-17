@@ -26,7 +26,10 @@ import (
 // at the middleware edge so it also covers the provider break-glass consent.
 func (s *Server) csrfGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isMutating(r.Method) && cookieAuthenticated(r) {
+		// The SAML assertion consumer is posted by the IdP from its own site
+		// and is authenticated by the signed assertion answering a request
+		// this browser started (blind test G2), not by the ambient cookie.
+		if isMutating(r.Method) && cookieAuthenticated(r) && !isSAMLAssertionConsumer(r) {
 			origin := r.Header.Get("Origin")
 			if origin != "" && !sameOriginHost(origin, r.Host) {
 				writeError(w, r, apierror.Forbidden("cross-origin state-changing request refused").WithCode("cross_origin_denied"))
@@ -70,4 +73,17 @@ func sameOriginHost(origin, host string) bool {
 		return false
 	}
 	return strings.EqualFold(u.Host, host)
+}
+
+// isSAMLAssertionConsumer matches exactly POST /auth/saml/{tenant}/acs.
+func isSAMLAssertionConsumer(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	rest, ok := strings.CutPrefix(r.URL.Path, "/auth/saml/")
+	if !ok {
+		return false
+	}
+	tenant, tail, ok := strings.Cut(rest, "/")
+	return ok && tail == "acs" && uuidRe.MatchString(tenant)
 }

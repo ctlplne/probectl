@@ -424,6 +424,9 @@ var surfaceCommands = map[string]surfaceCommand{
 	"identity": {Name: "identity", Summary: "tenant identity-provider settings", Ops: map[string]apiOp{
 		"settings":     {Method: http.MethodGet, Path: "/v1/identity/settings"},
 		"set-settings": {Method: http.MethodPut, Path: "/v1/identity/settings"},
+		"saml":         {Method: http.MethodGet, Path: "/v1/identity/saml", Description: "the tenant's SAML IdP and the service provider URLs to register at it"},
+		"set-saml":     {Method: http.MethodPut, Path: "/v1/identity/saml", Description: "set the SAML IdP (--body '{\"idp_metadata_xml\":\"<EntityDescriptor ...>\"}'); assertions must be signed"},
+		"remove-saml":  {Method: http.MethodDelete, Path: "/v1/identity/saml", Description: "remove the SAML IdP; sign-in falls back to OIDC"},
 	}},
 	"incident": {Name: "incident", Summary: "incidents and correlations", Ops: map[string]apiOp{
 		"verdict": {Method: http.MethodPost, Path: "/v1/incidents/{id}/verdict", ArgName: "id", ExactJSON: true,

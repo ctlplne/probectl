@@ -592,6 +592,10 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 	"siem_delivery": {plane: "postgres:siem_delivery", disposition: subjectTableNoSubject},
 	"teams":         {plane: "postgres:teams", disposition: subjectTableNoSubject},
 	"tenant_idp":    {plane: "postgres:tenant_idp", disposition: subjectTableNoSubject},
+	// G2: the tenant's SAML IdP metadata (public by nature) and the IDs of
+	// assertions already used; neither holds a subject-bearing column.
+	"tenant_saml_settings": {plane: "postgres:tenant_saml_settings", disposition: subjectTableNoSubject},
+	"saml_assertion_uses":  {plane: "postgres:saml_assertion_uses", disposition: subjectTableNoSubject},
 	// G9: the tenant's central test-set version — tenant_id, a counter and a
 	// timestamp; no subject-bearing column. Erased with the tenant.
 	"tenant_test_set_versions": {plane: "postgres:tenant_test_set_versions", disposition: subjectTableNoSubject},

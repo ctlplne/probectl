@@ -477,6 +477,10 @@ type Config struct {
 	OIDCClientID     string
 	OIDCClientSecret string
 	OIDCRedirectURL  string
+	// SAMLBaseURL is the HTTPS origin a tenant's SAML service provider is
+	// served at (entity ID, ACS); a tenant on its own brand host uses that
+	// host instead. Empty disables SAML sign-in outside brand hosts (G2).
+	SAMLBaseURL string
 	// OIDCCAFile is an optional PEM trust bundle for the deployment IdP
 	// (PROBECTL_OIDC_ISSUER) — a self-hosted IdP behind the operator's private
 	// CA. Certificate validation is never disabled; empty means the system
@@ -1455,6 +1459,14 @@ func loadAuthIngressConfig(l *loader, cfg *Config) {
 		if err != nil || entry.value != strings.TrimSpace(entry.value) || u.Scheme != "https" ||
 			u.Hostname() == "" || u.User != nil || u.Fragment != "" {
 			l.errf("%s must be an absolute HTTPS URL without credentials or fragment", entry.name)
+		}
+	}
+	cfg.SAMLBaseURL = strings.TrimRight(l.str("PROBECTL_SAML_BASE_URL", ""), "/")
+	if cfg.SAMLBaseURL != "" {
+		u, err := url.Parse(cfg.SAMLBaseURL)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+			u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+			l.errf("PROBECTL_SAML_BASE_URL must be an HTTPS origin such as https://probectl.example.com (no path, query or credentials)")
 		}
 	}
 	cfg.SecurityContact = l.str("PROBECTL_SECURITY_CONTACT", "")

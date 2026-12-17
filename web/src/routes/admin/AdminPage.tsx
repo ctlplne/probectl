@@ -50,6 +50,7 @@ import { LifecycleCard, SupportCard, EditionsCard } from './LifecycleCards'
 import { EgressAllowlistCard } from './EgressAllowlistCard'
 import { ProspectEngagementCard } from './ProspectEngagementCard'
 import { IdentityCard } from './IdentityCard'
+import { SamlCard } from './SamlCard'
 import { EntityRegistryCard } from './EntityRegistryCard'
 import { TenantTagsCard } from './TenantTagsCard'
 import { InterfaceRolesCard } from './InterfaceRolesCard'
@@ -1137,6 +1138,7 @@ function TenantAdminPage() {
           {section === 'identity' ? (
             <>
               <IdentityCard />
+              <SamlCard />
               <KeysCard />
               <SecretBackendsCard />
               <Suspense fallback={null}>

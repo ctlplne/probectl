@@ -5385,6 +5385,27 @@ export interface TenantKeyList {
   items: TenantKeyInfo[]
 }
 
+export interface TenantSAMLSettings {
+  acs_url?: string
+  configured: boolean
+  email_attribute?: string
+  enabled: boolean
+  idp_entity_id?: string
+  idp_metadata_xml?: string
+  login_url?: string
+  name_attribute?: string
+  sp_entity_id?: string
+  unavailable?: string
+  updated_at?: string
+}
+
+export interface TenantSAMLSettingsRequest {
+  email_attribute?: string
+  enabled?: boolean
+  idp_metadata_xml: string
+  name_attribute?: string
+}
+
 export interface Test {
   config?: JsonObject
   created_at: string
@@ -5568,6 +5589,24 @@ export interface SsoLogoutRequest {
 }
 
 export type SsoLogoutResponse = void
+
+export interface SamlAssertionConsumerRequest {
+  tenant: string
+}
+
+export type SamlAssertionConsumerResponse = void
+
+export interface SamlLoginRequest {
+  tenant: string
+}
+
+export type SamlLoginResponse = void
+
+export interface SamlServiceProviderMetadataRequest {
+  tenant: string
+}
+
+export type SamlServiceProviderMetadataResponse = Response
 
 export interface GetBrandingRequest {
 }
@@ -7037,6 +7076,22 @@ export interface CreateHierarchyProjectRequest {
 
 export type CreateHierarchyProjectResponse = HierarchyProject
 
+export interface GetTenantSamlSettingsRequest {
+}
+
+export type GetTenantSamlSettingsResponse = TenantSAMLSettings
+
+export interface PutTenantSamlSettingsRequest {
+  body: TenantSAMLSettingsRequest
+}
+
+export type PutTenantSamlSettingsResponse = TenantSAMLSettings
+
+export interface DeleteTenantSamlSettingsRequest {
+}
+
+export type DeleteTenantSamlSettingsResponse = void
+
 export interface GetTenantIdentitySettingsRequest {
 }
 
@@ -7941,6 +7996,27 @@ export class ProbectlSDKClient {
     let path = "/auth/logout"
     const query = new URLSearchParams()
     await this.request("POST", path, query, undefined)
+  }
+
+  async samlAssertionConsumer(request: SamlAssertionConsumerRequest): Promise<SamlAssertionConsumerResponse> {
+    let path = "/auth/saml/{tenant}/acs"
+    path = path.replace("{tenant}", encodeURIComponent(String(request.tenant)))
+    const query = new URLSearchParams()
+    await this.request("POST", path, query, undefined)
+  }
+
+  async samlLogin(request: SamlLoginRequest): Promise<SamlLoginResponse> {
+    let path = "/auth/saml/{tenant}/login"
+    path = path.replace("{tenant}", encodeURIComponent(String(request.tenant)))
+    const query = new URLSearchParams()
+    await this.request("GET", path, query, undefined)
+  }
+
+  async samlServiceProviderMetadata(request: SamlServiceProviderMetadataRequest): Promise<SamlServiceProviderMetadataResponse> {
+    let path = "/auth/saml/{tenant}/metadata"
+    path = path.replace("{tenant}", encodeURIComponent(String(request.tenant)))
+    const query = new URLSearchParams()
+    return this.request("GET", path, query, undefined)
   }
 
   async getBranding(): Promise<GetBrandingResponse> {
@@ -9546,6 +9622,24 @@ export class ProbectlSDKClient {
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
     return this.requestJSON<CreateHierarchyProjectResponse>("POST", path, query, request.body)
+  }
+
+  async getTenantSamlSettings(): Promise<GetTenantSamlSettingsResponse> {
+    let path = "/v1/identity/saml"
+    const query = new URLSearchParams()
+    return this.requestJSON<GetTenantSamlSettingsResponse>("GET", path, query, undefined)
+  }
+
+  async putTenantSamlSettings(request: PutTenantSamlSettingsRequest): Promise<PutTenantSamlSettingsResponse> {
+    let path = "/v1/identity/saml"
+    const query = new URLSearchParams()
+    return this.requestJSON<PutTenantSamlSettingsResponse>("PUT", path, query, request.body)
+  }
+
+  async deleteTenantSamlSettings(): Promise<DeleteTenantSamlSettingsResponse> {
+    let path = "/v1/identity/saml"
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
   }
 
   async getTenantIdentitySettings(): Promise<GetTenantIdentitySettingsResponse> {

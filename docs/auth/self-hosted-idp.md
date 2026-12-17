@@ -5,7 +5,7 @@
 > - **Why it exists:** A [single sign-on (SSO)](../glossary.md#sso) login that needs a cloud service would break an isolated install. The control plane only needs an IdP it can reach over verified [HTTPS](../glossary.md#tls), so the whole login path stays on your network. This page also records what the IdP does not decide: roles.
 > - **Use it when:** You connect probectl to Dex or another OIDC provider, you debug a failed login, or you need to know which IdP settings probectl enforces.
 > - **Read before:** [Configuration](../configuration.md) — the home of every `PROBECTL_*` key named here.
-> - **Read after:** [SCIM and ABAC](../scim-abac.md) — how people receive roles, which the IdP does not grant.
+> - **Read after:** [SAML 2.0 sign-in](saml.md) — the other way a [tenant](../glossary.md#tenant) can sign in, and [SCIM and ABAC](../scim-abac.md) — how people receive roles, which the IdP does not grant.
 
 ## What OIDC does here
 

@@ -719,6 +719,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) error {
 		}
 		tid = tenancy.ID(q)
 	}
+	// A tenant whose admin configured SAML signs in there (blind test G2).
+	if samlLogin, err := s.samlLoginFor(r.Context(), tid.String()); err != nil {
+		return err
+	} else if samlLogin != "" {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, samlLogin, http.StatusFound)
+		return nil
+	}
 	prov, err := s.providerForSignIn(r, tid.String(), mapped)
 	if err != nil {
 		if s.writeCustomerLoginRefusal(w, r, mapped, err) {
@@ -726,18 +734,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
-	// A revoked/expired predecessor cannot authenticate this browser. Drop it
-	// only when starting a NEW IdP flow, so reactivation can recover without
-	// reusing a tombstone at callback. Keep live predecessors: competing
-	// callbacks must still atomically consume exactly one successor.
-	if oldToken := auth.TokenFromRequest(r); oldToken != "" {
-		previous, err := s.sessions.Resolve(r.Context(), oldToken)
-		if err != nil {
-			return apierror.Unavailable("session state is temporarily unavailable")
-		}
-		if previous == nil {
-			s.sessions.ClearCookie(w)
-		}
+	if err := s.dropDeadSession(w, r); err != nil {
+		return err
 	}
 	state, err := auth.RandomToken()
 	if err != nil {
@@ -761,6 +759,23 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) error {
 		s.clearOAuthCookie(w, oauthBrandCookie)
 	}
 	http.Redirect(w, r, prov.AuthCodeURL(state, nonce, codeVerifier), http.StatusFound)
+	return nil
+}
+
+// dropDeadSession clears a revoked or expired predecessor session before a
+// NEW IdP flow starts, so reactivation can recover without reusing a
+// tombstone at callback. Live predecessors are kept: competing callbacks must
+// still atomically consume exactly one successor.
+func (s *Server) dropDeadSession(w http.ResponseWriter, r *http.Request) error {
+	if oldToken := auth.TokenFromRequest(r); oldToken != "" {
+		previous, err := s.sessions.Resolve(r.Context(), oldToken)
+		if err != nil {
+			return apierror.Unavailable("session state is temporarily unavailable")
+		}
+		if previous == nil {
+			s.sessions.ClearCookie(w)
+		}
+	}
 	return nil
 }
 
@@ -878,12 +893,6 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) error {
 		return apierror.Unauthorized("oidc nonce mismatch")
 	}
 	s.clearOAuthCookie(w, oauthNonceCookie)
-	// Per-account throttle (U-024): a locked account is refused even with a
-	// successful IdP exchange; later failures below count against it.
-	if err := s.checkAccountThrottle(w, tid.String(), ident.Email); err != nil {
-		return err
-	}
-
 	// AUTHZ-06: JIT-provision a first-time SSO user ONLY when the login used the
 	// tenant's OWN IdP, or on a single-tenant deployment. Otherwise a user of the
 	// shared deployment/environment IdP could join any tenant that lacks its own
@@ -899,6 +908,26 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) error {
 				jitAllowed = true
 			}
 		}
+	}
+
+	if err := s.finishSSOLogin(w, r, tid, mapped, ident, jitAllowed); err != nil {
+		return err
+	}
+	s.clearOAuthCookie(w, oauthStateCookie)
+	s.clearOAuthCookie(w, oauthTenantCookie)
+	http.Redirect(w, r, "/", http.StatusFound)
+	return nil
+}
+
+// finishSSOLogin binds a verified IdP identity to the tenant directory and
+// mints the session. OIDC and SAML (blind test G2) share it, so both reach the
+// same account binding (AUTHZ-03), provisioning rule (AUTHZ-06), audit and
+// session; jitAllowed says whether a first-time user may be created.
+func (s *Server) finishSSOLogin(w http.ResponseWriter, r *http.Request, tid tenancy.ID, mapped string, ident *auth.Identity, jitAllowed bool) error {
+	// Per-account throttle (U-024): a locked account is refused even with a
+	// successful IdP exchange; later failures below count against it.
+	if err := s.checkAccountThrottle(w, tid.String(), ident.Email); err != nil {
+		return err
 	}
 
 	// The IdP exchange can outlive the hostname assignment that routed it.
@@ -1026,10 +1055,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) error {
 	// Successful login ends both backoff chains (U-024).
 	s.authLimiter.Success("ip:" + s.clientIP(r))
 	s.authLimiter.Success(acctKey(tid.String(), ident.Email))
-	s.clearOAuthCookie(w, oauthStateCookie)
-	s.clearOAuthCookie(w, oauthTenantCookie)
 	s.sessions.SetCookie(w, token)
-	http.Redirect(w, r, "/", http.StatusFound)
 	return nil
 }
 
