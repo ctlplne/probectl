@@ -238,7 +238,9 @@ async function main() {
     if ((spec.steps ?? []).length > 0 || (spec.controls ?? []).length > 0) body = await absentNow();
     result.theme = await page.locator("html").getAttribute("data-theme") ?? "";
     if (spec.screenshot) {
-      // Opt-in receipt: the rendered page as the user saw it after the steps.
+      // Opt-in receipt: the whole rendered page after the steps, captured
+      // from the top so sticky headers sit where the user sees them.
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ path: spec.screenshot, fullPage: true });
     }
     if (spec.theme && (result.theme !== spec.theme ||
