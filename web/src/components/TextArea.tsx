@@ -29,7 +29,7 @@ export function TextArea({ label, hint, error, id, className, ...rest }: TextAre
       <div
         className={cn(
           controlShell,
-          'h-auto items-start',
+          'h-auto items-start py-2',
           error ? 'border-destructive' : 'border-border',
         )}
       >

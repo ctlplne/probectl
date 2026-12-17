@@ -16,13 +16,36 @@ import { extendTailwindMerge } from 'tailwind-merge'
  * label in the inherited body colour, at 2.41:1 in light and 1.53:1 in dark. The
  * token contract could not see it — the tokens were right, the class never
  * reached the element — so it took the rendered accessibility gate to catch it.
+ *
+ * The same holds for every other name the theme adds (styles/theme.css): the
+ * spacing, radius, shadow, ease, tracking and animation tokens of @theme, and
+ * the hand-written @utility sizes, layers and durations. Unknown to
+ * tailwind-merge, they never conflicted with an override, so both classes
+ * survived and stylesheet order picked one: a TextArea kept h-control beside
+ * its h-auto and drew one line whatever its rows. Register a new token here
+ * when you add it to the theme.
  */
 const TYPE_RUNGS = ['caption', 'data', 'body', 'title', 'heading', 'display'] as const
 
 const merge = extendTailwindMerge({
   extend: {
+    theme: {
+      spacing: ['comfortable', 'panel-padding', 'cell-block', 'cell-inline'],
+      radius: ['control', 'panel', 'pill'],
+      shadow: ['elevation1', 'elevation2', 'elevation3'],
+      ease: ['standard', 'emphasized'],
+      tracking: ['snug'],
+      animate: ['overlay-in', 'panel-in', 'toast-in', 'drawer-in'],
+    },
     classGroups: {
       'font-size': [{ text: [...TYPE_RUNGS] }],
+      h: [{ h: ['control', 'control-sm', 'row', 'topbar'] }],
+      'min-h': [{ 'min-h': ['touch'] }],
+      'min-w': [{ 'min-w': ['touch'] }],
+      w: [{ w: ['sidebar'] }],
+      'max-w': [{ 'max-w': ['content'] }],
+      z: [{ z: ['sticky', 'overlay', 'modal', 'toast'] }],
+      duration: [{ duration: ['fast', 'base', 'slow'] }],
     },
   },
 })
