@@ -311,10 +311,29 @@ The demo user signs in with no role, like every new SSO user. Grant it the
 admin role with step 1 of Path B, using `exec control /usr/local/bin/app
 bootstrap-admin -email demo@probectl.local` and the same `--env-file` and `-f`
 set as the `up` command. The command binds the role in the built-in tenant,
-which this single-tenant stack serves *(unverified: the `exec` path on the `eval-sso.yml` stack was not run)*. This is the real OIDC, real session and real role
+which this single-tenant stack serves. This is the real OIDC, real session and real role
 check, on a stack whose bus and certificate are still the evaluation ones. For
 the full production shape, use the production-shaped stack
 ([Install](install.md) plus `deploy/compose/dex-demo.yml`).
+
+If you added synthetic probes, keep them under the UI: name all three files
+on every command, and recreate the canary after the overlay's `up`. The canary
+shares the control plane's network, so it has to follow a recreated control
+plane. It keeps its enrolled identity and needs no new token:
+
+```sh
+docker compose --env-file deploy/compose/.env.eval -f deploy/compose/eval.yml \
+  -f deploy/compose/eval-synthetic.yml -f deploy/compose/eval-sso.yml up --build -d
+docker compose --env-file deploy/compose/.env.eval -f deploy/compose/eval.yml \
+  -f deploy/compose/eval-synthetic.yml -f deploy/compose/eval-sso.yml \
+  --profile synthetic up -d --no-deps --force-recreate canary
+```
+
+Then create a test that fails in **Targets & Tests → New test** (for example
+`tcp` to `127.0.0.1:1`, with private addresses allowed). The default **Test
+failing** [alert](glossary.md#alert) fires within about a minute, and
+[Alerting](alerting.md#channels) shows how to send it to Slack, Teams,
+PagerDuty, Opsgenie or your own webhook.
 
 ## Path B: against a running control plane
 
