@@ -43,10 +43,13 @@ type TenantAction = "suspend" | "resume" | "offboard";
 export function TenantsCard({
   readOnly,
   isAdmin = false,
+  isolationOnly = false,
   api,
 }: {
   readOnly: boolean;
   isAdmin?: boolean;
+  // Enterprise isolation admin: customer branding is MSP-only (G6).
+  isolationOnly?: boolean;
   api: ProviderAPI;
 }) {
   const [error, setError] = useState("");
@@ -127,7 +130,7 @@ export function TenantsCard({
     readOnly,
     onAction: act,
     onOffboard: beginOffboard,
-    onBrand: isAdmin ? setBrandTenant : undefined,
+    onBrand: isAdmin && !isolationOnly ? setBrandTenant : undefined,
   });
 
   return (

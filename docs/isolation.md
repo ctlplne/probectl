@@ -57,19 +57,15 @@ license feature. `tierFeatures` grants it to **both** the Enterprise and the
 request fails with `siloed/hybrid isolation requires the siloed_isolation
 license feature` ([`service.go:586-589`](../ee/provider/service.go)).
 
-The Enterprise grant has a limit. The only code that writes a tenant's
-isolation model is the [provider plane](glossary.md#provider-plane)'s tenant
-provisioning ([`pgstore.go:388, 455`](../ee/provider/pgstore.go), reached from
-`Provision` at [`service.go:572`](../ee/provider/service.go) through
-[`handler.go:602`](../ee/provider/handler.go)). The core tenant insert sets
-only a slug and a name, so it defaults to pooled
-([`tenants.go:41`](../internal/store/tenants.go)). The provider plane is its own
-feature, `provider_plane`, granted to the MSP tier only
-([`ee_attach.go:267`](../cmd/probectl-control/ee_attach.go);
-[`license.go:118-121`](../internal/license/license.go)). So an Enterprise
-license opens the silo router
-([`ee_attach.go:144`](../cmd/probectl-control/ee_attach.go)), but the only way
-to create a siloed or hybrid tenant is the MSP-only provider plane.
+Both tiers create these tenants through the same provisioning code
+([`service.go`](../ee/provider/service.go) `Provision`, writing
+`isolation_model` in [`pgstore.go`](../ee/provider/pgstore.go)); the core
+tenant insert sets only a slug and a name, so it defaults to pooled
+([`tenants.go:41`](../internal/store/tenants.go)). On MSP it is reached through
+the [provider plane](glossary.md#provider-plane). On Enterprise, which has no
+`provider_plane`, the same console and routes are mounted as the isolation
+admin, reduced to operators and the tenant lifecycle
+([`isolation_admin.go`](../ee/provider/isolation_admin.go)).
 
 ## How you choose a model
 

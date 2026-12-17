@@ -14,6 +14,7 @@ package shipped
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base32"
 	"encoding/base64"
@@ -79,6 +80,8 @@ type Options struct {
 	// credential, and each plane gets the reader login's credential
 	// (PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES, DPR-323/327).
 	DataPlanes map[string]string
+	// Tier is the license tier the stack is signed for; empty means MSP.
+	Tier license.Tier
 }
 
 // Stack is one running shipped control plane.
@@ -176,7 +179,7 @@ func Start(t *testing.T, o Options) *Stack {
 	s.build(t, s.Agent, "./cmd/probectl-agent", "")
 	now := time.Now()
 	raw, err := license.Sign(license.Claims{
-		V: 1, ID: "lic_" + name, Customer: "probectl " + o.Name + " receipt", Tier: license.TierMSP,
+		V: 1, ID: "lic_" + name, Customer: "probectl " + o.Name + " receipt", Tier: cmp.Or(o.Tier, license.TierMSP),
 		TenantBand: o.TenantBand, IssuedAt: now.Add(-time.Hour), ExpiresAt: now.Add(90 * 24 * time.Hour),
 	}, priv)
 	if err != nil {

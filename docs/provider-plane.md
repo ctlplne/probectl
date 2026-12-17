@@ -368,6 +368,15 @@ tenant answers `409 single_profile_tenant_cap`
 
 ### Siloed and hybrid tenants
 
+On an **Enterprise** license (`siloed_isolation` without `provider_plane`) the
+same console and `/provider/v1` serve as the isolation admin: operator
+bootstrap, enrollment and login, operators, and the tenant lifecycle routes
+only. Everything below about provisioning applies unchanged; the MSP-only
+sections of this page (fleet, break-glass, usage, reports, branding) answer 404
+there ([`isolation_admin.go`](../ee/provider/isolation_admin.go)). The real-stack
+proof provisions a siloed tenant on an Enterprise license through the API and
+the console in both themes ([`enterprise_isolation_realstack_integration_test.go`](../ee/silo/enterprise_isolation_realstack_integration_test.go)).
+
 Only the provider plane's provisioning code writes a tenant's isolation model:
 `isolation_model` is set in the three `INSERT` statements at
 [`pgstore.go`](../ee/provider/pgstore.go) lines 388, 416 and 455, and the core

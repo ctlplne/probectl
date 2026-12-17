@@ -37,6 +37,11 @@ type RenderSpec struct {
 	// the final served page; a missing/unexecuted report never qualifies.
 	Theme         string `json:"theme,omitempty"`
 	Accessibility bool   `json:"accessibility,omitempty"`
+	// ScreenshotName saves the final page as <name>.png in
+	// PROBECTL_RENDER_SCREENSHOT_DIR when that is set (a local receipt; CI
+	// leaves it unset and nothing is written).
+	ScreenshotName string `json:"-"`
+	Screenshot     string `json:"screenshot,omitempty"`
 	// TrustCertFiles are the PEM leaf certificates of HTTPS servers under a
 	// throwaway test CA (an HTTPS control plane, an IdP). The browser trusts
 	// their public keys outright, so every handshake verifies on the first
@@ -235,6 +240,9 @@ func renderOnce(t testing.TB, spec RenderSpec) RenderResult {
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if dir := os.Getenv("PROBECTL_RENDER_SCREENSHOT_DIR"); dir != "" && spec.ScreenshotName != "" {
+		spec.Screenshot = filepath.Join(dir, filepath.Base(spec.ScreenshotName)+".png")
 	}
 	in, err := json.Marshal(spec)
 	if err != nil {

@@ -99,14 +99,24 @@ type Deps struct {
 type ProvisionReaper func(*Service) error
 
 func Build(cfg *config.Config, d Deps) (http.Handler, error) {
+	if d.IRSidecar == nil {
+		return nil, errors.New("provider: encrypted IR attribution sidecar is required")
+	}
+	h, err := build(cfg, d, license.FeatureProviderPlane)
+	if err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+// build constructs the provider handler; writeFeature is the license feature
+// whose mode (enabled, or read-only after expiry) gates every write.
+func build(cfg *config.Config, d Deps, writeFeature license.Feature) (*Handler, error) {
 	if d.Pool == nil {
 		return nil, errors.New("provider: a database pool is required")
 	}
 	if d.License == nil {
 		return nil, errors.New("provider: the license manager is required")
-	}
-	if d.IRSidecar == nil {
-		return nil, errors.New("provider: encrypted IR attribution sidecar is required")
 	}
 	if cfg.EnvelopeKey == "" {
 		return nil, errors.New("provider: PROBECTL_ENVELOPE_KEY is required (operator TOTP secrets are envelope-sealed at rest)")
@@ -136,6 +146,7 @@ func Build(cfg *config.Config, d Deps) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	svc.withWriteFeature(writeFeature)
 	if d.Silo != nil {
 		svc.WithSilo(d.Silo, d.SiloInvalidate)
 	}

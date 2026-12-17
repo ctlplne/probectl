@@ -194,7 +194,7 @@ const grants = [
   },
 ]
 
-function providerStub(opts?: { loggedIn?: boolean; readOnly?: boolean }) {
+function providerStub(opts?: { loggedIn?: boolean; readOnly?: boolean; tier?: string }) {
   const loggedIn = opts?.loggedIn ?? true
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -207,7 +207,7 @@ function providerStub(opts?: { loggedIn?: boolean; readOnly?: boolean }) {
       return jsonResponse({ operator, token: 't' })
     if (url.endsWith('/provider/v1/license'))
       return jsonResponse({
-        tier: 'msp',
+        tier: opts?.tier ?? 'msp',
         pricing_model: 'consumption',
         state: opts?.readOnly ? 'read_only' : 'active',
         customer: 'MSP Test GmbH',
@@ -580,6 +580,27 @@ describe('provider console (S-T1)', () => {
     })) {
       expect(lifecycle).toBeDisabled()
     }
+  })
+
+  // G6 (blind test): an Enterprise license shows the tenant lifecycle and
+  // operators only; the MSP-only surfaces (fleet, usage, fairness,
+  // break-glass, governance, branding, activity) are not offered.
+  test('an Enterprise license shows the tenant lifecycle and operators only', async () => {
+    vi.stubGlobal('fetch', providerStub({ tier: 'enterprise' }))
+    renderApp('/provider')
+    expect(
+      await screen.findByText(
+        /Enterprise license: this console provisions and manages your tenants/,
+      ),
+    ).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /provision/i })).toBeEnabled()
+    expect(
+      screen.getAllByRole('button', { name: /suspend|resume|offboard/i }).length,
+    ).toBeGreaterThan(0)
+    for (const hidden of [/request access/i, /save quotas/i, /save policy/i, /^brand/i]) {
+      expect(screen.queryByRole('button', { name: hidden })).not.toBeInTheDocument()
+    }
+    expect(screen.queryByRole('navigation', { name: 'Provider tasks' })).not.toBeInTheDocument()
   })
 
   test('one-page task rail ranks exceptions, lifecycle, usage, fairness, break-glass, and governance', async () => {

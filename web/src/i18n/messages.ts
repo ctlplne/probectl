@@ -1788,6 +1788,8 @@ const en = {
   'provider.login.signingIn': 'Signing in...',
   'provider.login.signIn': 'Sign in',
   'provider.dashboard.title': 'Provider console',
+  'provider.dashboard.subtitleIsolation':
+    'Tenant lifecycle and operators: provision pooled, hybrid or siloed tenants, suspend, resume and offboard them.',
   'provider.dashboard.subtitle':
     'One ranked operations view for fleet exceptions, tenant lifecycle, showback, fairness, governance, and consented break-glass.',
   'provider.tasks.label': 'Provider tasks',
@@ -1804,6 +1806,8 @@ const en = {
   'provider.license.tenantBand': 'tenant band {band}',
   'provider.license.grace':
     'renew before the grace period ends; the plane then degrades read-only.',
+  'provider.isolationOnly.note':
+    'Enterprise license: this console provisions and manages your tenants, siloed ones included. The MSP provider plane (fleet, usage, break-glass, reports) needs an MSP license.',
   'provider.license.readOnly':
     'READ-ONLY: lifecycle changes are blocked; running telemetry is unaffected.',
 } as const
@@ -3627,6 +3631,8 @@ const es: Record<MessageKey, string> = {
   'provider.login.signingIn': 'Iniciando sesion...',
   'provider.login.signIn': 'Iniciar sesion',
   'provider.dashboard.title': 'Consola de proveedor',
+  'provider.dashboard.subtitleIsolation':
+    'Ciclo de vida de inquilinos y operadores: aprovisione inquilinos agrupados, híbridos o aislados, y suspéndalos, reanúdelos o retírelos.',
   'provider.dashboard.subtitle':
     'Una vista operativa priorizada para excepciones de flota, ciclo de vida, consumo, equidad, gobierno y break-glass consentido.',
   'provider.tasks.label': 'Tareas del proveedor',
@@ -3643,6 +3649,8 @@ const es: Record<MessageKey, string> = {
   'provider.license.tenantBand': 'banda de tenants {band}',
   'provider.license.grace':
     'renueva antes de que termine el periodo de gracia; el plano luego pasa a solo lectura.',
+  'provider.isolationOnly.note':
+    'Licencia Enterprise: esta consola aprovisiona y gestiona sus inquilinos, incluidos los aislados. El plano de proveedor MSP (flota, uso, acceso de emergencia, informes) requiere una licencia MSP.',
   'provider.license.readOnly':
     'SOLO LECTURA: los cambios de ciclo de vida estan bloqueados; la telemetria en ejecucion no se afecta.',
 }
@@ -5380,6 +5388,8 @@ const ar: Record<MessageKey, string> = {
   'provider.login.signingIn': 'جار تسجيل الدخول...',
   'provider.login.signIn': 'تسجيل الدخول',
   'provider.dashboard.title': 'وحدة تحكم المزوّد',
+  'provider.dashboard.subtitleIsolation':
+    'دورة حياة المستأجرين والمشغلون: وفّر مستأجرين مجمّعين أو هجينين أو معزولين، وعلّقهم واستأنفهم وأنهِ خدمتهم.',
   'provider.dashboard.subtitle':
     'عرض عمليات واحد ومرتب لاستثناءات الأسطول ودورة حياة المستأجر والاستخدام والإنصاف والحوكمة وفتح الطوارئ بموافقة.',
   'provider.tasks.label': 'مهام المزوّد',
@@ -5395,6 +5405,8 @@ const ar: Record<MessageKey, string> = {
   'provider.license.prefix': 'الرخصة:',
   'provider.license.tenantBand': 'نطاق المستأجرين {band}',
   'provider.license.grace': 'جدّد قبل انتهاء فترة السماح؛ بعدها يتحول المستوى إلى قراءة فقط.',
+  'provider.isolationOnly.note':
+    'ترخيص Enterprise: تتيح هذه الوحدة توفير المستأجرين وإدارتهم، بما فيهم المعزولون. يتطلب مستوى مزود MSP (الأسطول والاستخدام والوصول الطارئ والتقارير) ترخيص MSP.',
   'provider.license.readOnly': 'قراءة فقط: تغييرات دورة الحياة محظورة؛ القياسات الجارية لا تتأثر.',
 }
 

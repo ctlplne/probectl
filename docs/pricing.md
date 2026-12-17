@@ -86,7 +86,7 @@ MSP is a strict superset of Enterprise. Enterprise never opens `provider_plane`
 or `metering`, because those are resale operations and not self-hosted
 capabilities. [Editions and licensing](editions.md#tiers-and-the-featuretier-table)
 owns what each feature opens, including which keys are labels with no runtime
-check and the Enterprise siloed-tenant gap.
+check and how an Enterprise deployment creates siloed tenants.
 
 ## Metering units
 

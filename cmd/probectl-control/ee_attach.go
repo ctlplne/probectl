@@ -390,7 +390,39 @@ func attachEE(ctx context.Context, srv *control.Server, cfg *config.Config, log 
 		srv.WithProviderPlane(h)
 		log.Info("provider plane attached (S-T1)",
 			"tier", lic.Tier(), "state", lic.State(), "tenant_band", lic.TenantBand())
+		return nil
 	}
+	return attachIsolationAdmin(cfg, srv, lic, pool, log, siloOps, routerInvalidate, singletons)
+}
+
+// attachIsolationAdmin gives a deployment licensed for siloed isolation but
+// not the provider plane (Enterprise) the reduced provider surface that
+// provisions and manages its tenants, siloed ones included (blind test G6).
+// The MSP provider plane, when licensed, already carries all of it.
+func attachIsolationAdmin(cfg *config.Config, srv *control.Server, lic *license.Manager, pool *pgxpool.Pool,
+	log *slog.Logger, siloOps provider.SiloOps, routerInvalidate func(), singletons *cluster.Coordinator) error {
+	if !lic.Has(license.FeatureSiloedIsolation) || lic.Has(license.FeatureProviderPlane) {
+		return nil
+	}
+	h, err := provider.BuildIsolationAdmin(cfg, provider.Deps{
+		Reaper: func(svc *provider.Service) error {
+			return registerProviderMaintenanceWorkers(singletons, cfg, svc, log)
+		},
+		Pool: pool, License: lic, Log: log,
+		Sessions: srv.SessionManager(), Perms: srv.PermissionLoader(),
+		Silo: siloOps,
+		SiloInvalidate: func() {
+			if routerInvalidate != nil {
+				routerInvalidate()
+			}
+		},
+	})
+	if err != nil {
+		return err
+	}
+	srv.WithProviderPlane(h)
+	log.Info("tenant isolation admin attached (Enterprise; provider plane not licensed)",
+		"tier", lic.Tier(), "state", lic.State(), "tenant_band", lic.TenantBand())
 	return nil
 }
 

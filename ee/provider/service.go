@@ -133,12 +133,17 @@ type SiloOps interface {
 // mutation and every break-glass access is written to the provider audit
 // stream before the call returns.
 type Service struct {
-	store     Store
-	audit     AuditSink
-	lic       *license.Manager
-	telemetry TelemetryReader
-	envelope  *crypto.Envelope
-	now       func() time.Time
+	store Store
+	audit AuditSink
+	lic   *license.Manager
+	// writeFeature is the license feature whose mode decides whether this
+	// service may change anything: the provider plane for the MSP console,
+	// siloed isolation for the Enterprise isolation admin (blind test G6).
+	// Empty means the provider plane.
+	writeFeature license.Feature
+	telemetry    TelemetryReader
+	envelope     *crypto.Envelope
+	now          func() time.Time
 
 	maxGrantTTL time.Duration
 
@@ -350,10 +355,20 @@ func (s *Service) invalidateRouter() {
 // writable returns ErrReadOnly when the license has degraded past grace
 // (S-T0 ladder): GETs keep working, mutations stop, telemetry never breaks.
 func (s *Service) writable() error {
-	if s.lic.Mode(license.FeatureProviderPlane) != license.ModeEnabled {
+	feature := s.writeFeature
+	if feature == "" {
+		feature = license.FeatureProviderPlane
+	}
+	if s.lic.Mode(feature) != license.ModeEnabled {
 		return ErrReadOnly
 	}
 	return nil
+}
+
+// withWriteFeature sets the license feature that gates this service's writes.
+func (s *Service) withWriteFeature(f license.Feature) *Service {
+	s.writeFeature = f
+	return s
 }
 
 // --- Operator management (SoD: admin-only at the handler) ---

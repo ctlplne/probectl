@@ -95,21 +95,20 @@ A search of the Go sources finds no caller of `FeatureFIPS` or
 `FeatureHASupport` outside the tier table, so those two rows grant a label, not
 a code path.
 
-**Siloed isolation: a known gap.** The Enterprise tier grants
-`siloed_isolation`, and that opens the silo router and provisioner. The only
-code in this repository that creates a siloed or hybrid tenant is the provider
-plane's `POST /provider/v1/tenants`
-([`service.go:681`](../ee/provider/service.go);
-route at [`handler.go:112`](../ee/provider/handler.go)). The provider plane is
-the MSP-only `provider_plane` feature
-([`ee_attach.go:267`](../cmd/probectl-control/ee_attach.go)). The one other
-tenant insert in core sets only a slug and a name
-([`tenants.go:41`](../internal/store/tenants.go)). An Enterprise-only
-deployment therefore has the isolation machinery and no route that creates a
-siloed tenant. Without the feature, a siloed request fails with
-`siloed/hybrid isolation requires the siloed_isolation license feature`
-([`service.go:586-589`](../ee/provider/service.go)). [Tenant isolation
-models](isolation.md) states the same limit from the isolation side.
+**Siloed isolation on Enterprise.** The Enterprise tier grants
+`siloed_isolation`, which opens the silo router and provisioner, but not the
+MSP `provider_plane`. An Enterprise deployment therefore gets the **isolation
+admin**: the provider console and `/provider/v1` reduced to operator sign-in,
+operators and the tenant lifecycle (provision, configure, suspend, resume,
+offboard, stranded provisions, quarantine), through the same provisioning code
+and the same separately audited provider stream as the MSP console
+([`isolation_admin.go`](../ee/provider/isolation_admin.go), mounted at
+[`ee_attach.go`](../cmd/probectl-control/ee_attach.go) `attachIsolationAdmin`).
+Its writes follow the `siloed_isolation` feature's license state, so an expired
+license makes it read-only like any commercial feature. Break-glass, fleet and
+usage reads, reports, branding, fairness, governance and erasure stay MSP-only
+and answer 404. [Provider plane](provider-plane.md#siloed-and-hybrid-tenants)
+shows the flow.
 
 ### Deliberately core
 

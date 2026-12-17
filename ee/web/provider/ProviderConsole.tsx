@@ -307,12 +307,21 @@ function Dashboard({ operator }: { operator: Operator }) {
   );
   const license = licenseQuery.data ?? null;
   const readOnly = license?.state === "read_only";
+  // An Enterprise license opens siloed isolation without the MSP provider
+  // plane: the console is the tenant lifecycle and operators only (G6).
+  const isolationOnly = license?.tier === "enterprise";
 
   return (
     <div className={styles.dashboard}>
       <div className={styles.dashboardIntro}>
         <h2 className={styles.title}>{t("provider.dashboard.title")}</h2>
-        <p className={styles.note}>{t("provider.dashboard.subtitle")}</p>
+        <p className={styles.note}>
+          {t(
+            isolationOnly
+              ? "provider.dashboard.subtitleIsolation"
+              : "provider.dashboard.subtitle",
+          )}
+        </p>
         {license ? (
           <p
             className={styles.licenseState}
@@ -338,21 +347,29 @@ function Dashboard({ operator }: { operator: Operator }) {
         ) : null}
       </div>
 
-      <ProviderTaskNavigation
-        fleetExceptions={fleetExceptions}
-        pendingBreakGlass={pendingBreakGlass}
-        usageAvailable={usageAvailable}
-        isAdmin={operator.role === "admin"}
-      />
+      {isolationOnly ? (
+        <p className={styles.licenseState} role="note">
+          {t("provider.isolationOnly.note")}
+        </p>
+      ) : (
+        <ProviderTaskNavigation
+          fleetExceptions={fleetExceptions}
+          pendingBreakGlass={pendingBreakGlass}
+          usageAvailable={usageAvailable}
+          isAdmin={operator.role === "admin"}
+        />
+      )}
 
       <div className={styles.taskStack}>
-        <div
-          id="provider-exceptions"
-          className={styles.taskSection}
-          tabIndex={-1}
-        >
-          <FleetCard onExceptionsChange={setFleetExceptions} />
-        </div>
+        {isolationOnly ? null : (
+          <div
+            id="provider-exceptions"
+            className={styles.taskSection}
+            tabIndex={-1}
+          >
+            <FleetCard onExceptionsChange={setFleetExceptions} />
+          </div>
+        )}
         <div
           id="provider-quarantine"
           className={styles.taskSection}
@@ -364,47 +381,58 @@ function Dashboard({ operator }: { operator: Operator }) {
           <TenantsCard
             readOnly={readOnly}
             isAdmin={operator.role === "admin"}
+            isolationOnly={isolationOnly}
             api={api}
           />
-          <MonthlyReportsCard key={operator.id} readOnly={readOnly} />
+          {isolationOnly ? null : (
+            <MonthlyReportsCard key={operator.id} readOnly={readOnly} />
+          )}
         </div>
-        <div id="provider-usage" className={styles.taskSection} tabIndex={-1}>
-          <UsageCard
-            isAdmin={operator.role === "admin"}
-            readOnly={readOnly}
-            onAvailability={setUsageAvailable}
-          />
-        </div>
-        <div
-          id="provider-fairness"
-          className={styles.taskSection}
-          tabIndex={-1}
-        >
-          <FairnessCard
-            isAdmin={operator.role === "admin"}
-            readOnly={readOnly}
-          />
-        </div>
-        <div
-          id="provider-breakglass"
-          className={styles.taskSection}
-          tabIndex={-1}
-        >
-          <BreakGlassCard
-            readOnly={readOnly}
-            onPendingChange={setPendingBreakGlass}
-          />
-        </div>
-        <div
-          id="provider-governance"
-          className={styles.taskSection}
-          tabIndex={-1}
-        >
-          <GovernanceCard
-            isAdmin={operator.role === "admin"}
-            readOnly={readOnly}
-          />
-        </div>
+        {isolationOnly ? null : (
+          <>
+            <div
+              id="provider-usage"
+              className={styles.taskSection}
+              tabIndex={-1}
+            >
+              <UsageCard
+                isAdmin={operator.role === "admin"}
+                readOnly={readOnly}
+                onAvailability={setUsageAvailable}
+              />
+            </div>
+            <div
+              id="provider-fairness"
+              className={styles.taskSection}
+              tabIndex={-1}
+            >
+              <FairnessCard
+                isAdmin={operator.role === "admin"}
+                readOnly={readOnly}
+              />
+            </div>
+            <div
+              id="provider-breakglass"
+              className={styles.taskSection}
+              tabIndex={-1}
+            >
+              <BreakGlassCard
+                readOnly={readOnly}
+                onPendingChange={setPendingBreakGlass}
+              />
+            </div>
+            <div
+              id="provider-governance"
+              className={styles.taskSection}
+              tabIndex={-1}
+            >
+              <GovernanceCard
+                isAdmin={operator.role === "admin"}
+                readOnly={readOnly}
+              />
+            </div>
+          </>
+        )}
         {operator.role === "admin" ? (
           <div
             id="provider-operators"
@@ -414,7 +442,7 @@ function Dashboard({ operator }: { operator: Operator }) {
             <OperatorsCard readOnly={readOnly} />
           </div>
         ) : null}
-        {operator.role === "admin" ? (
+        {operator.role === "admin" && !isolationOnly ? (
           <div
             id="provider-activity"
             className={styles.taskSection}

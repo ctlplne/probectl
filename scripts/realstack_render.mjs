@@ -237,6 +237,10 @@ async function main() {
     }
     if ((spec.steps ?? []).length > 0 || (spec.controls ?? []).length > 0) body = await absentNow();
     result.theme = await page.locator("html").getAttribute("data-theme") ?? "";
+    if (spec.screenshot) {
+      // Opt-in receipt: the rendered page as the user saw it after the steps.
+      await page.screenshot({ path: spec.screenshot, fullPage: true });
+    }
     if (spec.theme && (result.theme !== spec.theme ||
         await page.locator("html").evaluate((root) => root.classList.contains("dark")) !== (spec.theme === "dark"))) {
       result.missing.push("requested served theme selectors");
