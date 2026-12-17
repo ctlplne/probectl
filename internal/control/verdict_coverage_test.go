@@ -103,6 +103,7 @@ var verdictSurfaceKinds = map[string]string{
 	"GET /v1/dashboard-report-artifacts":                   recordSurface,
 	"GET /v1/dashboard-report-schedules":                   recordSurface,
 	"GET /v1/dashboards":                                   recordSurface,
+	"GET /v1/custom-dashboards":                            recordSurface,
 	"GET /v1/directory/roles":                              recordSurface,
 	"GET /v1/directory/scim-tokens":                        recordSurface,
 	"GET /v1/directory/users":                              recordSurface,

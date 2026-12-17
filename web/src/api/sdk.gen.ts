@@ -1619,6 +1619,41 @@ export interface CreatedAPIToken {
   token?: string
 }
 
+export interface CustomDashboard {
+  created_at: string
+  id: string
+  layout: CustomDashboardLayout
+  name: string
+  owner_id: string
+  shared: boolean
+  tenant_id: string
+  updated_at: string
+}
+
+export interface CustomDashboardLayout {
+  panels: CustomDashboardPanel[]
+  window: "15m" | "1h" | "6h" | "24h"
+}
+
+export interface CustomDashboardList {
+  items: CustomDashboard[]
+}
+
+export interface CustomDashboardPanel {
+  id?: string
+  kind: "test_metric" | "stat" | "alerts" | "flow_top"
+  metric?: "latency" | "availability" | "loss" | "rtt" | "open_incidents" | "firing_alerts" | "failing_tests" | "agents_online"
+  test_ids?: string[]
+  title: string
+  width?: "half" | "full"
+}
+
+export interface CustomDashboardRequest {
+  layout: CustomDashboardLayout
+  name: string
+  shared?: boolean
+}
+
 export interface DDoSReportDefinition {
   incident_id: string
   receipt_fingerprint: string
@@ -6078,6 +6113,36 @@ export interface ListVantageCoverageRequest {
 
 export type ListVantageCoverageResponse = CoverageMatrixResponse
 
+export interface ListCustomDashboardsRequest {
+}
+
+export type ListCustomDashboardsResponse = CustomDashboardList
+
+export interface CreateCustomDashboardRequest {
+  body: CustomDashboardRequest
+}
+
+export type CreateCustomDashboardResponse = CustomDashboard
+
+export interface GetCustomDashboardRequest {
+  id: string
+}
+
+export type GetCustomDashboardResponse = CustomDashboard
+
+export interface UpdateCustomDashboardRequest {
+  id: string
+  body: CustomDashboardRequest
+}
+
+export type UpdateCustomDashboardResponse = CustomDashboard
+
+export interface DeleteCustomDashboardRequest {
+  id: string
+}
+
+export type DeleteCustomDashboardResponse = void
+
 export interface ImportDashboardManifestRequest {
   body: DashboardManifestImportRequest
 }
@@ -8475,6 +8540,39 @@ export class ProbectlSDKClient {
     const query = new URLSearchParams()
     if (request.limit !== undefined) query.set("limit", String(request.limit))
     return this.requestJSON<ListVantageCoverageResponse>("GET", path, query, undefined)
+  }
+
+  async listCustomDashboards(): Promise<ListCustomDashboardsResponse> {
+    let path = "/v1/custom-dashboards"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListCustomDashboardsResponse>("GET", path, query, undefined)
+  }
+
+  async createCustomDashboard(request: CreateCustomDashboardRequest): Promise<CreateCustomDashboardResponse> {
+    let path = "/v1/custom-dashboards"
+    const query = new URLSearchParams()
+    return this.requestJSON<CreateCustomDashboardResponse>("POST", path, query, request.body)
+  }
+
+  async getCustomDashboard(request: GetCustomDashboardRequest): Promise<GetCustomDashboardResponse> {
+    let path = "/v1/custom-dashboards/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<GetCustomDashboardResponse>("GET", path, query, undefined)
+  }
+
+  async updateCustomDashboard(request: UpdateCustomDashboardRequest): Promise<UpdateCustomDashboardResponse> {
+    let path = "/v1/custom-dashboards/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<UpdateCustomDashboardResponse>("PUT", path, query, request.body)
+  }
+
+  async deleteCustomDashboard(request: DeleteCustomDashboardRequest): Promise<DeleteCustomDashboardResponse> {
+    let path = "/v1/custom-dashboards/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
   }
 
   async importDashboardManifest(request: ImportDashboardManifestRequest): Promise<ImportDashboardManifestResponse> {

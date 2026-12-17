@@ -354,6 +354,13 @@ var surfaceCommands = map[string]surfaceCommand{
 		"export": {Method: http.MethodGet, Path: "/v1/dashboards/{id}/manifest", ArgName: "id", Description: "write one deterministic redacted native manifest to stdout"},
 		"import": {Method: http.MethodPost, Path: "/v1/dashboard-manifests/import", Description: "read a native manifest from a file or stdin, preview by default, and create only with --confirm"},
 	}},
+	"custom-dashboard": {Name: "custom-dashboard", Summary: "dashboards you build from panels", Ops: map[string]apiOp{
+		"list":   {Method: http.MethodGet, Path: "/v1/custom-dashboards", Columns: []string{"id", "name", "shared", "updated_at"}},
+		"get":    {Method: http.MethodGet, Path: "/v1/custom-dashboards/{id}", ArgName: "id"},
+		"create": {Method: http.MethodPost, Path: "/v1/custom-dashboards", Description: "save a board (--body '{\"name\":\"NOC\",\"layout\":{\"window\":\"1h\",\"panels\":[{\"kind\":\"stat\",\"title\":\"Firing alerts\",\"metric\":\"firing_alerts\"}]}}')"},
+		"update": {Method: http.MethodPut, Path: "/v1/custom-dashboards/{id}", ArgName: "id", Description: "replace a board you own (same body as create)"},
+		"delete": {Method: http.MethodDelete, Path: "/v1/custom-dashboards/{id}", ArgName: "id", Description: "delete a board you own"},
+	}},
 	"dashboard-report": {Name: "dashboard-report", Summary: "local dashboard report inbox", Ops: map[string]apiOp{
 		"schedules":       {Method: http.MethodGet, Path: "/v1/dashboard-report-schedules"},
 		"create-schedule": {Method: http.MethodPost, Path: "/v1/dashboard-report-schedules"},

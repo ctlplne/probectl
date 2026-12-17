@@ -1727,6 +1727,42 @@ type CreatedAPIToken struct {
 	Token     string   `json:"token,omitempty"`
 }
 
+type CustomDashboard struct {
+	CreatedAt string                `json:"created_at"`
+	Id        string                `json:"id"`
+	Layout    CustomDashboardLayout `json:"layout"`
+	Name      string                `json:"name"`
+	OwnerId   string                `json:"owner_id"`
+	Shared    bool                  `json:"shared"`
+	TenantId  string                `json:"tenant_id"`
+	UpdatedAt string                `json:"updated_at"`
+}
+
+type CustomDashboardLayout struct {
+	Panels []CustomDashboardPanel `json:"panels"`
+	Window string                 `json:"window"`
+}
+
+type CustomDashboardList struct {
+	Items []CustomDashboard `json:"items"`
+}
+
+// One panel. test_metric charts one measurement for 1-10 of the tenant's tests (latency, availability, loss or rtt); stat shows one live count (open_incidents, firing_alerts, failing_tests or agents_online); alerts lists firing alerts, optionally only those for up to 10 tests; flow_top shows the top talkers in the window.
+type CustomDashboardPanel struct {
+	Id      string   `json:"id,omitempty"`
+	Kind    string   `json:"kind"`
+	Metric  string   `json:"metric,omitempty"`
+	TestIds []string `json:"test_ids,omitempty"`
+	Title   string   `json:"title"`
+	Width   string   `json:"width,omitempty"`
+}
+
+type CustomDashboardRequest struct {
+	Layout CustomDashboardLayout `json:"layout"`
+	Name   string                `json:"name"`
+	Shared *bool                 `json:"shared,omitempty"`
+}
+
 type DDoSReportDefinition struct {
 	IncidentId         string `json:"incident_id"`
 	ReceiptFingerprint string `json:"receipt_fingerprint"`
@@ -7331,6 +7367,89 @@ func (c *Client) ListVantageCoverage(ctx context.Context, req ListVantageCoverag
 		return nil, err
 	}
 	return &out, nil
+}
+
+// List your custom dashboards and the tenant's shared ones
+type ListCustomDashboardsRequest struct {
+}
+
+func (c *Client) ListCustomDashboards(ctx context.Context, req ListCustomDashboardsRequest) (*CustomDashboardList, error) {
+	path := "/v1/custom-dashboards"
+	query := url.Values{}
+	var out CustomDashboardList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Save a custom dashboard
+type CreateCustomDashboardRequest struct {
+	Body *CustomDashboardRequest `json:"-"`
+}
+
+func (c *Client) CreateCustomDashboard(ctx context.Context, req CreateCustomDashboardRequest) (*CustomDashboard, error) {
+	path := "/v1/custom-dashboards"
+	query := url.Values{}
+	var out CustomDashboard
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Read one custom dashboard
+type GetCustomDashboardRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) GetCustomDashboard(ctx context.Context, req GetCustomDashboardRequest) (*CustomDashboard, error) {
+	path := "/v1/custom-dashboards/{id}"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out CustomDashboard
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Replace a custom dashboard you own
+type UpdateCustomDashboardRequest struct {
+	Id   string                  `json:"-"`
+	Body *CustomDashboardRequest `json:"-"`
+}
+
+func (c *Client) UpdateCustomDashboard(ctx context.Context, req UpdateCustomDashboardRequest) (*CustomDashboard, error) {
+	path := "/v1/custom-dashboards/{id}"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out CustomDashboard
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Delete a custom dashboard you own
+type DeleteCustomDashboardRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) DeleteCustomDashboard(ctx context.Context, req DeleteCustomDashboardRequest) error {
+	path := "/v1/custom-dashboards/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
 // Preview or explicitly confirm a native dashboard manifest import

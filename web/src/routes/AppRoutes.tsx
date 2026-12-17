@@ -105,6 +105,16 @@ const ExplorerPage = lazy(() =>
 const DashboardsPage = lazy(() =>
   import('./DashboardsPage').then((module) => ({ default: module.DashboardsPage })),
 )
+const CustomDashboardView = lazy(() =>
+  import('./customDashboards/CustomDashboardView').then((module) => ({
+    default: module.CustomDashboardView,
+  })),
+)
+const CustomDashboardBuilder = lazy(() =>
+  import('./customDashboards/CustomDashboardBuilder').then((module) => ({
+    default: module.CustomDashboardBuilder,
+  })),
+)
 const OnboardingPage = lazy(() =>
   import('./OnboardingPage').then((module) => ({ default: module.OnboardingPage })),
 )
@@ -173,6 +183,9 @@ export function AppRoutes() {
         <Route path="/ask" element={deferred(AskPage)} />
         <Route path="/explore" element={deferred(ExplorerPage)} />
         <Route path="/dashboards" element={deferred(DashboardsPage)} />
+        <Route path="/dashboards/custom/new" element={deferred(CustomDashboardBuilder)} />
+        <Route path="/dashboards/custom/:id" element={deferred(CustomDashboardView)} />
+        <Route path="/dashboards/custom/:id/edit" element={deferred(CustomDashboardBuilder)} />
         <Route path="/topology" element={deferred(TopologyPage)} />
         <Route path="/cost" element={deferred(CostPage)} />
         <Route path="/capacity" element={deferred(CapacityAgreementsPage)} />

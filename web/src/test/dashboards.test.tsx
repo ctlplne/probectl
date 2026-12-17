@@ -71,7 +71,7 @@ describe('curated dashboards', () => {
     )
     renderApp('/dashboards')
 
-    expect(await screen.findByRole('heading', { name: /dashboards/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Dashboards', level: 1 })).toBeInTheDocument()
     expect(screen.queryByText(/lands in a later sprint/i)).not.toBeInTheDocument()
 
     expect((await screen.findAllByText('Active tests')).length).toBeGreaterThan(0)

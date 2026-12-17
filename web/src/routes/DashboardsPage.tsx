@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import styles from './dashboards.module.css'
 import { Page } from './RoutePage'
+import { CustomDashboardsCard } from './customDashboards/CustomDashboardsCard'
 import {
   Badge,
   Button,
@@ -430,6 +431,8 @@ export function DashboardsPage() {
           </dl>
         </details>
       </section>
+
+      <CustomDashboardsCard />
 
       {anyError ? (
         <ErrorState headingLevel={2} title="Dashboard panels unavailable" />

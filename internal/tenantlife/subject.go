@@ -515,6 +515,10 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 		exact:    []string{"created_by"},
 		contains: []string{"body"},
 	},
+	"custom_dashboards": {
+		plane: "postgres:custom_dashboards", disposition: subjectTableDeleteMatches,
+		exact: []string{"owner_id"}, contains: []string{"name"},
+	},
 	"tenant_egress_allowlist": {
 		plane: "postgres:tenant_egress_allowlist", disposition: subjectTableDeleteMatches,
 		exact:    []string{"created_by"},

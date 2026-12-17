@@ -265,11 +265,6 @@ func (s *Server) apiRoutes() []apiRoute {
 		{http.MethodPost, "/v1/rollouts/{id}/halt", s.handleHaltRollout, permAgentWrite},
 		{http.MethodPost, "/v1/rollouts/{id}/resume", s.handleResumeRollout, permAgentWrite},
 		// X14: durable tenant-scoped dashboards plus local report-inbox delivery.
-		{http.MethodGet, "/v1/dashboards", s.handleListDashboards, permMetricsRead},
-		{http.MethodPost, "/v1/dashboards", s.handleCreateDashboard, permMetricsWrite},
-		{http.MethodGet, "/v1/dashboards/{id}", s.handleGetDashboard, permMetricsRead},
-		{http.MethodGet, "/v1/dashboards/{id}/manifest", s.handleExportDashboardManifest, permMetricsRead},
-		{http.MethodPost, "/v1/dashboard-manifests/import", s.handleImportDashboardManifest, permMetricsWrite},
 		{http.MethodGet, "/v1/dashboard-report-schedules", s.handleListReportSchedules, permMetricsRead},
 		{http.MethodPost, "/v1/dashboard-report-schedules", s.handleCreateReportSchedule, permMetricsWrite},
 		{http.MethodPatch, "/v1/dashboard-report-schedules/{id}", s.handleUpdateReportSchedule, permMetricsWrite},
@@ -281,12 +276,30 @@ func (s *Server) apiRoutes() []apiRoute {
 		{http.MethodGet, "/v1/dashboard-report-artifacts/{id}", s.handleDownloadDashboardReportArtifact, permMetricsRead},
 		{http.MethodGet, "/v1/me", s.handleMe, ""},
 	}
+	routes = append(routes, s.dashboardRoutes()...)
 	routes = append(routes, s.deviceRoutes()...)
 	routes = append(routes, s.alertRoutes()...)
 	routes = append(routes, s.remediationRoutes()...)
 	routes = append(routes, s.flowRoutes()...)
 	routes = append(routes, s.tagRoutes()...)
 	return append(routes, s.interfaceRoleRoutes()...)
+}
+
+// dashboardRoutes are the saved report views and the custom dashboards
+// users build from panels (blind test G4).
+func (s *Server) dashboardRoutes() []apiRoute {
+	return []apiRoute{
+		{http.MethodGet, "/v1/dashboards", s.handleListDashboards, permMetricsRead},
+		{http.MethodPost, "/v1/dashboards", s.handleCreateDashboard, permMetricsWrite},
+		{http.MethodGet, "/v1/dashboards/{id}", s.handleGetDashboard, permMetricsRead},
+		{http.MethodGet, "/v1/dashboards/{id}/manifest", s.handleExportDashboardManifest, permMetricsRead},
+		{http.MethodPost, "/v1/dashboard-manifests/import", s.handleImportDashboardManifest, permMetricsWrite},
+		{http.MethodGet, "/v1/custom-dashboards", s.handleListCustomDashboards, permMetricsRead},
+		{http.MethodPost, "/v1/custom-dashboards", s.handleCreateCustomDashboard, permMetricsWrite},
+		{http.MethodGet, "/v1/custom-dashboards/{id}", s.handleGetCustomDashboard, permMetricsRead},
+		{http.MethodPut, "/v1/custom-dashboards/{id}", s.handleUpdateCustomDashboard, permMetricsWrite},
+		{http.MethodDelete, "/v1/custom-dashboards/{id}", s.handleDeleteCustomDashboard, permMetricsWrite},
+	}
 }
 
 func (s *Server) deviceRoutes() []apiRoute {

@@ -19353,6 +19353,233 @@
         }
       }
     },
+    "/v1/custom-dashboards": {
+      "get": {
+        "x-required-permission": "metrics.read",
+        "operationId": "listCustomDashboards",
+        "summary": "List your custom dashboards and the tenant's shared ones",
+        "description": "A board a user builds from panels: charts of chosen tests' measurements (latency, availability, loss, round-trip time), live counts (open incidents, firing alerts, failing tests, agents online), the firing alerts list and top talkers, on one rolling window (15m, 1h, 6h or 24h). Panels read the same tenant-scoped APIs the rest of the UI reads; the board stores only the choice. Every test a panel names must be a test in the caller's tenant. Returns the caller's boards and the boards other users in the tenant shared, newest first. Requires metrics.read.",
+        "tags": [
+          "dashboards"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Boards the caller owns or that are shared in the tenant, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomDashboardList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        },
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "max_items": 200,
+          "reason": "Custom dashboard lists are SQL-limited newest-first, and one user may own at most 100 boards."
+        }
+      },
+      "post": {
+        "x-required-permission": "metrics.write",
+        "operationId": "createCustomDashboard",
+        "summary": "Save a custom dashboard",
+        "description": "A board a user builds from panels: charts of chosen tests' measurements (latency, availability, loss, round-trip time), live counts (open incidents, firing alerts, failing tests, agents online), the firing alerts list and top talkers, on one rolling window (15m, 1h, 6h or 24h). Panels read the same tenant-scoped APIs the rest of the UI reads; the board stores only the choice. Every test a panel names must be a test in the caller's tenant. The caller owns the new board; shared makes it readable by the rest of the tenant. The change is audited in the same transaction. Requires metrics.write.",
+        "tags": [
+          "dashboards"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomDashboardRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The saved board.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomDashboard"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/custom-dashboards/{id}": {
+      "get": {
+        "x-required-permission": "metrics.read",
+        "operationId": "getCustomDashboard",
+        "summary": "Read one custom dashboard",
+        "description": "Returns a board the caller owns or that is shared in the tenant. Missing, private-to-another-user and cross-tenant ids return the same not-found response. Requires metrics.read.",
+        "tags": [
+          "dashboards"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Custom dashboard id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The board.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomDashboard"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "put": {
+        "x-required-permission": "metrics.write",
+        "operationId": "updateCustomDashboard",
+        "summary": "Replace a custom dashboard you own",
+        "description": "Replaces the name, sharing and layout of a board the caller owns; other users get not-found. Validated like a new board and audited in the same transaction. Requires metrics.write.",
+        "tags": [
+          "dashboards"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Custom dashboard id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomDashboardRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated board.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomDashboard"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "delete": {
+        "x-required-permission": "metrics.write",
+        "operationId": "deleteCustomDashboard",
+        "summary": "Delete a custom dashboard you own",
+        "description": "Deletes a board the caller owns and audits the change in the same transaction; other users get not-found. Requires metrics.write.",
+        "tags": [
+          "dashboards"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Custom dashboard id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The board was deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/dashboard-report-schedules": {
       "get": {
         "x-required-permission": "metrics.read",
@@ -30755,6 +30982,174 @@
           "note": {
             "type": "string",
             "maxLength": 200
+          }
+        }
+      },
+      "CustomDashboardPanel": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "title"
+        ],
+        "description": "One panel. test_metric charts one measurement for 1-10 of the tenant's tests (latency, availability, loss or rtt); stat shows one live count (open_incidents, firing_alerts, failing_tests or agents_online); alerts lists firing alerts, optionally only those for up to 10 tests; flow_top shows the top talkers in the window.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,40}$",
+            "description": "Unique within the board; generated as p<N> when empty."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "test_metric",
+              "stat",
+              "alerts",
+              "flow_top"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "width": {
+            "type": "string",
+            "enum": [
+              "half",
+              "full"
+            ],
+            "description": "Defaults to half."
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "latency",
+              "availability",
+              "loss",
+              "rtt",
+              "open_incidents",
+              "firing_alerts",
+              "failing_tests",
+              "agents_online"
+            ],
+            "description": "Required for test_metric and stat; refused for alerts and flow_top."
+          },
+          "test_ids": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Required for test_metric, optional for alerts, refused otherwise. Each must be a test in the caller's tenant."
+          }
+        }
+      },
+      "CustomDashboardLayout": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "panels"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "enum": [
+              "15m",
+              "1h",
+              "6h",
+              "24h"
+            ],
+            "description": "The rolling window every panel shows."
+          },
+          "panels": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 24,
+            "items": {
+              "$ref": "#/components/schemas/CustomDashboardPanel"
+            }
+          }
+        }
+      },
+      "CustomDashboardRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "layout"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "Readable by the rest of the tenant; only the owner can change or delete it."
+          },
+          "layout": {
+            "$ref": "#/components/schemas/CustomDashboardLayout"
+          }
+        }
+      },
+      "CustomDashboard": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenant_id",
+          "owner_id",
+          "name",
+          "shared",
+          "layout",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "owner_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/CustomDashboardLayout"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CustomDashboardList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomDashboard"
+            }
           }
         }
       },

@@ -1,7 +1,7 @@
 # Dashboards and tenant report delivery
 
 > - **Kind:** Reference
-> - **What it is:** The one page for the native `/dashboards` screen and for reporting: how a saved dashboard becomes an immutable PDF or CSV report, how reports are scheduled, stored, listed, downloaded and emailed, and the monthly client pack and signed carrier claim report built on that path.
+> - **What it is:** The one page for the native `/dashboards` screen, the custom dashboards you build from panels, and reporting: how a saved dashboard becomes an immutable PDF or CSV report, how reports are scheduled, stored, listed, downloaded and emailed, and the monthly client pack and signed carrier claim report built on that path.
 > - **Why it exists:** A client report is only worth sending if the reader can trust it. This page shows what a report contains, which permissions it needs every time it is made or read, where its bytes live, and the one way a report can leave the network.
 > - **Use it when:** You save a dashboard, generate or schedule a report, wire the report [API](glossary.md#api), command-line interface (CLI), [MCP](glossary.md#mcp) or software development kit (SDK) into automation, or size the limits for a large report.
 > - **Read before:** [Explorer](explorer.md), because a saved flow query is the data source a report pins, and the [glossary](glossary.md) for any term you do not know.
@@ -69,6 +69,63 @@ The screen shows the tenant name and ID, the selected interval, and a
 "Coverage, provenance, and redaction details" panel. **Save** stores exactly
 what the screen shows: the absolute interval, the exact metric strings and the
 disclosure notes (lines 276-300 of the same file).
+
+## Custom dashboards
+
+A custom dashboard is a board you build yourself: you choose each panel, its
+size and order, and one rolling window for the whole board. It is the screen to
+leave up on a NOC wall. It is not a report: it stores only your choice of
+panels, never a copy of the data, and it is not scheduled or exported as PDF or
+CSV. Use a saved recipe for that.
+
+**Build one.** On **Dashboards**, open **Build a dashboard** (or
+**Custom dashboards → Build a dashboard** once you have one). Give it a name,
+pick a window (`15m`, `1h`, `6h` or `24h`), decide whether everyone in the
+tenant may open it, and add panels:
+
+| Panel | What it shows | Choices |
+| --- | --- | --- |
+| A test's measurement over time | A chart of one measurement for 1 to 10 of your tests, one line per test and agent | Latency, availability, packet loss or round-trip time |
+| A live count | One number | Open [incidents](glossary.md#incident), firing [alerts](glossary.md#alert), failing tests or agents online |
+| Firing alerts | The alerts firing now | Optionally only those for up to 10 tests |
+| Top talkers | The ten largest source and destination pairs in the window | None |
+
+A panel is half or full width; move panels up and down before saving. A board
+holds at most 24 panels, and one user may own 100 boards. Each panel refreshes
+on its own every 30 seconds.
+
+**Where the numbers come from.** Panels read the same tenant-scoped APIs as the
+rest of the UI. A test chart reads the `probectl_probe_*` series that the alert
+rules evaluate (`probectl_probe_duration_seconds`, `probectl_probe_success`,
+`probectl_probe_loss_ratio`, `probectl_probe_rtt_avg_ms`) through the
+[Prometheus](glossary.md#prometheus)-compatible range API, which forces your tenant onto the query
+([`prometheus.go`](../internal/control/prometheus.go)). A deployment without a
+metric store shows "Metric history is not available on this deployment" in
+that panel and keeps the others working.
+
+**Who can do what.** Reading needs `metrics.read`; saving, changing and
+deleting need `metrics.write`. Only the owner can change or delete a board. A
+shared board can be opened by anyone in the same tenant with `metrics.read`,
+and by no one outside it. Every test a panel names must be a test in your
+tenant, or the save is refused. Creating, changing and deleting a board are
+written to the tenant's audit stream (`dashboard.custom_create`,
+`dashboard.custom_update`, `dashboard.custom_delete`). Boards live in the
+`custom_dashboards` table under forced row-level security
+([`0289_custom_dashboards.sql`](../migrations/0289_custom_dashboards.sql)).
+
+**API and command line.** `GET` and `POST /v1/custom-dashboards`, and `GET`,
+`PUT` and `DELETE /v1/custom-dashboards/{id}`. The command line has the same
+operations:
+
+```bash
+probectl custom-dashboard list
+probectl custom-dashboard create --body '{"name":"NOC","layout":{"window":"1h","panels":[{"kind":"stat","title":"Firing alerts","metric":"firing_alerts"}]}}'
+```
+
+The proof is `TestCustomDashboardsStayWithTheirOwnerAndTenant` (real
+[PostgreSQL](glossary.md#postgres): owner-only edits, shared reads inside the tenant, nothing across
+tenants, a foreign test refused, audit rows) and
+[`custom-dashboards.test.tsx`](../web/src/test/custom-dashboards.test.tsx).
 
 ## Saved recipes
 
