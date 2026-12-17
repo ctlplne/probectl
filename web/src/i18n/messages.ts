@@ -434,6 +434,7 @@ const en = {
   'customDashboards.stat.failing_tests': 'Failing tests',
   'customDashboards.stat.agents_online': 'Agents online',
   'customDashboards.panel.noData': 'No measurements in this window yet.',
+  'customDashboards.panel.noDataFor': 'No measurements in this window for {tests}.',
   'customDashboards.panel.unavailable': 'Metric history is not available on this deployment.',
   'customDashboards.panel.error': 'This panel could not load its data.',
   'customDashboards.panel.noAlerts': 'No alerts firing.',
@@ -2331,6 +2332,7 @@ const es: Record<MessageKey, string> = {
   'customDashboards.stat.failing_tests': 'Pruebas con fallos',
   'customDashboards.stat.agents_online': 'Agentes en línea',
   'customDashboards.panel.noData': 'Todavía no hay mediciones en este intervalo.',
+  'customDashboards.panel.noDataFor': 'No hay mediciones en este intervalo para {tests}.',
   'customDashboards.panel.unavailable':
     'El historial de métricas no está disponible en esta implementación.',
   'customDashboards.panel.error': 'Este bloque no pudo cargar sus datos.',
@@ -4217,6 +4219,7 @@ const ar: Record<MessageKey, string> = {
   'customDashboards.stat.failing_tests': 'الاختبارات الفاشلة',
   'customDashboards.stat.agents_online': 'الوكلاء المتصلون',
   'customDashboards.panel.noData': 'لا توجد قياسات في هذه الفترة بعد.',
+  'customDashboards.panel.noDataFor': 'لا توجد قياسات في هذه الفترة لـ {tests}.',
   'customDashboards.panel.unavailable': 'سجل المقاييس غير متاح في هذا النشر.',
   'customDashboards.panel.error': 'تعذّر على هذا الجزء تحميل بياناته.',
   'customDashboards.panel.noAlerts': 'لا توجد تنبيهات نشطة.',

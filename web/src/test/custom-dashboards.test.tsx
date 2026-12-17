@@ -60,7 +60,7 @@ function board(overrides: Record<string, unknown> = {}) {
           title: 'Checkout latency',
           width: 'full',
           metric: 'latency',
-          test_ids: [T1],
+          test_ids: [T1, T2],
         },
         { id: 'p2', kind: 'stat', title: 'Failing now', width: 'half', metric: 'failing_tests' },
         { id: 'p3', kind: 'alerts', title: 'Checkout alerts', width: 'half', test_ids: [T1] },
@@ -130,8 +130,16 @@ function stub(extra?: (path: string, init?: RequestInit) => Response | undefined
     if (path === '/v1/tests') return Promise.resolve(jsonResponse({ items: tests }))
     if (path === '/v1/alerts/active') return Promise.resolve(jsonResponse(alerts))
     if (path === '/v1/grafana/api/v1/query_range') {
-      queries.push(new URL(String(input), 'https://ui.test').searchParams.get('query') ?? '')
-      return Promise.resolve(jsonResponse(matrix))
+      const query = new URL(String(input), 'https://ui.test').searchParams.get('query') ?? ''
+      queries.push(query)
+      // Only checkout-https has samples; edge-dns has none in the window.
+      return Promise.resolve(
+        jsonResponse(
+          query.includes(T1)
+            ? matrix
+            : { status: 'success', data: { resultType: 'matrix', result: [] } },
+        ),
+      )
     }
     if (path === '/v1/flows/top')
       return Promise.resolve(
@@ -230,10 +238,12 @@ test('a board shows live panels for its own window and tests', async () => {
   // The chart reads the same series the alert engine evaluates, for this test only.
   expect(
     await screen.findByRole('region', {
-      name: /Checkout latency: Latency \(ms\) for checkout-https exact sample values/,
+      name: /Checkout latency: Latency \(ms\) for checkout-https, edge-dns exact sample values/,
     }),
   ).toBeInTheDocument()
   expect(queries).toContain(`probectl_probe_duration_seconds{test_id="${T1}"}`)
+  // A chosen test with nothing in the window is named, not silently dropped.
+  expect(screen.getByText('No measurements in this window for edge-dns.')).toBeInTheDocument()
 
   // Live count of failing tests.
   await waitFor(() =>

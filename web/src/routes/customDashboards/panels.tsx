@@ -115,28 +115,36 @@ function TestMetricPanel({
   if (series.every((s) => s.points.length === 0)) {
     return <p className={styles.note}>{t('customDashboards.panel.noData')}</p>
   }
+  const quiet = testIDs.filter((id) => !series.some((s) => s.testID === id && s.points.length > 0))
   const aligned = alignSeries(series, window)
   const agentCounts = new Map<string, number>()
   for (const s of series) agentCounts.set(s.testID, (agentCounts.get(s.testID) ?? 0) + 1)
   const metricLabel = t(`customDashboards.metric.${metric}`)
   return (
-    <TimeSeries
-      label={t('customDashboards.panel.chart', {
-        title: panel.title,
-        metric: metricLabel,
-        tests: testIDs.map(testName).join(', '),
-      })}
-      timestamps={aligned.timestamps}
-      series={series.map((s, i) => ({
-        label:
-          (agentCounts.get(s.testID) ?? 0) > 1 && s.agentID
-            ? `${testName(s.testID)} · ${s.agentID.slice(0, 8)}`
-            : testName(s.testID),
-        values: aligned.values[i],
-        colorIndex: i,
-      }))}
-      formatValue={(v) => formatDecimal(v, locale, { maximumFractionDigits: 1 })}
-    />
+    <>
+      <TimeSeries
+        label={t('customDashboards.panel.chart', {
+          title: panel.title,
+          metric: metricLabel,
+          tests: testIDs.map(testName).join(', '),
+        })}
+        timestamps={aligned.timestamps}
+        series={series.map((s, i) => ({
+          label:
+            (agentCounts.get(s.testID) ?? 0) > 1 && s.agentID
+              ? `${testName(s.testID)} · ${s.agentID.slice(0, 8)}`
+              : testName(s.testID),
+          values: aligned.values[i],
+          colorIndex: i,
+        }))}
+        formatValue={(v) => formatDecimal(v, locale, { maximumFractionDigits: 1 })}
+      />
+      {quiet.length > 0 ? (
+        <p className={styles.note}>
+          {t('customDashboards.panel.noDataFor', { tests: quiet.map(testName).join(', ') })}
+        </p>
+      ) : null}
+    </>
   )
 }
 
