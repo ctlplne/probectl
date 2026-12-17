@@ -54,6 +54,11 @@
   gap: var(--space-4);
 }
 
+/* A stack that spans both columns of the panel grid. */
+.fullRow {
+  grid-column: 1 / -1;
+}
+
 .visualStack {
   display: flex;
   flex-direction: column;

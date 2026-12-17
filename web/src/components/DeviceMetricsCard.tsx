@@ -148,8 +148,9 @@ export function DeviceMetricsCard() {
         {b === undefined ? '–' : formatInteger(b, locale)}
       </span>
     )
+  // A host name such as lab-edge-1 must not break at its hyphens in a wide table.
   const deviceCell = (r: DeviceRow) => (
-    <span>
+    <span className="whitespace-nowrap">
       <strong>{r.deviceName || r.device}</strong>
       {r.deviceName ? <div className="text-caption text-muted-foreground">{r.device}</div> : null}
     </span>

@@ -7,6 +7,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import styles from './planes.module.css'
+import { cn } from '../lib/cn'
 import { Page } from './RoutePage'
 import {
   Badge,
@@ -1278,6 +1279,28 @@ function DevicePanel({
             )}
           </CardBody>
         </Card>
+      </div>
+      <PlaneSummary
+        title={t('planes.device.summary.title')}
+        items={[
+          [t('planes.device.summary.nodes'), compact(deviceNodes.length, locale)],
+          [t('planes.device.summary.links'), compact(deviceEdges.length, locale)],
+          [t('planes.device.summary.physicalLinks'), compact(physicalEdges.length, locale)],
+          [t('planes.device.summary.endpointAgents'), compact(endpoints.length, locale)],
+          [
+            t('planes.device.summary.collector'),
+            collectorRunning === false ? t('planes.value.off') : t('planes.value.on'),
+          ],
+        ]}
+        footer={
+          deviceEdges.length > 0
+            ? t('planes.device.summary.linked', { label: labelFor(nodes, deviceEdges[0].from) })
+            : undefined
+        }
+      />
+      {/* The wide tables take the whole width under the summary, so a
+          device name or a reading is not squeezed into the left column. */}
+      <div className={cn(styles.stack, styles.fullRow)}>
         <DeviceDiscoveryCard />
         <DeviceMetricsCard />
         <DevicePhysicalInventoryCard />
@@ -1468,24 +1491,6 @@ function DevicePanel({
           </CardBody>
         </Card>
       </div>
-      <PlaneSummary
-        title={t('planes.device.summary.title')}
-        items={[
-          [t('planes.device.summary.nodes'), compact(deviceNodes.length, locale)],
-          [t('planes.device.summary.links'), compact(deviceEdges.length, locale)],
-          [t('planes.device.summary.physicalLinks'), compact(physicalEdges.length, locale)],
-          [t('planes.device.summary.endpointAgents'), compact(endpoints.length, locale)],
-          [
-            t('planes.device.summary.collector'),
-            collectorRunning === false ? t('planes.value.off') : t('planes.value.on'),
-          ],
-        ]}
-        footer={
-          deviceEdges.length > 0
-            ? t('planes.device.summary.linked', { label: labelFor(nodes, deviceEdges[0].from) })
-            : undefined
-        }
-      />
     </section>
   )
 }
