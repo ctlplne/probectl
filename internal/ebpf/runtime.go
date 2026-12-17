@@ -253,7 +253,10 @@ func New(cfg *Config, b bus.Bus, log *slog.Logger) (*Agent, error) {
 		err error
 	)
 	if cfg.FixturePath != "" {
-		src, err = NewFixtureSource(cfg.FixturePath)
+		var fixture *FixtureSource
+		if fixture, err = NewFixtureSource(cfg.FixturePath); err == nil {
+			src = fixture.WithReplay(cfg.FixtureReplay)
+		}
 	} else {
 		src, err = newLiveSource(cfg)
 	}

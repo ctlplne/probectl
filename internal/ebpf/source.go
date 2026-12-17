@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 )
 
 const maxFixtureFileBytes = 8 << 20
@@ -35,6 +36,16 @@ type Source interface {
 // requires for CI, and the default for macOS / unprivileged containers.
 type FixtureSource struct {
 	flows []Flow
+	// replay, when > 0, sends the recording again every interval until the
+	// context ends; 0 sends it once and closes the channel.
+	replay time.Duration
+}
+
+// WithReplay makes the source replay its recording every interval (see
+// Config.FixtureReplay); an interval of 0 keeps the single pass.
+func (s *FixtureSource) WithReplay(every time.Duration) *FixtureSource {
+	s.replay = every
+	return s
 }
 
 // fixtureFlow is the flat, human-editable JSON shape of a recorded flow.
@@ -106,11 +117,21 @@ func (s *FixtureSource) Flows(ctx context.Context) (<-chan Flow, error) {
 	ch := make(chan Flow)
 	go func() {
 		defer close(ch)
-		for _, f := range s.flows {
+		for {
+			for _, f := range s.flows {
+				select {
+				case <-ctx.Done():
+					return
+				case ch <- f:
+				}
+			}
+			if s.replay <= 0 {
+				return
+			}
 			select {
 			case <-ctx.Done():
 				return
-			case ch <- f:
+			case <-time.After(s.replay):
 			}
 		}
 	}()

@@ -30,6 +30,7 @@ bus:
 # Replay recorded flows instead of loading eBPF (CI / macOS / unprivileged).
 # Leave empty in production to use the live CO-RE source (requires -tags ebpf).
 # fixture_path: /etc/probectl/flows.json
+# fixture_replay: 60s   # replay the recording every interval instead of once (demos)
 
 # Replay recorded L7 events for L7 visibility without a kernel (S21). Live L7
 # capture (TLS uprobes / socket parsing) otherwise requires -tags ebpf.

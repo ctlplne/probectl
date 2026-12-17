@@ -67,6 +67,12 @@ type Config struct {
 	// the no-kernel path used by CI, macOS, and unprivileged containers.
 	FixturePath string `yaml:"fixture_path"`
 
+	// FixtureReplay, when > 0, replays the fixture_path recording again every
+	// interval instead of once, so a sample producer (the evaluation stack's)
+	// keeps reporting like a live agent and does not read as offline. 0 (the
+	// default) replays once and exits, as CI expects.
+	FixtureReplay time.Duration `yaml:"fixture_replay"`
+
 	// L7FixturePath, when set, replays recorded L7 events (the no-kernel path for
 	// L7 visibility, S21). Live L7 capture otherwise requires -tags ebpf.
 	L7FixturePath string `yaml:"l7_fixture_path"`
@@ -290,6 +296,13 @@ func (c *Config) applyEnv(getenv func(string) string) {
 	if v := getenv("PROBECTL_EBPF_FIXTURE_PATH"); v != "" {
 		c.FixturePath = v
 	}
+	if v := getenv("PROBECTL_EBPF_FIXTURE_REPLAY"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			c.FixtureReplay = d
+		} else {
+			c.FixtureReplay = -1 // refused by validate, never silently ignored
+		}
+	}
 	if v := getenv("PROBECTL_EBPF_L7_FIXTURE_PATH"); v != "" {
 		c.L7FixturePath = v
 	}
@@ -461,6 +474,9 @@ func (c *Config) validate() error {
 	}
 	if c.FlushInterval <= 0 {
 		return fmt.Errorf("ebpf: flush_interval must be > 0")
+	}
+	if c.FixtureReplay != 0 && (c.FixturePath == "" || c.FixtureReplay < c.FlushInterval) {
+		return fmt.Errorf("ebpf: fixture_replay needs fixture_path and a duration of at least flush_interval (%s)", c.FlushInterval)
 	}
 	if c.L7CaptureRedaction != "" && !validRedactionMode(c.L7CaptureRedaction) {
 		return fmt.Errorf("ebpf: l7_capture_redaction %q (want %s)", c.L7CaptureRedaction, strings.Join(l7redact.Modes(), "|"))

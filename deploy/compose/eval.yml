@@ -287,6 +287,10 @@ services:
       # REJECTED (TENANT-101) and the sample topology stayed empty.
       PROBECTL_EBPF_AGENT_ID: "00000000-0000-0000-0000-000000000101"
       PROBECTL_EBPF_FIXTURE_PATH: "/flows.json"      # SAMPLE data, mounted below
+      # Replay the sample every minute so this producer stays online like a real
+      # agent: a single pass then exit made the default "Agent offline" rule page
+      # for it a few minutes into every fresh stack.
+      PROBECTL_EBPF_FIXTURE_REPLAY: "60s"
       PROBECTL_EBPF_BUS_MODE: "kafka"
       PROBECTL_EBPF_BUS_BROKERS: "kafka:19092"
       PROBECTL_EBPF_BUS_ALLOW_PLAINTEXT: "true"
@@ -295,8 +299,7 @@ services:
       # — NOT real traffic on your machine. Source of truth for "the pipeline works".
       - ../../internal/ebpf/testdata/flows.json:/flows.json:ro
     networks: [probectl]
-    # Kafka retains the published batches, so an emit-and-exit is fine; only retry
-    # on real failure rather than re-emitting forever on a clean exit.
+    # The replay keeps it running; only retry on a real failure.
     restart: on-failure
 
   # ---- optional producer: real Python BGP analyzer -> tenant-bound bridge ---
