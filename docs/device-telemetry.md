@@ -1224,7 +1224,7 @@ paths. [`gnmi.go`](../internal/device/gnmi.go) is the source.
 
 The metrics lane drops a counter sample that goes down, because a decrease looks
 like a device reboot or a counter wrap
-([`runtime.go`](../internal/device/runtime.go) lines 451-480). Capacity work
+([`runtime.go`](../internal/device/runtime.go) lines 501-506). Capacity work
 needs the original values, so an explicitly configured SNMP target also
 publishes the original typed counters of each complete poll on the tenant's
 `probectl.device.counters` lane ([`bus.go`](../internal/bus/bus.go) lines 63-67).
@@ -1234,10 +1234,15 @@ publishing failure never stops the metrics lane
 
 Publishing needs the evidence channel. The collector writes the complete poll
 witness through the evidence connection before it publishes the original bytes
-([`counter_bus.go`](../internal/device/counter_bus.go) lines 22-24), and without
-an evidence connection it refuses with `ErrCounterWitnessUnavailable` (line 66;
-[`main.go`](../cmd/probectl-device-agent/main.go) line 182). The metrics lane
-keeps working. The consumer checks the sender witness itself, so bus delivery
+([`counter_bus.go`](../internal/device/counter_bus.go) lines 22-24). A collector
+without an evidence connection (no `evidence:` block;
+[`main.go`](../cmd/probectl-device-agent/main.go) line 180) keeps exact counter
+history off: the emitter refuses with `ErrCounterWitnessNotConfigured` (line 68),
+and the collector says so once as a warning and counts each skipped poll as
+`exact_counter_unavailable`
+([`counter_emit.go`](../internal/device/counter_emit.go) lines 54-64). A real
+delivery failure is still an error with its cause, at every poll. The metrics
+lane keeps working. The consumer checks the sender witness itself, so bus delivery
 alone proves nothing
 ([`device_counters.go`](../internal/pipeline/device_counters.go) line 141).
 

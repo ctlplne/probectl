@@ -64,6 +64,8 @@ type Runtime struct {
 	emit  Emitter
 	log   *slog.Logger
 
+	exactCountersOff sync.Once // says once that exact counter history is off
+
 	correlator            *Correlator
 	traps                 TrapStore
 	evidence              EvidenceEmitter

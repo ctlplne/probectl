@@ -51,6 +51,17 @@ func (r *Runtime) emitExactCounters(ctx context.Context, metrics []Metric) {
 		owned = append(owned, metric)
 	}
 	if err := emitter.EmitCounters(ctx, owned); err != nil {
+		if counterWitnessNotConfigured(err) {
+			// No evidence connection: exact counter history is off by
+			// configuration. Count every skipped poll and say so once.
+			r.stats.ExactCounterUnavailable.Add(1)
+			r.exactCountersOff.Do(func() {
+				r.log.Warn("exact counter history is off: this collector has no evidence connection",
+					"tenant_id", r.cfg.TenantID, "agent_id", r.cfg.AgentID,
+					"hint", "add the evidence block to keep original counters; polling and the metrics lane are unaffected")
+			})
+			return
+		}
 		r.stats.ExactCounterEmitErrors.Add(1)
 		// The cause is what an operator needs to fix this (an unreachable bus, a
 		// refused topic, a missing ACL), so log it rather than a fixed reason.

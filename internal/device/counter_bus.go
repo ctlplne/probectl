@@ -65,7 +65,7 @@ func (e *BusEmitter) EmitCounters(ctx context.Context, metrics []Metric) error {
 		seen[key] = struct{}{}
 	}
 	if e.counterWitness == nil {
-		return ErrCounterWitnessUnavailable
+		return ErrCounterWitnessNotConfigured
 	}
 	topic, err := bus.TopicFor(e.namespace, bus.DeviceCountersTopic)
 	if err != nil {
@@ -131,4 +131,22 @@ func (e *BusEmitter) WithCounterResources(memoryBytes, workUnits int64) error {
 	}
 	e.counterMemoryBytes, e.counterWorkUnits = memoryBytes, workUnits
 	return nil
+}
+
+// ErrCounterWitnessNotConfigured is the refusal of a collector that has no
+// evidence connection at all. That is a configuration, not a failure: the
+// metrics lane keeps running, so the runtime reports it once instead of at
+// every poll. It still matches ErrCounterWitnessUnavailable.
+var ErrCounterWitnessNotConfigured = &witnessNotConfigured{}
+
+type witnessNotConfigured struct{}
+
+func (*witnessNotConfigured) Error() string {
+	return ErrCounterWitnessUnavailable.Error() + ": this collector has no evidence connection"
+}
+
+func (*witnessNotConfigured) Unwrap() error { return ErrCounterWitnessUnavailable }
+
+func counterWitnessNotConfigured(err error) bool {
+	return errors.Is(err, ErrCounterWitnessNotConfigured)
 }

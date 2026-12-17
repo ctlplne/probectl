@@ -20,6 +20,7 @@ import (
 type rawCounterCapture struct {
 	raw, legacy [][]Metric
 	fail        bool
+	err         error
 }
 
 func (c *rawCounterCapture) Emit(_ context.Context, metrics []Metric) error {
@@ -28,6 +29,9 @@ func (c *rawCounterCapture) Emit(_ context.Context, metrics []Metric) error {
 }
 
 func (c *rawCounterCapture) EmitCounters(_ context.Context, metrics []Metric) error {
+	if c.err != nil {
+		return c.err
+	}
 	if c.fail {
 		return errors.New("modeled exact counter delivery failure")
 	}
@@ -158,5 +162,31 @@ func TestExactCounterDeliveryFailureLogsItsCause(t *testing.T) {
 	runtime.emitExactCounters(t.Context(), []Metric{base})
 	if !strings.Contains(logs.String(), "exact counter delivery failed") || !strings.Contains(logs.String(), "modeled exact counter delivery failure") {
 		t.Fatalf("delivery failure must log its cause: %q", logs.String())
+	}
+}
+
+// A collector without an evidence connection keeps exact counter history off
+// by configuration. The blind test saw that logged as an error at every poll;
+// it is said once, as a warning, and every skipped poll is still counted.
+func TestExactCountersOffWithoutEvidenceIsSaidOnce(t *testing.T) {
+	var logs strings.Builder
+	capture := &rawCounterCapture{err: ErrCounterWitnessNotConfigured}
+	runtime := counterCaptureRuntime("red", capture)
+	runtime.log = slog.New(slog.NewTextHandler(&logs, nil))
+	base := Metric{TenantID: "red", AgentID: "same-agent", Source: SourceSNMP, Device: "192.0.2.9", IfIndex: 1, Name: MetricIfInOctets, ExactCounter: &CounterValue{Value: 42, Width: 64}}
+	for range 3 {
+		runtime.emitExactCounters(t.Context(), []Metric{base})
+	}
+	if got := strings.Count(logs.String(), "exact counter history is off"); got != 1 {
+		t.Fatalf("said %d times, want once: %q", got, logs.String())
+	}
+	if strings.Contains(logs.String(), "level=ERROR") {
+		t.Fatalf("a configuration was logged as an error: %q", logs.String())
+	}
+	if runtime.stats.ExactCounterUnavailable.Load() != 3 || runtime.stats.ExactCounterEmitErrors.Load() != 0 {
+		t.Fatalf("unavailable %d, errors %d; want 3, 0", runtime.stats.ExactCounterUnavailable.Load(), runtime.stats.ExactCounterEmitErrors.Load())
+	}
+	if !errors.Is(ErrCounterWitnessNotConfigured, ErrCounterWitnessUnavailable) {
+		t.Fatal("the configuration refusal must still match ErrCounterWitnessUnavailable")
 	}
 }
