@@ -71,3 +71,20 @@ variable "azure_client_id" {
   type        = string
   default     = ""
 }
+
+variable "agent_package" {
+  description = "Optional: install the probectl canary package at first boot instead of baking it into the image. An HTTPS URL to the .deb or .rpm from a verified release and that file's SHA-256. The image must still have systemd, curl and the cloud CLI; Amazon Linux 2023 and Google's images do."
+  type = object({
+    url    = string
+    sha256 = string
+  })
+  default = null
+
+  validation {
+    condition = var.agent_package == null || (
+      can(regex("^https://[^[:space:]]+[.](deb|rpm)$", var.agent_package.url)) &&
+      can(regex("^[0-9a-f]{64}$", var.agent_package.sha256))
+    )
+    error_message = "agent_package needs an HTTPS URL ending in .deb or .rpm and the package's SHA-256 as 64 lowercase hex characters."
+  }
+}

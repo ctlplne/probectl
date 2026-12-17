@@ -712,7 +712,9 @@ func TestInstallRefusesWhatItCannotInstallAndSaysSo(t *testing.T) {
 func TestInstallPreparesCloudAndRMMKitsWithoutCredentials(t *testing.T) {
 	fx := newInstallFixture(t)
 	cloud := installSite{Name: "aws-use1", Environment: "aws", Cloud: &installCloud{Region: "us-east-1",
-		EnrollmentSecret: "arn:aws:secretsmanager:us-east-1:111122223333:secret:probectl-join", Placement: json.RawMessage(`{"ami_id":"ami-1","instance_type":"t4g.small","subnet_id":"subnet-1","security_group_ids":["sg-1"]}`)}}
+		EnrollmentSecret: "arn:aws:secretsmanager:us-east-1:111122223333:secret:probectl-join", Placement: json.RawMessage(`{"ami_id":"ami-1","instance_type":"t4g.small","subnet_id":"subnet-1","security_group_ids":["sg-1"]}`),
+		// G5: a stock image installs the verified package at first boot.
+		AgentPackage: &installAgentPackage{URL: "https://downloads.example/probectl-agent_0.8.0_linux_arm64.rpm", SHA256: strings.Repeat("ab", 32)}}}
 	rmm := installSite{Name: "msp-site", Environment: "rmm", RMM: &installRMM{Vendor: "ninjaone", SiteID: "12:34"}}
 	dir := fx.plan(fx.intent(cloud, rmm))
 	fx.run("approve", "--dir", dir, "--wave", "1")
@@ -733,6 +735,10 @@ func TestInstallPreparesCloudAndRMMKitsWithoutCredentials(t *testing.T) {
 	main, _ := os.ReadFile(filepath.Join(dir, "terraform", "aws-use1", "main.tf"))
 	if !strings.Contains(string(main), filepath.Join(fx.bundle, "terraform", "modules", "vantage-aws")) {
 		t.Fatalf("the Terraform root does not use the bundle's verified module: %s", main)
+	}
+	if !strings.Contains(string(tfvars), `"agent_package"`) || !strings.Contains(string(tfvars), strings.Repeat("ab", 32)) ||
+		!strings.Contains(string(main), "agent_package = try(each.value.agent_package, null)") {
+		t.Fatalf("the stock-image package is not carried to the module:\n%s\n%s", tfvars, main)
 	}
 	// The vantage comes up: wave 1 completes and wave 2 (the RMM site) waits
 	// for its own approval, then for its own device.
@@ -971,5 +977,32 @@ func TestInstallRemovesTokensOfVerifiedAndDeferredSensorsOnly(t *testing.T) {
 		if !kept && !os.IsNotExist(err) {
 			t.Errorf("%s: its enrollment token is still on the controller (err=%v)", name, err)
 		}
+	}
+}
+
+// TestInstallRefusesAnUnverifiableAgentPackage (G5): a cloud site's stock-image
+// package must be fetched over HTTPS and pinned by its SHA-256.
+func TestInstallRefusesAnUnverifiableAgentPackage(t *testing.T) {
+	base := installSite{Name: "aws-use1", Environment: "aws", Cloud: &installCloud{Region: "us-east-1",
+		EnrollmentSecret: "arn:aws:secretsmanager:us-east-1:111122223333:secret:probectl-join", Placement: json.RawMessage(`{"ami_id":"ami-1"}`)}}
+	for name, pkg := range map[string]*installAgentPackage{
+		"plain http":    {URL: "http://downloads.example/a.rpm", SHA256: strings.Repeat("ab", 32)},
+		"not a package": {URL: "https://downloads.example/a.tar.gz", SHA256: strings.Repeat("ab", 32)},
+		"no checksum":   {URL: "https://downloads.example/a.deb"},
+	} {
+		site := base
+		cloud := *base.Cloud
+		cloud.AgentPackage = pkg
+		site.Cloud = &cloud
+		if err := validateInstallSiteRoute(site, "terraform"); err == nil || !strings.Contains(err.Error(), "agent_package") {
+			t.Errorf("%s: %v, want an agent_package refusal", name, err)
+		}
+	}
+	site := base
+	cloud := *base.Cloud
+	cloud.AgentPackage = &installAgentPackage{URL: "https://downloads.example/a.deb", SHA256: strings.Repeat("ab", 32)}
+	site.Cloud = &cloud
+	if err := validateInstallSiteRoute(site, "terraform"); err != nil {
+		t.Fatalf("a pinned HTTPS package was refused: %v", err)
 	}
 }

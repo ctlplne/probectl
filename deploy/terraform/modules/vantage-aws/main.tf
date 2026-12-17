@@ -47,11 +47,21 @@ variable "enrollment_secret_arn" {
   type        = string
 }
 
+variable "agent_package" {
+  description = "Optional: install the canary package at first boot from a verified release (HTTPS URL and SHA-256) instead of using a prepared image."
+  type = object({
+    url    = string
+    sha256 = string
+  })
+  default = null
+}
+
 module "bootstrap" {
   source           = "../vantage-bootstrap"
   vantage          = var.vantage
   cloud            = "aws"
   secret_reference = var.enrollment_secret_arn
+  agent_package    = var.agent_package
 }
 
 data "aws_caller_identity" "current" {}

@@ -9,9 +9,10 @@ terraform {
 }
 
 locals {
-  enroll = "/usr/local/sbin/probectl-vantage-enroll"
-  config = "/etc/probectl-vantage/agent.yaml"
-  ca     = "/etc/probectl-vantage/control-ca.pem"
+  install = "/usr/local/sbin/probectl-vantage-install"
+  enroll  = "/usr/local/sbin/probectl-vantage-enroll"
+  config  = "/etc/probectl-vantage/agent.yaml"
+  ca      = "/etc/probectl-vantage/control-ca.pem"
   files = {
     (local.enroll) = {
       permissions = "0755"
@@ -80,14 +81,22 @@ locals {
 }
 
 output "cloud_config" {
-  description = "Non-secret cloud-init user data for a prepared probectl canary image."
-  value = "#cloud-config\n${yamlencode({
-    write_files = [for path, entry in local.files : merge(entry, { path = path, owner = "root:root" })]
-    runcmd = [[
-      local.enroll, var.cloud, var.secret_reference, var.vantage.tenant_id,
-      var.vantage.enrollment_url, var.vantage.name, var.vantage.region, var.azure_client_id,
-    ]]
-  })}"
+  description = "Non-secret cloud-init user data for a prepared probectl canary image, or a stock image when agent_package is set."
+  value = "#cloud-config\n${yamlencode(merge(
+    var.agent_package == null ? {} : { packages = ["nftables"] },
+    {
+      write_files = [for path, entry in merge(local.files, var.agent_package == null ? {} : {
+        (local.install) = { permissions = "0755", content = file("${path.module}/install.sh") }
+      }) : merge(entry, { path = path, owner = "root:root" })]
+      runcmd = concat(
+        var.agent_package == null ? [] : [[local.install, var.agent_package.url, var.agent_package.sha256]],
+        [[
+          local.enroll, var.cloud, var.secret_reference, var.vantage.tenant_id,
+          var.vantage.enrollment_url, var.vantage.name, var.vantage.region, var.azure_client_id,
+        ]],
+      )
+    },
+  ))}"
 
   precondition {
     condition     = can(regex(local.references[var.cloud], var.secret_reference))

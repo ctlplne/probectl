@@ -98,3 +98,62 @@ run "refuse_join_token_as_input" {
 
   expect_failures = [output.cloud_config]
 }
+
+run "stock_image_installs_a_pinned_package_first" {
+  command = plan
+
+  variables {
+    agent_package = {
+      url    = "https://downloads.example/probectl/probectl-agent_0.8.0_linux_amd64.rpm"
+      sha256 = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+    }
+  }
+
+  assert {
+    condition = yamldecode(output.cloud_config).runcmd[0] == [
+      "/usr/local/sbin/probectl-vantage-install",
+      "https://downloads.example/probectl/probectl-agent_0.8.0_linux_amd64.rpm",
+      "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    ]
+    error_message = "A stock image must install the pinned package before enrolling."
+  }
+
+  assert {
+    condition     = yamldecode(output.cloud_config).runcmd[1][0] == "/usr/local/sbin/probectl-vantage-enroll"
+    error_message = "Enrollment must follow the install."
+  }
+
+  assert {
+    condition = strcontains(one([
+      for f in yamldecode(output.cloud_config).write_files : f.content if f.path == "/usr/local/sbin/probectl-vantage-install"
+    ]), "sha256sum --check")
+    error_message = "The installer must verify the package's pinned SHA-256 before installing it."
+  }
+
+  assert {
+    condition     = contains(yamldecode(output.cloud_config).packages, "nftables")
+    error_message = "A stock image needs nftables for the metadata guard."
+  }
+}
+
+run "prepared_image_is_unchanged" {
+  command = plan
+
+  assert {
+    condition     = length(yamldecode(output.cloud_config).runcmd) == 1 && !can(yamldecode(output.cloud_config).packages)
+    error_message = "Without agent_package the prepared-image cloud-init is unchanged."
+  }
+}
+
+run "refuse_an_unverifiable_package" {
+  command = plan
+
+  variables {
+    agent_package = {
+      url    = "http://downloads.example/probectl/probectl-agent.rpm"
+      sha256 = "not-a-hash"
+    }
+  }
+
+  expect_failures = [var.agent_package]
+}

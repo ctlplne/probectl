@@ -109,7 +109,7 @@ where the JSON path uses a dot:
 | `device` | `device.address`, `device.transport` (`snmpv2c`, `snmpv3` or `gnmi`) and `device.credential`, the *name* of a runtime secret reference, never the secret. |
 | `flow`, `device` or `ebpf` | `bus.brokers` at the top of the intent, as `host:port` entries. `bus.credentials` is `dropin` (the default) or `none` for a lab bus with no login. |
 | environment `kubernetes` | `kubernetes.kube_context`, `namespace`, `release` and `values`. |
-| environment `aws`, `azure` or `gcp` | `cloud.region`, `cloud.enrollment_secret` (the name of the cloud secret, never the token itself) and a `cloud.placement` object. |
+| environment `aws`, `azure` or `gcp` | `cloud.region`, `cloud.enrollment_secret` (the name of the cloud secret, never the token itself) and a `cloud.placement` object. Optional `cloud.agent_package` (`url`, an [HTTPS](../glossary.md#tls) `.deb` or `.rpm`, and its `sha256`) lets the VM use a stock image: it installs the verified package at first boot ([Tenant-owned cloud vantages](../../deploy/terraform/README.md#tenant-owned-cloud-vantages)). |
 | environment `rmm` | `rmm.vendor` (`ninjaone`, `connectwise-rmm` or `datto-rmm`) and `rmm.site_id`. |
 | any | Optional `agent_id` to keep an existing identity, `ssh_port`, and `sensor_ids`. |
 
@@ -119,5 +119,6 @@ where the JSON path uses a dot:
 | `device.address`, `device.transport`, `device.credential` | `device_address`, `device_transport`, `device_credential` |
 | `kubernetes.kube_context`, `.namespace`, `.release`, `.values` | `kubernetes_kube_context`, `kubernetes_namespace`, `kubernetes_release`, `kubernetes_values` |
 | `cloud.region`, `.enrollment_secret`, `.placement` | `cloud_region`, `cloud_enrollment_secret`, `cloud_placement` (JSON object in one CSV cell) |
+| `cloud.agent_package.url`, `.sha256` | `cloud_agent_package_url`, `cloud_agent_package_sha256` |
 | `rmm.vendor`, `.site_id` | `rmm_vendor`, `rmm_site_id` |
 | `sensor_ids` | `sensor_ids` (JSON object in one CSV cell) |

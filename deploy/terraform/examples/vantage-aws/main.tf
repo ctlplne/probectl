@@ -16,6 +16,7 @@ provider "aws" {}
 variable "vantages" {
   description = "Tenant-owned deployments keyed by a stable local name. The module validates the two configuration objects."
   type = map(object({
+    agent_package         = optional(object({ url = string, sha256 = string }))
     vantage               = any
     placement             = any
     enrollment_secret_arn = string
@@ -29,6 +30,7 @@ module "vantages" {
   vantage               = each.value.vantage
   placement             = each.value.placement
   enrollment_secret_arn = each.value.enrollment_secret_arn
+  agent_package         = each.value.agent_package
 }
 
 output "instance_ids" {

@@ -118,6 +118,16 @@ type installCloud struct {
 	Region           string          `json:"region"`
 	EnrollmentSecret string          `json:"enrollment_secret"` // cloud secret REFERENCE holding the join token
 	Placement        json.RawMessage `json:"placement"`         // passed to the cloud module unchanged
+	// AgentPackage installs the canary at first boot on a stock image
+	// instead of a prepared one (blind test G5).
+	AgentPackage *installAgentPackage `json:"agent_package,omitempty"`
+}
+
+// installAgentPackage is a verified release package: an HTTPS URL to the
+// .deb or .rpm and that file's SHA-256.
+type installAgentPackage struct {
+	URL    string `json:"url"`
+	SHA256 string `json:"sha256"`
 }
 
 type installRMM struct {

@@ -47,11 +47,21 @@ variable "enrollment_secret_name" {
   }
 }
 
+variable "agent_package" {
+  description = "Optional: install the canary package at first boot from a verified release (HTTPS URL and SHA-256) instead of using a prepared image."
+  type = object({
+    url    = string
+    sha256 = string
+  })
+  default = null
+}
+
 module "bootstrap" {
   source           = "../vantage-bootstrap"
   vantage          = var.vantage
   cloud            = "gcp"
   secret_reference = "${var.placement.project_id}:${var.enrollment_secret_name}"
+  agent_package    = var.agent_package
 }
 
 resource "google_service_account" "vantage" {

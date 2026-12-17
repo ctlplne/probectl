@@ -15,6 +15,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,6 +74,8 @@ var installUnsupported = [][3]string{
 	{"docker compose host", "control plane", "use docs/install.md; the installer deploys the control plane to Kubernetes only"},
 	{"any", "BGP/BMP, cloud metrics, browser synthetics", "run from the control plane or their own images; see docs/advanced-operations.md"},
 }
+
+var installAgentPackageURL = regexp.MustCompile(`^https://[^\s]+\.(deb|rpm)$`)
 
 func printInstallPlatforms(w io.Writer) {
 	fmt.Fprintln(w, "Installable through probectl install:")
@@ -229,6 +232,9 @@ func validateInstallSiteRoute(s installSite, path string) error {
 		if strings.HasPrefix(c.EnrollmentSecret, "pjt_") {
 			return errors.New("cloud.enrollment_secret must name the cloud secret, not contain the join token")
 		}
+		if p := c.AgentPackage; p != nil && (!installAgentPackageURL.MatchString(p.URL) || !installSHA256.MatchString(p.SHA256)) {
+			return errors.New("cloud.agent_package needs an HTTPS url ending in .deb or .rpm and the file's sha256 (64 lowercase hex)")
+		}
 	case "rmm":
 		r := s.RMM
 		if r == nil || !containsString([]string{"ninjaone", "connectwise-rmm", "datto-rmm"}, r.Vendor) || r.SiteID == "" || strings.ContainsAny(r.SiteID, " \t\n\r'\"") {
@@ -334,6 +340,9 @@ func readInstallSitesCSV(path string) ([]installSite, error) {
 		}
 		if region, secret, placement := cell(row, "cloud_region"), cell(row, "cloud_enrollment_secret"), cell(row, "cloud_placement"); region != "" || secret != "" || placement != "" {
 			s.Cloud = &installCloud{Region: region, EnrollmentSecret: secret, Placement: json.RawMessage(placement)}
+			if url, sum := cell(row, "cloud_agent_package_url"), cell(row, "cloud_agent_package_sha256"); url != "" || sum != "" {
+				s.Cloud.AgentPackage = &installAgentPackage{URL: url, SHA256: sum}
+			}
 		}
 		if vendor, siteID := cell(row, "rmm_vendor"), cell(row, "rmm_site_id"); vendor != "" || siteID != "" {
 			s.RMM = &installRMM{Vendor: vendor, SiteID: siteID}

@@ -68,12 +68,24 @@ enrollment secrets. Existing private networks must route to the control plane's
 HTTPS and agent mTLS listeners, the regional secret service, and the intended
 probe targets. The modules create no public address or ingress rule.
 
-Prepare an image for each cloud with cloud-init, systemd, nftables, the verified probectl
-canary package, and the matching cloud CLI (`aws`, `az`, or `gcloud`). Use a
-fresh image with the probectl service disabled and no agent identity. The
-provisioning profile installs the tenant's configuration and starts the
-shipped non-root service after the tenant-bound enrollment succeeds.
-[Verify release artifacts](../../docs/ops/verify-artifacts.md)
+Each VM needs cloud-init, systemd, nftables, the verified probectl canary
+package, and the matching cloud CLI (`aws`, `az`, or `gcloud`). Two ways:
+
+- **A stock image, no baking.** Set `agent_package` on the vantage to the
+  canary package's HTTPS URL (`.deb` or `.rpm`, from a release you verified
+  as in [Verify release artifacts](../../docs/ops/verify-artifacts.md)) and
+  that file's SHA-256. At first boot the VM downloads it over HTTPS, refuses
+  anything whose SHA-256 differs, installs it, and installs nftables. Amazon
+  Linux 2023 already carries the `aws` CLI and Google's images carry
+  `gcloud`, so a stock image works there; an Azure image still needs the
+  `az` CLI. The URL is fetched by your VM from where you host it (your own
+  bucket, or the release page); probectl itself fetches nothing.
+- **A prepared image.** Bake all of the above into an image with the probectl
+  service disabled and no agent identity, and leave `agent_package` unset.
+
+Either way the provisioning profile installs the tenant's configuration and
+starts the shipped non-root service after the tenant-bound enrollment
+succeeds.
 
 Mint one join token for the intended tenant and keep it in an existing cloud
 secret. Supply the secret's identifier and the public control-plane CA. The VM

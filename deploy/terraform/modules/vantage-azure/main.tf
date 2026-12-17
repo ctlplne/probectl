@@ -82,12 +82,22 @@ resource "azurerm_role_assignment" "enrollment" {
   }
 }
 
+variable "agent_package" {
+  description = "Optional: install the canary package at first boot from a verified release (HTTPS URL and SHA-256) instead of using a prepared image."
+  type = object({
+    url    = string
+    sha256 = string
+  })
+  default = null
+}
+
 module "bootstrap" {
   source           = "../vantage-bootstrap"
   vantage          = var.vantage
   cloud            = "azure"
   secret_reference = "https://${local.vault_name}.vault.azure.net/secrets/${var.enrollment_secret.name}"
   azure_client_id  = azurerm_user_assigned_identity.vantage.client_id
+  agent_package    = var.agent_package
 }
 
 resource "azurerm_network_interface" "vantage" {

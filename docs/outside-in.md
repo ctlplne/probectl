@@ -94,14 +94,24 @@ unlabeled sensors collapse into one row group. A test with no compatible agent
 lands under `unlabeled`/`unlabeled` (lines 129-130). probectl never infers a label
 from an [IP](glossary.md#ip) address ([Configuration](configuration.md#probectl-agent)).
 
+**Vantage points in other regions.** probectl runs no global agent fleet of
+its own: telemetry never leaves your network. You place vantage points where
+your users are by running the [canary](glossary.md#canary) in your own cloud accounts, one VM per
+region. List each region as a site with environment `aws`, `azure` or `gcp` in
+the [install front door](ops/install-front-door.md#cloud-and-rmm-sites), which
+mints each region's join token and writes a ready Terraform root, or use the
+modules directly. With `cloud.agent_package` (the verified package's HTTPS URL
+and [SHA-256](glossary.md#sha-256)) a stock Amazon Linux 2023 or Google image needs no baking: the VM
+installs the package at first boot.
+
 For AWS, Azure or GCP, `probectl vantage deploy --dir <terraform-root>` runs
 `terraform init` and `terraform plan` from your local Terraform or OpenTofu
 binary. With `--apply` it runs `apply` and Terraform asks you to confirm
 ([`vantage.go`](../internal/cli/vantage.go) lines 57-77). probectl opens no
 connection itself and removes every `PROBECTL_*` variable from the child's
 environment (lines 82-92). The modules set `site`, `region`, `network_role` and
-`provider` ([`vantage-bootstrap/main.tf`](../deploy/terraform/modules/vantage-bootstrap/main.tf) lines 65-70);
-they also enroll each agent into the tenant ([line 62](../deploy/terraform/modules/vantage-bootstrap/main.tf)). The setup steps are in [Tenant-owned cloud vantages](../deploy/terraform/README.md#tenant-owned-cloud-vantages).
+`provider` ([`vantage-bootstrap/main.tf`](../deploy/terraform/modules/vantage-bootstrap/main.tf) lines 66-71);
+they also enroll each agent into the tenant ([line 63](../deploy/terraform/modules/vantage-bootstrap/main.tf)). The setup steps are in [Tenant-owned cloud vantages](../deploy/terraform/README.md#tenant-owned-cloud-vantages).
 
 A sensor refuses loopback, private, link-local, multicast, unspecified,
 `0.0.0.0/8`, carrier-grade NAT (`100.64.0.0/10`) and broadcast targets unless the

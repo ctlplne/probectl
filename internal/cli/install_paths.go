@@ -331,6 +331,9 @@ func (r *installRun) terraformKit(u installUnit) error {
 			"enrollment_url": strings.TrimRight(r.p.ControlURL, "/"), "agent_address": r.p.AgentAddress, "control_ca_pem": string(ca)},
 		"placement": u.Site.Cloud.Placement, root[2]: secret,
 	}}}
+	if p := u.Site.Cloud.AgentPackage; p != nil {
+		vars["vantages"].(map[string]any)[label].(map[string]any)["agent_package"] = map[string]string{"url": p.URL, "sha256": p.SHA256}
+	}
 	if err := writeInstallJSON(filepath.Join(kit, "terraform.tfvars.json"), vars); err != nil {
 		return err
 	}
@@ -352,8 +355,9 @@ module "vantages" {
   source   = %q
   for_each = var.vantages
 
-  vantage   = each.value.vantage
-  placement = each.value.placement
+  vantage       = each.value.vantage
+  placement     = each.value.placement
+  agent_package = try(each.value.agent_package, null)
   %s = each.value.%s
 }
 
