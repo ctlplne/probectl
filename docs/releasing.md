@@ -426,9 +426,10 @@ resolve to evidence in their own answer.
 
 The release checks the exact tagged CI run's report. Both scores must stay
 within five percentage points of the measured builtin baseline on the full
-suite and on the same historical scenarios. Ordinary CI retains the 0.85
-absolute floors. The case list and baseline observation are committed beside
-the evaluator.
+suite and on the same historical scenarios. Ordinary CI keeps the 0.85
+absolute floors and also runs this release check, so a commit that would stop
+a release fails its own CI run instead. The case list and baseline observation
+are committed beside the evaluator.
 
 To reproduce the scores, check out the release tag and run
 

@@ -487,6 +487,14 @@ jobs:
               print("::error::RCA quality regression below the TEST-003 floor")
               sys.exit(1)
           EOF
+      # The release refuses a tag whose report falls more than five points below
+      # internal/ai/eval/release-baseline.json. Run that same check here, so the
+      # commit that breaks it goes red on main instead of stopping a release.
+      - name: Hold the release baseline (the check release.yml runs on the tag)
+        run: |
+          set -euo pipefail
+          python3 scripts/check_rca_release.py --report rca-eval-report.json \
+            --baseline internal/ai/eval/release-baseline.json --sha "${GITHUB_SHA}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
