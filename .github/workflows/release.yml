@@ -628,6 +628,7 @@ jobs:
       - name: Compose the completeness note
         id: notes
         env:
+          GH_TOKEN: ${{ github.token }}
           GAPS: ${{ needs.completeness-release-gate.outputs.gaps }}
           PRERELEASE: ${{ needs.completeness-release-gate.outputs.prerelease }}
           RCA_ANSWER_ACCURACY: ${{ needs.require-green-ci.outputs.rca_answer_accuracy }}
@@ -638,6 +639,25 @@ jobs:
           RCA_RESOLVED: ${{ needs.require-green-ci.outputs.rca_resolved_citations }}
         run: |
           set -euo pipefail
+          # GitHub's generated notes otherwise start at the nearest tag, even a
+          # tag whose release never published (v0.7.8 stopped at its RCA gate),
+          # and would hide every change before it. Start at the newest
+          # published release that is not this one.
+          releases="$(gh release list --repo "${GITHUB_REPOSITORY}" --exclude-drafts --exclude-pre-releases \
+            --limit 20 --json tagName --jq '.[].tagName')"
+          previous=""
+          for tag in ${releases}; do
+            if [ "${tag}" != "${GITHUB_REF_NAME}" ]; then
+              previous="${tag}"
+              break
+            fi
+          done
+          if [ -n "${previous}" ] && ! [[ "${previous}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::unexpected previous release tag '${previous}'"
+            exit 1
+          fi
+          echo "release notes start at ${previous:-the automatic GitHub base}"
+          echo "previous_tag=${previous}" >> "${GITHUB_OUTPUT}"
           {
             if [ "${PRERELEASE}" = "true" ]; then
               echo "> **Pre-release.** This tag carries a semver pre-release suffix, so it is not the"
@@ -668,6 +688,7 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           generate_release_notes: true
+          previous_tag: ${{ steps.notes.outputs.previous_tag }}
           prerelease: ${{ needs.completeness-release-gate.outputs.prerelease == 'true' }}
           body_path: release-note.md
           files: |

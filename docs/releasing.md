@@ -382,7 +382,9 @@ anchor](#the-license-trust-anchor).
    opens with the gap count and tells the reader that signing is unaffected.
    A semver pre-release opens with a "Pre-release" line. Every release lists
    the builtin root-cause evaluation scores ([below](#root-cause-evaluation)),
-   followed by GitHub's generated notes.
+   followed by GitHub's generated notes. Those notes start at the newest
+   published release, not the nearest tag, so a tag whose release never
+   published does not hide the changes made before it.
 
 ### What the maintainer sees go wrong
 
@@ -391,6 +393,7 @@ anchor](#the-license-trust-anchor).
 | `require-green-ci` fails with "no ci run exists" | You tagged a commit without a `main` push `ci` run. | Push the commit to `main` first, then tag a commit that ran. |
 | `require-green-ci` fails with "ci concluded" | The `ci` run for that commit is red. | Fix `main`, then tag a green commit. |
 | `require-green-ci` times out | `ci` was still running after 30 minutes. | Re-dispatch against the tag when `ci` finishes. |
+| `require-green-ci` fails with `RCA release gate` | The tagged commit's root-cause evaluation fell more than five points below the committed baseline. The `rca-eval` job in `ci` runs the same check, so that commit's `ci` run is red too. | Fix `main`, then tag a green commit with the next version. Leave the failed tag where it is: nothing was published under it. |
 | The run says "release must run against a TAG ref" | You dispatched the workflow from a branch. | Dispatch against the tag: `gh workflow run release.yml --ref vX.Y.Z`. |
 | `capability ledger 100% complete` fails on a non-0.x tag | A gap remains in the ledger. | Close the gap rows the job printed, or tag a `v0.*` version. |
 | `capability ledger 100% complete` fails on every tag | The registry is invalid or the toolchain broke; there is no gap count. | Fix `capabilities.yaml` and run `make completeness-release-gate`. |
