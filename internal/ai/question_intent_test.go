@@ -72,3 +72,66 @@ func TestBuiltinAnswersAboutTheNamedSubjectOrSaysItDoesNotKnow(t *testing.T) {
 		t.Fatalf("terms = %v", got)
 	}
 }
+
+// The named thing anchors the question, not the cause. Loss to eu-west is
+// explained by a transit hop that never names eu-west; another region's jitter
+// on the same plane is someone else's problem and stays out of the answer.
+func TestBuiltinFindsTheDeeperCauseOfTheNamedThingsSymptom(t *testing.T) {
+	at := time.Unix(1_700_000_000, 0)
+	evidence := []Evidence{
+		{ID: "hop", Domain: DomainEntities, Plane: "path", Severity: "critical", Title: "Packet loss on transit hop ae-3.tier1.net", OccurredAt: at},
+		{ID: "eu", Domain: DomainEntities, Plane: "metrics", Severity: "warning", Title: "Jitter 38ms on eu-west probes", OccurredAt: at},
+		{ID: "us", Domain: DomainEntities, Plane: "metrics", Severity: "critical", Title: "Jitter 90ms on us-east probes", OccurredAt: at.Add(time.Minute)},
+	}
+	syn, err := NewBuiltinModel().Synthesize(context.Background(), SynthesisInput{Question: "Where is the packet loss to eu-west coming from?", Evidence: evidence})
+	if err != nil || syn.InsufficientEvidence || syn.RootCauseCitations[0].EvidenceID != "hop" {
+		t.Fatalf("root cause = %q (%v)", syn.RootCause, err)
+	}
+	for _, f := range syn.Findings {
+		if f.Citations[0].EvidenceID == "us" {
+			t.Fatalf("another region's symptom was cited: %+v", syn.Findings)
+		}
+	}
+
+	// With no fault on the named thing, a deeper change elsewhere has nothing
+	// to explain and must not become its root cause.
+	healthy := []Evidence{
+		{ID: "ok", Domain: DomainEntities, Plane: "network", Severity: "info", Title: "legacy-tcp recovered", Fields: map[string]any{"kind": "alert.resolved"}, OccurredAt: at},
+		{ID: "change", Domain: DomainEvents, Plane: "change", Severity: "critical", Title: "Firewall policy update", OccurredAt: at},
+	}
+	syn, _ = NewBuiltinModel().Synthesize(context.Background(), SynthesisInput{Question: "why is legacy-tcp failing?", Evidence: healthy})
+	for _, c := range syn.RootCauseCitations {
+		if c.EvidenceID == "change" {
+			t.Fatalf("a change was blamed for a subject with no fault: %q", syn.RootCause)
+		}
+	}
+	for _, f := range syn.Findings {
+		if f.Citations[0].EvidenceID == "change" {
+			t.Fatalf("an unrelated change was cited for a healthy subject: %+v", syn.Findings)
+		}
+	}
+}
+
+// Hyphenated English is not a name: a question about service-to-service
+// handshakes is answered from the evidence instead of "I don't know".
+func TestQuestionSubjectTermsSkipEnglishCompounds(t *testing.T) {
+	for question, want := range map[string][]string{
+		"Service-to-service tls handshakes fail after the cert rotation — root cause?":           nil,
+		"is east-west traffic to eu-west-1 hit by a man-in-the-middle or an out-of-band change?": {"eu-west-1"},
+		"why do on-prem probes to payments-svc and billing_db fail?":                             {"payments-svc", "billing_db"},
+	} {
+		if got := questionSubjectTerms(question); !slices.Equal(got, want) {
+			t.Errorf("questionSubjectTerms(%q) = %v, want %v", question, got, want)
+		}
+	}
+	evidence := []Evidence{
+		{ID: "ca", Domain: DomainEvents, Plane: "change", Severity: "critical", Title: "Rotated mTLS CA bundle", OccurredAt: time.Unix(1_700_000_000, 0)},
+		{ID: "tls", Domain: DomainEvents, Plane: "threat", Severity: "warning", Title: "TLS handshake failure burst", OccurredAt: time.Unix(1_700_000_060, 0)},
+	}
+	syn, err := NewBuiltinModel().Synthesize(context.Background(), SynthesisInput{
+		Question: "Service-to-service tls handshakes fail after the cert rotation — root cause?", Evidence: evidence,
+	})
+	if err != nil || syn.InsufficientEvidence || syn.RootCauseCitations[0].EvidenceID != "ca" {
+		t.Fatalf("root cause = %q (%v)", syn.RootCause, err)
+	}
+}
