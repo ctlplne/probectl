@@ -1041,6 +1041,20 @@ func (s *IRStagePG) CoverageWatermark(
 	}
 	var covered int64
 	err := tenancy.InProvider(ctx, s.pool, func(ctx context.Context, q tenancy.Querier) error {
+		// A binder writes its companion object before its coverage row
+		// commits, both under audit:ir:worm-coverage. Reading between the
+		// two would count one companion more than the signed coverage and
+		// refuse an erasure or reveal that is in fact sound. Readers share
+		// the lock, so they wait only for an in-flight binding, and each
+		// statement after it sees that binding committed.
+		if _, err := q.Exec(
+			ctx,
+			`SELECT pg_advisory_xact_lock_shared(
+			     hashtextextended('audit:ir:worm-coverage', 0)
+			 )`,
+		); err != nil {
+			return fmt.Errorf("audit: lock IR WORM coverage for reading: %w", err)
+		}
 		rows, err := q.Query(
 			ctx,
 			`SELECT from_seq, to_seq, worm_segment_hash, companion_key,
