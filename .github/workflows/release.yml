@@ -369,25 +369,40 @@ jobs:
               quay.io/skopeo/stable@sha256:47853bb9fb24202af9110531ebd6e43c5f97701254ca290596640290d17942f4 "$@"
           }
           archive="$RUNNER_TEMP/release.oci.tar"
-          expected="sha256:$(skopeo inspect --raw "oci-archive:${archive}" | sha256sum | cut -d' ' -f1)"
-          [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]]
+          # buildx writes one index.json entry per tag, named by the text after
+          # the tag's last colon (0.7.9, latest). A bare oci-archive:path fails
+          # with "more than one image", so name the entry, and require every
+          # entry to be the same image index the scans read.
+          expected=""
           authfile="$RUNNER_TEMP/skopeo-auth.json"
           printf '%s' "$GH_TOKEN" | skopeo login --authfile "$authfile" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
           count=0
-          while IFS= read -r tag; do
+          # Read every tag before copying: skopeo runs `docker run -i`, which
+          # would swallow the rest of a while-read loop's input and silently
+          # skip `latest`.
+          mapfile -t tags <<< "$TAGS"
+          for tag in "${tags[@]}"; do
             [[ -n "$tag" ]] || continue
             case "$tag" in
               "ghcr.io/ctlplne/${COMPONENT}:"*) ;;
               *) echo "::error::unexpected release image tag: $tag" >&2; exit 1 ;;
             esac
+            src="oci-archive:${archive}:${tag##*:}"
+            digest="sha256:$(skopeo inspect --raw "$src" | sha256sum | cut -d' ' -f1)"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            if [[ -z "$expected" ]]; then
+              expected="$digest"
+            elif [[ "$digest" != "$expected" ]]; then
+              echo "::error::archive entry ${tag##*:} is not the scanned image index" >&2; exit 1
+            fi
             skopeo copy --all --preserve-digests --format oci \
               --dest-authfile "$authfile" --digestfile "$RUNNER_TEMP/published.digest" \
-              "oci-archive:${archive}" "docker://${tag}"
+              "$src" "docker://${tag}"
             [[ "$(cat "$RUNNER_TEMP/published.digest")" == "$expected" ]] || {
               echo "::error::published digest differs from scanned archive" >&2; exit 1;
             }
             count=$((count + 1))
-          done <<< "$TAGS"
+          done
           (( count > 0 )) || { echo "::error::release has no image tags" >&2; exit 1; }
           echo "digest=$expected" >> "$GITHUB_OUTPUT"
           rm -f "$authfile"
