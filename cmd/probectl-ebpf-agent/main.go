@@ -105,8 +105,7 @@ func run(args []string) error {
 		return nil
 	}
 	build := version.Get()
-	metricsRuntime, err := agentmetrics.New("probectl-ebpf-agent", build.Version, build.Commit,
-		agentmetrics.ConfigFromEnv(os.Getenv, "PROBECTL_EBPF", agentmetrics.DefaultEBPFAddr))
+	metricsRuntime, err := agentmetrics.New("probectl-ebpf-agent", build.Version, build.Commit, metricsConfig())
 	if err != nil {
 		return err
 	}
@@ -262,6 +261,12 @@ func startKubernetesInventory(ctx context.Context, cfg *ebpf.Config, log *slog.L
 		<-done
 		_ = client.Close()
 	}, nil
+}
+
+// metricsConfig reads the agent's PROBECTL_EBPF_METRICS_* settings. With none
+// set, the agent opens no metrics socket.
+func metricsConfig() agentmetrics.Config {
+	return agentmetrics.ConfigFromEnv(os.Getenv, "PROBECTL_EBPF", agentmetrics.DefaultEBPFAddr)
 }
 
 func runHealthcheck(args []string) error {

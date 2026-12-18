@@ -444,8 +444,12 @@ flush_interval: 1s
 health_state_dir: "$health"
 YAML
   # A clean environment: no PROBECTL_EBPF_* setting (a fixture path, say) can
-  # turn this into anything but the live kernel source.
-  env -i PATH="$PATH" HOME="$STAGE" PROBECTL_EBPF_METRICS_ADDR=127.0.0.1:0 PROBECTL_EBPF_LOG_FORMAT=json \
+  # turn this into anything but the live kernel source. No metrics setting
+  # either: like the shipped unit, the agent then opens no metrics socket
+  # (every metrics listener needs TLS, and this proof has no certificate).
+  # cmd/probectl-ebpf-agent/release_launch_test.go runs this launch's
+  # environment and config through the agent's startup checks on every commit.
+  env -i PATH="$PATH" HOME="$STAGE" PROBECTL_EBPF_LOG_FORMAT=json \
     "$agent" -config "$STAGE/agent.yaml" >"$log" 2>&1 &
   AGENT_PID=$!
   until "$agent" healthcheck --ready --state-dir "$health" >/dev/null 2>&1; do
