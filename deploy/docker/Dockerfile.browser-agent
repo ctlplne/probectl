@@ -45,6 +45,8 @@ ARG TIFF_VERSION=4.5.1+git230720-4ubuntu2.7
 # does not carry are skipped by --only-upgrade.
 ARG DBUS_VERSION=1.14.10-4ubuntu4.2
 ARG GLIBC_VERSION=2.39-0ubuntu8.13
+# CVE-2026-150246 (shadow-utils: login, passwd).
+ARG SHADOW_VERSION=1:4.13+dfsg1-4ubuntu3.4
 # Retry the complete signed-index refresh when a runner loses the Ubuntu
 # archive connection. Each attempt remains bounded and the pinned upgrades
 # still fail closed if the archive or an exact version is unavailable.
@@ -64,7 +66,8 @@ RUN set -eu; \
         "dbus-session-bus-common=${DBUS_VERSION}" "dbus-system-bus-common=${DBUS_VERSION}" \
         "dbus-user-session=${DBUS_VERSION}" "dbus-x11=${DBUS_VERSION}" "libdbus-1-3=${DBUS_VERSION}" \
         "libc6=${GLIBC_VERSION}" "libc-bin=${GLIBC_VERSION}" "libc6-dev=${GLIBC_VERSION}" \
-        "libc-dev-bin=${GLIBC_VERSION}" "libc-devtools=${GLIBC_VERSION}" "locales=${GLIBC_VERSION}"; then break; fi; \
+        "libc-dev-bin=${GLIBC_VERSION}" "libc-devtools=${GLIBC_VERSION}" "locales=${GLIBC_VERSION}" \
+        "login=${SHADOW_VERSION}" "passwd=${SHADOW_VERSION}"; then break; fi; \
       if [ "$attempt" -eq 3 ]; then exit 1; fi; \
       sleep "$((attempt * 3))"; \
     done; \

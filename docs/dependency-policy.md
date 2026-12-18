@@ -505,7 +505,7 @@ Playwright Chromium image. Chromium's version does not change with a Node
 upgrade. The image removes npm, npx, Corepack and Yarn after it installs its
 locked dependencies. It also upgrades named Ubuntu packages to exact versions
 (`GNUPG_VERSION`, `OPENSSL_VERSION`, `TIFF_VERSION`, `DBUS_VERSION`,
-`GLIBC_VERSION`) through the base image's
+`GLIBC_VERSION`, `SHADOW_VERSION`) through the base image's
 signed repositories over HTTPS (HTTP over [TLS](glossary.md#tls)), so a superseded version fails the build rather
 than installing something unreviewed. The `ARG` block in
 [`Dockerfile.browser-agent`](../deploy/docker/Dockerfile.browser-agent) lists
