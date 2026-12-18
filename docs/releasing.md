@@ -316,9 +316,12 @@ pin shows up when no release is in flight.
 
 ## Cut a release
 
-The example follows `v0.7.7`, the latest tag in this repository. It was cut on
+The example follows `v0.7.7`, the newest published release. It was cut on
 2026-12-05 at 15:00:59 +0530 from commit `3333ff5`; the tag before it,
 `v0.7.6`, is dated 2026-12-04 23:52:09 +0530 (`git log -1 --format=%ci <tag>`).
+The two tags after it, `v0.7.8` and `v0.7.9`, stopped before a release was
+created; [verify-artifacts.md](ops/verify-artifacts.md) records what each
+left.
 
 **Before you start.** Get the commit green on `main` first. The release does
 not build unless the whole `ci.yml` workflow has concluded green on the exact
@@ -338,10 +341,14 @@ anchor](#the-license-trust-anchor).
 
 2. **Preview the notes.** The script groups every non-merge commit by its
    Conventional Commit type and shows an `Other changes` section for any
-   commit that has no recognized type, so nothing is dropped.
+   commit that has no recognized type, so nothing is dropped. Start it where
+   the release's own notes start: at the newest published release, not the
+   nearest tag.
 
    ```sh
-   bash scripts/release_notes.sh "$(git describe --tags --abbrev=0)" HEAD
+   since="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 \
+     --json tagName --jq '.[0].tagName')"
+   bash scripts/release_notes.sh "$since" HEAD
    ```
 
    For `v0.7.7` the equivalent call is
@@ -398,6 +405,8 @@ anchor](#the-license-trust-anchor).
 | `capability ledger 100% complete` fails on a non-0.x tag | A gap remains in the ledger. | Close the gap rows the job printed, or tag a `v0.*` version. |
 | `capability ledger 100% complete` fails on every tag | The registry is invalid or the toolchain broke; there is no gap count. | Fix `capabilities.yaml` and run `make completeness-release-gate`. |
 | `license trust anchor present` fails | No `.pub` key is committed and the repository variable is empty. | Add a key or set the variable; check with `check_license_trust_anchor.sh --release`. |
+| `binaries` fails at `Prove the signed eBPF agent is fresh and loads` | The signed agent did not start, load or attach on the runner's kernel; the lines after the error say why. `v0.7.9` stopped here: the script set a metrics address, and the agent accepts one only with a TLS certificate and key. | The step runs the tagged commit's script, so fix `main`, then tag a green commit with the next version. |
+| A step fails downloading a tool, for example `Install syft` with `HTTP status=000` | A network failure between the runner and the download host. | Re-run the failed jobs: `gh run rerun <run-id> --failed`. The release names nothing by attempt number, so the failed jobs and the ones waiting on them run again. |
 | `anonymous pull + verify smoke` fails | GitHub created a package as private on its first push. | Make the package public, then re-run the failed job. |
 | `publish-chart` fails on `appVersion` | A chart `appVersion` is not the tag. | Bump the chart before tagging. |
 | A cause outside the repository stopped the jobs (for example an account billing hold) | A tag push fires once. | Dispatch the workflow against the same tag; no need to delete and re-push the tag. |

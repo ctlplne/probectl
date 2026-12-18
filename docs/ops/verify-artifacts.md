@@ -106,12 +106,16 @@ against.
 | **v0.7.5** | published and cosign-signed; 137 assets. **No deployment bundle and no air-gap bundle**: the release's air-gap bundle job failed, so start an install from v0.7.6 or later | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 | **v0.7.6** | published and cosign-signed; 146 assets, including `probectl-deploy-0.7.6.tar.gz` and the air-gap bundle in amd64 (`probectl-airgap-0.7.6.tar.gz`) and arm64 (`probectl-airgap-0.7.6-arm64.tar.gz`) builds | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 | **v0.7.7** | published and cosign-signed; 146 assets, including `probectl-deploy-0.7.7.tar.gz` and the amd64 and arm64 air-gap bundles | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
+| v0.7.8 | **not published**: the release stopped at its root-cause evaluation check, before anything was built | not published | not published |
+| v0.7.9 | **not published**: the release stopped at the signed eBPF agent's load proof, so no GitHub release, binaries or packages exist | not published | **Pushed without a release** as `0.7.9`, and `latest` moved to them. All 12 public component images are signed by digest; 11 carry SPDX attestations, and `probectl-browser-agent` has none (its SBOM step failed on a network error). The anonymous pull and verification job did not run |
 
 v0.6.5 through v0.7.4 were published under a rule that flagged any release with
 acknowledged capability gaps as a pre-release. That rule ended on 2026-12-04:
 v0.7.4 and every later release are full releases, the newest (v0.7.7) is
 GitHub's **Latest**, and the older four keep their pre-release flag. The GHCR `:latest` image tag is a separate mutable pointer:
-it follows the newest release. To install, choose an explicit
+the release's images job moves it, so it follows the newest tag whose images
+were pushed. Since the v0.7.9 run, that is the `0.7.9` images, which belong to
+no release. To install, choose an explicit
 release and verify its signature and checksum below.
 
 **v0.6.5 is a partial release, and the gaps are specific.** Its binaries,
