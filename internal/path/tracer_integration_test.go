@@ -100,6 +100,10 @@ func TestRunRawMultiHop(t *testing.T) {
 	}
 
 	fixture := setupRawMultiHopFixture(t)
+	// First, with every router's reply budget fresh: two discoveries back to
+	// back with the shipped settings, the way an agent traces its tests one
+	// after another through the same gateway.
+	runRawMultiHopChildIn(t, fixture, "back-to-back")
 	runRawMultiHopChildIn(t, fixture, "")
 
 	// The first router stops answering for itself while still forwarding,
@@ -142,7 +146,11 @@ func runRawMultiHopChild(t *testing.T) {
 		t.Fatal("CAP_NET_RAW missing: listenICMP(true) fell back to datagram ICMP")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	if os.Getenv("PROBECTL_TEST_PATH_RAW_SILENT_TTL") == "back-to-back" {
+		runBackToBackDiscoveries(t, target)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cfg := Config{
 		Target:        target,
@@ -176,7 +184,7 @@ func runRawMultiHopChild(t *testing.T) {
 				t.Fatalf("a link was drawn out of the silent hop: %+v", p.Links)
 			}
 		}
-		if took > time.Duration(cfg.TraceCount)*cfg.PerHopTimeout+2*time.Second {
+		if took > pacedBound(cfg) {
 			t.Fatalf("trace over a silent hop took %s", took)
 		}
 	} else {
@@ -186,9 +194,9 @@ func runRawMultiHopChild(t *testing.T) {
 		if len(p.Links) < 2 {
 			t.Fatalf("expected multi-hop links, got %+v", p.Links)
 		}
-		// Every probe is answered, so no flow waits for a timeout: the
-		// whole trace is one burst per flow, well under a per-hop timeout.
-		if took > cfg.PerHopTimeout {
+		// Every probe is answered, so the trace takes its paced rounds and no
+		// per-hop timeout beyond the last round.
+		if took > pacedBound(cfg) {
 			t.Fatalf("a fully answered 3-hop trace took %s", took)
 		}
 	}
@@ -297,6 +305,39 @@ func runIP(t *testing.T, args ...string) {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("ip %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+// pacedBound is the longest a fixture trace may take: its paced probe rounds
+// (TraceCount x ProbesPerHop, a round gap apart), one per-hop timeout per
+// flow, and slack for a loaded CI runner.
+func pacedBound(cfg Config) time.Duration {
+	gap := cfg.RoundGap
+	if gap == 0 {
+		gap = time.Second
+	}
+	rounds := time.Duration(cfg.TraceCount * cfg.ProbesPerHop)
+	return rounds*gap + time.Duration(cfg.TraceCount)*cfg.PerHopTimeout + 3*time.Second
+}
+
+// runBackToBackDiscoveries traces twice in a row with the settings the
+// control plane and agents ship. A router answers TTL-expired probes from one
+// host only about once a second after a short burst, so an unpaced discovery
+// spends the burst and the next one hears nothing from the routers on its
+// path. Both discoveries must still see every hop.
+func runBackToBackDiscoveries(t *testing.T, target string) {
+	t.Helper()
+	for round := 1; round <= 2; round++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		p, err := Run(ctx, Config{Target: target, Mode: "icmp", MaxHops: 30, TraceCount: 3, ProbesPerHop: 3,
+			PerHopTimeout: 250 * time.Millisecond, Privileged: true})
+		cancel()
+		if err != nil {
+			t.Fatalf("discovery %d: %v", round, err)
+		}
+		if !hopWithNonDestinationResponse(p, 1, target) || !hopWithNonDestinationResponse(p, 2, target) || !p.DestinationReached {
+			t.Fatalf("discovery %d lost a router or the target (rate-limited replies): %+v", round, p.Hops)
+		}
 	}
 }
 

@@ -82,6 +82,7 @@ var goldenCHChecksums = map[string]string{
 	"pathstore|7":     "a794c4359912df81409c12b81b14904321f801f60beaa20fc83e4337e7cf5d92",
 	"pathstore|8":     "78f36111890dbbad14396ce9338e8f715e6c69f48af8d834a72c64e5ef16af47",
 	"pathstore|9":     "978eef5ec3def94282828e90762586f7587468400f4a91c4da21be238a2f019a",
+	"pathstore|10":    "463e122d921f3512427af3d86cdbd0455f3ae3e3e06715895ad7f3e917738f43",
 }
 
 // TestClickHouseMigrationChecksumsAreImmutable: SCHEMA-007. Editing any shipped

@@ -143,6 +143,13 @@ type Config struct {
 	// the last hop that answered (default 8): beyond such a gap nothing
 	// further is likely to answer, and the destination may never reply.
 	GapLimit int
+	// RoundGap is the least time between two probe rounds of one discovery
+	// (default 1s). Routers answer TTL-expired probes from one host only
+	// about once a second after a short burst (Linux: 6, then 1 a second),
+	// so a discovery that sends its rounds a gap apart keeps every hop
+	// answering, for itself and for the next discovery through the same
+	// routers.
+	RoundGap time.Duration
 }
 
 // normalize fills defaults and validates the config.
@@ -180,6 +187,12 @@ func (c *Config) normalize() error {
 	}
 	if c.PerHopTimeout == 0 {
 		c.PerHopTimeout = time.Second
+	}
+	if c.RoundGap == 0 {
+		c.RoundGap = time.Second
+	}
+	if c.RoundGap < 0 || c.RoundGap > 10*time.Second {
+		return fmt.Errorf("path: round_gap must be between 0 and 10s")
 	}
 	if c.GapLimit == 0 {
 		c.GapLimit = 8

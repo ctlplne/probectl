@@ -50,9 +50,15 @@ routers and the destination accept it
 [`paris_test.go`](../internal/path/paris_test.go)). Flow identifiers are
 distinct and non-zero ([`discover.go`](../internal/path/discover.go)).
 
-A flow probes eight TTLs at a time: it sends every probe for the window at
-once, then waits once for the replies. A trace therefore costs about one wait
-per window of eight hops, not one wait per unanswered probe
+A flow probes eight TTLs at a time, in rounds: each round sends one probe to
+every TTL in the window. A router answers TTL-expired probes from one host only
+about once a second after a short burst (Linux allows six, then one a second),
+so a discovery sends its rounds at least a second apart across all its flows,
+reading replies while it waits. Each router then sees one probe a second, and
+the next discovery through the same routers still finds them answering. After
+the last round a flow waits once for stragglers, so a three-flow discovery with
+three probes per hop takes about ten seconds for a route of up to eight hops,
+rather than one wait per unanswered probe
 ([`tracer.go`](../internal/path/tracer.go)). A reply counts only when it
 answers one of this trace's probes to this target: an error must quote the
 trace's own ICMP identifier, flow checksum and destination address, and an echo
@@ -107,8 +113,8 @@ traces:
 ### What the control plane asks for
 
 The control plane builds every discovery with the same settings: ICMP mode,
-three traces, three probes per hop, 30 hops at most, a 2-second wait per window
-of eight hops, and raw sockets preferred
+three traces, three probes per hop paced a second apart, 30 hops at most, a
+2-second wait per window of eight hops, and raw sockets preferred
 ([`pathDiscoveryConfig`](../internal/control/paths.go)). Agents trace with the
 same settings. Three probes per hop on each of three traces give every hop
 enough samples for its loss to mean something. A whole discovery has a

@@ -87,7 +87,11 @@ func ipOf(addr net.Addr) string {
 // icmpTracer runs ICMP traceroutes. With a raw socket it captures full per-hop
 // paths (intermediate Time Exceeded + MPLS); unprivileged it captures only the
 // destination's Echo Reply.
-type icmpTracer struct{ privileged bool }
+type icmpTracer struct {
+	privileged bool
+	// lastRound paces this discovery's probe rounds across all its flows.
+	lastRound time.Time
+}
 
 func (t *icmpTracer) resolve(target string) (string, error) { return resolveIPv4(target) }
 
@@ -128,7 +132,7 @@ func (t *icmpTracer) traceFlow(ctx context.Context, cfg Config, targetIP string,
 	if target == nil {
 		return flowTrace{}, fmt.Errorf("path: %q is not an IPv4 address", targetIP)
 	}
-	p := &icmpProber{conn: conn, pc: conn.IPv4PacketConn(), raw: raw, id: traceICMPID(), flow: flowID, target: target}
+	p := &icmpProber{conn: conn, pc: conn.IPv4PacketConn(), raw: raw, id: traceICMPID(), flow: flowID, target: target, lastRound: &t.lastRound}
 	p.dst = &net.UDPAddr{IP: target}
 	if raw {
 		p.dst = &net.IPAddr{IP: target}
@@ -189,6 +193,8 @@ type icmpProber struct {
 	flow   uint16
 	target net.IP
 	dst    net.Addr
+	// lastRound is the discovery's pacing clock, shared by its flows.
+	lastRound *time.Time
 }
 
 type pendingProbe struct {
@@ -196,31 +202,62 @@ type pendingProbe struct {
 	sentAt time.Time
 }
 
-// probeWindow sends every probe for TTLs start..end, then reads replies until
-// each is answered, the per-hop timeout passes, or ctx ends.
+// probeWindow probes TTLs start..end in cfg.ProbesPerHop rounds, at most one
+// round per cfg.RoundGap across the whole discovery, reading replies while it
+// waits; after the last round it reads until each probe is answered, the
+// per-hop timeout passes, or ctx ends. Pacing keeps each router answering: one
+// probe per round reaches it, and a router answers TTL-expired probes from one
+// host only about once a second after a short burst.
 func (p *icmpProber) probeWindow(ctx context.Context, cfg Config, start, end int, obs []hopObservation) {
 	pending := map[uint16]pendingProbe{}
-	for probe := 0; probe < cfg.ProbesPerHop; probe++ {
-		for ttl := start; ttl <= end; ttl++ {
-			seq := uint16(ttl*256 + probe)
-			if p.pc != nil {
-				_ = p.pc.SetTTL(ttl)
+	buf := make([]byte, 1500)
+	for probe := 0; probe < cfg.ProbesPerHop && ctx.Err() == nil; probe++ {
+		if next := p.lastRound.Add(cfg.RoundGap); !p.lastRound.IsZero() && time.Now().Before(next) {
+			p.collect(ctx, next, pending, obs, buf)
+			if !sleepUntil(ctx, next) {
+				return
 			}
-			sentAt := time.Now()
-			if _, err := p.conn.WriteTo(p.packet(seq), p.dst); err != nil {
-				continue
-			}
-			obs[ttl].sent++
-			pending[seq] = pendingProbe{ttl: ttl, sentAt: sentAt}
 		}
+		// Once the destination answered, later rounds stop at it.
+		last := end
+		for ttl := start; ttl <= end; ttl++ {
+			if obs[ttl].final {
+				last = ttl
+				break
+			}
+		}
+		p.sendRound(start, last, probe, pending, obs)
+		*p.lastRound = time.Now()
 	}
 	deadline := time.Now().Add(cfg.PerHopTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
-	buf := make([]byte, 1500)
+	p.collect(ctx, deadline, pending, obs, buf)
+}
+
+func (p *icmpProber) sendRound(start, end, probe int, pending map[uint16]pendingProbe, obs []hopObservation) {
+	for ttl := start; ttl <= end; ttl++ {
+		seq := uint16(ttl*256 + probe)
+		if p.pc != nil {
+			_ = p.pc.SetTTL(ttl)
+		}
+		sentAt := time.Now()
+		if _, err := p.conn.WriteTo(p.packet(seq), p.dst); err != nil {
+			continue
+		}
+		obs[ttl].sent++
+		pending[seq] = pendingProbe{ttl: ttl, sentAt: sentAt}
+	}
+}
+
+// collect reads replies until every pending probe is answered or until.
+func (p *icmpProber) collect(ctx context.Context, until time.Time, pending map[uint16]pendingProbe, obs []hopObservation, buf []byte) {
+	if d, ok := ctx.Deadline(); ok && d.Before(until) {
+		until = d
+	}
 	for len(pending) > 0 {
-		if err := p.conn.SetReadDeadline(deadline); err != nil {
+		if err := p.conn.SetReadDeadline(until); err != nil {
 			return
 		}
 		n, addr, err := p.conn.ReadFrom(buf)
@@ -250,6 +287,22 @@ func (p *icmpProber) probeWindow(ctx context.Context, cfg Config, start, end int
 				}
 			}
 		}
+	}
+}
+
+// sleepUntil waits until t, or reports false if ctx ends first.
+func sleepUntil(ctx context.Context, t time.Time) bool {
+	d := time.Until(t)
+	if d <= 0 {
+		return true
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 
