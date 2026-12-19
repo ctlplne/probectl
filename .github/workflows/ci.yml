@@ -284,7 +284,10 @@ jobs:
     if: ${{ needs.action-pins.outputs.scope == 'full' }}
     name: test-go
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The same steps took 38 minutes on one runner (35b2288) and 59 on a
+    # slower one (afcb0f4); d692280's run hit the old 60-minute limit in its
+    # last build step and was cancelled. 90 leaves room for slow runners.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
