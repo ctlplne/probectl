@@ -1,0 +1,534 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { useMemo, useState, type KeyboardEvent } from 'react'
+import styles from './PathOverlay.module.css'
+import {
+  lossOf,
+  networkName,
+  rttOf,
+  type DelayMetric,
+  type OverlayEdge,
+  type OverlayGraph,
+  type OverlayNode,
+} from './pathOverlay'
+import type { OverlaySize } from './pathOverlayLayout'
+import { useI18n } from '../i18n/useI18n'
+import { formatPercentValue, formatUnit } from '../i18n/number'
+
+export type OverlaySelection = { kind: 'node'; id: string } | { kind: 'edge'; id: string }
+
+export interface OverlayThresholds {
+  lossRatio: number
+  delayMs: number
+}
+
+interface Band {
+  key: string
+  slot: number
+  x: number
+  y: number
+  width: number
+  height: number
+  label: string
+  labelWidth?: number
+}
+
+const HOP_R = 7
+const BAND_PAD_X = 18
+const BAND_PAD_TOP = 26
+const BAND_PAD_BOTTOM = 14
+
+function edgePath(points: Array<[number, number]>) {
+  if (points.length < 2) return ''
+  let [x0, y0] = points[0]
+  let d = `M ${x0} ${y0}`
+  for (let i = 1; i < points.length; i++) {
+    const [x1, y1] = points[i]
+    const dx = (x1 - x0) / 2
+    d += ` C ${x0 + dx} ${y0} ${x1 - dx} ${y1} ${x1} ${y1}`
+    x0 = x1
+    y0 = y1
+  }
+  return d
+}
+
+function midpoint(points: Array<[number, number]>): [number, number] {
+  if (points.length === 0) return [0, 0]
+  const i = Math.max(0, Math.floor((points.length - 1) / 2))
+  const a = points[i]
+  const b = points[Math.min(points.length - 1, i + 1)]
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+}
+
+/** Bands outline each run of hops one network holds (joined by links). */
+function networkBands(graph: OverlayGraph, slots: ReadonlyMap<string, number>): Band[] {
+  const byID = new Map(graph.nodes.map((n) => [n.id, n]))
+  const parent = new Map<string, string>()
+  const find = (id: string): string => {
+    let root = id
+    while (parent.get(root) !== root) root = parent.get(root) as string
+    parent.set(id, root)
+    return root
+  }
+  // The target has its own label, and one hop is named by its colour and the
+  // legend: a band only outlines a run of two or more hops.
+  for (const n of graph.nodes) if (n.kind === 'hop' && n.networkKey) parent.set(n.id, n.id)
+  for (const e of graph.edges) {
+    const a = byID.get(e.from)
+    const c = byID.get(e.to)
+    // A band spans a network's stretch of the route, silent gaps included.
+    if (
+      e.kind !== 'unreached' &&
+      a &&
+      c &&
+      parent.has(a.id) &&
+      parent.has(c.id) &&
+      a.networkKey === c.networkKey
+    ) {
+      parent.set(find(a.id), find(c.id))
+    }
+  }
+  const members = new Map<string, OverlayNode[]>()
+  for (const id of parent.keys()) {
+    const root = find(id)
+    members.set(root, [...(members.get(root) ?? []), byID.get(id) as OverlayNode])
+  }
+  const bands: Band[] = []
+  for (const group of members.values()) {
+    if (group.length < 2) continue
+    const key = group[0].networkKey as string
+    const xs = group.map((n) => n.x)
+    const ys = group.map((n) => n.y)
+    const x = Math.min(...xs) - BAND_PAD_X
+    const y = Math.min(...ys) - BAND_PAD_TOP
+    bands.push({
+      key,
+      slot: slots.get(key) ?? 0,
+      x,
+      y,
+      width: Math.max(...xs) + BAND_PAD_X - x,
+      height: Math.max(...ys) + BAND_PAD_BOTTOM - y,
+      label: networkName(group[0].network),
+    })
+  }
+  // A label may run past its band, but never into the next band beside it.
+  for (const band of bands) {
+    const next = bands
+      .filter(
+        (o) => o !== band && o.x > band.x && o.y < band.y + band.height && o.y + o.height > band.y,
+      )
+      .reduce((m, o) => Math.min(m, o.x), Infinity)
+    band.labelWidth = Math.min(Math.max(band.width - 12, 180), next - band.x - 14)
+  }
+  return bands
+}
+
+function clip(text: string, width: number) {
+  const max = Math.max(3, Math.floor(width / 6.4))
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+}
+
+export interface PathOverlayGraphProps {
+  /** The test's target, for the graph's accessible name. */
+  target: string
+  graph: OverlayGraph
+  size: OverlaySize
+  slots: ReadonlyMap<string, number>
+  thresholds: OverlayThresholds
+  metric: DelayMetric
+  showLabels: boolean
+  colW: number
+  selection: OverlaySelection | null
+  onSelect: (selection: OverlaySelection | null) => void
+  onExpand: (networkKey: string) => void
+  /** Search: nodes that do not match are dimmed. Null means no search. */
+  matches: ReadonlySet<string> | null
+  vantageLabels: ReadonlyMap<string, string>
+}
+
+export function PathOverlayGraph({
+  target,
+  graph,
+  size,
+  slots,
+  thresholds,
+  metric,
+  showLabels,
+  colW,
+  selection,
+  onSelect,
+  onExpand,
+  matches,
+  vantageLabels,
+}: PathOverlayGraphProps) {
+  const { locale } = useI18n()
+  const [hover, setHover] = useState<OverlaySelection | null>(null)
+  const byID = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph])
+  const bands = useMemo(() => networkBands(graph, slots), [graph, slots])
+
+  const active = useMemo(() => {
+    if (!selection) return null
+    const item =
+      selection.kind === 'node'
+        ? byID.get(selection.id)
+        : graph.edges.find((e) => e.id === selection.id)
+    return item ? new Set(item.vantages) : null
+  }, [selection, byID, graph.edges])
+  const touches = (vantages: string[]) => !active || vantages.some((v) => active.has(v))
+
+  const ms = (v: number) => formatUnit(v, 'ms', locale, { maximumFractionDigits: v < 10 ? 1 : 0 })
+  const pct = (r: number) => formatPercentValue(r * 100, locale, { maximumFractionDigits: 0 })
+
+  function slotClass(node: OverlayNode) {
+    if (!node.networkKey) return styles.noNetwork
+    return styles[`slot${slots.get(node.networkKey) ?? 0}`]
+  }
+
+  function nodeAria(node: OverlayNode) {
+    if (node.kind === 'source') return `Vantage ${node.label}`
+    const parts = [
+      node.kind === 'destination'
+        ? `Target ${node.label}`
+        : node.kind === 'group'
+          ? `${node.label} in ${networkName(node.network)}`
+          : `Hop ${node.label}`,
+    ]
+    if (node.ip && node.ip !== node.label) parts.push(node.ip)
+    if (node.hostname) parts.push(node.hostname)
+    if (node.kind !== 'group' && node.network) parts.push(networkName(node.network))
+    const loss = lossOf(node)
+    if (node.sent > 0 && (loss.kind === 'forwarding' || loss.ratio > 0)) {
+      parts.push(`${pct(loss.ratio)} ${loss.kind === 'forwarding' ? 'forwarding loss' : 'loss'}`)
+    }
+    if (node.sent > 0) parts.push(`answered ${node.received} of ${node.sent} probes`)
+    parts.push(
+      `traced from ${node.vantages.length} ${node.vantages.length === 1 ? 'vantage' : 'vantages'}`,
+    )
+    return parts.join(', ')
+  }
+
+  function keyDown(node: OverlayNode, event: KeyboardEvent) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      onSelect({ kind: 'node', id: node.id })
+    } else if (event.key === 'Escape') {
+      onSelect(null)
+    }
+  }
+
+  const lossy = (n: OverlayNode) => n.sent > 0 && lossOf(n).ratio >= thresholds.lossRatio
+  const slow = (e: OverlayEdge) => e.delayMs !== undefined && e.delayMs >= thresholds.delayMs
+  const hovered = hover?.kind === 'node' ? byID.get(hover.id) : undefined
+  const hoveredEdge =
+    hover?.kind === 'edge' ? graph.edges.find((e) => e.id === hover.id) : undefined
+
+  return (
+    <>
+      <svg
+        className={styles.svg}
+        width={size.width}
+        height={size.height}
+        role="group"
+        aria-label={(() => {
+          const sources = graph.nodes.filter((n) => n.kind === 'source').length
+          const hops = graph.nodes.filter((n) => n.kind === 'hop' || n.kind === 'group').length
+          return `Network path to ${target} from ${sources} ${sources === 1 ? 'vantage' : 'vantages'}: ${hops} hops on the graph`
+        })()}
+        data-path-overlay-graph
+      >
+        <g aria-hidden="true">
+          {bands.map((band) => (
+            <g key={`${band.key}:${band.x}:${band.y}`}>
+              <rect
+                className={`${styles.band} ${styles[`slot${band.slot}`]}`}
+                x={band.x}
+                y={band.y}
+                width={band.width}
+                height={band.height}
+                rx={10}
+              />
+              <text className={styles.bandLabel} x={band.x + 8} y={band.y + 15}>
+                {clip(band.label, band.labelWidth ?? band.width - 12)}
+              </text>
+            </g>
+          ))}
+        </g>
+
+        <g aria-hidden="true">
+          {graph.edges.map((edge) => {
+            const d = edgePath(edge.points)
+            const dim =
+              !touches(edge.vantages) ||
+              (matches !== null && !matches.has(edge.from) && !matches.has(edge.to))
+            const classes = [
+              styles.edge,
+              edge.kind === 'gap' ? styles.edgeGap : '',
+              edge.kind === 'unreached' ? styles.edgeUnreached : '',
+              slow(edge) ? styles.edgeSlow : '',
+              dim ? styles.dim : '',
+            ]
+            const width = 1.25 + Math.min(3, edge.vantages.length - 1) * 0.75
+            return (
+              <g key={edge.id}>
+                <path className={classes.filter(Boolean).join(' ')} d={d} strokeWidth={width} />
+                <path
+                  className={styles.edgeHit}
+                  d={d}
+                  onMouseEnter={() => setHover({ kind: 'edge', id: edge.id })}
+                  onMouseLeave={() =>
+                    setHover((h) => (h?.kind === 'edge' && h.id === edge.id ? null : h))
+                  }
+                  onClick={() => onSelect({ kind: 'edge', id: edge.id })}
+                />
+              </g>
+            )
+          })}
+        </g>
+
+        <g aria-hidden="true">
+          {graph.edges.map((edge) => {
+            let text = ''
+            if (edge.kind === 'unreached') text = '✕'
+            else if (slow(edge)) text = `+${ms(edge.delayMs ?? 0)}`
+            else if (edge.kind === 'gap')
+              text = edge.missingHops === undefined ? '?' : String(edge.missingHops)
+            if (!text) return null
+            const [x, y] = midpoint(edge.points)
+            const w = text.length * 6 + 10
+            const dim = !touches(edge.vantages)
+            return (
+              <g key={`label:${edge.id}`} className={dim ? styles.dim : undefined}>
+                <rect
+                  className={`${styles.pill} ${slow(edge) ? styles.pillSlow : ''}`}
+                  x={x - w / 2}
+                  y={y - 8}
+                  width={w}
+                  height={16}
+                  rx={8}
+                />
+                <text className={styles.pillText} x={x} y={y + 3.5} textAnchor="middle">
+                  {text}
+                </text>
+              </g>
+            )
+          })}
+        </g>
+
+        {graph.nodes.map((node) => {
+          const selected = selection?.kind === 'node' && selection.id === node.id
+          const dim = !touches(node.vantages) || (matches !== null && !matches.has(node.id))
+          return (
+            <g
+              key={node.id}
+              className={`${styles.node} ${dim ? styles.dim : ''}`}
+              transform={`translate(${node.x} ${node.y})`}
+              role="button"
+              tabIndex={0}
+              aria-pressed={selected}
+              aria-label={nodeAria(node)}
+              data-overlay-node={node.id}
+              onClick={() => onSelect({ kind: 'node', id: node.id })}
+              onDoubleClick={() =>
+                node.kind === 'group' && node.networkKey && onExpand(node.networkKey)
+              }
+              onKeyDown={(e) => keyDown(node, e)}
+              onMouseEnter={() => setHover({ kind: 'node', id: node.id })}
+              onMouseLeave={() =>
+                setHover((h) => (h?.kind === 'node' && h.id === node.id ? null : h))
+              }
+              onFocus={() => setHover({ kind: 'node', id: node.id })}
+              onBlur={() => setHover((h) => (h?.kind === 'node' && h.id === node.id ? null : h))}
+            >
+              {node.kind === 'source' ? (
+                <>
+                  <rect className={styles.source} x={-7} y={-7} width={14} height={14} rx={3} />
+                  <text className={styles.label} x={-14} y={4} textAnchor="end">
+                    {clip(node.label, 104)}
+                  </text>
+                </>
+              ) : node.kind === 'destination' ? (
+                <>
+                  <circle className={styles.destinationOuter} r={10} />
+                  {/* The centre takes the target network's colour, so every
+                      network in the legend is visible on the graph. */}
+                  <circle
+                    className={node.networkKey ? slotClass(node) : styles.destinationInner}
+                    r={4.5}
+                  />
+                  <text className={styles.label} x={16} y={0}>
+                    {clip(node.label, 128)}
+                  </text>
+                  {node.ip && node.ip !== node.label ? (
+                    <text className={styles.labelMuted} x={16} y={13}>
+                      {node.ip}
+                    </text>
+                  ) : null}
+                </>
+              ) : node.kind === 'group' ? (
+                <>
+                  <rect
+                    className={`${styles.hop} ${slotClass(node)}`}
+                    x={-15}
+                    y={-9}
+                    width={30}
+                    height={18}
+                    rx={9}
+                  />
+                  <text className={styles.groupText} x={0} y={3.5} textAnchor="middle">
+                    {node.members?.length ?? 0}
+                  </text>
+                  <text className={styles.labelMuted} x={0} y={24} textAnchor="middle">
+                    {clip(
+                      node.network?.asn ? `AS${node.network.asn}` : networkName(node.network),
+                      Math.max(colW - 8, 48),
+                    )}
+                  </text>
+                </>
+              ) : (
+                <>
+                  <circle className={`${styles.hop} ${slotClass(node)}`} r={HOP_R} />
+                  {(() => {
+                    // A selected, lossy or matched hop keeps its whole label
+                    // even when the columns are too narrow for the rest.
+                    const emphasized =
+                      selected || lossy(node) || (matches !== null && matches.has(node.id))
+                    if (!showLabels && !emphasized) return null
+                    return (
+                      <text className={styles.labelMuted} x={0} y={20} textAnchor="middle">
+                        {clip(node.label, emphasized ? Math.max(colW - 8, 150) : colW - 8)}
+                      </text>
+                    )
+                  })()}
+                </>
+              )}
+              {node.kind !== 'source' && lossy(node) ? (
+                <>
+                  <circle className={styles.lossRing} r={node.kind === 'destination' ? 13 : 11} />
+                  <circle className={styles.lossBadge} cx={10} cy={-10} r={6} />
+                  <text className={styles.lossGlyph} x={10} y={-7} textAnchor="middle">
+                    !
+                  </text>
+                </>
+              ) : null}
+              {selected ? (
+                <circle className={styles.selectedRing} r={node.kind === 'group' ? 20 : 15} />
+              ) : null}
+            </g>
+          )
+        })}
+      </svg>
+
+      {hovered && hovered.kind !== 'source' ? (
+        <div
+          className={styles.tooltip}
+          style={{ left: hovered.x + 18, top: hovered.y + 12 }}
+          role="presentation"
+        >
+          <span className={styles.tooltipTitle}>
+            {hovered.kind === 'group'
+              ? `${networkName(hovered.network)} · ${hovered.label}`
+              : (hovered.hostname ?? hovered.ip ?? hovered.label)}
+          </span>
+          <dl className={styles.facts}>
+            {hovered.ip && hovered.hostname ? (
+              <>
+                <dt>Address</dt>
+                <dd className={styles.mono}>{hovered.ip}</dd>
+              </>
+            ) : null}
+            {hovered.kind !== 'group' ? (
+              <>
+                <dt>Network</dt>
+                <dd>
+                  {hovered.network
+                    ? networkName(hovered.network)
+                    : 'No network (private or unnamed)'}
+                </dd>
+              </>
+            ) : null}
+            {hovered.network?.prefix ? (
+              <>
+                <dt>Prefix</dt>
+                <dd className={styles.mono}>{hovered.network.prefix}</dd>
+              </>
+            ) : null}
+            {hovered.measures.find((m) => m.node.geo)?.node.geo ? (
+              <>
+                <dt>Location</dt>
+                <dd>
+                  {[
+                    hovered.measures.find((m) => m.node.geo)?.node.geo?.city,
+                    hovered.measures.find((m) => m.node.geo)?.node.geo?.country,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                </dd>
+              </>
+            ) : hovered.network?.country ? (
+              <>
+                <dt>Registered in</dt>
+                <dd>{hovered.network.country}</dd>
+              </>
+            ) : null}
+            <dt>Response</dt>
+            <dd>
+              {(() => {
+                const best = hovered.measures.reduce<number | undefined>((m, x) => {
+                  const r = rttOf(x.node, metric)
+                  return x.node.received > 0 && (m === undefined || r < m) ? r : m
+                }, undefined)
+                return best === undefined ? '—' : `${ms(best)} (${metric})`
+              })()}
+            </dd>
+            <dt>Answered</dt>
+            <dd>
+              {hovered.received} of {hovered.sent} probes
+            </dd>
+            {hovered.sent > 0 ? (
+              <>
+                <dt>{lossOf(hovered).kind === 'forwarding' ? 'Forwarding loss' : 'Loss'}</dt>
+                <dd>{pct(lossOf(hovered).ratio)}</dd>
+              </>
+            ) : null}
+            <dt>Traced from</dt>
+            <dd>{hovered.vantages.map((v) => vantageLabels.get(v) ?? v).join(', ')}</dd>
+          </dl>
+        </div>
+      ) : null}
+      {hoveredEdge ? (
+        <div
+          className={styles.tooltip}
+          style={{
+            left: midpoint(hoveredEdge.points)[0] + 12,
+            top: midpoint(hoveredEdge.points)[1] + 12,
+          }}
+          role="presentation"
+        >
+          <span className={styles.tooltipTitle}>
+            {hoveredEdge.kind === 'unreached'
+              ? 'The trace stopped before the target'
+              : hoveredEdge.kind === 'gap'
+                ? hoveredEdge.missingHops === undefined
+                  ? 'Hops in between did not answer'
+                  : `${hoveredEdge.missingHops} ${hoveredEdge.missingHops === 1 ? 'hop' : 'hops'} in between did not answer`
+                : 'Link'}
+          </span>
+          <dl className={styles.facts}>
+            {hoveredEdge.delayMs !== undefined ? (
+              <>
+                <dt>Adds</dt>
+                <dd>{ms(hoveredEdge.delayMs)}</dd>
+              </>
+            ) : null}
+            <dt>Traced from</dt>
+            <dd>{hoveredEdge.vantages.map((v) => vantageLabels.get(v) ?? v).join(', ')}</dd>
+          </dl>
+        </div>
+      ) : null}
+    </>
+  )
+}

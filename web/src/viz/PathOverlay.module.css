@@ -1,0 +1,410 @@
+/* SPDX-License-Identifier: BUSL-1.1 */
+/* Path overlay view: every vantage's route to one target on one graph.
+   Colour carries identity (networks, four validated slots) and state
+   (forwarding loss, slow links), and never alone: networks are labelled,
+   states carry a glyph and a legend entry. */
+
+.overlay {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Under the graph: what was selected (or where it breaks) beside the key. */
+.below {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .below {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.toolbarGroup {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.narrowField {
+  width: 6.5rem;
+}
+
+.searchField {
+  width: 12rem;
+}
+
+.canvas {
+  position: relative;
+  overflow: auto;
+  border: var(--border-width-thin) solid hsl(var(--border));
+  border-radius: var(--radius-panel);
+  background: hsl(var(--card));
+}
+
+.canvas:focus-visible {
+  outline: var(--focus-ring-width) solid hsl(var(--focus));
+  outline-offset: var(--focus-ring-offset);
+}
+
+.svg {
+  display: block;
+  font-family: var(--font-sans);
+}
+
+.hint {
+  margin: 0;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-caption);
+}
+
+/* Network bands sit behind the hops a network holds. */
+.band {
+  stroke-width: 1;
+}
+
+.bandLabel {
+  fill: hsl(var(--foreground));
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+}
+
+.slot1 {
+  fill: hsl(var(--viz-network-1));
+  stroke: hsl(var(--viz-network-1));
+}
+.slot2 {
+  fill: hsl(var(--viz-network-2));
+  stroke: hsl(var(--viz-network-2));
+}
+.slot3 {
+  fill: hsl(var(--viz-network-3));
+  stroke: hsl(var(--viz-network-3));
+}
+.slot4 {
+  fill: hsl(var(--viz-network-4));
+  stroke: hsl(var(--viz-network-4));
+}
+.slot0 {
+  fill: hsl(var(--chart-neutral));
+  stroke: hsl(var(--chart-neutral));
+}
+
+.band.slot1,
+.band.slot2,
+.band.slot3,
+.band.slot4,
+.band.slot0 {
+  fill-opacity: 0.1;
+  stroke-opacity: 0.45;
+}
+
+/* Edges. Width says how many vantages share an edge. */
+.edge {
+  fill: none;
+  stroke: hsl(var(--chart-axis));
+  stroke-linecap: round;
+  transition: opacity var(--motion-fast) var(--easing-standard);
+}
+
+.edgeGap,
+.edgeUnreached {
+  stroke-dasharray: var(--viz-series-2-dash);
+}
+
+.edgeSlow {
+  stroke: hsl(var(--status-warning));
+}
+
+.edgeHit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  cursor: pointer;
+}
+
+.dim {
+  opacity: 0.22;
+}
+
+.pill {
+  fill: hsl(var(--card));
+  stroke: hsl(var(--border));
+  stroke-width: 1;
+}
+
+.pillSlow {
+  stroke: hsl(var(--status-warning));
+  stroke-width: 1.5;
+}
+
+.pillText {
+  fill: hsl(var(--foreground));
+  font-size: var(--font-size-3xs);
+  font-weight: var(--font-weight-semibold);
+  font-family: var(--font-mono);
+}
+
+/* Nodes. */
+.node {
+  cursor: pointer;
+  outline: none;
+  transition: opacity var(--motion-fast) var(--easing-standard);
+}
+
+.hop {
+  stroke-width: 1.5;
+}
+
+/* The network colour fills the hop; a foreground outline keeps the shape at
+   3:1 or better against the card in both themes (WCAG 1.4.11), since two
+   network hues sit under 3:1 on the light card on their own. */
+.node .hop {
+  stroke: hsl(var(--foreground) / 0.6);
+}
+
+.noNetwork {
+  fill: hsl(var(--card));
+  stroke: hsl(var(--muted-foreground));
+  stroke-width: 1.5;
+}
+
+.source {
+  fill: hsl(var(--foreground));
+}
+
+.destinationOuter {
+  fill: hsl(var(--card));
+  stroke: hsl(var(--foreground));
+  stroke-width: 2;
+}
+
+.destinationInner {
+  fill: hsl(var(--foreground));
+}
+
+.groupText {
+  fill: hsl(var(--card));
+  font-size: var(--font-size-3xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.lossRing {
+  fill: none;
+  stroke: hsl(var(--destructive));
+  stroke-width: 2.5;
+}
+
+.lossBadge {
+  fill: hsl(var(--destructive));
+}
+
+.lossGlyph {
+  fill: hsl(var(--destructive-foreground));
+  font-size: var(--font-size-3xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.selectedRing {
+  fill: none;
+  stroke: hsl(var(--brand-accent));
+  stroke-width: var(--selection-outline-width);
+}
+
+.focusRing {
+  fill: none;
+  stroke: hsl(var(--focus));
+  stroke-width: var(--focus-ring-width);
+}
+
+.label {
+  fill: hsl(var(--foreground));
+  font-size: var(--font-size-caption);
+}
+
+.labelMuted {
+  fill: hsl(var(--muted-foreground));
+  font-size: var(--font-size-3xs);
+  font-family: var(--font-mono);
+}
+
+/* Hover/focus card. */
+.tooltip {
+  position: absolute;
+  z-index: var(--z-overlay);
+  min-width: 14rem;
+  max-width: 20rem;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width-thin) solid hsl(var(--border));
+  border-radius: var(--radius-control);
+  background: hsl(var(--card));
+  box-shadow: var(--elevation-2);
+  color: hsl(var(--foreground));
+  font-size: var(--font-size-caption);
+  pointer-events: none;
+}
+
+.tooltipTitle {
+  display: block;
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  margin: var(--space-1) 0 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+}
+
+.facts dt {
+  color: hsl(var(--muted-foreground));
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Legend. */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-caption);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.swatch {
+  display: inline-block;
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-control);
+}
+
+.swatchSlot1 {
+  background: hsl(var(--viz-network-1));
+}
+.swatchSlot2 {
+  background: hsl(var(--viz-network-2));
+}
+.swatchSlot3 {
+  background: hsl(var(--viz-network-3));
+}
+.swatchSlot4 {
+  background: hsl(var(--viz-network-4));
+}
+.swatchSlot0 {
+  background: hsl(var(--chart-neutral));
+}
+.swatchNone {
+  border: var(--border-width-thin) solid hsl(var(--muted-foreground));
+}
+
+/* Details panel. */
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.detailsSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-width-thin) solid hsl(var(--border));
+  border-radius: var(--radius-panel);
+  background: hsl(var(--card));
+}
+
+.detailsHeading {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.detailsText {
+  margin: 0;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-caption);
+}
+
+.vantageTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-caption);
+}
+
+.vantageTable th,
+.vantageTable td {
+  padding: var(--space-1) var(--space-1);
+  border-bottom: var(--border-width-thin) solid hsl(var(--border));
+  text-align: start;
+  vertical-align: top;
+}
+
+.vantageTable th {
+  color: hsl(var(--muted-foreground));
+  font-weight: var(--font-weight-medium);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.text {
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border: var(--border-width-thin) solid hsl(var(--border));
+  border-radius: var(--radius-panel);
+  background: hsl(var(--muted));
+  font-family: var(--font-mono);
+  font-size: var(--font-size-caption);
+  white-space: pre;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edge,
+  .node {
+    transition: none;
+    animation: none;
+  }
+}

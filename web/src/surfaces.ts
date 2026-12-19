@@ -332,6 +332,23 @@ export const SURFACES: SurfaceDecl[] = [
     liveReceipt: STATIC_NATIVE_RECEIPT,
   },
   {
+    capability:
+      'Every vantage on one path graph: networks, silent hops, forwarding loss and delay steps',
+    featureIds: ['F3'],
+    sprint: 'PV-1',
+    kind: 'native',
+    route: '/path',
+    offNav: true,
+    evidence: [
+      'openapi:/v1/tests/{id}/path/overlay',
+      'cli:probectl test path-overlay <id>',
+      'file:web/src/viz/PathOverlayView.tsx',
+      'file:web/src/test/path-overlay-view.test.tsx',
+      'file:docs/path-discovery.md',
+    ],
+    liveReceipt: STATIC_NATIVE_RECEIPT,
+  },
+  {
     capability: 'Path measurement-fidelity receipt and legacy-safe acquisition limits',
     featureIds: ['F3'],
     sprint: 'I-8a4b2a1c',

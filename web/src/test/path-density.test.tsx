@@ -150,7 +150,7 @@ describe('dense path visualization', () => {
     expect(within(graph).getByText(summarizedOutIP)).toBeInTheDocument()
     expect(
       within(graph).getByRole('button', {
-        name: new RegExp(`hop 39, branch 1, ${summarizedOutIP}`, 'i'),
+        name: new RegExp(`hop ${summarizedOutIP.replace(/\./g, '\\.')}`, 'i'),
       }),
     ).toHaveAttribute('aria-pressed', 'true')
     expect(within(table).getByRole('button', { name: 'Selected' })).toHaveAttribute(

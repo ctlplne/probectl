@@ -15,19 +15,18 @@ import { messages } from '../i18n/messages'
 import { parsePivotContext } from '../routes/pivotContext'
 
 describe('path visualization', () => {
-  test('shows ECMP evidence inline and synchronizes keyboard selection', async () => {
+  test('draws every ECMP branch on the graph and synchronizes keyboard selection', async () => {
     const user = userEvent.setup()
     stubPathFetch()
     renderApp('/path')
 
     await screen.findByRole('heading', { name: /path & topology/i })
-    const graph = await screen.findByRole('group', { name: /network path to 9\.9\.9\.9/i })
-    const graphViewport = screen.getByRole('region', { name: /scrollable network path graph/i })
+    const graph = await screen.findByRole('group', {
+      name: /network path to 9\.9\.9\.9 from 1 vantage/i,
+    })
+    expect(screen.getByRole('region', { name: 'Path graph' })).toBeInTheDocument()
 
     expect(screen.getByText('Full-hop acquisition')).toBeInTheDocument()
-    expect(graphViewport).toHaveAccessibleDescription(
-      'Scroll horizontally to inspect every hop. Keyboard focus follows each hop.',
-    )
     expect(screen.getByText('Raw ICMP')).toBeInTheDocument()
     expect(
       screen.getByText(
@@ -35,25 +34,18 @@ describe('path visualization', () => {
       ),
     ).toBeInTheDocument()
 
-    // Branch identity, loss, latency, and MPLS evidence are visible before drill-down.
-    expect(within(graph).getByText(/Branch 1.*12 ms.*66% loss/i)).toBeInTheDocument()
-    expect(within(graph).getByText(/MPLS.*16001/i)).toBeInTheDocument()
-
-    // The lossy ECMP branch is a focusable node whose accessible name states the loss.
-    const lossy = within(graph).getByRole('button', {
-      name: /hop 2, branch 1, 10\.0\.0\.2.*66% loss/i,
-    })
+    // Both TTL-2 branches are on the graph; the lossy one says so in its name.
+    expect(within(graph).getByRole('button', { name: /hop 10\.0\.0\.3/i })).toBeInTheDocument()
+    const lossy = within(graph).getByRole('button', { name: /hop 10\.0\.0\.2.*\d+% loss/i })
     lossy.focus()
     expect(lossy).toHaveFocus()
 
-    // Keyboard-operable: Enter selects the branch in every view and opens its details.
+    // Keyboard-operable: Enter selects the branch here, in its details and in the hop table.
     await user.keyboard('{Enter}')
     expect(lossy).toHaveAttribute('aria-pressed', 'true')
-
-    const lossChart = screen.getByRole('group', { name: /packet loss by hop/i })
-    expect(
-      within(lossChart).getByRole('button', { name: /hop 2, branch 1, 10\.0\.0\.2/i }),
-    ).toHaveAttribute('aria-pressed', 'true')
+    const details = screen.getByRole('region', { name: /selected hop/i })
+    expect(within(details).getByText(/16001/)).toBeInTheDocument()
+    expect(within(details).getByText('1 of 3 probes')).toBeInTheDocument()
 
     const table = screen.getByRole('table', { name: /path to 9\.9\.9\.9 by hop/i })
     const selectedRow = within(table).getByText('10.0.0.2').closest('tr')
@@ -62,11 +54,6 @@ describe('path visualization', () => {
       'aria-pressed',
       'true',
     )
-
-    const dialog = await screen.findByRole('dialog', {
-      name: /hop 2 .*branch 1.*10\.0\.0\.2/i,
-    })
-    expect(within(dialog).getByText(/16001/)).toBeInTheDocument()
 
     const topologyURL = new URL(
       screen.getByRole('link', { name: 'Open in Topology' }).getAttribute('href') ?? '/',
@@ -265,10 +252,10 @@ describe('path legend', () => {
   test("there is one legend, and it is the graph's own", async () => {
     renderApp('/path')
     await screen.findByRole('heading', { name: /path & topology/i, level: 1 })
-    const noLoss = await screen.findAllByText('no loss')
-    expect(noLoss).toHaveLength(1)
-    expect(screen.getByText('loss under 30%')).toBeInTheDocument()
-    expect(screen.getByText('loss 30%+')).toBeInTheDocument()
+    const legends = await screen.findAllByRole('list', { name: 'Legend' })
+    expect(legends).toHaveLength(1)
+    expect(within(legends[0]).getByText(/forwarding loss at or above 5%/i)).toBeInTheDocument()
+    expect(within(legends[0]).getByText(/hops that did not answer/i)).toBeInTheDocument()
     expect(screen.queryByText('partial')).not.toBeInTheDocument()
     expect(screen.queryByText('high loss')).not.toBeInTheDocument()
   })

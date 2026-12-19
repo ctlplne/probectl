@@ -1326,6 +1326,13 @@ export const API_CALL_CONTRACTS = [
   {
     file: 'api/paths.ts',
     method: 'GET',
+    path: "`/tests/${encodeURIComponent(testId ?? '')}/path/overlay${query ? `?${query}` : ''}`",
+    response: 'PathOverlay',
+    generated: 'GetTestPathOverlayResponse',
+  },
+  {
+    file: 'api/paths.ts',
+    method: 'GET',
     path: "`/tests/${encodeURIComponent(testId ?? '')}/path/entities${query ? `?${query}` : ''}`",
     response: 'EntityPathResult',
     generated: 'GetPathEntitiesResponse',
@@ -1969,6 +1976,8 @@ export const OPENAPI_TYPE_CONTRACTS = {
   hop: true,
   hopNode: true,
   hopNetwork: true,
+  pathOverlay: true,
+  pathOverlayItem: true,
   pathLink: true,
   bgpEvent: true,
   bgpEventList: true,
@@ -2055,6 +2064,8 @@ export const OPENAPI_TYPE_CONTRACTS = {
   hop: GeneratedHasViewKeys<SDK.Hop, Paths.Hop>
   hopNode: GeneratedHasViewKeys<SDK.HopNode, Paths.HopNode>
   hopNetwork: GeneratedHasViewKeys<SDK.HopNetwork, Paths.HopNetwork>
+  pathOverlay: GeneratedHasViewKeys<SDK.PathOverlay, Paths.PathOverlay>
+  pathOverlayItem: GeneratedHasViewKeys<SDK.PathOverlayItem, Paths.PathOverlayItem>
   pathLink: GeneratedHasViewKeys<SDK.Link, Paths.Link>
   bgpEvent: GeneratedHasViewKeys<SDK.BGPEvent, Planes.BgpEvent>
   bgpEventList: GeneratedHasViewKeys<SDK.BGPEventList, Planes.BgpEventsResponse>

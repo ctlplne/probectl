@@ -237,6 +237,40 @@ export function usePathHistory(
   })
 }
 
+/** One vantage's newest round in a path overlay. */
+export interface PathOverlayItem extends PathVantage {
+  round_id: string
+  observed_at: string
+  path: Path
+}
+
+/** Every vantage's newest round for one test (at or before `at`, when set). */
+export interface PathOverlay {
+  test_id: string
+  target: string
+  truncated: boolean
+  items: PathOverlayItem[]
+}
+
+/** usePathOverlay reads every vantage's path for a test at once, so the path
+ * view can draw the control plane and each agent on one graph. */
+export function usePathOverlay(testId: string | undefined, at?: string) {
+  return useQuery({
+    queryKey: ['path-overlay', testId, at ?? 'latest'],
+    enabled: !!testId,
+    queryFn: async (): Promise<PathOverlay> => {
+      const query = at ? `at=${encodeURIComponent(at)}` : ''
+      const overlay = await apiFetch<PathOverlay>(
+        `/tests/${encodeURIComponent(testId ?? '')}/path/overlay${query ? `?${query}` : ''}`,
+      )
+      return {
+        ...overlay,
+        items: (overlay.items ?? []).map((item) => ({ ...item, path: normalizePath(item.path) })),
+      }
+    },
+  })
+}
+
 /** useDiscoverPath triggers a fresh discovery for a test. */
 export function useDiscoverPath(testId: string | undefined) {
   const qc = useQueryClient()
@@ -248,6 +282,7 @@ export function useDiscoverPath(testId: string | undefined) {
     onSuccess: (p) => {
       qc.setQueryData(['path', testId, controlPlaneVantage], p)
       void qc.invalidateQueries({ queryKey: ['path-history', testId] })
+      void qc.invalidateQueries({ queryKey: ['path-overlay', testId] })
       void qc.invalidateQueries({ queryKey: ['path-entities'] })
     },
   })

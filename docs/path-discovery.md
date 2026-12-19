@@ -354,32 +354,70 @@ of it because no fixture in the repository holds one.
 
 ## Path visualization
 
-The Path page in the web UI renders one `Path` on the design system
-([`PathPage.tsx`](../web/src/routes/PathPage.tsx), [`web/src/viz`](../web/src/viz)).
+The Path page's **Topology** view draws every vantage's route to the test's
+target on one graph: the control plane and each agent that runs the test on
+the left, the target on the right, and every hop they share drawn once
+([`PathOverlayView.tsx`](../web/src/viz/PathOverlayView.tsx),
+[`pathOverlay.ts`](../web/src/viz/pathOverlay.ts)). It reads
+`GET /v1/tests/{id}/path/overlay`, and falls back to the page's own path when
+the overlay has nothing to draw.
 
-- `layoutPath` places hops in TTL columns, stacks ECMP branches and draws links
-  from observed adjacencies. `PathGraph` is an SVG (scalable vector graphic) that colors nodes by loss, so
-  a lossy hop stands out.
-- Branch identity, average RTT, loss, destination state and full MPLS label
-  values print on the graph. They do not hide behind hover.
-- The graph, the loss-by-hop chart and the searchable hop table share one
-  keyboard-operable branch selection.
+- **Layout.** Each hop sits in the column of the longest route that reaches
+  it, the target always last, and a few sweeps reduce crossings
+  ([`pathOverlayLayout.ts`](../web/src/viz/pathOverlayLayout.ts)). Columns are
+  sized to fit the width; zooming widens the spacing instead of scaling the
+  text, so labels stay readable. Equal-cost branches fan out and rejoin.
+- **Silent hops.** Hops that never answered are a dotted link marked with how
+  many there were, or `?` when that is unknown; a route that stopped before the
+  target ends in a dotted link marked `✕`. The route stays one line instead of
+  breaking at the first silent router.
+- **Networks.** Each public hop is coloured by the network that holds it (four
+  colours, in the order networks appear along the route, then "Other"), and a
+  run of hops in one network sits inside a labelled band. **Group by network**
+  collapses each network's stretch into one node with its hop count; **Show
+  each hop** opens it again. The colours avoid the status hues and are
+  validated for colour-vision separation in both themes, and every coloured
+  network is also named, so colour never carries meaning alone.
+- **Loss and delay.** A hop whose forwarding loss meets the **Loss ≥** threshold
+  (default 5%) gets a red ring and a `!`; a router that only rate-limits its own
+  replies does not. A link that adds at least the **Delay ≥** threshold
+  (default 30 ms) turns amber with its `+ms`. The delay a link adds comes from the
+  vantage that reaches its far end fastest: that vantage's response at the far
+  end minus its response at the near end. **Delay** picks minimum (default),
+  average or maximum responses. Thicker links are shared by more vantages.
+- **Details.** Hovering or focusing a hop shows its address, hostname, network,
+  prefix, where its block is registered (or its location, when one is known),
+  response, probes answered and forwarding loss. Selecting it (click, or
+  Enter on the keyboard) keeps those details under the graph with what each
+  vantage measured there, dims every route that does not pass through it, and
+  selects the same responder in the hop table and the page link. **Highlight**
+  dims everything that does not match an address, network, AS number, prefix or
+  city. With nothing selected, **Where it breaks** names the hop where loss
+  starts, the biggest delay step, and any vantage whose trace stopped short.
+- **Text.** **Text** shows each vantage's route as traceroute-style lines, one per
+  TTL, silent ones as `*`.
 - A summary above the graph shows the selected path, tenant and time scope,
-  measurement fidelity, worst hop and a next-action card. The card offers
-  **Inspect worst hop** and **Open in Topology**, and states that path analysis
-  never changes the network. This surface is observe-only.
-- Dense paths use two layers. The SVG draws at most 120 representative responders
-  and at most six branches per hop, and a note states the represented and total
-  counts ([`layout.ts`](../web/src/viz/layout.ts)). The hop table keeps every
-  exact responder, searches before applying its 200-row display bound, and says
-  when it truncates ([`Table.tsx`](../web/src/components/Table.tsx)).
+  measurement fidelity, worst hop and a next-action card. The worst hop is the
+  one with the most loss that carries on toward the target, then the one whose
+  minimum response rose most over the hop before it: where the path got slow,
+  not merely the slowest hop. The card offers **Inspect worst hop** and **Open
+  in Topology**, and states that path analysis never changes the network. This
+  surface is observe-only.
+- Dense paths use two layers. The graph draws at most 120 representative
+  responders per vantage and at most six branches per hop, keeps any responder
+  the reader selected, and a note states the represented and total counts
+  ([`layout.ts`](../web/src/viz/layout.ts)). The hop table keeps every exact
+  responder, searches before applying its 200-row display bound, and says when
+  it truncates ([`Table.tsx`](../web/src/components/Table.tsx)).
 - On the fidelity card, a badge is green for full hop visibility, a warning for
   destination-only or mixed, and neutral for a legacy round that says it is
   unknown ([`PathPage.tsx`](../web/src/routes/PathPage.tsx)).
 - Animation respects `prefers-reduced-motion`.
 
 The same page owns history. Its time range bounds the history, incident and
-change reads. A range control moves between rounds, and a side-by-side table
+change reads. A range control moves between rounds, and the Topology view
+follows the selected round: each vantage shows its newest round at or before
+that time, and a side-by-side table
 labels each responder as common, changed or unique to one round
 ([`PathHistoryPanel.tsx`](../web/src/viz/PathHistoryPanel.tsx)). The selected
 test, up to two round IDs and the time range serialize into the page link through

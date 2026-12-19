@@ -43,7 +43,7 @@ import { severityTone, useChanges, useIncidents } from '../api/incidents'
 import { RoutingChangeMetadata } from './RoutingChangeMetadata'
 import type { MessageKey } from '../i18n/messages'
 import { useI18n } from '../i18n/useI18n'
-import { PathGraph } from '../viz/PathGraph'
+import { PathOverlayView } from '../viz/PathOverlayView'
 import { PathProfile } from '../viz/PathProfile'
 import { LossByHop } from '../viz/LossByHop'
 
@@ -399,6 +399,20 @@ export function PathPage() {
     setNodeDetailOpen(false)
   }
 
+  // The all-vantage graph has its own details panel; selecting a responder
+  // there selects it on this page too (hop table, shared link), without the
+  // dialog.
+  function selectGraphHop(ip: string | null) {
+    const node = ip ? pathNodes.find((n) => n.ip === ip) : undefined
+    setNodeDetailOpen(false)
+    setParams(
+      replacePivotContext(params, {
+        ...pivotContext,
+        selection: node ? { kind: 'entity', id: node.id } : undefined,
+      }),
+    )
+  }
+
   function runDiscover() {
     // A discovery traces from the control plane; show what it found.
     setVantageChoice({ test: testId, vantage: controlPlaneVantage })
@@ -653,7 +667,9 @@ export function PathPage() {
                 </strong>
                 <span>
                   {worst
-                    ? `${worst.ip} · ${Math.round(worst.lossRatio * 100)}% loss · ${worst.node?.rtt_avg_ms ?? 0} ms avg`
+                    ? worst.node?.forwarding_loss_ratio !== undefined
+                      ? `${worst.ip} · ${Math.round(worst.node.forwarding_loss_ratio * 100)}% forwarding loss · ${worst.node.rtt_min_ms} ms min`
+                      : `${worst.ip} · ${Math.round(worst.lossRatio * 100)}% loss · ${worst.node?.rtt_avg_ms ?? 0} ms avg`
                     : 'No hop evidence'}
                 </span>
               </div>
@@ -825,7 +841,7 @@ export function PathPage() {
             </Card>
           ) : null}
 
-          <div className={styles.grid}>
+          <div className={pathView === 'topology' ? styles.gridWide : styles.grid}>
             <Card className={styles.graphCard}>
               <CardHeader
                 title={test ? `Path to ${test.target}` : 'Path'}
@@ -894,19 +910,29 @@ export function PathPage() {
                       </Button>
                     </div>
                     {pathView === 'topology' ? (
-                      <>
-                        {/* DPR-182: PathGraph carries its own legend. This page
-                            used to render a SECOND one underneath it, in a
-                            different vocabulary for the same thresholds —
-                            "partial" and "high loss" against the graph's "loss
-                            under 30%" and "loss 30%+" — so the reader got two
-                            keys to one picture that did not agree. */}
-                        <PathGraph
-                          path={displayedPath}
-                          selectedId={selected?.id}
-                          onSelect={selectNode}
+                      testId ? (
+                        // Every vantage on one graph, with its own legend and
+                        // details (DPR-182: one key per picture). It follows the
+                        // round selected below, and falls back to this page's
+                        // path when the overlay has nothing to draw.
+                        <PathOverlayView
+                          testId={testId}
+                          target={test?.target ?? displayedPath.target}
+                          at={requestedRoundID ? selectedRound?.observed_at : undefined}
+                          fallback={{
+                            vantage,
+                            label: vantage === controlPlaneVantage ? 'Control plane' : vantageName,
+                            round_id: selectedRound?.id ?? 'latest',
+                            observed_at: selectedRound?.observed_at ?? '',
+                            path: displayedPath,
+                          }}
+                          selectedIp={selected?.ip}
+                          onSelectHop={selectGraphHop}
+                          onFocusVantage={(next) =>
+                            setVantageChoice({ test: testId, vantage: next })
+                          }
                         />
-                      </>
+                      ) : null
                     ) : pathView === 'profile' ? (
                       <PathProfile
                         path={displayedPath}
@@ -927,8 +953,8 @@ export function PathPage() {
               </CardBody>
             </Card>
 
-            <div className={styles.side}>
-              {displayedPath ? (
+            <div className={styles.side} hidden={pathView === 'topology'}>
+              {displayedPath && pathView !== 'topology' ? (
                 <>
                   <LossByHop path={displayedPath} selectedId={selected?.id} onSelect={selectNode} />
                   <Card>

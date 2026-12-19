@@ -219,6 +219,103 @@ function samplePath(withSecondBranch: boolean) {
   }
 }
 
+// The overlay view's two vantages for edge-dns: the control plane's merged
+// path above, and agent-1 entering through another provider. They meet at the
+// transit hop, so the graph draws one shared tail. Networks name the public
+// hops the way the deployment's open-data sources would.
+const transitNetwork = {
+  asn: 64500,
+  name: 'TRANSIT-EXAMPLE',
+  prefix: '192.0.2.0/24',
+  sources: ['asn-file'],
+}
+const edgeNetwork = {
+  asn: 64501,
+  name: 'EDGE-ISP-EXAMPLE',
+  prefix: '198.51.100.0/24',
+  sources: ['asn-file'],
+}
+const targetNetwork = {
+  asn: 13335,
+  name: 'CLOUDFLARENET',
+  prefix: '1.1.1.0/24',
+  sources: ['asn-file'],
+}
+
+function withNetworks(path: ReturnType<typeof samplePath>) {
+  return {
+    ...path,
+    hops: path.hops.map((hop) => ({
+      ...hop,
+      nodes: hop.nodes.map((node) =>
+        node.ip === '192.0.2.9'
+          ? { ...node, network: transitNetwork, hostname: 'ae-3.transit.example' }
+          : node.ip === '1.1.1.1'
+            ? { ...node, network: targetNetwork, hostname: 'one.one.one.one' }
+            : node,
+      ),
+    })),
+  }
+}
+
+function agentPath() {
+  const hops = [
+    { ttl: 1, nodes: [pathNode('10.20.0.1', 1.1)] },
+    { ttl: 2, nodes: [{ ...pathNode('198.51.100.17', 5), network: edgeNetwork }] },
+    { ttl: 3, nodes: [{ ...pathNode('198.51.100.18', 6.2), network: edgeNetwork }] },
+    {
+      ttl: 5,
+      nodes: [
+        {
+          ...pathNode('192.0.2.9', 13.6),
+          network: transitNetwork,
+          hostname: 'ae-3.transit.example',
+        },
+      ],
+    },
+    {
+      ttl: 6,
+      nodes: [
+        { ...pathNode('1.1.1.1', 17.2), network: targetNetwork, hostname: 'one.one.one.one' },
+      ],
+    },
+  ]
+  return {
+    ...samplePath(false),
+    vantage: `agent:${AGENT_ID}`,
+    hops,
+    links: [
+      { ttl: 1, from: '10.20.0.1', to: '198.51.100.17' },
+      { ttl: 2, from: '198.51.100.17', to: '198.51.100.18' },
+      { ttl: 5, from: '192.0.2.9', to: '1.1.1.1' },
+    ],
+  }
+}
+
+const samplePathOverlay = {
+  test_id: EDGE_DNS_TEST_ID,
+  target: '1.1.1.1',
+  truncated: false,
+  items: [
+    {
+      vantage: 'control_plane',
+      label: 'Control plane',
+      round_id: 'round-3',
+      observed_at: '2026-06-04T12:00:00Z',
+      path: withNetworks(samplePath(true)),
+    },
+    {
+      vantage: `agent:${AGENT_ID}`,
+      label: 'Agent agent-1',
+      agent_id: AGENT_ID,
+      agent_name: 'agent-1',
+      round_id: 'agent-round-7',
+      observed_at: '2026-06-04T11:58:00Z',
+      path: agentPath(),
+    },
+  ],
+}
+
 const samplePathRounds = [
   { id: 'round-3', observed_at: '2026-06-04T12:00:00Z', path: samplePath(true) },
   { id: 'round-2', observed_at: '2026-06-04T11:30:00Z', path: samplePath(false) },
@@ -2331,6 +2428,8 @@ export function fixtureFetch(
       return jsonResponse(samplePath(true))
     if (path === '/v1/tests/10000000-0000-4000-8000-000000000001/path/history')
       return jsonResponse({ items: samplePathRounds })
+    if (path === '/v1/tests/10000000-0000-4000-8000-000000000001/path/overlay')
+      return jsonResponse(samplePathOverlay)
     if (path === '/v1/ai/ask' && init?.method === 'POST') {
       const request =
         typeof init.body === 'string' ? (JSON.parse(init.body) as { question?: string }) : {}

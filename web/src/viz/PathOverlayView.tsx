@@ -1,0 +1,693 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import styles from './PathOverlay.module.css'
+import { Button, ErrorState, Field, LoadingState, Select } from '../components'
+import { usePathOverlay, type PathOverlayItem } from '../api/paths'
+import {
+  analyzeOverlay,
+  assignNetworks,
+  buildOverlay,
+  lossOf,
+  networkName,
+  rttOf,
+  tracerouteText,
+  type DelayMetric,
+  type OverlayEdge,
+  type OverlayGraph,
+  type OverlayNetwork,
+  type OverlayNode,
+  type OverlaySource,
+} from './pathOverlay'
+import { fitColumnWidth, layoutOverlay } from './pathOverlayLayout'
+import { PathOverlayGraph, type OverlaySelection, type OverlayThresholds } from './PathOverlayGraph'
+import { DateTime } from '../time/DateTime'
+import { useI18n } from '../i18n/useI18n'
+import { formatPercentValue, formatUnit } from '../i18n/number'
+
+const GEOMETRY = { rowH: 68, top: 44, bottom: 30 }
+const LABEL_MIN_COLUMN = 96
+const ZOOM_STEPS = [1, 1.4, 1.9, 2.6, 3.4]
+
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T | null>(null)
+  const [width, setWidth] = useState(880)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      const next = Math.round(entry.contentRect.width)
+      if (next > 0) setWidth(next)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  return [ref, width] as const
+}
+
+/** Room for the vantage names on the left and the target's label on the
+ * right, sized to the labels themselves (approximate caption widths). */
+function marginsFor(graph: OverlayGraph) {
+  const longest = (kind: OverlayNode['kind']) =>
+    graph.nodes.filter((n) => n.kind === kind).reduce((m, n) => Math.max(m, n.label.length), 0)
+  const targetIP = graph.nodes
+    .filter((n) => n.kind === 'destination')
+    .reduce((m, n) => Math.max(m, (n.ip ?? '').length), 0)
+  return {
+    left: Math.min(150, Math.max(64, Math.min(longest('source'), 16) * 7 + 30)),
+    right: Math.min(
+      190,
+      Math.max(84, Math.max(Math.min(longest('destination'), 20), targetIP) * 7 + 32),
+    ),
+  }
+}
+
+function toSources(items: PathOverlayItem[]): OverlaySource[] {
+  return items.map((item) => ({
+    vantage: item.vantage,
+    label: item.agent_name ?? item.label,
+    path: item.path,
+    observedAt: item.observed_at,
+  }))
+}
+
+function matchesQuery(node: OverlayNode, query: string) {
+  const fields = [
+    node.ip,
+    node.hostname,
+    node.label,
+    node.network?.name,
+    node.network?.asn ? `AS${node.network.asn}` : undefined,
+    node.network?.prefix,
+    node.network?.country,
+    node.network?.ixp,
+    ...node.measures.map((m) => m.node.geo?.city),
+  ]
+  return fields.some((f) => f && f.toLowerCase().includes(query))
+}
+
+function clampNumber(raw: string, min: number, max: number, fallback: number) {
+  const n = Number(raw)
+  if (raw.trim() === '' || !Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, n))
+}
+
+export interface PathOverlayViewProps {
+  testId: string
+  target: string
+  /** Show each vantage's newest round at or before this time (RFC 3339). */
+  at?: string
+  /** Drawn alone when the overlay is unavailable or empty (an older control
+   * plane, or no vantage has a round yet): the page's own path. */
+  fallback?: PathOverlayItem
+  /** The responder the page has selected (hop table, links). */
+  selectedIp?: string
+  /** Called when the reader selects a responder on the graph, or clears it. */
+  onSelectHop?: (ip: string | null) => void
+  /** Called when the reader asks for one vantage's own round (lower panels). */
+  onFocusVantage?: (vantage: string) => void
+}
+
+export function PathOverlayView({
+  testId,
+  target,
+  at,
+  fallback,
+  selectedIp,
+  onSelectHop,
+  onFocusVantage,
+}: PathOverlayViewProps) {
+  const { locale } = useI18n()
+  const overlay = usePathOverlay(testId, at)
+  const [canvasRef, canvasWidth] = useWidth<HTMLDivElement>()
+  const [show, setShow] = useState('all')
+  const [group, setGroup] = useState(false)
+  const [metric, setMetric] = useState<DelayMetric>('min')
+  // The fields keep what the reader types; the graph uses the clamped value.
+  const [lossInput, setLossInput] = useState('5')
+  const [delayInput, setDelayInput] = useState('30')
+  const lossPct = clampNumber(lossInput, 1, 100, 5)
+  const delayMs = clampNumber(delayInput, 5, 1000, 30)
+  const [query, setQuery] = useState('')
+  const [zoom, setZoom] = useState(0)
+  const [selection, setSelection] = useState<OverlaySelection | null>(null)
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
+  const [view, setView] = useState<'graph' | 'text'>('graph')
+
+  const items = useMemo(() => {
+    const served = overlay.data?.items ?? []
+    if (served.length > 0) return served
+    return fallback ? [fallback] : []
+  }, [overlay.data, fallback])
+  const thresholds = useMemo<OverlayThresholds>(
+    () => ({ lossRatio: lossPct / 100, delayMs }),
+    [lossPct, delayMs],
+  )
+  const vantageLabels = useMemo(
+    () => new Map(items.map((i) => [i.vantage, i.agent_name ? `Agent ${i.agent_name}` : i.label])),
+    [items],
+  )
+
+  // Colour slots come from every vantage, so filtering never repaints a network.
+  const networks = useMemo<OverlayNetwork[]>(() => {
+    if (items.length === 0) return []
+    const all = buildOverlay(toSources(items), { metric, groupNetworks: false })
+    layoutOverlay(all, { colW: 80, ...GEOMETRY, ...marginsFor(all) })
+    return assignNetworks(all.nodes)
+  }, [items, metric])
+  const slots = useMemo(() => new Map(networks.map((n) => [n.key, n.slot])), [networks])
+
+  const shown = useMemo(
+    () => (show === 'all' ? items : items.filter((i) => i.vantage === show)),
+    [items, show],
+  )
+  const { graph, size, colW } = useMemo(() => {
+    const g = buildOverlay(toSources(shown), {
+      metric,
+      groupNetworks: group,
+      expanded,
+      keepIP: selectedIp,
+    })
+    const margins = marginsFor(g)
+    const probe = layoutOverlay(g, { colW: 80, ...GEOMETRY, ...margins })
+    const fit = fitColumnWidth(probe.layers, canvasWidth, margins.left, margins.right)
+    const width = fit * ZOOM_STEPS[zoom]
+    const laid = layoutOverlay(g, { colW: width, ...GEOMETRY, ...margins })
+    return { graph: g, size: laid, colW: width }
+  }, [shown, metric, group, expanded, canvasWidth, zoom, selectedIp])
+  const findings = useMemo(() => analyzeOverlay(graph, thresholds), [graph, thresholds])
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return null
+    return new Set(graph.nodes.filter((n) => matchesQuery(n, q)).map((n) => n.id))
+  }, [graph, query])
+
+  const byID = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph])
+  // The page's selection (hop table, a shared link) selects the same responder here.
+  useEffect(() => {
+    if (!selectedIp) return
+    const node = byID.get(`ip:${selectedIp}`) ?? byID.get(`dst:${selectedIp}`)
+    if (node)
+      setSelection((cur) =>
+        cur?.kind === 'node' && cur.id === node.id ? cur : { kind: 'node', id: node.id },
+      )
+  }, [selectedIp, byID])
+  function select(next: OverlaySelection | null) {
+    setSelection(next)
+    if (!onSelectHop) return
+    const node = next?.kind === 'node' ? byID.get(next.id) : undefined
+    onSelectHop(node?.ip && (node.kind === 'hop' || node.kind === 'destination') ? node.ip : null)
+  }
+  const selectedNode = selection?.kind === 'node' ? byID.get(selection.id) : undefined
+  const selectedEdge =
+    selection?.kind === 'edge' ? graph.edges.find((e) => e.id === selection.id) : undefined
+  const ms = (v: number) => formatUnit(v, 'ms', locale, { maximumFractionDigits: v < 10 ? 1 : 0 })
+  const pct = (r: number) => formatPercentValue(r * 100, locale, { maximumFractionDigits: 0 })
+  const nodeName = (n?: OverlayNode) =>
+    n ? (n.kind === 'group' ? networkName(n.network) : (n.hostname ?? n.ip ?? n.label)) : ''
+
+  if (overlay.isPending && !fallback) return <LoadingState label="Loading every vantage's path…" />
+  if (overlay.isError && !fallback) {
+    return <ErrorState description={overlay.error?.message ?? 'Could not load the paths.'} />
+  }
+  if (items.length === 0) {
+    return <p className={styles.hint}>No vantage has traced this test yet.</p>
+  }
+
+  const vantageOptions = [
+    { value: 'all', label: `All vantages (${items.length})` },
+    ...items.map((i) => ({ value: i.vantage, label: vantageLabels.get(i.vantage) ?? i.vantage })),
+  ]
+  const fitLabel = zoom === 0 ? 'Fitted to width' : `Zoom ${Math.round(ZOOM_STEPS[zoom] * 100)}%`
+
+  return (
+    <div className={styles.overlay} data-path-overlay>
+      <div className={styles.toolbar} role="group" aria-label="Path view controls">
+        <Select
+          label="Show"
+          value={show}
+          options={vantageOptions}
+          onChange={(e) => {
+            setShow(e.target.value)
+            select(null)
+          }}
+        />
+        <Select
+          label="Delay"
+          value={metric}
+          options={[
+            { value: 'min', label: 'Minimum' },
+            { value: 'avg', label: 'Average' },
+            { value: 'max', label: 'Maximum' },
+          ]}
+          onChange={(e) => setMetric(e.target.value as DelayMetric)}
+        />
+        <Field
+          className={styles.narrowField}
+          label="Loss ≥ (%)"
+          type="number"
+          min={1}
+          max={100}
+          step={1}
+          value={lossInput}
+          onChange={(e) => setLossInput(e.target.value)}
+        />
+        <Field
+          className={styles.narrowField}
+          label="Delay ≥ (ms)"
+          type="number"
+          min={5}
+          max={1000}
+          step={5}
+          value={delayInput}
+          onChange={(e) => setDelayInput(e.target.value)}
+        />
+        <Field
+          className={styles.searchField}
+          label="Highlight"
+          placeholder="IP, network, AS, city"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className={styles.toolbarGroup}>
+          <Button
+            size="sm"
+            variant={group ? 'primary' : 'secondary'}
+            aria-pressed={group}
+            onClick={() => {
+              setGroup((g) => !g)
+              setExpanded(new Set())
+              setSelection(null)
+            }}
+          >
+            Group by network
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-label="Zoom out"
+            disabled={zoom === 0}
+            onClick={() => setZoom((z) => Math.max(0, z - 1))}
+          >
+            −
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-label="Fit to width"
+            disabled={zoom === 0}
+            onClick={() => setZoom(0)}
+          >
+            Fit
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-label="Zoom in"
+            disabled={zoom === ZOOM_STEPS.length - 1}
+            onClick={() => setZoom((z) => Math.min(ZOOM_STEPS.length - 1, z + 1))}
+          >
+            +
+          </Button>
+          <Button
+            size="sm"
+            variant={view === 'text' ? 'primary' : 'secondary'}
+            aria-pressed={view === 'text'}
+            onClick={() => setView((v) => (v === 'text' ? 'graph' : 'text'))}
+          >
+            Text
+          </Button>
+        </div>
+      </div>
+
+      <div className={styles.view}>
+        <div className={styles.main}>
+          {view === 'text' ? (
+            <pre className={styles.text} aria-label="Traceroute text for each vantage" tabIndex={0}>
+              {shown.map(tracerouteText).join('\n\n')}
+            </pre>
+          ) : (
+            <>
+              <p className={styles.hint}>
+                {fitLabel}. Hover or focus a hop for details, select it to trace the paths through
+                it.
+                {overlay.data?.truncated
+                  ? ' This test runs on more agents than one view holds.'
+                  : ''}
+              </p>
+              {graph.shownResponders < graph.totalResponders ? (
+                <p className={styles.hint} role="note" aria-label="Path graph coverage">
+                  Graph shows {graph.shownResponders} representative responders of{' '}
+                  {graph.totalResponders}. Lossiest and slowest branches are kept; the hop table
+                  lists every responder.
+                </p>
+              ) : null}
+              <div
+                ref={canvasRef}
+                className={styles.canvas}
+                role="region"
+                aria-label="Path graph"
+                tabIndex={-1}
+                onKeyDown={(e) => e.key === 'Escape' && select(null)}
+              >
+                <PathOverlayGraph
+                  target={target}
+                  graph={graph}
+                  size={size}
+                  slots={slots}
+                  thresholds={thresholds}
+                  metric={metric}
+                  showLabels={colW >= LABEL_MIN_COLUMN}
+                  colW={colW}
+                  selection={selection}
+                  onSelect={select}
+                  onExpand={(key) => setExpanded((prev) => new Set([...prev, key]))}
+                  matches={matches}
+                  vantageLabels={vantageLabels}
+                />
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className={styles.below}>
+          <aside className={styles.details} aria-label="Path details">
+            {selectedNode ? (
+              <NodeDetails
+                node={selectedNode}
+                metric={metric}
+                vantageLabels={vantageLabels}
+                ms={ms}
+                pct={pct}
+                onClear={() => select(null)}
+                onExpand={(key) => {
+                  setExpanded((prev) => new Set([...prev, key]))
+                  setSelection(null)
+                }}
+                onFocusVantage={onFocusVantage}
+              />
+            ) : selectedEdge ? (
+              <EdgeDetails
+                edge={selectedEdge}
+                from={byID.get(selectedEdge.from)}
+                to={byID.get(selectedEdge.to)}
+                nodeName={nodeName}
+                vantageLabels={vantageLabels}
+                ms={ms}
+                onClear={() => select(null)}
+              />
+            ) : (
+              <section className={styles.detailsSection} aria-label="Where it breaks">
+                <h3 className={styles.detailsHeading}>Where it breaks</h3>
+                {findings.lossOrigin ? (
+                  <p className={styles.detailsText}>
+                    Loss starts at <strong>{nodeName(findings.lossOrigin)}</strong>
+                    {findings.lossOrigin.network
+                      ? ` (${networkName(findings.lossOrigin.network)})`
+                      : ''}
+                    : {pct(lossOf(findings.lossOrigin).ratio)} of probes lost there
+                    {lossOf(findings.lossOrigin).kind === 'forwarding' ? ' and after it' : ''}.
+                  </p>
+                ) : (
+                  <p className={styles.detailsText}>
+                    No hop loses {lossPct}% or more on the way to the target.
+                  </p>
+                )}
+                {findings.biggestJump ? (
+                  <p className={styles.detailsText}>
+                    The biggest delay step is{' '}
+                    <strong>+{ms(findings.biggestJump.delayMs ?? 0)}</strong> between{' '}
+                    {nodeName(byID.get(findings.biggestJump.from))} and{' '}
+                    {nodeName(byID.get(findings.biggestJump.to))}.
+                  </p>
+                ) : (
+                  <p className={styles.detailsText}>No link adds {delayMs} ms or more.</p>
+                )}
+                {findings.unreached.length > 0 ? (
+                  <p className={styles.detailsText}>
+                    Stopped before the target:{' '}
+                    {findings.unreached.map((v) => vantageLabels.get(v) ?? v).join(', ')}.
+                  </p>
+                ) : null}
+                <h3 className={styles.detailsHeading}>Vantages</h3>
+                <table className={styles.vantageTable}>
+                  <thead>
+                    <tr>
+                      <th scope="col">From</th>
+                      <th scope="col">Round</th>
+                      <th scope="col">Target</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((i) => (
+                      <tr key={i.vantage}>
+                        <td>{vantageLabels.get(i.vantage)}</td>
+                        <td>
+                          <DateTime value={i.observed_at} />
+                        </td>
+                        <td>{i.path.destination_reached ? 'reached' : 'not reached'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
+          </aside>
+          {view === 'graph' ? (
+            <ul className={styles.legend} aria-label="Legend">
+              {networks
+                .filter((n) => n.slot > 0)
+                .map((n) => (
+                  <li key={n.key} className={styles.legendItem}>
+                    <span
+                      className={`${styles.swatch} ${styles[`swatchSlot${n.slot}`]}`}
+                      aria-hidden="true"
+                    />
+                    {n.name}
+                  </li>
+                ))}
+              {networks.some((n) => n.slot === 0) ? (
+                <li className={styles.legendItem}>
+                  <span className={`${styles.swatch} ${styles.swatchSlot0}`} aria-hidden="true" />
+                  Other networks
+                </li>
+              ) : null}
+              <li className={styles.legendItem}>
+                <span className={`${styles.swatch} ${styles.swatchNone}`} aria-hidden="true" />
+                No network (private or unnamed)
+              </li>
+              <li className={styles.legendItem}>
+                Red ring and “!”: forwarding loss at or above {lossPct}%
+              </li>
+              <li className={styles.legendItem}>
+                Amber link with “+ms”: adds {delayMs} ms or more
+              </li>
+              <li className={styles.legendItem}>
+                Dotted link with a number: hops that did not answer
+              </li>
+              <li className={styles.legendItem}>“✕”: the trace stopped before the target</li>
+              <li className={styles.legendItem}>Thicker links are shared by more vantages</li>
+            </ul>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function NodeDetails({
+  node,
+  metric,
+  vantageLabels,
+  ms,
+  pct,
+  onClear,
+  onExpand,
+  onFocusVantage,
+}: {
+  node: OverlayNode
+  metric: DelayMetric
+  vantageLabels: ReadonlyMap<string, string>
+  ms: (v: number) => string
+  pct: (r: number) => string
+  onClear: () => void
+  onExpand: (key: string) => void
+  onFocusVantage?: (vantage: string) => void
+}) {
+  const geo = node.measures.find((m) => m.node.geo)?.node.geo
+  const labels = Array.from(
+    new Set(node.measures.flatMap((m) => (m.node.mpls ?? []).map((l) => l.label))),
+  )
+  const title =
+    node.kind === 'source'
+      ? (vantageLabels.get(node.vantages[0]) ?? node.label)
+      : node.kind === 'group'
+        ? `${networkName(node.network)} · ${node.members?.length ?? 0} hops`
+        : (node.hostname ?? node.ip ?? node.label)
+  return (
+    <section className={styles.detailsSection} aria-label="Selected hop">
+      <h3 className={styles.detailsHeading}>{title}</h3>
+      <dl className={styles.facts}>
+        {node.ip ? (
+          <>
+            <dt>Address</dt>
+            <dd className={styles.mono}>{node.ip}</dd>
+          </>
+        ) : null}
+        {node.network ? (
+          <>
+            <dt>Network</dt>
+            <dd>{networkName(node.network)}</dd>
+            {node.network.prefix ? (
+              <>
+                <dt>Prefix</dt>
+                <dd className={styles.mono}>{node.network.prefix}</dd>
+              </>
+            ) : null}
+            {node.network.ixp ? (
+              <>
+                <dt>Exchange</dt>
+                <dd>{node.network.ixp}</dd>
+              </>
+            ) : null}
+          </>
+        ) : node.kind === 'hop' ? (
+          <>
+            <dt>Network</dt>
+            <dd>No network (private or unnamed)</dd>
+          </>
+        ) : null}
+        {geo ? (
+          <>
+            <dt>Location</dt>
+            <dd>{[geo.city, geo.country].filter(Boolean).join(', ')}</dd>
+          </>
+        ) : node.network?.country ? (
+          // A registry's country says where the address block is registered,
+          // not where the router is.
+          <>
+            <dt>Registered in</dt>
+            <dd>{node.network.country}</dd>
+          </>
+        ) : null}
+        {node.sent > 0 ? (
+          <>
+            <dt>Answered</dt>
+            <dd>
+              {node.received} of {node.sent} probes
+            </dd>
+          </>
+        ) : null}
+        {node.sent > 0 ? (
+          <>
+            <dt>{lossOf(node).kind === 'forwarding' ? 'Forwarding loss' : 'Loss'}</dt>
+            <dd>{pct(lossOf(node).ratio)}</dd>
+          </>
+        ) : null}
+        {labels.length > 0 ? (
+          <>
+            <dt>MPLS</dt>
+            <dd className={styles.mono}>{labels.join(', ')}</dd>
+          </>
+        ) : null}
+      </dl>
+      {node.measures.length > 0 ? (
+        <table className={styles.vantageTable}>
+          <caption className={styles.detailsText}>Seen from</caption>
+          <thead>
+            <tr>
+              <th scope="col">Vantage</th>
+              <th scope="col">Hop</th>
+              <th scope="col">{metric === 'min' ? 'Min' : metric === 'avg' ? 'Avg' : 'Max'}</th>
+              <th scope="col">Answered</th>
+            </tr>
+          </thead>
+          <tbody>
+            {node.measures.map((m) => (
+              <tr key={`${m.vantage}:${m.ttl}:${m.node.ip}`}>
+                <td>{vantageLabels.get(m.vantage) ?? m.vantage}</td>
+                <td>{m.ttl}</td>
+                <td>{m.node.received > 0 ? ms(rttOf(m.node, metric)) : '—'}</td>
+                <td>
+                  {m.node.received}/{m.node.sent}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {node.network?.sources && node.network.sources.length > 0 ? (
+        <p className={styles.detailsText}>Network data: {node.network.sources.join(', ')}.</p>
+      ) : null}
+      <div className={styles.toolbarGroup}>
+        {node.kind === 'group' && node.networkKey ? (
+          <Button size="sm" variant="secondary" onClick={() => onExpand(node.networkKey as string)}>
+            Show each hop
+          </Button>
+        ) : null}
+        {node.kind === 'source' && onFocusVantage ? (
+          <Button size="sm" variant="secondary" onClick={() => onFocusVantage(node.vantages[0])}>
+            Open this vantage's rounds
+          </Button>
+        ) : null}
+        <Button size="sm" variant="secondary" onClick={onClear}>
+          Clear selection
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+function EdgeDetails({
+  edge,
+  from,
+  to,
+  nodeName,
+  vantageLabels,
+  ms,
+  onClear,
+}: {
+  edge: OverlayEdge
+  from?: OverlayNode
+  to?: OverlayNode
+  nodeName: (n?: OverlayNode) => string
+  vantageLabels: ReadonlyMap<string, string>
+  ms: (v: number) => string
+  onClear: () => void
+}) {
+  const what =
+    edge.kind === 'unreached'
+      ? 'The trace stopped here, before the target.'
+      : edge.kind === 'gap'
+        ? edge.missingHops === undefined
+          ? 'Hops between these two did not answer; how many is unknown.'
+          : `${edge.missingHops} ${edge.missingHops === 1 ? 'hop' : 'hops'} between these two did not answer.`
+        : 'These two answered at consecutive hops.'
+  return (
+    <section className={styles.detailsSection} aria-label="Selected link">
+      <h3 className={styles.detailsHeading}>
+        {nodeName(from)} → {nodeName(to)}
+      </h3>
+      <p className={styles.detailsText}>{what}</p>
+      <dl className={styles.facts}>
+        {edge.delayMs !== undefined ? (
+          <>
+            <dt>Adds</dt>
+            <dd>{ms(edge.delayMs)}</dd>
+          </>
+        ) : null}
+        <dt>Traced from</dt>
+        <dd>{edge.vantages.map((v) => vantageLabels.get(v) ?? v).join(', ')}</dd>
+      </dl>
+      <div className={styles.toolbarGroup}>
+        <Button size="sm" variant="secondary" onClick={onClear}>
+          Clear selection
+        </Button>
+      </div>
+    </section>
+  )
+}

@@ -249,15 +249,24 @@ export function lossByHop(
   })
 }
 
+/** worstPathNode is the responder to look at first: the one with the most
+ * loss that carries on toward the target (forwarding loss; on older rounds,
+ * the share of probes it did not answer), then the one whose minimum
+ * response rose most over the hop before it — where the path got slow, not
+ * merely the slowest hop, since every hop after a slow link is slow too. */
 export function worstPathNode(path: Path): VizNode | undefined {
-  return layoutPath(path)
-    .nodes.filter((node) => !node.isSource)
-    .sort(
-      (a, b) =>
-        b.lossRatio - a.lossRatio ||
-        (b.node?.rtt_avg_ms ?? 0) - (a.node?.rtt_avg_ms ?? 0) ||
-        a.id.localeCompare(b.id),
-    )[0]
+  const nodes = layoutPath(path).nodes.filter((node) => !node.isSource)
+  const previousMin = new Map<number, number>()
+  let floor = 0
+  for (const hop of [...path.hops].sort((a, b) => a.ttl - b.ttl)) {
+    previousMin.set(hop.ttl, floor)
+    const answered = hop.nodes.filter((n) => n.received > 0).map((n) => n.rtt_min_ms)
+    if (answered.length > 0) floor = Math.min(...answered)
+  }
+  const loss = (n: VizNode) => n.node?.forwarding_loss_ratio ?? n.lossRatio
+  const step = (n: VizNode) =>
+    n.node && n.node.received > 0 ? n.node.rtt_min_ms - (previousMin.get(n.ttl) ?? 0) : 0
+  return nodes.sort((a, b) => loss(b) - loss(a) || step(b) - step(a) || a.id.localeCompare(b.id))[0]
 }
 
 /** lossTone maps a loss ratio to a status tone for token-driven coloring. */

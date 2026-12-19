@@ -99,6 +99,17 @@
   --chart-axis: 227 14% 37%;
   --chart-neutral: 226 11% 45%;
 
+  /* Path-view network identity: four hues kept clear of the status hues
+     (red, amber, green) so a network never reads as a state. The order is
+     the colour-vision safety: neighbouring networks along a path take
+     neighbouring slots, validated for CVD and normal-vision separation on
+     the card surface in both themes. Slots 2 and 4 sit under 3:1 on the light
+     card, so every network the view colours is also labelled by name. */
+  --viz-network-1: 212 75% 51%;
+  --viz-network-2: 168 100% 36%;
+  --viz-network-3: 252 72% 59%;
+  --viz-network-4: 336 77% 72%;
+
   --elevation-1: 0 1px 2px 0 hsl(216 28% 9% / 0.08);
   --elevation-2: 0 8px 22px -14px hsl(216 28% 9% / 0.35);
   --elevation-3: 0 22px 60px -30px hsl(216 28% 9% / 0.45);
@@ -159,6 +170,10 @@
   --chart-grid: 218 14% 48%;
   --chart-axis: 219 16% 69%;
   --chart-neutral: 218 12% 55%;
+  --viz-network-1: 211 84% 56%;
+  --viz-network-2: 169 100% 33%;
+  --viz-network-3: 250 76% 73%;
+  --viz-network-4: 335 72% 59%;
 
   --elevation-1: 0 1px 2px 0 hsl(220 40% 2% / 0.5);
   --elevation-2: 0 12px 30px -18px hsl(220 40% 2% / 0.8);
