@@ -108,3 +108,32 @@ describe('path overlay view', () => {
     expect(await axe(container)).toHaveNoViolations()
   })
 })
+
+describe('path time strip', () => {
+  test('steps through rounds and back to the latest', async () => {
+    const user = userEvent.setup()
+    renderApp('/path')
+    await overlayGraph()
+    const strip = screen.getByRole('group', { name: 'Rounds' })
+    expect(within(strip).getByText(/3 of 3/)).toBeInTheDocument()
+    expect(within(strip).getByText(/target reached/)).toBeInTheDocument()
+    expect(within(strip).getByRole('button', { name: 'Latest' })).toBeDisabled()
+
+    await user.click(within(strip).getByRole('button', { name: 'Previous round' }))
+    expect(await within(strip).findByText(/2 of 3/)).toBeInTheDocument()
+    expect(
+      within(strip).getByRole('button', { name: /round 2 of 3/i, pressed: true }),
+    ).toBeInTheDocument()
+
+    await user.click(within(strip).getByRole('button', { name: 'Latest' }))
+    expect(await within(strip).findByText(/3 of 3/)).toBeInTheDocument()
+    expect(within(strip).getByRole('button', { name: 'Next round' })).toBeDisabled()
+  })
+
+  test('the legend explains the MPLS mark', async () => {
+    renderApp('/path')
+    await overlayGraph()
+    const legend = screen.getByRole('list', { name: 'Legend' })
+    expect(within(legend).getByText(/answered with an MPLS label stack/)).toBeInTheDocument()
+  })
+})

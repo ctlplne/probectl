@@ -58,6 +58,60 @@
   width: 12rem;
 }
 
+/* Time strip: one tick per round, the selected one outlined. */
+.timeStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.timeLabel {
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-caption);
+}
+
+.ticks {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tick {
+  display: block;
+  width: var(--space-2);
+  height: var(--space-4);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.tick_ok {
+  background: hsl(var(--status-success));
+}
+
+.tick_warn {
+  background: hsl(var(--status-warning));
+}
+
+.tick_bad {
+  background: hsl(var(--destructive));
+}
+
+.tickCurrent {
+  outline: var(--focus-ring-width) solid hsl(var(--brand-accent));
+  outline-offset: var(--focus-ring-offset);
+}
+
+.timeNow {
+  color: hsl(var(--foreground));
+  font-size: var(--font-size-caption);
+}
+
 .canvas {
   position: relative;
   overflow: auto;
@@ -73,6 +127,9 @@
 
 .svg {
   display: block;
+  /* The reset caps every svg at its container; this graph keeps its own
+     width and scrolls inside the canvas instead of shrinking its text. */
+  max-width: none;
   font-family: var(--font-sans);
 }
 
@@ -172,12 +229,27 @@
 /* Nodes. */
 .node {
   cursor: pointer;
-  outline: none;
   transition: opacity var(--motion-fast) var(--easing-standard);
 }
 
 .hop {
   stroke-width: 1.5;
+}
+
+/* An invisible hit area under each node keeps it a 24px+ target. */
+.hit {
+  fill: transparent;
+  stroke: none;
+}
+
+.node:focus-visible {
+  outline: var(--focus-ring-width) solid hsl(var(--focus));
+  outline-offset: var(--focus-ring-offset);
+}
+
+.node:focus-visible .hit {
+  stroke: hsl(var(--focus));
+  stroke-width: var(--focus-ring-width);
 }
 
 /* The network colour fills the hop; a foreground outline keeps the shape at
@@ -225,6 +297,18 @@
 
 .lossGlyph {
   fill: hsl(var(--destructive-foreground));
+  font-size: var(--font-size-3xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.mplsBadge rect {
+  fill: hsl(var(--card));
+  stroke: hsl(var(--foreground) / 0.7);
+  stroke-width: 1;
+}
+
+.mplsBadge text {
+  fill: hsl(var(--foreground));
   font-size: var(--font-size-3xs);
   font-weight: var(--font-weight-semibold);
 }

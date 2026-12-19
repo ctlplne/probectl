@@ -6,7 +6,7 @@
 
 import { useMemo, type KeyboardEvent } from 'react'
 import styles from './PathProfile.module.css'
-import { layoutPath, lossTone, NODE_W, summarizePathForGraph, type VizNode } from './layout'
+import { layoutPath, lossTone, summarizePathForGraph, type VizNode } from './layout'
 import type { Path } from '../api/paths'
 import { useI18n } from '../i18n/useI18n'
 import { formatPercentValue, formatUnit } from '../i18n/number'
@@ -21,6 +21,12 @@ function fmtLoss(loss: number, locale: string) {
 const PLOT_H = 180
 const TOP = 18
 const AXIS_H = 34
+// The profile has its own fixed plot width: it used to reuse the topology
+// layout's pixel width, so a long route shrank to unreadable text.
+const VIEW_W = 960
+const LEFT = 56
+const RIGHT = 24
+const MAX_AXIS_LABELS = 16
 
 /**
  * PathProfile is the latency elevation view of the same merged traceroute the
@@ -40,10 +46,11 @@ export function PathProfile({
 }) {
   const { locale } = useI18n()
   const summarized = useMemo(() => summarizePathForGraph(path, selectedId), [path, selectedId])
-  const { nodes, width } = useMemo(
+  const { nodes } = useMemo(
     () => layoutPath(summarized.path, summarized.branchLabels),
     [summarized],
   )
+  const width = VIEW_W
 
   const measured = useMemo(() => nodes.filter((n) => (n.node?.rtt_avg_ms ?? -1) >= 0), [nodes])
   const maxRtt = useMemo(
@@ -51,7 +58,6 @@ export function PathProfile({
     [measured],
   )
   const yFor = (rtt: number) => TOP + (1 - rtt / maxRtt) * PLOT_H
-  const cxFor = (n: VizNode) => n.x + NODE_W / 2
 
   const columns = useMemo(() => {
     const byX = new Map<number, { x: number; label: string; rtts: number[] }>()
@@ -67,12 +73,18 @@ export function PathProfile({
     }
     return [...byX.values()].sort((a, b) => a.x - b.x)
   }, [nodes])
+  const columnX = useMemo(() => {
+    const step = (VIEW_W - LEFT - RIGHT) / Math.max(1, columns.length - 1)
+    return new Map(columns.map((c, i) => [c.x, LEFT + i * step]))
+  }, [columns])
+  const cxFor = (n: VizNode) => columnX.get(n.x) ?? LEFT
+  const labelEvery = Math.max(1, Math.ceil(columns.length / MAX_AXIS_LABELS))
 
   const meanPoints = columns
     .filter((c) => c.rtts.length > 0)
     .map((c) => {
       const mean = c.rtts.reduce((sum, v) => sum + v, 0) / c.rtts.length
-      return `${c.x + NODE_W / 2},${yFor(mean)}`
+      return `${columnX.get(c.x) ?? LEFT},${yFor(mean)}`
     })
     .join(' ')
 
@@ -108,7 +120,9 @@ export function PathProfile({
         ) : null}
 
         {measured.map((n) => {
-          const tone = lossTone(n.lossRatio)
+          // Loss that carries on toward the target; a router that only
+          // rate-limits its own replies is not painted as a problem.
+          const tone = lossTone(n.node?.forwarding_loss_ratio ?? n.lossRatio)
           const cls = [styles.dot, styles[tone], n.id === selectedId ? styles.selected : '']
             .filter(Boolean)
             .join(' ')
@@ -136,17 +150,19 @@ export function PathProfile({
           )
         })}
 
-        {columns.map((c) => (
-          <text
-            key={c.x}
-            className={styles.axisLabel}
-            x={c.x + NODE_W / 2}
-            y={TOP + PLOT_H + 22}
-            textAnchor="middle"
-          >
-            {c.label}
-          </text>
-        ))}
+        {columns.map((c, i) =>
+          i % labelEvery === 0 || i === columns.length - 1 ? (
+            <text
+              key={c.x}
+              className={styles.axisLabel}
+              x={columnX.get(c.x) ?? LEFT}
+              y={TOP + PLOT_H + 22}
+              textAnchor="middle"
+            >
+              {c.label}
+            </text>
+          ) : null,
+        )}
       </svg>
     </div>
   )

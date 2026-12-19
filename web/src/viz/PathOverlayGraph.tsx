@@ -192,7 +192,7 @@ export function PathOverlayGraph({
     if (node.kind === 'source') return `Vantage ${node.label}`
     const parts = [
       node.kind === 'destination'
-        ? `Target ${node.label}`
+        ? `Target ${node.label} (destination)`
         : node.kind === 'group'
           ? `${node.label} in ${networkName(node.network)}`
           : `Hop ${node.label}`,
@@ -239,6 +239,7 @@ export function PathOverlayGraph({
           return `Network path to ${target} from ${sources} ${sources === 1 ? 'vantage' : 'vantages'}: ${hops} hops on the graph`
         })()}
         data-path-overlay-graph
+        data-path-graph
       >
         <g aria-hidden="true">
           {bands.map((band) => (
@@ -318,108 +319,139 @@ export function PathOverlayGraph({
           })}
         </g>
 
-        {graph.nodes.map((node) => {
-          const selected = selection?.kind === 'node' && selection.id === node.id
-          const dim = !touches(node.vantages) || (matches !== null && !matches.has(node.id))
-          return (
-            <g
-              key={node.id}
-              className={`${styles.node} ${dim ? styles.dim : ''}`}
-              transform={`translate(${node.x} ${node.y})`}
-              role="button"
-              tabIndex={0}
-              aria-pressed={selected}
-              aria-label={nodeAria(node)}
-              data-overlay-node={node.id}
-              onClick={() => onSelect({ kind: 'node', id: node.id })}
-              onDoubleClick={() =>
-                node.kind === 'group' && node.networkKey && onExpand(node.networkKey)
-              }
-              onKeyDown={(e) => keyDown(node, e)}
-              onMouseEnter={() => setHover({ kind: 'node', id: node.id })}
-              onMouseLeave={() =>
-                setHover((h) => (h?.kind === 'node' && h.id === node.id ? null : h))
-              }
-              onFocus={() => setHover({ kind: 'node', id: node.id })}
-              onBlur={() => setHover((h) => (h?.kind === 'node' && h.id === node.id ? null : h))}
-            >
-              {node.kind === 'source' ? (
-                <>
-                  <rect className={styles.source} x={-7} y={-7} width={14} height={14} rx={3} />
-                  <text className={styles.label} x={-14} y={4} textAnchor="end">
-                    {clip(node.label, 104)}
-                  </text>
-                </>
-              ) : node.kind === 'destination' ? (
-                <>
-                  <circle className={styles.destinationOuter} r={10} />
-                  {/* The centre takes the target network's colour, so every
-                      network in the legend is visible on the graph. */}
-                  <circle
-                    className={node.networkKey ? slotClass(node) : styles.destinationInner}
-                    r={4.5}
-                  />
-                  <text className={styles.label} x={16} y={0}>
-                    {clip(node.label, 128)}
-                  </text>
-                  {node.ip && node.ip !== node.label ? (
-                    <text className={styles.labelMuted} x={16} y={13}>
-                      {node.ip}
+        {[...graph.nodes]
+          .sort((a, c) => Number(a.kind === 'destination') - Number(c.kind === 'destination'))
+          .map((node) => {
+            const selected = selection?.kind === 'node' && selection.id === node.id
+            const dim = !touches(node.vantages) || (matches !== null && !matches.has(node.id))
+            return (
+              <g
+                key={node.id}
+                className={`${styles.node} ${dim ? styles.dim : ''}`}
+                transform={`translate(${node.x} ${node.y})`}
+                role="button"
+                tabIndex={0}
+                aria-pressed={selected}
+                aria-label={nodeAria(node)}
+                data-overlay-node={node.id}
+                onClick={() => onSelect({ kind: 'node', id: node.id })}
+                onDoubleClick={() =>
+                  node.kind === 'group' && node.networkKey && onExpand(node.networkKey)
+                }
+                onKeyDown={(e) => keyDown(node, e)}
+                onMouseEnter={() => setHover({ kind: 'node', id: node.id })}
+                onMouseLeave={() =>
+                  setHover((h) => (h?.kind === 'node' && h.id === node.id ? null : h))
+                }
+                onFocus={() => setHover({ kind: 'node', id: node.id })}
+                onBlur={() => setHover((h) => (h?.kind === 'node' && h.id === node.id ? null : h))}
+              >
+                {node.kind === 'source' ? (
+                  <>
+                    {/* Hit areas: every node is a 24px+ target (WCAG 2.5.8). */}
+                    <rect
+                      className={styles.hit}
+                      x={-(Math.min(104, node.label.length * 7) + 22)}
+                      y={-14}
+                      width={Math.min(104, node.label.length * 7) + 36}
+                      height={28}
+                      rx={6}
+                    />
+                    <rect className={styles.source} x={-7} y={-7} width={14} height={14} rx={3} />
+                    <text className={styles.label} x={-14} y={4} textAnchor="end">
+                      {clip(node.label, 104)}
                     </text>
-                  ) : null}
-                </>
-              ) : node.kind === 'group' ? (
-                <>
-                  <rect
-                    className={`${styles.hop} ${slotClass(node)}`}
-                    x={-15}
-                    y={-9}
-                    width={30}
-                    height={18}
-                    rx={9}
-                  />
-                  <text className={styles.groupText} x={0} y={3.5} textAnchor="middle">
-                    {node.members?.length ?? 0}
-                  </text>
-                  <text className={styles.labelMuted} x={0} y={24} textAnchor="middle">
-                    {clip(
-                      node.network?.asn ? `AS${node.network.asn}` : networkName(node.network),
-                      Math.max(colW - 8, 48),
-                    )}
-                  </text>
-                </>
-              ) : (
-                <>
-                  <circle className={`${styles.hop} ${slotClass(node)}`} r={HOP_R} />
-                  {(() => {
-                    // A selected, lossy or matched hop keeps its whole label
-                    // even when the columns are too narrow for the rest.
-                    const emphasized =
-                      selected || lossy(node) || (matches !== null && matches.has(node.id))
-                    if (!showLabels && !emphasized) return null
-                    return (
-                      <text className={styles.labelMuted} x={0} y={20} textAnchor="middle">
-                        {clip(node.label, emphasized ? Math.max(colW - 8, 150) : colW - 8)}
+                  </>
+                ) : node.kind === 'destination' ? (
+                  <>
+                    <rect
+                      className={styles.hit}
+                      x={-14}
+                      y={-14}
+                      width={
+                        30 + Math.min(128, Math.max(node.label.length, (node.ip ?? '').length) * 7)
+                      }
+                      height={34}
+                      rx={6}
+                    />
+                    <circle className={styles.destinationOuter} r={10} />
+                    {/* The centre takes the target network's colour, so every
+                      network in the legend is visible on the graph. */}
+                    <circle
+                      className={node.networkKey ? slotClass(node) : styles.destinationInner}
+                      r={4.5}
+                    />
+                    <text className={styles.label} x={16} y={0}>
+                      {clip(node.label, 128)}
+                    </text>
+                    {node.ip && node.ip !== node.label ? (
+                      <text className={styles.labelMuted} x={16} y={13}>
+                        {node.ip}
                       </text>
-                    )
-                  })()}
-                </>
-              )}
-              {node.kind !== 'source' && lossy(node) ? (
-                <>
-                  <circle className={styles.lossRing} r={node.kind === 'destination' ? 13 : 11} />
-                  <circle className={styles.lossBadge} cx={10} cy={-10} r={6} />
-                  <text className={styles.lossGlyph} x={10} y={-7} textAnchor="middle">
-                    !
-                  </text>
-                </>
-              ) : null}
-              {selected ? (
-                <circle className={styles.selectedRing} r={node.kind === 'group' ? 20 : 15} />
-              ) : null}
-            </g>
-          )
-        })}
+                    ) : null}
+                  </>
+                ) : node.kind === 'group' ? (
+                  <>
+                    <rect className={styles.hit} x={-18} y={-14} width={36} height={28} rx={8} />
+                    <rect
+                      className={`${styles.hop} ${slotClass(node)}`}
+                      x={-15}
+                      y={-9}
+                      width={30}
+                      height={18}
+                      rx={9}
+                    />
+                    <text className={styles.groupText} x={0} y={3.5} textAnchor="middle">
+                      {node.members?.length ?? 0}
+                    </text>
+                    <text className={styles.labelMuted} x={0} y={24} textAnchor="middle">
+                      {clip(
+                        node.network?.asn ? `AS${node.network.asn}` : networkName(node.network),
+                        Math.max(colW - 8, 48),
+                      )}
+                    </text>
+                  </>
+                ) : (
+                  <>
+                    <circle className={styles.hit} r={13} />
+                    <circle className={`${styles.hop} ${slotClass(node)}`} r={HOP_R} />
+                    {(() => {
+                      // A selected, lossy or matched hop keeps its whole label
+                      // even when the columns are too narrow for the rest.
+                      const emphasized =
+                        selected || lossy(node) || (matches !== null && matches.has(node.id))
+                      if (!showLabels && !emphasized) return null
+                      return (
+                        <text className={styles.labelMuted} x={0} y={20} textAnchor="middle">
+                          {clip(node.label, emphasized ? Math.max(colW - 8, 150) : colW - 8)}
+                        </text>
+                      )
+                    })()}
+                  </>
+                )}
+                {(node.kind === 'hop' || node.kind === 'group') && node.mpls ? (
+                  <g className={styles.mplsBadge}>
+                    <rect x={-18} y={-16} width={12} height={11} rx={2} />
+                    <text x={-12} y={-7.5} textAnchor="middle">
+                      M
+                    </text>
+                  </g>
+                ) : null}
+                {node.kind !== 'source' && lossy(node) ? (
+                  <>
+                    <circle className={styles.lossRing} r={node.kind === 'destination' ? 13 : 11} />
+                    <circle className={styles.lossBadge} cx={10} cy={-10} r={6} />
+                    <text className={styles.lossGlyph} x={10} y={-7} textAnchor="middle">
+                      !
+                    </text>
+                  </>
+                ) : null}
+                {selected ? (
+                  <circle className={styles.selectedRing} r={node.kind === 'group' ? 20 : 15} />
+                ) : null}
+              </g>
+            )
+          })}
       </svg>
 
       {hovered && hovered.kind !== 'source' ? (
@@ -484,6 +516,18 @@ export function PathOverlayGraph({
                 return best === undefined ? '—' : `${ms(best)} (${metric})`
               })()}
             </dd>
+            {hovered.mpls ? (
+              <>
+                <dt>MPLS</dt>
+                <dd className={styles.mono}>
+                  {Array.from(
+                    new Set(
+                      hovered.measures.flatMap((m) => (m.node.mpls ?? []).map((l) => l.label)),
+                    ),
+                  ).join(', ')}
+                </dd>
+              </>
+            ) : null}
             <dt>Answered</dt>
             <dd>
               {hovered.received} of {hovered.sent} probes

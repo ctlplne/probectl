@@ -931,6 +931,9 @@ export function PathPage() {
                           onFocusVantage={(next) =>
                             setVantageChoice({ test: testId, vantage: next })
                           }
+                          rounds={rounds}
+                          selectedRoundId={selectedRound?.id}
+                          onSelectRound={chooseRound}
                         />
                       ) : null
                     ) : pathView === 'profile' ? (

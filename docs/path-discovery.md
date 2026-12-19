@@ -402,6 +402,19 @@ the overlay has nothing to draw.
   starts, the biggest delay step, and any vantage whose trace stopped short.
 - **Text.** **Text** shows each vantage's route as traceroute-style lines, one per
   TTL, silent ones as `*`.
+- **MPLS.** A hop that answered with an MPLS label stack carries an `M`; its
+  labels are in the hover card and the details.
+- **Time.** Above the graph, one tick per discovery round of the page's
+  vantage, oldest on the left, coloured by what happened at the target (reached,
+  stopped short, or lossy at the target) and named in words for the selected
+  round. **Previous**, **Next** and **Latest** step through them, and every
+  vantage on the graph shows its newest round at or before the selected time
+  ([`PathTimeStrip.tsx`](../web/src/viz/PathTimeStrip.tsx)).
+- **Latency profile.** The **Latency profile** view plots each hop's average
+  response on a plot of its own width, so a long route stays readable, and
+  colours each hop by forwarding loss. The **Loss by hop** chart beside it shows
+  forwarding loss too (on older rounds, the share of probes a hop did not
+  answer), so a router that only rate-limits its replies is not drawn as loss.
 - A summary above the graph shows the selected path, tenant and time scope,
   measurement fidelity, worst hop and a next-action card. The worst hop is the
   one with the most loss that carries on toward the target, then the one whose

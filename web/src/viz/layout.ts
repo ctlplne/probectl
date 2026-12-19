@@ -239,8 +239,12 @@ export function lossByHop(
     let loss = 0
     let ip = hop.nodes[0]?.ip ?? '*'
     for (const n of hop.nodes) {
-      if (n.loss_ratio > loss) {
-        loss = n.loss_ratio
+      // Loss that carries on toward the target; a router that only
+      // rate-limits its own replies is not a loss bar. Older rounds have
+      // only the share of probes a hop did not answer.
+      const carried = n.forwarding_loss_ratio ?? n.loss_ratio
+      if (carried > loss) {
+        loss = carried
         ip = n.ip
       }
     }

@@ -7,7 +7,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import styles from './PathOverlay.module.css'
 import { Button, ErrorState, Field, LoadingState, Select } from '../components'
-import { usePathOverlay, type PathOverlayItem } from '../api/paths'
+import { usePathOverlay, type PathOverlayItem, type PathSnapshot } from '../api/paths'
+import { PathTimeStrip } from './PathTimeStrip'
 import {
   analyzeOverlay,
   assignNetworks,
@@ -57,11 +58,13 @@ function marginsFor(graph: OverlayGraph) {
   const targetIP = graph.nodes
     .filter((n) => n.kind === 'destination')
     .reduce((m, n) => Math.max(m, (n.ip ?? '').length), 0)
+  // Room for the labels themselves (about 8px a character at caption size),
+  // so no label or hit area runs past the graph's own edge.
   return {
-    left: Math.min(150, Math.max(64, Math.min(longest('source'), 16) * 7 + 30)),
+    left: Math.min(160, Math.max(72, Math.min(longest('source'), 16) * 8 + 34)),
     right: Math.min(
-      190,
-      Math.max(84, Math.max(Math.min(longest('destination'), 20), targetIP) * 7 + 32),
+      230,
+      Math.max(96, Math.max(Math.min(longest('destination'), 20), targetIP) * 8 + 44),
     ),
   }
 }
@@ -110,6 +113,10 @@ export interface PathOverlayViewProps {
   onSelectHop?: (ip: string | null) => void
   /** Called when the reader asks for one vantage's own round (lower panels). */
   onFocusVantage?: (vantage: string) => void
+  /** Discovery rounds of the page's vantage, for the time strip. */
+  rounds?: PathSnapshot[]
+  selectedRoundId?: string
+  onSelectRound?: (round: PathSnapshot) => void
 }
 
 export function PathOverlayView({
@@ -120,6 +127,9 @@ export function PathOverlayView({
   selectedIp,
   onSelectHop,
   onFocusVantage,
+  rounds,
+  selectedRoundId,
+  onSelectRound,
 }: PathOverlayViewProps) {
   const { locale } = useI18n()
   const overlay = usePathOverlay(testId, at)
@@ -324,6 +334,15 @@ export function PathOverlayView({
         </div>
       </div>
 
+      {rounds && onSelectRound ? (
+        <PathTimeStrip
+          rounds={rounds}
+          selectedId={selectedRoundId}
+          lossRatio={thresholds.lossRatio}
+          onSelect={onSelectRound}
+        />
+      ) : null}
+
       <div className={styles.view}>
         <div className={styles.main}>
           {view === 'text' ? (
@@ -332,7 +351,7 @@ export function PathOverlayView({
             </pre>
           ) : (
             <>
-              <p className={styles.hint}>
+              <p className={styles.hint} data-path-graph-scroll-hint>
                 {fitLabel}. Hover or focus a hop for details, select it to trace the paths through
                 it.
                 {overlay.data?.truncated
@@ -349,6 +368,7 @@ export function PathOverlayView({
               <div
                 ref={canvasRef}
                 className={styles.canvas}
+                data-path-graph-scroll
                 role="region"
                 aria-label="Path graph"
                 tabIndex={-1}
@@ -375,7 +395,7 @@ export function PathOverlayView({
         </div>
 
         <div className={styles.below}>
-          <aside className={styles.details} aria-label="Path details">
+          <section className={styles.details} aria-label="Path details">
             {selectedNode ? (
               <NodeDetails
                 node={selectedNode}
@@ -456,7 +476,7 @@ export function PathOverlayView({
                 </table>
               </section>
             )}
-          </aside>
+          </section>
           {view === 'graph' ? (
             <ul className={styles.legend} aria-label="Legend">
               {networks
@@ -491,6 +511,7 @@ export function PathOverlayView({
               </li>
               <li className={styles.legendItem}>“✕”: the trace stopped before the target</li>
               <li className={styles.legendItem}>Thicker links are shared by more vantages</li>
+              <li className={styles.legendItem}>“M”: answered with an MPLS label stack</li>
             </ul>
           ) : null}
         </div>
