@@ -161,9 +161,9 @@ validation.
 | Credentials Secret | parameter `secrets.existingSecret` | `values.secrets.existingSecret` |
 | Sizing profile | `valueFiles` (`values-medium.yaml` as shipped) | `values` (the manifest sets three replicas and a budget of two; copy a full profile to use another) |
 
-**What happens inside.** All three GitOps sources pin the published v0.7.7 chart
+**What happens inside.** All three GitOps sources pin the published v0.7.10 chart
 digest. Flux verifies its keyless [cosign](glossary.md#sigstore) signature
-against this repository's **exact v0.7.7 release workflow identity** before it reconciles
+against this repository's **exact v0.7.10 release workflow identity** before it reconciles
 ([`ocirepository.yaml`](../deploy/gitops/flux/ocirepository.yaml)). Argo CD has
 no inline chart verification; its native OCI source needs Argo CD 3.1 or
 later. Verify the new digest's exact signer with the `cosign verify` command in

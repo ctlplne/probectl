@@ -108,14 +108,16 @@ against.
 | **v0.7.7** | published and cosign-signed; 146 assets, including `probectl-deploy-0.7.7.tar.gz` and the amd64 and arm64 air-gap bundles | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 | v0.7.8 | **not published**: the release stopped at its root-cause evaluation check, before anything was built | not published | not published |
 | v0.7.9 | **not published**: the release stopped at the signed eBPF agent's load proof, so no GitHub release, binaries or packages exist | not published | **Pushed without a release** as `0.7.9`, and `latest` moved to them. All 12 public component images are signed by digest; 11 carry SPDX attestations, and `probectl-browser-agent` has none (its SBOM step failed on a network error). The anonymous pull and verification job did not run |
+| **v0.7.10** | published and cosign-signed; 152 assets: v0.7.7's 146 plus the offline license verifier `probectl-license` for amd64 and arm64, each with its `.sig` and `.pem`. Includes `probectl-deploy-0.7.10.tar.gz` and the amd64 and arm64 air-gap bundles | Both chart packages and their OCI digests are signed | Public component images are signed by digest with SPDX attestations; the anonymous pull and verification job passed |
 
 v0.6.5 through v0.7.4 were published under a rule that flagged any release with
 acknowledged capability gaps as a pre-release. That rule ended on 2026-12-04:
-v0.7.4 and every later release are full releases, the newest (v0.7.7) is
+v0.7.4 and every later release are full releases, the newest (v0.7.10) is
 GitHub's **Latest**, and the older four keep their pre-release flag. The GHCR `:latest` image tag is a separate mutable pointer:
 the release's images job moves it, so it follows the newest tag whose images
-were pushed. Since the v0.7.9 run, that is the `0.7.9` images, which belong to
-no release. To install, choose an explicit
+were pushed, even when that tag's release then fails: the v0.7.9 run left it on
+images that belong to no release. Since the v0.7.10 release it points at the
+`0.7.10` images. To install, choose an explicit
 release and verify its signature and checksum below.
 
 **v0.6.5 is a partial release, and the gaps are specific.** Its binaries,
@@ -147,14 +149,14 @@ somewhere else, proceed anyway".
 ## Verify a download by hand
 
 The running example verifies the `probectl-control` binary for `linux/amd64`
-from release v0.7.7. Replace the tag with a release the table above lists as
+from release v0.7.10. Replace the tag with a release the table above lists as
 cosign-signed. Run every block in the same shell.
 
 You need `cosign` ([installation guide](https://docs.sigstore.dev/cosign/system_config/installation/)),
 `gh` (GitHub's command-line tool), and `sha256sum`.
 
 ```sh
-TAG=v0.7.7
+TAG=v0.7.10
 BIN=probectl-control_${TAG}_linux_amd64   # use linux_arm64 on ARM64
 ISSUER="https://token.actions.githubusercontent.com"
 IDENTITY="https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/${TAG}"
@@ -166,19 +168,19 @@ gh release download "$TAG" --repo ctlplne/probectl \
 The `${BIN}*` pattern matches three files: the binary, `<binary>.sig` (the
 signature) and `<binary>.pem` (the signing certificate). The `checksums.txt*`
 pattern fetches the checksum list and its own `.sig` and `.pem`. The release
-page lists these names (output of `gh release view v0.7.7 --json assets`,
+page lists these names (output of `gh release view v0.7.10 --json assets`,
 filtered to the checksum and control-plane files):
 
 ```text
 checksums.txt
 checksums.txt.pem
 checksums.txt.sig
-probectl-control_v0.7.7_linux_amd64
-probectl-control_v0.7.7_linux_amd64.pem
-probectl-control_v0.7.7_linux_amd64.sig
-probectl-control_v0.7.7_linux_arm64
-probectl-control_v0.7.7_linux_arm64.pem
-probectl-control_v0.7.7_linux_arm64.sig
+probectl-control_v0.7.10_linux_amd64
+probectl-control_v0.7.10_linux_amd64.pem
+probectl-control_v0.7.10_linux_amd64.sig
+probectl-control_v0.7.10_linux_arm64
+probectl-control_v0.7.10_linux_arm64.pem
+probectl-control_v0.7.10_linux_arm64.sig
 ```
 
 If a `.sig` or `.pem` is missing, stop. The release is unsigned (see the table

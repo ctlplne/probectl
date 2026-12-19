@@ -56,7 +56,7 @@ copies or enables anything. Put `<binary>.sig` and `<binary>.pem` next to the
 binary (or set `PROBECTL_COSIGN_SIG` / `PROBECTL_COSIGN_CERT`) and run:
 
 ```sh
-sudo ./install.sh --release-tag v0.7.7 ./probectl-ebpf-agent ./probectl-ebpf-agent.example.yml
+sudo ./install.sh --release-tag v0.7.10 ./probectl-ebpf-agent ./probectl-ebpf-agent.example.yml
 ```
 
 Choose the exact signed release tag independently of the downloaded file name.
