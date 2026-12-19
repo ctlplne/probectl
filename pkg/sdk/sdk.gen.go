@@ -4695,6 +4695,24 @@ type PathMeasurementFidelity struct {
 	Version              int    `json:"version"`
 }
 
+type PathOverlay struct {
+	Items     []PathOverlayItem `json:"items"`
+	Target    string            `json:"target"`
+	TestId    string            `json:"test_id"`
+	Truncated bool              `json:"truncated"`
+}
+
+// One vantage's newest round (at or before at, when given).
+type PathOverlayItem struct {
+	AgentId    string `json:"agent_id,omitempty"`
+	AgentName  string `json:"agent_name,omitempty"`
+	Label      string `json:"label"`
+	ObservedAt string `json:"observed_at"`
+	Path       Path   `json:"path"`
+	RoundId    string `json:"round_id"`
+	Vantage    string `json:"vantage"`
+}
+
 // One immutable path-discovery round. The opaque ID is always read under tenant_id and target scope.
 type PathSnapshot struct {
 	CompletedAt *string `json:"completed_at,omitempty"`
@@ -12721,6 +12739,29 @@ func (c *Client) ListTestPathHistory(ctx context.Context, req ListTestPathHistor
 		query.Set("limit", formatQueryValue(*req.Limit))
 	}
 	var out PathHistory
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Read every vantage's path for a test at once
+type GetTestPathOverlayRequest struct {
+	At *string `json:"-"`
+	Id string  `json:"-"`
+}
+
+func (c *Client) GetTestPathOverlay(ctx context.Context, req GetTestPathOverlayRequest) (*PathOverlay, error) {
+	path := "/v1/tests/{id}/path/overlay"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	if req.At != nil {
+		query.Set("at", formatQueryValue(*req.At))
+	}
+	var out PathOverlay
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
 		return nil, err
 	}

@@ -98,4 +98,60 @@ func TestPathReadsByVantageStayInTheTenant(t *testing.T) {
 		list.Items[0].Vantage != path.VantageControlPlane || list.Items[1].Vantage != ownVantage || list.Items[1].AgentName != "edge-0" {
 		t.Fatalf("vantages = %d %s", rec.Code, rec.Body)
 	}
+	assertPathOverlayStaysInTheTenant(t, srv, tenants, testIDs, ownVantage)
+}
+
+type overlayReply struct {
+	Target string `json:"target"`
+	Items  []struct {
+		Vantage   string    `json:"vantage"`
+		AgentName string    `json:"agent_name"`
+		RoundID   string    `json:"round_id"`
+		Path      path.Path `json:"path"`
+	} `json:"items"`
+}
+
+// The overlay reads every vantage of a test at once and still only the
+// caller's: its own control plane and agents, never another tenant's rounds,
+// and no read of another tenant's test.
+func assertPathOverlayStaysInTheTenant(t *testing.T, srv *Server, tenants, testIDs []string, ownVantage string) {
+	t.Helper()
+	h := srv.Handler()
+	overlay := func(tenant, testID, query string) (int, overlayReply) {
+		rec := apiReq(t, h, http.MethodGet, "/v1/tests/"+testID+"/path/overlay"+query, tenant, nil)
+		var reply overlayReply
+		_ = json.Unmarshal(rec.Body.Bytes(), &reply)
+		return rec.Code, reply
+	}
+	code, reply := overlay(tenants[0], testIDs[0], "")
+	if code != http.StatusOK || reply.Target != "shop.example" || len(reply.Items) != 2 ||
+		reply.Items[0].Vantage != path.VantageControlPlane || reply.Items[0].Path.Hops[0].Nodes[0].IP != "198.51.100.1" ||
+		reply.Items[1].Vantage != ownVantage || reply.Items[1].AgentName != "edge-0" ||
+		reply.Items[1].Path.Vantage != ownVantage || reply.Items[1].Path.Target != "shop.example" ||
+		reply.Items[1].Path.Hops[0].Nodes[0].IP != "10.9.9.9" || reply.Items[0].RoundID == "" {
+		t.Fatalf("overlay = %d %+v, want the control plane's and the tenant's own agent's rounds", code, reply)
+	}
+	if code, reply := overlay(tenants[1], testIDs[1], ""); code != http.StatusOK || len(reply.Items) != 0 {
+		t.Fatalf("another tenant's overlay = %d %+v, want no rounds", code, reply)
+	}
+	if code, _ := overlay(tenants[1], testIDs[0], ""); code != http.StatusNotFound {
+		t.Fatalf("overlay of another tenant's test = %d, want 404", code)
+	}
+	if code, _ := overlay(tenants[0], testIDs[0], "?at=yesterday"); code != http.StatusUnprocessableEntity {
+		t.Fatalf("malformed at = %d, want 422", code)
+	}
+
+	// at picks each vantage's newest round at or before it.
+	before := time.Now().UTC()
+	time.Sleep(20 * time.Millisecond)
+	newer := &path.Path{Target: "shop.example", Hops: []path.Hop{{TTL: 1, Nodes: []path.HopNode{{IP: "198.51.100.2", Sent: 3, Received: 3}}}}}
+	if err := srv.PathStore().Save(context.Background(), tenants[0], newer); err != nil {
+		t.Fatal(err)
+	}
+	if _, reply := overlay(tenants[0], testIDs[0], ""); len(reply.Items) != 2 || reply.Items[0].Path.Hops[0].Nodes[0].IP != "198.51.100.2" {
+		t.Fatalf("latest overlay = %+v, want the newer control-plane round", reply)
+	}
+	if _, reply := overlay(tenants[0], testIDs[0], "?at="+before.Format(time.RFC3339Nano)); len(reply.Items) != 2 || reply.Items[0].Path.Hops[0].Nodes[0].IP != "198.51.100.1" {
+		t.Fatalf("overlay at %s = %+v, want the earlier control-plane round", before, reply)
+	}
 }

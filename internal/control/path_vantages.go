@@ -39,12 +39,24 @@ func (s *Server) handleGetPathVantages(w http.ResponseWriter, r *http.Request) e
 	if err != nil {
 		return err
 	}
+	items, err := s.pathVantagesFor(r, tid, test.ID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	return nil
+}
+
+// pathVantagesFor lists the control plane, then every agent of the tenant that
+// has reported a result for the test, by agent id. An agent that is not the
+// tenant's (or is gone) is never listed.
+func (s *Server) pathVantagesFor(r *http.Request, tid, testID string) ([]pathVantage, error) {
 	items := []pathVantage{{Vantage: path.VantageControlPlane, Label: "Control plane"}}
 	seen := map[string]bool{}
 	var agentIDs []string
 	if s.latestResults != nil {
 		for _, rv := range s.latestResults.List(tid) {
-			if rv.AgentID == "" || rv.Attributes[otel.AttrTestID] != test.ID || seen[rv.AgentID] {
+			if rv.AgentID == "" || rv.Attributes[otel.AttrTestID] != testID || seen[rv.AgentID] {
 				continue
 			}
 			seen[rv.AgentID] = true
@@ -66,11 +78,10 @@ func (s *Server) handleGetPathVantages(w http.ResponseWriter, r *http.Request) e
 			}
 			return nil
 		}); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
-	return nil
+	return items, nil
 }
 
 // PathStore is the tenant-scoped path store, shared with the agent transport

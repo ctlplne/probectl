@@ -149,7 +149,14 @@ Read an agent's rounds with `?vantage=agent:<agent id>` on `GET /v1/tests/{id}/p
 and `/path/history`, or `probectl test path <id> --query vantage=agent:<id>`.
 `GET /v1/tests/{id}/path/vantages` (`probectl test path-vantages <id>`) lists the
 control plane and every agent of your tenant that runs the test; on the Path
-page this is **Traced from**. Another tenant's agent is not found. Agent rounds
+page this is **Traced from**. Another tenant's agent is not found.
+`GET /v1/tests/{id}/path/overlay` (`probectl test path-overlay <id>`) returns
+each of those vantages' newest round in one response, so all of them can be
+drawn on one graph; with `at` (an RFC 3339 time), each vantage contributes its
+newest round at or before that time instead. A vantage with no round yet is
+left out, and one overlay carries the control plane and at most 49 agents
+(`truncated` says when it stopped short)
+([`path_overlay.go`](../internal/control/path_overlay.go)). Agent rounds
 do not yet feed path changes, the [incident](glossary.md#incident) fault-domain verdict or routing
 context, which read the control plane's rounds.
 
@@ -311,6 +318,8 @@ tool), as the code cites it.
 | `GET /v1/tests/{id}/path` | `probectl test path <id>` | `test.read` | Returns the latest stored path. Returns 404 until a discovery has run. |
 | `POST /v1/tests/{id}/path` | `probectl test path <id> --body '{}'` | `test.write` | Runs a discovery from the control plane, stores it and returns it. The handler ignores the body. |
 | `GET /v1/tests/{id}/path/history` | `probectl test path-history <id>` | `test.read` | Returns immutable rounds, newest first. |
+| `GET /v1/tests/{id}/path/vantages` | `probectl test path-vantages <id>` | `test.read` | Lists where the test's path can be read from. |
+| `GET /v1/tests/{id}/path/overlay` | `probectl test path-overlay <id>` | `test.read` | Returns every vantage's newest round (or its newest at or before `at`) at once. |
 | `GET /v1/tests/{id}/path/entities` | `probectl entities path-resolve <id>` | `test.read`, plus `entities.read` and each returned source's read permission | Joins the latest path to identity evidence. |
 | `PUT /v1/tests/{id}/entity-context` | `probectl entities path-context-assign <id>` | `agent.write` | Binds a test to a routing context. |
 

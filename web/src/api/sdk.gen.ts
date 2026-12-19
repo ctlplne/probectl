@@ -4519,6 +4519,23 @@ export interface PathMeasurementFidelity {
   version: number
 }
 
+export interface PathOverlay {
+  items: PathOverlayItem[]
+  target: string
+  test_id: string
+  truncated: boolean
+}
+
+export interface PathOverlayItem {
+  agent_id?: string
+  agent_name?: string
+  label: string
+  observed_at: string
+  path: Path
+  round_id: string
+  vantage: string
+}
+
 export interface PathSnapshot {
   completed_at?: string | null
   id: string
@@ -8046,6 +8063,13 @@ export interface ListTestPathHistoryRequest {
 
 export type ListTestPathHistoryResponse = PathHistory
 
+export interface GetTestPathOverlayRequest {
+  at?: string
+  id: string
+}
+
+export type GetTestPathOverlayResponse = PathOverlay
+
 export interface ListTestPathVantagesRequest {
   id: string
 }
@@ -10716,6 +10740,14 @@ export class ProbectlSDKClient {
     if (request.roundId !== undefined) for (const value of request.roundId) query.append("round_id", String(value))
     if (request.limit !== undefined) query.set("limit", String(request.limit))
     return this.requestJSON<ListTestPathHistoryResponse>("GET", path, query, undefined)
+  }
+
+  async getTestPathOverlay(request: GetTestPathOverlayRequest): Promise<GetTestPathOverlayResponse> {
+    let path = "/v1/tests/{id}/path/overlay"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    if (request.at !== undefined) query.set("at", String(request.at))
+    return this.requestJSON<GetTestPathOverlayResponse>("GET", path, query, undefined)
   }
 
   async listTestPathVantages(request: ListTestPathVantagesRequest): Promise<ListTestPathVantagesResponse> {

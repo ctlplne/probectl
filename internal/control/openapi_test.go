@@ -561,6 +561,7 @@ var collectionPaginationContracts = map[string]string{
 	"/v1/device-discovery/collectors":                  "bounded",
 	"/v1/custom-dashboards":                            "bounded",
 	"/v1/tests/{id}/path/vantages":                     "bounded",
+	"/v1/tests/{id}/path/overlay":                      "bounded",
 	"/v1/alerts/active":                                "bounded",
 	"/v1/alerts/maintenance":                           "bounded",
 	"/v1/alerts/{id}/evaluations":                      "bounded",

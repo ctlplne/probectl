@@ -2301,6 +2301,36 @@
         }
       }
     },
+    "/v1/tests/{id}/path/overlay": {
+      "parameters": [
+        {"$ref": "#/components/parameters/TenantHeader"},
+        {"$ref": "#/components/parameters/IdPath"}
+      ],
+      "get": {
+        "x-required-permission": "test.read",
+        "operationId": "getTestPathOverlay",
+        "summary": "Read every vantage's path for a test at once",
+        "description": "For the control plane and each agent of the caller's tenant that runs the test, that vantage's newest path round, so a client can draw them on one graph. With at, each vantage contributes its newest round at or before that time. A vantage with no round yet is left out. Public responders carry their network and, when the deployment turned reverse lookups on, their reverse-DNS name.",
+        "tags": ["tests"],
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "resource_admitted": true,
+          "reason": "One round per vantage: the control plane plus at most 49 of the tenant's agents that run this test, in vantage order; truncated says when the list stopped short."
+        },
+        "parameters": [
+          {"name": "at", "in": "query", "required": false, "description": "RFC 3339 time. Each vantage's newest round at or before it; omitted means the newest round.", "schema": {"type": "string", "format": "date-time"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Each vantage's round, the control plane first.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PathOverlay"}}}
+          },
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"}
+        }
+      }
+    },
     "/v1/tests/{id}/path/history": {
       "parameters": [
         {
@@ -29909,6 +29939,30 @@
           "agent_name": {
             "type": "string"
           }
+        }
+      },
+      "PathOverlay": {
+        "type": "object",
+        "required": ["test_id", "target", "items", "truncated"],
+        "properties": {
+          "test_id": {"type": "string"},
+          "target": {"type": "string", "description": "The test's target host."},
+          "truncated": {"type": "boolean", "description": "True when the test runs on more agents than one overlay carries."},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/PathOverlayItem"}}
+        }
+      },
+      "PathOverlayItem": {
+        "type": "object",
+        "description": "One vantage's newest round (at or before at, when given).",
+        "required": ["vantage", "label", "round_id", "observed_at", "path"],
+        "properties": {
+          "vantage": {"type": "string"},
+          "label": {"type": "string"},
+          "agent_id": {"type": "string"},
+          "agent_name": {"type": "string"},
+          "round_id": {"type": "string"},
+          "observed_at": {"type": "string", "format": "date-time"},
+          "path": {"$ref": "#/components/schemas/Path"}
         }
       },
       "PathVantageList": {
