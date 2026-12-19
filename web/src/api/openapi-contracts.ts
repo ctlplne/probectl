@@ -1968,6 +1968,7 @@ export const OPENAPI_TYPE_CONTRACTS = {
   pathSnapshot: true,
   hop: true,
   hopNode: true,
+  hopNetwork: true,
   pathLink: true,
   bgpEvent: true,
   bgpEventList: true,
@@ -2053,6 +2054,7 @@ export const OPENAPI_TYPE_CONTRACTS = {
   pathSnapshot: GeneratedHasViewKeys<SDK.PathSnapshot, Paths.PathSnapshot>
   hop: GeneratedHasViewKeys<SDK.Hop, Paths.Hop>
   hopNode: GeneratedHasViewKeys<SDK.HopNode, Paths.HopNode>
+  hopNetwork: GeneratedHasViewKeys<SDK.HopNetwork, Paths.HopNetwork>
   pathLink: GeneratedHasViewKeys<SDK.Link, Paths.Link>
   bgpEvent: GeneratedHasViewKeys<SDK.BGPEvent, Planes.BgpEvent>
   bgpEventList: GeneratedHasViewKeys<SDK.BGPEventList, Planes.BgpEventsResponse>

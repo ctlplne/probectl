@@ -85,6 +85,7 @@ type Config struct {
 	AllowSuperuserDB bool
 	DatabaseReadURL  string // optional read-replica endpoint (S-EE2); empty = reads use the writer
 	HopGeoFile       string // optional operator-supplied CIDR→location table for path hop geo; empty = no enrichment
+	PathRDNS         bool   // look up reverse-DNS names for public path responders (outbound DNS); off by default
 
 	// Optional read-only local reference files for authenticated device inventory.
 	DeviceInventoryLifecycleFile   string
@@ -1189,6 +1190,7 @@ func loadCoreRuntimeConfig(l *loader, cfg *Config) {
 	cfg.AllowSuperuserDB = l.boolean("PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB", false)
 	cfg.DatabaseReadURL = l.str("PROBECTL_DATABASE_READ_URL", "")
 	cfg.HopGeoFile = l.str("PROBECTL_HOP_GEO_FILE", "")
+	cfg.PathRDNS = l.boolean("PROBECTL_PATH_RDNS", false)
 	for _, raw := range l.list("PROBECTL_NMS_IMPORT_APPROVED_CIDRS") {
 		prefix, err := netip.ParsePrefix(raw)
 		if err != nil || !prefix.IsValid() || prefix.Addr().Zone() != "" {

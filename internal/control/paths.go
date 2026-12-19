@@ -64,6 +64,7 @@ func (s *Server) handleGetPath(w http.ResponseWriter, r *http.Request) error {
 	normalizePathCollections(p)
 	stampPathVantage(p)
 	s.hopGeo.Enrich(p)
+	s.hopIdentity.Enrich(r.Context(), p)
 	writeJSON(w, http.StatusOK, p)
 	return nil
 }
@@ -102,11 +103,14 @@ func (s *Server) readPathHistory(ctx context.Context, tenant, target string, que
 	if err != nil {
 		return nil, apierror.Internal("path history lookup failed").Wrap(err)
 	}
+	served := make([]*path.Path, len(rounds))
 	for i := range rounds {
 		normalizePathCollections(&rounds[i].Path)
 		stampPathVantage(&rounds[i].Path)
 		s.hopGeo.Enrich(&rounds[i].Path)
+		served[i] = &rounds[i].Path
 	}
+	s.hopIdentity.Enrich(ctx, served...)
 	return rounds, nil
 }
 

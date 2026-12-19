@@ -163,6 +163,27 @@ target returns [HTTP](glossary.md#http) 403 with code `private_target_denied`. A
 resolve returns a validation error that names the host
 ([`paths.go`](../internal/control/paths.go)).
 
+### Hop names
+
+When a path is served, the control plane names its public responders. Who
+holds each address (its [ASN](glossary.md#asn), network name, routed prefix
+and any internet exchange) comes from the open-data sources the deployment
+already configured for flows with the `PROBECTL_FLOW_ENRICH_*` keys: a local ASN
+file or Team Cymru, PeeringDB and [RIR](glossary.md#rir) statistics
+([Configuration](configuration.md)). Each name lists the datasets that
+contributed. A location from those sources fills in only where the operator's
+own `PROBECTL_HOP_GEO_FILE` table has none. With `PROBECTL_PATH_RDNS=true` the
+control plane also asks the deployment's resolver for each public responder's
+reverse-DNS name.
+
+Only public addresses are named. Private, shared-space (`100.64.0.0/10`),
+benchmarking and reserved addresses are a tenant's own and are never sent to an
+outside source or a resolver. All lookups for one response share a two-second
+budget; a hop whose lookup does not finish in time is served unnamed, and a
+history of many rounds looks each address up once
+([`path_identity.go`](../internal/control/path_identity.go)). Names are never
+stored with a round.
+
 ### Measurement fidelity
 
 Every new `Path` carries a versioned `measurement_fidelity` receipt

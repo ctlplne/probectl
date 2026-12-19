@@ -40,6 +40,12 @@ type HopNode struct {
 	// its own replies shows response loss (LossRatio) but no forwarding loss.
 	// Absent on rounds stored before it was computed.
 	ForwardingLossRatio *float64 `json:"forwarding_loss_ratio,omitempty"`
+	// Network and Hostname name a public responder: who holds its address,
+	// from the deployment's open-data sources, and its reverse-DNS name when
+	// the deployment turned reverse lookups on (PROBECTL_PATH_RDNS). Both are
+	// attached when a path is served and never stored with the round.
+	Network  *HopNetwork `json:"network,omitempty"`
+	Hostname string      `json:"hostname,omitempty"`
 	// Geo is present only when the deployment enriched the responder from an
 	// operator-supplied location table (see geo.go). Never fetched externally.
 	Geo *HopGeo `json:"geo,omitempty"`
@@ -53,6 +59,19 @@ type HopGeo struct {
 	City    string  `json:"city,omitempty"`
 	Country string  `json:"country,omitempty"`
 	Source  string  `json:"source,omitempty"`
+}
+
+// HopNetwork is who holds a responder's public address, as the deployment's
+// open-data sources describe it (an ASN file or Team Cymru, PeeringDB, RIR
+// statistics). Sources names the datasets that contributed, so the answer can
+// be traced to them.
+type HopNetwork struct {
+	ASN     uint32   `json:"asn,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	Prefix  string   `json:"prefix,omitempty"`
+	Country string   `json:"country,omitempty"`
+	IXP     string   `json:"ixp,omitempty"`
+	Sources []string `json:"sources,omitempty"`
 }
 
 // Hop is everything observed at one TTL distance from the source.

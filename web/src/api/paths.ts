@@ -15,6 +15,17 @@ export interface MPLSLabel {
   ttl: number
 }
 
+/** Who holds a public responder's address, from the deployment's open-data
+ * sources. Attached when the path is served; absent for private hops. */
+export interface HopNetwork {
+  asn?: number
+  name?: string
+  prefix?: string
+  country?: string
+  ixp?: string
+  sources?: string[]
+}
+
 export interface HopNode {
   ip: string
   sent: number
@@ -30,6 +41,9 @@ export interface HopNode {
    * rate-limits its own replies has loss_ratio but no forwarding loss.
    * Absent on rounds stored before it was computed. */
   forwarding_loss_ratio?: number
+  network?: HopNetwork
+  /** Reverse-DNS name, when the deployment turned reverse lookups on. */
+  hostname?: string
   /** Present only when the server enriched the hop from an operator-supplied
    * GeoIP source; private/unresolved responders carry no location. */
   geo?: { lat: number; lon: number; city?: string; country?: string; source?: string }

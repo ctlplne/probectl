@@ -29716,6 +29716,18 @@
           "lon"
         ]
       },
+      "HopNetwork": {
+        "type": "object",
+        "description": "Who holds a public responder's address, from the deployment's open-data sources (an ASN file or Team Cymru, PeeringDB, RIR statistics). Attached when the path is served; absent for private addresses or when no source is configured.",
+        "properties": {
+          "asn": {"type": "integer", "minimum": 0, "description": "Autonomous system number announcing the address."},
+          "name": {"type": "string", "description": "The autonomous system's registered name."},
+          "prefix": {"type": "string", "description": "The routed prefix covering the address."},
+          "country": {"type": "string", "description": "Registry country code."},
+          "ixp": {"type": "string", "description": "Internet exchange whose peering LAN holds the address."},
+          "sources": {"type": "array", "items": {"type": "string"}, "description": "Datasets that contributed, by source name."}
+        }
+      },
       "HopNode": {
         "type": "object",
         "description": "One responder at a TTL; multiple nodes at a TTL are ECMP branches.",
@@ -29737,6 +29749,13 @@
             "minimum": 0,
             "maximum": 1,
             "description": "Share of this responder's probes lost at or before it and still lost at every later hop on the same flows: loss that carries on toward the destination. A router that only rate-limits its own replies shows response loss (loss_ratio) but no forwarding loss. Absent on rounds stored before it was computed."
+          },
+          "network": {
+            "$ref": "#/components/schemas/HopNetwork"
+          },
+          "hostname": {
+            "type": "string",
+            "description": "Reverse-DNS name of a public responder, present when the deployment turned reverse lookups on (PROBECTL_PATH_RDNS). Attached when the path is served; never stored with the round."
           },
           "rtt_min_ms": {
             "type": "number"

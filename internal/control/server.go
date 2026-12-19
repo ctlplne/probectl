@@ -91,6 +91,7 @@ type Server struct {
 	pathChangeObserver       incident.Observer
 	discover                 Discoverer
 	hopGeo                   *path.GeoTable // nil = no operator geo table; hops stay unlocated
+	hopIdentity              *hopIdentity   // nil = hops served without network or reverse-DNS names
 	http                     *http.Server
 	// siemWorkerRunning is the local async threat sender's live state. The audit
 	// poller is a separate cluster singleton, so this is not a delivery receipt.

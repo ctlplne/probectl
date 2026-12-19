@@ -3376,12 +3376,23 @@ export interface HopGeo {
   source?: string
 }
 
+export interface HopNetwork {
+  asn?: number
+  country?: string
+  ixp?: string
+  name?: string
+  prefix?: string
+  sources?: string[]
+}
+
 export interface HopNode {
   forwarding_loss_ratio?: number
   geo?: HopGeo
+  hostname?: string
   ip: string
   loss_ratio?: number
   mpls?: MPLSLabel[]
+  network?: HopNetwork
   quoted_ttl?: number
   received?: number
   rtt_avg_ms?: number

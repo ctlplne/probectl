@@ -3531,13 +3531,25 @@ type HopGeo struct {
 	Source  string  `json:"source,omitempty"`
 }
 
+// Who holds a public responder's address, from the deployment's open-data sources (an ASN file or Team Cymru, PeeringDB, RIR statistics). Attached when the path is served; absent for private addresses or when no source is configured.
+type HopNetwork struct {
+	Asn     int      `json:"asn,omitempty"`
+	Country string   `json:"country,omitempty"`
+	Ixp     string   `json:"ixp,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	Prefix  string   `json:"prefix,omitempty"`
+	Sources []string `json:"sources,omitempty"`
+}
+
 // One responder at a TTL; multiple nodes at a TTL are ECMP branches.
 type HopNode struct {
 	ForwardingLossRatio float64     `json:"forwarding_loss_ratio,omitempty"`
 	Geo                 HopGeo      `json:"geo,omitzero"`
+	Hostname            string      `json:"hostname,omitempty"`
 	Ip                  string      `json:"ip"`
 	LossRatio           float64     `json:"loss_ratio,omitempty"`
 	Mpls                []MPLSLabel `json:"mpls,omitempty"`
+	Network             HopNetwork  `json:"network,omitzero"`
 	QuotedTtl           int         `json:"quoted_ttl,omitempty"`
 	Received            int         `json:"received,omitempty"`
 	RttAvgMs            float64     `json:"rtt_avg_ms,omitempty"`
