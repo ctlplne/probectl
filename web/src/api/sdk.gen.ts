@@ -3377,6 +3377,7 @@ export interface HopGeo {
 }
 
 export interface HopNode {
+  forwarding_loss_ratio?: number
   geo?: HopGeo
   ip: string
   loss_ratio?: number

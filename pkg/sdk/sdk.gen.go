@@ -3533,16 +3533,17 @@ type HopGeo struct {
 
 // One responder at a TTL; multiple nodes at a TTL are ECMP branches.
 type HopNode struct {
-	Geo       HopGeo      `json:"geo,omitzero"`
-	Ip        string      `json:"ip"`
-	LossRatio float64     `json:"loss_ratio,omitempty"`
-	Mpls      []MPLSLabel `json:"mpls,omitempty"`
-	QuotedTtl int         `json:"quoted_ttl,omitempty"`
-	Received  int         `json:"received,omitempty"`
-	RttAvgMs  float64     `json:"rtt_avg_ms,omitempty"`
-	RttMaxMs  float64     `json:"rtt_max_ms,omitempty"`
-	RttMinMs  float64     `json:"rtt_min_ms,omitempty"`
-	Sent      int         `json:"sent,omitempty"`
+	ForwardingLossRatio float64     `json:"forwarding_loss_ratio,omitempty"`
+	Geo                 HopGeo      `json:"geo,omitzero"`
+	Ip                  string      `json:"ip"`
+	LossRatio           float64     `json:"loss_ratio,omitempty"`
+	Mpls                []MPLSLabel `json:"mpls,omitempty"`
+	QuotedTtl           int         `json:"quoted_ttl,omitempty"`
+	Received            int         `json:"received,omitempty"`
+	RttAvgMs            float64     `json:"rtt_avg_ms,omitempty"`
+	RttMaxMs            float64     `json:"rtt_max_ms,omitempty"`
+	RttMinMs            float64     `json:"rtt_min_ms,omitempty"`
+	Sent                int         `json:"sent,omitempty"`
 }
 
 type IRAttribution struct {

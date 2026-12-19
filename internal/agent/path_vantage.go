@@ -118,7 +118,7 @@ func (a *Agent) tracePathTo(ctx context.Context, t pathTarget) (pathReport, erro
 		return pathReport{}, err
 	}
 	p, err := runPath(ctx, path.Config{Target: ip.Unmap().String(), Mode: "icmp", MaxHops: 30, TraceCount: 3,
-		PerHopTimeout: 2 * time.Second, Privileged: !a.cfg.Path.Unprivileged})
+		ProbesPerHop: 3, PerHopTimeout: 2 * time.Second, Privileged: !a.cfg.Path.Unprivileged})
 	if err != nil {
 		return pathReport{}, err
 	}

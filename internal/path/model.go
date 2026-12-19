@@ -34,6 +34,12 @@ type HopNode struct {
 	// QuotedTTL is the original IPv4 TTL returned by a matched hop-limit
 	// response. Zero means absent, zero on the wire, or conflicting replies.
 	QuotedTTL uint8 `json:"quoted_ttl,omitempty"`
+	// ForwardingLossRatio is the share of this responder's probes lost at or
+	// before it AND still lost at every hop after it on the same flows: loss
+	// that carries on toward the destination. A router that only rate-limits
+	// its own replies shows response loss (LossRatio) but no forwarding loss.
+	// Absent on rounds stored before it was computed.
+	ForwardingLossRatio *float64 `json:"forwarding_loss_ratio,omitempty"`
 	// Geo is present only when the deployment enriched the responder from an
 	// operator-supplied location table (see geo.go). Never fetched externally.
 	Geo *HopGeo `json:"geo,omitempty"`
@@ -114,6 +120,10 @@ type Config struct {
 	ProbesPerHop  int    // probes per (flow, TTL)
 	PerHopTimeout time.Duration
 	Privileged    bool // prefer raw sockets (full traceroute)
+	// GapLimit ends a raw trace after this many unanswered TTLs in a row past
+	// the last hop that answered (default 8): beyond such a gap nothing
+	// further is likely to answer, and the destination may never reply.
+	GapLimit int
 }
 
 // normalize fills defaults and validates the config.
@@ -151,6 +161,12 @@ func (c *Config) normalize() error {
 	}
 	if c.PerHopTimeout == 0 {
 		c.PerHopTimeout = time.Second
+	}
+	if c.GapLimit == 0 {
+		c.GapLimit = 8
+	}
+	if c.GapLimit < 1 || c.GapLimit > 64 {
+		return fmt.Errorf("path: gap_limit must be between 1 and 64")
 	}
 	return nil
 }

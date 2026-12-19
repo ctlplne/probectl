@@ -8,6 +8,7 @@ package path
 
 import (
 	"encoding/binary"
+	"net"
 	"testing"
 
 	"golang.org/x/net/icmp"
@@ -23,6 +24,7 @@ func TestParseTimeExceededWithMPLS(t *testing.T) {
 	// Quote the probe behind a minimal IPv4 header, as a router would.
 	quoted := make([]byte, 20, 28)
 	quoted[0] = 0x45 // version 4, IHL 5
+	copy(quoted[16:20], []byte{198, 51, 100, 7})
 	quoted = append(quoted, probe[:8]...)
 
 	msg := icmp.Message{
@@ -50,6 +52,9 @@ func TestParseTimeExceededWithMPLS(t *testing.T) {
 	}
 	if resp.origID != 0x1234 || resp.origSeq != 5 || resp.origFlow != 0xabcd {
 		t.Errorf("embedded probe = id %#x seq %d flow %#x", resp.origID, resp.origSeq, resp.origFlow)
+	}
+	if !resp.origDst.Equal(net.IPv4(198, 51, 100, 7)) {
+		t.Errorf("quoted destination = %v, want 198.51.100.7", resp.origDst)
 	}
 	if len(resp.mpls) != 2 {
 		t.Fatalf("mpls labels = %d, want 2: %+v", len(resp.mpls), resp.mpls)

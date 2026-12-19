@@ -29732,6 +29732,12 @@
           "loss_ratio": {
             "type": "number"
           },
+          "forwarding_loss_ratio": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Share of this responder's probes lost at or before it and still lost at every later hop on the same flows: loss that carries on toward the destination. A router that only rate-limits its own replies shows response loss (loss_ratio) but no forwarding loss. Absent on rounds stored before it was computed."
+          },
           "rtt_min_ms": {
             "type": "number"
           },

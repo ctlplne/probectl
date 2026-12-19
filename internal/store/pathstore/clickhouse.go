@@ -348,6 +348,11 @@ func chMigrationsFor(hopsV1, linksV1, hopsV2, linksV2 string) []chmigrate.Migrat
 			"ALTER TABLE " + hopsV2 + " ADD COLUMN IF NOT EXISTS discovery_test_id String DEFAULT ''",
 			"ALTER TABLE " + linksV2 + " ADD COLUMN IF NOT EXISTS discovery_test_id String DEFAULT ''",
 		}},
+		// -1 marks a responder stored before forwarding loss was computed, so
+		// it reads back as unknown rather than as zero loss.
+		{Version: 10, Name: "path_forwarding_loss", Statements: []string{
+			"ALTER TABLE " + hopsV2 + " ADD COLUMN IF NOT EXISTS forwarding_loss_ratio Float64 DEFAULT -1",
+		}},
 	}
 }
 
@@ -453,6 +458,7 @@ type hopRow struct {
 	RTTMax                 float64  `json:"rtt_max_ms"`
 	MPLS                   []uint32 `json:"mpls_labels"`
 	QuotedTTL              uint8    `json:"quoted_ttl"`
+	ForwardingLossRatio    float64  `json:"forwarding_loss_ratio"`
 }
 
 type linkRow struct {
@@ -503,6 +509,7 @@ func hopRows(tenantID, pathID, testID, ts string, trustedDiscoveryTime bool, p *
 				DiscoveryTestID:        testID,
 				TS:                     ts, TTL: h.TTL, Responder: n.IP, Sent: n.Sent, Received: n.Received, LossRatio: n.LossRatio,
 				RTTMin: n.RTTMinMs, RTTAvg: n.RTTAvgMs, RTTMax: n.RTTMaxMs, MPLS: labels, QuotedTTL: n.QuotedTTL,
+				ForwardingLossRatio: storableForwardingLoss(n.ForwardingLossRatio),
 			})
 		}
 	}
@@ -821,7 +828,7 @@ func (c *ClickHouse) Latest(ctx context.Context, tenantID, target string) (*path
 	}
 
 	hopRows, err := c.queryScoped(ctx, t, tenantID,
-		"SELECT ttl, responder, sent, received, loss_ratio, rtt_min_ms, rtt_avg_ms, rtt_max_ms, mpls_labels, quoted_ttl FROM "+hopsT+" WHERE tenant_id={tenant:String} AND path_id={path:String} ORDER BY ttl, responder",
+		"SELECT ttl, responder, sent, received, loss_ratio, rtt_min_ms, rtt_avg_ms, rtt_max_ms, mpls_labels, quoted_ttl, forwarding_loss_ratio FROM "+hopsT+" WHERE tenant_id={tenant:String} AND path_id={path:String} ORDER BY ttl, responder",
 		chParams{"tenant": tenantID, "path": pathID})
 	if err != nil {
 		return nil, false, err
@@ -846,6 +853,7 @@ func (c *ClickHouse) Latest(ctx context.Context, tenantID, target string) (*path
 			node.MPLS = append(node.MPLS, path.MPLSLabel{Label: l})
 		}
 		node.QuotedTTL = storedQuotedTTL(r["quoted_ttl"])
+		node.ForwardingLossRatio = storedForwardingLoss(r["forwarding_loss_ratio"])
 		if node.IP == p.TargetIP {
 			p.DestinationReached = true
 		}
@@ -1004,7 +1012,7 @@ func (c *ClickHouse) History(ctx context.Context, tenantID, target string, q His
 	selectedWhere := pathHistoryWhere(selectedParams, q.TestID) + " AND (" +
 		strings.Join(predicates, " OR ") + ")"
 	hopRows, err := c.queryScoped(ctx, t, tenantID,
-		"SELECT path_id, ttl, responder, sent, received, loss_ratio, rtt_min_ms, rtt_avg_ms, rtt_max_ms, mpls_labels, quoted_ttl FROM "+hopsT+
+		"SELECT path_id, ttl, responder, sent, received, loss_ratio, rtt_min_ms, rtt_avg_ms, rtt_max_ms, mpls_labels, quoted_ttl, forwarding_loss_ratio FROM "+hopsT+
 			" WHERE "+selectedWhere+" ORDER BY path_id, ttl, responder", selectedParams)
 	if err != nil {
 		return nil, err
@@ -1039,6 +1047,7 @@ func (c *ClickHouse) History(ctx context.Context, tenantID, target string, q His
 			node.MPLS = append(node.MPLS, path.MPLSLabel{Label: label})
 		}
 		node.QuotedTTL = storedQuotedTTL(row["quoted_ttl"])
+		node.ForwardingLossRatio = storedForwardingLoss(row["forwarding_loss_ratio"])
 		if node.IP == snapshot.Path.TargetIP {
 			snapshot.Path.DestinationReached = true
 		}
@@ -1240,6 +1249,27 @@ func storedQuotedTTL(value any) uint8 {
 	return uint8(ttl)
 }
 func chToUintSlice(v any) []uint32 { return chclient.UintSlice(v) }
+
+// storableForwardingLoss writes an unknown forwarding loss as -1, the column's
+// default for rounds stored before it existed.
+func storableForwardingLoss(v *float64) float64 {
+	if v == nil {
+		return -1
+	}
+	return *v
+}
+
+// storedForwardingLoss reads the column back: negative (or absent) is unknown.
+func storedForwardingLoss(value any) *float64 {
+	if value == nil {
+		return nil
+	}
+	v := chToFloat(value)
+	if v < 0 || v > 1 {
+		return nil
+	}
+	return &v
+}
 
 // exec runs against the deployment-default endpoint (DDL/migrations/policies).
 func (c *ClickHouse) exec(ctx context.Context, query string, p chParams, body io.Reader) error {

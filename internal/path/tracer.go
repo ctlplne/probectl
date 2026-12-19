@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/net/icmp"
@@ -90,111 +91,212 @@ type icmpTracer struct{ privileged bool }
 
 func (t *icmpTracer) resolve(target string) (string, error) { return resolveIPv4(target) }
 
+// probeWindow is how many consecutive TTLs one burst probes. A flow sends every
+// probe for a window at once and then waits once, so a trace costs about one
+// per-hop timeout per window instead of one per unanswered probe. Eight keeps
+// the echo requests that overshoot the destination inside a window to a few.
+const probeWindow = 8
+
+// probePayloadLen is each echo request's payload size in bytes.
+const probePayloadLen = 40
+
+// traceSerial makes each trace's ICMP identifier unique in this process, so
+// two discoveries running at once never claim each other's replies.
+var traceSerial atomic.Uint32
+
+func traceICMPID() uint16 {
+	return uint16(os.Getpid()&0xffff) + uint16(traceSerial.Add(1)&0xffff)
+}
+
+func icmpFidelity(raw bool) MeasurementFidelity {
+	f := MeasurementFidelity{Version: 1, ProbeTransport: "icmp", TimingSource: "application_monotonic"}
+	if raw {
+		f.AcquisitionMode, f.HopVisibility = "raw_icmp", "full"
+	} else {
+		f.AcquisitionMode, f.HopVisibility = "icmp_datagram", "destination_only"
+	}
+	return f
+}
+
 func (t *icmpTracer) traceFlow(ctx context.Context, cfg Config, targetIP string, flowID uint16) (flowTrace, error) {
 	conn, raw, err := listenICMP(t.privileged)
 	if err != nil {
 		return flowTrace{}, fmt.Errorf("path: open icmp socket: %w", err)
 	}
 	defer conn.Close()
-
-	pc := conn.IPv4PacketConn()
-	ip := net.ParseIP(targetIP).To4()
-	var dst net.Addr = &net.UDPAddr{IP: ip}
+	target := net.ParseIP(targetIP).To4()
+	if target == nil {
+		return flowTrace{}, fmt.Errorf("path: %q is not an IPv4 address", targetIP)
+	}
+	p := &icmpProber{conn: conn, pc: conn.IPv4PacketConn(), raw: raw, id: traceICMPID(), flow: flowID, target: target}
+	p.dst = &net.UDPAddr{IP: target}
 	if raw {
-		dst = &net.IPAddr{IP: ip}
+		p.dst = &net.IPAddr{IP: target}
 	}
-	id := uint16(os.Getpid() & 0xffff)
-	const payloadLen = 40
-
-	fidelity := MeasurementFidelity{
-		Version:        1,
-		ProbeTransport: "icmp",
-		TimingSource:   "application_monotonic",
+	obs := make([]hopObservation, cfg.MaxHops+1)
+	for ttl := range obs {
+		obs[ttl].ttl = ttl
 	}
-	if raw {
-		fidelity.AcquisitionMode = "raw_icmp"
-		fidelity.HopVisibility = "full"
-	} else {
-		fidelity.AcquisitionMode = "icmp_datagram"
-		fidelity.HopVisibility = "destination_only"
-	}
-	ft := flowTrace{flowID: flowID, fidelity: fidelity}
-	for ttl := 1; ttl <= cfg.MaxHops; ttl++ {
-		if ctx.Err() != nil {
-			break
-		}
-		if pc != nil {
-			_ = pc.SetTTL(ttl)
-		}
-		obs := hopObservation{ttl: ttl, sent: cfg.ProbesPerHop}
-		for probe := 0; probe < cfg.ProbesPerHop; probe++ {
-			seq := uint16(ttl*256 + probe)
-			var pkt []byte
-			if raw {
-				pkt = craftParisEcho(id, seq, flowID, payloadLen)
-			} else {
-				m := icmp.Message{Type: ipv4.ICMPTypeEcho, Body: &icmp.Echo{ID: int(id), Seq: int(seq), Data: make([]byte, payloadLen)}}
-				pkt, _ = m.Marshal(nil)
-			}
-			sentAt := time.Now()
-			if _, err := conn.WriteTo(pkt, dst); err != nil {
-				continue
-			}
-			ipStr, rtt, reply, ok := awaitICMP(conn, raw, id, seq, flowID, sentAt, cfg.PerHopTimeout)
-			if ok {
-				if obs.received == 0 {
-					obs.quotedTTL = reply.quotedTTL
-				} else if obs.ip != ipStr || obs.quotedTTL != reply.quotedTTL {
-					obs.quotedTTL = 0
-				}
-				obs.received++
-				obs.ip = ipStr
-				obs.rtts = append(obs.rtts, rtt)
-				if len(reply.mpls) > 0 {
-					obs.mpls = reply.mpls
-				}
-				if reply.kind == respEchoReply || reply.kind == respDstUnreach {
-					obs.final = true
-				}
-			}
-		}
-		ft.hops = append(ft.hops, obs)
-		if obs.final {
-			break
-		}
+	last := p.walk(ctx, cfg, obs)
+	ft := flowTrace{flowID: flowID, fidelity: icmpFidelity(raw)}
+	if last > 0 {
+		ft.hops = append(ft.hops, obs[1:last+1]...)
 	}
 	return ft, nil
 }
 
-// awaitICMP reads until a response matching (id,seq,flow) arrives or the per-hop
-// timeout elapses. For raw sockets responses are matched on the forced flow
-// checksum (Paris); on datagram sockets the kernel rewrites id/checksum, so only
-// the destination Echo Reply (matched by sequence) is seen.
-func awaitICMP(conn *icmp.PacketConn, raw bool, id, seq, flow uint16, sentAt time.Time, timeout time.Duration) (string, time.Duration, icmpResponse, bool) {
-	deadline := sentAt.Add(timeout)
-	buf := make([]byte, 1500)
-	for {
-		if err := conn.SetReadDeadline(deadline); err != nil {
-			return "", 0, icmpResponse{}, false
+// walk probes window after window until the destination answers, a raw trace
+// meets cfg.GapLimit unanswered TTLs in a row, or MaxHops. It returns the TTL
+// the flow ends at: the destination's, else the last that answered.
+func (p *icmpProber) walk(ctx context.Context, cfg Config, obs []hopObservation) int {
+	return walkWindows(ctx, cfg, p.raw, obs, func(start, end int) { p.probeWindow(ctx, cfg, start, end, obs) })
+}
+
+// walkWindows is walk's stepping logic: probe fills obs for TTLs start..end.
+// seesHops says intermediate routers can be heard at all (a raw socket); only
+// then is a run of silence evidence that nothing further will answer.
+func walkWindows(ctx context.Context, cfg Config, seesHops bool, obs []hopObservation, probe func(start, end int)) int {
+	final, answered := 0, 0
+	for start := 1; start <= cfg.MaxHops && final == 0 && ctx.Err() == nil; start += probeWindow {
+		end := min(start+probeWindow-1, cfg.MaxHops)
+		probe(start, end)
+		for ttl := start; ttl <= end; ttl++ {
+			if obs[ttl].received == 0 {
+				continue
+			}
+			answered = ttl
+			if obs[ttl].final {
+				final = ttl
+				break
+			}
 		}
-		n, addr, err := conn.ReadFrom(buf)
+		if final == 0 && seesHops && end-answered >= cfg.GapLimit {
+			break
+		}
+	}
+	if final > 0 {
+		return final
+	}
+	return answered
+}
+
+// icmpProber is one flow's socket and identity while it probes.
+type icmpProber struct {
+	conn   *icmp.PacketConn
+	pc     *ipv4.PacketConn
+	raw    bool
+	id     uint16
+	flow   uint16
+	target net.IP
+	dst    net.Addr
+}
+
+type pendingProbe struct {
+	ttl    int
+	sentAt time.Time
+}
+
+// probeWindow sends every probe for TTLs start..end, then reads replies until
+// each is answered, the per-hop timeout passes, or ctx ends.
+func (p *icmpProber) probeWindow(ctx context.Context, cfg Config, start, end int, obs []hopObservation) {
+	pending := map[uint16]pendingProbe{}
+	for probe := 0; probe < cfg.ProbesPerHop; probe++ {
+		for ttl := start; ttl <= end; ttl++ {
+			seq := uint16(ttl*256 + probe)
+			if p.pc != nil {
+				_ = p.pc.SetTTL(ttl)
+			}
+			sentAt := time.Now()
+			if _, err := p.conn.WriteTo(p.packet(seq), p.dst); err != nil {
+				continue
+			}
+			obs[ttl].sent++
+			pending[seq] = pendingProbe{ttl: ttl, sentAt: sentAt}
+		}
+	}
+	deadline := time.Now().Add(cfg.PerHopTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	buf := make([]byte, 1500)
+	for len(pending) > 0 {
+		if err := p.conn.SetReadDeadline(deadline); err != nil {
+			return
+		}
+		n, addr, err := p.conn.ReadFrom(buf)
 		if err != nil {
-			return "", 0, icmpResponse{}, false // timeout / closed
+			return // timeout / closed
 		}
 		recv := time.Now()
 		resp, parsed := parseICMPv4(buf[:n])
 		if !parsed {
 			continue
 		}
-		switch resp.kind {
-		case respEchoReply:
-			if resp.echoSeq == seq && (!raw || resp.echoID == id) {
-				return ipOf(addr), recv.Sub(sentAt), resp, true
-			}
-		case respTimeExceeded, respDstUnreach:
-			if raw && resp.matchedQuote && resp.origID == id && resp.origSeq == seq && resp.origFlow == flow {
-				return ipOf(addr), recv.Sub(sentAt), resp, true
+		seq, ok := p.match(resp, addr)
+		if !ok {
+			continue
+		}
+		pp, waiting := pending[seq]
+		if !waiting {
+			continue // a duplicate, or a probe this window already gave up on
+		}
+		delete(pending, seq)
+		obs[pp.ttl].record(ipOf(addr), recv.Sub(pp.sentAt), resp)
+		if obs[pp.ttl].final {
+			// Probes past the destination only reach it again.
+			for s, other := range pending {
+				if other.ttl > pp.ttl {
+					delete(pending, s)
+				}
 			}
 		}
+	}
+}
+
+func (p *icmpProber) packet(seq uint16) []byte {
+	if p.raw {
+		return craftParisEcho(p.id, seq, p.flow, probePayloadLen)
+	}
+	m := icmp.Message{Type: ipv4.ICMPTypeEcho, Body: &icmp.Echo{ID: int(p.id), Seq: int(seq), Data: make([]byte, probePayloadLen)}}
+	pkt, _ := m.Marshal(nil)
+	return pkt
+}
+
+// match returns the sequence number a reply answers, when it answers one of
+// this flow's probes to this target. On raw sockets an error is matched on the
+// probe quoted inside it (id, flow checksum and destination); on datagram
+// sockets the kernel rewrites the id, so only the destination's Echo Reply,
+// matched by sequence and source, is seen.
+func (p *icmpProber) match(resp icmpResponse, from net.Addr) (uint16, bool) {
+	switch resp.kind {
+	case respEchoReply:
+		if !net.ParseIP(ipOf(from)).Equal(p.target) || (p.raw && resp.echoID != p.id) {
+			return 0, false
+		}
+		return resp.echoSeq, true
+	case respTimeExceeded, respDstUnreach:
+		if !p.raw || !resp.matchedQuote || resp.origID != p.id || resp.origFlow != p.flow || !resp.origDst.Equal(p.target) {
+			return 0, false
+		}
+		return resp.origSeq, true
+	}
+	return 0, false
+}
+
+// record adds one matched reply to what this flow saw at a TTL.
+func (o *hopObservation) record(ip string, rtt time.Duration, reply icmpResponse) {
+	if o.received == 0 {
+		o.quotedTTL = reply.quotedTTL
+	} else if o.ip != ip || o.quotedTTL != reply.quotedTTL {
+		o.quotedTTL = 0
+	}
+	o.received++
+	o.ip = ip
+	o.rtts = append(o.rtts, rtt)
+	if len(reply.mpls) > 0 {
+		o.mpls = reply.mpls
+	}
+	if reply.kind == respEchoReply || reply.kind == respDstUnreach {
+		o.final = true
 	}
 }

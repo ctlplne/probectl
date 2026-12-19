@@ -52,7 +52,7 @@ func TestAgentTracesItsTestsUnderTheirOwnGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if report.testID != "t1" || p.Target != "shop.example" || p.Vantage != "" || len(*traced) != 1 ||
-		(*traced)[0].Target != "203.0.113.10" || !(*traced)[0].Privileged {
+		(*traced)[0].Target != "203.0.113.10" || !(*traced)[0].Privileged || (*traced)[0].ProbesPerHop != 3 {
 		t.Fatalf("report = %+v, traced %+v", p, *traced)
 	}
 	for _, tc := range []pathTarget{

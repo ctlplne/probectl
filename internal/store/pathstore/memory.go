@@ -227,6 +227,10 @@ func clonePath(in *path.Path) path.Path {
 		for j := range in.Hops[i].Nodes {
 			out.Hops[i].Nodes[j] = in.Hops[i].Nodes[j]
 			out.Hops[i].Nodes[j].MPLS = append([]path.MPLSLabel(nil), in.Hops[i].Nodes[j].MPLS...)
+			if v := in.Hops[i].Nodes[j].ForwardingLossRatio; v != nil {
+				fwd := *v
+				out.Hops[i].Nodes[j].ForwardingLossRatio = &fwd
+			}
 		}
 	}
 	out.Links = append([]path.Link(nil), in.Links...)

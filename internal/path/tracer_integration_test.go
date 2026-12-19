@@ -100,13 +100,26 @@ func TestRunRawMultiHop(t *testing.T) {
 	}
 
 	fixture := setupRawMultiHopFixture(t)
+	runRawMultiHopChildIn(t, fixture, "")
+
+	// The first router stops answering for itself while still forwarding,
+	// the way many real routers filter their own ICMP: the trace must step
+	// over the silent hop, still reach the destination, and draw no link
+	// across a gap it cannot see.
+	runNS(t, fixture.r1NS, "iptables", "-A", "OUTPUT", "-p", "icmp", "--icmp-type", "time-exceeded", "-j", "DROP")
+	runRawMultiHopChildIn(t, fixture, "1")
+}
+
+func runRawMultiHopChildIn(t *testing.T, fixture rawMultiHopFixture, silentTTL string) {
+	t.Helper()
 	cmd := exec.Command("ip", "netns", "exec", fixture.srcNS, os.Args[0], "-test.run=^TestRunRawMultiHop$", "-test.v")
 	cmd.Env = append(os.Environ(),
 		"PROBECTL_TEST_PATH_RAW_CHILD=1",
 		"PROBECTL_TEST_PATH_RAW_TARGET="+fixture.dstIP,
+		"PROBECTL_TEST_PATH_RAW_SILENT_TTL="+silentTTL,
 	)
 	out, err := cmd.CombinedOutput()
-	t.Logf("raw multi-hop child output:\n%s", out)
+	t.Logf("raw multi-hop child output (silent TTL %q):\n%s", silentTTL, out)
 	if bytes.Contains(out, []byte("--- SKIP: TestRunRawMultiHop")) {
 		t.Fatalf("raw multi-hop child skipped; privileged CI lane must be a hard signal")
 	}
@@ -134,27 +147,50 @@ func runRawMultiHopChild(t *testing.T) {
 	cfg := Config{
 		Target:        target,
 		Mode:          "icmp",
-		TraceCount:    1,
-		MaxHops:       5,
-		ProbesPerHop:  1,
+		TraceCount:    2,
+		MaxHops:       30,
+		ProbesPerHop:  3,
 		PerHopTimeout: time.Second,
 		Privileged:    true,
 	}
+	began := time.Now()
 	p, err := Run(ctx, cfg)
 	if err != nil {
 		t.Fatalf("run raw multi-hop trace: %v", err)
 	}
+	took := time.Since(began)
 	if !p.DestinationReached {
 		t.Fatalf("destination not reached: %+v", p)
-	}
-	if !hopWithNonDestinationResponse(p, 1, target) || !hopWithNonDestinationResponse(p, 2, target) {
-		t.Fatalf("expected two intermediate raw-socket hops before %s: %+v", target, p.Hops)
 	}
 	if !hopWithIPResponse(p, 3, target) {
 		t.Fatalf("expected destination %s at TTL 3: %+v", target, p.Hops)
 	}
-	if len(p.Links) < 2 {
-		t.Fatalf("expected multi-hop links, got %+v", p.Links)
+	assertForwardingLossFree(t, p)
+	if os.Getenv("PROBECTL_TEST_PATH_RAW_SILENT_TTL") == "1" {
+		// Each flow waits out one per-hop timeout for the silent hop's probes.
+		if hopAt(p, 1) != nil || !hopWithNonDestinationResponse(p, 2, target) {
+			t.Fatalf("expected hop 1 silent and hop 2 answering: %+v", p.Hops)
+		}
+		for _, l := range p.Links {
+			if l.TTL == 1 {
+				t.Fatalf("a link was drawn out of the silent hop: %+v", p.Links)
+			}
+		}
+		if took > time.Duration(cfg.TraceCount)*cfg.PerHopTimeout+2*time.Second {
+			t.Fatalf("trace over a silent hop took %s", took)
+		}
+	} else {
+		if !hopWithNonDestinationResponse(p, 1, target) || !hopWithNonDestinationResponse(p, 2, target) {
+			t.Fatalf("expected two intermediate raw-socket hops before %s: %+v", target, p.Hops)
+		}
+		if len(p.Links) < 2 {
+			t.Fatalf("expected multi-hop links, got %+v", p.Links)
+		}
+		// Every probe is answered, so no flow waits for a timeout: the
+		// whole trace is one burst per flow, well under a per-hop timeout.
+		if took > cfg.PerHopTimeout {
+			t.Fatalf("a fully answered 3-hop trace took %s", took)
+		}
 	}
 	if p.MeasurementFidelity == nil ||
 		p.MeasurementFidelity.AcquisitionMode != "raw_icmp" ||
@@ -188,6 +224,7 @@ func rawPathUnavailable(t *testing.T, format string, args ...any) {
 
 type rawMultiHopFixture struct {
 	srcNS string
+	r1NS  string
 	dstIP string
 }
 
@@ -231,7 +268,7 @@ func setupRawMultiHopFixture(t *testing.T) rawMultiHopFixture {
 	runNS(t, r2NS, "ip", "route", "add", "10.250.0.0/30", "via", "10.250.1.1")
 	runNS(t, dstNS, "ip", "route", "add", "default", "via", "10.250.2.1")
 
-	return rawMultiHopFixture{srcNS: srcNS, dstIP: "10.250.2.2"}
+	return rawMultiHopFixture{srcNS: srcNS, r1NS: r1NS, dstIP: "10.250.2.2"}
 }
 
 func makeVethPair(t *testing.T, leftTmp, rightTmp, leftNS, leftName, rightNS, rightName string) {
@@ -260,6 +297,19 @@ func runIP(t *testing.T, args ...string) {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("ip %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+}
+
+// assertForwardingLossFree checks every responder of a loss-free fixture path
+// reports forwarding loss, and that it is zero.
+func assertForwardingLossFree(t *testing.T, p *Path) {
+	t.Helper()
+	for _, h := range p.Hops {
+		for _, n := range h.Nodes {
+			if n.Sent < 3 || n.ForwardingLossRatio == nil || *n.ForwardingLossRatio != 0 {
+				t.Fatalf("hop %d %s: sent %d, forwarding loss %v; want 3+ probes and 0", h.TTL, n.IP, n.Sent, n.ForwardingLossRatio)
+			}
+		}
 	}
 }
 

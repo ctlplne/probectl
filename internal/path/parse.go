@@ -8,6 +8,7 @@ package path
 
 import (
 	"encoding/binary"
+	"net"
 
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
@@ -30,8 +31,11 @@ type icmpResponse struct {
 	// For Time Exceeded / Dest Unreachable: the embedded original probe, which
 	// identifies which TTL (seq) and flow (checksum) this response answers.
 	origID, origSeq, origFlow uint16
-	quotedTTL                 uint8
-	matchedQuote              bool
+	// origDst is the quoted probe's destination; a reply is only ours when it
+	// quotes a probe to our target.
+	origDst      net.IP
+	quotedTTL    uint8
+	matchedQuote bool
 	// For Echo Reply (the destination).
 	echoID, echoSeq uint16
 	mpls            []MPLSLabel
@@ -47,6 +51,7 @@ func parseICMPv4(b []byte) (icmpResponse, bool) {
 	case *icmp.TimeExceeded:
 		r := icmpResponse{kind: respTimeExceeded, mpls: mplsFromExtensions(body.Extensions)}
 		r.origID, r.origSeq, r.origFlow, r.matchedQuote = embeddedEcho(body.Data)
+		r.origDst = embeddedDst(body.Data, r.matchedQuote)
 		if r.matchedQuote && m.Code == 0 && body.Data[9] == ianaProtoICMP && body.Data[int(body.Data[0]&0x0f)*4] == byte(ipv4.ICMPTypeEcho) {
 			r.quotedTTL = body.Data[8]
 		}
@@ -54,6 +59,7 @@ func parseICMPv4(b []byte) (icmpResponse, bool) {
 	case *icmp.DstUnreach:
 		r := icmpResponse{kind: respDstUnreach, mpls: mplsFromExtensions(body.Extensions)}
 		r.origID, r.origSeq, r.origFlow, r.matchedQuote = embeddedEcho(body.Data)
+		r.origDst = embeddedDst(body.Data, r.matchedQuote)
 		return r, true
 	case *icmp.Echo:
 		if m.Type == ipv4.ICMPTypeEchoReply {
@@ -116,6 +122,15 @@ func embeddedEcho(data []byte) (id, seq, flow uint16, ok bool) {
 	id = binary.BigEndian.Uint16(inner[4:6])
 	seq = binary.BigEndian.Uint16(inner[6:8])
 	return id, seq, flow, true
+}
+
+// embeddedDst returns the destination address of the IPv4 header quoted in an
+// ICMP error, once embeddedEcho has checked that header is complete.
+func embeddedDst(data []byte, quoted bool) net.IP {
+	if !quoted {
+		return nil
+	}
+	return net.IPv4(data[16], data[17], data[18], data[19]).To4()
 }
 
 // embeddedTCP recovers the ports only from an initial IPv4/TCP fragment with

@@ -50,6 +50,19 @@ routers and the destination accept it
 [`paris_test.go`](../internal/path/paris_test.go)). Flow identifiers are
 distinct and non-zero ([`discover.go`](../internal/path/discover.go)).
 
+A flow probes eight TTLs at a time: it sends every probe for the window at
+once, then waits once for the replies. A trace therefore costs about one wait
+per window of eight hops, not one wait per unanswered probe
+([`tracer.go`](../internal/path/tracer.go)). A reply counts only when it
+answers one of this trace's probes to this target: an error must quote the
+trace's own ICMP identifier, flow checksum and destination address, and an echo
+reply must come from the target. Each trace gets its own identifier, so two
+discoveries running at once never claim each other's replies. With a raw socket
+a trace stops after eight unanswered TTLs in a row past the last hop that
+answered (the **gap limit**), because beyond such a gap nothing further is
+likely to answer. Without a raw socket only the destination can answer, so the
+trace keeps going until it does or reaches the hop limit.
+
 The engine also reads label stacks from [MPLS](glossary.md#mpls) (Multiprotocol Label
 Switching) forwards packets by short labels inside a carrier network. A router
 that supports RFC 4950 (the standard for carrying MPLS labels in ICMP replies) quotes the label stack in its Time Exceeded message, and
@@ -78,6 +91,14 @@ traces:
   two or more nodes at one TTL are ECMP branches.
 - Each node carries probes sent and received, loss, and minimum, average and
   maximum round-trip time (RTT).
+- Each node also carries **forwarding loss**: the share of its probes lost at
+  or before it that is still lost at every later hop on the same flows. Loss
+  that starts on the path reaches every hop after it, because those probes
+  died first. A router that only limits how fast it answers for itself loses
+  nothing downstream, so its response loss is not counted as forwarding loss.
+  A hop with no later hop that answered keeps its own loss, since nothing can
+  confirm or rule it out
+  ([`TestMergeForwardingLoss`](../internal/path/window_test.go)).
 - A **link** joins a node at one TTL to the node at the next TTL, and only when
   one flow saw both. A TTL where a flow got no answer (a `*`) creates no link
   across the gap. An honest gap stays a gap
@@ -86,8 +107,11 @@ traces:
 ### What the control plane asks for
 
 The control plane builds every discovery with the same settings: ICMP mode,
-three traces, 30 hops at most, a 2-second wait per hop, and raw sockets preferred
-([`pathDiscoveryConfig`](../internal/control/paths.go)). A whole discovery has a
+three traces, three probes per hop, 30 hops at most, a 2-second wait per window
+of eight hops, and raw sockets preferred
+([`pathDiscoveryConfig`](../internal/control/paths.go)). Agents trace with the
+same settings. Three probes per hop on each of three traces give every hop
+enough samples for its loss to mean something. A whole discovery has a
 120-second budget. The engine itself accepts 1 to 16 traces and 1 to 64 hops
 ([`model.go`](../internal/path/model.go)), but the API exposes none of those
 knobs.

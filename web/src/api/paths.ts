@@ -25,6 +25,11 @@ export interface HopNode {
   rtt_max_ms: number
   mpls?: MPLSLabel[]
   quoted_ttl?: number
+  /** Share of probes lost here AND still lost at every later hop on the same
+   * flows (loss that carries toward the destination). A router that only
+   * rate-limits its own replies has loss_ratio but no forwarding loss.
+   * Absent on rounds stored before it was computed. */
+  forwarding_loss_ratio?: number
   /** Present only when the server enriched the hop from an operator-supplied
    * GeoIP source; private/unresolved responders carry no location. */
   geo?: { lat: number; lon: number; city?: string; country?: string; source?: string }

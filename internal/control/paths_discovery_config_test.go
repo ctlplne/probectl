@@ -16,7 +16,7 @@ func TestPathDiscoveryPrefersRawTracing(t *testing.T) {
 	if !cfg.Privileged {
 		t.Fatal("API path discovery does not request raw tracing: CAP_NET_RAW would never yield per-hop paths")
 	}
-	if cfg.Target != "192.0.2.10" || cfg.Mode != "icmp" || cfg.MaxHops != 30 || cfg.TraceCount != 3 {
+	if cfg.Target != "192.0.2.10" || cfg.Mode != "icmp" || cfg.MaxHops != 30 || cfg.TraceCount != 3 || cfg.ProbesPerHop != 3 {
 		t.Fatalf("discovery config changed shape: %+v", cfg)
 	}
 }

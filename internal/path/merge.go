@@ -28,12 +28,15 @@ func mergeTraces(cfg Config, targetIP string, traces []flowTrace) *Path {
 		rtts           []time.Duration
 		mpls           []MPLSLabel
 		quotedTTL      uint8
+		// fwdLost is the forwarding-loss-weighted probe count: Σ sent×persisting loss.
+		fwdLost float64
 	}
 	byTTL := map[int]map[string]*agg{}
 	linkSet := map[Link]bool{}
 	maxTTL := 0
 
 	for _, tr := range traces {
+		persisting := persistingLoss(tr.hops)
 		for i, ob := range tr.hops {
 			if ob.ip == "" {
 				continue // unresponsive at this TTL for this flow ("*")
@@ -55,6 +58,7 @@ func mergeTraces(cfg Config, targetIP string, traces []flowTrace) *Path {
 			}
 			a.sent += ob.sent
 			a.received += ob.received
+			a.fwdLost += float64(ob.sent) * persisting[i]
 			a.rtts = append(a.rtts, ob.rtts...)
 			if len(ob.mpls) > 0 && len(a.mpls) == 0 {
 				a.mpls = ob.mpls
@@ -83,6 +87,8 @@ func mergeTraces(cfg Config, targetIP string, traces []flowTrace) *Path {
 			n := HopNode{IP: ip, Sent: a.sent, Received: a.received, MPLS: a.mpls, QuotedTTL: a.quotedTTL}
 			if a.sent > 0 {
 				n.LossRatio = round(float64(a.sent-a.received)/float64(a.sent), 4)
+				fwd := round(a.fwdLost/float64(a.sent), 4)
+				n.ForwardingLossRatio = &fwd
 			}
 			if len(a.rtts) > 0 {
 				n.RTTMinMs, n.RTTAvgMs, n.RTTMaxMs = rttStats(a.rtts)
@@ -107,6 +113,29 @@ func mergeTraces(cfg Config, targetIP string, traces []flowTrace) *Path {
 	})
 	p.Links = links
 	return p
+}
+
+// persistingLoss returns, for each observation of one flow, the loss that is
+// still there at every later hop of that flow that answered: the minimum
+// response loss from that hop onward. Loss introduced on the path reaches every
+// hop after it (their probes died first), while a router that only throttles
+// its own ICMP replies loses nothing downstream, so its share is discounted.
+// Unanswered hops carry no evidence either way and are skipped; the last hop
+// that answered keeps its own loss, since nothing after it can confirm or
+// discount it.
+func persistingLoss(hops []hopObservation) []float64 {
+	out := make([]float64, len(hops))
+	carried := math.Inf(1)
+	for i := len(hops) - 1; i >= 0; i-- {
+		ob := hops[i]
+		if ob.ip == "" || ob.sent == 0 {
+			continue
+		}
+		own := float64(ob.sent-ob.received) / float64(ob.sent)
+		carried = math.Min(carried, own)
+		out[i] = carried
+	}
+	return out
 }
 
 func mergeFidelity(traces []flowTrace) *MeasurementFidelity {

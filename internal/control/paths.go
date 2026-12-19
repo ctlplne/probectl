@@ -387,7 +387,11 @@ func pathHost(target string) string {
 // unprivileged datagram socket, which sees only the destination. Leaving
 // Privileged unset made every discovery destination-only even where the
 // operator had granted CAP_NET_RAW as the docs describe.
+//
+// Three probes per hop on each of three flows give every responder enough
+// samples for response loss and forwarding loss to mean something; with one,
+// an answering hop could only ever show 0%.
 func pathDiscoveryConfig(target string) path.Config {
-	return path.Config{Target: target, Mode: "icmp", MaxHops: 30, TraceCount: 3,
+	return path.Config{Target: target, Mode: "icmp", MaxHops: 30, TraceCount: 3, ProbesPerHop: 3,
 		PerHopTimeout: 2 * time.Second, Privileged: true}
 }

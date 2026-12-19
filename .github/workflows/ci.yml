@@ -435,7 +435,9 @@ jobs:
     name: path-raw-live (CAP_NET_RAW)
     # COVER-016: the full traceroute path needs raw ICMP plus a multi-hop
     # fixture. The job creates Linux namespaces and fails if TestRunRawMultiHop
-    # skips instead of proving the privileged path.
+    # skips instead of proving the privileged path. iptables silences one
+    # router's own replies for the second run, which proves the trace steps
+    # over a hop that never answers.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -449,7 +451,7 @@ jobs:
       - name: Install namespace tools
         run: |
           bash scripts/ci_apt_transport.sh
-          sudo apt-get update -y && sudo apt-get install -y iproute2
+          sudo apt-get update -y && sudo apt-get install -y iproute2 iptables
       - name: Raw multi-hop path integration (CAP_NET_RAW required)
         run: bash scripts/path_raw_live_ci.sh
 
