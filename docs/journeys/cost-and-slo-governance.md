@@ -27,7 +27,7 @@ Step 4 is different. Retention and export belong to the tenant lifecycle, not to
 
 ## What is built and what is not
 
-The [product contract](../contract/product-contract.json) marks F41 (FinOps/egress cost) and F42 (SLO + business impact) `partial`, F34 (Advanced governance) `partial`, and F48 (Carbon/power) `delivered`. The contract's evidence for F42 names what is still missing; for F41 it names only the engine (`internal/cost`), so this page lists what the owner pages and the code establish.
+The [product contract](../contract/product-contract.json) marks F41 (FinOps/egress cost) and F42 (SLO + business impact) `partial`, F34 (Advanced governance) `partial`, and F48 (Carbon/power) `delivered`. The contract's evidence for F41 and F42 names what is still missing.
 
 | Area | Built | Not built |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ The [product contract](../contract/product-contract.json) marks F41 (FinOps/egre
 | Burn-rate signals | A ladder of long and short window pairs raises an `slo.burn_rate` signal into the [incident](../glossary.md#incident) pipeline. The default is three pairs; `PROBECTL_SLO_BURN_WINDOWS` sets the windows, thresholds and severities for the deployment ([SLO engine](../slo.md#error-budgets--multi-window-burn-rate-alerts)). | Windows that differ from one SLO to another. |
 | SLO state | Attainment and budget per tenant. | Durable history. A restart resets them, and `window_filling` says so ([`engine.go`](../../internal/slo/engine.go) lines 88 to 100). |
 | Cost | Observed volume priced at list rates (the prices a provider publishes), attributed to a service and team, with budgets. | Reconciliation against your cloud invoice, which the cost engine neither reads nor prices ([FinOps](../finops.md#what-the-engine-does)). |
-| Cost in dollars per tenant | Pricing is the same for every tenant. | Per-tenant zone, service and budget maps. Without zone rules every flow is class `unknown`, and `unknown` has no price, so dollar totals need zone rules, which only a single-tenant deployment accepts. They are deployment-wide, and the multi-tenant and regulated profiles refuse them ([`costapi.go`](../../internal/control/costapi.go) lines 43 to 54, [Configuration](../configuration.md#finops--egress-cost)). |
+| Cost in dollars per tenant | Each tenant sets its own zone, owner and budget maps through the [API](../glossary.md#api), the CLI or the Cost page; every deployment profile accepts them, so a managed service provider's tenants get dollar totals and budget alerts ([FinOps](../finops.md#a-tenants-own-maps)). The price table is the same for every tenant. | Durable totals: a restart rebuilds them from the live stream. |
 | Carbon | A coefficient-based estimate, `measured: false` on every response. | Measured device power and per-region grid intensity ([Carbon](../carbon.md#configuration)). |
 | Governance (F34) | Per-plane retention, redacted export and tenant erasure, which the contract evidence names ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go)). The masking mechanism is core. | The contract does not name the missing part. The per-tenant policy is the Enterprise `governance` feature, and [Advanced data governance](../governance.md) lists what it covers. |
 

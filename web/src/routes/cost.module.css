@@ -56,3 +56,19 @@
   flex-wrap: wrap;
   margin: 0 0 var(--space-4);
 }
+
+/* FX-48: the tenant's own cost maps. */
+.mapsForm {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.mapsMeta {
+  margin: 0;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-sm);
+}
+
+.code textarea {
+  font-family: var(--font-mono);
+}

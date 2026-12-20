@@ -98,18 +98,18 @@ const carbonFixture = {
 }
 
 describe('cost / FinOps summary (S44)', () => {
-  test('setup guidance distinguishes single-tenant mappings from pooled volume-only operation', async () => {
+  test('setup guidance points every tenant at its own cost maps', async () => {
     const data = summaryFixture()
     data.summary!.zones_mapped = false
     data.summary!.budgets = []
     vi.stubGlobal('fetch', stubWith(data))
     renderApp('/cost')
     const notice = await screen.findByRole('note', { name: 'zones unmapped' })
-    expect(notice).toHaveTextContent('single-tenant')
-    expect(notice).toHaveTextContent('multi-tenant and regulated')
+    expect(notice).toHaveTextContent('Cost maps')
+    expect(notice).toHaveTextContent('every deployment profile')
     const budgets = screen.getByRole('table', { name: /budget status/i })
-    expect(budgets).toHaveTextContent('single-tenant')
-    expect(budgets).toHaveTextContent('refuse')
+    expect(budgets).toHaveTextContent('Cost maps')
+    expect(budgets).toHaveTextContent('every deployment profile')
   })
 
   test('shows totals, team showback, chatty pairs and budget breach', async () => {
@@ -239,5 +239,50 @@ describe('cost attribution rates', () => {
     // 0.38 USD over 12 GiB, and 0.22 over 4 GiB: more traffic, lower rate.
     expect(within(payments).getByText('$0.0317')).toBeInTheDocument()
     expect(within(analytics).getByText('$0.0550')).toBeInTheDocument()
+  })
+})
+
+describe('tenant cost maps (FX-48)', () => {
+  function mapsStub(calls: { method: string; body?: unknown }[]) {
+    return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      if (url.endsWith('/v1/cost/summary')) return jsonResponse(summaryFixture())
+      if (url.endsWith('/v1/carbon')) return jsonResponse({ carbon_running: false })
+      if (url.endsWith('/v1/cost/maps')) {
+        calls.push({ method, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+        if (method === 'PUT')
+          return jsonResponse({ ...JSON.parse(String(init?.body)), revision: 1 })
+        return jsonResponse({ zones: '', services: '', budgets: '', revision: 0 })
+      }
+      return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404)
+    }) as unknown as typeof fetch
+  }
+
+  test('a tenant sets its own maps at the revision it read', async () => {
+    const calls: { method: string; body?: unknown }[] = []
+    vi.stubGlobal('fetch', mapsStub(calls))
+    renderApp('/cost', { me: { permissions: ['metrics.read', 'tenant.write'] } })
+    const zones = await screen.findByLabelText('Zones')
+    expect(screen.getByText(/No maps of its own yet/)).toBeInTheDocument()
+    await userEvent.type(zones, '10.1.0.0/16=use1-az1/us-east-1')
+    await userEvent.type(screen.getByLabelText('Monthly budgets (USD)'), 'team:payments=500')
+    await userEvent.click(screen.getByRole('button', { name: 'Save cost maps' }))
+    const put = calls.find((call) => call.method === 'PUT')
+    expect(put?.body).toEqual({
+      zones: '10.1.0.0/16=use1-az1/us-east-1',
+      services: '',
+      budgets: 'team:payments=500',
+      revision: 0,
+    })
+    expect(await screen.findByText(/Revision 1/)).toBeInTheDocument()
+  })
+
+  test('a reader sees the maps but cannot change them', async () => {
+    vi.stubGlobal('fetch', mapsStub([]))
+    renderApp('/cost', { me: { permissions: ['metrics.read'] } })
+    expect(await screen.findByLabelText('Zones')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Save cost maps' })).toBeNull()
+    expect(screen.getByText(/Changing them needs tenant.write/)).toBeInTheDocument()
   })
 })

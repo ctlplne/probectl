@@ -13003,6 +13003,88 @@
         }
       }
     },
+    "/v1/cost/maps": {
+      "get": {
+        "x-required-permission": "metrics.read",
+        "operationId": "getCostMaps",
+        "summary": "Read the tenant's own cost maps",
+        "tags": [
+          "cost"
+        ],
+        "description": "A tenant's own cost maps (FX-48): zone rules (cidr=zone[/region], comma-separated), owner rules (cidr=service:team) and monthly budgets (team:payments=500 or service:checkout=120), in the formats of PROBECTL_COST_ZONES, PROBECTL_COST_SERVICES and PROBECTL_COST_BUDGETS. Bound to one tenant, they price and attribute only that tenant's flows, so every deployment profile accepts them; when a tenant has any, they replace the deployment's maps for that tenant. Empty maps at revision 0 mean the tenant has none. Requires metrics.read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tenant's maps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantCostMaps"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "put": {
+        "x-required-permission": "tenant.write",
+        "operationId": "putCostMaps",
+        "summary": "Set the tenant's own cost maps",
+        "tags": [
+          "cost"
+        ],
+        "description": "A tenant's own cost maps (FX-48): zone rules (cidr=zone[/region], comma-separated), owner rules (cidr=service:team) and monthly budgets (team:payments=500 or service:checkout=120), in the formats of PROBECTL_COST_ZONES, PROBECTL_COST_SERVICES and PROBECTL_COST_BUDGETS. Bound to one tenant, they price and attribute only that tenant's flows, so every deployment profile accepts them; when a tenant has any, they replace the deployment's maps for that tenant. Send the revision you read (0 when the tenant has none): an older revision is refused with 409, so two edits never overwrite each other. A malformed rule is refused with 422. All three empty returns the tenant to the deployment's maps. The engine applies them at once on this replica and within 30 seconds on every other; totals already counted keep their earlier attribution. Audited (cost.maps_update). Requires tenant.write.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantCostMaps"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored maps at their new revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantCostMaps"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/bgp/visibility/{id}/paths": {
       "get": {
         "operationId": "getBGPASPathHistory",
@@ -22033,6 +22115,41 @@
       }
     },
     "schemas": {
+      "TenantCostMaps": {
+        "type": "object",
+        "required": [
+          "zones",
+          "services",
+          "budgets",
+          "revision"
+        ],
+        "properties": {
+          "zones": {
+            "type": "string",
+            "maxLength": 65536,
+            "description": "cidr=zone[/region],..."
+          },
+          "services": {
+            "type": "string",
+            "maxLength": 65536,
+            "description": "cidr=service:team,..."
+          },
+          "budgets": {
+            "type": "string",
+            "maxLength": 16384,
+            "description": "team:name=usd,service:name=usd,..."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The revision read; 0 for a tenant with no maps."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "SLODefinition": {
         "type": "object",
         "required": [

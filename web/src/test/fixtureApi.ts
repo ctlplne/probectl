@@ -1608,6 +1608,7 @@ export function fixtureFetch(
           'metrics.write',
           'entities.read',
           'alert.write',
+          'tenant.write',
         ],
       })
     if (path === '/v1/onboarding/progress') {
@@ -1723,6 +1724,18 @@ export function fixtureFetch(
       revision: 2,
       created_at: '2026-06-03T09:00:00Z',
       updated_at: '2026-06-04T11:00:00Z',
+    }
+    // FX-48: the tenant's own cost maps.
+    if (path === '/v1/cost/maps') {
+      const maps = {
+        zones: '10.1.0.0/16=use1-az1/us-east-1,10.2.0.0/16=use1-az2/us-east-1',
+        services: '10.1.0.0/16=checkout:payments,10.2.0.0/16=analytics:data',
+        budgets: 'team:payments=500,service:analytics=100',
+        revision: 3,
+        updated_at: '2026-06-04T11:30:00Z',
+      }
+      if (method === 'GET') return jsonResponse(maps)
+      if (method === 'PUT') return jsonResponse({ ...maps, revision: 4 })
     }
     if (path === '/v1/slos/definitions' && method === 'GET')
       return jsonResponse({ items: [sloDefinition] })

@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from './client'
 import { formatCurrencyUSD, formatGibibytes } from '../i18n/number'
 
@@ -72,6 +72,39 @@ export function useCostSummary() {
   return useQuery({
     queryKey: ['cost-summary'],
     queryFn: () => apiFetch<CostResponse>('/cost/summary'),
+  })
+}
+
+/** A tenant's own cost maps (FX-48), in the PROBECTL_COST_* wire formats. */
+export interface TenantCostMaps {
+  zones: string
+  services: string
+  budgets: string
+  /** The revision read; 0 when the tenant has set none. */
+  revision: number
+  updated_at?: string
+}
+
+export function useCostMaps() {
+  return useQuery({
+    queryKey: ['cost-maps'],
+    queryFn: () => apiFetch<TenantCostMaps>('/cost/maps'),
+  })
+}
+
+export function useSaveCostMaps() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (maps: TenantCostMaps) =>
+      apiFetch<TenantCostMaps>('/cost/maps', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(maps),
+      }),
+    onSuccess: (saved) => {
+      client.setQueryData(['cost-maps'], saved)
+      void client.invalidateQueries({ queryKey: ['cost-summary'] })
+    },
   })
 }
 

@@ -485,6 +485,8 @@ var auditPolicyMatrix = map[string]auditRoutePolicy{
 	"GET /v1/secrets/health":                                              auditWrapped(auditFacetSensitiveRead),
 	"GET /v1/topology":                                                    auditWrapped(auditFacetSensitiveRead),
 	"GET /v1/cost/summary":                                                auditWrapped(auditFacetSensitiveRead),
+	"GET /v1/cost/maps":                                                   auditWrapped(auditFacetSensitiveRead),
+	"PUT /v1/cost/maps":                                                   auditExplicit(auditFacetMutation, "cost.maps_update"),
 	"GET /v1/slos":                                                        auditWrapped(auditFacetSensitiveRead),
 	"GET /v1/compliance":                                                  auditWrapped(auditFacetSensitiveRead),
 	"GET /v1/compliance/evidence":                                         auditWrapped(auditFacetExport),

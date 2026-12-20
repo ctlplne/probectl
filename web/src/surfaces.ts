@@ -97,6 +97,15 @@ const SLO_AUTHORING_RECEIPT: SurfaceLiveReceipt = {
   note: 'Integration CI creates, edits and deletes a tenant SLO through the API on real Postgres with row-level security; the engine evaluates it at once, a stale edit and a deployment name are refused, each write is audited, another replica loads it, and another tenant can neither see nor change it.',
 }
 
+const COST_MAPS_RECEIPT: SurfaceLiveReceipt = {
+  status: 'live-green',
+  evidence: [
+    'ci:.github/workflows/ci.yml:make test-integration',
+    'test:internal/control/cost_maps_integration_test.go:TestTenantCostMapsPriceOnlyTheirTenantAndAreAudited',
+  ],
+  note: 'Integration CI sets one tenant’s own zone, owner and budget maps through the API on real Postgres with row-level security; its flow is priced and attributed with them while another tenant’s identical flow is not, a stale edit and a malformed rule are refused, each write is audited and another replica loads the maps.',
+}
+
 const CROSS_PLANE_INCIDENT_RECEIPT: SurfaceLiveReceipt = {
   status: 'live-green',
   evidence: [
@@ -764,7 +773,7 @@ export const SURFACES: SurfaceDecl[] = [
     sprint: 'S44',
     kind: 'native',
     route: '/cost',
-    liveReceipt: STATIC_NATIVE_RECEIPT,
+    liveReceipt: COST_MAPS_RECEIPT,
   },
   {
     capability: 'SLOs, error budgets + multi-window burn rates (OpenSLO)',

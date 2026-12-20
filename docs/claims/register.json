@@ -596,7 +596,8 @@
     "docs/features/interface-roles.md",
     "docs/data-retention.md",
     "docs/tenant-tags.md",
-    "docs/slo.md"
+    "docs/slo.md",
+    "docs/finops.md"
    ],
    "code": [
     "internal/tenancy/writefence.go",
@@ -608,14 +609,17 @@
     "migrations/0279_halo_psa_sync_journal.sql",
     "ee/billing/halo_journal.go",
     "migrations/0293_slo_definitions.sql",
-    "internal/store/slo_definitions.go"
+    "internal/store/slo_definitions.go",
+    "migrations/0294_tenant_cost_maps.sql",
+    "internal/store/cost_maps.go"
    ],
    "proof": [
     "make:test-isolation",
     "test:internal/flow#TestCapacityAgreementsPostgresRealRevisionsIsolationRetirementAndAudit",
     "test:internal/store/flowstore#TestCounterHistoryClickHouseRealWholePollsAndReaderLifecycle",
     "test:ee/billing#TestHaloJournalKeepsPooledAndSiloedTenantsSeparate",
-    "test:internal/control#TestSLODefinitionsAreAuthoredAuditedAndStayInTheirTenant"
+    "test:internal/control#TestSLODefinitionsAreAuthoredAuditedAndStayInTheirTenant",
+    "test:internal/control#TestTenantCostMapsPriceOnlyTheirTenantAndAreAudited"
    ]
   },
   {

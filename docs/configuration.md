@@ -2721,9 +2721,10 @@ estimates with stated provenance. See [FinOps](finops.md).
 tenants that share a prefix would be cross-attributed, and a budget keyed on a
 shared owner would fire for every tenant. The `multi-tenant` and `regulated`
 values of `PROBECTL_DEPLOYMENT_PROFILE` therefore refuse these three keys at
-startup while the cost engine is enabled. Leave them unset there, and cost runs
-per tenant in volume-only terms. The price table is the same for every tenant and
-stays allowed in every profile ([classification and pricing](finops.md#how-traffic-is-classified-and-priced)).
+startup while the cost engine is enabled. Leave them unset there; each tenant
+can set [its own maps](finops.md#a-tenants-own-maps) instead, which every profile
+accepts, and a tenant with none runs in volume-only terms. The price table is the
+same for every tenant and stays allowed in every profile ([classification and pricing](finops.md#how-traffic-is-classified-and-priced)).
 
 `GET /v1/cost/summary` returns the summary, and the Cost page shows it.
 

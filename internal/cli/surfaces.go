@@ -340,8 +340,10 @@ var surfaceCommands = map[string]surfaceCommand{
 		"add":    {Method: http.MethodPost, Path: "/v1/egress-allowlist", Description: "approve an exact hostname or private CIDR (--body '{\"entry\":\"10.20.30.0/24\"}'); requires test.allow_private"},
 		"remove": {Method: http.MethodDelete, Path: "/v1/egress-allowlist/{id}", ArgName: "id", Description: "remove an approved destination; requires test.allow_private"},
 	}},
-	"cost": {Name: "cost", Summary: "network cost summary", Ops: map[string]apiOp{
-		"summary": {Method: http.MethodGet, Path: "/v1/cost/summary"},
+	"cost": {Name: "cost", Summary: "network cost summary and the tenant's own cost maps", Ops: map[string]apiOp{
+		"summary":  {Method: http.MethodGet, Path: "/v1/cost/summary"},
+		"maps":     {Method: http.MethodGet, Path: "/v1/cost/maps", Description: "the tenant's own zone, owner and budget maps with their revision"},
+		"set-maps": {Method: http.MethodPut, Path: "/v1/cost/maps", Description: `set them: --body '{"zones": "...", "services": "...", "budgets": "...", "revision": <read>}'`},
 	}},
 	"coverage": {Name: "coverage", Summary: "native tenant-local coverage", Ops: map[string]apiOp{
 		"vantages": {Method: http.MethodGet, Path: "/v1/coverage/vantages", Description: "show bounded tenant coverage and execution-cadence receipts"},

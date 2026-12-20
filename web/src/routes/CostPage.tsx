@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import styles from './cost.module.css'
 import { Page } from './RoutePage'
+import { CostMapsCard } from './CostMapsCard'
 import {
   Badge,
   Button,
@@ -213,10 +214,9 @@ export function CostPage() {
               )}
               {!s.zones_mapped && (
                 <div className={styles.notice} role="note" aria-label="zones unmapped">
-                  No CIDR→zone rules configured (PROBECTL_COST_ZONES) — locality classes are
-                  unknown, so cross-AZ detection is inactive. Zone and service mappings are
-                  single-tenant settings; multi-tenant and regulated profiles refuse them and retain
-                  tenant-scoped volume-only reporting.
+                  No CIDR→zone rules apply to this tenant, so locality classes are unknown and
+                  cross-AZ detection is inactive. Set this tenant's own zone rules in Cost maps
+                  below; they work in every deployment profile.
                 </div>
               )}
               <dl className={styles.totals}>
@@ -264,6 +264,7 @@ export function CostPage() {
         </CardBody>
       </Card>
 
+      {data?.cost_running ? <CostMapsCard /> : null}
       {data?.cost_running && s && s.trend.length >= 2 && (
         <Card>
           <CardHeader
@@ -338,7 +339,7 @@ export function CostPage() {
                   <EmptyState
                     icon="cost"
                     title="No budgets configured"
-                    description="For single-tenant deployments, set PROBECTL_COST_BUDGETS, e.g. team:payments=500. Multi-tenant and regulated profiles refuse deployment-wide budgets to prevent cross-tenant attribution."
+                    description="Set this tenant's monthly budgets in Cost maps above, for example team:payments=500. They work in every deployment profile."
                   />
                 }
               />

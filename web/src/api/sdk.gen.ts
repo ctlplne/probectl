@@ -5505,6 +5505,14 @@ export interface TagSubjectResolution {
   target_kind: "device" | "interface" | "prefix" | "agent" | "test" | "exporter"
 }
 
+export interface TenantCostMaps {
+  budgets: string
+  revision: number
+  services: string
+  updated_at?: string
+  zones: string
+}
+
 export interface TenantIdPSettings {
   client_id: string
   client_secret_configured: boolean
@@ -6290,6 +6298,17 @@ export interface ExportComplianceEvidenceRequest {
 }
 
 export type ExportComplianceEvidenceResponse = JsonObject
+
+export interface GetCostMapsRequest {
+}
+
+export type GetCostMapsResponse = TenantCostMaps
+
+export interface PutCostMapsRequest {
+  body: TenantCostMaps
+}
+
+export type PutCostMapsResponse = TenantCostMaps
 
 export interface GetCostSummaryRequest {
 }
@@ -8844,6 +8863,18 @@ export class ProbectlSDKClient {
     let path = "/v1/compliance/evidence"
     const query = new URLSearchParams()
     return this.requestJSON<ExportComplianceEvidenceResponse>("GET", path, query, undefined)
+  }
+
+  async getCostMaps(): Promise<GetCostMapsResponse> {
+    let path = "/v1/cost/maps"
+    const query = new URLSearchParams()
+    return this.requestJSON<GetCostMapsResponse>("GET", path, query, undefined)
+  }
+
+  async putCostMaps(request: PutCostMapsRequest): Promise<PutCostMapsResponse> {
+    let path = "/v1/cost/maps"
+    const query = new URLSearchParams()
+    return this.requestJSON<PutCostMapsResponse>("PUT", path, query, request.body)
   }
 
   async getCostSummary(): Promise<GetCostSummaryResponse> {

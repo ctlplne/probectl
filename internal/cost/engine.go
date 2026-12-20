@@ -140,6 +140,9 @@ type Engine struct {
 	chatty  uint64
 	tenants map[string]*tenantCost
 	clock   func() time.Time
+	// tenantRules are tenants' own maps (SetTenantRules), which replace the
+	// deployment's for that tenant.
+	tenantRules map[string]TenantRules
 }
 
 type tenantCost struct {
@@ -166,12 +169,13 @@ func NewEngine(mapper *Mapper, prices *PriceTable, budgets []Budget, clock func(
 		mapper = NewMapper(nil, nil)
 	}
 	return &Engine{
-		mapper:  mapper,
-		prices:  prices,
-		budgets: budgets,
-		chatty:  DefaultChattyThresholdBytes,
-		tenants: map[string]*tenantCost{},
-		clock:   clock,
+		mapper:      mapper,
+		prices:      prices,
+		budgets:     budgets,
+		chatty:      DefaultChattyThresholdBytes,
+		tenants:     map[string]*tenantCost{},
+		clock:       clock,
+		tenantRules: map[string]TenantRules{},
 	}
 }
 
@@ -206,9 +210,10 @@ func (e *Engine) Observe(tenant string, f FlowSample) []incident.Signal {
 		tc.dataSince = now
 	}
 
-	class := e.mapper.Classify(f.Src, f.Dst)
+	mapper, budgets := e.rulesFor(tenant)
+	class := mapper.Classify(f.Src, f.Dst)
 	usd, _ := e.prices.Price(class, f.Bytes)
-	service, team := e.mapper.Owner(f.Src)
+	service, team := mapper.Owner(f.Src)
 	if service == "" {
 		service = "(unattributed)"
 	}
@@ -222,8 +227,8 @@ func (e *Engine) Observe(tenant string, f FlowSample) []incident.Signal {
 
 	// Chatty zone-pair tracking: only PAID locality classes matter.
 	if class == ClassInterAZ || class == ClassInterRegion {
-		sZone, _, _ := e.mapper.Zone(f.Src)
-		dZone, _, _ := e.mapper.Zone(f.Dst)
+		sZone, _, _ := mapper.Zone(f.Src)
+		dZone, _, _ := mapper.Zone(f.Dst)
 		key := service + "|" + sZone + "→" + dZone
 		p, ok := tc.pairs[key]
 		if !ok {
@@ -263,7 +268,7 @@ func (e *Engine) Observe(tenant string, f FlowSample) []incident.Signal {
 	// Budgets: month-to-date burn per target; breach raises ONE signal per
 	// month per budget. Observations from outside the current UTC month
 	// contribute to volume and trend without changing current budget state.
-	if len(e.budgets) == 0 || !sameBudgetMonth(f.At, now) {
+	if len(budgets) == 0 || !sameBudgetMonth(f.At, now) {
 		return nil
 	}
 	month := now.Format("2006-01")
@@ -273,7 +278,7 @@ func (e *Engine) Observe(tenant string, f FlowSample) []incident.Signal {
 		clear(tc.alerted)
 	}
 	var sigs []incident.Signal
-	for _, b := range e.budgets {
+	for _, b := range budgets {
 		var hit bool
 		switch b.Kind {
 		case "team":
@@ -345,6 +350,7 @@ func bumpClass(m map[TrafficClass]*Agg, key TrafficClass, bytes uint64, usd floa
 func (e *Engine) Summary(tenant string) Summary {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	mapper, budgets := e.rulesFor(tenant)
 	tc := e.tenants[tenant]
 	if tc == nil {
 		tc = &tenantCost{}
@@ -352,7 +358,7 @@ func (e *Engine) Summary(tenant string) Summary {
 
 	s := Summary{
 		Priced:      e.prices != nil,
-		ZonesMapped: e.mapper.ZonesConfigured(),
+		ZonesMapped: mapper.ZonesConfigured(),
 		ByClass:     map[TrafficClass]Agg{},
 		ByService:   map[string]Agg{},
 		ByTeam:      map[string]Agg{},
@@ -385,8 +391,8 @@ func (e *Engine) Summary(tenant string) Summary {
 		s.Trend = append(s.Trend, *tp)
 	}
 	sort.Slice(s.Trend, func(i, j int) bool { return s.Trend[i].Hour.Before(s.Trend[j].Hour) })
-	activeBudget := len(e.budgets) != 0 && tc.month == e.clock().UTC().Format("2006-01")
-	for _, b := range e.budgets {
+	activeBudget := len(budgets) != 0 && tc.month == e.clock().UTC().Format("2006-01")
+	for _, b := range budgets {
 		var spent float64
 		if activeBudget {
 			spent = tc.monthUSD[b.Key()]

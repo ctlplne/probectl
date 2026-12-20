@@ -285,6 +285,7 @@ func (s *Server) apiRoutes() []apiRoute {
 	routes = append(routes, s.flowRoutes()...)
 	routes = append(routes, s.tagRoutes()...)
 	routes = append(routes, s.sloRoutes()...)
+	routes = append(routes, s.costMapsRoutes()...)
 	return append(routes, s.interfaceRoleRoutes()...)
 }
 

@@ -55,6 +55,30 @@ An **owner rule** maps a CIDR to `service:team`. The engine looks up the owner o
 
 A **budget** caps one team's or one service's monthly spend in USD. Each budget names `team:<name>` or `service:<name>`, and the amount must be a positive, finite number ([`engine.go`](../internal/cost/engine.go), `ParseBudgets`).
 
+### A tenant's own maps
+
+A [tenant](glossary.md#tenant) can also set its own zone, owner and budget maps, in the same formats,
+through `PUT /v1/cost/maps`, `probectl cost set-maps` or the **Cost maps for this
+tenant** card on the Cost page ([`cost_maps.go`](../internal/control/cost_maps.go)).
+When a tenant has any, they replace the deployment's maps for that tenant only:
+its flows are priced, attributed and budgeted with them, and no other tenant's
+flows are. Because they are bound to one tenant they cannot cross-attribute, so
+the `multi-tenant` and `regulated` profiles, which refuse the deployment-wide
+maps, accept them. That is how a tenant in a managed service provider's
+deployment gets dollar totals and budget [alerts](glossary.md#alert).
+
+- Reading them needs `metrics.read`; changing them needs `tenant.write`.
+- Each change sends the revision it read (0 when the tenant has none); an
+  older revision is refused, so two edits never overwrite each other. A
+  malformed rule is refused.
+- Setting all three empty returns the tenant to the deployment's maps.
+- The maps live in the `tenant_cost_maps` table under row-level security. Each
+  change is audited (`cost.maps_update`). The control plane that takes the
+  change applies it at once; every replica reloads all tenants' maps every 30
+  seconds (`CostMapsRefresher`).
+- Totals already counted keep their earlier attribution; later flows use the
+  new maps.
+
 ### Price table override
 
 To use your own rates, point `PROBECTL_COST_PRICES_FILE` at a JSON file in the `PriceTable` shape. The loader limits the file to 1 MiB ([`pricing.go`](../internal/cost/pricing.go) lines 24 and 91 to 92) and requires at least one rate. A negative rate or malformed JSON stops the control plane at startup ([`pricing.go`](../internal/cost/pricing.go), `LoadPriceTable`). The setting is in the [configuration row for `PROBECTL_COST_PRICES_FILE`](configuration.md#finops--egress-cost). A class missing from your table is priced at zero. To run with no pricing at all, set `PROBECTL_COST_PRICED=false` instead.
@@ -162,7 +186,7 @@ The gate has two limits.
 | --- | --- | --- |
 | A zone, owner or budget setting is malformed | The control plane refuses to start. | [`costapi.go`](../internal/control/costapi.go), `BuildCost`; [`TestParsersFailClosed`](../internal/cost/cost_test.go) |
 | The price file is malformed, empty of rates, has a negative rate or is over 1 MiB | The control plane refuses to start. | [`pricing.go`](../internal/cost/pricing.go), `LoadPriceTable` and `readPriceTableFile` |
-| The profile is `multi-tenant` or `regulated` and `PROBECTL_COST_ZONES`, `PROBECTL_COST_SERVICES` or `PROBECTL_COST_BUDGETS` is set | The control plane refuses to start. The three maps are deployment-wide, so two tenants that share a prefix would be cross-attributed. Leave them unset. Cost then runs per tenant with no zone rules, so every flow is class `unknown`, and no dollars are attached. | [`costapi.go`](../internal/control/costapi.go), `untenantedCostMaps`; [`TestBuildCostRefusesUntenantedMapsInMultiTenant`](../internal/control/costapi_test.go) |
+| The profile is `multi-tenant` or `regulated` and `PROBECTL_COST_ZONES`, `PROBECTL_COST_SERVICES` or `PROBECTL_COST_BUDGETS` is set | The control plane refuses to start. The three maps are deployment-wide, so two tenants that share a prefix would be cross-attributed. Leave them unset and let each tenant set [its own maps](#a-tenants-own-maps); a tenant with none runs with no zone rules, so every flow is class `unknown` and no dollars are attached. | [`costapi.go`](../internal/control/costapi.go), `untenantedCostMaps`; [`TestBuildCostRefusesUntenantedMapsInMultiTenant`](../internal/control/costapi_test.go) |
 | No price table (`PROBECTL_COST_PRICED=false`) | Bytes are attributed, dollars stay zero, `priced` is false. | [`TestDegradationWithoutPricing`](../internal/cost/cost_test.go) |
 | No zone rules | `zones_mapped` is false and every flow is `unknown`. Chatty-pair detection finds nothing, because it counts only the two paid zone classes. | [`engine.go`](../internal/cost/engine.go), `Observe` |
 | The control plane restarts | Totals, trend and month-to-date spend restart from the live stream. `data_since` moves. The once-only gate keeps a breach already exported this month from filing again. | [`CostPage.tsx`](../web/src/routes/CostPage.tsx); [`0099_cost_budget_alerted.sql`](../migrations/0099_cost_budget_alerted.sql) lines 2 to 7 |

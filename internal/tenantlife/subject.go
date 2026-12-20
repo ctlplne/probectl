@@ -594,7 +594,10 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 	// windows); who changed them is in the audit stream, not this table.
 	"slo_definitions": {plane: "postgres:slo_definitions", disposition: subjectTableNoSubject},
 	"teams":           {plane: "postgres:teams", disposition: subjectTableNoSubject},
-	"tenant_idp":      {plane: "postgres:tenant_idp", disposition: subjectTableNoSubject},
+	// FX-48: the tenant's own cost maps (prefixes, zones, services, teams and
+	// budgets); who changed them is in the audit stream.
+	"tenant_cost_maps": {plane: "postgres:tenant_cost_maps", disposition: subjectTableNoSubject},
+	"tenant_idp":       {plane: "postgres:tenant_idp", disposition: subjectTableNoSubject},
 	// G2: the tenant's SAML IdP metadata (public by nature) and the IDs of
 	// assertions already used; neither holds a subject-bearing column.
 	"tenant_saml_settings": {plane: "postgres:tenant_saml_settings", disposition: subjectTableNoSubject},

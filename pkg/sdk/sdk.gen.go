@@ -5699,6 +5699,14 @@ type TagSubjectResolution struct {
 	TargetKind  string              `json:"target_kind"`
 }
 
+type TenantCostMaps struct {
+	Budgets   string `json:"budgets"`
+	Revision  int    `json:"revision"`
+	Services  string `json:"services"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+	Zones     string `json:"zones"`
+}
+
 // Public metadata for the caller tenant's OIDC provider. Secret material is represented only by client_secret_configured.
 type TenantIdPSettings struct {
 	ClientId               string          `json:"client_id"`
@@ -7542,6 +7550,35 @@ func (c *Client) ExportComplianceEvidence(ctx context.Context, req ExportComplia
 		return nil, err
 	}
 	return out, nil
+}
+
+// Read the tenant's own cost maps
+type GetCostMapsRequest struct {
+}
+
+func (c *Client) GetCostMaps(ctx context.Context, req GetCostMapsRequest) (*TenantCostMaps, error) {
+	path := "/v1/cost/maps"
+	query := url.Values{}
+	var out TenantCostMaps
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Set the tenant's own cost maps
+type PutCostMapsRequest struct {
+	Body *TenantCostMaps `json:"-"`
+}
+
+func (c *Client) PutCostMaps(ctx context.Context, req PutCostMapsRequest) (*TenantCostMaps, error) {
+	path := "/v1/cost/maps"
+	query := url.Values{}
+	var out TenantCostMaps
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // FinOps egress-cost summary (S44)

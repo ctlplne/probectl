@@ -847,6 +847,11 @@ func (rt *serveRuntime) startCostCarbonConsumers() {
 				return cc.Run(ctx)
 			})
 		})
+		if rt.db != nil && rt.db.Pool() != nil {
+			// FX-48 (F41): keep tenants' own cost maps in step on this replica.
+			refresher := control.NewCostMapsRefresher(rt.db.Pool(), rt.costEngine, rt.log)
+			rt.g.Go(func() error { return refresher.Run(rt.gctx) })
+		}
 	}
 	if rt.carbonEngine != nil {
 		rt.g.Go(func() error {
