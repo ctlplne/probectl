@@ -37,6 +37,26 @@ type instantRunView struct {
 	Agents []store.InstantRunAgent `json:"agents"`
 }
 
+// agentTestSelection admits an on-demand run of an agent test only on the
+// agents the test names: its sources, and its target when it probes both
+// ways. Each runs the probe its schedule runs, toward its peer.
+func agentTestSelection(test store.Test, selection testspec.InstantSelection) error {
+	at, err := testspec.ParseAgentTest(test.Target, test.Params)
+	if err != nil {
+		return apierror.Validation("this agent test's definition is not valid: " + err.Error())
+	}
+	refused := apierror.Validation("an agent test runs only on the agents it names: choose among its source agents, and its target when it probes both ways")
+	if len(selection.AgentIDs) == 0 {
+		return refused
+	}
+	for _, id := range selection.AgentIDs {
+		if _, _, ok := at.Role(id); !ok {
+			return refused
+		}
+	}
+	return nil
+}
+
 func (s *Server) handleCreateInstantTestRun(w http.ResponseWriter, r *http.Request) error {
 	var request instantRunRequest
 	if err := decodeJSONLimit(r, 1<<20, &request); err != nil {
@@ -92,7 +112,9 @@ func (s *Server) handleCreateInstantTestRun(w http.ResponseWriter, r *http.Reque
 				return err
 			}
 			if test.Type == testspec.AgentType {
-				return apierror.BadRequest("an agent-to-agent test cannot run on demand: the agents it names run it every interval")
+				if err := agentTestSelection(*test, selection); err != nil {
+					return err
+				}
 			}
 			if err := s.authorizeInstantTest(ctx, actor, *test, true); err != nil {
 				return err

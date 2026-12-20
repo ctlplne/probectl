@@ -300,3 +300,44 @@ test('closes the first tenant stream and discards its delayed results when a sec
   expect(secondDialog.getByText('Second agent')).toBeInTheDocument()
   expect(posts).toEqual([first.id, second.id])
 })
+
+test('an agent test runs on demand only on the agents it names', async () => {
+  const user = userEvent.setup()
+  const fallback = defaultFetch()
+  const source = '20000000-0000-4000-8000-00000000000a'
+  const target = '20000000-0000-4000-8000-00000000000b'
+  const bystander = '20000000-0000-4000-8000-00000000000c'
+  const agentTest = {
+    ...savedTest('Branch to DC'),
+    type: 'agent',
+    target,
+    params: { source_agents: source, direction: 'both' },
+  }
+  const agent = (id: string, name: string) => ({
+    ...enrolledAgent(name),
+    id,
+    capabilities: ['agent.instant_tests.v1', 'agent'],
+  })
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    switch (pathOf(input)) {
+      case '/v1/tests':
+        return jsonResponse({ items: [agentTest] })
+      case '/v1/agents':
+        return jsonResponse({
+          items: [agent(source, 'Branch'), agent(target, 'Data centre'), agent(bystander, 'Lab')],
+        })
+      default:
+        return fallback(input, init)
+    }
+  })
+  renderApp('/incidents', { me: { permissions: ['incident.read', ...launchPermissions] } })
+  await user.click(await screen.findByRole('button', { name: 'Run a test now' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'Run a test now' }))
+  await user.selectOptions(
+    dialog.getByLabelText('Saved test'),
+    await dialog.findByRole('option', { name: 'Branch to DC' }),
+  )
+  expect(await dialog.findByRole('option', { name: 'Branch' })).toBeInTheDocument()
+  expect(dialog.getByRole('option', { name: 'Data centre' })).toBeInTheDocument()
+  expect(dialog.queryByRole('option', { name: 'Lab' })).not.toBeInTheDocument()
+})

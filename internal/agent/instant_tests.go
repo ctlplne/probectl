@@ -100,7 +100,9 @@ func (s *testSyncer) pullInstantTest(ctx context.Context, client *Client, agentI
 
 func (s *testSyncer) runInstantTest(ctx context.Context, job testsync.InstantAssignment, started time.Time) (canary.Result, string) {
 	fallback := canary.Result{Type: job.Test.Type, StartedAt: started}
-	reason, definition := s.admitOne(job.Test, nil, nil)
+	// An agent test probes the peer its signed bundle advertised, as on its
+	// schedule; the assignment itself names agents, never addresses.
+	reason, definition := s.admitOne(job.Test, nil, s.appliedPeers())
 	if reason != "" || configschema.ProspectCollectionEnded(ctx) {
 		return fallback, "policy_refused"
 	}

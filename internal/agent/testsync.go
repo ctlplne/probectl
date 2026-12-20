@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -96,6 +97,9 @@ type testSyncer struct {
 	// refused is the refusal set of the applied version, reported to the
 	// control plane so a test this agent will never run is visible there.
 	refused []*agentv1.TestRefusal
+	// peers are the agent addresses the applied signed bundle advertised; an
+	// on-demand run of an agent test probes the same peer as its schedule.
+	peers map[string]string
 }
 
 // newTestSyncer returns nil when central test sync is not active for this
@@ -274,7 +278,7 @@ func (s *testSyncer) accept(signed []byte, persist bool) error {
 		return s.refuse("over_cap", fmt.Errorf("bundle has %d tests, test_sync.max_tests is %d", len(b.Tests), s.cfg.MaxTests))
 	}
 	defs, refused := s.admit(b.Tests, b.Peers)
-	s.refused = refused
+	s.refused, s.peers = refused, maps.Clone(b.Peers)
 	started, stopped := s.host.applyCentral(defs)
 	s.applied.Store(uint64(b.Epoch))
 	if s.metrics != nil {
@@ -290,6 +294,13 @@ func (s *testSyncer) accept(signed []byte, persist bool) error {
 		"version", b.Epoch, "tests", len(defs), "refused", len(refused),
 		"started", started, "stopped", stopped)
 	return nil
+}
+
+// appliedPeers returns the peer addresses of the applied signed bundle.
+func (s *testSyncer) appliedPeers() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.peers)
 }
 
 func (s *testSyncer) refuse(reason string, err error) error {

@@ -115,6 +115,16 @@ function AgentResult({ agent }: { agent: InstantTestAgent }) {
   )
 }
 
+/** The agents an agent test names, or null for any other test type. */
+function agentTestParticipants(test: Test): string[] | null {
+  if (test.type !== 'agent') return null
+  const sources = (test.params?.source_agents ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
+  return test.params?.direction === 'both' && test.target ? [...sources, test.target] : sources
+}
+
 export function InstantTestRunDialog({ test, onClose }: { test?: Test; onClose: () => void }) {
   const { t } = useI18n()
   const tests = useTests()
@@ -135,13 +145,17 @@ export function InstantTestRunDialog({ test, onClose }: { test?: Test; onClose: 
 
   const configured = test ?? tests.data?.find((row) => row.id === testID)
   const loadedAgents = flattenAgents(agents.data?.pages)
+  // An agent test runs only on the agents it names (FX-48): its sources, and
+  // its target when it probes both ways.
+  const participants = configured ? agentTestParticipants(configured) : null
   const eligible = loadedAgents.filter(
     (row) =>
       !!configured &&
       row.status === 'online' &&
       !!row.test_set?.applied_version &&
       row.capabilities.includes('agent.instant_tests.v1') &&
-      row.capabilities.includes(configured.type),
+      row.capabilities.includes(configured.type) &&
+      (participants === null || participants.includes(row.id)),
   )
   const labels = new Map(loadedAgents.map((row) => [row.id, row.name || row.hostname]))
   const selection: InstantTestSelection =

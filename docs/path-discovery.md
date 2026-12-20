@@ -256,13 +256,20 @@ vantages carry `direction` (`forward` from a source toward the target agent,
 `?direction=forward` or `?direction=reverse` on the overlay keeps one way, and
 **Direction** on the Path page shows one way or both.
 
+An agent test also runs on demand (`POST /v1/tests/{id}/runs`, or **Run a
+test now**), but only on the agents it names: its sources, and its target when
+it probes both ways. The selection must list only those agents; a site, a tag
+or any other agent is refused ([`instant_test_runs.go`](../internal/control/instant_test_runs.go),
+`agentTestSelection`). Each agent probes the peer address its last signed test
+set advertised, exactly as on its schedule; an agent that has not yet applied
+a test set knows no peer and refuses the run.
+
 What this first version does not do:
 
 - The probe is ICMP echo, and the trace is ICMP as for every test. There is no
   TCP or UDP agent test; brokered A2A sessions measure over UDP or TCP but do
   not trace the path ([Active testing](features/active-testing.md#network-tests-and-agent-to-agent)).
 - Both directions need exactly one source agent.
-- An agent test does not run on demand: `POST /v1/tests/{id}/runs` refuses it.
 - An agent older than this release refuses the type as `type_not_allowed`.
 
 ### Guards on the target

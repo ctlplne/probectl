@@ -1923,7 +1923,7 @@
         "tags": [
           "tests"
         ],
-        "description": "Requires access to the saved test and every selected agent. The entire agent selection is admitted together. An agent test cannot run on demand (400): the agents it names run it every interval.",
+        "description": "Requires access to the saved test and every selected agent. The entire agent selection is admitted together. An agent test runs on demand only on the agents it names: its sources, and its target when it probes both ways; any other selection is refused (422).",
         "requestBody": {
           "required": true,
           "content": {
