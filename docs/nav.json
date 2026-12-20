@@ -114,7 +114,8 @@
         { "route": "remediation", "label": "Guarded remediation" },
         { "route": "ddos-response-runbook", "label": "DDoS response runbook" },
         { "route": "ddos-mitigation", "label": "DDoS mitigation evidence" },
-        { "route": "ddos-detection-benchmark", "label": "DDoS detection benchmark (record)" }
+        { "route": "ddos-detection-benchmark", "label": "DDoS detection benchmark (record)" },
+        { "route": "ddos-lab", "label": "DDoS lab (timed replay)" }
       ]
     },
     {

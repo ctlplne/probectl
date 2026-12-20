@@ -673,6 +673,10 @@ images: ## Build multi-arch images for all components (Buildx).
 e2e: ## U-054/TQ-03 black-box e2e: the release image in session auth (real Dex), two-tenant HTTPS writes/reads, mTLS canary, flow boundary. CI (verify-all) + nightly.
 	@./scripts/with_integration_stack_lock.sh e2e env PROBECTL_E2E=1 $(GO) test -count=1 -v -timeout 30m -run '^TestE2E$$' ./test/...
 
+.PHONY: ddos-lab
+ddos-lab: ## FX-45 DDoS lab: replay an attack from IPFIX to a FlowSpec rule in an FRRouting RIB and time each step (docs/ddos-lab.md).
+	./scripts/ddos_lab.sh
+
 .PHONY: backup-restore-drill
 backup-restore-drill: ## U-030 restore drill vs dev compose: seed -> backup -> wipe -> restore -> verify (runs in CI).
 	./scripts/backup_restore_drill.sh

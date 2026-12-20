@@ -64,6 +64,14 @@ func TestRTBHReviewFromShippedReceiptsKeepsIndependentTenantReview(t *testing.T)
 
 func prepareShippedRoutingReceipt(t *testing.T, separateControlTraffic bool) (*shipped.Stack, *nativeLane, *nativeLane, *nativeLane, remediation.RTBHPreviewInput, time.Time, string) {
 	t.Helper()
+	return prepareTimedRoutingReceipt(t, separateControlTraffic, func(string, time.Time) {})
+}
+
+// prepareTimedRoutingReceipt is prepareShippedRoutingReceipt that also reports
+// when each tenant's traffic left the exporter and when it could be queried
+// ("exported 0", "stored 0", then 1), for the DDoS lab's timeline.
+func prepareTimedRoutingReceipt(t *testing.T, separateControlTraffic bool, mark func(step string, at time.Time)) (*shipped.Stack, *nativeLane, *nativeLane, *nativeLane, remediation.RTBHPreviewInput, time.Time, string) {
+	t.Helper()
 	stack := shipped.Start(t, shipped.Options{Name: "routingreview", TenantBand: 4, Env: map[string]string{
 		"PROBECTL_ALERT_EVAL_INTERVAL": "1s", "PROBECTL_REMEDIATION_APPROVALS_ENABLED": "true", "PROBECTL_REMEDIATION_MAX_BLAST_RADIUS": "512",
 	}})
@@ -87,7 +95,9 @@ func prepareShippedRoutingReceipt(t *testing.T, separateControlTraffic bool) (*s
 	var views [2]flow.SavedQueryView
 	for i, lane := range lanes {
 		replayOwnedIPFIXObservationVectors(t, lane, previous, current, i == 0)
+		mark(fmt.Sprintf("exported %d", i), time.Now())
 		waitOwnedIPFIXObservationVectors(t, stack, lane, previous, current, i == 0)
+		mark(fmt.Sprintf("stored %d", i), time.Now())
 		plan := nativeGoldenPlan(lane.octet, current.After.End, []string{"dst_addr"})
 		if separateControlTraffic {
 			plan.Filter.Conditions = append(plan.Filter.Conditions, flow.QueryPredicate{

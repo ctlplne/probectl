@@ -81,3 +81,6 @@ dataroom-receipts-*/
 
 # Local from-source evaluation state written by scripts/dev_bootstrap.sh (keys, passwords).
 /.probectl-dev/
+
+# DDoS lab output written by scripts/ddos_lab.sh (timeline, logs).
+/ddos-lab/

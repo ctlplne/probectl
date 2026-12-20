@@ -62,7 +62,9 @@ durations are in nanoseconds. Both data types are synthetic.
 Give the same input file to each evaluator. Keep `ground-truth.json` with the
 scorer. It maps IDs to scenario names and labels and binds them to the SHA-256
 of the input file. The export contains flow aggregates and spans for offline
-comparison. Measuring exporter-to-incident time requires a separate lab replay.
+comparison. Measuring exporter-to-incident time requires a separate lab replay:
+the [DDoS lab](ddos-lab.md) replays an attack through the shipped stack and
+times each step from the exporter to a FlowSpec rule in a router's table.
 
 The `fixture_rows_sha256` field uses the existing benchmark digest. Flatten
 each pair's reference and current flow arrays in order into `Flows`. For cases

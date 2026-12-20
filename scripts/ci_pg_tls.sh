@@ -6,10 +6,17 @@
 # the client verifies the chain AND the hostname, exactly like the hardened
 # deployment profile. Mirrors the shipped compose recipe's key handling
 # (install postgres-owned 0600 inside the container).
+#
+# Optional knobs for a local run beside other databases (unset = CI's values):
+#   PROBECTL_PG_TLS_CONTAINER  the container name (default ci-postgres)
+#   PROBECTL_PG_TLS_PORT       the host port (default 5432)
 set -euo pipefail
 
 dir="${1:-.ci-pg-tls}"
 mkdir -p "${dir}"
+dir="$(cd "${dir}" && pwd)"
+name="${PROBECTL_PG_TLS_CONTAINER:-ci-postgres}"
+port="${PROBECTL_PG_TLS_PORT:-5432}"
 
 # Throwaway CA + server cert for localhost (SAN: DNS + 127.0.0.1).
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
@@ -20,9 +27,9 @@ openssl x509 -req -in "${dir}/server.csr" -CA "${dir}/ca.crt" -CAkey "${dir}/ca.
   -CAcreateserial -out "${dir}/server.crt" -days 2 \
   -extfile <(printf "subjectAltName=DNS:localhost,IP:127.0.0.1") 2>/dev/null
 
-docker run -d --name ci-postgres -p 5432:5432 \
+docker run -d --name "${name}" -p "${port}:5432" \
   -e POSTGRES_USER=probectl -e POSTGRES_PASSWORD=probectl -e POSTGRES_DB=probectl \
-  -v "$(pwd)/${dir}:/tlsin:ro" \
+  -v "${dir}:/tlsin:ro" \
   postgres:16@sha256:4b7183ac05f8ef417db21fd72d71047a4238340c261d3cc3ddb6d579ab5071ae \
   bash -c "install -o postgres -g postgres -m 600 /tlsin/server.key /var/lib/postgresql/server.key \
     && install -o postgres -g postgres -m 644 /tlsin/server.crt /var/lib/postgresql/server.crt \
@@ -31,19 +38,19 @@ docker run -d --name ci-postgres -p 5432:5432 \
     -c ssl_key_file=/var/lib/postgresql/server.key"
 
 for i in $(seq 1 40); do
-  if docker exec ci-postgres pg_isready -U probectl -d probectl >/dev/null 2>&1; then
+  if docker exec "${name}" pg_isready -U probectl -d probectl >/dev/null 2>&1; then
     break
   fi
   if [ "$i" = 40 ]; then
     echo "postgres did not become ready" >&2
-    docker logs ci-postgres >&2
+    docker logs "${name}" >&2
     exit 1
   fi
   sleep 1
 done
 
 # verify-full: chain + hostname verification — the production posture.
-dsn="postgres://probectl:probectl@localhost:5432/probectl?sslmode=verify-full&sslrootcert=$(pwd)/${dir}/ca.crt"
+dsn="postgres://probectl:probectl@localhost:${port}/probectl?sslmode=verify-full&sslrootcert=${dir}/ca.crt"
 echo "PROBECTL_DATABASE_URL=${dsn}" >>"${GITHUB_ENV:-/dev/null}"
 key_password="$(openssl rand -hex 32)"
 if [ "${GITHUB_ACTIONS:-}" = true ]; then

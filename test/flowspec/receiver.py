@@ -5,7 +5,12 @@
 # in the LICENSE file at the root of this repository; on its Change Date
 # each version converts to the Mozilla Public License 2.0.
 
-"""Check one documented prefix on a pinned receiver in an internal network."""
+"""Announce one approved FlowSpec rule to a pinned receiver in an internal network.
+
+The rule is the template a qualification produced: a destination prefix in lab
+or documentation space, TCP or UDP, and at most one destination or source port.
+The receiver must show it in its RIB, then remove it on withdrawal.
+"""
 
 from contextlib import ExitStack
 from datetime import datetime, timezone
@@ -23,8 +28,8 @@ import time
 import uuid
 
 IMAGE = 'quay.io/frrouting/frr:10.7.1@sha256:e995beaa50fdc9edb35eadcfefa29b7f062cc06f2b812613789b68fa541554d2'
-PREFIX = '192.0.2.0/24'
-PORT = 18443
+LAB_SPACE = (ipaddress.IPv4Network('10.0.0.0/8'), ipaddress.IPv4Network('192.0.2.0/24'))
+PORT_FIELDS = {5: ('destination_port', 'Destination Port'), 6: ('source_port', 'Source Port')}
 ASN = 64520
 FAMILY = struct.pack('!HB', 1, 133)
 MARKER = bytes([255]) * 16
@@ -41,23 +46,39 @@ def fixture_route():
             raise ValueError('The fixture requires a short-lived authorization.')
     else:
         expiry = None
-    template = input_data['template']
-    expected = {
-        'afi': 1, 'safi': 133, 'action': 'discard',
-        'components': [
-            {'type': 1, 'field': 'destination_prefix', 'value': PREFIX},
-            {'type': 3, 'field': 'ip_protocol', 'value': '6'},
-            {'type': 5, 'field': 'destination_port', 'value': str(PORT)},
-        ],
-    }
-    if template != expected:
-        raise ValueError('The fixture accepts only its fixed documentation-prefix template.')
-    prefix = ipaddress.IPv4Network(template['components'][0]['value'])
-    destination = bytes((1, prefix.prefixlen)) + prefix.network_address.packed[:3]
-    protocol = bytes((3, 0x81, int(template['components'][1]['value'])))
-    port = bytes((5, 0x91)) + struct.pack('!H', int(template['components'][2]['value']))
-    components = destination + protocol + port
-    return bytes((len(components),)) + components, expiry
+    return encode_route(input_data['template']) + (expiry,)
+
+
+def encode_route(template):
+    """Validate one approved template and encode its FlowSpec NLRI (RFC 8955)."""
+    if not isinstance(template, dict) or set(template) != {'afi', 'safi', 'action', 'components'} \
+            or template['afi'] != 1 or template['safi'] != 133 or template['action'] != 'discard':
+        raise ValueError('The fixture announces only an IPv4 FlowSpec discard rule.')
+    components = template['components']
+    if not isinstance(components, list) or not 2 <= len(components) <= 3:
+        raise ValueError('The fixture expects a prefix, a protocol and at most one port.')
+    destination, protocol = components[0], components[1]
+    if not isinstance(destination, dict) or set(destination) != {'type', 'field', 'value'} \
+            or destination['type'] != 1 or destination['field'] != 'destination_prefix':
+        raise ValueError('The first component must be the destination prefix.')
+    prefix = ipaddress.IPv4Network(destination['value'])
+    if not any(prefix.subnet_of(space) for space in LAB_SPACE):
+        raise ValueError('The fixture announces only lab or documentation space.')
+    if protocol != {'type': 3, 'field': 'ip_protocol', 'value': protocol.get('value')} \
+            or protocol['value'] not in ('6', '17'):
+        raise ValueError('The second component must be TCP or UDP.')
+    nlri = bytes((1, prefix.prefixlen)) + prefix.network_address.packed[:(prefix.prefixlen + 7) // 8]
+    nlri += bytes((3, 0x81, int(protocol['value'])))
+    expect = ['Destination Address ' + str(prefix), 'IP Protocol = ' + protocol['value']]
+    if len(components) == 3:
+        port = components[2]
+        field, label = PORT_FIELDS.get(port.get('type'), (None, None))
+        value = int(port.get('value', '0'))
+        if field is None or port != {'type': port['type'], 'field': field, 'value': str(value)} or not 0 < value < 65536:
+            raise ValueError('The third component must be one destination or source port.')
+        nlri += bytes((port['type'], 0x91)) + struct.pack('!H', value)
+        expect.append(label + ' = ' + str(value))
+    return bytes((len(nlri),)) + nlri, str(prefix), tuple(expect)
 
 
 def docker(*args, check=True):
@@ -161,7 +182,7 @@ router bgp {ASN}
         docker('cp', str(path), receiver + ':/etc/frr/' + name)
 
 
-def check_session(proc, router, neighbor, route, expiry):
+def check_session(proc, router, neighbor, route, prefix, expect, expiry):
     capability = bytes((1, 4, 0, 1, 0, 133))
     options = bytes((2, len(capability))) + capability
     opening = struct.pack('!BHH4sB', 4, ASN, 90, bytes((192, 0, 2, 2)), len(options))
@@ -178,13 +199,7 @@ def check_session(proc, router, neighbor, route, expiry):
 
     def present():
         table = router('show bgp ipv4 flowspec detail')
-        expected = (
-            'Destination Address ' + PREFIX,
-            'IP Protocol = 6',
-            'Destination Port = ' + str(PORT),
-            'FS:rate 0.000000',
-            'Displayed 1 flowspec entries',
-        )
+        expected = expect + ('FS:rate 0.000000', 'Displayed 1 flowspec entries')
         return table if all(line in table for line in expected) else None
 
     print(wait_for('the exact template in the receiver RIB', present), flush=True)
@@ -193,13 +208,13 @@ def check_session(proc, router, neighbor, route, expiry):
             time.sleep(min(0.25, max(0, expiry - time.time())))
         print('The recorded authorization reached its expiry.', flush=True)
     send(proc, update(route, withdraw=True))
-    wait_for('withdrawal of the exact template', lambda: PREFIX not in router('show bgp ipv4 flowspec detail'))
+    wait_for('withdrawal of the exact template', lambda: prefix not in router('show bgp ipv4 flowspec detail'))
     if 'BGP state = Established' not in neighbor():
         raise RuntimeError('An established session is required to prove withdrawal.')
     print('FRRouting accepted and withdrew the exact template with the session still up.', flush=True)
 
 
-def run(route, expiry):
+def run(route, prefix, expect, expiry):
     base = 'probectl-qa-beta-flowspec-rib-' + uuid.uuid4().hex[:10]
     network, receiver, sender = base + '-net', base + '-receiver', base + '-sender'
     with ExitStack() as stack:
@@ -238,7 +253,7 @@ def run(route, expiry):
             )
             with proc:
                 try:
-                    check_session(proc, router, neighbor, route, expiry)
+                    check_session(proc, router, neighbor, route, prefix, expect, expiry)
                 finally:
                     proc.stdin.close()
                     try:
