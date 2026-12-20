@@ -7,6 +7,9 @@
 package chaos
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -111,5 +114,50 @@ func TestDependencyChaosMatrixReturnsCopy(t *testing.T) {
 	}
 	if again[0].Evidence[0].Package == "./mutated" {
 		t.Fatal("Evidence slice was not copied")
+	}
+}
+
+// FX-48 (F47): every test a matrix row cites exists. The pattern is the -run
+// expression the gate uses, so each of its alternatives must match a Test
+// function declared in the cited package's test files, whatever their build
+// tags. A renamed or mistyped test fails here instead of silently proving
+// nothing.
+func TestDependencyChaosMatrixCitesTestsThatExist(t *testing.T) {
+	declared := map[string][]string{}
+	testsIn := func(pkg string) []string {
+		if names, ok := declared[pkg]; ok {
+			return names
+		}
+		dir := filepath.Join("..", "..", filepath.FromSlash(strings.TrimPrefix(pkg, "./")))
+		files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("package %s has no test files (%v)", pkg, err)
+		}
+		funcTest := regexp.MustCompile(`(?m)^func (Test\w+)\(`)
+		var names []string
+		for _, file := range files {
+			src, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range funcTest.FindAllSubmatch(src, -1) {
+				names = append(names, string(m[1]))
+			}
+		}
+		declared[pkg] = names
+		return names
+	}
+	for _, scenario := range dependencyChaosScenarios() {
+		for _, evidence := range scenario.Evidence {
+			for _, alternative := range strings.Split(evidence.TestPattern, "|") {
+				re, err := regexp.Compile(alternative)
+				if err != nil {
+					t.Fatalf("scenario %q cites an invalid -run pattern %q: %v", scenario.ID, evidence.TestPattern, err)
+				}
+				if !slices.ContainsFunc(testsIn(evidence.Package), re.MatchString) {
+					t.Errorf("scenario %q cites %q in %s, but no test there matches it", scenario.ID, alternative, evidence.Package)
+				}
+			}
+		}
 	}
 }

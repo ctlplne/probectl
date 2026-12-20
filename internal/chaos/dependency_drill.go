@@ -102,10 +102,13 @@ func RunDependencyDrill(ctx context.Context, out io.Writer, opts DependencyDrill
 	if res.MemoryPressureDropped > 0 && res.MemoryQuietAdmitted > 0 {
 		res.RecoveryAssertionsPassed++
 	}
-	if res.PodKillKilled > 0 && res.PodKillRestarts > 0 && res.PodKillRequeued > 0 && res.PodKillRecoveredAcks >= 2 {
+	// The drill injects exactly one pod kill and one dependency outage, so it
+	// checks those counts exactly: the CI job fails on a wrong number, not only
+	// on a missing one (FX-48, F47).
+	if res.PodKillKilled == 1 && res.PodKillRestarts == 1 && res.PodKillRequeued == 1 && res.PodKillRecoveredAcks >= 2 {
 		res.RecoveryAssertionsPassed++
 	}
-	if res.DependencyOutageFailed > 0 && res.DependencyRecovered > 0 {
+	if res.DependencyOutageFailed == 1 && res.DependencyRecovered == 1 {
 		res.RecoveryAssertionsPassed++
 	}
 	if res.RecoveryAssertionsPassed != 4 {

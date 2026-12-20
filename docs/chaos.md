@@ -173,9 +173,11 @@ their key terms), `TestDependencyChaosMatrixHasRunnableEvidence` (every row
 has a package from a fixed list and test patterns that start with `Test`), and
 `TestDependencyChaosMatrixReturnsCopy`.
 
-Those tests check the table's shape. They do not run the tests a row cites,
-and they do not check that the cited tests exist. Run the cited tests
-yourself, with `go test <package> -run <test>`, when you need the proof.
+Those tests check the table's shape, and
+`TestDependencyChaosMatrixCitesTestsThatExist` checks that every test a row
+cites is declared in the cited package: each alternative of its `-run` pattern
+must match a `Test` function there. They do not run the cited tests; run them
+with `go test <package> -run <test>` when you need the proof.
 
 | Dependency | Faults | Required behaviour | Cited tests |
 | --- | --- | --- | --- |
@@ -189,21 +191,14 @@ yourself, with `go test <package> -run <test>`, when you need the proof.
 | Memory pressure | Cardinality flood, oversized label set, oversized ClickHouse response | The owning limiter drops noisy identities and counts them. Quiet tenants and known series keep flowing. Rejected identities and oversized responses are counted, not retried indefinitely. | `TestCardinalityLabelCaps`, `TestCardinalityCapFloodIsolatesTenants`, `TestReadResponseBodyBounded`, plus the drill |
 | Control-plane replica | One replica restarts or dies during result-derived view updates | Shared side effects stay single-consumer. Each replica rebuilds its read views from its own consumer group, so losing a pod cannot split the shared fan-out. | `TestResultFanUsesPerReplicaViewGroup`, `TestResultFanDefaultGroupStaysShared`, plus the drill |
 
-Two cells need a caveat, because the matrix and the code disagree:
-
-- The matrix lists a tenant-lifecycle status-source failure under the
-  Postgres row and says it "degrades open". The code does the opposite. When
-  the status lookup fails and the replica has no cached status for that
-  tenant, the `/v1` gate answers `503 unavailable` (it fails closed). A
-  replica with a cached status serves the last known one
-  ([`tenantstatus.go`](../internal/control/tenantstatus.go);
-  `TestTenantLifecycleFailsClosedOnStatusError`). This page follows the code.
-- The matrix cites `TestTenantLifecycleDegradesOpen` and
-  `TestMediumReferenceShipsCoherentTopology`. Neither test exists in the
-  repository, so this page omits them. The medium reference topology does
-  ship three replicas and a pod disruption budget
-  ([`values-medium.yaml`](../deploy/helm/probectl/values-medium.yaml));
-  `TestMediumHAReferenceRequiresDurableBackends` covers the startup side.
+The Postgres row's lifecycle cell follows the code: when a tenant's status
+lookup fails and the replica has no cached status for it, the `/v1` gate
+answers `503 unavailable` (it fails closed), and a replica with a cached status
+serves the last known one ([`tenantstatus.go`](../internal/control/tenantstatus.go);
+`TestTenantLifecycleFailsClosedOnStatusError`). The replica row cites
+`TestMediumHAReferenceRequiresDurableBackends` for the medium reference
+topology, which ships three replicas and a pod disruption budget
+([`values-medium.yaml`](../deploy/helm/probectl/values-medium.yaml)).
 
 ## Executable dependency drill
 
@@ -259,8 +254,10 @@ The `chaos-dependency-drill` job in
 a full-scope CI run, and `verify-all` lists it among the jobs it needs.
 
 The job passes or fails on the command's exit status. That status depends on
-the four assertions and on every leg completing. The job does not compare the
-printed numbers to expected values.
+the four assertions and on every leg completing. Two of them check exact
+counts, because the drill injects exactly one pod kill and one dependency
+outage: one kill, one restart, one requeue, one failed and one recovered
+dependency call. A wrong number fails the job, not only a missing one.
 
 `TestDependencyDrillPrintsCounters` runs the same drill under `go test`. It
 asserts the counter relationships and that each key is present in the row.

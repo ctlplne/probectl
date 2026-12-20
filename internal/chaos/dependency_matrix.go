@@ -149,18 +149,18 @@ var dependencyChaosMatrix = []DependencyScenario{
 		ID:          "postgres-control-plane",
 		Dependency:  "Postgres metadata writer",
 		Fault:       "writer failover, writer unavailable, or tenant-lifecycle status source failure",
-		BlastRadius: "Mutating requests fail closed with a writer fence while reads and login remain available; lifecycle status degrades open instead of blocking telemetry pipelines.",
+		BlastRadius: "Mutating requests fail closed with a writer fence while reads and login remain available; a tenant whose lifecycle status cannot be read and is not cached is refused with 503 (fail closed), and a replica with a cached status serves the last known one.",
 		ExpectedSignals: []string{
 			"HTTP 503 writer_unavailable",
 			"Retry-After",
 			"/readyz writes_usable=false",
-			"tenant lifecycle degraded status",
+			"tenant lifecycle 503 without a cached status",
 		},
 		RetryDLQBehavior:  "HTTP writes are rejected before partial mutation; bus consumers rely on uncommitted offsets or DLQ rather than committing uncertain writes.",
 		RecoveryAssertion: "After promotion, writes resume; failover-drill records RTO/RPO for the live Postgres topology.",
 		Evidence: []ScenarioEvidence{
 			{Package: "./internal/control", TestPattern: "TestWriteFenceDuringFailover"},
-			{Package: "./internal/control", TestPattern: "TestTenantLifecycleDegradesOpen"},
+			{Package: "./internal/control", TestPattern: "TestTenantLifecycleFailsClosedOnStatusError"},
 		},
 	},
 	{
@@ -220,7 +220,7 @@ var dependencyChaosMatrix = []DependencyScenario{
 			{Package: "./internal/chaos", TestPattern: "TestDependencyDrillPrintsCounters"},
 			{Package: "./internal/control", TestPattern: "TestResultFanUsesPerReplicaViewGroup"},
 			{Package: "./internal/control", TestPattern: "TestResultFanDefaultGroupStaysShared"},
-			{Package: "./cmd/probectl-control", TestPattern: "TestMediumReferenceShipsCoherentTopology"},
+			{Package: "./cmd/probectl-control", TestPattern: "TestMediumHAReferenceRequiresDurableBackends"},
 		},
 	},
 }
