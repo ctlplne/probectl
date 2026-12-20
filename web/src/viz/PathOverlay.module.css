@@ -115,13 +115,14 @@
 
 .changeMark {
   position: absolute;
-  top: calc(-1 * var(--space-3) - var(--space-1));
-  left: 50%;
+  inset-block-start: calc(-1 * var(--space-3) - var(--space-1));
+  /* Centred over its tick in either writing direction. */
+  inset-inline: 0;
+  margin-inline: auto;
   width: var(--space-2);
   height: var(--space-2);
   border-radius: var(--radius-pill);
   background: hsl(var(--foreground));
-  transform: translateX(-50%);
 }
 
 .tickCurrent {
