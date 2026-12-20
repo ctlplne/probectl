@@ -74,7 +74,7 @@ func TestShippedCostEngineFromCollectedFlows(t *testing.T) {
 			assertShippedCostCLI(t, stack, lane, scoped)
 			for _, theme := range []string{"light", "dark"} {
 				renderShippedCost(t, stack, lane, theme,
-					"Egress spend", "Volume-only mode", "No CIDR→zone rules configured", "Accumulation opened")
+					"Egress spend", "Volume-only mode", "No CIDR→zone rules apply to this tenant", "Accumulation opened")
 			}
 		}
 	})

@@ -78,7 +78,7 @@ func TestRestoreSLOReadsPrometheusHistoryPerTenant(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	eng := slo.NewEngine(nil)
+	eng := slo.NewEngine(nil).WithClock(func() time.Time { return now })
 	redSLO, blueSLO := authoredRestoreSLO(t, red, restoreSLODoc), authoredRestoreSLO(t, blue, restoreSLODoc)
 	eng.SetTenantDefinitions(red, []slo.SLO{redSLO})
 	eng.SetTenantDefinitions(blue, []slo.SLO{blueSLO})

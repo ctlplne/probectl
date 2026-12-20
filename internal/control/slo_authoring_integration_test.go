@@ -68,7 +68,9 @@ func TestSLODefinitionsAreAuthoredAuditedAndStayInTheirTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := slo.NewEngine([]slo.SLO{deployment})
+	// Statuses are evaluated against a fixed synthetic clock (RESIL-002).
+	clock := func() time.Time { return time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC) }
+	engine := slo.NewEngine([]slo.SLO{deployment}).WithClock(clock)
 	srv.WithSLO(engine)
 	h := srv.Handler()
 	userA := createUserWithPerms(t, db, tenantA, "owner@slo-a.test", nil, "metrics.read", "alert.write")
@@ -157,7 +159,7 @@ func TestSLODefinitionsAreAuthoredAuditedAndStayInTheirTenant(t *testing.T) {
 	}
 
 	// A second replica's engine picks the definition up on its refresh.
-	other := slo.NewEngine(nil)
+	other := slo.NewEngine(nil).WithClock(clock)
 	if err := NewSLODefinitionRefresher(db.Pool(), other, nil).Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
