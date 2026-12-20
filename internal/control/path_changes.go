@@ -20,6 +20,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ctlplne/probectl/internal/agenttransport"
 	"github.com/ctlplne/probectl/internal/audit"
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/change"
@@ -64,12 +65,82 @@ func (s *Server) WithPathChangeObserver(observer incident.Observer) *Server {
 	return s
 }
 
+// pathChangeRun is one evaluation: the lineage a round extends, where its
+// history is kept, the tenant scope it runs in and who the audit names.
+type pathChangeRun struct {
+	key        string // the vantage's lineage in the test's path change state
+	historyKey string // the path store target key of the lineage's rounds
+	// receipt admits rounds the control plane dated by its receipt clock
+	// (an agent's reports, FX-47b) rather than by timing the trace itself.
+	receipt  bool
+	inTenant func(context.Context, func(context.Context, tenancy.Scope) error) error
+	// actor re-checks who acts just before the commit and returns the audit
+	// actor; an error refuses the commit.
+	actor func(context.Context) (string, error)
+}
+
 func (s *Server) observePathChange(r *http.Request, test *store.Test, id, vantage string, started, completed time.Time) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	if localPathHostname == "" || test.TenantID == "" {
+		s.log.Warn("path change evaluation unavailable", "tenant_id", test.TenantID, "test_id", test.ID)
+		return
+	}
+	run := pathChangeRun{
+		// Replicas can trace different routes. Keep an independent lineage
+		// under a tenant-specific digest without exposing the hostname.
+		key:        hex.EncodeToString(crypto.Hash([]byte(test.TenantID + "\x00" + vantage + "\x00" + localPathHostname))),
+		historyKey: pathHost(test.Target),
+		inTenant: func(ctx context.Context, fn func(context.Context, tenancy.Scope) error) error {
+			return s.inTenant(r.WithContext(ctx), fn)
+		},
+		actor: func(ctx context.Context) (string, error) {
+			actor := auth.PrincipalFrom(ctx)
+			current := s.resolvePrincipal(r.WithContext(ctx))
+			if actor == nil || current == nil || actor.TenantID != test.TenantID || !auth.SamePrincipalAuthority(actor, current) {
+				return "", tenancy.ErrNoTenant
+			}
+			return actor.UserID, nil
+		},
+	}
+	s.runPathChange(r.Context(), run, test, id, vantage, started, completed)
+}
+
+// ObserveAgentPathRound evaluates one round an agent reported (FX-47b): the
+// same DSCP, MTU, loop and route rules as the control plane's own traces, on
+// one lineage per agent whichever replica receives its reports. The tenant
+// and agent come from the agent's certificate; the round is dated by the
+// control plane's receipt clock; the audit entry names the agent.
+func (s *Server) ObserveAgentPathRound(ctx context.Context, round agenttransport.AgentPathRound) {
+	if s.pool == nil || s.pathStore == nil || round.TenantID == "" || round.AgentID == "" || round.ReceivedAt.IsZero() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	r = r.WithContext(ctx)
+	var test *store.Test
+	if err := s.inTenantID(ctx, round.TenantID, func(ctx context.Context, sc tenancy.Scope) error {
+		found, err := (store.Tests{}).Get(ctx, sc, round.TestID)
+		test = found
+		return err
+	}); err != nil || test == nil {
+		return
+	}
+	vantage := path.AgentVantage(round.AgentID)
+	run := pathChangeRun{
+		key:        hex.EncodeToString(crypto.Hash([]byte(round.TenantID + "\x00" + vantage))),
+		historyKey: path.VantageKey(pathHost(test.Target), vantage),
+		receipt:    true,
+		inTenant: func(ctx context.Context, fn func(context.Context, tenancy.Scope) error) error {
+			return s.inTenantID(ctx, round.TenantID, fn)
+		},
+		actor: func(context.Context) (string, error) { return vantage, nil },
+	}
+	s.runPathChange(ctx, run, test, round.RoundID, vantage, round.ReceivedAt, round.ReceivedAt)
+}
+
+func (s *Server) runPathChange(ctx context.Context, run pathChangeRun, test *store.Test, id, vantage string, started, completed time.Time) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	for range 3 {
-		err := s.advancePathChanges(r, test, id, vantage, started, completed)
+		err := s.advancePathChanges(ctx, run, test, id, vantage, started, completed)
 		if errors.Is(err, errPathChangeStateMoved) {
 			continue
 		}
@@ -81,15 +152,10 @@ func (s *Server) observePathChange(r *http.Request, test *store.Test, id, vantag
 	s.log.Warn("path change evaluation conflicted", "tenant_id", test.TenantID, "test_id", test.ID)
 }
 
-func (s *Server) advancePathChanges(r *http.Request, test *store.Test, id, vantage string, started, completed time.Time) error {
-	if localPathHostname == "" || test.TenantID == "" {
-		return errors.New("local path vantage unavailable")
-	}
-	// Replicas can trace different routes. Keep an independent lineage under
-	// a tenant-specific digest without exposing the control-plane hostname.
-	key := hex.EncodeToString(crypto.Hash([]byte(test.TenantID + "\x00" + vantage + "\x00" + localPathHostname)))
+func (s *Server) advancePathChanges(ctx context.Context, run pathChangeRun, test *store.Test, id, vantage string, started, completed time.Time) error {
+	key := run.key
 	var previous []byte
-	err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+	err := run.inTenant(ctx, func(ctx context.Context, sc tenancy.Scope) error {
 		return sc.Q.QueryRow(ctx, `SELECT coalesce(path_change_state, 'null'::jsonb)::text FROM tests
  WHERE tenant_id=$1 AND id=$2 AND updated_at=$3`, sc.Tenant.String(), test.ID, test.UpdatedAt).Scan(&previous)
 	})
@@ -127,8 +193,8 @@ func (s *Server) advancePathChanges(r *http.Request, test *store.Test, id, vanta
 	}
 	// Reading the exact identifiers through the normal tenant reader also
 	// confirms that the asynchronous write made it past the lifecycle fence.
-	tenantCtx := tenancy.WithTenant(r.Context(), tenancy.ID(test.TenantID))
-	retained, err := s.pathStore.History(tenantCtx, test.TenantID, pathHost(test.Target), pathstore.HistoryQuery{IDs: ids, MaxBytes: pathChangeHistoryBytes})
+	tenantCtx := tenancy.WithTenant(ctx, tenancy.ID(test.TenantID))
+	retained, err := s.pathStore.History(tenantCtx, test.TenantID, run.historyKey, pathstore.HistoryQuery{IDs: ids, MaxBytes: pathChangeHistoryBytes})
 	if err != nil {
 		return err
 	}
@@ -139,10 +205,11 @@ func (s *Server) advancePathChanges(r *http.Request, test *store.Test, id, vanta
 	rounds := make(map[string]path.ChangeRound, len(retained))
 	var currentPath *path.Path
 	for _, original := range retained {
-		if original.CompletedAt == nil || !original.TrustedDiscoveryTime || original.ObservedAt.Before(test.UpdatedAt) {
+		completedAt, dated := roundClock(run, original)
+		if !dated || original.ObservedAt.Before(test.UpdatedAt) {
 			continue
 		}
-		if original.ID == id && (!original.ObservedAt.Equal(started) || !original.CompletedAt.Equal(completed)) {
+		if original.ID == id && (!original.ObservedAt.Equal(started) || !completedAt.Equal(completed)) {
 			return errors.New("retained path clocks changed")
 		}
 		stampPathVantage(&original.Path)
@@ -156,6 +223,9 @@ func (s *Server) advancePathChanges(r *http.Request, test *store.Test, id, vanta
 	}
 	if currentPath == nil {
 		return errors.New("current path round is unavailable")
+	}
+	if _, ok := pathChangeVantage(currentPath); run.receipt && !ok {
+		return nil // an agent round that can neither establish a route nor show a loop
 	}
 	next := state
 	next.LastStart, next.LastComplete = started, completed
@@ -177,7 +247,20 @@ func (s *Server) advancePathChanges(r *http.Request, test *store.Test, id, vanta
 	}
 	byVantage[key] = next
 	event, alert := pathChangeEvent(test, vantage, key, state, id, changes, loop, completed)
-	return s.commitPathChange(r, test, previous, byVantage, event, alert)
+	return s.commitPathChange(ctx, run, test, previous, byVantage, event, alert)
+}
+
+// roundClock is when a retained round completed by the run's clock: the
+// control plane's timed completion, or for a receipt-dated run, an agent
+// round's receipt time. dated is false for a round the run cannot order.
+func roundClock(run pathChangeRun, round pathstore.Snapshot) (time.Time, bool) {
+	if round.TrustedDiscoveryTime && round.CompletedAt != nil {
+		return *round.CompletedAt, true
+	}
+	if run.receipt && !round.TrustedDiscoveryTime {
+		return round.ObservedAt, true
+	}
+	return time.Time{}, false
 }
 
 // loopFinding is a routing loop two rounds in a row confirmed.
@@ -232,16 +315,15 @@ func sharesAddress(left, right []string) bool {
 // commitPathChange stores a vantage's state and, with an event, records it
 // on the timeline; alert says whether it is worse than before and so raises
 // an incident when the test's path change alerts are on.
-func (s *Server) commitPathChange(r *http.Request, test *store.Test, previous []byte, next map[string]pathChangeState, event *change.Event, alert bool) error {
-	actor := auth.PrincipalFrom(r.Context())
-	current := s.resolvePrincipal(r)
-	if actor == nil || current == nil || actor.TenantID != test.TenantID || !auth.SamePrincipalAuthority(actor, current) {
-		return tenancy.ErrNoTenant
+func (s *Server) commitPathChange(ctx context.Context, run pathChangeRun, test *store.Test, previous []byte, next map[string]pathChangeState, event *change.Event, alert bool) error {
+	actor, err := run.actor(ctx)
+	if err != nil {
+		return err
 	}
-	ctx := tenancy.WithSiloTableLock(r.Context())
+	ctx = tenancy.WithSiloTableLock(ctx)
 	var result *incident.Incident
 	var opened bool
-	err := s.inTenant(r.WithContext(ctx), func(ctx context.Context, sc tenancy.Scope) error {
+	err = run.inTenant(ctx, func(ctx context.Context, sc tenancy.Scope) error {
 		tenant := sc.Tenant.String()
 		var locked []byte
 		if err := sc.Q.QueryRow(ctx, `SELECT coalesce(path_change_state, 'null'::jsonb)::text FROM tests
@@ -268,7 +350,7 @@ func (s *Server) commitPathChange(r *http.Request, test *store.Test, previous []
 		notify, _ := testspec.PathChangeOptions(test.Params)
 		fields := map[string]any{"change_id": entry.ID, "vantage": event.Attributes["vantage"], "alerts_enabled": notify, "degraded": alert}
 		if !notify || !alert {
-			return audit.TenantRecord(ctx, sc, actor.UserID, "path.change.confirmed", test.ID, fields)
+			return audit.TenantRecord(ctx, sc, actor, "path.change.confirmed", test.ID, fields)
 		}
 		if _, err := sc.Q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('incident:'||$1::text,0))`, tenant); err != nil {
 			return err
@@ -286,7 +368,7 @@ func (s *Server) commitPathChange(r *http.Request, test *store.Test, previous []
 			return tenancy.ErrNoTenant
 		}
 		fields["incident_id"] = result.ID
-		return audit.TenantRecord(ctx, sc, actor.UserID, "path.change.confirmed", test.ID, fields)
+		return audit.TenantRecord(ctx, sc, actor, "path.change.confirmed", test.ID, fields)
 	})
 	if err == nil && result != nil && s.pathChangeObserver != nil {
 		s.pathChangeObserver(tenancy.WithTenant(ctx, tenancy.ID(test.TenantID)), result, opened)

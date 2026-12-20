@@ -160,6 +160,7 @@ type service struct {
 	// paths stores agent-traced path rounds (blind test G1); nil = off.
 	paths           pathstore.Store
 	pathPacer       pathReportPacer
+	pathRounds      func(context.Context, AgentPathRound)
 	collectionFence tenancy.WriterFence
 	// Evidence RPCs use a separate tenant bucket from raw result admission.
 	// New() installs bounded defaults; the runtime injects its shared gate.

@@ -213,8 +213,10 @@ newest round at or before that time instead. A vantage with no round yet is
 left out, and one overlay carries the control plane and at most 49 agents
 (`truncated` says when it stopped short)
 ([`path_overlay.go`](../internal/control/path_overlay.go)). Agent rounds
-do not yet feed path changes, the [incident](glossary.md#incident) fault-domain verdict or routing
-context, which read the control plane's rounds.
+feed [path changes](#path-changes-and-inferred-mpls). They do not yet feed the
+[incident](glossary.md#incident) fault-domain verdict or
+[routing context](glossary.md#routing-context), which read the control plane's
+rounds.
 
 ### Agent-to-agent paths
 
@@ -421,9 +423,21 @@ change for the worse opens an incident: a re-marked or lost marking, a lower
 path MTU, a route change or a loop. The marking kept again or a higher MTU goes
 on the timeline and in the audit entry (`degraded: false`) without one. Setting the test
 parameter `path_change_alerts` to `false` keeps the timeline event and the audit
-entry but opens no incident. Path changes are evaluated for the control plane's
-own discoveries; rounds that agents report are stored and drawn but not yet
-compared. The event records the three discovery IDs. You can
+entry but opens no incident. The event records the three discovery IDs.
+
+**Rounds that agents report** go through the same rules, so a branch agent's
+DSCP, MTU, loop and route changes open incidents too. Each agent is its own
+lineage, keyed by the tenant and the agent, so its rounds build one history
+whichever replica receives them. The control plane dates each report on
+receipt and never by the agent's clock, and it compares an agent's rounds in
+the order it received them. The tenant and the agent come from the agent's
+certificate, the test must belong to that tenant, and the audit entry names the
+agent (`agent:<id>`) as the actor ([`path_changes.go`](../internal/control/path_changes.go)
+`ObserveAgentPathRound`). A test runs two of a tenant's agents over the same
+test: the one whose route re-marks EF and loses MTU confirms the change and
+opens an incident, the steady one records nothing, and a round claiming another
+tenant for the test changes nothing
+([`path_agent_changes_integration_test.go`](../internal/control/path_agent_changes_integration_test.go)). You can
 read each one with `round_id` on the test's path history, including through the
 native [MCP](glossary.md#mcp) `path_history` tool
 ([`path_health.go`](../internal/ai/mcp/path_health.go)). Notification connectors

@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,7 +38,17 @@ func TestAgentPathReportIsTenantBoundAndKeptUnderItsVantage(t *testing.T) {
 	pool := setup(ctx, t)
 	t.Cleanup(pool.Close)
 	paths := pathstore.NewMemory()
-	ts := startTestServer(ctx, t, pool, func(s *agenttransport.Server) { s.WithPathStore(paths) })
+	var (
+		observedMu sync.Mutex
+		observed   []agenttransport.AgentPathRound
+	)
+	ts := startTestServer(ctx, t, pool, func(s *agenttransport.Server) {
+		s.WithPathStore(paths).WithPathRoundObserver(func(_ context.Context, round agenttransport.AgentPathRound) {
+			observedMu.Lock()
+			defer observedMu.Unlock()
+			observed = append(observed, round)
+		})
+	})
 
 	var tenants []string
 	tests := map[string]string{}
@@ -126,5 +137,20 @@ func TestAgentPathReportIsTenantBoundAndKeptUnderItsVantage(t *testing.T) {
 	}
 	if _, found, _ := paths.Latest(ctx, tenants[1], key); found {
 		t.Fatal("an agent round is readable by another tenant")
+	}
+
+	// FX-47b: only the stored round reaches the path change evaluation, under
+	// the certificate's tenant and agent, dated by the receipt clock the
+	// store kept, never claimed as a control-plane-timed discovery.
+	observedMu.Lock()
+	rounds := append([]agenttransport.AgentPathRound(nil), observed...)
+	observedMu.Unlock()
+	if len(rounds) != 1 || rounds[0].TenantID != own || rounds[0].AgentID != agentID || rounds[0].TestID != tests[own] ||
+		rounds[0].RoundID == "" || rounds[0].ReceivedAt.IsZero() {
+		t.Fatalf("observed rounds = %+v, want the one stored round", rounds)
+	}
+	kept, err := paths.History(tenancy.WithTenant(ctx, tenancy.ID(own)), own, key, pathstore.HistoryQuery{IDs: []string{rounds[0].RoundID}})
+	if err != nil || len(kept) != 1 || !kept[0].ObservedAt.Equal(rounds[0].ReceivedAt) || kept[0].TrustedDiscoveryTime {
+		t.Fatalf("stored round = %+v, %v; want it dated by the receipt %s and untrusted", kept, err, rounds[0].ReceivedAt)
 	}
 }

@@ -112,9 +112,25 @@ func WithDiscoveryStartedAt(ctx context.Context, startedAt time.Time) context.Co
 	return context.WithValue(ctx, discoveryStartedAtKey{}, startedAt.UTC())
 }
 
+type discoveryReceivedAtKey struct{}
+
+// WithReceivedAt dates a round the control plane did not time itself, such as
+// an agent's report (FX-47b), by the control plane's receipt clock: the round
+// keeps an untrusted discovery time, and its observed time is exactly at, so
+// the path change evaluation can find it again by that clock.
+func WithReceivedAt(ctx context.Context, at time.Time) context.Context {
+	if at.IsZero() {
+		return ctx
+	}
+	return context.WithValue(ctx, discoveryReceivedAtKey{}, at.UTC())
+}
+
 func discoveryStartedAt(ctx context.Context) (time.Time, bool) {
 	if startedAt, ok := ctx.Value(discoveryStartedAtKey{}).(time.Time); ok && !startedAt.IsZero() {
 		return startedAt, true
+	}
+	if receivedAt, ok := ctx.Value(discoveryReceivedAtKey{}).(time.Time); ok && !receivedAt.IsZero() {
+		return receivedAt, false
 	}
 	return time.Now().UTC(), false
 }

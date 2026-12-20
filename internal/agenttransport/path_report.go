@@ -48,6 +48,23 @@ func (s *Server) WithPathStore(st pathstore.Store) *Server {
 	return s
 }
 
+// AgentPathRound is one stored agent-traced round, handed to the path change
+// evaluation (FX-47b). The tenant and agent come from the agent's
+// certificate; ReceivedAt is the control plane's receipt clock, which is the
+// round's observed time in the path store.
+type AgentPathRound struct {
+	TenantID, AgentID, TestID, RoundID string
+	ReceivedAt                         time.Time
+}
+
+// WithPathRoundObserver hands each stored agent round to observe, which
+// evaluates it for confirmed DSCP, MTU, loop and route changes. nil (the
+// default) keeps agent rounds stored and drawn only.
+func (s *Server) WithPathRoundObserver(observe func(context.Context, AgentPathRound)) *Server {
+	s.svc.pathRounds = observe
+	return s
+}
+
 // pathReportPacer admits one stored round per agent and test every
 // minPathReportSpacing, so a misbehaving agent cannot flood the path store.
 type pathReportPacer struct {
@@ -164,8 +181,12 @@ func (svc *service) ReportPath(ctx context.Context, req *agentv1.ReportPathReque
 	vantage := path.AgentVantage(id.AgentID)
 	traced.Target = path.VantageKey(host, vantage)
 	traced.Vantage = vantage
-	saveCtx := pathstore.WithDiscoveryTest(ctx, req.GetTestId())
-	saveCtx, _, err = pathstore.NewDiscoveryRound(saveCtx)
+	// The round is dated by this receipt, never by the agent's clock. The
+	// path store keeps an undated round's time in milliseconds, so the
+	// evaluation can match it exactly.
+	receivedAt := time.Now().UTC().Truncate(time.Millisecond)
+	saveCtx := pathstore.WithReceivedAt(pathstore.WithDiscoveryTest(ctx, req.GetTestId()), receivedAt)
+	saveCtx, roundID, err := pathstore.NewDiscoveryRound(saveCtx)
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "path round identity unavailable")
 	}
@@ -177,6 +198,10 @@ func (svc *service) ReportPath(ctx context.Context, req *agentv1.ReportPathReque
 		}
 		svc.log.Warn("agent path report not stored", "tenant", id.TenantID, "agent", id.AgentID, "error", err.Error())
 		return nil, status.Error(codes.Unavailable, "path store is unavailable")
+	}
+	if svc.pathRounds != nil {
+		svc.pathRounds(ctx, AgentPathRound{TenantID: id.TenantID, AgentID: id.AgentID, TestID: req.GetTestId(),
+			RoundID: roundID, ReceivedAt: receivedAt})
 	}
 	return &agentv1.ReportPathResponse{}, nil
 }
