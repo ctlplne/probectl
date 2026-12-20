@@ -4,7 +4,16 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import styles from './path.module.css'
 import { Page } from './RoutePage'
@@ -38,6 +47,7 @@ import {
   type PathEntityHop,
   type PathVantage,
   controlPlaneVantage,
+  usePathOverlay,
   usePathVantages,
 } from '../api/paths'
 import { severityTone, useChanges, useIncidents } from '../api/incidents'
@@ -56,6 +66,8 @@ import { PathHopTable } from '../viz/PathHopTable'
 import { PathHistoryPanel } from '../viz/PathHistoryPanel'
 import { layoutPath, worstPathNode, type VizNode } from '../viz/layout'
 import { parsePivotContext, pivotHref, replacePivotContext } from './pivotContext'
+import { latestTime, readPathView, writePathView, type PathView } from './pathViewLink'
+import { appPath } from '../lib/links'
 import { ExplainView } from './ExplainView'
 import { DateTime } from '../time/DateTime'
 import { PathInterfaceHealthView } from './PathInterfaceHealthView'
@@ -100,6 +112,23 @@ export function PathPage() {
   const { permissions, tenant } = useAuth()
   const tests = useTests()
   const [params, setParams] = useSearchParams()
+  // Every address write builds on the newest address, not on this render's:
+  // two writes in one event would otherwise each start from the same params
+  // and the second would undo the first.
+  const latestParams = useRef(params)
+  useLayoutEffect(() => {
+    latestParams.current = params
+  }, [params])
+  const writeParams = useCallback(
+    (build: (current: URLSearchParams) => URLSearchParams, options?: { replace?: boolean }) => {
+      const current = latestParams.current
+      const next = build(new URLSearchParams(current))
+      if (next.toString() === current.toString()) return
+      latestParams.current = next
+      setParams(next, options)
+    },
+    [setParams],
+  )
   const parsedPivot = useMemo(() => parsePivotContext(params), [params])
   const pivotContext = parsedPivot.context
   const chosen = pivotContext.filters.path_test ?? ''
@@ -118,8 +147,11 @@ export function PathPage() {
     testID: string
     input: AlertPathHealthSourceInput
   } | null>(null)
-  // Secondary reads of the same merged path; topology remains the default.
-  const [pathView, setPathView] = useState<'topology' | 'profile' | 'geo'>('topology')
+  // What the page shows (graph options, panel, vantage, pinned time) lives
+  // in its own query parameters, so the address and a copied link open the
+  // same view. Topology remains the default panel.
+  const view = useMemo(() => readPathView(params), [params])
+  const pathView = view.panel
   const autoCopyHandled = useRef(false)
 
   const testId =
@@ -129,9 +161,6 @@ export function PathPage() {
   const test = tests.data?.find((t) => t.id === testId)
   // Where the path was traced from (blind test G1): the control plane, or one
   // of the tenant's agents that runs this test.
-  const [vantageChoice, setVantageChoice] = useState<{ test?: string; vantage: string }>({
-    vantage: controlPlaneVantage,
-  })
   const vantages = usePathVantages(testId)
   // An agent test is traced only by the agents it names: it has no
   // control-plane vantage, so it opens on its first probing agent.
@@ -139,7 +168,13 @@ export function PathPage() {
   const defaultVantage = isAgentTest
     ? (vantages.data?.[0]?.vantage ?? controlPlaneVantage)
     : controlPlaneVantage
-  const vantage = vantageChoice.test === testId ? vantageChoice.vantage : defaultVantage
+  // A vantage from the link counts until the tenant's own vantage list says
+  // otherwise; the API checks it again either way.
+  const linkedVantage =
+    view.vantage && (!vantages.data || vantages.data.some((v) => v.vantage === view.vantage))
+      ? view.vantage
+      : undefined
+  const vantage = linkedVantage ?? defaultVantage
   const vantageName =
     vantages.data?.find((v) => v.vantage === vantage)?.agent_name ?? vantage.replace(/^agent:/, '')
   const targetLabel = isAgentTest ? agentTargetLabel(test?.target, vantages.data) : test?.target
@@ -181,6 +216,12 @@ export function PathPage() {
     ? rounds.find((round) => round.id === requestedComparisonID && round.id !== selectedRound?.id)
     : undefined
   const displayedPath = selectedRound?.path ?? path.data
+  // The graph follows a time pinned by a link, else the selected round.
+  const overlayAt = view.at ?? (requestedRoundID ? selectedRound?.observed_at : undefined)
+  // The same read the graph makes (react-query shares it): a copied link
+  // pins the rounds on screen and leaves out a vantage the test no longer has.
+  // api-error-covered: overlay — PathOverlayView renders this same read's error; a failed read here only leaves a copied link unpinned
+  const overlay = usePathOverlay(pathView === 'topology' ? testId : undefined, overlayAt)
   const pathEntities = usePathEntities(
     testId,
     tenant.id,
@@ -270,7 +311,21 @@ export function PathPage() {
       returnTo: '/path',
     }
   }, [comparisonRound, pivotContext, selected, selectedRound, testId])
-  const stablePathHref = pivotHref('/path', sharedPathContext)
+  const shareQuery = useMemo(() => {
+    const items = overlay.data?.items ?? []
+    const shown = view.graph.show
+    const show =
+      shown === 'all' || !overlay.isSuccess || items.some((i) => i.vantage === shown)
+        ? shown
+        : 'all'
+    return writePathView(new URLSearchParams(), {
+      ...view,
+      graph: { ...view.graph, show },
+      vantage: linkedVantage,
+      // A link opened later shows the rounds on screen now, not newer ones.
+      at: view.at ?? (requestedRoundID ? undefined : latestTime(items.map((i) => i.observed_at))),
+    }).toString()
+  }, [linkedVantage, overlay.data, overlay.isSuccess, requestedRoundID, view])
   const evidenceTarget = displayedPath?.target ?? test?.target
   const clockFrom = sharedPathContext.from
   const clockTo = sharedPathContext.to
@@ -311,21 +366,22 @@ export function PathPage() {
     if (unknownTest || unknownNode || (parsedPivot.hasContract && !parsedPivot.referencesValid)) {
       const filters = { ...pivotContext.filters }
       if (unknownTest) delete filters.path_test
-      setParams(replacePivotContext(params, { ...pivotContext, filters, selection: undefined }), {
-        replace: true,
-      })
+      writeParams(
+        (current) =>
+          replacePivotContext(current, { ...pivotContext, filters, selection: undefined }),
+        { replace: true },
+      )
     }
   }, [
     chosen,
-    params,
     parsedPivot.hasContract,
     parsedPivot.referencesValid,
     displayedPath,
     pivotContext,
     requestedNodeID,
     selected,
-    setParams,
     tests.data,
+    writeParams,
   ])
 
   useEffect(() => {
@@ -347,22 +403,56 @@ export function PathPage() {
       changed = true
     }
     if (changed) {
-      setParams(replacePivotContext(params, { ...pivotContext, filters }), { replace: true })
+      writeParams((current) => replacePivotContext(current, { ...pivotContext, filters }), {
+        replace: true,
+      })
     }
   }, [
     exactRoundIDs.length,
     history.isSuccess,
     linkedHistory.isSuccess,
-    params,
     pivotContext,
     requestedComparisonID,
     requestedRoundID,
     requestedRoundIDs.length,
     rounds,
-    setParams,
+    writeParams,
   ])
 
-  useEffect(() => setCopiedLink(false), [stablePathHref])
+  useEffect(() => setCopiedLink(false), [shareQuery, sharedPathContext])
+
+  // A vantage the tenant's list does not have is dropped from the link, the
+  // way a foreign round is: the page fails closed to its default vantage.
+  useEffect(() => {
+    if (!view.vantage || !vantages.data || vantages.data.some((v) => v.vantage === view.vantage))
+      return
+    writeParams(
+      (current) => writePathView(current, { ...readPathView(current), vantage: undefined }),
+      { replace: true },
+    )
+  }, [vantages.data, view.vantage, writeParams])
+
+  /** Rewrites the view in the address without a history entry. */
+  function changeView(update: (current: PathView) => PathView) {
+    writeParams((current) => writePathView(current, update(readPathView(current))), {
+      replace: true,
+    })
+  }
+
+  /** Reads another vantage's rounds. Rounds belong to the vantage that traced
+   * them, and the reader is exploring now, so a pinned time goes too. */
+  function chooseVantage(next: string) {
+    const filters = { ...pivotContext.filters }
+    delete filters.path_round
+    delete filters.compare_round
+    writeParams((current) =>
+      writePathView(replacePivotContext(current, { ...pivotContext, filters }), {
+        ...readPathView(current),
+        vantage: next === defaultVantage ? undefined : next,
+        at: undefined,
+      }),
+    )
+  }
 
   function chooseTest(id: string) {
     const filters: Record<string, string> = { ...pivotContext.filters, path_test: id }
@@ -370,13 +460,20 @@ export function PathPage() {
     delete filters.compare_round
     delete filters.path_target
     delete filters.path_source_evidence
-    setParams(
-      replacePivotContext(params, {
-        ...pivotContext,
-        filters,
-        selection: undefined,
-      }),
-    )
+    // A vantage, a shown vantage, opened networks and a pinned time belong to
+    // the old test; the reader's other choices carry over.
+    writeParams((current) => {
+      const kept = readPathView(current)
+      return writePathView(
+        replacePivotContext(current, { ...pivotContext, filters, selection: undefined }),
+        {
+          ...kept,
+          graph: { ...kept.graph, show: 'all', open: [] },
+          vantage: undefined,
+          at: undefined,
+        },
+      )
+    })
   }
 
   function chooseRound(round: PathSnapshot) {
@@ -386,7 +483,13 @@ export function PathPage() {
     }
     if (testId) filters.path_test = testId
     if (filters.compare_round === round.id) delete filters.compare_round
-    setParams(replacePivotContext(params, { ...pivotContext, filters }))
+    // A chosen round sets the graph's time; a time pinned by a link goes.
+    writeParams((current) =>
+      writePathView(replacePivotContext(current, { ...pivotContext, filters }), {
+        ...readPathView(current),
+        at: undefined,
+      }),
+    )
   }
 
   function chooseComparison(id?: string) {
@@ -395,13 +498,13 @@ export function PathPage() {
     if (selectedRound) filters.path_round = selectedRound.id
     if (id) filters.compare_round = id
     else delete filters.compare_round
-    setParams(replacePivotContext(params, { ...pivotContext, filters }))
+    writeParams((current) => replacePivotContext(current, { ...pivotContext, filters }))
   }
 
   function selectNode(node: VizNode) {
     setNodeDetailOpen(true)
-    setParams(
-      replacePivotContext(params, {
+    writeParams((current) =>
+      replacePivotContext(current, {
         ...pivotContext,
         selection: { kind: 'entity', id: node.id },
       }),
@@ -418,8 +521,8 @@ export function PathPage() {
   function selectGraphHop(ip: string | null) {
     const node = ip ? pathNodes.find((n) => n.ip === ip) : undefined
     setNodeDetailOpen(false)
-    setParams(
-      replacePivotContext(params, {
+    writeParams((current) =>
+      replacePivotContext(current, {
         ...pivotContext,
         selection: node ? { kind: 'entity', id: node.id } : undefined,
       }),
@@ -428,7 +531,7 @@ export function PathPage() {
 
   function runDiscover() {
     // A discovery traces from the control plane; show what it found.
-    setVantageChoice({ test: testId, vantage: controlPlaneVantage })
+    if (vantage !== controlPlaneVantage) chooseVantage(controlPlaneVantage)
     discover.mutate(undefined, {
       onSuccess: () => push({ tone: 'success', title: 'Path discovered' }),
       onError: (e) => push({ tone: 'danger', title: 'Discovery failed', message: e.message }),
@@ -436,18 +539,26 @@ export function PathPage() {
   }
 
   const copyStablePathLink = useCallback(() => {
-    const stableURL = new URL(stablePathHref, window.location.origin).toString()
+    // Built when copied, so the link's references last their full window, and
+    // under the app's own path (/ui), where the server serves the page.
+    const stableURL = new URL(
+      appPath(pivotHref(`/path?${shareQuery}`, sharedPathContext)),
+      window.location.origin,
+    ).toString()
     if (!navigator.clipboard) {
       setCopiedLink(true)
       return
     }
     void navigator.clipboard
       .writeText(stableURL)
-      .then(() => setCopiedLink(true))
+      .then(() => {
+        setCopiedLink(true)
+        push({ tone: 'success', title: 'Link copied', message: 'It opens this view.' })
+      })
       .catch(() =>
         push({ tone: 'danger', title: 'Copy failed', message: 'Clipboard access was denied.' }),
       )
-  }, [push, stablePathHref])
+  }, [push, shareQuery, sharedPathContext])
 
   useEffect(() => {
     const requested = params.get('task') === 'copy-stable-link'
@@ -457,11 +568,15 @@ export function PathPage() {
     }
     if (autoCopyHandled.current || !selectedRound) return
     autoCopyHandled.current = true
-    const next = new URLSearchParams(params)
-    next.delete('task')
-    setParams(next, { replace: true })
+    writeParams(
+      (current) => {
+        current.delete('task')
+        return current
+      },
+      { replace: true },
+    )
     copyStablePathLink()
-  }, [copyStablePathLink, params, selectedRound, setParams])
+  }, [copyStablePathLink, params, selectedRound, writeParams])
 
   const topologyLink = displayedPath
     ? pivotHref('/topology', {
@@ -495,7 +610,7 @@ export function PathPage() {
               label={t('path.vantage.select')}
               className={styles.testSelect}
               value={vantage}
-              onChange={(e) => setVantageChoice({ test: testId, vantage: e.target.value })}
+              onChange={(e) => chooseVantage(e.target.value)}
               options={(vantages.isError || !vantages.data
                 ? [{ vantage: controlPlaneVantage, label: 'Control plane' }]
                 : vantages.data
@@ -918,7 +1033,7 @@ export function PathPage() {
                         size="sm"
                         variant={pathView === 'topology' ? 'primary' : 'secondary'}
                         aria-pressed={pathView === 'topology'}
-                        onClick={() => setPathView('topology')}
+                        onClick={() => changeView((current) => ({ ...current, panel: 'topology' }))}
                       >
                         Topology
                       </Button>
@@ -926,7 +1041,7 @@ export function PathPage() {
                         size="sm"
                         variant={pathView === 'profile' ? 'primary' : 'secondary'}
                         aria-pressed={pathView === 'profile'}
-                        onClick={() => setPathView('profile')}
+                        onClick={() => changeView((current) => ({ ...current, panel: 'profile' }))}
                       >
                         Latency profile
                       </Button>
@@ -934,7 +1049,7 @@ export function PathPage() {
                         size="sm"
                         variant={pathView === 'geo' ? 'primary' : 'secondary'}
                         aria-pressed={pathView === 'geo'}
-                        onClick={() => setPathView('geo')}
+                        onClick={() => changeView((current) => ({ ...current, panel: 'geo' }))}
                       >
                         Geography
                       </Button>
@@ -948,7 +1063,13 @@ export function PathPage() {
                         <PathOverlayView
                           testId={testId}
                           target={between ?? targetLabel ?? displayedPath.target}
-                          at={requestedRoundID ? selectedRound?.observed_at : undefined}
+                          options={view.graph}
+                          onOptionsChange={(graph) =>
+                            changeView((current) => ({ ...current, graph }))
+                          }
+                          onCopyLink={copyStablePathLink}
+                          linkCopied={copiedLink}
+                          at={overlayAt}
                           fallback={{
                             vantage,
                             label: vantage === controlPlaneVantage ? 'Control plane' : vantageName,
@@ -958,9 +1079,7 @@ export function PathPage() {
                           }}
                           selectedIp={selected?.ip}
                           onSelectHop={selectGraphHop}
-                          onFocusVantage={(next) =>
-                            setVantageChoice({ test: testId, vantage: next })
-                          }
+                          onFocusVantage={chooseVantage}
                           rounds={rounds}
                           selectedRoundId={selectedRound?.id}
                           onSelectRound={chooseRound}

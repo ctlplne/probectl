@@ -31,10 +31,18 @@ import { PathOverlayGraph, type OverlaySelection, type OverlayThresholds } from 
 import { DateTime } from '../time/DateTime'
 import { useI18n } from '../i18n/useI18n'
 import { formatPercentValue, formatUnit } from '../i18n/number'
+import {
+  DELAY_MS,
+  LOSS_PCT,
+  MAX_HIGHLIGHT_LENGTH,
+  MAX_OPEN_NETWORKS,
+  ZOOM_STEPS,
+  clampNumber,
+  type PathGraphOptions,
+} from './pathViewOptions'
 
 const GEOMETRY = { rowH: 68, top: 44, bottom: 30 }
 const LABEL_MIN_COLUMN = 96
-const ZOOM_STEPS = [1, 1.4, 1.9, 2.6, 3.4]
 
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T | null>(null)
@@ -103,15 +111,15 @@ function matchesQuery(node: OverlayNode, query: string) {
   return fields.some((f) => f && f.toLowerCase().includes(query))
 }
 
-function clampNumber(raw: string, min: number, max: number, fallback: number) {
-  const n = Number(raw)
-  if (raw.trim() === '' || !Number.isFinite(n)) return fallback
-  return Math.min(max, Math.max(min, n))
-}
-
 export interface PathOverlayViewProps {
   testId: string
   target: string
+  /** What the reader chose to see. The page keeps these in its link. */
+  options: PathGraphOptions
+  onOptionsChange: (next: PathGraphOptions) => void
+  /** Copies a link that opens this view; unset hides the button. */
+  onCopyLink?: () => void
+  linkCopied?: boolean
   /** Show each vantage's newest round at or before this time (RFC 3339). */
   at?: string
   /** Drawn alone when the overlay is unavailable or empty (an older control
@@ -132,6 +140,10 @@ export interface PathOverlayViewProps {
 export function PathOverlayView({
   testId,
   target,
+  options,
+  onOptionsChange,
+  onCopyLink,
+  linkCopied,
   at,
   fallback,
   selectedIp,
@@ -144,25 +156,33 @@ export function PathOverlayView({
   const { locale } = useI18n()
   const overlay = usePathOverlay(testId, at)
   const [canvasRef, canvasWidth] = useWidth<HTMLDivElement>()
-  const [show, setShow] = useState('all')
-  const [group, setGroup] = useState(false)
-  const [metric, setMetric] = useState<DelayMetric>('min')
-  // The fields keep what the reader types; the graph uses the clamped value.
-  const [lossInput, setLossInput] = useState('5')
-  const [delayInput, setDelayInput] = useState('30')
-  const lossPct = clampNumber(lossInput, 1, 100, 5)
-  const delayMs = clampNumber(delayInput, 5, 1000, 30)
-  const [query, setQuery] = useState('')
-  const [zoom, setZoom] = useState(0)
+  const { group, metric, lossPct, delayMs, highlight: query, zoom } = options
+  // The fields keep what the reader types; the graph and the link use the
+  // clamped value. A value that changes elsewhere (a link, Back) replaces
+  // what was typed.
+  const [lossInput, setLossInput] = useState(String(lossPct))
+  const [delayInput, setDelayInput] = useState(String(delayMs))
+  if (clampNumber(lossInput, LOSS_PCT.min, LOSS_PCT.max, LOSS_PCT.fallback) !== lossPct) {
+    setLossInput(String(lossPct))
+  }
+  if (clampNumber(delayInput, DELAY_MS.min, DELAY_MS.max, DELAY_MS.fallback) !== delayMs) {
+    setDelayInput(String(delayMs))
+  }
   const [selection, setSelection] = useState<OverlaySelection | null>(null)
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
-  const [view, setView] = useState<'graph' | 'text'>('graph')
+  const expanded = useMemo<ReadonlySet<string>>(() => new Set(options.open), [options.open])
+  const view = options.text ? 'text' : 'graph'
+  const change = (patch: Partial<PathGraphOptions>) => onOptionsChange({ ...options, ...patch })
+  const expand = (key: string) => {
+    if (!expanded.has(key)) change({ open: [...options.open, key].slice(-MAX_OPEN_NETWORKS) })
+  }
 
   const items = useMemo(() => {
     const served = overlay.data?.items ?? []
     if (served.length > 0) return served
     return fallback ? [fallback] : []
   }, [overlay.data, fallback])
+  // A link may name a vantage this test no longer has: then show them all.
+  const show = items.some((i) => i.vantage === options.show) ? options.show : 'all'
   const thresholds = useMemo<OverlayThresholds>(
     () => ({ lossRatio: lossPct / 100, delayMs }),
     [lossPct, delayMs],
@@ -259,8 +279,10 @@ export function PathOverlayView({
           value={show}
           options={vantageOptions}
           onChange={(e) => {
-            setShow(e.target.value)
-            select(null)
+            // The page keeps its selected hop; the graph selects it again
+            // when the routes now shown pass through it.
+            change({ show: e.target.value })
+            setSelection(null)
           }}
         />
         <Select
@@ -271,34 +293,43 @@ export function PathOverlayView({
             { value: 'avg', label: 'Average' },
             { value: 'max', label: 'Maximum' },
           ]}
-          onChange={(e) => setMetric(e.target.value as DelayMetric)}
+          onChange={(e) => change({ metric: e.target.value as DelayMetric })}
         />
         <Field
           className={styles.narrowField}
           label="Loss ≥ (%)"
           type="number"
-          min={1}
-          max={100}
+          min={LOSS_PCT.min}
+          max={LOSS_PCT.max}
           step={1}
           value={lossInput}
-          onChange={(e) => setLossInput(e.target.value)}
+          onChange={(e) => {
+            setLossInput(e.target.value)
+            const next = clampNumber(e.target.value, LOSS_PCT.min, LOSS_PCT.max, LOSS_PCT.fallback)
+            if (next !== lossPct) change({ lossPct: next })
+          }}
         />
         <Field
           className={styles.narrowField}
           label="Delay ≥ (ms)"
           type="number"
-          min={5}
-          max={1000}
+          min={DELAY_MS.min}
+          max={DELAY_MS.max}
           step={5}
           value={delayInput}
-          onChange={(e) => setDelayInput(e.target.value)}
+          onChange={(e) => {
+            setDelayInput(e.target.value)
+            const next = clampNumber(e.target.value, DELAY_MS.min, DELAY_MS.max, DELAY_MS.fallback)
+            if (next !== delayMs) change({ delayMs: next })
+          }}
         />
         <Field
           className={styles.searchField}
           label="Highlight"
           placeholder="IP, network, AS, city"
+          maxLength={MAX_HIGHLIGHT_LENGTH}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => change({ highlight: e.target.value })}
         />
         <div className={styles.toolbarGroup}>
           <Button
@@ -306,8 +337,7 @@ export function PathOverlayView({
             variant={group ? 'primary' : 'secondary'}
             aria-pressed={group}
             onClick={() => {
-              setGroup((g) => !g)
-              setExpanded(new Set())
+              change({ group: !group, open: [] })
               setSelection(null)
             }}
           >
@@ -318,7 +348,7 @@ export function PathOverlayView({
             variant="secondary"
             aria-label="Zoom out"
             disabled={zoom === 0}
-            onClick={() => setZoom((z) => Math.max(0, z - 1))}
+            onClick={() => change({ zoom: Math.max(0, zoom - 1) })}
           >
             −
           </Button>
@@ -327,7 +357,7 @@ export function PathOverlayView({
             variant="secondary"
             aria-label="Fit to width"
             disabled={zoom === 0}
-            onClick={() => setZoom(0)}
+            onClick={() => change({ zoom: 0 })}
           >
             Fit
           </Button>
@@ -336,7 +366,7 @@ export function PathOverlayView({
             variant="secondary"
             aria-label="Zoom in"
             disabled={zoom === ZOOM_STEPS.length - 1}
-            onClick={() => setZoom((z) => Math.min(ZOOM_STEPS.length - 1, z + 1))}
+            onClick={() => change({ zoom: Math.min(ZOOM_STEPS.length - 1, zoom + 1) })}
           >
             +
           </Button>
@@ -344,10 +374,15 @@ export function PathOverlayView({
             size="sm"
             variant={view === 'text' ? 'primary' : 'secondary'}
             aria-pressed={view === 'text'}
-            onClick={() => setView((v) => (v === 'text' ? 'graph' : 'text'))}
+            onClick={() => change({ text: view !== 'text' })}
           >
             Text
           </Button>
+          {onCopyLink ? (
+            <Button size="sm" variant="secondary" onClick={onCopyLink}>
+              {linkCopied ? 'Link copied' : 'Copy link'}
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -402,7 +437,7 @@ export function PathOverlayView({
                   colW={colW}
                   selection={selection}
                   onSelect={select}
-                  onExpand={(key) => setExpanded((prev) => new Set([...prev, key]))}
+                  onExpand={expand}
                   matches={matches}
                   vantageLabels={vantageLabels}
                 />
@@ -422,7 +457,7 @@ export function PathOverlayView({
                 pct={pct}
                 onClear={() => select(null)}
                 onExpand={(key) => {
-                  setExpanded((prev) => new Set([...prev, key]))
+                  expand(key)
                   setSelection(null)
                 }}
                 onFocusVantage={onFocusVantage}

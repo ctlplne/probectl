@@ -489,8 +489,30 @@ that time, and a side-by-side table
 labels each responder as common, changed or unique to one round
 ([`PathHistoryPanel.tsx`](../web/src/viz/PathHistoryPanel.tsx)). The selected
 test, up to two round IDs and the time range serialize into the page link through
-the shared pivot context. A link carries no tenant selector, and the history
-endpoint authorizes it again on replay. The topology rendering of the same
+the shared pivot context. The rest of the view rides in the page's own
+parameters, each left out while it has its default value
+([`pathViewLink.ts`](../web/src/routes/pathViewLink.ts)):
+
+| Parameter | What it keeps |
+| --- | --- |
+| `path_vantage` | The vantage the page reads its rounds from (`control_plane` or `agent:<agent id>`). |
+| `path_panel` | `profile` or `geo` instead of the Topology view. |
+| `path_show` | The one vantage, or direction, the graph draws. |
+| `path_metric` | `avg` or `max` delay instead of the minimum. |
+| `path_loss`, `path_delay` | The **Loss ≥** (percent) and **Delay ≥** (milliseconds) thresholds. |
+| `path_highlight` | The **Highlight** text. |
+| `path_group`, `path_open` | **Group by network**, and each network opened again with **Show each hop**. |
+| `path_zoom` | The zoom step; absent means fitted to the width. |
+| `path_text` | The traceroute text instead of the graph. |
+| `path_at` | Every vantage shows its newest round at or before this time. |
+
+**Copy link** beside the graph's controls and **Copy stable path link** in the
+history copy the same link. With no round chosen, it pins `path_at` to the
+newest round on the graph, so a link opened later shows the same rounds, not
+newer ones. A link carries no tenant selector, and the history endpoint
+authorizes it again on replay. A vantage the tenant's own list does not have,
+or an option that does not parse, falls back to the default and leaves the
+link. The topology rendering of the same
 discovery is covered in [Topology graph](topology.md). Each discovery also feeds
 that graph as the `agent:control` vantage at save time, with no second pass
 ([`paths.go`](../internal/control/paths.go)).

@@ -274,7 +274,7 @@ export const JOURNEY_KEYBOARD_ACTIONS: readonly JourneyKeyboardAction[] = [
     journey: 'J4',
     action: 'Copy the stable path replay URL',
     shortcut: 'Ctrl/⌘+K → Copy stable path link → Enter',
-    result: 'Rounds, clock, and branch survive; tenant identity is absent.',
+    result: 'Rounds, clock, branch, vantage and view survive; tenant identity is absent.',
   },
   {
     journey: 'J4',
