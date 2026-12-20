@@ -8,6 +8,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/ctlplne/probectl/internal/apierror"
@@ -53,4 +54,27 @@ func ErrorClass(err error) string {
 func authenticationUnavailable(err error) bool {
 	var domain *apierror.Error
 	return errors.As(err, &domain) && domain.Kind == apierror.KindUnavailable
+}
+
+// EncodingErrorClass names why a tool result could not be encoded, without
+// its text (G7-6): too_large, unsupported_value, unsupported_type, or
+// marshaler:<Go type> for a value whose own encoder refused it, which names
+// the field type at fault without any of its content.
+func EncodingErrorClass(err error) string {
+	if errors.Is(err, errToolResultTooLarge) {
+		return "too_large"
+	}
+	var marshaler *json.MarshalerError
+	if errors.As(err, &marshaler) && marshaler.Type != nil {
+		return "marshaler:" + marshaler.Type.String()
+	}
+	var value *json.UnsupportedValueError
+	if errors.As(err, &value) {
+		return "unsupported_value"
+	}
+	var kind *json.UnsupportedTypeError
+	if errors.As(err, &kind) {
+		return "unsupported_type"
+	}
+	return "other"
 }

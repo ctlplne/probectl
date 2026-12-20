@@ -521,6 +521,7 @@ func (s *Server) finishToolCall(ctx context.Context, p *auth.Principal, req rpcR
 	}
 	res, rerr := s.redactedToolResult(p.TenantID, out, t.Native)
 	if rerr != nil {
+		s.log.Warn("mcp tool result could not be encoded", "tenant_id", p.TenantID, "tool", toolName, "error_class", EncodingErrorClass(rerr))
 		if auditErr := emit(CallPhaseTerminal, false, "result_encoding"); auditErr != nil {
 			return auditUnavailable()
 		}
@@ -565,6 +566,7 @@ func (s *Server) finishToolCall(ctx context.Context, p *auth.Principal, req rpcR
 	// Include framing and the caller's bounded ID before a successful egress
 	// receipt. A result that fits alone may exceed the complete RPC envelope.
 	if _, err := marshalResponse(response); err != nil {
+		s.log.Warn("mcp tool response could not be encoded", "tenant_id", p.TenantID, "tool", toolName, "error_class", EncodingErrorClass(err))
 		if auditErr := emit(CallPhaseTerminal, false, "result_encoding"); auditErr != nil {
 			return auditUnavailable()
 		}
