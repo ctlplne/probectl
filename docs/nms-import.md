@@ -42,13 +42,14 @@ Which source supports which path today:
 | LibreNMS | Live read over [HTTPS](glossary.md#tls) (Hypertext Transfer Protocol Secure) from a configured source | Live |
 | Orion, PRTG | JSON (JavaScript Object Notation) pages you saved and upload | Preview, until a live Windows trial proves the source responses |
 | Sightline, DefenseFlow | An export file you upload with a field mapping | Preview of protected-network prefixes |
-| Zabbix | The parser and the review, polling-proposal and config-export steps exist. No shipped [API](glossary.md#api) (application programming interface) route, CLI (command-line interface) command or [MCP](glossary.md#mcp) (Model Context Protocol) tool starts a Zabbix plan. | Not wired to a source (see [Limitations](limitations.md#built-not-yet-served-edges)) |
+| Zabbix | A host configuration export (JSON) you upload as pages of an export preview, through the [API](glossary.md#api) (application programming interface), CLI (command-line interface) or [MCP](glossary.md#mcp) (Model Context Protocol) tool that starts the other export previews; the resource is `hosts`. No connection to Zabbix is made. | Host groups, hosts, memberships, poll items with their cadence and triggers, for review, [polling proposals](#zabbix-polling-proposals) and config export |
 | An [RMM](glossary.md#rmm) tool (NinjaOne, Datto RMM) | A configured site read, started with `source_kind` set to `rmm` | See [Deploy sensors from an RMM tool](ops/rmm-deployment.md#read-a-sites-devices-for-review) |
 
-The Zabbix row follows from the code: `StartExportPreviewPlan` accepts only
-Orion, PRTG, Sightline and DefenseFlow
-([`capture.go`](../internal/nmsimport/capture.go) line 82), and no non-test
-caller of `StartPlan` exists.
+`StartExportPreviewPlan` accepts Orion, PRTG, Zabbix, Sightline and DefenseFlow
+([`capture.go`](../internal/nmsimport/capture.go)). A two-tenant test drives a
+Zabbix host export through the shipped routes and checks that no macro value,
+trigger expression or hook URL reaches the rows
+([`nmsimport_zabbix_export_integration_test.go`](../internal/control/nmsimport_zabbix_export_integration_test.go)).
 
 ## How a live import protects the tenant, the secret and the network
 
@@ -390,9 +391,8 @@ entities, contexts and provenance records behave after the write.
 ## Zabbix polling proposals
 
 A Zabbix export carries host groups, host memberships and [SNMP](glossary.md#snmp) (Simple Network Management Protocol) poll items. This
-section describes the parser and review rules. No shipped route starts a Zabbix
-plan (see the status table above), so a deployment cannot reach these steps
-without that wiring.
+section describes the parser and review rules. A Zabbix host export uploaded as
+an export preview (see the status table above) reaches them.
 
 - A Zabbix host group and each host membership are separate review choices keyed
   by the exact group UUID (universally unique identifier) and host key. A missing or ambiguous source group

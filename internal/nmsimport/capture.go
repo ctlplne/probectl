@@ -77,9 +77,11 @@ func (s CaptureStore) StartPlan(ctx context.Context, contextID string,
 // StartExportPreviewPlan creates an inert vendor plan for pages an
 // authenticated operator exported. Its generation is an internal nonce, not
 // a vendor-supplied tenant, routing context, credential or completeness claim.
+// A Zabbix host configuration export (FX-48, F18) enters here too, which
+// reaches its review, polling-proposal and config-export steps.
 func (s CaptureStore) StartExportPreviewPlan(ctx context.Context, contextID string,
 	source Kind, instanceRef string) (string, error) {
-	if source != Orion && source != PRTG && !prefixExportSource(source) {
+	if source != Orion && source != PRTG && source != Zabbix && !prefixExportSource(source) {
 		return "", ErrInvalidPage
 	}
 	nonce, err := crypto.Random(32)

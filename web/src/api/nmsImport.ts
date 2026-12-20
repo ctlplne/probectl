@@ -195,7 +195,7 @@ export function startImportPlan(contextID: string, instanceRef: string, sourceKi
   )
 }
 
-export type ImportExportSource = 'orion' | 'prtg' | 'sightline' | 'defenseflow'
+export type ImportExportSource = 'orion' | 'prtg' | 'zabbix' | 'sightline' | 'defenseflow'
 
 export function startImportExportPreview(
   contextID: string,

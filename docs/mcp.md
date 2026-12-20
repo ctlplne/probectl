@@ -690,7 +690,7 @@ FORCE-RLS confine source rows, applied device provenance and agent assignments b
 | `nms_import_poll_proposals`, `nms_import_poll_target` | `nms.import.read` | | Inert Zabbix polling proposals; check one against a current device-agent target. |
 | `nms_import_alert_target` | `nms.import.read` | | Verifies one disabled LibreNMS port-down candidate against the operator-owned agent target. |
 | `nms_import_alert_apply` | `nms.import.write` | W | Creates a disabled, channel-free native alert from an exact reviewed target, plan and snapshot. |
-| `nms_import_export_start`, `nms_import_export_page`, `nms_import_export_seal` | `nms.import.write` | W | Capture operator-supplied Orion or PRTG JSON as an inert preview. |
+| `nms_import_export_start`, `nms_import_export_page`, `nms_import_export_seal` | `nms.import.write` | W | Capture operator-supplied Orion, PRTG or Zabbix JSON as an inert preview. |
 | `nms_import_inventory_sync` | `nms.import.write` | W | Takes `context_id` and `instance_ref`; returns a sealed review plan. Present on the HTTP server when the [provider plane](glossary.md#provider-plane) is licensed and `PROBECTL_RMM_INVENTORY_CONFIG` is set (`ee_attach.go:266-281`, `control/mcp.go:299-301`). |
 
 Definitions: `nms_import_tools.go:261-311`. Reads of a target also need `entities.read` in the context;

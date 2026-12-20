@@ -114,6 +114,15 @@ test('Admin export preview uploads documented pages within each selected tenant'
       externalID: '101',
     },
     {
+      tenant: '00000000-0000-4000-8000-000000000307',
+      context: '00000000-0000-4000-8000-000000000308',
+      plan: '00000000-0000-4000-8000-000000000309',
+      source: 'zabbix',
+      resource: 'hosts',
+      raw: `{"zabbix_export":{"version":"7.4","hosts":[{"host":"edge-r1","name":"Edge R1","macros":[{"macro":"{$SNMP_COMMUNITY}","value":"source-secret"}]}]}}`,
+      externalID: 'edge-r1',
+    },
+    {
       tenant: '00000000-0000-4000-8000-000000000310',
       context: '00000000-0000-4000-8000-000000000311',
       plan: '00000000-0000-4000-8000-000000000312',

@@ -304,7 +304,9 @@ function ImportContents({
       setPlanID(result.plan_id)
       setIsExportPreview(true)
       setCapturedFormat(exportKind)
-      setExportResource(exportKind === 'orion' ? 'nodes' : 'devices')
+      setExportResource(
+        exportKind === 'orion' ? 'nodes' : exportKind === 'zabbix' ? 'hosts' : 'devices',
+      )
       setExportPageNumber(0)
       setExportFirstRow(0)
       setExportFile(null)
@@ -356,6 +358,9 @@ function ImportContents({
       } else if (capturedPrefix) {
         resource = 'managed_objects'
         body = JSON.stringify({ column_mapping: prefixFields, csv: raw })
+      } else if (capturedFormat === 'zabbix') {
+        // A Zabbix export is one nested document; the server counts its rows.
+        JSON.parse(raw)
       } else {
         const decoded: unknown = JSON.parse(raw)
         const records = Array.isArray(decoded)
@@ -374,7 +379,8 @@ function ImportContents({
         exportFirstRow,
         body,
       )
-      const importedRows = capturedPrefix ? receipt.row_count : sourceRows
+      const importedRows =
+        capturedPrefix || capturedFormat === 'zabbix' ? receipt.row_count : sourceRows
       setExportPageNumber(exportPageNumber + 1)
       setExportFirstRow(exportFirstRow + importedRows)
       setExportFile(null)
@@ -837,6 +843,7 @@ function ImportContents({
                   options={[
                     { value: 'orion', label: 'SolarWinds Orion SWIS' },
                     { value: 'prtg', label: 'PRTG API v2 experimental' },
+                    { value: 'zabbix', label: 'Zabbix host configuration export (JSON)' },
                     { value: 'sightline', label: 'NETSCOUT Arbor Sightline CSV' },
                     { value: 'defenseflow', label: 'Radware DefenseFlow configuration ZIP' },
                   ]}
@@ -909,11 +916,13 @@ function ImportContents({
                                     { value: 'groups', label: 'Groups' },
                                     { value: 'rules', label: 'Alert rules' },
                                   ]
-                                : [
-                                    { value: 'devices', label: 'Devices' },
-                                    { value: 'groups', label: 'Groups' },
-                                    { value: 'probes', label: 'Probes' },
-                                  ]
+                                : capturedFormat === 'zabbix'
+                                  ? [{ value: 'hosts', label: 'Hosts' }]
+                                  : [
+                                      { value: 'devices', label: 'Devices' },
+                                      { value: 'groups', label: 'Groups' },
+                                      { value: 'probes', label: 'Probes' },
+                                    ]
                             }
                           />
                           <Field

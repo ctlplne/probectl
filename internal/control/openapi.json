@@ -7881,7 +7881,7 @@
           "required": ["context_id", "source_kind", "instance_ref"],
           "properties": {
             "context_id": {"type": "string", "format": "uuid"},
-            "source_kind": {"type": "string", "enum": ["orion", "prtg", "sightline", "defenseflow"]},
+            "source_kind": {"type": "string", "enum": ["orion", "prtg", "zabbix", "sightline", "defenseflow"]},
             "instance_ref": {"type": "string", "minLength": 1, "maxLength": 128}
           }
         }}}},
