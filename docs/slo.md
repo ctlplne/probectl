@@ -228,6 +228,24 @@ the severity is `critical`, `warning` or `info`, and a ladder holds at most six
 windows with distinct lowercase names. A malformed value stops startup. The
 statuses and signals then carry the configured names.
 
+One SLO can carry its own ladder in the same format, in its document's
+`metadata.annotations` under `probectl.io/burn-windows`. That SLO is judged by
+its own windows and the others keep the deployment's. A tight objective can
+then page early while the rest of the deployment keeps the default ladder:
+
+```yaml
+metadata:
+  name: checkout-availability
+  annotations:
+    probectl.io/burn-windows: "early:1h/5m@0.4:warning"
+```
+
+A malformed annotation is refused when the document is created or edited, with
+its path in the error. Changing the ladder keeps the SLO's results but clears
+its firing state, as an objective change does. Its status lists the windows it
+is judged by (`TestAnSLOCanCarryItsOwnBurnLadder` in
+[`windows_test.go`](../internal/slo/windows_test.go)).
+
 In the checkout example, 100 probes at one a minute, 4 of them failing, give
 96% attainment against a 99% target. That is 4% errors against a 1% budget, so
 the budget is spent and `error_budget_remaining` clamps to 0.

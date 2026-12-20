@@ -38,12 +38,20 @@ type Document struct {
 	Spec       Spec     `yaml:"spec" json:"spec"`
 }
 
-// Metadata names the SLO; labels carry the business mapping (team).
+// Metadata names the SLO; labels carry the business mapping (team), and the
+// burn-windows annotation can give the SLO its own burn-rate ladder.
 type Metadata struct {
 	Name        string            `yaml:"name" json:"name"`
 	DisplayName string            `yaml:"displayName,omitempty" json:"displayName,omitempty"`
 	Labels      map[string]string `yaml:"labels,omitempty" json:"labels,omitempty"`
+	Annotations map[string]string `yaml:"annotations,omitempty" json:"annotations,omitempty"`
 }
+
+// burnWindowsAnnotation gives one SLO its own burn-rate ladder (FX-48, F42),
+// in the PROBECTL_SLO_BURN_WINDOWS format, such as
+// "fast:1h/5m@14.4:critical,slow:3d/6h@1:warning". Without it the SLO uses
+// the deployment's ladder.
+const burnWindowsAnnotation = "probectl.io/burn-windows"
 
 // Spec is the OpenSLO SLO spec subset.
 type Spec struct {
@@ -119,6 +127,9 @@ type SLO struct {
 	// UI (FX-48), as opposed to one from the deployment's definitions directory.
 	Authored bool
 
+	// windows is the SLO's own burn-rate ladder; nil uses the engine's.
+	windows []burnWindow
+
 	doc Document // the source document (lossless export)
 }
 
@@ -129,7 +140,35 @@ func (s SLO) sameSelector(o SLO) bool {
 
 // sameDefinition reports whether two definitions judge those results alike.
 func (s SLO) sameDefinition(o SLO) bool {
-	return s.sameSelector(o) && s.Objective == o.Objective && s.Window == o.Window && s.Service == o.Service
+	return s.sameSelector(o) && s.Objective == o.Objective && s.Window == o.Window && s.Service == o.Service &&
+		sameLadder(s.windows, o.windows)
+}
+
+func sameLadder(a, b []burnWindow) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// documentBurnWindows reads the SLO's own burn-rate ladder from its
+// annotation; nil means the deployment's ladder.
+func documentBurnWindows(d Document) ([]burnWindow, error) {
+	raw := strings.TrimSpace(d.Metadata.Annotations[burnWindowsAnnotation])
+	if raw == "" {
+		return nil, nil
+	}
+	ladder, err := ParseBurnWindows(raw)
+	if err != nil {
+		return nil, fmt.Errorf("slo %s: metadata.annotations[%s]: %s", d.Metadata.Name, burnWindowsAnnotation,
+			strings.TrimPrefix(err.Error(), "slo: "))
+	}
+	return ladder.windows, nil
 }
 
 // MaxAuthoredBytes bounds one tenant-authored OpenSLO document.
@@ -234,6 +273,10 @@ func fromDocument(d Document) (SLO, error) {
 	if goodSpec["canary_type"] != totalSpec["canary_type"] {
 		return SLO{}, fmt.Errorf("slo %s: good and total must share canary_type", d.Metadata.Name)
 	}
+	windows, err := documentBurnWindows(d)
+	if err != nil {
+		return SLO{}, err
+	}
 	return SLO{
 		Name:        d.Metadata.Name,
 		DisplayName: d.Metadata.DisplayName,
@@ -246,6 +289,7 @@ func fromDocument(d Document) (SLO, error) {
 		TestID:      testID,
 		Objective:   target,
 		Window:      window,
+		windows:     windows,
 		doc:         d,
 	}, nil
 }

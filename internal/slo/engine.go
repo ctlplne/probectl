@@ -329,7 +329,7 @@ func (e *Engine) evaluateLocked(tenant string, s SLO, st *sloState, at time.Time
 		return nil
 	}
 	var sigs []incident.Signal
-	for _, w := range e.windows {
+	for _, w := range e.windowsFor(s) {
 		longBurn, _, okL := st.burn(minDur(w.long, s.Window), s.Objective, at)
 		shortBurn, _, okS := st.burn(w.short, s.Objective, at)
 		if !okL || !okS {
@@ -367,6 +367,15 @@ func (e *Engine) evaluateLocked(tenant string, s SLO, st *sloState, at time.Time
 		}
 	}
 	return sigs
+}
+
+// windowsFor is the burn-rate ladder one SLO is judged by: its own when its
+// document sets one (FX-48, F42), else the deployment's.
+func (e *Engine) windowsFor(s SLO) []burnWindow {
+	if len(s.windows) > 0 {
+		return s.windows
+	}
+	return e.windows
 }
 
 func minDur(a, b time.Duration) time.Duration {
@@ -421,7 +430,7 @@ func (e *Engine) Statuses(tenant string) []Status {
 			WindowFilling:        windowFilling,
 			DataSince:            dataSince,
 		}
-		for _, w := range e.windows {
+		for _, w := range e.windowsFor(s) {
 			longBurn, _, okL := st.burn(minDur(w.long, s.Window), s.Objective, now)
 			if !okL {
 				longBurn = 0
