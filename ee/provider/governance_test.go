@@ -341,3 +341,75 @@ func TestGovernanceReadOnlyDegrade(t *testing.T) {
 		t.Fatalf("governance write in read-only: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// scriptGovRow scans fixed values into the destinations of one composed read.
+type scriptGovRow struct {
+	values []any
+	err    error
+}
+
+func (r scriptGovRow) Scan(dest ...any) error {
+	if r.err != nil {
+		return r.err
+	}
+	for i, d := range dest {
+		switch v := d.(type) {
+		case *string:
+			*v = r.values[i].(string)
+		case **int:
+			*v = r.values[i].(*int)
+		}
+	}
+	return nil
+}
+
+// scriptGovQuerier answers each composed read of the governance view by the
+// table it names.
+type scriptGovQuerier struct {
+	errGovQuerier
+	l7 string
+}
+
+func (q scriptGovQuerier) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	switch {
+	case strings.Contains(sql, "FROM tenants"):
+		return scriptGovRow{values: []any{"eu", "pooled"}}
+	case strings.Contains(sql, "tenant_retention"):
+		return scriptGovRow{err: pgx.ErrNoRows}
+	case strings.Contains(sql, "probectl_tenant_key_mode"):
+		return scriptGovRow{values: []any{"managed"}}
+	case strings.Contains(sql, "l7_capture_redaction"):
+		if q.l7 == "" {
+			return scriptGovRow{err: pgx.ErrNoRows}
+		}
+		return scriptGovRow{values: []any{q.l7}}
+	}
+	return scriptGovRow{err: errors.New("unexpected governance read: " + sql)}
+}
+
+// TestGovernanceViewShowsTheL7CaptureRedaction: the provider's governance view
+// carries the tenant's eBPF L7 capture redaction, normalized the way the
+// tenant's own policy read does, with metadata when there is no statement.
+func TestGovernanceViewShowsTheL7CaptureRedaction(t *testing.T) {
+	for _, tc := range []struct{ stated, want string }{{"headers", "headers"}, {"", "metadata"}, {"bogus", "metadata"}} {
+		f, store, token := governedFixture(t)
+		store.pols["tn_1"] = govern.Policy{}
+		querier := scriptGovQuerier{l7: tc.stated}
+		f.h.WithGovernance(&Governance{Store: store, providerQuery: func(ctx context.Context, fn func(context.Context, tenancy.Querier) error) error {
+			return fn(ctx, querier)
+		}})
+		rec := f.doAuthed(t, token, http.MethodGet, "/provider/v1/tenants/tn_1/governance", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("view: %d %s", rec.Code, rec.Body.String())
+		}
+		var out struct {
+			Residency          string `json:"residency"`
+			BYOK               string `json:"byok"`
+			L7CaptureRedaction string `json:"l7_capture_redaction"`
+		}
+		mustDecode(t, rec, &out)
+		if out.L7CaptureRedaction != tc.want || out.Residency != "eu" || out.BYOK != "managed" {
+			t.Fatalf("stated %q: view = %+v, want l7_capture_redaction %q", tc.stated, out, tc.want)
+		}
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ctlplne/probectl/internal/govern"
+	"github.com/ctlplne/probectl/internal/l7redact"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -52,6 +53,19 @@ type composed struct {
 	IsolationModel  string            `json:"isolation_model"`          // S-T2
 	RetentionDays   *int              `json:"retention_days,omitempty"` // S-T5
 	BYOK            string            `json:"byok,omitempty"`           // S-T6: managed|byok|none
+	// L7CaptureRedaction is the tenant's stated eBPF L7 capture redaction
+	// (D-43): length, metadata, headers or full; no statement is metadata.
+	L7CaptureRedaction string `json:"l7_capture_redaction"`
+}
+
+// l7CaptureMode normalizes a stored L7 capture statement the way the tenant's
+// own GET /v1/ebpf/l7-capture-policy does: none or unknown is the default.
+func l7CaptureMode(statement string) string {
+	mode := l7redact.Normalize(statement)
+	if !l7redact.ValidMode(mode) {
+		return l7redact.DefaultMode
+	}
+	return mode
 }
 
 func (h *Handler) handleGovernanceView(w http.ResponseWriter, r *http.Request, _ Operator) error {
@@ -64,10 +78,11 @@ func (h *Handler) handleGovernanceView(w http.ResponseWriter, r *http.Request, _
 		return err
 	}
 	view := composed{
-		Classifications: map[string]string{},
-		RedactExport:    pol.RedactExport,
-		AIRemoteEgress:  pol.AIRemoteEgress,
-		BYOK:            "none",
+		Classifications:    map[string]string{},
+		RedactExport:       pol.RedactExport,
+		AIRemoteEgress:     pol.AIRemoteEgress,
+		BYOK:               "none",
+		L7CaptureRedaction: l7CaptureMode(""),
 	}
 	if pol.RedactFrom != govern.ClassUnset {
 		view.RedactFrom = pol.RedactFrom.String()
@@ -104,6 +119,11 @@ func (h *Handler) handleGovernanceView(w http.ResponseWriter, r *http.Request, _
 			} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("governance byok: %w", err)
 			}
+			statement, err := govern.L7CaptureRedactionTx(ctx, q, tenantID)
+			if err != nil {
+				return fmt.Errorf("governance l7 capture redaction: %w", err)
+			}
+			view.L7CaptureRedaction = l7CaptureMode(statement)
 			return nil
 		}); err != nil {
 			return err

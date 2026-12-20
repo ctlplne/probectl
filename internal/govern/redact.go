@@ -492,6 +492,19 @@ func redactStructuredText(pol Policy, value string) string {
 	return RedactTelemetryText(pol, value)
 }
 
+// redactNonObjectLine masks an export line that is not a JSON object. A JSON
+// array or scalar is masked value by value and stays valid JSON; anything else
+// is scanned as free text.
+func redactNonObjectLine(pol Policy, line string) string {
+	var value any
+	if json.Unmarshal([]byte(line), &value) == nil {
+		if out, err := json.Marshal(redactUnclassifiedValue(pol, value)); err == nil {
+			return string(out)
+		}
+	}
+	return RedactTelemetryText(pol, line)
+}
+
 func redactMapCopy(pol Policy, in map[string]any) map[string]any {
 	out := make(map[string]any, len(in))
 	for k, v := range in {
@@ -501,8 +514,9 @@ func redactMapCopy(pol Policy, in map[string]any) map[string]any {
 }
 
 // RedactJSONL redacts a buffer of newline-delimited JSON objects (one row per
-// line) under the policy, returning the redacted buffer. Lines that do not
-// parse as a JSON object pass through unchanged (the export stays well-formed).
+// line) under the policy, returning the redacted buffer. A line that is not a
+// JSON object is masked too (redactNonObjectLine): no value leaves unmasked
+// because of its shape.
 func RedactJSONL(pol Policy, in []byte) []byte {
 	if len(in) == 0 {
 		return in
@@ -517,14 +531,14 @@ func RedactJSONL(pol Policy, in []byte) []byte {
 		}
 		var row map[string]any
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
-			b.WriteString(line)
+			b.WriteString(redactNonObjectLine(pol, line))
 			b.WriteByte('\n')
 			continue
 		}
 		RedactRow(pol, row)
 		out, err := json.Marshal(row)
 		if err != nil {
-			b.WriteString(line)
+			b.WriteString(RedactTelemetryText(pol, line))
 		} else {
 			b.Write(out)
 		}

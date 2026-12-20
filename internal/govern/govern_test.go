@@ -426,3 +426,35 @@ func TestColumnCategory(t *testing.T) {
 		}
 	}
 }
+
+// TestRedactJSONLMasksLinesThatAreNotObjects: a valid JSON array or scalar, or
+// a line that is not JSON at all, is masked like any other row. An export can
+// never carry a value unmasked because of the line's shape.
+func TestRedactJSONLMasksLinesThatAreNotObjects(t *testing.T) {
+	pol := DefaultPIIPolicy()
+	in := []byte(`[{"source_address":"10.0.0.5"},"mail jane@example.com"]` + "\n" +
+		`"from 198.51.100.7"` + "\n" +
+		`42` + "\n" +
+		`not json, but from alice@example.com` + "\n")
+	lines := strings.Split(strings.TrimRight(string(RedactJSONL(pol, in)), "\n"), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("line count changed: %q", lines)
+	}
+	var array []any
+	if err := json.Unmarshal([]byte(lines[0]), &array); err != nil || len(array) != 2 {
+		t.Fatalf("an array line must stay a valid array: %q %v", lines[0], err)
+	}
+	if row, ok := array[0].(map[string]any); !ok || row["source_address"] != "10.0.0.0/24" {
+		t.Fatalf("an object inside an array kept its address: %q", lines[0])
+	}
+	for _, line := range lines {
+		for _, clear := range []string{"jane@example.com", "198.51.100.7", "alice@example.com", "10.0.0.5"} {
+			if strings.Contains(line, clear) {
+				t.Fatalf("a non-object line left %q unmasked: %q", clear, line)
+			}
+		}
+	}
+	if lines[2] != "42" {
+		t.Fatalf("a number carries nothing to mask and must stay itself: %q", lines[2])
+	}
+}

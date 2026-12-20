@@ -292,8 +292,9 @@ What happens inside, for the tenant export
    `pii` while keeping tenant classification overrides and strategies.
 5. Mask each row column by column, and write `"redacted": true` in the manifest.
 
-Any line that does not parse as a JSON object passes through unmasked,
-including a valid JSON array or a bare scalar, so the archive stays well-formed ([`redact.go:492-523`](../internal/govern/redact.go)). The column
+A line that is not a JSON object is masked too. A JSON array or bare scalar is
+masked value by value and stays valid JSON; a line that is not JSON at all is
+scanned as free text ([`redact.go`](../internal/govern/redact.go), `redactNonObjectLine`). The column
 `subject_keys`, a duplicate index of identity values, is nulled in a masked
 export ([`redact.go:406-411`](../internal/govern/redact.go)).
 
@@ -338,9 +339,10 @@ card.
   for any operator role ([`handler.go:214`](../ee/provider/handler.go)):
   the effective class of every category, `redact_from`, `redact_export`,
   `ai_remote_egress`, the tenant's `residency` and `isolation_model`, its flow
-  retention in days (`retention_days`, flow only), and `byok` (`managed`,
-  `byok` or `none`) ([`ee/provider/governance.go:46-113`](../ee/provider/governance.go)).
-  The view does not include `l7_capture_redaction`.
+  retention in days (`retention_days`, flow only), `byok` (`managed`,
+  `byok` or `none`), and `l7_capture_redaction`, the tenant's stated eBPF L7
+  capture redaction (`length`, `metadata`, `headers` or `full`; `metadata` when
+  the tenant stated none) ([`ee/provider/governance.go`](../ee/provider/governance.go)).
 - `PUT /provider/v1/tenants/{id}/governance` needs the admin role
   ([`handler.go:215`](../ee/provider/handler.go)). It sets `classifications`,
   `redact_from` and `redact_export`. The `classifications` field is kept when
