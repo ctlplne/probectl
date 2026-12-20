@@ -737,6 +737,20 @@ export const API_CALL_CONTRACTS = [
       'OpenAPI currently emits JsonObject for cost summaries; CostResponse is the explicit view model.',
   },
   {
+    file: 'api/cost.ts',
+    method: 'GET',
+    path: '/cost/maps',
+    response: 'TenantCostMaps',
+    generated: 'GetCostMapsResponse',
+  },
+  {
+    file: 'api/cost.ts',
+    method: 'PUT',
+    path: '/cost/maps',
+    response: 'TenantCostMaps',
+    generated: 'PutCostMapsResponse',
+  },
+  {
     file: 'api/dashboardReporting.ts',
     method: 'GET',
     path: '/dashboards',
@@ -1835,6 +1849,34 @@ export const API_CALL_CONTRACTS = [
     generated: 'ListSlOsResponse',
     reason:
       'OpenAPI currently emits JsonObject for SLO views; SLOsResponse is the explicit view model.',
+  },
+  {
+    file: 'api/slos.ts',
+    method: 'GET',
+    path: "`/slos/definitions/${encodeURIComponent(name ?? '')}`",
+    response: 'SLODefinition',
+    generated: 'GetSloDefinitionResponse',
+  },
+  {
+    file: 'api/slos.ts',
+    method: 'POST',
+    path: '/slos/definitions',
+    response: 'SLODefinition',
+    generated: 'CreateSloDefinitionResponse',
+  },
+  {
+    file: 'api/slos.ts',
+    method: 'PUT',
+    path: '`/slos/definitions/${encodeURIComponent(input.name)}`',
+    response: 'SLODefinition',
+    generated: 'UpdateSloDefinitionResponse',
+  },
+  {
+    file: 'api/slos.ts',
+    method: 'DELETE',
+    path: '`/slos/definitions/${encodeURIComponent(name)}`',
+    response: 'void',
+    generated: 'DeleteSloDefinitionResponse',
   },
   {
     file: 'api/tests.ts',

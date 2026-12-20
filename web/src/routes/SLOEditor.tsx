@@ -134,6 +134,11 @@ function CreateSLO({ onClose }: { onClose: () => void }) {
             />
             {tests.isPending ? (
               <LoadingState label="Loading tests" />
+            ) : tests.isError ? (
+              <ErrorState
+                title="Tests could not be loaded"
+                description={`${errorText(tests.error)} Paste an OpenSLO document instead, or try again.`}
+              />
             ) : (
               <Select
                 label="Test"

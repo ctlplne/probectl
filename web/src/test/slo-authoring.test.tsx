@@ -138,6 +138,43 @@ describe('tenant SLO authoring (FX-48)', () => {
     expect(calls.some((call) => call.method === 'DELETE')).toBe(true)
   })
 
+  test('says so when the tests cannot load or a delete is refused', async () => {
+    const base = stub([])
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.includes('/v1/tests'))
+          return jsonResponse(
+            { error: { code: 'forbidden', message: 'missing permission: test.read' } },
+            403,
+          )
+        if (url.endsWith('/v1/slos/definitions/checkout-availability') && init?.method === 'DELETE')
+          return jsonResponse(
+            { error: { code: 'conflict', message: 'the SLO changed; reload it' } },
+            409,
+          )
+        return base(input, init)
+      }),
+    )
+    renderApp('/slos', writer)
+    await userEvent.click(await screen.findByRole('button', { name: 'New SLO' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New SLO' })
+    expect(await within(dialog).findByText('Tests could not be loaded')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }))
+
+    const table = await screen.findByRole('table', { name: /slo statuses/i })
+    const tenant = within(table).getByText('checkout-availability').closest('tr') as HTMLElement
+    await userEvent.click(within(tenant).getByRole('button', { name: 'Delete' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete SLO' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Delete SLO checkout-availability' })
+    expect(await within(confirm).findByText('The SLO was not deleted')).toBeInTheDocument()
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Close dialog' }))
+    await userEvent.click(within(tenant).getByRole('button', { name: 'Delete' }))
+    const reopened = await screen.findByRole('dialog', { name: 'Delete SLO checkout-availability' })
+    expect(within(reopened).queryByText('The SLO was not deleted')).toBeNull()
+  })
+
   test('a reader sees no authoring controls', async () => {
     vi.stubGlobal('fetch', stub([]))
     renderApp('/slos', { me: { permissions: ['metrics.read'] } })

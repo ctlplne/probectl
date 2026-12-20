@@ -229,10 +229,19 @@ export function SLOsPage() {
         onConfirm={() =>
           deleting && remove.mutate(deleting, { onSuccess: () => setDeleting(null) })
         }
-        onClose={() => setDeleting(null)}
+        onClose={() => {
+          remove.reset()
+          setDeleting(null)
+        }}
       >
         The engine stops evaluating it and drops its attainment and error budget. Its burn-rate
         alerts stop. The audit log keeps the change.
+        {remove.isError ? (
+          <ErrorState
+            title="The SLO was not deleted"
+            description={remove.error instanceof Error ? remove.error.message : 'Try again.'}
+          />
+        ) : null}
       </ConfirmDialog>
       {codeExport ? (
         <Modal open onClose={() => setCodeExport(null)} title={codeExport.title}>

@@ -59,6 +59,7 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/bgp/events' },
   { method: 'GET', path: '/v1/carbon' },
   { method: 'GET', path: '/v1/compliance' },
+  { method: 'GET', path: '/v1/cost/maps' },
   { method: 'GET', path: '/v1/cost/summary' },
   { method: 'GET', path: '/v1/coverage/debt' },
   { method: 'GET', path: '/v1/coverage/vantages' },
@@ -167,6 +168,8 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/security/keys' },
   { method: 'GET', path: '/v1/siem/status' },
   { method: 'GET', path: '/v1/slos' },
+  { method: 'GET', path: '/v1/slos/definitions' },
+  { method: 'GET', path: '/v1/slos/definitions/checkout-availability' },
   { method: 'GET', path: '/v1/tests' },
   {
     method: 'GET',
