@@ -12,10 +12,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/netip"
 	"os"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -47,7 +47,15 @@ type pathChangeState struct {
 	Candidate    string    `json:"candidate,omitempty"`
 	LastStart    time.Time `json:"last_start"`
 	LastComplete time.Time `json:"last_complete"`
+	// A routing loop is confirmed on its own: two rounds in a row that come
+	// back to a shared address, whether or not they reached the target.
+	LoopRound    string   `json:"loop_round,omitempty"`
+	LoopAddrs    []string `json:"loop_addrs,omitempty"`
+	LoopReported bool     `json:"loop_reported,omitempty"`
 }
+
+// maxLoopAddrs bounds what one vantage's state remembers of a loop.
+const maxLoopAddrs = 8
 
 // WithPathChangeObserver delivers confirmed incidents through the existing
 // notification observer after the timeline, state and incident commit.
@@ -129,6 +137,7 @@ func (s *Server) advancePathChanges(r *http.Request, test *store.Test, id, vanta
 		origin = index.Origin
 	}
 	rounds := make(map[string]path.ChangeRound, len(retained))
+	var currentPath *path.Path
 	for _, original := range retained {
 		if original.CompletedAt == nil || !original.TrustedDiscoveryTime || original.ObservedAt.Before(test.UpdatedAt) {
 			continue
@@ -137,46 +146,93 @@ func (s *Server) advancePathChanges(r *http.Request, test *store.Test, id, vanta
 			return errors.New("retained path clocks changed")
 		}
 		stampPathVantage(&original.Path)
+		if original.ID == id {
+			retainedCurrent := original.Path
+			currentPath = &retainedCurrent
+		}
 		if round, ok := path.NewChangeRound(&original.Path, origin); ok {
 			rounds[original.ID] = round
 		}
 	}
-	current, ok := rounds[id]
-	if !ok {
+	if currentPath == nil {
 		return errors.New("current path round is unavailable")
 	}
 	next := state
 	next.LastStart, next.LastComplete = started, completed
-	baseline := rounds[state.Baseline]
-	if !baseline.Comparable(current) {
-		next.Baseline, next.Candidate = id, ""
-		byVantage[key] = next
-		return s.commitPathChange(r, test, previous, byVantage, nil)
+	loop := advanceLoop(&next, currentPath, id)
+	var changes path.RoundChanges
+	// A round that stopped short of the target, or saw only the target, still
+	// says whether the route loops; only a complete round establishes the rest.
+	if current, ok := rounds[id]; ok {
+		if baseline := rounds[state.Baseline]; !baseline.Comparable(current) {
+			next.Baseline, next.Candidate = id, ""
+		} else {
+			_, minLatencyMS := testspec.PathChangeOptions(test.Params)
+			changes = path.ConfirmChanges(baseline, rounds[state.Candidate], current, minLatencyMS)
+			next.Candidate = id
+			if !changes.Empty() {
+				next.Baseline, next.Candidate = id, ""
+			}
+		}
 	}
-	_, minLatencyMS := testspec.PathChangeOptions(test.Params)
-	changes := path.ConfirmChanges(baseline, rounds[state.Candidate], current, minLatencyMS)
-	next.Candidate = id
-	if changes.Empty() {
-		byVantage[key] = next
-		return s.commitPathChange(r, test, previous, byVantage, nil)
-	}
-	next.Baseline, next.Candidate = id, ""
 	byVantage[key] = next
-	attrs := map[string]string{
-		"test_id": test.ID, "vantage": vantage, "vantage_id": key, "baseline_round_id": state.Baseline,
-		"candidate_round_id": state.Candidate, "confirmed_round_id": id,
-		"confidence": "confirmed", "confirmation_rounds": "2",
-		"changed_hops": fmt.Sprint(len(changes.HopTTLs)), "changed_origins": fmt.Sprint(len(changes.OriginTTLs)),
-		"changed_latency_segments": fmt.Sprint(len(changes.LatencySegments)),
-	}
-	event := change.Event{Source: pathChangeSource, Kind: change.KindRoute, Title: "Path change confirmed",
-		Summary: fmt.Sprintf("Two rounds confirmed changes at %d hop positions, %d ASN positions and %d latency segments.",
-			len(changes.HopTTLs), len(changes.OriginTTLs), len(changes.LatencySegments)),
-		Ref: test.ID, Attributes: attrs, OccurredAt: completed}
-	return s.commitPathChange(r, test, previous, byVantage, &event)
+	event, alert := pathChangeEvent(test, vantage, key, state, id, changes, loop, completed)
+	return s.commitPathChange(r, test, previous, byVantage, event, alert)
 }
 
-func (s *Server) commitPathChange(r *http.Request, test *store.Test, previous []byte, next map[string]pathChangeState, event *change.Event) error {
+// loopFinding is a routing loop two rounds in a row confirmed.
+type loopFinding struct {
+	firstRound string
+	loops      []path.RoutingLoop
+}
+
+// advanceLoop keeps a vantage's loop watch: the first round that loops is a
+// candidate, the next round through a shared looping address confirms it
+// (reported once), and a round without a loop clears the watch.
+func advanceLoop(state *pathChangeState, p *path.Path, id string) *loopFinding {
+	var loops []path.RoutingLoop
+	if p.MeasurementFidelity != nil && p.MeasurementFidelity.HopVisibility == "full" {
+		loops = path.RoutingLoops(p)
+	}
+	addrs := make([]string, 0, len(loops))
+	for _, l := range loops {
+		addrs = append(addrs, l.IP)
+	}
+	sort.Strings(addrs)
+	if len(addrs) > maxLoopAddrs {
+		addrs = addrs[:maxLoopAddrs]
+	}
+	switch {
+	case len(addrs) == 0:
+		state.LoopRound, state.LoopAddrs, state.LoopReported = "", nil, false
+		return nil
+	case state.LoopRound == "" || !sharesAddress(state.LoopAddrs, addrs):
+		state.LoopRound, state.LoopAddrs, state.LoopReported = id, addrs, false
+		return nil
+	case state.LoopReported:
+		state.LoopAddrs = addrs
+		return nil
+	default:
+		state.LoopAddrs, state.LoopReported = addrs, true
+		return &loopFinding{firstRound: state.LoopRound, loops: loops}
+	}
+}
+
+func sharesAddress(left, right []string) bool {
+	for _, a := range left {
+		for _, b := range right {
+			if a == b {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// commitPathChange stores a vantage's state and, with an event, records it
+// on the timeline; alert says whether it is worse than before and so raises
+// an incident when the test's path change alerts are on.
+func (s *Server) commitPathChange(r *http.Request, test *store.Test, previous []byte, next map[string]pathChangeState, event *change.Event, alert bool) error {
 	actor := auth.PrincipalFrom(r.Context())
 	current := s.resolvePrincipal(r)
 	if actor == nil || current == nil || actor.TenantID != test.TenantID || !auth.SamePrincipalAuthority(actor, current) {
@@ -210,8 +266,8 @@ func (s *Server) commitPathChange(r *http.Request, test *store.Test, previous []
 			return err
 		}
 		notify, _ := testspec.PathChangeOptions(test.Params)
-		fields := map[string]any{"change_id": entry.ID, "vantage": event.Attributes["vantage"], "alerts_enabled": notify}
-		if !notify {
+		fields := map[string]any{"change_id": entry.ID, "vantage": event.Attributes["vantage"], "alerts_enabled": notify, "degraded": alert}
+		if !notify || !alert {
 			return audit.TenantRecord(ctx, sc, actor.UserID, "path.change.confirmed", test.ID, fields)
 		}
 		if _, err := sc.Q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('incident:'||$1::text,0))`, tenant); err != nil {

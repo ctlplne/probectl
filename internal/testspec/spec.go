@@ -138,6 +138,17 @@ var dscpNames = map[string]uint8{
 	"cs6": 48, "cs7": 56,
 }
 
+// DSCPWords is a DSCP as an operator reads it: "EF (46)", or the bare number
+// for a code point without a standard name.
+func DSCPWords(value uint8) string {
+	for name, v := range dscpNames {
+		if v == value {
+			return fmt.Sprintf("%s (%d)", strings.ToUpper(name), value)
+		}
+	}
+	return fmt.Sprint(value)
+}
+
 // PathDSCP returns the DSCP a test's path probes carry: 0 when the test does
 // not set path_dscp.
 func PathDSCP(params map[string]string) (uint8, error) {

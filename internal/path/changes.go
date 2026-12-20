@@ -23,6 +23,10 @@ type ChangeRound struct {
 	TraceCount int                 `json:"trace_count"`
 	Hops       []ChangeHop         `json:"hops"`
 	Segments   []ChangeSegment     `json:"segments"`
+	// Remark and MTU are absent when the round's routers quoted nothing or
+	// no path-MTU probe ran.
+	Remark *ChangeRemark `json:"remark,omitempty"`
+	MTU    *ChangeMTU    `json:"mtu,omitempty"`
 }
 
 type ChangeHop struct {
@@ -40,13 +44,27 @@ type ChangeSegment struct {
 }
 
 type RoundChanges struct {
-	HopTTLs         []int  `json:"hop_ttls,omitempty"`
-	OriginTTLs      []int  `json:"origin_ttls,omitempty"`
-	LatencySegments []Link `json:"latency_segments,omitempty"`
+	HopTTLs         []int       `json:"hop_ttls,omitempty"`
+	OriginTTLs      []int       `json:"origin_ttls,omitempty"`
+	LatencySegments []Link      `json:"latency_segments,omitempty"`
+	DSCP            *DSCPChange `json:"dscp,omitempty"`
+	MTU             *MTUChange  `json:"mtu,omitempty"`
 }
 
 func (c RoundChanges) Empty() bool {
-	return len(c.HopTTLs)+len(c.OriginTTLs)+len(c.LatencySegments) == 0
+	return len(c.HopTTLs)+len(c.OriginTTLs)+len(c.LatencySegments) == 0 && c.DSCP == nil && c.MTU == nil
+}
+
+// RouteChanged reports a change in the route itself: hops, origins or latency.
+func (c RoundChanges) RouteChanged() bool {
+	return len(c.HopTTLs)+len(c.OriginTTLs)+len(c.LatencySegments) > 0
+}
+
+// Degraded reports whether anything confirmed is worse than before: a
+// route change, the probes losing their marking, or a lower path MTU.
+// A marking kept again or a higher MTU alone is not.
+func (c RoundChanges) Degraded() bool {
+	return c.RouteChanged() || c.DSCP != nil && c.DSCP.Degraded() || c.MTU != nil && c.MTU.Degraded()
 }
 
 // NewChangeRound uses full-visibility discoveries that reached the same
@@ -62,7 +80,8 @@ func NewChangeRound(p *Path, origin func(netip.Addr) uint32) (ChangeRound, bool)
 	if err != nil || target.Zone() != "" {
 		return ChangeRound{}, false
 	}
-	round := ChangeRound{TargetIP: target.Unmap().String(), Vantage: p.Vantage, Fidelity: *p.MeasurementFidelity, TraceCount: p.TraceCount}
+	round := ChangeRound{TargetIP: target.Unmap().String(), Vantage: p.Vantage, Fidelity: *p.MeasurementFidelity, TraceCount: p.TraceCount,
+		Remark: changeRemark(p), MTU: changeMTU(p)}
 	nodes := make(map[int]map[string]HopNode, len(p.Hops))
 	for _, hop := range p.Hops {
 		if hop.TTL < 1 || hop.TTL > 64 || len(hop.Nodes) > p.TraceCount || nodes[hop.TTL] != nil {
@@ -174,6 +193,8 @@ func ConfirmChanges(before, first, latest ChangeRound, minimumLatencyMS float64)
 			changes.LatencySegments = append(changes.LatencySegments, segment.Link)
 		}
 	}
+	changes.DSCP = confirmDSCP(before.Remark, first.Remark, latest.Remark)
+	changes.MTU = confirmMTU(before.MTU, first.MTU, latest.MTU)
 	return changes
 }
 

@@ -387,12 +387,36 @@ one odd round does not raise an alarm.
    ([`spec.go`](../internal/testspec/spec.go)). These are differences between two
    round-trip measurements from the vantage, and the return paths can differ.
 
+5. **Marking and size.** The same two-round confirmation covers what the
+   routers' quotes and the path-MTU probe measured (see
+   [Quotes and path MTU](#quotes-and-path-mtu)): the DSCP the route's routers
+   receive (the probes' own marking, or the first re-marked value) and the path
+   MTU (0 when no large probe got through). Both later rounds must agree with
+   each other and differ from the baseline; a round without quotes, or without a
+   path-MTU probe, confirms nothing about them
+   ([`signals.go`](../internal/path/signals.go)).
+6. **Routing loops.** A loop is confirmed on its own: the first round whose route
+   comes back to an address (by the rule the graph uses, under **Routing loops**
+   in [Path visualization](#path-visualization)) is a candidate, and the next
+   round through a shared looping address confirms it, once. These rounds often
+   stop short of the target, so any full-visibility round takes part; a round
+   that no longer loops clears the watch.
+
 One confirmation updates the baseline and, in one tenant database transaction,
 writes the change-timeline event, the [incident](glossary.md#incident) and an
 `path.change.confirmed` audit entry
-([`path_changes.go`](../internal/control/path_changes.go)). Setting the test
+([`path_changes.go`](../internal/control/path_changes.go)). One event names
+everything a round confirmed, in words ("Probes sent as EF (46) now reach hop 2
+as CS0 (0). Path MTU dropped from 1500 to 1400 bytes."), with its kind `route`
+for a changed route or a loop and `config` for marking or size alone
+([`path_change_events.go`](../internal/control/path_change_events.go)). Only a
+change for the worse opens an incident: a re-marked or lost marking, a lower
+path MTU, a route change or a loop. The marking kept again or a higher MTU goes
+on the timeline and in the audit entry (`degraded: false`) without one. Setting the test
 parameter `path_change_alerts` to `false` keeps the timeline event and the audit
-entry but opens no incident. The event records the three discovery IDs. You can
+entry but opens no incident. Path changes are evaluated for the control plane's
+own discoveries; rounds that agents report are stored and drawn but not yet
+compared. The event records the three discovery IDs. You can
 read each one with `round_id` on the test's path history, including through the
 native [MCP](glossary.md#mcp) `path_history` tool
 ([`path_health.go`](../internal/ai/mcp/path_health.go)). Notification connectors

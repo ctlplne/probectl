@@ -241,8 +241,8 @@ func (s *Server) handleDiscoverPath(w http.ResponseWriter, r *http.Request) erro
 	if err := s.pathStore.Save(saveCtx, tid, p); err != nil {
 		return apierror.Internal("path save failed").Wrap(err)
 	}
-	if eligible, ok := path.NewChangeRound(p, nil); ok {
-		s.observePathChange(r, test, roundID, eligible.Vantage, discoveryStartedAt, discoveryCompletedAt)
+	if vantage, ok := pathChangeVantage(p); ok {
+		s.observePathChange(r, test, roundID, vantage, discoveryStartedAt, discoveryCompletedAt)
 	}
 	// Fold the discovery into the dependency graph (S43): the path plane
 	// feeds topology at save time — no second discovery pass.
