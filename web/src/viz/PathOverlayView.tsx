@@ -523,6 +523,21 @@ export function PathOverlayView({
                     {findings.unreached.map((v) => vantageLabels.get(v) ?? v).join(', ')}.
                   </p>
                 ) : null}
+                {findings.loops.map((node) =>
+                  (node.loops ?? []).map((loop) => (
+                    <p key={`${node.id}:${loop.vantage}`} className={styles.detailsText}>
+                      Routing loop: the route from {vantageLabels.get(loop.vantage) ?? loop.vantage}{' '}
+                      comes back to <strong>{nodeName(node)}</strong> at hops {loop.ttls.join(', ')}
+                      .
+                    </p>
+                  )),
+                )}
+                {findings.tunnels.map((edge) => (
+                  <p key={edge.id} className={styles.detailsText}>
+                    Inferred MPLS tunnel between {nodeName(byID.get(edge.from))} and{' '}
+                    {nodeName(byID.get(edge.to))}: routers inside it do not show up in a traceroute.
+                  </p>
+                ))}
                 {mine
                   .filter((o) => o.state === 'problem')
                   .map((o) => (
@@ -580,6 +595,14 @@ export function PathOverlayView({
                 <span className={`${styles.swatch} ${styles.swatchNone}`} aria-hidden="true" />
                 No network (private or unnamed)
               </li>
+              {findings.loops.length > 0 ? (
+                <li className={styles.legendItem}>Red link with “loop”: routing loop</li>
+              ) : null}
+              {findings.tunnels.length > 0 ? (
+                <li className={styles.legendItem}>
+                  “MPLS” on a link: inferred MPLS tunnel, hidden routers inside
+                </li>
+              ) : null}
               {mine.length > 0 ? (
                 <li className={styles.legendItem}>
                   <span className={`${styles.swatch} ${styles.swatchDevice}`} aria-hidden="true" />
@@ -713,6 +736,15 @@ function NodeDetails({
             <dd className={styles.mono}>{labels.join(', ')}</dd>
           </>
         ) : null}
+        {(node.loops ?? []).map((loop) => (
+          <Fragment key={loop.vantage}>
+            <dt>Routing loop</dt>
+            <dd>
+              {vantageLabels.get(loop.vantage) ?? loop.vantage} comes back here at hops{' '}
+              {loop.ttls.join(', ')}
+            </dd>
+          </Fragment>
+        ))}
         {owned ? (
           <>
             <dt>Your device</dt>
@@ -804,8 +836,9 @@ function EdgeDetails({
   ms: (v: number) => string
   onClear: () => void
 }) {
-  const what =
-    edge.kind === 'unreached'
+  const what = edge.loopBack
+    ? 'A routing loop: this link leads back to an address the route already passed.'
+    : edge.kind === 'unreached'
       ? 'The trace stopped here, before the target.'
       : edge.kind === 'gap'
         ? edge.missingHops === undefined
@@ -823,6 +856,16 @@ function EdgeDetails({
           <>
             <dt>Adds</dt>
             <dd>{ms(edge.delayMs)}</dd>
+          </>
+        ) : null}
+        {edge.mplsTunnel ? (
+          <>
+            <dt>MPLS</dt>
+            <dd>
+              Inferred tunnel: the far end quoted TTL {edge.mplsTunnel.toQuotedTTL} after{' '}
+              {edge.mplsTunnel.fromQuotedTTL} at the near end, so MPLS routers that do not answer
+              traceroute likely sit inside
+            </dd>
           </>
         ) : null}
         <dt>Traced from</dt>

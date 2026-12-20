@@ -65,6 +65,27 @@ function midpoint(points: Array<[number, number]>): [number, number] {
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
 }
 
+const LOOP_DIP = 30
+
+/** A link that runs back against the route (the return of a routing loop)
+ * curves below it, so the loop reads as a loop instead of retracing the
+ * link out. Other links keep their routed shape. */
+function edgeShape(edge: OverlayEdge): { d: string; label: [number, number] } {
+  const first = edge.points[0]
+  const last = edge.points[edge.points.length - 1]
+  if (edge.loopBack && first && last && last[0] <= first[0]) {
+    const [x1, y1] = first
+    const [x2, y2] = last
+    // Leave each router toward the middle, clear of its label below it.
+    const inset = (x1 - x2) * 0.35
+    return {
+      d: `M ${x1} ${y1} C ${x1 - inset} ${y1 + LOOP_DIP}, ${x2 + inset} ${y2 + LOOP_DIP}, ${x2} ${y2}`,
+      label: [(x1 + x2) / 2, (y1 + y2) / 2 + LOOP_DIP * 0.75],
+    }
+  }
+  return { d: edgePath(edge.points), label: midpoint(edge.points) }
+}
+
 /** Bands outline each run of hops one network holds (joined by links). */
 function networkBands(graph: OverlayGraph, slots: ReadonlyMap<string, number>): Band[] {
   const byID = new Map(graph.nodes.map((n) => [n.id, n]))
@@ -173,6 +194,27 @@ export function PathOverlayGraph({
   const [hover, setHover] = useState<OverlaySelection | null>(null)
   const byID = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph])
   const bands = useMemo(() => networkBands(graph, slots), [graph, slots])
+  // One "loop" label per loop: on the link that runs back against the route,
+  // or, when the layout drew none backwards, on the returning link itself.
+  const loopLabels = useMemo(() => {
+    const backward = (e: OverlayEdge) => {
+      const first = e.points[0]
+      const last = e.points[e.points.length - 1]
+      return Boolean(first && last && last[0] <= first[0])
+    }
+    return new Set(
+      graph.edges
+        .filter(
+          (e) =>
+            e.loopBack &&
+            (backward(e) ||
+              !graph.edges.some(
+                (o) => o.loopBack && o.from === e.to && o.to === e.from && backward(o),
+              )),
+        )
+        .map((e) => e.id),
+    )
+  }, [graph])
 
   const active = useMemo(() => {
     if (!selection) return null
@@ -219,6 +261,12 @@ export function PathOverlayGraph({
       parts.push(`${pct(loss.ratio)} ${loss.kind === 'forwarding' ? 'forwarding loss' : 'loss'}`)
     }
     if (node.sent > 0) parts.push(`answered ${node.received} of ${node.sent} probes`)
+    for (const loop of node.loops ?? [])
+      parts.push(
+        `routing loop: the route from ${vantageLabels.get(loop.vantage) ?? loop.vantage} comes back here at hops ${loop.ttls.join(', ')}`,
+      )
+    if (graph.edges.some((e) => e.to === node.id && e.mplsTunnel))
+      parts.push('reached through an inferred MPLS tunnel')
     const mine = mineAt(node)
     if (mine) parts.push(`your device ${deviceName(mine)}: ${mine.summary.toLowerCase()}`)
     else if (node.kind === 'group' && troubled(node))
@@ -279,7 +327,7 @@ export function PathOverlayGraph({
 
         <g aria-hidden="true">
           {graph.edges.map((edge) => {
-            const d = edgePath(edge.points)
+            const { d } = edgeShape(edge)
             const dim =
               !touches(edge.vantages) ||
               (matches !== null && !matches.has(edge.from) && !matches.has(edge.to))
@@ -288,6 +336,7 @@ export function PathOverlayGraph({
               edge.kind === 'gap' ? styles.edgeGap : '',
               edge.kind === 'unreached' ? styles.edgeUnreached : '',
               slow(edge) ? styles.edgeSlow : '',
+              edge.loopBack ? styles.edgeLoop : '',
               dim ? styles.dim : '',
             ]
             const width = 1.25 + Math.min(3, edge.vantages.length - 1) * 0.75
@@ -310,19 +359,35 @@ export function PathOverlayGraph({
 
         <g aria-hidden="true">
           {graph.edges.map((edge) => {
-            let text = ''
-            if (edge.kind === 'unreached') text = '✕'
-            else if (slow(edge)) text = `+${ms(edge.delayMs ?? 0)}`
-            else if (edge.kind === 'gap')
-              text = edge.missingHops === undefined ? '?' : String(edge.missingHops)
+            const text =
+              edge.kind === 'unreached'
+                ? '✕'
+                : edge.kind === 'gap'
+                  ? edge.missingHops === undefined
+                    ? '?'
+                    : String(edge.missingHops)
+                  : [
+                      loopLabels.has(edge.id) ? 'loop' : '',
+                      edge.mplsTunnel ? 'MPLS' : '',
+                      slow(edge) ? `+${ms(edge.delayMs ?? 0)}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
             if (!text) return null
-            const [x, y] = midpoint(edge.points)
+            const [x, y] = edgeShape(edge).label
             const w = text.length * 6 + 10
             const dim = !touches(edge.vantages)
             return (
               <g key={`label:${edge.id}`} className={dim ? styles.dim : undefined}>
                 <rect
-                  className={`${styles.pill} ${slow(edge) ? styles.pillSlow : ''}`}
+                  className={[
+                    styles.pill,
+                    slow(edge) ? styles.pillSlow : '',
+                    edge.mplsTunnel ? styles.pillTunnel : '',
+                    loopLabels.has(edge.id) ? styles.pillLoop : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                   x={x - w / 2}
                   y={y - 8}
                   width={w}
@@ -617,25 +682,39 @@ export function PathOverlayGraph({
         <div
           className={styles.tooltip}
           style={{
-            left: midpoint(hoveredEdge.points)[0] + 12,
-            top: midpoint(hoveredEdge.points)[1] + 12,
+            left: edgeShape(hoveredEdge).label[0] + 12,
+            top: edgeShape(hoveredEdge).label[1] + 12,
           }}
           role="presentation"
         >
           <span className={styles.tooltipTitle}>
-            {hoveredEdge.kind === 'unreached'
-              ? 'The trace stopped before the target'
-              : hoveredEdge.kind === 'gap'
-                ? hoveredEdge.missingHops === undefined
-                  ? 'Hops in between did not answer'
-                  : `${hoveredEdge.missingHops} ${hoveredEdge.missingHops === 1 ? 'hop' : 'hops'} in between did not answer`
-                : 'Link'}
+            {hoveredEdge.loopBack
+              ? 'Routing loop'
+              : hoveredEdge.kind === 'unreached'
+                ? 'The trace stopped before the target'
+                : hoveredEdge.kind === 'gap'
+                  ? hoveredEdge.missingHops === undefined
+                    ? 'Hops in between did not answer'
+                    : `${hoveredEdge.missingHops} ${hoveredEdge.missingHops === 1 ? 'hop' : 'hops'} in between did not answer`
+                  : 'Link'}
           </span>
           <dl className={styles.facts}>
             {hoveredEdge.delayMs !== undefined ? (
               <>
                 <dt>Adds</dt>
                 <dd>{ms(hoveredEdge.delayMs)}</dd>
+              </>
+            ) : null}
+            {hoveredEdge.mplsTunnel ? (
+              <>
+                <dt>MPLS</dt>
+                <dd>Inferred tunnel: routers hidden inside</dd>
+              </>
+            ) : null}
+            {hoveredEdge.loopBack ? (
+              <>
+                <dt>Loop</dt>
+                <dd>Leads back to an address the route passed</dd>
               </>
             ) : null}
             <dt>Traced from</dt>

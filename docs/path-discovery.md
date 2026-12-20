@@ -463,7 +463,18 @@ the overlay has nothing to draw.
 - **Text.** **Text** shows each vantage's route as traceroute-style lines, one per
   TTL, silent ones as `*`.
 - **MPLS.** A hop that answered with an MPLS label stack carries an `M`; its
-  labels are in the hover card and the details.
+  labels are in the hover card and the details. A link the engine inferred
+  hidden MPLS routers inside (its far end quoted a TTL one higher than its near
+  end; see [Path changes and inferred MPLS](#path-changes-and-inferred-mpls)) carries a dashed `MPLS` label and a
+  line under **Where it breaks**.
+- **Routing loops.** An address a vantage's route reaches twice, with another
+  hop between them and the observed links leading from the first to the later
+  one, is a routing loop. The link returning to it curves below the route in
+  red with `loop`, the hop's name and details say which hops it repeats at, and
+  **Where it breaks** lists each. Unequal-length equal-cost branches can put one
+  router at two distances, but their links do not join that way, so they are
+  not counted; a router answering at two adjacent hops is not a loop either
+  ([`pathOverlay.ts`](../web/src/viz/pathOverlay.ts)).
 - **Time.** Above the graph, one tick per discovery round of the page's
   vantage, oldest on the left, coloured by what happened at the target (reached,
   stopped short, or lossy at the target) and named in words for the selected

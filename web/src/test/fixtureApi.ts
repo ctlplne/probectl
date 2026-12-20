@@ -268,6 +268,63 @@ function samplePath(withSecondBranch: boolean) {
     },
     hops,
     links,
+    // The second branch's first link quotes TTL 2 then 3: hidden MPLS
+    // routers inside (the engine's quoted-TTL inference).
+    ...(withSecondBranch
+      ? {
+          inferred_mpls: [
+            {
+              ttl: 1,
+              from: '10.0.0.1',
+              to: '10.0.2.2',
+              from_quoted_ttl: 2,
+              to_quoted_ttl: 3,
+              method: 'quoted_ttl',
+            },
+          ],
+        }
+      : {}),
+  }
+}
+
+/** api-gw's last control-plane trace before it was paused: the route enters
+ * the transit network and bounces between two of its routers until the
+ * probes run out, a routing loop. */
+function loopingPath() {
+  const transit = { asn: 64500, name: 'TRANSIT-EXAMPLE', prefix: '192.0.2.0/24' }
+  const edge = { asn: 64501, name: 'EDGE-ISP-EXAMPLE', prefix: '198.51.100.0/24' }
+  const route: Array<[string, number, typeof transit | undefined]> = [
+    ['10.0.0.1', 1, undefined],
+    ['198.51.100.17', 6, edge],
+    ['192.0.2.33', 11, transit],
+    ['192.0.2.34', 12, transit],
+    ['192.0.2.33', 13, transit],
+    ['192.0.2.34', 14, transit],
+    ['192.0.2.33', 15, transit],
+    ['192.0.2.34', 16, transit],
+  ]
+  return {
+    target: 'api.example.com',
+    target_ip: '203.0.113.80',
+    mode: 'icmp',
+    max_hops: 30,
+    trace_count: 3,
+    destination_reached: false,
+    vantage: 'control_plane',
+    measurement_fidelity: {
+      version: 1,
+      probe_transport: 'icmp',
+      acquisition_mode: 'raw_icmp',
+      timing_source: 'application_monotonic',
+      hop_visibility: 'full',
+      kernel_timestamping: false,
+      hardware_timestamping: false,
+    },
+    hops: route.map(([ip, rtt, network], i) => ({
+      ttl: i + 1,
+      nodes: [{ ...pathNode(ip, rtt), ...(network ? { network } : {}) }],
+    })),
+    links: route.slice(0, -1).map(([ip], i) => ({ ttl: i + 1, from: ip, to: route[i + 1][0] })),
   }
 }
 
@@ -2666,6 +2723,42 @@ export function fixtureFetch(
       return jsonResponse({ items: samplePathRounds })
     if (path === '/v1/tests/10000000-0000-4000-8000-000000000001/path/overlay')
       return jsonResponse(samplePathOverlay)
+    if (
+      path === '/v1/tests/10000000-0000-4000-8000-000000000002/path' &&
+      (init?.method ?? 'GET') === 'GET'
+    )
+      return jsonResponse(loopingPath())
+    if (path === '/v1/tests/10000000-0000-4000-8000-000000000002/path/history')
+      return jsonResponse({
+        items: [{ id: 'api-gw-round-1', observed_at: '2026-06-04T11:40:00Z', path: loopingPath() }],
+      })
+    if (path === '/v1/tests/10000000-0000-4000-8000-000000000002/path/overlay')
+      return jsonResponse({
+        test_id: API_GATEWAY_TEST_ID,
+        target: 'api.example.com',
+        truncated: false,
+        items: [
+          {
+            vantage: 'control_plane',
+            label: 'Control plane',
+            round_id: 'api-gw-round-1',
+            observed_at: '2026-06-04T11:40:00Z',
+            path: loopingPath(),
+          },
+        ],
+      })
+    // Only edge-dns is bound to a routing context; any other test's join
+    // answers as the API does for an unbound test.
+    if (
+      /^\/v1\/tests\/[^/]+\/path\/entities$/.test(path) &&
+      path !== '/v1/tests/10000000-0000-4000-8000-000000000001/path/entities'
+    )
+      return jsonResponse({
+        test_id: path.split('/')[3],
+        status: 'unbound',
+        coverage: 'no_bound_context',
+        items: [],
+      })
     if (path === '/v1/tests/10000000-0000-4000-8000-000000000001/path/entities')
       return jsonResponse(
         sampleOwnedPath(urlOf(input).searchParams.get('include_health') === 'true'),

@@ -178,6 +178,18 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   },
   {
     method: 'GET',
+    path: '/v1/tests/10000000-0000-4000-8000-000000000002/path',
+  },
+  {
+    method: 'GET',
+    path: '/v1/tests/10000000-0000-4000-8000-000000000002/path/history',
+  },
+  {
+    method: 'GET',
+    path: '/v1/tests/10000000-0000-4000-8000-000000000002/path/overlay',
+  },
+  {
+    method: 'GET',
     path: '/v1/tests/10000000-0000-4000-8000-000000000001/path/history',
   },
   {

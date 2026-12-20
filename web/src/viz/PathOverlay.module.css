@@ -198,6 +198,11 @@
   stroke: hsl(var(--status-warning));
 }
 
+/* The link back to an address its route already passed: a routing loop. */
+.edgeLoop {
+  stroke: hsl(var(--destructive));
+}
+
 .edgeHit {
   fill: none;
   stroke: transparent;
@@ -218,6 +223,18 @@
 .pillSlow {
   stroke: hsl(var(--status-warning));
   stroke-width: 1.5;
+}
+
+.pillLoop {
+  stroke: hsl(var(--destructive));
+  stroke-width: 1.5;
+}
+
+/* An inferred MPLS tunnel: hidden routers inside the link, an inference
+   rather than a failure, so it keeps the neutral ink. */
+.pillTunnel {
+  stroke: hsl(var(--foreground) / 0.7);
+  stroke-dasharray: var(--viz-series-2-dash);
 }
 
 .pillText {

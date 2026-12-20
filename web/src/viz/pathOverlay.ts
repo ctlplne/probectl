@@ -54,6 +54,8 @@ export interface OverlayNode {
   mpls: boolean
   /** A group node stands for these collapsed hop nodes. */
   members?: OverlayNode[]
+  /** Routes that visit this address twice: a routing loop. */
+  loops?: { vantage: string; ttls: number[] }[]
   layer: number
   order: number
   x: number
@@ -75,6 +77,11 @@ export interface OverlayEdge {
   /** Estimated delay this edge adds (ms), from the vantage that reaches its
    * far end fastest: that vantage's far-end response minus its near-end one. */
   delayMs?: number
+  /** The engine inferred hidden MPLS routers inside this link: the quoted
+   * TTL the far end returned rose by one over the near end's. */
+  mplsTunnel?: { fromQuotedTTL: number; toQuotedTTL: number }
+  /** This link leads back to an address its route already passed. */
+  loopBack?: boolean
   /** Routed polyline, set by layoutOverlay. */
   points: Array<[number, number]>
 }
@@ -233,6 +240,62 @@ function measureNode(b: Builder, source: OverlaySource, ttl: number, hop: HopNod
   return id
 }
 
+/**
+ * Addresses one vantage's route visits twice: a routing loop. An address
+ * that answers at two hops counts when another hop sits between them and the
+ * observed links lead from the first to the later one (unequal-length
+ * equal-cost branches can put one router at two distances without a loop;
+ * their links do not join that way). A round stored without links counts
+ * only when every hop in between answered from one address. Answering at
+ * two adjacent hops is not a loop: a router that answers without
+ * decrementing the TTL repeats itself once.
+ */
+export function routingLoops(path: Path): { ip: string; ttls: number[] }[] {
+  const seen = new Map<string, number[]>()
+  const widths = new Map<number, number>()
+  for (const hop of path.hops) {
+    widths.set(hop.ttl, hop.nodes.length)
+    for (const node of hop.nodes) {
+      if (node.ip === path.target_ip) continue
+      seen.set(node.ip, [...(seen.get(node.ip) ?? []), hop.ttl])
+    }
+  }
+  const next = new Map<string, string[]>()
+  for (const link of path.links ?? []) {
+    const key = `${link.ttl}:${link.from}`
+    next.set(key, [...(next.get(key) ?? []), `${link.ttl + 1}:${link.to}`])
+  }
+  const reach = (start: string) => {
+    const found = new Set([start])
+    const queue = [start]
+    while (queue.length > 0) {
+      for (const to of next.get(queue.shift() as string) ?? []) {
+        if (!found.has(to)) {
+          found.add(to)
+          queue.push(to)
+        }
+      }
+    }
+    return found
+  }
+  const singleFile = (from: number, to: number) => {
+    for (let ttl = from; ttl <= to; ttl++) if (widths.get(ttl) !== 1) return false
+    return true
+  }
+  const loops: { ip: string; ttls: number[] }[] = []
+  for (const [ip, list] of seen) {
+    const ttls = Array.from(new Set(list)).sort((a, c) => a - c)
+    if (ttls.length < 2) continue
+    const first = ttls[0]
+    const reached = (path.links ?? []).length > 0 ? reach(`${first}:${ip}`) : undefined
+    const later = ttls.filter(
+      (ttl) => ttl >= first + 2 && (reached ? reached.has(`${ttl}:${ip}`) : singleFile(first, ttl)),
+    )
+    if (later.length > 0) loops.push({ ip, ttls: [first, ...later] })
+  }
+  return loops.sort((a, c) => a.ttls[0] - c.ttls[0])
+}
+
 const MAX_GAP_FANOUT = 4
 
 /** Adds one vantage's nodes and edges. Hops that never answered become gap
@@ -241,6 +304,32 @@ function keepID(path: Path, ip?: string) {
   if (!ip) return undefined
   const hop = path.hops.find((h) => h.nodes.some((n) => n.ip === ip))
   return hop ? `${hop.ttl}:${ip}` : undefined
+}
+
+/** Marks the links the engine inferred hidden MPLS routers inside, and the
+ * addresses this vantage's route visits twice with the link that returns. */
+function markTunnelsAndLoops(b: Builder, source: OverlaySource, path: Path) {
+  const linkID = (from: string, to: string) =>
+    `${hopID(from, path.target_ip)}->${hopID(to, path.target_ip)}:link`
+  for (const inferred of source.path.inferred_mpls ?? []) {
+    const edge = b.edges.get(linkID(inferred.from, inferred.to))
+    if (edge && !edge.mplsTunnel) {
+      edge.mplsTunnel = {
+        fromQuotedTTL: inferred.from_quoted_ttl,
+        toQuotedTTL: inferred.to_quoted_ttl,
+      }
+    }
+  }
+  for (const loop of routingLoops(source.path)) {
+    const node = b.nodes.get(hopID(loop.ip, path.target_ip))
+    if (!node) continue
+    node.loops = [...(node.loops ?? []), { vantage: source.vantage, ttls: loop.ttls }]
+    for (const link of path.links) {
+      if (link.to !== loop.ip || !loop.ttls.slice(1).includes(link.ttl + 1)) continue
+      const edge = b.edges.get(linkID(link.from, link.to))
+      if (edge) edge.loopBack = true
+    }
+  }
 }
 
 function addSource(b: Builder, source: OverlaySource, keepIP?: string) {
@@ -264,6 +353,7 @@ function addSource(b: Builder, source: OverlaySource, keepIP?: string) {
     outgoing.add(`${link.ttl}:${from}`)
     incoming.add(`${link.ttl + 1}:${to}`)
   }
+  markTunnelsAndLoops(b, source, path)
 
   if (ttls.length === 0) {
     const dst = ensureNode(
@@ -438,6 +528,7 @@ function groupByNetwork(b: Builder, expanded: ReadonlySet<string>) {
       networkKey: key,
       mpls: members.some((m) => m.mpls),
       members,
+      ...(members.some((m) => m.loops) ? { loops: members.flatMap((m) => m.loops ?? []) } : {}),
       layer: 0,
       order: 0,
       x: 0,
@@ -468,6 +559,8 @@ function groupByNetwork(b: Builder, expanded: ReadonlySet<string>) {
     if (existing) {
       for (const v of edge.vantages) addVantage(existing.vantages, v)
       if (existing.missingHops !== edge.missingHops) existing.missingHops = undefined
+      existing.mplsTunnel = existing.mplsTunnel ?? edge.mplsTunnel
+      existing.loopBack = existing.loopBack || edge.loopBack
     } else {
       edges.set(id, { ...edge, id, from, to, vantages: [...edge.vantages] })
     }
@@ -537,6 +630,10 @@ export interface OverlayFindings {
   biggestJump?: OverlayEdge
   /** Vantages whose trace never reached the target. */
   unreached: string[]
+  /** Links the engine inferred hidden MPLS routers inside. */
+  tunnels: OverlayEdge[]
+  /** Addresses a route visits twice. */
+  loops: OverlayNode[]
 }
 
 export function analyzeOverlay(
@@ -565,7 +662,13 @@ export function analyzeOverlay(
   for (const edge of graph.edges) {
     if (edge.kind === 'unreached') for (const v of edge.vantages) unreached.add(v)
   }
-  return { lossOrigin, biggestJump, unreached: Array.from(unreached) }
+  return {
+    lossOrigin,
+    biggestJump,
+    unreached: Array.from(unreached),
+    tunnels: graph.edges.filter((edge) => edge.mplsTunnel),
+    loops: graph.nodes.filter((node) => node.loops && node.loops.length > 0),
+  }
 }
 
 /** Traceroute-style text for one vantage, one line per TTL. */
