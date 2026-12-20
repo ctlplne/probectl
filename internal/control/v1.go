@@ -173,13 +173,11 @@ func (s *Server) apiRoutes() []apiRoute {
 		{http.MethodGet, "/v1/secrets/health", s.handleSecretsHealth, permDiagnosticsRead},
 		{http.MethodGet, "/v1/topology", s.handleTopology, ai.PermTopologyRead},
 		{http.MethodGet, "/v1/cost/summary", s.handleCostSummary, ai.PermMetricsRead},
-		{http.MethodGet, "/v1/slos", s.handleSLOs, ai.PermMetricsRead},
 		{http.MethodGet, "/v1/compliance", s.handleCompliance, permThreatRead},
 		{http.MethodGet, "/v1/compliance/evidence", s.handleComplianceEvidence, permAuditRead},
 		// P7: the signed auditor bundle. Same permission as the evidence export
 		// it contains — it is that document plus six more, not a wider grant.
 		{http.MethodGet, "/v1/compliance/auditor-bundle", s.handleAuditorBundle, permAuditRead},
-		{http.MethodGet, "/v1/slos/openslo", s.handleSLOExport, ai.PermMetricsRead},
 		{http.MethodGet, "/v1/outages", s.handleOutages, ai.PermMetricsRead},
 		{http.MethodGet, "/v1/rum", s.handleRUM, ai.PermMetricsRead},
 		{http.MethodGet, "/v1/carbon", s.handleCarbon, ai.PermMetricsRead},
@@ -286,11 +284,27 @@ func (s *Server) apiRoutes() []apiRoute {
 	routes = append(routes, s.remediationRoutes()...)
 	routes = append(routes, s.flowRoutes()...)
 	routes = append(routes, s.tagRoutes()...)
+	routes = append(routes, s.sloRoutes()...)
 	return append(routes, s.interfaceRoleRoutes()...)
 }
 
 // dashboardRoutes are the saved report views and the custom dashboards
 // users build from panels (blind test G4).
+// sloRoutes serves SLO statuses, the OpenSLO export and (FX-48, F42) a
+// tenant's own definitions. Writes need alert.write: a definition raises
+// burn-rate alerts.
+func (s *Server) sloRoutes() []apiRoute {
+	return []apiRoute{
+		{http.MethodGet, "/v1/slos", s.handleSLOs, ai.PermMetricsRead},
+		{http.MethodGet, "/v1/slos/openslo", s.handleSLOExport, ai.PermMetricsRead},
+		{http.MethodGet, "/v1/slos/definitions", s.handleListSLODefinitions, ai.PermMetricsRead},
+		{http.MethodPost, "/v1/slos/definitions", s.handleCreateSLODefinition, permAlertWrite},
+		{http.MethodGet, "/v1/slos/definitions/{name}", s.handleGetSLODefinition, ai.PermMetricsRead},
+		{http.MethodPut, "/v1/slos/definitions/{name}", s.handleUpdateSLODefinition, permAlertWrite},
+		{http.MethodDelete, "/v1/slos/definitions/{name}", s.handleDeleteSLODefinition, permAlertWrite},
+	}
+}
+
 func (s *Server) dashboardRoutes() []apiRoute {
 	return []apiRoute{
 		{http.MethodGet, "/v1/dashboards", s.handleListDashboards, permMetricsRead},

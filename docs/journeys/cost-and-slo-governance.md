@@ -27,11 +27,11 @@ Step 4 is different. Retention and export belong to the tenant lifecycle, not to
 
 ## What is built and what is not
 
-The [product contract](../contract/product-contract.json) marks F41 (FinOps/egress cost) and F42 (SLO + business impact) `partial`, F34 (Advanced governance) `partial`, and F48 (Carbon/power) `delivered`. The contract's evidence for F41 and F42 names only the engines (`internal/cost`, `internal/slo`). It does not list the missing part, so this page lists what the owner pages and the code establish.
+The [product contract](../contract/product-contract.json) marks F41 (FinOps/egress cost) and F42 (SLO + business impact) `partial`, F34 (Advanced governance) `partial`, and F48 (Carbon/power) `delivered`. The contract's evidence for F42 names what is still missing; for F41 it names only the engine (`internal/cost`), so this page lists what the owner pages and the code establish.
 
 | Area | Built | Not built |
 | --- | --- | --- |
-| SLO definition | OpenSLO v1 files (OpenSLO is an open, vendor-neutral YAML format for SLOs), strictly validated, loaded from `PROBECTL_SLO_DIR` ([`loader.go`](../../internal/slo/loader.go)). | Creating or editing an SLO through the [API](../glossary.md#api), CLI or UI. The control plane reads the directory once at start ([`sloapi.go`](../../internal/control/sloapi.go) line 42). |
+| SLO definition | OpenSLO v1 files (OpenSLO is an open, vendor-neutral YAML format for SLOs), strictly validated, loaded from `PROBECTL_SLO_DIR` ([`loader.go`](../../internal/slo/loader.go)). A tenant also creates, edits and deletes its own definitions through the [API](../glossary.md#api), the CLI or the SLOs page ([SLO engine](../slo.md#tenant-authored-definitions)). | Nothing in this row. |
 | SLO scope | Network synthetic results; a deliberate OpenSLO subset ([SLO engine](../slo.md#openslo-conformance--conform-do-not-diverge)). | SLOs over other metric sources: the loader accepts only `metricSource.type: probectl`, which synthetic results feed ([SLO engine](../slo.md#configuration)). |
 | Burn-rate signals | Three fixed window pairs raise an `slo.burn_rate` signal into the [incident](../glossary.md#incident) pipeline ([`engine.go`](../../internal/slo/engine.go) lines 46 to 50). | Configurable windows or thresholds. They are compiled in. |
 | SLO state | Attainment and budget per tenant. | Durable history. A restart resets them, and `window_filling` says so ([`engine.go`](../../internal/slo/engine.go) lines 88 to 100). |

@@ -809,6 +809,11 @@ func (rt *serveRuntime) startSLOAndComplianceConsumers() {
 					Run(ctx)
 			})
 		})
+		if rt.db != nil && rt.db.Pool() != nil {
+			// FX-48 (F42): keep tenant-authored SLOs in step on this replica.
+			refresher := control.NewSLODefinitionRefresher(rt.db.Pool(), rt.sloEngine, rt.log)
+			rt.g.Go(func() error { return refresher.Run(rt.gctx) })
+		}
 	}
 	if rt.complianceEngine != nil {
 		rt.g.Go(func() error {

@@ -13415,6 +13415,14 @@
                           "name": {
                             "type": "string"
                           },
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "deployment",
+                              "tenant"
+                            ],
+                            "description": "deployment: from PROBECTL_SLO_DIR; tenant: authored through /v1/slos/definitions. Only a tenant definition can be changed through that route."
+                          },
                           "display_name": {
                             "type": "string"
                           },
@@ -13497,6 +13505,239 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/slos/definitions": {
+      "get": {
+        "x-required-permission": "metrics.read",
+        "operationId": "listSLODefinitions",
+        "summary": "List the tenant's own SLO definitions",
+        "tags": [
+          "slo"
+        ],
+        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. Lists the caller's tenant's definitions with their canonical documents and revisions. Requires metrics.read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tenant's definitions, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SLODefinitionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        },
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "max_items": 200,
+          "reason": "A tenant authors at most 200 SLOs; the create route refuses the 201st."
+        }
+      },
+      "post": {
+        "x-required-permission": "alert.write",
+        "operationId": "createSLODefinition",
+        "summary": "Create a tenant SLO definition",
+        "tags": [
+          "slo"
+        ],
+        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. The engine evaluates it at once on this replica and within 30 seconds on every other. Audited (slo.create). Requires alert.write: a definition raises burn-rate alerts.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SLODefinitionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The stored definition, revision 1.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SLODefinition"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/slos/definitions/{name}": {
+      "get": {
+        "x-required-permission": "metrics.read",
+        "operationId": "getSLODefinition",
+        "summary": "Read one tenant SLO definition",
+        "tags": [
+          "slo"
+        ],
+        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. Requires metrics.read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The SLO's metadata.name.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The definition.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SLODefinition"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "put": {
+        "x-required-permission": "alert.write",
+        "operationId": "updateSLODefinition",
+        "summary": "Edit a tenant SLO definition",
+        "tags": [
+          "slo"
+        ],
+        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. Send the revision you read: an edit of an older revision is refused with 409, so two edits never overwrite each other. metadata.name must stay the path's name. An edit that keeps the selector keeps the SLO's events and re-arms its burn-rate alerts; one that changes it starts afresh. Audited (slo.update). Requires alert.write.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The SLO's metadata.name.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SLODefinitionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The definition at its new revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SLODefinition"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "delete": {
+        "x-required-permission": "alert.write",
+        "operationId": "deleteSLODefinition",
+        "summary": "Delete a tenant SLO definition",
+        "tags": [
+          "slo"
+        ],
+        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. The engine stops evaluating it and drops its state. Audited (slo.delete). Requires alert.write.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The SLO's metadata.name.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
           }
         }
       }
@@ -21792,6 +22033,70 @@
       }
     },
     "schemas": {
+      "SLODefinition": {
+        "type": "object",
+        "required": [
+          "name",
+          "document",
+          "revision",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "document": {
+            "type": "string",
+            "description": "The canonical OpenSLO v1 YAML, bound to the tenant."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SLODefinitionList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/SLODefinition"
+            }
+          }
+        }
+      },
+      "SLODefinitionRequest": {
+        "type": "object",
+        "required": [
+          "document"
+        ],
+        "properties": {
+          "document": {
+            "type": "string",
+            "maxLength": 65536,
+            "description": "One OpenSLO v1 SLO document, YAML or JSON."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The revision you read; required when editing."
+          }
+        }
+      },
       "InstantTestRunInput": {
         "type": "object",
         "required": [

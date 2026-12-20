@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from './client'
 import { formatRatioPercent } from '../i18n/number'
 
@@ -26,6 +26,8 @@ export interface BurnRate {
 
 export interface SLOStatus {
   name: string
+  /** deployment: from PROBECTL_SLO_DIR; tenant: authored by this tenant (editable). */
+  source?: 'deployment' | 'tenant'
   display_name?: string
   service: string
   team?: string
@@ -49,6 +51,105 @@ export function useSLOs() {
   return useQuery({
     queryKey: ['slos'],
     queryFn: () => apiFetch<SLOsResponse>('/slos'),
+  })
+}
+
+/** One tenant-authored OpenSLO definition (FX-48). */
+export interface SLODefinition {
+  name: string
+  /** The canonical OpenSLO v1 YAML the control plane stored. */
+  document: string
+  revision: number
+  created_at: string
+  updated_at: string
+}
+
+const definitionsKey = ['slo-definitions']
+
+export function useSLODefinition(name: string | null) {
+  return useQuery({
+    queryKey: [...definitionsKey, name],
+    queryFn: () => apiFetch<SLODefinition>(`/slos/definitions/${encodeURIComponent(name ?? '')}`),
+    enabled: name !== null,
+  })
+}
+
+/** Writes refresh both the definitions and the statuses the engine reports. */
+function useSLOWrite<T, R>(write: (input: T) => Promise<R>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: write,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: definitionsKey })
+      void client.invalidateQueries({ queryKey: ['slos'] })
+    },
+  })
+}
+
+export function useCreateSLO() {
+  return useSLOWrite((document: string) =>
+    apiFetch<SLODefinition>('/slos/definitions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document }),
+    }),
+  )
+}
+
+export function useUpdateSLO() {
+  return useSLOWrite((input: { name: string; document: string; revision: number }) =>
+    apiFetch<SLODefinition>(`/slos/definitions/${encodeURIComponent(input.name)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document: input.document, revision: input.revision }),
+    }),
+  )
+}
+
+export function useDeleteSLO() {
+  return useSLOWrite((name: string) =>
+    apiFetch<void>(`/slos/definitions/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  )
+}
+
+/** The quick form's fields, turned into one OpenSLO v1 document. */
+export interface SLOFormInput {
+  name: string
+  displayName: string
+  service: string
+  team: string
+  testId: string
+  canaryType: string
+  objectivePercent: number
+  window: string
+}
+
+export function openSLODocument(input: SLOFormInput): string {
+  const selector = { canary_type: input.canaryType, test_id: input.testId }
+  const labels = input.team.trim() ? { team: input.team.trim() } : undefined
+  return JSON.stringify({
+    apiVersion: 'openslo/v1',
+    kind: 'SLO',
+    metadata: {
+      name: input.name.trim(),
+      ...(input.displayName.trim() ? { displayName: input.displayName.trim() } : {}),
+      ...(labels ? { labels } : {}),
+    },
+    spec: {
+      service: input.service.trim(),
+      indicator: {
+        metadata: { name: `${input.name.trim()}-success` },
+        spec: {
+          ratioMetric: {
+            good: { metricSource: { type: 'probectl', spec: { ...selector, outcome: 'success' } } },
+            total: { metricSource: { type: 'probectl', spec: selector } },
+          },
+        },
+      },
+      timeWindow: [{ duration: input.window, isRolling: true }],
+      budgetingMethod: 'Occurrences',
+      objectives: [{ target: Math.round(input.objectivePercent * 1000) / 100000 }],
+    },
   })
 }
 

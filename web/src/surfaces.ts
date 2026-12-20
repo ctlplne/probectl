@@ -88,6 +88,15 @@ const TOPOLOGY_LIVE_RECEIPT: SurfaceLiveReceipt = {
   note: 'The integration lane builds two tenants’ graphs on the same address from real SNMP/LLDP (shipped device agent against net-snmp), control-plane path discovery and the shipped BGP analyzer, and proves through the API, CLI and Topology page that each graph, what-if blast radius and RCA topology walk is the tenant’s own, and that a moved LLDP neighbor updates the live graph. No eBPF input (ING-24).',
 }
 
+const SLO_AUTHORING_RECEIPT: SurfaceLiveReceipt = {
+  status: 'live-green',
+  evidence: [
+    'ci:.github/workflows/ci.yml:make test-integration',
+    'test:internal/control/slo_authoring_integration_test.go:TestSLODefinitionsAreAuthoredAuditedAndStayInTheirTenant',
+  ],
+  note: 'Integration CI creates, edits and deletes a tenant SLO through the API on real Postgres with row-level security; the engine evaluates it at once, a stale edit and a deployment name are refused, each write is audited, another replica loads it, and another tenant can neither see nor change it.',
+}
+
 const CROSS_PLANE_INCIDENT_RECEIPT: SurfaceLiveReceipt = {
   status: 'live-green',
   evidence: [
@@ -763,7 +772,7 @@ export const SURFACES: SurfaceDecl[] = [
     sprint: 'S45',
     kind: 'native',
     route: '/slos',
-    liveReceipt: STATIC_NATIVE_RECEIPT,
+    liveReceipt: SLO_AUTHORING_RECEIPT,
   },
   {
     capability: 'Segmentation validation + audit evidence (PCI/NIST/zero-trust)',

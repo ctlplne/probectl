@@ -1158,7 +1158,8 @@ const en = {
   'slo.setup.action': 'Open OpenSLO API',
   'slo.table.caption': 'SLO statuses',
   'slo.empty.title': 'No SLOs defined',
-  'slo.empty.description': 'Drop OpenSLO YAML definitions into PROBECTL_SLO_DIR to start tracking.',
+  'slo.empty.description':
+    'Create one with New SLO, or load OpenSLO YAML definitions from PROBECTL_SLO_DIR.',
   'remediation.column.proposal': 'Proposal',
   'remediation.column.kind': 'Kind',
   'remediation.column.blast': 'Blast radius',
@@ -3129,7 +3130,8 @@ const es: Record<MessageKey, string> = {
   'slo.setup.action': 'Abrir API de OpenSLO',
   'slo.table.caption': 'Estados SLO',
   'slo.empty.title': 'No hay SLO definidos',
-  'slo.empty.description': 'Coloca definiciones YAML de OpenSLO en PROBECTL_SLO_DIR para empezar.',
+  'slo.empty.description':
+    'Crea uno con New SLO o carga definiciones YAML de OpenSLO desde PROBECTL_SLO_DIR.',
   'remediation.column.proposal': 'Propuesta',
   'remediation.column.kind': 'Tipo',
   'remediation.column.blast': 'Radio de impacto',

@@ -75,7 +75,11 @@ type BurnRate struct {
 
 // Status is one SLO's tenant-scoped state (the /v1/slos payload).
 type Status struct {
-	Name                 string  `json:"name"`
+	Name string `json:"name"`
+	// Source is "deployment" for a definition from PROBECTL_SLO_DIR and
+	// "tenant" for one the tenant authored through the API, CLI or UI. Only
+	// a tenant definition can be edited or deleted by the tenant.
+	Source               string  `json:"source"`
 	DisplayName          string  `json:"display_name,omitempty"`
 	Service              string  `json:"service"`
 	Team                 string  `json:"team,omitempty"`
@@ -105,18 +109,95 @@ type Status struct {
 
 // Engine evaluates the loaded SLOs over the result stream, per tenant.
 type Engine struct {
-	mu      sync.Mutex
-	slos    []SLO
-	tenants map[string]map[string]*sloState // tenant → slo name → state
-	clock   func() time.Time
+	mu   sync.Mutex
+	slos []SLO
+	// authored holds each tenant's own definitions (FX-48), replaced whole by
+	// SetTenantDefinitions. A deployment definition wins a name clash.
+	authored map[string][]SLO
+	tenants  map[string]map[string]*sloState // tenant → slo name → state
+	clock    func() time.Time
 }
 
 // NewEngine builds the engine over validated SLOs.
 func NewEngine(slos []SLO) *Engine {
 	return &Engine{
-		slos:    append([]SLO(nil), slos...),
-		tenants: map[string]map[string]*sloState{},
-		clock:   time.Now,
+		slos:     append([]SLO(nil), slos...),
+		authored: map[string][]SLO{},
+		tenants:  map[string]map[string]*sloState{},
+		clock:    time.Now,
+	}
+}
+
+// definitionsFor is every definition that applies to tenant: the deployment's
+// bound or deployment-wide ones, then the tenant's own whose names are free.
+// The caller holds e.mu.
+func (e *Engine) definitionsFor(tenant string) []SLO {
+	var out []SLO
+	taken := map[string]bool{}
+	for _, s := range e.slos {
+		if s.ForTenant(tenant) {
+			out = append(out, s)
+			taken[s.Name] = true
+		}
+	}
+	for _, s := range e.authored[tenant] {
+		if !taken[s.Name] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// DeploymentSLONames lists the names the deployment's definitions take for
+// tenant; a tenant definition cannot reuse one.
+func (e *Engine) DeploymentSLONames(tenant string) map[string]bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	names := map[string]bool{}
+	for _, s := range e.slos {
+		if s.ForTenant(tenant) {
+			names[s.Name] = true
+		}
+	}
+	return names
+}
+
+// SetTenantDefinitions replaces tenant's authored definitions. State for a
+// definition that is gone, or that now selects different results, is
+// dropped; an edit that keeps the selector keeps its events and re-arms its
+// burn-rate alerts.
+func (e *Engine) SetTenantDefinitions(tenant string, defs []SLO) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	previous := map[string]SLO{}
+	for _, s := range e.authored[tenant] {
+		previous[s.Name] = s
+	}
+	next := make([]SLO, 0, len(defs))
+	for _, s := range defs {
+		s.TenantID, s.Authored = tenant, true
+		next = append(next, s)
+	}
+	if len(next) == 0 {
+		delete(e.authored, tenant)
+	} else {
+		e.authored[tenant] = next
+	}
+	live := map[string]SLO{}
+	for _, s := range e.definitionsFor(tenant) {
+		live[s.Name] = s
+	}
+	for name, st := range e.tenants[tenant] {
+		current, ok := live[name]
+		before, wasAuthored := previous[name]
+		switch {
+		case !ok:
+			delete(e.tenants[tenant], name)
+		case wasAuthored && !current.sameSelector(before):
+			delete(e.tenants[tenant], name)
+		case wasAuthored && !current.sameDefinition(before):
+			st.firing = map[string]bool{}
+		}
 	}
 }
 
@@ -141,14 +222,15 @@ func (e *Engine) SLOs() []SLO {
 }
 
 // SLOsFor returns the definitions that apply to tenant (DPR-068): the ones
-// bound to it plus any deployment-wide ones.
+// bound to it, any deployment-wide ones and the tenant's own.
 func (e *Engine) SLOsFor(tenant string) []SLO {
-	var out []SLO
-	for _, s := range e.slos {
-		if s.ForTenant(tenant) {
-			out = append(out, s)
-		}
-	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.slosForLocked(tenant)
+}
+
+func (e *Engine) slosForLocked(tenant string) []SLO {
+	out := e.definitionsFor(tenant)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
@@ -178,8 +260,8 @@ func (e *Engine) ObserveResult(tenant, canaryType, target, testID string, succes
 	defer e.mu.Unlock()
 
 	var sigs []incident.Signal
-	for _, s := range e.slos {
-		if !s.ForTenant(tenant) || !s.Matches(canaryType, target, testID) {
+	for _, s := range e.definitionsFor(tenant) {
+		if !s.Matches(canaryType, target, testID) {
 			continue
 		}
 		st := e.state(tenant, s.Name)
@@ -298,7 +380,7 @@ func (e *Engine) Statuses(tenant string) []Status {
 	now := e.clock()
 
 	out := make([]Status, 0, len(e.slos))
-	for _, s := range e.SLOsFor(tenant) {
+	for _, s := range e.slosForLocked(tenant) {
 		st := e.tenants[tenant][s.Name]
 		if st == nil {
 			st = &sloState{}
@@ -317,8 +399,13 @@ func (e *Engine) Statuses(tenant string) []Status {
 		}
 		dataSince := st.dataSince
 		windowFilling := dataSince.IsZero() || now.Sub(dataSince) < s.Window
+		source := "deployment"
+		if s.Authored {
+			source = "tenant"
+		}
 		status := Status{
 			Name:                 s.Name,
+			Source:               source,
 			DisplayName:          s.DisplayName,
 			Service:              s.Service,
 			Team:                 s.Team,
@@ -356,10 +443,7 @@ func (e *Engine) ImpactedSLOs(tenant string, serviceIDs, hostIDs []string) []str
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	names := map[string]bool{}
-	for _, s := range e.slos {
-		if !s.ForTenant(tenant) { // DPR-068: another tenant's definition is not this tenant's impact
-			continue
-		}
+	for _, s := range e.definitionsFor(tenant) { // DPR-068: another tenant's definition is not this tenant's impact
 		for _, id := range serviceIDs {
 			if trimPrefix(id, "service:") == s.Service {
 				names[s.Name] = true

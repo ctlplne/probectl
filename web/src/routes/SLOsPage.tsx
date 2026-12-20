@@ -14,6 +14,7 @@ import {
   Card,
   CardBody,
   CardHeader,
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -21,12 +22,14 @@ import {
   Table,
   type Column,
 } from '../components'
-import { pct, useSLOs, type SLOStatus } from '../api/slos'
+import { pct, useDeleteSLO, useSLOs, type SLOStatus } from '../api/slos'
+import { useAuth } from '../auth/useAuth'
 import { useI18n } from '../i18n/useI18n'
 import { formatInteger, formatMultiplier } from '../i18n/number'
 import { CodeExportPanel } from './CodeExportPanel'
 import { sloAsCode } from './codeExport'
 import { DateTime } from '../time/DateTime'
+import { SLOEditor } from './SLOEditor'
 
 function sloEvidenceHref(name: string) {
   const params = new URLSearchParams({ template: 'slo-budget-burn' })
@@ -41,7 +44,13 @@ export function SLOsPage() {
   const { locale, t } = useI18n()
   const navigate = useNavigate()
   const { data, isPending, isError } = useSLOs()
+  const { permissions } = useAuth()
+  const canWrite = permissions.includes('alert.write')
   const [codeExport, setCodeExport] = useState<{ title: string; code: string } | null>(null)
+  // FX-48: undefined = closed, null = a new SLO, a name = that tenant SLO.
+  const [editing, setEditing] = useState<string | null | undefined>(undefined)
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const remove = useDeleteSLO()
 
   const columns: Column<SLOStatus>[] = [
     {
@@ -130,6 +139,16 @@ export function SLOsPage() {
           >
             View as YAML
           </Button>
+          {canWrite && s.source === 'tenant' ? (
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setEditing(s.name)}>
+                Edit
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setDeleting(s.name)}>
+                Delete
+              </Button>
+            </>
+          ) : null}
         </div>
       ),
     },
@@ -138,7 +157,15 @@ export function SLOsPage() {
   return (
     <Page title={t('slo.page.title')} subtitle={t('slo.page.subtitle')}>
       <Card>
-        <CardHeader title={t('slo.card.title')} description={t('slo.card.description')} />
+        <CardHeader
+          title={t('slo.card.title')}
+          description={t('slo.card.description')}
+          actions={
+            canWrite && data?.slo_running ? (
+              <Button onClick={() => setEditing(null)}>New SLO</Button>
+            ) : null
+          }
+        />
         <CardBody>
           {isPending ? (
             <LoadingState label={t('slo.loading')} />
@@ -189,6 +216,24 @@ export function SLOsPage() {
           )}
         </CardBody>
       </Card>
+      {editing !== undefined ? (
+        <SLOEditor editing={editing} onClose={() => setEditing(undefined)} />
+      ) : null}
+      <ConfirmDialog
+        open={deleting !== null}
+        title={`Delete SLO ${deleting ?? ''}`}
+        confirmLabel="Delete SLO"
+        busyLabel="Deleting…"
+        confirmVariant="danger"
+        pending={remove.isPending}
+        onConfirm={() =>
+          deleting && remove.mutate(deleting, { onSuccess: () => setDeleting(null) })
+        }
+        onClose={() => setDeleting(null)}
+      >
+        The engine stops evaluating it and drops its attainment and error budget. Its burn-rate
+        alerts stop. The audit log keeps the change.
+      </ConfirmDialog>
       {codeExport ? (
         <Modal open onClose={() => setCodeExport(null)} title={codeExport.title}>
           <CodeExportPanel title="OpenSLO YAML" code={codeExport.code} />

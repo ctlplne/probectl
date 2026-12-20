@@ -1607,6 +1607,7 @@ export function fixtureFetch(
           'metrics.read',
           'metrics.write',
           'entities.read',
+          'alert.write',
         ],
       })
     if (path === '/v1/onboarding/progress') {
@@ -1678,6 +1679,59 @@ export function fixtureFetch(
         },
         201,
       )
+    }
+    // FX-48: the tenant's own SLO definitions (one authored fixture SLO).
+    const sloDefinition = {
+      name: 'checkout-availability',
+      document: [
+        'apiVersion: openslo/v1',
+        'kind: SLO',
+        'metadata:',
+        '  name: checkout-availability',
+        '  displayName: Checkout availability',
+        '  labels:',
+        '    team: payments',
+        `    tenant: ${TENANT_ID}`,
+        'spec:',
+        '  service: checkout',
+        '  indicator:',
+        '    metadata:',
+        '      name: checkout-availability-success',
+        '    spec:',
+        '      ratioMetric:',
+        '        good:',
+        '          metricSource:',
+        '            type: probectl',
+        '            spec:',
+        '              canary_type: http',
+        '              outcome: success',
+        '              test_id: 10000000-0000-4000-8000-000000000001',
+        '        total:',
+        '          metricSource:',
+        '            type: probectl',
+        '            spec:',
+        '              canary_type: http',
+        '              test_id: 10000000-0000-4000-8000-000000000001',
+        '  timeWindow:',
+        '    - duration: 30d',
+        '      isRolling: true',
+        '  budgetingMethod: Occurrences',
+        '  objectives:',
+        '    - target: 0.99',
+        '',
+      ].join('\n'),
+      revision: 2,
+      created_at: '2026-06-03T09:00:00Z',
+      updated_at: '2026-06-04T11:00:00Z',
+    }
+    if (path === '/v1/slos/definitions' && method === 'GET')
+      return jsonResponse({ items: [sloDefinition] })
+    if (path === '/v1/slos/definitions' && method === 'POST')
+      return jsonResponse({ ...sloDefinition, name: 'new-slo', revision: 1 }, 201)
+    if (path === '/v1/slos/definitions/checkout-availability') {
+      if (method === 'GET') return jsonResponse(sloDefinition)
+      if (method === 'PUT') return jsonResponse({ ...sloDefinition, revision: 3 })
+      if (method === 'DELETE') return new Response(null, { status: 204 })
     }
     if (path === '/v1/tests' && method === 'POST') {
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
@@ -2920,6 +2974,7 @@ export function fixtureFetch(
         items: [
           {
             name: 'checkout-availability',
+            source: 'tenant',
             display_name: 'Checkout availability',
             service: 'checkout',
             team: 'payments',

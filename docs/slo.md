@@ -3,7 +3,7 @@
 > - **Kind:** Concept
 > - **What it is:** The part of the [control plane](glossary.md#control-plane) that holds [SLO](glossary.md#slo) definitions written in OpenSLO, counts good and total synthetic probe results against each one, tracks the error budget, and raises a burn-rate signal into the [incident](glossary.md#incident) pipeline.
 > - **Why it exists:** A reliability promise only helps if something watches it. The engine turns "checkout succeeds 99% of the time" into a status you can read (how much budget is left) and an [alert](glossary.md#alert) that fires when the budget is being spent too fast.
-> - **Use it when:** You write or debug an SLO definition, read an SLO status or a burn-rate alert, or export definitions to other OpenSLO tools.
+> - **Use it when:** You write, edit or debug an SLO definition, read an SLO status or a burn-rate alert, or export definitions to other OpenSLO tools.
 > - **Read before:** [Cost, SLO and chaos](features/cost-slo-and-chaos.md), the overview of the three business-intelligence engines.
 > - **Read after:** [Configuration](configuration.md#slo-engine), for the two SLO keys and their defaults.
 
@@ -110,6 +110,34 @@ The engine loads definitions from the directory in `PROBECTL_SLO_DIR`
   they share both tenant and name.
 - An empty `PROBECTL_SLO_DIR` loads zero SLOs. The engine still runs and says
   so.
+
+### Tenant-authored definitions
+
+A tenant can also create, edit and delete its own definitions through the
+[API](glossary.md#api), the CLI or the SLOs page, without access to the deployment's directory
+([`slo_authoring.go`](../internal/control/slo_authoring.go)). They use the
+same OpenSLO subset, in YAML or JSON, with these rules
+(`ParseAuthored` in [`openslo.go`](../internal/slo/openslo.go)):
+
+- One document per request, at most 64 KiB.
+- `metadata.name` is lowercase letters, digits and inner hyphens, at most 63
+  characters. It cannot reuse the name of a deployment definition that
+  applies to the tenant, and it stays fixed: rename by creating a new SLO.
+- `metadata.labels.tenant` must be empty or the caller's tenant. The control
+  plane sets it to the caller's tenant and stores the canonical YAML.
+- A tenant holds at most 200 definitions.
+- Each edit sends the revision it read. An edit of an older revision is
+  refused, so two people editing at once never overwrite each other.
+
+The definitions live in the `slo_definitions` table, scoped to the tenant by
+row-level security. Each write is audited (`slo.create`, `slo.update`,
+`slo.delete`) in the same transaction. The control plane that takes the write
+reloads that tenant's definitions at once; every replica reloads all tenants'
+definitions every 30 seconds, and drops those of a tenant that is suspended,
+quarantined or gone (`SLODefinitionRefresher`). An edit that keeps the
+selector ([canary](glossary.md#canary) type, target and test id) keeps the SLO's events and re-arms
+its burn-rate alerts; one that changes the selector starts afresh. A deleted
+definition stops being evaluated and its state is dropped.
 
 ### Example definition
 
@@ -282,17 +310,23 @@ the alert check read the same data.
 
 ### API
 
-Both routes need the `metrics.read` permission
-([`v1.go`](../internal/control/v1.go)).
+Reads need the `metrics.read` permission. Writes need `alert.write`, because a
+definition raises burn-rate alerts ([`v1.go`](../internal/control/v1.go)).
 
 | Route | Returns |
 | --- | --- |
 | `GET /v1/slos` | The caller's tenant's statuses (below). `slo_running: false` and an empty `items` list mean the engine is off. |
 | `GET /v1/slos/openslo` | The definitions that apply to the caller's tenant (its own and any deployment-wide ones) as an OpenSLO v1 YAML stream (`application/yaml`), separated by `---`. When the engine is off it returns JSON `{"slo_running": false}`. |
+| `GET /v1/slos/definitions` | The tenant's own definitions: `name`, the canonical `document`, `revision`, `created_at` and `updated_at`. |
+| `POST /v1/slos/definitions` | Creates one from `{"document": "<OpenSLO YAML or JSON>"}`. Returns 201 with revision 1, 409 for a name in use or the engine off, 422 for a document outside the rules above. |
+| `GET /v1/slos/definitions/{name}` | One of the tenant's definitions. |
+| `PUT /v1/slos/definitions/{name}` | Edits one from `{"document": "...", "revision": <the revision you read>}`. Returns 409 for an older revision. |
+| `DELETE /v1/slos/definitions/{name}` | Deletes one. Returns 204. |
 
 The OpenAPI entries are
 [`openapi.json`](../internal/control/openapi.json) (`listSLOs`,
-`exportOpenSLO`).
+`exportOpenSLO`, `listSLODefinitions`, `createSLODefinition`,
+`getSLODefinition`, `updateSLODefinition`, `deleteSLODefinition`).
 
 Each item in `items` has these fields (`Status` and `BurnRate` in
 [`engine.go`](../internal/slo/engine.go)):
@@ -300,6 +334,7 @@ Each item in `items` has these fields (`Status` and `BurnRate` in
 | Field | Meaning |
 | --- | --- |
 | `name`, `display_name`, `service`, `team` | From the definition. |
+| `source` | `deployment` for a definition from `PROBECTL_SLO_DIR`, `tenant` for one the tenant authored. Only a `tenant` definition can be edited or deleted by the tenant. |
 | `objective`, `window` | The target ratio and the window string from the file, such as `30d`. |
 | `attainment` | Good over total across the SLO window. It is `1` with no events. |
 | `error_budget_remaining` | `1 - (1 - attainment) / (1 - objective)`, never below 0. It is `1` with no events. |
@@ -316,24 +351,35 @@ empty `items` list.
 
 ### CLI
 
-`probectl slo` (a command-line interface, CLI, command) has two subcommands that map one to one onto the routes
+`probectl slo` (a command-line interface, CLI, command) has seven subcommands that map one to one onto the routes
 ([`surfaces.go`](../internal/cli/surfaces.go)). The help output at this commit:
 
 ```text
 $ probectl slo -h
-slo: unknown subcommand "-h"
-slo — SLO status and OpenSLO export
+slo — SLO status, OpenSLO export and the tenant's own SLO definitions
 
 Subcommands:
+  create             POST /v1/slos/definitions
+  definitions        GET /v1/slos/definitions
+  delete <name>      DELETE /v1/slos/definitions/{name}
   export             GET /v1/slos/openslo
+  get <name>         GET /v1/slos/definitions/{name}
   list               GET /v1/slos
+  update <name>      PUT /v1/slos/definitions/{name}
 
 Flags: --query k=v (repeatable), --body JSON, global --json
 $ probectl slo list -h
-usage: GET /v1/slos [--query k=v] [--body JSON | --body-file <0600-file|->]
-$ probectl slo export -h
-usage: GET /v1/slos/openslo [--query k=v] [--body JSON | --body-file <0600-file|->]
+usage: GET /v1/slos [--query k=v]
+$ probectl slo create -h
+usage: POST /v1/slos/definitions [--query k=v] [--body JSON | --body-file <0600-file|->]
+create a tenant SLO: --body '{"document": "<OpenSLO YAML or JSON>"}' (or --body-file)
 ```
+
+To create a definition from a file, wrap it in the request body:
+`jq -Rs '{document: .}' checkout.yaml > body.json`, then
+`probectl slo create --body-file body.json`. To edit one, read its revision
+with `probectl slo get checkout-availability`, then send the new document
+with that revision to `probectl slo update checkout-availability`.
 
 ### Export from the CLI
 
@@ -355,6 +401,14 @@ badge replaces it while `cold_start` is true); an error-budget bar; one badge
 per burn tier, marked when firing; and the event count. It shows a
 not-running state when `slo_running` is false, the tenant's `data_since`, and
 buttons for the evidence view and a YAML view of the SLO.
+
+With `alert.write`, the page also offers **New SLO**: a form that builds the
+OpenSLO document from one of the tenant's tests (name, service, team, test,
+objective in percent and a 7, 28 or 30-day window), or takes a pasted
+document. The tenant's own SLOs get **Edit**, which opens the stored OpenSLO
+YAML with its revision, and **Delete**, which asks first
+([`SLOEditor.tsx`](../web/src/routes/SLOEditor.tsx)). Deployment SLOs show
+neither.
 
 ### What-if integration
 

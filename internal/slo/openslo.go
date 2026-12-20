@@ -22,6 +22,7 @@ package slo
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -114,8 +115,64 @@ type SLO struct {
 	TenantID  string
 	Objective float64
 	Window    time.Duration
+	// Authored marks a definition the tenant created through the API, CLI or
+	// UI (FX-48), as opposed to one from the deployment's definitions directory.
+	Authored bool
 
 	doc Document // the source document (lossless export)
+}
+
+// sameSelector reports whether two definitions feed on the same results.
+func (s SLO) sameSelector(o SLO) bool {
+	return s.CanaryType == o.CanaryType && s.Target == o.Target && s.TestID == o.TestID
+}
+
+// sameDefinition reports whether two definitions judge those results alike.
+func (s SLO) sameDefinition(o SLO) bool {
+	return s.sameSelector(o) && s.Objective == o.Objective && s.Window == o.Window && s.Service == o.Service
+}
+
+// MaxAuthoredBytes bounds one tenant-authored OpenSLO document.
+const MaxAuthoredBytes = 64 << 10
+
+// authoredName is the name a tenant may give its own SLO: a DNS label, the
+// form OpenSLO names take and the store enforces.
+var authoredName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// ParseAuthored validates one tenant-authored OpenSLO v1 document (YAML or
+// JSON) and binds it to tenant: metadata.labels.tenant must be empty or the
+// tenant itself, and it is set to the tenant in the returned definition and
+// its canonical YAML, which is what the store keeps.
+func ParseAuthored(raw []byte, tenant string) (SLO, string, error) {
+	if tenant == "" {
+		return SLO{}, "", fmt.Errorf("slo: a tenant is required")
+	}
+	if len(raw) == 0 || len(raw) > MaxAuthoredBytes {
+		return SLO{}, "", fmt.Errorf("slo: the document must be 1 to %d bytes", MaxAuthoredBytes)
+	}
+	if docs := splitDocs(string(raw)); len(docs) != 1 {
+		return SLO{}, "", fmt.Errorf("slo: send exactly one OpenSLO document")
+	}
+	def, err := Parse(raw)
+	if err != nil {
+		return SLO{}, "", err
+	}
+	if !authoredName.MatchString(def.Name) {
+		return SLO{}, "", fmt.Errorf("slo: metadata.name %q must be lowercase letters, digits and inner hyphens, at most 63 characters", def.Name)
+	}
+	if def.TenantID != "" && def.TenantID != tenant {
+		return SLO{}, "", fmt.Errorf("slo %s: metadata.labels.tenant names another tenant; leave it empty", def.Name)
+	}
+	if def.doc.Metadata.Labels == nil {
+		def.doc.Metadata.Labels = map[string]string{}
+	}
+	def.doc.Metadata.Labels["tenant"] = tenant
+	def.TenantID, def.Authored = tenant, true
+	canonical, err := def.Export()
+	if err != nil {
+		return SLO{}, "", err
+	}
+	return def, string(canonical), nil
 }
 
 // Parse validates one OpenSLO YAML document into an SLO (strict — the

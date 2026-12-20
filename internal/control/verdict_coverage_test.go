@@ -105,6 +105,7 @@ var verdictSurfaceKinds = map[string]string{
 	"GET /v1/dashboard-report-schedules":                   recordSurface,
 	"GET /v1/dashboards":                                   recordSurface,
 	"GET /v1/device-discovery/jobs":                        recordSurface,
+	"GET /v1/slos/definitions":                             recordSurface,
 	"GET /v1/device-discovery/collectors":                  recordSurface,
 	"GET /v1/custom-dashboards":                            recordSurface,
 	"GET /v1/directory/roles":                              recordSurface,

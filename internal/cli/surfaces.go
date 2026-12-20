@@ -648,9 +648,14 @@ var surfaceCommands = map[string]surfaceCommand{
 		"list":   {Method: http.MethodGet, Path: "/v1/security/keys"},
 		"rotate": {Method: http.MethodPost, Path: "/v1/security/keys/rotate"},
 	}},
-	"slo": {Name: "slo", Summary: "SLO status and OpenSLO export", Ops: map[string]apiOp{
-		"list":   {Method: http.MethodGet, Path: "/v1/slos"},
-		"export": {Method: http.MethodGet, Path: "/v1/slos/openslo"},
+	"slo": {Name: "slo", Summary: "SLO status, OpenSLO export and the tenant's own SLO definitions", Ops: map[string]apiOp{
+		"list":        {Method: http.MethodGet, Path: "/v1/slos"},
+		"export":      {Method: http.MethodGet, Path: "/v1/slos/openslo"},
+		"definitions": {Method: http.MethodGet, Path: "/v1/slos/definitions", Description: "the tenant's own OpenSLO definitions with their revisions"},
+		"get":         {Method: http.MethodGet, Path: "/v1/slos/definitions/{name}", ArgName: "name", Description: "one tenant SLO definition"},
+		"create":      {Method: http.MethodPost, Path: "/v1/slos/definitions", Description: `create a tenant SLO: --body '{"document": "<OpenSLO YAML or JSON>"}' (or --body-file)`},
+		"update":      {Method: http.MethodPut, Path: "/v1/slos/definitions/{name}", ArgName: "name", Description: "edit a tenant SLO: the body carries the document and the revision you read"},
+		"delete":      {Method: http.MethodDelete, Path: "/v1/slos/definitions/{name}", ArgName: "name", Description: "delete a tenant SLO"},
 	}},
 	"threat": {Name: "threat", Summary: "threat detections and intel status", Ops: map[string]apiOp{
 		"detections":   {Method: http.MethodGet, Path: "/v1/threat/detections"},

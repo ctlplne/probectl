@@ -1543,7 +1543,7 @@ These journeys have CLI coverage today:
 | Ask and [RCA](glossary.md#rca) (root cause analysis) answer, with a local Markdown handoff | `probectl ai ask --body JSON`; add `--handoff` for the versioned point-in-time artifact | `/v1/ai/ask` |
 | Human-gated remediation review | `probectl remediation list\|get\|create\|approve\|reject` | `/v1/remediation/proposals*` |
 | Live detection rules (defaults + overlay) | `probectl threat rules` | `/v1/threat/rules` |
-| SLO and cost posture | `probectl slo list\|export`, `probectl cost summary` | `/v1/slos*`, `/v1/cost/summary` |
+| SLO and cost posture | `probectl slo list\|export\|definitions\|get\|create\|update\|delete`, `probectl cost summary` | `/v1/slos*`, `/v1/cost/summary` |
 | Tenant lifecycle portability and erasure | `probectl lifecycle export --redact`, `probectl lifecycle erase --body JSON` | `/v1/lifecycle*` |
 | Tenant identity-provider settings | `probectl identity settings\|set-settings` | `/v1/identity/settings` |
 | Incumbent NMS import capture and review | `probectl nms-import configure-source\|disable-source\|start-live\|advance\|rows\|dry-run\|poll-proposals\|poll-target-preview\|alert-target-preview\|alert-target-apply\|review-choices\|finalize-review\|verify-before-apply\|apply\|config-export` | `/v1/nms-imports/*` |

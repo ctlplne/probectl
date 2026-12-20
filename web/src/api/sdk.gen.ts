@@ -5263,6 +5263,23 @@ export interface SIEMStatus {
   token_configured: boolean
 }
 
+export interface SLODefinition {
+  created_at: string
+  document: string
+  name: string
+  revision: number
+  updated_at: string
+}
+
+export interface SLODefinitionList {
+  items: SLODefinition[]
+}
+
+export interface SLODefinitionRequest {
+  document: string
+  revision?: number
+}
+
 export interface SaveFlowQueryViewRequest {
   definition: FlowQueryViewDefinition
   version?: string
@@ -7958,6 +7975,36 @@ export interface ListSlOsRequest {
 
 export type ListSlOsResponse = JsonObject
 
+export interface ListSloDefinitionsRequest {
+}
+
+export type ListSloDefinitionsResponse = SLODefinitionList
+
+export interface CreateSloDefinitionRequest {
+  body: SLODefinitionRequest
+}
+
+export type CreateSloDefinitionResponse = SLODefinition
+
+export interface GetSloDefinitionRequest {
+  name: string
+}
+
+export type GetSloDefinitionResponse = SLODefinition
+
+export interface UpdateSloDefinitionRequest {
+  name: string
+  body: SLODefinitionRequest
+}
+
+export type UpdateSloDefinitionResponse = SLODefinition
+
+export interface DeleteSloDefinitionRequest {
+  name: string
+}
+
+export type DeleteSloDefinitionResponse = void
+
 export interface ExportOpenSloRequest {
 }
 
@@ -10624,6 +10671,39 @@ export class ProbectlSDKClient {
     let path = "/v1/slos"
     const query = new URLSearchParams()
     return this.requestJSON<ListSlOsResponse>("GET", path, query, undefined)
+  }
+
+  async listSloDefinitions(): Promise<ListSloDefinitionsResponse> {
+    let path = "/v1/slos/definitions"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListSloDefinitionsResponse>("GET", path, query, undefined)
+  }
+
+  async createSloDefinition(request: CreateSloDefinitionRequest): Promise<CreateSloDefinitionResponse> {
+    let path = "/v1/slos/definitions"
+    const query = new URLSearchParams()
+    return this.requestJSON<CreateSloDefinitionResponse>("POST", path, query, request.body)
+  }
+
+  async getSloDefinition(request: GetSloDefinitionRequest): Promise<GetSloDefinitionResponse> {
+    let path = "/v1/slos/definitions/{name}"
+    path = path.replace("{name}", encodeURIComponent(String(request.name)))
+    const query = new URLSearchParams()
+    return this.requestJSON<GetSloDefinitionResponse>("GET", path, query, undefined)
+  }
+
+  async updateSloDefinition(request: UpdateSloDefinitionRequest): Promise<UpdateSloDefinitionResponse> {
+    let path = "/v1/slos/definitions/{name}"
+    path = path.replace("{name}", encodeURIComponent(String(request.name)))
+    const query = new URLSearchParams()
+    return this.requestJSON<UpdateSloDefinitionResponse>("PUT", path, query, request.body)
+  }
+
+  async deleteSloDefinition(request: DeleteSloDefinitionRequest): Promise<DeleteSloDefinitionResponse> {
+    let path = "/v1/slos/definitions/{name}"
+    path = path.replace("{name}", encodeURIComponent(String(request.name)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
   }
 
   async exportOpenSlo(): Promise<ExportOpenSloResponse> {

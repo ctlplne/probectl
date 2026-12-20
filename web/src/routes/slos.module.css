@@ -57,3 +57,20 @@
   gap: var(--space-1);
   flex-wrap: wrap;
 }
+
+/* FX-48: the tenant SLO editor. */
+.editor {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.hint {
+  margin: 0;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-sm);
+}
+
+/* The OpenSLO text, not its label, in the monospace token. */
+.code textarea {
+  font-family: var(--font-mono);
+}

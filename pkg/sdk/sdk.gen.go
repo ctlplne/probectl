@@ -5452,6 +5452,23 @@ type SIEMStatus struct {
 	TokenConfigured       bool     `json:"token_configured"`
 }
 
+type SLODefinition struct {
+	CreatedAt string `json:"created_at"`
+	Document  string `json:"document"`
+	Name      string `json:"name"`
+	Revision  int    `json:"revision"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+type SLODefinitionList struct {
+	Items []SLODefinition `json:"items"`
+}
+
+type SLODefinitionRequest struct {
+	Document string `json:"document"`
+	Revision int    `json:"revision,omitempty"`
+}
+
 // Create omits version. Replace requires the observed exact decimal-text version. Only the authenticated owner may mutate a view, including tenant-shared views.
 type SaveFlowQueryViewRequest struct {
 	Definition FlowQueryViewDefinition `json:"definition"`
@@ -12390,6 +12407,89 @@ func (c *Client) ListSlOs(ctx context.Context, req ListSlOsRequest) (map[string]
 		return nil, err
 	}
 	return out, nil
+}
+
+// List the tenant's own SLO definitions
+type ListSloDefinitionsRequest struct {
+}
+
+func (c *Client) ListSloDefinitions(ctx context.Context, req ListSloDefinitionsRequest) (*SLODefinitionList, error) {
+	path := "/v1/slos/definitions"
+	query := url.Values{}
+	var out SLODefinitionList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Create a tenant SLO definition
+type CreateSloDefinitionRequest struct {
+	Body *SLODefinitionRequest `json:"-"`
+}
+
+func (c *Client) CreateSloDefinition(ctx context.Context, req CreateSloDefinitionRequest) (*SLODefinition, error) {
+	path := "/v1/slos/definitions"
+	query := url.Values{}
+	var out SLODefinition
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Read one tenant SLO definition
+type GetSloDefinitionRequest struct {
+	Name string `json:"-"`
+}
+
+func (c *Client) GetSloDefinition(ctx context.Context, req GetSloDefinitionRequest) (*SLODefinition, error) {
+	path := "/v1/slos/definitions/{name}"
+	if req.Name == "" {
+		return nil, fmt.Errorf("name is required")
+	}
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(req.Name))
+	query := url.Values{}
+	var out SLODefinition
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Edit a tenant SLO definition
+type UpdateSloDefinitionRequest struct {
+	Name string                `json:"-"`
+	Body *SLODefinitionRequest `json:"-"`
+}
+
+func (c *Client) UpdateSloDefinition(ctx context.Context, req UpdateSloDefinitionRequest) (*SLODefinition, error) {
+	path := "/v1/slos/definitions/{name}"
+	if req.Name == "" {
+		return nil, fmt.Errorf("name is required")
+	}
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(req.Name))
+	query := url.Values{}
+	var out SLODefinition
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Delete a tenant SLO definition
+type DeleteSloDefinitionRequest struct {
+	Name string `json:"-"`
+}
+
+func (c *Client) DeleteSloDefinition(ctx context.Context, req DeleteSloDefinitionRequest) error {
+	path := "/v1/slos/definitions/{name}"
+	if req.Name == "" {
+		return fmt.Errorf("name is required")
+	}
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(req.Name))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
 // OpenSLO export (S45)
