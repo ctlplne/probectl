@@ -188,6 +188,9 @@ export function PathOverlayView({
   const { locale } = useI18n()
   const overlay = usePathOverlay(testId, at)
   const [canvasRef, canvasWidth] = useWidth<HTMLDivElement>()
+  // Hover cards render here, beside the scrolling canvas, so a short graph
+  // does not cut them off.
+  const [tipLayer, setTipLayer] = useState<HTMLDivElement | null>(null)
   const { group, metric, lossPct, delayMs, highlight: query, zoom } = options
   const [selection, setSelection] = useState<OverlaySelection | null>(null)
   const expanded = useMemo<ReadonlySet<string>>(() => new Set(options.open), [options.open])
@@ -549,34 +552,38 @@ export function PathOverlayView({
                   lists every responder.
                 </p>
               ) : null}
-              <div
-                ref={canvasRef}
-                className={styles.canvas}
-                data-path-graph-scroll
-                role="region"
-                aria-label="Path graph"
-                tabIndex={-1}
-                onKeyDown={(e) => e.key === 'Escape' && select(null)}
-              >
-                <PathOverlayGraph
-                  target={target}
-                  graph={graph}
-                  size={size}
-                  slots={slots}
-                  thresholds={thresholds}
-                  metric={metric}
-                  showLabels={colW >= LABEL_MIN_COLUMN}
-                  colW={colW}
-                  selection={selection}
-                  onSelect={select}
-                  onExpand={expand}
-                  matches={matches}
-                  vantageLabels={vantageLabels}
-                  owned={owned}
-                  geoDoubts={geoDoubts}
-                  edgeNotes={edgeNotes}
-                  nodeNotes={nodeNotes}
-                />
+              <div className={styles.canvasFrame}>
+                <div
+                  ref={canvasRef}
+                  className={styles.canvas}
+                  data-path-graph-scroll
+                  role="region"
+                  aria-label="Path graph"
+                  tabIndex={-1}
+                  onKeyDown={(e) => e.key === 'Escape' && select(null)}
+                >
+                  <PathOverlayGraph
+                    target={target}
+                    graph={graph}
+                    size={size}
+                    slots={slots}
+                    thresholds={thresholds}
+                    metric={metric}
+                    showLabels={colW >= LABEL_MIN_COLUMN}
+                    colW={colW}
+                    selection={selection}
+                    onSelect={select}
+                    onExpand={expand}
+                    matches={matches}
+                    vantageLabels={vantageLabels}
+                    owned={owned}
+                    geoDoubts={geoDoubts}
+                    edgeNotes={edgeNotes}
+                    nodeNotes={nodeNotes}
+                    tipLayer={tipLayer}
+                  />
+                </div>
+                <div ref={setTipLayer} className={styles.tipLayer} data-path-graph-cards />
               </div>
             </>
           )}

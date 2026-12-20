@@ -135,6 +135,18 @@
   font-size: var(--font-size-caption);
 }
 
+/* The canvas scrolls and clips; hover cards live in a layer over this frame
+   instead, so they can reach past a short graph. */
+.canvasFrame {
+  position: relative;
+}
+
+.tipLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 .canvas {
   position: relative;
   overflow: auto;

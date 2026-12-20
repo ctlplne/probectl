@@ -4,7 +4,8 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useMemo, useState, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import styles from './PathOverlay.module.css'
 import {
   lossOf,
@@ -178,6 +179,16 @@ export interface PathOverlayGraphProps {
   edgeNotes?: ReadonlyMap<string, readonly string[]>
   /** What happened at a hop, in words, by address. */
   nodeNotes?: ReadonlyMap<string, readonly string[]>
+  /** Where hover cards render: a layer beside the scrolling canvas, so a card
+   * reaches past a short graph instead of being cut off at its edge. */
+  tipLayer?: HTMLElement | null
+}
+
+/** Where the graph's top-left corner sits in the card layer, and its width. */
+interface TipOrigin {
+  x: number
+  y: number
+  width: number
 }
 
 export function PathOverlayGraph({
@@ -198,8 +209,11 @@ export function PathOverlayGraph({
   geoDoubts,
   edgeNotes,
   nodeNotes,
+  tipLayer,
 }: PathOverlayGraphProps) {
   const { locale } = useI18n()
+  const svgRef = useRef<SVGSVGElement>(null)
+  const [origin, setOrigin] = useState<TipOrigin>({ x: 0, y: 0, width: 0 })
   const [hover, setHover] = useState<OverlaySelection | null>(null)
   const byID = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph])
   const bands = useMemo(() => networkBands(graph, slots), [graph, slots])
@@ -310,9 +324,36 @@ export function PathOverlayGraph({
   const hoveredEdge =
     hover?.kind === 'edge' ? graph.edges.find((e) => e.id === hover.id) : undefined
 
+  // A card in the layer is placed from where the graph sits in it, which
+  // moves as the canvas scrolls.
+  useLayoutEffect(() => {
+    const svg = svgRef.current
+    if (!hover || !tipLayer || !svg) return undefined
+    const measure = () => {
+      const s = svg.getBoundingClientRect()
+      const l = tipLayer.getBoundingClientRect()
+      setOrigin({ x: s.left - l.left, y: s.top - l.top, width: l.width })
+    }
+    measure()
+    const scroller = svg.parentElement
+    scroller?.addEventListener('scroll', measure, { passive: true })
+    return () => scroller?.removeEventListener('scroll', measure)
+  }, [hover, tipLayer])
+
+  // A card opens beside its point, toward the side with more room, so one
+  // near the graph's right edge stays inside the panel.
+  const place = (x: number, y: number) => {
+    const top = origin.y + y + 12
+    return origin.width > 0 && origin.x + x > origin.width / 2
+      ? { right: origin.width - (origin.x + x - 12), top }
+      : { left: origin.x + x + 12, top }
+  }
+  const inLayer = (card: JSX.Element) => (tipLayer ? createPortal(card, tipLayer) : card)
+
   return (
     <>
       <svg
+        ref={svgRef}
         className={styles.svg}
         width={size.width}
         height={size.height}
@@ -616,149 +657,150 @@ export function PathOverlayGraph({
           })}
       </svg>
 
-      {hovered && hovered.kind !== 'source' ? (
-        <div
-          className={styles.tooltip}
-          style={{ left: hovered.x + 18, top: hovered.y + 12 }}
-          role="presentation"
-        >
-          <span className={styles.tooltipTitle}>
-            {hovered.kind === 'group'
-              ? `${networkName(hovered.network)} · ${hovered.label}`
-              : (hovered.hostname ?? hovered.ip ?? hovered.label)}
-          </span>
-          <dl className={styles.facts}>
-            {hovered.ip && hovered.hostname ? (
-              <>
-                <dt>Address</dt>
-                <dd className={styles.mono}>{hovered.ip}</dd>
-              </>
-            ) : null}
-            {hovered.kind !== 'group' ? (
-              <>
-                <dt>Network</dt>
+      {hovered && hovered.kind !== 'source'
+        ? inLayer(
+            <div
+              className={styles.tooltip}
+              style={place(hovered.x + 6, hovered.y)}
+              role="presentation"
+            >
+              <span className={styles.tooltipTitle}>
+                {hovered.kind === 'group'
+                  ? `${networkName(hovered.network)} · ${hovered.label}`
+                  : (hovered.hostname ?? hovered.ip ?? hovered.label)}
+              </span>
+              <dl className={styles.facts}>
+                {hovered.ip && hovered.hostname ? (
+                  <>
+                    <dt>Address</dt>
+                    <dd className={styles.mono}>{hovered.ip}</dd>
+                  </>
+                ) : null}
+                {hovered.kind !== 'group' ? (
+                  <>
+                    <dt>Network</dt>
+                    <dd>
+                      {hovered.network
+                        ? networkName(hovered.network)
+                        : 'No network (private or unnamed)'}
+                    </dd>
+                  </>
+                ) : null}
+                {hovered.network?.prefix ? (
+                  <>
+                    <dt>Prefix</dt>
+                    <dd className={styles.mono}>{hovered.network.prefix}</dd>
+                  </>
+                ) : null}
+                {hovered.measures.find((m) => m.node.geo)?.node.geo ? (
+                  <>
+                    <dt>Location</dt>
+                    <dd>
+                      {[
+                        hovered.measures.find((m) => m.node.geo)?.node.geo?.city,
+                        hovered.measures.find((m) => m.node.geo)?.node.geo?.country,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </dd>
+                  </>
+                ) : hovered.network?.country ? (
+                  <>
+                    <dt>Registered in</dt>
+                    <dd>{hovered.network.country}</dd>
+                  </>
+                ) : null}
+                <dt>Response</dt>
                 <dd>
-                  {hovered.network
-                    ? networkName(hovered.network)
-                    : 'No network (private or unnamed)'}
+                  {(() => {
+                    const best = hovered.measures.reduce<number | undefined>((m, x) => {
+                      const r = rttOf(x.node, metric)
+                      return x.node.received > 0 && (m === undefined || r < m) ? r : m
+                    }, undefined)
+                    return best === undefined ? '—' : `${ms(best)} (${metric})`
+                  })()}
                 </dd>
-              </>
-            ) : null}
-            {hovered.network?.prefix ? (
-              <>
-                <dt>Prefix</dt>
-                <dd className={styles.mono}>{hovered.network.prefix}</dd>
-              </>
-            ) : null}
-            {hovered.measures.find((m) => m.node.geo)?.node.geo ? (
-              <>
-                <dt>Location</dt>
+                {hovered.mpls ? (
+                  <>
+                    <dt>MPLS</dt>
+                    <dd className={styles.mono}>
+                      {Array.from(
+                        new Set(
+                          hovered.measures.flatMap((m) => (m.node.mpls ?? []).map((l) => l.label)),
+                        ),
+                      ).join(', ')}
+                    </dd>
+                  </>
+                ) : null}
+                <dt>Answered</dt>
                 <dd>
-                  {[
-                    hovered.measures.find((m) => m.node.geo)?.node.geo?.city,
-                    hovered.measures.find((m) => m.node.geo)?.node.geo?.country,
-                  ]
-                    .filter(Boolean)
-                    .join(', ')}
+                  {hovered.received} of {hovered.sent} probes
                 </dd>
-              </>
-            ) : hovered.network?.country ? (
-              <>
-                <dt>Registered in</dt>
-                <dd>{hovered.network.country}</dd>
-              </>
-            ) : null}
-            <dt>Response</dt>
-            <dd>
-              {(() => {
-                const best = hovered.measures.reduce<number | undefined>((m, x) => {
-                  const r = rttOf(x.node, metric)
-                  return x.node.received > 0 && (m === undefined || r < m) ? r : m
-                }, undefined)
-                return best === undefined ? '—' : `${ms(best)} (${metric})`
-              })()}
-            </dd>
-            {hovered.mpls ? (
-              <>
-                <dt>MPLS</dt>
-                <dd className={styles.mono}>
-                  {Array.from(
-                    new Set(
-                      hovered.measures.flatMap((m) => (m.node.mpls ?? []).map((l) => l.label)),
-                    ),
-                  ).join(', ')}
-                </dd>
-              </>
-            ) : null}
-            <dt>Answered</dt>
-            <dd>
-              {hovered.received} of {hovered.sent} probes
-            </dd>
-            {hovered.sent > 0 ? (
-              <>
-                <dt>{lossOf(hovered).kind === 'forwarding' ? 'Forwarding loss' : 'Loss'}</dt>
-                <dd>{pct(lossOf(hovered).ratio)}</dd>
-              </>
-            ) : null}
-            {mineAt(hovered) ? (
-              <>
-                <dt>Your device</dt>
-                <dd className={mineAt(hovered)?.name ? undefined : styles.mono}>
-                  {deviceName(mineAt(hovered) as OwnedInterface)}
-                </dd>
-                <dt>Interface health</dt>
-                <dd>{mineAt(hovered)?.summary}</dd>
-              </>
-            ) : null}
-            <dt>Traced from</dt>
-            <dd>{hovered.vantages.map((v) => vantageLabels.get(v) ?? v).join(', ')}</dd>
-          </dl>
-        </div>
-      ) : null}
-      {hoveredEdge ? (
-        <div
-          className={styles.tooltip}
-          style={{
-            left: edgeShape(hoveredEdge).label[0] + 12,
-            top: edgeShape(hoveredEdge).label[1] + 12,
-          }}
-          role="presentation"
-        >
-          <span className={styles.tooltipTitle}>
-            {hoveredEdge.loopBack
-              ? 'Routing loop'
-              : hoveredEdge.kind === 'unreached'
-                ? 'The trace stopped before the target'
-                : hoveredEdge.kind === 'gap'
-                  ? hoveredEdge.missingHops === undefined
-                    ? 'Hops in between did not answer'
-                    : `${hoveredEdge.missingHops} ${hoveredEdge.missingHops === 1 ? 'hop' : 'hops'} in between did not answer`
-                  : 'Link'}
-          </span>
-          <dl className={styles.facts}>
-            {hoveredEdge.delayMs !== undefined ? (
-              <>
-                <dt>Adds</dt>
-                <dd>{ms(hoveredEdge.delayMs)}</dd>
-              </>
-            ) : null}
-            {hoveredEdge.mplsTunnel ? (
-              <>
-                <dt>MPLS</dt>
-                <dd>Inferred tunnel: routers hidden inside</dd>
-              </>
-            ) : null}
-            {hoveredEdge.loopBack ? (
-              <>
-                <dt>Loop</dt>
-                <dd>Leads back to an address the route passed</dd>
-              </>
-            ) : null}
-            <dt>Traced from</dt>
-            <dd>{hoveredEdge.vantages.map((v) => vantageLabels.get(v) ?? v).join(', ')}</dd>
-          </dl>
-        </div>
-      ) : null}
+                {hovered.sent > 0 ? (
+                  <>
+                    <dt>{lossOf(hovered).kind === 'forwarding' ? 'Forwarding loss' : 'Loss'}</dt>
+                    <dd>{pct(lossOf(hovered).ratio)}</dd>
+                  </>
+                ) : null}
+                {mineAt(hovered) ? (
+                  <>
+                    <dt>Your device</dt>
+                    <dd className={mineAt(hovered)?.name ? undefined : styles.mono}>
+                      {deviceName(mineAt(hovered) as OwnedInterface)}
+                    </dd>
+                    <dt>Interface health</dt>
+                    <dd>{mineAt(hovered)?.summary}</dd>
+                  </>
+                ) : null}
+                <dt>Traced from</dt>
+                <dd>{hovered.vantages.map((v) => vantageLabels.get(v) ?? v).join(', ')}</dd>
+              </dl>
+            </div>,
+          )
+        : null}
+      {hoveredEdge
+        ? inLayer(
+            <div
+              className={styles.tooltip}
+              style={place(edgeShape(hoveredEdge).label[0], edgeShape(hoveredEdge).label[1])}
+              role="presentation"
+            >
+              <span className={styles.tooltipTitle}>
+                {hoveredEdge.loopBack
+                  ? 'Routing loop'
+                  : hoveredEdge.kind === 'unreached'
+                    ? 'The trace stopped before the target'
+                    : hoveredEdge.kind === 'gap'
+                      ? hoveredEdge.missingHops === undefined
+                        ? 'Hops in between did not answer'
+                        : `${hoveredEdge.missingHops} ${hoveredEdge.missingHops === 1 ? 'hop' : 'hops'} in between did not answer`
+                      : 'Link'}
+              </span>
+              <dl className={styles.facts}>
+                {hoveredEdge.delayMs !== undefined ? (
+                  <>
+                    <dt>Adds</dt>
+                    <dd>{ms(hoveredEdge.delayMs)}</dd>
+                  </>
+                ) : null}
+                {hoveredEdge.mplsTunnel ? (
+                  <>
+                    <dt>MPLS</dt>
+                    <dd>Inferred tunnel: routers hidden inside</dd>
+                  </>
+                ) : null}
+                {hoveredEdge.loopBack ? (
+                  <>
+                    <dt>Loop</dt>
+                    <dd>Leads back to an address the route passed</dd>
+                  </>
+                ) : null}
+                <dt>Traced from</dt>
+                <dd>{hoveredEdge.vantages.map((v) => vantageLabels.get(v) ?? v).join(', ')}</dd>
+              </dl>
+            </div>,
+          )
+        : null}
     </>
   )
 }
