@@ -257,6 +257,21 @@ function providerStub(opts?: { loggedIn?: boolean; readOnly?: boolean; tier?: st
             hash: 'a',
             created_at: '2026-06-05T08:00:00Z',
           },
+          {
+            seq: 40,
+            actor: 'root@msp.example',
+            action: 'provider.governance_set',
+            target: 'tn_1',
+            data: {
+              ai_remote_egress: { old: false, new: false },
+              classification_overrides: 0,
+              prior_policy_existed: true,
+              redact_export: { old: false, new: true },
+            },
+            prev_hash: '-',
+            hash: '0',
+            created_at: '2026-06-05T07:00:00Z',
+          },
         ],
         next: 41,
         order: 'desc',
@@ -719,6 +734,10 @@ describe('provider console (S-T1)', () => {
     expect(rows[0]).toHaveTextContent('provider.breakglass_request')
     expect(rows[0]).toHaveTextContent('tenant=tn_1')
     expect(rows[1]).toHaveTextContent('provider.tenant_provision')
+    // A change record reads as old → new, never as [object Object].
+    expect(rows[2]).toHaveTextContent('redact_export=false → true')
+    expect(rows[2]).toHaveTextContent('ai_remote_egress=false → false')
+    expect(table).not.toHaveTextContent('[object Object]')
     expect(screen.getByRole('link', { name: /Activity/ })).toHaveAttribute(
       'href',
       '#provider-activity',

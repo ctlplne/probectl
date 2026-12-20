@@ -1104,6 +1104,24 @@ function UsageCard({
   );
 }
 
+/** activityValue renders one audit field for the Activity table: a change
+ *  record ({ old, new }) as "old → new", any other object or list as compact
+ *  JSON, so a nested value never shows as "[object Object]". */
+function activityValue(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  if (typeof value !== "object") return String(value);
+  const record = value as Record<string, unknown>;
+  if (
+    !Array.isArray(value) &&
+    Object.keys(record).length === 2 &&
+    "old" in record &&
+    "new" in record
+  ) {
+    return `${activityValue(record.old)} → ${activityValue(record.new)}`;
+  }
+  return JSON.stringify(value);
+}
+
 /** FairnessCard (S-T7): cross-tenant fairness — live admitted/shed/rejected
  *  accounting from the core gate + the tuneable per-tenant policy (admin).
  *  Enforcement is core; this is the operator's view of it. */
@@ -1755,7 +1773,7 @@ function ActivityCard() {
         if (keys.length === 0) return "—";
         return keys
           .slice(0, 4)
-          .map((k) => `${k}=${String(r.data[k])}`)
+          .map((k) => `${k}=${activityValue(r.data[k])}`)
           .join(" · ");
       },
     },
