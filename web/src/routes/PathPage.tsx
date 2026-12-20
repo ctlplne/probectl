@@ -1096,6 +1096,7 @@ export function PathPage() {
                             changeView((current) => ({ ...current, graph }))
                           }
                           onCopyLink={copyStablePathLink}
+                          testName={test?.name}
                           linkCopied={copiedLink}
                           owned={owned}
                           at={overlayAt}

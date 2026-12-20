@@ -6,6 +6,7 @@
 
 import type { PathEntityHop } from '../api/paths'
 import type { PathHealthCounter } from '../api/sdk.gen'
+import type { OverlayGraph } from './pathOverlay'
 
 /** problem: errors rising or an interface at or above NEAR_CAPACITY_PCT.
  * healthy: the counters were judged and neither holds. unknown: no judgement. */
@@ -149,6 +150,21 @@ export function ownedEntityIDs(items: readonly PathEntityHop[], limit = 32): str
 }
 
 /** How the path view names one of the tenant's devices. */
+/** The tenant's own interfaces among the hops on the graph, collapsed ones
+ * included, problems first. */
+export function ownedOnGraph(
+  graph: OverlayGraph,
+  owned?: ReadonlyMap<string, OwnedInterface>,
+): OwnedInterface[] {
+  if (!owned || owned.size === 0) return []
+  const ips = new Set(
+    graph.nodes.flatMap((n) => [n.ip, ...(n.members ?? []).map((m) => m.ip)]).filter(Boolean),
+  )
+  return Array.from(owned.values())
+    .filter((o) => ips.has(o.ip))
+    .sort((a, b) => Number(b.state === 'problem') - Number(a.state === 'problem'))
+}
+
 export function deviceName(owned: OwnedInterface): string {
   return owned.name ?? owned.entityId
 }

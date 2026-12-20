@@ -5,6 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import type { HopNode, PathOverlayItem } from '../api/paths'
+import type { OverlayGraph } from './pathOverlay'
 
 /** The per-hop behaviours' standard names (RFC 2474, 2597, 3246, 5865). */
 const DSCP_NAMES: Readonly<Record<number, string>> = {
@@ -160,6 +161,50 @@ export function quoteFindings(items: readonly PathOverlayItem[]): QuoteFindings 
       out.limits.push({ vantage: item.vantage, router: drop.ip, mtu: drop.mtu })
   }
   return out
+}
+
+/**
+ * Where the findings sit on the drawn graph: short marks on the links where a
+ * change happened ("DSCP", "NAT", "MTU 1400"), by edge ID, and what happened
+ * at each hop in words, by address.
+ */
+export function quoteNotes(graph: OverlayGraph, quotes: QuoteFindings) {
+  const edges = new Map<string, string[]>()
+  const nodes = new Map<string, string[]>()
+  const note = (map: Map<string, string[]>, key: string | undefined, text: string) => {
+    if (key) map.set(key, [...(map.get(key) ?? []), text])
+  }
+  const idOf = (ip: string) =>
+    graph.nodes.find((n) => n.ip === ip && (n.kind === 'hop' || n.kind === 'destination'))?.id
+  const into = (vantage: string, at: string, from?: string) =>
+    graph.edges.find(
+      (e) => e.to === idOf(at) && (!from || e.from === idOf(from)) && e.vantages.includes(vantage),
+    )?.id
+  const outOf = (vantage: string, router: string) =>
+    graph.edges.find((e) => e.from === idOf(router) && e.vantages.includes(vantage))?.id
+  for (const r of quotes.remarks) {
+    note(edges, into(r.vantage, r.at, r.from), 'DSCP')
+    note(
+      nodes,
+      r.at,
+      `DSCP re-marked before here: ${dscpWords(r.sent)} became ${dscpWords(r.seen)}`,
+    )
+  }
+  for (const t of quotes.translations) {
+    note(edges, into(t.vantage, t.at, t.from), 'NAT')
+    note(nodes, t.at, `source address translated before here, to ${t.translated}`)
+  }
+  for (const l of quotes.limits) {
+    note(edges, outOf(l.vantage, l.router), l.mtu > 0 ? `MTU ${l.mtu}` : 'MTU ?')
+    note(
+      nodes,
+      l.router,
+      l.mtu > 0
+        ? `its next link carries at most ${l.mtu} bytes`
+        : 'it refused a probe as too big for its next link',
+    )
+  }
+  return { edgeNotes: edges, nodeNotes: nodes }
 }
 
 /** A finding line for one vantage's path-MTU result, or nothing to say. */

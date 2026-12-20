@@ -4,15 +4,14 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { createPortal, flushSync } from 'react-dom'
 import styles from './PathOverlay.module.css'
-import { Button, ErrorState, Field, LoadingState, Select } from '../components'
+import { Button, ErrorState, Field, LoadingState, Modal, Select } from '../components'
 import { usePathOverlay, type PathOverlayItem, type PathSnapshot } from '../api/paths'
 import { PathTimeStrip } from './PathTimeStrip'
 import {
   analyzeOverlay,
-  assignNetworks,
-  buildOverlay,
   eachWay,
   lossOf,
   networkName,
@@ -20,17 +19,24 @@ import {
   tracerouteText,
   type DelayMetric,
   type OverlayEdge,
-  type OverlayGraph,
-  type OverlayNetwork,
   type OverlayNode,
-  type OverlaySource,
-  type WayRoute,
 } from './pathOverlay'
-import { fitColumnWidth, layoutOverlay } from './pathOverlayLayout'
 import { PathOverlayGraph, type OverlaySelection, type OverlayThresholds } from './PathOverlayGraph'
-import { DateTime } from '../time/DateTime'
 import { useI18n } from '../i18n/useI18n'
-import { formatPercentValue, formatUnit } from '../i18n/number'
+import {
+  LABEL_MIN_COLUMN,
+  directionLabel,
+  measureFormat,
+  networkSlots,
+  nodeName,
+  overlayLayout,
+  vantageLabelsOf,
+} from './pathOverlayModel'
+import { PathLegend, WhereItBreaks } from './PathFindings'
+import { PathSnapshotDocument, type PathSnapshotDocumentProps } from './PathSnapshotDocument'
+import { readOnlyMarkup, snapshotDocument, snapshotStyles } from './pathSnapshotFile'
+import { redactForSharing, sharedTarget } from './pathRedact'
+import { downloadFile, safeFileName } from './pathCsv'
 import {
   COLLAPSE_HOPS,
   DELAY_MS,
@@ -41,13 +47,10 @@ import {
   clampNumber,
   type PathGraphOptions,
 } from './pathViewOptions'
-import { NEAR_CAPACITY_PCT, deviceName, type OwnedInterface } from './ownedInterfaces'
+import { deviceName, ownedOnGraph, type OwnedInterface } from './ownedInterfaces'
 import { roundChanges } from './routeChanges'
 import { geoConflicts, type GeoConflict } from './geoLatency'
-import { dscpOf, dscpWords, mtuLimitWords, mtuResultWords, quoteFindings } from './pathQuotes'
-
-const GEOMETRY = { rowH: 68, top: 44, bottom: 30 }
-const LABEL_MIN_COLUMN = 96
+import { dscpOf, dscpWords, quoteFindings, quoteNotes } from './pathQuotes'
 
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T | null>(null)
@@ -63,42 +66,6 @@ function useWidth<T extends HTMLElement>() {
     return () => observer.disconnect()
   }, [])
   return [ref, width] as const
-}
-
-/** Room for the vantage names on the left and the target's label on the
- * right, sized to the labels themselves (approximate caption widths). */
-function marginsFor(graph: OverlayGraph) {
-  const longest = (kind: OverlayNode['kind']) =>
-    graph.nodes.filter((n) => n.kind === kind).reduce((m, n) => Math.max(m, n.label.length), 0)
-  const targetIP = graph.nodes
-    .filter((n) => n.kind === 'destination')
-    .reduce((m, n) => Math.max(m, (n.ip ?? '').length), 0)
-  // Room for the labels themselves (about 8px a character at caption size),
-  // so no label or hit area runs past the graph's own edge.
-  return {
-    left: Math.min(160, Math.max(72, Math.min(longest('source'), 16) * 8 + 34)),
-    right: Math.min(
-      230,
-      Math.max(96, Math.max(Math.min(longest('destination'), 20), targetIP) * 8 + 44),
-    ),
-  }
-}
-
-function toSources(items: PathOverlayItem[]): OverlaySource[] {
-  return items.map((item) => ({
-    vantage: item.vantage,
-    label: item.agent_name ?? item.label,
-    // An agent test's round ends at another agent: name it, not its ID.
-    path: item.peer_agent_name
-      ? { ...item.path, target: `Agent ${item.peer_agent_name}` }
-      : item.path,
-    observedAt: item.observed_at,
-  }))
-}
-
-/** One way of an agent test, in words: "edge-a → edge-b". */
-function directionLabel(item: PathOverlayItem) {
-  return `${item.agent_name ?? item.label} → ${item.peer_agent_name ?? item.peer_agent_id ?? 'peer'}`
 }
 
 function matchesQuery(node: OverlayNode, query: string) {
@@ -147,6 +114,8 @@ export interface PathOverlayViewProps {
   onOptionsChange: (next: PathGraphOptions) => void
   /** Copies a link that opens this view; unset hides the button. */
   onCopyLink?: () => void
+  /** The test's name, for a downloaded snapshot that keeps internal names. */
+  testName?: string
   linkCopied?: boolean
   /** The tenant's own interfaces on the path, by address, with what their
    * polled counters say. Absent without the entities permission. */
@@ -174,6 +143,7 @@ export function PathOverlayView({
   options,
   onOptionsChange,
   onCopyLink,
+  testName,
   linkCopied,
   owned,
   at,
@@ -193,6 +163,14 @@ export function PathOverlayView({
   const [tipLayer, setTipLayer] = useState<HTMLDivElement | null>(null)
   const { group, metric, lossPct, delayMs, highlight: query, zoom } = options
   const [selection, setSelection] = useState<OverlaySelection | null>(null)
+  // The snapshot dialog, and the snapshot drawn once, off screen, to be saved.
+  const [snapshotOpen, setSnapshotOpen] = useState(false)
+  const [hideNames, setHideNames] = useState(true)
+  const [capture, setCapture] = useState<{
+    host: HTMLElement
+    props: PathSnapshotDocumentProps
+  } | null>(null)
+  const hideHint = useId()
   const expanded = useMemo<ReadonlySet<string>>(() => new Set(options.open), [options.open])
   const view = options.text ? 'text' : 'graph'
   const change = (patch: Partial<PathGraphOptions>) => onOptionsChange({ ...options, ...patch })
@@ -223,112 +201,58 @@ export function PathOverlayView({
     () => ({ lossRatio: lossPct / 100, delayMs }),
     [lossPct, delayMs],
   )
-  const vantageLabels = useMemo(
-    () => new Map(items.map((i) => [i.vantage, i.agent_name ? `Agent ${i.agent_name}` : i.label])),
-    [items],
-  )
+  const vantageLabels = useMemo(() => vantageLabelsOf(items), [items])
 
   // Colour slots come from every vantage, so filtering never repaints a network.
-  const networks = useMemo<OverlayNetwork[]>(() => {
-    if (items.length === 0) return []
-    const all = buildOverlay(toSources(items), { metric, groupNetworks: false })
-    layoutOverlay(all, { colW: 80, ...GEOMETRY, ...marginsFor(all) })
-    return assignNetworks(all.nodes)
-  }, [items, metric])
+  const networks = useMemo(() => networkSlots(items, metric), [items, metric])
   const slots = useMemo(() => new Map(networks.map((n) => [n.key, n.slot])), [networks])
 
   const shown = useMemo(
     () => (show === 'all' ? items : items.filter((i) => i.vantage === show)),
     [items, show],
   )
-  const { graph, size, colW } = useMemo(() => {
-    const g = buildOverlay(toSources(shown), {
+  const { graph, size, colW } = useMemo(
+    () =>
+      overlayLayout(
+        shown,
+        {
+          metric,
+          group,
+          collapseNear: options.collapseNear,
+          collapseFar: options.collapseFar,
+          vantages: options.vantages,
+          zoom,
+        },
+        expanded,
+        canvasWidth,
+        selectedIp,
+      ),
+    [
+      shown,
       metric,
-      groupNetworks: group,
+      group,
       expanded,
-      keepIP: selectedIp,
-      collapseNear: options.collapseNear,
-      collapseFar: options.collapseFar,
-      groupVantages: options.vantages === 'each' ? undefined : options.vantages,
-    })
-    const margins = marginsFor(g)
-    const probe = layoutOverlay(g, { colW: 80, ...GEOMETRY, ...margins })
-    const fit = fitColumnWidth(probe.layers, canvasWidth, margins.left, margins.right)
-    const width = fit * ZOOM_STEPS[zoom]
-    const laid = layoutOverlay(g, { colW: width, ...GEOMETRY, ...margins })
-    return { graph: g, size: laid, colW: width }
-  }, [
-    shown,
-    metric,
-    group,
-    expanded,
-    canvasWidth,
-    zoom,
-    selectedIp,
-    options.collapseNear,
-    options.collapseFar,
-    options.vantages,
-  ])
+      canvasWidth,
+      zoom,
+      selectedIp,
+      options.collapseNear,
+      options.collapseFar,
+      options.vantages,
+    ],
+  )
   const findings = useMemo(() => analyzeOverlay(graph, thresholds), [graph, thresholds])
   // How each of the page vantage's rounds changed from the one before.
   const changes = useMemo(() => roundChanges(rounds ?? []), [rounds])
   // Located hops that answered faster than light allows from an earlier one.
   const conflicts = useMemo(() => geoConflicts(shown), [shown])
-  const km = (v: number) => formatUnit(v, 'km', locale, { maximumFractionDigits: 0 })
   const geoDoubts = useMemo(() => new Set(conflicts.map((c) => c.far.ip)), [conflicts])
   // What the routers' quotes and the path-MTU probe say: DSCP re-marked,
   // source translated, a link that refused a larger packet.
   const quotes = useMemo(() => quoteFindings(shown), [shown])
-  const { edgeNotes, nodeNotes } = useMemo(() => {
-    const edges = new Map<string, string[]>()
-    const nodes = new Map<string, string[]>()
-    const note = (map: Map<string, string[]>, key: string | undefined, text: string) => {
-      if (key) map.set(key, [...(map.get(key) ?? []), text])
-    }
-    const idOf = (ip: string) =>
-      graph.nodes.find((n) => n.ip === ip && (n.kind === 'hop' || n.kind === 'destination'))?.id
-    const into = (vantage: string, at: string, from?: string) =>
-      graph.edges.find(
-        (e) =>
-          e.to === idOf(at) && (!from || e.from === idOf(from)) && e.vantages.includes(vantage),
-      )?.id
-    const outOf = (vantage: string, router: string) =>
-      graph.edges.find((e) => e.from === idOf(router) && e.vantages.includes(vantage))?.id
-    for (const r of quotes.remarks) {
-      note(edges, into(r.vantage, r.at, r.from), 'DSCP')
-      note(
-        nodes,
-        r.at,
-        `DSCP re-marked before here: ${dscpWords(r.sent)} became ${dscpWords(r.seen)}`,
-      )
-    }
-    for (const t of quotes.translations) {
-      note(edges, into(t.vantage, t.at, t.from), 'NAT')
-      note(nodes, t.at, `source address translated before here, to ${t.translated}`)
-    }
-    for (const l of quotes.limits) {
-      note(edges, outOf(l.vantage, l.router), l.mtu > 0 ? `MTU ${l.mtu}` : 'MTU ?')
-      note(
-        nodes,
-        l.router,
-        l.mtu > 0
-          ? `its next link carries at most ${l.mtu} bytes`
-          : 'it refused a probe as too big for its next link',
-      )
-    }
-    return { edgeNotes: edges, nodeNotes: nodes }
-  }, [graph, quotes])
+  const { edgeNotes, nodeNotes } = useMemo(() => quoteNotes(graph, quotes), [graph, quotes])
   // The tenant's own interfaces among the hops on the graph (collapsed ones
   // included), problems first.
-  const mine = useMemo(() => {
-    if (!owned || owned.size === 0) return []
-    const ips = new Set(
-      graph.nodes.flatMap((n) => [n.ip, ...(n.members ?? []).map((m) => m.ip)]).filter(Boolean),
-    )
-    return Array.from(owned.values())
-      .filter((o) => ips.has(o.ip))
-      .sort((a, b) => Number(b.state === 'problem') - Number(a.state === 'problem'))
-  }, [graph, owned])
+  const mine = useMemo(() => ownedOnGraph(graph, owned), [graph, owned])
   // A two-way agent test compares its two directions whatever is shown.
   const ways = useMemo(() => eachWay(items), [items])
   const matches = useMemo(() => {
@@ -356,10 +280,49 @@ export function PathOverlayView({
   const selectedNode = selection?.kind === 'node' ? byID.get(selection.id) : undefined
   const selectedEdge =
     selection?.kind === 'edge' ? graph.edges.find((e) => e.id === selection.id) : undefined
-  const ms = (v: number) => formatUnit(v, 'ms', locale, { maximumFractionDigits: v < 10 ? 1 : 0 })
-  const pct = (r: number) => formatPercentValue(r * 100, locale, { maximumFractionDigits: 0 })
-  const nodeName = (n?: OverlayNode) =>
-    n ? (n.kind === 'group' ? networkName(n.network) : (n.hostname ?? n.ip ?? n.label)) : ''
+  const { ms, pct, km } = measureFormat(locale)
+
+  /** What the snapshot shows: the rounds on screen, with private addresses
+   * and internal names hidden when the reader asked for that. */
+  function snapshotProps(hidden: boolean, madeAt: Date): PathSnapshotDocumentProps {
+    if (!hidden) return { items, shown, options, target, testName, owned, hidden, madeAt }
+    const shared = redactForSharing(items).items
+    const sharedShown = shared.filter((_, i) => show === 'all' || items[i].vantage === show)
+    return {
+      items: shared,
+      shown: sharedShown,
+      options,
+      target: sharedTarget(sharedShown),
+      hidden,
+      madeAt,
+    }
+  }
+
+  /** Draws the snapshot off screen with the same components as the view,
+   * reads it back as markup and hands the browser one HTML file to save. */
+  function downloadSnapshot() {
+    const props = snapshotProps(hideNames, new Date())
+    const host = document.createElement('div')
+    flushSync(() => setCapture({ host, props }))
+    const markup = readOnlyMarkup(host)
+    flushSync(() => setCapture(null))
+    const newest =
+      props.shown
+        .map((i) => i.observed_at)
+        .sort()
+        .at(-1) ?? ''
+    const stamp = newest.replace(/[-:]/g, '').replace(/\.\d+/, '')
+    downloadFile(
+      safeFileName('html', 'path-snapshot', props.target, stamp),
+      'text/html;charset=utf-8',
+      snapshotDocument({
+        title: `Path to ${props.target}`,
+        styles: snapshotStyles(document, markup),
+        markup,
+      }),
+    )
+    setSnapshotOpen(false)
+  }
 
   if (overlay.isPending && !fallback) return <LoadingState label="Loading every vantage's path…" />
   if (overlay.isError && !fallback) {
@@ -517,6 +480,9 @@ export function PathOverlayView({
               {linkCopied ? 'Link copied' : 'Copy link'}
             </Button>
           ) : null}
+          <Button size="sm" variant="secondary" onClick={() => setSnapshotOpen(true)}>
+            Download snapshot
+          </Button>
         </div>
       </div>
 
@@ -619,205 +585,73 @@ export function PathOverlayView({
                 onClear={() => select(null)}
               />
             ) : (
-              <section className={styles.detailsSection} aria-label="Where it breaks">
-                <h3 className={styles.detailsHeading}>Where it breaks</h3>
-                {findings.lossOrigin ? (
-                  <p className={styles.detailsText}>
-                    Loss starts at <strong>{nodeName(findings.lossOrigin)}</strong>
-                    {findings.lossOrigin.network
-                      ? ` (${networkName(findings.lossOrigin.network)})`
-                      : ''}
-                    : {pct(lossOf(findings.lossOrigin).ratio)} of probes lost there
-                    {lossOf(findings.lossOrigin).kind === 'forwarding' ? ' and after it' : ''}.
-                  </p>
-                ) : (
-                  <p className={styles.detailsText}>
-                    No hop loses {lossPct}% or more on the way to the target.
-                  </p>
-                )}
-                {findings.biggestJump ? (
-                  <p className={styles.detailsText}>
-                    The biggest delay step is{' '}
-                    <strong>+{ms(findings.biggestJump.delayMs ?? 0)}</strong> between{' '}
-                    {nodeName(byID.get(findings.biggestJump.from))} and{' '}
-                    {nodeName(byID.get(findings.biggestJump.to))}.
-                  </p>
-                ) : (
-                  <p className={styles.detailsText}>No link adds {delayMs} ms or more.</p>
-                )}
-                {findings.unreached.length > 0 ? (
-                  <p className={styles.detailsText}>
-                    Stopped before the target:{' '}
-                    {findings.unreached.map((v) => vantageLabels.get(v) ?? v).join(', ')}.
-                  </p>
-                ) : null}
-                {findings.loops.map((node) =>
-                  (node.loops ?? []).map((loop) => (
-                    <p key={`${node.id}:${loop.vantage}`} className={styles.detailsText}>
-                      Routing loop: the route from {vantageLabels.get(loop.vantage) ?? loop.vantage}{' '}
-                      comes back to <strong>{nodeName(node)}</strong> at hops {loop.ttls.join(', ')}
-                      .
-                    </p>
-                  )),
-                )}
-                {conflicts.map((c) => (
-                  <p key={`geo:${c.far.ip}`} className={styles.detailsText}>
-                    Location check: {c.far.ip} is placed in {c.far.place}, {km(c.distanceKm)} from{' '}
-                    {c.near.ip} in {c.near.place}, yet answered in {ms(c.far.rttMs)}. Light in fibre
-                    needs at least {ms(c.minimumMs)} for that round trip, so one of the two
-                    locations is wrong (an anycast address often is).
-                  </p>
-                ))}
-                {quotes.remarks.map((r) => (
-                  <p key={`dscp:${r.vantage}`} className={styles.detailsText}>
-                    DSCP re-marked: the probes from {vantageLabels.get(r.vantage) ?? r.vantage} left
-                    as {dscpWords(r.sent)}
-                    {r.from ? `; ${r.from} still received ${dscpWords(r.sent)}, and` : ', and'}{' '}
-                    {r.at} received {dscpWords(r.seen)}.
-                  </p>
-                ))}
-                {quotes.translations.map((t) => (
-                  <p key={`nat:${t.vantage}`} className={styles.detailsText}>
-                    NAT: {t.from ? `between ${t.from} and ${t.at}` : `before ${t.at}`}, the probes
-                    from {vantageLabels.get(t.vantage) ?? t.vantage} were translated from{' '}
-                    {t.original} to {t.translated}.
-                  </p>
-                ))}
-                {quotes.limits.map((l) => (
-                  <p key={`mtu:${l.vantage}:${l.router}`} className={styles.detailsText}>
-                    {mtuLimitWords(l, vantageLabels.get(l.vantage) ?? l.vantage)}
-                  </p>
-                ))}
-                {quotes.results.map((m) => {
-                  const words = mtuResultWords(m, vantageLabels.get(m.vantage) ?? m.vantage)
-                  return words ? (
-                    <p key={`pmtu:${m.vantage}`} className={styles.detailsText}>
-                      {words}
-                    </p>
-                  ) : null
-                })}
-                {findings.tunnels.map((edge) => (
-                  <p key={edge.id} className={styles.detailsText}>
-                    Inferred MPLS tunnel between {nodeName(byID.get(edge.from))} and{' '}
-                    {nodeName(byID.get(edge.to))}: routers inside it do not show up in a traceroute.
-                  </p>
-                ))}
-                {mine
-                  .filter((o) => o.state === 'problem')
-                  .map((o) => (
-                    <p key={o.ip} className={styles.detailsText}>
-                      Your device{' '}
-                      <span className={o.name ? undefined : styles.mono}>{deviceName(o)}</span> at{' '}
-                      <span className={styles.mono}>{o.ip}</span>: {o.summary.toLowerCase()}.
-                    </p>
-                  ))}
-                {ways ? <EachWay ways={ways} items={items} /> : null}
-                <h3 className={styles.detailsHeading}>Vantages</h3>
-                <table className={styles.vantageTable}>
-                  <thead>
-                    <tr>
-                      <th scope="col">From</th>
-                      <th scope="col">Round</th>
-                      <th scope="col">Target</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shown.map((i) => (
-                      <tr key={i.vantage}>
-                        <td>{vantageLabels.get(i.vantage)}</td>
-                        <td>
-                          <DateTime value={i.observed_at} />
-                        </td>
-                        <td>{i.path.destination_reached ? 'reached' : 'not reached'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
+              <WhereItBreaks
+                model={{
+                  findings,
+                  byID,
+                  conflicts,
+                  quotes,
+                  mine,
+                  ways,
+                  items,
+                  shown,
+                  vantageLabels,
+                }}
+                lossPct={lossPct}
+                delayMs={delayMs}
+              />
             )}
           </section>
           {view === 'graph' ? (
-            <ul className={styles.legend} aria-label="Legend">
-              {networks
-                .filter((n) => n.slot > 0)
-                .map((n) => (
-                  <li key={n.key} className={styles.legendItem}>
-                    <span
-                      className={`${styles.swatch} ${styles[`swatchSlot${n.slot}`]}`}
-                      aria-hidden="true"
-                    />
-                    {n.name}
-                  </li>
-                ))}
-              {networks.some((n) => n.slot === 0) ? (
-                <li className={styles.legendItem}>
-                  <span className={`${styles.swatch} ${styles.swatchSlot0}`} aria-hidden="true" />
-                  Other networks
-                </li>
-              ) : null}
-              <li className={styles.legendItem}>
-                <span className={`${styles.swatch} ${styles.swatchNone}`} aria-hidden="true" />
-                No network (private or unnamed)
-              </li>
-              {changes.size > 0 ? (
-                <li className={styles.legendItem}>
-                  Dot over a round: its route changed from the round before
-                </li>
-              ) : null}
-              {findings.loops.length > 0 ? (
-                <li className={styles.legendItem}>Red link with “loop”: routing loop</li>
-              ) : null}
-              {quotes.remarks.length > 0 ? (
-                <li className={styles.legendItem}>
-                  &ldquo;DSCP&rdquo; on a link: the probes&apos; marking changed there
-                </li>
-              ) : null}
-              {quotes.translations.length > 0 ? (
-                <li className={styles.legendItem}>
-                  &ldquo;NAT&rdquo; on a link: the probes&apos; source address changed there
-                </li>
-              ) : null}
-              {quotes.limits.length > 0 ? (
-                <li className={styles.legendItem}>
-                  &ldquo;MTU&rdquo; on a link: the largest packet it carries
-                </li>
-              ) : null}
-              {findings.tunnels.length > 0 ? (
-                <li className={styles.legendItem}>
-                  “MPLS” on a link: inferred MPLS tunnel, hidden routers inside
-                </li>
-              ) : null}
-              {mine.length > 0 ? (
-                <li className={styles.legendItem}>
-                  <span className={`${styles.swatch} ${styles.swatchDevice}`} aria-hidden="true" />
-                  Square: your device
-                </li>
-              ) : null}
-              {mine.some((o) => o.state === 'problem') ? (
-                <li className={styles.legendItem}>
-                  <span
-                    className={`${styles.swatch} ${styles.swatchDeviceProblem}`}
-                    aria-hidden="true"
-                  />
-                  Amber ring: interface errors rising or at {NEAR_CAPACITY_PCT}% or more
-                </li>
-              ) : null}
-              <li className={styles.legendItem}>
-                Red ring and “!”: forwarding loss at or above {lossPct}%
-              </li>
-              <li className={styles.legendItem}>
-                Amber link with “+ms”: adds {delayMs} ms or more
-              </li>
-              <li className={styles.legendItem}>
-                Dotted link with a number: hops that did not answer
-              </li>
-              <li className={styles.legendItem}>“✕”: the trace stopped before the target</li>
-              <li className={styles.legendItem}>Thicker links are shared by more vantages</li>
-              <li className={styles.legendItem}>“M”: answered with an MPLS label stack</li>
-            </ul>
+            <PathLegend
+              networks={networks}
+              findings={findings}
+              quotes={quotes}
+              mine={mine}
+              routeChanges={changes.size > 0}
+              lossPct={lossPct}
+              delayMs={delayMs}
+            />
           ) : null}
         </div>
       </div>
+      <Modal
+        open={snapshotOpen}
+        onClose={() => setSnapshotOpen(false)}
+        title="Download a snapshot"
+        footer={
+          <>
+            <Button onClick={() => setSnapshotOpen(false)}>Cancel</Button>
+            <Button variant="primary" onClick={downloadSnapshot}>
+              Download
+            </Button>
+          </>
+        }
+      >
+        <div className={styles.snapshotDialog}>
+          <p className={styles.detailsText}>
+            A read-only file of this view: the graph, Where it breaks, and each vantage&apos;s hops
+            and traceroute text. Your browser makes it and saves it to your computer; nothing is
+            uploaded, and opening the file fetches nothing. Attach it to a provider&apos;s ticket,
+            or print it to PDF.
+          </p>
+          <label className={styles.snapshotOption}>
+            <input
+              type="checkbox"
+              checked={hideNames}
+              aria-describedby={hideHint}
+              onChange={(e) => setHideNames(e.target.checked)}
+            />
+            <span>Hide private addresses and internal names</span>
+          </label>
+          <p id={hideHint} className={styles.hint}>
+            Private, carrier-NAT and local addresses become private-1, private-2 and so on, agents
+            become Vantage 1, Vantage 2, and the test&apos;s name and your devices are left out.
+            Public hops and every measurement stay.
+          </p>
+        </div>
+      </Modal>
+      {capture ? createPortal(<PathSnapshotDocument {...capture.props} />, capture.host) : null}
     </div>
   )
 }
@@ -1114,35 +948,3 @@ function EdgeDetails({
 
 /** EachWay compares a two-way agent test's directions: hops, the networks
  * each crosses, and whether the route back mirrors the route out. */
-function EachWay({
-  ways,
-  items,
-}: {
-  ways: NonNullable<ReturnType<typeof eachWay>>
-  items: PathOverlayItem[]
-}) {
-  const out = items.find((i) => i.direction === 'forward')
-  const back = items.find((i) => i.direction === 'reverse')
-  const line = (item: PathOverlayItem | undefined, way: WayRoute) => (
-    <p className={styles.detailsText}>
-      <strong>{item ? directionLabel(item) : ''}</strong>: {way.hops}{' '}
-      {way.hops === 1 ? 'hop' : 'hops'}
-      {way.networks.length > 0 ? `, through ${way.networks.map((n) => n.name).join(', ')}` : ''}
-      {way.reached ? '' : ', stopped before the agent'}.
-    </p>
-  )
-  return (
-    <section aria-label="Each way" data-path-each-way>
-      <h3 className={styles.detailsHeading}>Each way</h3>
-      {line(out, ways.forward)}
-      {line(back, ways.reverse)}
-      {ways.symmetric === undefined ? null : (
-        <p className={styles.detailsText}>
-          {ways.symmetric
-            ? 'The route back crosses the same networks in reverse.'
-            : 'The route back crosses different networks: routing differs each way.'}
-        </p>
-      )}
-    </section>
-  )
-}

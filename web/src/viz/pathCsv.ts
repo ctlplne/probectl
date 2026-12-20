@@ -78,20 +78,25 @@ export function hopTableCSV(rows: readonly VizNode[]): string {
   return `${lines.join('\r\n')}\r\n`
 }
 
-/** A file name made only of safe characters. */
-export function csvFileName(...parts: string[]): string {
+/** A file name made only of safe characters, with the given extension. */
+export function safeFileName(extension: string, ...parts: string[]): string {
   const name = parts
     .filter(Boolean)
     .join('-')
     .replace(/[^A-Za-z0-9._-]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
-  return `${name || 'path'}.csv`
+  return `${name || 'path'}.${extension}`
 }
 
-/** Hands the browser a file to save; nothing is stored. */
-export function downloadCSV(fileName: string, text: string) {
-  const href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
+/** A CSV file name made only of safe characters. */
+export function csvFileName(...parts: string[]): string {
+  return safeFileName('csv', ...parts)
+}
+
+/** Hands the browser a file to save; nothing is stored or sent anywhere. */
+export function downloadFile(fileName: string, type: string, text: string) {
+  const href = URL.createObjectURL(new Blob([text], { type }))
   try {
     const link = document.createElement('a')
     link.href = href
@@ -100,4 +105,9 @@ export function downloadCSV(fileName: string, text: string) {
   } finally {
     URL.revokeObjectURL(href)
   }
+}
+
+/** Hands the browser a CSV file to save. */
+export function downloadCSV(fileName: string, text: string) {
+  downloadFile(fileName, 'text/csv;charset=utf-8', text)
 }

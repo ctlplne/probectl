@@ -622,8 +622,25 @@ newest round on the graph, so a link opened later shows the same rounds, not
 newer ones. A link carries no tenant selector, and the history endpoint
 authorizes it again on replay. A vantage the tenant's own list does not have,
 or an option that does not parse, falls back to the default and leaves the
-link. The topology rendering of the same
-discovery is covered in [Topology graph](topology.md). Each discovery also feeds
+link.
+
+**Download snapshot**, beside **Copy link**, is for people with no sign-in, such
+as a provider's support desk: it saves what the graph shows as one read-only
+HTML file to attach to a ticket. The file holds the graph, **Where it breaks**,
+the legend, each vantage's hops as a table and the traceroute text, with times
+in UTC. **Hide private addresses and internal names**, on by default, turns
+every private, carrier-NAT and local address into private-1, private-2 and so
+on (one placeholder per address, wherever it appears), drops those hops'
+reverse-DNS names, calls agents Vantage 1, Vantage 2, and leaves out the test's
+name and the tenant's own devices; public hops, their networks and every
+measurement stay ([`pathRedact.ts`](../web/src/viz/pathRedact.ts)). The
+browser draws the file with the same components as the page and saves it:
+nothing is uploaded, stored or shared by a link, so no tenant data is ever
+served without a sign-in. The file carries its own styles in the light theme,
+runs no script and fetches nothing (its Content-Security-Policy allows only its
+inline styles), so it opens offline and prints to PDF
+([`pathSnapshotFile.ts`](../web/src/viz/pathSnapshotFile.ts)). The topology
+rendering of the same discovery is covered in [Topology graph](topology.md). Each discovery also feeds
 that graph as the `agent:control` vantage at save time, with no second pass
 ([`paths.go`](../internal/control/paths.go)).
 
