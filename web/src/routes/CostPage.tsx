@@ -184,8 +184,8 @@ export function CostPage() {
                   project attribution unavailable in this summary
                 </div>
                 <div>
-                  <strong>Accumulation opened:</strong> <DateTime value={s.data_since} /> · control
-                  restart resets this in-memory boundary
+                  <strong>Accumulation opened:</strong> <DateTime value={s.data_since} /> · a
+                  restart rebuilds this month from the stored flows
                 </div>
                 <div>
                   <strong>Retention:</strong> exact range totals use the retained hourly trend (up

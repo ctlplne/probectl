@@ -120,10 +120,10 @@ type Summary struct {
 	ChattyPairs   []PairFlow           `json:"chatty_pairs"`
 	Trend         []TrendPoint         `json:"trend"`
 	Budgets       []BudgetStatus       `json:"budgets"`
-	// DataSince is when these in-RAM totals started accumulating (CORRECT-008).
-	// The cost engine rebuilds from the live stream, so a control-plane restart
-	// resets it; exposing it stops the UI from presenting a partial post-restart
-	// window as a complete month. Zero when the tenant has no data yet.
+	// DataSince is when these totals start (CORRECT-008): the hour of the
+	// oldest flow a restore rebuilt from the flow store, else the first flow
+	// this process counted. Exposing it stops the UI from presenting a
+	// partial window as a complete month. Zero when the tenant has no data yet.
 	DataSince time.Time `json:"data_since,omitzero"`
 }
 
@@ -143,6 +143,9 @@ type Engine struct {
 	// tenantRules are tenants' own maps (SetTenantRules), which replace the
 	// deployment's for that tenant.
 	tenantRules map[string]TenantRules
+	// handover is fixed by EnableRestore (F41): flows dated before it come
+	// from the flow store through a restore; later ones are counted live.
+	handover time.Time
 }
 
 type tenantCost struct {
@@ -154,12 +157,15 @@ type tenantCost struct {
 	monthUSD  map[string]float64        // budget key → month-to-date spend
 	month     string                    // "2006-01" the accumulators cover
 	alerted   map[string]bool           // budget key → alerted this month
-	// dataSince is when this tenant's accumulators started filling — the wall
-	// time of its FIRST observed flow in this process (CORRECT-008). The cost
-	// engine is in-RAM and rebuilds from the live stream, so a restart resets it
-	// to "now"; surfacing dataSince lets the UI/API say "totals cover data since
-	// T" instead of silently presenting a partial window as a complete one.
+	// dataSince is when this tenant's live accumulators started filling — the
+	// wall time of its FIRST live flow in this process (CORRECT-008). Surfacing
+	// it (or a restore's oldest flow, see since) lets the UI/API say "totals
+	// cover data since T" instead of presenting a partial window as complete.
 	dataSince time.Time
+	// restored is what the last restore rebuilt from the flow store. Each
+	// restore replaces it whole, so reading the store again never counts a
+	// flow twice.
+	restored *tenantCost
 }
 
 // NewEngine builds the engine with the supplied observation clock.
@@ -179,18 +185,22 @@ func NewEngine(mapper *Mapper, prices *PriceTable, budgets []Budget, clock func(
 	}
 }
 
+func newTenantCost() *tenantCost {
+	return &tenantCost{
+		byService: map[string]*Agg{},
+		byTeam:    map[string]*Agg{},
+		byClass:   map[TrafficClass]*Agg{},
+		pairs:     map[string]*PairFlow{},
+		trend:     map[time.Time]*TrendPoint{},
+		monthUSD:  map[string]float64{},
+		alerted:   map[string]bool{},
+	}
+}
+
 func (e *Engine) tenant(id string) *tenantCost {
 	tc, ok := e.tenants[id]
 	if !ok {
-		tc = &tenantCost{
-			byService: map[string]*Agg{},
-			byTeam:    map[string]*Agg{},
-			byClass:   map[TrafficClass]*Agg{},
-			pairs:     map[string]*PairFlow{},
-			trend:     map[time.Time]*TrendPoint{},
-			monthUSD:  map[string]float64{},
-			alerted:   map[string]bool{},
-		}
+		tc = newTenantCost()
 		e.tenants[id] = tc
 	}
 	return tc
@@ -204,6 +214,9 @@ func (e *Engine) Observe(tenant string, f FlowSample) []incident.Signal {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if !e.handover.IsZero() && f.At.Before(e.handover) {
+		return nil // the flow store holds it, and a restore counts it (F41)
+	}
 	tc := e.tenant(tenant)
 	now := e.clock().UTC()
 	if tc.dataSince.IsZero() {
@@ -211,9 +224,42 @@ func (e *Engine) Observe(tenant string, f FlowSample) []incident.Signal {
 	}
 
 	mapper, budgets := e.rulesFor(tenant)
+	usd, service, team := e.fold(tc, mapper, f)
+
+	// Budgets: month-to-date burn per target; breach raises ONE signal per
+	// month per budget. Observations from outside the current UTC month
+	// contribute to volume and trend without changing current budget state.
+	if len(budgets) == 0 || !sameBudgetMonth(f.At, now) {
+		return nil
+	}
+	month := now.Format("2006-01")
+	if tc.month != month {
+		tc.month = month
+		clear(tc.monthUSD)
+		clear(tc.alerted)
+	}
+	var sigs []incident.Signal
+	for _, b := range budgets {
+		if !budgetHits(b, service, team) {
+			continue
+		}
+		tc.monthUSD[b.Key()] += usd
+		spent := tc.monthUSD[b.Key()] + tc.restoredSpend(b.Key(), month)
+		if spent >= b.MonthlyUSD && !tc.alerted[b.Key()] {
+			tc.alerted[b.Key()] = true
+			sigs = append(sigs, budgetSignal(tenant, b, month, spent, f.At))
+		}
+	}
+	return sigs
+}
+
+// fold adds one flow to tc's attribution, chatty pairs and hourly trend and
+// returns its price and owners. tc is either held under e.mu or private to a
+// restore; mapper, prices and the chatty threshold never change in place.
+func (e *Engine) fold(tc *tenantCost, mapper *Mapper, f FlowSample) (usd float64, service, team string) {
 	class := mapper.Classify(f.Src, f.Dst)
-	usd, _ := e.prices.Price(class, f.Bytes)
-	service, team := mapper.Owner(f.Src)
+	usd, _ = e.prices.Price(class, f.Bytes)
+	service, team = mapper.Owner(f.Src)
 	if service == "" {
 		service = "(unattributed)"
 	}
@@ -244,75 +290,60 @@ func (e *Engine) Observe(tenant string, f FlowSample) []incident.Signal {
 		p.USD += usd
 		p.Chatty = p.Bytes >= e.chatty
 	}
+	addTrend(tc.trend, f.At.UTC().Truncate(time.Hour), f.Bytes, usd)
+	return usd, service, team
+}
 
-	// Hourly trend (bounded window).
-	hour := f.At.UTC().Truncate(time.Hour)
-	tp, ok := tc.trend[hour]
+// addTrend adds to one hourly bucket, keeping at most trendHours of them.
+func addTrend(trend map[time.Time]*TrendPoint, hour time.Time, bytes uint64, usd float64) {
+	tp, ok := trend[hour]
 	if !ok {
 		tp = &TrendPoint{Hour: hour}
-		tc.trend[hour] = tp
-		if len(tc.trend) > trendHours {
+		trend[hour] = tp
+		if len(trend) > trendHours {
 			var oldest time.Time
 			first := true
-			for h := range tc.trend {
+			for h := range trend {
 				if first || h.Before(oldest) {
 					oldest, first = h, false
 				}
 			}
-			delete(tc.trend, oldest)
+			delete(trend, oldest)
 		}
 	}
-	tp.Bytes += f.Bytes
+	tp.Bytes += bytes
 	tp.USD += usd
+}
 
-	// Budgets: month-to-date burn per target; breach raises ONE signal per
-	// month per budget. Observations from outside the current UTC month
-	// contribute to volume and trend without changing current budget state.
-	if len(budgets) == 0 || !sameBudgetMonth(f.At, now) {
-		return nil
+func budgetHits(b Budget, service, team string) bool {
+	switch b.Kind {
+	case "team":
+		return b.Name == team
+	case "service":
+		return b.Name == service
 	}
-	month := now.Format("2006-01")
-	if tc.month != month {
-		tc.month = month
-		clear(tc.monthUSD)
-		clear(tc.alerted)
+	return false
+}
+
+func budgetSignal(tenant string, b Budget, month string, spent float64, at time.Time) incident.Signal {
+	return incident.Signal{
+		TenantID: tenant,
+		Plane:    "cost",
+		Kind:     "cost.budget_exceeded",
+		Severity: incident.SeverityWarning,
+		Title:    fmt.Sprintf("Network budget exceeded: %s %s", b.Kind, b.Name),
+		Summary: fmt.Sprintf("%s %s has spent $%.2f of its $%.2f monthly network budget (%s)",
+			b.Kind, b.Name, spent, b.MonthlyUSD, month),
+		Target: b.Key(),
+		Attributes: map[string]string{
+			"cost.budget_kind": b.Kind,
+			"cost.budget_name": b.Name,
+			"cost.month":       month,
+			"cost.spent_usd":   fmt.Sprintf("%.2f", spent),
+			"cost.budget_usd":  fmt.Sprintf("%.2f", b.MonthlyUSD),
+		},
+		OccurredAt: at,
 	}
-	var sigs []incident.Signal
-	for _, b := range budgets {
-		var hit bool
-		switch b.Kind {
-		case "team":
-			hit = b.Name == team
-		case "service":
-			hit = b.Name == service
-		}
-		if !hit {
-			continue
-		}
-		tc.monthUSD[b.Key()] += usd
-		if tc.monthUSD[b.Key()] >= b.MonthlyUSD && !tc.alerted[b.Key()] {
-			tc.alerted[b.Key()] = true
-			sigs = append(sigs, incident.Signal{
-				TenantID: tenant,
-				Plane:    "cost",
-				Kind:     "cost.budget_exceeded",
-				Severity: incident.SeverityWarning,
-				Title:    fmt.Sprintf("Network budget exceeded: %s %s", b.Kind, b.Name),
-				Summary: fmt.Sprintf("%s %s has spent $%.2f of its $%.2f monthly network budget (%s)",
-					b.Kind, b.Name, tc.monthUSD[b.Key()], b.MonthlyUSD, tc.month),
-				Target: b.Key(),
-				Attributes: map[string]string{
-					"cost.budget_kind": b.Kind,
-					"cost.budget_name": b.Name,
-					"cost.month":       tc.month,
-					"cost.spent_usd":   fmt.Sprintf("%.2f", tc.monthUSD[b.Key()]),
-					"cost.budget_usd":  fmt.Sprintf("%.2f", b.MonthlyUSD),
-				},
-				OccurredAt: f.At,
-			})
-		}
-	}
-	return sigs
 }
 
 func sameBudgetMonth(event, now time.Time) bool {
@@ -346,7 +377,9 @@ func bumpClass(m map[TrafficClass]*Agg, key TrafficClass, bytes uint64, usd floa
 	a.USD += usd
 }
 
-// Summary returns the tenant's current cost picture (honesty flags included).
+// Summary returns the tenant's current cost picture (honesty flags
+// included): what a restore rebuilt from the flow store plus what was
+// counted live since.
 func (e *Engine) Summary(tenant string) Summary {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -362,57 +395,127 @@ func (e *Engine) Summary(tenant string) Summary {
 		ByClass:     map[TrafficClass]Agg{},
 		ByService:   map[string]Agg{},
 		ByTeam:      map[string]Agg{},
-		DataSince:   tc.dataSince, // CORRECT-008: window-open time for this tenant
+		DataSince:   tc.since(), // CORRECT-008: window-open time for this tenant
 	}
 	if e.prices != nil {
 		s.PricingSource = e.prices.Source
 		s.PricingAsOf = e.prices.AsOf
 	}
-	for k, a := range tc.byClass {
-		s.ByClass[k] = *a
-		s.TotalBytes += a.Bytes
-		s.TotalUSD += a.USD
-	}
-	for k, a := range tc.byService {
-		s.ByService[k] = *a
-	}
-	for k, a := range tc.byTeam {
-		s.ByTeam[k] = *a
-	}
-	for _, p := range tc.pairs {
-		s.ChattyPairs = append(s.ChattyPairs, *p)
-	}
-	sort.Slice(s.ChattyPairs, func(i, j int) bool { return s.ChattyPairs[i].Bytes > s.ChattyPairs[j].Bytes })
-	if len(s.ChattyPairs) > 50 {
-		s.ChattyPairs = s.ChattyPairs[:50]
-	}
-	for h, tp := range tc.trend {
-		_ = h
-		s.Trend = append(s.Trend, *tp)
-	}
-	sort.Slice(s.Trend, func(i, j int) bool { return s.Trend[i].Hour.Before(s.Trend[j].Hour) })
-	activeBudget := len(budgets) != 0 && tc.month == e.clock().UTC().Format("2006-01")
-	for _, b := range budgets {
-		var spent float64
-		if activeBudget {
-			spent = tc.monthUSD[b.Key()]
+	parts := tc.parts()
+	for _, part := range parts {
+		for k, a := range part.byClass {
+			addAgg(s.ByClass, k, *a)
+			s.TotalBytes += a.Bytes
+			s.TotalUSD += a.USD
 		}
-		s.Budgets = append(s.Budgets, BudgetStatus{
+		for k, a := range part.byService {
+			addAgg(s.ByService, k, *a)
+		}
+		for k, a := range part.byTeam {
+			addAgg(s.ByTeam, k, *a)
+		}
+	}
+	s.ChattyPairs = e.mergedPairs(parts)
+	s.Trend = mergedTrend(parts)
+	s.Budgets = tc.budgetStatuses(budgets, e.clock().UTC().Format("2006-01"))
+	return s
+}
+
+func addAgg[K comparable](m map[K]Agg, key K, a Agg) {
+	sum := m[key]
+	sum.Bytes += a.Bytes
+	sum.USD += a.USD
+	m[key] = sum
+}
+
+// parts is what a restore rebuilt, then what was counted live.
+func (tc *tenantCost) parts() []*tenantCost {
+	if tc.restored != nil {
+		return []*tenantCost{tc.restored, tc}
+	}
+	return []*tenantCost{tc}
+}
+
+// since is when the totals start: the oldest restored flow's hour, else the
+// first flow this process counted.
+func (tc *tenantCost) since() time.Time {
+	if tc.restored != nil && !tc.restored.dataSince.IsZero() {
+		return tc.restored.dataSince
+	}
+	return tc.dataSince
+}
+
+// restoredSpend is what a restore found spent against a budget in month.
+func (tc *tenantCost) restoredSpend(key, month string) float64 {
+	if tc.restored == nil || tc.restored.month != month {
+		return 0
+	}
+	return tc.restored.monthUSD[key]
+}
+
+func (tc *tenantCost) budgetStatuses(budgets []Budget, month string) []BudgetStatus {
+	out := []BudgetStatus{}
+	for _, b := range budgets {
+		spent := tc.restoredSpend(b.Key(), month)
+		if tc.month == month {
+			spent += tc.monthUSD[b.Key()]
+		}
+		out = append(out, BudgetStatus{
 			Kind: b.Kind, Name: b.Name, MonthlyUSD: b.MonthlyUSD,
 			SpentUSD: spent, Exceeded: spent >= b.MonthlyUSD,
 		})
 	}
-	sort.Slice(s.Budgets, func(i, j int) bool {
-		return s.Budgets[i].Kind+s.Budgets[i].Name < s.Budgets[j].Kind+s.Budgets[j].Name
-	})
-	if s.ChattyPairs == nil {
-		s.ChattyPairs = []PairFlow{}
+	sort.Slice(out, func(i, j int) bool { return out[i].Kind+out[i].Name < out[j].Kind+out[j].Name })
+	return out
+}
+
+// mergedPairs adds the parts' zone-pair conversations, largest first (50 at
+// most), judging chattiness on the sum.
+func (e *Engine) mergedPairs(parts []*tenantCost) []PairFlow {
+	merged := map[string]*PairFlow{}
+	for _, part := range parts {
+		for key, p := range part.pairs {
+			sum, ok := merged[key]
+			if !ok {
+				sum = &PairFlow{Service: p.Service, SrcZone: p.SrcZone, DstZone: p.DstZone, Class: p.Class}
+				merged[key] = sum
+			}
+			sum.Bytes += p.Bytes
+			sum.USD += p.USD
+		}
 	}
-	if s.Trend == nil {
-		s.Trend = []TrendPoint{}
+	out := make([]PairFlow, 0, len(merged))
+	for _, p := range merged {
+		p.Chatty = p.Bytes >= e.chatty
+		out = append(out, *p)
 	}
-	if s.Budgets == nil {
-		s.Budgets = []BudgetStatus{}
+	sort.Slice(out, func(i, j int) bool { return out[i].Bytes > out[j].Bytes })
+	if len(out) > 50 {
+		out = out[:50]
 	}
-	return s
+	return out
+}
+
+// mergedTrend adds the parts' hourly buckets, oldest first, keeping the
+// newest trendHours of them.
+func mergedTrend(parts []*tenantCost) []TrendPoint {
+	merged := map[time.Time]TrendPoint{}
+	for _, part := range parts {
+		for h, tp := range part.trend {
+			sum := merged[h]
+			sum.Hour = h
+			sum.Bytes += tp.Bytes
+			sum.USD += tp.USD
+			merged[h] = sum
+		}
+	}
+	out := make([]TrendPoint, 0, len(merged))
+	for _, tp := range merged {
+		out = append(out, tp)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Hour.Before(out[j].Hour) })
+	if len(out) > trendHours {
+		out = out[len(out)-trendHours:]
+	}
+	return out
 }

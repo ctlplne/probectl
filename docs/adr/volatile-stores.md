@@ -115,6 +115,12 @@ the table.
   for a whole budget window. A handover minute keeps a result from being counted
   both from the store and live, and the rebuild raises no burn-rate signal
   ([SLOs](../slo.md#restarts-and-window-filling)).
+- **Addendum, 2026-12-20 (FX-48, F41).** The cost engine's totals
+  (`internal/cost`) follow it too. Their durable source is the flow store, so a
+  restart rebuilds each tenant's month to date from the stored flows, read as
+  bytes per source, destination and hour. A handover time keeps a flow from
+  being counted both from the store and live, and the rebuild raises no budget
+  signal ([FinOps](../finops.md#mechanics)).
 
 ## Topology rebuild targets
 

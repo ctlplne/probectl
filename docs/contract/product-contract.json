@@ -321,7 +321,7 @@
       ],
       "name": "FinOps/egress cost",
       "status": "partial",
-      "evidence": "`internal/cost` prices and attributes each tenant's flows with the deployment's maps or, in any profile, the tenant's own zone, owner and budget maps (API, CLI and Cost page; audited, row-level-security scoped, a two-tenant integration test). Still missing: totals that survive a restart and reconciliation against a cloud invoice."
+      "evidence": "`internal/cost` prices and attributes each tenant's flows with the deployment's maps or, in any profile, the tenant's own zone, owner and budget maps (API, CLI and Cost page; audited, row-level-security scoped, a two-tenant integration test). After a restart, each tenant's month-to-date totals are rebuilt from the flow store (`internal/control/cost_restore.go`, `TestShippedCostEngineFromCollectedFlows`). Still missing: reconciliation against a cloud invoice."
     },
     {
       "ids": [

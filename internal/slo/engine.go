@@ -95,17 +95,18 @@ type Status struct {
 	ErrorBudgetRemaining float64 `json:"error_budget_remaining"`
 	TotalEvents          uint64  `json:"total_events"`
 	ColdStart            bool    `json:"cold_start"`
-	// WindowFilling is true while less than a full budget window has elapsed
-	// since this process received the first matching result (now-DataSince < Window).
-	// The engine is in-RAM (docs/adr/volatile-stores.md), so a control-plane
-	// restart resets the accumulators and a burned budget is NOT reconstructable
-	// from the live stream within the window: while this flag is set the
+	// WindowFilling is true while less than a full budget window of results
+	// is held (now-DataSince < Window). The engine is in-RAM
+	// (docs/adr/volatile-stores.md); after a control-plane restart the window
+	// is rebuilt from the stored probe results (Restore), which moves DataSince
+	// back, so the flag stays set only while the metric store keeps less
+	// history than the window. While it is set the
 	// Attainment/ErrorBudgetRemaining above cover only a PARTIAL window, so a
 	// healthy-looking budget must NOT be read as a full-window pass (a burned
 	// budget is a real signal regardless). This is the honest "window still
 	// filling" signal — distinct from ColdStart, which only tracks the MinEvents
-	// floor and flips to false once 50 events accrue in the first post-restart
-	// minutes, long before the budget window is representative. CORRECT-008.
+	// floor and flips to false once 50 events accrue, long before the budget
+	// window is representative. CORRECT-008.
 	WindowFilling bool `json:"window_filling"`
 	// DataSince starts with the first matching result for this SLO. A status
 	// read and a different SLO's activity cannot establish this boundary.

@@ -843,6 +843,9 @@ func (rt *serveRuntime) startSLOAndComplianceConsumers() {
 
 func (rt *serveRuntime) startCostCarbonConsumers() {
 	if rt.costEngine != nil {
+		withDB := rt.db != nil && rt.db.Pool() != nil
+		// FX-48 (F41): fix the restore handover before the first flow counts.
+		restore := withDB && rt.srv.EnableCostRestore()
 		rt.g.Go(func() error {
 			return superviseBusLaneRestart(rt.gctx, "cost-consumer", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
 				cc := control.NewCostConsumer(rt.resultBus, rt.costEngine, rt.correlator, rt.log).
@@ -855,9 +858,12 @@ func (rt *serveRuntime) startCostCarbonConsumers() {
 				return cc.Run(ctx)
 			})
 		})
-		if rt.db != nil && rt.db.Pool() != nil {
+		if withDB {
 			// FX-48 (F41): keep tenants' own cost maps in step on this replica.
 			refresher := control.NewCostMapsRefresher(rt.db.Pool(), rt.costEngine, rt.log)
+			if restore {
+				refresher = refresher.WithHistoryRestore(rt.srv.RestoreCost) // a restart keeps month-to-date totals
+			}
 			rt.g.Go(func() error { return refresher.Run(rt.gctx) })
 		}
 	}

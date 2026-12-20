@@ -12957,7 +12957,7 @@
                         "data_since": {
                           "type": "string",
                           "format": "date-time",
-                          "description": "When this process received the tenant's first flow for cost evaluation. Omitted while the tenant has no observations."
+                          "description": "When the tenant's totals start: after a restart, the hour of the oldest flow the rebuild read from the flow store; otherwise when this process received the tenant's first flow. Omitted while the tenant has no observations."
                         },
                         "total_bytes": {
                           "type": "integer"
@@ -13467,7 +13467,7 @@
         "tags": [
           "slo"
         ],
-        "description": "The caller's tenant's SLO statuses from the OpenSLO-defined SLIs: attainment over the SLO window, error budget remaining, total events, cold_start honesty flag, window_filling honesty flag (true while less than a full budget window has elapsed since the in-RAM accumulators began filling in this process — e.g. after a control-plane restart — so a healthy-looking budget is not yet a full-window pass) with data_since marking when they began filling, and the multi-window burn rates (fast 1h/5m @14.4x, medium 6h/30m @6x, slow 3d/6h @1x — the Google SRE multi-window multi-burn-rate method) with per-window firing state. slo_running=false distinguishes an unwired engine.",
+        "description": "The caller's tenant's SLO statuses from the OpenSLO-defined SLIs: attainment over the SLO window, error budget remaining, total events, cold_start honesty flag, window_filling honesty flag (true while the engine holds less than a full budget window of results, so a healthy-looking budget is not yet a full-window pass; after a control-plane restart each window is rebuilt from the stored probe results) with data_since marking where the held results begin, and the multi-window burn rates (fast 1h/5m @14.4x, medium 6h/30m @6x, slow 3d/6h @1x — the Google SRE multi-window multi-burn-rate method) with per-window firing state. slo_running=false distinguishes an unwired engine.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -13487,7 +13487,7 @@
                     "data_since": {
                       "type": "string",
                       "format": "date-time",
-                      "description": "When this process first received an observation for any applicable objective in this tenant. Omitted until the first matching result."
+                      "description": "Where the earliest held result of any applicable objective in this tenant begins: after a restart, the oldest minute rebuilt from the metric store; otherwise when this process first received a matching observation. Omitted until the first matching result."
                     },
                     "items": {
                       "type": "array",
@@ -13534,12 +13534,12 @@
                           },
                           "window_filling": {
                             "type": "boolean",
-                            "description": "True while the objective has no matching observations or has received them for less than a full budget window. A control-plane restart resets this in-memory evaluation. Attainment and error budget remaining describe the partial window while this flag is true. Cold start tracks the separate 50-event floor."
+                            "description": "True while the objective has no matching observations or holds them for less than a full budget window. After a control-plane restart the window is rebuilt from the stored probe results, so the flag stays true only while the metric store keeps less history than the window. Attainment and error budget remaining describe the partial window while this flag is true. Cold start tracks the separate 50-event floor."
                           },
                           "data_since": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "When this process first received a matching observation for this objective. Omitted when the objective has no observations."
+                            "description": "Where this objective's held results begin: after a restart, the oldest minute rebuilt from the metric store; otherwise when this process first received a matching observation. Omitted when the objective has no observations."
                           },
                           "burn_rates": {
                             "type": "array",

@@ -73,9 +73,30 @@ func TestShippedCostEngineFromCollectedFlows(t *testing.T) {
 			}
 			assertShippedCostCLI(t, stack, lane, scoped)
 			for _, theme := range []string{"light", "dark"} {
-				renderShippedCost(t, stack, lane, theme,
+				shot := ""
+				if i == 0 {
+					shot = "FX-48-F41-cost-before-restart"
+				}
+				renderShippedCostShot(t, stack, lane, theme, shot,
 					"Egress spend", "Volume-only mode", "No CIDR→zone rules apply to this tenant", "Accumulation opened")
 			}
+		}
+
+		// FX-48 (F41): a restart rebuilds each tenant's month-to-date totals
+		// from the flows the flow store kept, never another tenant's, and the
+		// Cost page says how.
+		stack.RestartControl(t, "control-restarted", nil)
+		for i := range lanes {
+			lane := &lanes[i]
+			restored := waitForShippedCost(t, stack, lane, amounts[i]*10)
+			if restored.ByClass[cost.ClassUnknown].Bytes != amounts[i]*10 || restored.DataSince.IsZero() ||
+				restored.DataSince.After(sent[i]) {
+				t.Fatalf("%s restart lost or misdated its stored volume: %+v", lane.name, restored)
+			}
+		}
+		for _, theme := range []string{"light", "dark"} {
+			renderShippedCostShot(t, stack, &lanes[0], theme, "FX-48-F41-cost-after-restart",
+				"Accumulation opened", "restart rebuilds this month from the stored flows")
 		}
 	})
 
@@ -230,10 +251,21 @@ func assertShippedCostCLI(t *testing.T, stack *shipped.Stack, lane *nativeLane, 
 
 func renderShippedCost(t *testing.T, stack *shipped.Stack, lane *nativeLane, theme string, text ...string) {
 	t.Helper()
+	renderShippedCostShot(t, stack, lane, theme, "", text...)
+}
+
+// renderShippedCostShot also saves the page as <shot>-<theme>.png when
+// PROBECTL_RENDER_SCREENSHOT_DIR is set.
+func renderShippedCostShot(t *testing.T, stack *shipped.Stack, lane *nativeLane, theme, shot string, text ...string) {
+	t.Helper()
+	name := ""
+	if shot != "" {
+		name = shot + "-" + theme
+	}
 	testsupport.RenderUI(t, testsupport.RenderSpec{
 		URL: stack.BaseURL + "/ui/cost", Theme: theme, Accessibility: true,
 		Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: lane.cookie}},
 		TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
-		Expect: text,
+		Expect: text, ScreenshotName: name,
 	})
 }

@@ -159,7 +159,9 @@ describe('cost / FinOps summary (S44)', () => {
     const scope = await screen.findByRole('note', { name: /cost scope and window/i })
     expect(within(scope).getByText(/tenant Acme Industries/i)).toBeInTheDocument()
     expect(within(scope).getByText(/project attribution unavailable/i)).toBeInTheDocument()
-    expect(within(scope).getByText(/control restart resets/i)).toBeInTheDocument()
+    expect(
+      within(scope).getByText(/restart rebuilds this month from the stored flows/i),
+    ).toBeInTheDocument()
 
     await userEvent.selectOptions(screen.getByLabelText(/cost window/i), '1h')
     expect(screen.getAllByText('Last 1 hour')).toHaveLength(2)
