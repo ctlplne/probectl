@@ -98,6 +98,10 @@ var shippedContrastThemes = map[string]map[string]string{
 		"--chart-grid":              "223 11% 55%",
 		"--chart-axis":              "227 14% 37%",
 		"--chart-neutral":           "226 11% 45%",
+		"--viz-network-1":           "212 75% 51%",
+		"--viz-network-2":           "168 100% 36%",
+		"--viz-network-3":           "252 72% 59%",
+		"--viz-network-4":           "336 77% 72%",
 	},
 	"dark": {
 		"--background":              "165 17% 7%",
@@ -144,6 +148,10 @@ var shippedContrastThemes = map[string]map[string]string{
 		"--chart-grid":              "218 14% 48%",
 		"--chart-axis":              "219 16% 69%",
 		"--chart-neutral":           "218 12% 55%",
+		"--viz-network-1":           "211 84% 56%",
+		"--viz-network-2":           "169 100% 33%",
+		"--viz-network-3":           "250 76% 73%",
+		"--viz-network-4":           "335 72% 59%",
 	},
 }
 
