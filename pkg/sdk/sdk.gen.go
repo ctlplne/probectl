@@ -215,6 +215,7 @@ type APITokenList struct {
 }
 
 type Agent struct {
+	AdvertiseAddress string                `json:"advertise_address,omitempty"`
 	AgentVersion     string                `json:"agent_version,omitempty"`
 	Capabilities     []string              `json:"capabilities"`
 	CreatedAt        string                `json:"created_at,omitempty"`
@@ -2908,6 +2909,7 @@ type ExplorerTemplate struct {
 }
 
 type FleetAgent struct {
+	AdvertiseAddress    string                `json:"advertise_address,omitempty"`
 	AgentVersion        string                `json:"agent_version,omitempty"`
 	Capabilities        []string              `json:"capabilities"`
 	CreatedAt           string                `json:"created_at,omitempty"`
@@ -4704,13 +4706,16 @@ type PathOverlay struct {
 
 // One vantage's newest round (at or before at, when given).
 type PathOverlayItem struct {
-	AgentId    string `json:"agent_id,omitempty"`
-	AgentName  string `json:"agent_name,omitempty"`
-	Label      string `json:"label"`
-	ObservedAt string `json:"observed_at"`
-	Path       Path   `json:"path"`
-	RoundId    string `json:"round_id"`
-	Vantage    string `json:"vantage"`
+	AgentId       string `json:"agent_id,omitempty"`
+	AgentName     string `json:"agent_name,omitempty"`
+	Direction     string `json:"direction,omitempty"`
+	Label         string `json:"label"`
+	ObservedAt    string `json:"observed_at"`
+	Path          Path   `json:"path"`
+	PeerAgentId   string `json:"peer_agent_id,omitempty"`
+	PeerAgentName string `json:"peer_agent_name,omitempty"`
+	RoundId       string `json:"round_id"`
+	Vantage       string `json:"vantage"`
 }
 
 // One immutable path-discovery round. The opaque ID is always read under tenant_id and target scope.
@@ -4722,10 +4727,13 @@ type PathSnapshot struct {
 }
 
 type PathVantage struct {
-	AgentId   string `json:"agent_id,omitempty"`
-	AgentName string `json:"agent_name,omitempty"`
-	Label     string `json:"label"`
-	Vantage   string `json:"vantage"`
+	AgentId       string `json:"agent_id,omitempty"`
+	AgentName     string `json:"agent_name,omitempty"`
+	Direction     string `json:"direction,omitempty"`
+	Label         string `json:"label"`
+	PeerAgentId   string `json:"peer_agent_id,omitempty"`
+	PeerAgentName string `json:"peer_agent_name,omitempty"`
+	Vantage       string `json:"vantage"`
 }
 
 type PathVantageList struct {
@@ -5716,7 +5724,7 @@ type TenantSAMLSettingsRequest struct {
 	NameAttribute  string `json:"name_attribute,omitempty"`
 }
 
-// A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead.
+// A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead. An agent test (type agent) names one of the tenant's agents as its target and lists the agents that probe it in params.source_agents (agent ids separated by commas, at most 20). Each source pings the target agent's advertised address and traces the route to it; with params.direction both (one source only) the target also probes the source, so the path view shows the route each way. An agent test may name only the tenant's own agents.
 type Test struct {
 	Config          map[string]any    `json:"config,omitempty"`
 	CreatedAt       string            `json:"created_at"`
@@ -12747,8 +12755,9 @@ func (c *Client) ListTestPathHistory(ctx context.Context, req ListTestPathHistor
 
 // Read every vantage's path for a test at once
 type GetTestPathOverlayRequest struct {
-	At *string `json:"-"`
-	Id string  `json:"-"`
+	At        *string `json:"-"`
+	Direction *string `json:"-"`
+	Id        string  `json:"-"`
 }
 
 func (c *Client) GetTestPathOverlay(ctx context.Context, req GetTestPathOverlayRequest) (*PathOverlay, error) {
@@ -12760,6 +12769,9 @@ func (c *Client) GetTestPathOverlay(ctx context.Context, req GetTestPathOverlayR
 	query := url.Values{}
 	if req.At != nil {
 		query.Set("at", formatQueryValue(*req.At))
+	}
+	if req.Direction != nil {
+		query.Set("direction", formatQueryValue(*req.Direction))
 	}
 	var out PathOverlay
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {

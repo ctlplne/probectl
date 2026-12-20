@@ -24,6 +24,7 @@ import (
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/pathstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/testspec"
 	"github.com/ctlplne/probectl/internal/topology"
 )
 
@@ -42,7 +43,7 @@ func (s *Server) WithHopGeo(table *path.GeoTable) *Server {
 // handleGetPath returns the latest discovered path for a test — the path-viz data
 // API. It 404s when no discovery has run for the test's target yet.
 func (s *Server) handleGetPath(w http.ResponseWriter, r *http.Request) error {
-	target, err := s.testTarget(r)
+	test, err := s.pathDiscoveryTest(r)
 	if err != nil {
 		return err
 	}
@@ -50,7 +51,7 @@ func (s *Server) handleGetPath(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	key, err := s.pathVantageKey(r, target)
+	key, err := s.pathVantageKey(r, test)
 	if err != nil {
 		return err
 	}
@@ -74,7 +75,7 @@ func (s *Server) handleGetPath(w http.ResponseWriter, r *http.Request) error {
 // constrains every metadata/hop/link query by tenant_id + target. round_id is
 // an opaque selector for stable links, never an authorization boundary.
 func (s *Server) handleGetPathHistory(w http.ResponseWriter, r *http.Request) error {
-	target, err := s.testTarget(r)
+	test, err := s.pathDiscoveryTest(r)
 	if err != nil {
 		return err
 	}
@@ -86,7 +87,7 @@ func (s *Server) handleGetPathHistory(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
-	key, err := s.pathVantageKey(r, target)
+	key, err := s.pathVantageKey(r, test)
 	if err != nil {
 		return err
 	}
@@ -165,6 +166,10 @@ func (s *Server) handleDiscoverPath(w http.ResponseWriter, r *http.Request) erro
 	test, err := s.pathDiscoveryTest(r)
 	if err != nil {
 		return err
+	}
+	if test.Type == testspec.AgentType {
+		return apierror.BadRequest("an agent-to-agent test is traced by the agents it names, every path.interval " +
+			"(5 minutes by default), not by the control plane")
 	}
 	target := pathHost(test.Target)
 	tid, err := s.principalTenant(r)
@@ -285,9 +290,17 @@ func stampPathVantage(p *path.Path) {
 
 // pathVantageKey resolves the optional ?vantage= selector: empty or
 // control_plane for the control plane's own traces, or agent:<id> for one of
-// the tenant's agents. An agent outside the caller's tenant is not found.
-func (s *Server) pathVantageKey(r *http.Request, host string) (string, error) {
+// the tenant's agents. An agent outside the caller's tenant is not found. An
+// agent test has no control-plane traces, so its empty selector means its
+// first probing agent.
+func (s *Server) pathVantageKey(r *http.Request, test *store.Test) (string, error) {
+	host := pathHost(test.Target)
 	raw := strings.TrimSpace(r.URL.Query().Get("vantage"))
+	if raw == "" && test.Type == testspec.AgentType {
+		if at, err := testspec.ParseAgentTest(test.Target, test.Params); err == nil {
+			raw = path.AgentVantage(at.Participants()[0])
+		}
+	}
 	if raw == "" || raw == path.VantageControlPlane {
 		return host, nil
 	}

@@ -166,6 +166,55 @@ left out, and one overlay carries the control plane and at most 49 agents
 do not yet feed path changes, the [incident](glossary.md#incident) fault-domain verdict or routing
 context, which read the control plane's rounds.
 
+### Agent-to-agent paths
+
+An agent test (`type: agent`) measures between two of your own agents. Its
+target is one agent and `params.source_agents` lists the agents that probe it,
+up to 20. Each source agent pings the target agent and, with `path.enabled`,
+traces the route to it. With `params.direction: both` (one source only) the
+target agent also probes the source, so the route is traced in both
+directions; between two sites it is often different each way.
+
+The definition names agents, never addresses. When an agent registers, it
+reports the address its peers should probe: `a2a.advertise_host` when set, else
+the local address it reaches the control plane from
+([`advertise.go`](../internal/agent/advertise.go)). The signed test set every
+agent pulls carries the addresses of the agents its agent tests name, read in
+the [tenant](glossary.md#tenant)'s own scope, so an agent resolves its peer
+the way a hostname resolves in [DNS](glossary.md#dns) ([`source.go`](../internal/testsync/source.go)).
+When a named agent's address changes, the tenant's test-set version moves and
+the agents pull the new one. Only the agents a test names run it; the others
+neither run nor refuse it. A probing agent refuses it as `peer_address_unknown`
+while its peer has reported no address, and Targets & Tests shows that
+refusal ([`testsync.go`](../internal/agent/testsync.go)).
+
+The peer's address goes through the same target guard as any target: a private
+address needs the test's audited `allow_private_targets` exception and the
+probing agent's own `test_sync.allow_private_targets`. Agents that reach each
+other over one private network, such as a site-to-site VPN, need both.
+
+The control plane accepts an agent test's round only from the agents it names,
+and only toward the address their peer advertises now. It keeps each round
+under the test's target agent and the reporting agent's vantage, so history
+carries on when an address changes
+([`path_report.go`](../internal/agenttransport/path_report.go)). An agent test
+has no control-plane vantage: `POST /v1/tests/{id}/path` refuses it,
+`GET /v1/tests/{id}/path` reads its first probing agent by default, and its
+vantages carry `direction` (`forward` from a source toward the target agent,
+`reverse` back) with the agent each one traces toward
+([`path_vantages.go`](../internal/control/path_vantages.go)).
+`?direction=forward` or `?direction=reverse` on the overlay keeps one way, and
+**Direction** on the Path page shows one way or both.
+
+What this first version does not do:
+
+- The probe is ICMP echo, and the trace is ICMP as for every test. There is no
+  TCP or UDP agent test; brokered A2A sessions measure over UDP or TCP but do
+  not trace the path ([Active testing](features/active-testing.md#network-tests-and-agent-to-agent)).
+- Both directions need exactly one source agent.
+- An agent test does not run on demand: `POST /v1/tests/{id}/runs` refuses it.
+- An agent older than this release refuses the type as `type_not_allowed`.
+
 ### Guards on the target
 
 Because the control plane itself sends the probes, the handler applies the same
@@ -322,10 +371,10 @@ tool), as the code cites it.
 | Route | CLI | Permission | Does |
 | --- | --- | --- | --- |
 | `GET /v1/tests/{id}/path` | `probectl test path <id>` | `test.read` | Returns the latest stored path. Returns 404 until a discovery has run. |
-| `POST /v1/tests/{id}/path` | `probectl test path <id> --body '{}'` | `test.write` | Runs a discovery from the control plane, stores it and returns it. The handler ignores the body. |
+| `POST /v1/tests/{id}/path` | `probectl test path <id> --body '{}'` | `test.write` | Runs a discovery from the control plane, stores it and returns it. The handler ignores the body. Refuses an agent test, which only its agents trace. |
 | `GET /v1/tests/{id}/path/history` | `probectl test path-history <id>` | `test.read` | Returns immutable rounds, newest first. |
 | `GET /v1/tests/{id}/path/vantages` | `probectl test path-vantages <id>` | `test.read` | Lists where the test's path can be read from. |
-| `GET /v1/tests/{id}/path/overlay` | `probectl test path-overlay <id>` | `test.read` | Returns every vantage's newest round (or its newest at or before `at`) at once. |
+| `GET /v1/tests/{id}/path/overlay` | `probectl test path-overlay <id>` | `test.read` | Returns every vantage's newest round (or its newest at or before `at`) at once; `direction` keeps one way of an agent test. |
 | `GET /v1/tests/{id}/path/entities` | `probectl entities path-resolve <id>` | `test.read`, plus `entities.read` and each returned source's read permission | Joins the latest path to identity evidence. |
 | `PUT /v1/tests/{id}/entity-context` | `probectl entities path-context-assign <id>` | `agent.write` | Binds a test to a routing context. |
 

@@ -1923,7 +1923,7 @@
         "tags": [
           "tests"
         ],
-        "description": "Requires access to the saved test and every selected agent. The entire agent selection is admitted together.",
+        "description": "Requires access to the saved test and every selected agent. The entire agent selection is admitted together. An agent test cannot run on demand (400): the agents it names run it every interval.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2107,7 +2107,7 @@
             "name": "vantage",
             "in": "query",
             "required": false,
-            "description": "Where the trace ran from: control_plane (the default) or agent:<agent id> for one of the tenant's agents. Another tenant's agent is not found.",
+            "description": "Where the trace ran from: control_plane (the default) or agent:<agent id> for one of the tenant's agents. Another tenant's agent is not found. An agent test has no control-plane traces; its default is its first probing agent.",
             "schema": {
               "type": "string",
               "pattern": "^(control_plane|agent:[0-9a-fA-F-]{36})$"
@@ -2140,10 +2140,15 @@
         "x-required-permission": "test.write",
         "operationId": "discoverTestPath",
         "summary": "Run a path discovery for a test and return the path",
+        "description": "Traces from the control plane. An agent test is refused (400): the agents it names trace it, every path.interval.",
         "tags": [
           "tests"
         ],
         "responses": {
+          "400": {
+            "description": "An agent test, which only its agents trace.",
+            "$ref": "#/components/responses/ErrorResponse"
+          },
           "200": {
             "description": "The freshly discovered path.",
             "content": {
@@ -2310,7 +2315,7 @@
         "x-required-permission": "test.read",
         "operationId": "getTestPathOverlay",
         "summary": "Read every vantage's path for a test at once",
-        "description": "For the control plane and each agent of the caller's tenant that runs the test, that vantage's newest path round, so a client can draw them on one graph. With at, each vantage contributes its newest round at or before that time. A vantage with no round yet is left out. Public responders carry their network and, when the deployment turned reverse lookups on, their reverse-DNS name.",
+        "description": "For the control plane and each agent of the caller's tenant that runs the test, that vantage's newest path round, so a client can draw them on one graph. With at, each vantage contributes its newest round at or before that time. A vantage with no round yet is left out. Public responders carry their network and, when the deployment turned reverse lookups on, their reverse-DNS name. An agent test has no control-plane vantage: its vantages are the agents it names, each traced toward its peer and marked forward or reverse; direction keeps one way.",
         "tags": ["tests"],
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -2318,7 +2323,8 @@
           "reason": "One round per vantage: the control plane plus at most 49 of the tenant's agents that run this test, in vantage order; truncated says when the list stopped short."
         },
         "parameters": [
-          {"name": "at", "in": "query", "required": false, "description": "RFC 3339 time. Each vantage's newest round at or before it; omitted means the newest round.", "schema": {"type": "string", "format": "date-time"}}
+          {"name": "at", "in": "query", "required": false, "description": "RFC 3339 time. Each vantage's newest round at or before it; omitted means the newest round.", "schema": {"type": "string", "format": "date-time"}},
+          {"name": "direction", "in": "query", "required": false, "description": "Agent tests: keep only the vantages that trace this way (forward from the sources toward the target agent, reverse back from it).", "schema": {"type": "string", "enum": ["forward", "reverse"]}}
         ],
         "responses": {
           "200": {
@@ -29041,14 +29047,14 @@
       },
       "Test": {
         "type": "object",
-        "description": "A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead.",
+        "description": "A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead. An agent test (type agent) names one of the tenant's agents as its target and lists the agents that probe it in params.source_agents (agent ids separated by commas, at most 20). Each source pings the target agent's advertised address and traces the route to it; with params.direction both (one source only) the target also probes the source, so the path view shows the route each way. An agent test may name only the tenant's own agents.",
         "properties": {
           "name": {"type": "string", "minLength": 1, "maxLength": 200},
           "type": {
             "type": "string",
-            "enum": ["icmp", "tcp", "udp", "dns", "http", "browser", "a2a", "noop", "voice"]
+            "enum": ["icmp", "tcp", "udp", "dns", "http", "browser", "a2a", "agent", "noop", "voice"]
           },
-          "target": {"type": "string"},
+          "target": {"type": "string", "description": "What the test probes: a host, host:port or URL, or for an agent test the target agent's id."},
           "interval_seconds": {"type": "integer", "minimum": 1, "maximum": 86400},
           "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
           "params": {"type": "object", "additionalProperties": {"type": "string"}},
@@ -29059,7 +29065,7 @@
             "properties": {
               "canary": {
                 "type": "object",
-                "description": "One entry of the agent's canaries: list (type, target, interval, timeout, params, test_id); render it as YAML."
+                "description": "One entry of the agent's canaries: list (type, target, interval, timeout, params, test_id); render it as YAML. Absent for an agent test, which reaches its agents only in the signed test set that carries the addresses they probe."
               }
             }
           },
@@ -29201,6 +29207,11 @@
           },
           "l7_capture_posture": {
             "$ref": "#/components/schemas/AgentL7CapturePosture"
+          },
+          "advertise_address": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "The address the agent reported for other agents to probe it in agent tests: its a2a.advertise_host, or the address it reaches the control plane from. Absent when it reported none."
           }
         },
         "required": [
@@ -29938,6 +29949,18 @@
           },
           "agent_name": {
             "type": "string"
+          },
+          "direction": {
+            "type": "string",
+            "enum": ["forward", "reverse"],
+            "description": "An agent test's vantage only: forward traces from a source agent toward the target agent, reverse from the target agent back toward its source."
+          },
+          "peer_agent_id": {
+            "type": "string",
+            "description": "An agent test's vantage only: the agent it traces toward."
+          },
+          "peer_agent_name": {
+            "type": "string"
           }
         }
       },
@@ -29960,6 +29983,9 @@
           "label": {"type": "string"},
           "agent_id": {"type": "string"},
           "agent_name": {"type": "string"},
+          "direction": {"type": "string", "enum": ["forward", "reverse"], "description": "An agent test's vantage only: forward from a source agent toward the target agent, reverse from the target agent back."},
+          "peer_agent_id": {"type": "string", "description": "An agent test's vantage only: the agent it traces toward."},
+          "peer_agent_name": {"type": "string"},
           "round_id": {"type": "string"},
           "observed_at": {"type": "string", "format": "date-time"},
           "path": {"$ref": "#/components/schemas/Path"}

@@ -273,7 +273,7 @@ func (s *testSyncer) accept(signed []byte, persist bool) error {
 	if len(b.Tests) > s.cfg.MaxTests {
 		return s.refuse("over_cap", fmt.Errorf("bundle has %d tests, test_sync.max_tests is %d", len(b.Tests), s.cfg.MaxTests))
 	}
-	defs, refused := s.admit(b.Tests)
+	defs, refused := s.admit(b.Tests, b.Peers)
 	s.refused = refused
 	started, stopped := s.host.applyCentral(defs)
 	s.applied.Store(uint64(b.Epoch))
@@ -287,7 +287,7 @@ func (s *testSyncer) accept(signed []byte, persist bool) error {
 		}
 	}
 	s.log.Info("test sync: applied central test set",
-		"version", b.Epoch, "tests", len(defs), "refused", len(b.Tests)-len(defs),
+		"version", b.Epoch, "tests", len(defs), "refused", len(refused),
 		"started", started, "stopped", stopped)
 	return nil
 }
@@ -311,13 +311,17 @@ func verifyRefusal(err error) string {
 }
 
 // admit applies the per-test policy and builds the canaries; a refused test
-// is dropped (and counted), the rest of the bundle still applies.
-func (s *testSyncer) admit(tests []testsync.Test) ([]centralDef, []*agentv1.TestRefusal) {
+// is dropped (and counted), the rest of the bundle still applies. An agent
+// test that names other agents is neither run nor refused here.
+func (s *testSyncer) admit(tests []testsync.Test, peers map[string]string) ([]centralDef, []*agentv1.TestRefusal) {
 	seen := make(map[string]bool, len(tests))
 	defs := make([]centralDef, 0, len(tests))
 	var refused []*agentv1.TestRefusal
 	for _, t := range tests {
-		reason, def := s.admitOne(t, seen)
+		if !s.takesPart(t) {
+			continue
+		}
+		reason, def := s.admitOne(t, seen, peers)
 		if reason != "" {
 			if s.metrics != nil {
 				s.metrics.TestSyncRefused(reason)
@@ -334,11 +338,53 @@ func (s *testSyncer) admit(tests []testsync.Test) ([]centralDef, []*agentv1.Test
 	return defs, refused
 }
 
-func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool) (string, centralDef) {
+// takesPart reports whether this agent runs t. Every agent runs every test
+// except an agent test, which runs only on the agents it names; a malformed
+// agent test is kept so admitOne refuses it and the console shows why.
+func (s *testSyncer) takesPart(t testsync.Test) bool {
+	if t.Type != testspec.AgentType {
+		return true
+	}
+	at, err := testspec.ParseAgentTest(t.Target, t.Params)
+	if err != nil {
+		return true
+	}
+	_, _, ok := at.Role(s.host.agentID)
+	return ok
+}
+
+// probeOf is what this agent actually probes for t: the test's own type and
+// target, or, for an agent test, an icmp probe toward the address its peer
+// advertised in the signed bundle (the definition names agents, never
+// addresses). reason is non-empty when the agent cannot run it.
+func (s *testSyncer) probeOf(t testsync.Test, peers map[string]string) (probeType, target, reason string) {
+	if t.Type != testspec.AgentType {
+		return t.Type, t.Target, ""
+	}
+	at, err := testspec.ParseAgentTest(t.Target, t.Params)
+	if err != nil {
+		return "", "", "invalid_test"
+	}
+	peer, _, ok := at.Role(s.host.agentID)
+	if !ok {
+		return "", "", "invalid_test"
+	}
+	addr := peers[peer]
+	if !testspec.ValidAdvertiseAddress(addr) {
+		return "", "", "peer_address_unknown"
+	}
+	return "icmp", addr, ""
+}
+
+func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool, peers map[string]string) (string, centralDef) {
 	if checkTestID(t.ID) != nil || seen[t.ID] {
 		return "invalid_test", centralDef{}
 	}
-	if !s.allowed[t.Type] {
+	probeType, target, reason := s.probeOf(t, peers)
+	if reason != "" {
+		return reason, centralDef{}
+	}
+	if !s.allowed[probeType] {
 		return "type_not_allowed", centralDef{}
 	}
 	interval := time.Duration(t.IntervalSeconds) * time.Second
@@ -346,8 +392,8 @@ func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool) (string, ce
 		return "interval_below_floor", centralDef{}
 	}
 	// The noop probe never dials a target and its definition permits no target.
-	targetlessNoop := t.Type == "noop" && t.Target == ""
-	isPrivate := !targetlessNoop && canary.PrivateTarget(t.Target)
+	targetlessNoop := probeType == "noop" && target == ""
+	isPrivate := !targetlessNoop && canary.PrivateTarget(target)
 	allowsPrivate := t.Params[canary.AllowPrivateParam] == "true"
 	if !s.cfg.AllowPrivateTargets && (allowsPrivate || isPrivate) {
 		return "private_target", centralDef{}
@@ -361,7 +407,7 @@ func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool) (string, ce
 		return "private_target", centralDef{}
 	}
 	cfg := canary.Config{
-		Type: t.Type, Target: t.Target, Interval: interval,
+		Type: probeType, Target: target, Interval: interval,
 		Timeout: time.Duration(t.TimeoutSeconds) * time.Second,
 		Params:  copyParams(t.Params), TenantID: s.tenantID,
 	}
@@ -373,7 +419,7 @@ func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool) (string, ce
 	if err != nil {
 		return "invalid_test", centralDef{}
 	}
-	return "", centralDef{id: t.ID, hash: hash, sched: scheduled{canary: c, interval: interval, testID: t.ID, definitionHash: hash, target: t.Target, params: copyParams(t.Params)}}
+	return "", centralDef{id: t.ID, hash: hash, sched: scheduled{canary: c, interval: interval, testID: t.ID, definitionHash: hash, target: target, params: copyParams(t.Params)}}
 }
 
 func copyParams(p map[string]string) map[string]string {

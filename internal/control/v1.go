@@ -525,11 +525,17 @@ type testReceipt struct {
 
 type testConfigHint struct {
 	// Canary is one entry of the agent's canaries: list, in the agent's own
-	// keys (type, target, interval, timeout, params, test_id).
-	Canary map[string]any `json:"canary"`
+	// keys (type, target, interval, timeout, params, test_id). An agent test
+	// has none: it reaches its agents only in the signed test set, which
+	// carries the addresses they probe.
+	Canary map[string]any `json:"canary,omitempty"`
 }
 
 func newTestReceipt(t *store.Test) testReceipt {
+	check := staticRunCheck(*t)
+	if t.Type == testspec.AgentType {
+		return testReceipt{Test: t, RunCheck: &check}
+	}
 	canary := map[string]any{
 		"type":     t.Type,
 		"interval": fmt.Sprintf("%ds", t.IntervalSeconds),
@@ -542,7 +548,6 @@ func newTestReceipt(t *store.Test) testReceipt {
 	if len(t.Params) > 0 {
 		canary["params"] = t.Params
 	}
-	check := staticRunCheck(*t)
 	return testReceipt{Test: t, Config: testConfigHint{Canary: canary}, RunCheck: &check}
 }
 

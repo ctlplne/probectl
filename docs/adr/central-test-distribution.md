@@ -83,7 +83,38 @@ nothing more. The signature still protects every hop and copy the control
 plane does not own: the persisted bundle on the agent's disk, and any proxy or
 relay between them.
 
+## Agent tests: assignment by name (2026-12-20)
+
+Agent-to-agent tests (`type: agent`, path view parity) were the first tests that
+must run on some agents and not others, and the first whose target is another
+agent rather than an address. DECIDED by the run under D-67, without changing
+the shape above:
+
+- **One bundle, assignment inside the definition.** The bundle stays one signed
+  set per tenant. An agent test names its target agent and its source agents,
+  and each agent runs it only when the test names it. The other agents neither
+  run nor refuse it. Every other test still runs on every agent.
+- **Addresses travel beside the definitions.** The bundle carries `peers`: the
+  address each agent named by an agent test reported at registration, read in
+  the tenant's own scope. The definition names agents, so its hash does not
+  move when an address does. A changed address moves the tenant's version only
+  when an enabled agent test names that agent, so a fleet re-pulls only when
+  it must.
+- **Nothing on the agent loosens.** The resolved peer address goes through the
+  same admission as any target: the agent's `allowed_types` (the probe is
+  `icmp`), its interval floor, and its private-target opt-in with the test's
+  audited exception. An agent older than this change does not know the type
+  and refuses it as `type_not_allowed`, so it never runs an agent test against
+  an agent ID it cannot resolve.
+
+A compromised control plane can sign any address into `peers`, as it can into
+any target, and a compromised agent can report any address of its own. Either
+way the probing agent's guard bounds the result exactly as it bounds a target
+a `test.write` user types: public addresses at the interval floor, private ones
+only with both opt-ins.
+
 ## Revisit when
 
-A partner needs per-agent assignment (labels or selectors), or wants bundles
-co-signed by a key held outside the control plane for a regulated estate.
+A partner needs per-agent assignment for other tests (labels or selectors), or
+wants bundles co-signed by a key held outside the control plane for a regulated
+estate.

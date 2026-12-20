@@ -21,6 +21,7 @@ import (
 	"github.com/ctlplne/probectl/internal/browsercanary"
 	"github.com/ctlplne/probectl/internal/configschema"
 	"github.com/ctlplne/probectl/internal/entity"
+	"github.com/ctlplne/probectl/internal/testspec"
 )
 
 const (
@@ -160,8 +161,11 @@ type EnrollConfig struct {
 // as a responder or initiator.
 type A2AConfig struct {
 	Enabled bool `yaml:"enabled"`
-	// AdvertiseHost is the address peers use to reach this agent's responder.
-	// Empty auto-detects a non-loopback IP; set it explicitly behind NAT.
+	// AdvertiseHost is the address peers use to reach this agent: its A2A
+	// responder, and the address agent-to-agent tests probe (reported at
+	// registration). Empty auto-detects: the responder uses a non-loopback IP,
+	// and registration the local address the agent reaches the control plane
+	// from. Set it explicitly behind NAT.
 	AdvertiseHost string   `yaml:"advertise_host"`
 	PollInterval  Duration `yaml:"poll_interval"`
 	ResponderTTL  Duration `yaml:"responder_ttl"`
@@ -172,6 +176,15 @@ type A2AConfig struct {
 	// measure each other across a private network (the dial is still guarded
 	// against loopback/metadata smuggling at resolve time).
 	AllowPrivateTargets bool `yaml:"allow_private_targets"`
+}
+
+// validate checks the address peers probe in agent-to-agent tests: the
+// control plane refuses a registration that carries a malformed one.
+func (c A2AConfig) validate() error {
+	if c.AdvertiseHost != "" && !testspec.ValidAdvertiseAddress(c.AdvertiseHost) {
+		return fmt.Errorf("a2a.advertise_host must be an IP address or a hostname, without a port")
+	}
+	return nil
 }
 
 // ControlPlaneConfig is the control-plane connection.
@@ -594,6 +607,9 @@ func (c *Config) validate() error {
 		return fmt.Errorf("config: tls.cert_file, tls.key_file, and tls.ca_file are required (mTLS)")
 	}
 	if err := c.Path.validate(); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := c.A2A.validate(); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
 	if c.Buffer.DrainMaxRecords < 0 {

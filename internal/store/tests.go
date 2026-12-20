@@ -10,12 +10,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/testspec"
 )
 
 // Test is a synthetic-test definition. It is tenant-scoped: RLS confines every
@@ -78,6 +80,9 @@ func marshalParams(p map[string]string) (string, error) {
 
 // Create inserts a test in the caller's tenant.
 func (Tests) Create(ctx context.Context, s tenancy.Scope, in TestInput) (*Test, error) {
+	if err := checkAgentTest(ctx, s, in); err != nil {
+		return nil, err
+	}
 	params, err := marshalParams(in.Params)
 	if err != nil {
 		return nil, err
@@ -203,6 +208,9 @@ func (t Tests) ListAll(ctx context.Context, s tenancy.Scope, maxRows int) ([]Tes
 
 // Update replaces a test's mutable fields.
 func (Tests) Update(ctx context.Context, s tenancy.Scope, id string, in TestInput) (*Test, error) {
+	if err := checkAgentTest(ctx, s, in); err != nil {
+		return nil, err
+	}
 	params, err := marshalParams(in.Params)
 	if err != nil {
 		return nil, err
@@ -243,4 +251,28 @@ func mapWriteErr(entity string, err error) error {
 		return apierror.Conflict(entity + " name already exists")
 	}
 	return notFound(entity, err)
+}
+
+// checkAgentTest holds an agent test (testspec.AgentType) to agents of the
+// writer's own tenant. The lookup runs in the tenant's scope (RLS plus the
+// tenant_id predicate), so another tenant's agent id is simply unknown.
+func checkAgentTest(ctx context.Context, s tenancy.Scope, in TestInput) error {
+	if in.Type != testspec.AgentType {
+		return nil
+	}
+	at, err := testspec.ParseAgentTest(in.Target, in.Params)
+	if err != nil {
+		return apierror.Validation(err.Error())
+	}
+	ids := append([]string{at.Target}, at.Sources...)
+	present, err := (Agents{}).RegistrationTimes(ctx, s, ids)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, ok := present[id]; !ok {
+			return apierror.Validation(fmt.Sprintf("agent %s is not an agent of this tenant", id))
+		}
+	}
+	return nil
 }

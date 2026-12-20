@@ -54,6 +54,9 @@ type Agent struct {
 	// agent channel, which clears it. The control plane writes it, never the
 	// collector, so rollout membership can rest on it.
 	CollectorPlane string `json:"-"`
+	// AdvertiseAddress is the address the agent reported for other agents to
+	// probe it in agent-to-agent tests; empty when it reported none.
+	AdvertiseAddress string `json:"advertise_address,omitempty"`
 }
 
 // RunningExecutable is an agent's self-measured executable. MeasuredAt is the
@@ -203,7 +206,7 @@ type ProducerReadiness struct {
 const agentCols = `id::text, tenant_id::text, name, hostname, agent_version, status,
 	capabilities, labels, spiffe_id, registered_at, last_seen_at, created_at,
 	COALESCE(test_set_version, 0), l7_capture_posture, endpoint_process, running_executable,
-	COALESCE(collector_plane, '')`
+	COALESCE(collector_plane, ''), COALESCE(advertise_address, '')`
 
 // AgentOnlineWindow is how long after its last heartbeat or verified batch an
 // agent still reads "online" (DPR-082). gRPC agents heartbeat every 30 s and a
@@ -237,7 +240,7 @@ func scanAgent(row interface{ Scan(...any) error }, a *Agent) error {
 	var caps, labels, posture, endpointProcess, executable []byte
 	var testSet int64
 	if err := row.Scan(&a.ID, &a.TenantID, &a.Name, &a.Hostname, &a.AgentVersion, &a.Status,
-		&caps, &labels, &a.SPIFFEID, &a.RegisteredAt, &a.LastSeenAt, &a.CreatedAt, &testSet, &posture, &endpointProcess, &executable, &a.CollectorPlane); err != nil {
+		&caps, &labels, &a.SPIFFEID, &a.RegisteredAt, &a.LastSeenAt, &a.CreatedAt, &testSet, &posture, &endpointProcess, &executable, &a.CollectorPlane, &a.AdvertiseAddress); err != nil {
 		return err
 	}
 	if len(executable) > 0 {

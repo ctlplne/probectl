@@ -32,10 +32,12 @@ type Spec struct {
 	Enabled         bool              `json:"enabled"`
 }
 
-// ValidTypes is the set of canary types (mirrors the agent's plugin registry).
+// ValidTypes is the set of canary types (mirrors the agent's plugin registry),
+// plus agent, which an agent runs with its icmp plugin toward a peer agent.
 var ValidTypes = map[string]bool{
 	"icmp": true, "tcp": true, "udp": true, "noop": true,
 	"dns": true, "http": true, "voice": true, "browser": true,
+	AgentType: true,
 }
 
 // Defaults applied by Normalize.
@@ -74,6 +76,9 @@ func Normalize(s Spec) Spec {
 	if s.TimeoutSeconds == 0 {
 		s.TimeoutSeconds = DefaultTimeoutSeconds
 	}
+	if s.Type == AgentType {
+		s = normalizeAgentTest(s)
+	}
 	return s
 }
 
@@ -102,6 +107,11 @@ func Validate(s Spec) error {
 	if value, present := s.Params[PathChangeLatencyParam]; present {
 		if _, ok := parsePathChangeLatency(value); !ok {
 			return fmt.Errorf("%s must be an integer between 1 and 60000", PathChangeLatencyParam)
+		}
+	}
+	if s.Type == AgentType {
+		if _, err := ParseAgentTest(s.Target, s.Params); err != nil {
+			return err
 		}
 	}
 	if s.Type == browsercanary.Type {

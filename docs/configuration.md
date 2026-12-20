@@ -1178,7 +1178,7 @@ An agent takes part only when its `a2a` block enables it. The keys are in [`inte
 | Key | Default | Meaning |
 | --- | ------- | ------- |
 | `a2a.enabled` | `false` | permission to participate. With `false` the agent opens no A2A listener |
-| `a2a.advertise_host` | first non-loopback IPv4 found, else `127.0.0.1` | the address peers use to reach this agent's responder. Set it when the auto-detected address is wrong, for example behind NAT |
+| `a2a.advertise_host` | for the responder, the first non-loopback IPv4 found, else `127.0.0.1`; for agent tests, the local address the agent reaches the control plane from | the address peers use to reach this agent: its responder, and the address that [agent tests](path-discovery.md#agent-to-agent-paths) probe, which the agent reports when it registers. Set it when the auto-detected address is wrong, for example behind NAT. An IP address or hostname without a port |
 | `a2a.poll_interval` | `2s` | how often the agent polls the control plane for a coordination task |
 | `a2a.responder_ttl` | `15s` | how long a responder listener stays open |
 | `a2a.allow_private_targets` | `false` | with `false`, the initiator refuses a responder endpoint on a private, loopback or metadata address, so a compromised peer cannot aim it at internal hosts. Set `true` only when agents legitimately measure each other across a private network |

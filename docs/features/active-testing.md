@@ -133,6 +133,7 @@ has the rules and the defaults, including the per-type timeout used when
 | `browser` | A scripted transaction | The start URL | Every step and assertion passes. | See [Browser / transaction synthetic](../browser-synthetic.md) |
 | `voice` | A simulated [RTP](../glossary.md#rtp) (Real-time Transport Protocol) call | `host:port` | At least one echo returns. | See [Voice / RTP tests](../voice.md) |
 | `noop` | Nothing | None | Always. It exercises the sensor's schedule, buffer and delivery. | None |
+| `agent` | ICMP echo requests to another of your agents, and its path | The target agent's ID, with the probing agents in `source_agents` | At least one reply arrives, as for `icmp`. | `source_agents`, `direction` (`one_way` or `both`), and the `icmp` parameters |
 | `a2a` | Brokered two-way probes | Not a scheduled test | See [Agent-to-agent](#network-tests-and-agent-to-agent) | None |
 
 The defaults and meanings of each parameter are in
@@ -252,6 +253,21 @@ observed ([`a2a.go`](../../internal/canary/a2a.go)). [Configuration: agent-to-ag
 has the keys and caveats, and the
 [coordination decision](../adr/a2a-broker-coordination.md) records why the
 broker exists.
+
+**Scheduled agent tests.** A test of type `agent` runs on a schedule like any
+other test, between two of your own agents: its target is one agent and
+`params.source_agents` lists the agents that probe it. Each source pings the
+target agent at the address that agent reported, and traces the route there.
+With `params.direction: both` and one source, the target agent probes back, so
+the Path page draws the route in both directions. The agents resolve each other
+from the signed test set, not from the definition, and only the agents a test
+names run it. [Agent-to-agent paths](../path-discovery.md#agent-to-agent-paths)
+has the details and limits.
+
+```bash
+probectl test create --name branch-to-dc --type agent --target <target agent id> \
+  --param source_agents=<source agent id> --param direction=both
+```
 
 **Mesh status.** A site mesh schedules every directed site pair and contributes
 a site-to-site edge to the topology overlay. The control plane binds the tenant

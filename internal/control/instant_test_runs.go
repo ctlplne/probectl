@@ -91,6 +91,9 @@ func (s *Server) handleCreateInstantTestRun(w http.ResponseWriter, r *http.Reque
 			if err != nil {
 				return err
 			}
+			if test.Type == testspec.AgentType {
+				return apierror.BadRequest("an agent-to-agent test cannot run on demand: the agents it names run it every interval")
+			}
 			if err := s.authorizeInstantTest(ctx, actor, *test, true); err != nil {
 				return err
 			}

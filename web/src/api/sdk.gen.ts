@@ -137,6 +137,7 @@ export interface APITokenList {
 }
 
 export interface Agent {
+  advertise_address?: string
   agent_version?: string
   capabilities: string[]
   created_at?: string
@@ -2780,6 +2781,7 @@ export interface ExplorerTemplate {
 }
 
 export interface FleetAgent {
+  advertise_address?: string
   agent_version?: string
   capabilities: string[]
   created_at?: string
@@ -4529,9 +4531,12 @@ export interface PathOverlay {
 export interface PathOverlayItem {
   agent_id?: string
   agent_name?: string
+  direction?: "forward" | "reverse"
   label: string
   observed_at: string
   path: Path
+  peer_agent_id?: string
+  peer_agent_name?: string
   round_id: string
   vantage: string
 }
@@ -4546,7 +4551,10 @@ export interface PathSnapshot {
 export interface PathVantage {
   agent_id?: string
   agent_name?: string
+  direction?: "forward" | "reverse"
   label: string
+  peer_agent_id?: string
+  peer_agent_name?: string
   vantage: string
 }
 
@@ -5534,7 +5542,7 @@ export interface Test {
   target?: string
   tenant_id: string
   timeout_seconds?: number
-  type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "a2a" | "noop" | "voice"
+  type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "a2a" | "agent" | "noop" | "voice"
   updated_at: string
 }
 
@@ -8065,6 +8073,7 @@ export type ListTestPathHistoryResponse = PathHistory
 
 export interface GetTestPathOverlayRequest {
   at?: string
+  direction?: "forward" | "reverse"
   id: string
 }
 
@@ -10747,6 +10756,7 @@ export class ProbectlSDKClient {
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
     if (request.at !== undefined) query.set("at", String(request.at))
+    if (request.direction !== undefined) query.set("direction", String(request.direction))
     return this.requestJSON<GetTestPathOverlayResponse>("GET", path, query, undefined)
   }
 

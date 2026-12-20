@@ -45,6 +45,9 @@ const privateTargetDetail = "Agents refuse a private or loopback target unless t
 
 // staticRunCheck is what the definition alone decides: a private target
 // without the audited exception is refused by every agent.
+const peerAddressDetail = "An agent-to-agent test needs an address for the agent it probes. " +
+	"That agent reports one when it registers: set a2a.advertise_host in its config, or upgrade it."
+
 func staticRunCheck(t store.Test) testRunCheck {
 	if t.Type != "noop" && t.Target != "" && canary.PrivateTarget(t.Target) &&
 		t.Params[canary.AllowPrivateParam] != "true" {
@@ -79,8 +82,11 @@ func runCheck(t store.Test, refusals []store.AgentTestRefusal) testRunCheck {
 	}
 	check.State, check.Reason = runCheckRefused, top
 	check.Detail = fmt.Sprintf("Refused by %d agent(s): %s.", len(names), strings.Join(names, ", "))
-	if top == "private_target" {
+	switch top {
+	case "private_target":
 		check.Detail += " " + privateTargetDetail
+	case "peer_address_unknown":
+		check.Detail += " " + peerAddressDetail
 	}
 	return check
 }

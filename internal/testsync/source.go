@@ -18,6 +18,7 @@ import (
 	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/testspec"
 )
 
 // MaxBundleTests bounds one tenant's distributed test set. A larger set is
@@ -114,6 +115,7 @@ func (s *Source) Bundle(ctx context.Context, tenantID string) (uint64, []byte, e
 	var (
 		version uint64
 		tests   []store.Test
+		peers   map[string]string
 	)
 	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool,
 		func(ctx context.Context, sc tenancy.Scope) error {
@@ -129,6 +131,12 @@ func (s *Source) Bundle(ctx context.Context, tenantID string) (uint64, []byte, e
 				return nil
 			}
 			tests, e = (store.TestSets{}).EnabledTests(ctx, sc, MaxBundleTests+1)
+			if e != nil || len(tests) > MaxBundleTests {
+				return e
+			}
+			// The same tenant transaction reads the addresses of the agents
+			// the agent tests name, so another tenant's agent never resolves.
+			peers, e = (store.Agents{}).AdvertisedAddresses(ctx, sc, peerIDs(tests))
 			return e
 		})
 	if err != nil {
@@ -143,7 +151,11 @@ func (s *Source) Bundle(ctx context.Context, tenantID string) (uint64, []byte, e
 	if len(tests) > MaxBundleTests {
 		return 0, nil, ErrTestSetTooLarge
 	}
-	signed, err := Sign(FromStore(tenantID, version, tests), s.priv)
+	b := FromStore(tenantID, version, tests)
+	if len(peers) > 0 {
+		b.Peers = peers
+	}
+	signed, err := Sign(b, s.priv)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -169,4 +181,26 @@ func FromStore(tenantID string, version uint64, tests []store.Test) Bundle {
 		})
 	}
 	return b
+}
+
+// peerIDs lists every agent the enabled agent tests name, once each.
+func peerIDs(tests []store.Test) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range tests {
+		if !t.Enabled || t.Type != testspec.AgentType {
+			continue
+		}
+		at, err := testspec.ParseAgentTest(t.Target, t.Params)
+		if err != nil {
+			continue // an agent refuses a malformed agent test on its own
+		}
+		for _, id := range append(at.Sources, at.Target) {
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }

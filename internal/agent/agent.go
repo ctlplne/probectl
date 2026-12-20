@@ -211,6 +211,7 @@ func (a *Agent) session(ctx context.Context, client *Client) error {
 		Hostname: a.cfg.Agent.Hostname, AgentVersion: version.Get().Version,
 		Capabilities: capabilities, Labels: a.cfg.Agent.Labels,
 		Platform: runtime.GOOS + "/" + runtime.GOARCH, ExecutableDigest: executable,
+		AdvertiseAddress: a.advertiseAddress(),
 	})
 	cancel()
 	if err != nil {

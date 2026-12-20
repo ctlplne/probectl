@@ -21,6 +21,7 @@ import (
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/pathstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/testspec"
 )
 
 // Agent path vantages (blind test G1): an agent traces the route from its own
@@ -98,7 +99,7 @@ func (svc *service) ReportPath(ctx context.Context, req *agentv1.ReportPathReque
 	if err := json.Unmarshal(req.GetPathJson(), &traced); err != nil || !validReportedPath(&traced) {
 		return nil, status.Error(codes.InvalidArgument, "invalid path report")
 	}
-	var host string
+	var host, toward string
 	err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(id.TenantID)), svc.pool, func(ctx context.Context, sc tenancy.Scope) error {
 		test, err := (store.Tests{}).Get(ctx, sc, req.GetTestId())
 		if err != nil {
@@ -108,7 +109,11 @@ func (svc *service) ReportPath(ctx context.Context, req *agentv1.ReportPathReque
 			return errPathTestUnavailable
 		}
 		host = path.TargetHost(test.Target)
-		return nil
+		toward = host
+		if test.Type == testspec.AgentType {
+			toward, err = agentTestPeerHost(ctx, sc, test, id.AgentID)
+		}
+		return err
 	})
 	switch {
 	case err != nil && !errors.Is(err, context.Canceled):
@@ -116,7 +121,7 @@ func (svc *service) ReportPath(ctx context.Context, req *agentv1.ReportPathReque
 	case err != nil:
 		return nil, status.FromContextError(err).Err()
 	}
-	if traced.Target != host {
+	if traced.Target != toward {
 		return nil, status.Error(codes.InvalidArgument, "path report is not toward the test's target")
 	}
 	if !svc.pathPacer.admit(id.TenantID+"/"+id.AgentID+"/"+req.GetTestId(), time.Now()) {
@@ -143,3 +148,27 @@ func (svc *service) ReportPath(ctx context.Context, req *agentv1.ReportPathReque
 }
 
 var errPathTestUnavailable = errors.New("agent transport: test is disabled")
+
+// agentTestPeerHost is where an agent test's reporting agent must have traced:
+// the address its peer advertises now. Only the agents the test names report
+// its paths; history stays keyed by the test's target agent, so it carries on
+// when an address changes. The peer lookup runs in the tenant's scope, so an
+// agent of another tenant never resolves.
+func agentTestPeerHost(ctx context.Context, sc tenancy.Scope, test *store.Test, agentID string) (string, error) {
+	at, err := testspec.ParseAgentTest(test.Target, test.Params)
+	if err != nil {
+		return "", errPathTestUnavailable
+	}
+	peer, _, ok := at.Role(agentID)
+	if !ok {
+		return "", errPathTestUnavailable
+	}
+	addrs, err := (store.Agents{}).AdvertisedAddresses(ctx, sc, []string{peer})
+	if err != nil {
+		return "", err
+	}
+	if addrs[peer] == "" {
+		return "", errPathTestUnavailable
+	}
+	return path.TargetHost(addrs[peer]), nil
+}

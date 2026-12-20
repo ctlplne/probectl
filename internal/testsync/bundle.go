@@ -41,6 +41,11 @@ type Bundle struct {
 	TenantID string `json:"tenant_id"`
 	Epoch    int64  `json:"epoch"` // the tenant's test-set version; strictly increasing
 	Tests    []Test `json:"tests"`
+	// Peers maps each agent an enabled agent test names (testspec.AgentType)
+	// to the address it reported for other agents to probe; an agent that
+	// reported none is absent. Omitted when no agent test names an agent, so
+	// a tenant without agent tests signs the same bytes as before.
+	Peers map[string]string `json:"peers,omitempty"`
 }
 
 // Signed is the wire form: the canonical bundle bytes plus the detached

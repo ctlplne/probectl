@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+package agent
+
+import (
+	"testing"
+
+	"github.com/ctlplne/probectl/internal/canary"
+	"github.com/ctlplne/probectl/internal/testspec"
+	"github.com/ctlplne/probectl/internal/testsync"
+)
+
+const (
+	selfAgent    = "00000000-0000-4000-8000-00000000000a"
+	peerAgent    = "00000000-0000-4000-8000-00000000000b"
+	otherAgent   = "00000000-0000-4000-8000-00000000000c"
+	privateAgent = "00000000-0000-4000-8000-00000000000d"
+)
+
+func agentTestDef(id, target, sources, direction string, params map[string]string) testsync.Test {
+	p := map[string]string{testspec.SourceAgentsParam: sources}
+	if direction != "" {
+		p[testspec.DirectionParam] = direction
+	}
+	for k, v := range params {
+		p[k] = v
+	}
+	return testsync.Test{ID: id, Type: testspec.AgentType, Target: target, IntervalSeconds: 60, TimeoutSeconds: 3, Params: p}
+}
+
+// An agent runs an agent test only when the test names it, probing the
+// address its peer advertised in the signed bundle; it neither runs nor
+// refuses one between other agents, and refuses one it cannot run.
+func TestAgentTestsRunOnlyOnTheirAgents(t *testing.T) {
+	f := newSyncFixture(t, func(c *TestSyncConfig) { c.AllowPrivateTargets = true })
+	f.host.agentID = selfAgent
+	f.sync.reg.Register("icmp", canary.NewICMP)
+	f.sync.allowed["icmp"] = true
+
+	const (
+		probesPeer       = "10000000-0000-4000-8000-000000000001"
+		probesPeerBack   = "10000000-0000-4000-8000-000000000002"
+		onlyTargeted     = "10000000-0000-4000-8000-000000000003"
+		betweenOthers    = "10000000-0000-4000-8000-000000000004"
+		peerWithoutAddr  = "10000000-0000-4000-8000-000000000005"
+		privateNoExcept  = "10000000-0000-4000-8000-000000000006"
+		privateWithExcpt = "10000000-0000-4000-8000-000000000007"
+	)
+	allowPrivate := map[string]string{canary.AllowPrivateParam: "true"}
+	tests := []testsync.Test{
+		agentTestDef(probesPeer, peerAgent, selfAgent, "", nil),
+		agentTestDef(probesPeerBack, selfAgent, peerAgent, testspec.DirectionBoth, nil),
+		agentTestDef(onlyTargeted, selfAgent, peerAgent, testspec.DirectionOneWay, nil),
+		agentTestDef(betweenOthers, peerAgent, otherAgent, testspec.DirectionBoth, nil),
+		agentTestDef(peerWithoutAddr, otherAgent, selfAgent, "", nil),
+		agentTestDef(privateNoExcept, privateAgent, selfAgent, "", nil),
+		agentTestDef(privateWithExcpt, privateAgent, selfAgent, "", allowPrivate),
+	}
+	peers := map[string]string{peerAgent: "203.0.113.20", selfAgent: "198.51.100.10", privateAgent: "10.20.0.7"}
+	if err := f.sync.accept(f.sign(testsync.Bundle{TenantID: syncTenant, Epoch: 2, Tests: tests, Peers: peers}), false); err != nil {
+		t.Fatal(err)
+	}
+
+	wantRunning := map[string]string{probesPeer: "203.0.113.20", probesPeerBack: "203.0.113.20", privateWithExcpt: "10.20.0.7"}
+	if len(f.host.central) != len(wantRunning) {
+		t.Fatalf("running %d central tests, want %d: %v", len(f.host.central), len(wantRunning), keys(f.host.central))
+	}
+	for id, target := range wantRunning {
+		ct, ok := f.host.central[id]
+		if !ok {
+			t.Fatalf("test %s is not running", id)
+		}
+		if ct.sched.target != target {
+			t.Errorf("test %s probes %q, want the peer's advertised %q", id, ct.sched.target, target)
+		}
+		// Results carry the hash of the definition as distributed, which names
+		// agents rather than addresses, so the control plane matches them.
+		for _, def := range tests {
+			if def.ID == id {
+				if want, _ := testspec.DefinitionHash(def); ct.hash != want || ct.sched.definitionHash != want {
+					t.Errorf("test %s hash = %s, want the distributed definition's %s", id, ct.hash, want)
+				}
+			}
+		}
+	}
+	wantRefused := map[string]string{peerWithoutAddr: "peer_address_unknown", privateNoExcept: "private_target"}
+	if len(f.sync.refused) != len(wantRefused) {
+		t.Fatalf("refused %v, want only %v (tests between other agents are not refusals)", f.sync.refused, wantRefused)
+	}
+	for _, r := range f.sync.refused {
+		if wantRefused[r.GetTestId()] != r.GetReason() {
+			t.Errorf("refused %s as %q, want %q", r.GetTestId(), r.GetReason(), wantRefused[r.GetTestId()])
+		}
+	}
+}
+
+// Without its local opt-in, an agent refuses an agent test whose peer has a
+// private address even when the test carries the exception, as it does any
+// central test (decision D-57).
+func TestAgentTestPrivatePeerNeedsTheAgentsOwnOptIn(t *testing.T) {
+	f := newSyncFixture(t)
+	f.host.agentID = selfAgent
+	f.sync.reg.Register("icmp", canary.NewICMP)
+	f.sync.allowed["icmp"] = true
+	def := agentTestDef("10000000-0000-4000-8000-000000000008", privateAgent, selfAgent, "",
+		map[string]string{canary.AllowPrivateParam: "true"})
+	if reason, _ := f.sync.admitOne(def, map[string]bool{}, map[string]string{privateAgent: "10.20.0.7"}); reason != "private_target" {
+		t.Fatalf("refusal = %q, want private_target", reason)
+	}
+	// An agent that does not run icmp cannot run an agent test either.
+	g := newSyncFixture(t)
+	g.host.agentID = selfAgent
+	def = agentTestDef("10000000-0000-4000-8000-000000000009", peerAgent, selfAgent, "", nil)
+	if reason, _ := g.sync.admitOne(def, map[string]bool{}, map[string]string{peerAgent: "203.0.113.20"}); reason != "type_not_allowed" {
+		t.Fatalf("refusal = %q, want type_not_allowed", reason)
+	}
+}
+
+func keys(m map[string]*centralTest) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}

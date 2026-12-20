@@ -100,7 +100,7 @@ func (s *testSyncer) pullInstantTest(ctx context.Context, client *Client, agentI
 
 func (s *testSyncer) runInstantTest(ctx context.Context, job testsync.InstantAssignment, started time.Time) (canary.Result, string) {
 	fallback := canary.Result{Type: job.Test.Type, StartedAt: started}
-	reason, definition := s.admitOne(job.Test, nil)
+	reason, definition := s.admitOne(job.Test, nil, nil)
 	if reason != "" || configschema.ProspectCollectionEnded(ctx) {
 		return fallback, "policy_refused"
 	}

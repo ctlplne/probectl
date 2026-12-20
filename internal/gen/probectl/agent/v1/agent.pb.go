@@ -93,6 +93,11 @@ type RegisterRequest struct {
 	// the agent itself at start. Empty when it could not be measured. A staged
 	// rollout compares it with the digest the operator expects for the platform.
 	ExecutableDigest string `protobuf:"bytes,6,opt,name=executable_digest,json=executableDigest,proto3" json:"executable_digest,omitempty"`
+	// The address other agents probe to reach this one in agent-to-agent tests:
+	// the agent's a2a.advertise_host, or else the address it reaches the
+	// control plane from. An IP address or hostname of at most 253 bytes; empty
+	// when the agent has none to offer.
+	AdvertiseAddress string `protobuf:"bytes,7,opt,name=advertise_address,json=advertiseAddress,proto3" json:"advertise_address,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -165,6 +170,13 @@ func (x *RegisterRequest) GetPlatform() string {
 func (x *RegisterRequest) GetExecutableDigest() string {
 	if x != nil {
 		return x.ExecutableDigest
+	}
+	return ""
+}
+
+func (x *RegisterRequest) GetAdvertiseAddress() string {
+	if x != nil {
+		return x.AdvertiseAddress
 	}
 	return ""
 }
@@ -4922,14 +4934,15 @@ var File_probectl_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x1dprobectl/agent/v1/agent.proto\x12\x11probectl.agent.v1\x1a,probectl/agent/v1/kubernetes_inventory.proto\"\xc2\x02\n" +
+	"\x1dprobectl/agent/v1/agent.proto\x12\x11probectl.agent.v1\x1a,probectl/agent/v1/kubernetes_inventory.proto\"\xef\x02\n" +
 	"\x0fRegisterRequest\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12#\n" +
 	"\ragent_version\x18\x02 \x01(\tR\fagentVersion\x12\"\n" +
 	"\fcapabilities\x18\x03 \x03(\tR\fcapabilities\x12F\n" +
 	"\x06labels\x18\x04 \x03(\v2..probectl.agent.v1.RegisterRequest.LabelsEntryR\x06labels\x12\x1a\n" +
 	"\bplatform\x18\x05 \x01(\tR\bplatform\x12+\n" +
-	"\x11executable_digest\x18\x06 \x01(\tR\x10executableDigest\x1a9\n" +
+	"\x11executable_digest\x18\x06 \x01(\tR\x10executableDigest\x12+\n" +
+	"\x11advertise_address\x18\a \x01(\tR\x10advertiseAddress\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe5\x02\n" +

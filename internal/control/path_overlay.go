@@ -13,6 +13,7 @@ import (
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/path"
 	"github.com/ctlplne/probectl/internal/store/pathstore"
+	"github.com/ctlplne/probectl/internal/testspec"
 )
 
 // pathOverlayItem is one vantage's round in a path overlay.
@@ -47,9 +48,22 @@ func (s *Server) handleGetPathOverlay(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
-	vantages, err := s.pathVantagesFor(r, tid, test.ID)
+	direction := r.URL.Query().Get("direction")
+	if direction != "" && direction != testspec.Forward && direction != testspec.Reverse {
+		return apierror.Validation("direction must be forward or reverse")
+	}
+	vantages, err := s.pathVantagesFor(r, tid, test)
 	if err != nil {
 		return err
+	}
+	if direction != "" {
+		kept := vantages[:0]
+		for _, v := range vantages {
+			if v.Direction == direction {
+				kept = append(kept, v)
+			}
+		}
+		vantages = kept
 	}
 	truncated := len(vantages) > maxOverlayVantages
 	if truncated {

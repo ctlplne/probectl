@@ -173,7 +173,7 @@ canaries:
 # for brokered responder/initiator tasks (see docs/configuration.md).
 a2a:
   enabled: false
-  # advertise_host: "10.0.0.12"  # address peers reach this agent on (NAT: set explicitly)
+  # advertise_host: "10.0.0.12"  # address peers reach this agent on, for A2A and agent tests (NAT: set explicitly)
   poll_interval: 2s
   responder_ttl: 15s
 

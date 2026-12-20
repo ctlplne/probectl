@@ -2,7 +2,6 @@
   "schema": "probectl.completeness-none-by-design/v1",
   "cells": [
     "F2.config_keys",
-    "F2.migration",
     "F4.config_keys",
     "F4.migration",
     "F5.config_keys",

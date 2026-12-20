@@ -16,6 +16,7 @@ import (
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/pathstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/testspec"
 )
 
 // pathVantage is one place a test's path can be viewed from.
@@ -24,6 +25,12 @@ type pathVantage struct {
 	Label     string `json:"label"`
 	AgentID   string `json:"agent_id,omitempty"`
 	AgentName string `json:"agent_name,omitempty"`
+	// An agent test's vantage also says which way it traces: "forward" from
+	// a source agent toward the target agent, "reverse" from the target agent
+	// back toward its source, and the agent it traces toward.
+	Direction     string `json:"direction,omitempty"`
+	PeerAgentID   string `json:"peer_agent_id,omitempty"`
+	PeerAgentName string `json:"peer_agent_name,omitempty"`
 }
 
 // handleGetPathVantages lists where a test's path can be read from: the
@@ -39,7 +46,7 @@ func (s *Server) handleGetPathVantages(w http.ResponseWriter, r *http.Request) e
 	if err != nil {
 		return err
 	}
-	items, err := s.pathVantagesFor(r, tid, test.ID)
+	items, err := s.pathVantagesFor(r, tid, test)
 	if err != nil {
 		return err
 	}
@@ -50,7 +57,11 @@ func (s *Server) handleGetPathVantages(w http.ResponseWriter, r *http.Request) e
 // pathVantagesFor lists the control plane, then every agent of the tenant that
 // has reported a result for the test, by agent id. An agent that is not the
 // tenant's (or is gone) is never listed.
-func (s *Server) pathVantagesFor(r *http.Request, tid, testID string) ([]pathVantage, error) {
+func (s *Server) pathVantagesFor(r *http.Request, tid string, test *store.Test) ([]pathVantage, error) {
+	if test.Type == testspec.AgentType {
+		return s.agentTestVantages(r, test)
+	}
+	testID := test.ID
 	items := []pathVantage{{Vantage: path.VantageControlPlane, Label: "Control plane"}}
 	seen := map[string]bool{}
 	var agentIDs []string
@@ -88,3 +99,36 @@ func (s *Server) pathVantagesFor(r *http.Request, tid, testID string) ([]pathVan
 // so agent-traced rounds land beside the control plane's (under their own
 // vantage keys).
 func (s *Server) PathStore() pathstore.Store { return s.pathStore }
+
+// agentTestVantages lists an agent test's vantages: the agents it names that
+// probe, sources first, each with the agent it traces toward. The control
+// plane takes no part in an agent test, and an agent that is gone or not the
+// caller's tenant's is left out (the lookups run in the tenant's scope).
+func (s *Server) agentTestVantages(r *http.Request, test *store.Test) ([]pathVantage, error) {
+	items := []pathVantage{}
+	at, err := testspec.ParseAgentTest(test.Target, test.Params)
+	if err != nil || s.pool == nil {
+		return items, nil
+	}
+	err = s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+		names := map[string]string{}
+		for _, id := range append([]string{at.Target}, at.Sources...) {
+			if agent, err := (store.Agents{}).Get(ctx, sc, id); err == nil {
+				names[id] = agent.Name
+			}
+		}
+		for _, id := range at.Participants() {
+			name, ok := names[id]
+			if !ok {
+				continue
+			}
+			peer, direction, _ := at.Role(id)
+			items = append(items, pathVantage{
+				Vantage: path.AgentVantage(id), Label: "Agent " + name, AgentID: id, AgentName: name,
+				Direction: direction, PeerAgentID: peer, PeerAgentName: names[peer],
+			})
+		}
+		return nil
+	})
+	return items, err
+}

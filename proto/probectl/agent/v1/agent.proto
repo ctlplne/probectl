@@ -87,6 +87,11 @@ message RegisterRequest {
   // the agent itself at start. Empty when it could not be measured. A staged
   // rollout compares it with the digest the operator expects for the platform.
   string executable_digest = 6;
+  // The address other agents probe to reach this one in agent-to-agent tests:
+  // the agent's a2a.advertise_host, or else the address it reaches the
+  // control plane from. An IP address or hostname of at most 253 bytes; empty
+  // when the agent has none to offer.
+  string advertise_address = 7;
 }
 
 message RegisterResponse {

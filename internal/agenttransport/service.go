@@ -40,6 +40,7 @@ import (
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/pathstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/testspec"
 	"github.com/ctlplne/probectl/internal/threat/dnstap"
 	"github.com/ctlplne/probectl/internal/usage"
 )
@@ -240,6 +241,13 @@ func (svc *service) Register(ctx context.Context, req *agentv1.RegisterRequest) 
 		svc.log.Warn("rejecting malformed running-executable measurement", "tenant_id", id.TenantID, "agent", id.AgentID)
 		return nil, status.Error(codes.InvalidArgument, "platform must be <os>/<arch> and executable_digest sha256:<64 hex>")
 	}
+	// The address peers probe in agent-to-agent tests rides the signed test
+	// bundle to other agents, so a malformed one is refused, not stored.
+	advertise := req.GetAdvertiseAddress()
+	if advertise != "" && !testspec.ValidAdvertiseAddress(advertise) {
+		svc.log.Warn("rejecting malformed agent advertise address", "tenant", id.TenantID, "agent", id.AgentID)
+		return nil, status.Error(codes.InvalidArgument, "advertise_address must be an IP address or a hostname")
+	}
 	name := req.GetHostname()
 	if name == "" {
 		name = id.AgentID
@@ -265,6 +273,9 @@ func (svc *service) Register(ctx context.Context, req *agentv1.RegisterRequest) 
 				req.GetAgentVersion(), id.String(), req.GetCapabilities(), labels, process)
 			agent = a
 			if e != nil {
+				return e
+			}
+			if e := svc.agents.SetAdvertiseAddress(ctx, s, id.AgentID, advertise); e != nil {
 				return e
 			}
 			return svc.agents.RecordRunningExecutable(ctx, s, id.AgentID, platform, executable)
