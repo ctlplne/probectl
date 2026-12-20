@@ -460,6 +460,15 @@ the overlay has nothing to draw.
   dims everything that does not match an address, network, AS number, prefix or
   city. With nothing selected, **Where it breaks** names the hop where loss
   starts, the biggest delay step, and any vantage whose trace stopped short.
+- **Location check.** Where a geo source places two hops on one vantage's
+  route, a later hop that answered faster than light in fibre could travel
+  there from the earlier hop and back (about 1 ms per 100 km) cannot be where
+  it is placed: the probe that reached it passed the earlier hop first,
+  whatever that router's own reply time. **Where it breaks** names the two
+  hops, the distance and the shortest possible round trip, and the hop's
+  details say so; one of the two locations is wrong, and an anycast address
+  often is. Distances under 300 km are left alone, as within a trace's noise
+  ([`geoLatency.ts`](../web/src/viz/geoLatency.ts)).
 - **Text.** **Text** shows each vantage's route as traceroute-style lines, one per
   TTL, silent ones as `*`.
 - **Collapse.** **Collapse first** and **Collapse last** fold the hops within

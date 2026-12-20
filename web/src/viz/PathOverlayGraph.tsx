@@ -172,6 +172,8 @@ export interface PathOverlayGraphProps {
   vantageLabels: ReadonlyMap<string, string>
   /** The tenant's own interfaces on the path, by address. */
   owned?: ReadonlyMap<string, OwnedInterface>
+  /** Addresses that answered faster than their location allows. */
+  geoDoubts?: ReadonlySet<string>
 }
 
 export function PathOverlayGraph({
@@ -189,6 +191,7 @@ export function PathOverlayGraph({
   matches,
   vantageLabels,
   owned,
+  geoDoubts,
 }: PathOverlayGraphProps) {
   const { locale } = useI18n()
   const [hover, setHover] = useState<OverlaySelection | null>(null)
@@ -269,6 +272,8 @@ export function PathOverlayGraph({
       )
     if (graph.edges.some((e) => e.to === node.id && e.mplsTunnel))
       parts.push('reached through an inferred MPLS tunnel')
+    if (node.ip && geoDoubts?.has(node.ip))
+      parts.push('its location does not fit its response time')
     const mine = mineAt(node)
     if (mine) parts.push(`your device ${deviceName(mine)}: ${mine.summary.toLowerCase()}`)
     else if (node.kind === 'group' && troubled(node))

@@ -43,6 +43,7 @@ import {
 } from './pathViewOptions'
 import { NEAR_CAPACITY_PCT, deviceName, type OwnedInterface } from './ownedInterfaces'
 import { roundChanges } from './routeChanges'
+import { geoConflicts, type GeoConflict } from './geoLatency'
 
 const GEOMETRY = { rowH: 68, top: 44, bottom: 30 }
 const LABEL_MIN_COLUMN = 96
@@ -265,6 +266,10 @@ export function PathOverlayView({
   const findings = useMemo(() => analyzeOverlay(graph, thresholds), [graph, thresholds])
   // How each of the page vantage's rounds changed from the one before.
   const changes = useMemo(() => roundChanges(rounds ?? []), [rounds])
+  // Located hops that answered faster than light allows from an earlier one.
+  const conflicts = useMemo(() => geoConflicts(shown), [shown])
+  const km = (v: number) => formatUnit(v, 'km', locale, { maximumFractionDigits: 0 })
+  const geoDoubts = useMemo(() => new Set(conflicts.map((c) => c.far.ip)), [conflicts])
   // The tenant's own interfaces among the hops on the graph (collapsed ones
   // included), problems first.
   const mine = useMemo(() => {
@@ -510,6 +515,7 @@ export function PathOverlayView({
                   matches={matches}
                   vantageLabels={vantageLabels}
                   owned={owned}
+                  geoDoubts={geoDoubts}
                 />
               </div>
             </>
@@ -532,6 +538,8 @@ export function PathOverlayView({
                 }}
                 onFocusVantage={onFocusVantage}
                 owned={selectedNode.ip ? owned?.get(selectedNode.ip) : undefined}
+                conflict={conflicts.find((c) => c.far.ip === selectedNode.ip)}
+                km={km}
               />
             ) : selectedEdge ? (
               <EdgeDetails
@@ -585,6 +593,14 @@ export function PathOverlayView({
                     </p>
                   )),
                 )}
+                {conflicts.map((c) => (
+                  <p key={`geo:${c.far.ip}`} className={styles.detailsText}>
+                    Location check: {c.far.ip} is placed in {c.far.place}, {km(c.distanceKm)} from{' '}
+                    {c.near.ip} in {c.near.place}, yet answered in {ms(c.far.rttMs)}. Light in fibre
+                    needs at least {ms(c.minimumMs)} for that round trip, so one of the two
+                    locations is wrong (an anycast address often is).
+                  </p>
+                ))}
                 {findings.tunnels.map((edge) => (
                   <p key={edge.id} className={styles.detailsText}>
                     Inferred MPLS tunnel between {nodeName(byID.get(edge.from))} and{' '}
@@ -706,6 +722,8 @@ function NodeDetails({
   onExpand,
   onFocusVantage,
   owned,
+  conflict,
+  km,
 }: {
   node: OverlayNode
   metric: DelayMetric
@@ -717,6 +735,9 @@ function NodeDetails({
   onFocusVantage?: (vantage: string) => void
   /** Set when this hop is one of the tenant's own interfaces. */
   owned?: OwnedInterface
+  /** Set when this hop answered faster than its location allows. */
+  conflict?: GeoConflict
+  km: (v: number) => string
 }) {
   const geo = node.measures.find((m) => m.node.geo)?.node.geo
   const labels = Array.from(
@@ -794,6 +815,15 @@ function NodeDetails({
           <>
             <dt>MPLS</dt>
             <dd className={styles.mono}>{labels.join(', ')}</dd>
+          </>
+        ) : null}
+        {conflict ? (
+          <>
+            <dt>Location check</dt>
+            <dd>
+              Answered in {ms(conflict.far.rttMs)}, but {km(conflict.distanceKm)} from{' '}
+              {conflict.near.ip} needs at least {ms(conflict.minimumMs)}: a location is wrong
+            </dd>
           </>
         ) : null}
         {(node.loops ?? []).map((loop) => (
