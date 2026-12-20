@@ -291,6 +291,25 @@ A detection reaches the places below, all tenant-scoped ([`control/ndr.go`](../i
 | One tenant's detections go quiet during a flood | The fairness gate shed that tenant's flow records | Raise that tenant's flow rate bound; see [Fairness](fairness.md). |
 | No SIEM event for a detection | SIEM export is off | Enable it; see [SIEM export](siem.md). |
 
+## Proof on the shipped stack
+
+Two-tenant integration tests drive the shipped collector, bus and control plane
+with synthetic flow reports and read the detections back through the API:
+
+- The egress-volume detector learns each tenant's own baseline, suppresses a
+  repeat and keeps its incident through a control-plane restart
+  ([`ndr_shipped_integration_test.go`](../internal/flow/ndr_shipped_integration_test.go)).
+- The beaconing, lateral fan-out and egress-intel detectors fire on a
+  20-second metronome, a fan-out to 10 hosts on port 22 and one flow to an
+  address on a threat-intel feed served from a local mirror. Each carries its
+  evidence (interval and jitter, fan-out, feed) on a tenant-owned incident.
+  The other tenant's irregular callbacks and five-host fan-out raise nothing,
+  and it cannot read the first tenant's incidents
+  ([`ndr_flow_detections_shipped_integration_test.go`](../internal/flow/ndr_flow_detections_shipped_integration_test.go)).
+
+The DNS detectors (DGA and exfiltration) have no shipped-stack proof yet: live
+names reach them only from DNS tests and the eBPF layer-7 DNS input.
+
 ## Limits
 
 - DNS tests supply a lookup of the name the test targets, with the agent as the source ([`control/ndr.go`](../internal/control/ndr.go) lines 241 to 251). A name you chose to
