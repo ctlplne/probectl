@@ -353,7 +353,7 @@
       ],
       "name": "AI authoring + discovery",
       "status": "partial",
-      "evidence": "`internal/ai/author`"
+      "evidence": "`internal/ai/author` proposes tests from incidents, flow destinations (with the port and transport their traffic used) and the eBPF service map, schema-validated and never applied without a person; a two-tenant shipped test covers discovery through the CLI and UI. Still missing: observations from DNS names, and a proof of model-backed authoring (the shipped proof uses the deterministic builtin)."
     },
     {
       "ids": [
