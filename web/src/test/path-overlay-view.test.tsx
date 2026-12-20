@@ -146,7 +146,7 @@ describe('path time strip', () => {
     ).not.toMatch(/changed/)
     const legend = screen.getByRole('list', { name: 'Legend' })
     expect(
-      within(legend).getByText('Capped round: its route changed from the round before'),
+      within(legend).getByText('Dot over a round: its route changed from the round before'),
     ).toBeInTheDocument()
   })
 

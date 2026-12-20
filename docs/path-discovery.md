@@ -487,7 +487,7 @@ the overlay has nothing to draw.
   round. **Previous**, **Next** and **Latest** step through them, and every
   vantage on the graph shows its newest round at or before the selected time
   ([`PathTimeStrip.tsx`](../web/src/viz/PathTimeStrip.tsx)). A round whose
-  route changed from the round before carries a cap, and its words say how:
+  route changed from the round before carries a dot, and its words say how:
   the networks it crosses changed, its hop count changed, or other routers
   answered at the same hops. Hops are compared only where both rounds got an
   answer, so a router that rate-limited its replies in one round is not a

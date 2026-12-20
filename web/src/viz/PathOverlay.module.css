@@ -107,9 +107,21 @@
   background: hsl(var(--destructive));
 }
 
-/* A round whose route changed from the round before carries a cap. */
-.tickChanged {
-  box-shadow: inset 0 3px 0 hsl(var(--foreground));
+/* A round whose route changed from the round before carries a dot above
+   its tick. */
+.tickItem {
+  position: relative;
+}
+
+.changeMark {
+  position: absolute;
+  top: calc(-1 * var(--space-3) - var(--space-1));
+  left: 50%;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: hsl(var(--foreground));
+  transform: translateX(-50%);
 }
 
 .tickCurrent {
@@ -310,6 +322,12 @@
   fill: hsl(var(--card));
   font-size: var(--font-size-3xs);
   font-weight: var(--font-weight-semibold);
+}
+
+/* A capsule without a network colour (the collapsed start or end of a
+   route across several networks) is card-filled: its count takes the ink. */
+.groupTextPlain {
+  fill: hsl(var(--foreground));
 }
 
 .lossRing {

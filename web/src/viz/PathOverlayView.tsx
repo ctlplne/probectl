@@ -650,7 +650,7 @@ export function PathOverlayView({
               </li>
               {changes.size > 0 ? (
                 <li className={styles.legendItem}>
-                  Capped round: its route changed from the round before
+                  Dot over a round: its route changed from the round before
                 </li>
               ) : null}
               {findings.loops.length > 0 ? (

@@ -498,7 +498,12 @@ export function PathOverlayGraph({
                         rx={14}
                       />
                     ) : null}
-                    <text className={styles.groupText} x={0} y={3.5} textAnchor="middle">
+                    <text
+                      className={`${styles.groupText} ${node.networkKey ? '' : styles.groupTextPlain}`}
+                      x={0}
+                      y={3.5}
+                      textAnchor="middle"
+                    >
                       {node.members?.length ?? 0}
                     </text>
                     <text className={styles.labelMuted} x={0} y={24} textAnchor="middle">

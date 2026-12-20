@@ -68,11 +68,12 @@ export function PathTimeStrip({
           const s = roundState(round, lossRatio)
           const changed = changes?.get(round.id)
           return (
-            <li key={round.id}>
+            <li key={round.id} className={styles.tickItem}>
+              {changed ? <span className={styles.changeMark} aria-hidden="true" /> : null}
               <button
                 type="button"
                 tabIndex={-1}
-                className={`${styles.tick} ${styles[`tick_${s.tone}`]} ${i === current ? styles.tickCurrent : ''} ${changed ? styles.tickChanged : ''}`}
+                className={`${styles.tick} ${styles[`tick_${s.tone}`]} ${i === current ? styles.tickCurrent : ''}`}
                 aria-pressed={i === current}
                 aria-label={`Round ${i + 1} of ${ordered.length}, ${round.observed_at}, ${s.text}${changed ? `, ${changed.text}` : ''}`}
                 onClick={() => onSelect(round)}
