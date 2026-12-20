@@ -28,8 +28,10 @@ import (
 
 type governanceExportLane struct {
 	id, name, email, cookie, marker, testID, class, floor string
-	retention                                             int
-	token                                                 map[string]string
+	// strategy is how the lane masks PII ("" keeps partial; FX-48, F34).
+	strategy  string
+	retention int
+	token     map[string]string
 }
 
 type governanceView struct {
@@ -39,7 +41,11 @@ type governanceView struct {
 	Floor          string            `json:"redact_from"`
 	IsolationModel string            `json:"isolation_model"`
 	RetentionDays  *int              `json:"retention_days"`
+	Strategies     map[string]string `json:"strategies"`
 }
+
+// keyedToken is the want for a lane whose PII is masked as a keyed pseudonym.
+const keyedToken = "hmac:"
 
 // TestShippedGovernanceAppliesScopedExportPolicy uses disabled synthetic tests
 // as export evidence. Policies and tests enter through the shipped HTTPS API
@@ -51,7 +57,7 @@ func TestShippedGovernanceAppliesScopedExportPolicy(t *testing.T) {
 	stamp := strconv.FormatInt(time.Now().UnixNano(), 36)
 	lanes := [2]governanceExportLane{
 		{name: "Governance Red", email: "ada@acme.example", marker: "192.0.2.11", class: "restricted", floor: "restricted", retention: 21},
-		{name: "Governance Blue", email: "bob@globex.example", marker: "198.51.100.27", class: "pii", floor: "pii", retention: 42},
+		{name: "Governance Blue", email: "bob@globex.example", marker: "198.51.100.27", class: "pii", floor: "pii", strategy: "hash", retention: 42},
 	}
 	for i := range lanes {
 		lane := &lanes[i]
@@ -66,10 +72,14 @@ func TestShippedGovernanceAppliesScopedExportPolicy(t *testing.T) {
 		lane.id = tenant.ID
 		lane.cookie = stack.SignIn(t, lane.id, lane.email, lane.name)
 		lane.token = map[string]string{"PROBECTL_API_TOKEN": stack.APIToken(t, lane.cookie, "audit.read", "governance.read", "lifecycle.export", "tenant.read")}
-		lane.request(t, stack, http.MethodPut, "/v1/governance/policy", map[string]any{
+		policy := map[string]any{
 			"classifications": map[string]string{"ip_address": lane.class},
 			"redact_from":     lane.floor, "redact_export": false, "ai_remote_egress": false,
-		}, http.StatusOK)
+		}
+		if lane.strategy != "" {
+			policy["strategies"] = map[string]string{"pii": lane.strategy}
+		}
+		lane.request(t, stack, http.MethodPut, "/v1/governance/policy", policy, http.StatusOK)
 		lane.request(t, stack, http.MethodPut, "/v1/lifecycle/retention", map[string]int{"flow_retention_days": lane.retention}, http.StatusOK)
 		raw := lane.request(t, stack, http.MethodPost, "/v1/tests", map[string]any{
 			"name": lane.name + " documentation target", "type": "icmp", "target": lane.marker,
@@ -109,6 +119,7 @@ func TestShippedGovernanceAppliesScopedExportPolicy(t *testing.T) {
 		stack.MustCLI(t, operatorEnv, &composed, "governance", "tenant", lane.id)
 		if !composed.Forced || composed.Egress || composed.Floor != lane.floor ||
 			composed.Classes["ip_address"] != lane.class || composed.IsolationModel != "pooled" ||
+			composed.Strategies["pii"] != lane.strategy ||
 			composed.RetentionDays == nil || *composed.RetentionDays != lane.retention {
 			t.Fatalf("provider view lost the tenant's persisted policy or posture: %+v", composed)
 		}
@@ -118,12 +129,16 @@ func TestShippedGovernanceAppliesScopedExportPolicy(t *testing.T) {
 		}
 	}
 
-	wants := [2]string{"", "198.51.100.0/24"}
+	// Blue masks PII as keyed pseudonyms: every redacted export of it must
+	// carry one stable token, never the address or its /24.
+	wants := [2]string{"", keyedToken}
+	var blueTokens []string
 	for i := range lanes {
 		lane, peer := &lanes[i], &lanes[1-i]
 		var policy governanceView
 		stack.MustCLI(t, lane.token, &policy, "governance", "policy")
-		if !policy.Forced || policy.Egress || policy.Floor != lane.floor || policy.Classes["ip_address"] != lane.class {
+		if !policy.Forced || policy.Egress || policy.Floor != lane.floor || policy.Classes["ip_address"] != lane.class ||
+			policy.Strategies["pii"] != lane.strategy {
 			t.Fatalf("tenant CLI disclosed the wrong effective policy: %+v", policy)
 		}
 		var retention struct {
@@ -137,7 +152,9 @@ func TestShippedGovernanceAppliesScopedExportPolicy(t *testing.T) {
 		if exit != 1 || stdout != "" || !strings.Contains(stderr, "missing permission: lifecycle.erase") {
 			t.Fatal("scoped export credential must be refused by the retention route")
 		}
-		assertGovernanceBundle(t, lane, peer, lane.request(t, stack, http.MethodGet, "/v1/lifecycle/export", nil, http.StatusOK), true, wants[i])
+		if token := assertGovernanceBundle(t, lane, peer, lane.request(t, stack, http.MethodGet, "/v1/lifecycle/export", nil, http.StatusOK), true, wants[i]); i == 1 {
+			blueTokens = append(blueTokens, token)
+		}
 		stack.MustCLI(t, lane.token, nil, "audit", "verify")
 		var events struct {
 			Items []audit.Event `json:"items"`
@@ -167,7 +184,10 @@ func TestShippedGovernanceAppliesScopedExportPolicy(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("tenant CLI export failed: %s", stderr)
 	}
-	assertGovernanceBundle(t, &lanes[1], &lanes[0], []byte(stdout), true, wants[1])
+	blueTokens = append(blueTokens, assertGovernanceBundle(t, &lanes[1], &lanes[0], []byte(stdout), true, wants[1]))
+	if len(blueTokens) != 2 || blueTokens[0] != blueTokens[1] {
+		t.Fatalf("Blue's keyed pseudonym changed between exports: %v", blueTokens)
+	}
 
 	var operatorAudit struct {
 		Items []audit.Event `json:"items"`
@@ -213,7 +233,9 @@ func (lane *governanceExportLane) request(t *testing.T, stack *shipped.Stack, me
 	return data
 }
 
-func assertGovernanceBundle(t *testing.T, owner, peer *governanceExportLane, archive []byte, redacted bool, want string) {
+// assertGovernanceBundle checks one export bundle and returns the exported
+// test target. want keyedToken accepts any keyed pseudonym.
+func assertGovernanceBundle(t *testing.T, owner, peer *governanceExportLane, archive []byte, redacted bool, want string) string {
 	t.Helper()
 	files := untar(t, archive)
 	var manifest tenantlife.Manifest
@@ -222,7 +244,12 @@ func assertGovernanceBundle(t *testing.T, owner, peer *governanceExportLane, arc
 		t.Fatalf("export scope or redaction state differs from the owning policy: %+v, %v", manifest, err)
 	}
 	var row struct{ ID, Target string }
-	if err := json.Unmarshal([]byte(files["postgres/tests.jsonl"]), &row); err != nil || row.ID != owner.testID || row.Target != want {
+	err := json.Unmarshal([]byte(files["postgres/tests.jsonl"]), &row)
+	matched := row.Target == want
+	if want == keyedToken {
+		matched = strings.HasPrefix(row.Target, keyedToken) && len(row.Target) == len(keyedToken)+32
+	}
+	if err != nil || row.ID != owner.testID || !matched {
 		t.Fatalf("export failed to preserve the owned test and apply its policy: %+v, %v", row, err)
 	}
 	for name, data := range files {
@@ -230,4 +257,5 @@ func assertGovernanceBundle(t *testing.T, owner, peer *governanceExportLane, arc
 			t.Fatalf("export member %s contains a raw PII marker or sibling test", name)
 		}
 	}
+	return row.Target
 }

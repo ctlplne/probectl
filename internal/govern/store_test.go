@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -19,28 +20,31 @@ import (
 )
 
 // fakeRow is a pgx.Row double for ScanPolicy. It assigns the stored column
-// values into the destinations ScanPolicy passes
-// (classifications []byte, redact_from string, redact_export bool,
-// ai_remote_egress bool), or returns scanErr before any assignment.
+// values into the destinations ScanPolicy passes (PolicyColumns:
+// classifications []byte, redact_from string, redact_export bool,
+// ai_remote_egress bool, strategies []byte), or returns scanErr before any
+// assignment.
 type fakeRow struct {
-	classes  []byte
-	from     string
-	redactEx bool
-	aiEgress bool
-	scanErr  error
+	classes    []byte
+	from       string
+	redactEx   bool
+	aiEgress   bool
+	strategies []byte
+	scanErr    error
 }
 
 func (r fakeRow) Scan(dest ...any) error {
 	if r.scanErr != nil {
 		return r.scanErr
 	}
-	if len(dest) != 4 {
-		return errors.New("fakeRow: expected 4 destinations")
+	if len(dest) != 5 {
+		return errors.New("fakeRow: expected 5 destinations")
 	}
 	*(dest[0].(*[]byte)) = r.classes
 	*(dest[1].(*string)) = r.from
 	*(dest[2].(*bool)) = r.redactEx
 	*(dest[3].(*bool)) = r.aiEgress
+	*(dest[4].(*[]byte)) = r.strategies
 	return nil
 }
 
@@ -65,15 +69,16 @@ func TestScanPolicy(t *testing.T) {
 	t.Run("full row parses classes and fields", func(t *testing.T) {
 		classes, _ := json.Marshal(map[string]string{"hostname": "confidential", "ip": "pii"})
 		pol, ok, err := ScanPolicy(fakeRow{
-			classes:  classes,
-			from:     "pii",
-			redactEx: true,
-			aiEgress: true,
+			classes:    classes,
+			from:       "pii",
+			redactEx:   true,
+			aiEgress:   true,
+			strategies: []byte(`{"pii":"hash"}`),
 		})
 		if err != nil || !ok {
 			t.Fatalf("full-row scan err=%v ok=%v", err, ok)
 		}
-		if pol.RedactFrom != ClassPII || !pol.RedactExport || !pol.AIRemoteEgress {
+		if pol.RedactFrom != ClassPII || !pol.RedactExport || !pol.AIRemoteEgress || pol.Strategies[ClassPII] != StrategyHash {
 			t.Fatalf("scalar fields wrong: %+v", pol)
 		}
 		if got := pol.Overrides[Category("hostname")]; got != ClassConfidential {
@@ -142,8 +147,8 @@ func TestUpsertPolicyTx(t *testing.T) {
 		if q.calls != 1 {
 			t.Fatalf("Exec called %d times, want 1", q.calls)
 		}
-		if len(q.args) != 7 {
-			t.Fatalf("Exec got %d args, want 7: %#v", len(q.args), q.args)
+		if len(q.args) != 9 {
+			t.Fatalf("Exec got %d args, want 9: %#v", len(q.args), q.args)
 		}
 		if q.args[0] != "tenant-a" {
 			t.Errorf("tenant_id arg = %v, want tenant-a (the caller scope, never a body value)", q.args[0])
@@ -161,8 +166,29 @@ func TestUpsertPolicyTx(t *testing.T) {
 		if q.args[3] != true || q.args[4] != true {
 			t.Errorf("redact_export/ai_remote_egress = %v/%v, want true/true", q.args[3], q.args[4])
 		}
-		if q.args[6] != "admin@tenant" {
-			t.Errorf("updated_by arg = %v, want admin@tenant", q.args[6])
+		if q.args[5] != "{}" || q.args[6] != "" {
+			t.Errorf("strategies/pseudonym_key = %v/%v, want {} and no key for a policy without hash", q.args[5], q.args[6])
+		}
+		if q.args[8] != "admin@tenant" {
+			t.Errorf("updated_by arg = %v, want admin@tenant", q.args[8])
+		}
+	})
+
+	t.Run("a policy that hashes gets a sealed key in the same write", func(t *testing.T) {
+		q := &fakeQuerier{t: t}
+		pol := Policy{Strategies: map[Class]Strategy{ClassPII: StrategyHash}}
+		if err := UpsertPolicyTx(context.Background(), q, "00000000-0000-4000-8000-000000000001", pol, "by"); err != nil {
+			t.Fatalf("UpsertPolicyTx: %v", err)
+		}
+		if q.args[5] != `{"pii":"hash"}` {
+			t.Errorf("strategies arg = %v", q.args[5])
+		}
+		key, ok, err := OpenPseudonymKey(context.Background(), "00000000-0000-4000-8000-000000000001", q.args[6].(string))
+		if err != nil || !ok || len(key) != pseudonymKeyBytes {
+			t.Fatalf("pseudonym key arg does not open to a key: %v, %v", ok, err)
+		}
+		if !strings.Contains(q.sql, "THEN excluded.pseudonym_key") {
+			t.Error("the upsert must keep a key the row already holds")
 		}
 	})
 

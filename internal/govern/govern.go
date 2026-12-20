@@ -149,6 +149,13 @@ type Policy struct {
 	// Composed (delegated) governance, recorded for the unified view only:
 	RetentionDays *int   `json:"retention_days,omitempty"` // S-T5
 	Residency     string `json:"residency,omitempty"`      // S-T2 / S-EE2
+
+	// pseudonymKey is the tenant's own key for the hash strategy (FX-48,
+	// F34), attached by AttachPseudonymKeyTx when a policy is read for
+	// masking. It is never serialized. Without it, a value the policy hashes
+	// is written as [redacted]: the hash strategy never emits an unkeyed
+	// digest.
+	pseudonymKey []byte
 }
 
 // ClassOf returns the effective class of a category under this policy.

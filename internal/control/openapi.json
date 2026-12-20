@@ -16761,6 +16761,14 @@
                     "additionalProperties": {
                       "type": "string"
                     }
+                  },
+                  "strategies": {
+                    "type": "object",
+                    "description": "How each class is masked, by class (public, internal, confidential, pii). hash writes a keyed pseudonym: HMAC-SHA256 under the tenant's own sealed key, the same token for the same value within the tenant and unrelated tokens across tenants. Restricted values are always dropped; none is refused (raise redact_from instead). Omitted or empty keeps the partial default.",
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": ["partial", "hash", "drop"]
+                    }
                   }
                 }
               }

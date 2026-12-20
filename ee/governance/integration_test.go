@@ -295,3 +295,47 @@ func TestProviderGovernanceFirstEditRollsBackOnAuditFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestProviderSetKeyedPseudonymsMaskExportsPerTenant (FX-48, F34): a hash
+// strategy set from the provider plane reaches the export seam with each
+// tenant's own key attached, so one address masks to a different token per
+// tenant, and the same one on every read.
+func TestProviderSetKeyedPseudonymsMaskExportsPerTenant(t *testing.T) {
+	pool := itPool(t)
+	defer pool.Close()
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+	tnA := itTenant(t, pool, fmt.Sprintf("it-gov-pseudo-a-%d", suffix))
+	tnB := itTenant(t, pool, fmt.Sprintf("it-gov-pseudo-b-%d", suffix))
+	store := NewStore(pool)
+	hashed := govern.Policy{RedactFrom: govern.ClassPII, RedactExport: true,
+		Strategies: map[govern.Class]govern.Strategy{govern.ClassPII: govern.StrategyHash}}
+	for _, tenant := range []string{tnA, tnB} {
+		if err := setTestProviderPolicy(ctx, store, tenant, hashed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	govern.SetSource(store)
+	defer govern.Reset()
+	mask := func(tenant string) string {
+		t.Helper()
+		pol, err := govern.PolicyForStrict(ctx, tenant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := map[string]any{"dst_ip": "198.51.100.23"}
+		govern.RedactRow(pol, row)
+		token, _ := row["dst_ip"].(string)
+		if len(token) != len("hmac:")+32 || token[:5] != "hmac:" {
+			t.Fatalf("tenant %s did not get a keyed token: %q", tenant, token)
+		}
+		return token
+	}
+	first := mask(tnA)
+	if mask(tnA) != first {
+		t.Fatal("one tenant's token changed between reads")
+	}
+	if mask(tnB) == first {
+		t.Fatal("two tenants share a token for one address")
+	}
+}

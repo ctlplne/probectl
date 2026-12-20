@@ -265,7 +265,7 @@
       ],
       "name": "Advanced governance",
       "status": "partial",
-      "evidence": "`internal/govern`, retention/erasure/redaction, BYOK"
+      "evidence": "`internal/govern`, retention/erasure/redaction, BYOK. FX-48: a tenant or its provider chooses partial, hash or drop per class, and hash is a keyed pseudonym (HMAC-SHA256 under a random per-tenant key sealed through `internal/tenantcrypto`, created with the policy, re-sealed by the envelope rewrap), proven per tenant by `TestKeyedPseudonymsStayInTheirTenant` and `TestProviderSetKeyedPseudonymsMaskExportsPerTenant`. Still missing: residency enforcement and hold-your-own-key."
     },
     {
       "ids": [

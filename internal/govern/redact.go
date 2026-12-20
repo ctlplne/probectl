@@ -8,14 +8,12 @@ package govern
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"net"
 	"net/url"
 	"regexp"
 	"strings"
 
-	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/redactpat"
 )
 
@@ -28,8 +26,11 @@ const (
 	// StrategyPartial keeps a useful, non-identifying prefix (IP → network,
 	// email → first char + domain, MAC → OUI) — the default.
 	StrategyPartial Strategy = "partial"
-	// StrategyHash replaces the value with a stable salted-free SHA-256 prefix
-	// (pseudonymization: correlatable, not reversible).
+	// StrategyHash replaces the value with a keyed pseudonym: HMAC-SHA256
+	// under the tenant's own key (FX-48, F34). The same value in one tenant
+	// always gets the same token, so rows stay correlatable; another tenant's
+	// token for it is unrelated, and without the key nobody can test a guess.
+	// With no key available the value is written as [redacted].
 	StrategyHash Strategy = "hash"
 	// StrategyDrop removes the value entirely.
 	StrategyDrop Strategy = "drop"
@@ -58,8 +59,10 @@ var (
 
 // Redact masks one value of a category under a strategy. It is idempotent for
 // already-masked inputs where it can tell, and never panics on malformed input
-// (it falls back to a generic mask). All hashing routes through internal/crypto
-// (FIPS, guardrail 3).
+// (it falls back to a generic mask). The hash strategy needs the tenant's key,
+// which only a Policy carries, so here it writes [redacted]; masking through a
+// Policy (RedactRow, RedactJSONL, RedactTelemetryText) gives the keyed
+// pseudonym.
 func Redact(cat Category, value string, strategy Strategy) string {
 	if strategy == StrategyNone || value == "" {
 		return value
@@ -68,8 +71,7 @@ func Redact(cat Category, value string, strategy Strategy) string {
 		return ""
 	}
 	if strategy == StrategyHash {
-		sum := crypto.Hash([]byte(value))
-		return "sha256:" + hex.EncodeToString(sum)[:16]
+		return telemetryRedacted
 	}
 	// StrategyPartial: category-aware masking.
 	switch cat {
@@ -243,7 +245,7 @@ func redactTelemetryInline(pol Policy, cat Category, value string) string {
 	if strategy == StrategyDrop {
 		return telemetryRedacted
 	}
-	return Redact(cat, value, strategy)
+	return pol.maskValue(cat, value, strategy)
 }
 
 func telemetryStrategyFor(pol Policy, cat Category) Strategy {
@@ -446,7 +448,7 @@ func redactCategoryValue(pol Policy, cat Category, strategy Strategy, v any) any
 		case CatURLPath, CatObjectKey:
 			return redactPathLike(pol, x)
 		default:
-			return Redact(cat, x, strategy)
+			return pol.maskValue(cat, x, strategy)
 		}
 	case map[string]any:
 		return redactMapCopy(pol, x)

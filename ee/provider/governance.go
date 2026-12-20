@@ -56,6 +56,9 @@ type composed struct {
 	// L7CaptureRedaction is the tenant's stated eBPF L7 capture redaction
 	// (D-43): length, metadata, headers or full; no statement is metadata.
 	L7CaptureRedaction string `json:"l7_capture_redaction"`
+	// Strategies is how each class is masked when not the default partial
+	// (FX-48, F34): hash is a keyed pseudonym, drop removes the value.
+	Strategies map[string]string `json:"strategies"`
 }
 
 // l7CaptureMode normalizes a stored L7 capture statement the way the tenant's
@@ -83,6 +86,7 @@ func (h *Handler) handleGovernanceView(w http.ResponseWriter, r *http.Request, _
 		AIRemoteEgress:     pol.AIRemoteEgress,
 		BYOK:               "none",
 		L7CaptureRedaction: l7CaptureMode(""),
+		Strategies:         pol.StrategyStrings(),
 	}
 	if pol.RedactFrom != govern.ClassUnset {
 		view.RedactFrom = pol.RedactFrom.String()
@@ -150,6 +154,9 @@ func (h *Handler) handlePutGovernance(w http.ResponseWriter, r *http.Request, op
 		// /v1/governance/policy route. A *bool lets us tell "omitted" (preserve
 		// the tenant's value) apart from an explicit change attempt (refused).
 		AIRemoteEgress *bool `json:"ai_remote_egress"`
+		// Strategies sets how each class is masked (FX-48, F34); omitted
+		// keeps the tenant's current strategies.
+		Strategies map[string]string `json:"strategies"`
 	}
 	if err := decode(r, &in); err != nil {
 		return err
@@ -158,6 +165,11 @@ func (h *Handler) handlePutGovernance(w http.ResponseWriter, r *http.Request, op
 	if in.RedactFrom != "" && pol.RedactFrom == govern.ClassUnset {
 		return errBadJSON{strErr("redact_from must be one of: public, internal, confidential, pii, restricted")}
 	}
+	strategies, err := govern.ParseStrategies(in.Strategies)
+	if err != nil {
+		return errBadJSON{strErr(err.Error())}
+	}
+	pol.Strategies = strategies
 	if in.Overrides != nil {
 		pol.Overrides = map[govern.Category]govern.Class{}
 		for cat, cls := range in.Overrides {
@@ -180,6 +192,9 @@ func (h *Handler) handlePutGovernance(w http.ResponseWriter, r *http.Request, op
 			next.AIRemoteEgress = prior.AIRemoteEgress
 			if in.Overrides == nil {
 				next.Overrides = prior.Overrides
+			}
+			if in.Strategies == nil {
+				next.Strategies = prior.Strategies
 			}
 			return next, nil
 		},

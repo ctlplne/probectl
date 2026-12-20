@@ -467,6 +467,42 @@ describe('provider console (S-T1)', () => {
     })
   })
 
+  test('FX-48: the governance card shows and changes how PII is masked, keeping other classes', async () => {
+    const base = providerStub()
+    const stub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (
+        url.includes('/provider/v1/tenants/tn_1/governance') &&
+        (init?.method ?? 'GET') === 'GET'
+      ) {
+        const view = await (await base(input, init)).json()
+        return jsonResponse({ ...view, strategies: { pii: 'hash', confidential: 'drop' } })
+      }
+      return base(input, init)
+    })
+    vi.stubGlobal('fetch', stub)
+    renderApp('/provider')
+    expect(await screen.findByText('Data governance')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText(/tenant id \(governance\)/i), 'tn_1')
+    await userEvent.click(screen.getByRole('button', { name: /^load$/i }))
+    expect(await screen.findByText(/PII as keyed pseudonyms/)).toBeInTheDocument()
+    const masking = screen.getByLabelText('How PII is masked')
+    expect(masking).toHaveValue('hash')
+    await userEvent.selectOptions(masking, 'drop')
+    await userEvent.click(screen.getByRole('button', { name: /save governance/i }))
+    expect(await screen.findByText(/governance policy saved/i)).toBeInTheDocument()
+    const put = stub.mock.calls.find(
+      (c) =>
+        String(c[0]).includes('/tenants/tn_1/governance') &&
+        (c[1] as RequestInit)?.method === 'PUT',
+    )
+    expect(JSON.parse(String((put![1] as RequestInit).body))).toEqual({
+      redact_from: 'pii',
+      redact_export: false,
+      strategies: { pii: 'drop', confidential: 'drop' },
+    })
+  })
+
   test('S-T7 fairness: accounting renders (shed + rejections flagged) and the policy PUT sends the right payload', async () => {
     const stub = providerStub()
     vi.stubGlobal('fetch', stub)

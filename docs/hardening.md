@@ -210,17 +210,19 @@ Rotation has two phases: overlap, then proof of retirement.
    ```
 
    The command refuses a `--from-key-id` equal to the active key id
-   ([`envelope_rewrap.go:68`](../cmd/probectl-control/envelope_rewrap.go)). It walks
+   ([`envelope_rewrap.go:70`](../cmd/probectl-control/envelope_rewrap.go)). It walks
    these stores and re-seals values stamped with the retired key under the active
-   key: `alert_rules.channels`, `tenant_idp.client_secret_sealed`, the
+   key: `alert_rules.channels`, `tenant_idp.client_secret_sealed`, each
+   tenant's pseudonym key in `tenant_governance.pseudonym_key` (see
+   [Data governance](governance.md)), the
    deployment-global `agent_ca.key_sealed`, and on builds with `ee/` also
    `tenant_keys.wrapped_kek` and `provider_operators.totp`
-   ([`envelope_rewrap.go:111-140`](../cmd/probectl-control/envelope_rewrap.go),
+   ([`envelope_rewrap.go`](../cmd/probectl-control/envelope_rewrap.go),
    [`ee_attach.go:821-847`](../cmd/probectl-control/ee_attach.go)). Unless it is a dry
    run, it appends a provider-audit event, `envelope.rewrap`, with no secret in it
-   ([`envelope_rewrap.go:90`](../cmd/probectl-control/envelope_rewrap.go)). When the run
+   ([`envelope_rewrap.go:98`](../cmd/probectl-control/envelope_rewrap.go)). When the run
    is not a dry run and `PROBECTL_AUDIT_WORM_DIR` is set, it first reconciles the
-   provider chain ([`envelope_rewrap.go:71-74`](../cmd/probectl-control/envelope_rewrap.go)).
+   provider chain ([`envelope_rewrap.go:78-80`](../cmd/probectl-control/envelope_rewrap.go)).
 3. Remove `old-id` from `PROBECTL_ENVELOPE_OPENER_KEYS`, restart, and prove the key
    is retired:
 
@@ -229,7 +231,7 @@ Rotation has two phases: overlap, then proof of retirement.
    ```
 
    Verify exits with an error while any sealed value still carries the retired id
-   ([`envelope_rewrap.go:87`](../cmd/probectl-control/envelope_rewrap.go)).
+   ([`envelope_rewrap.go:93`](../cmd/probectl-control/envelope_rewrap.go)).
 4. Rewrap encrypted Postgres backup containers that must outlive the old key before
    you destroy it:
 

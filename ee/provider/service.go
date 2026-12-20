@@ -276,6 +276,7 @@ func governanceAuditData(prior govern.Policy, priorFound bool, next govern.Polic
 		"redact_from":              map[string]any{"old": classString(prior, priorFound), "new": classString(next, true)},
 		"redact_export":            map[string]any{"old": oldExport, "new": next.RedactExport},
 		"classification_overrides": len(next.Overrides),
+		"strategies":               map[string]any{"old": prior.StrategyStrings(), "new": next.StrategyStrings()},
 		"prior_policy_existed":     priorFound,
 	}
 }

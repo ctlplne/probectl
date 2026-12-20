@@ -43,7 +43,12 @@ func (s *Store) PolicyFor(ctx context.Context, tenantID string) (govern.Policy, 
 	err := tenancy.InProvider(ctx, s.pool, func(ctx context.Context, q tenancy.Querier) error {
 		var e error
 		pol, found, e = govern.ScanPolicy(q.QueryRow(ctx,
-			`SELECT classifications, redact_from, redact_export, ai_remote_egress FROM tenant_governance WHERE tenant_id = $1`, tenantID))
+			`SELECT `+govern.PolicyColumns+` FROM tenant_governance WHERE tenant_id = $1`, tenantID))
+		if e != nil || !found {
+			return e
+		}
+		// FX-48 (F34): the policy masks with the tenant's own pseudonym key.
+		pol, e = govern.AttachPseudonymKeyTx(ctx, q, tenantID, pol)
 		return e
 	})
 	return pol, found, err
@@ -71,7 +76,7 @@ func (s *Store) ChangeAudited(ctx context.Context, tenantID, by string,
 		if priorFound {
 			var exists bool
 			prior, exists, err = govern.ScanPolicy(q.QueryRow(ctx, `
-				SELECT classifications, redact_from, redact_export, ai_remote_egress
+				SELECT `+govern.PolicyColumns+`
 				  FROM tenant_governance WHERE tenant_id = $1 FOR UPDATE`, tenantID))
 			if err != nil {
 				return err

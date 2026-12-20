@@ -76,6 +76,7 @@ func governancePolicyView(pol govern.Policy) map[string]any {
 		"redact_export":    pol.RedactExport,
 		"redact_from":      effectiveRedactFrom(pol),
 		"classifications":  classes,
+		"strategies":       pol.StrategyStrings(),
 	}
 }
 
@@ -119,6 +120,9 @@ func (s *Server) handleGovernancePolicyPut(w http.ResponseWriter, r *http.Reques
 		RedactFrom     string            `json:"redact_from"`
 		RedactExport   bool              `json:"redact_export"`
 		AIRemoteEgress bool              `json:"ai_remote_egress"`
+		// Strategies sets how each class is masked (FX-48, F34): partial,
+		// hash (a keyed pseudonym) or drop.
+		Strategies map[string]string `json:"strategies"`
 	}
 	if err := decodeJSON(r, &in); err != nil {
 		return err
@@ -127,6 +131,11 @@ func (s *Server) handleGovernancePolicyPut(w http.ResponseWriter, r *http.Reques
 	if in.RedactFrom != "" && pol.RedactFrom == govern.ClassUnset {
 		return apierror.Validation("redact_from must be one of: public, internal, confidential, pii, restricted")
 	}
+	strategies, err := govern.ParseStrategies(in.Strategies)
+	if err != nil {
+		return apierror.Validation(err.Error())
+	}
+	pol.Strategies = strategies
 	if len(in.Overrides) > 0 {
 		pol.Overrides = map[govern.Category]govern.Class{}
 		for cat, cls := range in.Overrides {
@@ -156,6 +165,8 @@ func (s *Server) handleGovernancePolicyPut(w http.ResponseWriter, r *http.Reques
 			"prior_policy_existed":   priorFound,
 			"redact_export":          pol.RedactExport,
 			"redact_from":            effectiveRedactFrom(pol),
+			"strategies":             pol.StrategyStrings(),
+			"prior_strategies":       prior.StrategyStrings(),
 		}, "success")
 		_, e := audit.TenantAppend(ctx, sc, actor, governancePolicyAuditAction, tid, data)
 		return e

@@ -314,6 +314,38 @@ func TestGovernanceRedactionEditKeepsUnspecifiedClassifications(t *testing.T) {
 	}
 }
 
+// TestGovernanceStrategyEditsAreValidatedAndKeptWhenOmitted (FX-48, F34): the
+// provider sets a masking strategy per class; an edit that omits strategies
+// keeps the tenant's, an empty object clears them, and a strategy that would
+// leave values unmasked is refused.
+func TestGovernanceStrategyEditsAreValidatedAndKeptWhenOmitted(t *testing.T) {
+	f, store, token := governedFixture(t)
+	const path = "/provider/v1/tenants/tn_1/governance"
+	rec := f.doAuthed(t, token, http.MethodPut, path, map[string]any{
+		"redact_from": "pii", "strategies": map[string]string{"pii": "hash"},
+	})
+	if got := store.pols["tn_1"]; rec.Code != http.StatusOK || got.Strategies[govern.ClassPII] != govern.StrategyHash {
+		t.Fatalf("set hash: status %d, policy %+v", rec.Code, got)
+	}
+	view := f.doAuthed(t, token, http.MethodGet, path, nil)
+	if view.Code != http.StatusOK || !strings.Contains(view.Body.String(), `"strategies":{"pii":"hash"}`) {
+		t.Fatalf("view does not show the strategy: %d %s", view.Code, view.Body.String())
+	}
+	rec = f.doAuthed(t, token, http.MethodPut, path, map[string]any{"redact_from": "pii", "redact_export": true})
+	if got := store.pols["tn_1"]; rec.Code != http.StatusOK || got.Strategies[govern.ClassPII] != govern.StrategyHash {
+		t.Fatalf("an edit without strategies dropped them: status %d, policy %+v", rec.Code, got)
+	}
+	rec = f.doAuthed(t, token, http.MethodPut, path, map[string]any{"redact_from": "pii", "strategies": map[string]string{}})
+	if got := store.pols["tn_1"]; rec.Code != http.StatusOK || len(got.Strategies) != 0 {
+		t.Fatalf("an empty object did not clear the strategies: status %d, policy %+v", rec.Code, got)
+	}
+	for _, refused := range []map[string]string{{"pii": "none"}, {"restricted": "partial"}} {
+		if rec := f.doAuthed(t, token, http.MethodPut, path, map[string]any{"strategies": refused}); rec.Code != http.StatusBadRequest {
+			t.Fatalf("strategies %v accepted: %d", refused, rec.Code)
+		}
+	}
+}
+
 func TestGovernanceDatabaseWriteRequiresTransactionalAudit(t *testing.T) {
 	f, _, _ := governedFixture(t)
 	query := struct{ tenancy.Querier }{}

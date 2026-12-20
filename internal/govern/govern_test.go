@@ -47,11 +47,10 @@ func TestRedactionStrategies(t *testing.T) {
 	if got := Redact(CatIPAddress, "203.0.113.42", StrategyDrop); got != "" {
 		t.Errorf("drop: %q", got)
 	}
-	// hash is stable + non-reversible-looking.
-	h1 := Redact(CatIPAddress, "203.0.113.42", StrategyHash)
-	h2 := Redact(CatIPAddress, "203.0.113.42", StrategyHash)
-	if h1 != h2 || !strings.HasPrefix(h1, "sha256:") || strings.Contains(h1, "203.0.113") {
-		t.Errorf("hash unstable/leaky: %q vs %q", h1, h2)
+	// hash needs the tenant's key, which only a Policy carries (FX-48, F34):
+	// on its own it never emits an unkeyed digest anyone could recompute.
+	if got := Redact(CatIPAddress, "203.0.113.42", StrategyHash); got != "[redacted]" {
+		t.Errorf("hash without a key: %q", got)
 	}
 	// none is a no-op.
 	if got := Redact(CatIPAddress, "203.0.113.42", StrategyNone); got != "203.0.113.42" {

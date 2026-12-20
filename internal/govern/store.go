@@ -27,23 +27,30 @@ import (
 // (PolicyStore below, tenant-scoped under RLS). Keeping the scan + upsert in one
 // place means the two paths can never drift on columns or marshaling.
 
-// ScanPolicy scans a tenant_governance row selected as
-// (classifications, redact_from, redact_export, ai_remote_egress). ok=false with
-// a nil error means no row exists (the deployment defaults apply).
+// PolicyColumns is the tenant_governance select list ScanPolicy reads. Every
+// reader selects it, so a new column cannot reach one reader and miss another.
+const PolicyColumns = "classifications, redact_from, redact_export, ai_remote_egress, strategies"
+
+// ScanPolicy scans a tenant_governance row selected as PolicyColumns.
+// ok=false with a nil error means no row exists (the deployment defaults
+// apply). The pseudonym key is not read here; AttachPseudonymKeyTx adds it
+// where a policy is used for masking.
 func ScanPolicy(row pgx.Row) (Policy, bool, error) {
 	var (
-		classes  []byte
-		from     string
-		redactEx bool
-		aiEgress bool
+		classes    []byte
+		from       string
+		redactEx   bool
+		aiEgress   bool
+		strategies []byte
 	)
-	if err := row.Scan(&classes, &from, &redactEx, &aiEgress); err != nil {
+	if err := row.Scan(&classes, &from, &redactEx, &aiEgress, &strategies); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Policy{}, false, nil
 		}
 		return Policy{}, false, err
 	}
-	pol := Policy{RedactFrom: ParseClass(from), RedactExport: redactEx, AIRemoteEgress: aiEgress}
+	pol := Policy{RedactFrom: ParseClass(from), RedactExport: redactEx, AIRemoteEgress: aiEgress,
+		Strategies: scanStrategies(strategies)}
 	if len(classes) > 0 {
 		raw := map[string]string{}
 		if err := json.Unmarshal(classes, &raw); err == nil && len(raw) > 0 {
@@ -62,6 +69,10 @@ func ScanPolicy(row pgx.Row) (Policy, bool, error) {
 // or the tenant-GUC-scoped maintenance transaction (PolicyStore.SetTenantPolicy).
 // tenant_id is always the caller-supplied scope identity, never a request body
 // value (docs/guardrails.md G7-1).
+//
+// A policy that selects the hash strategy gets the tenant's pseudonym key in
+// the same write (FX-48, F34). A key the row already holds is kept, so a value
+// keeps its token across policy edits and exports.
 func UpsertPolicyTx(ctx context.Context, q tenancy.Querier, tenantID string, pol Policy, by string) error {
 	classes := map[string]string{}
 	for cat, cls := range pol.Overrides {
@@ -71,21 +82,36 @@ func UpsertPolicyTx(ctx context.Context, q tenancy.Querier, tenantID string, pol
 	if err != nil {
 		return err
 	}
+	strategies, err := strategiesJSON(pol)
+	if err != nil {
+		return err
+	}
+	sealedKey := ""
+	if pol.UsesHash() {
+		if sealedKey, err = newSealedPseudonymKey(ctx, tenantID); err != nil {
+			return fmt.Errorf("govern: seal the tenant's pseudonym key: %w", err)
+		}
+	}
 	from := ""
 	if pol.RedactFrom != ClassUnset {
 		from = pol.RedactFrom.String()
 	}
 	_, err = q.Exec(ctx, `
-		INSERT INTO tenant_governance (tenant_id, classifications, redact_from, redact_export, ai_remote_egress, updated_at, updated_by)
-		VALUES ($1, $2::jsonb, $3, $4, $5, $6, $7)
+		INSERT INTO tenant_governance (tenant_id, classifications, redact_from, redact_export, ai_remote_egress,
+			strategies, pseudonym_key, updated_at, updated_by)
+		VALUES ($1, $2::jsonb, $3, $4, $5, $6::jsonb, $7, $8, $9)
 		ON CONFLICT (tenant_id) DO UPDATE SET
 			classifications  = excluded.classifications,
 			redact_from      = excluded.redact_from,
 			redact_export    = excluded.redact_export,
 			ai_remote_egress = excluded.ai_remote_egress,
+			strategies       = excluded.strategies,
+			pseudonym_key    = CASE WHEN tenant_governance.pseudonym_key = ''
+			                        THEN excluded.pseudonym_key
+			                        ELSE tenant_governance.pseudonym_key END,
 			updated_at       = excluded.updated_at,
 			updated_by       = excluded.updated_by`,
-		tenantID, string(classesJSON), from, pol.RedactExport, pol.AIRemoteEgress, time.Now().UTC(), by)
+		tenantID, string(classesJSON), from, pol.RedactExport, pol.AIRemoteEgress, strategies, sealedKey, time.Now().UTC(), by)
 	return err
 }
 
@@ -252,7 +278,7 @@ func (s *PolicyStore) TenantPolicy(ctx context.Context, tenantID string) (Policy
 	err := tenancy.InTenant(tctx, s.pool, func(ctx context.Context, sc tenancy.Scope) error {
 		var e error
 		pol, found, e = ScanPolicy(sc.Q.QueryRow(ctx,
-			`SELECT classifications, redact_from, redact_export, ai_remote_egress FROM tenant_governance WHERE tenant_id = $1`, tenantID))
+			`SELECT `+PolicyColumns+` FROM tenant_governance WHERE tenant_id = $1`, tenantID))
 		return e
 	})
 	return pol, found, err

@@ -196,7 +196,7 @@ is set, or `partial` ([`govern.go:175-187`](../internal/govern/govern.go)).
 | Strategy | What it does | Example input `203.0.113.42` |
 | --- | --- | --- |
 | `partial` (default) | keeps a coarse, non-identifying part | `203.0.113.0/24` |
-| `hash` | replaces the value with `sha256:` and 16 hex characters | the same input always gives the same token |
+| `hash` | replaces the value with a keyed pseudonym: `hmac:` and 32 hex characters, under the tenant's own key | the same address always gives the same token in this tenant; another tenant's token for it is unrelated |
 | `drop` | removes the value | an empty string on export and in `Redact`; the text `[redacted]` on the OpenTelemetry ingest path |
 | `none` | leaves the value as is | `203.0.113.42` |
 
@@ -230,18 +230,35 @@ The unit tests assert these examples
 
 Five more rules decide what you see.
 
-- **A stored policy cannot set the strategy.** The `Policy` type has a
-  per-class `Strategies` map, but the table has no column for it and the row
-  scan never fills it ([`govern.go:137`](../internal/govern/govern.go),
-  [`store.go:33-57`](../internal/govern/store.go)). A tenant's masking is
-  therefore `partial`, with `drop` for `restricted` categories. The `hash` and
-  `none` strategies exist in code, but no stored policy selects them.
-- **`hash` is not salted.** It is a plain [SHA-256](glossary.md#sha-256) prefix through the
-  [`internal/crypto`](../internal/crypto/crypto.go) provider
-  ([`redact.go:31-33`](../internal/govern/redact.go),
-  [`redact.go:70-73`](../internal/govern/redact.go)). Anyone can compute the
-  same token from a guessed value, so a small value space, such as IPv4, is
-  recoverable by trying every input.
+- **A tenant or its provider chooses the strategy per class.** The policy's
+  `strategies` field, as `{"pii": "hash"}`, sets `partial`, `hash` or `drop`
+  for `public`, `internal`, `confidential` or `pii`, through
+  `PUT /v1/governance/policy` or the provider's
+  `PUT /provider/v1/tenants/{id}/governance` and the **How PII is masked**
+  choice in the provider console. `restricted` is always dropped, and `none`
+  is refused: to leave a class unmasked, raise `redact_from` above it
+  ([`pseudonym.go`](../internal/govern/pseudonym.go) `ParseStrategies`). A
+  provider edit that omits `strategies` keeps the tenant's; an empty object
+  clears them. The tenant's audit receipt records the old and new strategies.
+- **`hash` is a keyed pseudonym.** It is HMAC-SHA256, through the
+  [`internal/crypto`](../internal/crypto/crypto.go) provider, under a random
+  32-byte key that belongs to one tenant
+  ([`pseudonym.go`](../internal/govern/pseudonym.go)). The policy write that
+  first selects `hash` creates the key in the same transaction and seals it
+  through `internal/tenantcrypto`, under the deployment envelope or, with BYOK,
+  the tenant's own key; later edits keep it, so a value keeps its token across
+  exports. A token shows only that two masked values were equal in one
+  tenant's export: without the key nobody can test a guessed address, and the
+  same address has unrelated tokens in two tenants. Addresses, MAC addresses
+  and email addresses are written in one canonical form first, so
+  `::ffff:203.0.113.42` and `203.0.113.42` share a token. The key goes when the
+  tenant's row is deleted, and a destroyed BYOK key makes it unreadable; with
+  no readable key, a hashed value is written as `[redacted]`, never as an
+  unkeyed digest. The deployment envelope rewrap re-seals the keys
+  ([Hardening](hardening.md)). A two-tenant test proves the tokens differ per
+  tenant, survive an edit and a key rotation, and stay out of the other
+  tenant's scope
+  ([`governance_pseudonym_integration_test.go`](../internal/control/governance_pseudonym_integration_test.go)).
 - **Credential shapes are masked in text, with one exception.** Secrets, URL
   passwords, payment-card numbers and numbers shaped like a US Social
   Security number are masked whatever the policy says on the ingest path, on

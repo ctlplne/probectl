@@ -144,6 +144,15 @@ func collectEnvelopeRewrap(ctx context.Context, cfg *config.Config, db *store.DB
 	receipt.Stores = append(receipt.Stores, idpTotal)
 	receipt.Total.Add(idpTotal)
 
+	// FX-48 (F34): each tenant's pseudonym key is sealed with the same
+	// deployment envelope on its provider-owned governance row.
+	pseudonymStats, err := store.RewrapEnvelopePseudonymKeys(ctx, db.Pool(), activeKeyID, fromKeyID, dryRun, verifyOpen)
+	if err != nil {
+		return receipt, err
+	}
+	receipt.Stores = append(receipt.Stores, pseudonymStats)
+	receipt.Total.Add(pseudonymStats)
+
 	agentStats, err := enroll.RewrapAgentCA(ctx, db.Pool(), activeKeyID, fromKeyID, dryRun, verifyOpen)
 	if err != nil {
 		return receipt, err

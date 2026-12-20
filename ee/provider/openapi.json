@@ -1749,6 +1749,18 @@
           "ai_remote_egress": {
             "type": "boolean",
             "description": "tenant consent for sending redacted evidence to a remote AI model"
+          },
+          "strategies": {
+            "type": "object",
+            "description": "How each class is masked, by class (public, internal, confidential, pii). hash writes a keyed pseudonym: HMAC-SHA256 under the tenant's own sealed key, the same token for the same value within the tenant and unrelated tokens across tenants. Restricted values are always dropped, and none is refused. Omit to preserve the current strategies. Send an empty object to clear them.",
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "partial",
+                "hash",
+                "drop"
+              ]
+            }
           }
         },
         "additionalProperties": false

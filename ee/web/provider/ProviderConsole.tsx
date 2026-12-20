@@ -1111,6 +1111,8 @@ interface GovernanceView {
   classifications: Record<string, string>;
   redact_from: string;
   redact_export: boolean;
+  /** How each class is masked when not partial (FX-48, F34). */
+  strategies?: Record<string, string>;
   residency?: string;
   isolation_model: string;
   retention_days?: number | null;
@@ -1133,6 +1135,8 @@ function GovernanceCard({
   const [enabled, setEnabled] = useState(true);
   const [redactFrom, setRedactFrom] = useState("pii");
   const [redactExport, setRedactExport] = useState(false);
+  // FX-48 (F34): how PII values are masked; hash is a keyed pseudonym.
+  const [piiStrategy, setPiiStrategy] = useState("partial");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   // WEB-23: track the tenant actually loaded, separate from the editable field,
@@ -1155,6 +1159,7 @@ function GovernanceCard({
       setLoadedTenant(tenant); // WEB-23: record what was actually loaded.
       setRedactFrom(v.redact_from || "pii");
       setRedactExport(!!v.redact_export);
+      setPiiStrategy(v.strategies?.pii || "partial");
     } catch (err) {
       if (err instanceof NotEnabledError) setEnabled(false);
       else setError((err as Error).message);
@@ -1173,6 +1178,11 @@ function GovernanceCard({
         {
           redact_from: redactFrom,
           redact_export: redactExport,
+          // Sent only when changed: an omitted strategies field keeps the
+          // tenant's current ones.
+          ...(piiStrategy !== (view?.strategies?.pii || "partial")
+            ? { strategies: { ...(view?.strategies ?? {}), pii: piiStrategy } }
+            : {}),
         },
       );
       setSaved(true);
@@ -1236,6 +1246,11 @@ function GovernanceCard({
               {" · "}
               Redact from {view.redact_from}
               {view.redact_export ? " · export redacted" : ""}
+              {view.strategies?.pii === "hash"
+                ? " · PII as keyed pseudonyms"
+                : view.strategies?.pii === "drop"
+                  ? " · PII dropped"
+                  : ""}
             </p>
             <p className={styles.note}>
               PII / restricted categories:{" "}
@@ -1259,6 +1274,23 @@ function GovernanceCard({
                     { value: "confidential", label: "confidential" },
                     { value: "pii", label: "pii (default)" },
                     { value: "restricted", label: "restricted" },
+                  ]}
+                  disabled={readOnly}
+                />
+                <Select
+                  label="How PII is masked"
+                  value={piiStrategy}
+                  onChange={(e) => setPiiStrategy(e.target.value)}
+                  options={[
+                    {
+                      value: "partial",
+                      label: "Partial: keep the network or domain (default)",
+                    },
+                    {
+                      value: "hash",
+                      label: "Keyed pseudonym: same value, same token",
+                    },
+                    { value: "drop", label: "Drop the value" },
                   ]}
                   disabled={readOnly}
                 />
