@@ -874,6 +874,10 @@ type Config struct {
 	// policy dir fails startup.
 	ComplianceEnabled   bool
 	CompliancePolicyDir string
+	// ComplianceFrameworksFile is the operator's framework mappings for the
+	// auditor bundle (a JSON array); empty keeps the built-in mappings. A
+	// malformed file fails startup.
+	ComplianceFrameworksFile string
 
 	// Collective internet-outage view (S47a, F19). OutageEnabled gates the
 	// LOCAL engine (vantage detection + correlation over the result stream —
@@ -1563,6 +1567,7 @@ func loadFeaturePlaneConfig(l *loader, cfg *Config) {
 	cfg.SLOBurnWindows = l.str("PROBECTL_SLO_BURN_WINDOWS", "")
 	cfg.ComplianceEnabled = l.boolean("PROBECTL_COMPLIANCE_ENABLED", true)
 	cfg.CompliancePolicyDir = l.str("PROBECTL_COMPLIANCE_POLICY_DIR", "")
+	cfg.ComplianceFrameworksFile = l.str("PROBECTL_COMPLIANCE_FRAMEWORKS_FILE", "")
 	cfg.OutageEnabled = l.boolean("PROBECTL_OUTAGE_ENABLED", true)
 	cfg.OutageFeedsEnabled = l.boolean("PROBECTL_OUTAGE_FEEDS_ENABLED", false)
 	cfg.OutageFeeds = l.list("PROBECTL_OUTAGE_FEEDS")

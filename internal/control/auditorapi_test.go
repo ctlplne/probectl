@@ -290,3 +290,36 @@ func TestAuditorBundleRefusesToVouchForAnUntrustworthyBuild(t *testing.T) {
 		t.Error("the caveats must name the failing control")
 	}
 }
+
+// FX-48 (F43): the served bundle carries the operator's framework mappings,
+// signed, instead of the built-in ones.
+func TestAuditorBundleCarriesTheOperatorsFrameworkMappings(t *testing.T) {
+	priv, _, err := crypto.GenerateEd25519KeyPEM()
+	if err != nil {
+		t.Fatalf("key: %v", err)
+	}
+	mappings := []compliance.FrameworkMapping{{
+		ID: "dora.art9", Framework: "DORA", Area: "ICT protection and prevention",
+		Ref: "Art. 9(4)(c), per the auditor's workpapers", Sections: []string{compliance.SectionSegmentation},
+	}}
+	s := testServer(nil).WithEvidenceSigningKey(priv).WithAuditorFrameworks(mappings)
+	rec := httptest.NewRecorder()
+	if err := s.handleAuditorBundle(rec, auditorRequest(t, "00000000-0000-0000-0000-000000000001")); err != nil {
+		t.Fatalf("handler: %v", err)
+	}
+	m, err := compliance.VerifyEvidenceBundle(rec.Body.Bytes())
+	if err != nil {
+		t.Fatalf("the served bundle must verify offline: %v", err)
+	}
+	if len(m.Frameworks) != 1 || m.Frameworks[0].ID != "dora.art9" || m.Frameworks[0].Ref != mappings[0].Ref {
+		t.Fatalf("frameworks = %+v, want the operator's one mapping", m.Frameworks)
+	}
+	defaults := testServer(nil).WithEvidenceSigningKey(priv).WithAuditorFrameworks(nil)
+	rec = httptest.NewRecorder()
+	if err := defaults.handleAuditorBundle(rec, auditorRequest(t, "00000000-0000-0000-0000-000000000001")); err != nil {
+		t.Fatalf("handler: %v", err)
+	}
+	if m, err = compliance.VerifyEvidenceBundle(rec.Body.Bytes()); err != nil || len(m.Frameworks) != len(compliance.DefaultFrameworkMappings()) {
+		t.Fatalf("without a file the bundle must carry the defaults: %d %v", len(m.Frameworks), err)
+	}
+}

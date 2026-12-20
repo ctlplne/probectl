@@ -119,7 +119,10 @@ type serveRuntime struct {
 	carbonEngine     *carbon.Engine
 	sloEngine        *slo.Engine
 	complianceEngine *compliance.Engine
-	lic              *license.Manager
+	// auditorFrameworks are the operator's framework mappings for the auditor
+	// bundle (FX-48, F43); nil keeps the built-in ones.
+	auditorFrameworks []compliance.FrameworkMapping
+	lic               *license.Manager
 
 	outageRefresher *outage.Refresher
 	outageEngine    *outage.Engine
@@ -276,6 +279,9 @@ func (rt *serveRuntime) buildServeEngines() error {
 	if err != nil {
 		return err
 	}
+	if rt.auditorFrameworks, err = compliance.LoadFrameworkMappings(rt.cfg.ComplianceFrameworksFile); err != nil {
+		return fmt.Errorf("PROBECTL_COMPLIANCE_FRAMEWORKS_FILE: %w", err)
+	}
 	rt.lic, err = control.BuildLicense(rt.cfg, rt.log)
 	if err != nil {
 		return err
@@ -407,6 +413,7 @@ func (rt *serveRuntime) buildAPIServer() error {
 	if rt.complianceEngine != nil {
 		rt.srv.WithCompliance(rt.complianceEngine)
 	}
+	rt.srv.WithAuditorFrameworks(rt.auditorFrameworks)
 	if rt.outageOn {
 		rt.srv.WithOutage(rt.outageEngine)
 	}

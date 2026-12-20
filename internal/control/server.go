@@ -289,6 +289,9 @@ type Server struct {
 	// Compliance validator (S46). Set via WithCompliance; nil reports
 	// compliance_running=false.
 	complianceEngine *compliance.Engine
+	// auditorFrameworks are the operator's framework mappings for the auditor
+	// bundle (PROBECTL_COMPLIANCE_FRAMEWORKS_FILE); nil keeps the defaults.
+	auditorFrameworks []compliance.FrameworkMapping
 
 	// Collective internet-outage view (S47a). Set via WithOutage /
 	// WithOutageFeeds; nil engine reports outage_running=false, nil feeds

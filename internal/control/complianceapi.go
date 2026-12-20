@@ -80,6 +80,16 @@ func BuildCompliance(cfg *config.Config, log *slog.Logger) (*compliance.Engine, 
 
 // WithCompliance attaches the validator backing /v1/compliance. nil is a
 // no-op (the endpoints report compliance_running=false).
+// WithAuditorFrameworks sets the framework mappings the auditor bundle
+// carries (FX-48, F43). nil keeps compliance.DefaultFrameworkMappings.
+func (s *Server) WithAuditorFrameworks(mappings []compliance.FrameworkMapping) *Server {
+	s.auditorFrameworks = append([]compliance.FrameworkMapping(nil), mappings...)
+	if len(mappings) == 0 {
+		s.auditorFrameworks = nil
+	}
+	return s
+}
+
 func (s *Server) WithCompliance(e *compliance.Engine) *Server {
 	if e != nil {
 		s.complianceEngine = e

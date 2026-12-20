@@ -2760,6 +2760,7 @@ one. It validates only; it never enforces. See [compliance](compliance.md).
 |---|---|---|
 | `PROBECTL_COMPLIANCE_ENABLED` | `true` | Run the segmentation validator over observed flow and eBPF traffic. |
 | `PROBECTL_COMPLIANCE_POLICY_DIR` | (none) | Directory of segmentation policy `.yaml` or `.yml` files. Each file is limited to 1 MiB. A malformed or oversized file, or a duplicate policy name, fails startup. |
+| `PROBECTL_COMPLIANCE_FRAMEWORKS_FILE` | (none: the built-in NIS2, DORA and GAIA-X mappings) | A JSON array of framework mappings the auditor bundle carries instead of the built-in ones: `{"id", "framework", "area", "ref", "sections"}`, with `sections` naming the bundle's sections. A malformed file stops startup ([compliance](compliance.md)). |
 
 A policy's zones are CIDR-to-zone maps that apply to **every** tenant, so the
 directory is deployment-wide. The `multi-tenant` and `regulated` profiles refuse

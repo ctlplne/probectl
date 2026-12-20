@@ -60,6 +60,7 @@ func (s *Server) handleAuditorBundle(w http.ResponseWriter, r *http.Request) err
 		Deployment: s.auditorDeploymentIdentity(),
 		Redaction:  "tenant-scoped; no secrets, no other tenant's data",
 		Sections:   sections,
+		Frameworks: s.auditorFrameworks,
 	})
 	if err != nil {
 		return apierror.Internal("auditor bundle assembly failed").Wrap(err)

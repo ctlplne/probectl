@@ -550,12 +550,18 @@ is a legal interpretation, and probectl does not assert one for you. The bundle
 says so in its own signed caveat: the mappings are "not a legal opinion". Take
 the reference from counsel or from your auditor's workpapers.
 
-The caveat also calls the mappings "operator-editable". The served route does
-not offer that: `handleAuditorBundle` passes no framework list, so every bundle
-carries the default mappings
-([`auditorapi.go:57-63`](../internal/control/auditorapi.go)). The Go builder
-accepts a list (`AuditorInput.Frameworks`), and the control evidence package
-carries an empty one ([`control_evidence.go:114`](../internal/compliance/control_evidence.go)).
+The caveat also calls the mappings "operator-editable", and they are: set
+`PROBECTL_COMPLIANCE_FRAMEWORKS_FILE` to a JSON array of mappings, and every
+auditor bundle carries yours, signed, instead of the defaults
+([`auditor_frameworks_file.go`](../internal/compliance/auditor_frameworks_file.go)).
+Each entry is `{"id", "framework", "area", "ref", "sections"}`: `ref` is where
+you record the article or control your counsel or auditor gave, and `sections`
+must name the bundle's sections (`isolation-posture`, `segmentation-evidence`,
+`audit-chain-verification`, `retention-receipts`, `deletion-proofs`,
+`build-provenance`, `crypto-self-test`). An unknown field or section, a duplicate
+id, or a file over 256 KiB stops startup, so a bundle never carries a mapping
+you did not mean. The control evidence package carries an empty list
+([`control_evidence.go:114`](../internal/compliance/control_evidence.go)).
 
 The repository holds no SOC 2 report, no ISO 27001 certificate, no Federal Risk
 and Authorization Management Program (FedRAMP) authorization and no Health
