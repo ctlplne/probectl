@@ -12,13 +12,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/compliance"
-	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/testsupport"
 	"github.com/ctlplne/probectl/internal/testsupport/shipped"
 )
@@ -59,9 +59,11 @@ func TestShippedSegmentationVerdictSurvivesARestart(t *testing.T) {
 		"PROBECTL_COMPLIANCE_ENABLED":    "true",
 		"PROBECTL_COMPLIANCE_POLICY_DIR": dir,
 	}})
-	lane := nativeLane{name: "red", octet: 190, id: tenancy.DefaultTenantID.String()}
-	lane.cookie = stack.SignIn(t, lane.id, "ada@acme.example")
-	lane.enrollCollector(t, stack)
+	// A tenant of its own: the stores outlive one stack, and the default
+	// tenant's stored flows from earlier tests would be rebuilt with it.
+	operator := stack.OnboardOperator(t, "root@msp-segmentation.example")
+	lane := nativeLane{name: "red", octet: 190}
+	lane.provision(t, stack, operator, "segmentation-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	sent := writeShippedCostObservation(t, &lane, 0, 1<<20)
 	waitForStoredShippedCostObservation(t, stack, &lane, sent, (1<<20)*10)
 
