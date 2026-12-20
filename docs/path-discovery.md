@@ -486,7 +486,12 @@ the overlay has nothing to draw.
   stopped short, or lossy at the target) and named in words for the selected
   round. **Previous**, **Next** and **Latest** step through them, and every
   vantage on the graph shows its newest round at or before the selected time
-  ([`PathTimeStrip.tsx`](../web/src/viz/PathTimeStrip.tsx)).
+  ([`PathTimeStrip.tsx`](../web/src/viz/PathTimeStrip.tsx)). A round whose
+  route changed from the round before carries a cap, and its words say how:
+  the networks it crosses changed, its hop count changed, or other routers
+  answered at the same hops. Hops are compared only where both rounds got an
+  answer, so a router that rate-limited its replies in one round is not a
+  change ([`routeChanges.ts`](../web/src/viz/routeChanges.ts)).
 - **Latency profile.** The **Latency profile** view plots each hop's average
   response on a plot of its own width, so a long route stays readable, and
   colours each hop by forwarding loss. The **Loss by hop** chart beside it shows

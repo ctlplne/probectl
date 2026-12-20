@@ -130,6 +130,26 @@ describe('path time strip', () => {
     expect(within(strip).getByRole('button', { name: 'Next round' })).toBeDisabled()
   })
 
+  test('flags a round whose route changed from the round before', async () => {
+    renderApp('/path')
+    await overlayGraph()
+    const strip = screen.getByRole('group', { name: 'Rounds' })
+    // The latest round gained a second equal-cost branch at hops 2 and 3.
+    expect(within(strip).getByText(/route changed at hops 2, 3/)).toBeInTheDocument()
+    expect(
+      within(strip).getByRole('button', { name: /round 3 of 3.*route changed at hops 2, 3/i }),
+    ).toBeInTheDocument()
+    expect(
+      within(strip)
+        .getByRole('button', { name: /round 2 of 3/i })
+        .getAttribute('aria-label'),
+    ).not.toMatch(/changed/)
+    const legend = screen.getByRole('list', { name: 'Legend' })
+    expect(
+      within(legend).getByText('Capped round: its route changed from the round before'),
+    ).toBeInTheDocument()
+  })
+
   test('the legend explains the MPLS mark', async () => {
     renderApp('/path')
     await overlayGraph()

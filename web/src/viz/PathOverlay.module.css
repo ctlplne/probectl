@@ -107,6 +107,11 @@
   background: hsl(var(--destructive));
 }
 
+/* A round whose route changed from the round before carries a cap. */
+.tickChanged {
+  box-shadow: inset 0 3px 0 hsl(var(--foreground));
+}
+
 .tickCurrent {
   outline: var(--focus-ring-width) solid hsl(var(--brand-accent));
   outline-offset: var(--focus-ring-offset);

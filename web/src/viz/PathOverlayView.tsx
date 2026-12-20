@@ -42,6 +42,7 @@ import {
   type PathGraphOptions,
 } from './pathViewOptions'
 import { NEAR_CAPACITY_PCT, deviceName, type OwnedInterface } from './ownedInterfaces'
+import { roundChanges } from './routeChanges'
 
 const GEOMETRY = { rowH: 68, top: 44, bottom: 30 }
 const LABEL_MIN_COLUMN = 96
@@ -262,6 +263,8 @@ export function PathOverlayView({
     options.collapseFar,
   ])
   const findings = useMemo(() => analyzeOverlay(graph, thresholds), [graph, thresholds])
+  // How each of the page vantage's rounds changed from the one before.
+  const changes = useMemo(() => roundChanges(rounds ?? []), [rounds])
   // The tenant's own interfaces among the hops on the graph (collapsed ones
   // included), problems first.
   const mine = useMemo(() => {
@@ -457,6 +460,7 @@ export function PathOverlayView({
           selectedId={selectedRoundId}
           lossRatio={thresholds.lossRatio}
           onSelect={onSelectRound}
+          changes={changes}
         />
       ) : null}
 
@@ -644,6 +648,11 @@ export function PathOverlayView({
                 <span className={`${styles.swatch} ${styles.swatchNone}`} aria-hidden="true" />
                 No network (private or unnamed)
               </li>
+              {changes.size > 0 ? (
+                <li className={styles.legendItem}>
+                  Capped round: its route changed from the round before
+                </li>
+              ) : null}
               {findings.loops.length > 0 ? (
                 <li className={styles.legendItem}>Red link with “loop”: routing loop</li>
               ) : null}

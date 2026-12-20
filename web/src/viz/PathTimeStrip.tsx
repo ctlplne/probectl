@@ -8,6 +8,7 @@ import styles from './PathOverlay.module.css'
 import { Button } from '../components'
 import type { PathSnapshot } from '../api/paths'
 import { DateTime } from '../time/DateTime'
+import type { RouteChange } from './routeChanges'
 
 type RoundTone = 'ok' | 'warn' | 'bad'
 
@@ -34,17 +35,21 @@ export function PathTimeStrip({
   selectedId,
   lossRatio,
   onSelect,
+  changes,
 }: {
   rounds: PathSnapshot[]
   selectedId?: string
   lossRatio: number
   onSelect: (round: PathSnapshot) => void
+  /** How each round's route differs from the round before it, by round ID. */
+  changes?: ReadonlyMap<string, RouteChange>
 }) {
   if (rounds.length < 2) return null
   const ordered = [...rounds].sort((a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at))
   const found = ordered.findIndex((r) => r.id === selectedId)
   const current = found >= 0 ? found : ordered.length - 1
   const state = roundState(ordered[current], lossRatio)
+  const change = changes?.get(ordered[current].id)
   const latest = ordered.length - 1
   return (
     <div className={styles.timeStrip} role="group" aria-label="Rounds">
@@ -61,14 +66,15 @@ export function PathTimeStrip({
       <ol className={styles.ticks}>
         {ordered.map((round, i) => {
           const s = roundState(round, lossRatio)
+          const changed = changes?.get(round.id)
           return (
             <li key={round.id}>
               <button
                 type="button"
                 tabIndex={-1}
-                className={`${styles.tick} ${styles[`tick_${s.tone}`]} ${i === current ? styles.tickCurrent : ''}`}
+                className={`${styles.tick} ${styles[`tick_${s.tone}`]} ${i === current ? styles.tickCurrent : ''} ${changed ? styles.tickChanged : ''}`}
                 aria-pressed={i === current}
-                aria-label={`Round ${i + 1} of ${ordered.length}, ${round.observed_at}, ${s.text}`}
+                aria-label={`Round ${i + 1} of ${ordered.length}, ${round.observed_at}, ${s.text}${changed ? `, ${changed.text}` : ''}`}
                 onClick={() => onSelect(round)}
               />
             </li>
@@ -95,6 +101,7 @@ export function PathTimeStrip({
       <span className={styles.timeNow} aria-live="polite">
         {current + 1} of {ordered.length} · <DateTime value={ordered[current].observed_at} /> ·{' '}
         {state.text}
+        {change ? ` · ${change.text}` : ''}
       </span>
     </div>
   )
