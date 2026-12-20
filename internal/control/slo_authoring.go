@@ -237,10 +237,10 @@ type SLODefinitionRefresher struct {
 	loaded      map[string]bool
 	// restore rebuilds one SLO's window from the metric store (FX-48, F42);
 	// nil keeps live counting only. attempts tracks each tenant, SLO and
-	// selector: restored once when first seen and once after secondPass.
-	restore    func(context.Context, string, slo.SLO) int
-	attempts   map[string]sloRestoreAttempt
-	secondPass time.Duration
+	// selector: restored when first seen and again at each later pass.
+	restore  func(context.Context, string, slo.SLO) (int, error)
+	attempts map[string]sloRestoreAttempt
+	passes   []time.Duration // nil is restorePasses
 }
 
 type sloRestoreAttempt struct {
@@ -250,9 +250,9 @@ type sloRestoreAttempt struct {
 
 // WithHistoryRestore rebuilds each SLO's window from the metric store when
 // the refresher first sees it (at startup, or when a tenant creates one or
-// changes what it selects), and once more a while later for results that
-// reached the store late.
-func (r *SLODefinitionRefresher) WithHistoryRestore(restore func(context.Context, string, slo.SLO) int) *SLODefinitionRefresher {
+// changes what it selects), and again at each later pass (restorePasses) for
+// results that reached the store late.
+func (r *SLODefinitionRefresher) WithHistoryRestore(restore func(context.Context, string, slo.SLO) (int, error)) *SLODefinitionRefresher {
 	r.restore = restore
 	return r
 }
@@ -286,19 +286,15 @@ func (r *SLODefinitionRefresher) Run(ctx context.Context) error {
 }
 
 // RestoreDue rebuilds every SLO window not yet restored for its current
-// selector, and repeats a restore once secondPass after the first. The
-// restore merges idempotently, so the second pass only adds results that
-// reached the metric store late.
+// selector, and repeats the restore at each later pass (restorePasses). The
+// restore merges idempotently, so a later pass only adds results that reached
+// the metric store late.
 func (r *SLODefinitionRefresher) RestoreDue(ctx context.Context) {
 	if r.restore == nil {
 		return
 	}
 	if r.attempts == nil {
 		r.attempts = map[string]sloRestoreAttempt{}
-	}
-	wait := r.secondPass
-	if wait <= 0 {
-		wait = sloRestoreSecondPass
 	}
 	now := time.Now()
 	seen := map[string]bool{}
@@ -307,10 +303,13 @@ func (r *SLODefinitionRefresher) RestoreDue(ctx context.Context) {
 			key := strings.Join([]string{tenant, def.Name, def.CanaryType, def.Target, def.TestID}, "\x00")
 			seen[key] = true
 			attempt := r.attempts[key]
-			if attempt.done >= 2 || (attempt.done == 1 && now.Sub(attempt.first) < wait) || ctx.Err() != nil {
+			if !restoreDue(r.passes, attempt.first, attempt.done, now) || ctx.Err() != nil {
 				continue
 			}
-			r.restore(ctx, tenant, def)
+			if _, err := r.restore(ctx, tenant, def); err != nil {
+				r.log.Warn("slo: history restore read failed; retrying", "tenant_id", tenant, "slo", def.Name, "error", err)
+				continue
+			}
 			if attempt.done == 0 {
 				attempt.first = now
 			}

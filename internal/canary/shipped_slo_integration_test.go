@@ -168,12 +168,14 @@ func TestSLOFromShippedHTTPRuns(t *testing.T) {
 	inc := waitShippedSLOBurn(t, stack, &lanes[0])
 	assertShippedSLOIsolation(t, stack, &lanes[1], inc.ID)
 	stack.RestartControl(t, "slo-after-budget-restart", nil)
+	// FX-48 (F42): the restarted engine rebuilds each window from the stored
+	// probe results: the same counts, the tenant's own only, and no new page.
 	for i := range lanes {
-		assertEmptySLOWindows(t, lanes[i].read(t, stack))
+		assertRestoredSLOWindow(t, stack, &lanes[i], captures[i])
 	}
 	retained := waitShippedSLOBurn(t, stack, &lanes[0])
 	if retained.ID != inc.ID || retained.SignalCount != inc.SignalCount {
-		t.Fatal("the persistent burn incident changed when the in-memory budget restarted")
+		t.Fatal("the persistent burn incident changed when the budget was rebuilt after the restart")
 	}
 	assertShippedSLOIsolation(t, stack, &lanes[1], retained.ID)
 }
@@ -358,6 +360,53 @@ func assertSLOPollBudget(t *testing.T, lane *shippedSLOLane, state shippedSLOSta
 	for _, rate := range item.BurnRates {
 		if rate.Firing != degraded {
 			t.Fatal("two-window state did not match the original results", lane.name, rate)
+		}
+	}
+}
+
+// assertRestoredSLOWindow waits for lane's window to be rebuilt after a
+// restart. The rebuild reads the probe success samples the metric store kept,
+// so it must equal exactly those, and never exceed what the engine counted
+// live before the restart (before). The result pipeline may still be writing
+// what it had in flight when the rebuild first reads at startup; the pass a
+// minute later picks that up, so the store is read again on each try.
+func assertRestoredSLOWindow(t *testing.T, stack *shipped.Stack, lane *shippedSLOLane, before shippedSLOStatus) {
+	t.Helper()
+	want := before.Items[0]
+	selector := fmt.Sprintf(`probectl_probe_success{tenant_id=%q,test_id=%q,canary_type="http"}[6h]`, lane.tenant, lane.selected)
+	var got shippedSLOStatus
+	var stored, storedGood uint64
+	for deadline := time.Now().Add(150 * time.Second); ; time.Sleep(2 * time.Second) {
+		stored = uint64(promCount(t, "sum(count_over_time("+selector+"))"))
+		storedGood = uint64(promCount(t, "sum(sum_over_time("+selector+"))"))
+		got = lane.read(t, stack)
+		if got.Running && len(got.Items) == 1 && stored > 0 && got.Items[0].TotalEvents == stored {
+			break
+		}
+		if time.Now().After(deadline) {
+			dumpShippedSLOLog(t, stack)
+			t.Fatalf("%s SLO window was not rebuilt from the %d stored results after the restart: got %+v", lane.name, stored, got)
+		}
+	}
+	item := got.Items[0]
+	if stored > want.TotalEvents || storedGood > stored || item.Name != want.Name ||
+		item.Attainment != float64(storedGood)/float64(stored) || item.ColdStart ||
+		item.DataSince.IsZero() || item.DataSince.After(want.DataSince) || got.DataSince == nil {
+		t.Fatal("the rebuilt window differs from the stored results", lane.name, item, stored, storedGood, want.TotalEvents)
+	}
+	t.Logf("%s window rebuilt from %d stored results (%d good); %d were counted live before the restart", lane.name, stored, storedGood, want.TotalEvents)
+}
+
+// dumpShippedSLOLog logs the control plane's SLO lines, for a failed rebuild.
+func dumpShippedSLOLog(t *testing.T, stack *shipped.Stack) {
+	t.Helper()
+	raw, err := os.ReadFile(stack.Log)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.Contains(line, `"msg":"slo`) {
+			t.Log(line)
 		}
 	}
 }

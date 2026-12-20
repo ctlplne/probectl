@@ -90,7 +90,7 @@ func TestRestoreSLORebuildsFromTheTenantsOwnSamples(t *testing.T) {
 	eng.SetTenantDefinitions(blue, []slo.SLO{blueSLO})
 	srv := New(&config.Config{}, logging.New(io.Discard, "error", "json"), nil, nil, nil, nil).WithTSDB(mem).WithSLO(eng)
 
-	if merged := srv.RestoreSLO(ctx, red, redSLO); merged != 90 {
+	if merged, err := srv.RestoreSLO(ctx, red, redSLO); err != nil || merged != 90 {
 		t.Fatalf("restored %d minutes for red, want 90", merged)
 	}
 	red0 := eng.Statuses(red)[0]
@@ -100,12 +100,12 @@ func TestRestoreSLORebuildsFromTheTenantsOwnSamples(t *testing.T) {
 	if len(eng.Statuses(blue)) != 1 || eng.Statuses(blue)[0].TotalEvents != 0 {
 		t.Fatal("restoring one tenant touched another")
 	}
-	if merged := srv.RestoreSLO(ctx, blue, blueSLO); merged != 90 || eng.Statuses(blue)[0].Attainment != 0 {
+	if merged, err := srv.RestoreSLO(ctx, blue, blueSLO); err != nil || merged != 90 || eng.Statuses(blue)[0].Attainment != 0 {
 		t.Fatalf("blue restored %d minutes, attainment %v", merged, eng.Statuses(blue)[0].Attainment)
 	}
 	wildcard := authoredRestoreSLO(t, red, strings.ReplaceAll(strings.ReplaceAll(restoreSLODoc,
 		"test_id: 10000000-0000-4000-8000-0000000000aa", "target: shop*"), "name: shop-availability", "name: shop-wide"))
-	if srv.RestoreSLO(ctx, red, wildcard) != 0 {
+	if merged, err := srv.RestoreSLO(ctx, red, wildcard); err != nil || merged != 0 {
 		t.Fatal("a wildcard target cannot be read exactly and must be left to live counting")
 	}
 }
@@ -118,8 +118,8 @@ func TestSLORefresherRestoresEachSLOOnceThenOnceMore(t *testing.T) {
 	eng := slo.NewEngine(nil)
 	eng.SetTenantDefinitions(tenant, []slo.SLO{authoredRestoreSLO(t, tenant, restoreSLODoc)})
 	calls := 0
-	r := &SLODefinitionRefresher{engine: eng, loaded: map[string]bool{tenant: true}, secondPass: time.Hour}
-	r.WithHistoryRestore(func(context.Context, string, slo.SLO) int { calls++; return 0 })
+	r := &SLODefinitionRefresher{engine: eng, loaded: map[string]bool{tenant: true}, passes: []time.Duration{0, time.Hour}}
+	r.WithHistoryRestore(func(context.Context, string, slo.SLO) (int, error) { calls++; return 0, nil })
 	ctx := context.Background()
 	r.RestoreDue(ctx)
 	r.RestoreDue(ctx)

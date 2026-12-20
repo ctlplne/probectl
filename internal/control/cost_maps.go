@@ -150,8 +150,8 @@ func NewCostMapsRefresher(pool *pgxpool.Pool, engine *cost.Engine, log *slog.Log
 }
 
 // WithHistoryRestore rebuilds each active tenant's month-to-date totals from
-// the flow store when the tenant is first seen and once more after a delay,
-// for flows that reached the store late (FX-48, F41).
+// the flow store when the tenant is first seen and again at each later pass
+// (restorePasses), for flows that reached the store late (FX-48, F41).
 func (r *CostMapsRefresher) WithHistoryRestore(restore func(context.Context, string) (int, error)) *CostMapsRefresher {
 	r.history = &historyRestore{what: "cost totals", restore: restore, log: r.log}
 	return r

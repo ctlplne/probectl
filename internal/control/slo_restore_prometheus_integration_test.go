@@ -87,7 +87,7 @@ func TestRestoreSLOReadsPrometheusHistoryPerTenant(t *testing.T) {
 
 	merged := 0
 	for deadline := time.Now().Add(15 * time.Second); merged == 0 && time.Now().Before(deadline); {
-		if merged = srv.RestoreSLO(ctx, red, redSLO); merged == 0 {
+		if merged, _ = srv.RestoreSLO(ctx, red, redSLO); merged == 0 {
 			time.Sleep(500 * time.Millisecond) // remote write becomes queryable shortly
 		}
 	}
@@ -98,7 +98,7 @@ func TestRestoreSLOReadsPrometheusHistoryPerTenant(t *testing.T) {
 	if eng.Statuses(blue)[0].TotalEvents != 0 {
 		t.Fatal("restoring one tenant touched another")
 	}
-	if merged := srv.RestoreSLO(ctx, blue, blueSLO); merged != 45 || eng.Statuses(blue)[0].Attainment != 0 {
+	if merged, err := srv.RestoreSLO(ctx, blue, blueSLO); err != nil || merged != 45 || eng.Statuses(blue)[0].Attainment != 0 {
 		t.Fatalf("blue merged %d at attainment %v", merged, eng.Statuses(blue)[0].Attainment)
 	}
 }

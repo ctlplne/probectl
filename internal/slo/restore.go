@@ -29,9 +29,13 @@ type RestoredMinute struct {
 }
 
 // RestoreWindow is the span one SLO's history read covers: from its budget
-// window's start up to the minute live counting took over. Before the first
-// restore that is the current minute; afterwards every pass reads the same
-// span. ok is false for an SLO the tenant does not have.
+// window's start up to its handover. The first call fixes the handover at the
+// engine's clock, to the millisecond, and clears what this process counted
+// live for the SLO so far: every one of those results is in the metric store,
+// or reaches it through the pipeline, so the restore counts it once. From then
+// on, live results dated before the handover are left to the store; later
+// calls (the later passes) keep the handover. ok is false for an SLO the
+// tenant does not have.
 func (e *Engine) RestoreWindow(tenant, name string) (from, before time.Time, ok bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -39,19 +43,24 @@ func (e *Engine) RestoreWindow(tenant, name string) (from, before time.Time, ok 
 	if !found {
 		return time.Time{}, time.Time{}, false
 	}
-	before = e.clock().UTC().Truncate(time.Minute)
-	if st := e.tenants[tenant][name]; st != nil && st.restoredBefore != 0 {
-		before = time.Unix(st.restoredBefore, 0).UTC()
+	st := e.state(tenant, name)
+	if st.handover.IsZero() {
+		st.handover = e.clock().UTC().Truncate(time.Millisecond)
+		for _, b := range st.buckets {
+			b.good, b.total = 0, 0
+		}
+		st.dataSince = time.Time{} // set again by a restored minute or the next live result
 	}
-	return before.Add(-def.Window), before, true
+	return st.handover.Add(-def.Window), st.handover, true
 }
 
-// Restore merges minutes read for def, an SLO of tenant, into its window.
-// before is the handover minute RestoreWindow gave for the read. It never
-// evaluates the burn ladder, so a restart does not page for a burn that is
-// over; the next live result evaluates the whole window. A definition whose
-// selector changed since the read, or a read for another handover minute,
-// merges nothing. It returns how many minutes it changed.
+// Restore replaces def's restored minutes, for an SLO of tenant, with minutes
+// read from the metric store up to before, the handover RestoreWindow gave.
+// Each call replaces the last, so reading again never counts a result twice.
+// It never evaluates the burn ladder, so a restart does not page for a burn
+// that is over; the next live result evaluates the whole window. A definition
+// whose selector changed since the read, or a read for another handover,
+// restores nothing. It returns how many minutes it restored.
 func (e *Engine) Restore(tenant string, def SLO, before time.Time, minutes []RestoredMinute) int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -59,37 +68,35 @@ func (e *Engine) Restore(tenant string, def SLO, before time.Time, minutes []Res
 	if !found || !current.sameSelector(def) {
 		return 0
 	}
-	handover := before.UTC().Truncate(time.Minute).Unix()
-	if st := e.tenants[tenant][def.Name]; st != nil && st.restoredBefore != 0 && st.restoredBefore != handover {
+	st := e.tenants[tenant][def.Name]
+	if st == nil || st.handover.IsZero() || !st.handover.Equal(before.UTC()) {
 		return 0
 	}
 	now := e.clock()
 	oldest := now.Add(-current.Window).UTC().Truncate(time.Minute).Unix()
-	var st *sloState
-	changed := 0
+	for _, b := range st.buckets {
+		b.restoredGood, b.restoredTotal = 0, 0
+	}
+	restored := 0
 	for _, m := range minutes {
 		minute := m.Minute.UTC().Truncate(time.Minute)
 		key := minute.Unix()
-		if key < oldest || key >= handover || m.Total == 0 || m.Good > m.Total {
+		if key < oldest || !minute.Before(st.handover) || m.Total == 0 || m.Good > m.Total {
 			continue
 		}
-		if st == nil {
-			st = e.state(tenant, def.Name)
-			st.restoredBefore = handover
+		b := st.buckets[key]
+		if b == nil {
+			b = &minuteBucket{}
+			st.buckets[key] = b
 		}
-		if b := st.buckets[key]; b != nil && b.total >= m.Total {
-			continue
-		}
-		st.buckets[key] = &minuteBucket{good: m.Good, total: m.Total}
-		if minute.Before(st.dataSince) {
+		b.restoredGood, b.restoredTotal = m.Good, m.Total
+		if st.dataSince.IsZero() || minute.Before(st.dataSince) {
 			st.dataSince = minute
 		}
-		changed++
+		restored++
 	}
-	if st != nil {
-		st.prune(current.Window, now)
-	}
-	return changed
+	st.prune(current.Window, now)
+	return restored
 }
 
 // definitionLocked finds one of tenant's definitions by name. The caller

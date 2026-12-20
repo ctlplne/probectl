@@ -112,7 +112,7 @@ the table.
   (`internal/slo`) follow the same rule. Their durable source is the
   `probectl_probe_success` sample the pipeline writes for every result, so a
   restart rebuilds each SLO window from the metric store instead of emptying it
-  for a whole budget window. A handover minute keeps a result from being counted
+  for a whole budget window. A handover time keeps a result from being counted
   both from the store and live, and the rebuild raises no burn-rate signal
   ([SLOs](../slo.md#restarts-and-window-filling)).
 - **Addendum, 2026-12-20 (FX-48, F41).** The cost engine's totals

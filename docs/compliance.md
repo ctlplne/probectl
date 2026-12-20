@@ -62,8 +62,8 @@ kept, read back as conversations through the tenant-scoped flow store
 [`TestShippedSegmentationVerdictSurvivesARestart`](../internal/flow/segmentation_restart_realstack_integration_test.go)).
 At startup, before the consumer counts its first record, it fixes a handover
 time: flow records dated before it come from the store and later ones from the
-live stream, so no record counts twice. A second pass ten minutes later
-replaces the first, for flows that reached the store late, and the rebuild
+live stream, so no record counts twice. Passes one minute and ten minutes
+later replace it, for flows that reached the store late, and the rebuild
 raises no signal ([`restore.go`](../internal/compliance/restore.go);
 [`TestRestoreKeepsAViolationAcrossARestart`](../internal/compliance/restore_test.go)).
 eBPF records count from the restart only, because no store keeps their

@@ -25,7 +25,7 @@ func TestHistoryRestoreRunsEachTenantOnceThenOnceMore(t *testing.T) {
 	const red, blue = "00000000-0000-4000-8000-00000000c041", "00000000-0000-4000-8000-00000000c042"
 	calls := map[string]int{}
 	fail := true
-	h := &historyRestore{what: "test", log: logging.New(io.Discard, "error", "json"), secondPass: time.Hour,
+	h := &historyRestore{what: "test", log: logging.New(io.Discard, "error", "json"), passes: []time.Duration{0, time.Hour},
 		restore: func(_ context.Context, tenant string) (int, error) {
 			calls[tenant]++
 			if tenant == blue && fail {
@@ -64,5 +64,24 @@ func TestRestorersListOnlyActiveTenants(t *testing.T) {
 	})
 	if err != nil || len(ids) != 1 || ids[0] != "a" {
 		t.Fatalf("ids = %v (%v)", ids, err)
+	}
+}
+
+// TestRestorePassesRunAtStartupAMinuteLaterAndTenMinutesLater: the default
+// schedule reads again a minute after startup, for what the pipelines wrote
+// just after it, and ten minutes after, for a longer outage's backlog.
+func TestRestorePassesRunAtStartupAMinuteLaterAndTenMinutesLater(t *testing.T) {
+	first := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		done  int
+		after time.Duration
+		due   bool
+	}{
+		{0, 0, true}, {1, 59 * time.Second, false}, {1, time.Minute, true},
+		{2, 9 * time.Minute, false}, {2, 10 * time.Minute, true}, {3, time.Hour, false},
+	} {
+		if got := restoreDue(nil, first, c.done, first.Add(c.after)); got != c.due {
+			t.Fatalf("pass %d after %s: due = %t, want %t", c.done, c.after, got, c.due)
+		}
 	}
 }

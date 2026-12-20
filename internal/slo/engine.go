@@ -53,8 +53,13 @@ var defaultBurnWindows = []burnWindow{
 
 // minuteBucket aggregates one minute of SLI events.
 type minuteBucket struct {
-	good  uint64
+	good  uint64 // counted live
 	total uint64
+	// restoredGood and restoredTotal are what the last history restore read
+	// from the metric store for this minute (FX-48, F42), before the handover;
+	// each restore replaces them.
+	restoredGood  uint64
+	restoredTotal uint64
 }
 
 // sloState is one SLO's per-tenant event window + alert latching.
@@ -62,11 +67,12 @@ type sloState struct {
 	buckets   map[int64]*minuteBucket // unix-minute → counts (pruned to window)
 	firing    map[string]bool         // burn-window name → currently firing
 	dataSince time.Time               // first accepted result, or the earliest restored minute
-	// restoredBefore is the unix minute the first history restore (FX-48,
-	// F42) handed over at: earlier minutes are counted from the metric store
-	// only, later ones live only, so no result is counted twice. 0 = never
-	// restored: every live result counts.
-	restoredBefore int64
+	// handover is the time, to the millisecond, the first history restore
+	// (FX-48, F42) was opened: results dated before it are counted from the
+	// metric store only, later ones live only, so no result counts twice and
+	// none in the handover minute is lost. Zero = never restored: every live
+	// result counts.
+	handover time.Time
 }
 
 // BurnRate is one window's current burn (status payload).
@@ -274,10 +280,13 @@ func (e *Engine) ObserveResult(tenant, canaryType, target, testID string, succes
 			continue
 		}
 		st := e.state(tenant, s.Name)
-		minute := at.UTC().Truncate(time.Minute).Unix()
-		if st.restoredBefore != 0 && minute < st.restoredBefore {
-			continue // the restored history already holds this minute
+		if !st.handover.IsZero() && at.Before(st.handover) {
+			continue // the metric store holds it, and the restore counts it
 		}
+		if st.dataSince.IsZero() {
+			st.dataSince = e.clock() // the first live result after a handover
+		}
+		minute := at.UTC().Truncate(time.Minute).Unix()
 		b, ok := st.buckets[minute]
 		if !ok {
 			b = &minuteBucket{}
@@ -310,8 +319,8 @@ func (st *sloState) rates(window time.Duration, now time.Time) (good, total uint
 	to := now.UTC().Truncate(time.Minute).Unix()
 	for m, b := range st.buckets {
 		if m >= from && m <= to {
-			good += b.good
-			total += b.total
+			good += b.good + b.restoredGood
+			total += b.total + b.restoredTotal
 		}
 	}
 	return good, total

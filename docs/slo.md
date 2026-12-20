@@ -308,17 +308,30 @@ window and counts them per minute ([`slo_restore.go`](../internal/control/slo_re
 
 - The read goes through the same tenant-forced reader as the seasonal
   [alerts](glossary.md#alert), with exact `canary_type`, `test_id` and
-  `server_address` labels, in one-day chunks with a byte and point budget. An
-  SLO whose target ends in `*` has no exact label to read and keeps live
-  counting only.
-- The first read fixes a handover minute. Minutes before it are counted from
-  the store, minutes from it on live, so a result that arrives late after a
-  restart is never counted twice. A minute the engine had already counted keeps
-  whichever count saw more results, so reading again is harmless. A second read
-  ten minutes later adds results that reached the store late.
+  `server_address` labels, in one-day chunks with a byte and point budget; a
+  history larger than the budget keeps its newest days. An SLO whose target
+  ends in `*` has no exact label to read and keeps live counting only.
+- The first read fixes a handover time, to the millisecond, and clears what
+  the engine had counted live for that SLO: those results are in the store, or
+  reach it through the pipeline. Results dated before the handover are counted
+  from the store and later ones live, so none counts twice and none in the
+  handover minute is lost. Each read replaces what the last one restored. Two
+  more reads, one minute and ten minutes later, add results that reached the
+  store late: the pipeline may still be writing what it had in flight when the
+  first read runs at startup. A read that fails is tried again at the next
+  refresh.
 - A restore never raises a burn-rate signal, so a restart does not page for a
   burn that is over. The next live result evaluates the whole restored window,
   and a burn still in progress fires then.
+- The rebuilt window holds exactly the results the metric store kept. A result
+  whose sample the store refused, most often one written out of order when the
+  store's out-of-order window is zero, counted live before the restart but not
+  after it, so a restarted window can hold a few results fewer than before. The
+  pipeline counts those refusals as terminal rejections; the
+  [dead-letter guide](ops/dead-letter-replay.md#permanent-rejects-are-not-replayable) explains them and how to widen
+  the window (`tsdb.out_of_order_time_window` on [Prometheus](glossary.md#prometheus)). The shipped test
+  checks the rebuild against the store's own sample count
+  (`TestSLOFromShippedHTTPRuns`).
 
 `data_since` moves back to the earliest restored minute. `window_filling` stays
 `true` until the data covers a full budget window, so a store that keeps less

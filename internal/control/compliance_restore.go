@@ -75,8 +75,8 @@ func (s *Server) RestoreCompliance(ctx context.Context, tenant string) (int, err
 }
 
 // ComplianceRestorer lists the active tenants and rebuilds each one's
-// segmentation state from the flow store: once when first listed and once
-// more ten minutes later, off the ingest path.
+// segmentation state from the flow store: when first listed and again at each
+// later pass (restorePasses), off the ingest path.
 type ComplianceRestorer struct {
 	listTenants func(context.Context) ([]store.Tenant, error)
 	interval    time.Duration

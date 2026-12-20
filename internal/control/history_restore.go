@@ -26,10 +26,24 @@ const (
 	// days that fit whole, so the rebuilt state says from when it counts.
 	restoreGroups  = 500_000
 	restoreTimeout = 2 * time.Minute
-	// restoreSecondPass reads the same span again once flows queued while the
-	// control plane was down have reached the flow store.
-	restoreSecondPass = 10 * time.Minute
 )
+
+// restorePasses is when each rebuild pass runs, counted from the first. A
+// rebuild reads at startup, while the pipelines may still be writing what was
+// queued or in flight at the restart; the pass a minute later picks that up,
+// and the pass ten minutes later what a longer outage left queued. Each pass
+// merges idempotently, so a later one only adds what reached the store late.
+var restorePasses = []time.Duration{0, time.Minute, 10 * time.Minute}
+
+// restoreDue reports whether a rebuild whose first pass ran at first and
+// which has completed done passes is due at now, under passes (nil is
+// restorePasses).
+func restoreDue(passes []time.Duration, first time.Time, done int, now time.Time) bool {
+	if passes == nil {
+		passes = restorePasses
+	}
+	return done < len(passes) && (done == 0 || now.Sub(first) >= passes[done])
+}
 
 // readNewestFirst reads [from, before) at once, or a UTC day at a time,
 // newest first, when one read is refused or takes more than slice, and hands
@@ -67,17 +81,17 @@ func readNewestFirst[T any](ctx context.Context, from, before time.Time, slice t
 	return nil
 }
 
-// historyRestore schedules one kind of rebuild per tenant: once when the
-// tenant is first listed and once more after the second-pass delay. A failed
-// read is tried again on a later listing; a tenant no longer listed is
-// forgotten. Runs happen one at a time, off the caller's path.
+// historyRestore schedules one kind of rebuild per tenant: when the tenant is
+// first listed and again at each later pass (restorePasses). A failed read is
+// tried again on a later listing; a tenant no longer listed is forgotten. Runs
+// happen one at a time, off the caller's path.
 type historyRestore struct {
-	what       string // what is rebuilt, for the log
-	restore    func(context.Context, string) (int, error)
-	log        *slog.Logger
-	secondPass time.Duration
-	attempts   map[string]restoreAttempt
-	running    atomic.Bool
+	what     string // what is rebuilt, for the log
+	restore  func(context.Context, string) (int, error)
+	log      *slog.Logger
+	passes   []time.Duration // nil is restorePasses
+	attempts map[string]restoreAttempt
+	running  atomic.Bool
 }
 
 // restoreAttempt is when a tenant was first restored and how many passes
@@ -105,16 +119,12 @@ func (h *historyRestore) due(ctx context.Context, tenants []string) {
 	if h.attempts == nil {
 		h.attempts = map[string]restoreAttempt{}
 	}
-	wait := h.secondPass
-	if wait <= 0 {
-		wait = restoreSecondPass
-	}
 	now := time.Now()
 	seen := map[string]bool{}
 	for _, tenant := range tenants {
 		seen[tenant] = true
 		attempt := h.attempts[tenant]
-		if attempt.done >= 2 || (attempt.done == 1 && now.Sub(attempt.first) < wait) || ctx.Err() != nil {
+		if !restoreDue(h.passes, attempt.first, attempt.done, now) || ctx.Err() != nil {
 			continue
 		}
 		n, err := h.restore(ctx, tenant)
