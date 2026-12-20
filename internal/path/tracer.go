@@ -133,6 +133,12 @@ func (t *icmpTracer) traceFlow(ctx context.Context, cfg Config, targetIP string,
 		return flowTrace{}, fmt.Errorf("path: %q is not an IPv4 address", targetIP)
 	}
 	p := &icmpProber{conn: conn, pc: conn.IPv4PacketConn(), raw: raw, id: traceICMPID(), flow: flowID, target: target, lastRound: &t.lastRound}
+	if cfg.DSCP > 0 {
+		// The TOS byte carries the DSCP in its top six bits.
+		if err := p.pc.SetTOS(int(cfg.DSCP) << 2); err != nil {
+			return flowTrace{}, fmt.Errorf("path: mark probes with dscp %d: %w", cfg.DSCP, err)
+		}
+	}
 	p.dst = &net.UDPAddr{IP: target}
 	if raw {
 		p.dst = &net.IPAddr{IP: target}
@@ -338,10 +344,23 @@ func (p *icmpProber) match(resp icmpResponse, from net.Addr) (uint16, bool) {
 
 // record adds one matched reply to what this flow saw at a TTL.
 func (o *hopObservation) record(ip string, rtt time.Duration, reply icmpResponse) {
+	quoted, src := reply.quotedSrc != nil, ""
+	if quoted {
+		src = reply.quotedSrc.String()
+	}
 	if o.received == 0 {
 		o.quotedTTL = reply.quotedTTL
-	} else if o.ip != ip || o.quotedTTL != reply.quotedTTL {
-		o.quotedTTL = 0
+		o.quotedTOS, o.tosOK, o.quotedSrc = reply.quotedTOS, quoted, src
+	} else {
+		if o.ip != ip || o.quotedTTL != reply.quotedTTL {
+			o.quotedTTL = 0
+		}
+		if o.ip != ip || !quoted || o.quotedTOS != reply.quotedTOS {
+			o.tosOK = false
+		}
+		if o.ip != ip || o.quotedSrc != src {
+			o.quotedSrc = ""
+		}
 	}
 	o.received++
 	o.ip = ip

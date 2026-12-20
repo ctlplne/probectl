@@ -34,6 +34,16 @@ type HopNode struct {
 	// QuotedTTL is the original IPv4 TTL returned by a matched hop-limit
 	// response. Zero means absent, zero on the wire, or conflicting replies.
 	QuotedTTL uint8 `json:"quoted_ttl,omitempty"`
+	// QuotedTOS is the TOS byte (DSCP in its top six bits) of the probe as
+	// this router received it, from the IPv4 header its Time Exceeded quotes:
+	// a value that differs from the probe's own DSCP means the network
+	// re-marked it on the way. Absent without a quote, or when this
+	// responder's replies disagreed.
+	QuotedTOS *uint8 `json:"quoted_tos,omitempty"`
+	// QuotedSource is the probe's source address as this router received it,
+	// from the same quote: a value that differs from what earlier hops
+	// received means a NAT translated it in between. Absent like QuotedTOS.
+	QuotedSource string `json:"quoted_source,omitempty"`
 	// ForwardingLossRatio is the share of this responder's probes lost at or
 	// before it AND still lost at every hop after it on the same flows: loss
 	// that carries on toward the destination. A router that only rate-limits
@@ -127,6 +137,35 @@ type Path struct {
 	// InferredMPLS contains hypotheses supported by quoted TTLs. Observed
 	// labels remain on the hop nodes independently of these hypotheses.
 	InferredMPLS []MPLSInference `json:"inferred_mpls,omitempty"`
+	// ProbeDSCP is the DSCP the probes left with, on a trace whose routers'
+	// quotes are visible (raw ICMP), so each hop's QuotedTOS can be read
+	// against it.
+	ProbeDSCP *uint8 `json:"probe_dscp,omitempty"`
+	// MTU is what one path-MTU probe learned, where the agent could run one.
+	MTU *MTUResult `json:"mtu,omitempty"`
+}
+
+// MTUResult is what a path-MTU probe learned: echo requests with Don't
+// Fragment set, from 1500 bytes down to each next-hop MTU a router reports
+// with "fragmentation needed".
+type MTUResult struct {
+	// Bytes is the largest probe the target answered; 0 when none did.
+	Bytes int `json:"bytes"`
+	// Reached says the target answered a probe of that size.
+	Reached bool `json:"reached"`
+	// Drops are the routers that refused a probe as too big for their next
+	// link, in the order the probe met them.
+	Drops []MTUDrop `json:"drops,omitempty"`
+	// LinkMTU is the vantage's own link MTU when it is below 1500 bytes: the
+	// probes started there, so the path may carry no more than that.
+	LinkMTU int `json:"link_mtu,omitempty"`
+}
+
+// MTUDrop is one router's "fragmentation needed" answer: the next link's MTU,
+// or 0 when the router did not name it.
+type MTUDrop struct {
+	IP  string `json:"ip"`
+	MTU int    `json:"mtu"`
 }
 
 // Config is a path-test definition.
@@ -139,6 +178,11 @@ type Config struct {
 	ProbesPerHop  int    // probes per (flow, TTL)
 	PerHopTimeout time.Duration
 	Privileged    bool // prefer raw sockets (full traceroute)
+	// DSCP marks every probe (0-63, the top six bits of the IPv4 TOS byte),
+	// so each hop's quote shows whether the network kept the marking.
+	DSCP uint8
+	// ProbeMTU runs one path-MTU probe after the traces (raw ICMP on Linux).
+	ProbeMTU bool
 	// GapLimit ends a raw trace after this many unanswered TTLs in a row past
 	// the last hop that answered (default 8): beyond such a gap nothing
 	// further is likely to answer, and the destination may never reply.
@@ -194,6 +238,9 @@ func (c *Config) normalize() error {
 	if c.RoundGap < 0 || c.RoundGap > 10*time.Second {
 		return fmt.Errorf("path: round_gap must be between 0 and 10s")
 	}
+	if c.DSCP > 63 {
+		return fmt.Errorf("path: dscp must be between 0 and 63")
+	}
 	if c.GapLimit == 0 {
 		c.GapLimit = 8
 	}
@@ -214,6 +261,11 @@ type hopObservation struct {
 	rtts      []time.Duration
 	mpls      []MPLSLabel
 	quotedTTL uint8
+	// quotedTOS and quotedSrc are what this flow's replies at this TTL quoted
+	// of the probe; tosOK is false when none quoted it or they disagreed.
+	quotedTOS uint8
+	tosOK     bool
+	quotedSrc string
 	final     bool // the destination responded (echo reply / TCP SYN-ACK or RST)
 }
 

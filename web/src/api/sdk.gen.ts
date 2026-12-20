@@ -3395,6 +3395,8 @@ export interface HopNode {
   loss_ratio?: number
   mpls?: MPLSLabel[]
   network?: HopNetwork
+  quoted_source?: string
+  quoted_tos?: number
   quoted_ttl?: number
   received?: number
   rtt_avg_ms?: number
@@ -4154,6 +4156,11 @@ export interface MPLSLabel {
   ttl?: number
 }
 
+export interface MTUDrop {
+  ip: string
+  mtu: number
+}
+
 export interface ManualTagAssignmentInput {
   exporter_agent_id?: string
   exporter_source_ref?: string
@@ -4432,6 +4439,8 @@ export interface Path {
   max_hops?: number
   measurement_fidelity?: PathMeasurementFidelity | null
   mode: string
+  mtu?: PathMTU
+  probe_dscp?: number
   target: string
   target_ip?: string
   trace_count?: number
@@ -4509,6 +4518,13 @@ export interface PathInterfaceHealth {
   source_valid_until?: string
   status: string
   to: string
+}
+
+export interface PathMTU {
+  bytes: number
+  drops?: MTUDrop[]
+  link_mtu?: number
+  reached: boolean
 }
 
 export interface PathMeasurementFidelity {

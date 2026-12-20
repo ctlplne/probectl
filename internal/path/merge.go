@@ -23,15 +23,11 @@ func mergeTraces(cfg Config, targetIP string, traces []flowTrace) *Path {
 	}
 	p.MeasurementFidelity = mergeFidelity(traces)
 
-	type agg struct {
-		sent, received int
-		rtts           []time.Duration
-		mpls           []MPLSLabel
-		quotedTTL      uint8
-		// fwdLost is the forwarding-loss-weighted probe count: Σ sent×persisting loss.
-		fwdLost float64
+	if p.MeasurementFidelity != nil && p.MeasurementFidelity.HopVisibility == "full" {
+		dscp := cfg.DSCP
+		p.ProbeDSCP = &dscp
 	}
-	byTTL := map[int]map[string]*agg{}
+	byTTL := map[int]map[string]*hopAgg{}
 	linkSet := map[Link]bool{}
 	maxTTL := 0
 
@@ -46,23 +42,15 @@ func mergeTraces(cfg Config, targetIP string, traces []flowTrace) *Path {
 			}
 			ips := byTTL[ob.ttl]
 			if ips == nil {
-				ips = map[string]*agg{}
+				ips = map[string]*hopAgg{}
 				byTTL[ob.ttl] = ips
 			}
 			a := ips[ob.ip]
 			if a == nil {
-				a = &agg{quotedTTL: ob.quotedTTL}
+				a = &hopAgg{}
 				ips[ob.ip] = a
-			} else if a.quotedTTL != ob.quotedTTL {
-				a.quotedTTL = 0
 			}
-			a.sent += ob.sent
-			a.received += ob.received
-			a.fwdLost += float64(ob.sent) * persisting[i]
-			a.rtts = append(a.rtts, ob.rtts...)
-			if len(ob.mpls) > 0 && len(a.mpls) == 0 {
-				a.mpls = ob.mpls
-			}
+			a.add(ob, persisting[i])
 			if ob.ip == targetIP {
 				p.DestinationReached = true
 			}
@@ -83,17 +71,7 @@ func mergeTraces(cfg Config, targetIP string, traces []flowTrace) *Path {
 		}
 		hop := Hop{TTL: ttl}
 		for _, ip := range sortedKeys(ips) {
-			a := ips[ip]
-			n := HopNode{IP: ip, Sent: a.sent, Received: a.received, MPLS: a.mpls, QuotedTTL: a.quotedTTL}
-			if a.sent > 0 {
-				n.LossRatio = round(float64(a.sent-a.received)/float64(a.sent), 4)
-				fwd := round(a.fwdLost/float64(a.sent), 4)
-				n.ForwardingLossRatio = &fwd
-			}
-			if len(a.rtts) > 0 {
-				n.RTTMinMs, n.RTTAvgMs, n.RTTMaxMs = rttStats(a.rtts)
-			}
-			hop.Nodes = append(hop.Nodes, n)
+			hop.Nodes = append(hop.Nodes, ips[ip].node(ip))
 		}
 		p.Hops = append(p.Hops, hop)
 	}
@@ -113,6 +91,65 @@ func mergeTraces(cfg Config, targetIP string, traces []flowTrace) *Path {
 	})
 	p.Links = links
 	return p
+}
+
+// hopAgg is one responder at one TTL, across every flow that reached it.
+type hopAgg struct {
+	flows          int
+	sent, received int
+	rtts           []time.Duration
+	mpls           []MPLSLabel
+	quotedTTL      uint8
+	// fwdLost is the forwarding-loss-weighted probe count: Σ sent×persisting loss.
+	fwdLost float64
+	// quotedTOS and quotedSrc hold while every flow's replies quoted the same.
+	quotedTOS uint8
+	tosOK     bool
+	quotedSrc string
+}
+
+// add folds in one flow's observation of this responder.
+func (a *hopAgg) add(ob hopObservation, persisting float64) {
+	if a.flows == 0 {
+		a.quotedTTL, a.quotedTOS, a.tosOK, a.quotedSrc = ob.quotedTTL, ob.quotedTOS, ob.tosOK, ob.quotedSrc
+	} else {
+		if a.quotedTTL != ob.quotedTTL {
+			a.quotedTTL = 0
+		}
+		if !ob.tosOK || a.quotedTOS != ob.quotedTOS {
+			a.tosOK = false
+		}
+		if a.quotedSrc != ob.quotedSrc {
+			a.quotedSrc = ""
+		}
+	}
+	a.flows++
+	a.sent += ob.sent
+	a.received += ob.received
+	a.fwdLost += float64(ob.sent) * persisting
+	a.rtts = append(a.rtts, ob.rtts...)
+	if len(ob.mpls) > 0 && len(a.mpls) == 0 {
+		a.mpls = ob.mpls
+	}
+}
+
+// node is the merged responder.
+func (a *hopAgg) node(ip string) HopNode {
+	n := HopNode{IP: ip, Sent: a.sent, Received: a.received, MPLS: a.mpls, QuotedTTL: a.quotedTTL,
+		QuotedSource: a.quotedSrc}
+	if a.tosOK {
+		tos := a.quotedTOS
+		n.QuotedTOS = &tos
+	}
+	if a.sent > 0 {
+		n.LossRatio = round(float64(a.sent-a.received)/float64(a.sent), 4)
+		fwd := round(a.fwdLost/float64(a.sent), 4)
+		n.ForwardingLossRatio = &fwd
+	}
+	if len(a.rtts) > 0 {
+		n.RTTMinMs, n.RTTAvgMs, n.RTTMaxMs = rttStats(a.rtts)
+	}
+	return n
 }
 
 // persistingLoss returns, for each observation of one flow, the loss that is

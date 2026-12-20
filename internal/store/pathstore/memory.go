@@ -220,6 +220,15 @@ func clonePath(in *path.Path) path.Path {
 		fidelity := *in.MeasurementFidelity
 		out.MeasurementFidelity = &fidelity
 	}
+	if in.ProbeDSCP != nil {
+		dscp := *in.ProbeDSCP
+		out.ProbeDSCP = &dscp
+	}
+	if in.MTU != nil {
+		mtu := *in.MTU
+		mtu.Drops = append([]path.MTUDrop(nil), in.MTU.Drops...)
+		out.MTU = &mtu
+	}
 	out.Hops = make([]path.Hop, len(in.Hops))
 	for i := range in.Hops {
 		out.Hops[i] = in.Hops[i]
@@ -230,6 +239,10 @@ func clonePath(in *path.Path) path.Path {
 			if v := in.Hops[i].Nodes[j].ForwardingLossRatio; v != nil {
 				fwd := *v
 				out.Hops[i].Nodes[j].ForwardingLossRatio = &fwd
+			}
+			if v := in.Hops[i].Nodes[j].QuotedTOS; v != nil {
+				tos := *v
+				out.Hops[i].Nodes[j].QuotedTOS = &tos
 			}
 		}
 	}

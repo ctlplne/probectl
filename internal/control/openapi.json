@@ -29819,6 +29819,17 @@
             "maximum": 255,
             "description": "Original IPv4 TTL from agreeing, matched ICMP time-exceeded quotes, when available."
           },
+          "quoted_tos": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "TOS byte (DSCP in its top six bits) of the probe as this router received it, from agreeing, matched ICMP time-exceeded quotes. A value whose DSCP differs from the path's probe_dscp means the network re-marked the probe on the way. Absent without a quote or when replies disagreed."
+          },
+          "quoted_source": {
+            "type": "string",
+            "format": "ipv4",
+            "description": "The probe's source address as this router received it, from the same quotes: a value that differs from what earlier hops received means a NAT translated it in between."
+          },
           "geo": {
             "$ref": "#/components/schemas/HopGeo"
           }
@@ -30056,6 +30067,15 @@
           "inferred_mpls": {
             "type": "array",
             "items": {"$ref": "#/components/schemas/MPLSInference"}
+          },
+          "probe_dscp": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 63,
+            "description": "DSCP the probes left with (the test's path_dscp, 0 by default), on a trace whose routers' quotes are visible, so each hop's quoted_tos can be read against it."
+          },
+          "mtu": {
+            "$ref": "#/components/schemas/PathMTU"
           }
         },
         "required": [
@@ -30064,6 +30084,60 @@
           "vantage",
           "hops",
           "links"
+        ]
+      },
+      "PathMTU": {
+        "type": "object",
+        "description": "What one path-MTU probe learned: echo requests with Don't Fragment set, from 1500 bytes down to each next-hop MTU a router reported with fragmentation needed. Present where the tracer could send them (a raw socket on Linux).",
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "Largest probe the target answered; 0 when none did (an MTU black hole or a filter)."
+          },
+          "reached": {
+            "type": "boolean",
+            "description": "The target answered a probe of that size."
+          },
+          "link_mtu": {
+            "type": "integer",
+            "minimum": 68,
+            "maximum": 1500,
+            "description": "The vantage's own link MTU, present when it is below 1500 bytes: the probes started there, so the path may carry no more."
+          },
+          "drops": {
+            "type": "array",
+            "maxItems": 8,
+            "description": "Routers that refused a probe as too big for their next link, in the order the probe met them.",
+            "items": {
+              "$ref": "#/components/schemas/MTUDrop"
+            }
+          }
+        },
+        "required": [
+          "bytes",
+          "reached"
+        ]
+      },
+      "MTUDrop": {
+        "type": "object",
+        "properties": {
+          "ip": {
+            "type": "string",
+            "format": "ipv4",
+            "description": "The router that answered fragmentation needed."
+          },
+          "mtu": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "The next-hop MTU it reported; 0 when the router did not name one (older than RFC 1191)."
+          }
+        },
+        "required": [
+          "ip",
+          "mtu"
         ]
       },
       "PathSnapshot": {

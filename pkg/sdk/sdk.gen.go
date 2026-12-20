@@ -3552,6 +3552,8 @@ type HopNode struct {
 	LossRatio           float64     `json:"loss_ratio,omitempty"`
 	Mpls                []MPLSLabel `json:"mpls,omitempty"`
 	Network             HopNetwork  `json:"network,omitzero"`
+	QuotedSource        string      `json:"quoted_source,omitempty"`
+	QuotedTos           int         `json:"quoted_tos,omitempty"`
 	QuotedTtl           int         `json:"quoted_ttl,omitempty"`
 	Received            int         `json:"received,omitempty"`
 	RttAvgMs            float64     `json:"rtt_avg_ms,omitempty"`
@@ -4322,6 +4324,11 @@ type MPLSLabel struct {
 	Ttl   int   `json:"ttl,omitempty"`
 }
 
+type MTUDrop struct {
+	Ip  string `json:"ip"`
+	Mtu int    `json:"mtu"`
+}
+
 type ManualTagAssignmentInput struct {
 	ExporterAgentId   string `json:"exporter_agent_id,omitempty"`
 	ExporterSourceRef string `json:"exporter_source_ref,omitempty"`
@@ -4603,6 +4610,8 @@ type Path struct {
 	MaxHops             int                      `json:"max_hops,omitempty"`
 	MeasurementFidelity *PathMeasurementFidelity `json:"measurement_fidelity,omitempty"`
 	Mode                string                   `json:"mode"`
+	Mtu                 PathMTU                  `json:"mtu,omitzero"`
+	ProbeDscp           int                      `json:"probe_dscp,omitempty"`
 	Target              string                   `json:"target"`
 	TargetIp            string                   `json:"target_ip,omitempty"`
 	TraceCount          int                      `json:"trace_count,omitempty"`
@@ -4684,6 +4693,14 @@ type PathInterfaceHealth struct {
 	SourceValidUntil string                         `json:"source_valid_until,omitempty"`
 	Status           string                         `json:"status"`
 	To               string                         `json:"to"`
+}
+
+// What one path-MTU probe learned: echo requests with Don't Fragment set, from 1500 bytes down to each next-hop MTU a router reported with fragmentation needed. Present where the tracer could send them (a raw socket on Linux).
+type PathMTU struct {
+	Bytes   int       `json:"bytes"`
+	Drops   []MTUDrop `json:"drops,omitempty"`
+	LinkMtu int       `json:"link_mtu,omitempty"`
+	Reached bool      `json:"reached"`
 }
 
 // Versioned acquisition receipt for one path snapshot. Legacy snapshots omit this object rather than inferring capabilities. Current RTTs use the application monotonic clock; kernel and hardware timestamp booleans are true only when actually used.

@@ -106,6 +106,15 @@ func TestRunRawMultiHop(t *testing.T) {
 	runRawMultiHopChildIn(t, fixture, "back-to-back")
 	runRawMultiHopChildIn(t, fixture, "")
 
+	// The first router re-marks the probes it forwards to DSCP 0 and rewrites
+	// their source to its own address the way a stateless 1:1 NAT does, which
+	// leaves the replies' quotes translated, and the last link carries at most
+	// 1400 bytes: the routers' quotes and the path-MTU probe must show each
+	// change at the hop where it happens.
+	undo := stageQuoteChanges(t, fixture)
+	runRawMultiHopChildIn(t, fixture, "quotes")
+	undo()
+
 	// The first router stops answering for itself while still forwarding,
 	// the way many real routers filter their own ICMP: the trace must step
 	// over the silent hop, still reach the destination, and draw no link
@@ -150,6 +159,10 @@ func runRawMultiHopChild(t *testing.T) {
 		runBackToBackDiscoveries(t, target)
 		return
 	}
+	if os.Getenv("PROBECTL_TEST_PATH_RAW_SILENT_TTL") == "quotes" {
+		runQuotedChangesChild(t, target)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cfg := Config{
@@ -174,6 +187,15 @@ func runRawMultiHopChild(t *testing.T) {
 		t.Fatalf("expected destination %s at TTL 3: %+v", target, p.Hops)
 	}
 	assertForwardingLossFree(t, p)
+	if os.Getenv("PROBECTL_TEST_PATH_RAW_SILENT_TTL") == "" {
+		// Nothing on the way changes the probes, and none of the changes the
+		// quotes phase stages is claimed here.
+		assertQuote(t, p, 1, 0, "10.250.0.2")
+		assertQuote(t, p, 2, 0, "10.250.0.2")
+		if p.ProbeDSCP == nil || *p.ProbeDSCP != 0 || p.MTU != nil {
+			t.Fatalf("probe DSCP %v, MTU %+v; want 0 and no MTU probe", p.ProbeDSCP, p.MTU)
+		}
+	}
 	if os.Getenv("PROBECTL_TEST_PATH_RAW_SILENT_TTL") == "1" {
 		// Each flow waits out one per-hop timeout for the silent hop's probes.
 		if hopAt(p, 1) != nil || !hopWithNonDestinationResponse(p, 2, target) {
@@ -233,6 +255,8 @@ func rawPathUnavailable(t *testing.T, format string, args ...any) {
 type rawMultiHopFixture struct {
 	srcNS string
 	r1NS  string
+	r2NS  string
+	dstNS string
 	dstIP string
 }
 
@@ -276,7 +300,75 @@ func setupRawMultiHopFixture(t *testing.T) rawMultiHopFixture {
 	runNS(t, r2NS, "ip", "route", "add", "10.250.0.0/30", "via", "10.250.1.1")
 	runNS(t, dstNS, "ip", "route", "add", "default", "via", "10.250.2.1")
 
-	return rawMultiHopFixture{srcNS: srcNS, r1NS: r1NS, dstIP: "10.250.2.2"}
+	return rawMultiHopFixture{srcNS: srcNS, r1NS: r1NS, r2NS: r2NS, dstNS: dstNS, dstIP: "10.250.2.2"}
+}
+
+// stageQuoteChanges makes r1 re-mark forwarded probes to DSCP 0 and rewrite
+// their source from src's 10.250.0.2 to its own 10.250.1.1 (and the answers'
+// destination back), statelessly, so the ICMP errors' quotes keep the
+// translated source; and it narrows the r2-dst link to 1400 bytes. It returns
+// the undo.
+func stageQuoteChanges(t *testing.T, f rawMultiHopFixture) func() {
+	t.Helper()
+	runNS(t, f.r1NS, "iptables", "-t", "mangle", "-A", "POSTROUTING", "-o", "r1b", "-j", "DSCP", "--set-dscp", "0")
+	runNS(t, f.r1NS, "tc", "qdisc", "add", "dev", "r1b", "clsact")
+	runNS(t, f.r1NS, "tc", "filter", "add", "dev", "r1b", "egress", "protocol", "ip", "u32",
+		"match", "ip", "src", "10.250.0.2/32",
+		"action", "pedit", "ex", "munge", "ip", "src", "set", "10.250.1.1", "pipe", "action", "csum", "ip")
+	runNS(t, f.r1NS, "tc", "filter", "add", "dev", "r1b", "ingress", "protocol", "ip", "u32",
+		"match", "ip", "dst", "10.250.1.1/32", "match", "ip", "protocol", "1", "0xff",
+		"action", "pedit", "ex", "munge", "ip", "dst", "set", "10.250.0.2", "pipe", "action", "csum", "ip")
+	runNS(t, f.r2NS, "ip", "link", "set", "r2b", "mtu", "1400")
+	runNS(t, f.dstNS, "ip", "link", "set", "dst0", "mtu", "1400")
+	return func() {
+		runNS(t, f.r1NS, "iptables", "-t", "mangle", "-F", "POSTROUTING")
+		runNS(t, f.r1NS, "tc", "qdisc", "del", "dev", "r1b", "clsact")
+		runNS(t, f.r2NS, "ip", "link", "set", "r2b", "mtu", "1500")
+		runNS(t, f.dstNS, "ip", "link", "set", "dst0", "mtu", "1500")
+	}
+}
+
+// runQuotedChangesChild traces with the probes marked EF and the path-MTU
+// probe on, through the changes stageQuoteChanges made.
+func runQuotedChangesChild(t *testing.T, target string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	p, err := Run(ctx, Config{Target: target, Mode: "icmp", MaxHops: 30, TraceCount: 2, ProbesPerHop: 3,
+		PerHopTimeout: time.Second, Privileged: true, DSCP: 46, ProbeMTU: true})
+	if err != nil {
+		t.Fatalf("trace through the re-marking, translating router: %v", err)
+	}
+	if !p.DestinationReached || p.ProbeDSCP == nil || *p.ProbeDSCP != 46 {
+		t.Fatalf("reached %v, probe DSCP %v; want reached and 46", p.DestinationReached, p.ProbeDSCP)
+	}
+	// r1 got the probes as sent; r2 got them re-marked and translated.
+	assertQuote(t, p, 1, 46, "10.250.0.2")
+	assertQuote(t, p, 2, 0, "10.250.1.1")
+	want := MTUResult{Bytes: 1400, Reached: true, Drops: []MTUDrop{{IP: "10.250.1.2", MTU: 1400}}}
+	if p.MTU == nil || p.MTU.Bytes != want.Bytes || !p.MTU.Reached || p.MTU.LinkMTU != 0 ||
+		len(p.MTU.Drops) != 1 || p.MTU.Drops[0] != want.Drops[0] {
+		t.Fatalf("path MTU = %+v; want %+v", p.MTU, want)
+	}
+	for _, ttl := range []int{1, 2} {
+		n := hopAt(p, ttl).Nodes[0]
+		t.Logf("hop %d %s received the probe as DSCP %d from %s", ttl, n.IP, *n.QuotedTOS>>2, n.QuotedSource)
+	}
+	t.Logf("path MTU %d bytes, reached %v, refused by %+v", p.MTU.Bytes, p.MTU.Reached, p.MTU.Drops)
+}
+
+// assertQuote checks the one responder at a TTL quoted the probe with the
+// given DSCP and source address.
+func assertQuote(t *testing.T, p *Path, ttl int, dscp uint8, source string) {
+	t.Helper()
+	hop := hopAt(p, ttl)
+	if hop == nil || len(hop.Nodes) != 1 {
+		t.Fatalf("hop %d: want one responder, got %+v", ttl, hop)
+	}
+	n := hop.Nodes[0]
+	if n.QuotedTOS == nil || *n.QuotedTOS>>2 != dscp || n.QuotedSource != source {
+		t.Fatalf("hop %d %s quoted TOS %v source %q; want DSCP %d from %s", ttl, n.IP, n.QuotedTOS, n.QuotedSource, dscp, source)
+	}
 }
 
 func makeVethPair(t *testing.T, leftTmp, rightTmp, leftNS, leftName, rightNS, rightName string) {

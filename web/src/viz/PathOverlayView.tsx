@@ -44,6 +44,7 @@ import {
 import { NEAR_CAPACITY_PCT, deviceName, type OwnedInterface } from './ownedInterfaces'
 import { roundChanges } from './routeChanges'
 import { geoConflicts, type GeoConflict } from './geoLatency'
+import { dscpOf, dscpWords, mtuLimitWords, mtuResultWords, quoteFindings } from './pathQuotes'
 
 const GEOMETRY = { rowH: 68, top: 44, bottom: 30 }
 const LABEL_MIN_COLUMN = 96
@@ -272,6 +273,48 @@ export function PathOverlayView({
   const conflicts = useMemo(() => geoConflicts(shown), [shown])
   const km = (v: number) => formatUnit(v, 'km', locale, { maximumFractionDigits: 0 })
   const geoDoubts = useMemo(() => new Set(conflicts.map((c) => c.far.ip)), [conflicts])
+  // What the routers' quotes and the path-MTU probe say: DSCP re-marked,
+  // source translated, a link that refused a larger packet.
+  const quotes = useMemo(() => quoteFindings(shown), [shown])
+  const { edgeNotes, nodeNotes } = useMemo(() => {
+    const edges = new Map<string, string[]>()
+    const nodes = new Map<string, string[]>()
+    const note = (map: Map<string, string[]>, key: string | undefined, text: string) => {
+      if (key) map.set(key, [...(map.get(key) ?? []), text])
+    }
+    const idOf = (ip: string) =>
+      graph.nodes.find((n) => n.ip === ip && (n.kind === 'hop' || n.kind === 'destination'))?.id
+    const into = (vantage: string, at: string, from?: string) =>
+      graph.edges.find(
+        (e) =>
+          e.to === idOf(at) && (!from || e.from === idOf(from)) && e.vantages.includes(vantage),
+      )?.id
+    const outOf = (vantage: string, router: string) =>
+      graph.edges.find((e) => e.from === idOf(router) && e.vantages.includes(vantage))?.id
+    for (const r of quotes.remarks) {
+      note(edges, into(r.vantage, r.at, r.from), 'DSCP')
+      note(
+        nodes,
+        r.at,
+        `DSCP re-marked before here: ${dscpWords(r.sent)} became ${dscpWords(r.seen)}`,
+      )
+    }
+    for (const t of quotes.translations) {
+      note(edges, into(t.vantage, t.at, t.from), 'NAT')
+      note(nodes, t.at, `source address translated before here, to ${t.translated}`)
+    }
+    for (const l of quotes.limits) {
+      note(edges, outOf(l.vantage, l.router), l.mtu > 0 ? `MTU ${l.mtu}` : 'MTU ?')
+      note(
+        nodes,
+        l.router,
+        l.mtu > 0
+          ? `its next link carries at most ${l.mtu} bytes`
+          : 'it refused a probe as too big for its next link',
+      )
+    }
+    return { edgeNotes: edges, nodeNotes: nodes }
+  }, [graph, quotes])
   // The tenant's own interfaces among the hops on the graph (collapsed ones
   // included), problems first.
   const mine = useMemo(() => {
@@ -531,6 +574,8 @@ export function PathOverlayView({
                   vantageLabels={vantageLabels}
                   owned={owned}
                   geoDoubts={geoDoubts}
+                  edgeNotes={edgeNotes}
+                  nodeNotes={nodeNotes}
                 />
               </div>
             </>
@@ -616,6 +661,34 @@ export function PathOverlayView({
                     locations is wrong (an anycast address often is).
                   </p>
                 ))}
+                {quotes.remarks.map((r) => (
+                  <p key={`dscp:${r.vantage}`} className={styles.detailsText}>
+                    DSCP re-marked: the probes from {vantageLabels.get(r.vantage) ?? r.vantage} left
+                    as {dscpWords(r.sent)}
+                    {r.from ? `; ${r.from} still received ${dscpWords(r.sent)}, and` : ', and'}{' '}
+                    {r.at} received {dscpWords(r.seen)}.
+                  </p>
+                ))}
+                {quotes.translations.map((t) => (
+                  <p key={`nat:${t.vantage}`} className={styles.detailsText}>
+                    NAT: {t.from ? `between ${t.from} and ${t.at}` : `before ${t.at}`}, the probes
+                    from {vantageLabels.get(t.vantage) ?? t.vantage} were translated from{' '}
+                    {t.original} to {t.translated}.
+                  </p>
+                ))}
+                {quotes.limits.map((l) => (
+                  <p key={`mtu:${l.vantage}:${l.router}`} className={styles.detailsText}>
+                    {mtuLimitWords(l, vantageLabels.get(l.vantage) ?? l.vantage)}
+                  </p>
+                ))}
+                {quotes.results.map((m) => {
+                  const words = mtuResultWords(m, vantageLabels.get(m.vantage) ?? m.vantage)
+                  return words ? (
+                    <p key={`pmtu:${m.vantage}`} className={styles.detailsText}>
+                      {words}
+                    </p>
+                  ) : null
+                })}
                 {findings.tunnels.map((edge) => (
                   <p key={edge.id} className={styles.detailsText}>
                     Inferred MPLS tunnel between {nodeName(byID.get(edge.from))} and{' '}
@@ -686,6 +759,21 @@ export function PathOverlayView({
               ) : null}
               {findings.loops.length > 0 ? (
                 <li className={styles.legendItem}>Red link with “loop”: routing loop</li>
+              ) : null}
+              {quotes.remarks.length > 0 ? (
+                <li className={styles.legendItem}>
+                  &ldquo;DSCP&rdquo; on a link: the probes&apos; marking changed there
+                </li>
+              ) : null}
+              {quotes.translations.length > 0 ? (
+                <li className={styles.legendItem}>
+                  &ldquo;NAT&rdquo; on a link: the probes&apos; source address changed there
+                </li>
+              ) : null}
+              {quotes.limits.length > 0 ? (
+                <li className={styles.legendItem}>
+                  &ldquo;MTU&rdquo; on a link: the largest packet it carries
+                </li>
               ) : null}
               {findings.tunnels.length > 0 ? (
                 <li className={styles.legendItem}>
@@ -838,6 +926,26 @@ function NodeDetails({
           <>
             <dt>MPLS</dt>
             <dd className={styles.mono}>{labels.join(', ')}</dd>
+          </>
+        ) : null}
+        {node.measures.find((m) => m.node.quoted_tos !== undefined) ? (
+          <>
+            <dt>DSCP received</dt>
+            <dd>
+              {dscpWords(
+                dscpOf(
+                  node.measures.find((m) => m.node.quoted_tos !== undefined)?.node.quoted_tos ?? 0,
+                ),
+              )}
+            </dd>
+          </>
+        ) : null}
+        {node.measures.find((m) => m.node.quoted_source) ? (
+          <>
+            <dt>Source received</dt>
+            <dd className={styles.mono}>
+              {node.measures.find((m) => m.node.quoted_source)?.node.quoted_source}
+            </dd>
           </>
         ) : null}
         {conflict ? (

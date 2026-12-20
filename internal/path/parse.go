@@ -36,6 +36,14 @@ type icmpResponse struct {
 	origDst      net.IP
 	quotedTTL    uint8
 	matchedQuote bool
+	// quotedTOS and quotedSrc are the TOS byte and source address of the
+	// probe as the router received it, from the IPv4 header its error quotes.
+	quotedTOS uint8
+	quotedSrc net.IP
+	// fragNeeded marks a "fragmentation needed" answer (unreachable, code 4)
+	// and nextHopMTU is the MTU it names (RFC 1191); 0 when it names none.
+	fragNeeded bool
+	nextHopMTU uint16
 	// For Echo Reply (the destination).
 	echoID, echoSeq uint16
 	mpls            []MPLSLabel
@@ -52,6 +60,7 @@ func parseICMPv4(b []byte) (icmpResponse, bool) {
 		r := icmpResponse{kind: respTimeExceeded, mpls: mplsFromExtensions(body.Extensions)}
 		r.origID, r.origSeq, r.origFlow, r.matchedQuote = embeddedEcho(body.Data)
 		r.origDst = embeddedDst(body.Data, r.matchedQuote)
+		r.quotedTOS, r.quotedSrc = embeddedTOSAndSource(body.Data, r.matchedQuote)
 		if r.matchedQuote && m.Code == 0 && body.Data[9] == ianaProtoICMP && body.Data[int(body.Data[0]&0x0f)*4] == byte(ipv4.ICMPTypeEcho) {
 			r.quotedTTL = body.Data[8]
 		}
@@ -60,6 +69,12 @@ func parseICMPv4(b []byte) (icmpResponse, bool) {
 		r := icmpResponse{kind: respDstUnreach, mpls: mplsFromExtensions(body.Extensions)}
 		r.origID, r.origSeq, r.origFlow, r.matchedQuote = embeddedEcho(body.Data)
 		r.origDst = embeddedDst(body.Data, r.matchedQuote)
+		r.quotedTOS, r.quotedSrc = embeddedTOSAndSource(body.Data, r.matchedQuote)
+		if m.Code == 4 {
+			// The message's own header carries the next-hop MTU in its last
+			// two bytes; x/net/icmp does not keep them.
+			r.fragNeeded, r.nextHopMTU = true, icmpHeaderMTU(b)
+		}
 		return r, true
 	case *icmp.Echo:
 		if m.Type == ipv4.ICMPTypeEchoReply {
@@ -131,6 +146,16 @@ func embeddedDst(data []byte, quoted bool) net.IP {
 		return nil
 	}
 	return net.IPv4(data[16], data[17], data[18], data[19]).To4()
+}
+
+// embeddedTOSAndSource returns the TOS byte and source address of the IPv4
+// header quoted in an ICMP error, once embeddedEcho has checked that header is
+// complete.
+func embeddedTOSAndSource(data []byte, quoted bool) (uint8, net.IP) {
+	if !quoted {
+		return 0, nil
+	}
+	return data[1], net.IPv4(data[12], data[13], data[14], data[15]).To4()
 }
 
 // embeddedTCP recovers the ports only from an initial IPv4/TCP fragment with

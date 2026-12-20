@@ -1212,10 +1212,11 @@ Where discovered hops and links are stored is a control-plane choice, read from 
 | `PROBECTL_PATHSTORE_URL` | (none) | ClickHouse HTTP(S) endpoint, for example `http://localhost:8123` for single-profile development or `https://clickhouse.example:8443` for production. Data is partitioned by tenant. **Required** when the mode is `clickhouse`. The `multi-tenant` and `regulated` profiles require `https://` and no credentials in the URL |
 | `PROBECTL_PATH_RETENTION_DAYS` | `90` | delete-after-N-days TTL (time to live) on the path ClickHouse tables, applied when the store starts. Range 0 to 3650. `0` disables the TTL |
 
-Two test parameters tune path-change detection, and both are set on the test:
+Three test parameters tune path discovery and path-change detection, all set on the test:
 
 | Test param | Default | Meaning |
 | ---------- | ------- | ------- |
+| `path_dscp` | `0` | the DSCP every path probe carries, 0 to 63 or a name (`EF`, `VA`, `AF11` to `AF43`, `CS0` to `CS7`), so each hop shows whether the network kept the marking. Test create and validate refuse anything else (`path_dscp must be 0-63 or a DSCP name such as EF or AF41`) |
 | `path_change_alerts` | `true` | `false` keeps confirmed changes in the timeline without opening incidents. Test create and validate refuse any value other than `true` or `false` (`path_change_alerts must be true or false`) |
 | `path_change_min_latency_ms` | `10` | the absolute round-trip-time difference floor in ms, an integer from 1 to 60000. Test create and validate refuse a value outside the range (`path_change_min_latency_ms must be an integer between 1 and 60000`). The default 10 applies to tests that omit it and to older stored or imported rows that carry an invalid value. A change signal also needs at least 50% separation from the reference envelope and two confirming rounds |
 

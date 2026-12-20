@@ -120,13 +120,63 @@ same settings. Three probes per hop on each of three traces give every hop
 enough samples for its loss to mean something. A whole discovery has a
 120-second budget. The engine itself accepts 1 to 16 traces and 1 to 64 hops
 ([`model.go`](../internal/path/model.go)), but the API exposes none of those
-knobs.
+knobs. A test sets one thing about its probes: the test parameter `path_dscp`
+(0 to 63, or a name such as `EF`, `AF41` or `CS3`; 0 by default) marks every
+probe with that [DSCP](glossary.md#dscp), so the route shows whether the network keeps the marking
+its traffic class gets. After the traces, one path-MTU probe follows when they
+reached the target (see [Quotes and path MTU](#quotes-and-path-mtu)).
 
 A complete per-hop trace needs a raw socket, which on Linux needs the
 `CAP_NET_RAW` capability (see [Linux capability](glossary.md#linux-capability)).
 The engine tries a raw socket first. Without the privilege it falls back to an
 ICMP datagram socket. The fallback still finds the destination but not the
 intermediate hops ([`tracer.go`](../internal/path/tracer.go)).
+
+### Quotes and path MTU
+
+A router that drops a probe for its TTL quotes the probe's IPv4 header in its
+Time Exceeded reply, as the probe arrived there. On raw-socket traces the
+engine keeps two fields of that quote per responder, each only while every
+reply from that responder agrees ([`tracer.go`](../internal/path/tracer.go),
+[`merge.go`](../internal/path/merge.go)):
+
+| Field | What it shows |
+| --- | --- |
+| `quoted_tos` | The TOS byte the router received. Its top six bits are the DSCP; read against the path's `probe_dscp` (what the probes left with), a different DSCP means the network re-marked the probe before that router. ECN bits are ignored |
+| `quoted_source` | The source address the router received. One that differs from what an earlier router received means the probe's source was translated in between |
+
+Address translation shows up this way only when the NAT leaves the quote
+translated. RFC 5508 asks a NAT to translate the quoted header back as the
+error passes through it, and Linux NAT does, so a NAT that does so (most home
+and office ones) cannot be seen in quotes at all; a stateless 1:1 NAT, and
+some carrier equipment, can be. The quotes never claim there is no NAT.
+
+The path-MTU probe sends ICMP echo requests with Don't Fragment set, starting
+at 1500 bytes (or the vantage's own link MTU when that is smaller, recorded as
+`link_mtu`) and stepping down to the next-hop MTU each router names in its
+"fragmentation needed" reply, until the target answers
+([`pmtu.go`](../internal/path/pmtu.go), [`pmtu_linux.go`](../internal/path/pmtu_linux.go)).
+Each size is sent twice before a silence counts, since routers rate-limit
+their ICMP errors. The result is the path's `mtu`: the largest size the
+target answered (`bytes`, 0 when none did), and each router that refused a
+larger probe with the MTU it named (`drops`; 0 when a router older than
+RFC 1191 named none). It runs only after the traces reached the target, so a
+target that answers small probes but no large one points to an MTU black hole
+or a filter on large packets. It needs a raw socket on Linux; elsewhere, or
+unprivileged, the path has no `mtu`. Another unreachable answer, such as a
+firewall's "administratively prohibited", ends the probe without naming a
+router as an MTU limit.
+
+Agents report these fields in the path they send, and the control plane checks
+them before storing the round: a quoted source must be an IPv4 address, the
+probe DSCP at most 63, and the MTU result at most eight routers with MTUs an
+IPv4 link can have ([`path_report.go`](../internal/agenttransport/path_report.go)).
+The [ClickHouse](glossary.md#clickhouse) store keeps them in schema version 11, with `-1` for a value a
+round did not carry, so rounds stored before it read back without them, not
+as zero ([`clickhouse.go`](../internal/store/pathstore/clickhouse.go)). The
+privileged CI lane proves all three on real Linux routers: one re-marks EF to
+0 and translates the source statelessly, and the last link carries 1400 bytes
+(`TestRunRawMultiHop` in [`tracer_integration_test.go`](../internal/path/tracer_integration_test.go)).
 
 ### Where traces run from
 
@@ -487,6 +537,14 @@ the overlay has nothing to draw.
   hidden MPLS routers inside (its far end quoted a TTL one higher than its near
   end; see [Path changes and inferred MPLS](#path-changes-and-inferred-mpls)) carries a dashed `MPLS` label and a
   line under **Where it breaks**.
+- **DSCP, NAT and MTU.** Where the quotes show a vantage's probes re-marked
+  or their source translated, the link into the first router that received
+  the change carries `DSCP` or `NAT`, the router's name says what changed, and
+  **Where it breaks** says from what to what ("left as EF (46); 10.250.0.1
+  still received EF (46), and 10.250.1.2 received CS0 (0)"). A router that refused a larger probe puts
+  `MTU 1400` on its next link, and the path MTU is named when it is below
+  1500 bytes, or when no large probe got through. A hop's details show the
+  DSCP and source it received ([`pathQuotes.ts`](../web/src/viz/pathQuotes.ts)).
 - **Routing loops.** An address a vantage's route reaches twice, with another
   hop between them and the observed links leading from the first to the later
   one, is a routing loop. The link returning to it curves below the route in

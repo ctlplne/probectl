@@ -42,8 +42,11 @@ var ValidTypes = map[string]bool{
 
 // Defaults applied by Normalize.
 const (
-	PathChangeAlertsParam      = "path_change_alerts"
-	PathChangeLatencyParam     = "path_change_min_latency_ms"
+	PathChangeAlertsParam  = "path_change_alerts"
+	PathChangeLatencyParam = "path_change_min_latency_ms"
+	// PathDSCPParam marks a test's path probes with a DSCP, so each hop shows
+	// whether the network kept the marking: 0-63, or a name such as EF.
+	PathDSCPParam              = "path_dscp"
 	DefaultPathChangeLatencyMS = 10
 	DefaultIntervalSeconds     = 60
 	DefaultTimeoutSeconds      = 3
@@ -109,6 +112,9 @@ func Validate(s Spec) error {
 			return fmt.Errorf("%s must be an integer between 1 and 60000", PathChangeLatencyParam)
 		}
 	}
+	if _, err := PathDSCP(s.Params); err != nil {
+		return err
+	}
 	if s.Type == AgentType {
 		if _, err := ParseAgentTest(s.Target, s.Params); err != nil {
 			return err
@@ -121,6 +127,32 @@ func Validate(s Spec) error {
 	}
 	_, err := ParseRoutingProbeBinding(s.Type, s.Target, s.Params)
 	return err
+}
+
+// dscpNames are the per-hop behaviours' standard names (RFC 2474, 2597,
+// 3246, 5865): class selectors, assured forwarding, voice admit and EF.
+var dscpNames = map[string]uint8{
+	"cs0": 0, "cs1": 8, "af11": 10, "af12": 12, "af13": 14, "cs2": 16, "af21": 18,
+	"af22": 20, "af23": 22, "cs3": 24, "af31": 26, "af32": 28, "af33": 30,
+	"cs4": 32, "af41": 34, "af42": 36, "af43": 38, "cs5": 40, "va": 44, "ef": 46,
+	"cs6": 48, "cs7": 56,
+}
+
+// PathDSCP returns the DSCP a test's path probes carry: 0 when the test does
+// not set path_dscp.
+func PathDSCP(params map[string]string) (uint8, error) {
+	raw := strings.TrimSpace(params[PathDSCPParam])
+	if raw == "" {
+		return 0, nil
+	}
+	if value, ok := dscpNames[strings.ToLower(raw)]; ok {
+		return value, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 || n > 63 {
+		return 0, fmt.Errorf("%s must be 0-63 or a DSCP name such as EF or AF41", PathDSCPParam)
+	}
+	return uint8(n), nil
 }
 
 // PathChangeOptions keeps rules for new, imported, and older test rows aligned.

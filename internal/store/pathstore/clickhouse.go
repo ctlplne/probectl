@@ -353,6 +353,21 @@ func chMigrationsFor(hopsV1, linksV1, hopsV2, linksV2 string) []chmigrate.Migrat
 		{Version: 10, Name: "path_forwarding_loss", Statements: []string{
 			"ALTER TABLE " + hopsV2 + " ADD COLUMN IF NOT EXISTS forwarding_loss_ratio Float64 DEFAULT -1",
 		}},
+		// What each router quoted of the probe (its TOS byte and source
+		// address) and the round's probe DSCP and path-MTU result. -1 marks a
+		// value the round did not carry (a hop without an agreeing quote, a
+		// trace without a path-MTU probe, a round stored before these columns
+		// existed), so it reads back as absent rather than as zero.
+		{Version: 11, Name: "path_quotes_and_mtu", Statements: []string{
+			"ALTER TABLE " + hopsV2 + " ADD COLUMN IF NOT EXISTS quoted_tos Int16 DEFAULT -1",
+			"ALTER TABLE " + hopsV2 + " ADD COLUMN IF NOT EXISTS quoted_source String DEFAULT ''",
+			"ALTER TABLE " + hopsV2 + " ADD COLUMN IF NOT EXISTS probe_dscp Int8 DEFAULT -1",
+			"ALTER TABLE " + hopsV2 + " ADD COLUMN IF NOT EXISTS mtu_bytes Int32 DEFAULT -1",
+			"ALTER TABLE " + hopsV2 + " ADD COLUMN IF NOT EXISTS mtu_reached UInt8 DEFAULT 0",
+			"ALTER TABLE " + hopsV2 + " ADD COLUMN IF NOT EXISTS mtu_link UInt16 DEFAULT 0",
+			"ALTER TABLE " + hopsV2 + " ADD COLUMN IF NOT EXISTS mtu_drop_ips Array(String) DEFAULT []",
+			"ALTER TABLE " + hopsV2 + " ADD COLUMN IF NOT EXISTS mtu_drop_mtus Array(UInt16) DEFAULT []",
+		}},
 	}
 }
 
@@ -459,6 +474,14 @@ type hopRow struct {
 	MPLS                   []uint32 `json:"mpls_labels"`
 	QuotedTTL              uint8    `json:"quoted_ttl"`
 	ForwardingLossRatio    float64  `json:"forwarding_loss_ratio"`
+	QuotedTOS              int16    `json:"quoted_tos"`
+	QuotedSource           string   `json:"quoted_source"`
+	ProbeDSCP              int8     `json:"probe_dscp"`
+	MTUBytes               int32    `json:"mtu_bytes"`
+	MTUReached             uint8    `json:"mtu_reached"`
+	MTULink                uint16   `json:"mtu_link"`
+	MTUDropIPs             []string `json:"mtu_drop_ips"`
+	MTUDropMTUs            []uint16 `json:"mtu_drop_mtus"`
 }
 
 type linkRow struct {
@@ -489,6 +512,7 @@ func hopRows(tenantID, pathID, testID, ts string, trustedDiscoveryTime bool, p *
 	if p.MeasurementFidelity != nil {
 		fidelity = *p.MeasurementFidelity
 	}
+	mtu := storableMTU(p.MTU)
 	var rows []hopRow
 	for _, h := range p.Hops {
 		for _, n := range h.Nodes {
@@ -510,6 +534,9 @@ func hopRows(tenantID, pathID, testID, ts string, trustedDiscoveryTime bool, p *
 				TS:                     ts, TTL: h.TTL, Responder: n.IP, Sent: n.Sent, Received: n.Received, LossRatio: n.LossRatio,
 				RTTMin: n.RTTMinMs, RTTAvg: n.RTTAvgMs, RTTMax: n.RTTMaxMs, MPLS: labels, QuotedTTL: n.QuotedTTL,
 				ForwardingLossRatio: storableForwardingLoss(n.ForwardingLossRatio),
+				QuotedTOS:           storableQuotedTOS(n.QuotedTOS), QuotedSource: n.QuotedSource,
+				ProbeDSCP: storableProbeDSCP(p.ProbeDSCP), MTUBytes: mtu.bytes, MTUReached: mtu.reached,
+				MTULink: mtu.link, MTUDropIPs: mtu.ips, MTUDropMTUs: mtu.mtus,
 			})
 		}
 	}
@@ -812,7 +839,7 @@ func (c *ClickHouse) Latest(ctx context.Context, tenantID, target string) (*path
 	// across snapshots, so no dedup engine is needed (see doc.go). Do not widen
 	// this to a cross-snapshot scan.
 	meta, err := c.queryScoped(ctx, t, tenantID,
-		"SELECT path_id, target_ip, mode, trace_count, max_hops, fidelity_version, probe_transport, acquisition_mode, timing_source, hop_visibility, kernel_timestamping, hardware_timestamping FROM "+hopsT+" WHERE tenant_id={tenant:String} AND target={target:String} ORDER BY ts DESC LIMIT 1",
+		"SELECT path_id, target_ip, mode, trace_count, max_hops, fidelity_version, probe_transport, acquisition_mode, timing_source, hop_visibility, kernel_timestamping, hardware_timestamping, probe_dscp, mtu_bytes, mtu_reached, mtu_link, mtu_drop_ips, mtu_drop_mtus FROM "+hopsT+" WHERE tenant_id={tenant:String} AND target={target:String} ORDER BY ts DESC LIMIT 1",
 		chParams{"tenant": tenantID, "target": target})
 	if err != nil {
 		return nil, false, err
@@ -826,9 +853,10 @@ func (c *ClickHouse) Latest(ctx context.Context, tenantID, target string) (*path
 		TraceCount: chToInt(meta[0]["trace_count"]), MaxHops: chToInt(meta[0]["max_hops"]),
 		MeasurementFidelity: fidelityFromRow(meta[0]),
 	}
+	storedRoundExtras(p, meta[0])
 
 	hopRows, err := c.queryScoped(ctx, t, tenantID,
-		"SELECT ttl, responder, sent, received, loss_ratio, rtt_min_ms, rtt_avg_ms, rtt_max_ms, mpls_labels, quoted_ttl, forwarding_loss_ratio FROM "+hopsT+" WHERE tenant_id={tenant:String} AND path_id={path:String} ORDER BY ttl, responder",
+		"SELECT ttl, responder, sent, received, loss_ratio, rtt_min_ms, rtt_avg_ms, rtt_max_ms, mpls_labels, quoted_ttl, forwarding_loss_ratio, quoted_tos, quoted_source FROM "+hopsT+" WHERE tenant_id={tenant:String} AND path_id={path:String} ORDER BY ttl, responder",
 		chParams{"tenant": tenantID, "path": pathID})
 	if err != nil {
 		return nil, false, err
@@ -854,6 +882,7 @@ func (c *ClickHouse) Latest(ctx context.Context, tenantID, target string) (*path
 		}
 		node.QuotedTTL = storedQuotedTTL(r["quoted_ttl"])
 		node.ForwardingLossRatio = storedForwardingLoss(r["forwarding_loss_ratio"])
+		node.QuotedTOS, node.QuotedSource = storedQuotedTOS(r["quoted_tos"]), chToString(r["quoted_source"])
 		if node.IP == p.TargetIP {
 			p.DestinationReached = true
 		}
@@ -955,7 +984,7 @@ func (c *ClickHouse) History(ctx context.Context, tenantID, target string, q His
 		}
 	}
 	metaRows, err := c.queryScoped(ctx, t, tenantID,
-		"SELECT path_id, any(p.discovery_test_id) AS source_test_id, any(target_ip) AS target_ip, any(mode) AS mode, any(trace_count) AS trace_count, any(max_hops) AS max_hops, any(fidelity_version) AS fidelity_version, any(probe_transport) AS probe_transport, any(acquisition_mode) AS acquisition_mode, any(timing_source) AS timing_source, any(hop_visibility) AS hop_visibility, any(kernel_timestamping) AS kernel_timestamping, any(hardware_timestamping) AS hardware_timestamping, min(discovery_clock_verified) AS discovery_clock_verified, coalesce(max(discovery_started_at),max(ts)) AS observed_at, any(p.discovery_completed_at) AS discovery_completed_at, toUInt8(countIf(isNull(p.discovery_completed_at))=0 AND uniqExact(p.discovery_completed_at)=1 AND countIf(isNull(discovery_started_at))=0 AND uniqExact(discovery_started_at)=1) AS completion_clock_complete FROM "+hopsT+" AS p"+
+		"SELECT path_id, any(p.discovery_test_id) AS source_test_id, any(target_ip) AS target_ip, any(mode) AS mode, any(trace_count) AS trace_count, any(max_hops) AS max_hops, any(fidelity_version) AS fidelity_version, any(probe_transport) AS probe_transport, any(acquisition_mode) AS acquisition_mode, any(timing_source) AS timing_source, any(hop_visibility) AS hop_visibility, any(kernel_timestamping) AS kernel_timestamping, any(hardware_timestamping) AS hardware_timestamping, any(probe_dscp) AS probe_dscp, any(mtu_bytes) AS mtu_bytes, any(mtu_reached) AS mtu_reached, any(mtu_link) AS mtu_link, any(mtu_drop_ips) AS mtu_drop_ips, any(mtu_drop_mtus) AS mtu_drop_mtus, min(discovery_clock_verified) AS discovery_clock_verified, coalesce(max(discovery_started_at),max(ts)) AS observed_at, any(p.discovery_completed_at) AS discovery_completed_at, toUInt8(countIf(isNull(p.discovery_completed_at))=0 AND uniqExact(p.discovery_completed_at)=1 AND countIf(isNull(discovery_started_at))=0 AND uniqExact(discovery_started_at)=1) AS completion_clock_complete FROM "+hopsT+" AS p"+
 			" WHERE "+where+" GROUP BY path_id ORDER BY observed_at DESC, path_id DESC LIMIT {limit:UInt64}",
 		params)
 	if err != nil {
@@ -992,6 +1021,7 @@ func (c *ClickHouse) History(ctx context.Context, tenantID, target string, q His
 				MeasurementFidelity: fidelityFromRow(row),
 			},
 		})
+		storedRoundExtras(&snapshots[len(snapshots)-1].Path, row)
 		if chToInt(row["completion_clock_complete"]) == 1 {
 			completed := parseCHTime(row["discovery_completed_at"])
 			snapshots[len(snapshots)-1].CompletedAt = retainedCompletion(snapshots[len(snapshots)-1].ObservedAt, snapshots[len(snapshots)-1].TrustedDiscoveryTime, completed)
@@ -1012,7 +1042,7 @@ func (c *ClickHouse) History(ctx context.Context, tenantID, target string, q His
 	selectedWhere := pathHistoryWhere(selectedParams, q.TestID) + " AND (" +
 		strings.Join(predicates, " OR ") + ")"
 	hopRows, err := c.queryScoped(ctx, t, tenantID,
-		"SELECT path_id, ttl, responder, sent, received, loss_ratio, rtt_min_ms, rtt_avg_ms, rtt_max_ms, mpls_labels, quoted_ttl, forwarding_loss_ratio FROM "+hopsT+
+		"SELECT path_id, ttl, responder, sent, received, loss_ratio, rtt_min_ms, rtt_avg_ms, rtt_max_ms, mpls_labels, quoted_ttl, forwarding_loss_ratio, quoted_tos, quoted_source FROM "+hopsT+
 			" WHERE "+selectedWhere+" ORDER BY path_id, ttl, responder", selectedParams)
 	if err != nil {
 		return nil, err
@@ -1048,6 +1078,7 @@ func (c *ClickHouse) History(ctx context.Context, tenantID, target string, q His
 		}
 		node.QuotedTTL = storedQuotedTTL(row["quoted_ttl"])
 		node.ForwardingLossRatio = storedForwardingLoss(row["forwarding_loss_ratio"])
+		node.QuotedTOS, node.QuotedSource = storedQuotedTOS(row["quoted_tos"]), chToString(row["quoted_source"])
 		if node.IP == snapshot.Path.TargetIP {
 			snapshot.Path.DestinationReached = true
 		}
@@ -1257,6 +1288,92 @@ func storableForwardingLoss(v *float64) float64 {
 		return -1
 	}
 	return *v
+}
+
+// storableQuotedTOS writes a hop without an agreeing quote as -1, the
+// column's default.
+func storableQuotedTOS(v *uint8) int16 {
+	if v == nil {
+		return -1
+	}
+	return int16(*v)
+}
+
+// storedQuotedTOS reads the column back: negative (or absent) is no quote.
+func storedQuotedTOS(value any) *uint8 {
+	if value == nil {
+		return nil
+	}
+	v := chToInt(value)
+	if v < 0 || v > 255 {
+		return nil
+	}
+	tos := uint8(v)
+	return &tos
+}
+
+// storableProbeDSCP writes a round without a probe DSCP (a trace whose
+// routers' quotes were not visible) as -1, the column's default.
+func storableProbeDSCP(v *uint8) int8 {
+	if v == nil {
+		return -1
+	}
+	return int8(*v)
+}
+
+// mtuColumns is a path-MTU result as the hop rows store it.
+type mtuColumns struct {
+	bytes   int32
+	reached uint8
+	link    uint16
+	ips     []string
+	mtus    []uint16
+}
+
+// storableMTU flattens a path-MTU result into its columns. A trace without
+// one stores bytes -1, the column's default.
+func storableMTU(m *path.MTUResult) mtuColumns {
+	out := mtuColumns{bytes: -1, ips: []string{}, mtus: []uint16{}}
+	if m == nil {
+		return out
+	}
+	out.bytes, out.reached, out.link = int32(m.Bytes), boolByte(m.Reached), uint16(m.LinkMTU)
+	for _, d := range m.Drops {
+		out.ips = append(out.ips, d.IP)
+		out.mtus = append(out.mtus, uint16(d.MTU))
+	}
+	return out
+}
+
+// storedRoundExtras restores a round's probe DSCP and path-MTU result from
+// one of its hop rows; negative (or absent) columns leave them absent.
+func storedRoundExtras(p *path.Path, row map[string]any) {
+	if v := row["probe_dscp"]; v != nil {
+		if d := chToInt(v); d >= 0 && d <= 63 {
+			dscp := uint8(d)
+			p.ProbeDSCP = &dscp
+		}
+	}
+	if row["mtu_bytes"] == nil || chToInt(row["mtu_bytes"]) < 0 {
+		return
+	}
+	p.MTU = &path.MTUResult{Bytes: chToInt(row["mtu_bytes"]), Reached: chToInt(row["mtu_reached"]) != 0, LinkMTU: chToInt(row["mtu_link"])}
+	ips, mtus := chToStringSlice(row["mtu_drop_ips"]), chToUintSlice(row["mtu_drop_mtus"])
+	for i := 0; i < len(ips) && i < len(mtus); i++ {
+		p.MTU.Drops = append(p.MTU.Drops, path.MTUDrop{IP: ips[i], MTU: int(mtus[i])})
+	}
+}
+
+func chToStringSlice(v any) []string {
+	arr, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(arr))
+	for _, e := range arr {
+		out = append(out, chToString(e))
+	}
+	return out
 }
 
 // storedForwardingLoss reads the column back: negative (or absent) is unknown.

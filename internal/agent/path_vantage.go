@@ -19,6 +19,7 @@ import (
 	"github.com/ctlplne/probectl/internal/canary"
 	agentv1 "github.com/ctlplne/probectl/internal/gen/probectl/agent/v1"
 	"github.com/ctlplne/probectl/internal/path"
+	"github.com/ctlplne/probectl/internal/testspec"
 )
 
 // Agent path vantages (blind test G1). With path.enabled the agent traces the
@@ -117,8 +118,12 @@ func (a *Agent) tracePathTo(ctx context.Context, t pathTarget) (pathReport, erro
 	if err := guard.CheckIP(ip); err != nil {
 		return pathReport{}, err
 	}
+	// The test was validated when it was saved; a value this build cannot read
+	// leaves the probes unmarked rather than failing the trace.
+	dscp, _ := testspec.PathDSCP(t.params)
 	p, err := runPath(ctx, path.Config{Target: ip.Unmap().String(), Mode: "icmp", MaxHops: 30, TraceCount: 3,
-		ProbesPerHop: 3, PerHopTimeout: 2 * time.Second, Privileged: !a.cfg.Path.Unprivileged})
+		ProbesPerHop: 3, PerHopTimeout: 2 * time.Second, Privileged: !a.cfg.Path.Unprivileged,
+		DSCP: dscp, ProbeMTU: true})
 	if err != nil {
 		return pathReport{}, err
 	}

@@ -214,7 +214,7 @@ func (s *Server) handleDiscoverPath(w http.ResponseWriter, r *http.Request) erro
 		return apierror.Internal("path discovery clock unavailable")
 	}
 
-	cfg := pathDiscoveryConfig(traceTarget)
+	cfg := pathDiscoveryConfig(traceTarget, test.Params)
 	dctx, cancel := context.WithTimeout(tenancy.WithTenant(r.Context(), tenancy.ID(tid)), 120*time.Second)
 	defer cancel()
 	p, err := s.discover(dctx, cfg)
@@ -408,7 +408,11 @@ func pathHost(target string) string {
 // Three probes per hop on each of three flows give every responder enough
 // samples for response loss and forwarding loss to mean something; with one,
 // an answering hop could only ever show 0%.
-func pathDiscoveryConfig(target string) path.Config {
+//
+// The test's path_dscp marks the probes, and one path-MTU probe follows the
+// traces where a raw socket allows it.
+func pathDiscoveryConfig(target string, params map[string]string) path.Config {
+	dscp, _ := testspec.PathDSCP(params)
 	return path.Config{Target: target, Mode: "icmp", MaxHops: 30, TraceCount: 3, ProbesPerHop: 3,
-		PerHopTimeout: 2 * time.Second, Privileged: true}
+		PerHopTimeout: 2 * time.Second, Privileged: true, DSCP: dscp, ProbeMTU: true}
 }

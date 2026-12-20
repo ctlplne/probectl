@@ -36,6 +36,13 @@ export interface HopNode {
   rtt_max_ms: number
   mpls?: MPLSLabel[]
   quoted_ttl?: number
+  /** TOS byte (DSCP in its top six bits) of the probe as this router got it,
+   * from its quote; a DSCP that differs from the path's probe_dscp means the
+   * network re-marked the probe on the way. */
+  quoted_tos?: number
+  /** The probe's source address as this router got it; one that differs from
+   * what earlier hops got means a NAT translated it in between. */
+  quoted_source?: string
   /** Share of probes lost here AND still lost at every later hop on the same
    * flows (loss that carries toward the destination). A router that only
    * rate-limits its own replies has loss_ratio but no forwarding loss.
@@ -93,6 +100,22 @@ export interface Path {
   hops: Hop[]
   links: Link[]
   inferred_mpls?: MPLSInference[]
+  /** The DSCP the probes left with, on traces whose routers' quotes show. */
+  probe_dscp?: number
+  /** What one path-MTU probe learned, where the tracer could send it. */
+  mtu?: PathMTU
+}
+
+/** Don't-Fragment probes from 1500 bytes down to each next-hop MTU a router
+ * reported with "fragmentation needed". */
+export interface PathMTU {
+  /** Largest probe the target answered; 0 when none did. */
+  bytes: number
+  reached: boolean
+  /** Routers that refused a probe as too big; mtu 0 when one named none. */
+  drops?: { ip: string; mtu: number }[]
+  /** The vantage's own link MTU, when below 1500: the probes started there. */
+  link_mtu?: number
 }
 
 export interface PathSnapshot {

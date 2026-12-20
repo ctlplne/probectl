@@ -10,6 +10,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,6 +37,7 @@ const (
 	maxPathReportBytes   = 256 << 10
 	maxPathReportHops    = 64
 	maxPathReportNodes   = 16
+	maxReportedMTUDrops  = 8
 	minPathReportSpacing = 30 * time.Second
 )
 
@@ -76,8 +79,39 @@ func validReportedPath(p *path.Path) bool {
 		if h.TTL <= 0 || h.TTL > 255 || len(h.Nodes) > maxPathReportNodes {
 			return false
 		}
+		for _, n := range h.Nodes {
+			if n.QuotedSource != "" && !isIPv4(n.QuotedSource) {
+				return false
+			}
+		}
+	}
+	if p.ProbeDSCP != nil && *p.ProbeDSCP > 63 {
+		return false
+	}
+	return validReportedMTU(p.MTU)
+}
+
+// validReportedMTU checks an agent's path-MTU result: an untrusted report
+// names at most a few routers, by address, with MTUs an IPv4 link can have.
+func validReportedMTU(m *path.MTUResult) bool {
+	if m == nil {
+		return true
+	}
+	if m.Bytes != 0 && (m.Bytes < 68 || m.Bytes > 65535) || len(m.Drops) > maxReportedMTUDrops ||
+		m.LinkMTU != 0 && (m.LinkMTU < 68 || m.LinkMTU > 1500) {
+		return false
+	}
+	for _, d := range m.Drops {
+		if !isIPv4(d.IP) || d.MTU < 0 || d.MTU > 65535 {
+			return false
+		}
 	}
 	return true
+}
+
+func isIPv4(s string) bool {
+	ip := net.ParseIP(s)
+	return ip != nil && ip.To4() != nil && !strings.Contains(s, ":")
 }
 
 // ReportPath stores one agent-traced path round.

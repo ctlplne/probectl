@@ -550,6 +550,8 @@ objective to one test by `test_id`.
 Two test parameters tune path-change alerts: `path_change_alerts` (`true` or
 `false`) and `path_change_min_latency_ms` (1 to 60000). The API rejects any
 other value. [Path discovery](../path-discovery.md) explains what a change is.
+A third, `path_dscp` (0 to 63, or a name such as `EF`), marks the path probes
+so the route shows where the network re-marks that traffic class.
 
 ## Run a saved test now
 
