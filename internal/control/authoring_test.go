@@ -295,3 +295,57 @@ func TestHandleAIDiscoverReportsFlowStoreFailure(t *testing.T) {
 		t.Fatalf("flow failure must be explicit: status %d body %s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestAIDiscoverFlowProposalsTestTheServiceTheTrafficUsed: a flow destination
+// becomes a test of the port and transport that carried most of its flows. A
+// client receiving replies on an ephemeral port, or a host with no dominant
+// service, is still pinged. Another tenant's traffic to the same address never
+// decides the service.
+func TestAIDiscoverFlowProposalsTestTheServiceTheTrafficUsed(t *testing.T) {
+	srv := testServer(nil)
+	now := time.Now().UTC()
+	const tenant = "00000000-0000-0000-0000-000000000001"
+	var rows []flowstore.Row
+	add := func(tenantID, dst, transport string, port uint16, n int) {
+		for i := range n {
+			rows = append(rows, flowstore.Row{TenantID: tenantID, Exporter: "r1", Protocol: "ipfix",
+				TS: now.Add(-time.Duration(i+1) * time.Minute), SrcAddr: "10.9.9.9", DstAddr: dst,
+				DstPort: port, Transport: transport, BytesScaled: 100, PacketsScaled: 1})
+		}
+	}
+	add(tenant, "10.0.0.9", "tcp", 443, 3)
+	add(tenant, "10.0.0.9", "tcp", 8443, 1)
+	add(tenant, "10.0.0.20", "udp", 123, 3)
+	add(tenant, "10.0.0.30", "tcp", 51000, 2)
+	add(tenant, "10.0.0.40", "tcp", 22, 1)
+	add(tenant, "10.0.0.40", "tcp", 25, 1)
+	add(tenant, "10.0.0.40", "udp", 161, 1)
+	add("00000000-0000-0000-0000-000000000002", "10.0.0.20", "tcp", 9000, 50)
+	if err := srv.flowStore.Insert(context.Background(), rows); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, aiTestReq(http.MethodPost, "/v1/ai/discover", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("discover: status %d body %s", rec.Code, rec.Body.String())
+	}
+	var out discoverProposalResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, proposal := range out.Proposals {
+		got[proposal.Spec.Target] = proposal.Spec.Type
+	}
+	want := map[string]string{
+		"https://10.0.0.9": "http", "10.0.0.20:123": "udp", "10.0.0.30": "icmp", "10.0.0.40": "icmp",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("proposals = %v, want %v", got, want)
+	}
+	for target, typ := range want {
+		if got[target] != typ {
+			t.Fatalf("proposal for %s = %q, want %q (all: %v)", target, got[target], typ, got)
+		}
+	}
+}

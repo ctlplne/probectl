@@ -11,6 +11,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/config"
+	"github.com/ctlplne/probectl/internal/flow"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
@@ -158,36 +161,11 @@ func (s *Server) handleAIDiscover(w http.ResponseWriter, r *http.Request) error 
 	if reason, err := s.decide(r.Context(), principal, permFlowRead, auth.RBACGlobal, nil); err != nil {
 		return err
 	} else if reason == auth.DecisionAllowed {
-		{
-			rows, err := s.flowStore.TopTalkers(r.Context(), flowstore.TopQuery{
-				TenantID: tenantID,
-				By:       flowstore.ByDst,
-				Window:   discoverFlowWindow,
-				Limit:    discoverFlowLimit,
-			})
-			if err != nil {
-				return apierror.Unavailable("flow-derived discovery is temporarily unavailable").Wrap(err)
-			}
-			for _, row := range rows {
-				if row.Flows < discoverFlowMinCount {
-					continue
-				}
-				// DPR-246: bound BEFORE converting, not after. The old code did
-				// count := int(row.Flows) and then corrected it, so on a value above
-				// MaxInt the conversion had already wrapped negative and the
-				// correctness depended on the follow-up check rather than on the
-				// conversion being safe.
-				count := int(maxInt)
-				if row.Flows <= maxInt {
-					count = int(row.Flows)
-				}
-				obs = append(obs, author.Observation{
-					Target: row.Key,
-					Kind:   "flow",
-					Count:  count,
-				})
-			}
+		flows, err := s.discoverFlowObservations(r.Context(), tenantID)
+		if err != nil {
+			return err
 		}
+		obs = append(obs, flows...)
 	}
 	// Incident targets are already correlated signals (low noise), so a single
 	// occurrence is worth proposing. Flow observations were separately filtered
@@ -195,4 +173,110 @@ func (s *Server) handleAIDiscover(w http.ResponseWriter, r *http.Request) error 
 	proposals := author.Discover(obs, existing, author.DiscoverOptions{MinCount: 1})
 	writeJSON(w, http.StatusOK, map[string]any{"proposals": proposals})
 	return nil
+}
+
+// discoverFlowObservations turns the tenant's busiest flow destinations into
+// observations, each with the service its traffic used where one dominates.
+func (s *Server) discoverFlowObservations(ctx context.Context, tenantID string) ([]author.Observation, error) {
+	rows, err := s.flowStore.TopTalkers(ctx, flowstore.TopQuery{
+		TenantID: tenantID,
+		By:       flowstore.ByDst,
+		Window:   discoverFlowWindow,
+		Limit:    discoverFlowLimit,
+	})
+	if err != nil {
+		return nil, apierror.Unavailable("flow-derived discovery is temporarily unavailable").Wrap(err)
+	}
+	counts := map[string]uint64{}
+	for _, row := range rows {
+		if row.Flows >= discoverFlowMinCount {
+			counts[row.Key] = row.Flows
+		}
+	}
+	services := s.discoverFlowServices(ctx, tenantID, counts, time.Now())
+	obs := make([]author.Observation, 0, len(counts))
+	for _, row := range rows {
+		if _, ok := counts[row.Key]; !ok {
+			continue
+		}
+		// DPR-246: bound BEFORE converting, not after. The old code did
+		// count := int(row.Flows) and then corrected it, so on a value above
+		// MaxInt the conversion had already wrapped negative and the
+		// correctness depended on the follow-up check rather than on the
+		// conversion being safe.
+		count := int(maxInt)
+		if row.Flows <= maxInt {
+			count = int(row.Flows)
+		}
+		service := services[row.Key]
+		obs = append(obs, author.Observation{Target: row.Key, Port: service.port, Protocol: service.transport, Kind: "flow", Count: count})
+	}
+	return obs, nil
+}
+
+// discoverFlowService is the destination port and transport that carried most
+// of one destination's flows in the discovery window.
+type discoverFlowService struct {
+	port      int
+	transport string
+	flows     uint64
+}
+
+// discoverFlowEphemeral is where ephemeral ports start on Linux. A destination
+// whose busiest port is at or above it is a client receiving replies, not a
+// service, so it keeps no port.
+const discoverFlowEphemeral = 32768
+
+// discoverFlowServices reads which destination port and transport carried
+// most of each destination's flows, so a proposal tests the service the
+// traffic used (HTTPS on 443, DNS on 53, TCP or UDP elsewhere) instead of
+// pinging the address. A service counts only when it carries at least half of
+// the destination's flows. Without plan support, or if the read fails, the
+// destinations keep no port and the proposals stay as they were.
+func (s *Server) discoverFlowServices(ctx context.Context, tenantID string, counts map[string]uint64, now time.Time) map[string]discoverFlowService {
+	backend, ok := flowstore.PlanStoreOf(s.flowStore)
+	if !ok || len(counts) == 0 {
+		return nil
+	}
+	destinations := make([]string, 0, len(counts))
+	for destination := range counts {
+		destinations = append(destinations, destination)
+	}
+	sort.Strings(destinations)
+	plan, err := flow.NormalizeQueryPlan(flow.QueryPlan{
+		From: now.Add(-discoverFlowWindow), To: now, View: "table", BucketSeconds: 60,
+		GroupBy: []string{"dst_addr", "dst_port", "transport"}, RowLimit: 200, PageSize: 200,
+		Metrics: []flow.QueryMetric{{Measure: "flows", Calculation: "total", Role: "primary"}},
+		Filter:  &flow.QueryFilterGroup{Conditions: []flow.QueryPredicate{{Field: "dst_addr", Op: flow.QueryIn, Values: destinations}}},
+	}, now)
+	if err == nil {
+		var result flowstore.PlanResult
+		if result, err = backend.ExplorePlan(ctx, flowstore.PlanQuery{TenantID: tenantID, Plan: plan}); err == nil {
+			return dominantFlowServices(result.Rows, counts)
+		}
+	}
+	s.log.Warn("flow discovery could not read service ports; proposing addresses only", "tenant_id", tenantID, "error", err)
+	return nil
+}
+
+// dominantFlowServices keeps, per destination, the busiest TCP or UDP service
+// below the ephemeral range when it carries at least half of the flows.
+func dominantFlowServices(rows []flowstore.PlanRow, counts map[string]uint64) map[string]discoverFlowService {
+	best := map[string]discoverFlowService{}
+	for _, row := range rows {
+		destination, transport := row.Group["dst_addr"], row.Group["transport"]
+		port, portErr := strconv.Atoi(row.Group["dst_port"])
+		flows, flowsErr := strconv.ParseUint(row.Metrics["flows:total"], 10, 64)
+		if row.Other || portErr != nil || flowsErr != nil || port <= 0 || port >= discoverFlowEphemeral ||
+			(transport != "tcp" && transport != "udp") || flows <= best[destination].flows {
+			continue
+		}
+		best[destination] = discoverFlowService{port: port, transport: transport, flows: flows}
+	}
+	for destination, service := range best {
+		if service.flows*2 < counts[destination] {
+			delete(best, destination)
+		}
+	}
+	return best
 }

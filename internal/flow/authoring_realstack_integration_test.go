@@ -80,8 +80,10 @@ func TestAuthoringDiscoveryRealStack(t *testing.T) {
 				t.Fatalf("discovery must return exactly one owned candidate, got %+v", discoveries.Proposals)
 			}
 			observation := discoveries.Proposals[0]
-			if observation.Source != "flow" || observation.Spec.Target != lane.observed ||
-				observation.Spec.Type != "icmp" || observation.Score != 2 {
+			// The two flows are TCP to port 443, so discovery proposes an HTTPS
+			// check of the address; the port adds its documented bonus of 2.
+			if observation.Source != "flow" || observation.Spec.Target != "https://"+lane.observed ||
+				observation.Spec.Type != "http" || observation.Score != 4 {
 				t.Fatalf("discovery lost the owned flow evidence: %+v", observation)
 			}
 			noFlow := map[string]string{"PROBECTL_API_TOKEN": stack.APIToken(t, lane.cookie, "test.write")}
@@ -125,7 +127,7 @@ func TestAuthoringDiscoveryRealStack(t *testing.T) {
 			browser.Accessibility = true
 			browser.Steps = append(browser.Steps,
 				testsupport.RenderStep{Click: "Create test", Within: panel, Gone: true, ExpectWithin: "[data-targets-inventory]", Expect: []string{lane.uiTarget}},
-				testsupport.RenderStep{Click: "Allow private or loopback targets for " + lane.observed, Role: "checkbox", Within: suggestions},
+				testsupport.RenderStep{Click: "Allow private or loopback targets for https://" + lane.observed, Role: "checkbox", Within: suggestions},
 				testsupport.RenderStep{Click: "Add", Within: suggestions, Gone: true, ExpectWithin: panel, Expect: []string{"No suggestions yet"}},
 			)
 			testsupport.RenderUI(t, browser)
@@ -134,9 +136,9 @@ func TestAuthoringDiscoveryRealStack(t *testing.T) {
 			}
 			lane.do(t, stack, http.MethodGet, "/v1/tests", nil, &listed, http.StatusOK)
 			lane.persisted = listed.Items
-			expected := map[string]string{lane.cliTarget: "http", lane.uiTarget: "http", lane.observed: "icmp"}
+			expected := map[string]string{lane.cliTarget: "http", lane.uiTarget: "http", "https://" + lane.observed: "http"}
 			for _, row := range listed.Items {
-				wantConsent := row.Target == lane.observed
+				wantConsent := row.Target == "https://"+lane.observed
 				if row.ID == "" || row.TenantID != lane.id || row.Type != expected[row.Target] || !row.Enabled ||
 					(row.Params["allow_private_targets"] == "true") != wantConsent {
 					t.Fatalf("unexpected confirmed test: %+v", row)
