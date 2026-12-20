@@ -595,7 +595,8 @@
     "docs/explorer.md",
     "docs/features/interface-roles.md",
     "docs/data-retention.md",
-    "docs/tenant-tags.md"
+    "docs/tenant-tags.md",
+    "docs/slo.md"
    ],
    "code": [
     "internal/tenancy/writefence.go",
@@ -605,13 +606,16 @@
     "internal/store/flowstore/counter_history_schema.go",
     "internal/store/flowstore/counter_history_lifecycle.go",
     "migrations/0279_halo_psa_sync_journal.sql",
-    "ee/billing/halo_journal.go"
+    "ee/billing/halo_journal.go",
+    "migrations/0293_slo_definitions.sql",
+    "internal/store/slo_definitions.go"
    ],
    "proof": [
     "make:test-isolation",
     "test:internal/flow#TestCapacityAgreementsPostgresRealRevisionsIsolationRetirementAndAudit",
     "test:internal/store/flowstore#TestCounterHistoryClickHouseRealWholePollsAndReaderLifecycle",
-    "test:ee/billing#TestHaloJournalKeepsPooledAndSiloedTenantsSeparate"
+    "test:ee/billing#TestHaloJournalKeepsPooledAndSiloedTenantsSeparate",
+    "test:internal/control#TestSLODefinitionsAreAuthoredAuditedAndStayInTheirTenant"
    ]
   },
   {
