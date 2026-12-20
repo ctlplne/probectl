@@ -21,6 +21,7 @@ package compliance
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -56,6 +57,10 @@ type ViolationSample struct {
 	Bytes   uint64    `json:"bytes"`
 	Source  string    `json:"source"`
 	At      time.Time `json:"at"`
+	// Flows is set on a sample rebuilt from stored flows after a restart
+	// (F43): how many flow records of the conversation it stands for. Bytes is
+	// then their total and At the first one's time.
+	Flows uint64 `json:"flows,omitempty"`
 }
 
 // RuleResult is one rule's validation state for a tenant.
@@ -111,6 +116,10 @@ type Engine struct {
 	tenantPolicies map[string][]Policy // immutable tenant storage boundary; nil is legacy single-tenant policy mode
 	tenants        map[string]*tenantState
 	clock          func() time.Time
+	// handover is fixed by EnableRestore (F43): flow-plane observations dated
+	// before it come from the flow store through a restore; later ones, and
+	// every eBPF observation, are counted live.
+	handover time.Time
 }
 
 type ruleState struct {
@@ -134,6 +143,10 @@ type tenantState struct {
 	count     uint64
 	first     time.Time
 	last      time.Time
+	// restored is what the last restore rebuilt from the flow store. Each
+	// restore replaces it whole, so reading the store again never counts an
+	// observation twice.
+	restored *tenantState
 }
 
 // NewEngine builds the validator over loaded policies.
@@ -179,13 +192,42 @@ func (e *Engine) Observe(tenant string, f FlowObs) []incident.Signal {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	ts := e.tenant(tenant)
-	ts.count++
+	if f.Source != "ebpf" && !e.handover.IsZero() && f.At.Before(e.handover) {
+		return nil // the flow store holds it, and a restore counts it (F43)
+	}
+	var sigs []incident.Signal
+	for _, hit := range e.apply(e.tenant(tenant), selected, f, 1, f.At, false) {
+		// Re-alert latch (time-based re-arm): signal on the first violation
+		// and again on any violation observed at least reArmInterval after the
+		// last signal; suppress recurrences inside the interval so a sustained
+		// breach doesn't flap. Counts and samples accrue regardless.
+		if hit.st.lastAlert.IsZero() || f.At.Sub(hit.st.lastAlert) >= reArmInterval {
+			hit.st.lastAlert = f.At
+			sigs = append(sigs, violationSignal(tenant, hit, f))
+		}
+	}
+	return sigs
+}
+
+// violationHit is one rule an observation violated.
+type violationHit struct {
+	policy   string
+	rule     Rule
+	from, to string
+	st       *ruleState
+}
+
+// apply folds n observations of one conversation, the first at f.At and the
+// last at last, into ts and returns the rules they violated. rebuilt marks
+// samples taken from stored flows. The caller holds e.mu or owns ts; apply
+// reads no other engine state.
+func (e *Engine) apply(ts *tenantState, selected []Policy, f FlowObs, n uint64, last time.Time, rebuilt bool) []violationHit {
+	ts.count += n
 	if ts.first.IsZero() || f.At.Before(ts.first) {
 		ts.first = f.At
 	}
-	if f.At.After(ts.last) {
-		ts.last = f.At
+	if last.After(ts.last) {
+		ts.last = last
 	}
 	switch f.Source {
 	case "ebpf":
@@ -193,8 +235,7 @@ func (e *Engine) Observe(tenant string, f FlowObs) []incident.Signal {
 	default:
 		ts.flowSeen = true
 	}
-
-	var sigs []incident.Signal
+	var hits []violationHit
 	for _, p := range selected {
 		srcZone, srcOK := p.zoneOf(f.Src)
 		dstZone, dstOK := p.zoneOf(f.Dst)
@@ -209,63 +250,62 @@ func (e *Engine) Observe(tenant string, f FlowObs) []incident.Signal {
 		}
 		observedPair := pairKey(srcZone, dstZone)
 		for _, r := range p.Rules {
-			covered := false
-			for _, rp := range r.RulePairs() {
-				if rp == observedPair {
-					covered = true
-					break
-				}
-			}
-			if !covered {
+			if !slices.Contains(r.RulePairs(), observedPair) {
 				continue
 			}
 			st := e.ruleState(ts, p.Name, r.ID)
-			st.observedPairs++
+			st.observedPairs += n
 			if !r.portMatch(f.DstPort) {
 				continue // traffic between the zones, outside the forbidden scope
 			}
 			// VIOLATION: declared-forbidden traffic was observed.
-			st.violations++
-			if st.first.IsZero() || f.At.Before(st.first) {
-				st.first = f.At
-			}
-			if f.At.After(st.last) {
-				st.last = f.At
-			}
-			if len(st.samples) < maxSamples {
-				st.samples = append(st.samples, ViolationSample(f))
-			}
-			// Re-alert latch (time-based re-arm): signal on the first violation
-			// and again on any violation observed at least reArmInterval after the
-			// last signal; suppress recurrences inside the interval so a sustained
-			// breach doesn't flap. Counts and samples accrue regardless.
-			if st.lastAlert.IsZero() || f.At.Sub(st.lastAlert) >= reArmInterval {
-				st.lastAlert = f.At
-				sigs = append(sigs, incident.Signal{
-					TenantID: tenant,
-					Plane:    "compliance",
-					Kind:     "compliance.segmentation_violation",
-					Severity: incident.SeverityCritical,
-					Title:    fmt.Sprintf("Segmentation violation: %s → %s (%s)", srcZone, dstZone, r.ID),
-					Summary: fmt.Sprintf("policy %s rule %s: observed %s traffic %s → %s (%s, %s), declared forbidden",
-						p.Name, r.ID, f.Source, f.Src, f.Dst, fmt.Sprintf("port %d", f.DstPort), r.describePorts()),
-					Target: observedPair,
-					Attributes: map[string]string{
-						"compliance.policy":   p.Name,
-						"compliance.rule":     r.ID,
-						"compliance.from":     srcZone,
-						"compliance.to":       dstZone,
-						"compliance.src":      f.Src,
-						"compliance.dst":      f.Dst,
-						"compliance.dst_port": fmt.Sprintf("%d", f.DstPort),
-						"compliance.source":   f.Source,
-					},
-					OccurredAt: f.At,
-				})
-			}
+			st.recordViolation(f, n, last, rebuilt)
+			hits = append(hits, violationHit{policy: p.Name, rule: r, from: srcZone, to: dstZone, st: st})
 		}
 	}
-	return sigs
+	return hits
+}
+
+// recordViolation counts n violating observations and keeps bounded samples.
+func (st *ruleState) recordViolation(f FlowObs, n uint64, last time.Time, rebuilt bool) {
+	st.violations += n
+	if st.first.IsZero() || f.At.Before(st.first) {
+		st.first = f.At
+	}
+	if last.After(st.last) {
+		st.last = last
+	}
+	if len(st.samples) < maxSamples {
+		sample := ViolationSample{Src: f.Src, Dst: f.Dst, DstPort: f.DstPort, Bytes: f.Bytes, Source: f.Source, At: f.At}
+		if rebuilt {
+			sample.Flows = n
+		}
+		st.samples = append(st.samples, sample)
+	}
+}
+
+func violationSignal(tenant string, hit violationHit, f FlowObs) incident.Signal {
+	return incident.Signal{
+		TenantID: tenant,
+		Plane:    "compliance",
+		Kind:     "compliance.segmentation_violation",
+		Severity: incident.SeverityCritical,
+		Title:    fmt.Sprintf("Segmentation violation: %s → %s (%s)", hit.from, hit.to, hit.rule.ID),
+		Summary: fmt.Sprintf("policy %s rule %s: observed %s traffic %s → %s (%s, %s), declared forbidden",
+			hit.policy, hit.rule.ID, f.Source, f.Src, f.Dst, fmt.Sprintf("port %d", f.DstPort), hit.rule.describePorts()),
+		Target: pairKey(hit.from, hit.to),
+		Attributes: map[string]string{
+			"compliance.policy":   hit.policy,
+			"compliance.rule":     hit.rule.ID,
+			"compliance.from":     hit.from,
+			"compliance.to":       hit.to,
+			"compliance.src":      f.Src,
+			"compliance.dst":      f.Dst,
+			"compliance.dst_port": fmt.Sprintf("%d", f.DstPort),
+			"compliance.source":   f.Source,
+		},
+		OccurredAt: f.At,
+	}
 }
 
 func (e *Engine) ruleState(ts *tenantState, policy, rule string) *ruleState {
@@ -294,7 +334,7 @@ func (e *Engine) Results(tenant string) []RuleResult {
 }
 
 func (e *Engine) resultsLocked(tenant string) []RuleResult {
-	ts := e.tenant(tenant)
+	ts := e.viewLocked(tenant)
 
 	// Keep the JSON contract stable for an enabled validator with zero declared
 	// policies. A nil slice serializes as null, while API clients are promised an
@@ -340,7 +380,7 @@ func (e *Engine) resultsLocked(tenant string) []RuleResult {
 }
 
 func (e *Engine) coverageLocked(tenant string) Coverage {
-	ts := e.tenant(tenant)
+	ts := e.viewLocked(tenant)
 
 	zonesTotal := 0
 	zonesSeen := 0
@@ -363,6 +403,10 @@ func (e *Engine) coverageLocked(tenant string) Coverage {
 	}
 	if e.tenantPolicies != nil && len(e.tenantPolicies[tenant]) == 0 {
 		c.Notes = append(c.Notes, "no tenant-bound segmentation policy is configured")
+	}
+	if e.tenant(tenant).restored != nil {
+		c.Notes = append(c.Notes, fmt.Sprintf("flow-plane observations before %s were rebuilt from the flow store after a restart (up to %d days back); eBPF observations count from then",
+			e.handover.UTC().Format(time.RFC3339), int(restoreLookback/(24*time.Hour))))
 	}
 	if !ts.flowSeen {
 		c.Notes = append(c.Notes, "no flow-plane (S38) records observed — device-path traffic is invisible")

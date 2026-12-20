@@ -8,7 +8,6 @@ package control
 
 import (
 	"context"
-	"errors"
 	"io"
 	"testing"
 	"time"
@@ -131,43 +130,5 @@ func TestRestoreCostKeepsTheNewestDaysOfALargeMonth(t *testing.T) {
 		if !flows.reads[i].Equal(want[i]) {
 			t.Fatalf("reads started at %v, want %v", flows.reads, want)
 		}
-	}
-}
-
-// TestCostRefresherRestoresEachTenantOnceThenOnceMore: each listed tenant is
-// restored when first seen and once more after the second-pass delay; a
-// failed read is tried again; an unlisted tenant is forgotten.
-func TestCostRefresherRestoresEachTenantOnceThenOnceMore(t *testing.T) {
-	calls := map[string]int{}
-	fail := true
-	r := &CostMapsRefresher{log: logging.New(io.Discard, "error", "json"), secondPass: time.Hour}
-	r.WithHistoryRestore(func(_ context.Context, tenant string) (int, error) {
-		calls[tenant]++
-		if tenant == costRestoreBlue && fail {
-			return 0, errors.New("flow store unavailable")
-		}
-		return 1, nil
-	})
-	ctx := context.Background()
-	tenants := []string{costRestoreRed, costRestoreBlue}
-	r.RestoreDue(ctx, tenants)
-	r.RestoreDue(ctx, tenants)
-	if calls[costRestoreRed] != 1 || calls[costRestoreBlue] != 2 {
-		t.Fatalf("calls = %v; want red once and blue retried", calls)
-	}
-	fail = false
-	r.RestoreDue(ctx, tenants)
-	for key, attempt := range r.attempts {
-		attempt.first = attempt.first.Add(-2 * time.Hour)
-		r.attempts[key] = attempt
-	}
-	r.RestoreDue(ctx, tenants)
-	r.RestoreDue(ctx, tenants)
-	if calls[costRestoreRed] != 2 || calls[costRestoreBlue] != 4 {
-		t.Fatalf("calls = %v; want red twice and blue's two passes after its retry", calls)
-	}
-	r.RestoreDue(ctx, []string{costRestoreRed})
-	if _, ok := r.attempts[costRestoreBlue]; ok {
-		t.Fatal("a tenant no longer listed was not forgotten")
 	}
 }

@@ -48,17 +48,31 @@ asserts that no `"compliant"` value appears in the verdicts or the coverage.
 | --- | --- | --- |
 | 1. Declare | You write policy YAML files in the directory named by `PROBECTL_COMPLIANCE_POLICY_DIR`. The [control plane](glossary.md#control-plane) parses each file strictly at startup. | [`policy.go`](../internal/compliance/policy.go) `LoadDir`, `ParsePolicy` |
 | 2. Consume | The control plane subscribes to the flow and eBPF lanes of the [message bus](glossary.md#message-bus). It verifies each batch's claimed tenant against the registry and the lane, drops a batch that fails, and skips any record with no tenant ID. | [`complianceapi.go:244-354`](../internal/control/complianceapi.go) |
-| 3. Observe | For each record, the engine resolves the source and destination address to zones. It counts the record against every rule that covers that zone pair, and it counts a violation when the destination port is in the rule's scope. | [`validator.go:172-269`](../internal/compliance/validator.go) |
-| 4. Signal | A violation raises one `compliance.segmentation_violation` signal per rule per re-alert window, into the [incident](glossary.md#incident) pipeline and the [SIEM](glossary.md#siem) (security information and event management) forwarder. | [`validator.go:238-265`](../internal/compliance/validator.go), [`complianceapi.go:356-387`](../internal/control/complianceapi.go) |
+| 3. Observe | For each record, the engine resolves the source and destination address to zones. It counts the record against every rule that covers that zone pair, and it counts a violation when the destination port is in the rule's scope. | [`validator.go:185-285`](../internal/compliance/validator.go) |
+| 4. Signal | A violation raises one `compliance.segmentation_violation` signal per rule per re-alert window, into the [incident](glossary.md#incident) pipeline and the [SIEM](glossary.md#siem) (security information and event management) forwarder. | [`validator.go:198-208`](../internal/compliance/validator.go), [`validator.go:287-309`](../internal/compliance/validator.go), [`complianceapi.go:356-387`](../internal/control/complianceapi.go) |
 | 5. Report | `GET /v1/compliance` returns the per-rule verdicts and the coverage. `GET /v1/compliance/evidence` returns the signed evidence. | [`complianceapi.go:90-145`](../internal/control/complianceapi.go) |
 
 All validator state is per tenant (`tenantState` in
-[`validator.go:129`](../internal/compliance/validator.go)). The state lives in
-the memory of the control-plane process and nowhere else. After a restart every
-rule reads `not_observed` until the consumer sees traffic again, and the
-counts, samples and coverage start from zero. The decision record [volatile stores](adr/volatile-stores.md) describes how
-other in-memory views handle a restart. It does not list this validator. The
-shared re-alert gate is the one persisted piece. Its mechanics are in
+[`validator.go:138`](../internal/compliance/validator.go)). The state lives in
+the memory of the control-plane process. After a restart, when a segmentation
+policy is configured, the control plane rebuilds each active tenant's verdicts,
+violation evidence and coverage from up to 30 days of the flows the flow store
+kept, read back as conversations through the tenant-scoped flow store
+([`compliance_restore.go`](../internal/control/compliance_restore.go);
+[`TestShippedSegmentationVerdictSurvivesARestart`](../internal/flow/segmentation_restart_realstack_integration_test.go)).
+At startup, before the consumer counts its first record, it fixes a handover
+time: flow records dated before it come from the store and later ones from the
+live stream, so no record counts twice. A second pass ten minutes later
+replaces the first, for flows that reached the store late, and the rebuild
+raises no signal ([`restore.go`](../internal/compliance/restore.go);
+[`TestRestoreKeepsAViolationAcrossARestart`](../internal/compliance/restore_test.go)).
+eBPF records count from the restart only, because no store keeps their
+addresses. A rebuilt sample carries `flows`, the number of flow records of the
+conversation it stands for; its `bytes` is their total and `at` the first one's
+time. The coverage notes say what was rebuilt. The decision record
+[volatile stores](adr/volatile-stores.md) describes how other in-memory views
+handle a restart. The shared re-alert gate keeps a violation exported before
+the restart from filing again. Its mechanics are in
 [Security and threat](features/security-and-threat.md#segmentation-validation).
 
 ## One running example
@@ -279,9 +293,9 @@ seen, and when `zones_seen` is below `zones_total` (`quiet zones are NOT proven
 isolated`). It always adds the closing note, `verdicts cover OBSERVED traffic
 only; absence of traffic is not proof of blocking`.
 
-The coverage covers the engine's lifetime in this process. It is not a window
-you choose, and a restart clears it. An auditor who reads the output sees what
-probectl confirmed and what it could not see.
+The coverage covers the engine's lifetime in this process, plus up to 30 days
+of stored flows a restart rebuilt. It is not a window you choose. An auditor
+who reads the output sees what probectl confirmed and what it could not see.
 
 ## Audit-grade evidence
 
@@ -637,7 +651,7 @@ Each key's default and detail are in [Configuration](configuration.md).
 | --- | --- | --- |
 | Control plane exits at startup naming `PROBECTL_COMPLIANCE_POLICY_DIR` | A malformed policy file, or the key is set in a `multi-tenant` or `regulated` profile | Fix the file, or unset the key |
 | `GET /v1/compliance` returns `items: []` | No policy for this tenant, or the validator is off | Read `compliance_running` and the coverage notes |
-| Every rule is `not_observed` after a restart | State is in memory | Wait for traffic, or read the incidents for earlier violations |
+| Every rule is `not_observed` right after a restart | The rebuild from the flow store has not run yet, or the store kept no flows for the rule's zones in the last 30 days | Wait about 30 seconds for the rebuild. Read the coverage notes, or the incidents for earlier violations |
 | HTTP 409 on the evidence or bundle route | No evidence signing key | Configure the key |
 | A bundle section is `unavailable` | The reason string says why | Treat it as not verified |
 | `INTEGRITY-ONLY` and exit 3 from `verify-bundle` | No `--expected-fingerprint` | Pass the fingerprint the operator published |

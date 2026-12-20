@@ -121,6 +121,13 @@ the table.
   bytes per source, destination and hour. A handover time keeps a flow from
   being counted both from the store and live, and the rebuild raises no budget
   signal ([FinOps](../finops.md#mechanics)).
+- **Addendum, 2026-12-21 (FX-48, F43).** The segmentation validator's state
+  (`internal/compliance`) follows it as well, when a segmentation policy is
+  configured. A restart rebuilds each tenant's verdicts, violation evidence and
+  coverage from up to 30 days of stored flows, read as conversations, behind
+  the same kind of handover. eBPF records count from the restart only, because
+  no store keeps their addresses
+  ([Compliance](../compliance.md#how-it-works)).
 
 ## Topology rebuild targets
 

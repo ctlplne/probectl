@@ -9,9 +9,9 @@ package control
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net/http"
-	"sort"
-	"sync/atomic"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -133,20 +133,9 @@ type CostMapsRefresher struct {
 	interval    time.Duration
 	listTenants func(context.Context) ([]store.Tenant, error)
 	loaded      map[string]bool
-
-	// restore rebuilds a tenant's month-to-date totals from the flow store
-	// (F41); attempts and secondPass schedule it, off the refresh path.
-	restore    func(context.Context, string) (int, error)
-	attempts   map[string]costRestoreAttempt
-	secondPass time.Duration
-	restoring  atomic.Bool
-}
-
-// costRestoreAttempt is when a tenant was first restored and how many passes
-// have succeeded.
-type costRestoreAttempt struct {
-	first time.Time
-	done  int
+	// history rebuilds a tenant's month-to-date totals from the flow store
+	// (F41), off the refresh path.
+	history *historyRestore
 }
 
 // NewCostMapsRefresher builds the refresher over a non-nil engine.
@@ -164,7 +153,7 @@ func NewCostMapsRefresher(pool *pgxpool.Pool, engine *cost.Engine, log *slog.Log
 // the flow store when the tenant is first seen and once more after a delay,
 // for flows that reached the store late (FX-48, F41).
 func (r *CostMapsRefresher) WithHistoryRestore(restore func(context.Context, string) (int, error)) *CostMapsRefresher {
-	r.restore = restore
+	r.history = &historyRestore{what: "cost totals", restore: restore, log: r.log}
 	return r
 }
 
@@ -176,7 +165,7 @@ func (r *CostMapsRefresher) Run(ctx context.Context) error {
 		if err := r.Sync(ctx); err != nil {
 			r.log.Warn("cost: maps refresh failed; retrying", "error", err)
 		}
-		r.restoreInBackground(ctx)
+		r.history.inBackground(ctx, slices.Collect(maps.Keys(r.loaded)))
 		select {
 		case <-ctx.Done():
 			return nil
@@ -211,63 +200,4 @@ func (r *CostMapsRefresher) Sync(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-// restoreInBackground runs RestoreDue for the tenants whose maps are loaded,
-// one run at a time and off the refresh path, so a slow flow store never holds
-// up the maps.
-func (r *CostMapsRefresher) restoreInBackground(ctx context.Context) {
-	if r.restore == nil || !r.restoring.CompareAndSwap(false, true) {
-		return
-	}
-	tenants := make([]string, 0, len(r.loaded))
-	for id := range r.loaded {
-		tenants = append(tenants, id)
-	}
-	sort.Strings(tenants)
-	go func() {
-		defer r.restoring.Store(false)
-		r.RestoreDue(ctx, tenants)
-	}()
-}
-
-// RestoreDue restores each tenant that is due: once when first seen and once
-// more after the second-pass delay. A failed read is tried again on a later
-// refresh; a tenant no longer listed is forgotten.
-func (r *CostMapsRefresher) RestoreDue(ctx context.Context, tenants []string) {
-	if r.restore == nil {
-		return
-	}
-	if r.attempts == nil {
-		r.attempts = map[string]costRestoreAttempt{}
-	}
-	wait := r.secondPass
-	if wait <= 0 {
-		wait = costRestoreSecondPass
-	}
-	now := time.Now()
-	seen := map[string]bool{}
-	for _, tenant := range tenants {
-		seen[tenant] = true
-		attempt := r.attempts[tenant]
-		if attempt.done >= 2 || (attempt.done == 1 && now.Sub(attempt.first) < wait) || ctx.Err() != nil {
-			continue
-		}
-		n, err := r.restore(ctx, tenant)
-		if err != nil {
-			r.log.Warn("cost: restoring totals from the flow store failed; retrying", "tenant_id", tenant, "error", err)
-			continue
-		}
-		if attempt.done == 0 {
-			attempt.first = now
-		}
-		attempt.done++
-		r.attempts[tenant] = attempt
-		r.log.Info("cost: restored month-to-date totals from the flow store", "tenant_id", tenant, "groups", n, "pass", attempt.done)
-	}
-	for tenant := range r.attempts {
-		if !seen[tenant] {
-			delete(r.attempts, tenant)
-		}
-	}
 }

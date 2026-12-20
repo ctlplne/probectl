@@ -337,7 +337,7 @@
       ],
       "name": "Segmentation validation and audit evidence",
       "status": "partial",
-      "evidence": "`internal/compliance`; scheduled signed audit-chain, boundary segmentation, network monitoring and directional PCI DSS cardholder-data evidence through the existing tenant report pipeline. The auditor bundle carries the operator's own framework mappings (PROBECTL_COMPLIANCE_FRAMEWORKS_FILE). Still missing: validator state and coverage that survive a restart; article citations for NIS2, DORA and GAIA-X need counsel."
+      "evidence": "`internal/compliance`; scheduled signed audit-chain, boundary segmentation, network monitoring and directional PCI DSS cardholder-data evidence through the existing tenant report pipeline. The auditor bundle carries the operator's own framework mappings (PROBECTL_COMPLIANCE_FRAMEWORKS_FILE). After a restart, the live validator's verdicts, evidence and coverage are rebuilt from up to 30 days of stored flows (`internal/control/compliance_restore.go`, `TestShippedSegmentationVerdictSurvivesARestart`). Still missing: article citations for NIS2, DORA and GAIA-X need counsel."
     },
     {
       "ids": [

@@ -824,6 +824,9 @@ func (rt *serveRuntime) startSLOAndComplianceConsumers() {
 		}
 	}
 	if rt.complianceEngine != nil {
+		withDB := rt.db != nil && rt.db.Pool() != nil
+		// FX-48 (F43): fix the restore handover before the first observation counts.
+		restore := withDB && rt.srv.EnableComplianceRestore()
 		rt.g.Go(func() error {
 			return superviseBusLaneRestart(rt.gctx, "compliance-consumer", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
 				cc := control.NewComplianceConsumer(rt.resultBus, rt.complianceEngine, rt.correlator, rt.log).
@@ -838,6 +841,10 @@ func (rt *serveRuntime) startSLOAndComplianceConsumers() {
 				return cc.Run(ctx)
 			})
 		})
+		if restore {
+			restorer := control.NewComplianceRestorer(rt.db.Pool(), rt.srv.RestoreCompliance, rt.log) // a restart keeps verdicts
+			rt.g.Go(func() error { return restorer.Run(rt.gctx) })
+		}
 	}
 }
 

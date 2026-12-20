@@ -25,6 +25,8 @@ export interface ViolationSample {
   bytes: number
   source: string
   at: string
+  /** Set on a sample rebuilt from stored flows after a restart: the flow records it stands for. */
+  flows?: number
 }
 
 export interface RuleResult {
