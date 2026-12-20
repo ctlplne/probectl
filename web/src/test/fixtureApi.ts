@@ -271,6 +271,110 @@ function samplePath(withSecondBranch: boolean) {
   }
 }
 
+const OWNED_CONTEXT_ID = '00000000-0000-4000-8000-0000000000c1'
+const EDGE_ROUTER_ID = '00000000-0000-4000-8000-0000000000e1'
+const CORE_ROUTER_ID = '00000000-0000-4000-8000-0000000000e2'
+
+/** The registry's records for the two routers edge-dns's path crosses. */
+function ownedEntity(id: string, label: string) {
+  return {
+    scope: { tenant_id: TENANT_ID, context_id: OWNED_CONTEXT_ID },
+    id,
+    kind: 'device',
+    label,
+    created_at: '2026-05-01T09:00:00Z',
+    updated_at: '2026-05-01T09:00:00Z',
+  }
+}
+
+/** edge-dns's latest control-plane path joined to the tenant's own devices:
+ * the edge uplink is healthy; the core router on the lossy branch has
+ * interface errors rising and its outbound link nearly full. */
+function sampleOwnedPath(withHealth: boolean) {
+  const resolution = (ip: string, entity?: string) => ({
+    scope: { tenant_id: TENANT_ID, context_id: OWNED_CONTEXT_ID },
+    alias: { kind: 'address', value: ip },
+    status: entity ? 'resolved' : 'unresolved',
+    ...(entity ? { entity_id: entity } : {}),
+    candidates: [],
+    more_candidates: false,
+  })
+  const health = (interfaceID: string, extra: Record<string, unknown>) =>
+    withHealth
+      ? {
+          health: {
+            status: 'observed_originals',
+            from: '2026-06-04T11:00:00Z',
+            to: '2026-06-04T12:00:00Z',
+            method: 'original_counter_poll_start_mean',
+            config_coverage: 'unavailable_no_context_bound_archive',
+            interface_id: interfaceID,
+            device_id: interfaceID.split('/')[0],
+            counters: [],
+            ...extra,
+          },
+        }
+      : {}
+  // The API answers an unresolved responder's health with the reason.
+  const unresolvedHealth = withHealth
+    ? {
+        health: {
+          status: 'identity_unresolved',
+          from: '2026-06-04T11:00:00Z',
+          to: '2026-06-04T12:00:00Z',
+          method: 'original_counter_poll_start_mean',
+          config_coverage: 'unavailable_no_context_bound_archive',
+          counters: [],
+        },
+      }
+    : {}
+  const octets = (direction: 'in' | 'out', percent: string) => ({
+    metric: `probectl.device.if.${direction}.octets`,
+    rate_kind: 'exact_under_explicit_physical_bound',
+    rate_unit: 'bits/s',
+    utilization_numerator: percent,
+    utilization_denominator: '1',
+  })
+  const errors = (state: string) => ({
+    metric: 'probectl.device.if.in.errors',
+    model: 'baseline',
+    observations: [],
+    rate_kind: 'minimum_under_counter_continuity',
+    sensitivity: 3,
+    baseline_samples: 24,
+    state,
+  })
+  return {
+    test_id: '10000000-0000-4000-8000-000000000001',
+    context_id: OWNED_CONTEXT_ID,
+    status: 'current',
+    coverage: 'registered_sources_only',
+    items: [
+      {
+        ttl: 1,
+        ip: '10.0.0.1',
+        resolution: resolution('10.0.0.1', EDGE_ROUTER_ID),
+        ...health('edge-rtr-1/xe-0/0/1', {
+          counters: [octets('in', '41'), octets('out', '38')],
+          error_trends: [errors('within_baseline')],
+        }),
+      },
+      { ttl: 2, ip: '10.0.2.1', resolution: resolution('10.0.2.1'), ...unresolvedHealth },
+      { ttl: 2, ip: '10.0.2.2', resolution: resolution('10.0.2.2'), ...unresolvedHealth },
+      { ttl: 3, ip: '172.16.3.1', resolution: resolution('172.16.3.1'), ...unresolvedHealth },
+      {
+        ttl: 3,
+        ip: '172.16.3.2',
+        resolution: resolution('172.16.3.2', CORE_ROUTER_ID),
+        ...health('core-rtr-2/et-1/0/3', {
+          counters: [octets('in', '52'), octets('out', '96')],
+          error_trends: [errors('rising_minimum_rate')],
+        }),
+      },
+    ],
+  }
+}
+
 // The overlay view's two vantages for edge-dns: the control plane's merged
 // path above, and agent-1 entering through another provider. They meet at the
 // transit hop, so the graph draws one shared tail. Networks name the public
@@ -1445,6 +1549,7 @@ export function fixtureFetch(
           'ai.query',
           'metrics.read',
           'metrics.write',
+          'entities.read',
         ],
       })
     if (path === '/v1/onboarding/progress') {
@@ -2561,6 +2666,27 @@ export function fixtureFetch(
       return jsonResponse({ items: samplePathRounds })
     if (path === '/v1/tests/10000000-0000-4000-8000-000000000001/path/overlay')
       return jsonResponse(samplePathOverlay)
+    if (path === '/v1/tests/10000000-0000-4000-8000-000000000001/path/entities')
+      return jsonResponse(
+        sampleOwnedPath(urlOf(input).searchParams.get('include_health') === 'true'),
+      )
+    if (path === `/v1/entities/${EDGE_ROUTER_ID}`)
+      return jsonResponse(ownedEntity(EDGE_ROUTER_ID, 'edge-rtr-1'))
+    if (path === `/v1/entities/${CORE_ROUTER_ID}`)
+      return jsonResponse(ownedEntity(CORE_ROUTER_ID, 'core-rtr-2'))
+    if (path === '/v1/entity-contexts')
+      return jsonResponse({
+        items: [
+          {
+            tenant_id: TENANT_ID,
+            context_id: OWNED_CONTEXT_ID,
+            site_id: '00000000-0000-4000-8000-0000000000a1',
+            vrf_id: '00000000-0000-4000-8000-0000000000b1',
+            site_label: 'dc-east',
+            vrf_label: 'default',
+          },
+        ],
+      })
     if (path === `/v1/tests/${AGENT_TEST_ID}/path/overlay`) {
       const direction = urlOf(input).searchParams.get('direction')
       return jsonResponse({

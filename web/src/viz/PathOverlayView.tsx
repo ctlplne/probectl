@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import styles from './PathOverlay.module.css'
 import { Button, ErrorState, Field, LoadingState, Select } from '../components'
 import { usePathOverlay, type PathOverlayItem, type PathSnapshot } from '../api/paths'
@@ -40,6 +40,7 @@ import {
   clampNumber,
   type PathGraphOptions,
 } from './pathViewOptions'
+import { NEAR_CAPACITY_PCT, deviceName, type OwnedInterface } from './ownedInterfaces'
 
 const GEOMETRY = { rowH: 68, top: 44, bottom: 30 }
 const LABEL_MIN_COLUMN = 96
@@ -120,6 +121,9 @@ export interface PathOverlayViewProps {
   /** Copies a link that opens this view; unset hides the button. */
   onCopyLink?: () => void
   linkCopied?: boolean
+  /** The tenant's own interfaces on the path, by address, with what their
+   * polled counters say. Absent without the entities permission. */
+  owned?: ReadonlyMap<string, OwnedInterface>
   /** Show each vantage's newest round at or before this time (RFC 3339). */
   at?: string
   /** Drawn alone when the overlay is unavailable or empty (an older control
@@ -144,6 +148,7 @@ export function PathOverlayView({
   onOptionsChange,
   onCopyLink,
   linkCopied,
+  owned,
   at,
   fallback,
   selectedIp,
@@ -220,6 +225,17 @@ export function PathOverlayView({
     return { graph: g, size: laid, colW: width }
   }, [shown, metric, group, expanded, canvasWidth, zoom, selectedIp])
   const findings = useMemo(() => analyzeOverlay(graph, thresholds), [graph, thresholds])
+  // The tenant's own interfaces among the hops on the graph (collapsed ones
+  // included), problems first.
+  const mine = useMemo(() => {
+    if (!owned || owned.size === 0) return []
+    const ips = new Set(
+      graph.nodes.flatMap((n) => [n.ip, ...(n.members ?? []).map((m) => m.ip)]).filter(Boolean),
+    )
+    return Array.from(owned.values())
+      .filter((o) => ips.has(o.ip))
+      .sort((a, b) => Number(b.state === 'problem') - Number(a.state === 'problem'))
+  }, [graph, owned])
   // A two-way agent test compares its two directions whatever is shown.
   const ways = useMemo(() => eachWay(items), [items])
   const matches = useMemo(() => {
@@ -440,6 +456,7 @@ export function PathOverlayView({
                   onExpand={expand}
                   matches={matches}
                   vantageLabels={vantageLabels}
+                  owned={owned}
                 />
               </div>
             </>
@@ -461,6 +478,7 @@ export function PathOverlayView({
                   setSelection(null)
                 }}
                 onFocusVantage={onFocusVantage}
+                owned={selectedNode.ip ? owned?.get(selectedNode.ip) : undefined}
               />
             ) : selectedEdge ? (
               <EdgeDetails
@@ -505,6 +523,15 @@ export function PathOverlayView({
                     {findings.unreached.map((v) => vantageLabels.get(v) ?? v).join(', ')}.
                   </p>
                 ) : null}
+                {mine
+                  .filter((o) => o.state === 'problem')
+                  .map((o) => (
+                    <p key={o.ip} className={styles.detailsText}>
+                      Your device{' '}
+                      <span className={o.name ? undefined : styles.mono}>{deviceName(o)}</span> at{' '}
+                      <span className={styles.mono}>{o.ip}</span>: {o.summary.toLowerCase()}.
+                    </p>
+                  ))}
                 {ways ? <EachWay ways={ways} items={items} /> : null}
                 <h3 className={styles.detailsHeading}>Vantages</h3>
                 <table className={styles.vantageTable}>
@@ -553,6 +580,21 @@ export function PathOverlayView({
                 <span className={`${styles.swatch} ${styles.swatchNone}`} aria-hidden="true" />
                 No network (private or unnamed)
               </li>
+              {mine.length > 0 ? (
+                <li className={styles.legendItem}>
+                  <span className={`${styles.swatch} ${styles.swatchDevice}`} aria-hidden="true" />
+                  Square: your device
+                </li>
+              ) : null}
+              {mine.some((o) => o.state === 'problem') ? (
+                <li className={styles.legendItem}>
+                  <span
+                    className={`${styles.swatch} ${styles.swatchDeviceProblem}`}
+                    aria-hidden="true"
+                  />
+                  Amber ring: interface errors rising or at {NEAR_CAPACITY_PCT}% or more
+                </li>
+              ) : null}
               <li className={styles.legendItem}>
                 Red ring and “!”: forwarding loss at or above {lossPct}%
               </li>
@@ -582,6 +624,7 @@ function NodeDetails({
   onClear,
   onExpand,
   onFocusVantage,
+  owned,
 }: {
   node: OverlayNode
   metric: DelayMetric
@@ -591,6 +634,8 @@ function NodeDetails({
   onClear: () => void
   onExpand: (key: string) => void
   onFocusVantage?: (vantage: string) => void
+  /** Set when this hop is one of the tenant's own interfaces. */
+  owned?: OwnedInterface
 }) {
   const geo = node.measures.find((m) => m.node.geo)?.node.geo
   const labels = Array.from(
@@ -666,6 +711,32 @@ function NodeDetails({
           <>
             <dt>MPLS</dt>
             <dd className={styles.mono}>{labels.join(', ')}</dd>
+          </>
+        ) : null}
+        {owned ? (
+          <>
+            <dt>Your device</dt>
+            <dd className={owned.name ? undefined : styles.mono}>{deviceName(owned)}</dd>
+            {owned.name ? (
+              <>
+                <dt>Registry ID</dt>
+                <dd className={styles.mono}>{owned.entityId}</dd>
+              </>
+            ) : null}
+            {owned.interfaceId ? (
+              <>
+                <dt>Interface</dt>
+                <dd className={styles.mono}>{owned.interfaceId}</dd>
+              </>
+            ) : null}
+            <dt>Interface health</dt>
+            <dd>{owned.summary}</dd>
+            {owned.utilisation.map((u) => (
+              <Fragment key={u.metric}>
+                <dt>Utilisation, {u.metric}</dt>
+                <dd>{u.percent}</dd>
+              </Fragment>
+            ))}
           </>
         ) : null}
       </dl>

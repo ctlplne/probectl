@@ -36,7 +36,11 @@ import {
 } from '../components'
 import { useAuth } from '../auth/useAuth'
 import { useTests } from '../api/tests'
-import { useAssignPathTestContext, useEntityContexts } from '../api/entities'
+import {
+  useAssignPathTestContext,
+  useCanonicalEntityLabels,
+  useEntityContexts,
+} from '../api/entities'
 import {
   usePath,
   usePathEntities,
@@ -67,6 +71,7 @@ import { PathHistoryPanel } from '../viz/PathHistoryPanel'
 import { layoutPath, worstPathNode, type VizNode } from '../viz/layout'
 import { parsePivotContext, pivotHref, replacePivotContext } from './pivotContext'
 import { latestTime, readPathView, writePathView, type PathView } from './pathViewLink'
+import { ownedEntityIDs, ownedInterfaces } from '../viz/ownedInterfaces'
 import { appPath } from '../lib/links'
 import { ExplainView } from './ExplainView'
 import { DateTime } from '../time/DateTime'
@@ -222,14 +227,33 @@ export function PathPage() {
   // pins the rounds on screen and leaves out a vantage the test no longer has.
   // api-error-covered: overlay — PathOverlayView renders this same read's error; a failed read here only leaves a copied link unpinned
   const overlay = usePathOverlay(pathView === 'topology' ? testId : undefined, overlayAt)
+  // The control plane's latest path joined to the tenant's own entities: the
+  // identity card reads it, and so does the graph, whichever vantage the page
+  // reads its rounds from. An agent test has no control-plane path.
   const pathEntities = usePathEntities(
     testId,
     tenant.id,
     permissions.includes('entities.read') &&
       Boolean(displayedPath) &&
-      vantage === controlPlaneVantage,
+      !isAgentTest &&
+      (vantage === controlPlaneVantage || pathView === 'topology'),
     permissions.includes('metrics.read'),
     { from: pivotContext.from, to: pivotContext.to },
+  )
+  const currentEntities = useMemo(
+    () => (pathEntities.data?.status === 'current' ? pathEntities.data.items : []),
+    [pathEntities.data],
+  )
+  const ownedIDs = useMemo(() => ownedEntityIDs(currentEntities), [currentEntities])
+  // api-error-covered: entityNames — a name that does not load leaves the device shown by its ID
+  const entityNames = useCanonicalEntityLabels(
+    tenant.id,
+    pathEntities.data?.context_id ?? '',
+    ownedIDs,
+  )
+  const owned = useMemo(
+    () => ownedInterfaces(currentEntities, entityNames),
+    [currentEntities, entityNames],
   )
   const canAssignPathContext =
     permissions.includes('entities.read') && permissions.includes('agent.write')
@@ -956,6 +980,10 @@ export function PathPage() {
                               >
                                 {row.resolution.status}
                               </Badge>{' '}
+                              {row.resolution.entity_id &&
+                              entityNames.get(row.resolution.entity_id) ? (
+                                <>{entityNames.get(row.resolution.entity_id)} </>
+                              ) : null}
                               {row.resolution.entity_id ? (
                                 <code>{row.resolution.entity_id}</code>
                               ) : null}
@@ -1069,6 +1097,7 @@ export function PathPage() {
                           }
                           onCopyLink={copyStablePathLink}
                           linkCopied={copiedLink}
+                          owned={owned}
                           at={overlayAt}
                           fallback={{
                             vantage,

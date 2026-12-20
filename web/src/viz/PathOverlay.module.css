@@ -302,6 +302,14 @@
   font-weight: var(--font-weight-semibold);
 }
 
+/* One of the tenant's own interfaces whose counters show a problem (errors
+   rising or utilisation at the threshold): warning, never the network hues. */
+.deviceRing {
+  fill: none;
+  stroke: hsl(var(--status-warning));
+  stroke-width: 2.5;
+}
+
 .mplsBadge rect {
   fill: hsl(var(--card));
   stroke: hsl(var(--foreground) / 0.7);
@@ -418,6 +426,15 @@
 }
 .swatchNone {
   border: var(--border-width-thin) solid hsl(var(--muted-foreground));
+}
+/* The legend draws your device as the graph does: a square, not a circle. */
+.swatchDevice {
+  border: var(--border-width-thin) solid hsl(var(--foreground));
+  border-radius: 0;
+}
+.swatchDeviceProblem {
+  border: var(--border-width-strong) solid hsl(var(--status-warning));
+  border-radius: 0;
 }
 
 /* Details panel. */

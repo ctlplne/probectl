@@ -16,6 +16,7 @@ import {
   type OverlayNode,
 } from './pathOverlay'
 import type { OverlaySize } from './pathOverlayLayout'
+import { deviceName, type OwnedInterface } from './ownedInterfaces'
 import { useI18n } from '../i18n/useI18n'
 import { formatPercentValue, formatUnit } from '../i18n/number'
 
@@ -148,6 +149,8 @@ export interface PathOverlayGraphProps {
   /** Search: nodes that do not match are dimmed. Null means no search. */
   matches: ReadonlySet<string> | null
   vantageLabels: ReadonlyMap<string, string>
+  /** The tenant's own interfaces on the path, by address. */
+  owned?: ReadonlyMap<string, OwnedInterface>
 }
 
 export function PathOverlayGraph({
@@ -164,6 +167,7 @@ export function PathOverlayGraph({
   onExpand,
   matches,
   vantageLabels,
+  owned,
 }: PathOverlayGraphProps) {
   const { locale } = useI18n()
   const [hover, setHover] = useState<OverlaySelection | null>(null)
@@ -188,6 +192,16 @@ export function PathOverlayGraph({
     return styles[`slot${slots.get(node.networkKey) ?? 0}`]
   }
 
+  /** The tenant's own interface at this hop, if the registry has it. */
+  const mineAt = (node: OverlayNode) =>
+    node.kind === 'hop' && node.ip ? owned?.get(node.ip) : undefined
+  /** A collapsed network holding one of the tenant's interfaces that has a
+   * problem keeps that problem visible. */
+  const troubled = (node: OverlayNode) =>
+    node.kind === 'group'
+      ? (node.members ?? []).some((m) => m.ip && owned?.get(m.ip)?.state === 'problem')
+      : mineAt(node)?.state === 'problem'
+
   function nodeAria(node: OverlayNode) {
     if (node.kind === 'source') return `Vantage ${node.label}`
     const parts = [
@@ -205,6 +219,10 @@ export function PathOverlayGraph({
       parts.push(`${pct(loss.ratio)} ${loss.kind === 'forwarding' ? 'forwarding loss' : 'loss'}`)
     }
     if (node.sent > 0) parts.push(`answered ${node.received} of ${node.sent} probes`)
+    const mine = mineAt(node)
+    if (mine) parts.push(`your device ${deviceName(mine)}: ${mine.summary.toLowerCase()}`)
+    else if (node.kind === 'group' && troubled(node))
+      parts.push('holds one of your devices with an interface problem')
     parts.push(
       `traced from ${node.vantages.length} ${node.vantages.length === 1 ? 'vantage' : 'vantages'}`,
     )
@@ -401,6 +419,16 @@ export function PathOverlayGraph({
                       height={18}
                       rx={9}
                     />
+                    {troubled(node) ? (
+                      <rect
+                        className={styles.deviceRing}
+                        x={-20}
+                        y={-14}
+                        width={40}
+                        height={28}
+                        rx={14}
+                      />
+                    ) : null}
                     <text className={styles.groupText} x={0} y={3.5} textAnchor="middle">
                       {node.members?.length ?? 0}
                     </text>
@@ -414,7 +442,36 @@ export function PathOverlayGraph({
                 ) : (
                   <>
                     <circle className={styles.hit} r={13} />
-                    <circle className={`${styles.hop} ${slotClass(node)}`} r={HOP_R} />
+                    {mineAt(node) ? (
+                      // One of the tenant's own interfaces: a square, so it
+                      // reads without colour; an amber ring when its
+                      // counters show a problem.
+                      <>
+                        <rect
+                          className={`${styles.hop} ${slotClass(node)}`}
+                          x={-HOP_R}
+                          y={-HOP_R}
+                          width={HOP_R * 2}
+                          height={HOP_R * 2}
+                          rx={2}
+                          data-owned-interface={mineAt(node)?.state}
+                        />
+                        {troubled(node) ? (
+                          // Outside the red loss ring, so a lossy hop that is
+                          // also your troubled device shows both.
+                          <rect
+                            className={styles.deviceRing}
+                            x={-15}
+                            y={-15}
+                            width={30}
+                            height={30}
+                            rx={5}
+                          />
+                        ) : null}
+                      </>
+                    ) : (
+                      <circle className={`${styles.hop} ${slotClass(node)}`} r={HOP_R} />
+                    )}
                     {(() => {
                       // A selected, lossy or matched hop keeps its whole label
                       // even when the columns are too narrow for the rest.
@@ -447,7 +504,10 @@ export function PathOverlayGraph({
                   </>
                 ) : null}
                 {selected ? (
-                  <circle className={styles.selectedRing} r={node.kind === 'group' ? 20 : 15} />
+                  <circle
+                    className={styles.selectedRing}
+                    r={(node.kind === 'group' ? 20 : 15) + (troubled(node) ? 4 : 0)}
+                  />
                 ) : null}
               </g>
             )
@@ -536,6 +596,16 @@ export function PathOverlayGraph({
               <>
                 <dt>{lossOf(hovered).kind === 'forwarding' ? 'Forwarding loss' : 'Loss'}</dt>
                 <dd>{pct(lossOf(hovered).ratio)}</dd>
+              </>
+            ) : null}
+            {mineAt(hovered) ? (
+              <>
+                <dt>Your device</dt>
+                <dd className={mineAt(hovered)?.name ? undefined : styles.mono}>
+                  {deviceName(mineAt(hovered) as OwnedInterface)}
+                </dd>
+                <dt>Interface health</dt>
+                <dd>{mineAt(hovered)?.summary}</dd>
               </>
             ) : null}
             <dt>Traced from</dt>

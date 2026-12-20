@@ -4,7 +4,14 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query'
 import { apiFetch } from './client'
 import type {
   CreateCanonicalEntityInput,
@@ -90,6 +97,33 @@ export function useCanonicalEntity(tenantID: string, contextID: string, id: stri
       apiFetch<EntityRecord>(
         `/entities/${encodeURIComponent(id)}?context_id=${encodeURIComponent(contextID)}`,
       ),
+  })
+}
+
+function entityLabels(results: UseQueryResult<EntityRecord>[]) {
+  const labels = new Map<string, string>()
+  for (const result of results) if (result.data) labels.set(result.data.id, result.data.label)
+  return labels
+}
+
+/** The registry's names for some of the context's entities, by ID; an entity
+ * whose record does not load is simply absent. Shares useCanonicalEntity's
+ * cache. */
+export function useCanonicalEntityLabels(
+  tenantID: string,
+  contextID: string,
+  ids: readonly string[],
+): ReadonlyMap<string, string> {
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['canonical-entity', tenantID, contextID, id],
+      enabled: Boolean(contextID && id),
+      queryFn: () =>
+        apiFetch<EntityRecord>(
+          `/entities/${encodeURIComponent(id)}?context_id=${encodeURIComponent(contextID)}`,
+        ),
+    })),
+    combine: entityLabels,
   })
 }
 

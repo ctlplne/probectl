@@ -84,6 +84,7 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/device-discovery/collectors' },
   { method: 'GET', path: '/v1/device-discovery/jobs' },
   { method: 'GET', path: '/v1/endpoints' },
+  { method: 'GET', path: '/v1/entity-contexts' },
   { method: 'GET', path: '/v1/hierarchy' },
   { method: 'GET', path: '/v1/identity/settings' },
   { method: 'GET', path: '/v1/incident-shares/share_0123456789abcdef0123456789abcdef' },
@@ -170,6 +171,10 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   {
     method: 'GET',
     path: '/v1/tests/10000000-0000-4000-8000-000000000001/path',
+  },
+  {
+    method: 'GET',
+    path: '/v1/tests/10000000-0000-4000-8000-000000000001/path/entities',
   },
   {
     method: 'GET',

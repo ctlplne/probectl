@@ -440,6 +440,17 @@ the overlay has nothing to draw.
   vantage that reaches its far end fastest: that vantage's response at the far
   end minus its response at the near end. **Delay** picks minimum (default),
   average or maximum responses. Thicker links are shared by more vantages.
+- **Your devices.** When the test is bound to a routing context and a responder
+  resolves to one of the tenant's own registered devices (`entities.read`), the
+  graph draws that hop as a square instead of a circle and names it by its
+  registry name. With `metrics.read` the page also reads the interface's polled
+  counters over the page's time range: rising errors, or utilisation at 90% or
+  more, put an amber ring around it and a line under **Where it breaks**, and
+  its details list the device, interface, health and each direction's
+  utilisation as the device reported it, never rounded
+  ([`ownedInterfaces.ts`](../web/src/viz/ownedInterfaces.ts)). The join covers
+  the control plane's latest path, so an agent test, which has no control-plane
+  path, shows no devices.
 - **Details.** Hovering or focusing a hop shows its address, hostname, network,
   prefix, where its block is registered (or its location, when one is known),
   response, probes answered and forwarding loss. Selecting it (click, or
