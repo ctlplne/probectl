@@ -176,6 +176,7 @@ Commands:
                                 erase a subject inside the current tenant
   collector register --body JSON register a bus collector identity
   dnstap submit --help           submit reduced closed-file resolver evidence over mTLS
+  dnstap listen --help           send a resolver's live dnstap minutes over mTLS
   vantage deploy --dir ROOT      plan a tenant-owned cloud vantage (add --apply to deploy)
   install plan --file INTENT      create a staged, signed-package site deployment
   verify-bundle <file>           verify a signed auditor bundle offline (no network)
@@ -244,6 +245,7 @@ Comandos:
                                 borra un sujeto dentro del tenant actual
   collector register --body JSON registra una identidad de colector de bus
   dnstap submit --help           envia evidencia DNS reducida mediante mTLS
+  dnstap listen --help           envia minutos DNS en vivo de un resolvedor mediante mTLS
   vantage deploy --dir ROOT      planea una sonda en la nube del tenant (--apply para desplegar)
   install plan --file INTENT      crea un despliegue por etapas de sitios
   verify-bundle <file>           verifica un paquete de auditor firmado sin conexion

@@ -27,8 +27,11 @@ type dnstapCaptureOptions struct {
 }
 
 func cmdDNSTap(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "listen" {
+		return cmdDNSTapListen(args, stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "submit" {
-		fmt.Fprintln(stderr, "usage: probectl dnstap submit --help")
+		fmt.Fprintln(stderr, "usage: probectl dnstap submit --help | probectl dnstap listen --help")
 		return 2
 	}
 	flags := flag.NewFlagSet("probectl dnstap submit", flag.ContinueOnError)

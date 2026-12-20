@@ -1,7 +1,7 @@
 # Resolver dnstap coverage and pressure
 
 > - **Kind:** How-to
-> - **What it is:** The procedure for sending reduced counts from a closed dnstap file of your own [DNS](glossary.md#dns) (Domain Name System) resolver to probectl over the existing evidence connection, and for reading the coverage and pressure results.
+> - **What it is:** The procedure for sending reduced counts from a closed dnstap file, or the live dnstap stream, of your own [DNS](glossary.md#dns) (Domain Name System) resolver to probectl over the existing evidence connection, and for reading the coverage and pressure results.
 > - **Why it exists:** A resolver can see failures that probes cannot. The raw dnstap file holds query names and client addresses, so probectl never receives it: the `probectl dnstap submit` command reduces it on the resolver host and sends only per-minute counts.
 > - **Use it when:** You run a BIND (Berkeley Internet Name Domain, a common DNS server) resolver, you want to know how many client responses it returned, how many were NXDOMAIN (name does not exist), SERVFAIL (the resolver failed to answer) or truncated, and you want probectl to raise a signal when a resolver shows sustained errors.
 > - **Read before:** [Configuration](configuration.md), for the control-plane keys that tune the detector, and the [Glossary](glossary.md), for terms such as [tenant](glossary.md#tenant) and [sensor](glossary.md#sensor) (the code calls a sensor an agent), and [Enrollment](agent/enrollment.md), for how an agent receives its certificate.
@@ -12,15 +12,17 @@
 dnstap is a format that a DNS resolver uses to log the messages it handles.
 A resolver writes dnstap frames into a file, and the file is framed with
 Protobuf (Google's binary message format) frames inside Frame Streams (a length-prefixed stream format with start and stop control
-frames). This page covers one path only: you close a dnstap file on the
-resolver host, run a command that counts responses per minute, and the
-command sends the counts to the [control plane](glossary.md#control-plane).
+frames). This page covers two paths. You can close a dnstap file on the
+resolver host and run a command that counts responses per minute and sends
+the counts to the [control plane](glossary.md#control-plane). Or the resolver
+can write its dnstap stream live to a local socket, where `probectl dnstap
+listen` counts each minute as it ends and sends it (see
+[Live stream](#live-stream)).
 
-probectl has no dnstap listener. The code that reads dnstap
-([`internal/threat/dnstap`](../internal/threat/dnstap/closed_file.go)) opens
-no socket: it reads a file you name. The only network connection is the one
-`probectl dnstap submit` opens to the control plane, so the ingest surface is
-that connection, described next.
+Either way the dnstap itself stays on the resolver host. `probectl dnstap
+listen` opens a local Unix socket for the resolver and nothing else; the only
+network connection either command opens is the one to the control plane, so
+the ingest surface is that connection, described next.
 
 ## How it works
 
@@ -249,6 +251,80 @@ floors are `PROBECTL_DNSTAP_MIN_RESPONSES`, `PROBECTL_DNSTAP_MIN_ERRORS` and
 an observation of captured responses, and it does not block anything. Read the
 linked resolver, its coverage and the ordinary service behavior in the same
 [incident](glossary.md#incident) before you act.
+
+## Live stream
+
+A resolver can write dnstap to a socket as it answers, instead of to a file.
+`probectl dnstap listen` serves that socket on the resolver host, counts each
+minute the same way a closed file is counted, and sends every completed minute
+over the same evidence connection, so pressure is evaluated within about a
+minute of it happening
+([`dnstap_listen.go`](../internal/cli/dnstap_listen.go)).
+
+1. **Assign the source** as in step 1 of [Steps](#steps).
+2. **Start the listener** before the resolver, as the user that owns the
+   socket directory:
+
+   ```sh
+   probectl dnstap listen --socket /run/probectl/dnstap.sock \
+     --source regional-resolver --evidence-addr control.example:9443 \
+     --evidence-cert evidence.crt --evidence-key evidence.key \
+     --evidence-ca ca.crt
+   ```
+
+   The socket is created with mode `0660`, so put the resolver's user in the
+   socket's group. A leftover socket file is replaced only when nothing answers
+   on it; any other file at the path is refused. Add `--print` to print each
+   completed minute as a JSON line and send nothing, to check a resolver's
+   stream before you enroll it.
+3. **Point the resolver at the socket.** Unbound:
+
+   ```text
+   dnstap:
+     dnstap-enable: yes
+     dnstap-socket-path: "/run/probectl/dnstap.sock"
+     dnstap-send-identity: no
+     dnstap-send-version: no
+     dnstap-log-client-response-messages: yes
+   ```
+
+   BIND: `dnstap { client response; };` and
+   `dnstap-output unix "/run/probectl/dnstap.sock";` in `options`.
+
+How the live counts work
+([`live.go`](../internal/threat/dnstap/live.go),
+[`stream.go`](../internal/threat/dnstap/stream.go)):
+
+- **Handshake.** A resolver writing to a socket opens with READY and waits for
+  ACCEPT, and after STOP waits for FINISH; the listener answers both. A stream
+  that opens with START is read one way. Any other content type, a malformed
+  frame or a frame over 128 KiB ends that connection; the resolver reconnects.
+- **Minutes.** A client response counts in the minute of its own response
+  time. A minute is published once it has ended and a grace for frames in
+  flight has passed (`--grace`, 5 seconds by default), if anything observed it:
+  a frame, or a resolver connected during it, so a quiet connected minute is
+  published as zero. A minute nothing observed breaks the run, and pressure
+  needs two consecutive minutes, so it starts over after a gap.
+- **Late frames.** A response for a minute already published, or with a clock
+  more than an hour from the listener's, counts as `outside_responses`, never
+  in a minute.
+- **Floods.** One interval holds at most 1,048,576 responses. A busier minute
+  is published at that ceiling with every count scaled by the same factor, so
+  each count stays a lower bound and the NXDOMAIN and SERVFAIL shares are what
+  was observed; a flood is measured, not refused.
+- **Delivery.** Completed minutes go oldest first, each batch unchanged until
+  it is accepted, so a retry is an exact replay the control plane recognizes.
+  While the control plane is unreachable, the listener keeps up to 120 batches
+  and retries with a growing backoff (up to a minute). A batch refused for good
+  (invalid, or minutes the control plane already holds different counts for,
+  as after a restart inside a minute) is dropped and logged.
+
+The control plane stores each minute and pairs it with the stored minute
+before it, so a pressure signal can come from two separate submissions.
+Lab check, 2026-12-20: Unbound 1.17.1 streamed live to `probectl dnstap listen
+--print`; a minute of 200 ordinary and 100 random-subdomain queries read 300
+responses with 100 name errors, and each flood minute of 100 ordinary and 400
+random-subdomain queries read 500 with 400 name errors.
 
 ## Limits and failure modes
 
