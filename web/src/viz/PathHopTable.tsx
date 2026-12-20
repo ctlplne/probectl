@@ -11,6 +11,7 @@ import { useI18n } from '../i18n/useI18n'
 import { formatPercentValue, formatUnit } from '../i18n/number'
 import { layoutPath, type VizNode } from './layout'
 import styles from './PathHopTable.module.css'
+import { csvFileName, downloadCSV, hopTableCSV } from './pathCsv'
 
 function milliseconds(value: number, locale: string) {
   return formatUnit(value, 'ms', locale, { maximumFractionDigits: value < 10 ? 1 : 0 })
@@ -21,10 +22,13 @@ export function PathHopTable({
   path,
   selectedId,
   onSelect,
+  observedAt,
 }: {
   path: Path
   selectedId?: string
   onSelect: (node: VizNode) => void
+  /** When the round shown was traced, for the downloaded file's name. */
+  observedAt?: string
 }) {
   const { locale } = useI18n()
   const [query, setQuery] = useState('')
@@ -119,6 +123,19 @@ export function PathHopTable({
           {filtered.length} matching {filtered.length === 1 ? 'responder' : 'responders'} of{' '}
           {rows.length} exact path responders
         </p>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={filtered.length === 0}
+          onClick={() =>
+            downloadCSV(
+              csvFileName('path', path.target, observedAt ?? 'latest'),
+              hopTableCSV(filtered),
+            )
+          }
+        >
+          Download CSV
+        </Button>
       </div>
       <Table
         caption={`Path to ${path.target} by hop`}

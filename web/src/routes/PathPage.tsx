@@ -1289,6 +1289,7 @@ export function PathPage() {
                   path={displayedPath}
                   selectedId={selected?.id}
                   onSelect={selectNode}
+                  observedAt={selectedRound?.observed_at}
                 />
               </CardBody>
             </Card>

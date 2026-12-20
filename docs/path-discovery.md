@@ -504,7 +504,10 @@ the overlay has nothing to draw.
   the reader selected, and a note states the represented and total counts
   ([`layout.ts`](../web/src/viz/layout.ts)). The hop table keeps every exact
   responder, searches before applying its 200-row display bound, and says when
-  it truncates ([`Table.tsx`](../web/src/components/Table.tsx)).
+  it truncates ([`Table.tsx`](../web/src/components/Table.tsx)). **Download
+  CSV** saves the rows it shows, numbers as the API served them, never rounded;
+  text a spreadsheet would run as a formula (a registry name that starts with
+  `=`, say) is written as text ([`pathCsv.ts`](../web/src/viz/pathCsv.ts)).
 - On the fidelity card, a badge is green for full hop visibility, a warning for
   destination-only or mixed, and neutral for a legacy round that says it is
   unknown ([`PathPage.tsx`](../web/src/routes/PathPage.tsx)).
