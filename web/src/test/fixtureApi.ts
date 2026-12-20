@@ -17,6 +17,9 @@ const TENANT_ID = '00000000-0000-4000-8000-000000000001'
 const EDGE_DNS_TEST_ID = '10000000-0000-4000-8000-000000000001'
 const API_GATEWAY_TEST_ID = '10000000-0000-4000-8000-000000000002'
 const AGENT_ID = '20000000-0000-4000-8000-000000000001'
+// An agent-to-agent test: branch-1 probes agent-1 and agent-1 probes back.
+const AGENT_TEST_ID = '10000000-0000-4000-8000-000000000003'
+const BRANCH_AGENT_ID = '20000000-0000-4000-8000-000000000002'
 const INCIDENT_ID = '30000000-0000-4000-8000-000000000001'
 
 const sampleTests = [
@@ -46,6 +49,19 @@ const sampleTests = [
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
   },
+  {
+    id: AGENT_TEST_ID,
+    tenant_id: TENANT_ID,
+    name: 'branch-to-dc',
+    type: 'agent',
+    target: AGENT_ID,
+    interval_seconds: 60,
+    timeout_seconds: 3,
+    params: { source_agents: BRANCH_AGENT_ID, direction: 'both' },
+    enabled: true,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  },
 ]
 
 const sampleAgents = [
@@ -54,6 +70,7 @@ const sampleAgents = [
     tenant_id: TENANT_ID,
     name: 'agent-1',
     hostname: 'host-a',
+    advertise_address: '203.0.113.20',
     agent_version: '0.1.0',
     status: 'online',
     capabilities: ['icmp', 'tcp', 'flow', 'device', 'ebpf', 'endpoint'],
@@ -63,6 +80,41 @@ const sampleAgents = [
     last_seen_at: '2026-06-04T12:00:00Z',
     created_at: '2026-01-01T00:00:00Z',
     heartbeat_age_seconds: 30,
+    heartbeat_state: 'ready',
+    heartbeat_reason: 'Authenticated heartbeat is inside the five-minute health gate.',
+    version_state: 'current',
+    version_reason: 'Agent matches the control-plane version.',
+    identity_expires_at: '2026-06-05T08:00:00Z',
+    identity_state: 'current',
+    identity_reason: 'Agent identity is valid until 2026-06-05T08:00:00Z.',
+    test_set: { applied_version: 4, current_version: 4, in_sync: true },
+    readiness_state: 'ready',
+    readiness_reason:
+      'Heartbeat, version policy, reported capabilities, and identity lifetime are ready.',
+    rollout_halted: false,
+    last_failure: '',
+    next_safe_action: {
+      kind: 'inspect_evidence',
+      label: 'Inspect agent evidence',
+      reason: 'Review the tenant-scoped registry evidence; no fleet change is performed.',
+      href: '/docs/api#rollouts',
+    },
+  },
+  {
+    id: BRANCH_AGENT_ID,
+    tenant_id: TENANT_ID,
+    name: 'branch-1',
+    hostname: 'host-b',
+    advertise_address: '198.51.100.10',
+    agent_version: '0.1.0',
+    status: 'online',
+    capabilities: ['icmp', 'tcp'],
+    labels: { region: 'us-east', site: 'bos-1' },
+    spiffe_id: `spiffe://probectl/tenant/${TENANT_ID}/agent/${BRANCH_AGENT_ID}`,
+    registered_at: '2026-01-01T00:00:00Z',
+    last_seen_at: '2026-06-04T12:00:00Z',
+    created_at: '2026-01-01T00:00:00Z',
+    heartbeat_age_seconds: 20,
     heartbeat_state: 'ready',
     heartbeat_reason: 'Authenticated heartbeat is inside the five-minute health gate.',
     version_state: 'current',
@@ -314,6 +366,85 @@ const samplePathOverlay = {
       path: agentPath(),
     },
   ],
+}
+
+// The agent test's two directions. Out of the branch the route crosses
+// TRANSIT-EXAMPLE; back from the data centre it crosses TRANSIT-B-EXAMPLE, so
+// the view has asymmetric routing to report.
+const dcNetwork = {
+  asn: 64502,
+  name: 'DC-ISP-EXAMPLE',
+  prefix: '203.0.113.0/24',
+  sources: ['asn-file'],
+}
+const transitBNetwork = {
+  asn: 64503,
+  name: 'TRANSIT-B-EXAMPLE',
+  prefix: '192.0.2.64/26',
+  sources: ['asn-file'],
+}
+
+function agentTestPath(direction: 'forward' | 'reverse') {
+  const forward = direction === 'forward'
+  const hops = forward
+    ? [
+        { ttl: 1, nodes: [pathNode('10.30.0.1', 0.9)] },
+        { ttl: 2, nodes: [{ ...pathNode('198.51.100.1', 4.1), network: edgeNetwork }] },
+        { ttl: 3, nodes: [{ ...pathNode('192.0.2.9', 11.8), network: transitNetwork }] },
+        { ttl: 4, nodes: [{ ...pathNode('203.0.113.1', 18.4), network: dcNetwork }] },
+        { ttl: 5, nodes: [{ ...pathNode('203.0.113.20', 19.2), network: dcNetwork }] },
+      ]
+    : [
+        { ttl: 1, nodes: [pathNode('10.40.0.1', 0.7)] },
+        { ttl: 2, nodes: [{ ...pathNode('203.0.113.2', 1.9), network: dcNetwork }] },
+        { ttl: 3, nodes: [{ ...pathNode('192.0.2.77', 9.6), network: transitBNetwork }] },
+        { ttl: 4, nodes: [{ ...pathNode('192.0.2.78', 15.3, 0.08), network: transitBNetwork }] },
+        { ttl: 5, nodes: [{ ...pathNode('198.51.100.2', 21.7), network: edgeNetwork }] },
+        { ttl: 6, nodes: [{ ...pathNode('198.51.100.10', 22.4), network: edgeNetwork }] },
+      ]
+  const ips = hops.map((hop) => hop.nodes[0].ip)
+  return {
+    ...samplePath(false),
+    target: AGENT_ID,
+    target_ip: forward ? '203.0.113.20' : '198.51.100.10',
+    vantage: `agent:${forward ? BRANCH_AGENT_ID : AGENT_ID}`,
+    destination_reached: true,
+    hops,
+    links: ips.slice(1).map((ip, i) => ({ ttl: hops[i].ttl, from: ips[i], to: ip })),
+  }
+}
+
+const agentTestVantages = [
+  {
+    vantage: `agent:${BRANCH_AGENT_ID}`,
+    label: 'Agent branch-1',
+    agent_id: BRANCH_AGENT_ID,
+    agent_name: 'branch-1',
+    direction: 'forward' as const,
+    peer_agent_id: AGENT_ID,
+    peer_agent_name: 'agent-1',
+  },
+  {
+    vantage: `agent:${AGENT_ID}`,
+    label: 'Agent agent-1',
+    agent_id: AGENT_ID,
+    agent_name: 'agent-1',
+    direction: 'reverse' as const,
+    peer_agent_id: BRANCH_AGENT_ID,
+    peer_agent_name: 'branch-1',
+  },
+]
+
+const sampleAgentTestOverlay = {
+  test_id: AGENT_TEST_ID,
+  target: AGENT_ID,
+  truncated: false,
+  items: agentTestVantages.map((v, i) => ({
+    ...v,
+    round_id: `agent-test-round-${i + 1}`,
+    observed_at: '2026-06-04T11:59:00Z',
+    path: agentTestPath(v.direction),
+  })),
 }
 
 const samplePathRounds = [
@@ -2430,6 +2561,31 @@ export function fixtureFetch(
       return jsonResponse({ items: samplePathRounds })
     if (path === '/v1/tests/10000000-0000-4000-8000-000000000001/path/overlay')
       return jsonResponse(samplePathOverlay)
+    if (path === `/v1/tests/${AGENT_TEST_ID}/path/overlay`) {
+      const direction = urlOf(input).searchParams.get('direction')
+      return jsonResponse({
+        ...sampleAgentTestOverlay,
+        items: sampleAgentTestOverlay.items.filter((i) => !direction || i.direction === direction),
+      })
+    }
+    if (path === `/v1/tests/${AGENT_TEST_ID}/path/vantages`)
+      return jsonResponse({ items: agentTestVantages })
+    if (path === `/v1/tests/${AGENT_TEST_ID}/path` && (init?.method ?? 'GET') === 'GET') {
+      const reverse = urlOf(input).searchParams.get('vantage') === `agent:${AGENT_ID}`
+      return jsonResponse(agentTestPath(reverse ? 'reverse' : 'forward'))
+    }
+    if (path === `/v1/tests/${AGENT_TEST_ID}/path/history`) {
+      const reverse = urlOf(input).searchParams.get('vantage') === `agent:${AGENT_ID}`
+      return jsonResponse({
+        items: [
+          {
+            id: reverse ? 'agent-test-round-2' : 'agent-test-round-1',
+            observed_at: '2026-06-04T11:59:00Z',
+            path: agentTestPath(reverse ? 'reverse' : 'forward'),
+          },
+        ],
+      })
+    }
     if (path === '/v1/ai/ask' && init?.method === 'POST') {
       const request =
         typeof init.body === 'string' ? (JSON.parse(init.body) as { question?: string }) : {}

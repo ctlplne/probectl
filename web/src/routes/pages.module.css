@@ -460,3 +460,18 @@
   color: hsl(var(--muted-foreground));
   font-size: var(--font-size-sm);
 }
+
+.agentSources {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: var(--border-width-thin) solid hsl(var(--border));
+  border-radius: var(--radius-control);
+}
+
+.agentSourcesLegend {
+  padding-inline: var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}

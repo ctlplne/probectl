@@ -12,6 +12,8 @@ export interface Agent {
   id: string
   name: string
   hostname: string
+  /** The address other agents probe to reach this one in agent tests. */
+  advertise_address?: string
   agent_version: string
   status: 'registered' | 'online' | 'offline'
   capabilities: string[]
@@ -174,10 +176,11 @@ export interface OnboardingReadiness {
 // rows it actually renders.
 export const AGENTS_PAGE_SIZE = 100
 
-export function useAgents() {
+export function useAgents(enabled = true) {
   const { tenant } = useAuth()
   return useInfiniteQuery({
     queryKey: ['agents', tenant.id],
+    enabled,
     initialPageParam: '',
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({ limit: String(AGENTS_PAGE_SIZE) })

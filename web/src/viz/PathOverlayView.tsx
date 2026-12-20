@@ -13,6 +13,7 @@ import {
   analyzeOverlay,
   assignNetworks,
   buildOverlay,
+  eachWay,
   lossOf,
   networkName,
   rttOf,
@@ -23,6 +24,7 @@ import {
   type OverlayNetwork,
   type OverlayNode,
   type OverlaySource,
+  type WayRoute,
 } from './pathOverlay'
 import { fitColumnWidth, layoutOverlay } from './pathOverlayLayout'
 import { PathOverlayGraph, type OverlaySelection, type OverlayThresholds } from './PathOverlayGraph'
@@ -73,9 +75,17 @@ function toSources(items: PathOverlayItem[]): OverlaySource[] {
   return items.map((item) => ({
     vantage: item.vantage,
     label: item.agent_name ?? item.label,
-    path: item.path,
+    // An agent test's round ends at another agent: name it, not its ID.
+    path: item.peer_agent_name
+      ? { ...item.path, target: `Agent ${item.peer_agent_name}` }
+      : item.path,
     observedAt: item.observed_at,
   }))
+}
+
+/** One way of an agent test, in words: "edge-a → edge-b". */
+function directionLabel(item: PathOverlayItem) {
+  return `${item.agent_name ?? item.label} → ${item.peer_agent_name ?? item.peer_agent_id ?? 'peer'}`
 }
 
 function matchesQuery(node: OverlayNode, query: string) {
@@ -190,6 +200,8 @@ export function PathOverlayView({
     return { graph: g, size: laid, colW: width }
   }, [shown, metric, group, expanded, canvasWidth, zoom, selectedIp])
   const findings = useMemo(() => analyzeOverlay(graph, thresholds), [graph, thresholds])
+  // A two-way agent test compares its two directions whatever is shown.
+  const ways = useMemo(() => eachWay(items), [items])
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return null
@@ -228,9 +240,14 @@ export function PathOverlayView({
     return <p className={styles.hint}>No vantage has traced this test yet.</p>
   }
 
+  // A two-way agent test's vantages are its two directions.
+  const twoWay = items.some((i) => i.direction === 'reverse')
   const vantageOptions = [
-    { value: 'all', label: `All vantages (${items.length})` },
-    ...items.map((i) => ({ value: i.vantage, label: vantageLabels.get(i.vantage) ?? i.vantage })),
+    { value: 'all', label: twoWay ? 'Both directions' : `All vantages (${items.length})` },
+    ...items.map((i) => ({
+      value: i.vantage,
+      label: i.direction ? directionLabel(i) : (vantageLabels.get(i.vantage) ?? i.vantage),
+    })),
   ]
   const fitLabel = zoom === 0 ? 'Fitted to width' : `Zoom ${Math.round(ZOOM_STEPS[zoom] * 100)}%`
 
@@ -238,7 +255,7 @@ export function PathOverlayView({
     <div className={styles.overlay} data-path-overlay>
       <div className={styles.toolbar} role="group" aria-label="Path view controls">
         <Select
-          label="Show"
+          label={twoWay ? 'Direction' : 'Show'}
           value={show}
           options={vantageOptions}
           onChange={(e) => {
@@ -453,6 +470,7 @@ export function PathOverlayView({
                     {findings.unreached.map((v) => vantageLabels.get(v) ?? v).join(', ')}.
                   </p>
                 ) : null}
+                {ways ? <EachWay ways={ways} items={items} /> : null}
                 <h3 className={styles.detailsHeading}>Vantages</h3>
                 <table className={styles.vantageTable}>
                   <thead>
@@ -709,6 +727,41 @@ function EdgeDetails({
           Clear selection
         </Button>
       </div>
+    </section>
+  )
+}
+
+/** EachWay compares a two-way agent test's directions: hops, the networks
+ * each crosses, and whether the route back mirrors the route out. */
+function EachWay({
+  ways,
+  items,
+}: {
+  ways: NonNullable<ReturnType<typeof eachWay>>
+  items: PathOverlayItem[]
+}) {
+  const out = items.find((i) => i.direction === 'forward')
+  const back = items.find((i) => i.direction === 'reverse')
+  const line = (item: PathOverlayItem | undefined, way: WayRoute) => (
+    <p className={styles.detailsText}>
+      <strong>{item ? directionLabel(item) : ''}</strong>: {way.hops}{' '}
+      {way.hops === 1 ? 'hop' : 'hops'}
+      {way.networks.length > 0 ? `, through ${way.networks.map((n) => n.name).join(', ')}` : ''}
+      {way.reached ? '' : ', stopped before the agent'}.
+    </p>
+  )
+  return (
+    <section aria-label="Each way" data-path-each-way>
+      <h3 className={styles.detailsHeading}>Each way</h3>
+      {line(out, ways.forward)}
+      {line(back, ways.reverse)}
+      {ways.symmetric === undefined ? null : (
+        <p className={styles.detailsText}>
+          {ways.symmetric
+            ? 'The route back crosses the same networks in reverse.'
+            : 'The route back crosses different networks: routing differs each way.'}
+        </p>
+      )}
     </section>
   )
 }

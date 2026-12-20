@@ -42,12 +42,26 @@ import { canRunInstantTest } from '../api/instantTests'
 import { InstantTestRunDialog } from './InstantTestRunDialog'
 import { RowActionsMenu } from '../components/RowActionsMenu'
 import { TestLastRun, TestLatency, TestLoss, TestStatus } from './TestHealthCells'
+import { AgentTestFields } from './AgentTestFields'
+import {
+  agentTestParams,
+  agentTestProblem,
+  agentTestSummary,
+  emptyAgentTest,
+  useAgentList,
+  type AgentTestChoice,
+} from './agentTests'
 
 // --- Targets & Tests (live /v1/tests CRUD) ---
 
-const TEST_TYPES = ['icmp', 'tcp', 'udp', 'dns', 'http', 'browser', 'voice', 'a2a', 'noop']
+const TEST_TYPES = ['icmp', 'tcp', 'udp', 'dns', 'http', 'browser', 'voice', 'agent', 'a2a', 'noop']
+// a2a is never created: the control plane refuses it, and brokered sessions
+// replace it. agent is a scheduled test between two of the tenant's agents.
 const CREATE_TEST_TYPES = [
-  ...TEST_TYPES.filter((type) => type !== 'browser').map((type) => ({ value: type, label: type })),
+  ...TEST_TYPES.filter((type) => type !== 'browser' && type !== 'a2a' && type !== 'agent').map(
+    (type) => ({ value: type, label: type }),
+  ),
+  { value: 'agent', label: 'Agent to agent' },
   { value: 'browser-http', label: 'HTTP transaction (no rendering)' },
   { value: 'browser-api', label: 'API transaction' },
   { value: 'browser-rendered', label: 'Rendered browser (Playwright)' },
@@ -124,11 +138,14 @@ function CreateTestModal({
   // test carries the audited allow_private_targets override (test.allow_private).
   // Off by default: an operator opts one test in, as in onboarding.
   const [allowPrivate, setAllowPrivate] = useState(false)
+  const [agentTest, setAgentTest] = useState<AgentTestChoice>(emptyAgentTest)
+  const isAgentTest = type === 'agent'
 
   function reset() {
     setName('')
     setType('icmp')
     setTarget('')
+    setAgentTest(emptyAgentTest)
     setAPISteps(DEFAULT_API_STEPS)
     setAPIStepError('')
     setInterval(60)
@@ -154,13 +171,16 @@ function CreateTestModal({
         return
       }
     }
-    const params =
-      driver && script ? { script, browser_driver: driver, ...privateParam } : privateParam
+    const params = isAgentTest
+      ? { ...agentTestParams(agentTest), ...privateParam }
+      : driver && script
+        ? { script, browser_driver: driver, ...privateParam }
+        : privateParam
     create.mutate(
       {
         name,
         type: driver ? 'browser' : type,
-        target,
+        target: isAgentTest ? agentTest.target : target,
         interval_seconds: interval,
         timeout_seconds: driver ? 60 : 3,
         params,
@@ -190,7 +210,12 @@ function CreateTestModal({
           <Button
             variant="primary"
             onClick={submit}
-            disabled={create.isPending || !name || !canCreate}
+            disabled={
+              create.isPending ||
+              !name ||
+              !canCreate ||
+              (isAgentTest && agentTestProblem(agentTest) !== '')
+            }
           >
             {create.isPending ? 'Creating…' : 'Create'}
           </Button>
@@ -210,27 +235,31 @@ function CreateTestModal({
           onChange={(e) => setType(e.target.value)}
           options={CREATE_TEST_TYPES}
         />
-        <Field
-          label="Target"
-          value={target}
-          onChange={(e) => setTarget(e.target.value)}
-          placeholder={
-            browserDriver(type)
-              ? 'https://app.example/login'
-              : type === 'tcp' || type === 'udp' || type === 'voice'
-                ? 'host:port'
-                : '1.1.1.1'
-          }
-          hint={
-            type === 'noop'
-              ? 'Not required for noop.'
-              : type === 'browser-http'
-                ? 'Runs a multi-step HTTP transaction without rendering a DOM.'
-                : type === 'browser-rendered'
-                  ? 'Requires a browser-configured agent and runs the transaction in Chromium.'
-                  : undefined
-          }
-        />
+        {isAgentTest ? (
+          <AgentTestFields value={agentTest} onChange={setAgentTest} />
+        ) : (
+          <Field
+            label="Target"
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            placeholder={
+              browserDriver(type)
+                ? 'https://app.example/login'
+                : type === 'tcp' || type === 'udp' || type === 'voice'
+                  ? 'host:port'
+                  : '1.1.1.1'
+            }
+            hint={
+              type === 'noop'
+                ? 'Not required for noop.'
+                : type === 'browser-http'
+                  ? 'Runs a multi-step HTTP transaction without rendering a DOM.'
+                  : type === 'browser-rendered'
+                    ? 'Requires a browser-configured agent and runs the transaction in Chromium.'
+                    : undefined
+            }
+          />
+        )}
         {type === 'browser-api' && (
           <TextArea
             label="API steps"
@@ -291,6 +320,10 @@ export function TargetsPage() {
   const canCreateTest = permissions.includes('test.write')
   const registryPending = requestedTestID ? exactTest.isPending : isPending
   const registryError = requestedTestID ? exactTest.error : error
+  // Agent tests name agents by ID; the list shows their names.
+  const hasAgentTests = (data ?? []).some((t) => t.type === 'agent')
+  const { agents: agentList } = useAgentList(hasAgentTests && permissions.includes('agent.read'))
+  const agentNames = useMemo(() => new Map(agentList.map((a) => [a.id, a.name])), [agentList])
   const setFilter = (patch: Record<string, string>) =>
     setURLFilters(params, setParams, defaults, patch)
 
@@ -332,7 +365,8 @@ export function TargetsPage() {
           ariaLabel: `Results for ${test.name}`,
           onSelect: () => setResultsFor(test),
         },
-        ...(canRunInstant
+        // An agent test runs only on its agents' schedule (no on-demand run).
+        ...(canRunInstant && test.type !== 'agent'
           ? [
               {
                 label: t('instant.run'),
@@ -373,7 +407,12 @@ export function TargetsPage() {
     {
       key: 'target',
       header: 'Target',
-      render: (t) => <code className={styles.testTarget}>{t.target || '—'}</code>,
+      render: (t) =>
+        t.type === 'agent' ? (
+          <span className={styles.testTarget}>{agentTestSummary(t, agentNames)}</span>
+        ) : (
+          <code className={styles.testTarget}>{t.target || '—'}</code>
+        ),
     },
     { key: 'status', header: 'Status', render: (t) => <TestStatus test={t} /> },
     { key: 'last_run', header: 'Last run', render: (t) => <TestLastRun test={t} /> },
@@ -540,7 +579,11 @@ export function TargetsPage() {
                       <div>
                         <dt>Target</dt>
                         <dd>
-                          <code>{test.target || '—'}</code>
+                          {test.type === 'agent' ? (
+                            <span>{agentTestSummary(test, agentNames)}</span>
+                          ) : (
+                            <code>{test.target || '—'}</code>
+                          )}
                         </dd>
                       </div>
                       <div>

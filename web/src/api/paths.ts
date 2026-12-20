@@ -159,6 +159,12 @@ export interface PathVantage {
   label: string
   agent_id?: string
   agent_name?: string
+  /** An agent test's vantage: forward from a source agent toward the target
+   * agent, reverse from the target agent back toward its source. */
+  direction?: 'forward' | 'reverse'
+  /** An agent test's vantage: the agent it traces toward. */
+  peer_agent_id?: string
+  peer_agent_name?: string
 }
 
 export const controlPlaneVantage = 'control_plane'

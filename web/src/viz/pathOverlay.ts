@@ -601,3 +601,52 @@ export function tracerouteText(item: PathOverlayItem): string {
   if (!path.destination_reached) lines.push('    the trace stopped before the target')
   return lines.join('\n')
 }
+
+/** One way of an agent test: how far it went and the networks it crossed. */
+export interface WayRoute {
+  hops: number
+  networks: { key: string; name: string }[]
+  reached: boolean
+}
+
+function wayRoute(path: Path): WayRoute {
+  const hops = [...(path.hops ?? [])].sort((a, b) => a.ttl - b.ttl)
+  const networks: { key: string; name: string }[] = []
+  for (const hop of hops) {
+    const network = (hop.nodes ?? []).find((n) => n.network)?.network
+    const key = networkKeyOf(network)
+    if (key && networks[networks.length - 1]?.key !== key) {
+      networks.push({ key, name: networkName(network) })
+    }
+  }
+  return {
+    hops: hops.length > 0 ? hops[hops.length - 1].ttl : 0,
+    networks,
+    reached: Boolean(path.destination_reached),
+  }
+}
+
+/**
+ * eachWay reads a two-way agent test's two directions, so the view can say
+ * whether the route back crosses the networks of the route out in reverse.
+ * symmetric is undefined when neither way crossed a named network (a route
+ * inside private address space), because then there is nothing to compare.
+ */
+export function eachWay(
+  items: readonly { direction?: 'forward' | 'reverse'; path: Path }[],
+): { forward: WayRoute; reverse: WayRoute; symmetric?: boolean } | undefined {
+  const out = items.find((i) => i.direction === 'forward')
+  const back = items.find((i) => i.direction === 'reverse')
+  if (!out || !back) return undefined
+  const forward = wayRoute(out.path)
+  const reverse = wayRoute(back.path)
+  if (forward.networks.length === 0 && reverse.networks.length === 0) {
+    return { forward, reverse }
+  }
+  const there = forward.networks.map((n) => n.key).join('>')
+  const backAgain = [...reverse.networks]
+    .reverse()
+    .map((n) => n.key)
+    .join('>')
+  return { forward, reverse, symmetric: there === backAgain }
+}

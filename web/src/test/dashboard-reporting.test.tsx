@@ -200,7 +200,7 @@ describe('tenant-safe dashboard reporting', () => {
       provenance: expect.any(Array),
       redaction_state: expect.any(String),
       coverage_limitations: expect.any(Array),
-      metrics: expect.objectContaining({ 'Relative scope': '6h', 'Active tests': '1' }),
+      metrics: expect.objectContaining({ 'Relative scope': '6h', 'Active tests': '2' }),
     })
     const savedDefinition = saved?.body?.definition as
       { absolute_from?: string; absolute_to?: string } | undefined

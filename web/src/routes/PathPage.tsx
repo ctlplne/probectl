@@ -36,6 +36,7 @@ import {
   type PathMeasurementFidelity,
   type PathSnapshot,
   type PathEntityHop,
+  type PathVantage,
   controlPlaneVantage,
   usePathVantages,
 } from '../api/paths'
@@ -131,10 +132,22 @@ export function PathPage() {
   const [vantageChoice, setVantageChoice] = useState<{ test?: string; vantage: string }>({
     vantage: controlPlaneVantage,
   })
-  const vantage = vantageChoice.test === testId ? vantageChoice.vantage : controlPlaneVantage
   const vantages = usePathVantages(testId)
+  // An agent test is traced only by the agents it names: it has no
+  // control-plane vantage, so it opens on its first probing agent.
+  const isAgentTest = test?.type === 'agent'
+  const defaultVantage = isAgentTest
+    ? (vantages.data?.[0]?.vantage ?? controlPlaneVantage)
+    : controlPlaneVantage
+  const vantage = vantageChoice.test === testId ? vantageChoice.vantage : defaultVantage
   const vantageName =
     vantages.data?.find((v) => v.vantage === vantage)?.agent_name ?? vantage.replace(/^agent:/, '')
+  const targetLabel = isAgentTest ? agentTargetLabel(test?.target, vantages.data) : test?.target
+  // A two-way agent test traces between its two agents, not to one target.
+  const back = isAgentTest ? vantages.data?.find((v) => v.direction === 'reverse') : undefined
+  const between = back ? `agent ${back.agent_name} and agent ${back.peer_agent_name}` : undefined
+  // An agent test's round ends at the agent this vantage probes.
+  const peerName = vantages.data?.find((v) => v.vantage === vantage)?.peer_agent_name
   const path = usePath(testId, vantage)
   const history = usePathHistory(testId, {
     from: pivotContext.from,
@@ -491,7 +504,9 @@ export function PathPage() {
                 label:
                   v.vantage === controlPlaneVantage
                     ? t('path.vantage.optionControlPlane')
-                    : t('path.vantage.optionAgent', { name: v.agent_name ?? v.vantage }),
+                    : v.direction
+                      ? `${v.agent_name ?? v.vantage} → ${v.peer_agent_name ?? v.peer_agent_id ?? ''}`
+                      : t('path.vantage.optionAgent', { name: v.agent_name ?? v.vantage }),
               }))}
             />
             {vantages.isError ? (
@@ -510,13 +525,16 @@ export function PathPage() {
                 {tests.isFetchingNextPage ? 'Loading…' : 'Load more tests'}
               </Button>
             ) : null}
-            <Button
-              variant="primary"
-              onClick={runDiscover}
-              disabled={discover.isPending || !testId}
-            >
-              <Icon name="path" size={16} /> {discover.isPending ? 'Discovering…' : 'Discover path'}
-            </Button>
+            {isAgentTest ? null : (
+              <Button
+                variant="primary"
+                onClick={runDiscover}
+                disabled={discover.isPending || !testId}
+              >
+                <Icon name="path" size={16} />{' '}
+                {discover.isPending ? 'Discovering…' : 'Discover path'}
+              </Button>
+            )}
           </div>
         ) : null
       }
@@ -551,7 +569,7 @@ export function PathPage() {
               <div>
                 <span className={styles.triageLabel}>Selected path</span>
                 <strong>
-                  {test?.name ?? 'Test'} → {displayedPath.target}
+                  {test?.name ?? 'Test'} → {peerName ? `agent ${peerName}` : displayedPath.target}
                 </strong>
                 <span>
                   <Badge tone="neutral">{displayedPath.mode}</Badge>{' '}
@@ -844,7 +862,13 @@ export function PathPage() {
           <div className={pathView === 'topology' ? styles.gridWide : styles.grid}>
             <Card className={styles.graphCard}>
               <CardHeader
-                title={test ? `Path to ${test.target}` : 'Path'}
+                title={
+                  !test
+                    ? 'Path'
+                    : back
+                      ? `Paths between agent ${back.peer_agent_name} and agent ${back.agent_name}`
+                      : `Path to ${targetLabel}`
+                }
                 actions={
                   displayedPath ? (
                     displayedPath.destination_reached ? (
@@ -860,6 +884,12 @@ export function PathPage() {
                   <LoadingState label="Discovering path…" />
                 ) : path.isError && !displayedPath ? (
                   <ErrorState description={path.error?.message ?? 'Could not load the path.'} />
+                ) : !displayedPath && isAgentTest && vantage === controlPlaneVantage ? (
+                  <EmptyState
+                    icon="path"
+                    title="No agent has traced this test yet"
+                    description="The agents this test names trace it every path interval (five minutes by default) once path.enabled is on in their configuration."
+                  />
                 ) : !displayedPath && vantage !== controlPlaneVantage ? (
                   <EmptyState
                     icon="path"
@@ -917,7 +947,7 @@ export function PathPage() {
                         // path when the overlay has nothing to draw.
                         <PathOverlayView
                           testId={testId}
-                          target={test?.target ?? displayedPath.target}
+                          target={between ?? targetLabel ?? displayedPath.target}
                           at={requestedRoundID ? selectedRound?.observed_at : undefined}
                           fallback={{
                             vantage,
@@ -1140,4 +1170,12 @@ export function PathPage() {
       <NodeDetailModal node={nodeDetailOpen ? selected : null} onClose={closeNode} />
     </Page>
   )
+}
+
+/** agentTargetLabel names an agent test's target agent from its vantages. */
+function agentTargetLabel(target: string | undefined, vantages: PathVantage[] | undefined) {
+  const forward = vantages?.find((v) => v.direction === 'forward')
+  const reverse = vantages?.find((v) => v.direction === 'reverse')
+  const name = forward?.peer_agent_name ?? reverse?.agent_name
+  return name ? `agent ${name}` : target
 }
