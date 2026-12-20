@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/flow"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/store/ebpfstore"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
@@ -167,6 +169,16 @@ func (s *Server) handleAIDiscover(w http.ResponseWriter, r *http.Request) error 
 		}
 		obs = append(obs, flows...)
 	}
+	// The eBPF service map is topology.read data, gated the same way.
+	if reason, err := s.decide(r.Context(), principal, ai.PermTopologyRead, auth.RBACGlobal, nil); err != nil {
+		return err
+	} else if reason == auth.DecisionAllowed {
+		services, err := s.discoverServiceObservations(r.Context(), tenantID)
+		if err != nil {
+			return err
+		}
+		obs = append(obs, services...)
+	}
 	// Incident targets are already correlated signals (low noise), so a single
 	// occurrence is worth proposing. Flow observations were separately filtered
 	// to at least discoverFlowMinCount above.
@@ -210,6 +222,56 @@ func (s *Server) discoverFlowObservations(ctx context.Context, tenantID string) 
 		}
 		service := services[row.Key]
 		obs = append(obs, author.Observation{Target: row.Key, Port: service.port, Protocol: service.transport, Kind: "flow", Count: count})
+	}
+	return obs, nil
+}
+
+// discoverServiceObservations turns the tenant's busiest eBPF service-map
+// destinations of the last hour into observations (FX-48, F45): each
+// destination workload and port with its connection count. An HTTP edge on a
+// port other than 80 or 443 becomes an http:// target, so discovery proposes
+// an HTTP check rather than a bare TCP connect.
+func (s *Server) discoverServiceObservations(ctx context.Context, tenantID string) ([]author.Observation, error) {
+	if s.ebpfStore == nil {
+		return nil, nil
+	}
+	now := time.Now()
+	edges, err := s.ebpfStore.TopEdges(ctx, tenantID, ebpfstore.EdgeQuery{Since: now.Add(-discoverFlowWindow), Until: now, Limit: 200})
+	if err != nil {
+		return nil, apierror.Unavailable("service-map discovery is temporarily unavailable").Wrap(err)
+	}
+	type service struct {
+		workload string
+		port     uint16
+		http     bool
+	}
+	connections := map[service]uint64{}
+	var order []service
+	for _, edge := range edges {
+		if edge.DstWorkload == "" || edge.DstPort == 0 {
+			continue
+		}
+		key := service{workload: edge.DstWorkload, port: edge.DstPort, http: edge.L7Protocol == "http"}
+		if _, seen := connections[key]; !seen {
+			order = append(order, key)
+		}
+		connections[key] += edge.Connections
+	}
+	obs := make([]author.Observation, 0, len(order))
+	for _, key := range order {
+		count := connections[key]
+		if count < discoverFlowMinCount || len(obs) == discoverFlowLimit {
+			continue
+		}
+		target := key.workload
+		if key.http && key.port != 80 && key.port != 443 {
+			target = "http://" + net.JoinHostPort(key.workload, strconv.Itoa(int(key.port)))
+		}
+		n := int(maxInt)
+		if count <= maxInt {
+			n = int(count)
+		}
+		obs = append(obs, author.Observation{Target: target, Port: int(key.port), Protocol: "tcp", Kind: "service", Count: n})
 	}
 	return obs, nil
 }

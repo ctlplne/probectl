@@ -94,7 +94,16 @@ The thresholds, the one-hour window and both caps of 20 are constants in the cod
 
 Two failures behave on purpose. If the flow store fails, the route returns HTTP 503 "flow-derived discovery is temporarily unavailable" rather than an empty list that looks like "nothing to suggest" ([`authoring.go:169-171`](../internal/control/authoring.go), [`authoring_test.go:285-297`](../internal/control/authoring_test.go)). Incident targets that are aggregate outage scopes (an [ASN](glossary.md#asn), a country or a region code) are filtered out, but an outage that names a real test endpoint stays eligible ([`incidents.go:103-120`](../internal/store/incidents.go)).
 
-The [eBPF](glossary.md#ebpf) service map, DNS and prefix observations use the same `Observation` type, but no handler feeds them ([`discovery.go:17-26`](../internal/ai/author/discovery.go), [`authoring.go:90-95`](../internal/control/authoring.go)).
+The [eBPF](glossary.md#ebpf) service map feeds discovery too, for a caller with
+`topology.read` (`discoverServiceObservations` in [`authoring.go`](../internal/control/authoring.go)).
+The busiest destination workloads of the last hour, each with its port and
+connection count, become `service` observations; at least 2 connections, at
+most 20. An HTTP edge on a port other than 80 or 443 is proposed as an
+`http://<workload>:<port>` check; HTTPS on 443 as `https://<workload>`; any
+other port as a TCP check of `<workload>:<port>`. If the service-map store
+cannot answer, the route returns 503. DNS observations have no feed yet: the
+names a host looks up reach probectl only through the eBPF layer-7 DNS input.
+Prefixes are never proposed, as above.
 
 ## Reference
 

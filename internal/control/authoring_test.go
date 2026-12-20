@@ -23,6 +23,7 @@ import (
 	"github.com/ctlplne/probectl/internal/ai"
 	"github.com/ctlplne/probectl/internal/ai/author"
 	"github.com/ctlplne/probectl/internal/auth"
+	"github.com/ctlplne/probectl/internal/store/ebpfstore"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
 )
 
@@ -347,5 +348,63 @@ func TestAIDiscoverFlowProposalsTestTheServiceTheTrafficUsed(t *testing.T) {
 		if got[target] != typ {
 			t.Fatalf("proposal for %s = %q, want %q (all: %v)", target, got[target], typ, got)
 		}
+	}
+}
+
+// TestAIDiscoverProposesTestsForTheEBPFServiceMap (FX-48, F45): the busiest
+// eBPF service-map destinations become proposals for the service they serve,
+// for a caller with topology.read only; another tenant's services never
+// appear.
+func TestAIDiscoverProposesTestsForTheEBPFServiceMap(t *testing.T) {
+	const tenant = "00000000-0000-0000-0000-000000000001"
+	edges := ebpfstore.NewMemory()
+	now := time.Now().UTC()
+	edge := func(tenantID, dst string, port uint16, l7 string, connections uint64) ebpfstore.Edge {
+		return ebpfstore.Edge{TenantID: tenantID, AgentID: "agent-1", WindowStart: now.Add(-10 * time.Minute),
+			SrcWorkload: "frontend", DstWorkload: dst, DstPort: port, L7Protocol: l7, Bytes: 1000, Packets: 10, Connections: connections}
+	}
+	if err := edges.Insert(context.Background(), []ebpfstore.Edge{
+		edge(tenant, "checkout-api", 8080, "http", 5),
+		edge(tenant, "orders-db", 5432, "", 3),
+		edge(tenant, "payments", 443, "http", 4),
+		edge(tenant, "cache", 6379, "", 1),
+		edge("00000000-0000-0000-0000-000000000002", "other-tenant-svc", 9000, "", 50),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	discover := func(perms map[string]bool) map[string]string {
+		t.Helper()
+		srv := testServer(nil).WithEBPFStore(edges)
+		req := aiTestReq(http.MethodPost, "/v1/ai/discover", nil)
+		req = req.WithContext(auth.WithPrincipal(req.Context(), &auth.Principal{TenantID: tenant, Permissions: perms}))
+		rec := httptest.NewRecorder()
+		apiHandler(srv.handleAIDiscover).ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("discover: status %d body %s", rec.Code, rec.Body.String())
+		}
+		var out discoverProposalResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, proposal := range out.Proposals {
+			if proposal.Source == "service" {
+				got[proposal.Spec.Target] = proposal.Spec.Type
+			}
+		}
+		return got
+	}
+	got := discover(map[string]bool{permTestWrite: true, ai.PermTopologyRead: true})
+	want := map[string]string{"http://checkout-api:8080": "http", "orders-db:5432": "tcp", "https://payments": "http"}
+	if len(got) != len(want) {
+		t.Fatalf("service proposals = %v, want %v", got, want)
+	}
+	for target, typ := range want {
+		if got[target] != typ {
+			t.Fatalf("proposal for %s = %q, want %q (all: %v)", target, got[target], typ, got)
+		}
+	}
+	if without := discover(map[string]bool{permTestWrite: true}); len(without) != 0 {
+		t.Fatalf("a caller without topology.read learned services: %v", without)
 	}
 }
