@@ -108,6 +108,13 @@ the table.
   fresh `IndexedStore` replays tier-shaped observations, then checks per-tenant
   completeness and an empty ghost tenant. S/M/L run in CI; XL/XXL use the same
   benchmark driver as heavier reference receipts.
+- **Addendum, 2026-12-20 (FX-48, F42).** The SLO engine's minute buckets
+  (`internal/slo`) follow the same rule. Their durable source is the
+  `probectl_probe_success` sample the pipeline writes for every result, so a
+  restart rebuilds each SLO window from the metric store instead of emptying it
+  for a whole budget window. A handover minute keeps a result from being counted
+  both from the store and live, and the rebuild raises no burn-rate signal
+  ([SLOs](../slo.md#restarts-and-window-filling)).
 
 ## Topology rebuild targets
 

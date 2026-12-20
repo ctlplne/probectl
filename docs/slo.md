@@ -298,13 +298,39 @@ window". The code checks the full SLO window, and this page follows the code.
 
 ### Restarts and window filling
 
-The engine keeps its counts in memory ([volatile stores](adr/volatile-stores.md)),
-so a control-plane restart empties them. `window_filling` is `true` until a full
-budget window has passed since the first matching result, so a healthy-looking
-budget right after a restart is not read as a full-window pass. It differs from
-`cold_start`, which flips to `false` once 50 events arrive
-([`engine.go`](../internal/slo/engine.go), `Status` comments;
-`TestSLORestartWindowFillingHonesty`).
+The engine keeps its counts in memory, and a restart rebuilds them from the
+metric store, following the [volatile stores](adr/volatile-stores.md) decision.
+The pipeline writes one `probectl_probe_success` sample for every result, so
+when the control plane starts, and when a tenant creates an SLO or changes
+what it selects, the engine reads that SLO's samples back over its budget
+window and counts them per minute ([`slo_restore.go`](../internal/control/slo_restore.go),
+[`restore.go`](../internal/slo/restore.go)):
+
+- The read goes through the same tenant-forced reader as the seasonal
+  [alerts](glossary.md#alert), with exact `canary_type`, `test_id` and
+  `server_address` labels, in one-day chunks with a byte and point budget. An
+  SLO whose target ends in `*` has no exact label to read and keeps live
+  counting only.
+- The first read fixes a handover minute. Minutes before it are counted from
+  the store, minutes from it on live, so a result that arrives late after a
+  restart is never counted twice. A minute the engine had already counted keeps
+  whichever count saw more results, so reading again is harmless. A second read
+  ten minutes later adds results that reached the store late.
+- A restore never raises a burn-rate signal, so a restart does not page for a
+  burn that is over. The next live result evaluates the whole restored window,
+  and a burn still in progress fires then.
+
+`data_since` moves back to the earliest restored minute. `window_filling` stays
+`true` until the data covers a full budget window, so a store that keeps less
+history than the window, or an SLO with no stored results, is not read as a
+full-window pass. It differs from `cold_start`, which flips to `false` once 50
+events arrive ([`engine.go`](../internal/slo/engine.go), `Status` comments;
+`TestSLORestartWindowFillingHonesty`). Tests cover the merge
+(`TestRestoreRebuildsAWindowWithoutCountingAResultTwice`), the tenant boundary
+against the in-memory store and a real [Prometheus](glossary.md#prometheus)
+(`TestRestoreSLORebuildsFromTheTenantsOwnSamples`,
+`TestRestoreSLOReadsPrometheusHistoryPerTenant`) and the schedule
+(`TestSLORefresherRestoresEachSLOOnceThenOnceMore`).
 
 ## Surfaces
 

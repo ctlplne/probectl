@@ -10,6 +10,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -234,6 +235,26 @@ type SLODefinitionRefresher struct {
 	interval    time.Duration
 	listTenants func(context.Context) ([]store.Tenant, error)
 	loaded      map[string]bool
+	// restore rebuilds one SLO's window from the metric store (FX-48, F42);
+	// nil keeps live counting only. attempts tracks each tenant, SLO and
+	// selector: restored once when first seen and once after secondPass.
+	restore    func(context.Context, string, slo.SLO) int
+	attempts   map[string]sloRestoreAttempt
+	secondPass time.Duration
+}
+
+type sloRestoreAttempt struct {
+	first time.Time
+	done  int
+}
+
+// WithHistoryRestore rebuilds each SLO's window from the metric store when
+// the refresher first sees it (at startup, or when a tenant creates one or
+// changes what it selects), and once more a while later for results that
+// reached the store late.
+func (r *SLODefinitionRefresher) WithHistoryRestore(restore func(context.Context, string, slo.SLO) int) *SLODefinitionRefresher {
+	r.restore = restore
+	return r
 }
 
 // NewSLODefinitionRefresher builds the refresher over a non-nil engine.
@@ -255,10 +276,51 @@ func (r *SLODefinitionRefresher) Run(ctx context.Context) error {
 		if err := r.Sync(ctx); err != nil {
 			r.log.Warn("slo: definition refresh failed; retrying", "error", err)
 		}
+		r.RestoreDue(ctx)
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+		}
+	}
+}
+
+// RestoreDue rebuilds every SLO window not yet restored for its current
+// selector, and repeats a restore once secondPass after the first. The
+// restore merges idempotently, so the second pass only adds results that
+// reached the metric store late.
+func (r *SLODefinitionRefresher) RestoreDue(ctx context.Context) {
+	if r.restore == nil {
+		return
+	}
+	if r.attempts == nil {
+		r.attempts = map[string]sloRestoreAttempt{}
+	}
+	wait := r.secondPass
+	if wait <= 0 {
+		wait = sloRestoreSecondPass
+	}
+	now := time.Now()
+	seen := map[string]bool{}
+	for tenant := range r.loaded {
+		for _, def := range r.engine.SLOsFor(tenant) {
+			key := strings.Join([]string{tenant, def.Name, def.CanaryType, def.Target, def.TestID}, "\x00")
+			seen[key] = true
+			attempt := r.attempts[key]
+			if attempt.done >= 2 || (attempt.done == 1 && now.Sub(attempt.first) < wait) || ctx.Err() != nil {
+				continue
+			}
+			r.restore(ctx, tenant, def)
+			if attempt.done == 0 {
+				attempt.first = now
+			}
+			attempt.done++
+			r.attempts[key] = attempt
+		}
+	}
+	for key := range r.attempts {
+		if !seen[key] {
+			delete(r.attempts, key)
 		}
 	}
 }

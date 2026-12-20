@@ -61,7 +61,12 @@ type minuteBucket struct {
 type sloState struct {
 	buckets   map[int64]*minuteBucket // unix-minute → counts (pruned to window)
 	firing    map[string]bool         // burn-window name → currently firing
-	dataSince time.Time               // first accepted result in this process
+	dataSince time.Time               // first accepted result, or the earliest restored minute
+	// restoredBefore is the unix minute the first history restore (FX-48,
+	// F42) handed over at: earlier minutes are counted from the metric store
+	// only, later ones live only, so no result is counted twice. 0 = never
+	// restored: every live result counts.
+	restoredBefore int64
 }
 
 // BurnRate is one window's current burn (status payload).
@@ -269,6 +274,9 @@ func (e *Engine) ObserveResult(tenant, canaryType, target, testID string, succes
 		}
 		st := e.state(tenant, s.Name)
 		minute := at.UTC().Truncate(time.Minute).Unix()
+		if st.restoredBefore != 0 && minute < st.restoredBefore {
+			continue // the restored history already holds this minute
+		}
 		b, ok := st.buckets[minute]
 		if !ok {
 			b = &minuteBucket{}
