@@ -14,6 +14,7 @@ package control
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -43,7 +44,11 @@ func BuildSLO(cfg *config.Config, log *slog.Logger) (*slo.Engine, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	eng := slo.NewEngine(defs)
+	ladder, err := slo.ParseBurnWindows(cfg.SLOBurnWindows)
+	if err != nil {
+		return nil, false, fmt.Errorf("PROBECTL_SLO_BURN_WINDOWS: %w", err)
+	}
+	eng := slo.NewEngine(defs).WithBurnWindows(ladder)
 	if log != nil {
 		names := make([]string, 0, len(defs))
 		for _, d := range eng.SLOs() {

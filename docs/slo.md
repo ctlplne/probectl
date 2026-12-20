@@ -202,8 +202,8 @@ A single window cannot tell an outage from a blip. The engine raises a signal
 only when a **long** window and a **short** window are both at or over a
 threshold. The long window shows the problem is sustained. The short window
 shows it is still happening now. The code comments name this the Google SRE
-multi-window, multi-burn-rate method; the numbers below are the ones in
-`burnWindows` in [`engine.go`](../internal/slo/engine.go), not an outside
+multi-window, multi-burn-rate method; the numbers below are the default ladder,
+`defaultBurnWindows` in [`engine.go`](../internal/slo/engine.go), not an outside
 source.
 
 | Tier | Long window | Short window | Burn at or over | Severity |
@@ -218,6 +218,15 @@ carries only the severity. The header comment in
 uses up the budget in about 2 days, and burn 6 in about 5 days. A long window is clamped to the SLO window: for a
 `12h` SLO, the slow tier's 3-day window evaluates over 12 hours (`minDur` in
 [`engine.go`](../internal/slo/engine.go)).
+
+`PROBECTL_SLO_BURN_WINDOWS` replaces the ladder for the whole deployment
+([`windows.go`](../internal/slo/windows.go)): a comma-separated list of
+`name:long/short@burn:severity`, such as
+`page:2h/10m@10:critical,ticket:1d/2h@2:warning`. Durations use the OpenSLO
+units (`s`, `m`, `h`, `d`, `w`), the long window must exceed the short one,
+the severity is `critical`, `warning` or `info`, and a ladder holds at most six
+windows with distinct lowercase names. A malformed value stops startup. The
+statuses and signals then carry the configured names.
 
 In the checkout example, 100 probes at one a minute, 4 of them failing, give
 96% attainment against a 99% target. That is 4% errors against a 1% budget, so

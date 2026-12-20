@@ -2740,6 +2740,7 @@ signals. See [SLOs](slo.md).
 |---|---|---|
 | `PROBECTL_SLO_ENABLED` | `true` | Run the SLO engine over synthetic results. |
 | `PROBECTL_SLO_DIR` | (none) | Directory of OpenSLO v1 `.yaml` or `.yml` files, several documents per file allowed. Each file is limited to 1 MiB. A missing directory, a malformed or oversized file, or a duplicate name within a tenant fails startup. |
+| `PROBECTL_SLO_BURN_WINDOWS` | (none: fast `1h/5m@14.4`, medium `6h/30m@6`, slow `3d/6h@1`) | The burn-rate ladder for every SLO: a comma-separated list of `name:long/short@burn:severity`, such as `page:2h/10m@10:critical,ticket:1d/2h@2:warning`. At most six windows; the long window must exceed the short one; severity is `critical`, `warning` or `info`. A malformed value fails startup ([burn-rate alerts](slo.md#error-budgets--multi-window-burn-rate-alerts)). |
 
 Under the `multi-tenant` and `regulated` profiles every definition must carry
 `metadata.labels.tenant`, or startup fails ([tenant binding](slo.md#tenant-binding)).

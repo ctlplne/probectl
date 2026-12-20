@@ -329,7 +329,7 @@
       ],
       "name": "SLO + business impact",
       "status": "partial",
-      "evidence": "`internal/slo` evaluates OpenSLO v1 definitions from PROBECTL_SLO_DIR and the tenant's own, which it creates, edits and deletes through the API, CLI and UI (audited, row-level-security scoped, a two-tenant integration test). Still missing: metric sources other than synthetic tests, configurable burn-rate windows and SLO state that survives a restart."
+      "evidence": "`internal/slo` evaluates OpenSLO v1 definitions from PROBECTL_SLO_DIR and the tenant's own, which it creates, edits and deletes through the API, CLI and UI (audited, row-level-security scoped, a two-tenant integration test). Burn-rate windows and thresholds are configurable per deployment (PROBECTL_SLO_BURN_WINDOWS). Still missing: metric sources other than synthetic tests, windows that differ per SLO, and SLO state that survives a restart."
     },
     {
       "ids": [

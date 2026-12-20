@@ -864,6 +864,9 @@ type Config struct {
 	// alerts. ON by default (local-only); a malformed dir fails startup.
 	SLOEnabled bool
 	SLODir     string
+	// SLOBurnWindows is the burn-rate ladder (slo.ParseBurnWindows); empty is
+	// the built-in fast/medium/slow ladder. A malformed value fails startup.
+	SLOBurnWindows string
 
 	// Compliance / segmentation validation (S46, F43): declared policies
 	// validated against OBSERVED flow/eBPF traffic — verdicts + audit-grade
@@ -1557,6 +1560,7 @@ func loadFeaturePlaneConfig(l *loader, cfg *Config) {
 	cfg.CostPriced = l.boolean("PROBECTL_COST_PRICED", true)
 	cfg.SLOEnabled = l.boolean("PROBECTL_SLO_ENABLED", true)
 	cfg.SLODir = l.str("PROBECTL_SLO_DIR", "")
+	cfg.SLOBurnWindows = l.str("PROBECTL_SLO_BURN_WINDOWS", "")
 	cfg.ComplianceEnabled = l.boolean("PROBECTL_COMPLIANCE_ENABLED", true)
 	cfg.CompliancePolicyDir = l.str("PROBECTL_COMPLIANCE_POLICY_DIR", "")
 	cfg.OutageEnabled = l.boolean("PROBECTL_OUTAGE_ENABLED", true)

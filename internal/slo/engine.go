@@ -43,8 +43,9 @@ type burnWindow struct {
 	severity incident.Severity
 }
 
-// The Google SRE multi-window multi-burn-rate ladder.
-var burnWindows = []burnWindow{
+// The Google SRE multi-window multi-burn-rate ladder, the default when
+// PROBECTL_SLO_BURN_WINDOWS is empty.
+var defaultBurnWindows = []burnWindow{
 	{name: "fast", long: time.Hour, short: 5 * time.Minute, burn: 14.4, severity: incident.SeverityCritical},
 	{name: "medium", long: 6 * time.Hour, short: 30 * time.Minute, burn: 6, severity: incident.SeverityCritical},
 	{name: "slow", long: 3 * 24 * time.Hour, short: 6 * time.Hour, burn: 1, severity: incident.SeverityWarning},
@@ -116,6 +117,7 @@ type Engine struct {
 	authored map[string][]SLO
 	tenants  map[string]map[string]*sloState // tenant → slo name → state
 	clock    func() time.Time
+	windows  []burnWindow // the burn-rate ladder (WithBurnWindows)
 }
 
 // NewEngine builds the engine over validated SLOs.
@@ -125,6 +127,7 @@ func NewEngine(slos []SLO) *Engine {
 		authored: map[string][]SLO{},
 		tenants:  map[string]map[string]*sloState{},
 		clock:    time.Now,
+		windows:  append([]burnWindow(nil), defaultBurnWindows...),
 	}
 }
 
@@ -326,7 +329,7 @@ func (e *Engine) evaluateLocked(tenant string, s SLO, st *sloState, at time.Time
 		return nil
 	}
 	var sigs []incident.Signal
-	for _, w := range burnWindows {
+	for _, w := range e.windows {
 		longBurn, _, okL := st.burn(minDur(w.long, s.Window), s.Objective, at)
 		shortBurn, _, okS := st.burn(w.short, s.Objective, at)
 		if !okL || !okS {
@@ -418,7 +421,7 @@ func (e *Engine) Statuses(tenant string) []Status {
 			WindowFilling:        windowFilling,
 			DataSince:            dataSince,
 		}
-		for _, w := range burnWindows {
+		for _, w := range e.windows {
 			longBurn, _, okL := st.burn(minDur(w.long, s.Window), s.Objective, now)
 			if !okL {
 				longBurn = 0
