@@ -32,6 +32,7 @@ import { DateTime } from '../time/DateTime'
 import { useI18n } from '../i18n/useI18n'
 import { formatPercentValue, formatUnit } from '../i18n/number'
 import {
+  COLLAPSE_HOPS,
   DELAY_MS,
   LOSS_PCT,
   MAX_HIGHLIGHT_LENGTH,
@@ -112,6 +113,29 @@ function matchesQuery(node: OverlayNode, query: string) {
   return fields.some((f) => f && f.toLowerCase().includes(query))
 }
 
+/** A number field that keeps what the reader types while the view holds the
+ * parsed value: typing a blank or an out-of-range number never fights the
+ * reader, and a value that changes elsewhere (a link, Back) replaces it. */
+function useNumberDraft(
+  value: number,
+  parse: (raw: string) => number,
+  commit: (n: number) => void,
+) {
+  const [draft, setDraft] = useState(String(value))
+  if (parse(draft) !== value) setDraft(String(value))
+  const onChange = (raw: string) => {
+    setDraft(raw)
+    const next = parse(raw)
+    if (next !== value) commit(next)
+  }
+  return [draft, onChange] as const
+}
+
+const parseLoss = (raw: string) => clampNumber(raw, LOSS_PCT.min, LOSS_PCT.max, LOSS_PCT.fallback)
+const parseDelay = (raw: string) => clampNumber(raw, DELAY_MS.min, DELAY_MS.max, DELAY_MS.fallback)
+const parseCollapse = (raw: string) =>
+  Math.trunc(clampNumber(raw, COLLAPSE_HOPS.min, COLLAPSE_HOPS.max, COLLAPSE_HOPS.min))
+
 export interface PathOverlayViewProps {
   testId: string
   target: string
@@ -162,23 +186,24 @@ export function PathOverlayView({
   const overlay = usePathOverlay(testId, at)
   const [canvasRef, canvasWidth] = useWidth<HTMLDivElement>()
   const { group, metric, lossPct, delayMs, highlight: query, zoom } = options
-  // The fields keep what the reader types; the graph and the link use the
-  // clamped value. A value that changes elsewhere (a link, Back) replaces
-  // what was typed.
-  const [lossInput, setLossInput] = useState(String(lossPct))
-  const [delayInput, setDelayInput] = useState(String(delayMs))
-  if (clampNumber(lossInput, LOSS_PCT.min, LOSS_PCT.max, LOSS_PCT.fallback) !== lossPct) {
-    setLossInput(String(lossPct))
-  }
-  if (clampNumber(delayInput, DELAY_MS.min, DELAY_MS.max, DELAY_MS.fallback) !== delayMs) {
-    setDelayInput(String(delayMs))
-  }
   const [selection, setSelection] = useState<OverlaySelection | null>(null)
   const expanded = useMemo<ReadonlySet<string>>(() => new Set(options.open), [options.open])
   const view = options.text ? 'text' : 'graph'
   const change = (patch: Partial<PathGraphOptions>) => onOptionsChange({ ...options, ...patch })
+  // The graph and the link use the parsed values; the fields keep the typing.
+  const [lossInput, typeLoss] = useNumberDraft(lossPct, parseLoss, (n) => change({ lossPct: n }))
+  const [delayInput, typeDelay] = useNumberDraft(delayMs, parseDelay, (n) => change({ delayMs: n }))
+  const [nearInput, typeNear] = useNumberDraft(options.collapseNear, parseCollapse, (n) =>
+    change({ collapseNear: n }),
+  )
+  const [farInput, typeFar] = useNumberDraft(options.collapseFar, parseCollapse, (n) =>
+    change({ collapseFar: n }),
+  )
+  /** Opens a collapsed run: a network again, or one end of the route. */
   const expand = (key: string) => {
-    if (!expanded.has(key)) change({ open: [...options.open, key].slice(-MAX_OPEN_NETWORKS) })
+    if (key === 'end:near') change({ collapseNear: 0 })
+    else if (key === 'end:far') change({ collapseFar: 0 })
+    else if (!expanded.has(key)) change({ open: [...options.open, key].slice(-MAX_OPEN_NETWORKS) })
   }
 
   const items = useMemo(() => {
@@ -216,6 +241,8 @@ export function PathOverlayView({
       groupNetworks: group,
       expanded,
       keepIP: selectedIp,
+      collapseNear: options.collapseNear,
+      collapseFar: options.collapseFar,
     })
     const margins = marginsFor(g)
     const probe = layoutOverlay(g, { colW: 80, ...GEOMETRY, ...margins })
@@ -223,7 +250,17 @@ export function PathOverlayView({
     const width = fit * ZOOM_STEPS[zoom]
     const laid = layoutOverlay(g, { colW: width, ...GEOMETRY, ...margins })
     return { graph: g, size: laid, colW: width }
-  }, [shown, metric, group, expanded, canvasWidth, zoom, selectedIp])
+  }, [
+    shown,
+    metric,
+    group,
+    expanded,
+    canvasWidth,
+    zoom,
+    selectedIp,
+    options.collapseNear,
+    options.collapseFar,
+  ])
   const findings = useMemo(() => analyzeOverlay(graph, thresholds), [graph, thresholds])
   // The tenant's own interfaces among the hops on the graph (collapsed ones
   // included), problems first.
@@ -319,11 +356,7 @@ export function PathOverlayView({
           max={LOSS_PCT.max}
           step={1}
           value={lossInput}
-          onChange={(e) => {
-            setLossInput(e.target.value)
-            const next = clampNumber(e.target.value, LOSS_PCT.min, LOSS_PCT.max, LOSS_PCT.fallback)
-            if (next !== lossPct) change({ lossPct: next })
-          }}
+          onChange={(e) => typeLoss(e.target.value)}
         />
         <Field
           className={styles.narrowField}
@@ -333,11 +366,27 @@ export function PathOverlayView({
           max={DELAY_MS.max}
           step={5}
           value={delayInput}
-          onChange={(e) => {
-            setDelayInput(e.target.value)
-            const next = clampNumber(e.target.value, DELAY_MS.min, DELAY_MS.max, DELAY_MS.fallback)
-            if (next !== delayMs) change({ delayMs: next })
-          }}
+          onChange={(e) => typeDelay(e.target.value)}
+        />
+        <Field
+          className={styles.collapseField}
+          label="Collapse first (hops)"
+          type="number"
+          min={COLLAPSE_HOPS.min}
+          max={COLLAPSE_HOPS.max}
+          step={1}
+          value={nearInput}
+          onChange={(e) => typeNear(e.target.value)}
+        />
+        <Field
+          className={styles.collapseField}
+          label="Collapse last (hops)"
+          type="number"
+          min={COLLAPSE_HOPS.min}
+          max={COLLAPSE_HOPS.max}
+          step={1}
+          value={farInput}
+          onChange={(e) => typeFar(e.target.value)}
         />
         <Field
           className={styles.searchField}
@@ -667,9 +716,11 @@ function NodeDetails({
   const title =
     node.kind === 'source'
       ? (vantageLabels.get(node.vantages[0]) ?? node.label)
-      : node.kind === 'group'
-        ? `${networkName(node.network)} · ${node.members?.length ?? 0} hops`
-        : (node.hostname ?? node.ip ?? node.label)
+      : node.kind === 'group' && node.end
+        ? `${node.end === 'near' ? 'First' : 'Last'} ${node.members?.length ?? 0} hops, collapsed`
+        : node.kind === 'group'
+          ? `${networkName(node.network)} · ${node.members?.length ?? 0} hops`
+          : (node.hostname ?? node.ip ?? node.label)
   return (
     <section className={styles.detailsSection} aria-label="Selected hop">
       <h3 className={styles.detailsHeading}>{title}</h3>
@@ -801,8 +852,12 @@ function NodeDetails({
         <p className={styles.detailsText}>Network data: {node.network.sources.join(', ')}.</p>
       ) : null}
       <div className={styles.toolbarGroup}>
-        {node.kind === 'group' && node.networkKey ? (
-          <Button size="sm" variant="secondary" onClick={() => onExpand(node.networkKey as string)}>
+        {node.kind === 'group' && (node.end || node.networkKey) ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onExpand(node.end ? `end:${node.end}` : (node.networkKey as string))}
+          >
             Show each hop
           </Button>
         ) : null}

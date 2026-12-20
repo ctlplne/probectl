@@ -15,6 +15,9 @@ export const LOSS_PCT = { min: 1, max: 100, fallback: 5 }
 /** The Delay ≥ threshold, in milliseconds. */
 export const DELAY_MS = { min: 5, max: 1000, fallback: 30 }
 
+/** How many hops each end of the route can collapse into one node. */
+export const COLLAPSE_HOPS = { min: 0, max: 30 }
+
 export const MAX_HIGHLIGHT_LENGTH = 128
 export const MAX_OPEN_NETWORKS = 64
 
@@ -32,6 +35,9 @@ export interface PathGraphOptions {
   open: string[]
   /** An index into ZOOM_STEPS; 0 fits the graph to the width. */
   zoom: number
+  /** Hops collapsed after each vantage, and before the target (0: none). */
+  collapseNear: number
+  collapseFar: number
   /** Traceroute text instead of the graph. */
   text: boolean
 }
@@ -45,6 +51,8 @@ export const DEFAULT_GRAPH_OPTIONS: PathGraphOptions = {
   group: false,
   open: [],
   zoom: 0,
+  collapseNear: 0,
+  collapseFar: 0,
   text: false,
 }
 

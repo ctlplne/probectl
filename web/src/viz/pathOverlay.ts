@@ -56,6 +56,9 @@ export interface OverlayNode {
   members?: OverlayNode[]
   /** Routes that visit this address twice: a routing loop. */
   loops?: { vantage: string; ttls: number[] }[]
+  /** A group of the hops collapsed at the start (near the vantages) or the
+   * end (near the target) of the route. */
+  end?: 'near' | 'far'
   layer: number
   order: number
   x: number
@@ -111,6 +114,9 @@ export interface OverlayOptions {
   expanded?: ReadonlySet<string>
   /** A responder the reader selected stays on a summarized graph. */
   keepIP?: string
+  /** Collapse this many hops after each vantage, and before the target. */
+  collapseNear?: number
+  collapseFar?: number
 }
 
 /** The loss a node's state is judged by: forwarding loss, or for rounds
@@ -479,7 +485,17 @@ function finishNodes(b: Builder) {
 }
 
 /** Collapses each run of hops inside one network into a single node. */
-function groupByNetwork(b: Builder, expanded: ReadonlySet<string>) {
+type GroupHead = Pick<OverlayNode, 'id' | 'label' | 'network' | 'networkKey' | 'end'>
+
+/** Replaces each run of two or more nodes that `groupable` keeps, joined by
+ * edges whose ends `together` accepts, with one group node, and re-points
+ * the edges at it. */
+function collapseRuns(
+  b: Builder,
+  groupable: (n?: OverlayNode) => boolean,
+  together: (a: OverlayNode, c: OverlayNode) => boolean,
+  head: (members: OverlayNode[], index: number) => GroupHead,
+) {
   const parent = new Map<string, string>()
   const find = (id: string): string => {
     let root = id
@@ -487,85 +503,139 @@ function groupByNetwork(b: Builder, expanded: ReadonlySet<string>) {
     parent.set(id, root)
     return root
   }
-  const groupable = (n?: OverlayNode) =>
-    n !== undefined && n.kind === 'hop' && n.networkKey !== undefined && !expanded.has(n.networkKey)
   for (const node of b.nodes.values()) if (groupable(node)) parent.set(node.id, node.id)
   for (const edge of b.edges.values()) {
     const a = b.nodes.get(edge.from)
     const c = b.nodes.get(edge.to)
-    // A network's stretch is grouped whole, silent gaps inside it included.
-    if (
-      edge.kind !== 'unreached' &&
-      groupable(a) &&
-      groupable(c) &&
-      a?.networkKey === c?.networkKey
-    ) {
+    // A run is grouped whole, silent gaps inside it included.
+    if (edge.kind !== 'unreached' && groupable(a) && groupable(c) && together(a!, c!)) {
       parent.set(find(edge.from), find(edge.to))
     }
   }
   const components = new Map<string, OverlayNode[]>()
   for (const id of parent.keys()) {
     const root = find(id)
-    const node = b.nodes.get(id) as OverlayNode
-    components.set(root, [...(components.get(root) ?? []), node])
+    components.set(root, [...(components.get(root) ?? []), b.nodes.get(id) as OverlayNode])
   }
   const remap = new Map<string, string>()
   let index = 0
   for (const members of components.values()) {
     if (members.length < 2) continue
-    const key = members[0].networkKey as string
-    const id = `grp:${key}:${index++}`
-    const group: OverlayNode = {
-      id,
-      kind: 'group',
-      label: `${members.length} hops`,
-      vantages: [],
-      measures: [],
-      sent: 0,
-      received: 0,
-      responseLoss: 0,
-      network: members[0].network,
-      networkKey: key,
-      mpls: members.some((m) => m.mpls),
-      members,
-      ...(members.some((m) => m.loops) ? { loops: members.flatMap((m) => m.loops ?? []) } : {}),
-      layer: 0,
-      order: 0,
-      x: 0,
-      y: 0,
-    }
+    const group = groupNode(head(members, index++), members)
     for (const m of members) {
-      for (const v of m.vantages) addVantage(group.vantages, v)
-      group.measures.push(...m.measures)
-      group.responseLoss = Math.max(group.responseLoss, m.responseLoss)
-      group.sent += m.sent
-      group.received += m.received
-      if (m.forwardingLoss !== undefined) {
-        group.forwardingLoss = Math.max(group.forwardingLoss ?? 0, m.forwardingLoss)
-      }
-      remap.set(m.id, id)
+      remap.set(m.id, group.id)
       b.nodes.delete(m.id)
     }
-    b.nodes.set(id, group)
+    b.nodes.set(group.id, group)
   }
-  if (remap.size === 0) return
-  const edges = new Map<string, OverlayEdge>()
-  for (const edge of b.edges.values()) {
+  if (remap.size > 0) b.edges = remapEdges(b.edges, remap)
+}
+
+function groupNode(head: GroupHead, members: OverlayNode[]): OverlayNode {
+  const group: OverlayNode = {
+    ...head,
+    kind: 'group',
+    vantages: [],
+    measures: [],
+    sent: 0,
+    received: 0,
+    responseLoss: 0,
+    mpls: members.some((m) => m.mpls),
+    members,
+    ...(members.some((m) => m.loops) ? { loops: members.flatMap((m) => m.loops ?? []) } : {}),
+    layer: 0,
+    order: 0,
+    x: 0,
+    y: 0,
+  }
+  for (const m of members) {
+    for (const v of m.vantages) addVantage(group.vantages, v)
+    group.measures.push(...m.measures)
+    group.responseLoss = Math.max(group.responseLoss, m.responseLoss)
+    group.sent += m.sent
+    group.received += m.received
+    if (m.forwardingLoss !== undefined) {
+      group.forwardingLoss = Math.max(group.forwardingLoss ?? 0, m.forwardingLoss)
+    }
+  }
+  return group
+}
+
+function remapEdges(edges: Map<string, OverlayEdge>, remap: ReadonlyMap<string, string>) {
+  const out = new Map<string, OverlayEdge>()
+  for (const edge of edges.values()) {
     const from = remap.get(edge.from) ?? edge.from
     const to = remap.get(edge.to) ?? edge.to
     if (from === to) continue
     const id = `${from}->${to}:${edge.kind}`
-    const existing = edges.get(id)
+    const existing = out.get(id)
     if (existing) {
       for (const v of edge.vantages) addVantage(existing.vantages, v)
       if (existing.missingHops !== edge.missingHops) existing.missingHops = undefined
       existing.mplsTunnel = existing.mplsTunnel ?? edge.mplsTunnel
       existing.loopBack = existing.loopBack || edge.loopBack
     } else {
-      edges.set(id, { ...edge, id, from, to, vantages: [...edge.vantages] })
+      out.set(id, { ...edge, id, from, to, vantages: [...edge.vantages] })
     }
   }
-  b.edges = edges
+  return out
+}
+
+/** Collapses each run of hops inside one network into a single node. */
+function groupByNetwork(b: Builder, expanded: ReadonlySet<string>) {
+  collapseRuns(
+    b,
+    (n) =>
+      n !== undefined &&
+      n.kind === 'hop' &&
+      n.networkKey !== undefined &&
+      !expanded.has(n.networkKey),
+    (a, c) => a.networkKey === c.networkKey,
+    (members, index) => ({
+      id: `grp:${members[0].networkKey}:${index}`,
+      label: `${members.length} hops`,
+      network: members[0].network,
+      networkKey: members[0].networkKey,
+    }),
+  )
+}
+
+/**
+ * Collapses the hops within `near` hops of every vantage that reaches them
+ * (the start of the route), and the hops within `far` hops of where each
+ * vantage's route ends (just before the target), into one node per run.
+ * The target, and a responder the reader selected, always stay.
+ */
+function collapseEnds(b: Builder, near: number, far: number, keepIP?: string) {
+  if (near <= 0 && far <= 0) return
+  const lastTTL = new Map<string, number>()
+  for (const node of b.nodes.values()) {
+    for (const m of node.measures)
+      lastTTL.set(m.vantage, Math.max(lastTTL.get(m.vantage) ?? 0, m.ttl))
+  }
+  const side = (n?: OverlayNode): OverlayNode['end'] => {
+    if (!n || n.kind !== 'hop' || n.measures.length === 0 || (keepIP && n.ip === keepIP))
+      return undefined
+    if (near > 0 && n.measures.every((m) => m.ttl <= near)) return 'near'
+    if (far > 0 && n.measures.every((m) => (lastTTL.get(m.vantage) ?? 0) - m.ttl < far))
+      return 'far'
+    return undefined
+  }
+  collapseRuns(
+    b,
+    (n) => side(n) !== undefined,
+    (a, c) => side(a) === side(c),
+    (members, index) => {
+      const shared = new Set(members.map((m) => m.networkKey)).size === 1 ? members[0] : undefined
+      return {
+        id: `end:${side(members[0])}:${index}`,
+        label: `${members.length} hops`,
+        end: side(members[0]),
+        network: shared?.network,
+        networkKey: shared?.networkKey,
+      }
+    },
+  )
 }
 
 /** Builds the merged graph for the given vantages (unpositioned). */
@@ -586,8 +656,11 @@ export function buildOverlay(
   }
   finishNodes(b)
   for (const edge of b.edges.values()) edge.delayMs = edgeDelay(edge, b.nodes, options.metric)
-  if (options.groupNetworks) {
-    groupByNetwork(b, options.expanded ?? new Set())
+  const near = options.collapseNear ?? 0
+  const far = options.collapseFar ?? 0
+  collapseEnds(b, near, far, options.keepIP)
+  if (options.groupNetworks) groupByNetwork(b, options.expanded ?? new Set())
+  if (options.groupNetworks || near > 0 || far > 0) {
     for (const edge of b.edges.values()) {
       if (edge.delayMs === undefined) edge.delayMs = edgeDelay(edge, b.nodes, options.metric)
     }

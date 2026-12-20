@@ -249,9 +249,11 @@ export function PathOverlayGraph({
     const parts = [
       node.kind === 'destination'
         ? `Target ${node.label} (destination)`
-        : node.kind === 'group'
-          ? `${node.label} in ${networkName(node.network)}`
-          : `Hop ${node.label}`,
+        : node.kind === 'group' && node.end
+          ? `${node.label} collapsed at the ${node.end === 'near' ? 'start' : 'end'} of the route`
+          : node.kind === 'group'
+            ? `${node.label} in ${networkName(node.network)}`
+            : `Hop ${node.label}`,
     ]
     if (node.ip && node.ip !== node.label) parts.push(node.ip)
     if (node.hostname) parts.push(node.hostname)
@@ -418,9 +420,11 @@ export function PathOverlayGraph({
                 aria-label={nodeAria(node)}
                 data-overlay-node={node.id}
                 onClick={() => onSelect({ kind: 'node', id: node.id })}
-                onDoubleClick={() =>
-                  node.kind === 'group' && node.networkKey && onExpand(node.networkKey)
-                }
+                onDoubleClick={() => {
+                  if (node.kind !== 'group') return
+                  if (node.end) onExpand(`end:${node.end}`)
+                  else if (node.networkKey) onExpand(node.networkKey)
+                }}
                 onKeyDown={(e) => keyDown(node, e)}
                 onMouseEnter={() => setHover({ kind: 'node', id: node.id })}
                 onMouseLeave={() =>
@@ -499,7 +503,13 @@ export function PathOverlayGraph({
                     </text>
                     <text className={styles.labelMuted} x={0} y={24} textAnchor="middle">
                       {clip(
-                        node.network?.asn ? `AS${node.network.asn}` : networkName(node.network),
+                        node.end
+                          ? node.end === 'near'
+                            ? 'first hops'
+                            : 'last hops'
+                          : node.network?.asn
+                            ? `AS${node.network.asn}`
+                            : networkName(node.network),
                         Math.max(colW - 8, 48),
                       )}
                     </text>

@@ -462,6 +462,12 @@ the overlay has nothing to draw.
   starts, the biggest delay step, and any vantage whose trace stopped short.
 - **Text.** **Text** shows each vantage's route as traceroute-style lines, one per
   TTL, silent ones as `*`.
+- **Collapse.** **Collapse first** and **Collapse last** fold the hops within
+  that many hops of each vantage, or of where each route ends, into one node
+  per run ("3 hops collapsed at the start of the route"). A hop two vantages
+  share folds only when it is that close for both; the target and a selected
+  responder always stay. **Show each hop** in its details, or a double-click,
+  opens it again.
 - **MPLS.** A hop that answered with an MPLS label stack carries an `M`; its
   labels are in the hover card and the details. A link the engine inferred
   hidden MPLS routers inside (its far end quoted a TTL one higher than its near
@@ -525,6 +531,7 @@ parameters, each left out while it has its default value
 | `path_highlight` | The **Highlight** text. |
 | `path_group`, `path_open` | **Group by network**, and each network opened again with **Show each hop**. |
 | `path_zoom` | The zoom step; absent means fitted to the width. |
+| `path_near`, `path_far` | Hops collapsed after each vantage and before the target. |
 | `path_text` | The traceroute text instead of the graph. |
 | `path_at` | Every vantage shows its newest round at or before this time. |
 
