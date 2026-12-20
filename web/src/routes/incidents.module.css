@@ -1,4 +1,10 @@
 .layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
+}
+
+/* A query-sourced target is one long token; let it wrap inside its cell. */
+.target {
+  overflow-wrap: anywhere;
 }

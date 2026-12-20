@@ -1,0 +1,32 @@
+/* The DDoS incident report inside the incident room — tokens only. */
+
+.report {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.report h3,
+.report h4,
+.report p {
+  margin: 0;
+}
+
+/* Each label sits above its value: the report lives in the incident room's
+   narrow inspector column, where side-by-side pairs squeeze values to a
+   character a line. */
+.facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+}
+
+.facts dt {
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-sm);
+}
+
+.facts dd {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}

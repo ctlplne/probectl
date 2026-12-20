@@ -179,7 +179,7 @@ export function IncidentsPage() {
     {
       key: 'target',
       header: t('incidents.column.target'),
-      render: (r) => r.target || r.prefix || '—',
+      render: (r) => <span className={styles.target}>{r.target || r.prefix || '—'}</span>,
     },
     {
       key: 'status',

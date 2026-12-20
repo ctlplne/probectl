@@ -1,5 +1,6 @@
 .room {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
@@ -22,6 +23,7 @@
 .inspector div {
   display: grid;
   gap: var(--space-1);
+  min-width: 0;
 }
 
 .summaryGrid dt,
@@ -32,9 +34,12 @@
   letter-spacing: var(--tracking-wide);
 }
 
+/* Targets such as query:<view>:<digest> have no break points; without this a
+   long one widens the whole incident past a 1280-pixel screen. */
 .summaryGrid dd,
 .inspector dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .entities,
@@ -55,7 +60,9 @@
 .inspectorColumn,
 .planeGroups {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
+  min-width: 0;
 }
 
 .inspectorColumn {

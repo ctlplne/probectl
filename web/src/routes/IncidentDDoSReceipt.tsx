@@ -11,9 +11,19 @@ import { useCreateDashboard } from '../api/dashboardReporting'
 import { getIncidentDDoSReport, incidentDDoSReceiptReference, type Signal } from '../api/incidents'
 import type { IncidentDDoSReport } from '../api/sdk.gen'
 import { useAuth } from '../auth/useAuth'
-import { Button, Card, CardBody, CardHeader, ErrorState, LoadingState } from '../components'
+import {
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  ErrorState,
+  LoadingState,
+  Table,
+  type Column,
+} from '../components'
 import { DDoSAssessmentEvidence } from './FlowDDoSAssessmentCard'
 import { IncidentRoutingProposal } from './IncidentRoutingProposal'
+import styles from './incidentDDoSReceipt.module.css'
 import { DateTime } from '../time/DateTime'
 
 const mitigationLabels = new Map([
@@ -181,11 +191,19 @@ function DDoSReceipt({
   )
 }
 
+type TopSource = IncidentDDoSReport['top_sources'][number]
+
+const sourceColumns: Column<TopSource>[] = [
+  { key: 'address', header: 'Source', render: (source) => source.address },
+  { key: 'bytes', header: 'Bytes', numeric: true, render: (source) => source.bytes },
+  { key: 'packets', header: 'Packets', numeric: true, render: (source) => source.packets },
+]
+
 function IncidentTrafficReport({ report }: { report: IncidentDDoSReport }) {
   return (
-    <section aria-label="DDoS incident report">
+    <section aria-label="DDoS incident report" className={styles.report}>
       <h3>DDoS incident report</h3>
-      <dl>
+      <dl className={styles.facts}>
         <dt>Observed period</dt>
         <dd>
           <DateTime value={report.from} /> – <DateTime value={report.to} />
@@ -198,25 +216,13 @@ function IncidentTrafficReport({ report }: { report: IncidentDDoSReport }) {
         <dd>{report.peak_packet_rate.per_second} packets per second</dd>
       </dl>
       <p>Rates divide the totals from flow reports ending in each window by the window duration.</p>
-      <table>
-        <caption>Top observed source addresses by bytes</caption>
-        <thead>
-          <tr>
-            <th scope="col">Source</th>
-            <th scope="col">Bytes</th>
-            <th scope="col">Packets</th>
-          </tr>
-        </thead>
-        <tbody>
-          {report.top_sources.map((source) => (
-            <tr key={source.address}>
-              <th scope="row">{source.address}</th>
-              <td>{source.bytes}</td>
-              <td>{source.packets}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <h4>Top observed source addresses by bytes</h4>
+      <Table
+        caption="Top observed source addresses by bytes"
+        columns={sourceColumns}
+        rows={report.top_sources}
+        rowKey={(source) => source.address}
+      />
       <h4>Recorded mitigation decisions</h4>
       {report.actions_visible ? (
         report.actions?.length ? (
