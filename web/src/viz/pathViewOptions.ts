@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import type { DelayMetric } from './pathOverlay'
+import type { DelayMetric, VantageGrouping } from './pathOverlay'
 
 /** How far zooming widens the graph's columns past the fitted width. */
 export const ZOOM_STEPS = [1, 1.4, 1.9, 2.6, 3.4]
@@ -38,6 +38,8 @@ export interface PathGraphOptions {
   /** Hops collapsed after each vantage, and before the target (0: none). */
   collapseNear: number
   collapseFar: number
+  /** Vantages drawn one by one ('each'), or one per network or country. */
+  vantages: 'each' | VantageGrouping
   /** Traceroute text instead of the graph. */
   text: boolean
 }
@@ -53,6 +55,7 @@ export const DEFAULT_GRAPH_OPTIONS: PathGraphOptions = {
   zoom: 0,
   collapseNear: 0,
   collapseFar: 0,
+  vantages: 'each',
   text: false,
 }
 

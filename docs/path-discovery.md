@@ -471,6 +471,11 @@ the overlay has nothing to draw.
   ([`geoLatency.ts`](../web/src/viz/geoLatency.ts)).
 - **Text.** **Text** shows each vantage's route as traceroute-style lines, one per
   TTL, silent ones as `*`.
+- **Grouped vantages.** **Vantages** draws each vantage on its own (the
+  default), or one source per network or country the vantages' routes first
+  reach ("2 vantages starting in AS64501 EDGE-ISP-EXAMPLE"), so a test that
+  many agents run stays readable; a vantage alone in its place keeps its own
+  node, and the group's details list its vantages.
 - **Collapse.** **Collapse first** and **Collapse last** fold the hops within
   that many hops of each vantage, or of where each route ends, into one node
   per run ("3 hops collapsed at the start of the route"). A hop two vantages
@@ -549,6 +554,7 @@ parameters, each left out while it has its default value
 | `path_group`, `path_open` | **Group by network**, and each network opened again with **Show each hop**. |
 | `path_zoom` | The zoom step; absent means fitted to the width. |
 | `path_near`, `path_far` | Hops collapsed after each vantage and before the target. |
+| `path_vgroup` | `network` or `country`: vantages grouped by where their routes start. |
 | `path_text` | The traceroute text instead of the graph. |
 | `path_at` | Every vantage shows its newest round at or before this time. |
 

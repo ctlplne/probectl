@@ -59,6 +59,8 @@ export interface OverlayNode {
   /** A group of the hops collapsed at the start (near the vantages) or the
    * end (near the target) of the route. */
   end?: 'near' | 'far'
+  /** For a group of vantages: what they share ("AS64501 EDGE-ISP"). */
+  sharedBy?: string
   layer: number
   order: number
   x: number
@@ -117,7 +119,11 @@ export interface OverlayOptions {
   /** Collapse this many hops after each vantage, and before the target. */
   collapseNear?: number
   collapseFar?: number
+  /** Draw vantages that start in the same network, or country, as one. */
+  groupVantages?: VantageGrouping
 }
+
+export type VantageGrouping = 'network' | 'country'
 
 /** The loss a node's state is judged by: forwarding loss, or for rounds
  * stored before it was computed, the share of probes it did not answer. */
@@ -485,7 +491,7 @@ function finishNodes(b: Builder) {
 }
 
 /** Collapses each run of hops inside one network into a single node. */
-type GroupHead = Pick<OverlayNode, 'id' | 'label' | 'network' | 'networkKey' | 'end'>
+type GroupHead = Pick<OverlayNode, 'id' | 'label' | 'network' | 'networkKey' | 'end' | 'sharedBy'>
 
 /** Replaces each run of two or more nodes that `groupable` keeps, joined by
  * edges whose ends `together` accepts, with one group node, and re-points
@@ -638,6 +644,52 @@ function collapseEnds(b: Builder, near: number, far: number, keepIP?: string) {
   )
 }
 
+/** Where a vantage's route first reaches a public network: that network,
+ * or its country (the registry's, else the located one). */
+export function vantageHome(
+  path: Path,
+  by: VantageGrouping,
+): { key: string; name: string } | undefined {
+  for (const hop of [...path.hops].sort((a, c) => a.ttl - c.ttl)) {
+    for (const node of hop.nodes) {
+      if (!node.network?.asn) continue
+      if (by === 'network') return { key: `AS${node.network.asn}`, name: networkName(node.network) }
+      const country = node.network.country ?? node.geo?.country
+      if (country) return { key: country, name: country }
+    }
+  }
+  return undefined
+}
+
+/** Replaces the vantages that start in the same place with one source node
+ * per place, when two or more share it. */
+function groupSources(b: Builder, sources: readonly OverlaySource[], by: VantageGrouping) {
+  const byHome = new Map<string, { name: string; ids: string[] }>()
+  for (const source of sources) {
+    const home = vantageHome(source.path, by)
+    if (!home) continue
+    const entry = byHome.get(home.key) ?? { name: home.name, ids: [] }
+    entry.ids.push(sourceID(source.vantage))
+    byHome.set(home.key, entry)
+  }
+  const remap = new Map<string, string>()
+  for (const [key, { name, ids }] of byHome) {
+    const members = ids.map((id) => b.nodes.get(id)).filter((n): n is OverlayNode => Boolean(n))
+    if (members.length < 2) continue
+    const group = groupNode(
+      { id: `srcgrp:${key}`, label: `${members.length} vantages`, sharedBy: name },
+      members,
+    )
+    group.kind = 'source'
+    for (const m of members) {
+      remap.set(m.id, group.id)
+      b.nodes.delete(m.id)
+    }
+    b.nodes.set(group.id, group)
+  }
+  if (remap.size > 0) b.edges = remapEdges(b.edges, remap)
+}
+
 /** Builds the merged graph for the given vantages (unpositioned). */
 export function buildOverlay(
   sources: readonly OverlaySource[],
@@ -656,6 +708,7 @@ export function buildOverlay(
   }
   finishNodes(b)
   for (const edge of b.edges.values()) edge.delayMs = edgeDelay(edge, b.nodes, options.metric)
+  if (options.groupVantages) groupSources(b, sources, options.groupVantages)
   const near = options.collapseNear ?? 0
   const far = options.collapseFar ?? 0
   collapseEnds(b, near, far, options.keepIP)

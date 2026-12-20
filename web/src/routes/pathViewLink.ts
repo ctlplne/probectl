@@ -44,6 +44,7 @@ const KEYS = {
   zoom: 'path_zoom',
   near: 'path_near',
   far: 'path_far',
+  vantages: 'path_vgroup',
   text: 'path_text',
   panel: 'path_panel',
   vantage: 'path_vantage',
@@ -100,6 +101,10 @@ function collapseOf(value: string | null): number {
   return Number.isInteger(n) && n > COLLAPSE_HOPS.min && n <= COLLAPSE_HOPS.max ? n : 0
 }
 
+function vantagesOf(value: string | null): PathGraphOptions['vantages'] {
+  return value === 'network' || value === 'country' ? value : 'each'
+}
+
 function networkKeys(values: readonly string[]): string[] {
   const keys: string[] = []
   for (const value of values) {
@@ -132,6 +137,7 @@ export function readPathView(params: URLSearchParams): PathView {
       zoom: Number.isInteger(zoom) && zoom > 0 && zoom < ZOOM_STEPS.length ? zoom : 0,
       collapseNear: collapseOf(params.get(KEYS.near)),
       collapseFar: collapseOf(params.get(KEYS.far)),
+      vantages: vantagesOf(params.get(KEYS.vantages)),
       text: params.get(KEYS.text) === '1',
     },
     panel: panel === 'profile' || panel === 'geo' ? panel : 'topology',
@@ -165,6 +171,8 @@ export function writePathView(params: URLSearchParams, view: PathView): URLSearc
   if (near > 0) next.set(KEYS.near, String(near))
   const far = collapseOf(String(graph.collapseFar))
   if (far > 0) next.set(KEYS.far, String(far))
+  const vantages = vantagesOf(graph.vantages)
+  if (vantages !== 'each') next.set(KEYS.vantages, vantages)
   if (graph.text) next.set(KEYS.text, '1')
   if (view.panel === 'profile' || view.panel === 'geo') next.set(KEYS.panel, view.panel)
   const vantage = vantageOf(view.vantage)

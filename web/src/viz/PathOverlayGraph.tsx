@@ -248,6 +248,10 @@ export function PathOverlayGraph({
       : mineAt(node)?.state === 'problem'
 
   function nodeAria(node: OverlayNode) {
+    if (node.kind === 'source' && node.sharedBy)
+      return `${node.label} starting in ${node.sharedBy}: ${node.vantages
+        .map((v) => vantageLabels.get(v) ?? v)
+        .join(', ')}`
     if (node.kind === 'source') return `Vantage ${node.label}`
     const parts = [
       node.kind === 'destination'
@@ -453,6 +457,11 @@ export function PathOverlayGraph({
                     <text className={styles.label} x={-14} y={4} textAnchor="end">
                       {clip(node.label, 104)}
                     </text>
+                    {node.sharedBy ? (
+                      <text className={styles.labelMuted} x={-14} y={17} textAnchor="end">
+                        {clip(node.sharedBy, 104)}
+                      </text>
+                    ) : null}
                   </>
                 ) : node.kind === 'destination' ? (
                   <>

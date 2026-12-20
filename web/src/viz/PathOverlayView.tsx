@@ -245,6 +245,7 @@ export function PathOverlayView({
       keepIP: selectedIp,
       collapseNear: options.collapseNear,
       collapseFar: options.collapseFar,
+      groupVantages: options.vantages === 'each' ? undefined : options.vantages,
     })
     const margins = marginsFor(g)
     const probe = layoutOverlay(g, { colW: 80, ...GEOMETRY, ...margins })
@@ -262,6 +263,7 @@ export function PathOverlayView({
     selectedIp,
     options.collapseNear,
     options.collapseFar,
+    options.vantages,
   ])
   const findings = useMemo(() => analyzeOverlay(graph, thresholds), [graph, thresholds])
   // How each of the page vantage's rounds changed from the one before.
@@ -343,6 +345,19 @@ export function PathOverlayView({
             // The page keeps its selected hop; the graph selects it again
             // when the routes now shown pass through it.
             change({ show: e.target.value })
+            setSelection(null)
+          }}
+        />
+        <Select
+          label="Vantages"
+          value={options.vantages}
+          options={[
+            { value: 'each', label: 'Each on its own' },
+            { value: 'network', label: 'Grouped by network' },
+            { value: 'country', label: 'Grouped by country' },
+          ]}
+          onChange={(e) => {
+            change({ vantages: e.target.value as PathGraphOptions['vantages'] })
             setSelection(null)
           }}
         />
@@ -744,17 +759,25 @@ function NodeDetails({
     new Set(node.measures.flatMap((m) => (m.node.mpls ?? []).map((l) => l.label))),
   )
   const title =
-    node.kind === 'source'
-      ? (vantageLabels.get(node.vantages[0]) ?? node.label)
-      : node.kind === 'group' && node.end
-        ? `${node.end === 'near' ? 'First' : 'Last'} ${node.members?.length ?? 0} hops, collapsed`
-        : node.kind === 'group'
-          ? `${networkName(node.network)} · ${node.members?.length ?? 0} hops`
-          : (node.hostname ?? node.ip ?? node.label)
+    node.kind === 'source' && node.sharedBy
+      ? `${node.label} in ${node.sharedBy}`
+      : node.kind === 'source'
+        ? (vantageLabels.get(node.vantages[0]) ?? node.label)
+        : node.kind === 'group' && node.end
+          ? `${node.end === 'near' ? 'First' : 'Last'} ${node.members?.length ?? 0} hops, collapsed`
+          : node.kind === 'group'
+            ? `${networkName(node.network)} · ${node.members?.length ?? 0} hops`
+            : (node.hostname ?? node.ip ?? node.label)
   return (
     <section className={styles.detailsSection} aria-label="Selected hop">
       <h3 className={styles.detailsHeading}>{title}</h3>
       <dl className={styles.facts}>
+        {node.kind === 'source' && node.sharedBy ? (
+          <>
+            <dt>Vantages</dt>
+            <dd>{node.vantages.map((v) => vantageLabels.get(v) ?? v).join(', ')}</dd>
+          </>
+        ) : null}
         {node.ip ? (
           <>
             <dt>Address</dt>
@@ -900,7 +923,7 @@ function NodeDetails({
             Show each hop
           </Button>
         ) : null}
-        {node.kind === 'source' && onFocusVantage ? (
+        {node.kind === 'source' && node.vantages.length === 1 && onFocusVantage ? (
           <Button size="sm" variant="secondary" onClick={() => onFocusVantage(node.vantages[0])}>
             Open this vantage's rounds
           </Button>
