@@ -26,6 +26,8 @@ import (
 
 	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/objectstore"
+	"github.com/ctlplne/probectl/internal/promapi"
+	"github.com/ctlplne/probectl/internal/store/tsdb"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -51,8 +53,8 @@ func ObjectPrefix(tenantID string) string { return tenancy.SiloObjectPrefix(tena
 
 // DataPlane is a named residency target: where a pinned tenant's data lives.
 // The default plane ("") is the deployment's shared endpoints. A plane pins
-// ClickHouse and, optionally, objects and the bus; Postgres and metrics are
-// not pinned per plane yet and must be declared in-region (InRegion) or the
+// ClickHouse and, optionally, objects, the bus and metrics; Postgres is not
+// pinned per plane yet and must be declared in-region (InRegion) or the
 // tenant is quarantined (FX-48, F34; residency.go, docs/isolation.md).
 type DataPlane struct {
 	Name  string
@@ -66,6 +68,12 @@ type DataPlane struct {
 	// which then needs InRegion.
 	Bus        bus.Bus
 	BusBrokers []string
+	// TSDB keeps this plane's tenants' series (PROBECTL_DATAPLANE_TSDB_URLS)
+	// and TSDBUpstream answers their PromQL reads; nil keeps them on the
+	// default TSDB, which then needs InRegion.
+	TSDB         tsdb.Writer
+	TSDBUpstream *promapi.Upstream
+	TSDBURL      string
 	// InRegion names the shared services (postgres, objects, bus, metrics)
 	// the operator declares as running in this plane's region.
 	InRegion map[string]bool

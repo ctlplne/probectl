@@ -283,6 +283,25 @@ func (r *Router) Residency(ctx context.Context, tenantID string) (string, error)
 	return row.residency, nil
 }
 
+// PinnedResidency returns the residency plane that holds a tenant's data: its
+// residency for a siloed or hybrid tenant, "" for a pooled one. It reads the
+// registry without the quarantine gate, so erasure and refusals still find a
+// quarantined tenant's plane; an unknown tenant fails closed.
+func (r *Router) PinnedResidency(ctx context.Context, tenantID string) (string, error) {
+	reg, err := r.load(ctx)
+	if err != nil {
+		return "", err
+	}
+	row, ok := reg[tenantID]
+	if !ok {
+		return "", fmt.Errorf("%w: %s", ErrUnknownTenant, tenantID)
+	}
+	if row.model != tenancy.IsolationSiloed && row.model != tenancy.IsolationHybrid {
+		return "", nil
+	}
+	return row.residency, nil
+}
+
 // NamespaceResidencies maps every registered tenant's bus namespace to the
 // residency plane its lanes run on, whatever its status, so a lane is placed
 // the same way while its tenant is quarantined or offboarding. Residency pins

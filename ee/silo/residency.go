@@ -18,6 +18,8 @@ import (
 
 	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/objectstore"
+	"github.com/ctlplne/probectl/internal/promapi"
+	"github.com/ctlplne/probectl/internal/store/tsdb"
 )
 
 // Residency enforcement (FX-48, F34).
@@ -135,6 +137,8 @@ func (p DataPlane) Placement() map[string]string {
 		case store == StoreObjects && p.Objects != nil:
 			out[store] = PlacementPinned
 		case store == StoreBus && p.Bus != nil:
+			out[store] = PlacementPinned
+		case store == StoreMetrics && p.TSDB != nil:
 			out[store] = PlacementPinned
 		case p.InRegion[store]:
 			out[store] = PlacementInRegion
@@ -336,6 +340,109 @@ func (r *residencyBus) Buses() map[string]bus.Bus {
 // the router reads from the tenant registry.
 func InstallResidencyBus(router *Router, planes map[string]DataPlane) {
 	bus.SetNamespaceRouter(&residencyBus{planes: planes, index: router.NamespaceResidencies, now: time.Now})
+}
+
+// ConfigurePlaneTSDBs gives each plane named in PROBECTL_DATAPLANE_TSDB_URLS
+// ("plane=url[;plane=url]") its own TSDB, opened by open. Unknown planes and
+// a plane that both pins and declares its metrics are refused.
+func ConfigurePlaneTSDBs(planes map[string]DataPlane, raw string, open func(plane, url string) (tsdb.Writer, *promapi.Upstream, error)) error {
+	entries, err := parsePlaneList("PROBECTL_DATAPLANE_TSDB_URLS", raw)
+	if err != nil {
+		return err
+	}
+	for name, endpoint := range entries {
+		plane, ok := planes[name]
+		if !ok {
+			return fmt.Errorf("silo: PROBECTL_DATAPLANE_TSDB_URLS names unknown plane %q", name)
+		}
+		if plane.InRegion[StoreMetrics] {
+			return fmt.Errorf("silo: plane %q both pins and declares its metrics", name)
+		}
+		writer, upstream, err := open(name, endpoint)
+		if err != nil {
+			return fmt.Errorf("silo: plane %q tsdb: %w", name, err)
+		}
+		plane.TSDB, plane.TSDBUpstream, plane.TSDBURL = writer, upstream, endpoint
+		planes[name] = plane
+	}
+	return nil
+}
+
+// residencyMetrics places each tenant's series, and the PromQL reads of them,
+// on its plane's TSDB.
+type residencyMetrics struct {
+	planes    map[string]DataPlane
+	residency func(ctx context.Context, tenantID string) (string, error)
+}
+
+// plane returns the plane whose own TSDB holds tenantID's series, no plane
+// for an unpinned tenant or a plane that declares the default TSDB
+// in-region, and a refusal for a plane that cannot hold them.
+func (r residencyMetrics) plane(ctx context.Context, tenantID string) (*DataPlane, error) {
+	residency, err := r.residency(ctx, tenantID)
+	if err != nil || residency == "" {
+		return nil, err
+	}
+	plane, ok := r.planes[residency]
+	switch {
+	case !ok:
+		return nil, fmt.Errorf("%w: plane %q is not configured", ErrResidencyUnaccounted, residency)
+	case plane.TSDB != nil:
+		return &plane, nil
+	case plane.InRegion[StoreMetrics]:
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("%w: the metrics store on plane %q", ErrResidencyUnaccounted, residency)
+	}
+}
+
+// WriterFor returns the plane's TSDB writer, nil for the default TSDB.
+func (r residencyMetrics) WriterFor(ctx context.Context, tenantID string) (tsdb.Writer, error) {
+	plane, err := r.plane(ctx, tenantID)
+	if err != nil || plane == nil {
+		return nil, err
+	}
+	return plane.TSDB, nil
+}
+
+// UpstreamFor returns the plane's PromQL upstream, nil for the default one.
+func (r residencyMetrics) UpstreamFor(ctx context.Context, tenantID string) (*promapi.Upstream, error) {
+	plane, err := r.plane(ctx, tenantID)
+	if err != nil || plane == nil {
+		return nil, err
+	}
+	return plane.TSDBUpstream, nil
+}
+
+// Writers names every plane's own TSDB writer.
+func (r residencyMetrics) Writers() map[string]tsdb.Writer {
+	out := map[string]tsdb.Writer{}
+	for name, plane := range r.planes {
+		if plane.TSDB != nil {
+			out[name] = plane.TSDB
+		}
+	}
+	return out
+}
+
+// Upstreams names every plane's own PromQL upstream.
+func (r residencyMetrics) Upstreams() map[string]*promapi.Upstream {
+	out := map[string]*promapi.Upstream{}
+	for name, plane := range r.planes {
+		if plane.TSDBUpstream != nil {
+			out[name] = plane.TSDBUpstream
+		}
+	}
+	return out
+}
+
+// InstallResidencyMetrics routes every routed TSDB writer's series and every
+// PromQL upstream's reads by the residency the router reads from the tenant
+// registry.
+func InstallResidencyMetrics(router *Router, planes map[string]DataPlane) {
+	metrics := residencyMetrics{planes: planes, residency: router.PinnedResidency}
+	tsdb.SetTenantRouter(metrics)
+	promapi.SetUpstreamRouter(metrics)
 }
 
 // InstallResidencyObjects routes every routed object store's tenant keys by

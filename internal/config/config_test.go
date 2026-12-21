@@ -859,6 +859,55 @@ func TestDatastoreBasicAuthFileConfig(t *testing.T) {
 	}
 }
 
+// TestDataPlaneTSDBConfig (FX-48, F34): each residency plane's own TSDB needs
+// the prometheus mode, an http(s) URL with no credentials that is not the
+// default TSDB, and, when the default TSDB is authenticated, its own absolute
+// credential file, so the default credential never reaches a plane's origin.
+func TestDataPlaneTSDBConfig(t *testing.T) {
+	base := func(extra map[string]string) map[string]string {
+		env := map[string]string{
+			"PROBECTL_TSDB_MODE":           "prometheus",
+			"PROBECTL_TSDB_URL":            "https://tsdb.example:8428",
+			"PROBECTL_DATAPLANES":          "eu=http://127.0.0.1:8123",
+			"PROBECTL_DATAPLANE_TSDB_URLS": "eu=https://tsdb-eu.example:8428",
+		}
+		for k, v := range extra {
+			env[k] = v
+		}
+		return env
+	}
+	cfg, err := Load(envFunc(base(map[string]string{
+		"PROBECTL_TSDB_BASIC_AUTH_FILE":            "/run/secrets/tsdb.json",
+		"PROBECTL_DATAPLANE_TSDB_BASIC_AUTH_FILES": "eu=/run/secrets/tsdb-eu.json",
+	})))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.DataPlaneTSDBURLs != "eu=https://tsdb-eu.example:8428" || cfg.DataPlaneTSDBBasicAuthFiles["eu"] != "/run/secrets/tsdb-eu.json" {
+		t.Fatalf("plane TSDB config = %q %v", cfg.DataPlaneTSDBURLs, cfg.DataPlaneTSDBBasicAuthFiles)
+	}
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"needs data planes", map[string]string{"PROBECTL_DATAPLANES": ""}, "need PROBECTL_DATAPLANES"},
+		{"needs prometheus mode", map[string]string{"PROBECTL_TSDB_MODE": "memory", "PROBECTL_TSDB_URL": ""}, "needs PROBECTL_TSDB_MODE=prometheus"},
+		{"no credentials in the URL", map[string]string{"PROBECTL_DATAPLANE_TSDB_URLS": "eu=https://user:pw@tsdb-eu.example:8428"}, "with no credentials in it"},
+		{"not the default TSDB", map[string]string{"PROBECTL_DATAPLANE_TSDB_URLS": "eu=https://TSDB.example:8428/other"}, "is the default TSDB"},
+		{"own credential when the default has one", map[string]string{"PROBECTL_TSDB_BASIC_AUTH_FILE": "/run/secrets/tsdb.json"}, "has no credential file"},
+		{"credential for an unknown plane", map[string]string{"PROBECTL_DATAPLANE_TSDB_BASIC_AUTH_FILES": "us=/run/secrets/tsdb-us.json"}, "names plane \"us\" which is not in PROBECTL_DATAPLANE_TSDB_URLS"},
+		{"absolute credential path", map[string]string{"PROBECTL_DATAPLANE_TSDB_BASIC_AUTH_FILES": "eu=secrets/tsdb-eu.json"}, "must be an absolute path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(envFunc(base(tc.env)))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 // TestDataPlaneReaderCredentialConfig (DPR-323): with tenant scoping on, a
 // siloed or hybrid tenant's reads on a residency plane run as the reader
 // login, so every plane off the pooled origin names the reader's credential

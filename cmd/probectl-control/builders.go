@@ -290,18 +290,11 @@ func buildServeStores(cfg *config.Config, log *slog.Logger) (*serveStores, func(
 	s.resultBus = resultBus
 	closers = append(closers, func() { _ = resultBus.Close() })
 
-	tsdbClient, err := datastoreBasicAuthClient(cfg.TSDBMode == "prometheus", cfg.TSDBURL, tsdbAuth)
+	tsdbWriter, promUpstream, err := openTSDB(cfg, tsdbAuth)
 	if err != nil {
-		return fail(fmt.Errorf("tsdb credentials: %w", err))
+		return fail(err)
 	}
-	tsdbWriter, err := tsdb.NewWithLimitsAndClient(cfg.TSDBMode, cfg.TSDBURL, cfg.TSDBMemoryRetention, int64(cfg.TSDBMemoryMaxBytes), tsdbClient) // U-018 bounds
-	if err != nil {
-		return fail(fmt.Errorf("tsdb: %w", err))
-	}
-	s.tsdbWriter = tsdbWriter
-	if cfg.TSDBMode == "prometheus" {
-		s.promUpstream = promapi.NewUpstreamWithClient(cfg.TSDBURL, tsdbClient)
-	}
+	s.tsdbWriter, s.promUpstream = tsdbWriter, promUpstream
 	closers = append(closers, func() { _ = tsdbWriter.Close() })
 
 	// SCALE-001: the INGEST write path coalesces concurrent remote-writes into
@@ -557,13 +550,38 @@ func busReachabilityProbe(b bus.Bus) func(context.Context) error {
 	}
 }
 
+// openTSDB opens the metrics store: its writer and, in prometheus mode, the
+// PromQL upstream that answers reads. With per-plane TSDBs configured the
+// writer routes each tenant's series to its residency plane's TSDB once the
+// silo attach installs the router, and the upstream routes reads the same
+// way (FX-48, F34).
+func openTSDB(cfg *config.Config, tsdbAuth *crypto.BasicAuthClientFactory) (tsdb.Writer, *promapi.Upstream, error) {
+	tsdbClient, err := datastoreBasicAuthClient(cfg.TSDBMode == "prometheus", cfg.TSDBURL, tsdbAuth)
+	if err != nil {
+		return nil, nil, fmt.Errorf("tsdb credentials: %w", err)
+	}
+	writer, err := tsdb.NewWithLimitsAndClient(cfg.TSDBMode, cfg.TSDBURL, cfg.TSDBMemoryRetention, int64(cfg.TSDBMemoryMaxBytes), tsdbClient) // U-018 bounds
+	if err != nil {
+		return nil, nil, fmt.Errorf("tsdb: %w", err)
+	}
+	var upstream *promapi.Upstream
+	if cfg.TSDBMode == "prometheus" {
+		upstream = promapi.NewUpstreamWithClient(cfg.TSDBURL, tsdbClient)
+	}
+	if cfg.DataPlaneTSDBURLs != "" {
+		writer = tsdb.Routed(writer)
+	}
+	return writer, upstream, nil
+}
+
 // tsdbReachabilityProbe returns a probe for the upstream TSDB in prometheus
-// mode, or nil when the metrics store is in memory mode (no upstream).
+// mode, or nil when the metrics store is in memory mode (no upstream). It also
+// probes each residency plane's TSDB and names one that does not answer.
 func tsdbReachabilityProbe(up *promapi.Upstream) func(context.Context) error {
 	if up == nil {
 		return nil
 	}
-	return up.Ping
+	return up.PingAll
 }
 
 // clickHouseReachabilityProbe returns a probe for the ClickHouse event store,
@@ -1644,9 +1662,16 @@ func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.
 		m.CounterFunc("probectl_bus_memory_no_subscriber", "Records the in-memory bus discarded because the topic had NO subscriber at publish time — a live pub/sub has no backlog, so this is real telemetry loss, not a silent success (ING-19).",
 			func() float64 { return float64(mb.NoSubscriberDrops()) })
 	}
-	if p, ok := tsdbWriter.(*tsdb.Prometheus); ok {
+	var rejected func() uint64
+	switch p := tsdbWriter.(type) {
+	case *tsdb.Prometheus:
+		rejected = p.RejectedPermanent
+	case interface{ RejectedPermanent() uint64 }:
+		rejected = p.RejectedPermanent // the residency-routed writer sums every plane's TSDB (FX-48, F34)
+	}
+	if rejected != nil {
 		m.Gauge("probectl_tsdb_remote_write_rejected", "Samples permanently rejected by the remote-write upstream with a 4xx (out-of-order/too-old, CORRECT-003).",
-			func() float64 { return float64(p.RejectedPermanent()) })
+			func() float64 { return float64(rejected()) })
 	}
 }
 

@@ -355,7 +355,7 @@ each store in one of two ways:
 | Objects | the plane's own directory (`PROBECTL_DATAPLANE_OBJECTSTORE_DIRS`) | `objects` in `PROBECTL_DATAPLANE_IN_REGION` |
 | Postgres | not yet | `postgres` in `PROBECTL_DATAPLANE_IN_REGION` |
 | Bus | the plane's own brokers (`PROBECTL_DATAPLANE_BUS_BROKERS`) | `bus` in `PROBECTL_DATAPLANE_IN_REGION` |
-| Metrics | not yet | `metrics` in `PROBECTL_DATAPLANE_IN_REGION` |
+| Metrics | the plane's own Prometheus-compatible [TSDB](glossary.md#tsdb) (`PROBECTL_DATAPLANE_TSDB_URLS`) | `metrics` in `PROBECTL_DATAPLANE_IN_REGION` |
 
 A declaration is the operator stating that the deployment's shared service runs
 in the plane's region. That is how a single-region deployment keeps its pinned
@@ -363,7 +363,7 @@ tenants: it declares its shared services for its one plane. A multi-region
 deployment whose shared Postgres runs elsewhere cannot make that declaration
 honestly, and its pinned tenants are refused until per-plane Postgres exists.
 
-Residency is enforced in three places:
+Residency is enforced store by store, and shown in one view:
 
 - **Quarantine.** A pinned tenant whose plane leaves any store unaccounted is
   quarantined with the reason `residency_store_unaccounted`, and the detail
@@ -383,6 +383,16 @@ Residency is enforced in three places:
   stay on the default brokers. A plane that cannot carry the lanes refuses the
   publish, and nothing falls back to the default brokers. The bus health check
   names a plane whose brokers are unreachable.
+- **Metrics.** The control plane's TSDB writer routes each pinned tenant's
+  series to its plane's TSDB, and every read of them goes there too: PromQL
+  selectors, raw PromQL ([alerts](glossary.md#alert), device and AI reads), raw samples for [SLOs](glossary.md#slo)
+  and baselines ([`routed.go`](../internal/store/tsdb/routed.go)). A raw query
+  must pin one `tenant_id`; one that could span tenants is refused. Global
+  self-metrics and pooled tenants stay on the default TSDB. In a shared ingest
+  batch, a plane whose TSDB is down fails only the tenants it holds. Erasing a
+  tenant deletes its series from every TSDB, its plane's and the default one,
+  and each verifies none remain. The TSDB health check names a plane whose
+  TSDB does not answer.
 - **Collectors.** The eBPF, flow, device and endpoint agents and the BGP
   analyzer publish to the bus themselves, so each must be given its tenant's
   plane brokers. For a pinned tenant, `register-collector` prints them with the
@@ -395,14 +405,14 @@ Residency is enforced in three places:
 
 The proof runs against the Postgres tenant registry, real directories and two
 [Kafka](glossary.md#kafka) clusters ([`residency_integration_test.go`](../ee/silo/residency_integration_test.go)).
-An `eu` plane pins its objects and its bus and declares Postgres and metrics;
+An `eu` plane pins its objects, its bus and its metrics and declares Postgres;
 a `us` plane accounts for nothing. The test checks five things:
 
 - The eu tenant's artifact lands only in eu's directory.
-- The eu tenant's lane is created and published only on eu's brokers.
-- A pooled tenant's artifact and lane stay on the default store and brokers.
-- The us tenant is quarantined, and its object write and lane publish are
-  refused.
+- The eu tenant's lane and series land only on eu's brokers and TSDB.
+- A pooled tenant's artifact, lane and series stay on the defaults.
+- The us tenant is quarantined, and its object write, lane publish and series
+  are refused.
 - Erasing the eu tenant empties eu's directory.
 
 A second proof drives the shipped wiring
@@ -419,13 +429,29 @@ that:
 - `register-collector` names eu's brokers.
 - The bus health check names a plane whose brokers are down.
 
+A third proof drives the shipped metrics wiring
+([`plane_tsdb_integration_test.go`](../cmd/probectl-control/plane_tsdb_integration_test.go))
+against two real Prometheus servers, through the batching ingest writer and
+the Postgres lifecycle fence, and CI boots the second one. It checks that:
+
+- The eu tenant's series are written to, read from and erased from eu's TSDB
+  only.
+- A pooled tenant's series stay on the default TSDB.
+- With another plane's TSDB down, only that plane's tenant fails in a shared
+  ingest batch.
+- The us tenant's series are refused.
+- The TSDB health check names the plane that is down.
+
 In the [Helm](glossary.md#helm) chart, set `PROBECTL_DATAPLANE_OBJECTSTORE_DIRS`,
-`PROBECTL_DATAPLANE_BUS_BROKERS` and `PROBECTL_DATAPLANE_IN_REGION` through
-`control.extraEnv`, as for `PROBECTL_DATAPLANES`. Mount each plane's object
-directory with `control.extraVolumes` and `control.extraVolumeMounts`, from
-storage in that plane's region. A plane's brokers run the deployment's bus
-mode and accept its bus credentials: the control plane reaches them with
-`PROBECTL_BUS_TLS_CA_FILE` and the `PROBECTL_BUS_SASL_*` settings.
+`PROBECTL_DATAPLANE_BUS_BROKERS`, `PROBECTL_DATAPLANE_TSDB_URLS`,
+`PROBECTL_DATAPLANE_TSDB_BASIC_AUTH_FILES` and `PROBECTL_DATAPLANE_IN_REGION`
+through `control.extraEnv`, as for `PROBECTL_DATAPLANES`. Mount each plane's
+object directory and TSDB credential file with `control.extraVolumes` and
+`control.extraVolumeMounts`, from storage in that plane's region. A plane's
+brokers run the deployment's bus mode and accept its bus credentials: the
+control plane reaches them with `PROBECTL_BUS_TLS_CA_FILE` and the
+`PROBECTL_BUS_SASL_*` settings. A plane's TSDB has its own credential file;
+the default TSDB's credential is never sent to it.
 
 Multi-region control-plane mechanics are in [Multi-region](multi-region.md);
 per-tenant keys are in [BYOK](byok.md).

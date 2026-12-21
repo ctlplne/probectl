@@ -26,7 +26,11 @@ import (
 // sample times in (after, through]. A step query can repeat old values at its
 // evaluation times, which would fabricate seasonal training observations.
 func (u *Upstream) ReadRawSamples(ctx context.Context, sel Selector, after, through time.Time, maxBytes int64) ([]ResultSeries, error) {
-	if err := requireScoped(sel); err != nil {
+	if u == nil {
+		return nil, errors.New("promapi: invalid raw-sample admission")
+	}
+	target, err := u.route(ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	if !ValidMetricName(sel.Metric) {
@@ -46,12 +50,12 @@ func (u *Upstream) ReadRawSamples(ctx context.Context, sel Selector, after, thro
 		"query": {fmt.Sprintf("%s[%dms]", sel.String(), duration.Milliseconds())},
 		"time":  {through.UTC().Format(time.RFC3339Nano)},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.base+"/api/v1/query", strings.NewReader(query.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.base+"/api/v1/query", strings.NewReader(query.Encode()))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := u.client.Do(req)
+	resp, err := target.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("promapi: raw samples: %w", err)
 	}

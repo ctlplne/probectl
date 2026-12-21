@@ -52,6 +52,13 @@
       ]
     },
     {
+      "ref": "test:cmd/probectl-control/plane_tsdb_integration_test.go#TestPinnedTenantSeriesStayOnTheirPlanesTSDB",
+      "profile": "integration",
+      "capabilities": [
+        "F34"
+      ]
+    },
+    {
       "ref": "test:internal/endpoint/shipped_linux_integration_test.go#TestLinuxEndpointsReachOnlyTheirOwnShippedFleet",
       "profile": "integration",
       "capabilities": [

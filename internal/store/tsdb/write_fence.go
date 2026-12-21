@@ -68,14 +68,33 @@ func (w *writeFencedWriter) WritePartitioned(
 	if err := ValidateTenantSeries(series); err != nil {
 		return nil, err
 	}
-	return tenancy.PartitionedFencedWrite(ctx, w.fence, series,
+	// A backend that writes per tenant (the residency-routed writer, FX-48
+	// F34) reports which eligible tenants it could not store, so a TSDB that
+	// is down fails only the tenants it holds.
+	var unstored map[string]error
+	fenced, err := tenancy.PartitionedFencedWrite(ctx, w.fence, series,
 		func(s Series) string { return s.Labels[TenantLabel] }, ErrTenantRequired,
 		func(ctx context.Context, eligible []Series) error {
 			if len(eligible) == 0 {
 				return nil
 			}
+			if pw, ok := w.next.(partitionedWriter); ok {
+				var err error
+				unstored, err = pw.WritePartitioned(ctx, eligible)
+				return err
+			}
 			return w.next.Write(ctx, eligible)
 		})
+	if err != nil || len(unstored) == 0 {
+		return fenced, err
+	}
+	if fenced == nil {
+		fenced = make(map[string]error, len(unstored))
+	}
+	for tenant, cause := range unstored {
+		fenced[tenant] = cause
+	}
+	return fenced, nil
 }
 
 // WritePerTenant writes a multi-tenant batch so each tenant's lifecycle fence

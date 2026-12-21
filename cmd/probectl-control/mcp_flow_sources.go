@@ -23,7 +23,6 @@ import (
 	"github.com/ctlplne/probectl/internal/store/flowsnapshot"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/store/pathstore"
-	"github.com/ctlplne/probectl/internal/store/tsdb"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/tenantlife"
 )
@@ -150,11 +149,9 @@ func buildMCPFlowSources(cfg *config.Config, log *slog.Logger, db *store.DB, pat
 	if err != nil {
 		return fail(fmt.Errorf("mcp interface metrics credentials: %w", err))
 	}
-	metricClient, err := datastoreBasicAuthClient(cfg.TSDBMode == "prometheus", cfg.TSDBURL, metricAuth)
-	if err != nil {
-		return fail(fmt.Errorf("mcp interface metrics credentials: %w", err))
-	}
-	metrics, err := tsdb.NewWithLimitsAndClient(cfg.TSDBMode, cfg.TSDBURL, cfg.TSDBMemoryRetention, int64(cfg.TSDBMemoryMaxBytes), metricClient)
+	// The serving store's opener, so a pinned tenant's interface metrics are
+	// read from its residency plane's TSDB (FX-48, F34).
+	metrics, _, err := openTSDB(cfg, metricAuth)
 	if err != nil {
 		return fail(fmt.Errorf("mcp interface metrics: %w", err))
 	}

@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -49,6 +50,7 @@ import (
 	"github.com/ctlplne/probectl/internal/fairness"
 	"github.com/ctlplne/probectl/internal/govern"
 	"github.com/ctlplne/probectl/internal/license"
+	"github.com/ctlplne/probectl/internal/promapi"
 	"github.com/ctlplne/probectl/internal/remediation"
 	"github.com/ctlplne/probectl/internal/secrets"
 	"github.com/ctlplne/probectl/internal/store"
@@ -58,6 +60,7 @@ import (
 	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/store/otelstore"
 	"github.com/ctlplne/probectl/internal/store/pathstore"
+	"github.com/ctlplne/probectl/internal/store/tsdb"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/tenantcrypto"
 	"github.com/ctlplne/probectl/internal/tenantlife"
@@ -461,6 +464,7 @@ func attachSiloIsolation(ctx context.Context, cfg *config.Config, log *slog.Logg
 	router := silo.NewRouter(pool, planes, 0).WithQuarantine(registry)
 	silo.InstallResidencyObjects(router, planes) // FX-48 (F34): objects stay on their plane
 	silo.InstallResidencyBus(router, planes)     // and so do the tenant's bus lanes
+	silo.InstallResidencyMetrics(router, planes) // and its series
 	quarantine := cfg.QuarantineOnSiloFailure()
 	// DPR-324 (D-62): a tenant pinned to a plane that is no longer configured
 	// would be routed to the default plane; refuse to start instead (stop
@@ -967,6 +971,7 @@ func attachEETenancyRouter(cfg *config.Config, pool *pgxpool.Pool, _ *slog.Logge
 	router := silo.NewRouter(pool, planes, 0).WithQuarantine(registry)
 	silo.InstallResidencyObjects(router, planes) // FX-48 (F34): objects stay on their plane
 	silo.InstallResidencyBus(router, planes)     // and so do the tenant's bus lanes
+	silo.InstallResidencyMetrics(router, planes) // and its series
 	tenancy.SetRouter(router)
 	return nil
 }
@@ -987,7 +992,50 @@ func dataPlanes(cfg *config.Config) (map[string]silo.DataPlane, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if err := silo.ConfigurePlaneTSDBs(planes, cfg.DataPlaneTSDBURLs, func(plane, endpoint string) (tsdb.Writer, *promapi.Upstream, error) {
+		return planeTSDB(cfg, plane, endpoint)
+	}); err != nil {
+		return nil, err
+	}
 	return planes, nil
+}
+
+// planeTSDBs holds one TSDB client per plane endpoint, shared by the one-shot
+// router attach and the serving attach.
+var planeTSDBs struct {
+	mu    sync.Mutex
+	byURL map[string]planeTSDBClient
+}
+
+type planeTSDBClient struct {
+	writer   tsdb.Writer
+	upstream *promapi.Upstream
+}
+
+// planeTSDB opens a plane's TSDB writer and PromQL upstream with the plane's
+// own credential file, never the default TSDB's (FX-48, F34).
+func planeTSDB(cfg *config.Config, plane, endpoint string) (tsdb.Writer, *promapi.Upstream, error) {
+	planeTSDBs.mu.Lock()
+	defer planeTSDBs.mu.Unlock()
+	if c, ok := planeTSDBs.byURL[endpoint]; ok {
+		return c.writer, c.upstream, nil
+	}
+	var client *http.Client
+	if file := cfg.DataPlaneTSDBBasicAuthFiles[plane]; file != "" {
+		factory, err := crypto.LoadBasicAuthClientFactory(file)
+		if err != nil {
+			return nil, nil, err
+		}
+		if client, err = factory.HTTPClient(30*time.Second, endpoint); err != nil {
+			return nil, nil, err
+		}
+	}
+	c := planeTSDBClient{writer: tsdb.NewPrometheusWithClient(endpoint, client), upstream: promapi.NewUpstreamWithClient(endpoint, client)}
+	if planeTSDBs.byURL == nil {
+		planeTSDBs.byURL = map[string]planeTSDBClient{}
+	}
+	planeTSDBs.byURL[endpoint] = c
+	return c.writer, c.upstream, nil
 }
 
 // planeBuses holds one client per plane broker list: the one-shot router

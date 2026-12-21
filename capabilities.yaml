@@ -588,7 +588,7 @@ capabilities:
     docs: {refs: ["file:docs/governance.md#Advanced data governance"]}
     config_keys: *api_config
     telemetry: {refs: ["file:internal/control/lifecycleapi.go"]}
-    real_stack_proof: {refs: ["test:internal/tenantlife/governance_realstack_integration_test.go#TestShippedGovernanceAppliesScopedExportPolicy", "test:ee/tenantkeys/hyok_openbao_integration_test.go#TestHYOKKeysStayInTheCustomersOpenBao", "test:ee/silo/residency_integration_test.go#TestResidencyKeepsPinnedTenantsInTheirPlane", "test:cmd/probectl-control/plane_bus_integration_test.go#TestPinnedTenantLanesRunOnTheirPlanesBrokers"]}
+    real_stack_proof: {refs: ["test:internal/tenantlife/governance_realstack_integration_test.go#TestShippedGovernanceAppliesScopedExportPolicy", "test:ee/tenantkeys/hyok_openbao_integration_test.go#TestHYOKKeysStayInTheCustomersOpenBao", "test:ee/silo/residency_integration_test.go#TestResidencyKeepsPinnedTenantsInTheirPlane", "test:cmd/probectl-control/plane_bus_integration_test.go#TestPinnedTenantLanesRunOnTheirPlanesBrokers", "test:cmd/probectl-control/plane_tsdb_integration_test.go#TestPinnedTenantSeriesStayOnTheirPlanesTSDB"]}
     migration: {refs: ["file:migrations/0033_governance.sql", "file:migrations/0037_governance_ai_egress.sql"]}
 
   - id: F35

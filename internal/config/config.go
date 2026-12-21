@@ -1018,6 +1018,13 @@ type Config struct {
 	// published and consumed there, with the default bus's mode and TLS/SASL
 	// settings (FX-48, F34).
 	DataPlaneBusBrokers string
+	// DataPlaneTSDBURLs gives each residency plane its own Prometheus-
+	// compatible TSDB ("plane=https://tsdb:8428[;...]"): a pinned tenant's
+	// series are written to, queried from and erased from it (FX-48, F34).
+	DataPlaneTSDBURLs string
+	// DataPlaneTSDBBasicAuthFiles maps a plane to the credential file for
+	// its TSDB; the default TSDB's credential never reaches another origin.
+	DataPlaneTSDBBasicAuthFiles map[string]string
 	// DataPlaneBasicAuthFiles (DPR-044) pins one owner-only credential file
 	// to each named data plane ("name=/abs/file[;name=/abs/file...]") so a
 	// siloed or residency-pinned tenant's ClickHouse is reached with THAT
@@ -1646,8 +1653,10 @@ func loadOpsEditionConfig(l *loader, cfg *Config) {
 	cfg.DataPlaneObjectStoreDirs = l.str("PROBECTL_DATAPLANE_OBJECTSTORE_DIRS", "")
 	cfg.DataPlaneInRegion = l.str("PROBECTL_DATAPLANE_IN_REGION", "")
 	cfg.DataPlaneBusBrokers = l.str("PROBECTL_DATAPLANE_BUS_BROKERS", "")
-	if cfg.DataPlanes == "" && (cfg.DataPlaneObjectStoreDirs != "" || cfg.DataPlaneInRegion != "" || cfg.DataPlaneBusBrokers != "") {
-		l.errf("PROBECTL_DATAPLANE_OBJECTSTORE_DIRS, PROBECTL_DATAPLANE_IN_REGION and PROBECTL_DATAPLANE_BUS_BROKERS need PROBECTL_DATAPLANES")
+	cfg.DataPlaneTSDBURLs = l.str("PROBECTL_DATAPLANE_TSDB_URLS", "")
+	cfg.DataPlaneTSDBBasicAuthFiles = parseNamedValues(l.str("PROBECTL_DATAPLANE_TSDB_BASIC_AUTH_FILES", ""))
+	if cfg.DataPlanes == "" && (cfg.DataPlaneObjectStoreDirs != "" || cfg.DataPlaneInRegion != "" || cfg.DataPlaneBusBrokers != "" || cfg.DataPlaneTSDBURLs != "") {
+		l.errf("PROBECTL_DATAPLANE_OBJECTSTORE_DIRS, PROBECTL_DATAPLANE_IN_REGION, PROBECTL_DATAPLANE_BUS_BROKERS and PROBECTL_DATAPLANE_TSDB_URLS need PROBECTL_DATAPLANES")
 	}
 	if cfg.DataPlaneBusBrokers != "" && cfg.BusMode != "kafka" && cfg.BusMode != "nats" {
 		l.errf("PROBECTL_DATAPLANE_BUS_BROKERS needs PROBECTL_BUS_MODE=kafka or nats")
@@ -1818,6 +1827,7 @@ func validateConfig(l *loader, cfg *Config) {
 		l.errf("PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE requires at least one ClickHouse-backed store mode")
 	}
 	validateDataPlaneCredentials(l, cfg)
+	validateDataPlaneTSDBs(l, cfg)
 	validateDataPlaneReaderCredentials(l, cfg)
 	if cfg.ObjectStoreMode == "s3" {
 		if cfg.ObjectStoreDir != "" {
@@ -3513,6 +3523,52 @@ func validateDataPlaneCredentials(l *loader, cfg *Config) {
 			l.errf("PROBECTL_DATAPLANE_BASIC_AUTH_FILES entry %q must be an absolute path", name)
 		case ok && pooledOrigins[origin] && cfg.ClickHouseBasicAuthFile != "" && filepath.Clean(file) != filepath.Clean(cfg.ClickHouseBasicAuthFile):
 			l.errf("PROBECTL_DATAPLANES plane %q shares the pooled ClickHouse origin %s, so its credential file must be PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE (%s), not %s", name, origin, cfg.ClickHouseBasicAuthFile, file)
+		}
+	}
+}
+
+// validateDataPlaneTSDBs (FX-48, F34) checks each residency plane's own TSDB:
+// it needs the prometheus TSDB mode, a URL that is not the default TSDB (a
+// plane on the default TSDB declares metrics in-region instead), and, when
+// the default TSDB is authenticated, its own owner-only credential file, so
+// the default credential never reaches a plane's origin.
+func validateDataPlaneTSDBs(l *loader, cfg *Config) {
+	urls := parseNamedValues(cfg.DataPlaneTSDBURLs)
+	for name := range cfg.DataPlaneTSDBBasicAuthFiles {
+		if _, ok := urls[name]; !ok {
+			l.errf("PROBECTL_DATAPLANE_TSDB_BASIC_AUTH_FILES names plane %q which is not in PROBECTL_DATAPLANE_TSDB_URLS", name)
+		}
+	}
+	if len(urls) == 0 {
+		return
+	}
+	if cfg.TSDBMode != "prometheus" {
+		l.errf("PROBECTL_DATAPLANE_TSDB_URLS needs PROBECTL_TSDB_MODE=prometheus")
+		return
+	}
+	defaultOrigin := ""
+	if u, err := url.Parse(cfg.TSDBURL); err == nil && u.Host != "" {
+		defaultOrigin = strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+	}
+	for name, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+			l.errf("PROBECTL_DATAPLANE_TSDB_URLS plane %q needs an http(s) URL with no credentials in it", name)
+			continue
+		}
+		if cfg.DeploymentProfile != "single" {
+			validatePrometheusURLTLS(l, cfg.DeploymentProfile, "PROBECTL_DATAPLANE_TSDB_URLS plane "+name, raw)
+		}
+		if strings.ToLower(u.Scheme)+"://"+strings.ToLower(u.Host) == defaultOrigin {
+			l.errf("PROBECTL_DATAPLANE_TSDB_URLS plane %q is the default TSDB: declare metrics in PROBECTL_DATAPLANE_IN_REGION instead", name)
+		}
+		file, ok := cfg.DataPlaneTSDBBasicAuthFiles[name]
+		loopbackDev := u.Scheme == "http" && isLoopbackHost(u.Hostname())
+		switch {
+		case ok && !filepath.IsAbs(file):
+			l.errf("PROBECTL_DATAPLANE_TSDB_BASIC_AUTH_FILES entry %q must be an absolute path", name)
+		case !ok && cfg.TSDBBasicAuthFile != "" && !loopbackDev:
+			l.errf("PROBECTL_DATAPLANE_TSDB_URLS plane %q has no credential file: add %s=/path/to/credential.json to PROBECTL_DATAPLANE_TSDB_BASIC_AUTH_FILES (a plane's TSDB is never reached with the default TSDB's credential)", name, name)
 		}
 	}
 }

@@ -13,7 +13,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/crypto"
@@ -34,6 +36,64 @@ func requireScoped(sels ...Selector) error {
 		}
 	}
 	return nil
+}
+
+// UpstreamRouter places one tenant's reads on the TSDB its residency plane
+// keeps (FX-48, F34). The silo attach installs one; without it every read
+// goes to the upstream it was sent to.
+type UpstreamRouter interface {
+	// UpstreamFor returns the TSDB that holds tenantID's series, nil for the
+	// default upstream, or an error to refuse (fail closed).
+	UpstreamFor(ctx context.Context, tenantID string) (*Upstream, error)
+	// Upstreams names, by residency plane, the TSDBs besides the default
+	// that health checks must also cover.
+	Upstreams() map[string]*Upstream
+}
+
+type upstreamRouterBox struct{ r UpstreamRouter }
+
+var upstreamRouter atomic.Pointer[upstreamRouterBox]
+
+// SetUpstreamRouter installs r for every upstream (nil removes it).
+func SetUpstreamRouter(r UpstreamRouter) {
+	if r == nil {
+		upstreamRouter.Store(nil)
+		return
+	}
+	upstreamRouter.Store(&upstreamRouterBox{r: r})
+}
+
+func currentUpstreamRouter() UpstreamRouter {
+	if box := upstreamRouter.Load(); box != nil {
+		return box.r
+	}
+	return nil
+}
+
+// route validates that every selector pins the same single tenant and
+// returns the upstream that holds that tenant's series.
+func (u *Upstream) route(ctx context.Context, sels ...Selector) (*Upstream, error) {
+	if err := requireScoped(sels...); err != nil {
+		return nil, err
+	}
+	router := currentUpstreamRouter()
+	if router == nil || len(sels) == 0 {
+		return u, nil
+	}
+	tenant, _ := sels[0].TenantScoped()
+	for _, sel := range sels[1:] {
+		if other, _ := sel.TenantScoped(); other != tenant {
+			return nil, ErrUnscopedUpstreamQuery
+		}
+	}
+	target, err := router.UpstreamFor(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	if target == nil {
+		return u, nil
+	}
+	return target, nil
 }
 
 // Upstream forwards CANONICAL (parsed, tenant-forced, reconstructed) selector
@@ -111,20 +171,44 @@ func (u *Upstream) Ping(ctx context.Context) error {
 	return nil
 }
 
+// PingAll pings u and every residency plane's TSDB, naming a plane whose TSDB
+// does not answer.
+func (u *Upstream) PingAll(ctx context.Context) error {
+	errs := []error{u.Ping(ctx)}
+	if router := currentUpstreamRouter(); router != nil {
+		upstreams := router.Upstreams()
+		planes := make([]string, 0, len(upstreams))
+		for plane := range upstreams {
+			planes = append(planes, plane)
+		}
+		sort.Strings(planes)
+		for _, plane := range planes {
+			if up := upstreams[plane]; up != nil && up != u {
+				if err := up.Ping(ctx); err != nil {
+					errs = append(errs, fmt.Errorf("plane %s tsdb: %w", plane, err))
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // QueryInstant forwards an instant query for sel at time at.
 func (u *Upstream) QueryInstant(ctx context.Context, sel Selector, at time.Time) (Result, error) {
-	if err := requireScoped(sel); err != nil {
+	target, err := u.route(ctx, sel)
+	if err != nil {
 		return Result{}, err
 	}
 	p := url.Values{}
 	p.Set("query", sel.String())
 	p.Set("time", formatTime(at))
-	return u.get(ctx, "/api/v1/query", p)
+	return target.get(ctx, "/api/v1/query", p)
 }
 
 // QueryRange forwards a range query for sel over [start, end] at step.
 func (u *Upstream) QueryRange(ctx context.Context, sel Selector, start, end time.Time, step string) (Result, error) {
-	if err := requireScoped(sel); err != nil {
+	target, err := u.route(ctx, sel)
+	if err != nil {
 		return Result{}, err
 	}
 	p := url.Values{}
@@ -135,12 +219,13 @@ func (u *Upstream) QueryRange(ctx context.Context, sel Selector, start, end time
 		step = "15s"
 	}
 	p.Set("step", step)
-	return u.get(ctx, "/api/v1/query_range", p)
+	return target.get(ctx, "/api/v1/query_range", p)
 }
 
 // Series forwards a series-metadata query.
 func (u *Upstream) Series(ctx context.Context, sels []Selector, start, end time.Time) (Result, error) {
-	if err := requireScoped(sels...); err != nil {
+	target, err := u.route(ctx, sels...)
+	if err != nil {
 		return Result{}, err
 	}
 	p := url.Values{}
@@ -149,12 +234,13 @@ func (u *Upstream) Series(ctx context.Context, sels []Selector, start, end time.
 	}
 	p.Set("start", formatTime(start))
 	p.Set("end", formatTime(end))
-	return u.get(ctx, "/api/v1/series", p)
+	return target.get(ctx, "/api/v1/series", p)
 }
 
 // labelNames forwards a label-names query scoped by sels.
 func (u *Upstream) labelNames(ctx context.Context, sels []Selector, start, end time.Time) (Result, error) {
-	if err := requireScoped(sels...); err != nil {
+	target, err := u.route(ctx, sels...)
+	if err != nil {
 		return Result{}, err
 	}
 	p := url.Values{}
@@ -163,12 +249,13 @@ func (u *Upstream) labelNames(ctx context.Context, sels []Selector, start, end t
 	}
 	p.Set("start", formatTime(start))
 	p.Set("end", formatTime(end))
-	return u.get(ctx, "/api/v1/labels", p)
+	return target.get(ctx, "/api/v1/labels", p)
 }
 
 // labelValues forwards a label-values query for name scoped by sels.
 func (u *Upstream) labelValues(ctx context.Context, name string, sels []Selector, start, end time.Time) (Result, error) {
-	if err := requireScoped(sels...); err != nil {
+	target, err := u.route(ctx, sels...)
+	if err != nil {
 		return Result{}, err
 	}
 	p := url.Values{}
@@ -177,7 +264,7 @@ func (u *Upstream) labelValues(ctx context.Context, name string, sels []Selector
 	}
 	p.Set("start", formatTime(start))
 	p.Set("end", formatTime(end))
-	return u.get(ctx, "/api/v1/label/"+url.PathEscape(name)+"/values", p)
+	return target.get(ctx, "/api/v1/label/"+url.PathEscape(name)+"/values", p)
 }
 
 func formatTime(t time.Time) string {

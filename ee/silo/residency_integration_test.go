@@ -22,6 +22,8 @@ import (
 
 	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/objectstore"
+	"github.com/ctlplne/probectl/internal/promapi"
+	"github.com/ctlplne/probectl/internal/store/tsdb"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -43,14 +45,14 @@ func (residencyChecks) MissingSiloTables(context.Context, []string) (map[string]
 
 // TestResidencyKeepsPinnedTenantsInTheirPlane (FX-48, F34) runs residency
 // against the Postgres tenant registry, real directories and two Kafka
-// clusters. The "eu" plane pins its tenants' objects to its own store and its
-// bus lanes to its own brokers, and declares the deployment's Postgres and
-// metrics in its region; the "us" plane accounts for none of them. An eu
-// tenant's objects and lanes land only on eu's store and brokers and its
-// isolation view shows every store accounted for; a pooled tenant stays on the
-// default store and brokers; a us tenant is quarantined, its object writes and
-// lane publishes are refused, and its view names the unaccounted stores;
-// erasing the eu tenant empties eu's store.
+// clusters. The "eu" plane pins its tenants' objects to its own store, its bus
+// lanes to its own brokers and its series to its own TSDB, and declares the
+// deployment's Postgres in its region; the "us" plane accounts for none of
+// them. An eu tenant's objects, lanes and series land only on eu's store,
+// brokers and TSDB and its isolation view shows every store accounted for; a
+// pooled tenant stays on the defaults; a us tenant is quarantined, its object
+// writes, lane publishes and series are refused, and its view names the
+// unaccounted stores; erasing the eu tenant empties eu's store.
 func TestResidencyKeepsPinnedTenantsInTheirPlane(t *testing.T) {
 	pool := itPool(t)
 	t.Cleanup(pool.Close)
@@ -67,7 +69,7 @@ func TestResidencyKeepsPinnedTenantsInTheirPlane(t *testing.T) {
 		t.Fatal(err)
 	}
 	euDir, defaultDir := t.TempDir(), t.TempDir()
-	if err := ConfigureResidency(planes, "eu="+euDir, "eu=postgres,metrics"); err != nil {
+	if err := ConfigureResidency(planes, "eu="+euDir, "eu=postgres"); err != nil {
 		t.Fatal(err)
 	}
 	// Each region's brokers: an in-process Kafka cluster per plane.
@@ -78,10 +80,23 @@ func TestResidencyKeepsPinnedTenantsInTheirPlane(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// eu's own TSDB.
+	euSeries := newPlaneSeries()
+	if err := ConfigurePlaneTSDBs(planes, "eu=https://tsdb-eu.example:8428", func(string, string) (tsdb.Writer, *promapi.Upstream, error) {
+		return euSeries, promapi.NewUpstream("https://tsdb-eu.example:8428"), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter(pool, planes, 0)
 	InstallResidencyObjects(router, planes)
 	InstallResidencyBus(router, planes)
-	t.Cleanup(func() { objectstore.SetTenantRouter(nil); bus.SetNamespaceRouter(nil) })
+	InstallResidencyMetrics(router, planes)
+	t.Cleanup(func() {
+		objectstore.SetTenantRouter(nil)
+		bus.SetNamespaceRouter(nil)
+		tsdb.SetTenantRouter(nil)
+		promapi.SetUpstreamRouter(nil)
+	})
 	def, err := objectstore.NewFS(defaultDir)
 	if err != nil {
 		t.Fatal(err)
@@ -129,8 +144,25 @@ func TestResidencyKeepsPinnedTenantsInTheirPlane(t *testing.T) {
 		usTargets.StorePlacement[StoreClickHouse] != PlacementPinned {
 		t.Fatalf("us placement = %v %v", usTargets.StorePlacement, err)
 	}
-	if euTargets.StorePlacement[StoreBus] != PlacementPinned {
-		t.Fatalf("eu's bus is not pinned: %v", euTargets.StorePlacement)
+	if euTargets.StorePlacement[StoreBus] != PlacementPinned || euTargets.StorePlacement[StoreMetrics] != PlacementPinned {
+		t.Fatalf("eu's bus and metrics are not pinned: %v", euTargets.StorePlacement)
+	}
+
+	// Metrics: the eu tenant's series land only on eu's TSDB, the pooled
+	// tenant's on the default TSDB, and the us tenant's are refused.
+	defaultSeries := newPlaneSeries()
+	routedTSDB := tsdb.Routed(defaultSeries)
+	point := func(tenant string) tsdb.Series {
+		return tsdb.Series{Metric: "probectl_latency_ms", Labels: map[string]string{tsdb.TenantLabel: tenant}, Value: 12, TimeMillis: 1}
+	}
+	if err := routedTSDB.Write(ctx, []tsdb.Series{point(eu), point(pooled)}); err != nil {
+		t.Fatal(err)
+	}
+	if euSeries.count(eu) != 1 || defaultSeries.count(eu) != 0 || defaultSeries.count(pooled) != 1 || euSeries.count(pooled) != 0 {
+		t.Fatalf("series placement: eu TSDB %v, default TSDB %v", euSeries.written, defaultSeries.written)
+	}
+	if err := routedTSDB.Write(ctx, []tsdb.Series{point(us)}); !errors.Is(err, ErrResidencyUnaccounted) || defaultSeries.count(us) != 0 {
+		t.Fatalf("the us tenant's series were written: %v", err)
 	}
 
 	// Bus lanes: the eu tenant's lane exists and is published only on eu's
