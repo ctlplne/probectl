@@ -24,6 +24,8 @@ Reporting rules live in [SECURITY.md](../../SECURITY.md). This page does not rep
 
 Severity sets the response speed: judge the impact, then read off the clock. Cross-tenant exposure sits alone at the top because [tenant isolation](../guardrails.md#g7-1--tenant-isolation-is-the-outermost-boundary) is the product's outermost security boundary.
 
+These are best-effort targets, not service-level agreements: probectl is free and has no support hours.
+
 | Sev | Definition | Examples | Acknowledge | Mitigation target |
 |---|---|---|---|---|
 | **SEV-1** | Cross-tenant data exposure; RCE (remote code execution: an attacker running code on your machines) in an agent or the [control plane](../glossary.md#control-plane); a compromised release artifact or signing path | Tenant A reads tenant B; a malicious artifact is signed | 4h | Fix or kill-switch within 24h; advisory within 72h |

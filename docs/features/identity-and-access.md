@@ -91,9 +91,10 @@ does not list them.
   Tenant users sign in through OIDC. An **identity provider** ([IdP](../glossary.md#idp)) is the system
   that owns the user directory and the login page. After a login it hands
   probectl an **ID token**: a signed statement made of **claims**, which are named
-  facts about the user such as `email` or `amr`. SAML (Security Assertion Markup Language)
-  login is not supported: no source file under `internal`, `cmd`, `ee`,
-  `migrations` or `web/src` mentions it.
+  facts about the user such as `email` or `amr`. A tenant can instead sign in
+  through a SAML (Security Assertion Markup Language) 2.0 IdP, through the same
+  account matching, provisioning, audit and sessions
+  ([SAML 2.0 sign-in](../auth/saml.md)).
 - **Provider operators are a separate domain.** An operator needs a password of
   at least 12 characters and a [TOTP](../glossary.md#totp) code on every login,
   with no password-only path
@@ -256,9 +257,9 @@ error: request failed: Get "https://localhost:8443/v1/me": dial tcp [::1]:8443: 
 
 ## Limits
 
-- **SAML is not supported.** Microsoft Entra ID and Okta use OIDC for login and
-  SCIM for provisioning, so they need no extra connector
-  ([SCIM and ABAC](../scim-abac.md)).
+- **SAML sign-in is started by probectl only.** An IdP cannot start a session
+  on its own (IdP-initiated SSO is refused), and the IdP vouches for identity
+  but grants no roles ([SAML 2.0 sign-in](../auth/saml.md)).
 - **An ABAC `allow` never grants.** ABAC runs only after RBAC allowed the
   request. The highest-priority matching policy decides, and a deny wins a tie.
   A higher-priority `allow` therefore overrides a lower-priority `deny`

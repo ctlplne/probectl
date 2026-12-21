@@ -32,7 +32,8 @@ reporters who wish to be named.
 Confirmed reports run the **incident response plan**
 ([docs/security/incident-response.md](docs/security/incident-response.md)):
 a severity matrix — the lookup table that converts impact into response speed,
-where cross-tenant exposure is SEV-1 by definition — response SLAs, evidence
+where cross-tenant exposure is SEV-1 by definition — best-effort response
+targets (probectl is free and has no support hours or SLAs), evidence
 preservation via the signed audit/WORM tooling (WORM — Write Once, Read Many:
 exported copies a database owner cannot rewrite), operator notification flow,
 and post-incident review. The threat model — the written map of which attacks

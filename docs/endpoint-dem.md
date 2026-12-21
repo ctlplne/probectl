@@ -496,8 +496,8 @@ Evidence, in order of the rows:
 So: Linux has a released artifact and one real-stack proof, on the direct-bus
 route. macOS and Windows build in CI and have installer stand-ins, but no
 release, no test run on those systems, and no proof on real hardware. The
-project as a whole is labelled alpha ([`README.md`](../README.md), lines 13 and
-51); this page does not claim a separate beta tier.
+project as a whole is labelled alpha ([`README.md`](../README.md)); this page
+does not claim a separate beta tier.
 
 ## Who vouches for the device
 

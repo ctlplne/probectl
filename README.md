@@ -45,8 +45,11 @@ telemetry, and license verification is offline. Egress exists only where you
 turn it on, such as a remote AI model, which needs per-tenant consent
 ([Remote-AI egress](docs/ai-egress.md), [Guardrails](docs/guardrails.md)).
 
-> **Status: alpha.** probectl is pre-1.0. Expect rough edges and file what you
-> find. The [product contract](docs/contract/product-contract.json) records what
+> **Status: alpha.** probectl is free, source-available and built in public,
+> and it is pre-1.0. Everything in the free core is yours to use. There are no support
+> hours: expect rough edges, file what you find as a GitHub issue, and report
+> security problems privately through GitHub ([Security](SECURITY.md)). The
+> [product contract](docs/contract/product-contract.json) records what
 > is delivered, and it names the proofs that are deliberately parked instead
 > of implying they pass: three (`E2`, `E3` and `E4`) need reference hardware this
 > project does not have, and one (`L4`) needs external legal review. Verified scale

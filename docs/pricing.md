@@ -45,10 +45,8 @@ Two limits apply to the table.
   sets no price and grants nothing. It is not a published pricing model
   ([Editions and licensing](editions.md#the-license-file)).
 
-OIDC SSO, SCIM, RBAC and ABAC are core, so single sign-on is not a paid
-upgrade. probectl does not support SAML at all, in any plan
-([Identity and access](features/identity-and-access.md) lists it as not
-supported).
+OIDC and SAML 2.0 SSO, SCIM, RBAC and ABAC are core, so single sign-on is not
+a paid upgrade ([SAML 2.0 sign-in](auth/saml.md)).
 
 The assistant is core too. The AI assistant, grounded root-cause analysis,
 semantic query, MCP server and the deterministic air-gapped engine all run
