@@ -108,6 +108,11 @@ type Config struct {
 	// plaintext listener in Kubernetes. Empty disables file health.
 	HealthStateDir string `yaml:"health_state_dir"`
 
+	// SpoolDir (FX-48, F11) keeps a shutdown flush the bus did not take in an
+	// owner-only file there, delivered by the next start. Empty counts the
+	// undelivered batch and loses it.
+	SpoolDir string `yaml:"spool_dir"`
+
 	// RingBufferBytes sizes the L4 kernel ring buffer (live source only); it is
 	// rounded to a valid power-of-two page multiple at load (U-050) and must
 	// not exceed maxRingBufferBytes (EBPF-005). 0 = the 16 MiB default.
@@ -350,6 +355,9 @@ func (c *Config) applyEnv(getenv func(string) string) {
 	if v := getenv("PROBECTL_EBPF_HEALTH_STATE_DIR"); v != "" {
 		c.HealthStateDir = v
 	}
+	if v := getenv("PROBECTL_EBPF_SPOOL_DIR"); v != "" {
+		c.SpoolDir = v
+	}
 	if v := getenv("PROBECTL_EBPF_L7_CAPTURE"); v != "" {
 		c.L7CaptureEnabled = v == "true"
 	}
@@ -458,6 +466,9 @@ func (c *Config) validate() error {
 	}
 	if c.TenantID == "" {
 		return fmt.Errorf("ebpf: tenant_id is required (PROBECTL_EBPF_TENANT_ID or config)")
+	}
+	if c.SpoolDir != "" && !filepath.IsAbs(c.SpoolDir) {
+		return fmt.Errorf("ebpf: spool_dir must be an absolute path")
 	}
 	if len(c.AgentID) > maxAgentIDBytes || strings.ContainsFunc(c.AgentID, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
 		return fmt.Errorf("ebpf: agent_id must be the registered collector id (printable, no whitespace, at most %d bytes)", maxAgentIDBytes)

@@ -90,6 +90,13 @@ type Agent struct {
 	publishBatches atomic.Uint64 // flushes that were acknowledged clean
 	publishDegrade atomic.Bool   // the most recent flush did not deliver
 
+	// spool keeps an undelivered shutdown flush for the next start (F11);
+	// nil without spool_dir.
+	spool          *flushSpool
+	spooledFlushes atomic.Uint64
+	spoolReplayed  atomic.Uint64
+	spoolDropped   atomic.Uint64
+
 	// ready flips true once the flow source is streaming — the readiness
 	// probe's signal (OPS-001). started records process liveness.
 	ready   atomic.Bool
@@ -123,6 +130,12 @@ func (a *Agent) L7Evicted() uint64 { return a.l7Evicted.Load() }
 // actually means "delivered". PublishDegraded is true while the most recent
 // flush failed to deliver; Ready() follows it.
 func (a *Agent) PublishFailures() uint64 { return a.publishFailed.Load() }
+
+// FlushSpoolStats reports shutdown flushes kept for the next start, spooled
+// flushes delivered, and those lost or refused (F11).
+func (a *Agent) FlushSpoolStats() (spooled, replayed, dropped uint64) {
+	return a.spooledFlushes.Load(), a.spoolReplayed.Load(), a.spoolDropped.Load()
+}
 
 // PublishDegraded reports whether the latest flush failed to deliver.
 func (a *Agent) PublishDegraded() bool { return a.publishDegrade.Load() }
@@ -360,6 +373,14 @@ func newAgent(cfg *Config, b bus.Bus, log *slog.Logger, src Source, policy L7Pol
 	}
 	a.l7source, a.l7mode = l7src, l7st.mode
 	a.setL7State(l7st)
+	if cfg.SpoolDir != "" {
+		if a.spool, err = openFlushSpool(cfg.SpoolDir); err != nil {
+			if policy != nil {
+				_ = policy.Close()
+			}
+			return nil, err
+		}
+	}
 	return a.withPublishVerification(b, publishVerifyTimeout(cfg.FlushInterval)), nil
 }
 
@@ -527,6 +548,8 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 	// Source attached and streaming: readiness is satisfied (OPS-001).
 	a.ready.Store(true)
 	defer a.ready.Store(false)
+	// F11: a shutdown flush an earlier run could not deliver goes first.
+	a.replaySpool(ctx)
 
 	var l7events <-chan L7Event
 	defer func() { runErr = errors.Join(runErr, a.closeL7()) }()
@@ -785,6 +808,7 @@ func (a *Agent) flushFinal(ctx context.Context) {
 }
 
 func (a *Agent) flushWith(ctx context.Context, final bool) {
+	a.replaySpool(ctx)
 	a.releaseHeldFlows(time.Now(), final)
 	a.pruneL7(time.Now())
 	countersChanged := a.syncDrops()
@@ -801,9 +825,15 @@ func (a *Agent) flushWith(ctx context.Context, final bool) {
 		a.publishFailed.Add(1)
 		a.publishDegrade.Store(true)
 		a.log.Error("ebpf emit failed", "error", err, "flows", len(flows), "edges", len(edges), "l7_calls", len(l7calls))
+		if final {
+			a.spoolFinalFlush(flows, edges, l7calls)
+		}
 		return
 	}
 	if !a.verifyPublished(ctx, len(flows), len(edges), len(l7calls)) {
+		if final {
+			a.spoolFinalFlush(flows, edges, l7calls)
+		}
 		return
 	}
 	a.logFlushStats("ebpf flows emitted", len(flows), len(edges), len(l7calls))

@@ -131,6 +131,16 @@ func run(args []string) error {
 	metricsRuntime.WatchGauge("probectl_ebpf_publish_failures_total",
 		"eBPF records the bus reported undelivered, plus flushes never acknowledged (DPR-071).",
 		func() float64 { return float64(agent.PublishFailures()) })
+	// FX-48 (F11): shutdown flushes kept on disk for the next start.
+	metricsRuntime.WatchGauge("probectl_ebpf_flush_spooled_total",
+		"Undelivered eBPF shutdown flushes kept in spool_dir for the next start (F11).",
+		func() float64 { spooled, _, _ := agent.FlushSpoolStats(); return float64(spooled) })
+	metricsRuntime.WatchGauge("probectl_ebpf_flush_spool_replayed_total",
+		"Spooled eBPF flushes delivered after a restart (F11).",
+		func() float64 { _, replayed, _ := agent.FlushSpoolStats(); return float64(replayed) })
+	metricsRuntime.WatchGauge("probectl_ebpf_flush_spool_dropped_total",
+		"eBPF shutdown flushes the spool could not keep, or spooled batches refused on replay (F11).",
+		func() float64 { _, _, dropped := agent.FlushSpoolStats(); return float64(dropped) })
 	metricsRuntime.WatchGauge("probectl_ebpf_publish_degraded",
 		"1 while the most recent eBPF flush failed to deliver; the agent's readiness follows it.",
 		func() float64 {

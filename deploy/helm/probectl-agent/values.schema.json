@@ -439,6 +439,15 @@
           "pattern": "^/"
         }
       }
+    },
+    "flushSpool": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "mountPath": { "type": "string", "pattern": "^/" },
+        "sizeLimit": { "type": "string", "minLength": 1 }
+      }
     }
   }
 }

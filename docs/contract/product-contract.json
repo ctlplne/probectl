@@ -81,7 +81,7 @@
       ],
       "name": "eBPF host/L7 agent (L7 preview)",
       "status": "partial",
-      "evidence": "`internal/ebpf` · *kernel-matrix*. Beta L7 is preview: consented TLS-library capture only, requested metadata redaction by default; unframed live and fixture capture currently runs at effective length-only. No live socket-level cleartext fallback. Full L7 5-tuple/HTTP1 coverage and shipped-stack proof remain incomplete."
+      "evidence": "`internal/ebpf` · *kernel-matrix*. Beta L7 is preview: consented TLS-library capture only, requested metadata redaction by default; unframed live and fixture capture currently runs at effective length-only. No live socket-level cleartext fallback. A shutdown flush the bus refused is kept in `spool_dir` and delivered by the next start under the current L7 mode and bound tenant (`TestShippedAgentDeliversAShutdownFlushTheBusRefused`, the shipped binary against a real broker). Full L7 5-tuple/HTTP1 coverage and shipped-stack proof remain incomplete."
     },
     {
       "ids": [

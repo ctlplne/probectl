@@ -297,7 +297,18 @@ for an in-process retry. An event left in the kernel after the process exits
 still needs operator inspection and removal before another capture attempt.
 The Linux tracefs retry test uses a temporary ordinary file and never writes
 to the host's tracefs. A failed final bus flush is counted and marks the
-agent degraded, but durable retry across process restart remains open.
+agent degraded. With `spool_dir` set, which the packaged config and the agent
+chart do, the agent also keeps that flush as an owner-only file. The next start
+delivers it before anything new, and keeps retrying on every flush while the bus
+is away ([`flushspool.go`](../internal/ebpf/flushspool.go)). Replay applies the
+current L7 capture mode, refuses a batch that names another tenant, and drops
+its service map once the new process has published a newer one. The proof runs
+the shipped binary twice: first against a broker that is not there, then
+against a real one
+([`flushspool_integration_test.go`](../internal/ebpf/flushspool_integration_test.go)).
+The flush spool metrics are `probectl_ebpf_flush_spooled_total`,
+`probectl_ebpf_flush_spool_replayed_total` and
+`probectl_ebpf_flush_spool_dropped_total`.
 
 ### Kernel lockdown
 

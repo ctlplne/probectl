@@ -318,6 +318,14 @@ updateStrategy:
 # OPS-001/WIRE-004: liveness/readiness probes. The secure default is exec mode:
 # the agent writes state files and Kubernetes probes them with the binary, so no
 # plaintext listener is opened. Legacy HTTP mode is refused.
+# FX-48 (F11): a shutdown flush the bus refused (the bus is down as the pod
+# stops) is kept here and delivered by the next start of the container. The
+# emptyDir survives a container restart but not the pod's replacement.
+flushSpool:
+  enabled: true
+  mountPath: /var/lib/probectl-ebpf-agent/spool
+  sizeLimit: 128Mi
+
 health:
   enabled: true
   mode: exec

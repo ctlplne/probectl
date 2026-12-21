@@ -994,6 +994,13 @@
       ]
     },
     {
+      "ref": "test:internal/ebpf/flushspool_integration_test.go#TestShippedAgentDeliversAShutdownFlushTheBusRefused",
+      "profile": "integration",
+      "capabilities": [
+        "F11"
+      ]
+    },
+    {
       "ref": "release:scripts/release_ebpf_integrity.sh",
       "profile": "release",
       "capabilities": [

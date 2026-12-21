@@ -215,9 +215,9 @@ capabilities:
     cli: {refs: ["cli:probectl ebpf service-map"]}
     ui: {refs: ["ui:F11@/planes/ebpf"]}
     docs: {refs: ["file:docs/ebpf-agent.md#eBPF host agent"]}
-    config_keys: {refs: ["config:PROBECTL_EBPF_CONFIG", "config:PROBECTL_EBPF_L7_CAPTURE"]}
+    config_keys: {refs: ["config:PROBECTL_EBPF_CONFIG", "config:PROBECTL_EBPF_L7_CAPTURE", "config:PROBECTL_EBPF_SPOOL_DIR"]}
     telemetry: {refs: ["file:internal/ebpf"]}
-    real_stack_proof: {refs: ["test:internal/ebpf/shipped_live_integration_test.go#TestShippedLiveEBPFAgentReachesOnlyItsTenant"]}
+    real_stack_proof: {refs: ["test:internal/ebpf/shipped_live_integration_test.go#TestShippedLiveEBPFAgentReachesOnlyItsTenant", "test:internal/ebpf/flushspool_integration_test.go#TestShippedAgentDeliversAShutdownFlushTheBusRefused"]}
     migration: *no_migration
 
   - id: F12

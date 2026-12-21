@@ -247,6 +247,11 @@ spec:
             - name: PROBECTL_EBPF_BUS_NAMESPACE
               value: {{ . | quote }}
             {{- end }}
+            {{- if .Values.flushSpool.enabled }}
+            # FX-48 (F11): a refused shutdown flush waits here for the next start.
+            - name: PROBECTL_EBPF_SPOOL_DIR
+              value: {{ .Values.flushSpool.mountPath | quote }}
+            {{- end }}
             {{- if .Values.metrics.enabled }}
             - name: PROBECTL_EBPF_METRICS_ADDR
               value: {{ printf "%s:%v" .Values.metrics.bindAddress .Values.metrics.port | quote }}
@@ -347,6 +352,10 @@ spec:
             - name: health-state
               mountPath: {{ required "health.stateDir is required when health.mode=exec" .Values.health.stateDir | quote }}
             {{- end }}
+            {{- if .Values.flushSpool.enabled }}
+            - name: flush-spool
+              mountPath: {{ .Values.flushSpool.mountPath | quote }}
+            {{- end }}
             {{- if .Values.metrics.enabled }}
             - name: metrics-tls
               mountPath: /etc/probectl/metrics-tls
@@ -405,6 +414,11 @@ spec:
         # pod listener while the root filesystem stays read-only.
         - name: health-state
           emptyDir: {}
+        {{- end }}
+        {{- if .Values.flushSpool.enabled }}
+        - name: flush-spool
+          emptyDir:
+            sizeLimit: {{ .Values.flushSpool.sizeLimit | quote }}
         {{- end }}
         {{- if and .Values.bus.tls.enabled .Values.bus.tls.existingSecret }}
         - name: bus-tls

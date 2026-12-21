@@ -18,6 +18,7 @@ bus:
   namespace: ""               # siloed bus lane for this tenant; empty = pooled
 proc_root: /proc              # procfs root used for process/cgroup enrichment
 flush_interval: 10s           # how often flows and the service map are emitted
+spool_dir: /var/lib/probectl-ebpf-agent/spool  # a shutdown flush the bus refused waits here for the next start
 # Kernel ring buffers, live source only. The packaged binary is the -tags ebpf
 # live build (the release refuses a fixture-only one), so these are in effect;
 # they need LimitMEMLOCK, which the shipped unit already sets.
