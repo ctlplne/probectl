@@ -94,14 +94,15 @@ type nativeSeasonalFlowInput struct {
 
 type nativeSeasonalInput struct {
 	alert.SeasonalBaselineInput
-	TestID NativeRoleUUID           `json:"test_id,omitempty"`
-	Flow   *nativeSeasonalFlowInput `json:"flow,omitempty"`
+	MinimumChange NativeStatistic          `json:"minimum_change"`
+	TestID        NativeRoleUUID           `json:"test_id,omitempty"`
+	Flow          *nativeSeasonalFlowInput `json:"flow,omitempty"`
 }
 
 func projectSeasonalSourceState(state alert.SeasonalSourceState) any {
 	var source *nativeSeasonalInput
 	if state.Source != nil {
-		source = &nativeSeasonalInput{SeasonalBaselineInput: *state.Source, TestID: NativeRoleUUID(state.Source.TestID)}
+		source = &nativeSeasonalInput{SeasonalBaselineInput: *state.Source, MinimumChange: NativeStatistic(state.Source.MinimumChange), TestID: NativeRoleUUID(state.Source.TestID)}
 		if view := state.Source.Flow; view != nil {
 			source.Flow = &nativeSeasonalFlowInput{NativeRoleUUID(view.ViewID), NativeRoleRevision(view.ViewVersion), view.Measure}
 		}

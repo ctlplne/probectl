@@ -38,6 +38,13 @@ func (s *Server) readNativeInstantTestStatus(ctx context.Context, actor *auth.Pr
 		return nil, err
 	}
 	// Scope checks precede the typed identifier projection for the redactor.
+	return marshalNativeInstantRun(view)
+}
+
+// marshalNativeInstantRun types the run's server identities and carries each
+// agent's stored result as a measurement document, so a measured decimal is
+// never masked outside a JSON string. Result text keeps full redaction.
+func marshalNativeInstantRun(view instantRunView) (json.RawMessage, error) {
 	type agentView struct {
 		ID     mcp.NativeRoleUUID `json:"agent_id"`
 		State  string             `json:"state"`
@@ -56,5 +63,9 @@ func (s *Server) readNativeInstantTestStatus(ctx context.Context, actor *auth.Pr
 	for _, agent := range view.Agents {
 		out.Agents = append(out.Agents, agentView{mcp.NativeRoleUUID(agent.AgentID), agent.State, agent.Result})
 	}
-	return json.Marshal(out)
+	body, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	return mcp.NativeMeasurements(body)
 }

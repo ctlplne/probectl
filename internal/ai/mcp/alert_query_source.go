@@ -84,7 +84,11 @@ func WithAlertQueryBackend(backend AlertQueryBackend, schemas map[string]json.Ra
 					return nil, argErr("an exact saved revision, schedule and grouped condition are required")
 				}
 				input.QuerySource = normalized
-				return backend.AlertQueryCreate(ctx, p, input)
+				rule, err := backend.AlertQueryCreate(ctx, p, input)
+				if err != nil {
+					return nil, err
+				}
+				return nativeRule(rule), nil
 			}},
 			{Name: "alert_query_source_get", Permission: "alert.read", ExtraPermissions: []string{"ai.query", "flow.read"}, Description: "Read an exact saved-query alert source under current source grants, without stored credential ceilings or baseline values.", Invoke: func(ctx context.Context, p *auth.Principal, raw json.RawMessage) (any, error) {
 				var input struct {
@@ -122,4 +126,16 @@ func WithAlertQueryBackend(backend AlertQueryBackend, schemas map[string]json.Ra
 			s.order = append(s.order, tool.Name)
 		}
 	}
+}
+
+// nativeRuleNumbers carries a returned rule's numeric parameters as typed
+// statistics. Rule names, labels and every other text keep full redaction.
+type nativeRuleNumbers struct {
+	alert.Rule
+	Threshold   NativeStatistic `json:"threshold,omitempty"`
+	Sensitivity NativeStatistic `json:"sensitivity,omitempty"`
+}
+
+func nativeRule(rule alert.Rule) nativeRuleNumbers {
+	return nativeRuleNumbers{rule, NativeStatistic(rule.Threshold), NativeStatistic(rule.Sensitivity)}
 }

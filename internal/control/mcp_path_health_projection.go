@@ -85,8 +85,12 @@ type nativePathInterfaceHealth struct {
 
 type nativePathHealthErrorTrend struct {
 	pathHealthErrorTrend
-	Metric       nativePathHealthMetric    `json:"metric"`
-	Observations []nativePathHealthCounter `json:"observations"`
+	Metric         nativePathHealthMetric    `json:"metric"`
+	Sensitivity    mcp.NativeStatistic       `json:"sensitivity"`
+	BaselineMean   *mcp.NativeStatistic      `json:"baseline_mean,omitempty"`
+	BaselineStddev *mcp.NativeStatistic      `json:"baseline_stddev,omitempty"`
+	Score          *mcp.NativeStatistic      `json:"score,omitempty"`
+	Observations   []nativePathHealthCounter `json:"observations"`
 }
 
 func nativePathCounter(counter pathHealthCounter) nativePathHealthCounter {
@@ -140,7 +144,9 @@ func marshalNativePathHealth(result pathHealthResult) (json.RawMessage, error) {
 				hop.Health.Counters = append(hop.Health.Counters, nativePathCounter(counter))
 			}
 			for _, trend := range health.ErrorTrends {
-				entry := nativePathHealthErrorTrend{pathHealthErrorTrend: trend, Metric: nativePathHealthMetric(trend.Metric), Observations: make([]nativePathHealthCounter, 0, len(trend.Observations))}
+				entry := nativePathHealthErrorTrend{pathHealthErrorTrend: trend, Metric: nativePathHealthMetric(trend.Metric), Sensitivity: mcp.NativeStatistic(trend.Sensitivity),
+					BaselineMean: mcp.NativeStatisticRef(trend.BaselineMean), BaselineStddev: mcp.NativeStatisticRef(trend.BaselineStddev), Score: mcp.NativeStatisticRef(trend.Score),
+					Observations: make([]nativePathHealthCounter, 0, len(trend.Observations))}
 				for _, counter := range trend.Observations {
 					entry.Observations = append(entry.Observations, nativePathCounter(counter))
 				}

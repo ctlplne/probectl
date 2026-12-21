@@ -25,7 +25,13 @@ func TestPathHealthNativeMetadataPreservesOriginalNumbersAndFullSourceRedaction(
 		}}}}}
 	trendCounter := value.Items[0].Health.Counters[0]
 	trendCounter.Metric = "probectl.device.if.in.fcs.errors"
-	value.Items[0].Health.ErrorTrends = []pathHealthErrorTrend{{Metric: trendCounter.Metric, State: "rising_minimum_rate", Model: "local-zscore-v1", Observations: []pathHealthCounter{trendCounter}}}
+	// Model statistics whose shortest decimal carries a Luhn-valid card run:
+	// a fraction (0.4111111111111111) and a 13-digit integer part.
+	mean, stddev, score := 0.4111111111111111, 4222222222222.5, -0.4111111111111111
+	value.Items[0].Health.ErrorTrends = []pathHealthErrorTrend{{Metric: trendCounter.Metric, State: "rising_minimum_rate", Model: "local-zscore-v1", Sensitivity: 3, BaselineMean: &mean, BaselineStddev: &stddev, Score: &score, Observations: []pathHealthCounter{trendCounter}}}
+	if plain, err := json.Marshal(value); err != nil || !strings.Contains(string(plain), "0.4111111111111111") || !strings.Contains(string(plain), "4222222222222.5") {
+		t.Fatal("fixture statistics no longer carry card-shaped decimal runs")
+	}
 	raw, err := marshalNativePathHealth(value)
 	if err != nil {
 		t.Fatal(err)
@@ -45,6 +51,10 @@ func TestPathHealthNativeMetadataPreservesOriginalNumbersAndFullSourceRedaction(
 		}
 		if len(health.ErrorTrends) != 1 || health.ErrorTrends[0].Metric != trendCounter.Metric || len(health.ErrorTrends[0].Observations) != 1 || health.ErrorTrends[0].Observations[0].Value != card || health.ErrorTrends[0].Observations[0].PreviousValue != "9007199254740993" || health.ErrorTrends[0].Observations[0].CaptureKey != strings.Repeat("4", 64) {
 			t.Fatal("baseline observations lost original words, metric or capture metadata during mandatory redaction")
+		}
+		trend := health.ErrorTrends[0]
+		if trend.Sensitivity != 3 || trend.BaselineMean == nil || *trend.BaselineMean != mean || trend.BaselineStddev == nil || *trend.BaselineStddev != stddev || trend.Score == nil || *trend.Score != score {
+			t.Fatal("model statistics were not carried exactly through mandatory redaction")
 		}
 		if policy.MaskIPs && (got.Items[0].IP == value.Items[0].IP || health.AgentID == value.Items[0].Health.AgentID) {
 			t.Fatal("arbitrary path/source text bypassed full default redaction")

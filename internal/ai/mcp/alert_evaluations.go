@@ -62,29 +62,27 @@ func WithAlertEvaluationBackend(backend AlertEvaluationBackend, schema json.RawM
 	}
 }
 
-// Preserve typed server identities in the already-authorized flow evidence.
-// Free text, including citation text and any stored strings, still traverses
-// normal native response redaction.
+// Preserve typed server identities in the already-authorized flow evidence,
+// and carry every measured or model number as a typed statistic so mandatory
+// redaction cannot mask digits outside a JSON string. Free text, including
+// citation text, labels and any stored strings, still traverses normal native
+// response redaction.
 func projectNativeAlertEvaluations(result alert.EvaluationsResult) any {
 	items := make([]any, 0, len(result.Items))
-	hasFlow := false
 	for _, item := range result.Items {
+		receipt := nativeEvaluation(item)
 		evidence := item.Expectation.Seasonal
 		if evidence == nil || evidence.Exact == nil {
-			items = append(items, item)
+			items = append(items, receipt)
 			continue
 		}
-		hasFlow = true
 		items = append(items, nativeFlowEvaluationReceipt{
-			EvaluationReceipt: item,
-			RuleID:            NativeRoleUUID(item.RuleID),
-			Expectation: nativeFlowEvaluationExpectation{EvaluationExpectation: item.Expectation,
-				Seasonal: nativeFlowSeasonalEvidence{SeasonalEvaluationEvidence: *evidence,
+			nativeEvaluationReceipt: receipt,
+			RuleID:                  NativeRoleUUID(item.RuleID),
+			Expectation: nativeFlowEvaluationExpectation{nativeEvaluationExpectation: receipt.Expectation,
+				Seasonal: nativeFlowSeasonalEvidence{nativeSeasonalEvidence: *receipt.Expectation.Seasonal,
 					Subject: NativeRoleDigest(evidence.Subject), IncidentID: NativeRoleUUID(evidence.IncidentID)}},
 		})
-	}
-	if !hasFlow {
-		return result
 	}
 	return struct {
 		alert.EvaluationsResult
@@ -92,19 +90,61 @@ func projectNativeAlertEvaluations(result alert.EvaluationsResult) any {
 	}{result, items}
 }
 
-type nativeFlowEvaluationReceipt struct {
+func nativeEvaluation(item alert.EvaluationReceipt) nativeEvaluationReceipt {
+	expectation := item.Expectation
+	out := nativeEvaluationReceipt{EvaluationReceipt: item, ObservedValue: NativeStatisticRef(item.ObservedValue),
+		Expectation: nativeEvaluationExpectation{EvaluationExpectation: expectation, Threshold: NativeStatisticRef(expectation.Threshold),
+			Mean: NativeStatisticRef(expectation.Mean), StdDev: NativeStatisticRef(expectation.StdDev), Lower: NativeStatisticRef(expectation.Lower), Upper: NativeStatisticRef(expectation.Upper)}}
+	if seasonal := expectation.Seasonal; seasonal != nil {
+		calendar := seasonal.Calendar
+		out.Expectation.Seasonal = &nativeSeasonalEvidence{SeasonalEvaluationEvidence: *seasonal, Calendar: nativeSeasonalCalendar{SeasonalEvaluationCalendar: calendar,
+			Median: NativeStatisticRef(calendar.Median), Spread: NativeStatisticRef(calendar.Spread), Lower: NativeStatisticRef(calendar.Lower), Upper: NativeStatisticRef(calendar.Upper)}}
+	}
+	return out
+}
+
+type nativeEvaluationReceipt struct {
 	alert.EvaluationReceipt
+	ObservedValue *NativeStatistic            `json:"observed_value,omitempty"`
+	Expectation   nativeEvaluationExpectation `json:"expectation"`
+}
+
+type nativeEvaluationExpectation struct {
+	alert.EvaluationExpectation
+	Threshold *NativeStatistic        `json:"threshold,omitempty"`
+	Mean      *NativeStatistic        `json:"mean,omitempty"`
+	StdDev    *NativeStatistic        `json:"stddev,omitempty"`
+	Lower     *NativeStatistic        `json:"lower,omitempty"`
+	Upper     *NativeStatistic        `json:"upper,omitempty"`
+	Seasonal  *nativeSeasonalEvidence `json:"seasonal,omitempty"`
+}
+
+type nativeSeasonalEvidence struct {
+	alert.SeasonalEvaluationEvidence
+	Calendar nativeSeasonalCalendar `json:"calendar"`
+}
+
+type nativeSeasonalCalendar struct {
+	alert.SeasonalEvaluationCalendar
+	Median *NativeStatistic `json:"median,omitempty"`
+	Spread *NativeStatistic `json:"robust_spread,omitempty"`
+	Lower  *NativeStatistic `json:"lower,omitempty"`
+	Upper  *NativeStatistic `json:"upper,omitempty"`
+}
+
+type nativeFlowEvaluationReceipt struct {
+	nativeEvaluationReceipt
 	RuleID      NativeRoleUUID                  `json:"rule_id"`
 	Expectation nativeFlowEvaluationExpectation `json:"expectation"`
 }
 
 type nativeFlowEvaluationExpectation struct {
-	alert.EvaluationExpectation
+	nativeEvaluationExpectation
 	Seasonal nativeFlowSeasonalEvidence `json:"seasonal"`
 }
 
 type nativeFlowSeasonalEvidence struct {
-	alert.SeasonalEvaluationEvidence
+	nativeSeasonalEvidence
 	Subject    NativeRoleDigest `json:"subject"`
 	IncidentID NativeRoleUUID   `json:"incident_id,omitempty"`
 }

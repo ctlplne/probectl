@@ -379,6 +379,10 @@ Four facts belong to the MCP surface:
 - Redaction applies to the text and to `structuredContent`. Native tools keep validated server-created
   identifiers, counter words and receipt IDs exact; arbitrary source text still goes through the tenant's
   full redaction policy (`server.go:618-639`; the per-tool exceptions are named in the catalog notes).
+  A measured or model number (a latency, loss ratio, gauge, baseline or score) is written in exponent
+  form, the same JSON number. A plain decimal such as `0.4111111111111111` holds a digit run that the
+  always-on payment-card rule masks in place, outside any string, which used to fail the whole result
+  ([`native_statistic.go`](../internal/ai/mcp/native_statistic.go)).
 - A failed audit write fails closed: the client gets `-32004` and no result. This holds for the call audit
   and the egress receipt (`server.go:577-592`).
 - MCP dependency failures log a bounded `error_class` with the tenant, tool and phase. Raw backend, policy,

@@ -28,6 +28,25 @@ type nativeDeviceMetrics struct {
 	Source         string                `json:"source,omitempty"`
 }
 
+// nativeDeviceMetricSummary carries a gauge as a typed measurement: an octet
+// gauge or a fractional reading can hold a card-shaped digit run that the
+// always-on floor would mask outside a JSON string. Text stays fully redacted.
+type nativeDeviceMetricSummary struct {
+	deviceMetricSummary
+	Value mcp.NativeStatistic `json:"value"`
+}
+
+func marshalNativeDeviceMetrics(result nativeDeviceMetrics) (json.RawMessage, error) {
+	items := make([]nativeDeviceMetricSummary, 0, len(result.Items))
+	for _, item := range result.Items {
+		items = append(items, nativeDeviceMetricSummary{item, mcp.NativeStatistic(item.Value)})
+	}
+	return json.Marshal(struct {
+		nativeDeviceMetrics
+		Items []nativeDeviceMetricSummary `json:"items"`
+	}{result, items})
+}
+
 func deviceMetricsToolOption(server *Server) (mcp.Option, error) {
 	schema, err := deviceQueryToolSchema("/v1/device/metrics", 3)
 	if err != nil {
@@ -106,7 +125,7 @@ func (b mcpDeviceMetricsBackend) DeviceMetrics(ctx context.Context, actor *auth.
 	if err != nil {
 		return nil, err
 	}
-	body, err := json.Marshal(result)
+	body, err := marshalNativeDeviceMetrics(result)
 	if err != nil {
 		return nil, err
 	}
@@ -119,8 +138,9 @@ func (b mcpDeviceMetricsBackend) DeviceMetrics(ctx context.Context, actor *auth.
 	}, func() {}); err != nil {
 		return nil, err
 	}
-	// Numeric gauges stay numeric; every sender-supplied string goes through
-	// ordinary native full redaction. No canonical source identity is asserted.
+	// Numeric gauges stay numeric, written as typed measurements; every
+	// sender-supplied string goes through ordinary native full redaction. No
+	// canonical source identity is asserted.
 	return body, ctx.Err()
 }
 

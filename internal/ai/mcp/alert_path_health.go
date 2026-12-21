@@ -100,10 +100,10 @@ func WithAlertPathHealthBackend(backend AlertPathHealthBackend, schemas map[stri
 					return nil, err
 				}
 				return struct {
-					alert.Rule
+					nativeRuleNumbers
 					ID       NativeRoleUUID `json:"id"`
 					TenantID NativeRoleUUID `json:"tenant_id"`
-				}{rule, NativeRoleUUID(rule.ID), NativeRoleUUID(rule.TenantID)}, nil
+				}{nativeRule(rule), NativeRoleUUID(rule.ID), NativeRoleUUID(rule.TenantID)}, nil
 			}},
 			{Name: "alert_path_health_get", Permission: "alert.read", ExtraPermissions: []string{"ai.query", "test.read", "entities.read", "metrics.read"}, Description: "Read a path-error alert source after a complete current source preview under your grants. Stored credential ceilings and baseline values are never returned.", Invoke: func(ctx context.Context, p *auth.Principal, raw json.RawMessage) (any, error) {
 				var input struct {

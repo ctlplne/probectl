@@ -63,14 +63,6 @@ func (s *Server) nativePathHistory(ctx context.Context, actor *auth.Principal, c
 	if err != nil {
 		return nil, err
 	}
-	type nativeRound struct {
-		pathstore.Snapshot
-		ID mcp.NativePathRoundID `json:"id"`
-	}
-	items := make([]nativeRound, 0, len(rounds))
-	for _, round := range rounds {
-		items = append(items, nativeRound{round, mcp.NativePathRoundID(round.ID)})
-	}
 	if err := mcp.RetainNativePublication(ctx, func(active context.Context) error {
 		if err := b.check(active, actor); err != nil {
 			return err
@@ -86,5 +78,24 @@ func (s *Server) nativePathHistory(ctx context.Context, actor *auth.Principal, c
 	}, func() {}); err != nil {
 		return nil, err
 	}
-	return json.Marshal(map[string][]nativeRound{"items": items})
+	return marshalNativePathRounds(rounds)
+}
+
+// marshalNativePathRounds types each round identity and carries the rounds as
+// a measurement document: hop loss, latency and location numbers are measured,
+// so none is masked outside a JSON string. Responder text keeps full redaction.
+func marshalNativePathRounds(rounds []pathstore.Snapshot) (json.RawMessage, error) {
+	type nativeRound struct {
+		pathstore.Snapshot
+		ID mcp.NativePathRoundID `json:"id"`
+	}
+	items := make([]nativeRound, 0, len(rounds))
+	for _, round := range rounds {
+		items = append(items, nativeRound{round, mcp.NativePathRoundID(round.ID)})
+	}
+	body, err := json.Marshal(map[string][]nativeRound{"items": items})
+	if err != nil {
+		return nil, err
+	}
+	return mcp.NativeMeasurements(body)
 }
