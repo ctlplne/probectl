@@ -223,7 +223,7 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
             {{- include "probectl.scrubUIDs" (dict "root" $ "sc" .Values.securityContext) | nindent 12 }}
-          {{- if or .Values.control.tls.enabled (and .Values.objectStore.enabled (eq .Values.objectStore.mode "filesystem")) (((.Values.audit | default dict).worm | default dict).enabled) ((.Values.control.otlp.tls | default dict).existingSecret) .Values.license.existingSecret .Values.control.trustBundle.existingConfigMap .Values.control.credentialFiles.existingSecret .Values.control.agentListener.enabled (.Values.control.slo | default dict).existingConfigMap .Values.control.extraVolumeMounts }}
+          {{- if or .Values.control.tls.enabled (and .Values.objectStore.enabled (eq .Values.objectStore.mode "filesystem")) (((.Values.audit | default dict).worm | default dict).enabled) (((.Values.audit | default dict).spool | default dict).enabled) ((.Values.control.otlp.tls | default dict).existingSecret) .Values.license.existingSecret .Values.control.trustBundle.existingConfigMap .Values.control.credentialFiles.existingSecret .Values.control.agentListener.enabled (.Values.control.slo | default dict).existingConfigMap .Values.control.extraVolumeMounts }}
           volumeMounts:
             {{- if .Values.control.tls.enabled }}
             - name: control-tls
@@ -269,13 +269,18 @@ spec:
             - name: audit-worm
               mountPath: {{ default "/var/lib/probectl/audit-worm" .Values.audit.worm.mountPath | quote }}
             {{- end }}
+            {{- if ((.Values.audit | default dict).spool | default dict).enabled }}
+            # FX-48 (F33): sealed deferred audit events, replayed on restart.
+            - name: audit-spool
+              mountPath: {{ default "/var/lib/probectl/audit-spool" .Values.audit.spool.mountPath | quote }}
+            {{- end }}
             {{- if .Values.license.existingSecret }}
             - name: license
               mountPath: {{ .Values.license.mountPath | quote }}
               readOnly: true
             {{- end }}
           {{- end }}
-      {{- if or .Values.control.tls.enabled (and .Values.objectStore.enabled (eq .Values.objectStore.mode "filesystem")) (((.Values.audit | default dict).worm | default dict).enabled) ((.Values.control.otlp.tls | default dict).existingSecret) .Values.license.existingSecret .Values.control.trustBundle.existingConfigMap .Values.control.credentialFiles.existingSecret .Values.control.agentListener.enabled (.Values.control.slo | default dict).existingConfigMap .Values.control.extraVolumes }}
+      {{- if or .Values.control.tls.enabled (and .Values.objectStore.enabled (eq .Values.objectStore.mode "filesystem")) (((.Values.audit | default dict).worm | default dict).enabled) (((.Values.audit | default dict).spool | default dict).enabled) ((.Values.control.otlp.tls | default dict).existingSecret) .Values.license.existingSecret .Values.control.trustBundle.existingConfigMap .Values.control.credentialFiles.existingSecret .Values.control.agentListener.enabled (.Values.control.slo | default dict).existingConfigMap .Values.control.extraVolumes }}
       volumes:
         {{- if (.Values.control.slo | default dict).existingConfigMap }}
         # DPR-064: OpenSLO definitions (every key of the ConfigMap is a file).
@@ -356,6 +361,16 @@ spec:
         - name: audit-worm
           persistentVolumeClaim:
             claimName: {{ required "audit.worm.existingClaim is required when audit.worm.enabled=true" .Values.audit.worm.existingClaim | quote }}
+        {{- end }}
+        {{- if ((.Values.audit | default dict).spool | default dict).enabled }}
+        - name: audit-spool
+          {{- if .Values.audit.spool.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.audit.spool.existingClaim | quote }}
+          {{- else }}
+          emptyDir:
+            sizeLimit: {{ default "64Mi" .Values.audit.spool.sizeLimit | quote }}
+          {{- end }}
         {{- end }}
       {{- end }}
       {{- with .Values.topologySpreadConstraints }}

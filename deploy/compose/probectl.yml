@@ -258,6 +258,10 @@ services:
       # live under the same operator-owned persistent volume. Lifecycle
       # export/erase inventories and deletes this exact tenant-prefixed store.
       PROBECTL_OBJECTSTORE_DIR: ${PROBECTL_OBJECTSTORE_DIR:-/var/lib/probectl/objects}
+      # FX-48 (F33): a sensitive read served while the writer is fenced during
+      # a failover seals its audit event here before it is served, so a
+      # restarted control plane replays it instead of losing it.
+      PROBECTL_AUDIT_SPOOL_DIR: ${PROBECTL_AUDIT_SPOOL_DIR:-/var/lib/probectl/audit-spool}
       # Stable Ed25519 identity for immutable incident evidence packages. The
       # key is generated once at 0600 on the persistent control volume.
       PROBECTL_EVIDENCE_SIGNING_KEY_FILE: ${PROBECTL_EVIDENCE_SIGNING_KEY_FILE:-/var/lib/probectl/evidence-signing-ed25519.pem}

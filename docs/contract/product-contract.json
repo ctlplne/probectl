@@ -257,7 +257,7 @@
       ],
       "name": "Multi-region / HA",
       "status": "partial",
-      "evidence": "stateless request/ingest path + PostgreSQL-leased, epoch-fenced singleton background loops; HA control plane, failover drill, runbooks ✅; multi-region validated runbooks + rep-hardware sign-off ⏳ (§5.2)"
+      "evidence": "stateless request/ingest path + PostgreSQL-leased, epoch-fenced singleton background loops; HA control plane, failover drill, runbooks ✅; sensitive-read audit events deferred during a failover are sealed and fsynced to a tamper-evident spool before the read serves, and a restarted replica replays them into each tenant's own chain (`PROBECTL_AUDIT_SPOOL_DIR`, `TestAuditSpoolRestartAppendsEachTenantsReadsToItsOwnChain`) ✅; multi-region validated runbooks + rep-hardware sign-off ⏳ (§5.2)"
     },
     {
       "ids": [

@@ -1190,6 +1190,25 @@
     "test:internal/control/resolver_dns_names_integration_test.go#TestResolverNamesCountOncePerTenantAndProposeDNSTests",
     "test:internal/threat/resolver_names_discovery_shipped_integration_test.go#TestShippedResolverNamesSuggestDNSTestsInTheirTenant"
    ]
+  },
+  {
+   "id": "CLM-AUDIT-SPOOL-TAMPER-EVIDENT",
+   "kind": "capability",
+   "statement": "With an audit spool directory, a sensitive read deferred during a failover is sealed under its tenant's key and synced to disk before it is served; a restarted control plane replays the unflushed events into each tenant's own audit chain, and a changed, reordered, re-attributed or forged record fails verification so only the records before it replay and the file is kept as rejected.",
+   "pattern": "The spool is tamper-evident",
+   "surfaces": [
+    "docs/multi-region.md"
+   ],
+   "code": [
+    "internal/control/auditspool.go",
+    "internal/control/auditdefer.go",
+    "internal/tenantcrypto/tenantcrypto.go"
+   ],
+   "proof": [
+    "test:internal/control/auditspool_test.go#TestAuditSpoolRefusesTamperedFramesAndSkipsATornTail",
+    "test:internal/control/auditspool_test.go#TestAuditSpoolReplaysDeferredReadsAfterARestart",
+    "test:internal/control/auditspool_integration_test.go#TestAuditSpoolRestartAppendsEachTenantsReadsToItsOwnChain"
+   ]
   }
  ]
 }

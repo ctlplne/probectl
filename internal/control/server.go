@@ -125,6 +125,8 @@ type Server struct {
 	routeAudit       func(r *http.Request, action, target string, data map[string]any) error
 	routeAuditReplay func(ctx context.Context, tenantID, actor, action, target string, data map[string]any) error
 	deferredAudit    deferredAuditQueue
+	// auditSpool, when configured, makes deferredAudit durable (FX-48, F33).
+	auditSpool *auditSpool
 	// revokePush feeds the live handshake deny-list (Sprint 12, WIRE-003).
 	revokePush func(serials, spiffeIDs []string)
 

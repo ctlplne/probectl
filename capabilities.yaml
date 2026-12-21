@@ -571,9 +571,9 @@ capabilities:
     cli: {none_by_design: "Failover is an operator runbook and infrastructure-controller workflow; probectl does not ship an unsafe cross-region mutation command."}
     ui: *federated_ui
     docs: {refs: ["file:docs/ha.md#High availability"]}
-    config_keys: {refs: ["config:PROBECTL_DATABASE_READ_URL"]}
+    config_keys: {refs: ["config:PROBECTL_DATABASE_READ_URL", "config:PROBECTL_AUDIT_SPOOL_DIR"]}
     telemetry: {refs: ["file:internal/cluster"]}
-    real_stack_proof: {refs: ["test:internal/cluster/shipped_failover_integration_test.go#TestShippedRegionFailoverPromotesReplicaAndFencesStalePrimary"]}
+    real_stack_proof: {refs: ["test:internal/cluster/shipped_failover_integration_test.go#TestShippedRegionFailoverPromotesReplicaAndFencesStalePrimary", "test:internal/control/auditspool_integration_test.go#TestAuditSpoolRestartAppendsEachTenantsReadsToItsOwnChain"]}
     migration: {refs: ["file:migrations/0032_cluster_state.sql", "file:migrations/0054_cluster_singleton_leases.sql"]}
 
   - id: F34

@@ -308,6 +308,17 @@ audit:
     # Object-lock / WORM-capable claim. Required when enabled: an emptyDir is
     # never durable write-once storage.
     existingClaim: ""
+  # FX-48 (F33): a sensitive read served while the writer is fenced during a
+  # failover seals its audit event into this directory before it is served,
+  # so a restarted container replays the event instead of losing it. The
+  # default emptyDir survives a container restart (a crash or OOM kill) but
+  # not the pod's deletion; set existingClaim to keep spooled events across
+  # rescheduling (replicas may share it). Needs the envelope key.
+  spool:
+    enabled: true
+    mountPath: /var/lib/probectl/audit-spool
+    existingClaim: ""
+    sizeLimit: 64Mi
 
 objectStore:
   enabled: false

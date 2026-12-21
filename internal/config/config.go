@@ -313,6 +313,11 @@ type Config struct {
 	// WORM) and chain-verified; gaps alert loudly.
 	AuditWORMDir      string
 	AuditWORMInterval time.Duration
+	// AuditSpoolDir (FX-48, F33) makes the per-replica queue of sensitive-read
+	// audit events deferred during a failover durable: each is sealed and
+	// synced to a file there before the read is served, and a restarted
+	// replica replays what it finds. Empty keeps the queue in memory only.
+	AuditSpoolDir string
 	// AuditRetention (EXC-ORG-01) is how long audit events are kept before the
 	// retention pruner is eligible to remove them. single defaults to 0 (keep
 	// local history forever); multi-tenant/regulated default to a finite 365d
@@ -1282,6 +1287,10 @@ func loadCoreRuntimeConfig(l *loader, cfg *Config) {
 	cfg.TSDBMemoryMaxBytes = l.intRange("PROBECTL_TSDB_MEMORY_MAX_BYTES", 0, 0, 1<<31-1)
 	cfg.AuditWORMDir = l.str("PROBECTL_AUDIT_WORM_DIR", "")
 	cfg.AuditWORMInterval = l.dur("PROBECTL_AUDIT_WORM_INTERVAL", time.Hour)
+	cfg.AuditSpoolDir = l.str("PROBECTL_AUDIT_SPOOL_DIR", "")
+	if cfg.AuditSpoolDir != "" && !filepath.IsAbs(cfg.AuditSpoolDir) {
+		l.errf("PROBECTL_AUDIT_SPOOL_DIR must be an absolute path")
+	}
 	cfg.AuditRetention = l.dur("PROBECTL_AUDIT_RETENTION", auditRetentionDefault(cfg.DeploymentProfile))
 	cfg.AuditRetentionMin = l.dur("PROBECTL_AUDIT_RETENTION_MIN", auditRetentionMinDefault)
 	cfg.WormSigningKey = l.str("PROBECTL_WORM_SIGNING_KEY", "")

@@ -30,7 +30,8 @@ import (
 // nothing that is audited. A sensitive read can serve after its audit event
 // enters a bounded per-replica queue. Once writes are usable, each replayed
 // event carries deferred_at and the reason. A full queue, export, operational
-// action or mutation returns 503 writer_unavailable with Retry-After.
+// action or mutation returns 503 writer_unavailable with Retry-After. With
+// PROBECTL_AUDIT_SPOOL_DIR the queue is also durable (auditspool.go).
 
 const (
 	deferredAuditMaxQueue     = 10000
@@ -41,10 +42,16 @@ const (
 )
 
 // deferredAuditEvent is one access.read event waiting for a writable database.
+// A spooled event carries its deferral ID (spool ID and frame, kept across a
+// restart) and its frame in the live spool; recovered marks one an earlier
+// process spooled.
 type deferredAuditEvent struct {
 	tenantID, actor, action, target string
 	data                            map[string]any
 	at                              time.Time
+	deferralID                      string
+	spoolSeq                        uint64
+	recovered                       bool
 }
 
 // deferredAuditQueue is a bounded FIFO of deferred audit events (per replica).
@@ -55,15 +62,33 @@ type deferredAuditQueue struct {
 	dropped uint64
 }
 
-func (q *deferredAuditQueue) push(e deferredAuditEvent) bool {
+// push admits e when the queue has room; with a spool, only once e is sealed
+// and synced to disk, so a read is never served on an event a crash loses.
+func (q *deferredAuditQueue) push(ctx context.Context, e deferredAuditEvent, spool *auditSpool) (bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if len(q.events) >= deferredAuditMaxQueue {
 		q.dropped++
-		return false
+		return false, nil
+	}
+	if spool != nil {
+		if err := spool.append(ctx, &e); err != nil {
+			return false, err
+		}
 	}
 	q.events = append(q.events, e)
-	return true
+	return true, nil
+}
+
+// resetSpoolIfEmpty retires the spool file once the queue has drained, under
+// the queue lock so no deferral lands in a file being removed.
+func (q *deferredAuditQueue) resetSpoolIfEmpty(spool *auditSpool) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if spool == nil || len(q.events) != 0 {
+		return nil
+	}
+	return spool.resetIfIdle()
 }
 
 func (q *deferredAuditQueue) pending() int {
@@ -129,7 +154,14 @@ func (s *Server) deferRouteAudit(r *http.Request, action, target string, data ma
 		tenantID = p.TenantID
 	}
 	ev := deferredAuditEvent{tenantID: tenantID, actor: auditActor(r), action: action, target: target, data: data, at: time.Now().UTC()}
-	if s.deferredAudit.push(ev) {
+	admitted, err := s.deferredAudit.push(r.Context(), ev, s.auditSpool)
+	if err != nil {
+		s.metrics.Counter(metricAuditSpoolFailed, "").Inc()
+		s.log.Error("sensitive read refused because its deferred audit event could not be spooled",
+			"action", action, "target", target, "err", err)
+		return false
+	}
+	if admitted {
 		s.metrics.Counter(metricAuditDeferredTotal, "").Inc()
 		deferredAuditLog.Log(s.log, "audit event deferred while the writer is fenced",
 			[]string{"audit-deferred", action}, "action", action, "target", target)
@@ -164,6 +196,12 @@ func (s *Server) FlushDeferredAudit(ctx context.Context) int {
 		}
 		data["deferred_at"] = ev.at.Format(time.RFC3339)
 		data["deferred_reason"] = "writer fenced during failover"
+		if ev.deferralID != "" {
+			data["deferral_id"] = ev.deferralID
+		}
+		if ev.recovered {
+			data["deferral_recovered_after_restart"] = true
+		}
 		var err error
 		if s.routeAuditReplay != nil {
 			err = s.routeAuditReplay(ctx, ev.tenantID, ev.actor, ev.action, ev.target, data)
@@ -179,6 +217,17 @@ func (s *Server) FlushDeferredAudit(ctx context.Context) int {
 		s.deferredAudit.removeFirst()
 		flushed++
 		s.metrics.Counter(metricAuditDeferredFlushd, "").Inc()
+		if s.auditSpool != nil && ev.spoolSeq != 0 {
+			if err := s.auditSpool.markFlushed(ctx, ev.spoolSeq, ev.tenantID); err != nil {
+				s.log.Warn("deferred audit event appended; its spool marker was not written, so a restart may append it once more under the same deferral_id",
+					"err", err)
+			}
+		}
+		if s.deferredAudit.pending() == 0 {
+			if err := s.deferredAudit.resetSpoolIfEmpty(s.auditSpool); err != nil {
+				s.log.Warn("drained audit spool file could not be removed", "err", err)
+			}
+		}
 	}
 }
 

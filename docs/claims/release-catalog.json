@@ -960,6 +960,11 @@
       "owner": "release/docs"
     },
     {
+      "id": "CLM-AUDIT-SPOOL-TAMPER-EVIDENT",
+      "kind": "governed-claim",
+      "owner": "release/docs"
+    },
+    {
       "id": "CLM-RESOLVER-NAMES-TENANT-SCOPED",
       "kind": "governed-claim",
       "owner": "release/docs"

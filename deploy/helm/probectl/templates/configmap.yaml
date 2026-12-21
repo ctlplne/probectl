@@ -29,6 +29,7 @@
   "PROBECTL_AGENT_TLS_CA_FILE"
   "PROBECTL_SECURITY_CONTACT"
   "PROBECTL_OBJECTSTORE_DIR"
+  "PROBECTL_AUDIT_SPOOL_DIR"
   "PROBECTL_OBJECTSTORE_MODE"
   "PROBECTL_OBJECTSTORE_S3_ENDPOINT"
   "PROBECTL_OBJECTSTORE_S3_BUCKET"
@@ -245,6 +246,10 @@ data:
   # DPR-116: signed, write-once audit segments on their own object-lock volume,
   # independent of where tenant artifacts live.
   PROBECTL_AUDIT_WORM_DIR: {{ default "/var/lib/probectl/audit-worm" (.Values.audit.worm).mountPath | quote }}
+  {{- end }}
+  {{- if ((.Values.audit | default dict).spool | default dict).enabled }}
+  # FX-48 (F33): deferred sensitive-read audit events survive a restart.
+  PROBECTL_AUDIT_SPOOL_DIR: {{ default "/var/lib/probectl/audit-spool" (.Values.audit.spool).mountPath | quote }}
   {{- end }}
   {{- if eq (include "probectl.otlp.enabled" .) "true" }}
   # DPR-117: OTLP ingest from collectors, TLS-only, authenticated per tenant

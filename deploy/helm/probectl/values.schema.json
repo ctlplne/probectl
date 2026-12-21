@@ -125,6 +125,16 @@
             "mountPath": { "type": "string", "minLength": 1 },
             "existingClaim": { "type": "string" }
           }
+        },
+        "spool": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "mountPath": { "type": "string", "pattern": "^/" },
+            "existingClaim": { "type": "string" },
+            "sizeLimit": { "type": "string", "minLength": 1 }
+          }
         }
       }
     },

@@ -273,8 +273,40 @@ reason. `probectl_audit_deferred_total` counts deferrals,
 `probectl_audit_deferred_dropped_total` counts reads refused because the queue was
 full. Exports, operational actions and mutations whose audit event cannot be
 written return `503 writer_unavailable` with `Retry-After`
-([`auditdefer.go`](../internal/control/auditdefer.go)). The queue is memory-only:
-a replica that restarts while events wait loses them *(unverified: the code shows no persistence for the queue)*.
+([`auditdefer.go`](../internal/control/auditdefer.go)).
+
+With `PROBECTL_AUDIT_SPOOL_DIR` set, the queue is durable. The production
+compose file and the [Helm](glossary.md#helm) chart set it; the evaluation stack runs without an
+envelope key, so it keeps the queue in memory, where a restart loses waiting
+events. With the spool, each deferred event is sealed under its tenant's key
+and appended to a file on that replica, with an fsync, before the read is
+served ([`auditspool.go`](../internal/control/auditspool.go)). If the append
+fails, the read gets the same `503 writer_unavailable` as a full queue. A
+restarted control plane checks the files it finds and appends the events not
+yet written to each reading tenant's own chain. Each event keeps the
+`deferral_id` it got when deferred and gains
+`deferral_recovered_after_restart`. Files are removed once their events are
+appended.
+
+The spool is tamper-evident. Each record's sealed data binds the file's random
+ID, the record's position and the digest of the record before it. A changed,
+reordered, re-attributed or forged record fails to open, so only the records
+before it replay. That file is kept as `.rejected` and
+`probectl_audit_spool_rejected_total` counts it. A record cut short at the very
+end is a crash during its append. That read was never served, so the record is
+skipped. Two limits remain:
+
+- Records removed from the end of a file cannot be detected without an outside
+  record of how long the file was. Anyone able to do that could equally stop
+  the process.
+- A crash after an event is appended, but before the spool notes it, appends
+  that event once more on restart, with the same `deferral_id`.
+
+`probectl_audit_spool_recovered_total` counts recovered events and
+`probectl_audit_spool_write_failed_total` counts reads refused because the
+spool could not be written. In the chart (`audit.spool.*`) the spool defaults
+to an `emptyDir`, which survives a container restart but not the pod's
+deletion; set `audit.spool.existingClaim` to keep events across rescheduling.
 
 ## The RPO/RTO targets: locally rehearsed, regional proof still required
 

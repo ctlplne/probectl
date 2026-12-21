@@ -425,7 +425,14 @@ func (rt *serveRuntime) buildAPIServer() error {
 	}
 	rt.srv.WithLicense(rt.lic)
 	// DPR-101: sensitive-read audit events deferred during a failover are
-	// appended once the writer is usable again.
+	// appended once the writer is usable again. FX-48 (F33): with a spool
+	// directory they are durable first, and what a crashed process left is
+	// replayed.
+	if rt.cfg.AuditSpoolDir != "" {
+		if err := rt.srv.WithAuditSpool(rt.gctx, rt.cfg.AuditSpoolDir); err != nil {
+			return fmt.Errorf("audit spool: %w", err)
+		}
+	}
 	rt.g.Go(func() error { rt.srv.RunDeferredAudit(rt.gctx); return nil })
 	// DPR-109: the per-replica view consumer groups abandoned by processes that
 	// are gone (every restart and every rolling upgrade leaves a full set) are

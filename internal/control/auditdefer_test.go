@@ -101,11 +101,11 @@ func TestSensitiveReadsServeAndDeferTheirAuditOnAReadOnlyDatabase(t *testing.T) 
 func TestDeferredAuditQueueIsBounded(t *testing.T) {
 	var q deferredAuditQueue
 	for i := 0; i < deferredAuditMaxQueue; i++ {
-		if !q.push(deferredAuditEvent{action: "a"}) {
+		if ok, _ := q.push(context.Background(), deferredAuditEvent{action: "a"}, nil); !ok {
 			t.Fatalf("push %d refused below the bound", i)
 		}
 	}
-	if q.push(deferredAuditEvent{action: "overflow"}) || q.dropped != 1 {
+	if ok, _ := q.push(context.Background(), deferredAuditEvent{action: "overflow"}, nil); ok || q.dropped != 1 {
 		t.Fatalf("the bound must refuse and count: dropped=%d", q.dropped)
 	}
 }
@@ -137,7 +137,7 @@ func TestSensitiveReadRefusesWhenDeferredAuditQueueIsFull(t *testing.T) {
 		}
 	}
 	for range deferredAuditMaxQueue - 1 {
-		if !srv.deferredAudit.push(deferredAuditEvent{tenantID: owner}) {
+		if ok, err := srv.deferredAudit.push(context.Background(), deferredAuditEvent{tenantID: owner}, nil); !ok || err != nil {
 			t.Fatal("queue refused an event below its capacity")
 		}
 	}
