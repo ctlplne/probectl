@@ -570,6 +570,13 @@
       ]
     },
     {
+      "ref": "test:internal/canary/agent_mesh_shipped_integration_test.go#TestShippedAgentMeshMeasuresEverySitePair",
+      "profile": "integration",
+      "capabilities": [
+        "F2"
+      ]
+    },
+    {
       "ref": "test:internal/canary/network_realstack_integration_test.go#TestNetworkTestsRealStack",
       "profile": "integration",
       "capabilities": [

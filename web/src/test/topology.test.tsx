@@ -218,6 +218,55 @@ describe('topology + what-if (S43)', () => {
     expect(screen.queryByText('Own east site')).not.toBeInTheDocument()
   })
 
+  test('shows the round trip and jitter of each site pair beside its loss', async () => {
+    const tenant = '00000000-0000-4000-8000-000000000101'
+    const fallback = defaultFetch()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (pathOf(input) !== '/v1/a2a/mesh') return fallback(input, init)
+      const edge = (
+        session: string,
+        from: string,
+        to: string,
+        status: string,
+        metrics: Record<string, number>,
+      ) => ({
+        tenant_id: tenant,
+        session_id: session,
+        from_site: from,
+        to_site: to,
+        initiator_agent: `agent-${from}`,
+        responder_agent: `agent-${to}`,
+        status,
+        created_at: '2026-12-21T09:00:00Z',
+        observed_at: '2026-12-21T09:00:02Z',
+        metrics,
+      })
+      return jsonResponse({
+        topology: [
+          edge('000102030405060708090a0b0c0d0e0f', 'east', 'west', 'healthy', {
+            'loss.ratio': 0,
+            'rtt.avg.ms': 0.418,
+            'jitter.ms': 0.051,
+          }),
+          edge('101112131415161718191a1b1c1d1e1f', 'east', 'dark', 'degraded', { 'loss.ratio': 1 }),
+        ],
+      })
+    })
+    renderApp('/topology', {
+      me: { tenant_id: tenant, permissions: ['topology.read', 'agent.read'] },
+    })
+    const mesh = await screen.findByRole('table', { name: 'Current directed site mesh edges' })
+    expect(within(mesh).getByRole('columnheader', { name: 'Round trip' })).toBeInTheDocument()
+    expect(within(mesh).getByRole('columnheader', { name: 'Jitter' })).toBeInTheDocument()
+    const rows = within(mesh).getAllByRole('row')
+    const healthy = rows.find((row) => within(row).queryByText('west'))
+    const lost = rows.find((row) => within(row).queryByText('dark'))
+    expect(healthy && within(healthy).getByText(/0\.42\s?ms/)).toBeTruthy()
+    expect(healthy && within(healthy).getByText(/0\.05\s?ms/)).toBeTruthy()
+    expect(lost && within(lost).getByText('100%')).toBeTruthy()
+    expect(lost && within(lost).getAllByText('—')).toHaveLength(2)
+  })
+
   test('canonical context projection keeps paired tenants and conflicts explicit', async () => {
     const cases = [
       {

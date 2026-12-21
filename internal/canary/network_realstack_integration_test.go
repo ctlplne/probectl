@@ -36,9 +36,8 @@ import (
 // pull (beta gate G9), run by the shipped agent against loopback targets, and
 // read back through the bus, the stores, the API, the CLI and the console
 // for that tenant only. The agent-to-agent mesh (POST /v1/a2a/mesh,
-// `probectl a2a start-mesh`) is out of scope: its results do not reach a user
-// surface yet (AI-11; PD-7, D-46), so this receipt neither drives nor claims
-// it.
+// `probectl a2a start-mesh`) has its own receipt,
+// TestShippedAgentMeshMeasuresEverySitePair.
 //
 // The stack is the shipped control plane and agent on the four-store profile
 // (shipped.Start): PostgreSQL behind the least-privilege serve login, Kafka

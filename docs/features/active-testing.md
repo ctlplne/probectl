@@ -28,9 +28,9 @@ Definitions live in two places, and a sensor runs both side by side:
 - **Local tests** are the `canaries:` list in the sensor's own YAML (a plain-text configuration format) file. The
   control plane never reads or changes that file.
 
-The product contract marks the plane delivered. It marks the agent (F1) and the
-[HTTP](../glossary.md#http) (Hypertext Transfer Protocol) and [DNS](../glossary.md#dns) (Domain Name System) tests (F4, F5) delivered and the network tests, agent-to-server
-and agent-to-agent (F2), partial, and it does not record why
+The product contract marks the plane delivered. It marks the agent (F1), the
+[HTTP](../glossary.md#http) (Hypertext Transfer Protocol) and [DNS](../glossary.md#dns) (Domain Name System) tests (F4, F5) and the network tests,
+agent-to-server and agent-to-agent (F2), delivered
 ([`product-contract.json`](../contract/product-contract.json)).
 
 ## How it works
@@ -285,6 +285,27 @@ the one the session was started with
 memory of one control-plane replica for 15 minutes, so brokering, agent polls
 and readback must reach the same replica, and a restart can end outstanding
 sessions. An accepted loss signal survives in the incidents store.
+
+The Topology page's **Site mesh measurements** card lists the caller's edges:
+from and to site, status, packet loss, round trip and [jitter](../glossary.md#jitter), and when the edge
+was observed. Round trip and jitter come from the initiator's echoes, so an
+edge that lost every probe shows none
+([`TopologyPage.tsx`](../../web/src/routes/TopologyPage.tsx)). A site whose
+responder stops answering after the rendezvous, as one behind a firewall that
+drops inbound probes would, reads `degraded` on every edge into it with every
+probe lost, while its own probes out stay `healthy`, so the card points at the
+direction that fails.
+
+The proof is
+[`TestShippedAgentMeshMeasuresEverySitePair`](../../internal/canary/agent_mesh_shipped_integration_test.go).
+Shipped agents run at three sites of one tenant and two of another, which is on
+its own bus lane. One tenant starts its mesh through the API, the other through
+the CLI, five UDP echoes per pair. One site's responder closes right after the
+rendezvous. Every directed pair is measured: the answered pairs read healthy
+with a round trip and jitter, and the two pairs into the silent site read
+degraded with all five probes lost. That loss is an incident in its own tenant
+and nowhere else. Neither tenant sees, reads or starts anything of the other's,
+and the Topology card shows the pairs in both themes.
 
 ## DNS tests
 

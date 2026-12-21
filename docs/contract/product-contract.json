@@ -15,8 +15,8 @@
         "F2"
       ],
       "name": "Network tests (a2s + a2a)",
-      "status": "partial",
-      "evidence": "`internal/canary`, `internal/a2a`"
+      "status": "delivered",
+      "evidence": "`internal/canary` runs agent-to-service tests and `internal/a2a` brokers agent-to-agent sessions and site meshes. `TestNetworkTestsRealStack` proves agent-to-service on the shipped stack. `TestShippedAgentMeshMeasuresEverySitePair` proves the agent-to-agent mesh: shipped agents at the sites of two tenants measure every directed pair, a site whose responder stops answering reads degraded with its lost probes in its own tenant's incident, the API, CLI and Topology page agree in both themes, and no tenant sees the other's sites."
     },
     {
       "ids": [

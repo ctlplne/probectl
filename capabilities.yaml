@@ -45,11 +45,11 @@ capabilities:
     binary: {refs: ["file:cmd/probectl-agent/main.go#reg.Register(\"icmp\", canary.NewICMP)"]}
     api: {refs: ["api:POST /v1/tests", "api:POST /v1/a2a/mesh"]}
     cli: {refs: ["cli:probectl test create", "cli:probectl a2a start-mesh"]}
-    ui: {refs: ["ui:F2@/targets"]}
+    ui: {refs: ["ui:F2@/targets", "ui:F2@/topology"]}
     docs: {refs: ["file:docs/features/active-testing.md#Agent-to-agent", "file:docs/path-discovery.md#Agent-to-agent paths"]}
     config_keys: &api_config {none_by_design: "Configured through tenant-scoped API state or shared platform settings; no capability-specific environment key exists."}
     telemetry: {refs: ["file:internal/a2a"]}
-    real_stack_proof: {refs: ["test:internal/canary/network_realstack_integration_test.go#TestNetworkTestsRealStack"]}
+    real_stack_proof: {refs: ["test:internal/canary/network_realstack_integration_test.go#TestNetworkTestsRealStack", "test:internal/canary/agent_mesh_shipped_integration_test.go#TestShippedAgentMeshMeasuresEverySitePair"]}
     migration: {refs: ["file:migrations/0292_agent_advertise_address.sql"]}
 
   # F3's real-stack receipt traces from the CONTROL PLANE (agents with

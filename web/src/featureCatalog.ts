@@ -58,7 +58,7 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
   {
     id: 'F2',
     name: 'Network tests (agent-to-service and agent-to-agent)',
-    status: 'partial',
+    status: 'delivered',
     source: 'contract:features',
   },
   // Original polled hop health is preview; physical source, RCA/config and

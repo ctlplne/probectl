@@ -513,6 +513,14 @@ function A2AMeshTopologyCard() {
   const edges = mesh.data?.topology ?? []
 
   const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 })
+  const millis = new Intl.NumberFormat(undefined, {
+    style: 'unit',
+    unit: 'millisecond',
+    maximumFractionDigits: 2,
+  })
+  // Round trip and jitter come only from the initiator's echoes, so a site pair
+  // that lost every probe has none.
+  const latency = (value: number | undefined) => (value === undefined ? '—' : millis.format(value))
   const columns: Column<A2AMeshEdge>[] = [
     { key: 'from', header: 'From site', render: (edge) => edge.from_site },
     { key: 'to', header: 'To site', render: (edge) => edge.to_site },
@@ -533,6 +541,18 @@ function A2AMeshTopologyCard() {
         const loss = edge.metrics?.['loss.ratio']
         return loss === undefined ? '—' : percent.format(loss)
       },
+    },
+    {
+      key: 'rtt',
+      header: 'Round trip',
+      numeric: true,
+      render: (edge) => latency(edge.metrics?.['rtt.avg.ms']),
+    },
+    {
+      key: 'jitter',
+      header: 'Jitter',
+      numeric: true,
+      render: (edge) => latency(edge.metrics?.['jitter.ms']),
     },
     {
       key: 'observed',
@@ -562,7 +582,7 @@ function A2AMeshTopologyCard() {
   }
 
   return (
-    <Card>
+    <Card data-site-mesh>
       <CardHeader
         title="Site mesh measurements"
         actions={

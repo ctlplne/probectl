@@ -972,12 +972,12 @@ export const SURFACES: SurfaceDecl[] = [
     liveReceipt: STATIC_NATIVE_RECEIPT,
   },
 
-  // --- federated surfaces (by design) ---
   {
     capability: 'Broker-coordinated agent-to-agent scheduling and live mesh measurements',
     featureIds: ['F2'],
     sprint: 'S8/W7',
-    kind: 'federated',
+    kind: 'native',
+    route: '/topology',
     evidence: [
       'openapi:/v1/a2a/sessions',
       'openapi:/v1/a2a/mesh',
@@ -987,8 +987,19 @@ export const SURFACES: SurfaceDecl[] = [
       'file:web/src/routes/TopologyPage.tsx',
       'file:docs/adr/a2a-broker-coordination.md',
     ],
-    liveReceipt: FEDERATED_NON_LIVE_RECEIPT,
+    liveReceipt: {
+      status: 'live-green',
+      evidence: [
+        'ci:.github/workflows/ci.yml:make test-integration',
+        'test:web/src/test/topology.test.tsx:shows the round trip and jitter of each site pair beside its loss',
+        'test:internal/canary/agent_mesh_shipped_integration_test.go:TestShippedAgentMeshMeasuresEverySitePair',
+        'test:internal/control/a2a_mesh_results_integration_test.go:TestA2AMeshSignedLoopbackResultsAndTenantIsolation',
+      ],
+      note: 'Shipped agents at three sites of one tenant and two of another measure every directed pair. A site that stops answering reads degraded with its loss in its own tenant incident, and the Topology card shows the pairs in both themes.',
+    },
   },
+
+  // --- federated surfaces (by design) ---
   {
     capability: 'Prometheus-compatible metrics query API for optional operator clients',
     featureIds: ['F30'],
