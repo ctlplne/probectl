@@ -387,6 +387,8 @@ server's posture and never sends the request. Four more behaviors matter:
 - **`ca_file` is confined.** It must sit under the directory the sensor
   allows (`tls.canary_ca_dir`). With no directory set, the parameter is refused.
 - **The body read is capped** at `max_body_bytes`, only to time the transfer.
+  A body that ends early (a reset, fewer bytes than its declared length, or
+  the timeout) fails the probe with `response body ended early`.
 
 A followed redirect gets a fresh connection that verifies its own destination
 host against the probe's trust bundle, so a certificate for the original host

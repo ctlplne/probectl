@@ -119,6 +119,11 @@ symbol github.com/ctlplne/probectl/internal/chaos.NewUDPProxy — local fault in
 symbol github.com/ctlplne/probectl/internal/chaos.UDPProxy.Run — chaos proxy loop started by the integration self-test
 symbol github.com/ctlplne/probectl/internal/chaos.UDPProxy.SetFault — fault knob driven by the integration self-test
 symbol github.com/ctlplne/probectl/internal/chaos.UDPProxy.Addr — dial target read by the integration self-test
+symbol github.com/ctlplne/probectl/internal/chaos.NewTCPProxy — local stream-fault injector driven by its canary-detection test (F47)
+symbol github.com/ctlplne/probectl/internal/chaos.TCPProxy.Run — stream proxy loop started by the canary-detection test
+symbol github.com/ctlplne/probectl/internal/chaos.TCPProxy.SetFault — stream fault knob driven by the canary-detection test
+symbol github.com/ctlplne/probectl/internal/chaos.TCPProxy.Addr — dial target read by the canary-detection test
+symbol github.com/ctlplne/probectl/internal/chaos.TCPProxy.Stats — reset and cut counters read by the stream proxy test
 
 # ---- superseded surfaces retained for the existing test corpus --------------
 # Migration debt, deliberately visible here until the tests move (recorded in

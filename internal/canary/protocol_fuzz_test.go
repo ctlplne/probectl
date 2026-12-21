@@ -71,7 +71,10 @@ func FuzzHTTPExpectAndDrain(f *testing.F) {
 			_ = describeExpect(ranges)
 		}
 
-		n := drainHTTPBody(bytes.NewReader(body), limit)
+		n, err := drainHTTPBody(bytes.NewReader(body), limit)
+		if err != nil {
+			t.Fatalf("a complete in-memory body reported a read error: %v", err)
+		}
 		effectiveLimit := limit
 		if effectiveLimit < 0 {
 			effectiveLimit = 0

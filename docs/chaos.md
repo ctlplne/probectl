@@ -274,6 +274,48 @@ process sets the counter after it kills the worker, then resends the message
 itself. The counter records that the drill did this, not that a broker
 redelivered the message.
 
+A real broker's requeue is proven separately, against the [Kafka](glossary.md#kafka)
+broker of the integration stack
+([`requeue_integration_test.go`](../internal/chaos/requeue_integration_test.go)).
+A worker process in a consumer group receives a record and is killed with
+`SIGKILL` inside its handler, more than one 5-second commit interval later.
+A new worker process in the same group then receives the same broker record
+(the same delivery ID) and acknowledges it. The consumer commits only what a
+handler has finished, so the dead worker's record was never committed. The
+test fails if a record is marked done before its handler runs.
+
+## Stream faults (TCP and HTTP)
+
+Datagram dice do not describe how a TCP or HTTP path fails, because there the
+unit is the connection. `TCPProxy`
+([`stream.go`](../internal/chaos/stream.go)) forwards each connection pointed
+at its loopback listener, applying the fault current when that connection
+arrived:
+
+| Field | Effect |
+| --- | --- |
+| `reset_pct` | Resets this share of new connections (0 to 100) as soon as they are accepted, before any byte passes. The TCP handshake has already completed, so a connect-only `tcp` test still succeeds; an `http` test fails. |
+| `latency_ms` | Delays each forwarded chunk, in both directions, by 0 to 60,000 milliseconds. |
+| `cut_after_bytes` | Resets a connection once this many reply bytes have reached the client: a stream that dies mid-response. `0` never cuts. |
+
+`Stats` counts accepted, reset and cut connections. A cleared fault restores
+the path for the next connection. The proxy follows the same blast-radius
+rules as the UDP one.
+
+`TestStreamFaultsAreSeenByTheCanaries`
+([`stream_test.go`](../internal/chaos/stream_test.go)) runs the product's own
+`tcp` and `http` probes through it:
+
+- A reset fails the `http` probe.
+- A reply cut after 4 KiB of a 64 KiB body fails the `http` probe with
+  `response body ended early`.
+- 200 ms of latency shows as at least 400 ms of `http.total.ms`.
+- A cleared fault passes both probes.
+
+The cut case found a defect, fixed with this work. The `http` probe drained
+the body but ignored its read error, so a reply cut partway counted as a
+success with fewer bytes.
+
 ## Using it against your own stack
 
 Point any echo-path test at a proxy you start in your own harness. The
@@ -293,8 +335,6 @@ the snippet ignores (`NewUDPProxy`, `SetFault`, `Run`) in real code.
 
 ## Out of scope by design
 
-- TCP and HTTP stream faults. They have different semantics from datagram
-  dice (connection-level faults), and are a follow-up if needed.
 - Cluster-level chaos orchestration, such as killing pods or nodes. probectl
   validates the dependency failure contract above and leaves orchestration to
   a dedicated tool.

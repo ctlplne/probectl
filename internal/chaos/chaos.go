@@ -4,9 +4,10 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-// Package chaos is probectl's network fault injector (S48, F47): a small
-// in-process UDP proxy that applies latency / jitter / loss / partition to
-// the traffic explicitly pointed at it, so the platform's own observability
+// Package chaos is probectl's network fault injector (S48, F47): small
+// in-process proxies that apply datagram faults (UDP: latency / jitter /
+// loss / partition) or connection faults (TCP, stream.go: reset / latency /
+// mid-reply cut) to the traffic explicitly pointed at them, so the platform's own observability
 // can be validated against KNOWN faults — "we injected 200ms + 50% loss;
 // did the canaries, SLO burn alerts, and views catch it?" A self-test of
 // efficacy, not a feature that touches production traffic.

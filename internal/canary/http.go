@@ -260,7 +260,7 @@ func (c *httpCanary) Run(ctx context.Context) (Result, error) {
 		}
 	}
 
-	n := drainHTTPBody(resp.Body, c.maxBody)
+	n, bodyErr := drainHTTPBody(resp.Body, c.maxBody)
 	total := time.Since(start)
 
 	res.Metrics["http.status"] = float64(resp.StatusCode)
@@ -276,6 +276,11 @@ func (c *httpCanary) Run(ctx context.Context) (Result, error) {
 	res.Success = c.statusOK(resp.StatusCode)
 	if !res.Success {
 		res.Error = fmt.Sprintf("unexpected HTTP status %d (want %s)", resp.StatusCode, describeExpect(c.expect))
+	} else if bodyErr != nil {
+		// FX-48 (F47): a reply that stops partway (a reset, a body shorter than
+		// its declared length, the timeout) is a failed transfer, not a success.
+		res.Success = false
+		res.Error = fmt.Sprintf("response body ended early after %d bytes: %v", n, bodyErr)
 	}
 	return res, nil
 }
@@ -433,12 +438,13 @@ func (c *httpCanary) statusOK(code int) bool {
 	return false
 }
 
-func drainHTTPBody(body io.Reader, maxBytes int64) int64 {
+// drainHTTPBody reads at most maxBytes of the body. It returns the bytes read
+// and any read error: a clean end, or reaching the cap, is nil.
+func drainHTTPBody(body io.Reader, maxBytes int64) (int64, error) {
 	if maxBytes < 0 {
 		maxBytes = 0
 	}
-	n, _ := io.Copy(io.Discard, io.LimitReader(body, maxBytes))
-	return n
+	return io.Copy(io.Discard, io.LimitReader(body, maxBytes))
 }
 
 // trustRoots returns the verification root pool: the system pool plus any
