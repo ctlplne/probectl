@@ -1,7 +1,7 @@
 # SLO + business-impact engine
 
 > - **Kind:** Concept
-> - **What it is:** The part of the [control plane](glossary.md#control-plane) that holds [SLO](glossary.md#slo) definitions written in OpenSLO, counts good and total synthetic probe results against each one, tracks the error budget, and raises a burn-rate signal into the [incident](glossary.md#incident) pipeline.
+> - **What it is:** The part of the [control plane](glossary.md#control-plane) that holds [SLO](glossary.md#slo) definitions written in OpenSLO, counts good and total events against each one (synthetic probe results, or counters in the [tenant](glossary.md#tenant)'s own metric store), tracks the error budget, and raises a burn-rate signal into the [incident](glossary.md#incident) pipeline.
 > - **Why it exists:** A reliability promise only helps if something watches it. The engine turns "checkout succeeds 99% of the time" into a status you can read (how much budget is left) and an [alert](glossary.md#alert) that fires when the budget is being spent too fast.
 > - **Use it when:** You write, edit or debug an SLO definition, read an SLO status or a burn-rate alert, or export definitions to other OpenSLO tools.
 > - **Read before:** [Cost, SLO and chaos](features/cost-slo-and-chaos.md), the overview of the three business-intelligence engines.
@@ -16,9 +16,10 @@ check the promise, good probe results over total probe results, is the SLI
 allows: a 99% target allows 1% of results to fail.
 
 The engine lives in [`internal/slo`](../internal/slo/engine.go). It reads the
-synthetic probe results the control plane already receives, evaluates each SLO
-for each [tenant](glossary.md#tenant), and raises an alert signal when the
-budget burns fast. Definitions use **OpenSLO**, an open and vendor-neutral SLO
+synthetic probe results the control plane already receives, or counters a
+tenant writes to the metric store (see [Metric sources](#metric-sources-your-own-counters)),
+evaluates each SLO for each [tenant](glossary.md#tenant), and raises an alert
+signal when the budget burns fast. Definitions use **OpenSLO**, an open and vendor-neutral SLO
 file format, so they move between probectl and other OpenSLO tools. The engine
 is not in the license feature table (`tierFeatures` in
 [`license.go`](../internal/license/license.go)), so it is not gated by edition.
@@ -42,7 +43,7 @@ all of the following:
 | Rule | What the code requires |
 | --- | --- |
 | Strict fields | The YAML (YAML Ain't Markup Language) decoder runs with `KnownFields(true)`, so an unknown field in the document structure is an error. Strictness stops at the `metricSource.spec` map: the loader reads only `outcome`, `target`, `test_id` and `canary_type` from it, and an unknown or misspelled key there (for example `canary_typ`) is silently ignored. |
-| Indicator | A `ratioMetric` with a `good` and a `total` metric source. Both sources must have `type: probectl`. |
+| Indicator | A `ratioMetric` with a `good` and a `total` metric source, both `type: probectl`; or a metric indicator, `counter: true` with a `good` or a `bad` source and a `total` source, all `type: prometheus` ([Metric sources](#metric-sources-your-own-counters)). Other types are rejected. |
 | Budgeting method | `Occurrences` only. `Timeslices` is rejected. |
 | Window | Exactly one `timeWindow`, and `isRolling` must be `true`. |
 | Duration | A positive whole number (zero and negative values are rejected) followed by `s`, `m`, `h`, `d` or `w`, for example `30d`, `4w` or `12h`. |
@@ -84,6 +85,80 @@ host parsed from a URL-shaped result target
 `target`: the OpenAPI description of `GET /v1/slos` says HTTP selectors match
 the hostname, not the URL shown in result history
 ([`openapi.json`](../internal/control/openapi.json)).
+
+### Metric sources: your own counters
+
+An SLO can also measure counters the tenant writes to probectl's metric store:
+request counters an application exports, for example, sent through the
+authenticated [remote-write](glossary.md#remote-write) receiver
+(`POST /v1/prometheus/write`) or [OTLP](glossary.md#otlp). The indicator is
+OpenSLO's [Prometheus](glossary.md#prometheus) source, restricted the way the
+metric alerts are ([`metric.go`](../internal/slo/metric.go),
+`parseMetricRatio`):
+
+| Rule | What the code requires |
+| --- | --- |
+| Counters | `ratioMetric.counter: true`. A source that is not a counter is rejected. |
+| Sources | Exactly one of `good` and `bad`, and `total`, all `type: prometheus` (any letter case). `bad` counts failures: good is total minus bad. |
+| Query | The one `spec` key is `query`, at most 1,024 bytes: one series selector with an exact metric name, such as `checkout_requests_total{outcome=~"error\|timeout"}`. Functions, operators, ranges and offsets are rejected, and so are `tenant_id` and `__name__` matchers: every read is forced to the SLO's tenant. |
+
+```yaml
+spec:
+  service: checkout
+  indicator:
+    metadata:
+      name: checkout-requests
+    spec:
+      ratioMetric:
+        counter: true
+        bad:
+          metricSource:
+            type: prometheus
+            spec:
+              query: 'checkout_requests_total{outcome=~"error|timeout"}'
+        total:
+          metricSource:
+            type: prometheus
+            spec:
+              query: 'checkout_requests_total'
+```
+
+How a metric SLO is fed ([`slo_metric.go`](../internal/control/slo_metric.go)):
+
+- The definition refresher reads each metric SLO once a minute, for complete
+  minutes only. The read goes through the tenant-forced reader the history
+  restore uses, against the in-memory store or the
+  [Prometheus](glossary.md#prometheus)-compatible upstream: the store is asked
+  for the metric's samples with the selector's exact matchers, and the full
+  selector, regex and negative matchers included, then picks the series.
+- Each counter's increase is credited to the minute of the sample that shows
+  it. A drop is a counter reset and counts from zero. A `good` or `bad` count
+  ahead of its total in one minute, as when two counters are scraped a moment
+  apart, carries into the next minute, so the window's sums stay exact
+  (`CounterMinutes`).
+- The first read of an SLO, at startup or after it is created or its queries
+  change, backfills the whole budget window and raises no burn-rate signal, so
+  a restart does not page for a burn that is over. Each later read covers the
+  minutes since the last one and ten more, and replaces those minutes, so a
+  sample that reaches the store late is counted once, when it arrives. Later
+  reads evaluate the burn ladder; a burn signal goes to the incident pipeline
+  like a synthetic SLO's.
+- A backfill reads an hour at a time, newest first, each read capped at
+  16 MiB of samples; a history over five million samples keeps its newest
+  hours. A query whose hour of samples is larger than the cap is refused at
+  the store and logged each minute: narrow the selector. `data_since` is the
+  earliest minute read, and `window_filling` stays `true` until the counters
+  cover a full window.
+- A synthetic result does not feed a metric SLO, and a metric SLO has no probe
+  target for the [what-if integration](#what-if-integration) to match; it can
+  still match by service.
+
+Tests cover the parser (`TestMetricIndicatorParsesStrictlyAndRoundTrips`,
+`TestMetricIndicatorRefusesWhatItCannotScope`), the counter arithmetic
+(`TestCounterMinutesCountIncreasesResetsAndSkewExactly`), the engine
+(`TestMetricMinutesBackfillQuietlyThenPageAndStayWithTheirTenant`) and the read
+against two tenants' counters in the in-memory store
+(`TestMetricSLOsReadTheTenantsOwnCountersThenPage`).
 
 ### Tenant binding
 
@@ -135,7 +210,7 @@ row-level security. Each write is audited (`slo.create`, `slo.update`,
 reloads that tenant's definitions at once; every replica reloads all tenants'
 definitions every 30 seconds, and drops those of a tenant that is suspended,
 quarantined or gone (`SLODefinitionRefresher`). An edit that keeps the
-selector ([canary](glossary.md#canary) type, target and test id) keeps the SLO's events and re-arms
+selector ([canary](glossary.md#canary) type, target and test id, or a metric SLO's queries) keeps the SLO's events and re-arms
 its burn-rate alerts; one that changes the selector starts afresh. A deleted
 definition stops being evaluated and its state is dropped.
 
@@ -470,8 +545,11 @@ buttons for the evidence view and a YAML view of the SLO.
 
 With `alert.write`, the page also offers **New SLO**: a form that builds the
 OpenSLO document from one of the tenant's tests (name, service, team, test,
-objective in percent and a 7, 28 or 30-day window), or takes a pasted
-document. The tenant's own SLOs get **Edit**, which opens the stored OpenSLO
+objective in percent and a 7, 28 or 30-day window), from the tenant's own
+counters (failed or successful events over all events, each a series
+selector), or takes a pasted document. A metric SLO's row says it reads the
+tenant's counters, with the selectors in its hover text; **View as YAML** shows
+every SLO's indicator in full. The tenant's own SLOs get **Edit**, which opens the stored OpenSLO
 YAML with its revision, and **Delete**, which asks first
 ([`SLOEditor.tsx`](../web/src/routes/SLOEditor.tsx)). Deployment SLOs show
 neither.

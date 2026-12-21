@@ -118,6 +118,34 @@ type Status struct {
 	// read and a different SLO's activity cannot establish this boundary.
 	DataSince time.Time  `json:"data_since,omitzero"`
 	BurnRates []BurnRate `json:"burn_rates"`
+	// Indicator says what feeds the SLO: one of the tenant's tests, or
+	// counters in its own metric store (FX-48, F42).
+	Indicator StatusIndicator `json:"indicator"`
+}
+
+// StatusIndicator is an SLO's event source in a status. Kind is "probe" for
+// synthetic results or "metric" for counters; the selectors are canonical.
+type StatusIndicator struct {
+	Kind       string `json:"kind"`
+	CanaryType string `json:"canary_type,omitempty"`
+	Target     string `json:"target,omitempty"`
+	TestID     string `json:"test_id,omitempty"`
+	Good       string `json:"good,omitempty"`
+	Bad        string `json:"bad,omitempty"`
+	Total      string `json:"total,omitempty"`
+}
+
+func indicatorOf(s SLO) StatusIndicator {
+	if m := s.Metric; m != nil {
+		out := StatusIndicator{Kind: "metric", Total: m.Total.String()}
+		if m.CountsBad() {
+			out.Bad = m.Bad.String()
+		} else {
+			out.Good = m.Good.String()
+		}
+		return out
+	}
+	return StatusIndicator{Kind: "probe", CanaryType: s.CanaryType, Target: s.Target, TestID: s.TestID}
 }
 
 // Engine evaluates the loaded SLOs over the result stream, per tenant.
@@ -302,6 +330,60 @@ func (e *Engine) ObserveResult(tenant, canaryType, target, testID string, succes
 	return sigs
 }
 
+// ObserveMetricMinutes sets a metric SLO's minutes (FX-48, F42) from counter
+// increases read from the tenant's own metric store. A minute is set, not
+// added: the overlap each read repeats replaces what it read before, so no
+// event counts twice. The first read of a window (evaluate false) backfills
+// history and leaves the burn ladder alone, so a restart does not page for a
+// burn that is over; later reads evaluate the whole window. A definition whose
+// selectors changed since the read sets nothing. It returns the burn signals
+// raised and how many minutes it set.
+func (e *Engine) ObserveMetricMinutes(tenant string, def SLO, minutes []RestoredMinute, evaluate bool) ([]incident.Signal, int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	current, found := e.definitionLocked(tenant, def.Name)
+	if tenant == "" || !found || current.Metric == nil || !current.sameSelector(def) {
+		return nil, 0
+	}
+	now := e.clock()
+	st := e.metricStateLocked(tenant, current.Name)
+	oldest := now.Add(-current.Window).UTC().Truncate(time.Minute).Unix()
+	set := 0
+	for _, m := range minutes {
+		minute := m.Minute.UTC().Truncate(time.Minute)
+		key := minute.Unix()
+		b := st.buckets[key]
+		if key < oldest || minute.After(now) || m.Good > m.Total || (b == nil && m.Total == 0) {
+			continue
+		}
+		if b == nil {
+			b = &minuteBucket{}
+			st.buckets[key] = b
+		}
+		b.good, b.total = m.Good, m.Total
+		if m.Total > 0 && (st.dataSince.IsZero() || minute.Before(st.dataSince)) {
+			st.dataSince = minute
+		}
+		set++
+	}
+	st.prune(current.Window, now)
+	if !evaluate {
+		return nil, set
+	}
+	return e.evaluateLocked(tenant, current, st, now), set
+}
+
+// metricStateLocked is a metric SLO's state. Its data starts with the earliest
+// minute read, not when the state was made. The caller holds e.mu.
+func (e *Engine) metricStateLocked(tenant, name string) *sloState {
+	if st := e.tenants[tenant][name]; st != nil {
+		return st
+	}
+	st := e.state(tenant, name)
+	st.dataSince = time.Time{}
+	return st
+}
+
 // prune drops buckets older than the SLO window (the budget window bounds
 // retention; alert windows are always shorter).
 func (st *sloState) prune(window time.Duration, now time.Time) {
@@ -447,6 +529,7 @@ func (e *Engine) Statuses(tenant string) []Status {
 			ColdStart:            total < MinEvents,
 			WindowFilling:        windowFilling,
 			DataSince:            dataSince,
+			Indicator:            indicatorOf(s),
 		}
 		for _, w := range e.windowsFor(s) {
 			longBurn, _, okL := st.burn(minDur(w.long, s.Window), s.Objective, now)

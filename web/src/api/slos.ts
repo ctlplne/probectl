@@ -24,6 +24,18 @@ export interface BurnRate {
   firing: boolean
 }
 
+/** What feeds an SLO: one of the tenant's tests (probe), or counters its own
+ *  senders write to the metric store (metric), as canonical selectors. */
+export interface SLOIndicator {
+  kind: 'probe' | 'metric'
+  canary_type?: string
+  target?: string
+  test_id?: string
+  good?: string
+  bad?: string
+  total?: string
+}
+
 export interface SLOStatus {
   name: string
   /** deployment: from PROBECTL_SLO_DIR; tenant: authored by this tenant (editable). */
@@ -38,6 +50,7 @@ export interface SLOStatus {
   total_events: number
   cold_start: boolean
   burn_rates: BurnRate[]
+  indicator?: SLOIndicator
 }
 
 export interface SLOsResponse {
@@ -112,20 +125,31 @@ export function useDeleteSLO() {
   )
 }
 
-/** The quick form's fields, turned into one OpenSLO v1 document. */
-export interface SLOFormInput {
+/** The fields every quick form shares. */
+interface SLOFormBase {
   name: string
   displayName: string
   service: string
   team: string
-  testId: string
-  canaryType: string
   objectivePercent: number
   window: string
 }
 
-export function openSLODocument(input: SLOFormInput): string {
-  const selector = { canary_type: input.canaryType, test_id: input.testId }
+/** The quick form's fields, turned into one OpenSLO v1 document. */
+export interface SLOFormInput extends SLOFormBase {
+  testId: string
+  canaryType: string
+}
+
+/** The counters form (FX-48, F42): failed or successful events over all
+ *  events, each a series selector over the tenant's own counters. */
+export interface MetricSLOFormInput extends SLOFormBase {
+  count: 'bad' | 'good'
+  part: string
+  total: string
+}
+
+function sloDocument(input: SLOFormBase, indicator: string, ratioMetric: object): string {
   const labels = input.team.trim() ? { team: input.team.trim() } : undefined
   return JSON.stringify({
     apiVersion: 'openslo/v1',
@@ -137,19 +161,30 @@ export function openSLODocument(input: SLOFormInput): string {
     },
     spec: {
       service: input.service.trim(),
-      indicator: {
-        metadata: { name: `${input.name.trim()}-success` },
-        spec: {
-          ratioMetric: {
-            good: { metricSource: { type: 'probectl', spec: { ...selector, outcome: 'success' } } },
-            total: { metricSource: { type: 'probectl', spec: selector } },
-          },
-        },
-      },
+      indicator: { metadata: { name: `${input.name.trim()}-${indicator}` }, spec: { ratioMetric } },
       timeWindow: [{ duration: input.window, isRolling: true }],
       budgetingMethod: 'Occurrences',
       objectives: [{ target: Math.round(input.objectivePercent * 1000) / 100000 }],
     },
+  })
+}
+
+export function openSLODocument(input: SLOFormInput): string {
+  const selector = { canary_type: input.canaryType, test_id: input.testId }
+  return sloDocument(input, 'success', {
+    good: { metricSource: { type: 'probectl', spec: { ...selector, outcome: 'success' } } },
+    total: { metricSource: { type: 'probectl', spec: selector } },
+  })
+}
+
+export function metricSLODocument(input: MetricSLOFormInput): string {
+  const source = (query: string) => ({
+    metricSource: { type: 'prometheus', spec: { query: query.trim() } },
+  })
+  return sloDocument(input, input.count === 'bad' ? 'errors' : 'successes', {
+    counter: true,
+    [input.count]: source(input.part),
+    total: source(input.total),
   })
 }
 

@@ -122,8 +122,8 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 
 | Page | What it does | Contract status |
 | --- | --- | --- |
-| [Cost, reliability, chaos & carbon intelligence](features/cost-slo-and-chaos.md) | Overview of [FinOps](glossary.md#finops) (financial operations), service-level objectives ([SLOs](glossary.md#slo)), network chaos and carbon. | F48 delivered; F41, F42, F47 partial |
-| [SLO + business-impact engine](slo.md) | Service-level objective ([SLO](glossary.md#slo)) and business-impact engine. | F42 partial |
+| [Cost, reliability, chaos & carbon intelligence](features/cost-slo-and-chaos.md) | Overview of [FinOps](glossary.md#finops) (financial operations), service-level objectives ([SLOs](glossary.md#slo)), network chaos and carbon. | F42, F48 delivered; F41, F47 partial |
+| [SLO + business-impact engine](slo.md) | Service-level objective ([SLO](glossary.md#slo)) and business-impact engine. | F42 delivered |
 | [FinOps / egress cost observability](finops.md) | Egress cost from flow data. | F41 partial |
 | [Carbon / power observability (estimate)](carbon.md) | Carbon and power estimates for network traffic. | F48 delivered |
 | [Recorded capacity agreements and carrier SLAs](flow-capacity-agreements.md) | Recording capacity agreements and carrier service-level agreement (SLA) terms. | no contract row |

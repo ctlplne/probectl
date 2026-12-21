@@ -241,6 +241,10 @@ type SLODefinitionRefresher struct {
 	restore  func(context.Context, string, slo.SLO) (int, error)
 	attempts map[string]sloRestoreAttempt
 	passes   []time.Duration // nil is restorePasses
+	// metric reads each metric-source SLO's counters (FX-48, F42); nil
+	// leaves them unread. metricRead is each one's last read minute.
+	metric     func(context.Context, string, slo.SLO, time.Time, time.Time, bool) error
+	metricRead map[string]time.Time
 }
 
 type sloRestoreAttempt struct {
@@ -254,6 +258,14 @@ type sloRestoreAttempt struct {
 // results that reached the store late.
 func (r *SLODefinitionRefresher) WithHistoryRestore(restore func(context.Context, string, slo.SLO) (int, error)) *SLODefinitionRefresher {
 	r.restore = restore
+	return r
+}
+
+// WithMetricSource reads metric-source SLOs from the metric store at every
+// new minute: the first read backfills the window without paging, later reads
+// cover the minutes since the last read and an overlap for late samples.
+func (r *SLODefinitionRefresher) WithMetricSource(read func(context.Context, string, slo.SLO, time.Time, time.Time, bool) error) *SLODefinitionRefresher {
+	r.metric = read
 	return r
 }
 
@@ -277,6 +289,7 @@ func (r *SLODefinitionRefresher) Run(ctx context.Context) error {
 			r.log.Warn("slo: definition refresh failed; retrying", "error", err)
 		}
 		r.RestoreDue(ctx)
+		r.MetricDue(ctx, time.Now())
 		select {
 		case <-ctx.Done():
 			return nil
@@ -320,6 +333,47 @@ func (r *SLODefinitionRefresher) RestoreDue(ctx context.Context) {
 	for key := range r.attempts {
 		if !seen[key] {
 			delete(r.attempts, key)
+		}
+	}
+}
+
+// MetricDue reads every metric-source SLO whose last read is before the
+// current minute. A failed read is retried at the next pass from where the
+// last good one ended.
+func (r *SLODefinitionRefresher) MetricDue(ctx context.Context, now time.Time) {
+	if r.metric == nil {
+		return
+	}
+	if r.metricRead == nil {
+		r.metricRead = map[string]time.Time{}
+	}
+	through := now.UTC().Truncate(time.Minute)
+	seen := map[string]bool{}
+	for tenant := range r.loaded {
+		for _, def := range r.engine.SLOsFor(tenant) {
+			if def.Metric == nil || ctx.Err() != nil {
+				continue
+			}
+			key := strings.Join([]string{tenant, def.Name, def.Metric.String()}, "\x00")
+			seen[key] = true
+			last, read := r.metricRead[key]
+			if read && !through.After(last) {
+				continue
+			}
+			from := through.Add(-def.Window)
+			if read {
+				from = last.Add(-metricSLOOverlap)
+			}
+			if err := r.metric(ctx, tenant, def, from, through, read); err != nil {
+				r.log.Warn("slo: metric read failed; retrying", "tenant_id", tenant, "slo", def.Name, "error", err)
+				continue
+			}
+			r.metricRead[key] = through
+		}
+	}
+	for key := range r.metricRead {
+		if !seen[key] {
+			delete(r.metricRead, key)
 		}
 	}
 }

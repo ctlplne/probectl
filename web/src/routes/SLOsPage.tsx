@@ -31,6 +31,20 @@ import { sloAsCode } from './codeExport'
 import { DateTime } from '../time/DateTime'
 import { SLOEditor } from './SLOEditor'
 
+/** CounterIndicator marks an SLO read from the tenant's own counters (FX-48,
+ *  F42). The column stays narrow: the full selectors are in the hover text and
+ *  in View as YAML. */
+function CounterIndicator({ status }: { status: SLOStatus }) {
+  const indicator = status.indicator
+  if (indicator?.kind !== 'metric') return null
+  const part = indicator.bad ? `Failed: ${indicator.bad}` : `Successful: ${indicator.good ?? ''}`
+  return (
+    <div className={styles.indicator} title={`${part} · All: ${indicator.total ?? ''}`}>
+      From your counters
+    </div>
+  )
+}
+
 function sloEvidenceHref(name: string) {
   const params = new URLSearchParams({ template: 'slo-budget-burn' })
   params.append('filter', `slo:${name}`)
@@ -63,6 +77,7 @@ export function SLOsPage() {
             {s.service}
             {s.team ? ` · ${s.team}` : ''} · {s.window}
           </div>
+          <CounterIndicator status={s} />
         </div>
       ),
     },
@@ -187,8 +202,8 @@ export function SLOsPage() {
               {data.data_since ? (
                 <div className={styles.window} role="note" aria-label="SLO evaluation window">
                   <strong>Tenant evaluation opened:</strong> <DateTime value={data.data_since} /> ·
-                  in-memory attainment and error budgets reset on control-plane restart; cold start
-                  is not a healthy verdict
+                  after a control-plane restart each window is rebuilt from the metric store (an SLO
+                  on a wildcard target starts afresh); cold start is not a healthy verdict
                 </div>
               ) : null}
               <Table

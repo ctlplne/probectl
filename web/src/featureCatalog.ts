@@ -271,7 +271,7 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
   {
     id: 'F42',
     name: 'SLO and business impact',
-    status: 'partial',
+    status: 'delivered',
     source: 'contract:features',
   },
   {

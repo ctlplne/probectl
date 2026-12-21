@@ -26,7 +26,7 @@ Chaos testing belongs to the same family of "does the platform do its job" quest
 
 None of these features acts on the network. Cost never throttles traffic, an SLO never blocks anything, and the carbon view changes nothing. Each output is a signal or a number that a person reads ([`engine.go`](../../internal/cost/engine.go) says a budget breach never throttles or blocks traffic).
 
-The [product contract](../contract/product-contract.json) records the delivery state of the four numbered features: [FinOps](../glossary.md#finops) (F41), SLO (F42) and chaos (F47) are `partial`, and carbon (F48) is `delivered`.
+The [product contract](../contract/product-contract.json) records the delivery state of the four numbered features: [FinOps](../glossary.md#finops) (F41) and chaos (F47) are `partial`, and SLO (F42) and carbon (F48) are `delivered`.
 
 ## How it works
 

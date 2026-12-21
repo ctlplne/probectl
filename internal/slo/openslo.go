@@ -6,15 +6,17 @@
 
 // Package slo is the S45 (F42) SLO + business-impact engine: OpenSLO-
 // compatible SLI/SLO definitions over the network signals probectl already
-// collects (synthetic results today; the metricSource model extends to
-// path/BGP/flow/DEM streams), error budgets, multi-window multi-burn-rate
+// collects (synthetic results, and counters in the tenant's own metric store),
+// error budgets, multi-window multi-burn-rate
 // alerting (the Google SRE method), and service/team (business-unit) mapping.
 //
 // Conformance (the S45 watch-out — conform, don't diverge): definitions are
 // the OpenSLO v1 document shape (apiVersion openslo/v1, kind SLO) restricted
 // to the subset probectl evaluates — ratioMetric indicators with the
 // Occurrences budgeting method over a rolling time window with one target
-// objective. Import validates strictly; export emits the same shape, so
+// objective. An indicator reads either the tenant's synthetic results
+// (metricSource type probectl) or counters in its own metric store
+// (metricSource type prometheus, ratioMetric.counter true). Import validates strictly; export emits the same shape, so
 // definitions round-trip losslessly between probectl and other OpenSLO
 // tooling. Fields outside the subset are rejected loudly, never silently
 // dropped.
@@ -74,10 +76,14 @@ type IndicatorSpec struct {
 	RatioMetric *RatioMetric `yaml:"ratioMetric" json:"ratioMetric"`
 }
 
-// RatioMetric is good-over-total.
+// RatioMetric is good-over-total. A prometheus indicator may count bad
+// instead of good, and declares its sources counters (OpenSLO's
+// ratioMetric.counter).
 type RatioMetric struct {
-	Good  MetricRef `yaml:"good" json:"good"`
-	Total MetricRef `yaml:"total" json:"total"`
+	Counter *bool      `yaml:"counter,omitempty" json:"counter,omitempty"`
+	Good    *MetricRef `yaml:"good,omitempty" json:"good,omitempty"`
+	Bad     *MetricRef `yaml:"bad,omitempty" json:"bad,omitempty"`
+	Total   MetricRef  `yaml:"total" json:"total"`
 }
 
 // MetricRef wraps a metric source.
@@ -85,10 +91,12 @@ type MetricRef struct {
 	MetricSource MetricSource `yaml:"metricSource" json:"metricSource"`
 }
 
-// MetricSource is the probectl source: which synthetic stream feeds the SLI.
-// Spec keys: "target" (probe target; trailing '*' wildcard allowed),
-// optional "canary_type" (icmp|http|dns|...; empty = any), and for the GOOD
-// metric "outcome: success".
+// MetricSource is where an SLI's events come from. Type probectl is a
+// synthetic stream: spec keys "target" (probe target; trailing '*' wildcard
+// allowed) or "test_id", optional "canary_type" (icmp|http|dns|...; empty =
+// any), and for the GOOD metric "outcome: success". Type prometheus is a
+// counter in the tenant's own metric store: the one spec key "query" is a
+// series selector such as http_requests_total{service="checkout"}.
 type MetricSource struct {
 	Type string            `yaml:"type" json:"type"`
 	Spec map[string]string `yaml:"spec" json:"spec"`
@@ -117,6 +125,9 @@ type SLO struct {
 	CanaryType string // "" = any
 	Target     string // probe target; trailing '*' = prefix match ("" when test_id selects)
 	TestID     string // exact server test definition id (DPR-066); "" = any
+	// Metric is set for an SLI read from counters in the tenant's own metric
+	// store (FX-48, F42); such an SLO is never fed synthetic results.
+	Metric *MetricRatio
 	// TenantID binds the definition to one tenant (metadata.labels.tenant,
 	// DPR-068): only that tenant's results feed it and only that tenant sees
 	// it. "" = deployment-wide, allowed in the single-tenant profile only.
@@ -135,7 +146,7 @@ type SLO struct {
 
 // sameSelector reports whether two definitions feed on the same results.
 func (s SLO) sameSelector(o SLO) bool {
-	return s.CanaryType == o.CanaryType && s.Target == o.Target && s.TestID == o.TestID
+	return s.CanaryType == o.CanaryType && s.Target == o.Target && s.TestID == o.TestID && s.Metric.String() == o.Metric.String()
 }
 
 // sameDefinition reports whether two definitions judge those results alike.
@@ -253,25 +264,9 @@ func fromDocument(d Document) (SLO, error) {
 	if err != nil {
 		return SLO{}, fmt.Errorf("slo %s: %w", d.Metadata.Name, err)
 	}
-	rm := d.Spec.Indicator.Spec.RatioMetric
-	for _, src := range []MetricSource{rm.Good.MetricSource, rm.Total.MetricSource} {
-		if src.Type != "probectl" {
-			return SLO{}, fmt.Errorf("slo %s: metricSource.type %q unsupported (want probectl)", d.Metadata.Name, src.Type)
-		}
-	}
-	goodSpec, totalSpec := rm.Good.MetricSource.Spec, rm.Total.MetricSource.Spec
-	if goodSpec["outcome"] != "success" {
-		return SLO{}, fmt.Errorf("slo %s: good metric must declare outcome: success", d.Metadata.Name)
-	}
-	probeTarget, testID := totalSpec["target"], totalSpec["test_id"]
-	if probeTarget != goodSpec["target"] || testID != goodSpec["test_id"] {
-		return SLO{}, fmt.Errorf("slo %s: good and total must share the same target and test_id", d.Metadata.Name)
-	}
-	if probeTarget == "" && testID == "" {
-		return SLO{}, fmt.Errorf("slo %s: good and total must name a non-empty target or test_id", d.Metadata.Name)
-	}
-	if goodSpec["canary_type"] != totalSpec["canary_type"] {
-		return SLO{}, fmt.Errorf("slo %s: good and total must share canary_type", d.Metadata.Name)
+	probe, metric, err := parseIndicator(d.Metadata.Name, d.Spec.Indicator.Spec.RatioMetric)
+	if err != nil {
+		return SLO{}, err
 	}
 	windows, err := documentBurnWindows(d)
 	if err != nil {
@@ -284,14 +279,60 @@ func fromDocument(d Document) (SLO, error) {
 		Team:        d.Metadata.Labels["team"],
 		TenantID:    strings.TrimSpace(d.Metadata.Labels["tenant"]),
 		Description: d.Spec.Description,
-		CanaryType:  totalSpec["canary_type"],
-		Target:      probeTarget,
-		TestID:      testID,
+		CanaryType:  probe.canaryType,
+		Target:      probe.target,
+		TestID:      probe.testID,
+		Metric:      metric,
 		Objective:   target,
 		Window:      window,
 		windows:     windows,
 		doc:         d,
 	}, nil
+}
+
+// probeSelector is the synthetic stream a probectl indicator reads.
+type probeSelector struct{ canaryType, target, testID string }
+
+// parseIndicator reads the ratio metric as a synthetic (probectl) or a
+// metric-store (prometheus) indicator; the total's type decides which.
+func parseIndicator(name string, rm *RatioMetric) (probeSelector, *MetricRatio, error) {
+	if strings.EqualFold(rm.Total.MetricSource.Type, metricSourceType) {
+		metric, err := parseMetricRatio(name, rm)
+		return probeSelector{}, metric, err
+	}
+	probe, err := parseProbeRatio(name, rm)
+	return probe, nil, err
+}
+
+func parseProbeRatio(name string, rm *RatioMetric) (probeSelector, error) {
+	switch {
+	case rm.Counter != nil:
+		return probeSelector{}, fmt.Errorf("slo %s: ratioMetric.counter applies to prometheus metric sources only", name)
+	case rm.Bad != nil:
+		return probeSelector{}, fmt.Errorf("slo %s: a probectl indicator counts good results; bad applies to prometheus metric sources only", name)
+	case rm.Good == nil:
+		return probeSelector{}, fmt.Errorf("slo %s: good metric must declare outcome: success", name)
+	}
+	for _, src := range []MetricSource{rm.Good.MetricSource, rm.Total.MetricSource} {
+		if src.Type != "probectl" {
+			return probeSelector{}, fmt.Errorf("slo %s: metricSource.type %q unsupported (want probectl or prometheus)", name, src.Type)
+		}
+	}
+	goodSpec, totalSpec := rm.Good.MetricSource.Spec, rm.Total.MetricSource.Spec
+	if goodSpec["outcome"] != "success" {
+		return probeSelector{}, fmt.Errorf("slo %s: good metric must declare outcome: success", name)
+	}
+	probeTarget, testID := totalSpec["target"], totalSpec["test_id"]
+	if probeTarget != goodSpec["target"] || testID != goodSpec["test_id"] {
+		return probeSelector{}, fmt.Errorf("slo %s: good and total must share the same target and test_id", name)
+	}
+	if probeTarget == "" && testID == "" {
+		return probeSelector{}, fmt.Errorf("slo %s: good and total must name a non-empty target or test_id", name)
+	}
+	if goodSpec["canary_type"] != totalSpec["canary_type"] {
+		return probeSelector{}, fmt.Errorf("slo %s: good and total must share canary_type", name)
+	}
+	return probeSelector{canaryType: totalSpec["canary_type"], target: probeTarget, testID: testID}, nil
 }
 
 // Export emits the SLO back as its OpenSLO v1 YAML document (lossless: the
@@ -316,6 +357,9 @@ func (s SLO) ForTenant(tenant string) bool {
 // HTTP canaries the target is the host, so two definitions against one host
 // are told apart only by their test id); a target, when given, must match too.
 func (s SLO) Matches(canaryType, target, testID string) bool {
+	if s.Metric != nil {
+		return false // read from the tenant's metric store, never from results
+	}
 	if s.CanaryType != "" && s.CanaryType != canaryType {
 		return false
 	}
@@ -328,6 +372,9 @@ func (s SLO) Matches(canaryType, target, testID string) bool {
 // TargetMatches checks only the probe target (trailing '*' = prefix match) —
 // used by the S43 what-if seam, where canary type is irrelevant.
 func (s SLO) TargetMatches(target string) bool {
+	if s.Metric != nil {
+		return false
+	}
 	if strings.HasSuffix(s.Target, "*") {
 		return strings.HasPrefix(target, strings.TrimSuffix(s.Target, "*"))
 	}

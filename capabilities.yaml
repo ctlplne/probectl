@@ -720,7 +720,7 @@ capabilities:
     docs: {refs: ["file:docs/slo.md#SLO + business-impact engine"]}
     config_keys: {refs: ["config:PROBECTL_SLO_ENABLED", "config:PROBECTL_SLO_DIR"]}
     telemetry: {refs: ["file:internal/slo"]}
-    real_stack_proof: {refs: ["test:internal/canary/shipped_slo_integration_test.go#TestSLOFromShippedHTTPRuns"]}
+    real_stack_proof: {refs: ["test:internal/canary/shipped_slo_integration_test.go#TestSLOFromShippedHTTPRuns", "test:internal/slo/shipped_metric_slo_integration_test.go#TestShippedMetricSLOsReadEachTenantsOwnCounters"]}
     migration: *no_migration
 
   - id: F43

@@ -116,6 +116,66 @@ describe('tenant SLO authoring (FX-48)', () => {
     })
   })
 
+  test('creates an SLO over the tenant’s own counters (F42)', async () => {
+    const calls: Call[] = []
+    vi.stubGlobal('fetch', stub(calls))
+    renderApp('/slos', writer)
+    await userEvent.click(await screen.findByRole('button', { name: 'New SLO' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New SLO' })
+    await userEvent.selectOptions(within(dialog).getByLabelText('Source'), 'metric')
+    expect(within(dialog).queryByLabelText('Test')).toBeNull()
+    await userEvent.type(within(dialog).getByLabelText('Name'), 'checkout-requests')
+    await userEvent.type(within(dialog).getByLabelText('Service'), 'checkout')
+    const createButton = screen.getByRole('button', { name: 'Create SLO' })
+    expect(createButton).toBeDisabled()
+    await userEvent.type(
+      within(dialog).getByLabelText('Failed events counter'),
+      'checkout_requests_total{{outcome="error"}',
+    )
+    await userEvent.type(
+      within(dialog).getByLabelText('All events counter'),
+      'checkout_requests_total',
+    )
+    expect(createButton).toBeEnabled()
+    await userEvent.click(createButton)
+    const post = calls.find((call) => call.method === 'POST')
+    const document = JSON.parse((post?.body as { document: string }).document)
+    expect(document.metadata.name).toBe('checkout-requests')
+    expect(document.spec.indicator.spec.ratioMetric).toEqual({
+      counter: true,
+      bad: {
+        metricSource: {
+          type: 'prometheus',
+          spec: { query: 'checkout_requests_total{outcome="error"}' },
+        },
+      },
+      total: {
+        metricSource: { type: 'prometheus', spec: { query: 'checkout_requests_total' } },
+      },
+    })
+    expect(document.spec.objectives[0].target).toBe(0.999)
+  })
+
+  test('counts successful events when asked, and a pasted document is sent as written', async () => {
+    const calls: Call[] = []
+    vi.stubGlobal('fetch', stub(calls))
+    renderApp('/slos', writer)
+    await userEvent.click(await screen.findByRole('button', { name: 'New SLO' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New SLO' })
+    await userEvent.selectOptions(within(dialog).getByLabelText('Source'), 'metric')
+    await userEvent.selectOptions(within(dialog).getByLabelText('Count'), 'good')
+    await userEvent.type(within(dialog).getByLabelText('Name'), 'checkout-ok')
+    await userEvent.type(within(dialog).getByLabelText('Service'), 'checkout')
+    await userEvent.type(within(dialog).getByLabelText('Successful events counter'), 'ok_total')
+    await userEvent.type(within(dialog).getByLabelText('All events counter'), 'all_total')
+    await userEvent.click(screen.getByRole('button', { name: 'Create SLO' }))
+    const ratio = JSON.parse(
+      (calls.find((call) => call.method === 'POST')?.body as { document: string }).document,
+    ).spec.indicator.spec.ratioMetric
+    expect(Object.keys(ratio).sort()).toEqual(['counter', 'good', 'total'])
+    expect(ratio.good.metricSource.spec.query).toBe('ok_total')
+  })
+
   test('edits a tenant SLO at the revision it read and deletes one; deployment SLOs stay read-only', async () => {
     const calls: Call[] = []
     vi.stubGlobal('fetch', stub(calls))

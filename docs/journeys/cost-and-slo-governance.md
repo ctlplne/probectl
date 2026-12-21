@@ -27,12 +27,12 @@ Step 4 is different. Retention and export belong to the tenant lifecycle, not to
 
 ## What is built and what is not
 
-The [product contract](../contract/product-contract.json) marks F41 (FinOps/egress cost) and F42 (SLO + business impact) `partial`, F34 (Advanced governance) `partial`, and F48 (Carbon/power) `delivered`. The contract's evidence for F41 and F42 names what is still missing.
+The [product contract](../contract/product-contract.json) marks F41 (FinOps/egress cost) `partial`, F34 (Advanced governance) `partial`, and F42 (SLO + business impact) and F48 (Carbon/power) `delivered`. The contract's evidence for F41 names what is still missing.
 
 | Area | Built | Not built |
 | --- | --- | --- |
 | SLO definition | OpenSLO v1 files (OpenSLO is an open, vendor-neutral YAML format for SLOs), strictly validated, loaded from `PROBECTL_SLO_DIR` ([`loader.go`](../../internal/slo/loader.go)). A tenant also creates, edits and deletes its own definitions through the [API](../glossary.md#api), the CLI or the SLOs page ([SLO engine](../slo.md#tenant-authored-definitions)). | Nothing in this row. |
-| SLO scope | Network synthetic results; a deliberate OpenSLO subset ([SLO engine](../slo.md#openslo-conformance--conform-do-not-diverge)). | SLOs over other metric sources: the loader accepts only `metricSource.type: probectl`, which synthetic results feed ([SLO engine](../slo.md#configuration)). |
+| SLO scope | Network synthetic results, and counters the tenant writes to the metric store, such as an application's request counters ([SLO engine](../slo.md#metric-sources-your-own-counters)); a deliberate OpenSLO subset ([SLO engine](../slo.md#openslo-conformance--conform-do-not-diverge)). | Query expressions: each count is one series selector, read tenant-forced, not a PromQL expression ([SLO engine](../slo.md#metric-sources-your-own-counters)). |
 | Burn-rate signals | A ladder of long and short window pairs raises an `slo.burn_rate` signal into the [incident](../glossary.md#incident) pipeline. The default is three pairs; `PROBECTL_SLO_BURN_WINDOWS` sets the windows, thresholds and severities for the deployment, and one SLO's document can carry its own ladder ([SLO engine](../slo.md#error-budgets--multi-window-burn-rate-alerts)). | Nothing in this row. |
 | SLO state | Attainment and budget per tenant. After a restart, each SLO's window is rebuilt from the stored probe results ([SLO engine](../slo.md#restarts-and-window-filling)). | History older than the metric store keeps: `window_filling` says when the window is not yet full ([`engine.go`](../../internal/slo/engine.go) lines 98 to 110). |
 | Cost | Observed volume priced at list rates (the prices a provider publishes), attributed to a service and team, with budgets. | Reconciliation against your cloud invoice, which the cost engine neither reads nor prices ([FinOps](../finops.md#what-the-engine-does)). |
@@ -40,7 +40,7 @@ The [product contract](../contract/product-contract.json) marks F41 (FinOps/egre
 | Carbon | A coefficient-based estimate, `measured: false` on every response. | Measured device power and per-region grid intensity ([Carbon](../carbon.md#configuration)). |
 | Governance (F34) | Per-plane retention, redacted export and tenant erasure, which the contract evidence names ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go)). The masking mechanism is core. | The contract does not name the missing part. The per-tenant policy is the Enterprise `governance` feature, and [Advanced data governance](../governance.md) lists what it covers. |
 
-[Limitations](../limitations.md) is the home of what probectl does not do on purpose. It does not list F41 or F42 as built-but-unserved edges, so the table above is the one place on these pages that names the F41 and F42 gaps.
+[Limitations](../limitations.md) is the home of what probectl does not do on purpose. It does not list F41 or F42 as built-but-unserved edges, so the table above is the one place on these pages that names what F41 and F42 leave out.
 
 ## What you need
 

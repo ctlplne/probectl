@@ -13467,7 +13467,7 @@
         "tags": [
           "slo"
         ],
-        "description": "The caller's tenant's SLO statuses from the OpenSLO-defined SLIs: attainment over the SLO window, error budget remaining, total events, cold_start honesty flag, window_filling honesty flag (true while the engine holds less than a full budget window of results, so a healthy-looking budget is not yet a full-window pass; after a control-plane restart each window is rebuilt from the stored probe results) with data_since marking where the held results begin, and the multi-window burn rates (fast 1h/5m @14.4x, medium 6h/30m @6x, slow 3d/6h @1x — the Google SRE multi-window multi-burn-rate method) with per-window firing state. slo_running=false distinguishes an unwired engine.",
+        "description": "The caller's tenant's SLO statuses from the OpenSLO-defined SLIs: attainment over the SLO window, error budget remaining, total events, cold_start honesty flag, window_filling honesty flag (true while the engine holds less than a full budget window of results, so a healthy-looking budget is not yet a full-window pass; after a control-plane restart each window is rebuilt from the stored probe results, and a metric-source SLO's window is read from the tenant's own counters) with data_since marking where the held results begin, the indicator that feeds each SLO, and the multi-window burn rates (fast 1h/5m @14.4x, medium 6h/30m @6x, slow 3d/6h @1x — the Google SRE multi-window multi-burn-rate method) with per-window firing state. slo_running=false distinguishes an unwired engine.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -13546,6 +13546,40 @@
                             "items": {
                               "type": "object"
                             }
+                          },
+                          "indicator": {
+                            "type": "object",
+                            "description": "What feeds the SLO. probe: the tenant's synthetic results for canary_type, target and test_id. metric: counters in the tenant's own metric store, read tenant-forced; good or bad and total are the canonical series selectors of the OpenSLO prometheus metric sources.",
+                            "required": [
+                              "kind"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "probe",
+                                  "metric"
+                                ]
+                              },
+                              "canary_type": {
+                                "type": "string"
+                              },
+                              "target": {
+                                "type": "string"
+                              },
+                              "test_id": {
+                                "type": "string"
+                              },
+                              "good": {
+                                "type": "string"
+                              },
+                              "bad": {
+                                "type": "string"
+                              },
+                              "total": {
+                                "type": "string"
+                              }
+                            }
                           }
                         }
                       }
@@ -13599,7 +13633,7 @@
         "tags": [
           "slo"
         ],
-        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. Lists the caller's tenant's definitions with their canonical documents and revisions. Requires metrics.read.",
+        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. An indicator reads the tenant's synthetic results (metricSource type probectl) or counters in its own metric store (type prometheus, ratioMetric.counter true, good or bad and total each one series selector with an exact metric name and no tenant_id matcher; every read is forced to the caller's tenant). Lists the caller's tenant's definitions with their canonical documents and revisions. Requires metrics.read.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"

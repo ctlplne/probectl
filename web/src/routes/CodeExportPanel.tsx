@@ -31,7 +31,8 @@ export function CodeExportPanel({ title, code }: { title: string; code: string }
           <Icon name="check" /> {copyLabel}
         </Button>
       </div>
-      <pre className={styles.code}>
+      {/* A long export scrolls: the keyboard reaches it too (axe scrollable-region-focusable). */}
+      <pre className={styles.code} tabIndex={0} role="region" aria-label={`${title}: code`}>
         <code>{code}</code>
       </pre>
     </section>

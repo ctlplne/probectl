@@ -70,7 +70,15 @@
   font-size: var(--font-size-sm);
 }
 
-/* The OpenSLO text, not its label, in the monospace token. */
-.code textarea {
+/* The OpenSLO text and counter selectors, not their labels, in the monospace token. */
+.code textarea,
+.code input {
   font-family: var(--font-mono);
+}
+
+/* F42: marks an SLO read from the tenant's own counters, under its name. */
+.indicator {
+  margin-top: var(--space-1);
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-sm);
 }

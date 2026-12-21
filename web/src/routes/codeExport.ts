@@ -184,6 +184,7 @@ export function sloAsCode(slo: SLOStatus): string {
         short: burn.short,
         limit: burn.limit,
       })),
+      indicator: slo.indicator ? compactRecord({ ...slo.indicator }) : undefined,
     }),
   })
 }

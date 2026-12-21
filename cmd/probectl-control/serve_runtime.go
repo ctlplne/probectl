@@ -819,7 +819,8 @@ func (rt *serveRuntime) startSLOAndComplianceConsumers() {
 		if rt.db != nil && rt.db.Pool() != nil {
 			// FX-48 (F42): keep tenant-authored SLOs in step on this replica.
 			refresher := control.NewSLODefinitionRefresher(rt.db.Pool(), rt.sloEngine, rt.log).
-				WithHistoryRestore(rt.srv.RestoreSLO) // a restart keeps each SLO's window
+				WithHistoryRestore(rt.srv.RestoreSLO).                  // a restart keeps each SLO's window
+				WithMetricSource(rt.srv.MetricSLOReader(rt.correlator)) // SLOs over the tenant's own counters
 			rt.g.Go(func() error { return refresher.Run(rt.gctx) })
 		}
 	}

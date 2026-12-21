@@ -328,8 +328,8 @@
         "F42"
       ],
       "name": "SLO + business impact",
-      "status": "partial",
-      "evidence": "`internal/slo` evaluates OpenSLO v1 definitions from PROBECTL_SLO_DIR and the tenant's own, which it creates, edits and deletes through the API, CLI and UI (audited, row-level-security scoped, a two-tenant integration test). Burn-rate windows and thresholds are configurable per deployment (PROBECTL_SLO_BURN_WINDOWS). An SLO's document can carry its own burn-rate ladder (`probectl.io/burn-windows`, `TestAnSLOCanCarryItsOwnBurnLadder`). After a restart, each SLO's window is rebuilt from the stored probe results (`internal/control/slo_restore.go`, `TestRestoreSLOReadsPrometheusHistoryPerTenant`). Still missing: metric sources other than synthetic tests."
+      "status": "delivered",
+      "evidence": "`internal/slo` evaluates OpenSLO v1 definitions from PROBECTL_SLO_DIR and the tenant's own, which it creates, edits and deletes through the API, CLI and UI (audited, row-level-security scoped, a two-tenant integration test). Burn-rate windows and thresholds are configurable per deployment (PROBECTL_SLO_BURN_WINDOWS). An SLO's document can carry its own burn-rate ladder (`probectl.io/burn-windows`, `TestAnSLOCanCarryItsOwnBurnLadder`). After a restart, each SLO's window is rebuilt from the stored probe results (`internal/control/slo_restore.go`, `TestRestoreSLOReadsPrometheusHistoryPerTenant`). An SLO can also read counters the tenant writes to the metric store (OpenSLO prometheus sources: strict series selectors, read tenant-forced, `internal/slo/metric.go`, `internal/control/slo_metric.go`): `TestShippedMetricSLOsReadEachTenantsOwnCounters` pushes two tenants' counters through the shipped remote-write receiver into Prometheus, pages the failing tenant only, and checks the API, CLI, SLOs page in both themes and a restart."
     },
     {
       "ids": [

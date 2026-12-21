@@ -690,6 +690,13 @@
       ]
     },
     {
+      "ref": "test:internal/slo/shipped_metric_slo_integration_test.go#TestShippedMetricSLOsReadEachTenantsOwnCounters",
+      "profile": "integration",
+      "capabilities": [
+        "F42"
+      ]
+    },
+    {
       "ref": "test:internal/flow/authoring_realstack_integration_test.go#TestAuthoringDiscoveryRealStack",
       "profile": "integration",
       "capabilities": [

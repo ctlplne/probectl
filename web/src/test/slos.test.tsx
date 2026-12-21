@@ -49,6 +49,26 @@ function fixture(): SLOsResponse {
         burn_rates: [
           { window: 'fast', long: '1h0m0s', short: '5m0s', burn: 0, limit: 14.4, firing: false },
         ],
+        indicator: { kind: 'probe', canary_type: 'dns', target: 'resolver.example' },
+      },
+      {
+        name: 'checkout-requests',
+        source: 'tenant',
+        service: 'checkout',
+        objective: 0.99,
+        window: '1d',
+        attainment: 0.995,
+        error_budget_remaining: 0.75,
+        total_events: 2050,
+        cold_start: false,
+        burn_rates: [
+          { window: 'fast', long: '10m0s', short: '2m0s', burn: 10, limit: 5, firing: true },
+        ],
+        indicator: {
+          kind: 'metric',
+          bad: 'checkout_requests_total{outcome=~"error|timeout"}',
+          total: 'checkout_requests_total',
+        },
       },
     ],
   }
@@ -120,7 +140,7 @@ describe('SLO dashboard (S45)', () => {
     renderApp('/slos')
 
     const note = await screen.findByRole('note', { name: /slo evaluation window/i })
-    expect(note).toHaveTextContent(/reset on control-plane restart/i)
+    expect(note).toHaveTextContent(/rebuilt from the metric store/i)
     expect(note).toHaveTextContent(/cold start is not a healthy verdict/i)
 
     const table = screen.getByRole('table', { name: /slo statuses/i })
@@ -134,6 +154,25 @@ describe('SLO dashboard (S45)', () => {
       'Which SLO error budgets are burning?',
     )
     expect(screen.getByLabelText(/filter exact value/i)).toHaveValue('checkout-availability')
+  })
+
+  test('a metric SLO says it reads counters and names them in View as YAML (F42)', async () => {
+    vi.stubGlobal('fetch', stubWith(fixture()))
+    renderApp('/slos')
+    const table = await screen.findByRole('table', { name: /slo statuses/i })
+    const metricRow = within(table).getByText('checkout-requests').closest('tr') as HTMLElement
+    const marker = within(metricRow).getByText('From your counters')
+    expect(marker).toHaveAttribute(
+      'title',
+      'Failed: checkout_requests_total{outcome=~"error|timeout"} · All: checkout_requests_total',
+    )
+    const probeRow = within(table).getByText('dns-resolution').closest('tr') as HTMLElement
+    expect(within(probeRow).queryByText('From your counters')).toBeNull()
+    await userEvent.click(within(metricRow).getByRole('button', { name: 'View as YAML' }))
+    const dialog = await screen.findByRole('dialog', { name: /export as code: checkout-requests/i })
+    expect(dialog).toHaveTextContent('kind: metric')
+    expect(dialog).toHaveTextContent('bad: "checkout_requests_total{outcome=~')
+    expect(dialog).toHaveTextContent('total: checkout_requests_total')
   })
 
   test('cold start renders honestly, not as healthy', async () => {
