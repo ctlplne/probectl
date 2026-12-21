@@ -72,11 +72,14 @@ The example uses tenant `00000000-0000-0000-0000-000000000001`, the [API](../glo
 
 The Security page is the triage surface. Choose **Security** in the left
 navigation (group **Secure**, route `/security`). Its **Threat detections** card
-lists the tenant's detections newest first, with columns Severity, Confidence,
-Entity, Indicator, Source, Observed and Incident
+lists the tenant's detections newest first, with columns Severity, Detection
+(what was detected, such as "DGA-like DNS lookups"), Confidence, Entity,
+Indicator, Source, Observed and Incident
 ([`SecurityPage.tsx`](../../web/src/routes/SecurityPage.tsx)). You can filter by
-severity, by source and by free text on the entity, indicator and kind. The
-severity filter matches one exact value, although its label reads "Min severity".
+severity, by source and by free text on the entity, indicator, kind and
+detection. The severity filter, "Min severity", keeps detections at or above the
+chosen severity. **Details** opens that row's detection: its kind, provenance,
+summary and observed time.
 
 The CLI reads the same route. The server takes no filter, so the answer is the
 whole bounded list (at most 1000 per tenant, newest first):

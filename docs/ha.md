@@ -181,6 +181,9 @@ Postgres is available. The consumers write each detection into the tenant-scoped
 `incident_signals` table, and the handler reads it inside the caller's
 [tenant](glossary.md#tenant) scope, so any replica returns the same detections
 and the same incident id ([`tlsposture.go`](../internal/control/tlsposture.go)).
+Each detection's id is the id of its stored signal, so every replica names a
+detection the same way, and two detections on one incident stay apart
+([`incidents.go`](../internal/store/incidents.go)).
 
 ### Abandoned groups are swept
 

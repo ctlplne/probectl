@@ -418,17 +418,42 @@ func TestThreatDetectionsAPIReadsDurableIncidentSignals(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A second detector's signal on the same target, at the same instant,
+	// joins the same incident: it must still be its own detection.
+	if _, err := c.Ingest(ctx, incident.Signal{
+		TenantID: tnA,
+		Plane:    "threat", Kind: "ndr.dns_dga", Severity: incident.SeverityWarning,
+		Title: "DGA-like DNS lookups", Target: "203.0.113.66", OccurredAt: now,
+		Attributes: map[string]string{"detector.rule": "ndr-dns-dga-default", "detector.confidence": "90"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	rec := apiReq(t, h, http.MethodGet, "/v1/threat/detections", tnA, nil)
 	var resp struct {
 		DetectionsRunning bool               `json:"detections_running"`
 		Items             []threat.Detection `json:"items"`
 	}
 	mustJSON(t, rec, &resp)
-	if !resp.DetectionsRunning || len(resp.Items) != 1 {
+	if !resp.DetectionsRunning || len(resp.Items) != 2 {
 		t.Fatalf("resp = %+v", resp)
 	}
-	if got := resp.Items[0]; got.IncidentID != inc.ID || got.Source != "feodo" || got.Indicator != "203.0.113.66" {
+	byKind := map[string]threat.Detection{}
+	for _, d := range resp.Items {
+		byKind[d.Kind] = d
+	}
+	if got := byKind["ioc.botnet_c2"]; got.IncidentID != inc.ID || got.Source != "feodo" || got.Indicator != "203.0.113.66" {
 		t.Fatalf("detection = %+v, want incident %s / primary tenant IOC", got, inc.ID)
+	}
+	// Each detection is named by its stored signal: two on one incident are
+	// two IDs (the console's Details opens a detection by its ID).
+	ioc, dga := byKind["ioc.botnet_c2"], byKind["ndr.dns_dga"]
+	if ioc.ID == "" || dga.ID == "" || ioc.ID == dga.ID || dga.IncidentID != inc.ID {
+		t.Fatalf("detections on one incident share an ID: %q and %q", ioc.ID, dga.ID)
+	}
+	stored := apiReq(t, h, http.MethodGet, "/v1/incidents/"+inc.ID, tnA, nil)
+	if !strings.Contains(stored.Body.String(), ioc.ID) || !strings.Contains(stored.Body.String(), dga.ID) {
+		t.Fatal("a detection ID is not its stored signal's ID")
 	}
 	if strings.Contains(rec.Body.String(), "secret.other") {
 		t.Fatalf("CROSS-TENANT LEAK: %s", rec.Body.String())

@@ -417,11 +417,11 @@ func (Incidents) ThreatDetections(ctx context.Context, s tenancy.Scope, limit in
 		limit = threat.DefaultMaxDetectionsPerTenant
 	}
 	rows, err := s.Q.Query(ctx,
-		`SELECT incident_id::text, kind, severity, title, summary, target, attributes, occurred_at
+		`SELECT id::text, incident_id::text, kind, severity, title, summary, target, attributes, occurred_at
 		   FROM incident_signals
 		  WHERE plane = 'threat'
 		    AND (attributes ? 'intel.source' OR attributes ? 'detector.rule')
-		  ORDER BY occurred_at DESC
+		  ORDER BY occurred_at DESC, id
 		  LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
@@ -431,9 +431,9 @@ func (Incidents) ThreatDetections(ctx context.Context, s tenancy.Scope, limit in
 	out := []threat.Detection{}
 	for rows.Next() {
 		var sig incident.Signal
-		var incidentID, severity string
+		var signalID, incidentID, severity string
 		var attrs []byte
-		if err := rows.Scan(&incidentID, &sig.Kind, &severity, &sig.Title, &sig.Summary,
+		if err := rows.Scan(&signalID, &incidentID, &sig.Kind, &severity, &sig.Title, &sig.Summary,
 			&sig.Target, &attrs, &sig.OccurredAt); err != nil {
 			return nil, err
 		}
@@ -447,6 +447,10 @@ func (Incidents) ThreatDetections(ctx context.Context, s tenancy.Scope, limit in
 			}
 		}
 		if d, ok := threat.DetectionFromSignal(sig, incidentID); ok {
+			// The stored signal is the detection: its id names it, so two
+			// detections on one incident are told apart (the console's
+			// Details opened the first one for every row while this was "").
+			d.ID = signalID
 			out = append(out, d)
 		}
 	}

@@ -456,7 +456,7 @@ function DetectionsCard() {
         (sevFilter === 'all' ||
           detectionSeverityRank[d.severity] >= detectionSeverityRank[sevFilter]) &&
         (sourceFilter === 'all' || (d.source ?? 'unknown') === sourceFilter) &&
-        (!q || `${d.entity} ${d.indicator ?? ''} ${d.kind}`.toLowerCase().includes(q)),
+        (!q || `${d.entity} ${d.indicator ?? ''} ${d.kind} ${d.title}`.toLowerCase().includes(q)),
     )
   }, [items, sevFilter, sourceFilter, needle])
 
@@ -483,6 +483,8 @@ function DetectionsCard() {
       header: 'Severity',
       render: (d) => <Badge tone={severityTone(d.severity)}>{d.severity}</Badge>,
     },
+    // What was detected: without it a row says only who, how sure and which rule.
+    { key: 'title', header: 'Detection', render: (d) => d.title },
     {
       key: 'confidence',
       header: 'Confidence',

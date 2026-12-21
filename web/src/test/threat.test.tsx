@@ -173,6 +173,13 @@ describe('threat/IOC triage surface (S-FE3)', () => {
     // Attribution + confidence visible in the list (the S28 contract).
     expect(within(rows[1]).getAllByText('203.0.113.66').length).toBeGreaterThan(0)
     expect(within(rows[1]).getByText('feodo')).toBeDefined()
+    // What was detected is in the row, not only in the detail panel.
+    expect(tbl.getByRole('columnheader', { name: 'Detection' })).toBeDefined()
+    expect(
+      within(rows[1]).getByText(
+        '203.0.113.66 matches threat-intel indicator (botnet, source feodo)',
+      ),
+    ).toBeDefined()
     expect(within(rows[1]).getByText('90%')).toBeDefined()
     expect(within(rows[1]).getByText('critical')).toBeDefined()
     // The incident pivot link targets the correlated incident.
