@@ -1180,7 +1180,7 @@ An agent takes part only when its `a2a` block enables it. The keys are in [`inte
 | `a2a.enabled` | `false` | permission to participate. With `false` the agent opens no A2A listener |
 | `a2a.advertise_host` | for the responder, the first non-loopback IPv4 found, else `127.0.0.1`; for agent tests, the local address the agent reaches the control plane from | the address peers use to reach this agent: its responder, and the address that [agent tests](path-discovery.md#agent-to-agent-paths) probe, which the agent reports when it registers. Set it when the auto-detected address is wrong, for example behind NAT. An IP address or hostname without a port |
 | `a2a.poll_interval` | `2s` | how often the agent polls the control plane for a coordination task |
-| `a2a.responder_ttl` | `15s` | how long a responder listener stays open |
+| `a2a.responder_ttl` | `15s` | how long a responder listener stays open. It bounds only the responder: a measurement the agent initiates waits up to 3 s for its echoes, whatever this value ([`coordination.go`](../internal/agent/coordination.go)) |
 | `a2a.allow_private_targets` | `false` | with `false`, the initiator refuses a responder endpoint on a private, loopback or metadata address, so a compromised peer cannot aim it at internal hosts. Set `true` only when agents legitimately measure each other across a private network |
 
 `a2a.enabled` is permission to participate, not a schedule. Do not add `type: a2a` under `canaries:`: no agent registers that type, and the interval scheduler cannot sequence two peers. Start a pair or a site mesh through the tenant-scoped API or CLI instead:

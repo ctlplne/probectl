@@ -154,16 +154,31 @@ func (co *Coordinator) runResponder(ctx context.Context, client *Client, task *a
 	co.enqueue(ctx, task, resp.Serve(serveCtx, int(task.GetCount()), task.GetPeerAgentId()))
 }
 
+// An initiator waits a2aEchoWindow for its echoes. Its whole measurement,
+// dial included, is bounded at a2aInitiatorWindow: never by this agent's own
+// a2a.responder_ttl, which bounds only how long its responder listens (a 1 ms
+// responder lifetime used to cut every measurement this agent started short,
+// FX-48 F2).
+const (
+	a2aEchoWindow      = 3 * time.Second
+	a2aInitiatorWindow = a2aEchoWindow + 5*time.Second
+)
+
+// initiatorContext bounds one measurement this agent initiates.
+func (co *Coordinator) initiatorContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, a2aInitiatorWindow)
+}
+
 func (co *Coordinator) runInitiator(ctx context.Context, task *agentv1.A2ATask) {
 	addr := net.JoinHostPort(task.GetResponderHost(), strconv.Itoa(int(task.GetResponderPort())))
-	ictx, cancel := context.WithTimeout(ctx, co.cfg.A2A.ResponderTTL.Std())
+	ictx, cancel := co.initiatorContext(ctx)
 	defer cancel()
 	// ING-30: the responder host is self-reported by the peer, so guard the dial
 	// against SSRF. Deny private/internal targets unless the operator opts in
 	// (agents on a private network set a2a.allow_private_targets), mirroring the
 	// canary SSRF model (docs/guardrails.md G7-12).
 	guard := canary.NewTargetGuard(co.cfg.A2A.AllowPrivateTargets)
-	res, err := canary.RunA2AInitiator(ictx, task.GetMode(), addr, int(task.GetCount()), 3*time.Second, task.GetPeerAgentId(), task.GetSessionId(), guard)
+	res, err := canary.RunA2AInitiator(ictx, task.GetMode(), addr, int(task.GetCount()), a2aEchoWindow, task.GetPeerAgentId(), task.GetSessionId(), guard)
 	if err != nil {
 		co.log.Error("a2a initiator failed", "session", coordinationSessionHandle(task), "error", err.Error())
 		return
