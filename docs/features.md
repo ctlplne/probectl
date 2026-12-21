@@ -113,8 +113,8 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 
 | Page | What it does | Contract status |
 | --- | --- | --- |
-| [Security and threat](features/security-and-threat.md) | Overview of TLS observability, detection, threat intelligence, segmentation and remediation. | F36, F38, F44 delivered; F37, F43 partial |
-| [NDR-lite detection engine](ndr.md) | The [NDR](glossary.md#ndr) (network detection and response)-lite detection engine, which raises confidence-scored signals. | F37 partial |
+| [Security and threat](features/security-and-threat.md) | Overview of TLS observability, detection, threat intelligence, segmentation and remediation. | F36, F37, F38, F44 delivered; F43 partial |
+| [NDR-lite detection engine](ndr.md) | The [NDR](glossary.md#ndr) (network detection and response)-lite detection engine, which raises confidence-scored signals. | F37 delivered |
 | [Threat-intel enrichment](threat-intel.md) | Threat-intelligence enrichment. | F38 delivered |
 | [SIEM export](siem.md) | Forwards the audit log and threat-plane signals to your [SIEM](glossary.md#siem) (security information and event management). It is a forwarder, not a SIEM. | F26 delivered |
 

@@ -240,7 +240,7 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
   {
     id: 'F37',
     name: 'NDR-lite detection engine',
-    status: 'partial',
+    status: 'delivered',
     source: 'contract:features',
   },
   {

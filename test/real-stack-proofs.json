@@ -669,6 +669,20 @@
       ]
     },
     {
+      "ref": "test:internal/threat/ndr_dns_resolver_shipped_integration_test.go#TestShippedResolverLookupsRaiseDNSDetectionsInTheirTenant",
+      "profile": "integration",
+      "capabilities": [
+        "F37"
+      ]
+    },
+    {
+      "ref": "test:internal/control/resolver_dns_lookups_integration_test.go#TestResolverLookupsRaiseDNSDetectionsOverMTLS",
+      "profile": "integration",
+      "capabilities": [
+        "F37"
+      ]
+    },
+    {
       "ref": "test:internal/canary/shipped_slo_integration_test.go#TestSLOFromShippedHTTPRuns",
       "profile": "integration",
       "capabilities": [
