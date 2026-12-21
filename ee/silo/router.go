@@ -283,6 +283,27 @@ func (r *Router) Residency(ctx context.Context, tenantID string) (string, error)
 	return row.residency, nil
 }
 
+// NamespaceResidencies maps every registered tenant's bus namespace to the
+// residency plane its lanes run on, whatever its status, so a lane is placed
+// the same way while its tenant is quarantined or offboarding. Residency pins
+// siloed and hybrid tenants only; a pooled tenant's lanes stay on the default
+// bus ("").
+func (r *Router) NamespaceResidencies(ctx context.Context) (map[string]string, error) {
+	reg, err := r.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(reg))
+	for _, row := range reg {
+		residency := row.residency
+		if row.model != tenancy.IsolationSiloed && row.model != tenancy.IsolationHybrid {
+			residency = ""
+		}
+		out[BusNamespace(row.slug)] = residency
+	}
+	return out, nil
+}
+
 // BusNamespaceTenants maps every active siloed/hybrid tenant's bus namespace
 // to its tenant id (TENANT-101: the lane is the consumer's authoritative
 // tenant source for agent-published planes).

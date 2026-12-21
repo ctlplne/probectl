@@ -16,9 +16,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/objectstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
@@ -40,13 +42,15 @@ func (residencyChecks) MissingSiloTables(context.Context, []string) (map[string]
 }
 
 // TestResidencyKeepsPinnedTenantsInTheirPlane (FX-48, F34) runs residency
-// against the Postgres tenant registry and real directories. The "eu" plane
-// pins its tenants' objects to its own store and declares the deployment's
-// Postgres, bus and metrics in its region; the "us" plane accounts for none of
-// them. An eu tenant's objects land only in eu's store and its isolation view
-// shows every store accounted for; a pooled tenant stays on the default store;
-// a us tenant is quarantined, its object writes are refused, and its view
-// names the unaccounted stores; erasing the eu tenant empties eu's store.
+// against the Postgres tenant registry, real directories and two Kafka
+// clusters. The "eu" plane pins its tenants' objects to its own store and its
+// bus lanes to its own brokers, and declares the deployment's Postgres and
+// metrics in its region; the "us" plane accounts for none of them. An eu
+// tenant's objects and lanes land only on eu's store and brokers and its
+// isolation view shows every store accounted for; a pooled tenant stays on the
+// default store and brokers; a us tenant is quarantined, its object writes and
+// lane publishes are refused, and its view names the unaccounted stores;
+// erasing the eu tenant empties eu's store.
 func TestResidencyKeepsPinnedTenantsInTheirPlane(t *testing.T) {
 	pool := itPool(t)
 	t.Cleanup(pool.Close)
@@ -63,12 +67,21 @@ func TestResidencyKeepsPinnedTenantsInTheirPlane(t *testing.T) {
 		t.Fatal(err)
 	}
 	euDir, defaultDir := t.TempDir(), t.TempDir()
-	if err := ConfigureResidency(planes, "eu="+euDir, "eu=postgres,bus,metrics"); err != nil {
+	if err := ConfigureResidency(planes, "eu="+euDir, "eu=postgres,metrics"); err != nil {
+		t.Fatal(err)
+	}
+	// Each region's brokers: an in-process Kafka cluster per plane.
+	defaultBus, _ := kafkaCluster(t)
+	euBus, euBrokers := kafkaCluster(t)
+	if err := ConfigurePlaneBuses(planes, "eu="+strings.Join(euBrokers, ","), func([]string) (bus.Bus, error) {
+		return euBus, nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	router := NewRouter(pool, planes, 0)
 	InstallResidencyObjects(router, planes)
-	t.Cleanup(func() { objectstore.SetTenantRouter(nil) })
+	InstallResidencyBus(router, planes)
+	t.Cleanup(func() { objectstore.SetTenantRouter(nil); bus.SetNamespaceRouter(nil) })
 	def, err := objectstore.NewFS(defaultDir)
 	if err != nil {
 		t.Fatal(err)
@@ -115,6 +128,56 @@ func TestResidencyKeepsPinnedTenantsInTheirPlane(t *testing.T) {
 	if err != nil || usTargets.StorePlacement[StoreObjects] != PlacementUnaccounted ||
 		usTargets.StorePlacement[StoreClickHouse] != PlacementPinned {
 		t.Fatalf("us placement = %v %v", usTargets.StorePlacement, err)
+	}
+	if euTargets.StorePlacement[StoreBus] != PlacementPinned {
+		t.Fatalf("eu's bus is not pinned: %v", euTargets.StorePlacement)
+	}
+
+	// Bus lanes: the eu tenant's lane exists and is published only on eu's
+	// brokers, the pooled tenant's on the default brokers, and the us
+	// tenant's is refused.
+	routedBus := bus.Routed(defaultBus)
+	lane := func(targets tenancy.Targets) string {
+		topic, err := bus.TopicFor(targets.BusNamespace, bus.NetworkResultsTopic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return topic
+	}
+	// A pooled tenant's targets name no namespace, but it still owns a lane
+	// (DPR-049) under its slug.
+	euLane, pooledLane := lane(euTargets), lane(tenancy.Targets{BusNamespace: BusNamespace(fmt.Sprintf("residency-pooled-%d", stamp))})
+	ensurer := routedBus.(interface {
+		EnsureTopics(context.Context, []string, int32, int16) ([]string, error)
+	})
+	if _, err := ensurer.EnsureTopics(ctx, []string{euLane, pooledLane}, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if missing, err := euBus.TopicsMissing(ctx, []string{euLane}); err != nil || len(missing) != 0 {
+		t.Fatalf("the eu lane is not on eu's brokers: %v %v", missing, err)
+	}
+	if missing, err := defaultBus.TopicsMissing(ctx, []string{euLane}); err != nil || len(missing) != 1 {
+		t.Fatalf("the eu lane exists on the default brokers: %v %v", missing, err)
+	}
+	if missing, err := defaultBus.TopicsMissing(ctx, []string{pooledLane}); err != nil || len(missing) != 0 {
+		t.Fatalf("the pooled lane is not on the default brokers: %v %v", missing, err)
+	}
+	if err := routedBus.Publish(ctx, euLane, []byte(eu), []byte("eu result")); err != nil {
+		t.Fatal(err)
+	}
+	if err := routedBus.Publish(ctx, lane(usTargets), []byte(us), []byte("us result")); !errors.Is(err, ErrResidencyUnaccounted) {
+		t.Fatalf("the us tenant's lane was published: %v", err)
+	}
+	// Collector registration names the brokers each tenant's lanes run on.
+	if plane, brokers, err := bus.LaneBrokers(ctx, euTargets.BusNamespace); err != nil || plane != "eu" ||
+		strings.Join(brokers, ",") != strings.Join(euBrokers, ",") {
+		t.Fatalf("eu lane brokers = %s %v %v", plane, brokers, err)
+	}
+	if _, brokers, err := bus.LaneBrokers(ctx, BusNamespace(fmt.Sprintf("residency-pooled-%d", stamp))); err != nil || brokers != nil {
+		t.Fatalf("the pooled tenant's lanes are not on the default bus: %v %v", brokers, err)
+	}
+	if _, _, err := bus.LaneBrokers(ctx, usTargets.BusNamespace); !errors.Is(err, ErrResidencyUnaccounted) {
+		t.Fatalf("the us tenant's lanes were given brokers: %v", err)
 	}
 
 	q := tenancy.NewQuarantine()

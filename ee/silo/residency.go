@@ -13,7 +13,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
+	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/objectstore"
 )
 
@@ -131,6 +134,8 @@ func (p DataPlane) Placement() map[string]string {
 			out[store] = PlacementPinned
 		case store == StoreObjects && p.Objects != nil:
 			out[store] = PlacementPinned
+		case store == StoreBus && p.Bus != nil:
+			out[store] = PlacementPinned
 		case p.InRegion[store]:
 			out[store] = PlacementInRegion
 		default:
@@ -196,6 +201,141 @@ func (r residencyObjects) Stores() []objectstore.Store {
 		}
 	}
 	return out
+}
+
+// ConfigurePlaneBuses gives each plane named in PROBECTL_DATAPLANE_BUS_BROKERS
+// ("plane=broker,broker[;plane=...]") its own bus, built by open. Unknown
+// planes, empty broker lists and a plane that both pins and declares its bus
+// are refused.
+func ConfigurePlaneBuses(planes map[string]DataPlane, raw string, open func(brokers []string) (bus.Bus, error)) error {
+	entries, err := parsePlaneList("PROBECTL_DATAPLANE_BUS_BROKERS", raw)
+	if err != nil {
+		return err
+	}
+	for name, list := range entries {
+		plane, ok := planes[name]
+		if !ok {
+			return fmt.Errorf("silo: PROBECTL_DATAPLANE_BUS_BROKERS names unknown plane %q", name)
+		}
+		var brokers []string
+		for _, broker := range strings.Split(list, ",") {
+			if broker = strings.TrimSpace(broker); broker != "" {
+				brokers = append(brokers, broker)
+			}
+		}
+		if len(brokers) == 0 {
+			return fmt.Errorf("silo: plane %q names no bus brokers", name)
+		}
+		if plane.InRegion[StoreBus] {
+			return fmt.Errorf("silo: plane %q both pins and declares its bus", name)
+		}
+		b, err := open(brokers)
+		if err != nil {
+			return fmt.Errorf("silo: plane %q bus: %w", name, err)
+		}
+		plane.Bus, plane.BusBrokers = b, brokers
+		planes[name] = plane
+	}
+	return nil
+}
+
+// residencyBusIndexTTL bounds how long a namespace's plane is reused before
+// the tenant registry is read again; a namespace not yet indexed refreshes at
+// once.
+const residencyBusIndexTTL = 5 * time.Second
+
+// residencyBus places each tenant namespace's lanes on its plane's bus.
+type residencyBus struct {
+	planes map[string]DataPlane
+	index  func(ctx context.Context) (map[string]string, error)
+	now    func() time.Time
+
+	mu    sync.Mutex
+	cache map[string]string
+	built time.Time
+}
+
+// BusFor returns the plane's bus, nil (the default) for an unpinned tenant or
+// a plane that declares the default bus in-region, and a refusal for a plane
+// that cannot carry the lane or a namespace no tenant owns.
+func (r *residencyBus) BusFor(ctx context.Context, namespace string) (bus.Bus, error) {
+	_, plane, err := r.planeFor(ctx, namespace)
+	if err != nil || plane == nil {
+		return nil, err
+	}
+	return plane.Bus, nil
+}
+
+// LaneBrokers names the plane and brokers a namespace's lanes run on when the
+// plane has its own; none when they run on the default bus.
+func (r *residencyBus) LaneBrokers(ctx context.Context, namespace string) (string, []string, error) {
+	residency, plane, err := r.planeFor(ctx, namespace)
+	if err != nil || plane == nil {
+		return residency, nil, err
+	}
+	return residency, plane.BusBrokers, nil
+}
+
+// planeFor returns the residency plane whose own bus carries namespace's
+// lanes, or no plane when the default bus carries them.
+func (r *residencyBus) planeFor(ctx context.Context, namespace string) (string, *DataPlane, error) {
+	residency, known, err := r.lookup(ctx, namespace)
+	if err != nil {
+		return "", nil, err
+	}
+	if !known {
+		return "", nil, fmt.Errorf("%w: no tenant owns bus namespace %q", ErrResidencyUnaccounted, namespace)
+	}
+	if residency == "" {
+		return "", nil, nil
+	}
+	plane, ok := r.planes[residency]
+	switch {
+	case !ok:
+		return residency, nil, fmt.Errorf("%w: plane %q is not configured", ErrResidencyUnaccounted, residency)
+	case plane.Bus != nil:
+		return residency, &plane, nil
+	case plane.InRegion[StoreBus]:
+		return residency, nil, nil
+	default:
+		return residency, nil, fmt.Errorf("%w: the bus on plane %q", ErrResidencyUnaccounted, residency)
+	}
+}
+
+func (r *residencyBus) lookup(ctx context.Context, namespace string) (string, bool, error) {
+	r.mu.Lock()
+	residency, known := r.cache[namespace]
+	fresh := r.now().Sub(r.built) < residencyBusIndexTTL
+	r.mu.Unlock()
+	if known && fresh {
+		return residency, true, nil
+	}
+	index, err := r.index(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	r.mu.Lock()
+	r.cache, r.built = index, r.now()
+	r.mu.Unlock()
+	residency, known = index[namespace]
+	return residency, known, nil
+}
+
+// Buses names every plane's own bus.
+func (r *residencyBus) Buses() map[string]bus.Bus {
+	out := map[string]bus.Bus{}
+	for name, plane := range r.planes {
+		if plane.Bus != nil {
+			out[name] = plane.Bus
+		}
+	}
+	return out
+}
+
+// InstallResidencyBus routes every routed bus's tenant lanes by the residency
+// the router reads from the tenant registry.
+func InstallResidencyBus(router *Router, planes map[string]DataPlane) {
+	bus.SetNamespaceRouter(&residencyBus{planes: planes, index: router.NamespaceResidencies, now: time.Now})
 }
 
 // InstallResidencyObjects routes every routed object store's tenant keys by

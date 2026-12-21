@@ -41262,7 +41262,7 @@
             "type": "object",
             "description": "Keys and values to put in the collector's YAML config.",
             "additionalProperties": {
-              "description": "A string value, or a nested mapping when the collector reads the key nested (for example bus: {namespace: t-<slug>}); render it as-is into the collector YAML (DPR-053)."
+              "description": "A string value, or a nested mapping of strings and string lists when the collector reads the key nested (for example bus: {namespace: t-<slug>}, with brokers: [...] when the tenant is pinned to a residency plane that has its own brokers); render it as-is into the collector YAML (DPR-053)."
             }
           },
           "startup_command": {

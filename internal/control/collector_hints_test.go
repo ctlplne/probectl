@@ -44,6 +44,27 @@ func hintYAML(t *testing.T, hints map[string]any) []byte {
 			for _, sk := range sub {
 				fmt.Fprintf(&b, "  %s: %q\n", sk, v[sk])
 			}
+		case map[string]any:
+			// A nested mapping may also carry a string list (bus.brokers).
+			fmt.Fprintf(&b, "%s:\n", k)
+			sub := make([]string, 0, len(v))
+			for sk := range v {
+				sub = append(sub, sk)
+			}
+			sort.Strings(sub)
+			for _, sk := range sub {
+				switch sv := v[sk].(type) {
+				case string:
+					fmt.Fprintf(&b, "  %s: %q\n", sk, sv)
+				case []string:
+					fmt.Fprintf(&b, "  %s:\n", sk)
+					for _, item := range sv {
+						fmt.Fprintf(&b, "    - %q\n", item)
+					}
+				default:
+					t.Fatalf("hint %s.%s has type %T; a nested mapping holds strings and string lists only", k, sk, sv)
+				}
+			}
 		default:
 			t.Fatalf("hint %q has type %T; the UI and CLI render strings and one-level mappings only", k, v)
 		}
@@ -62,15 +83,20 @@ func TestCollectorConfigHintsAreRealCollectorKeys(t *testing.T) {
 		into           func() any
 		agentID        func(any) string
 		lane           func(any) string
+		brokers        func(any) []string
 	}{
 		{"flow", "", func() any { return &flow.Config{} },
-			func(c any) string { return c.(*flow.Config).AgentID }, func(c any) string { return c.(*flow.Config).Bus.Namespace }},
+			func(c any) string { return c.(*flow.Config).AgentID }, func(c any) string { return c.(*flow.Config).Bus.Namespace },
+			func(c any) []string { return c.(*flow.Config).Bus.Brokers }},
 		{"device", "standard", func() any { return &device.Config{} },
-			func(c any) string { return c.(*device.Config).AgentID }, func(c any) string { return c.(*device.Config).Bus.Namespace }},
+			func(c any) string { return c.(*device.Config).AgentID }, func(c any) string { return c.(*device.Config).Bus.Namespace },
+			func(c any) []string { return c.(*device.Config).Bus.Brokers }},
 		{"endpoint", "", func() any { return &endpoint.Config{} },
-			func(c any) string { return c.(*endpoint.Config).AgentID }, func(c any) string { return c.(*endpoint.Config).Bus.Namespace }},
+			func(c any) string { return c.(*endpoint.Config).AgentID }, func(c any) string { return c.(*endpoint.Config).Bus.Namespace },
+			func(c any) []string { return c.(*endpoint.Config).Bus.Brokers }},
 		{"ebpf", "", func() any { return &ebpf.Config{} },
-			func(c any) string { return c.(*ebpf.Config).AgentID }, func(c any) string { return c.(*ebpf.Config).Bus.Namespace }},
+			func(c any) string { return c.(*ebpf.Config).AgentID }, func(c any) string { return c.(*ebpf.Config).Bus.Namespace },
+			func(c any) []string { return c.(*ebpf.Config).Bus.Brokers }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.plane, func(t *testing.T) {
@@ -85,6 +111,21 @@ func TestCollectorConfigHintsAreRealCollectorKeys(t *testing.T) {
 			}
 			if got := tc.lane(cfg); got != "t-acme" {
 				t.Fatalf("%s: bus.namespace did not reach the config (got %q):\n%s", tc.plane, got, raw)
+			}
+
+			// FX-48 (F34): a pinned tenant's hints also name its plane's
+			// brokers, in YAML the collector accepts and in its env key.
+			pinned := h.withPlaneBrokers(tc.plane, []string{"kafka-eu-1:9093", "kafka-eu-2:9093"})
+			raw = hintYAML(t, pinned.YAML)
+			cfg = tc.into()
+			if err := configschema.DecodeStrictYAML(raw, cfg); err != nil {
+				t.Fatalf("%s pinned hints are not accepted by the collector's strict loader:\n%serror: %v", tc.plane, raw, err)
+			}
+			if got := tc.brokers(cfg); strings.Join(got, ",") != "kafka-eu-1:9093,kafka-eu-2:9093" || tc.lane(cfg) != "t-acme" {
+				t.Fatalf("%s: the plane's brokers did not reach the config (got %v):\n%s", tc.plane, got, raw)
+			}
+			if env := pinned.Env["PROBECTL_"+strings.ToUpper(tc.plane)+"_BUS_BROKERS"]; env != "kafka-eu-1:9093,kafka-eu-2:9093" {
+				t.Fatalf("%s: env hint = %q", tc.plane, env)
 			}
 		})
 	}

@@ -27,6 +27,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -40,6 +41,7 @@ import (
 	"github.com/ctlplne/probectl/ee/tenantkeys"
 	"github.com/ctlplne/probectl/ee/whitelabel"
 	"github.com/ctlplne/probectl/internal/audit"
+	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/cluster"
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/control"
@@ -458,6 +460,7 @@ func attachSiloIsolation(ctx context.Context, cfg *config.Config, log *slog.Logg
 	tenancy.SetQuarantine(registry) // the API edges and /metrics read it too
 	router := silo.NewRouter(pool, planes, 0).WithQuarantine(registry)
 	silo.InstallResidencyObjects(router, planes) // FX-48 (F34): objects stay on their plane
+	silo.InstallResidencyBus(router, planes)     // and so do the tenant's bus lanes
 	quarantine := cfg.QuarantineOnSiloFailure()
 	// DPR-324 (D-62): a tenant pinned to a plane that is no longer configured
 	// would be routed to the default plane; refuse to start instead (stop
@@ -963,6 +966,7 @@ func attachEETenancyRouter(cfg *config.Config, pool *pgxpool.Pool, _ *slog.Logge
 	tenancy.SetSiloRequiredTables(required) // DPR-385
 	router := silo.NewRouter(pool, planes, 0).WithQuarantine(registry)
 	silo.InstallResidencyObjects(router, planes) // FX-48 (F34): objects stay on their plane
+	silo.InstallResidencyBus(router, planes)     // and so do the tenant's bus lanes
 	tenancy.SetRouter(router)
 	return nil
 }
@@ -978,7 +982,45 @@ func dataPlanes(cfg *config.Config) (map[string]silo.DataPlane, error) {
 	if err := silo.ConfigureResidency(planes, cfg.DataPlaneObjectStoreDirs, cfg.DataPlaneInRegion); err != nil {
 		return nil, err
 	}
+	if err := silo.ConfigurePlaneBuses(planes, cfg.DataPlaneBusBrokers, func(brokers []string) (bus.Bus, error) {
+		return planeBus(cfg, brokers)
+	}); err != nil {
+		return nil, err
+	}
 	return planes, nil
+}
+
+// planeBuses holds one client per plane broker list: the one-shot router
+// attach and the serving attach both parse the planes, and must share them.
+var planeBuses struct {
+	mu    sync.Mutex
+	byKey map[string]bus.Bus
+}
+
+// planeBus opens a plane's bus with the default bus's mode and TLS/SASL
+// settings (FX-48, F34).
+func planeBus(cfg *config.Config, brokers []string) (bus.Bus, error) {
+	key := cfg.BusMode + "|" + strings.Join(brokers, ",")
+	planeBuses.mu.Lock()
+	defer planeBuses.mu.Unlock()
+	if b, ok := planeBuses.byKey[key]; ok {
+		return b, nil
+	}
+	b, err := bus.New(cfg.BusMode, brokers, cfg.BusSecurity())
+	if err != nil {
+		return nil, err
+	}
+	switch t := b.(type) {
+	case *bus.Kafka:
+		t.WithSubscribeWorkers(cfg.BusWorkers)
+	case *bus.NATS:
+		t.WithSubscribeWorkers(cfg.BusWorkers)
+	}
+	if planeBuses.byKey == nil {
+		planeBuses.byKey = map[string]bus.Bus{}
+	}
+	planeBuses.byKey[key] = b
+	return b, nil
 }
 
 // attachQuotaChecker installs the per-tenant quota seam when the license

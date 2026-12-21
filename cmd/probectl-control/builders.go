@@ -283,28 +283,10 @@ func buildServeStores(cfg *config.Config, log *slog.Logger) (*serveStores, func(
 		return fail(fmt.Errorf("clickhouse reader credentials: %w", err))
 	}
 
-	// Result pipeline: a message bus that the control plane consumes and writes
-	// to the TSDB. The bus is shared with the agent transport (the publisher).
-	memOpts := []bus.MemoryOption{bus.WithBuffer(cfg.BusMemoryBuffer)}
-	if cfg.BusMemoryOverflow == "drop" {
-		memOpts = append(memOpts, bus.WithOverflowDrop())
-	}
-	resultBus, err := bus.New(cfg.BusMode, cfg.BusBrokers, cfg.BusSecurity(), memOpts...)
-	switch b := resultBus.(type) {
-	case *bus.Kafka:
-		// SCALE-001: key-sharded parallel consume per subscription.
-		b.WithSubscribeWorkers(cfg.BusWorkers)
-	case *bus.NATS:
-		b.WithSubscribeWorkers(cfg.BusWorkers)
-	}
+	resultBus, err := openResultBus(context.Background(), cfg, log)
 	if err != nil {
-		return fail(fmt.Errorf("result bus: %w", err))
-	}
-	// DPR-047: the lanes must exist before the first agent batch is flushed.
-	if err := ensureBusTopics(context.Background(), resultBus, cfg, log, busSharedTopics()); err != nil {
 		return fail(err)
 	}
-	installLaneTopicEnsurer(resultBus, cfg, log)
 	s.resultBus = resultBus
 	closers = append(closers, func() { _ = resultBus.Close() })
 
@@ -528,6 +510,38 @@ func openObjectStore(cfg *config.Config, log *slog.Logger) (objectstore.Store, e
 // failure surfaces as unreachable.
 const objectStoreHealthKey = "probectl-health-probe"
 
+// openResultBus opens the result pipeline's bus: the control plane consumes
+// it and writes to the TSDB, and the agent transport publishes to it. Each
+// pinned tenant's lanes go to its residency plane's brokers once the silo
+// attach installs the namespace router (FX-48, F34), and the shared lanes
+// exist before the first agent batch is flushed (DPR-047).
+func openResultBus(ctx context.Context, cfg *config.Config, log *slog.Logger) (bus.Bus, error) {
+	memOpts := []bus.MemoryOption{bus.WithBuffer(cfg.BusMemoryBuffer)}
+	if cfg.BusMemoryOverflow == "drop" {
+		memOpts = append(memOpts, bus.WithOverflowDrop())
+	}
+	resultBus, err := bus.New(cfg.BusMode, cfg.BusBrokers, cfg.BusSecurity(), memOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("result bus: %w", err)
+	}
+	switch b := resultBus.(type) {
+	case *bus.Kafka:
+		// SCALE-001: key-sharded parallel consume per subscription.
+		b.WithSubscribeWorkers(cfg.BusWorkers)
+	case *bus.NATS:
+		b.WithSubscribeWorkers(cfg.BusWorkers)
+	}
+	if cfg.DataPlaneBusBrokers != "" {
+		resultBus = bus.Routed(resultBus)
+	}
+	if err := ensureBusTopics(ctx, resultBus, cfg, log, busSharedTopics()); err != nil {
+		_ = resultBus.Close()
+		return nil, err
+	}
+	installLaneTopicEnsurer(resultBus, cfg, log)
+	return resultBus, nil
+}
+
 // busReachabilityProbe returns a probe for an external (NATS/Kafka) result bus,
 // or nil for the in-memory bus (memory-mode volatility is reported from config).
 func busReachabilityProbe(b bus.Bus) func(context.Context) error {
@@ -536,6 +550,8 @@ func busReachabilityProbe(b bus.Bus) func(context.Context) error {
 		return t.Healthy
 	case *bus.NATS:
 		return t.Healthy
+	case interface{ Healthy(context.Context) error }:
+		return t.Healthy // a routed bus probes every plane's brokers too
 	default:
 		return nil
 	}

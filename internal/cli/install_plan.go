@@ -323,6 +323,16 @@ func installInventory(p installPlan, dir string, units []installUnit, st *instal
 	return map[string]any{"all": map[string]any{"children": map[string]any{"probectl_agents": map[string]any{"hosts": hosts}}}}, nil
 }
 
+// installUnitBrokers is where a bus collector publishes: its tenant's
+// residency plane's brokers when the registration named them (FX-48, F34),
+// otherwise the plan's bus.brokers.
+func installUnitBrokers(p installPlan, st *installState, u installUnit) []string {
+	if brokers := st.unit(u.Name).BusBrokers; len(brokers) > 0 {
+		return brokers
+	}
+	return p.Bus.Brokers
+}
+
 func installHostVars(p installPlan, dir string, u installUnit, st *installState, b *installBundle) (map[string]any, error) {
 	digests := map[string]string{}
 	for _, pkg := range installPackages(u.Spec.Program, p.Version) {
@@ -366,9 +376,10 @@ func installHostVars(p installPlan, dir string, u installUnit, st *installState,
 		checks = append(checks, p.AgentAddress)
 		vars["probectl_enroll_token"] = "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'PROBECTL_ENROLL_TOKEN_DIR') ~ '/" + u.Name + "', errors='ignore') }}"
 	} else {
-		checks = append(checks, p.Bus.Brokers...)
+		brokers := installUnitBrokers(p, st, u)
+		checks = append(checks, brokers...)
 		vars["probectl_bus_mode"] = "kafka"
-		vars["probectl_bus_brokers"] = p.Bus.Brokers
+		vars["probectl_bus_brokers"] = brokers
 		vars["probectl_bus_namespace"] = strings.TrimPrefix(st.unit(u.Name).BusNamespace, "-") // "-" records "registered, no namespaced lane"
 		vars["probectl_preflight_bus_dropin"] = p.Bus.CredentialsOn != "none"
 	}

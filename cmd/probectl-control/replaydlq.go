@@ -27,7 +27,8 @@ import (
 //	probectl-control replay-deadletter --topic probectl.deadletter.results [--group recovery-group] [--max-rate N] [--max N] [--idle 5s]
 //
 // It uses the SAME bus the control plane uses (so it publishes to the live
-// source topics). The original tenant key + payload are preserved verbatim; a
+// source topics), including each residency plane's brokers when
+// PROBECTL_DATAPLANE_BUS_BROKERS is set. The original tenant key + payload are preserved verbatim; a
 // replayed record re-enters the normal ingest path and is deduped downstream.
 func runReplayDeadLetter(cfg *config.Config, db *store.DB, log *slog.Logger, args []string) error {
 	replayCfg, err := parseReplayDeadLetterConfig(args)
@@ -41,6 +42,11 @@ func runReplayDeadLetter(cfg *config.Config, db *store.DB, log *slog.Logger, arg
 	b, err := bus.New(cfg.BusMode, cfg.BusBrokers, cfg.BusSecurity())
 	if err != nil {
 		return fmt.Errorf("replay-deadletter: bus: %w", err)
+	}
+	if cfg.DataPlaneBusBrokers != "" {
+		// FX-48 (F34): a pinned tenant's dead letters and its lane are on its
+		// plane's brokers, and are replayed there.
+		b = bus.Routed(b)
 	}
 	defer b.Close()
 

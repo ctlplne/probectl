@@ -72,6 +72,8 @@ The owner-only `/secure/collector-request.json` contains the minted token, plane
 
 The response carries `tenant_id`, `agent_id`, `capabilities` and config hints. The hints include the tenant's **bus lane**: `PROBECTL_<PLANE>_BUS_NAMESPACE=t-<tenant-slug>`. Flow, device, endpoint and eBPF sensors read the identity as `agent_id` (`PROBECTL_<PLANE>_AGENT_ID`) and the lane as `bus.namespace` (`PROBECTL_<PLANE>_BUS_NAMESPACE`). The YAML hints use each sensor's real keys, so they paste into its config file. For BGP, the hints name `source_type: bmp`, `PROBECTL_BMP_COLLECTOR=<collector-id>` and the command `probectl-bmp-listener`.
 
+A tenant can be pinned to a residency plane that has its own brokers (`PROBECTL_DATAPLANE_BUS_BROKERS`). For such a tenant, the hints also name those brokers, as `PROBECTL_<PLANE>_BUS_BROKERS` and `bus.brokers`. `probectl-control register-collector` prints them, and `probectl install` deploys the tenant's collectors to them instead of the plan's `bus.brokers`. Publishing anywhere else would hold the tenant's records outside its region ([Isolation](isolation.md#residency)).
+
 Two rules apply to the lane:
 
 - In the multi-tenant and regulated profiles, `PROBECTL_INGEST_STRICT_TENANT_LANES` makes the control plane refuse agent-published planes on the shared lane. The sensor must carry the lane name, or the control plane rejects every batch. [Configuration](configuration.md) documents the key.
@@ -92,7 +94,7 @@ control plane; it administers all streams.
 
 ## Bus topics
 
-The control plane creates the topics it publishes and consumes. With `PROBECTL_BUS_CREATE_TOPICS=true` (see [Configuration](configuration.md) for the default), it creates the shared topics at startup and a siloed tenant's namespaced topics when that tenant appears. If your broker user may not create topics, set the key to `false` and create the topics yourself. Startup then checks them and fails closed, naming any that are missing.
+The control plane creates the topics it publishes and consumes. With `PROBECTL_BUS_CREATE_TOPICS=true` (see [Configuration](configuration.md) for the default), it creates the shared topics at startup and a siloed tenant's namespaced topics when that tenant appears. A tenant pinned to a plane with its own brokers gets its namespaced topics on those brokers. If your broker user may not create topics, set the key to `false` and create the topics yourself. Startup then checks them and fails closed, naming any that are missing.
 
 | Topic | Producer to consumer |
 | --- | --- |

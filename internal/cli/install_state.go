@@ -54,8 +54,12 @@ type installUnitState struct {
 	// an identifier, not a credential.
 	AgentID      string `json:"agent_id,omitempty"`
 	BusNamespace string `json:"bus_namespace,omitempty"`
-	DeferredBy   string `json:"deferred_by,omitempty"`
-	DeferReason  string `json:"defer_reason,omitempty"`
+	// BusBrokers are the residency plane's brokers the registration named
+	// for a pinned tenant (FX-48, F34); the collector publishes there instead
+	// of the plan's bus.brokers.
+	BusBrokers  []string `json:"bus_brokers,omitempty"`
+	DeferredBy  string   `json:"deferred_by,omitempty"`
+	DeferReason string   `json:"defer_reason,omitempty"`
 }
 
 func installStatePath(dir string) string { return filepath.Join(dir, "state.json") }

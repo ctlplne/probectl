@@ -66,6 +66,9 @@ type installFixture struct {
 	lanes    map[string]string // agent id -> registered plane
 	flowSeen map[string]bool   // collectors with fresh flow records
 	version  string
+	// planeBrokers, when set, are the brokers the registration names: the
+	// tenant is pinned to a residency plane with its own (FX-48, F34).
+	planeBrokers []string
 
 	lastMinted string
 }
@@ -219,7 +222,12 @@ func (fx *installFixture) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		fx.lanes[fx.lastMinted] = body["plane"]
 		w.WriteHeader(http.StatusCreated)
-		fmt.Fprintf(w, `{"tenant_id":%q,"agent_id":%q,"plane":%q,"config":{"yaml":{"bus":{"namespace":"t-acme"}}}}`, installTestTenant, fx.lastMinted, body["plane"])
+		lane := map[string]any{"namespace": "t-acme"}
+		if len(fx.planeBrokers) > 0 {
+			lane["brokers"] = fx.planeBrokers
+		}
+		laneJSON, _ := json.Marshal(lane)
+		fmt.Fprintf(w, `{"tenant_id":%q,"agent_id":%q,"plane":%q,"config":{"yaml":{"bus":%s}}}`, installTestTenant, fx.lastMinted, body["plane"], laneJSON)
 	case "/v1/agents":
 		var items []string
 		for id := range fx.minted {
@@ -653,6 +661,74 @@ func TestInstallSelectsSeparateSensorProgramsAndRegistersCollectors(t *testing.T
 	}
 	if code, text := fx.run("run", "--dir", dir, "--token-dir", fx.tokens); code != 0 {
 		t.Fatalf("the collector was not verified once flow records arrived (%d): %s", code, text)
+	}
+}
+
+// FX-48 (F34): a tenant pinned to a residency plane with its own brokers gets
+// its collectors deployed to those brokers, whatever the plan's bus.brokers
+// say, and a rerun keeps them.
+func TestInstallDeploysAPinnedTenantsCollectorsToItsPlanesBrokers(t *testing.T) {
+	fx := newInstallFixture(t)
+	fx.planeBrokers = []string{"kafka-eu-1.example:9093", "kafka-eu-2.example:9093"}
+	intent := fx.intent(installSite{Name: "dc1", Host: "dc1.example", Environment: "linux",
+		Telemetry: []string{"synthetic", "flow"}, Target: "https://checkout.example/health",
+		Flow: &installFlow{AllowedSources: []string{"10.0.0.0/8"}}})
+	intent.Bus = &installBus{Brokers: []string{"kafka-1.example:9093"}}
+	dir := fx.plan(intent)
+	fx.run("approve", "--dir", dir, "--wave", "1")
+	brokersOf := func(dir string) (any, any) {
+		t.Helper()
+		var inv struct {
+			All struct {
+				Children struct {
+					Agents struct {
+						Hosts map[string]map[string]any `json:"hosts"`
+					} `json:"probectl_agents"`
+				} `json:"children"`
+			} `json:"all"`
+		}
+		data, _ := os.ReadFile(filepath.Join(dir, "wave-1.inventory.json"))
+		if err := json.Unmarshal(data, &inv); err != nil {
+			t.Fatal(err)
+		}
+		flow := inv.All.Children.Agents.Hosts["dc1-flow"]
+		return flow["probectl_bus_brokers"], flow["probectl_preflight_tcp"]
+	}
+	for range 2 {
+		fx.run("run", "--dir", dir, "--token-dir", fx.tokens)
+		brokers, checks := brokersOf(dir)
+		if got := fmt.Sprint(brokers); got != "[kafka-eu-1.example:9093 kafka-eu-2.example:9093]" {
+			t.Fatalf("the pinned tenant's collector publishes to %s, not its plane's brokers", got)
+		}
+		if strings.Contains(fmt.Sprint(checks), "kafka-1.example") || !strings.Contains(fmt.Sprint(checks), "kafka-eu-2.example:9093") {
+			t.Fatalf("preflight checks the wrong brokers: %v", checks)
+		}
+	}
+
+	// An upgrade keeps the registered collector, so it must keep its brokers.
+	_ = os.Remove(filepath.Join(fx.bundle, installBundleManifest))
+	next := filepath.Join(fx.root, "probectl-deploy-9.10.0")
+	if err := os.Rename(fx.bundle, next); err != nil {
+		t.Fatal(err)
+	}
+	fx.bundle = next
+	for _, spec := range installSensors {
+		for _, pkg := range installPackages(spec.Program, "9.10.0") {
+			fx.write(pkg, "new "+pkg)
+			fx.write(pkg+".sigstore.json", "new offline proof for "+pkg)
+		}
+	}
+	if err := sealInstallBundle(next, "9.10.0", "deploy"); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := filepath.Join(fx.root, "deployment-upgrade")
+	if code, text := fx.run("upgrade", "--from", dir, "--out", upgraded); code != 0 {
+		t.Fatalf("upgrade plan failed (%d): %s", code, text)
+	}
+	fx.run("approve", "--dir", upgraded, "--wave", "1")
+	fx.run("run", "--dir", upgraded, "--token-dir", fx.tokens)
+	if brokers, _ := brokersOf(upgraded); fmt.Sprint(brokers) != "[kafka-eu-1.example:9093 kafka-eu-2.example:9093]" {
+		t.Fatalf("after the upgrade the pinned tenant's collector publishes to %v", brokers)
 	}
 }
 

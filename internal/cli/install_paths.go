@@ -268,7 +268,7 @@ func (r *installRun) helm(u installUnit) error {
 		"--namespace", k.Namespace, "--kube-context", k.KubeContext, "--values", k.Values,
 		"--set-string", "tenantID=" + r.p.TenantID, "--set-string", "agentID=" + u.ID,
 		"--set-string", "image.tag=" + r.p.Version + "@" + digest,
-		"--set", "bus.brokers={" + strings.Join(r.p.Bus.Brokers, ",") + "}"}
+		"--set", "bus.brokers={" + strings.Join(installUnitBrokers(r.p, r.st, u), ",") + "}"}
 	if ns := r.st.unit(u.Name).BusNamespace; ns != "" && ns != "-" {
 		args = append(args, "--set-string", "bus.namespace="+ns)
 	}

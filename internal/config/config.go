@@ -1013,6 +1013,11 @@ type Config struct {
 	// must account for every store or the tenant is quarantined (FX-48, F34).
 	DataPlaneObjectStoreDirs string
 	DataPlaneInRegion        string
+	// DataPlaneBusBrokers gives each residency plane its own brokers
+	// ("plane=host:port,host:port[;...]"): a pinned tenant's lanes are then
+	// published and consumed there, with the default bus's mode and TLS/SASL
+	// settings (FX-48, F34).
+	DataPlaneBusBrokers string
 	// DataPlaneBasicAuthFiles (DPR-044) pins one owner-only credential file
 	// to each named data plane ("name=/abs/file[;name=/abs/file...]") so a
 	// siloed or residency-pinned tenant's ClickHouse is reached with THAT
@@ -1640,8 +1645,12 @@ func loadOpsEditionConfig(l *loader, cfg *Config) {
 	cfg.DataPlanes = l.str("PROBECTL_DATAPLANES", "")
 	cfg.DataPlaneObjectStoreDirs = l.str("PROBECTL_DATAPLANE_OBJECTSTORE_DIRS", "")
 	cfg.DataPlaneInRegion = l.str("PROBECTL_DATAPLANE_IN_REGION", "")
-	if cfg.DataPlanes == "" && (cfg.DataPlaneObjectStoreDirs != "" || cfg.DataPlaneInRegion != "") {
-		l.errf("PROBECTL_DATAPLANE_OBJECTSTORE_DIRS and PROBECTL_DATAPLANE_IN_REGION need PROBECTL_DATAPLANES")
+	cfg.DataPlaneBusBrokers = l.str("PROBECTL_DATAPLANE_BUS_BROKERS", "")
+	if cfg.DataPlanes == "" && (cfg.DataPlaneObjectStoreDirs != "" || cfg.DataPlaneInRegion != "" || cfg.DataPlaneBusBrokers != "") {
+		l.errf("PROBECTL_DATAPLANE_OBJECTSTORE_DIRS, PROBECTL_DATAPLANE_IN_REGION and PROBECTL_DATAPLANE_BUS_BROKERS need PROBECTL_DATAPLANES")
+	}
+	if cfg.DataPlaneBusBrokers != "" && cfg.BusMode != "kafka" && cfg.BusMode != "nats" {
+		l.errf("PROBECTL_DATAPLANE_BUS_BROKERS needs PROBECTL_BUS_MODE=kafka or nats")
 	}
 	cfg.DataPlaneBasicAuthFiles = parseNamedValues(l.str("PROBECTL_DATAPLANE_BASIC_AUTH_FILES", ""))
 	cfg.DataPlaneReaderBasicAuthFiles = parseNamedValues(l.str("PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES", ""))

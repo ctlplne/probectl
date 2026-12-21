@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/control"
 	"github.com/ctlplne/probectl/internal/crypto"
@@ -382,6 +383,9 @@ func runRegisterCollector(ctx context.Context, cfg *config.Config, db *store.DB,
 	if ns, nerr := store.NewTenants(db.Pool()).BusNamespace(ctx, id.TenantID); nerr == nil {
 		if env := collectorLaneEnv(id.Plane); env != "" {
 			fmt.Println("  bus: {namespace: " + ns + "}   (" + env + "; required in the multi-tenant/regulated profiles, where the shared lane is refused)")
+			if line := collectorBrokersLine(ctx, id.Plane, ns); line != "" {
+				fmt.Println(line)
+			}
 		}
 	}
 	if id.SVID != nil {
@@ -483,6 +487,22 @@ func runRevokeEnrollToken(ctx context.Context, db *store.DB, args []string) erro
 
 // collectorLaneEnv names the collector's bus-namespace setting for its plane
 // (DPR-049); BGP/BMP publish through the listener and analyzer instead.
+// collectorBrokersLine tells the operator which brokers a collector of a
+// pinned tenant must publish to: any other brokers would hold the tenant's
+// records outside its residency plane (FX-48, F34).
+func collectorBrokersLine(ctx context.Context, collectorPlane, namespace string) string {
+	env := strings.TrimSuffix(collectorLaneEnv(collectorPlane), "_NAMESPACE") + "_BROKERS"
+	residency, brokers, err := bus.LaneBrokers(ctx, namespace)
+	switch {
+	case err != nil:
+		return "  bus brokers: unresolved (" + err.Error() + "); the control plane refuses this tenant's lanes until its residency plane accounts for the bus"
+	case len(brokers) == 0:
+		return ""
+	default:
+		return "  bus: {brokers: [" + strings.Join(brokers, ", ") + "]}   (" + env + "; residency plane " + residency + " runs this tenant's lanes on its own brokers: publish nowhere else)"
+	}
+}
+
 func collectorLaneEnv(plane string) string {
 	switch plane {
 	case "flow":

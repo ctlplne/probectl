@@ -81,7 +81,7 @@ func ensureBusTopics(ctx context.Context, b bus.Bus, cfg *config.Config, log *sl
 	// cause it, so it must not get the "grant CREATE" advice.
 	missing, err := ensurer.TopicsMissing(ctx, topics)
 	if err != nil {
-		return fmt.Errorf("bus topics: cannot read topic metadata from the brokers: %w — check that PROBECTL_BUS_BROKERS is reachable from the control plane and that PROBECTL_BUS_TLS_CA_FILE and the PROBECTL_BUS_SASL_* settings match the brokers (docs/deploying-agents.md#bus-topics)", err)
+		return fmt.Errorf("bus topics: cannot read topic metadata from the brokers: %w — check that PROBECTL_BUS_BROKERS (or, for a plane the error names, its PROBECTL_DATAPLANE_BUS_BROKERS entry) is reachable from the control plane and that PROBECTL_BUS_TLS_CA_FILE and the PROBECTL_BUS_SASL_* settings match the brokers (docs/deploying-agents.md#bus-topics)", err)
 	}
 	if !cfg.BusCreateTopics {
 		if len(missing) > 0 {

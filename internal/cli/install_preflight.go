@@ -216,6 +216,7 @@ func installCmdUpgrade(_ Config, f *installFlags, stdout, stderr io.Writer) erro
 	for name, s := range oldState.Units {
 		if s.BusNamespace != "" {
 			st.unit(name).BusNamespace = s.BusNamespace
+			st.unit(name).BusBrokers = s.BusBrokers
 		}
 	}
 	if err := st.save(f.out); err != nil {

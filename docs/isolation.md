@@ -354,7 +354,7 @@ each store in one of two ways:
 | ClickHouse | always: the plane's own ClickHouse (`PROBECTL_DATAPLANES`) | not applicable |
 | Objects | the plane's own directory (`PROBECTL_DATAPLANE_OBJECTSTORE_DIRS`) | `objects` in `PROBECTL_DATAPLANE_IN_REGION` |
 | Postgres | not yet | `postgres` in `PROBECTL_DATAPLANE_IN_REGION` |
-| Bus | not yet | `bus` in `PROBECTL_DATAPLANE_IN_REGION` |
+| Bus | the plane's own brokers (`PROBECTL_DATAPLANE_BUS_BROKERS`) | `bus` in `PROBECTL_DATAPLANE_IN_REGION` |
 | Metrics | not yet | `metrics` in `PROBECTL_DATAPLANE_IN_REGION` |
 
 A declaration is the operator stating that the deployment's shared service runs
@@ -375,26 +375,57 @@ Residency is enforced in three places:
   plane that cannot hold objects refuses the write, and nothing falls back to
   the default store. Erasing a pinned tenant also clears copies written to the
   default store before it was pinned.
+- **Bus.** The control plane's bus routes each pinned tenant's lanes,
+  `probectl.t-<slug>.*` with their dead-letter lanes, to its plane's brokers
+  ([`routed.go`](../internal/bus/routed.go)). The lanes are created there, the
+  agent transport publishes there, the lane consumers read there, and
+  `replay-deadletter` replays there. Shared topics and pooled tenants' lanes
+  stay on the default brokers. A plane that cannot carry the lanes refuses the
+  publish, and nothing falls back to the default brokers. The bus health check
+  names a plane whose brokers are unreachable.
+- **Collectors.** The eBPF, flow, device and endpoint agents and the BGP
+  analyzer publish to the bus themselves, so each must be given its tenant's
+  plane brokers. For a pinned tenant, `register-collector` prints them with the
+  collector's setting (for example `PROBECTL_FLOW_BUS_BROKERS`). Brokers outside
+  the plane would hold the tenant's records outside its region.
 - **Visibility.** `GET /v1/isolation/status` shows the tenant, store by store,
   whether its data sits on its plane (`pinned`), on a shared service declared
   in-region (`in_region`), or nowhere accounted for (`unaccounted`), under
   `silo_routing.store_placement`.
 
-The proof runs against the Postgres tenant registry and real directories
-([`residency_integration_test.go`](../ee/silo/residency_integration_test.go)).
-An `eu` plane pins its objects and declares the rest; a `us` plane accounts for
-nothing. The test checks four things:
+The proof runs against the Postgres tenant registry, real directories and two
+[Kafka](glossary.md#kafka) clusters ([`residency_integration_test.go`](../ee/silo/residency_integration_test.go)).
+An `eu` plane pins its objects and its bus and declares Postgres and metrics;
+a `us` plane accounts for nothing. The test checks five things:
 
 - The eu tenant's artifact lands only in eu's directory.
-- A pooled tenant's artifact stays on the default store.
-- The us tenant is quarantined, and its object write is refused.
+- The eu tenant's lane is created and published only on eu's brokers.
+- A pooled tenant's artifact and lane stay on the default store and brokers.
+- The us tenant is quarantined, and its object write and lane publish are
+  refused.
 - Erasing the eu tenant empties eu's directory.
 
-In the [Helm](glossary.md#helm) chart, set `PROBECTL_DATAPLANE_OBJECTSTORE_DIRS` and
-`PROBECTL_DATAPLANE_IN_REGION` through `control.extraEnv`, as for
-`PROBECTL_DATAPLANES`. Mount each plane's object directory with
-`control.extraVolumes` and `control.extraVolumeMounts`, from storage in that
-plane's region.
+A second proof drives the shipped wiring
+([`plane_bus_integration_test.go`](../cmd/probectl-control/plane_bus_integration_test.go)):
+the configuration, the silo attach every command runs, and the result bus that
+`serve` opens. It runs against two real Kafka clusters and two real
+[NATS](glossary.md#nats) servers, and CI boots the second of each. It checks
+that:
+
+- The eu tenant's lanes are created, published and consumed only on eu's
+  brokers.
+- A pooled tenant's lanes stay on the default brokers.
+- The us tenant's publish is refused.
+- `register-collector` names eu's brokers.
+- The bus health check names a plane whose brokers are down.
+
+In the [Helm](glossary.md#helm) chart, set `PROBECTL_DATAPLANE_OBJECTSTORE_DIRS`,
+`PROBECTL_DATAPLANE_BUS_BROKERS` and `PROBECTL_DATAPLANE_IN_REGION` through
+`control.extraEnv`, as for `PROBECTL_DATAPLANES`. Mount each plane's object
+directory with `control.extraVolumes` and `control.extraVolumeMounts`, from
+storage in that plane's region. A plane's brokers run the deployment's bus
+mode and accept its bus credentials: the control plane reaches them with
+`PROBECTL_BUS_TLS_CA_FILE` and the `PROBECTL_BUS_SASL_*` settings.
 
 Multi-region control-plane mechanics are in [Multi-region](multi-region.md);
 per-tenant keys are in [BYOK](byok.md).

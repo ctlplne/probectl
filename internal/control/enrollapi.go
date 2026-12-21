@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/device"
 	"github.com/ctlplne/probectl/internal/enroll"
@@ -190,9 +191,9 @@ func enrollmentTokenTTL(seconds int) (time.Duration, error) {
 
 type collectorConfigHint struct {
 	Env map[string]string `json:"env"`
-	// YAML values are strings, or a nested mapping for a nested config key
-	// (bus: {namespace: …}); rendered as-is, it is the collector's own YAML
-	// (DPR-053).
+	// YAML values are strings, or a nested mapping of strings and string
+	// lists for a nested config key (bus: {namespace: …, brokers: […]});
+	// rendered as-is, it is the collector's own YAML (DPR-053).
 	YAML           map[string]any `json:"yaml"`
 	StartupCommand string         `json:"startup_command,omitempty"`
 }
@@ -239,13 +240,22 @@ func (s *Server) handleRegisterCollector(w http.ResponseWriter, r *http.Request)
 			return err
 		}
 		busNamespace, _ := store.NewTenants(s.pool).BusNamespace(ctx, id.TenantID)
+		config := collectorConfig(id.Plane, id.TenantID, id.AgentID, collectionProfile, busNamespace)
+		if busNamespace != "" {
+			// FX-48 (F34): a pinned tenant's collector publishes to its
+			// residency plane's brokers. A lane its plane cannot carry gets
+			// no hint; the control plane refuses that tenant's lanes.
+			if _, brokers, err := bus.LaneBrokers(ctx, busNamespace); err == nil {
+				config = config.withPlaneBrokers(id.Plane, brokers)
+			}
+		}
 		out = collectorRegistrationResponse{
 			TenantID:     id.TenantID,
 			AgentID:      id.AgentID,
 			Plane:        id.Plane,
 			Hostname:     hostname,
 			Capabilities: []string{"collector", id.Plane},
-			Config:       collectorConfig(id.Plane, id.TenantID, id.AgentID, collectionProfile, busNamespace),
+			Config:       config,
 			SVID:         id.SVID,
 		}
 		action := "collector.registered"
@@ -290,6 +300,26 @@ func (s *Server) handleRegisterCollector(w http.ResponseWriter, r *http.Request)
 	}
 	writeJSON(w, http.StatusCreated, out)
 	return nil
+}
+
+// withPlaneBrokers names the brokers a pinned tenant's lanes run on (FX-48,
+// F34): its collector must publish there, never to the default brokers.
+func (h collectorConfigHint) withPlaneBrokers(plane string, brokers []string) collectorConfigHint {
+	if len(brokers) == 0 {
+		return h
+	}
+	joined := strings.Join(brokers, ",")
+	switch plane {
+	case "bgp":
+		h.Env["PROBECTL_BMP_BUS_BROKERS"] = joined
+		h.YAML["bus_brokers"] = joined
+	case "flow", "device", "endpoint", "ebpf":
+		h.Env["PROBECTL_"+strings.ToUpper(plane)+"_BUS_BROKERS"] = joined
+		if lane, ok := h.YAML["bus"].(map[string]string); ok {
+			h.YAML["bus"] = map[string]any{"namespace": lane["namespace"], "brokers": brokers}
+		}
+	}
+	return h
 }
 
 func collectorCollectionProfile(plane, raw string) (string, error) {

@@ -255,7 +255,7 @@ func prepareInstallIdentities(c *client, tenant, dir string, units []installUnit
 			if exists || s.BusNamespace != "" {
 				continue
 			}
-			if s.BusNamespace, err = registerInstallCollector(c, tenant, u); err != nil {
+			if s.BusNamespace, s.BusBrokers, err = registerInstallCollector(c, tenant, u); err != nil {
 				return err
 			}
 			if err := st.save(dir); err != nil {
@@ -300,12 +300,13 @@ func ensureInstallToken(c *client, tenant string, u installUnit, tokenDir string
 }
 
 // registerInstallCollector registers a bus collector under its planned id and
-// returns the tenant's bus lane. The one-use token is minted and consumed in
-// this process and is never written anywhere.
-func registerInstallCollector(c *client, tenant string, u installUnit) (string, error) {
+// returns the tenant's bus lane, with its residency plane's brokers when the
+// tenant is pinned to a plane that has its own. The one-use token is minted
+// and consumed in this process and is never written anywhere.
+func registerInstallCollector(c *client, tenant string, u installUnit) (string, []string, error) {
 	token, err := requestInstallToken(c, tenant, u)
 	if err != nil {
-		return "", fmt.Errorf("could not mint a registration token for %s: %w", u.Name, err)
+		return "", nil, fmt.Errorf("could not mint a registration token for %s: %w", u.Name, err)
 	}
 	var response struct {
 		TenantID string `json:"tenant_id"`
@@ -316,18 +317,25 @@ func registerInstallCollector(c *client, tenant string, u installUnit) (string, 
 	}
 	body := map[string]any{"token": token, "plane": u.Spec.Plane, "hostname": u.Name}
 	if err := c.do(http.MethodPost, "/v1/collectors/register", body, &response); err != nil {
-		return "", fmt.Errorf("could not register collector %s: %w", u.Name, err)
+		return "", nil, fmt.Errorf("could not register collector %s: %w", u.Name, err)
 	}
 	if response.TenantID != tenant || !strings.EqualFold(response.AgentID, u.ID) {
-		return "", fmt.Errorf("collector %s was registered outside the expected tenant or id", u.Name)
+		return "", nil, fmt.Errorf("collector %s was registered outside the expected tenant or id", u.Name)
 	}
 	namespace := "-" // registered; this tenant has no namespaced bus lane
+	var brokers []string
 	if bus, ok := response.Config.YAML["bus"].(map[string]any); ok {
 		if ns, ok := bus["namespace"].(string); ok && ns != "" {
 			namespace = ns
 		}
+		listed, _ := bus["brokers"].([]any)
+		for _, b := range listed {
+			if broker, ok := b.(string); ok && broker != "" {
+				brokers = append(brokers, broker)
+			}
+		}
 	}
-	return namespace, nil
+	return namespace, brokers, nil
 }
 
 func installAttemptUnits(st *installState, units []installUnit) []installUnit {
