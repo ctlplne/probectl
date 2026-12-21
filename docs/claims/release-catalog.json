@@ -953,6 +953,11 @@
       "id": "CLM-INCIDENT-SHARE-REVOKE",
       "kind": "governed-claim",
       "owner": "release/docs"
+    },
+    {
+      "id": "CLM-DNS-NAME-STAYS-ON-HOST",
+      "kind": "governed-claim",
+      "owner": "release/docs"
     }
   ]
 }
