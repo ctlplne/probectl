@@ -12,7 +12,7 @@
 A synthetic test (a [canary](glossary.md#canary) running on a schedule) sends real probe traffic at a target and records whether it worked. This page covers two ways to get one without writing its configuration by hand:
 
 - **Authoring** reads a request such as "ping 9.9.9.9 from every site" and proposes a configuration.
-- **Discovery** reads what probectl already observed ([incidents](glossary.md#incident) and traffic) and proposes tests for targets that have none.
+- **Discovery** reads what probectl already observed ([incidents](glossary.md#incident), traffic, the service map and the names your resolvers answered) and proposes tests for targets that have none.
 
 Both are **propose-only**. They return a proposal and never create a test. [The AI overview](features/ai-assistant.md#how-they-fit-together) states this rule for all AI features; the code that returns the proposals is [`author.go:55-65`](../internal/ai/author/author.go) and the handlers are in [`authoring.go`](../internal/control/authoring.go). You review the proposal, then create the test yourself through `POST /v1/tests`, the command-line interface (CLI) or the Targets page. Creation is human-gated, so a wrong guess from a model, a heuristic or a prompt injection (instructions hidden in text the system reads) costs you one proposal to decline.
 
@@ -68,31 +68,33 @@ A remote model receives your prompt, so authoring rides the same egress gate as 
 
 ### Discovery: targets nobody tests yet
 
-`POST /v1/ai/discover` takes no body and returns `{"proposals": [...]}`. It reads two sources for the caller's [tenant](glossary.md#tenant), each behind its own permission.
+`POST /v1/ai/discover` takes no body and returns `{"proposals": [...]}`. It reads four sources for the caller's [tenant](glossary.md#tenant), each behind its own permission.
 
 | Source | Permission needed besides `test.write` | What is read |
 | --- | --- | --- |
 | [Incident](glossary.md#incident) targets | `incident.read` | The 500 most recent incidents, minus outage-scope incidents ([`authoring.go:114-118`](../internal/control/authoring.go), [`incidents.go:78`](../internal/store/incidents.go), [`incidents.go:103-120`](../internal/store/incidents.go)) |
 | Flow destinations | `flow.read` | The top 20 destination addresses of the last hour ([`authoring.go:84-88`](../internal/control/authoring.go), [`authoring.go:159-170`](../internal/control/authoring.go)) |
+| Service map | `topology.read` | The busiest [eBPF](glossary.md#ebpf) service-map destinations of the last hour (`discoverServiceObservations` in [`authoring.go`](../internal/control/authoring.go)) |
+| Resolver names | `threat.read` | The 20 registered domains your bound resolvers answered most over the kept days, each with at least 2 lookups (`discoverDNSObservations` in [`resolver_dns_names.go`](../internal/control/resolver_dns_names.go)); see [Resolver names](#resolver-names) |
 
-For each source, [RBAC and ABAC](glossary.md#rbac-and-abac) both apply: an attribute-based deny overrides the role grant, and a caller who lacks one source still gets proposals from the other ([`authoring.go:109-118`](../internal/control/authoring.go), [`authoring.go:155-161`](../internal/control/authoring.go)). A caller with neither extra permission gets an empty list. The tenant comes from the authenticated principal, never from the request, and the flow-store query carries it again ([`authoring.go:105-108`](../internal/control/authoring.go), [`authoring.go:163-168`](../internal/control/authoring.go)).
+For each source, [RBAC and ABAC](glossary.md#rbac-and-abac) both apply: an attribute-based deny overrides the role grant, and a caller who lacks one source still gets proposals from the others ([`authoring.go:109-118`](../internal/control/authoring.go), `discoverPermittedSources` in [`authoring.go`](../internal/control/authoring.go)). A caller with none of the extra permissions gets an empty list. The tenant comes from the authenticated principal, never from the request, and the flow-store query carries it again ([`authoring.go:105-108`](../internal/control/authoring.go), [`authoring.go:163-168`](../internal/control/authoring.go)).
 
 Discovery then runs these rules ([`discovery.go:57-96`](../internal/ai/author/discovery.go)):
 
 | Rule | Behaviour |
 | --- | --- |
-| Threshold | The library defaults are a minimum count of 2 and a cap of 20 ([`discovery.go:44-49`](../internal/ai/author/discovery.go)); the route overrides the minimum to 1 for incidents ([`authoring.go:196`](../internal/control/authoring.go)). An incident target counts from one sighting. A flow destination needs at least 2 stored flow records in the window ([`authoring.go:87`](../internal/control/authoring.go), [`authoring.go:173-175`](../internal/control/authoring.go), [`authoring.go:196`](../internal/control/authoring.go)). |
+| Threshold | The library defaults are a minimum count of 2 and a cap of 20 ([`discovery.go:44-49`](../internal/ai/author/discovery.go)); the route overrides the minimum to 1 for incidents ([`authoring.go:196`](../internal/control/authoring.go)). An incident target counts from one sighting. A flow destination needs at least 2 stored flow records in the window, and a resolver name at least 2 lookups over the kept days ([`authoring.go:87`](../internal/control/authoring.go), [`authoring.go:173-175`](../internal/control/authoring.go), [`resolver_dns_names.go`](../internal/control/resolver_dns_names.go)). |
 | Skip prefixes | A bare [CIDR](glossary.md#prefix) range such as `192.0.2.0/24` is never proposed: a prefix is watched by routing monitoring, not probed. Discovery proposes hosts only ([`discovery.go:101-104`](../internal/ai/author/discovery.go)). |
 | Choose a type | A target that starts with `http` stays `http`. Otherwise the observation's port decides: 443 gives `http` on `https://<host>`, 80 gives `http`, 53 gives `dns`, any other port gives `tcp`, or `udp` when the traffic was [UDP](glossary.md#tcp-and-udp). With no port, a bare IP gives `icmp` and anything else gives an `https://<host>` check. An incident target such as `host:443` has its port stripped and becomes `https://host` ([`discovery.go:105`](../internal/ai/author/discovery.go), [`discovery.go:111-130`](../internal/ai/author/discovery.go)). |
-| Dedup | Every target is cut to its lowercase host. A proposal is dropped if an existing test, or an earlier proposal, has the same host ([`discovery.go:59-76`](../internal/ai/author/discovery.go), [`discovery.go:153-155`](../internal/ai/author/discovery.go)). |
+| Dedup | Every target is cut to its lowercase host. A proposal is dropped if an existing test, or an earlier proposal, has the same host. A resolver name is also dropped when a test covers any name under it: a test of `https://status.example.com` covers `example.com` ([`discovery.go`](../internal/ai/author/discovery.go), `Discover`). |
 | Rank | The score is the sighting count, plus 2 for ports 443, 80 and 53. Higher scores come first, and ties sort by target ([`discovery.go:86-91`](../internal/ai/author/discovery.go), [`discovery.go:137-144`](../internal/ai/author/discovery.go)). |
-| Cap | At most 20 proposals are returned ([`discovery.go:47-49`](../internal/ai/author/discovery.go), [`discovery.go:92-94`](../internal/ai/author/discovery.go)). |
+| Cap | At most 20 proposals are returned. When more pass, each source gives its best remaining proposal in turn until 20 are kept, so resolver lookups or flow records, whose counts run in thousands, cannot crowd out incidents seen once; the kept list stays in score order (`fairShare` in [`discovery.go`](../internal/ai/author/discovery.go)). |
 
-A flow destination carries the service its traffic used. For the destinations that pass the threshold, the route reads which destination port and transport carried the most flows in the same hour ([`authoring.go`](../internal/control/authoring.go), `discoverFlowServices`). That service counts only when it is TCP or UDP, carries at least half of the destination's flows and sits below port 32768, where ephemeral ports start. A destination with mostly TCP 443 traffic becomes an [HTTPS](glossary.md#tls) check of the address, and one with mostly UDP 123 becomes a UDP check of port 123. A client that only receives replies, a host with no dominant service, and ICMP-only traffic keep no port and become `icmp` proposals. If the store cannot answer that read, the route logs it and proposes the addresses alone. Each proposal carries a `source` (`incident` or `flow`), a `score` and a rationale such as "Observed 9× on the flow plane with no monitoring test; suggest icmp." ([`discovery.go:133`](../internal/ai/author/discovery.go)).
+A flow destination carries the service its traffic used. For the destinations that pass the threshold, the route reads which destination port and transport carried the most flows in the same hour ([`authoring.go`](../internal/control/authoring.go), `discoverFlowServices`). That service counts only when it is TCP or UDP, carries at least half of the destination's flows and sits below port 32768, where ephemeral ports start. A destination with mostly TCP 443 traffic becomes an [HTTPS](glossary.md#tls) check of the address, and one with mostly UDP 123 becomes a UDP check of port 123. A client that only receives replies, a host with no dominant service, and ICMP-only traffic keep no port and become `icmp` proposals. If the store cannot answer that read, the route logs it and proposes the addresses alone. Each proposal carries a `source` (`incident`, `flow`, `service` or `dns`), a `score` and a rationale such as "Observed 9× on the flow plane with no monitoring test; suggest icmp." A resolver name reads "Looked up 30× through your resolvers with no test covering it; suggest dns." (`suggest` in [`discovery.go`](../internal/ai/author/discovery.go)).
 
-The thresholds, the one-hour window and both caps of 20 are constants in the code. They have no configuration key, so this page is their only home.
+The thresholds, the one-hour window and the caps of 20 are constants in the code. They have no configuration key, so this page is their only home. How long resolver names are kept is the one exception: `PROBECTL_DNSTAP_NAME_DAYS`.
 
-Two failures behave on purpose. If the flow store fails, the route returns HTTP 503 "flow-derived discovery is temporarily unavailable" rather than an empty list that looks like "nothing to suggest" ([`authoring.go:169-171`](../internal/control/authoring.go), [`authoring_test.go:285-297`](../internal/control/authoring_test.go)). Incident targets that are aggregate outage scopes (an [ASN](glossary.md#asn), a country or a region code) are filtered out, but an outage that names a real test endpoint stays eligible ([`incidents.go:103-120`](../internal/store/incidents.go)).
+Two failures behave on purpose. If the flow store fails, the route returns HTTP 503 "flow-derived discovery is temporarily unavailable" rather than an empty list that looks like "nothing to suggest"; a failed resolver-name read returns 503 "resolver-name discovery is temporarily unavailable" the same way ([`authoring.go:169-171`](../internal/control/authoring.go), [`authoring_test.go:285-297`](../internal/control/authoring_test.go)). Incident targets that are aggregate outage scopes (an [ASN](glossary.md#asn), a country or a region code) are filtered out, but an outage that names a real test endpoint stays eligible ([`incidents.go:103-120`](../internal/store/incidents.go)).
 
 The [eBPF](glossary.md#ebpf) service map feeds discovery too, for a caller with
 `topology.read` (`discoverServiceObservations` in [`authoring.go`](../internal/control/authoring.go)).
@@ -101,9 +103,42 @@ connection count, become `service` observations; at least 2 connections, at
 most 20. An HTTP edge on a port other than 80 or 443 is proposed as an
 `http://<workload>:<port>` check; HTTPS on 443 as `https://<workload>`; any
 other port as a TCP check of `<workload>:<port>`. If the service-map store
-cannot answer, the route returns 503. DNS observations have no feed yet: the
-names a host looks up reach probectl only through the eBPF layer-7 DNS input.
-Prefixes are never proposed, as above.
+cannot answer, the route returns 503. Prefixes are never proposed, as above.
+
+### Resolver names
+
+The names your users look up are a list of what they depend on. A resolver
+you bind to probectl, with `probectl dnstap listen --lookups` beside it
+([Resolver DNS evidence](resolver-dnstap.md)), sends each minute of client
+lookups to the control plane, already reduced on the resolver host to the
+registered domain (`portal.example.com` becomes `example.com`). The
+[NDR](glossary.md#ndr) detectors ([NDR-lite detection engine](ndr.md)) judge the minute first. Then the control plane counts
+the minute's names for discovery ([`resolver_dns_names.go`](../internal/control/resolver_dns_names.go),
+[`store/resolver_dns_names.go`](../internal/store/resolver_dns_names.go)):
+
+| What | Behaviour |
+| --- | --- |
+| What is kept | Per tenant and UTC day: each registered domain, how many lookups it had and when it was last seen. No client address, query type, answer or resolver name is kept. |
+| What is never kept | Names in the reverse-lookup tree (`.arpa`, including `home.arpa`), `.local`, `.localhost`, `.invalid` and `.onion` names, single-label names, and names whose label was replaced by the `{id}` placeholder. None of them is a test target. |
+| How long | `PROBECTL_DNSTAP_NAME_DAYS` days, 7 by default, 0 to 30 ([Configuration](configuration.md#ndr-lite-detection)). `0` keeps none. Each row carries the expiry it was written with: a write prunes the tenant's expired rows, and the daily tenant retention sweep removes the rest even when no resolver writes again. Discovery never reads an expired row. |
+| Counted once | A resolver minute counts once. A minute the listener sends again, to another control-plane replica or after a restart, adds nothing: the control plane remembers each counted minute for four hours, keyed by a digest of the resolver's source reference. |
+| Bound | At most 10,000 distinct names per tenant per day. Once a day is full, names it already holds keep counting, and the busiest new names fill whatever room is left; the rest are counted in `probectl_resolver_dns_names_left_total`. |
+| Who reads them | Discovery reads them only for a caller with `threat.read`, because they come from the security plane's lookup feed. They are tenant data: row-level security bounds both tables, and tenant export and deletion include them. A per-person erasure has nothing to match, because no person-identifying field is kept. |
+| When a write fails | The minute still reaches the detectors and its receipt. The failure is logged with a bounded class (never a name) and counted as `failed` in `probectl_resolver_dns_name_minutes_total`, whose other outcomes are `counted` and `repeated`. |
+| Turned off | Lookups reach the control plane only while the NDR plane is on (`PROBECTL_NDR_ENABLED`, the default). With it off, or with `PROBECTL_DNSTAP_NAME_DAYS=0`, discovery has no resolver names. |
+
+A name becomes a `dns` test of the registered domain, unless a test already
+covers that domain or a name under it. Adding the suggestion creates exactly
+that test; nothing is created until you press "Add".
+
+The proofs: [`TestResolverNamesCountOncePerTenantAndProposeDNSTests`](../internal/control/resolver_dns_names_integration_test.go)
+and [`TestResolverNamesKeepTheBusiestNewNamesWhenADayIsFull`](../internal/control/resolver_dns_names_integration_test.go)
+run on [PostgreSQL](glossary.md#postgres), and [`TestShippedResolverNamesSuggestDNSTestsInTheirTenant`](../internal/threat/resolver_names_discovery_shipped_integration_test.go)
+runs the shipped stack. In it, two tenants each run the shipped listener
+beside their resolver. Each tenant is offered DNS tests for its own busy names
+through the API, the CLI (only with `threat.read`) and the Targets page in
+both themes. Adding one creates that DNS test, and the names survive a
+control-plane restart.
 
 ## Reference
 
@@ -112,7 +147,7 @@ Prefixes are never proposed, as above.
 | Route | Permission | Body | Success | Errors |
 | --- | --- | --- | --- | --- |
 | `POST /v1/ai/author` | `test.write` | `{"prompt": "..."}`, 1 to 2000 bytes after trimming | 200 with `spec`, `rationale`, `source` | 422 empty or oversized prompt, or no valid configuration; 503 model unavailable ([`authoring.go:51-82`](../internal/control/authoring.go)) |
-| `POST /v1/ai/discover` | `test.write`, plus `incident.read` and `flow.read` for their sources | none | 200 with `proposals` | 503 flow store unavailable; 401 no tenant ([`authoring.go:100-199`](../internal/control/authoring.go)) |
+| `POST /v1/ai/discover` | `test.write`, plus `incident.read`, `flow.read`, `topology.read` and `threat.read` for their sources | none | 200 with `proposals` | 503 flow, service-map or resolver-name store unavailable; 401 no tenant ([`authoring.go`](../internal/control/authoring.go)) |
 
 The route table is [`v1.go:235-236`](../internal/control/v1.go), and the contract is `/v1/ai/author` and `/v1/ai/discover` in [`openapi.json`](../internal/control/openapi.json).
 
@@ -124,7 +159,7 @@ Each successful authoring call writes an `ai.author` audit event holding the pro
 
 | Surface | How it works |
 | --- | --- |
-| Targets page | An "Author with AI" box (describe, then "Propose a test", then "Create test") and a "Suggested to monitor" list (each with "Add"). An authored proposal also offers "View as YAML" (YAML Ain't Markup Language) to review the exact configuration before you create it ([`AuthoringPanel.tsx:121`](../web/src/routes/AuthoringPanel.tsx)). Creation sends the proposal's name, type, target, interval, timeout, enabled state and parameters unchanged, apart from the private-target opt-in below ([`authoring.ts:60-70`](../web/src/api/authoring.ts)). Without `test.write` the panel shows a read-only message ([`AuthoringPanel.tsx:141-241`](../web/src/routes/AuthoringPanel.tsx)). |
+| Targets page | An "Author with AI" box (describe, then "Propose a test", then "Create test") and a "Suggested to monitor" list (each with an "Add" button named after its target, such as "Add example.com"). An authored proposal also offers "View as YAML" (YAML Ain't Markup Language) to review the exact configuration before you create it ([`AuthoringPanel.tsx:121`](../web/src/routes/AuthoringPanel.tsx)). Creation sends the proposal's name, type, target, interval, timeout, enabled state and parameters unchanged, apart from the private-target opt-in below ([`authoring.ts:60-70`](../web/src/api/authoring.ts)). Without `test.write` the panel shows a read-only message ([`AuthoringPanel.tsx:141-241`](../web/src/routes/AuthoringPanel.tsx)). |
 | CLI | `probectl ai author` and `probectl ai discover` call the two routes ([`surfaces.go:138-141`](../internal/cli/surfaces.go)). Neither creates a test. |
 
 ### Private and loopback targets
@@ -165,7 +200,7 @@ go run ./cmd/probectl ai discover -h
 
 ```text
 usage: POST /v1/ai/discover [--query k=v] [--body JSON | --body-file <0600-file|->]
-propose uncovered incident and authorized flow destinations; never creates tests
+propose tests for uncovered incident targets and the flow, service-map and resolver-name sources you may read; never creates tests
 ```
 
 **Step 2: author a test.** With a control plane running and the heuristic author active, you send a request like this. The help text above shows the flags, and the proposal shape is the `Proposal` type ([`author.go:25-29`](../internal/ai/author/author.go)):

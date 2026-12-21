@@ -1171,6 +1171,25 @@
     "test:internal/threat/dnstap/lookups_test.go#TestServeStreamLookupsReducesEachResponseOnTheResolverHost",
     "test:internal/agenttransport/resolver_dns_lookups_test.go#TestResolverLookupsRefuseRawNamesAndBrokenBounds"
    ]
+  },
+  {
+   "id": "CLM-RESOLVER-NAMES-TENANT-SCOPED",
+   "kind": "capability",
+   "statement": "The registered domains a tenant's bound resolvers answered are counted per tenant and day with no client address, bounded by forced row-level security; test discovery reads them only for a caller with threat.read, a resent resolver minute is not counted twice, and tenant export and deletion include them.",
+   "pattern": "Discovery reads them only for a caller with",
+   "surfaces": [
+    "docs/ai-authoring.md"
+   ],
+   "code": [
+    "migrations/0296_resolver_dns_names.sql",
+    "internal/store/resolver_dns_names.go",
+    "internal/control/resolver_dns_names.go",
+    "internal/control/authoring.go"
+   ],
+   "proof": [
+    "test:internal/control/resolver_dns_names_integration_test.go#TestResolverNamesCountOncePerTenantAndProposeDNSTests",
+    "test:internal/threat/resolver_names_discovery_shipped_integration_test.go#TestShippedResolverNamesSuggestDNSTestsInTheirTenant"
+   ]
   }
  ]
 }

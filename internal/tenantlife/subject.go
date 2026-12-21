@@ -417,6 +417,11 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 		plane: "postgres:resolver_dns_intervals", disposition: subjectTableDeleteMatches,
 		exact: []string{"agent_id"}, contains: []string{"source_ref"},
 	},
+	// FX-48 (F45): per-day lookup counts of the registered domains a tenant's
+	// resolvers answered, and the digests of the resolver minutes already
+	// counted; no client address, agent or source reference is kept.
+	"resolver_dns_names":        {plane: "postgres:resolver_dns_names", disposition: subjectTableNoSubject},
+	"resolver_dns_name_minutes": {plane: "postgres:resolver_dns_name_minutes", disposition: subjectTableNoSubject},
 	"entity_fault_receipts": {
 		plane: "postgres:entity_fault_receipts", disposition: subjectTableDeleteMatches,
 		exact: []string{"agent_id"}, contains: []string{"source_ref"},

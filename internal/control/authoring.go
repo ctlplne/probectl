@@ -92,11 +92,11 @@ const (
 )
 
 // handleAIDiscover proposes monitorable targets mined from the tenant's observed
-// incidents and top flow destinations. Flow observations are a separately
-// permissioned, bounded read: test.write alone must never reveal flow metadata.
-// The eBPF service map / BGP / DNS plug into the same Observation input as those
-// sources are wired. Results are ranked, thresholded, deduped, schema-validated,
-// and returned as proposals only.
+// incidents, top flow destinations, eBPF service map and the names its bound
+// resolvers answered. Each source is a separately permissioned, bounded read:
+// test.write alone must never reveal flow metadata or a looked-up name.
+// Results are ranked, thresholded, deduped, schema-validated, and returned as
+// proposals only.
 // maxInt is the largest value an int holds on this platform, used to saturate
 // a uint64 row count instead of letting the conversion wrap (DPR-246).
 const maxInt = uint64(^uint(0) >> 1)
@@ -156,35 +156,54 @@ func (s *Server) handleAIDiscover(w http.ResponseWriter, r *http.Request) error 
 			return err
 		}
 	}
-	// Flow destinations are tenant-owned telemetry. Require the source-specific
-	// RBAC grant AND its ABAC deny-override even though the route's outer
-	// permission is test.write. A caller without flow.read can still receive
-	// incident-derived proposals, but learns nothing from the flow plane.
-	if reason, err := s.decide(r.Context(), principal, permFlowRead, auth.RBACGlobal, nil); err != nil {
+	sourced, err := s.discoverPermittedSources(r.Context(), principal, tenantID)
+	if err != nil {
 		return err
-	} else if reason == auth.DecisionAllowed {
-		flows, err := s.discoverFlowObservations(r.Context(), tenantID)
-		if err != nil {
-			return err
-		}
-		obs = append(obs, flows...)
 	}
-	// The eBPF service map is topology.read data, gated the same way.
-	if reason, err := s.decide(r.Context(), principal, ai.PermTopologyRead, auth.RBACGlobal, nil); err != nil {
-		return err
-	} else if reason == auth.DecisionAllowed {
-		services, err := s.discoverServiceObservations(r.Context(), tenantID)
-		if err != nil {
-			return err
-		}
-		obs = append(obs, services...)
-	}
+	obs = append(obs, sourced...)
 	// Incident targets are already correlated signals (low noise), so a single
 	// occurrence is worth proposing. Flow observations were separately filtered
 	// to at least discoverFlowMinCount above.
 	proposals := author.Discover(obs, existing, author.DiscoverOptions{MinCount: 1})
 	writeJSON(w, http.StatusOK, map[string]any{"proposals": proposals})
 	return nil
+}
+
+// discoverSource is one telemetry source discovery reads, behind its own
+// read permission.
+type discoverSource struct {
+	permission string
+	read       func(context.Context, string) ([]author.Observation, error)
+}
+
+// discoverPermittedSources reads each telemetry source the caller may read.
+// Each is tenant-owned data behind its own RBAC grant AND its ABAC
+// deny-override, even though the route's outer permission is test.write: a
+// caller without one still receives the others' proposals but learns nothing
+// from that plane. Flow destinations need flow.read, the eBPF service map
+// topology.read, and the names the tenant's bound resolvers answered (FX-48,
+// F45), which arrive on the security plane's lookup feed, threat.read.
+func (s *Server) discoverPermittedSources(ctx context.Context, principal *auth.Principal, tenantID string) ([]author.Observation, error) {
+	var obs []author.Observation
+	for _, source := range []discoverSource{
+		{permission: permFlowRead, read: s.discoverFlowObservations},
+		{permission: ai.PermTopologyRead, read: s.discoverServiceObservations},
+		{permission: permThreatRead, read: s.discoverDNSObservations},
+	} {
+		reason, err := s.decide(ctx, principal, source.permission, auth.RBACGlobal, nil)
+		if err != nil {
+			return nil, err
+		}
+		if reason != auth.DecisionAllowed {
+			continue
+		}
+		found, err := source.read(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		obs = append(obs, found...)
+	}
+	return obs, nil
 }
 
 // discoverFlowObservations turns the tenant's busiest flow destinations into

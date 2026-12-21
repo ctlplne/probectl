@@ -766,10 +766,10 @@ capabilities:
     cli: {refs: ["cli:probectl ai author", "cli:probectl ai discover"]}
     ui: {refs: ["ui:F45@/targets"]}
     docs: {refs: ["file:docs/ai-authoring.md#AI test authoring"]}
-    config_keys: {refs: ["config:PROBECTL_AI_MODEL_PROVIDER"]}
-    telemetry: {refs: ["file:internal/ai/author"]}
-    real_stack_proof: {refs: ["test:internal/flow/authoring_realstack_integration_test.go#TestAuthoringDiscoveryRealStack"]}
-    migration: *no_migration
+    config_keys: {refs: ["config:PROBECTL_AI_MODEL_PROVIDER", "config:PROBECTL_DNSTAP_NAME_DAYS"]}
+    telemetry: {refs: ["file:internal/ai/author", "file:internal/control/resolver_dns_names.go"]}
+    real_stack_proof: {refs: ["test:internal/flow/authoring_realstack_integration_test.go#TestAuthoringDiscoveryRealStack", "test:internal/threat/resolver_names_discovery_shipped_integration_test.go#TestShippedResolverNamesSuggestDNSTestsInTheirTenant", "test:internal/control/resolver_dns_names_integration_test.go#TestResolverNamesCountOncePerTenantAndProposeDNSTests"]}
+    migration: {refs: ["file:migrations/0296_resolver_dns_names.sql"]}
 
   - id: F46
     name: Last-mile/WiFi/ISP diagnostics

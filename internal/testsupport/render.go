@@ -42,6 +42,11 @@ type RenderSpec struct {
 	// leaves it unset and nothing is written).
 	ScreenshotName string `json:"-"`
 	Screenshot     string `json:"screenshot,omitempty"`
+	// ScreenshotAt, a CSS selector matching one element, scrolls that element
+	// to the top of its scrolling pane and captures the viewport instead of
+	// the whole page from the top: the console scrolls inside its own pane,
+	// so a full-page capture never shows what sits below the fold.
+	ScreenshotAt string `json:"screenshotAt,omitempty"`
 	// TrustCertFiles are the PEM leaf certificates of HTTPS servers under a
 	// throwaway test CA (an HTTPS control plane, an IdP). The browser trusts
 	// their public keys outright, so every handshake verifies on the first

@@ -372,9 +372,19 @@ func (s *Server) WithResolverLookupSink(sink func(context.Context, string, strin
 	return s
 }
 
-// ResolverLookupSink is the entry WithResolverLookupSink set, or nil.
+// ResolverLookupSink is the entry WithResolverLookupSink set, or nil. After
+// the detectors judge a minute, its names are counted for test discovery
+// (FX-48, F45) when PROBECTL_DNSTAP_NAME_DAYS keeps any.
 func (s *Server) ResolverLookupSink() func(context.Context, string, string, []threat.DNSObservation) int {
-	return s.resolverLookups
+	detect := s.resolverLookups
+	if detect == nil {
+		return nil
+	}
+	return func(ctx context.Context, tenant, resolver string, lookups []threat.DNSObservation) int {
+		signals := detect(ctx, tenant, resolver, lookups)
+		s.recordResolverNames(ctx, tenant, resolver, lookups)
+		return signals
+	}
 }
 
 // ObserveResolverLookups feeds one bound resolver's minute of client lookups,

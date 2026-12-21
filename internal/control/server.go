@@ -273,6 +273,10 @@ type Server struct {
 	// reduced client lookups (FX-48, F37), shared with the agent mTLS
 	// transport. nil (NDR off) leaves lookups refused.
 	resolverLookups func(context.Context, string, string, []threat.DNSObservation) int
+	// The resolver-name recorder's counters (FX-48, F45), registered once.
+	resolverNameMetricsOnce sync.Once
+	resolverNameMinutes     map[string]*metrics.Counter
+	resolverNamesLeft       *metrics.Counter
 
 	// testSync signs the tenant's central test set (G9, D-41). Set via
 	// WithTestSync; nil leaves GET /v1/tests/bundle reporting 503, the

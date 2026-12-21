@@ -152,7 +152,7 @@ with it ([`model.go:38`](../../internal/ai/model.go)).
 | Ask a first question and add a local model | [Using the AI: first question to your own tools](../ai-quickstart.md) |
 | Understand the RCA steps and the `/v1/ai/ask` [API](../glossary.md#api) | [AI root-cause analysis](../ai-rca.md) |
 | See how the query layer enforces scope | [The unified semantic query layer](../ai-query.md) |
-| Propose tests from plain English or from observed flows | [AI test authoring and auto-discovery](../ai-authoring.md) |
+| Propose tests from plain English, or from what probectl observed: incidents, flows, the service map and the names your resolvers answered | [AI test authoring and auto-discovery](../ai-authoring.md) |
 | Control what leaves the network | [Remote-AI egress](../ai-egress.md) |
 | Connect an outside AI client | [MCP server](../mcp.md) |
 

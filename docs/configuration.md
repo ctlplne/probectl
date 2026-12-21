@@ -3210,6 +3210,7 @@ engine](ndr.md) owns the detectors and their tuning.
 | `PROBECTL_DNSTAP_MIN_RESPONSES` | `100` | Minimum captured client responses in each of two adjacent completed minutes. Range 1–1,048,576 |
 | `PROBECTL_DNSTAP_MIN_ERRORS` | `50` | Minimum captured responses of the same error class in each minute. Range 1–1,048,576 |
 | `PROBECTL_DNSTAP_ERROR_SHARE_BP` | `5000` | Minimum share of that error class among captured client responses per minute, in basis points. Range 1–10,000 |
+| `PROBECTL_DNSTAP_NAME_DAYS` | `7` | Days the control plane keeps, per tenant, how often its bound resolvers answered each registered domain, so [test discovery](ai-authoring.md#discovery-targets-nobody-tests-yet) can propose DNS tests. No client address is kept. `0` keeps none. Range 0–30 |
 
 Detections are confidence-scored threat-plane signals (`ndr.*`). They flow to
 incidents, the Security triage surface and the SIEM (see *SIEM export* above).

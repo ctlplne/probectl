@@ -958,6 +958,11 @@
       "id": "CLM-DNS-NAME-STAYS-ON-HOST",
       "kind": "governed-claim",
       "owner": "release/docs"
+    },
+    {
+      "id": "CLM-RESOLVER-NAMES-TENANT-SCOPED",
+      "kind": "governed-claim",
+      "owner": "release/docs"
     }
   ]
 }

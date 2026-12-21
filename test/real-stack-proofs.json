@@ -676,6 +676,20 @@
       ]
     },
     {
+      "ref": "test:internal/threat/resolver_names_discovery_shipped_integration_test.go#TestShippedResolverNamesSuggestDNSTestsInTheirTenant",
+      "profile": "integration",
+      "capabilities": [
+        "F45"
+      ]
+    },
+    {
+      "ref": "test:internal/control/resolver_dns_names_integration_test.go#TestResolverNamesCountOncePerTenantAndProposeDNSTests",
+      "profile": "integration",
+      "capabilities": [
+        "F45"
+      ]
+    },
+    {
       "ref": "test:internal/control/resolver_dns_lookups_integration_test.go#TestResolverLookupsRaiseDNSDetectionsOverMTLS",
       "profile": "integration",
       "capabilities": [

@@ -839,6 +839,10 @@ type Config struct {
 	DNSTapMinimumResponses uint32
 	DNSTapMinimumErrors    uint32
 	DNSTapErrorShareBP     uint32
+	// DNSTapNameDays is how many days the control plane keeps the per-domain
+	// lookup counts of bound resolvers for test discovery (FX-48, F45); 0
+	// keeps none.
+	DNSTapNameDays int
 
 	// Topology graph engine (S43, F40): "indexed" (default — adjacency-indexed,
 	// the L/XL dedicated engine) or "memory" (the S30 reference store). Both
@@ -1555,6 +1559,7 @@ func loadFeaturePlaneConfig(l *loader, cfg *Config) {
 	cfg.DNSTapMinimumResponses = l.uint32Range("PROBECTL_DNSTAP_MIN_RESPONSES", 100, 1, 1<<20)
 	cfg.DNSTapMinimumErrors = l.uint32Range("PROBECTL_DNSTAP_MIN_ERRORS", 50, 1, 1<<20)
 	cfg.DNSTapErrorShareBP = l.uint32Range("PROBECTL_DNSTAP_ERROR_SHARE_BP", 5000, 1, 10000)
+	cfg.DNSTapNameDays = l.intRange("PROBECTL_DNSTAP_NAME_DAYS", 7, 0, 30)
 	cfg.TopologyEngine = l.str("PROBECTL_TOPOLOGY_ENGINE", "indexed")
 	cfg.CostEnabled = l.boolean("PROBECTL_COST_ENABLED", true)
 	cfg.CostZones = l.str("PROBECTL_COST_ZONES", "")

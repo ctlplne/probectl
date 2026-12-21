@@ -108,7 +108,10 @@ SERVFAIL and truncated ([`closed_file.go:35-42`](../internal/threat/dnstap/close
 The stored row adds the tenant, context, device, agent, source reference,
 the two assignment times, the capture digest and the detector policy
 ([`resolver_dns_capture.go:175-183`](../internal/store/resolver_dns_capture.go)).
-The query type is not stored. Keep the dnstap file in a restricted directory on the resolver host, because the
+The query type is not stored. With `--lookups`, the control plane also keeps,
+per tenant and day, how often each registered domain was looked up, for test
+discovery; it keeps no client address
+([Lookups for the DNS detectors](#lookups-for-the-dns-detectors)). Keep the dnstap file in a restricted directory on the resolver host, because the
 command does not delete or protect it.
 
 ## Steps
@@ -359,7 +362,12 @@ The raw name is never sent. The control plane refuses a minute that holds a
 name other than a registered domain, or that breaks a bound
 ([`resolver_dns_lookups.go`](../internal/agenttransport/resolver_dns_lookups.go)).
 It feeds the lookups to the resolver tenant's detectors in memory and stores
-none of them. A detection is a signal on an [incident](glossary.md#incident) in
+no lookup. After the detectors judge a minute, the control plane adds one
+count per registered domain to the tenant's daily totals, so
+[test discovery](ai-authoring.md#resolver-names) can propose a DNS test for a
+busy name nobody tests. The totals hold the domain, its lookups and when it
+was last seen, never a client address, and are kept
+`PROBECTL_DNSTAP_NAME_DAYS` days (7 by default; `0` keeps none). A detection is a signal on an [incident](glossary.md#incident) in
 that tenant: its target is the client's address, and its summary and
 attributes hold the registered domain, the counts and
 `dns.resolver.source_ref`, the resolver it came through. Like every NDR

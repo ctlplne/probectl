@@ -7285,8 +7285,8 @@
       "post": {
         "x-required-permission": "test.write",
         "operationId": "aiDiscover",
-        "summary": "Propose monitorable targets from incidents and authorized top flow destinations (ranked, deduped; pending confirmation)",
-        "description": "Merges the caller tenant's incident targets with a bounded one-hour, top-20 flow-destination read when the caller also has flow.read after ABAC. Incident-derived targets are included only when the caller holds incident.read (ABAC-audited) and are withheld otherwise, exactly as flow.read gates the flow read; flow destinations require at least two stored flow records and become reachability proposals; no test or packet is created until the caller separately confirms through POST /v1/tests. The authenticated principal supplies tenant scope; no tenant selector is accepted.",
+        "summary": "Propose monitorable targets from incidents, authorized flow destinations, the eBPF service map and resolver DNS names (ranked, deduped; pending confirmation)",
+        "description": "Merges the caller tenant's incident targets with bounded reads of each source the caller may read after ABAC: the top-20 flow destinations of the last hour (flow.read), the busiest eBPF service-map destinations of the last hour (topology.read), and the 20 registered domains the tenant's bound resolvers answered most over the kept days (threat.read; kept PROBECTL_DNSTAP_NAME_DAYS days, at least two lookups, never a reverse-lookup, special-use or placeholder name). Incident-derived targets are included only when the caller holds incident.read (ABAC-audited) and are withheld otherwise. Flow destinations require at least two stored flow records. A resolver name becomes a dns proposal unless a test already covers that domain or one of its names. When more proposals pass than the cap of 20, each source contributes in turn. No test or packet is created until the caller separately confirms through POST /v1/tests. The authenticated principal supplies tenant scope; no tenant selector is accepted.",
         "tags": [
           "ai"
         ],
@@ -7297,7 +7297,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Ranked incident/authorized-flow discovery proposals — none are created.",
+            "description": "Ranked incident, flow, service-map and resolver-name discovery proposals — none are created.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7307,7 +7307,7 @@
             }
           },
           "503": {
-            "description": "The authorized flow store is temporarily unavailable; no incomplete suggestion list is returned.",
+            "description": "An authorized flow, service-map or resolver-name store is temporarily unavailable; no incomplete suggestion list is returned.",
             "content": {
               "application/json": {
                 "schema": {
@@ -35886,7 +35886,14 @@
             "type": "integer"
           },
           "source": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "incident",
+              "flow",
+              "service",
+              "dns"
+            ],
+            "description": "Where the target was observed: incident, flow (flow destinations), service (the eBPF service map) or dns (names the tenant's bound resolvers answered)."
           }
         }
       },

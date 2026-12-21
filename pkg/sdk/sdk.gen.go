@@ -6413,7 +6413,7 @@ func (c *Client) AiAuthor(ctx context.Context, req AiAuthorRequest) (*TestPropos
 	return &out, nil
 }
 
-// Propose monitorable targets from incidents and authorized top flow destinations (ranked, deduped; pending confirmation)
+// Propose monitorable targets from incidents, authorized flow destinations, the eBPF service map and resolver DNS names (ranked, deduped; pending confirmation)
 type AiDiscoverRequest struct {
 }
 

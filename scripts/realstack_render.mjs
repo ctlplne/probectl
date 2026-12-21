@@ -24,6 +24,7 @@
 //               {"click": "Export", "role": "link", "download": "/path/to/save"},
 //               {"click": "Erase", "within": "[role=dialog]"}],
 //     "controls": [{"role": "button", "name": "accessible name"}],
+//     "screenshot": "/path/to/receipt.png", "screenshotAt": "#css-selector",
 //     "trustCertFiles": ["/path/to/server-leaf.pem"],
 //     "timeoutMs": 30000 }
 // A step clicks the ONE element with that role and exact accessible name — an
@@ -237,7 +238,13 @@ async function main() {
     }
     if ((spec.steps ?? []).length > 0 || (spec.controls ?? []).length > 0) body = await absentNow();
     result.theme = await page.locator("html").getAttribute("data-theme") ?? "";
-    if (spec.screenshot) {
+    if (spec.screenshot && spec.screenshotAt) {
+      // Opt-in receipt of a section below the fold: the console scrolls in
+      // its own pane, so scroll the ONE matching element to the pane's top
+      // and capture what the user then sees.
+      await page.locator(spec.screenshotAt).evaluate((element) => element.scrollIntoView({ block: "start" }));
+      await page.screenshot({ path: spec.screenshot });
+    } else if (spec.screenshot) {
       // Opt-in receipt: the whole rendered page after the steps, captured
       // from the top so sticky headers sit where the user sees them.
       await page.evaluate(() => window.scrollTo(0, 0));

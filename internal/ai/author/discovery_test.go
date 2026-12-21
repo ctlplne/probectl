@@ -73,3 +73,67 @@ func TestDiscoverThresholdAndCap(t *testing.T) {
 		t.Errorf("cap not applied: got %d proposals, want 10", len(props))
 	}
 }
+
+// FX-48 (F45): a registered domain the tenant's resolvers answered becomes a
+// DNS test of that name, worded as a lookup, unless a test already covers the
+// domain or one of its names.
+func TestDiscoverResolverNamesProposeDNSTestsUnlessANameIsTested(t *testing.T) {
+	obs := []Observation{
+		{Target: "redbank.example", Port: 53, Protocol: "udp", Kind: "dns", Count: 120},
+		{Target: "payments-red.example", Port: 53, Protocol: "udp", Kind: "dns", Count: 40},
+		{Target: "red-cdn.example", Port: 53, Protocol: "udp", Kind: "dns", Count: 90},
+	}
+	existing := []string{"https://status.red-cdn.example/health", "payments-red.example"}
+	props := Discover(obs, existing, DiscoverOptions{MinCount: 1})
+	if len(props) != 1 {
+		t.Fatalf("proposals = %+v, want only redbank.example", props)
+	}
+	p := props[0]
+	if p.Spec.Type != "dns" || p.Spec.Target != "redbank.example" || p.Spec.Name != "redbank.example (DNS)" || p.Source != "dns" || p.Score != 122 {
+		t.Fatalf("proposal = %+v", p)
+	}
+	if want := "Looked up 120× through your resolvers with no test covering it; suggest dns."; p.Rationale != want {
+		t.Fatalf("rationale = %q, want %q", p.Rationale, want)
+	}
+	// A test of a sibling name that only shares a suffix string is not cover.
+	props = Discover(obs[:1], []string{"https://notredbank.example"}, DiscoverOptions{MinCount: 1})
+	if len(props) != 1 || props[0].Spec.Target != "redbank.example" {
+		t.Fatalf("a different domain's test covered redbank.example: %+v", props)
+	}
+}
+
+// When more proposals pass than the cap keeps, each source gives its best in
+// turn, so thousands of lookups cannot crowd out a single incident; the kept
+// list stays in score order.
+func TestDiscoverSharesTheCapAcrossSources(t *testing.T) {
+	var obs []Observation
+	for i := range 25 {
+		obs = append(obs, Observation{Target: fmt.Sprintf("busy%02d.example", i), Port: 53, Kind: "dns", Count: 5000 - i})
+	}
+	obs = append(obs,
+		Observation{Target: "shop.example.com", Kind: "incident", Count: 1},
+		Observation{Target: "checkout.example.com", Kind: "incident", Count: 2},
+		Observation{Target: "198.51.100.7", Kind: "flow", Count: 9},
+	)
+	props := Discover(obs, nil, DiscoverOptions{MinCount: 1, Max: 20})
+	if len(props) != 20 {
+		t.Fatalf("kept %d proposals, want 20", len(props))
+	}
+	bySource := map[string]int{}
+	for i, p := range props {
+		bySource[p.Source]++
+		if i > 0 && props[i-1].Score < p.Score {
+			t.Fatalf("kept proposals are not in score order at %d: %+v", i, props)
+		}
+	}
+	if bySource["incident"] != 2 || bySource["flow"] != 1 || bySource["dns"] != 17 {
+		t.Fatalf("kept per source = %v, want every incident and flow plus 17 names", bySource)
+	}
+	if props[0].Spec.Target != "busy00.example" || props[len(props)-1].Spec.Target != "https://shop.example.com" {
+		t.Fatalf("order = first %s, last %s", props[0].Spec.Target, props[len(props)-1].Spec.Target)
+	}
+	// Under the cap nothing is shared out: every proposal is kept.
+	if all := Discover(obs, nil, DiscoverOptions{MinCount: 1, Max: 50}); len(all) != 28 {
+		t.Fatalf("under the cap kept %d, want 28", len(all))
+	}
+}

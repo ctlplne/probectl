@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { describe, expect, test, vi } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { axe } from 'jest-axe'
 import { renderApp } from './renderApp'
 import { jsonResponse } from './fetchStub'
@@ -29,6 +29,20 @@ const discover = {
   ],
 }
 
+const resolverName = {
+  spec: {
+    name: 'redbank.example (DNS)',
+    type: 'dns',
+    target: 'redbank.example',
+    interval_seconds: 60,
+    timeout_seconds: 3,
+    enabled: true,
+  },
+  rationale: 'Looked up 42× through your resolvers with no test covering it; suggest dns.',
+  score: 44,
+  source: 'dns',
+}
+
 const proposal = {
   spec: {
     name: '9.9.9.9 (ICMP)',
@@ -42,7 +56,7 @@ const proposal = {
   source: 'heuristic',
 }
 
-function stub(authorSpec: TestSpec = proposal.spec) {
+function stub(authorSpec: TestSpec = proposal.spec, extra: typeof discover.proposals = []) {
   const posts: Array<{ url: string; body: Record<string, unknown> | undefined }> = []
   const createdTargets = new Set<string>()
   vi.stubGlobal(
@@ -61,7 +75,9 @@ function stub(authorSpec: TestSpec = proposal.spec) {
       if (url.endsWith('/v1/agents')) return jsonResponse({ items: [] })
       if (url.endsWith('/v1/ai/discover')) {
         return jsonResponse({
-          proposals: discover.proposals.filter((p) => !createdTargets.has(p.spec.target)),
+          proposals: [...extra, ...discover.proposals].filter(
+            (p) => !createdTargets.has(p.spec.target),
+          ),
         })
       }
       if (url.endsWith('/v1/ai/author')) return jsonResponse({ ...proposal, spec: authorSpec })
@@ -83,7 +99,7 @@ describe('AI test authoring', () => {
     const consent = await screen.findByRole('checkbox', { name: /allow private.*203.0.113.10/i })
     expect(consent).not.toBeChecked()
     fireEvent.click(consent)
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add 203.0.113.10' }))
     await screen.findByText(/test created/i)
     expect(posts.find((p) => p.url.endsWith('/v1/tests'))?.body?.params).toEqual({
       allow_private_targets: 'true',
@@ -168,7 +184,7 @@ describe('AI test authoring', () => {
     expect(screen.getByText(/observed 9× on the flow plane/i)).toBeInTheDocument()
     expect(posts.some((p) => p.url.endsWith('/v1/tests'))).toBe(false)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add 203.0.113.10' }))
     await screen.findByText(/test created/i)
     expect(
       posts.some(
@@ -179,8 +195,29 @@ describe('AI test authoring', () => {
       ),
     ).toBe(true)
     await screen.findByText(/no suggestions yet/i)
-    expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument()
     expect(posts.filter((p) => p.url.endsWith('/v1/ai/discover'))).toHaveLength(2)
+  })
+
+  test('adds one resolver-name suggestion by its own Add button and keeps the others', async () => {
+    const posts = stub(proposal.spec, [resolverName])
+    renderApp('/targets', { me: { permissions: ['ai.query', 'test.write'] } })
+    await screen.findByText('redbank.example')
+    expect(screen.getByText(/looked up 42× through your resolvers/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Add redbank.example' }))
+    await screen.findByText(/test created/i)
+    expect(
+      posts.some(
+        (p) =>
+          p.url.endsWith('/v1/tests') &&
+          p.body?.target === 'redbank.example' &&
+          p.body?.type === 'dns',
+      ),
+    ).toBe(true)
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Add redbank.example' })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: 'Add 203.0.113.10' })).toBeInTheDocument()
   })
 
   test('the authoring surface has no a11y violations', async () => {

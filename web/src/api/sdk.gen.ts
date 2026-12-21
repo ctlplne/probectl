@@ -2407,7 +2407,7 @@ export interface DirectoryUserList {
 export interface DiscoverProposal {
   rationale?: string
   score?: number
-  source?: string
+  source?: "incident" | "flow" | "service" | "dns"
   spec?: TestSpec
 }
 

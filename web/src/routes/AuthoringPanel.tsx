@@ -63,11 +63,14 @@ function ApplyProposal({
   onApply,
   creating,
   label,
+  name,
 }: {
   spec: TestSpec
   onApply: (s: TestSpec) => void
   creating: boolean
   label: string
+  /** The button's accessible name when several share one label. */
+  name?: string
 }) {
   const { permissions } = useAuth()
   const canAllowPrivate = permissions.includes('test.allow_private')
@@ -95,7 +98,7 @@ function ApplyProposal({
         Private targets require test.allow_private permission and explicit consent here. The agent
         must also enable test_sync.allow_private_targets.
       </p>
-      <Button variant="secondary" onClick={apply} disabled={creating}>
+      <Button variant="secondary" onClick={apply} disabled={creating} aria-label={name}>
         {label}
       </Button>
     </div>
@@ -227,6 +230,7 @@ export function AuthoringPanel() {
                         onApply={(s) => apply(s, s.target)}
                         creating={create.isPending}
                         label="Add"
+                        name={`Add ${d.spec.target}`}
                       />
                     </li>
                   ))}

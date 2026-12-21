@@ -52,13 +52,28 @@ func (o DiscoverOptions) withDefaults() DiscoverOptions {
 
 // Discover ranks observations into monitoring proposals: it suggests a test type
 // (by port/kind), thresholds low-signal observations (S26 watch-out: avoid
-// noise), skips targets already covered by `existing`, scores + sorts, and caps
-// the result. Every proposal is schema-valid.
+// noise), skips targets already covered by `existing` (a looked-up domain also
+// when a test covers one of its names), scores + sorts, and caps the result,
+// sharing the cap across sources when more remain. Every proposal is
+// schema-valid.
 func Discover(obs []Observation, existing []string, opts DiscoverOptions) []DiscoveryProposal {
 	o := opts.withDefaults()
 	covered := map[string]bool{}
 	for _, e := range existing {
 		covered[normalizeKey(e)] = true
+	}
+	coveredDomain := func(ob Observation, key string) bool {
+		// A looked-up registered domain is covered by a test of any of its
+		// names: a test of www.example.com already resolves example.com's zone.
+		if ob.Kind != "dns" {
+			return false
+		}
+		for host := range covered {
+			if strings.HasSuffix(host, "."+key) {
+				return true
+			}
+		}
+		return false
 	}
 
 	out := []DiscoveryProposal{}
@@ -72,7 +87,7 @@ func Discover(obs []Observation, existing []string, opts DiscoverOptions) []Disc
 			continue
 		}
 		key := normalizeKey(spec.Target)
-		if covered[key] || seen[key] {
+		if covered[key] || seen[key] || coveredDomain(ob, key) {
 			continue
 		}
 		clean, err := testspec.Clean(spec)
@@ -83,16 +98,50 @@ func Discover(obs []Observation, existing []string, opts DiscoverOptions) []Disc
 		out = append(out, DiscoveryProposal{Spec: clean, Rationale: rationale, Score: score(ob), Source: ob.Kind})
 	}
 
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Score != out[j].Score {
-			return out[i].Score > out[j].Score
-		}
-		return out[i].Spec.Target < out[j].Spec.Target
-	})
+	sortProposals(out)
 	if len(out) > o.Max {
-		out = out[:o.Max]
+		out = fairShare(out, o.Max)
 	}
 	return out
+}
+
+// sortProposals orders proposals by score, highest first, then by target.
+func sortProposals(ps []DiscoveryProposal) {
+	sort.SliceStable(ps, func(i, j int) bool {
+		if ps[i].Score != ps[j].Score {
+			return ps[i].Score > ps[j].Score
+		}
+		return ps[i].Spec.Target < ps[j].Spec.Target
+	})
+}
+
+// fairShare keeps max of the sorted proposals when there are more: each
+// source in turn gives its best remaining proposal, so a source whose counts
+// run in thousands (resolver lookups, flow records) cannot crowd out one
+// whose counts are single sightings (incidents). The kept proposals stay in
+// score order.
+func fairShare(sorted []DiscoveryProposal, limit int) []DiscoveryProposal {
+	var order []string
+	bySource := map[string][]DiscoveryProposal{}
+	for _, p := range sorted {
+		if _, ok := bySource[p.Source]; !ok {
+			order = append(order, p.Source)
+		}
+		bySource[p.Source] = append(bySource[p.Source], p)
+	}
+	kept := make([]DiscoveryProposal, 0, limit)
+	for progressed := true; progressed && len(kept) < limit; {
+		progressed = false
+		for _, source := range order {
+			if queue := bySource[source]; len(queue) > 0 && len(kept) < limit {
+				kept = append(kept, queue[0])
+				bySource[source] = queue[1:]
+				progressed = true
+			}
+		}
+	}
+	sortProposals(kept)
+	return kept
 }
 
 // suggest picks a test type for an observation and builds a candidate spec.
@@ -131,6 +180,9 @@ func suggest(ob Observation) (testspec.Spec, string, bool) {
 
 	name := truncate(host+" ("+strings.ToUpper(typ)+")", 200)
 	rationale := fmt.Sprintf("Observed %d× on the %s plane with no monitoring test; suggest %s.", ob.Count, planeLabel(ob.Kind), typ)
+	if ob.Kind == "dns" {
+		rationale = fmt.Sprintf("Looked up %d× through your resolvers with no test covering it; suggest %s.", ob.Count, typ)
+	}
 	return testspec.Spec{Name: name, Type: typ, Target: tgt, Enabled: true}, rationale, true
 }
 
