@@ -358,6 +358,66 @@ deployment key can unwrap those keys. It cannot obtain BYOK references through
 that function. The database owner and migration login retain broader authority.
 BYOK material itself is not stored in the database.
 
+## Hold your own key (HYOK)
+
+Hold your own key is a third mode, `hyok`, licensed with BYOK. The key never
+leaves the customer's KMS (key management service). Today that is a
+transit key in a Vault-compatible KMS: OpenBao or HashiCorp Vault.
+probectl generates a fresh 256-bit data key for each sealed value and
+encrypts the value with it. It then asks the KMS to wrap that data key, and
+stores the wrapped key beside the value. Every read sends the wrapped key back
+to the KMS to unwrap; nothing unwrapped is cached. So the customer decides
+every read: a disabled key or a revoked token stops reads at once, and a
+deleted key makes the values unreadable for good
+([`hyok.go`](../ee/tenantkeys/hyok.go)).
+
+To activate it, a tenant administrator rotates with `mode` set to `hyok`:
+
+- `kms_key_url` is the key's URL, `https://kms.example.com/v1/<mount>/keys/<name>`.
+- `byok_ref` is the secret reference of a token allowed to encrypt and decrypt
+  with that key. It sits under the same per-tenant prefix as a BYOK reference
+  (`PROBECTL_BYOK_REF_PREFIX`) and is resolved on every KMS call.
+
+```text
+probectl key rotate --body '{"mode":"hyok","kms_key_url":"https://kms.example.com/v1/transit/keys/acme","byok_ref":"vault:secret/probectl/byok/<tenant-id>/kms-token"}'
+```
+
+The Admin **Encryption keys** card offers the same choice as **Key mode**, and
+its table shows each `hyok` version's key URL.
+
+The KMS address is tenant input, so the operator decides where probectl may
+send it. `PROBECTL_HYOK_APPROVED_CIDRS` lists the address ranges a KMS may
+resolve to; with none, every `hyok` rotation is refused. The client is pinned:
+it checks each resolved address against that list, verifies [TLS](glossary.md#tls) (adding
+`PROBECTL_HYOK_CA_FILE` for a private [CA](glossary.md#ca)) and never follows a redirect or a
+proxy. Each call is bounded by `PROBECTL_HYOK_TIMEOUT`.
+
+Before a `hyok` version activates, the KMS must wrap a random test key and
+unwrap it back. A wrong URL, a token without access or an unreachable KMS
+therefore cannot lock the tenant out. Every such refusal returns one fixed
+`422`, `kms_key_url is not an approved, usable KMS key for this tenant`. The
+reason goes to the server log only. Values sealed under earlier managed or BYOK
+versions keep opening with those versions.
+
+The proof runs against a real OpenBao transit engine and the Postgres key chain
+([`hyok_openbao_integration_test.go`](../ee/tenantkeys/hyok_openbao_integration_test.go)).
+Two tenants each have their own key, and each has a token that can use only
+its own key. The test checks four things:
+
+- Tenant B cannot bind tenant A's key.
+- Revoking tenant A's token stops A's reads only, and a new token restores
+  them.
+- Deleting A's key in the KMS makes A's values unreadable while B carries on.
+- The key-chain row holds the key URL and token reference, never key
+  material.
+
+Because every seal and every read is a round trip to the customer's KMS,
+`hyok` costs that latency and depends on the KMS being up. The values it
+covers are the ones listed under [One door for sealing](#one-door-for-sealing).
+Bulk telemetry is not among them. Destroying a tenant's keys clears the token
+reference. The key URL, which is not secret, stays on the destroyed version as
+the record of which customer key sealed its data.
+
 ## Rotating the deployment key
 
 Rotating `PROBECTL_ENVELOPE_KEY` also touches this table, because managed tenant
@@ -374,8 +434,8 @@ keys are wrapped under it. `probectl-control envelope-rewrap` includes
   verifiable deletion at offboarding.
 - The agent certificate authority ([CA](glossary.md#ca)) intermediate key seals under the scope `deployment`, not a tenant
   ID, and the keyring path for that scope has no test *(unverified)*.
-- Hold-your-own-key (HYOK) is not part of this feature.
-  [Governance](governance.md) records it as planned, not shipped.
+- [Hold your own key](#hold-your-own-key-hyok) is offered for a Vault-compatible
+  transit KMS only. Other KMS APIs are not yet supported.
 - BYOK keys are read on every use. A slow or unavailable secret store slows or
   stops every seal and open for that tenant.
 - Rotation does not re-encrypt old values (see [Rotation](#rotation)).

@@ -4242,8 +4242,9 @@ type IsolationStatus struct {
 }
 
 type KeyRotateRequest struct {
-	ByokRef string `json:"byok_ref,omitempty"`
-	Mode    string `json:"mode,omitempty"`
+	ByokRef   string `json:"byok_ref,omitempty"`
+	KmsKeyUrl string `json:"kms_key_url,omitempty"`
+	Mode      string `json:"mode,omitempty"`
 }
 
 type KubernetesInventorySource struct {
@@ -5735,6 +5736,7 @@ type TenantIdPSettingsInput struct {
 type TenantKeyInfo struct {
 	CreatedAt   string `json:"created_at"`
 	DestroyedAt string `json:"destroyed_at,omitempty"`
+	KmsKeyUrl   string `json:"kms_key_url,omitempty"`
 	Mode        string `json:"mode"`
 	RetiredAt   string `json:"retired_at,omitempty"`
 	State       string `json:"state"`
@@ -12407,7 +12409,7 @@ func (c *Client) GetV1SecurityKeys(ctx context.Context, req GetV1SecurityKeysReq
 	return &out, nil
 }
 
-// Rotate the tenant's key: managed re-key or BYOK via a tenant-scoped secret reference allowed by deployment policy (validated before activation); retired versions stay decrypt-only. A license that transitions past grace denies rotation with license_read_only while status and decrypt remain available
+// Rotate the tenant's key: managed re-key, BYOK via a tenant-scoped secret reference allowed by deployment policy, or hold your own key via a transit key in the customer's KMS (each validated before activation); retired versions stay decrypt-only. A license that transitions past grace denies rotation with license_read_only while status and decrypt remain available
 type PostV1SecurityKeysRotateRequest struct {
 	Body *KeyRotateRequest `json:"-"`
 }

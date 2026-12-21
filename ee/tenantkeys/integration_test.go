@@ -242,7 +242,7 @@ func TestKeyRotationMutationAndAuditAtomicPG(t *testing.T) {
 	store.audit = func(context.Context, tenancy.Scope, string, KeyVersion) error {
 		return errors.New("injected audit sink failure")
 	}
-	if _, err := ring.RotateAudited(ctx, tnA, "alice@example.test", ModeManaged, ""); err == nil {
+	if _, err := ring.RotateAudited(ctx, tnA, "alice@example.test", ModeManaged, "", ""); err == nil {
 		t.Fatal("rotation must fail when the transaction-bound audit append fails")
 	}
 	assertPGKeyChain(t, pool, tnA, 1, 1)
@@ -275,7 +275,7 @@ func TestKeyRotationMutationAndAuditAtomicPG(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := ring.RotateAudited(ctx, tnA, "alice@example.test", ModeManaged, "")
+			_, err := ring.RotateAudited(ctx, tnA, "alice@example.test", ModeManaged, "", "")
 			errs <- err
 		}()
 	}

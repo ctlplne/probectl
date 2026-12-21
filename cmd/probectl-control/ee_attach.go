@@ -277,9 +277,20 @@ func attachEE(ctx context.Context, srv *control.Server, cfg *config.Config, log 
 		if cfg.BYOKRefPrefix == "" {
 			log.Warn("byok licensed but PROBECTL_BYOK_REF_PREFIX is unset: tenant BYOK references are refused (fail closed); set the allowed per-tenant reference namespace to enable BYOK (docs/configuration.md, AUTHZ-10)")
 		}
+		// FX-48 (F34): hold your own key ships under the BYOK entitlement. A
+		// tenant's KMS must resolve inside the approved CIDRs; none = hyok
+		// rotations refused (fail closed).
+		modes := "managed|byok"
+		if len(cfg.HYOKApprovedCIDRs) > 0 {
+			if err := ring.EnableHYOK(cfg.HYOKApprovedCIDRs, cfg.HYOKCAFile, cfg.HYOKTimeout); err != nil {
+				keyPool.Close()
+				return fmt.Errorf("hyok: %w", err)
+			}
+			modes = "managed|byok|hyok"
+		}
 		tenantcrypto.SetPrimary(ring) // dv1 opener stays registered (main)
 		srv.WithKeyManager(tenantcrypto.GateKeyManagerWrites(tenantkeys.NewManager(ring), writeCapability))
-		log.Info("per-tenant key isolation attached (S-T6)", "scheme", "tk1", "modes", "managed|byok")
+		log.Info("per-tenant key isolation attached (S-T6)", "scheme", "tk1", "modes", modes)
 	}
 
 	// Advanced data governance (S-EE3). The governance feature installs the

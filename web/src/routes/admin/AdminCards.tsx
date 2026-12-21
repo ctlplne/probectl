@@ -17,6 +17,7 @@ import {
   EmptyState,
   Field,
   Modal,
+  Select,
   StatusDot,
   Table,
 } from '../../components'
@@ -27,7 +28,7 @@ import { FlowSpecHandoffDialog } from '../../components/FlowSpecHandoffDialog'
 import { FlowSpecRouterQualification } from '../../components/FlowSpecRouterQualification'
 import { ApiError } from '../../api/client'
 import { useEditions } from '../../api/editions'
-import { useKeys, useRotateKey, type KeyInfo } from '../../api/keys'
+import { useKeys, useRotateKey, type KeyInfo, type KeyMode } from '../../api/keys'
 import {
   useRemediations,
   useApproveFlowSpec,
@@ -411,7 +412,7 @@ function RoutingReviewEvidence({ review }: { review: RemediationRTBHReview }) {
 }
 
 /** KeysCard (S-T6, ee): the tenant's at-rest key chain — versions, mode,
- *  state — with managed rotation and BYOK. Key MATERIAL never reaches the
+ *  state — with managed rotation, BYOK and HYOK (F34). Key MATERIAL never reaches the
  *  browser. Unlicensed deployments answer 404 and the card renders nothing
  *  (hidden-unlicensed, the usage-card pattern). */
 export function KeysCard() {
@@ -421,7 +422,9 @@ export function KeysCard() {
     (feature) => feature.name === 'byok' && feature.mode === 'read_only',
   )
   const rotate = useRotateKey()
+  const [mode, setMode] = useState<KeyMode>('managed')
   const [byokRef, setByokRef] = useState('')
+  const [kmsKeyURL, setKmsKeyURL] = useState('')
 
   // Hidden-unlicensed: render NOTHING until the API proves the keyring is
   // installed — no frame during pending, no card at all on the 404.
@@ -437,7 +440,19 @@ export function KeysCard() {
     {
       key: 'mode',
       header: 'Mode',
-      render: (k) => <Badge tone={k.mode === 'byok' ? 'accent' : 'neutral'}>{k.mode}</Badge>,
+      render: (k) => <Badge tone={k.mode === 'managed' ? 'neutral' : 'accent'}>{k.mode}</Badge>,
+    },
+    {
+      key: 'source',
+      header: 'Key source',
+      render: (k) =>
+        k.mode === 'hyok' && k.kms_key_url ? (
+          <code>{k.kms_key_url}</code>
+        ) : k.mode === 'byok' ? (
+          'Your secret manager'
+        ) : (
+          'Wrapped by the deployment key'
+        ),
     },
     {
       key: 'state',
@@ -462,7 +477,7 @@ export function KeysCard() {
     <Card>
       <CardHeader
         title="Encryption keys"
-        description="Your tenant's at-rest key chain. Rotation re-keys new data immediately; retired versions stay decrypt-only (no downtime). BYOK points at YOUR secret manager — if you revoke it, your data becomes unreadable (no shared-key fallback)."
+        description="Your tenant's at-rest key chain. Rotation re-keys new data immediately; retired versions stay decrypt-only (no downtime). BYOK points at YOUR secret manager; HYOK keeps the key inside YOUR KMS, which must agree to every read. If you revoke either, your data becomes unreadable (no shared-key fallback)."
       />
       <CardBody>
         {isError ? (
@@ -487,18 +502,62 @@ export function KeysCard() {
               onSubmit={(e) => {
                 e.preventDefault()
                 if (readOnly) return
-                rotate.mutate(byokRef ? { mode: 'byok', byok_ref: byokRef } : { mode: 'managed' })
+                rotate.mutate(
+                  mode === 'hyok'
+                    ? { mode, kms_key_url: kmsKeyURL, byok_ref: byokRef }
+                    : mode === 'byok'
+                      ? { mode, byok_ref: byokRef }
+                      : { mode },
+                )
               }}
             >
-              <Field
-                label="BYOK secret reference (blank = managed rotation)"
-                value={byokRef}
-                onChange={(e) => setByokRef(e.target.value)}
-                placeholder="vault:kv/tenants/acme#kek"
+              <Select
+                label="Key mode"
+                value={mode}
+                onChange={(e) => setMode(e.target.value as KeyMode)}
+                options={[
+                  { value: 'managed', label: 'Managed (probectl wraps the key)' },
+                  { value: 'byok', label: 'BYOK (key in your secret manager)' },
+                  { value: 'hyok', label: 'HYOK (key stays in your KMS)' },
+                ]}
                 disabled={readOnly}
               />
+              {mode === 'byok' ? (
+                <Field
+                  label="BYOK secret reference"
+                  value={byokRef}
+                  onChange={(e) => setByokRef(e.target.value)}
+                  placeholder="vault:kv/tenants/acme#kek"
+                  required
+                  disabled={readOnly}
+                />
+              ) : null}
+              {mode === 'hyok' ? (
+                <>
+                  <Field
+                    label="KMS transit key URL"
+                    value={kmsKeyURL}
+                    onChange={(e) => setKmsKeyURL(e.target.value)}
+                    placeholder="https://kms.example.com/v1/transit/keys/acme"
+                    required
+                    disabled={readOnly}
+                  />
+                  <Field
+                    label="KMS token secret reference"
+                    value={byokRef}
+                    onChange={(e) => setByokRef(e.target.value)}
+                    placeholder="vault:kv/tenants/acme#kms-token"
+                    required
+                    disabled={readOnly}
+                  />
+                </>
+              ) : null}
               <Button type="submit" variant="primary" disabled={rotate.isPending || readOnly}>
-                {byokRef ? 'Activate BYOK' : 'Rotate managed key'}
+                {mode === 'hyok'
+                  ? 'Activate HYOK'
+                  : mode === 'byok'
+                    ? 'Activate BYOK'
+                    : 'Rotate managed key'}
               </Button>
             </form>
             {readOnly ? (

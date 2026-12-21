@@ -69,12 +69,12 @@ func (s *PGStore) inTenantScope(ctx context.Context, tenantID string, fn func(co
 }
 
 const keyCols = `tenant_id::text, version, mode, state, coalesce(wrapped_kek, ''::bytea),
-	byok_ref, created_at, retired_at, destroyed_at`
+	byok_ref, kms_key_url, created_at, retired_at, destroyed_at`
 
 func scanKey(row pgx.Row) (*KeyVersion, error) {
 	var kv KeyVersion
 	err := row.Scan(&kv.TenantID, &kv.Version, &kv.Mode, &kv.State, &kv.WrappedKEK,
-		&kv.BYOKRef, &kv.CreatedAt, &kv.RetiredAt, &kv.DestroyedAt)
+		&kv.BYOKRef, &kv.KMSKeyURL, &kv.CreatedAt, &kv.RetiredAt, &kv.DestroyedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -109,9 +109,9 @@ func (s *PGStore) Version(ctx context.Context, tenantID string, version int) (*K
 func (s *PGStore) Insert(ctx context.Context, kv KeyVersion) error {
 	return s.inTenant(ctx, kv.TenantID, func(ctx context.Context, q tenancy.Querier) error {
 		_, err := q.Exec(ctx, `
-			INSERT INTO public.tenant_keys (tenant_id, version, mode, state, wrapped_kek, byok_ref, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			kv.TenantID, kv.Version, kv.Mode, kv.State, kv.WrappedKEK, kv.BYOKRef, kv.CreatedAt)
+			INSERT INTO public.tenant_keys (tenant_id, version, mode, state, wrapped_kek, byok_ref, kms_key_url, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			kv.TenantID, kv.Version, kv.Mode, kv.State, kv.WrappedKEK, kv.BYOKRef, kv.KMSKeyURL, kv.CreatedAt)
 		return err
 	})
 }
@@ -200,8 +200,7 @@ func (s *PGStore) RotateAtomic(
 		if err != nil {
 			return fmt.Errorf("build successor: %w", err)
 		}
-		if kv.TenantID != tenantID || kv.Version != maxVersion+1 ||
-			kv.State != StateActive || (kv.Mode != ModeManaged && kv.Mode != ModeBYOK) {
+		if !validSuccessor(kv, tenantID, maxVersion+1) {
 			return errors.New("tenantkeys: rotation builder returned an invalid successor")
 		}
 
@@ -213,9 +212,9 @@ func (s *PGStore) RotateAtomic(
 		}
 		if _, err := sc.Q.Exec(ctx, `
 			INSERT INTO public.tenant_keys
-			       (tenant_id, version, mode, state, wrapped_kek, byok_ref, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			kv.TenantID, kv.Version, kv.Mode, kv.State, kv.WrappedKEK, kv.BYOKRef, kv.CreatedAt); err != nil {
+			       (tenant_id, version, mode, state, wrapped_kek, byok_ref, kms_key_url, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			kv.TenantID, kv.Version, kv.Mode, kv.State, kv.WrappedKEK, kv.BYOKRef, kv.KMSKeyURL, kv.CreatedAt); err != nil {
 			return fmt.Errorf("insert successor: %w", err)
 		}
 		// The online key login has assume-only app authority for this audit
@@ -441,8 +440,7 @@ func (m *MemStore) RotateAtomic(
 	if err != nil {
 		return nil, fmt.Errorf("build successor: %w", err)
 	}
-	if kv.TenantID != tenantID || kv.Version != maxVersion+1 ||
-		kv.State != StateActive || (kv.Mode != ModeManaged && kv.Mode != ModeBYOK) {
+	if !validSuccessor(kv, tenantID, maxVersion+1) {
 		return nil, errors.New("tenantkeys: rotation builder returned an invalid successor")
 	}
 
@@ -489,4 +487,21 @@ func cloneKeyMap(in map[string][]KeyVersion) map[string][]KeyVersion {
 		out[tenantID] = cp
 	}
 	return out
+}
+
+// validSuccessor is the shape every store requires of a rotation successor:
+// the next version, active, of a known mode; a hyok version names its KMS key
+// and token reference, and no other mode carries a KMS key URL.
+func validSuccessor(kv KeyVersion, tenantID string, next int) bool {
+	if kv.TenantID != tenantID || kv.Version != next || kv.State != StateActive {
+		return false
+	}
+	switch kv.Mode {
+	case ModeManaged, ModeBYOK:
+		return kv.KMSKeyURL == ""
+	case ModeHYOK:
+		return kv.KMSKeyURL != "" && kv.BYOKRef != ""
+	default:
+		return false
+	}
 }

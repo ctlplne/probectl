@@ -503,7 +503,8 @@ one home.
   The procedure is the [tenant offboarding runbook](runbooks/tenant-offboarding.md).
 - **Residency:** [Isolation](isolation.md) and [Multi-region](multi-region.md).
 - **Keys:** [BYOK](byok.md) covers [bring-your-own-key](glossary.md#byok)
-  and rotation. Hold-your-own-key (HYOK) is planned, not yet available.
+  and rotation, including [hold your own key](byok.md#hold-your-own-key-hyok), where
+  the key stays in the customer's KMS.
 
 ## Limits and failure modes
 

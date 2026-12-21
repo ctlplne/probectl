@@ -69,7 +69,7 @@ func TestDeploymentKeyringWithoutResolverKeepsManagedKeysButRefusesBYOK(t *testi
 	if err != nil || string(plain) != "managed-secret" {
 		t.Fatalf("managed key must remain usable: %q %v", plain, err)
 	}
-	if _, err := ring.RotateAudited(ctx, "tenant-a", "admin", ModeBYOK, "vault:kv/tenant-a/key"); !errors.Is(err, tenantcrypto.ErrBYOKRefRejected) {
+	if _, err := ring.RotateAudited(ctx, "tenant-a", "admin", ModeBYOK, "vault:kv/tenant-a/key", ""); !errors.Is(err, tenantcrypto.ErrBYOKRefRejected) {
 		t.Fatalf("deployment with no BYOK policy/resolver accepted a reference: %v", err)
 	}
 	chain, err := st.Chain(ctx, "tenant-a")
@@ -250,7 +250,7 @@ func TestKeyRotateAtomicOnAuditFailure(t *testing.T) {
 	}
 
 	store.injectRotationAuditFailure(errors.New("injected mandatory audit failure"))
-	if _, err := NewManager(k).RotateKey(ctx, "tnA", "alice@example.test", ModeManaged, ""); !errors.Is(err, tenantcrypto.ErrKeyRotationUnavailable) {
+	if _, err := NewManager(k).RotateKey(ctx, "tnA", "alice@example.test", ModeManaged, "", ""); !errors.Is(err, tenantcrypto.ErrKeyRotationUnavailable) {
 		t.Fatalf("rotation whose mandatory audit append fails = %v, want unavailable", err)
 	}
 	chainA, err := store.Chain(ctx, "tnA")
@@ -296,7 +296,7 @@ func TestKeyRotateConcurrentSerializesVersions(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := k.RotateAudited(ctx, "tnA", "rotator@example.test", ModeManaged, "")
+			_, err := k.RotateAudited(ctx, "tnA", "rotator@example.test", ModeManaged, "", "")
 			errs <- err
 		}()
 	}
@@ -767,7 +767,7 @@ func TestManagerAdapter(t *testing.T) {
 	if _, err := k.Seal(ctx, "tnA", []byte("x"), nil); err != nil {
 		t.Fatal(err)
 	}
-	info, err := m.RotateKey(ctx, "tnA", "alice@example.test", ModeManaged, "")
+	info, err := m.RotateKey(ctx, "tnA", "alice@example.test", ModeManaged, "", "")
 	if err != nil || info.Version != 2 || info.Mode != ModeManaged || info.State != StateActive {
 		t.Fatalf("rotate via manager: %+v %v", info, err)
 	}
@@ -791,11 +791,11 @@ func TestManagerAdapter(t *testing.T) {
 		t.Fatal("created_at must serialize")
 	}
 	// Invalid mode is rejected before touching the chain.
-	if _, err := m.RotateKey(ctx, "tnA", "alice@example.test", "weird", ""); err == nil {
+	if _, err := m.RotateKey(ctx, "tnA", "alice@example.test", "weird", "", ""); err == nil {
 		t.Fatal("invalid mode must be rejected")
 	}
 	// byok without a ref is rejected.
-	if _, err := m.RotateKey(ctx, "tnA", "alice@example.test", ModeBYOK, ""); err == nil {
+	if _, err := m.RotateKey(ctx, "tnA", "alice@example.test", ModeBYOK, "", ""); err == nil {
 		t.Fatal("byok without ref must be rejected")
 	}
 }
@@ -979,7 +979,7 @@ func TestBYOKRefPolicyRejectsUntrustedRefs(t *testing.T) {
 
 	var messages []string
 	for _, c := range bad {
-		_, err := m.RotateKey(ctx, tenantA, "admin@example.test", ModeBYOK, c.ref)
+		_, err := m.RotateKey(ctx, tenantA, "admin@example.test", ModeBYOK, c.ref, "")
 		if err == nil {
 			t.Fatalf("%s: ref %q was accepted; must be rejected", c.name, c.ref)
 		}
@@ -1004,7 +1004,7 @@ func TestBYOKRefPolicyRejectsUntrustedRefs(t *testing.T) {
 	}
 
 	// An in-namespace reference is accepted and stored as a POINTER, not material.
-	info, err := m.RotateKey(ctx, tenantA, "admin@example.test", ModeBYOK, allowed)
+	info, err := m.RotateKey(ctx, tenantA, "admin@example.test", ModeBYOK, allowed, "")
 	if err != nil || info.Mode != ModeBYOK || info.State != StateActive {
 		t.Fatalf("in-namespace byok ref must rotate in: %+v %v", info, err)
 	}

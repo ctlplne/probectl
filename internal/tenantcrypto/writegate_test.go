@@ -25,7 +25,7 @@ func (s *keyManagerDelegateSpy) KeyStatus(_ context.Context, tenantID string) ([
 	return []KeyInfo{{Version: 1, Mode: "managed", State: "active"}}, nil
 }
 
-func (s *keyManagerDelegateSpy) RotateKey(_ context.Context, tenantID, _, mode, _ string) (KeyInfo, error) {
+func (s *keyManagerDelegateSpy) RotateKey(_ context.Context, tenantID, _, mode, _, _ string) (KeyInfo, error) {
 	s.rotateCalls = append(s.rotateCalls, tenantID)
 	return KeyInfo{Version: len(s.rotateCalls) + 1, Mode: mode, State: "active"}, nil
 }
@@ -49,7 +49,7 @@ func TestLicenseReadOnlyKeyMutationGateClockAdvancedDelegateSpy(t *testing.T) {
 		{tenantID: tenants[1], mode: "byok", byokRef: "vault:kv/tenant-b#key"},
 	}
 	for _, rotation := range activeRotations {
-		if _, err := manager.RotateKey(ctx, rotation.tenantID, "user:admin@example.test", rotation.mode, rotation.byokRef); err != nil {
+		if _, err := manager.RotateKey(ctx, rotation.tenantID, "user:admin@example.test", rotation.mode, rotation.byokRef, ""); err != nil {
 			t.Fatalf("active %s rotate for %s: %v", rotation.mode, rotation.tenantID, err)
 		}
 	}
@@ -73,7 +73,7 @@ func TestLicenseReadOnlyKeyMutationGateClockAdvancedDelegateSpy(t *testing.T) {
 			{mode: "managed"},
 			{mode: "byok", byokRef: "vault:kv/" + tenantID + "#key"},
 		} {
-			if _, err := manager.RotateKey(ctx, tenantID, "user:admin@example.test", rotation.mode, rotation.byokRef); !errors.Is(err, license.ErrReadOnly) {
+			if _, err := manager.RotateKey(ctx, tenantID, "user:admin@example.test", rotation.mode, rotation.byokRef, ""); !errors.Is(err, license.ErrReadOnly) {
 				t.Fatalf("read-only %s rotate for %s = %v, want ErrReadOnly", rotation.mode, tenantID, err)
 			}
 		}

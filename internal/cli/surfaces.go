@@ -647,8 +647,9 @@ var surfaceCommands = map[string]surfaceCommand{
 		"revoke-token": {Method: http.MethodDelete, Path: "/v1/directory/scim-tokens/{id}", ArgName: "id"},
 	}},
 	"key": {Name: "key", Summary: "security key posture", Ops: map[string]apiOp{
-		"list":   {Method: http.MethodGet, Path: "/v1/security/keys"},
-		"rotate": {Method: http.MethodPost, Path: "/v1/security/keys/rotate"},
+		"list": {Method: http.MethodGet, Path: "/v1/security/keys"},
+		"rotate": {Method: http.MethodPost, Path: "/v1/security/keys/rotate",
+			Description: `rotate the tenant key; --body {"mode":"managed"}, {"mode":"byok","byok_ref":"..."} or {"mode":"hyok","kms_key_url":"https://kms/v1/transit/keys/<name>","byok_ref":"<token reference>"}`},
 	}},
 	"slo": {Name: "slo", Summary: "SLO status, OpenSLO export and the tenant's own SLO definitions", Ops: map[string]apiOp{
 		"list":        {Method: http.MethodGet, Path: "/v1/slos"},

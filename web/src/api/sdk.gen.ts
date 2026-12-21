@@ -4077,7 +4077,8 @@ export interface IsolationStatus {
 
 export interface KeyRotateRequest {
   byok_ref?: string
-  mode?: "managed" | "byok"
+  kms_key_url?: string
+  mode?: "managed" | "byok" | "hyok"
 }
 
 export interface KubernetesInventorySource {
@@ -5539,7 +5540,8 @@ export interface TenantIdPSettingsInput {
 export interface TenantKeyInfo {
   created_at: string
   destroyed_at?: string
-  mode: "managed" | "byok"
+  kms_key_url?: string
+  mode: "managed" | "byok" | "hyok"
   retired_at?: string
   state: "active" | "retired" | "destroyed"
   version: number

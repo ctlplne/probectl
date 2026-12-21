@@ -67,8 +67,9 @@ func (s *Server) handleKeysRotate(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	var in struct {
-		Mode    string `json:"mode"`
-		BYOKRef string `json:"byok_ref"`
+		Mode      string `json:"mode"`
+		BYOKRef   string `json:"byok_ref"`
+		KMSKeyURL string `json:"kms_key_url"`
 	}
 	if err := decodeJSON(r, &in); err != nil {
 		return err
@@ -76,13 +77,19 @@ func (s *Server) handleKeysRotate(w http.ResponseWriter, r *http.Request) error 
 	if in.Mode == "" {
 		in.Mode = "managed"
 	}
-	if in.Mode != "managed" && in.Mode != "byok" {
-		return apierror.Validation("mode must be managed or byok")
+	if in.Mode != "managed" && in.Mode != "byok" && in.Mode != "hyok" {
+		return apierror.Validation("mode must be managed, byok or hyok")
 	}
 	if in.Mode == "byok" && in.BYOKRef == "" {
 		return apierror.Validation("byok requires byok_ref (a tenant-scoped secret reference allowed by deployment policy)")
 	}
-	kv, err := m.RotateKey(r.Context(), tid, auditActor(r), in.Mode, in.BYOKRef)
+	if in.Mode == "hyok" && (in.BYOKRef == "" || in.KMSKeyURL == "") {
+		return apierror.Validation("hyok requires kms_key_url (https://host/v1/<mount>/keys/<name>) and byok_ref (the KMS token's tenant-scoped secret reference)")
+	}
+	if in.Mode != "hyok" && in.KMSKeyURL != "" {
+		return apierror.Validation("kms_key_url applies to hyok only")
+	}
+	kv, err := m.RotateKey(r.Context(), tid, auditActor(r), in.Mode, in.BYOKRef, in.KMSKeyURL)
 	if err != nil {
 		if errors.Is(err, license.ErrReadOnly) {
 			return apierror.Forbidden(err.Error()).WithCode(string(apierror.CodeLicenseReadOnly))
@@ -98,6 +105,11 @@ func (s *Server) handleKeysRotate(w http.ResponseWriter, r *http.Request) error 
 			// not an existence oracle for the deployment's secret store
 			// (docs/guardrails.md G7-1, G7-6). Never echo err.Error() here.
 			return apierror.Validation("byok_ref is not an allowed secret reference for this tenant")
+		}
+		if errors.Is(err, tenantcrypto.ErrHYOKKeyRejected) {
+			// FX-48 (F34): one fixed message for a URL outside policy, an
+			// unreachable KMS or a key that did not round-trip (G7-1).
+			return apierror.Validation("kms_key_url is not an approved, usable KMS key for this tenant")
 		}
 		// Rotation failures are actionable client problems more often than
 		// server faults.

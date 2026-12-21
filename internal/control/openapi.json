@@ -16734,7 +16734,7 @@
     "/v1/security/keys/rotate": {
       "post": {
         "x-required-permission": "security.keys",
-        "summary": "Rotate the tenant's key: managed re-key or BYOK via a tenant-scoped secret reference allowed by deployment policy (validated before activation); retired versions stay decrypt-only. A license that transitions past grace denies rotation with license_read_only while status and decrypt remain available",
+        "summary": "Rotate the tenant's key: managed re-key, BYOK via a tenant-scoped secret reference allowed by deployment policy, or hold your own key via a transit key in the customer's KMS (each validated before activation); retired versions stay decrypt-only. A license that transitions past grace denies rotation with license_read_only while status and decrypt remain available",
         "requestBody": {
           "required": false,
           "content": {
@@ -26616,13 +26616,20 @@
             "type": "string",
             "enum": [
               "managed",
-              "byok"
+              "byok",
+              "hyok"
             ],
             "default": "managed"
           },
           "byok_ref": {
             "type": "string",
-            "description": "Secret-backend reference of the customer key (required when mode=byok); resolved before activation."
+            "description": "Secret-backend reference of the customer key (required when mode=byok; resolved before activation), or of the token presented to the customer's KMS (required when mode=hyok)."
+          },
+          "kms_key_url": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 512,
+            "description": "Hold your own key: the customer's Vault-compatible transit key, https://host/v1/<mount>/keys/<name> (required when mode=hyok). It must resolve inside the deployment's approved KMS CIDRs and wrap and unwrap a test key before the version activates; the key never leaves the KMS."
           }
         }
       },
@@ -29420,8 +29427,13 @@
             "type": "string",
             "enum": [
               "managed",
-              "byok"
+              "byok",
+              "hyok"
             ]
+          },
+          "kms_key_url": {
+            "type": "string",
+            "description": "Hold your own key: the customer's transit key URL (not secret)."
           },
           "state": {
             "type": "string",

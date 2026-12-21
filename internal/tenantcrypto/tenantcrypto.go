@@ -279,8 +279,9 @@ func BindAAD(tenantID string, aad []byte) []byte { return bindAAD(tenantID, aad)
 // KeyInfo is one key version's PUBLIC state (material never crosses).
 type KeyInfo struct {
 	Version     int    `json:"version"`
-	Mode        string `json:"mode"`  // managed | byok
-	State       string `json:"state"` // active | retired | destroyed
+	Mode        string `json:"mode"`                  // managed | byok | hyok
+	State       string `json:"state"`                 // active | retired | destroyed
+	KMSKeyURL   string `json:"kms_key_url,omitempty"` // hyok: the customer's KMS key (not secret)
 	CreatedAt   string `json:"created_at"`
 	RetiredAt   string `json:"retired_at,omitempty"`
 	DestroyedAt string `json:"destroyed_at,omitempty"`
@@ -302,10 +303,17 @@ var ErrKeyRotationUnavailable = errors.New("tenantcrypto: key rotation unavailab
 // G7-6). Transport surfaces map it to a single fixed client message.
 var ErrBYOKRefRejected = errors.New("tenantcrypto: byok reference is not an allowed secret reference for this tenant")
 
+// ErrHYOKKeyRejected marks a hold-your-own-key rotation whose KMS key URL is
+// not a transit key URL, resolves outside the deployment's approved KMS CIDRs,
+// or did not wrap and unwrap a test key. Like ErrBYOKRefRejected, one generic
+// sentinel crosses the API and the reason stays in the server log (G7-1).
+var ErrHYOKKeyRejected = errors.New("tenantcrypto: kms key is not an approved, usable key for this tenant")
+
 // KeyManager manages a tenant's key chain (implemented by ee/tenantkeys;
 // installed at the attach seam; absent = the surface hides). RotateKey must
 // commit its key mutation and mandatory tenant audit event atomically.
 type KeyManager interface {
 	KeyStatus(ctx context.Context, tenantID string) ([]KeyInfo, error)
-	RotateKey(ctx context.Context, tenantID, actor, mode, byokRef string) (KeyInfo, error)
+	// RotateKey activates a new version. kmsKeyURL is used by hyok only.
+	RotateKey(ctx context.Context, tenantID, actor, mode, byokRef, kmsKeyURL string) (KeyInfo, error)
 }

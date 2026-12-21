@@ -32,9 +32,9 @@ func (g writeGatedKeyManager) KeyStatus(ctx context.Context, tenantID string) ([
 	return g.delegate.KeyStatus(ctx, tenantID)
 }
 
-func (g writeGatedKeyManager) RotateKey(ctx context.Context, tenantID, actor, mode, byokRef string) (KeyInfo, error) {
+func (g writeGatedKeyManager) RotateKey(ctx context.Context, tenantID, actor, mode, byokRef, kmsKeyURL string) (KeyInfo, error) {
 	if !g.writes.Enabled() {
 		return KeyInfo{}, license.ErrReadOnly
 	}
-	return g.delegate.RotateKey(ctx, tenantID, actor, mode, byokRef)
+	return g.delegate.RotateKey(ctx, tenantID, actor, mode, byokRef, kmsKeyURL)
 }

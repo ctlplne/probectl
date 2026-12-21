@@ -588,7 +588,7 @@ capabilities:
     docs: {refs: ["file:docs/governance.md#Advanced data governance"]}
     config_keys: *api_config
     telemetry: {refs: ["file:internal/control/lifecycleapi.go"]}
-    real_stack_proof: {refs: ["test:internal/tenantlife/governance_realstack_integration_test.go#TestShippedGovernanceAppliesScopedExportPolicy"]}
+    real_stack_proof: {refs: ["test:internal/tenantlife/governance_realstack_integration_test.go#TestShippedGovernanceAppliesScopedExportPolicy", "test:ee/tenantkeys/hyok_openbao_integration_test.go#TestHYOKKeysStayInTheCustomersOpenBao"]}
     migration: {refs: ["file:migrations/0033_governance.sql", "file:migrations/0037_governance_ai_egress.sql"]}
 
   - id: F35

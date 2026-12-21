@@ -28,6 +28,10 @@
 //     cyberark:) and resolves the key material at use time. The customer can
 //     revoke probectl's access — or destroy the key — at any moment, which
 //     is the point AND the lockout risk (docs/byok.md states the model).
+//   - hyok: the key never leaves the CUSTOMER's KMS. Each value is sealed
+//     with a fresh data key that the KMS wraps and unwraps on every use
+//     (hyok.go); probectl stores the KMS key URL and the reference of the
+//     token it presents there.
 //
 // The fail-safe rule (the S-T6 watch-out): an unavailable, unresolvable, or
 // destroyed key is an ERROR. There is no fallback to the deployment master
@@ -41,6 +45,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,6 +63,7 @@ const Scheme = "tk1"
 const (
 	ModeManaged = "managed"
 	ModeBYOK    = "byok"
+	ModeHYOK    = "hyok"
 
 	StateActive    = "active"
 	StateRetired   = "retired"
@@ -78,8 +84,9 @@ type KeyVersion struct {
 	Version     int        `json:"version"`
 	Mode        string     `json:"mode"`
 	State       string     `json:"state"`
-	WrappedKEK  []byte     `json:"-"` // managed only; sealed under the master
-	BYOKRef     string     `json:"byok_ref,omitempty"`
+	WrappedKEK  []byte     `json:"-"`                  // managed only; sealed under the master
+	BYOKRef     string     `json:"byok_ref,omitempty"` // byok: key material; hyok: the KMS token
+	KMSKeyURL   string     `json:"kms_key_url,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	RetiredAt   *time.Time `json:"retired_at,omitempty"`
 	DestroyedAt *time.Time `json:"destroyed_at,omitempty"`
@@ -209,6 +216,7 @@ type Keyring struct {
 	ttl       time.Duration
 
 	byokTTL time.Duration // KEYS-002: BYOK cache TTL (default 0 = resolve-on-every-use)
+	hyok    HYOKClient    // F34: the customer KMS client; nil = hyok refused
 
 	mu    sync.Mutex
 	cache map[string]cachedKEK
@@ -273,6 +281,18 @@ func NewDeploymentKeyring(store Store, master *crypto.Envelope, resolver *secret
 // WithBYOKRefPolicy pins the deployment's allowed tenant BYOK reference
 // namespace (AUTHZ-10). The attach seam wires it from PROBECTL_BYOK_REF_PREFIX;
 // the zero value refuses every BYOK reference (fail closed).
+// EnableHYOK turns on hold-your-own-key through a Vault-compatible transit
+// client fenced to the approved CIDRs. Tokens resolve through the keyring's
+// own BYOK resolver, past every cache, on each KMS call.
+func (k *Keyring) EnableHYOK(approved []netip.Prefix, caFile string, timeout time.Duration) error {
+	kms, err := NewTransitKMS(approved, caFile, timeout, k.resolve)
+	if err != nil {
+		return err
+	}
+	k.hyok = kms
+	return nil
+}
+
 func (k *Keyring) WithBYOKRefPolicy(p BYOKRefPolicy) *Keyring {
 	k.refPolicy = p
 	return k
@@ -423,6 +443,9 @@ func (k *Keyring) kekFor(ctx context.Context, kv *KeyVersion) (keyLease, error) 
 			zeroize(decoded)
 			return keyLease{}, fmt.Errorf("%w: byok material must be base64 of exactly 32 bytes", ErrKeyUnavailable)
 		}
+	case ModeHYOK:
+		// A hyok key has no KEK here; Seal and Open unwrap per value.
+		return keyLease{}, fmt.Errorf("%w: a hyok key is never held by probectl", ErrKeyUnavailable)
 	default:
 		return keyLease{}, fmt.Errorf("%w: unknown key mode %q", ErrKeyUnavailable, kv.Mode)
 	}
@@ -488,6 +511,9 @@ func (k *Keyring) Seal(ctx context.Context, tenantID string, plaintext, aad []by
 	if err != nil {
 		return "", err
 	}
+	if kv.Mode == ModeHYOK {
+		return k.sealHYOK(ctx, tenantID, kv, plaintext, aad)
+	}
 	lease, err := k.kekFor(ctx, kv)
 	if err != nil {
 		return "", err
@@ -498,6 +524,58 @@ func (k *Keyring) Seal(ctx context.Context, tenantID string, plaintext, aad []by
 		return "", err
 	}
 	return Scheme + ":" + strconv.Itoa(kv.Version) + ":" + base64.RawStdEncoding.EncodeToString(ct), nil
+}
+
+// sealHYOK encrypts under a fresh data key that the customer's KMS wraps.
+func (k *Keyring) sealHYOK(ctx context.Context, tenantID string, kv *KeyVersion, plaintext, aad []byte) (string, error) {
+	if kv.State == StateDestroyed {
+		return "", ErrKeyDestroyed
+	}
+	if k.hyok == nil {
+		return "", fmt.Errorf("%w: hyok is not enabled on this deployment", ErrKeyUnavailable)
+	}
+	dek, err := crypto.Random(32)
+	if err != nil {
+		return "", err
+	}
+	defer zeroize(dek)
+	ct, err := crypto.Encrypt(dek, plaintext, sealAAD(tenantID, kv.Version, aad))
+	if err != nil {
+		return "", err
+	}
+	wrapped, err := k.hyok.Wrap(ctx, kv.KMSKeyURL, kv.BYOKRef, dek)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrKeyUnavailable, err)
+	}
+	payload, err := hyokPayload(wrapped, ct)
+	if err != nil {
+		return "", err
+	}
+	return Scheme + ":" + strconv.Itoa(kv.Version) + ":" + base64.RawStdEncoding.EncodeToString(payload), nil
+}
+
+// openHYOK asks the customer's KMS to unwrap the value's data key.
+func (k *Keyring) openHYOK(ctx context.Context, tenantID string, kv *KeyVersion, payload, aad []byte) ([]byte, error) {
+	if kv.State == StateDestroyed {
+		return nil, ErrKeyDestroyed
+	}
+	if k.hyok == nil {
+		return nil, fmt.Errorf("%w: hyok is not enabled on this deployment", ErrKeyUnavailable)
+	}
+	wrapped, ct, err := splitHYOKPayload(payload)
+	if err != nil {
+		return nil, err
+	}
+	dek, err := k.hyok.Unwrap(ctx, kv.KMSKeyURL, kv.BYOKRef, wrapped)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrKeyUnavailable, err)
+	}
+	defer zeroize(dek)
+	plain, err := crypto.Decrypt(dek, ct, sealAAD(tenantID, kv.Version, aad))
+	if err != nil {
+		return nil, fmt.Errorf("tenantkeys: decrypt failed (wrong tenant key or tampered value): %w", err)
+	}
+	return plain, nil
 }
 
 // Open decrypts a tk1 value with the version that sealed it (active OR
@@ -520,6 +598,13 @@ func (k *Keyring) Open(ctx context.Context, tenantID string, stored string, aad 
 		// or a destroyed-and-erased chain. Either way: fail safe.
 		return nil, ErrKeyUnavailable
 	}
+	if kv.Mode == ModeHYOK {
+		payload, err := base64.RawStdEncoding.DecodeString(parts[2])
+		if err != nil {
+			return nil, errors.New("tenantkeys: malformed tk1 ciphertext")
+		}
+		return k.openHYOK(ctx, tenantID, kv, payload, aad)
+	}
 	lease, err := k.kekFor(ctx, kv)
 	if err != nil {
 		return nil, err
@@ -540,7 +625,7 @@ func (k *Keyring) Open(ctx context.Context, tenantID string, stored string, aad 
 // use RotateAudited so the authenticated actor is preserved in the mandatory
 // audit event.
 func (k *Keyring) rotate(ctx context.Context, tenantID, mode, byokRef string) (*KeyVersion, error) {
-	return k.RotateAudited(ctx, tenantID, "system", mode, byokRef)
+	return k.RotateAudited(ctx, tenantID, "system", mode, byokRef, "")
 }
 
 // RotateAudited activates a new key version for NEW seals; the outgoing
@@ -549,15 +634,30 @@ func (k *Keyring) rotate(ctx context.Context, tenantID, mode, byokRef string) (*
 // store transaction. Mode "managed" mints a fresh KEK; "byok" binds the given
 // secret reference, validated before the transaction so a dead reference can
 // never become active and lock the tenant out.
-func (k *Keyring) RotateAudited(ctx context.Context, tenantID, actor, mode, byokRef string) (*KeyVersion, error) {
-	if mode != ModeManaged && mode != ModeBYOK {
-		return nil, fmt.Errorf("tenantkeys: mode must be %q or %q", ModeManaged, ModeBYOK)
+func (k *Keyring) RotateAudited(ctx context.Context, tenantID, actor, mode, byokRef, kmsKeyURL string) (*KeyVersion, error) {
+	if mode != ModeManaged && mode != ModeBYOK && mode != ModeHYOK {
+		return nil, fmt.Errorf("tenantkeys: mode must be %q, %q or %q", ModeManaged, ModeBYOK, ModeHYOK)
 	}
 	if strings.TrimSpace(actor) == "" {
 		return nil, errors.New("tenantkeys: rotation audit actor is required")
 	}
-	if mode == ModeBYOK && strings.TrimSpace(byokRef) == "" {
-		return nil, errors.New("tenantkeys: byok reference is required")
+	if (mode == ModeBYOK || mode == ModeHYOK) && strings.TrimSpace(byokRef) == "" {
+		return nil, fmt.Errorf("tenantkeys: %s needs a secret reference", mode)
+	}
+	if mode != ModeHYOK {
+		kmsKeyURL = ""
+	}
+	if mode == ModeHYOK {
+		// F34: the token reference is fenced like a BYOK reference, and the
+		// customer's key must wrap and unwrap a test key before it may seal
+		// anything, so a wrong URL or token cannot lock the tenant out.
+		if reason := k.refPolicy.reject(tenantID, byokRef); reason != "" {
+			k.logBYOKReject(tenantID, reason)
+			return nil, tenantcrypto.ErrBYOKRefRejected
+		}
+		if err := k.validateHYOK(ctx, tenantID, kmsKeyURL, byokRef); err != nil {
+			return nil, err
+		}
 	}
 
 	if mode == ModeBYOK {
@@ -596,7 +696,7 @@ func (k *Keyring) RotateAudited(ctx context.Context, tenantID, actor, mode, byok
 	kv, err := k.store.RotateAtomic(ctx, tenantID, actor, at, func(ctx context.Context, next int) (KeyVersion, error) {
 		v := KeyVersion{
 			TenantID: tenantID, Version: next, Mode: mode, State: StateActive,
-			BYOKRef: byokRef, CreatedAt: at,
+			BYOKRef: byokRef, KMSKeyURL: kmsKeyURL, CreatedAt: at,
 		}
 		if mode == ModeManaged {
 			sealed, err := k.master.Seal(ctx, managedKEK, []byte("tenant-kek:"+tenantID+":"+strconv.Itoa(next)))
@@ -653,6 +753,39 @@ func (k *Keyring) validateBYOKReference(ctx context.Context, tenantID, ref strin
 		k.logBYOKReject(tenantID, "resolved material is not base64 of exactly 32 bytes")
 		return tenantcrypto.ErrBYOKRefRejected
 	}
+	return nil
+}
+
+// validateHYOK proves the customer's key works before rotation commits: a
+// random test key must wrap and unwrap back to itself. Every failure returns
+// the one generic tenantcrypto.ErrHYOKKeyRejected; the category is logged
+// server side only.
+func (k *Keyring) validateHYOK(ctx context.Context, tenantID, keyURL, tokenRef string) error {
+	if k.hyok == nil {
+		k.logBYOKReject(tenantID, "hyok is not enabled (no approved KMS CIDRs)")
+		return tenantcrypto.ErrHYOKKeyRejected
+	}
+	if _, _, _, err := parseTransitKeyURL(keyURL); err != nil {
+		k.logBYOKReject(tenantID, "kms key url is not a transit key url")
+		return tenantcrypto.ErrHYOKKeyRejected
+	}
+	probe, err := crypto.Random(32)
+	if err != nil {
+		return err
+	}
+	defer zeroize(probe)
+	wrapped, err := k.hyok.Wrap(ctx, keyURL, tokenRef, probe)
+	if err != nil {
+		k.logBYOKReject(tenantID, "kms did not wrap the test key")
+		return tenantcrypto.ErrHYOKKeyRejected
+	}
+	back, err := k.hyok.Unwrap(ctx, keyURL, tokenRef, wrapped)
+	if err != nil || !crypto.ConstantTimeEqual(back, probe) {
+		zeroize(back)
+		k.logBYOKReject(tenantID, "kms did not unwrap the test key")
+		return tenantcrypto.ErrHYOKKeyRejected
+	}
+	zeroize(back)
 	return nil
 }
 

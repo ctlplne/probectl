@@ -37,8 +37,8 @@ func (m *Manager) KeyStatus(ctx context.Context, tenantID string) ([]tenantcrypt
 }
 
 // RotateKey implements tenantcrypto.KeyManager.
-func (m *Manager) RotateKey(ctx context.Context, tenantID, actor, mode, byokRef string) (tenantcrypto.KeyInfo, error) {
-	kv, err := m.ring.RotateAudited(ctx, tenantID, actor, mode, byokRef)
+func (m *Manager) RotateKey(ctx context.Context, tenantID, actor, mode, byokRef, kmsKeyURL string) (tenantcrypto.KeyInfo, error) {
+	kv, err := m.ring.RotateAudited(ctx, tenantID, actor, mode, byokRef, kmsKeyURL)
 	if err != nil {
 		if errors.Is(err, ErrRotationCommit) {
 			return tenantcrypto.KeyInfo{}, fmt.Errorf("%w: %v", tenantcrypto.ErrKeyRotationUnavailable, err)
@@ -53,6 +53,7 @@ func toInfo(kv KeyVersion) tenantcrypto.KeyInfo {
 		Version:   kv.Version,
 		Mode:      kv.Mode,
 		State:     kv.State,
+		KMSKeyURL: kv.KMSKeyURL,
 		CreatedAt: kv.CreatedAt.UTC().Format(time.RFC3339),
 	}
 	if kv.RetiredAt != nil {

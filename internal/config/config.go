@@ -165,6 +165,13 @@ type Config struct {
 	// EMPTY (the default) refuses every tenant BYOK reference (fail closed) —
 	// managed-mode rotation is unaffected. See docs/configuration.md, docs/byok.md.
 	BYOKRefPrefix string
+	// HYOK (FX-48, F34): a hold-your-own-key tenant names a transit key in its
+	// own KMS; that KMS must resolve inside these operator-approved CIDRs
+	// (empty = hyok refused). HYOKCAFile trusts a private KMS CA; HYOKTimeout
+	// bounds each KMS call.
+	HYOKApprovedCIDRs []netip.Prefix
+	HYOKCAFile        string
+	HYOKTimeout       time.Duration
 	// PublicTLS (SEC-009) asserts the DEPLOYMENT EDGE serves TLS even when
 	// this process's own listener is plaintext (TLS-terminating ingress) —
 	// it drives the Secure attribute on cookies. The Helm chart sets it.
@@ -1247,6 +1254,24 @@ func loadCoreRuntimeConfig(l *loader, cfg *Config) {
 	cfg.EnvelopeOpenerKeys = l.str("PROBECTL_ENVELOPE_OPENER_KEYS", "")
 	cfg.EnvelopeKeyFile = l.str("PROBECTL_ENVELOPE_KEY_FILE", "")
 	cfg.BYOKRefPrefix = l.str("PROBECTL_BYOK_REF_PREFIX", "")
+	for _, raw := range l.list("PROBECTL_HYOK_APPROVED_CIDRS") {
+		prefix, err := netip.ParsePrefix(raw)
+		if err != nil || !prefix.IsValid() || prefix.Addr().Zone() != "" {
+			l.errf("PROBECTL_HYOK_APPROVED_CIDRS must contain valid CIDRs")
+			continue
+		}
+		cfg.HYOKApprovedCIDRs = append(cfg.HYOKApprovedCIDRs, prefix.Masked())
+	}
+	cfg.HYOKCAFile = l.str("PROBECTL_HYOK_CA_FILE", "")
+	cfg.HYOKTimeout = l.dur("PROBECTL_HYOK_TIMEOUT", 5*time.Second)
+	if cfg.HYOKTimeout <= 0 || cfg.HYOKTimeout > 30*time.Second {
+		l.errf("PROBECTL_HYOK_TIMEOUT must be positive and at most 30s")
+	}
+	if cfg.HYOKCAFile != "" {
+		if _, err := crypto.HardenedClientTLSConfigWithCAFile(cfg.HYOKCAFile); err != nil {
+			l.errf("PROBECTL_HYOK_CA_FILE must be a readable PEM certificate bundle")
+		}
+	}
 	cfg.PublicTLS = l.boolean("PROBECTL_PUBLIC_TLS", false)
 	cfg.AllowPlaintextHTTP = l.boolean("PROBECTL_ALLOW_PLAINTEXT_HTTP", false)
 	cfg.BusWorkers = l.intRange("PROBECTL_BUS_WORKERS", 4, 0, 256)

@@ -161,7 +161,7 @@ describe('editions card (S-T0)', () => {
       // license state it honors comes from the same editions read.
       renderApp('/admin?section=identity')
       const rotate = await screen.findByRole('button', { name: 'Rotate managed key' })
-      const reference = screen.getByLabelText('BYOK secret reference (blank = managed rotation)')
+      const reference = screen.getByLabelText('Key mode')
       if (state === 'read_only') {
         expect(rotate).toBeDisabled()
         expect(reference).toBeDisabled()

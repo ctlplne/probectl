@@ -93,4 +93,4 @@ export PROBECTL_TEST_OPENBAO_URL="$addr"
 export PROBECTL_TEST_OPENBAO_CA_FILE="$fixture/ca.crt"
 export PROBECTL_TEST_REQUIRE_OPENBAO=1
 go test -tags=integration -count=1 -v -timeout=5m \
-  -run '^TestShippedVaultCompatibleKeysRevokeAndRecoverWithinTenant$' ./ee/tenantkeys
+  -run '^(TestShippedVaultCompatibleKeysRevokeAndRecoverWithinTenant|TestHYOKKeysStayInTheCustomersOpenBao)$' ./ee/tenantkeys

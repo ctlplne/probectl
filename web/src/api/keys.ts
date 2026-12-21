@@ -14,6 +14,11 @@ import type { TenantKeyInfo, TenantKeyList } from './sdk.gen'
 
 export type KeyInfo = TenantKeyInfo
 
+/** managed: probectl wraps the key; byok: the key lives in your secret
+ *  manager; hyok: the key never leaves your KMS (each value's data key is
+ *  wrapped and unwrapped there). */
+export type KeyMode = 'managed' | 'byok' | 'hyok'
+
 export function useKeys() {
   return useQuery({
     queryKey: ['security-keys'],
@@ -25,7 +30,7 @@ export function useKeys() {
 export function useRotateKey() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { mode: string; byok_ref?: string }) =>
+    mutationFn: (input: { mode: KeyMode; byok_ref?: string; kms_key_url?: string }) =>
       apiFetch<KeyInfo>('/security/keys/rotate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
