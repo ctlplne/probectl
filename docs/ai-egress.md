@@ -90,7 +90,15 @@ that needs a secret key) label, computed through `internal/crypto` with a tenant
 therefore cannot guess low-entropy values such as private IP addresses by
 dictionary. When `PROBECTL_SESSION_HMAC_KEY` is a 32-byte key, labels stay the
 same across restarts; otherwise the process picks a random key and labels change
-on every restart.
+on every restart. Masking is idempotent: text that already holds a token, such
+as a prompt the gate masked before the adapter's own second pass, keeps that
+token instead of getting a new one (`isMaskToken` in [`redact.go`](../internal/ai/redact.go)).
+
+Test authoring is the one door whose answer must name what was masked: a
+proposal is useless if its target is a token. In the reply to one authoring
+request, the host and address tokens that request's own prompt produced are
+mapped back to what the author typed. Nothing more leaves, and every other
+token stays masked ([AI authoring](ai-authoring.md#authoring-plain-english-to-a-configuration)).
 
 ### Why hostnames are masked by default
 

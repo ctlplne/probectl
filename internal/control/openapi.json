@@ -7229,6 +7229,7 @@
         "x-required-permission": "test.write",
         "operationId": "aiAuthor",
         "summary": "Author a test config from a natural-language request (schema-validated, pending confirmation)",
+        "description": "Uses the configured model, or the air-gapped heuristic when none is set. A remote model receives the request masked under the tenant's egress consent; the host and address tokens it echoes back are mapped to the values the caller typed, for that request only, so the proposal names the target, while every other masked value stays masked. The model's reply is data: it is schema-checked and never creates a test.",
         "tags": [
           "ai"
         ],
@@ -7254,6 +7255,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TestProposal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The configured model is remote and the tenant has not consented to remote AI egress (tenant_governance.ai_remote_egress); nothing was sent, and the refusal is in the tenant's audit chain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

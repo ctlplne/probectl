@@ -68,6 +68,11 @@ func (s *Server) handleAIAuthor(w http.ResponseWriter, r *http.Request) error {
 	}
 	proposal, err := s.authorEngine.Author(r.Context(), prompt)
 	if err != nil {
+		// A remote model the tenant has not consented to is a refusal the
+		// caller can act on, worded as RCA words it, not an outage.
+		if errors.Is(err, ai.ErrEgressDenied) {
+			return apierror.Forbidden("remote AI model egress is disabled for this tenant; enable tenant_governance.ai_remote_egress or use the air-gapped builtin/local model")
+		}
 		if errors.Is(err, author.ErrModelUnavailable) {
 			s.log.Warn("ai author model unavailable", "error", err)
 			return apierror.Unavailable("the authoring model is temporarily unavailable")

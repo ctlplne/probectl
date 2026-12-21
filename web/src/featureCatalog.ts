@@ -289,7 +289,7 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
   {
     id: 'F45',
     name: 'AI authoring and discovery',
-    status: 'partial',
+    status: 'delivered',
     source: 'contract:features',
   },
   {

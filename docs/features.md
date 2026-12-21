@@ -101,11 +101,11 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 
 | Page | What it does | Contract status |
 | --- | --- | --- |
-| [The AI assistant — grounded RCA, query, MCP, and authoring](features/ai-assistant.md) | Overview of AI root-cause analysis, natural-language query, [MCP](glossary.md#mcp) and authoring. | F13, F14 delivered; F45 partial |
+| [The AI assistant — grounded RCA, query, MCP, and authoring](features/ai-assistant.md) | Overview of AI root-cause analysis, natural-language query, [MCP](glossary.md#mcp) and authoring. | F13, F14, F45 delivered |
 | [Using the AI: first question → your own model → your own tools](ai-quickstart.md) | Task-ordered walkthrough of the AI surface. | no contract row |
 | [AI root-cause analysis and natural-language query](ai-rca.md) | AI root-cause analysis over cross-plane evidence. | F13 delivered |
 | [The unified semantic query layer](ai-query.md) | Natural-language query across the platform's data. | F13 delivered |
-| [AI test authoring and auto-discovery](ai-authoring.md) | AI-assisted authoring of tests, and discovery. | F45 partial |
+| [AI test authoring and auto-discovery](ai-authoring.md) | AI-assisted authoring of tests, and discovery. | F45 delivered |
 | [AI egress and sovereignty](ai-egress.md) | Which data can reach a remote AI model, and the three gates that control it. | no contract row |
 | [MCP server](mcp.md) | The [MCP](glossary.md#mcp) (Model Context Protocol) server that exposes probectl to AI applications. | F14 delivered |
 

@@ -352,8 +352,8 @@
         "F45"
       ],
       "name": "AI authoring + discovery",
-      "status": "partial",
-      "evidence": "`internal/ai/author` proposes tests from incidents, flow destinations (with the port and transport their traffic used), the eBPF service map and the registered domains the tenant's bound resolvers answered (counted per day with no client address and kept PROBECTL_DNSTAP_NAME_DAYS days, `internal/control/resolver_dns_names.go`), schema-validated and never applied without a person; two-tenant shipped tests cover discovery through the CLI and UI, the resolver names through the shipped dnstap listener (`TestShippedResolverNamesSuggestDNSTestsInTheirTenant`). Still missing: a proof of model-backed authoring (the shipped proof uses the deterministic builtin)."
+      "status": "delivered",
+      "evidence": "`internal/ai/author` proposes tests from incidents, flow destinations (with the port and transport their traffic used), the eBPF service map and the registered domains the tenant's bound resolvers answered (counted per day with no client address and kept PROBECTL_DNSTAP_NAME_DAYS days, `internal/control/resolver_dns_names.go`), schema-validated and never applied without a person; two-tenant shipped tests cover discovery through the CLI and UI, the resolver names through the shipped dnstap listener (`TestShippedResolverNamesSuggestDNSTestsInTheirTenant`). Model-backed authoring runs through the shipped OpenAI-compatible adapter: `TestShippedModelAuthoringThroughAStandInModel` drives it against a stand-in model (a test server answering as a model would, not a real model), on loopback and, over verified TLS through the egress proxy, as a remote model. The proposal is the model's schema-checked answer through the API, CLI and Targets page, model output is never consent, a remote model needs the tenant's consent and receives only the masked prompt, and the proposal names the target the caller typed."
     },
     {
       "ids": [

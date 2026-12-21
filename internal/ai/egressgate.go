@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/ctlplne/probectl/internal/auth"
 )
@@ -92,6 +93,39 @@ func (g *EgressGate) RedactForTenant(s, tenantID string) string {
 		return redactTextForTenant(s, DefaultRedaction, tenantID)
 	}
 	return redactTextForTenant(s, g.redact, tenantID)
+}
+
+// redactRecordingTargets is RedactForTenant that also returns, for this one
+// prompt, the host or address each host and IP token it issued stands for
+// (FX-48, F45).
+func (g *EgressGate) redactRecordingTargets(s, tenantID string) (string, map[string]string) {
+	policy := DefaultRedaction
+	if g != nil {
+		policy = g.redact
+	}
+	targets := map[string]string{}
+	out := redactTextRecording(s, policy, tenantID, func(class, value, token string) {
+		if class == "host" || class == "ip" {
+			targets[token] = value
+		}
+	})
+	return out, targets
+}
+
+// restoreTargets puts back, in a remote model's reply to one authoring
+// prompt, the hosts and addresses that prompt's redaction replaced with
+// tokens: a proposal must name the target the caller typed, which the model
+// never saw. Every other token (a secret, an email, a card number) stays
+// masked, and a token the prompt did not issue is left as it is.
+func restoreTargets(reply string, targets map[string]string) string {
+	if len(targets) == 0 {
+		return reply
+	}
+	pairs := make([]string, 0, 2*len(targets))
+	for token, value := range targets {
+		pairs = append(pairs, token, value)
+	}
+	return strings.NewReplacer(pairs...).Replace(reply)
 }
 
 // SignedExportRedaction supplies the same policy for structured evidence that
@@ -216,9 +250,15 @@ func (c *GatedCompleter) completeUsing(ctx context.Context, system, user, surfac
 	}
 	// The adapter redacts again on its own remote path (defense in depth);
 	// masking is stable so double application cannot leak or churn tokens.
-	out, err := call(ctx, system, c.gate.RedactForTenant(user, p.TenantID))
+	// An authoring prompt keeps which tokens stand for its targets, so the
+	// proposal names them again; what leaves is the same masked prompt.
+	prompt, targets := c.gate.RedactForTenant(user, p.TenantID), map[string]string(nil)
+	if surface == "author" {
+		prompt, targets = c.gate.redactRecordingTargets(user, p.TenantID)
+	}
+	out, err := call(ctx, system, prompt)
 	if err != nil {
 		return "", err
 	}
-	return out, nil
+	return restoreTargets(out, targets), nil
 }

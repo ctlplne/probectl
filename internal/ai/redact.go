@@ -109,16 +109,46 @@ func redactText(s string, pol RedactionPolicy) string {
 // keyed tokens. Tenant scope prevents one tenant's low-entropy token dictionary
 // from matching another tenant's values.
 func redactTextForTenant(s string, pol RedactionPolicy, tenantID string) string {
+	return redactTextRecording(s, pol, tenantID, nil)
+}
+
+// maskRecorder is told the class, the masked value and the token of every
+// mask one redaction pass issues.
+type maskRecorder func(class, value, token string)
+
+// redactTextRecording is redactTextForTenant that reports each mask it
+// issues to rec (nil reports nothing). The text it returns is the same.
+func redactTextRecording(s string, pol RedactionPolicy, tenantID string, rec maskRecorder) string {
+	tok := func(class, value string) string {
+		if isMaskToken(class, value) {
+			// Already masked by an earlier pass (the egress gate, then the
+			// adapter's own defense-in-depth pass): a token is not data, and
+			// masking it again would only churn it.
+			return value
+		}
+		token := mask(class, value, pol, tenantID)
+		if rec != nil {
+			rec(class, value, token)
+		}
+		return token
+	}
 	// Secrets first (always), so an IP inside a token is gone either way. The
 	// SHAPES come from redactpat.Secrets() — this path never keeps its own
 	// list, so a shape added there is masked here without an edit.
-	s = redactpat.MaskSecrets(s, func(_ redactpat.SecretShape, m string) string {
-		return mask("secret", m, pol, tenantID)
+	s = redactpat.MaskSecrets(s, func(shape redactpat.SecretShape, m string) string {
+		// A shape that keeps its prefix (key=, Bearer) hands over the whole
+		// match; MaskSecrets puts the prefix back on what this returns.
+		if shape.KeepPrefix {
+			if g := shape.Pattern.FindStringSubmatch(m); len(g) > 1 && isMaskToken("secret", m[len(g[1]):]) {
+				return m[len(g[1]):]
+			}
+		}
+		return tok("secret", m)
 	})
 	// A DSN/URL password (scheme://user:PASSWORD@host) is always a secret, even
 	// when the host is an IP or single label the host pass would not touch.
 	s = redactpat.MaskURLCredentials(s, func(pw string) string {
-		return mask("secret", pw, pol, tenantID)
+		return tok("secret", pw)
 	})
 	// Common-PII that is a secret by any other name (RTA-06, docs/guardrails.md
 	// G7-6): a real US SSN or a payment-card number has no operational use to a
@@ -130,30 +160,30 @@ func redactTextForTenant(s string, pol RedactionPolicy, tenantID string) string 
 	// half-eaten by a separator-structured phone/SSN shape. The MaskPII flag below
 	// still governs the OPERATIONAL identifiers (email/MAC/phone) an operator may
 	// legitimately keep for correlation.
-	s = redactpat.MaskPAN(s, func(m string) string { return mask("pan", m, pol, tenantID) })
-	s = reSSN.ReplaceAllStringFunc(s, func(m string) string { return mask("ssn", m, pol, tenantID) })
+	s = redactpat.MaskPAN(s, func(m string) string { return tok("pan", m) })
+	s = reSSN.ReplaceAllStringFunc(s, func(m string) string { return tok("ssn", m) })
 
 	if pol.MaskIPs {
 		// Recognition (regex + parse + standalone-token check) is shared;
 		// the token strategy stays here.
-		s = redactpat.MaskIPv6(s, func(m string) string { return mask("ip", m, pol, tenantID) })
-		s = redactpat.MaskIPv4(s, func(m string) string { return mask("ip", m, pol, tenantID) })
+		s = redactpat.MaskIPv6(s, func(m string) string { return tok("ip", m) })
+		s = redactpat.MaskIPv4(s, func(m string) string { return tok("ip", m) })
 	}
 	if pol.MaskPII {
 		// Email first (its domain must not survive into the hostname pass); MAC
 		// before phone (a '-'-separated MAC must not half-match a phone shape).
-		s = reEmail.ReplaceAllStringFunc(s, func(m string) string { return mask("email", m, pol, tenantID) })
-		s = reMAC.ReplaceAllStringFunc(s, func(m string) string { return mask("mac", m, pol, tenantID) })
-		s = rePhone.ReplaceAllStringFunc(s, func(m string) string { return mask("phone", m, pol, tenantID) })
+		s = reEmail.ReplaceAllStringFunc(s, func(m string) string { return tok("email", m) })
+		s = reMAC.ReplaceAllStringFunc(s, func(m string) string { return tok("mac", m) })
+		s = rePhone.ReplaceAllStringFunc(s, func(m string) string { return tok("phone", m) })
 	}
 	if pol.MaskHostnames {
-		s = reHostname.ReplaceAllStringFunc(s, func(m string) string { return mask("host", m, pol, tenantID) })
+		s = reHostname.ReplaceAllStringFunc(s, func(m string) string { return tok("host", m) })
 	}
 	for _, re := range pol.CustomPatterns {
 		if re == nil {
 			continue
 		}
-		s = re.ReplaceAllStringFunc(s, func(m string) string { return mask("custom", m, pol, tenantID) })
+		s = re.ReplaceAllStringFunc(s, func(m string) string { return tok("custom", m) })
 	}
 	return s
 }
@@ -182,6 +212,20 @@ func CompileCustomPatterns(spec string) ([]*regexp.Regexp, error) {
 		out = append(out, re)
 	}
 	return out, nil
+}
+
+// isMaskToken reports whether value is exactly a token mask issues for class.
+func isMaskToken(class, value string) bool {
+	hexPart, ok := strings.CutPrefix(value, "["+class+":")
+	if !ok || len(hexPart) != 33 || hexPart[32] != ']' {
+		return false
+	}
+	for _, c := range hexPart[:32] {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // mask renders a stable, non-reversible token for value. It deliberately uses

@@ -65,6 +65,39 @@ func TestHandleAIAuthor(t *testing.T) {
 	}
 }
 
+// refusingCompleter is a remote model the egress gate refused, or a
+// provider that failed.
+type refusingCompleter struct{ err error }
+
+func (r refusingCompleter) Complete(context.Context, string, string) (string, error) {
+	return "", r.err
+}
+
+// FX-48 (F45): a remote model the tenant has not consented to is a refusal
+// the caller can act on (403, worded as RCA words it), not an outage; a
+// provider that fails stays a 503.
+func TestHandleAIAuthorTellsARefusedRemoteModelFromAnOutage(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		code int
+		text string
+	}{
+		{err: ai.ErrEgressDenied, code: http.StatusForbidden, text: "remote AI model egress is disabled for this tenant"},
+		{err: errors.New("dial tcp: connection refused"), code: http.StatusServiceUnavailable, text: "the authoring model is temporarily unavailable"},
+	} {
+		srv := testServer(nil)
+		srv.authorEngine = author.NewEngine(author.NewModelAuthor(refusingCompleter{err: tc.err}, "openai:remote"))
+		req := aiTestReq(http.MethodPost, "/v1/ai/author", map[string]any{"prompt": "watch https://payroll.example.test/login"})
+		req = req.WithContext(auth.WithPrincipal(req.Context(), &auth.Principal{TenantID: "00000000-0000-0000-0000-000000000001",
+			Permissions: map[string]bool{permTestWrite: true}}))
+		rec := httptest.NewRecorder()
+		apiHandler(srv.handleAIAuthor).ServeHTTP(rec, req)
+		if rec.Code != tc.code || !strings.Contains(rec.Body.String(), tc.text) {
+			t.Fatalf("%v: status %d body %s, want %d %q", tc.err, rec.Code, rec.Body.String(), tc.code, tc.text)
+		}
+	}
+}
+
 func TestHandleAIAuthorProviderFailureDoesNotDiscloseResponseBody(t *testing.T) {
 	const hostileBody = "provider-secret-body customer=alice@example.com token=remote-secret"
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

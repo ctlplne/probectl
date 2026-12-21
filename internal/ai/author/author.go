@@ -213,7 +213,9 @@ const authorSystemPrompt = "You author probectl synthetic-test (canary) configs.
 func (m *ModelAuthor) Propose(ctx context.Context, prompt string) (testspec.Spec, string, error) {
 	out, err := m.c.Complete(ctx, authorSystemPrompt, "REQUEST: "+prompt)
 	if err != nil {
-		return testspec.Spec{}, "", fmt.Errorf("%w: %v", ErrModelUnavailable, err)
+		// Both stay in the chain: the caller tells a refused egress consent
+		// apart from a provider that failed.
+		return testspec.Spec{}, "", fmt.Errorf("%w: %w", ErrModelUnavailable, err)
 	}
 	var dto struct {
 		Name            string            `json:"name"`

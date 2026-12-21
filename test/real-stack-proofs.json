@@ -690,6 +690,13 @@
       ]
     },
     {
+      "ref": "test:internal/ai/model_authoring_shipped_integration_test.go#TestShippedModelAuthoringThroughAStandInModel",
+      "profile": "integration",
+      "capabilities": [
+        "F45"
+      ]
+    },
+    {
       "ref": "test:internal/control/resolver_dns_lookups_integration_test.go#TestResolverLookupsRaiseDNSDetectionsOverMTLS",
       "profile": "integration",
       "capabilities": [

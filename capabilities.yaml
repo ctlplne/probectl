@@ -768,7 +768,7 @@ capabilities:
     docs: {refs: ["file:docs/ai-authoring.md#AI test authoring"]}
     config_keys: {refs: ["config:PROBECTL_AI_MODEL_PROVIDER", "config:PROBECTL_DNSTAP_NAME_DAYS"]}
     telemetry: {refs: ["file:internal/ai/author", "file:internal/control/resolver_dns_names.go"]}
-    real_stack_proof: {refs: ["test:internal/flow/authoring_realstack_integration_test.go#TestAuthoringDiscoveryRealStack", "test:internal/threat/resolver_names_discovery_shipped_integration_test.go#TestShippedResolverNamesSuggestDNSTestsInTheirTenant", "test:internal/control/resolver_dns_names_integration_test.go#TestResolverNamesCountOncePerTenantAndProposeDNSTests"]}
+    real_stack_proof: {refs: ["test:internal/flow/authoring_realstack_integration_test.go#TestAuthoringDiscoveryRealStack", "test:internal/threat/resolver_names_discovery_shipped_integration_test.go#TestShippedResolverNamesSuggestDNSTestsInTheirTenant", "test:internal/control/resolver_dns_names_integration_test.go#TestResolverNamesCountOncePerTenantAndProposeDNSTests", "test:internal/ai/model_authoring_shipped_integration_test.go#TestShippedModelAuthoringThroughAStandInModel"]}
     migration: {refs: ["file:migrations/0296_resolver_dns_names.sql"]}
 
   - id: F46
