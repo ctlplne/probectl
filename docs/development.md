@@ -86,7 +86,7 @@ go build ./cmd/...
 ```
 
 This prints nothing and exits 0 when every command compiles. `make
-print-version` prints the version a build would stamp (`0.7.10` at this
+print-version` prints the version a build would stamp (`0.7.11` at this
 commit).
 
 **Run one test.** A single package test is the fast loop. The `-count=1` flag
