@@ -1080,6 +1080,7 @@ func startAgentTransport(
 	if srv != nil {
 		grpcSrv.WithMetrics(srv.Metrics())
 		grpcSrv.WithEndpointPackages(srv.StreamEndpointRolloutPackage)
+		grpcSrv.WithResolverDNSLookups(srv.ResolverLookupSink()) // FX-48 (F37): nil while NDR is off
 	}
 	// G9 (D-41): agents pull their tenant's signed test set over this mTLS
 	// listener; nil keeps central test distribution off.

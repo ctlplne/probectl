@@ -72,8 +72,8 @@ func (svc *service) SubmitEntityEvidence(ctx context.Context, req *agentv1.Submi
 		}
 		return response, err
 	}
-	if req.GetResolverDns() != nil {
-		response, err := svc.submitResolverDNS(ctx, id, serial, req)
+	if resolverEvidence(req) {
+		response, err := svc.submitResolverEvidence(ctx, id, serial, req)
 		if err == nil {
 			outcome = "accepted"
 		}

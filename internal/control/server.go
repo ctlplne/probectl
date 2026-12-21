@@ -269,6 +269,11 @@ type Server struct {
 	a2aBroker *a2a.Broker
 	a2aMesh   *a2a.MeshScheduler
 
+	// resolverLookups is the NDR consumer's entry for a bound resolver's
+	// reduced client lookups (FX-48, F37), shared with the agent mTLS
+	// transport. nil (NDR off) leaves lookups refused.
+	resolverLookups func(context.Context, string, string, []threat.DNSObservation) int
+
 	// testSync signs the tenant's central test set (G9, D-41). Set via
 	// WithTestSync; nil leaves GET /v1/tests/bundle reporting 503, the
 	// enrollment response without a test-bundle public key, and GET /v1/agents

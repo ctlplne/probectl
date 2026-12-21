@@ -50,6 +50,18 @@ func verdictEvidenceFile(t *testing.T, dir, name string, body []byte) string {
 
 func newVerdictEvidenceSender(t *testing.T, f *roleExplanationAPIFixture, correlator ...*incident.Correlator) func(string, string) *agent.EvidenceClient {
 	t.Helper()
+	return newEvidenceSenderWith(t, f, func(server *agenttransport.Server) {
+		if len(correlator) > 0 {
+			server.WithFaultCorrelator(correlator[0])
+		}
+	})
+}
+
+// newEvidenceSenderWith serves the real mTLS evidence transport over the
+// fixture's Postgres, configured by configure, and returns a factory for
+// enrolled evidence clients.
+func newEvidenceSenderWith(t *testing.T, f *roleExplanationAPIFixture, configure func(*agenttransport.Server)) func(string, string) *agent.EvidenceClient {
+	t.Helper()
 	dir := t.TempDir()
 	ca, err := crypto.GenerateCA("probectl-verdict-test", time.Hour)
 	if err != nil {
@@ -65,9 +77,7 @@ func newVerdictEvidenceSender(t *testing.T, f *roleExplanationAPIFixture, correl
 		t.Fatal(err)
 	}
 	server.WithFairness(fairness.NewGate(fairness.DefaultPolicy(), nil))
-	if len(correlator) > 0 {
-		server.WithFaultCorrelator(correlator[0])
-	}
+	configure(server)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

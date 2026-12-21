@@ -620,6 +620,37 @@ message ResolverDNSCaptureReceipt {
   bytes evidence_digest = 3;
 }
 
+// One client lookup a bound resolver answered, reduced on the resolver host
+// (D-65): the raw question name never leaves it. name is only its registered
+// domain; the features were computed from the raw name there, and the tokens
+// are keyed by a secret that never leaves the listener process.
+message ResolverDNSLookup {
+  bytes client_address = 1; // 4 or 16 bytes
+  string name = 2;
+  int64 observed_unix_nanos = 3;
+  double first_label_entropy = 4;
+  uint32 first_label_length = 5;
+  uint32 qname_bytes = 6;
+  bytes name_token = 7;
+  bytes subdomain_token = 8;
+}
+
+// Exclusive: one minute of a bound resolver's client lookups for the DNS
+// detectors (DGA, exfiltration), sent only when its operator opts in. The
+// certificate and current operator assignment supply tenant and resolver.
+message ResolverDNSLookups {
+  string configured_ref = 1;
+  int64 from_unix_nanos = 2;
+  repeated ResolverDNSLookup lookups = 3;
+  uint32 dropped = 4; // left out by the listener's per-client and per-minute bounds
+}
+
+message ResolverDNSLookupsReceipt {
+  uint32 lookups = 1;
+  uint32 signals = 2;
+  bool replay = 3;
+}
+
 // Original BMP statistics or connection lifecycle from an authenticated router.
 // The server resolves tenant and router identity from the existing evidence
 // channel, the verified router certificate and the current source assignment.
@@ -661,6 +692,7 @@ message SubmitEntityEvidenceRequest {
   ResolverDNSCapture resolver_dns = 10; // exclusive; bound resolver only
   BmpSessionEvidence bmp_session_evidence = 11; // exclusive; bound BMP router only
   KubernetesInventoryUpload kubernetes_inventory = 12; // exclusive; bound Kubernetes inventory source only
+  ResolverDNSLookups resolver_dns_lookups = 13; // exclusive; bound resolver only
 }
 
 // Exclusive wrapper prevents an older receiver from accepting lifecycle facts
@@ -686,4 +718,5 @@ message SubmitEntityEvidenceResponse {
   ResolverDNSCaptureReceipt resolver_dns = 14;
   BmpSessionEvidenceReceipt bmp_session_evidence = 15;
   KubernetesInventoryReceipt kubernetes_inventory = 16;
+  ResolverDNSLookupsReceipt resolver_dns_lookups = 17;
 }

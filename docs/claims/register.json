@@ -1152,6 +1152,25 @@
     "test:internal/control/incidentshare_integration_test.go#TestIncidentShareArtifactTenantIsolationAndExpiry",
     "test:internal/control/incidentshare_integration_test.go#TestIncidentShareRevokeRequiresWritePermission"
    ]
+  },
+  {
+   "id": "CLM-DNS-NAME-STAYS-ON-HOST",
+   "kind": "capability",
+   "statement": "A DNS question name is reduced on the host that observed it (D-65): the raw name and the per-process token key never leave that host; a resolver's listener sends only the client address, the registered domain and keyed features, and the control plane refuses any other name.",
+   "pattern": "never leaves it, so the detectors",
+   "surfaces": [
+    "docs/resolver-dnstap.md"
+   ],
+   "code": [
+    "internal/l7redact/dnsfeatures.go",
+    "internal/threat/dnstap/lookups.go",
+    "internal/agenttransport/resolver_dns_lookups.go"
+   ],
+   "proof": [
+    "test:internal/threat/dnstap/bind_lookups_test.go#TestStockBINDCaptureReducesToLookups",
+    "test:internal/threat/dnstap/lookups_test.go#TestServeStreamLookupsReducesEachResponseOnTheResolverHost",
+    "test:internal/agenttransport/resolver_dns_lookups_test.go#TestResolverLookupsRefuseRawNamesAndBrokenBounds"
+   ]
   }
  ]
 }

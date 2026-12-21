@@ -365,6 +365,41 @@ func (cs *NDRConsumer) handleEBPFBatchLane(ctx context.Context, msg bus.Message,
 	return nil
 }
 
+// WithResolverLookupSink shares the NDR consumer's resolver lookup entry with
+// the agent mTLS transport (FX-48, F37).
+func (s *Server) WithResolverLookupSink(sink func(context.Context, string, string, []threat.DNSObservation) int) *Server {
+	s.resolverLookups = sink
+	return s
+}
+
+// ResolverLookupSink is the entry WithResolverLookupSink set, or nil.
+func (s *Server) ResolverLookupSink() func(context.Context, string, string, []threat.DNSObservation) int {
+	return s.resolverLookups
+}
+
+// ObserveResolverLookups feeds one bound resolver's minute of client lookups,
+// reduced on the resolver host (FX-48, F37), through the DNS detectors and
+// exports what they raise like any other detection. Each signal names the
+// resolver source the lookups came through. It returns the signals raised.
+func (cs *NDRConsumer) ObserveResolverLookups(ctx context.Context, tenant, resolver string, lookups []threat.DNSObservation) int {
+	if tenant == "" {
+		return 0 // unscoped records are dropped, never guessed (guardrail 1)
+	}
+	raised := 0
+	for _, obs := range lookups {
+		sigs := cs.engine.ObserveDNS(tenant, obs)
+		for i := range sigs {
+			if sigs[i].Attributes == nil {
+				sigs[i].Attributes = map[string]string{}
+			}
+			sigs[i].Attributes["dns.resolver.source_ref"] = resolver
+		}
+		raised += len(sigs)
+		cs.export(ctx, sigs)
+	}
+	return raised
+}
+
 // dnsFeaturesOf converts the eBPF agent's raw-name DNS features (D-65).
 func dnsFeaturesOf(f *ebpfv1.DNSFeatures) *threat.DNSFeatures {
 	if f == nil {

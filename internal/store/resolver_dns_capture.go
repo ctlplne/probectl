@@ -85,6 +85,24 @@ func (s *EntityRegistry) CaptureResolverDNS(ctx context.Context, input ResolverD
 	return result, nil
 }
 
+// CurrentResolverDNSIdentity reports the resolver a lookup minute came from
+// (FX-48, F37): the exact current mTLS identity must be active and the
+// operator's assignment of sourceRef to it current for [from, to), under
+// tenant RLS. It writes nothing; the lookups feed in-memory detectors only.
+func (s *EntityRegistry) CurrentResolverDNSIdentity(ctx context.Context, agentID, serial, sourceRef string, from, to time.Time) (ResolverDNSIdentity, error) {
+	if s == nil || s.pool == nil || !dnstap.ValidSourceRef(sourceRef) || agentID == "" || serial == "" || !from.Before(to) {
+		return ResolverDNSIdentity{}, ErrResolverDNSUnavailable
+	}
+	var identity ResolverDNSIdentity
+	err := tenancy.InTenant(ctx, s.pool, func(ctx context.Context, sc tenancy.Scope) error {
+		var err error
+		identity, err = currentResolverDNSIdentity(ctx, sc, ResolverDNSCaptureInput{
+			AgentID: agentID, CertificateSerial: serial, SourceRef: sourceRef}, from, to)
+		return err
+	})
+	return identity, err
+}
+
 func currentResolverDNSIdentity(ctx context.Context, sc tenancy.Scope, input ResolverDNSCaptureInput, from, to time.Time) (ResolverDNSIdentity, error) {
 	tenant := sc.Tenant.String()
 	var active int

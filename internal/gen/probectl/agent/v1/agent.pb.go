@@ -4349,6 +4349,241 @@ func (x *ResolverDNSCaptureReceipt) GetEvidenceDigest() []byte {
 	return nil
 }
 
+// One client lookup a bound resolver answered, reduced on the resolver host
+// (D-65): the raw question name never leaves it. name is only its registered
+// domain; the features were computed from the raw name there, and the tokens
+// are keyed by a secret that never leaves the listener process.
+type ResolverDNSLookup struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ClientAddress     []byte                 `protobuf:"bytes,1,opt,name=client_address,json=clientAddress,proto3" json:"client_address,omitempty"` // 4 or 16 bytes
+	Name              string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	ObservedUnixNanos int64                  `protobuf:"varint,3,opt,name=observed_unix_nanos,json=observedUnixNanos,proto3" json:"observed_unix_nanos,omitempty"`
+	FirstLabelEntropy float64                `protobuf:"fixed64,4,opt,name=first_label_entropy,json=firstLabelEntropy,proto3" json:"first_label_entropy,omitempty"`
+	FirstLabelLength  uint32                 `protobuf:"varint,5,opt,name=first_label_length,json=firstLabelLength,proto3" json:"first_label_length,omitempty"`
+	QnameBytes        uint32                 `protobuf:"varint,6,opt,name=qname_bytes,json=qnameBytes,proto3" json:"qname_bytes,omitempty"`
+	NameToken         []byte                 `protobuf:"bytes,7,opt,name=name_token,json=nameToken,proto3" json:"name_token,omitempty"`
+	SubdomainToken    []byte                 `protobuf:"bytes,8,opt,name=subdomain_token,json=subdomainToken,proto3" json:"subdomain_token,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ResolverDNSLookup) Reset() {
+	*x = ResolverDNSLookup{}
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolverDNSLookup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolverDNSLookup) ProtoMessage() {}
+
+func (x *ResolverDNSLookup) ProtoReflect() protoreflect.Message {
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolverDNSLookup.ProtoReflect.Descriptor instead.
+func (*ResolverDNSLookup) Descriptor() ([]byte, []int) {
+	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *ResolverDNSLookup) GetClientAddress() []byte {
+	if x != nil {
+		return x.ClientAddress
+	}
+	return nil
+}
+
+func (x *ResolverDNSLookup) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ResolverDNSLookup) GetObservedUnixNanos() int64 {
+	if x != nil {
+		return x.ObservedUnixNanos
+	}
+	return 0
+}
+
+func (x *ResolverDNSLookup) GetFirstLabelEntropy() float64 {
+	if x != nil {
+		return x.FirstLabelEntropy
+	}
+	return 0
+}
+
+func (x *ResolverDNSLookup) GetFirstLabelLength() uint32 {
+	if x != nil {
+		return x.FirstLabelLength
+	}
+	return 0
+}
+
+func (x *ResolverDNSLookup) GetQnameBytes() uint32 {
+	if x != nil {
+		return x.QnameBytes
+	}
+	return 0
+}
+
+func (x *ResolverDNSLookup) GetNameToken() []byte {
+	if x != nil {
+		return x.NameToken
+	}
+	return nil
+}
+
+func (x *ResolverDNSLookup) GetSubdomainToken() []byte {
+	if x != nil {
+		return x.SubdomainToken
+	}
+	return nil
+}
+
+// Exclusive: one minute of a bound resolver's client lookups for the DNS
+// detectors (DGA, exfiltration), sent only when its operator opts in. The
+// certificate and current operator assignment supply tenant and resolver.
+type ResolverDNSLookups struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ConfiguredRef string                 `protobuf:"bytes,1,opt,name=configured_ref,json=configuredRef,proto3" json:"configured_ref,omitempty"`
+	FromUnixNanos int64                  `protobuf:"varint,2,opt,name=from_unix_nanos,json=fromUnixNanos,proto3" json:"from_unix_nanos,omitempty"`
+	Lookups       []*ResolverDNSLookup   `protobuf:"bytes,3,rep,name=lookups,proto3" json:"lookups,omitempty"`
+	Dropped       uint32                 `protobuf:"varint,4,opt,name=dropped,proto3" json:"dropped,omitempty"` // left out by the listener's per-client and per-minute bounds
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolverDNSLookups) Reset() {
+	*x = ResolverDNSLookups{}
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[63]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolverDNSLookups) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolverDNSLookups) ProtoMessage() {}
+
+func (x *ResolverDNSLookups) ProtoReflect() protoreflect.Message {
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[63]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolverDNSLookups.ProtoReflect.Descriptor instead.
+func (*ResolverDNSLookups) Descriptor() ([]byte, []int) {
+	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *ResolverDNSLookups) GetConfiguredRef() string {
+	if x != nil {
+		return x.ConfiguredRef
+	}
+	return ""
+}
+
+func (x *ResolverDNSLookups) GetFromUnixNanos() int64 {
+	if x != nil {
+		return x.FromUnixNanos
+	}
+	return 0
+}
+
+func (x *ResolverDNSLookups) GetLookups() []*ResolverDNSLookup {
+	if x != nil {
+		return x.Lookups
+	}
+	return nil
+}
+
+func (x *ResolverDNSLookups) GetDropped() uint32 {
+	if x != nil {
+		return x.Dropped
+	}
+	return 0
+}
+
+type ResolverDNSLookupsReceipt struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Lookups       uint32                 `protobuf:"varint,1,opt,name=lookups,proto3" json:"lookups,omitempty"`
+	Signals       uint32                 `protobuf:"varint,2,opt,name=signals,proto3" json:"signals,omitempty"`
+	Replay        bool                   `protobuf:"varint,3,opt,name=replay,proto3" json:"replay,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolverDNSLookupsReceipt) Reset() {
+	*x = ResolverDNSLookupsReceipt{}
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolverDNSLookupsReceipt) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolverDNSLookupsReceipt) ProtoMessage() {}
+
+func (x *ResolverDNSLookupsReceipt) ProtoReflect() protoreflect.Message {
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolverDNSLookupsReceipt.ProtoReflect.Descriptor instead.
+func (*ResolverDNSLookupsReceipt) Descriptor() ([]byte, []int) {
+	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *ResolverDNSLookupsReceipt) GetLookups() uint32 {
+	if x != nil {
+		return x.Lookups
+	}
+	return 0
+}
+
+func (x *ResolverDNSLookupsReceipt) GetSignals() uint32 {
+	if x != nil {
+		return x.Signals
+	}
+	return 0
+}
+
+func (x *ResolverDNSLookupsReceipt) GetReplay() bool {
+	if x != nil {
+		return x.Replay
+	}
+	return false
+}
+
 // Original BMP statistics or connection lifecycle from an authenticated router.
 // The server resolves tenant and router identity from the existing evidence
 // channel, the verified router certificate and the current source assignment.
@@ -4368,7 +4603,7 @@ type BmpSessionEvidence struct {
 
 func (x *BmpSessionEvidence) Reset() {
 	*x = BmpSessionEvidence{}
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[62]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4380,7 +4615,7 @@ func (x *BmpSessionEvidence) String() string {
 func (*BmpSessionEvidence) ProtoMessage() {}
 
 func (x *BmpSessionEvidence) ProtoReflect() protoreflect.Message {
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[62]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4393,7 +4628,7 @@ func (x *BmpSessionEvidence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BmpSessionEvidence.ProtoReflect.Descriptor instead.
 func (*BmpSessionEvidence) Descriptor() ([]byte, []int) {
-	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{62}
+	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *BmpSessionEvidence) GetConfiguredRef() string {
@@ -4464,7 +4699,7 @@ type BmpSessionUpdateWindow struct {
 
 func (x *BmpSessionUpdateWindow) Reset() {
 	*x = BmpSessionUpdateWindow{}
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[63]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4476,7 +4711,7 @@ func (x *BmpSessionUpdateWindow) String() string {
 func (*BmpSessionUpdateWindow) ProtoMessage() {}
 
 func (x *BmpSessionUpdateWindow) ProtoReflect() protoreflect.Message {
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[63]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4489,7 +4724,7 @@ func (x *BmpSessionUpdateWindow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BmpSessionUpdateWindow.ProtoReflect.Descriptor instead.
 func (*BmpSessionUpdateWindow) Descriptor() ([]byte, []int) {
-	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{63}
+	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *BmpSessionUpdateWindow) GetPeerHeader() []byte {
@@ -4532,7 +4767,7 @@ type BmpSessionEvidenceReceipt struct {
 
 func (x *BmpSessionEvidenceReceipt) Reset() {
 	*x = BmpSessionEvidenceReceipt{}
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[64]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4544,7 +4779,7 @@ func (x *BmpSessionEvidenceReceipt) String() string {
 func (*BmpSessionEvidenceReceipt) ProtoMessage() {}
 
 func (x *BmpSessionEvidenceReceipt) ProtoReflect() protoreflect.Message {
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[64]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4557,7 +4792,7 @@ func (x *BmpSessionEvidenceReceipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BmpSessionEvidenceReceipt.ProtoReflect.Descriptor instead.
 func (*BmpSessionEvidenceReceipt) Descriptor() ([]byte, []int) {
-	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{64}
+	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *BmpSessionEvidenceReceipt) GetConnectionId() string {
@@ -4602,13 +4837,14 @@ type SubmitEntityEvidenceRequest struct {
 	ResolverDns            *ResolverDNSCapture          `protobuf:"bytes,10,opt,name=resolver_dns,json=resolverDns,proto3" json:"resolver_dns,omitempty"`                                     // exclusive; bound resolver only
 	BmpSessionEvidence     *BmpSessionEvidence          `protobuf:"bytes,11,opt,name=bmp_session_evidence,json=bmpSessionEvidence,proto3" json:"bmp_session_evidence,omitempty"`              // exclusive; bound BMP router only
 	KubernetesInventory    *KubernetesInventoryUpload   `protobuf:"bytes,12,opt,name=kubernetes_inventory,json=kubernetesInventory,proto3" json:"kubernetes_inventory,omitempty"`             // exclusive; bound Kubernetes inventory source only
+	ResolverDnsLookups     *ResolverDNSLookups          `protobuf:"bytes,13,opt,name=resolver_dns_lookups,json=resolverDnsLookups,proto3" json:"resolver_dns_lookups,omitempty"`              // exclusive; bound resolver only
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
 
 func (x *SubmitEntityEvidenceRequest) Reset() {
 	*x = SubmitEntityEvidenceRequest{}
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[65]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4620,7 +4856,7 @@ func (x *SubmitEntityEvidenceRequest) String() string {
 func (*SubmitEntityEvidenceRequest) ProtoMessage() {}
 
 func (x *SubmitEntityEvidenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[65]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4633,7 +4869,7 @@ func (x *SubmitEntityEvidenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitEntityEvidenceRequest.ProtoReflect.Descriptor instead.
 func (*SubmitEntityEvidenceRequest) Descriptor() ([]byte, []int) {
-	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{65}
+	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *SubmitEntityEvidenceRequest) GetObservations() []*EntityEvidenceObservation {
@@ -4720,6 +4956,13 @@ func (x *SubmitEntityEvidenceRequest) GetKubernetesInventory() *KubernetesInvent
 	return nil
 }
 
+func (x *SubmitEntityEvidenceRequest) GetResolverDnsLookups() *ResolverDNSLookups {
+	if x != nil {
+		return x.ResolverDnsLookups
+	}
+	return nil
+}
+
 // Exclusive wrapper prevents an older receiver from accepting lifecycle facts
 // as generic identity observations after silently dropping an unknown field.
 type BmpPeerSessionBatch struct {
@@ -4731,7 +4974,7 @@ type BmpPeerSessionBatch struct {
 
 func (x *BmpPeerSessionBatch) Reset() {
 	*x = BmpPeerSessionBatch{}
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[66]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4743,7 +4986,7 @@ func (x *BmpPeerSessionBatch) String() string {
 func (*BmpPeerSessionBatch) ProtoMessage() {}
 
 func (x *BmpPeerSessionBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[66]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4756,7 +4999,7 @@ func (x *BmpPeerSessionBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BmpPeerSessionBatch.ProtoReflect.Descriptor instead.
 func (*BmpPeerSessionBatch) Descriptor() ([]byte, []int) {
-	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{66}
+	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *BmpPeerSessionBatch) GetObservations() []*EntityEvidenceObservation {
@@ -4784,13 +5027,14 @@ type SubmitEntityEvidenceResponse struct {
 	ResolverDns               *ResolverDNSCaptureReceipt   `protobuf:"bytes,14,opt,name=resolver_dns,json=resolverDns,proto3" json:"resolver_dns,omitempty"`
 	BmpSessionEvidence        *BmpSessionEvidenceReceipt   `protobuf:"bytes,15,opt,name=bmp_session_evidence,json=bmpSessionEvidence,proto3" json:"bmp_session_evidence,omitempty"`
 	KubernetesInventory       *KubernetesInventoryReceipt  `protobuf:"bytes,16,opt,name=kubernetes_inventory,json=kubernetesInventory,proto3" json:"kubernetes_inventory,omitempty"`
+	ResolverDnsLookups        *ResolverDNSLookupsReceipt   `protobuf:"bytes,17,opt,name=resolver_dns_lookups,json=resolverDnsLookups,proto3" json:"resolver_dns_lookups,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *SubmitEntityEvidenceResponse) Reset() {
 	*x = SubmitEntityEvidenceResponse{}
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[67]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4802,7 +5046,7 @@ func (x *SubmitEntityEvidenceResponse) String() string {
 func (*SubmitEntityEvidenceResponse) ProtoMessage() {}
 
 func (x *SubmitEntityEvidenceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_probectl_agent_v1_agent_proto_msgTypes[67]
+	mi := &file_probectl_agent_v1_agent_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4815,7 +5059,7 @@ func (x *SubmitEntityEvidenceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitEntityEvidenceResponse.ProtoReflect.Descriptor instead.
 func (*SubmitEntityEvidenceResponse) Descriptor() ([]byte, []int) {
-	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{67}
+	return file_probectl_agent_v1_agent_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *SubmitEntityEvidenceResponse) GetAccepted() uint32 {
@@ -4926,6 +5170,13 @@ func (x *SubmitEntityEvidenceResponse) GetBmpSessionEvidence() *BmpSessionEviden
 func (x *SubmitEntityEvidenceResponse) GetKubernetesInventory() *KubernetesInventoryReceipt {
 	if x != nil {
 		return x.KubernetesInventory
+	}
+	return nil
+}
+
+func (x *SubmitEntityEvidenceResponse) GetResolverDnsLookups() *ResolverDNSLookupsReceipt {
+	if x != nil {
+		return x.ResolverDnsLookups
 	}
 	return nil
 }
@@ -5281,7 +5532,27 @@ const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	"\x19ResolverDNSCaptureReceipt\x12\x1c\n" +
 	"\tintervals\x18\x01 \x01(\rR\tintervals\x12)\n" +
 	"\x10pressure_signals\x18\x02 \x01(\rR\x0fpressureSignals\x12'\n" +
-	"\x0fevidence_digest\x18\x03 \x01(\fR\x0eevidenceDigest\"\xe2\x02\n" +
+	"\x0fevidence_digest\x18\x03 \x01(\fR\x0eevidenceDigest\"\xc5\x02\n" +
+	"\x11ResolverDNSLookup\x12%\n" +
+	"\x0eclient_address\x18\x01 \x01(\fR\rclientAddress\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12.\n" +
+	"\x13observed_unix_nanos\x18\x03 \x01(\x03R\x11observedUnixNanos\x12.\n" +
+	"\x13first_label_entropy\x18\x04 \x01(\x01R\x11firstLabelEntropy\x12,\n" +
+	"\x12first_label_length\x18\x05 \x01(\rR\x10firstLabelLength\x12\x1f\n" +
+	"\vqname_bytes\x18\x06 \x01(\rR\n" +
+	"qnameBytes\x12\x1d\n" +
+	"\n" +
+	"name_token\x18\a \x01(\fR\tnameToken\x12'\n" +
+	"\x0fsubdomain_token\x18\b \x01(\fR\x0esubdomainToken\"\xbd\x01\n" +
+	"\x12ResolverDNSLookups\x12%\n" +
+	"\x0econfigured_ref\x18\x01 \x01(\tR\rconfiguredRef\x12&\n" +
+	"\x0ffrom_unix_nanos\x18\x02 \x01(\x03R\rfromUnixNanos\x12>\n" +
+	"\alookups\x18\x03 \x03(\v2$.probectl.agent.v1.ResolverDNSLookupR\alookups\x12\x18\n" +
+	"\adropped\x18\x04 \x01(\rR\adropped\"g\n" +
+	"\x19ResolverDNSLookupsReceipt\x12\x18\n" +
+	"\alookups\x18\x01 \x01(\rR\alookups\x12\x18\n" +
+	"\asignals\x18\x02 \x01(\rR\asignals\x12\x16\n" +
+	"\x06replay\x18\x03 \x01(\bR\x06replay\"\xe2\x02\n" +
 	"\x12BmpSessionEvidence\x12%\n" +
 	"\x0econfigured_ref\x18\x01 \x01(\tR\rconfiguredRef\x12#\n" +
 	"\rorigin_serial\x18\x02 \x01(\tR\foriginSerial\x12#\n" +
@@ -5301,7 +5572,7 @@ const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	"\rconnection_id\x18\x01 \x01(\tR\fconnectionId\x12\x1a\n" +
 	"\bsequence\x18\x02 \x01(\x03R\bsequence\x12'\n" +
 	"\x0fevidence_digest\x18\x03 \x01(\fR\x0eevidenceDigest\x12!\n" +
-	"\fcoverage_gap\x18\x04 \x01(\bR\vcoverageGap\"\x8a\b\n" +
+	"\fcoverage_gap\x18\x04 \x01(\bR\vcoverageGap\"\xe3\b\n" +
 	"\x1bSubmitEntityEvidenceRequest\x12P\n" +
 	"\fobservations\x18\x01 \x03(\v2,.probectl.agent.v1.EntityEvidenceObservationR\fobservations\x12A\n" +
 	"\x06faults\x18\x02 \x03(\v2).probectl.agent.v1.EntityFaultObservationR\x06faults\x12K\n" +
@@ -5315,9 +5586,10 @@ const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	"\fresolver_dns\x18\n" +
 	" \x01(\v2%.probectl.agent.v1.ResolverDNSCaptureR\vresolverDns\x12W\n" +
 	"\x14bmp_session_evidence\x18\v \x01(\v2%.probectl.agent.v1.BmpSessionEvidenceR\x12bmpSessionEvidence\x12_\n" +
-	"\x14kubernetes_inventory\x18\f \x01(\v2,.probectl.agent.v1.KubernetesInventoryUploadR\x13kubernetesInventory\"g\n" +
+	"\x14kubernetes_inventory\x18\f \x01(\v2,.probectl.agent.v1.KubernetesInventoryUploadR\x13kubernetesInventory\x12W\n" +
+	"\x14resolver_dns_lookups\x18\r \x01(\v2%.probectl.agent.v1.ResolverDNSLookupsR\x12resolverDnsLookups\"g\n" +
 	"\x13BmpPeerSessionBatch\x12P\n" +
-	"\fobservations\x18\x01 \x03(\v2,.probectl.agent.v1.EntityEvidenceObservationR\fobservations\"\x88\t\n" +
+	"\fobservations\x18\x01 \x03(\v2,.probectl.agent.v1.EntityEvidenceObservationR\fobservations\"\xe8\t\n" +
 	"\x1cSubmitEntityEvidenceResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\rR\baccepted\x12\x1e\n" +
 	"\n" +
@@ -5337,7 +5609,8 @@ const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	"\x1bbmp_peer_sessions_persisted\x18\r \x01(\rR\x18bmpPeerSessionsPersisted\x12O\n" +
 	"\fresolver_dns\x18\x0e \x01(\v2,.probectl.agent.v1.ResolverDNSCaptureReceiptR\vresolverDns\x12^\n" +
 	"\x14bmp_session_evidence\x18\x0f \x01(\v2,.probectl.agent.v1.BmpSessionEvidenceReceiptR\x12bmpSessionEvidence\x12`\n" +
-	"\x14kubernetes_inventory\x18\x10 \x01(\v2-.probectl.agent.v1.KubernetesInventoryReceiptR\x13kubernetesInventory*S\n" +
+	"\x14kubernetes_inventory\x18\x10 \x01(\v2-.probectl.agent.v1.KubernetesInventoryReceiptR\x13kubernetesInventory\x12^\n" +
+	"\x14resolver_dns_lookups\x18\x11 \x01(\v2,.probectl.agent.v1.ResolverDNSLookupsReceiptR\x12resolverDnsLookups*S\n" +
 	"\aA2ARole\x12\x18\n" +
 	"\x14A2A_ROLE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12A2A_ROLE_RESPONDER\x10\x01\x12\x16\n" +
@@ -5372,7 +5645,7 @@ func file_probectl_agent_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_probectl_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_probectl_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 70)
+var file_probectl_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 73)
 var file_probectl_agent_v1_agent_proto_goTypes = []any{
 	(A2ARole)(0),                            // 0: probectl.agent.v1.A2ARole
 	(*RegisterRequest)(nil),                 // 1: probectl.agent.v1.RegisterRequest
@@ -5437,20 +5710,23 @@ var file_probectl_agent_v1_agent_proto_goTypes = []any{
 	(*ResolverDNSInterval)(nil),             // 60: probectl.agent.v1.ResolverDNSInterval
 	(*ResolverDNSCapture)(nil),              // 61: probectl.agent.v1.ResolverDNSCapture
 	(*ResolverDNSCaptureReceipt)(nil),       // 62: probectl.agent.v1.ResolverDNSCaptureReceipt
-	(*BmpSessionEvidence)(nil),              // 63: probectl.agent.v1.BmpSessionEvidence
-	(*BmpSessionUpdateWindow)(nil),          // 64: probectl.agent.v1.BmpSessionUpdateWindow
-	(*BmpSessionEvidenceReceipt)(nil),       // 65: probectl.agent.v1.BmpSessionEvidenceReceipt
-	(*SubmitEntityEvidenceRequest)(nil),     // 66: probectl.agent.v1.SubmitEntityEvidenceRequest
-	(*BmpPeerSessionBatch)(nil),             // 67: probectl.agent.v1.BmpPeerSessionBatch
-	(*SubmitEntityEvidenceResponse)(nil),    // 68: probectl.agent.v1.SubmitEntityEvidenceResponse
-	nil,                                     // 69: probectl.agent.v1.RegisterRequest.LabelsEntry
-	nil,                                     // 70: probectl.agent.v1.AttestRequest.PlatformEntry
-	(*KubernetesInventoryUpload)(nil),       // 71: probectl.agent.v1.KubernetesInventoryUpload
-	(*KubernetesInventoryReceipt)(nil),      // 72: probectl.agent.v1.KubernetesInventoryReceipt
+	(*ResolverDNSLookup)(nil),               // 63: probectl.agent.v1.ResolverDNSLookup
+	(*ResolverDNSLookups)(nil),              // 64: probectl.agent.v1.ResolverDNSLookups
+	(*ResolverDNSLookupsReceipt)(nil),       // 65: probectl.agent.v1.ResolverDNSLookupsReceipt
+	(*BmpSessionEvidence)(nil),              // 66: probectl.agent.v1.BmpSessionEvidence
+	(*BmpSessionUpdateWindow)(nil),          // 67: probectl.agent.v1.BmpSessionUpdateWindow
+	(*BmpSessionEvidenceReceipt)(nil),       // 68: probectl.agent.v1.BmpSessionEvidenceReceipt
+	(*SubmitEntityEvidenceRequest)(nil),     // 69: probectl.agent.v1.SubmitEntityEvidenceRequest
+	(*BmpPeerSessionBatch)(nil),             // 70: probectl.agent.v1.BmpPeerSessionBatch
+	(*SubmitEntityEvidenceResponse)(nil),    // 71: probectl.agent.v1.SubmitEntityEvidenceResponse
+	nil,                                     // 72: probectl.agent.v1.RegisterRequest.LabelsEntry
+	nil,                                     // 73: probectl.agent.v1.AttestRequest.PlatformEntry
+	(*KubernetesInventoryUpload)(nil),       // 74: probectl.agent.v1.KubernetesInventoryUpload
+	(*KubernetesInventoryReceipt)(nil),      // 75: probectl.agent.v1.KubernetesInventoryReceipt
 }
 var file_probectl_agent_v1_agent_proto_depIdxs = []int32{
-	69, // 0: probectl.agent.v1.RegisterRequest.labels:type_name -> probectl.agent.v1.RegisterRequest.LabelsEntry
-	70, // 1: probectl.agent.v1.AttestRequest.platform:type_name -> probectl.agent.v1.AttestRequest.PlatformEntry
+	72, // 0: probectl.agent.v1.RegisterRequest.labels:type_name -> probectl.agent.v1.RegisterRequest.LabelsEntry
+	73, // 1: probectl.agent.v1.AttestRequest.platform:type_name -> probectl.agent.v1.AttestRequest.PlatformEntry
 	6,  // 2: probectl.agent.v1.HeartbeatRequest.test_refusals:type_name -> probectl.agent.v1.TestRefusalReport
 	7,  // 3: probectl.agent.v1.TestRefusalReport.refusals:type_name -> probectl.agent.v1.TestRefusal
 	13, // 4: probectl.agent.v1.StreamResultsRequest.a2a_mesh_proof:type_name -> probectl.agent.v1.A2AMeshResultProof
@@ -5474,60 +5750,63 @@ var file_probectl_agent_v1_agent_proto_depIdxs = []int32{
 	54, // 22: probectl.agent.v1.FlowRoutingWitnessBatch.observations:type_name -> probectl.agent.v1.FlowRoutingWitness
 	56, // 23: probectl.agent.v1.FlowRoutingCaptureBatch.captures:type_name -> probectl.agent.v1.FlowRoutingCapture
 	60, // 24: probectl.agent.v1.ResolverDNSCapture.intervals:type_name -> probectl.agent.v1.ResolverDNSInterval
-	64, // 25: probectl.agent.v1.BmpSessionEvidence.update_window:type_name -> probectl.agent.v1.BmpSessionUpdateWindow
-	35, // 26: probectl.agent.v1.SubmitEntityEvidenceRequest.observations:type_name -> probectl.agent.v1.EntityEvidenceObservation
-	44, // 27: probectl.agent.v1.SubmitEntityEvidenceRequest.faults:type_name -> probectl.agent.v1.EntityFaultObservation
-	45, // 28: probectl.agent.v1.SubmitEntityEvidenceRequest.routing_peer_up:type_name -> probectl.agent.v1.BmpRoutingPeerUp
-	46, // 29: probectl.agent.v1.SubmitEntityEvidenceRequest.routing_message:type_name -> probectl.agent.v1.BmpRoutingMessage
-	55, // 30: probectl.agent.v1.SubmitEntityEvidenceRequest.flow_routing:type_name -> probectl.agent.v1.FlowRoutingWitnessBatch
-	50, // 31: probectl.agent.v1.SubmitEntityEvidenceRequest.public_routing_peer_table:type_name -> probectl.agent.v1.PublicRoutingPeerTable
-	51, // 32: probectl.agent.v1.SubmitEntityEvidenceRequest.public_routing_message:type_name -> probectl.agent.v1.PublicRoutingMessage
-	58, // 33: probectl.agent.v1.SubmitEntityEvidenceRequest.device_counter:type_name -> probectl.agent.v1.DeviceCounterWitness
-	67, // 34: probectl.agent.v1.SubmitEntityEvidenceRequest.bmp_peer_sessions:type_name -> probectl.agent.v1.BmpPeerSessionBatch
-	61, // 35: probectl.agent.v1.SubmitEntityEvidenceRequest.resolver_dns:type_name -> probectl.agent.v1.ResolverDNSCapture
-	63, // 36: probectl.agent.v1.SubmitEntityEvidenceRequest.bmp_session_evidence:type_name -> probectl.agent.v1.BmpSessionEvidence
-	71, // 37: probectl.agent.v1.SubmitEntityEvidenceRequest.kubernetes_inventory:type_name -> probectl.agent.v1.KubernetesInventoryUpload
-	35, // 38: probectl.agent.v1.BmpPeerSessionBatch.observations:type_name -> probectl.agent.v1.EntityEvidenceObservation
-	48, // 39: probectl.agent.v1.SubmitEntityEvidenceResponse.routing:type_name -> probectl.agent.v1.BmpRoutingStagingReceipt
-	47, // 40: probectl.agent.v1.SubmitEntityEvidenceResponse.routing_message:type_name -> probectl.agent.v1.BmpRoutingMessageReceipt
-	57, // 41: probectl.agent.v1.SubmitEntityEvidenceResponse.flow_routing:type_name -> probectl.agent.v1.FlowRoutingCaptureBatch
-	52, // 42: probectl.agent.v1.SubmitEntityEvidenceResponse.public_routing:type_name -> probectl.agent.v1.PublicRoutingStagingReceipt
-	53, // 43: probectl.agent.v1.SubmitEntityEvidenceResponse.public_routing_message:type_name -> probectl.agent.v1.PublicRoutingMessageReceipt
-	59, // 44: probectl.agent.v1.SubmitEntityEvidenceResponse.device_counter:type_name -> probectl.agent.v1.DeviceCounterCapture
-	62, // 45: probectl.agent.v1.SubmitEntityEvidenceResponse.resolver_dns:type_name -> probectl.agent.v1.ResolverDNSCaptureReceipt
-	65, // 46: probectl.agent.v1.SubmitEntityEvidenceResponse.bmp_session_evidence:type_name -> probectl.agent.v1.BmpSessionEvidenceReceipt
-	72, // 47: probectl.agent.v1.SubmitEntityEvidenceResponse.kubernetes_inventory:type_name -> probectl.agent.v1.KubernetesInventoryReceipt
-	1,  // 48: probectl.agent.v1.AgentService.Register:input_type -> probectl.agent.v1.RegisterRequest
-	3,  // 49: probectl.agent.v1.AgentService.Attest:input_type -> probectl.agent.v1.AttestRequest
-	5,  // 50: probectl.agent.v1.AgentService.Heartbeat:input_type -> probectl.agent.v1.HeartbeatRequest
-	9,  // 51: probectl.agent.v1.AgentService.StreamConfig:input_type -> probectl.agent.v1.StreamConfigRequest
-	11, // 52: probectl.agent.v1.AgentService.StreamResults:input_type -> probectl.agent.v1.StreamResultsRequest
-	14, // 53: probectl.agent.v1.AgentService.PollCoordination:input_type -> probectl.agent.v1.PollCoordinationRequest
-	17, // 54: probectl.agent.v1.AgentService.ReportEndpoint:input_type -> probectl.agent.v1.ReportEndpointRequest
-	19, // 55: probectl.agent.v1.AgentService.FetchTestBundle:input_type -> probectl.agent.v1.FetchTestBundleRequest
-	21, // 56: probectl.agent.v1.AgentService.ReportInstantTestResult:input_type -> probectl.agent.v1.ReportInstantTestResultRequest
-	25, // 57: probectl.agent.v1.AgentService.FetchL7Policy:input_type -> probectl.agent.v1.FetchL7PolicyRequest
-	28, // 58: probectl.agent.v1.AgentService.ReportL7Posture:input_type -> probectl.agent.v1.ReportL7PostureRequest
-	66, // 59: probectl.agent.v1.AgentService.SubmitEntityEvidence:input_type -> probectl.agent.v1.SubmitEntityEvidenceRequest
-	23, // 60: probectl.agent.v1.AgentService.ReportPath:input_type -> probectl.agent.v1.ReportPathRequest
-	2,  // 61: probectl.agent.v1.AgentService.Register:output_type -> probectl.agent.v1.RegisterResponse
-	4,  // 62: probectl.agent.v1.AgentService.Attest:output_type -> probectl.agent.v1.AttestResponse
-	8,  // 63: probectl.agent.v1.AgentService.Heartbeat:output_type -> probectl.agent.v1.HeartbeatResponse
-	10, // 64: probectl.agent.v1.AgentService.StreamConfig:output_type -> probectl.agent.v1.StreamConfigResponse
-	12, // 65: probectl.agent.v1.AgentService.StreamResults:output_type -> probectl.agent.v1.StreamResultsResponse
-	15, // 66: probectl.agent.v1.AgentService.PollCoordination:output_type -> probectl.agent.v1.PollCoordinationResponse
-	18, // 67: probectl.agent.v1.AgentService.ReportEndpoint:output_type -> probectl.agent.v1.ReportEndpointResponse
-	20, // 68: probectl.agent.v1.AgentService.FetchTestBundle:output_type -> probectl.agent.v1.FetchTestBundleResponse
-	22, // 69: probectl.agent.v1.AgentService.ReportInstantTestResult:output_type -> probectl.agent.v1.ReportInstantTestResultResponse
-	26, // 70: probectl.agent.v1.AgentService.FetchL7Policy:output_type -> probectl.agent.v1.FetchL7PolicyResponse
-	29, // 71: probectl.agent.v1.AgentService.ReportL7Posture:output_type -> probectl.agent.v1.ReportL7PostureResponse
-	68, // 72: probectl.agent.v1.AgentService.SubmitEntityEvidence:output_type -> probectl.agent.v1.SubmitEntityEvidenceResponse
-	24, // 73: probectl.agent.v1.AgentService.ReportPath:output_type -> probectl.agent.v1.ReportPathResponse
-	61, // [61:74] is the sub-list for method output_type
-	48, // [48:61] is the sub-list for method input_type
-	48, // [48:48] is the sub-list for extension type_name
-	48, // [48:48] is the sub-list for extension extendee
-	0,  // [0:48] is the sub-list for field type_name
+	63, // 25: probectl.agent.v1.ResolverDNSLookups.lookups:type_name -> probectl.agent.v1.ResolverDNSLookup
+	67, // 26: probectl.agent.v1.BmpSessionEvidence.update_window:type_name -> probectl.agent.v1.BmpSessionUpdateWindow
+	35, // 27: probectl.agent.v1.SubmitEntityEvidenceRequest.observations:type_name -> probectl.agent.v1.EntityEvidenceObservation
+	44, // 28: probectl.agent.v1.SubmitEntityEvidenceRequest.faults:type_name -> probectl.agent.v1.EntityFaultObservation
+	45, // 29: probectl.agent.v1.SubmitEntityEvidenceRequest.routing_peer_up:type_name -> probectl.agent.v1.BmpRoutingPeerUp
+	46, // 30: probectl.agent.v1.SubmitEntityEvidenceRequest.routing_message:type_name -> probectl.agent.v1.BmpRoutingMessage
+	55, // 31: probectl.agent.v1.SubmitEntityEvidenceRequest.flow_routing:type_name -> probectl.agent.v1.FlowRoutingWitnessBatch
+	50, // 32: probectl.agent.v1.SubmitEntityEvidenceRequest.public_routing_peer_table:type_name -> probectl.agent.v1.PublicRoutingPeerTable
+	51, // 33: probectl.agent.v1.SubmitEntityEvidenceRequest.public_routing_message:type_name -> probectl.agent.v1.PublicRoutingMessage
+	58, // 34: probectl.agent.v1.SubmitEntityEvidenceRequest.device_counter:type_name -> probectl.agent.v1.DeviceCounterWitness
+	70, // 35: probectl.agent.v1.SubmitEntityEvidenceRequest.bmp_peer_sessions:type_name -> probectl.agent.v1.BmpPeerSessionBatch
+	61, // 36: probectl.agent.v1.SubmitEntityEvidenceRequest.resolver_dns:type_name -> probectl.agent.v1.ResolverDNSCapture
+	66, // 37: probectl.agent.v1.SubmitEntityEvidenceRequest.bmp_session_evidence:type_name -> probectl.agent.v1.BmpSessionEvidence
+	74, // 38: probectl.agent.v1.SubmitEntityEvidenceRequest.kubernetes_inventory:type_name -> probectl.agent.v1.KubernetesInventoryUpload
+	64, // 39: probectl.agent.v1.SubmitEntityEvidenceRequest.resolver_dns_lookups:type_name -> probectl.agent.v1.ResolverDNSLookups
+	35, // 40: probectl.agent.v1.BmpPeerSessionBatch.observations:type_name -> probectl.agent.v1.EntityEvidenceObservation
+	48, // 41: probectl.agent.v1.SubmitEntityEvidenceResponse.routing:type_name -> probectl.agent.v1.BmpRoutingStagingReceipt
+	47, // 42: probectl.agent.v1.SubmitEntityEvidenceResponse.routing_message:type_name -> probectl.agent.v1.BmpRoutingMessageReceipt
+	57, // 43: probectl.agent.v1.SubmitEntityEvidenceResponse.flow_routing:type_name -> probectl.agent.v1.FlowRoutingCaptureBatch
+	52, // 44: probectl.agent.v1.SubmitEntityEvidenceResponse.public_routing:type_name -> probectl.agent.v1.PublicRoutingStagingReceipt
+	53, // 45: probectl.agent.v1.SubmitEntityEvidenceResponse.public_routing_message:type_name -> probectl.agent.v1.PublicRoutingMessageReceipt
+	59, // 46: probectl.agent.v1.SubmitEntityEvidenceResponse.device_counter:type_name -> probectl.agent.v1.DeviceCounterCapture
+	62, // 47: probectl.agent.v1.SubmitEntityEvidenceResponse.resolver_dns:type_name -> probectl.agent.v1.ResolverDNSCaptureReceipt
+	68, // 48: probectl.agent.v1.SubmitEntityEvidenceResponse.bmp_session_evidence:type_name -> probectl.agent.v1.BmpSessionEvidenceReceipt
+	75, // 49: probectl.agent.v1.SubmitEntityEvidenceResponse.kubernetes_inventory:type_name -> probectl.agent.v1.KubernetesInventoryReceipt
+	65, // 50: probectl.agent.v1.SubmitEntityEvidenceResponse.resolver_dns_lookups:type_name -> probectl.agent.v1.ResolverDNSLookupsReceipt
+	1,  // 51: probectl.agent.v1.AgentService.Register:input_type -> probectl.agent.v1.RegisterRequest
+	3,  // 52: probectl.agent.v1.AgentService.Attest:input_type -> probectl.agent.v1.AttestRequest
+	5,  // 53: probectl.agent.v1.AgentService.Heartbeat:input_type -> probectl.agent.v1.HeartbeatRequest
+	9,  // 54: probectl.agent.v1.AgentService.StreamConfig:input_type -> probectl.agent.v1.StreamConfigRequest
+	11, // 55: probectl.agent.v1.AgentService.StreamResults:input_type -> probectl.agent.v1.StreamResultsRequest
+	14, // 56: probectl.agent.v1.AgentService.PollCoordination:input_type -> probectl.agent.v1.PollCoordinationRequest
+	17, // 57: probectl.agent.v1.AgentService.ReportEndpoint:input_type -> probectl.agent.v1.ReportEndpointRequest
+	19, // 58: probectl.agent.v1.AgentService.FetchTestBundle:input_type -> probectl.agent.v1.FetchTestBundleRequest
+	21, // 59: probectl.agent.v1.AgentService.ReportInstantTestResult:input_type -> probectl.agent.v1.ReportInstantTestResultRequest
+	25, // 60: probectl.agent.v1.AgentService.FetchL7Policy:input_type -> probectl.agent.v1.FetchL7PolicyRequest
+	28, // 61: probectl.agent.v1.AgentService.ReportL7Posture:input_type -> probectl.agent.v1.ReportL7PostureRequest
+	69, // 62: probectl.agent.v1.AgentService.SubmitEntityEvidence:input_type -> probectl.agent.v1.SubmitEntityEvidenceRequest
+	23, // 63: probectl.agent.v1.AgentService.ReportPath:input_type -> probectl.agent.v1.ReportPathRequest
+	2,  // 64: probectl.agent.v1.AgentService.Register:output_type -> probectl.agent.v1.RegisterResponse
+	4,  // 65: probectl.agent.v1.AgentService.Attest:output_type -> probectl.agent.v1.AttestResponse
+	8,  // 66: probectl.agent.v1.AgentService.Heartbeat:output_type -> probectl.agent.v1.HeartbeatResponse
+	10, // 67: probectl.agent.v1.AgentService.StreamConfig:output_type -> probectl.agent.v1.StreamConfigResponse
+	12, // 68: probectl.agent.v1.AgentService.StreamResults:output_type -> probectl.agent.v1.StreamResultsResponse
+	15, // 69: probectl.agent.v1.AgentService.PollCoordination:output_type -> probectl.agent.v1.PollCoordinationResponse
+	18, // 70: probectl.agent.v1.AgentService.ReportEndpoint:output_type -> probectl.agent.v1.ReportEndpointResponse
+	20, // 71: probectl.agent.v1.AgentService.FetchTestBundle:output_type -> probectl.agent.v1.FetchTestBundleResponse
+	22, // 72: probectl.agent.v1.AgentService.ReportInstantTestResult:output_type -> probectl.agent.v1.ReportInstantTestResultResponse
+	26, // 73: probectl.agent.v1.AgentService.FetchL7Policy:output_type -> probectl.agent.v1.FetchL7PolicyResponse
+	29, // 74: probectl.agent.v1.AgentService.ReportL7Posture:output_type -> probectl.agent.v1.ReportL7PostureResponse
+	71, // 75: probectl.agent.v1.AgentService.SubmitEntityEvidence:output_type -> probectl.agent.v1.SubmitEntityEvidenceResponse
+	24, // 76: probectl.agent.v1.AgentService.ReportPath:output_type -> probectl.agent.v1.ReportPathResponse
+	64, // [64:77] is the sub-list for method output_type
+	51, // [51:64] is the sub-list for method input_type
+	51, // [51:51] is the sub-list for extension type_name
+	51, // [51:51] is the sub-list for extension extendee
+	0,  // [0:51] is the sub-list for field type_name
 }
 
 func init() { file_probectl_agent_v1_agent_proto_init() }
@@ -5545,7 +5824,7 @@ func file_probectl_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_probectl_agent_v1_agent_proto_rawDesc), len(file_probectl_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   70,
+			NumMessages:   73,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

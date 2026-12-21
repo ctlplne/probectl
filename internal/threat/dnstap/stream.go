@@ -30,6 +30,36 @@ var ErrStreamEnded = errors.New("dnstap: live stream ended without a stop frame"
 // reduced on arrival and its payload cleared at once, so names and addresses
 // never outlive the frame. A malformed or oversized frame ends the stream.
 func ServeStream(conn io.ReadWriter, observe func(ResolverObservation)) error {
+	return serveStream(conn, func(payload []byte) error {
+		observation, err := decodeResolverObservation(payload)
+		if err == nil {
+			observe(observation)
+		}
+		return err
+	})
+}
+
+// ServeStreamLookups is ServeStream for a listener that also feeds the DNS
+// detectors (FX-48, F37): each selected client response is reduced, under
+// key and before the frame is cleared, to a lookup that keeps only the
+// client's address, the registered domain and the raw name's features.
+func ServeStreamLookups(conn io.ReadWriter, observe func(ResolverObservation), key []byte, lookup func(ResolverLookup)) error {
+	return serveStream(conn, func(payload []byte) error {
+		observation, question, err := decodeResolverFrame(payload)
+		if err != nil {
+			return err
+		}
+		observe(observation)
+		if l, ok := reduceLookup(observation, question, key); ok {
+			lookup(l)
+		}
+		return nil
+	})
+}
+
+// serveStream runs the Frame Streams exchange and hands each data frame's
+// payload to handle, clearing it after.
+func serveStream(conn io.ReadWriter, handle func(payload []byte) error) error {
 	data := make([]byte, maxData)
 	defer clear(data)
 	first, err := readControlFrame(conn, data)
@@ -82,12 +112,11 @@ func ServeStream(conn io.ReadWriter, observe func(ResolverObservation)) error {
 			clear(payload)
 			return ErrStreamEnded
 		}
-		observation, err := decodeResolverObservation(payload)
+		err = handle(payload)
 		clear(payload)
 		if err != nil {
 			return err
 		}
-		observe(observation)
 	}
 }
 

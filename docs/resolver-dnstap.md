@@ -17,7 +17,9 @@ resolver host and run a command that counts responses per minute and sends
 the counts to the [control plane](glossary.md#control-plane). Or the resolver
 can write its dnstap stream live to a local socket, where `probectl dnstap
 listen` counts each minute as it ends and sends it (see
-[Live stream](#live-stream)).
+[Live stream](#live-stream)). With `--lookups`, the listener also sends each
+client lookup, reduced on the resolver host, to the DGA and exfiltration
+detectors (see [Lookups for the DNS detectors](#lookups-for-the-dns-detectors)).
 
 Either way the dnstap itself stays on the resolver host. `probectl dnstap
 listen` opens a local Unix socket for the resolver and nothing else; the only
@@ -88,12 +90,15 @@ the ingest surface is that connection, described next.
 
 ### What probectl keeps about names and addresses
 
-No query name and no client address is stored or sent. The file can hold
+Unless you opt in with `--lookups` (see
+[Lookups for the DNS detectors](#lookups-for-the-dns-detectors)), no query
+name and no client address is stored or sent. The file can hold
 both. The reader parses each response into a short-lived in-memory DNS
-message ([`observation.go:157-160`](../internal/threat/dnstap/observation.go)),
+message ([`observation.go:184-187`](../internal/threat/dnstap/observation.go)),
 and only the response code, the truncation flag and the query type survive
 into the observation it returns
-([`observation.go:162-165`](../internal/threat/dnstap/observation.go)). The
+([`observation.go:188-194`](../internal/threat/dnstap/observation.go)); the
+question and client address it also returns are read only by the lookup path. The
 raw frame bytes are cleared after each frame
 ([`frame_reader.go:93-97`](../internal/threat/dnstap/frame_reader.go)); this
 page does not claim that the memory of the parsed message is wiped. The code
@@ -244,7 +249,7 @@ not one per minute ([`resolver_dns.go:163-176`](../internal/agenttransport/resol
 
 The detector is part of [NDR](glossary.md#ndr) (network detection and response; see [Configuration](configuration.md#ndr-lite-detection)). It runs only when `PROBECTL_NDR_ENABLED` and
 `PROBECTL_DNSTAP_PRESSURE_ENABLED` are both on
-([`builders.go:1036-1039`](../cmd/probectl-control/builders.go)). The three
+([`builders.go:1075-1079`](../cmd/probectl-control/builders.go)). The three
 floors are `PROBECTL_DNSTAP_MIN_RESPONSES`, `PROBECTL_DNSTAP_MIN_ERRORS` and
 `PROBECTL_DNSTAP_ERROR_SHARE_BP`. Their defaults and ranges live in
 [Configuration](configuration.md#ndr-lite-detection). The signal is
@@ -326,6 +331,75 @@ Lab check, 2026-12-20: Unbound 1.17.1 streamed live to `probectl dnstap listen
 responses with 100 name errors, and each flood minute of 100 ordinary and 400
 random-subdomain queries read 500 with 400 name errors.
 
+## Lookups for the DNS detectors
+
+By default the listener sends counts only. With `--lookups` it also sends each
+client lookup to the [NDR](glossary.md#ndr) DNS detectors: DGA (a client
+resolving many generated-looking names, as malware does to find its command
+server) and exfiltration (many unique subdomains under one domain: data
+smuggled out in the names). These are the detectors the [eBPF](glossary.md#ebpf) layer-7 DNS input
+feeds ([NDR](ndr.md#the-detectors)), so a resolver can point at an infected
+client without any agent on it.
+
+For each client response, only this leaves the resolver host
+([`lookups.go`](../internal/threat/dnstap/lookups.go), decision D-65):
+
+- the client's address, which the resolver records in the dnstap frame;
+- the registered domain of the question, nothing left of it
+  (`xq13k7vz0my5wt3hjb3fp8c.rendezvous.example` becomes `rendezvous.example`),
+  the strictest D-65 form, used for every deployment;
+- features computed from the raw name on the resolver host: the first label's
+  entropy and length, the name's length, and two 8-byte keyed tokens, one for
+  the whole name and one for the part left of the registered domain
+  ([`dnsfeatures.go`](../internal/l7redact/dnsfeatures.go)). The key is random
+  for each listener process and never leaves it, so the detectors can count
+  distinct names and subdomains without learning them.
+
+The raw name is never sent. The control plane refuses a minute that holds a
+name other than a registered domain, or that breaks a bound
+([`resolver_dns_lookups.go`](../internal/agenttransport/resolver_dns_lookups.go)).
+It feeds the lookups to the resolver tenant's detectors in memory and stores
+none of them. A detection is a signal on an [incident](glossary.md#incident) in
+that tenant: its target is the client's address, and its summary and
+attributes hold the registered domain, the counts and
+`dns.resolver.source_ref`, the resolver it came through. Like every NDR
+detection it is a signal and never blocks anything.
+
+1. **Turn it on.** Add `--lookups` to the `probectl dnstap listen` command in
+   [Live stream](#live-stream). The control plane must run NDR
+   (`PROBECTL_NDR_ENABLED`); otherwise it refuses each lookup minute with
+   `Unimplemented`, the listener drops it and logs it, and the counts are not
+   affected.
+2. **Read the receipts.** Each lookup minute prints a JSON line with `from`,
+   `lookups`, `dropped_lookups` and `dns_signals`, never a name or an address.
+   With `--print` the line has no `dns_signals` and nothing is sent.
+3. **Read detections** in Incidents and `GET /v1/threat/detections`
+   ([NDR](ndr.md)).
+
+Bounds: each minute carries at most 64 lookups per client and 8,192 in all;
+the rest are counted in `dropped_lookups`. One client's share is enough for
+both detectors, because 20 distinct names judge a DGA window and 30 queries an
+exfiltration window ([`ndr-default.yaml`](../internal/threat/rules/ndr-default.yaml)).
+A lookup for a minute already published, or with a clock more than an hour
+from the listener's, is left out (its frame still counts). Lookup minutes are
+delivered like counts: oldest first, unchanged until accepted. The control
+plane answers a retried minute from its first receipt (it keeps the last
+4,096), so a retry is not counted twice; after a control-plane restart the
+detectors' windows start empty, as for every NDR input.
+
+Lab check, 2026-12-21: stock BIND 9.20.31 streamed live to `probectl dnstap
+listen --lookups --print`. An infected client's 22 generated names and 36
+tunnel queries and an ordinary client's 40 lookups read 98 responses with 58
+name errors, and 98 lookups with none dropped. The same traffic, captured to a
+file, is a recorded fixture: the listener's reader turns it into exactly those
+lookups with no raw label left
+([`TestStockBINDCaptureReducesToLookups`](../internal/threat/dnstap/bind_lookups_test.go)).
+Over real mTLS to real [PostgreSQL](glossary.md#postgres), the reduced minute raises one DGA and one
+exfiltration detection on the incident of the resolver's tenant, the sibling
+tenant's ordinary minute raises none, a retried minute is not counted twice,
+and a raw name or a resolver the sender is not assigned is refused
+([`TestResolverLookupsRaiseDNSDetectionsOverMTLS`](../internal/control/resolver_dns_lookups_integration_test.go)).
+
 ## Limits and failure modes
 
 The status names in the table are [gRPC](glossary.md#grpc) status codes: the error names the control plane returns to the command.
@@ -344,6 +418,8 @@ The status names in the table are [gRPC](glossary.md#grpc) status codes: the err
 | Tenant over its evidence rate, or 100,000 stored minutes reached | `ResourceExhausted` | [`resolver_dns.go:93-95`](../internal/agenttransport/resolver_dns.go), [`resolver_dns.go:139-140`](../internal/agenttransport/resolver_dns.go) |
 | No active source assignment | `FailedPrecondition` | [`resolver_dns.go:133-134`](../internal/agenttransport/resolver_dns.go) |
 | Changed upload for a stored minute | `AlreadyExists` | [`resolver_dns.go:135-136`](../internal/agenttransport/resolver_dns.go) |
+| Lookup minute with a name other than a registered domain, a token that is not 8 bytes, a clock outside its minute, over 64 lookups for one client, or over 3 MiB | `InvalidArgument`, nothing judged | [`resolver_dns_lookups.go`](../internal/agenttransport/resolver_dns_lookups.go) |
+| Lookup minute while the control plane runs no NDR | `Unimplemented`; the listener drops it | [`resolver_dns_lookups.go`](../internal/agenttransport/resolver_dns_lookups.go) |
 
 ## What a count means
 

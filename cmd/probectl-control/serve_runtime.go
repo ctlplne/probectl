@@ -1024,6 +1024,7 @@ func (rt *serveRuntime) startNDR() error {
 		WithL7IngestStrip(rt.l7IngestStrip()).
 		WithSIEM(rt.siemFwd)
 	rt.resultSinks = append(rt.resultSinks, control.ResultSink{Name: "ndr-dns", Fn: ndrc.SinkResult})
+	rt.srv.WithResolverLookupSink(ndrc.ObserveResolverLookups) // FX-48 (F37): resolver lookups over mTLS
 	rt.g.Go(func() error {
 		return superviseBusLaneRestart(rt.gctx, "ndr-flow-lanes", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
 			return ndrc.WithNamespaceTenants(snap.tenants).RunFlowLanes(ctx)

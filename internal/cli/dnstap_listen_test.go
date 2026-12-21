@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -176,7 +177,7 @@ func TestDNSTapQueueRetriesUnchangedAndDropsOnlyRefusals(t *testing.T) {
 	}
 	var calls []time.Time
 	failures := []error{errors.New("unreachable"), nil, status.Error(codes.AlreadyExists, "held"), nil}
-	q := &dnstapQueue{log: io.Discard, send: func(_ context.Context, c dnstap.ClosedCapture) error {
+	q := &dnstapQueue[dnstap.ClosedCapture]{log: io.Discard, what: "capture", send: func(_ context.Context, c dnstap.ClosedCapture) error {
 		calls = append(calls, c.Intervals[0].From)
 		err := failures[0]
 		failures = failures[1:]
@@ -215,5 +216,104 @@ func TestDNSTapListenNeedsAnIdentityUnlessItOnlyPrints(t *testing.T) {
 	}
 	if code := cmdDNSTap([]string{"listen", "--socket", "/tmp/x.sock", "--source", "bad source", "--print"}, io.Discard, io.Discard); code != 2 {
 		t.Fatalf("an invalid source was accepted: %d", code)
+	}
+}
+
+// dnstapClientResponse is dnstapResponse for name, with the client's address
+// in the query_address field resolvers set.
+func dnstapClientResponse(t *testing.T, at time.Time, client net.IP, name string) []byte {
+	t.Helper()
+	var reply dns.Msg
+	reply.SetQuestion(dns.Fqdn(name), dns.TypeA)
+	reply.Response, reply.Rcode = true, dns.RcodeNameError
+	wire, err := reply.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), 6)
+	event = protowire.AppendBytes(protowire.AppendTag(event, 4, protowire.BytesType), client.To4())
+	event = protowire.AppendVarint(protowire.AppendTag(event, 12, protowire.VarintType), uint64(at.Unix()))
+	event = protowire.AppendFixed32(protowire.AppendTag(event, 13, protowire.Fixed32Type), uint32(at.Nanosecond()))
+	event = protowire.AppendBytes(protowire.AppendTag(event, 14, protowire.BytesType), wire)
+	body := protowire.AppendBytes(protowire.AppendTag(nil, 14, protowire.BytesType), event)
+	body = protowire.AppendVarint(protowire.AppendTag(body, 15, protowire.VarintType), 1)
+	return append(binary.BigEndian.AppendUint32(nil, uint32(len(body))), body...)
+}
+
+// FX-48 (F37): with --lookups the listener also publishes each minute's
+// client lookups, reduced on this host to the client's address, the
+// registered domain and the raw name's features; the counters are published
+// as before. The printed receipt line carries counts only.
+func TestDNSTapListenPublishesReducedLookupsWhenAsked(t *testing.T) {
+	socket := filepath.Join(shortSocketDir(t), "d.sock")
+	var mu sync.Mutex
+	var captures []dnstap.ClosedCapture
+	var minutes []dnstap.LookupMinute
+	o := dnstapListenOptions{socket: socket, grace: time.Second, sendLookups: func(_ context.Context, m dnstap.LookupMinute) error {
+		mu.Lock()
+		defer mu.Unlock()
+		minutes = append(minutes, m)
+		return nil
+	}}
+	send := func(_ context.Context, c dnstap.ClosedCapture) error {
+		mu.Lock()
+		defer mu.Unlock()
+		captures = append(captures, c)
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serveDNSTapLive(ctx, o, send, io.Discard) }()
+	var conn net.Conn
+	for range 50 {
+		var err error
+		if conn, err = net.Dial("unix", socket); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if conn == nil {
+		t.Fatal("listener never opened its socket")
+	}
+	at := time.Now().UTC().Truncate(time.Minute).Add(-2*time.Minute + 15*time.Second)
+	var stream bytes.Buffer
+	stream.Write(fstrmControl(2, true))
+	for i := range 3 {
+		stream.Write(dnstapClientResponse(t, at, net.IPv4(10, 0, 0, 9), fmt.Sprintf("k%dq7zv.rendezvous.example.lab", i)))
+	}
+	stream.Write(fstrmControl(3, false))
+	if _, err := conn.Write(stream.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(captures) != 1 || captures[0].Intervals[0].Responses != 3 {
+		t.Fatalf("counters = %+v", captures)
+	}
+	if len(minutes) != 1 || len(minutes[0].Lookups) != 3 || !minutes[0].From.Equal(at.Truncate(time.Minute)) {
+		t.Fatalf("lookup minutes = %+v", minutes)
+	}
+	for _, l := range minutes[0].Lookups {
+		if l.Client.String() != "10.0.0.9" || l.Domain != "example.lab" || l.Features.FirstLabelLength != 6 || len(l.Features.NameToken) != 8 {
+			t.Fatalf("lookup = %+v", l)
+		}
+	}
+	var printed bytes.Buffer
+	_, lookups, closeSender, err := dnstapSender(dnstapListenOptions{print: true, lookups: true}, &printed)
+	if err != nil || lookups == nil {
+		t.Fatalf("print sender: %v", err)
+	}
+	defer closeSender()
+	if err := lookups(context.Background(), minutes[0]); err != nil {
+		t.Fatal(err)
+	}
+	if line := printed.String(); !strings.Contains(line, `"lookups":3`) || strings.Contains(line, "example") || strings.Contains(line, "10.0.0.9") {
+		t.Fatalf("printed lookup line = %s", line)
 	}
 }

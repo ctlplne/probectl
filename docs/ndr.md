@@ -63,6 +63,7 @@ Nothing in a detector can act on the network:
 flowchart LR
   DNS[DNS tests] --> C[NDRConsumer]
   L7[eBPF layer-7 DNS] --> C
+  RES[resolver dnstap lookups] --> C
   EB[eBPF flows] --> C
   FL[device flows] --> C
   C --> E[threat.Engine: per-tenant state and rules]
@@ -307,12 +308,22 @@ with synthetic flow reports and read the detections back through the API:
   and it cannot read the first tenant's incidents
   ([`ndr_flow_detections_shipped_integration_test.go`](../internal/flow/ndr_flow_detections_shipped_integration_test.go)).
 
-The DNS detectors (DGA and exfiltration) have no shipped-stack proof yet: live
-names reach them only from DNS tests and the eBPF layer-7 DNS input.
+- The DNS detectors (DGA and exfiltration) fire on a resolver's own client
+  lookups. Stock BIND 9.20.31 streamed an infected client's generated names
+  and tunnel queries to `probectl dnstap listen --lookups`, which reduced each
+  to the client, the registered domain and keyed features on the resolver
+  host. Over real [mTLS](glossary.md#mtls) to real [PostgreSQL](glossary.md#postgres) they raise one DGA and one
+  exfiltration detection, naming the resolver, on the incident of the
+  resolver's tenant; the sibling tenant's ordinary lookups raise none, and a
+  raw name is refused
+  ([`resolver_dns_lookups_integration_test.go`](../internal/control/resolver_dns_lookups_integration_test.go),
+  [Resolver dnstap](resolver-dnstap.md#lookups-for-the-dns-detectors)).
 
 ## Limits
 
 - DNS tests supply a lookup of the name the test targets, with the agent as the source ([`control/ndr.go`](../internal/control/ndr.go) lines 241 to 251). A name you chose to
-  test is not a host's own lookup. Per-host DGA and tunnelling detection needs the eBPF layer-7 DNS input.
+  test is not a host's own lookup. Per-host DGA and tunnelling detection needs a host's own lookups: a resolver's dnstap stream with
+  `--lookups` ([Resolver dnstap](resolver-dnstap.md#lookups-for-the-dns-detectors)), or the eBPF layer-7 DNS input where it emits calls
+  ([eBPF L7 capture](ebpf-l7-capture.md)).
 - [TLS](glossary.md#tls) (Transport Layer Security) posture and certificate findings are a separate pipeline; this engine does not read them. See [TLS observability](tls-observability.md).
 - A detection is a signal. Treat a low-confidence one as a lead, not a verdict.

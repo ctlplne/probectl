@@ -173,11 +173,16 @@ type service struct {
 	// its live mTLS sender. It never trusts a bus payload for this identity.
 	entityFaultCorrelator *incident.Correlator
 	resolverDNSPressure   *dnstap.PressurePolicy
-	bmpSessionPolicy      store.BMPSessionSignalPolicy
-	bmpSessionSignals     func(context.Context, tenancy.Scope, []incident.Signal) (func(), error)
-	a2aMesh               *a2a.MeshScheduler
-	a2aMeshSignal         func(context.Context, tenancy.Scope, incident.Signal) (func(), error)
-	a2aMeshReports        map[string]*metrics.Counter
+	// resolverLookups feeds a bound resolver's reduced client lookups to the
+	// DNS detectors (FX-48, F37); nil refuses lookups. lookupReplays answers
+	// a listener's retried minute without counting it twice.
+	resolverLookups   ResolverLookupSink
+	lookupReplays     *lookupReplayCache
+	bmpSessionPolicy  store.BMPSessionSignalPolicy
+	bmpSessionSignals func(context.Context, tenancy.Scope, []incident.Signal) (func(), error)
+	a2aMesh           *a2a.MeshScheduler
+	a2aMeshSignal     func(context.Context, tenancy.Scope, incident.Signal) (func(), error)
+	a2aMeshReports    map[string]*metrics.Counter
 	// executableMeasurements counts gRPC agent registrations by whether they
 	// carried a measured running-executable digest.
 	executableMeasurements map[string]*metrics.Counter
