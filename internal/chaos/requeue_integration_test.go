@@ -129,7 +129,7 @@ func TestKilledWorkerRecordIsRedeliveredByARealBroker(t *testing.T) {
 func TestRequeueWorkerProcess(t *testing.T) {
 	mode := os.Getenv(requeueWorkerEnv)
 	if mode == "" {
-		t.Skip("helper process for TestKilledWorkerRecordIsRedeliveredByARealBroker")
+		return // only TestKilledWorkerRecordIsRedeliveredByARealBroker starts it
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
