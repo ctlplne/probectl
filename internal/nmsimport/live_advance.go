@@ -105,7 +105,10 @@ func (s CaptureStore) CaptureNextConfiguredLibreNMSStage(ctx context.Context,
 	if err != nil {
 		return LiveCaptureProgress{}, err
 	}
-	return s.finishConfiguredLibreNMSStage(ctx, contextID, planID, step, page, row)
+	return s.finishConfiguredStage(ctx, contextID, planID, step, page, row, LibreNMS,
+		func(ctx context.Context, sc tenancy.Scope) (string, string, error) {
+			return nextLiveCaptureStage(ctx, sc, contextID, planID, step.Stage, step.GroupID)
+		})
 }
 
 func (s CaptureStore) sealCompletedConfiguredLibreNMS(ctx context.Context,
@@ -188,8 +191,11 @@ func liveLibreNMSStream(stage, groupID string) func(io.Reader, func(Snapshot) er
 	return nil
 }
 
-func (s CaptureStore) finishConfiguredLibreNMSStage(ctx context.Context,
-	contextID, planID string, step LiveCaptureStep, endPage, endRow int64) (LiveCaptureProgress, error) {
+// finishConfiguredStage records one completed capture step of a live plan of
+// source and moves its cursor to the stage nextStage names.
+func (s CaptureStore) finishConfiguredStage(ctx context.Context,
+	contextID, planID string, step LiveCaptureStep, endPage, endRow int64, source Kind,
+	nextStage func(context.Context, tenancy.Scope) (string, string, error)) (LiveCaptureProgress, error) {
 	if len(step.secret) != 32 || endPage <= step.StartPage || endRow < step.StartRow {
 		return LiveCaptureProgress{}, ErrInvalidPage
 	}
@@ -199,7 +205,7 @@ func (s CaptureStore) finishConfiguredLibreNMSStage(ctx context.Context,
 		if err != nil {
 			return err
 		}
-		if meta.source != LibreNMS || meta.configVersion == 0 || meta.state != "capturing" {
+		if meta.source != source || meta.configVersion == 0 || meta.state != "capturing" {
 			return ErrPlanUnavailable
 		}
 		var stage, groupID, leaseHash string
@@ -250,7 +256,7 @@ func (s CaptureStore) finishConfiguredLibreNMSStage(ctx context.Context,
 			startPage, endPage, startRow, endRow); err != nil {
 			return captureWriteErr(err)
 		}
-		next, nextGroup, err := nextLiveCaptureStage(ctx, sc, contextID, planID, stage, groupID)
+		next, nextGroup, err := nextStage(ctx, sc)
 		if err != nil {
 			return err
 		}

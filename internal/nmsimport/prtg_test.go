@@ -70,3 +70,20 @@ func TestPRTGTreePagesRejectAmbiguousIDsAndHostURLs(t *testing.T) {
 		t.Fatalf("PRTG host URL accepted: %+v, %v", got, err)
 	}
 }
+
+// FX-48 (F18): PRTG API v2 names a node's parent as an object; an older saved
+// export may carry a flat parentid. Both are read, and a node that names two
+// different parents is refused.
+func TestPRTGTreePagesReadTheDocumentedParentObject(t *testing.T) {
+	got, err := parsePRTGDevices(strings.NewReader(`[
+		{"id":"2041","name":"Core R1","parent":{"id":"2030","name":"WAN","href":"/api/v2/groups/2030","type":"REFERENCED_GROUP"},"basic":{"host":"10.20.0.1"}},
+		{"id":"2042","name":"Core R2","parentid":"2030","parent":{"id":"2030","type":"REFERENCED_GROUP"}}
+	]`))
+	if err != nil || len(got.Rows) != 2 || got.Rows[0].ParentID != "2030" || got.Rows[1].ParentID != "2030" ||
+		got.Rows[0].Address != "10.20.0.1" {
+		t.Fatalf("PRTG parent objects = %+v, %v", got.Rows, err)
+	}
+	if _, err := parsePRTGDevices(strings.NewReader(`[{"id":"2043","name":"Edge","parentid":"9","parent":{"id":"2030"}}]`)); !errors.Is(err, ErrInvalidPage) {
+		t.Fatalf("a node naming two parents was accepted: %v", err)
+	}
+}

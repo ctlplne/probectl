@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useAuth } from '../../auth/useAuth'
+import { ApiError } from '../../api/client'
 import { useEntityContexts } from '../../api/entities'
 import {
   advanceImportPlan,
@@ -28,6 +29,7 @@ import {
   type ImportDiffItem,
   type ImportDiffPage,
   type ImportExportSource,
+  type LiveImportSource,
   type ImportRow,
   type ImportRowsPage,
   type ImportPollProposalsPage,
@@ -146,6 +148,7 @@ function ImportContents({
   const [exportInstanceRef, setExportInstanceRef] = useState('')
   const [origin, setOrigin] = useState('')
   const [credentialRef, setCredentialRef] = useState('')
+  const [liveKind, setLiveKind] = useState<LiveImportSource>('librenms')
   const [planID, setPlanID] = useState('')
   const [exportKind, setExportKind] = useState<ImportExportSource>('orion')
   const [exportResource, setExportResource] = useState('nodes')
@@ -256,6 +259,7 @@ function ImportContents({
         instance_ref: instanceRef,
         https_origin: origin,
         credential_ref: credentialRef,
+        source_kind: liveKind,
       })
       setOrigin('')
       setCredentialRef('')
@@ -265,7 +269,7 @@ function ImportContents({
 
   function start() {
     void run(async () => {
-      const result = await startImportPlan(contextID, instanceRef)
+      const result = await startImportPlan(contextID, instanceRef, liveKind)
       setPlanID(result.plan_id)
       setIsExportPreview(false)
       setSnapshotHash('')
@@ -411,7 +415,11 @@ function ImportContents({
   function advance() {
     void run(async () => {
       const result = await advanceImportPlan(contextID, planID)
-      setMessage(`${result.completed_stage} complete; next stage: ${result.next_stage}.`)
+      setMessage(
+        result.snapshot_hash
+          ? 'Every source page was read twice and matched; the capture is sealed for review.'
+          : `${result.completed_stage} complete; next stage: ${result.next_stage}.`,
+      )
       if (result.snapshot_hash) {
         setSnapshotHash(result.snapshot_hash)
         showPage(await importRows(contextID, planID))
@@ -760,7 +768,13 @@ function ImportContents({
               </Button>
             ) : null}
           </div>
-          {contexts.isError ? <p role="alert">Routing contexts could not be loaded.</p> : null}
+          {contexts.isError ? (
+            <p role="alert">
+              {contexts.error instanceof ApiError && contexts.error.status === 403
+                ? 'Routing contexts could not be loaded: choosing one needs the entities.read permission.'
+                : 'Routing contexts could not be loaded.'}
+            </p>
+          ) : null}
           {selectedContext ? (
             <p>
               Selected routing context:{' '}
@@ -771,12 +785,21 @@ function ImportContents({
           ) : null}
           {canWrite && contextID ? (
             <form className={styles.form} onSubmit={configure}>
-              <h3>Configure LibreNMS source</h3>
+              <h3>Configure live source</h3>
               <p>
                 Live access requires deployment-approved HTTPS egress and a tenant-scoped secret
-                reference.
+                reference. For PRTG, the reference names a PRTG API v2 API key.
               </p>
               <div className={styles.row}>
+                <Select
+                  label="Live source"
+                  value={liveKind}
+                  onChange={(event) => setLiveKind(event.target.value as LiveImportSource)}
+                  options={[
+                    { value: 'librenms', label: 'LibreNMS' },
+                    { value: 'prtg', label: 'PRTG Network Monitor (API v2)' },
+                  ]}
+                />
                 <Field
                   label="Source instance"
                   required

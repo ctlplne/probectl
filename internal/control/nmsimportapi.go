@@ -53,6 +53,18 @@ func (s *Server) nmsImportContext(r *http.Request, contextID, permission string)
 	return ctx, scope.ContextID, nil
 }
 
+// liveNMSImportKind maps a request's source_kind to a source read live over
+// HTTPS: empty is LibreNMS, as before PRTG could be read live (FX-48, F18).
+func liveNMSImportKind(kind string) (nmsimport.Kind, bool) {
+	switch kind {
+	case "", "librenms":
+		return nmsimport.LibreNMS, true
+	case "prtg":
+		return nmsimport.PRTG, true
+	}
+	return "", false
+}
+
 func (s *Server) nmsImportCaptureStore(r *http.Request) nmsimport.CaptureStore {
 	return nmsimport.NewCaptureStore(s.pool,
 		func(ctx context.Context, sc tenancy.Scope, action, target string, data map[string]any) error {
@@ -69,9 +81,14 @@ func (s *Server) handleConfigureNMSImportSource(w http.ResponseWriter, r *http.R
 		InstanceRef   string `json:"instance_ref"`
 		Origin        string `json:"https_origin"`
 		CredentialRef string `json:"credential_ref"`
+		SourceKind    string `json:"source_kind"`
 	}
 	if err := decodeJSONLimit(r, 8<<10, &req); err != nil {
 		return err
+	}
+	kind, ok := liveNMSImportKind(req.SourceKind)
+	if !ok {
+		return apierror.BadRequest("invalid import source kind")
 	}
 	ctx, contextID, err := s.nmsImportContext(r, req.ContextID, permNMSImportWrite)
 	if err != nil {
@@ -80,7 +97,11 @@ func (s *Server) handleConfigureNMSImportSource(w http.ResponseWriter, r *http.R
 	if s.cfg == nil || len(s.cfg.NMSImportApprovedCIDRs) == 0 || s.cfg.NMSImportRefPrefix == "" {
 		return apierror.Unavailable("live NMS import is not configured")
 	}
-	sourceID, err := s.nmsImportCaptureStore(r).ConfigureLibreNMSHTTPSource(ctx, contextID,
+	configure := s.nmsImportCaptureStore(r).ConfigureLibreNMSHTTPSource
+	if kind == nmsimport.PRTG {
+		configure = s.nmsImportCaptureStore(r).ConfigurePRTGHTTPSource
+	}
+	sourceID, err := configure(ctx, contextID,
 		req.InstanceRef, req.Origin, req.CredentialRef, s.cfg.NMSImportRefPrefix,
 		s.cfg.NMSImportApprovedCIDRs, s.cfg.NMSImportCAFile, s.cfg.NMSImportTimeout)
 	switch {
@@ -99,16 +120,21 @@ func (s *Server) handleConfigureNMSImportSource(w http.ResponseWriter, r *http.R
 // version. It works even after the deployment removes the outbound policy.
 func (s *Server) handleDisableNMSImportSource(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
-		ContextID string `json:"context_id"`
+		ContextID  string `json:"context_id"`
+		SourceKind string `json:"source_kind"`
 	}
 	if err := decodeJSONLimit(r, 8<<10, &req); err != nil {
 		return err
+	}
+	kind, ok := liveNMSImportKind(req.SourceKind)
+	if !ok {
+		return apierror.BadRequest("invalid import source kind")
 	}
 	ctx, contextID, err := s.nmsImportContext(r, req.ContextID, permNMSImportWrite)
 	if err != nil {
 		return err
 	}
-	err = s.nmsImportCaptureStore(r).DisableLibreNMSHTTPSource(ctx, contextID, r.PathValue("instance"))
+	err = s.nmsImportCaptureStore(r).DisableHTTPSource(ctx, kind, contextID, r.PathValue("instance"))
 	switch {
 	case errors.Is(err, nmsimport.ErrPlanUnavailable):
 		return apierror.NotFound("import source not found in this routing context")
@@ -119,7 +145,8 @@ func (s *Server) handleDisableNMSImportSource(w http.ResponseWriter, r *http.Req
 	return nil
 }
 
-// LibreNMS starts an inert plan bound to the enabled source version.
+// A LibreNMS or PRTG source starts an inert plan bound to the enabled source
+// version.
 // An attached discovery source publishes a complete plan for human review.
 func (s *Server) handleStartNMSImportLivePlan(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
@@ -134,17 +161,17 @@ func (s *Server) handleStartNMSImportLivePlan(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		return err
 	}
-	switch req.SourceKind {
-	case "", "librenms":
-	case "rmm":
+	if req.SourceKind == "rmm" {
 		return s.startDiscoveryInventorySync(ctx, w, r, contextID, req.InstanceRef)
-	default:
+	}
+	kind, ok := liveNMSImportKind(req.SourceKind)
+	if !ok {
 		return apierror.BadRequest("invalid import source kind")
 	}
 	if s.cfg == nil || len(s.cfg.NMSImportApprovedCIDRs) == 0 || s.cfg.NMSImportRefPrefix == "" {
 		return apierror.Unavailable("live NMS import is not configured")
 	}
-	planID, err := s.nmsImportCaptureStore(r).StartConfiguredLibreNMSPlan(ctx,
+	planID, err := s.nmsImportCaptureStore(r).StartConfiguredPlan(ctx, kind,
 		contextID, req.InstanceRef)
 	switch {
 	case errors.Is(err, nmsimport.ErrPlanUnavailable):
@@ -215,7 +242,7 @@ func (s *Server) handleAdvanceNMSImportLivePlan(w http.ResponseWriter, r *http.R
 	// Leave time for tenant page/audit transactions inside the listener's
 	// 15-second write deadline even when a deployment permits slower fetches.
 	fetchTimeout := min(s.cfg.NMSImportTimeout, 10*time.Second)
-	progress, err := s.nmsImportCaptureStore(r).CaptureNextConfiguredLibreNMSStage(ctx,
+	progress, err := s.nmsImportCaptureStore(r).CaptureNextConfiguredStage(ctx,
 		contextID, r.PathValue("id"), nmsimport.LibreNMSFetchPolicy{
 			ApprovedCIDRs: s.cfg.NMSImportApprovedCIDRs, CAFile: s.cfg.NMSImportCAFile,
 			AllowedRefPrefix: s.cfg.NMSImportRefPrefix, Resolver: resolver,
@@ -262,7 +289,7 @@ func (s *Server) handleVerifyNMSImportBeforeApply(w http.ResponseWriter, r *http
 	// Reserve time for the tenant receipt and audit transaction within the
 	// listener's write deadline, just as the initial capture route does.
 	fetchTimeout := min(s.cfg.NMSImportTimeout, 10*time.Second)
-	progress, err := s.nmsImportCaptureStore(r).VerifyNextConfiguredLibreNMSForApply(ctx,
+	progress, err := s.nmsImportCaptureStore(r).VerifyNextConfiguredForApply(ctx,
 		contextID, r.PathValue("id"), req.SnapshotHash, req.ReviewHash,
 		nmsimport.LibreNMSFetchPolicy{
 			ApprovedCIDRs: s.cfg.NMSImportApprovedCIDRs, CAFile: s.cfg.NMSImportCAFile,

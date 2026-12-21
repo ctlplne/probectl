@@ -184,7 +184,7 @@ func (s CaptureStore) acquireApplyVerification(ctx context.Context,
 		if err != nil {
 			return err
 		}
-		if meta.source != LibreNMS || meta.configVersion == 0 ||
+		if !liveFetchSource(meta.source) || meta.configVersion == 0 ||
 			(meta.state != "preview" && meta.state != "applying") ||
 			meta.snapshotHash != snapshotHash {
 			return ErrPlanUnavailable

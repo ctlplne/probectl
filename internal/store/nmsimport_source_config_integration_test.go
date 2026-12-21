@@ -746,19 +746,19 @@ func TestNMSImportSourceConfigTenantScopeAndPlanVersion(t *testing.T) {
 	}
 	requestsBeforeDisable := requests.Load()
 	resolvesBeforeDisable := resolver.resolves
-	if err := capturer.DisableLibreNMSHTTPSource(scopeB, contextID, "config-lab"); !errors.Is(err, nmsimport.ErrPlanUnavailable) {
+	if err := capturer.DisableHTTPSource(scopeB, nmsimport.LibreNMS, contextID, "config-lab"); !errors.Is(err, nmsimport.ErrPlanUnavailable) {
 		t.Fatalf("foreign tenant disabled source: %v", err)
 	}
 	failAudit = true
-	if err := capturer.DisableLibreNMSHTTPSource(scopeA, contextID, "config-lab"); !errors.Is(err, auditFailure) {
+	if err := capturer.DisableHTTPSource(scopeA, nmsimport.LibreNMS, contextID, "config-lab"); !errors.Is(err, auditFailure) {
 		t.Fatalf("source disable survived audit failure: %v", err)
 	}
 	failAudit = false
-	if err := capturer.DisableLibreNMSHTTPSource(scopeA, contextID, "config-lab"); err != nil {
+	if err := capturer.DisableHTTPSource(scopeA, nmsimport.LibreNMS, contextID, "config-lab"); err != nil {
 		t.Fatal(err)
 	}
 	afterDisable := auditEvents
-	if err := capturer.DisableLibreNMSHTTPSource(scopeA, contextID, "config-lab"); err != nil || auditEvents != afterDisable {
+	if err := capturer.DisableHTTPSource(scopeA, nmsimport.LibreNMS, contextID, "config-lab"); err != nil || auditEvents != afterDisable {
 		t.Fatalf("idempotent disable duplicated audit: events=%d err=%v", auditEvents, err)
 	}
 	if _, err := capturer.OpenConfiguredLibreNMS(scopeA, contextID, currentPlan,

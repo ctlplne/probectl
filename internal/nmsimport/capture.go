@@ -91,18 +91,22 @@ func (s CaptureStore) StartExportPreviewPlan(ctx context.Context, contextID stri
 	return s.startPlan(ctx, contextID, source, instanceRef, hex.EncodeToString(nonce), false)
 }
 
-// StartConfiguredLibreNMSPlan starts an inert plan only from an enabled source
-// already configured in this tenant and context. A fresh internal generation
+// StartConfiguredPlan starts an inert live plan of kind, LibreNMS or PRTG
+// (FX-48, F18), only from an enabled source already configured in this tenant
+// and context. A fresh internal generation
 // nonce separates independent captures; the sealed snapshot hash later proves
 // their actual normalized content. The source row stays locked through plan
 // insertion so disable/reconfiguration cannot race its version binding.
-func (s CaptureStore) StartConfiguredLibreNMSPlan(ctx context.Context,
+func (s CaptureStore) StartConfiguredPlan(ctx context.Context, kind Kind,
 	contextID, instanceRef string) (string, error) {
+	if !liveFetchSource(kind) {
+		return "", ErrInvalidPage
+	}
 	nonce, err := crypto.Random(32)
 	if err != nil {
 		return "", err
 	}
-	return s.startPlan(ctx, contextID, LibreNMS, instanceRef, hex.EncodeToString(nonce), true)
+	return s.startPlan(ctx, contextID, kind, instanceRef, hex.EncodeToString(nonce), true)
 }
 
 func (s CaptureStore) startPlan(ctx context.Context, contextID string,

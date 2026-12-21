@@ -102,6 +102,8 @@ func TestCLISubcommandHelpIsOffline(t *testing.T) {
 		{args: []string{"api", "GET", "/v1/tests"}},
 		{args: []string{"topology", "show"}, want: "--query include_cloud=true"},
 		{args: []string{"nms-import", "start-live"}, want: `"source_kind":"rmm"`},
+		{args: []string{"nms-import", "start-live"}, want: `"source_kind":"prtg"`},
+		{args: []string{"nms-import", "configure-source"}, want: `"source_kind":"prtg"`},
 	}
 	env := func(k string) string {
 		if k == "PROBECTL_API_URL" {

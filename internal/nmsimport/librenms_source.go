@@ -123,15 +123,31 @@ func validMembershipName(name string) bool {
 }
 
 func (s *LibreNMSHTTPSource) openPath(ctx context.Context, path string) (io.ReadCloser, error) {
-	if s == nil || s.client == nil || s.resolver == nil {
+	if s == nil {
 		return nil, ErrSourceUnavailable
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.origin+path, nil)
-	if err != nil || request.URL.Scheme != "https" || request.URL.RawQuery != "" ||
+	return openSourceRequest(ctx, s.client, s.resolver, s.credentialRef, s.origin, path, "")
+}
+
+// openSourceRequest sends one GET for exactly origin+path?query, with the
+// configured reference resolved to a bearer token only for this request. A
+// URL that parses to anything else, or a non-200 answer, is refused; an
+// answer's untrusted body is closed unread.
+func openSourceRequest(ctx context.Context, client *http.Client, resolver SourceTokenResolver,
+	credentialRef, origin, path, query string) (io.ReadCloser, error) {
+	if client == nil || resolver == nil {
+		return nil, ErrSourceUnavailable
+	}
+	target := origin + path
+	if query != "" {
+		target += "?" + query
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil || request.URL.Scheme != "https" || request.URL.RawQuery != query ||
 		request.URL.Fragment != "" || request.URL.EscapedPath() != path {
 		return nil, ErrSourceUnavailable
 	}
-	token, release, err := s.resolver.ResolveBytesUncached(ctx, s.credentialRef)
+	token, release, err := resolver.ResolveBytesUncached(ctx, credentialRef)
 	if err != nil || release == nil || len(token) == 0 || len(token) > 8192 || !safeBearerToken(token) {
 		if release != nil {
 			release()
@@ -140,7 +156,7 @@ func (s *LibreNMSHTTPSource) openPath(ctx context.Context, path string) (io.Read
 	}
 	request.Header.Set("Authorization", "Bearer "+string(token))
 	request.Header.Set("Accept", "application/json")
-	response, err := s.client.Do(request)
+	response, err := client.Do(request)
 	request.Header.Del("Authorization")
 	release()
 	if err != nil {

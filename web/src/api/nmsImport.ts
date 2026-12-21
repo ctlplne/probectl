@@ -179,16 +179,24 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 })
 
+/** A source the control plane reads live over HTTPS, one bounded page per advance. */
+export type LiveImportSource = 'librenms' | 'prtg'
+
 export function configureImportSource(input: {
   context_id: string
   instance_ref: string
   https_origin: string
   credential_ref: string
+  source_kind: LiveImportSource
 }) {
   return apiFetch<ImportConfigureResponse>('/nms-imports/sources', jsonInit('POST', input))
 }
 
-export function startImportPlan(contextID: string, instanceRef: string, sourceKind?: 'rmm') {
+export function startImportPlan(
+  contextID: string,
+  instanceRef: string,
+  sourceKind: LiveImportSource | 'rmm',
+) {
   return apiFetch<ImportStartResponse>(
     '/nms-imports/live-plans',
     jsonInit('POST', { context_id: contextID, instance_ref: instanceRef, source_kind: sourceKind }),

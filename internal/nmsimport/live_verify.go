@@ -118,20 +118,32 @@ func (s CaptureStore) verifyConfiguredLibreNMSStage(ctx context.Context,
 		}
 		return LiveCaptureProgress{}, ErrInvalidPage
 	}
-	return s.finishConfiguredLibreNMSVerification(ctx, contextID, planID,
-		step, resource, receipt)
+	return s.finishConfiguredVerification(ctx, contextID, planID, step, resource, receipt, LibreNMS,
+		func(ctx context.Context, sc tenancy.Scope) (string, string, error) {
+			next, nextGroup, err := nextLiveCaptureStage(ctx, sc, contextID, planID, resource, step.GroupID)
+			if err != nil {
+				return "", "", err
+			}
+			if resource == "rules" {
+				return "complete", nextGroup, nil
+			}
+			return "verify_" + next, nextGroup, nil
+		})
 }
 
-func (s CaptureStore) finishConfiguredLibreNMSVerification(ctx context.Context,
+// finishConfiguredVerification marks one verified capture step of a live plan
+// of source and moves its cursor to the stage nextStage names.
+func (s CaptureStore) finishConfiguredVerification(ctx context.Context,
 	contextID, planID string, step LiveCaptureStep, resource string,
-	receipt liveStageReceipt) (LiveCaptureProgress, error) {
+	receipt liveStageReceipt, source Kind,
+	nextStage func(context.Context, tenancy.Scope) (string, string, error)) (LiveCaptureProgress, error) {
 	var result LiveCaptureProgress
 	err := tenancy.InTenant(ctx, s.pool, func(ctx context.Context, sc tenancy.Scope) error {
 		meta, err := loadCaptureMeta(ctx, sc, contextID, planID, true)
 		if err != nil {
 			return err
 		}
-		if meta.source != LibreNMS || meta.configVersion == 0 || meta.state != "capturing" {
+		if meta.source != source || meta.configVersion == 0 || meta.state != "capturing" {
 			return ErrPlanUnavailable
 		}
 		var stage, groupID, leaseHash string
@@ -161,14 +173,9 @@ func (s CaptureStore) finishConfiguredLibreNMSVerification(ctx context.Context,
 		if updated.RowsAffected() != 1 {
 			return ErrPlanUnavailable
 		}
-		next, nextGroup, err := nextLiveCaptureStage(ctx, sc, contextID, planID, resource, groupID)
+		next, nextGroup, err := nextStage(ctx, sc)
 		if err != nil {
 			return err
-		}
-		if resource == "rules" {
-			next = "complete"
-		} else {
-			next = "verify_" + next
 		}
 		if _, err := sc.Q.Exec(ctx, `UPDATE nms_import_plans SET
 			capture_stage=$4,capture_group_cursor=$5,

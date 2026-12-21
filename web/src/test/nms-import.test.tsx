@@ -16,7 +16,7 @@ const sourceID = '00000000-0000-4000-8000-000000000305'
 const snapshotHash = 'a'.repeat(64)
 const reviewHash = 'b'.repeat(64)
 
-test('RMM sync follows the signed-in tenant and works with import permissions alone', async () => {
+test('RMM sync follows the signed-in tenant with import and entity read permissions only', async () => {
   const fallback = defaultFetch()
   const starts: unknown[] = []
   vi.stubGlobal(
@@ -64,7 +64,7 @@ test('RMM sync follows the signed-in tenant and works with import permissions al
       return fallback(input, init)
     }),
   )
-  const permissions = ['nms.import.read', 'nms.import.write']
+  const permissions = ['entities.read', 'nms.import.read', 'nms.import.write']
   renderApp('/admin?section=inventory', {
     me: {
       tenant_id: '00000000-0000-4000-8000-000000000300',
@@ -92,6 +92,38 @@ test('RMM sync follows the signed-in tenant and works with import permissions al
   expect(screen.queryByRole('cell', { name: /Owned RMM device/ })).toBeNull()
   expect(starts).toHaveLength(1)
 }, 30_000)
+
+test('An import-only role is told which permission choosing a routing context needs', async () => {
+  const fallback = defaultFetch()
+  const requests: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = pathOf(input)
+      if (path.startsWith('/v1/nms-imports/')) requests.push(path)
+      // The server lists routing contexts only with entities.read.
+      if (path === '/v1/entity-contexts') return jsonResponse({ error: 'forbidden' }, 403)
+      return fallback(input, init)
+    }),
+  )
+  renderApp('/admin?section=inventory', {
+    me: {
+      tenant_id: '00000000-0000-4000-8000-000000000320',
+      permissions: ['nms.import.read', 'nms.import.write'],
+    },
+  })
+  const card = (await screen.findByText('Incumbent NMS import')).closest('[data-nms-import]')
+  expect(card).not.toBeNull()
+  const region = within(card as HTMLElement)
+  expect(
+    await region.findByText(
+      'Routing contexts could not be loaded: choosing one needs the entities.read permission.',
+    ),
+  ).toBeInTheDocument()
+  expect(region.queryByRole('heading', { name: 'Configure live source' })).toBeNull()
+  expect(region.queryByRole('button', { name: 'Start inert plan' })).toBeNull()
+  expect(requests).toEqual([])
+})
 
 test('Admin export preview uploads documented pages within each selected tenant', async () => {
   const cases = [
@@ -401,6 +433,11 @@ test('Admin import requires explicit tenant-context review before an inert dry r
   await userEvent.click(region.getByRole('button', { name: 'Start inert plan' }))
   expect(await region.findByText(/Inert capture plan started/)).toBeInTheDocument()
   await userEvent.click(region.getByRole('button', { name: 'Advance one endpoint' }))
+  expect(
+    await region.findByText(
+      'Every source page was read twice and matched; the capture is sealed for review.',
+    ),
+  ).toBeInTheDocument()
   const rows = await region.findByRole('table', { name: 'Import source rows' })
   expect(within(rows).getByText('site_unmapped')).toBeInTheDocument()
   expect(within(rows).getByText('10.42.0.1', { exact: false })).toBeInTheDocument()
@@ -476,6 +513,81 @@ test('Admin import requires explicit tenant-context review before an inert dry r
   expect(blueRegion.queryByText('Edge R1')).toBeNull()
   expect(blueRegion.getByLabelText('Source instance')).toHaveValue('')
   expect(blueRegion.getByLabelText('Import plan ID')).toHaveValue('')
+})
+
+test('Admin configures and starts a PRTG live source in the selected tenant context', async () => {
+  const contextID = '00000000-0000-4000-8000-000000000311'
+  const planID = '00000000-0000-4000-8000-000000000312'
+  const fallback = defaultFetch()
+  const requests: Array<{ path: string; body: Record<string, unknown> }> = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = pathOf(input)
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+      if (path.startsWith('/v1/nms-imports/')) requests.push({ path, body })
+      if (path === '/v1/entity-contexts')
+        return jsonResponse({
+          items: [
+            {
+              context_id: contextID,
+              site_id: contextID,
+              vrf_id: contextID,
+              site_label: 'West DC',
+              vrf_label: 'Private',
+            },
+          ],
+        })
+      if (path === '/v1/nms-imports/sources') return jsonResponse({ source_id: planID }, 201)
+      if (path === '/v1/nms-imports/live-plans')
+        return jsonResponse({ plan_id: planID, state: 'capturing' }, 201)
+      if (path === `/v1/nms-imports/${planID}/advance`)
+        return jsonResponse({
+          completed_stage: 'devices',
+          next_stage: 'devices',
+          pages: 1,
+          rows: 3000,
+        })
+      return fallback(input, init)
+    }),
+  )
+
+  renderApp('/admin?section=inventory', {
+    me: {
+      tenant_id: '00000000-0000-4000-8000-000000000310',
+      permissions: ['nms.import.read', 'nms.import.write'],
+    },
+  })
+  const card = (await screen.findByText('Incumbent NMS import')).closest('[data-nms-import]')
+  expect(card).not.toBeNull()
+  const region = within(card as HTMLElement)
+  expect(await region.findByText('West DC / Private', { selector: 'strong' })).toBeInTheDocument()
+  expect(region.getByRole('heading', { name: 'Configure live source' })).toBeInTheDocument()
+  await userEvent.selectOptions(region.getByLabelText('Live source'), 'prtg')
+  await userEvent.type(region.getByLabelText('Source instance'), 'prtg-lab')
+  await userEvent.type(region.getByLabelText('HTTPS origin'), 'https://prtg.example.test:1616')
+  await userEvent.type(region.getByLabelText('Credential reference'), 'vault:probectl/nms/t/prtg')
+  await userEvent.click(region.getByRole('button', { name: 'Configure source' }))
+  expect(await region.findByText(/Source configured in this routing context/)).toBeInTheDocument()
+  await userEvent.click(region.getByRole('button', { name: 'Start inert plan' }))
+  expect(await region.findByText(/Inert capture plan started/)).toBeInTheDocument()
+  await userEvent.click(region.getByRole('button', { name: 'Advance one endpoint' }))
+  expect(await region.findByText('devices complete; next stage: devices.')).toBeInTheDocument()
+  expect(requests.find((request) => request.path === '/v1/nms-imports/sources')?.body).toEqual({
+    context_id: contextID,
+    instance_ref: 'prtg-lab',
+    https_origin: 'https://prtg.example.test:1616',
+    credential_ref: 'vault:probectl/nms/t/prtg',
+    source_kind: 'prtg',
+  })
+  expect(requests.find((request) => request.path === '/v1/nms-imports/live-plans')?.body).toEqual({
+    context_id: contextID,
+    instance_ref: 'prtg-lab',
+    source_kind: 'prtg',
+  })
+  expect(requests.find((request) => request.path.endsWith('/advance'))?.body).toEqual({
+    context_id: contextID,
+  })
 })
 
 test('Admin review can refresh an exact source group without an entity target', async () => {

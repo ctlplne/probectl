@@ -405,6 +405,20 @@
       ]
     },
     {
+      "ref": "test:internal/control/nmsimport_prtg_live_integration_test.go#TestPRTGLiveImportReadsEveryPageThroughTheRoutes",
+      "profile": "integration",
+      "capabilities": [
+        "F18"
+      ]
+    },
+    {
+      "ref": "test:internal/control/nmsimport_prtg_served_integration_test.go#TestPRTGLiveImportServedInBothThemes",
+      "profile": "integration",
+      "capabilities": [
+        "F18"
+      ]
+    },
+    {
       "ref": "test:internal/control/bgp_feeds_boundary_integration_test.go#TestBGPAnalyzerFeedBoundaryRealStack",
       "profile": "integration",
       "capabilities": [
@@ -841,6 +855,13 @@
     },
     {
       "ref": "test:ee/silo/device_syslog_fault_queue_integration_test.go#TestSiloSyslogFaultQueueKeepsLocalOriginalsAfterCatchUp",
+      "profile": "integration",
+      "capabilities": [
+        "F18"
+      ]
+    },
+    {
+      "ref": "test:ee/silo/nms_import_prtg_integration_test.go#TestSiloCatchUpBringsNMSImportChecksToThePRTGShape",
       "profile": "integration",
       "capabilities": [
         "F18"

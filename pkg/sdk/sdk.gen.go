@@ -11288,7 +11288,7 @@ func (c *Client) PreviewNmsImportPollTarget(ctx context.Context, req PreviewNmsI
 	return &out, nil
 }
 
-// Configure one tenant and routing-context owned LibreNMS HTTPS import source
+// Configure one tenant and routing-context owned LibreNMS or PRTG HTTPS import source
 type ConfigureLibreNmsImportSourceRequest struct {
 	Body *map[string]any `json:"-"`
 }
@@ -11319,7 +11319,7 @@ func (c *Client) DisableLibreNmsImportSource(ctx context.Context, req DisableLib
 	return c.doJSON(ctx, http.MethodPost, path, query, req.Body, nil)
 }
 
-// Capture or verify one configured LibreNMS endpoint
+// Capture or verify one configured LibreNMS or PRTG endpoint
 type AdvanceConfiguredLibreNmsImportPlanRequest struct {
 	Id   string          `json:"-"`
 	Body *map[string]any `json:"-"`

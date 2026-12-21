@@ -11,24 +11,34 @@ import (
 	"strings"
 )
 
-// PRTG API v2 experimental device/group lists return arrays of tree nodes.
-// A future caller must follow Link pagination, capture probes as well, and resolve
-// every parent by ID before preview can propose a destination group or site.
-// These endpoints remain versioned preview until a live trial is available.
+// PRTG API v2's experimental device, group and probe lists (GET
+// /api/v2/experimental/devices, /groups and /probes) return arrays of tree
+// nodes, at most PRTGPageLimit per request, paged by offset and limit. A node
+// names its parent as an object, {"id","name","href","type"}; an older saved
+// export may carry a flat "parentid" instead, and both are read. Parents stay
+// IDs here: preview proposes no destination group or site from them.
 func parsePRTGDevices(r io.Reader) (Snapshot, error) { return parsePRTGTreePage(r, "device") }
 func parsePRTGGroups(r io.Reader) (Snapshot, error)  { return parsePRTGTreePage(r, "group") }
 func parsePRTGProbes(r io.Reader) (Snapshot, error)  { return parsePRTGTreePage(r, "probe") }
 
+// PRTGPageLimit is the most objects one PRTG API v2 list request returns.
+const PRTGPageLimit = 3000
+
+type prtgReference struct {
+	ID sourceID `json:"id"`
+}
+
 func parsePRTGTreePage(r io.Reader, kind string) (Snapshot, error) {
 	var page []struct {
-		ID       sourceID `json:"id"`
-		ParentID sourceID `json:"parentid"`
-		Name     string   `json:"name"`
+		ID       sourceID       `json:"id"`
+		Parent   *prtgReference `json:"parent"`
+		ParentID sourceID       `json:"parentid"`
+		Name     string         `json:"name"`
 		Basic    struct {
 			Host string `json:"host"`
 		} `json:"basic"`
 	}
-	if err := decodePage(r, &page); err != nil || page == nil || len(page) > 3000 {
+	if err := decodePage(r, &page); err != nil || page == nil || len(page) > PRTGPageLimit {
 		return Snapshot{}, ErrInvalidPage
 	}
 	out := Snapshot{Source: PRTG, Rows: make([]Row, 0, len(page))}
@@ -42,7 +52,14 @@ func parsePRTGTreePage(r io.Reader, kind string) (Snapshot, error) {
 			return Snapshot{}, ErrInvalidPage
 		}
 		seen[id] = struct{}{}
-		row := Row{Kind: kind, ExternalID: id, ParentID: string(object.ParentID),
+		parent := string(object.ParentID)
+		if object.Parent != nil {
+			if parent != "" && parent != string(object.Parent.ID) {
+				return Snapshot{}, ErrInvalidPage
+			}
+			parent = string(object.Parent.ID)
+		}
+		row := Row{Kind: kind, ExternalID: id, ParentID: parent,
 			Label: safeLabel(object.Name), UnmappedCodes: []string{"parent_unresolved", "site_unmapped"}}
 		if row.Label == "" {
 			row.UnmappedCodes = append(row.UnmappedCodes, "missing_safe_label")

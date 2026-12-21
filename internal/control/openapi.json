@@ -7849,7 +7849,7 @@
         "x-required-permission": "nms.import.write",
         "operationId": "startConfiguredLibreNMSImportPlan",
         "summary": "Start a review plan from a configured inventory source",
-        "description": "The authenticated tenant and stored routing context determine authority. LibreNMS creates an inert capture plan and resolves credentials during advance. An MSP RMM source resolves its deployment-provisioned site and read credential, captures the site's device inventory and returns a sealed plan. Both require explicit human review before any destination write.",
+        "description": "The authenticated tenant and stored routing context determine authority. A LibreNMS or PRTG source creates an inert capture plan and resolves credentials during advance. An MSP RMM source resolves its deployment-provisioned site and read credential, captures the site's device inventory and returns a sealed plan. Both require explicit human review before any destination write.",
         "tags": ["entities"],
         "parameters": [{"$ref": "#/components/parameters/TenantHeader"}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {
@@ -7858,11 +7858,11 @@
           "properties": {
             "context_id": {"type": "string", "format": "uuid"},
             "instance_ref": {"type": "string", "minLength": 1, "maxLength": 128},
-            "source_kind": {"type": "string", "enum": ["librenms", "rmm"], "default": "librenms"}
+            "source_kind": {"type": "string", "enum": ["librenms", "prtg", "rmm"], "default": "librenms"}
           }
         }}}},
         "responses": {
-          "201": {"description": "Opaque ID of a LibreNMS capture or a sealed RMM review plan.", "content": {"application/json": {"schema": {
+          "201": {"description": "Opaque ID of a LibreNMS or PRTG capture or a sealed RMM review plan.", "content": {"application/json": {"schema": {
             "type": "object", "required": ["plan_id", "state"],
             "properties": {
               "plan_id": {"type": "string", "format": "uuid"},
@@ -7911,8 +7911,8 @@
       "post": {
         "x-required-permission": "nms.import.write",
         "operationId": "advanceConfiguredLibreNMSImportPlan",
-        "summary": "Capture or verify one configured LibreNMS endpoint",
-        "description": "The authenticated tenant and stored routing context determine authority. The server selects exactly one source endpoint from the tenant plan cursor. Each complete response commits bounded redacted page receipts; a second read must match each endpoint before the plan can seal. A partial or changed response leaves the plan inert and may be retried. No vendor payload chooses a destination, and no destination entity or alert changes here.",
+        "summary": "Capture or verify one configured LibreNMS or PRTG endpoint",
+        "description": "The authenticated tenant and stored routing context determine authority. The server selects exactly one source endpoint from the tenant plan cursor. Each complete response commits bounded redacted page receipts; a second read must match each endpoint before the plan can seal. A PRTG plan reads its device, group and probe lists one page of up to 3,000 objects at a time, following offsets. A partial or changed response leaves the plan inert and may be retried. No vendor payload chooses a destination, and no destination entity or alert changes here.",
         "tags": ["entities"],
         "parameters": [
           {"$ref": "#/components/parameters/TenantHeader"},
@@ -8005,8 +8005,8 @@
       "post": {
         "x-required-permission": "nms.import.write",
         "operationId": "configureLibreNMSImportSource",
-        "summary": "Configure one tenant and routing-context owned LibreNMS HTTPS import source",
-        "description": "The deployment must opt in with approved egress CIDRs and a tenant-namespaced secret-reference policy. This call stores an origin and reference only; it makes no outbound request. The request's context is resolved through tenant RLS before policy evaluation. No credential value or source body is accepted.",
+        "summary": "Configure one tenant and routing-context owned LibreNMS or PRTG HTTPS import source",
+        "description": "The deployment must opt in with approved egress CIDRs and a tenant-namespaced secret-reference policy. source_kind selects LibreNMS (the default) or PRTG Network Monitor, whose reference names a PRTG API v2 API key. This call stores an origin and reference only; it makes no outbound request. The request's context is resolved through tenant RLS before policy evaluation. No credential value or source body is accepted.",
         "tags": ["entities"],
         "parameters": [{"$ref": "#/components/parameters/TenantHeader"}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {
@@ -8016,7 +8016,8 @@
             "context_id": {"type": "string", "format": "uuid"},
             "instance_ref": {"type": "string", "minLength": 1, "maxLength": 128},
             "https_origin": {"type": "string", "format": "uri", "maxLength": 1024},
-            "credential_ref": {"type": "string", "maxLength": 512}
+            "credential_ref": {"type": "string", "maxLength": 512},
+            "source_kind": {"type": "string", "enum": ["librenms", "prtg"], "default": "librenms"}
           }
         }}}},
         "responses": {
@@ -8042,7 +8043,7 @@
         "requestBody": {"required": true, "content": {"application/json": {"schema": {
           "type": "object", "additionalProperties": false,
           "required": ["context_id"],
-          "properties": {"context_id": {"type": "string", "format": "uuid"}}
+          "properties": {"context_id": {"type": "string", "format": "uuid"}, "source_kind": {"type": "string", "enum": ["librenms", "prtg"], "default": "librenms"}}
         }}}},
         "responses": {
           "204": {"description": "Source disabled, including an already disabled source."},
