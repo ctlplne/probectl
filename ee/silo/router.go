@@ -262,8 +262,25 @@ func (r *Router) TargetsFor(ctx context.Context, tenantID string) (tenancy.Targe
 	}
 	if plane, ok := r.planes[row.residency]; ok {
 		t.CHBaseURL = plane.CHURL
+		t.StorePlacement = plane.Placement()
 	}
 	return t, nil
+}
+
+// Residency returns tenantID's residency plane from the registry ("" when
+// unpinned). Unlike TargetsFor it does not refuse a quarantined tenant, so
+// erasure can still reach a quarantined tenant's plane store; an unknown
+// tenant fails closed.
+func (r *Router) Residency(ctx context.Context, tenantID string) (string, error) {
+	reg, err := r.load(ctx)
+	if err != nil {
+		return "", err
+	}
+	row, ok := reg[tenantID]
+	if !ok {
+		return "", fmt.Errorf("%w: %s", ErrUnknownTenant, tenantID)
+	}
+	return row.residency, nil
 }
 
 // BusNamespaceTenants maps every active siloed/hybrid tenant's bus namespace

@@ -4217,14 +4217,15 @@ type IsolationRLSStatus struct {
 }
 
 type IsolationRoutingStatus struct {
-	ClickhouseDatabase                 string `json:"clickhouse_database,omitempty"`
-	ClickhouseResidencyPlaneConfigured bool   `json:"clickhouse_residency_plane_configured"`
-	Enabled                            bool   `json:"enabled"`
-	Error                              string `json:"error,omitempty"`
-	FailClosed                         bool   `json:"fail_closed"`
-	ObjectPrefix                       string `json:"object_prefix,omitempty"`
-	PgSchema                           string `json:"pg_schema,omitempty"`
-	Resolved                           bool   `json:"resolved"`
+	ClickhouseDatabase                 string            `json:"clickhouse_database,omitempty"`
+	ClickhouseResidencyPlaneConfigured bool              `json:"clickhouse_residency_plane_configured"`
+	Enabled                            bool              `json:"enabled"`
+	Error                              string            `json:"error,omitempty"`
+	FailClosed                         bool              `json:"fail_closed"`
+	ObjectPrefix                       string            `json:"object_prefix,omitempty"`
+	PgSchema                           string            `json:"pg_schema,omitempty"`
+	Resolved                           bool              `json:"resolved"`
+	StorePlacement                     map[string]string `json:"store_placement,omitempty"`
 }
 
 type IsolationStatus struct {

@@ -72,6 +72,9 @@ type Targets struct {
 	ObjectPrefix string
 	// Residency is the operator-facing data-plane name ("" = default).
 	Residency string
+	// StorePlacement maps each store holding a pinned tenant's data to
+	// "pinned", "in_region" or "unaccounted" (FX-48, F34; nil = unpinned).
+	StorePlacement map[string]string
 }
 
 // Router resolves a tenant's isolation targets. Implementations MUST fail

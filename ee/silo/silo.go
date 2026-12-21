@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ctlplne/probectl/internal/objectstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -47,14 +48,21 @@ func BusNamespace(slug string) string { return tenancy.BusNamespaceFor(slug) }
 // ObjectPrefix returns the tenant's object-store key namespace.
 func ObjectPrefix(tenantID string) string { return tenancy.SiloObjectPrefix(tenantID) }
 
-// DataPlane is a named residency target: where a pinned tenant's ClickHouse
-// data lives. The default plane ("") is the deployment's shared endpoints.
-// S-T2 pins the ClickHouse data plane; Postgres control state and the
-// object/bus backends are NOT region-pinned yet (S-EE2 territory) — that
-// honesty is part of the residency contract (docs/isolation.md).
+// DataPlane is a named residency target: where a pinned tenant's data lives.
+// The default plane ("") is the deployment's shared endpoints. A plane pins
+// ClickHouse and, optionally, objects; Postgres, the bus and metrics are not
+// pinned per plane yet and must be declared in-region (InRegion) or the
+// tenant is quarantined (FX-48, F34; residency.go, docs/isolation.md).
 type DataPlane struct {
 	Name  string
 	CHURL string
+	// Objects pins a pinned tenant's object keys to this plane (FX-48, F34);
+	// nil keeps them on the default store, which then needs InRegion.
+	Objects    objectstore.Store
+	ObjectsDir string
+	// InRegion names the shared services (postgres, objects, bus, metrics)
+	// the operator declares as running in this plane's region.
+	InRegion map[string]bool
 }
 
 // ParseDataPlanes parses the PROBECTL_DATAPLANES value:

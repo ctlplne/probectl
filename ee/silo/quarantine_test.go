@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -46,7 +47,7 @@ func TestRouterRefusesAQuarantinedTenantOnly(t *testing.T) {
 	ctx := context.Background()
 
 	got, err := r.TargetsFor(ctx, "t-x")
-	if !errors.Is(err, tenancy.ErrTenantQuarantined) || got != (tenancy.Targets{}) {
+	if !errors.Is(err, tenancy.ErrTenantQuarantined) || !reflect.DeepEqual(got, tenancy.Targets{}) {
 		t.Fatalf("TargetsFor(quarantined) = %+v, %v; want no target and the quarantine refusal", got, err)
 	}
 	y, err := r.TargetsFor(ctx, "t-y")
@@ -114,7 +115,14 @@ type fakeChecks struct {
 	reader    map[string]error
 	readerHit map[string]int
 	missing   map[string][]string // tenant -> tables its silo lacks
+	gaps      map[string][]string // plane -> stores it leaves unaccounted
 	catchUps  int
+}
+
+func (f *fakeChecks) ResidencyGaps(name string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.gaps[name]
 }
 
 func (f *fakeChecks) MissingSiloTables(_ context.Context, ids []string) (map[string][]string, error) {

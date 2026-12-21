@@ -119,7 +119,8 @@ type slowChecks struct {
 	proofs                 map[string]int
 }
 
-func (*slowChecks) ValidResidency(string) bool { return true }
+func (*slowChecks) ValidResidency(string) bool    { return true }
+func (*slowChecks) ResidencyGaps(string) []string { return nil }
 func (*slowChecks) MissingSiloTables(context.Context, []string) (map[string][]string, error) {
 	return nil, nil
 }

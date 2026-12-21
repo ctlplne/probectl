@@ -4059,6 +4059,7 @@ export interface IsolationRoutingStatus {
   object_prefix?: string
   pg_schema?: string
   resolved: boolean
+  store_placement?: { [key: string]: "pinned" | "in_region" | "unaccounted" }
 }
 
 export interface IsolationStatus {

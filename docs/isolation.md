@@ -344,12 +344,60 @@ on `search_path` and resolve the table to `public`
 
 ## Residency
 
-Residency pins a siloed or hybrid tenant's ClickHouse database to a named data
-plane from `PROBECTL_DATAPLANES`. The router sets the plane's URL on the
-tenant's targets ([`router.go:263-265`](../ee/silo/router.go)). Not pinned:
-Postgres, the metrics store, the object store and the bus brokers, which stay
-on the deployment's shared services. Multi-region control-plane mechanics are
-in [Multi-region](multi-region.md); per-tenant keys are in [BYOK](byok.md).
+Residency pins a siloed or hybrid tenant to a named data plane from
+`PROBECTL_DATAPLANES`, and every store that holds its data must stay in that
+plane's region ([`residency.go`](../ee/silo/residency.go)). A plane accounts for
+each store in one of two ways:
+
+| Store | Pinned to the plane | Declared in-region |
+| --- | --- | --- |
+| ClickHouse | always: the plane's own ClickHouse (`PROBECTL_DATAPLANES`) | not applicable |
+| Objects | the plane's own directory (`PROBECTL_DATAPLANE_OBJECTSTORE_DIRS`) | `objects` in `PROBECTL_DATAPLANE_IN_REGION` |
+| Postgres | not yet | `postgres` in `PROBECTL_DATAPLANE_IN_REGION` |
+| Bus | not yet | `bus` in `PROBECTL_DATAPLANE_IN_REGION` |
+| Metrics | not yet | `metrics` in `PROBECTL_DATAPLANE_IN_REGION` |
+
+A declaration is the operator stating that the deployment's shared service runs
+in the plane's region. That is how a single-region deployment keeps its pinned
+tenants: it declares its shared services for its one plane. A multi-region
+deployment whose shared Postgres runs elsewhere cannot make that declaration
+honestly, and its pinned tenants are refused until per-plane Postgres exists.
+
+Residency is enforced in three places:
+
+- **Quarantine.** A pinned tenant whose plane leaves any store unaccounted is
+  quarantined with the reason `residency_store_unaccounted`, and the detail
+  names the stores. Every read and write for it is refused until the plane
+  accounts for them and the control plane restarts.
+- **Objects.** The tenant object store routes each tenant's keys to its plane
+  ([`routed.go`](../internal/objectstore/routed.go)). A pinned tenant's
+  artifacts are written to, read from and erased from its plane's store. A
+  plane that cannot hold objects refuses the write, and nothing falls back to
+  the default store. Erasing a pinned tenant also clears copies written to the
+  default store before it was pinned.
+- **Visibility.** `GET /v1/isolation/status` shows the tenant, store by store,
+  whether its data sits on its plane (`pinned`), on a shared service declared
+  in-region (`in_region`), or nowhere accounted for (`unaccounted`), under
+  `silo_routing.store_placement`.
+
+The proof runs against the Postgres tenant registry and real directories
+([`residency_integration_test.go`](../ee/silo/residency_integration_test.go)).
+An `eu` plane pins its objects and declares the rest; a `us` plane accounts for
+nothing. The test checks four things:
+
+- The eu tenant's artifact lands only in eu's directory.
+- A pooled tenant's artifact stays on the default store.
+- The us tenant is quarantined, and its object write is refused.
+- Erasing the eu tenant empties eu's directory.
+
+In the [Helm](glossary.md#helm) chart, set `PROBECTL_DATAPLANE_OBJECTSTORE_DIRS` and
+`PROBECTL_DATAPLANE_IN_REGION` through `control.extraEnv`, as for
+`PROBECTL_DATAPLANES`. Mount each plane's object directory with
+`control.extraVolumes` and `control.extraVolumeMounts`, from storage in that
+plane's region.
+
+Multi-region control-plane mechanics are in [Multi-region](multi-region.md);
+per-tenant keys are in [BYOK](byok.md).
 
 ## Quarantine: one tenant fails, the rest run
 

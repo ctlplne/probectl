@@ -443,7 +443,7 @@ func attachIsolationAdmin(cfg *config.Config, srv *control.Server, lic *license.
 func attachSiloIsolation(ctx context.Context, cfg *config.Config, log *slog.Logger, pool *pgxpool.Pool,
 	flowStore flowstore.Store, pathCH *pathstore.ClickHouse, ebpfStore ebpfstore.Store, otelStore otelstore.Store, endpointStore endpointstore.Store,
 ) (provider.SiloOps, func(), error) {
-	planes, err := silo.ParseDataPlanes(cfg.DataPlanes)
+	planes, err := dataPlanes(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -457,6 +457,7 @@ func attachSiloIsolation(ctx context.Context, cfg *config.Config, log *slog.Logg
 	registry := tenancy.NewQuarantine()
 	tenancy.SetQuarantine(registry) // the API edges and /metrics read it too
 	router := silo.NewRouter(pool, planes, 0).WithQuarantine(registry)
+	silo.InstallResidencyObjects(router, planes) // FX-48 (F34): objects stay on their plane
 	quarantine := cfg.QuarantineOnSiloFailure()
 	// DPR-324 (D-62): a tenant pinned to a plane that is no longer configured
 	// would be routed to the default plane; refuse to start instead (stop
@@ -944,7 +945,7 @@ func attachEETenancyRouter(cfg *config.Config, pool *pgxpool.Pool, _ *slog.Logge
 	if pool == nil {
 		return nil
 	}
-	planes, err := silo.ParseDataPlanes(cfg.DataPlanes)
+	planes, err := dataPlanes(cfg)
 	if err != nil {
 		return err
 	}
@@ -960,8 +961,24 @@ func attachEETenancyRouter(cfg *config.Config, pool *pgxpool.Pool, _ *slog.Logge
 		return err
 	}
 	tenancy.SetSiloRequiredTables(required) // DPR-385
-	tenancy.SetRouter(silo.NewRouter(pool, planes, 0).WithQuarantine(registry))
+	router := silo.NewRouter(pool, planes, 0).WithQuarantine(registry)
+	silo.InstallResidencyObjects(router, planes) // FX-48 (F34): objects stay on their plane
+	tenancy.SetRouter(router)
 	return nil
+}
+
+// dataPlanes parses PROBECTL_DATAPLANES and applies each plane's residency
+// settings: its pinned object store and its in-region shared services
+// (FX-48, F34).
+func dataPlanes(cfg *config.Config) (map[string]silo.DataPlane, error) {
+	planes, err := silo.ParseDataPlanes(cfg.DataPlanes)
+	if err != nil {
+		return nil, err
+	}
+	if err := silo.ConfigureResidency(planes, cfg.DataPlaneObjectStoreDirs, cfg.DataPlaneInRegion); err != nil {
+		return nil, err
+	}
+	return planes, nil
 }
 
 // attachQuotaChecker installs the per-tenant quota seam when the license

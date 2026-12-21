@@ -69,6 +69,8 @@ func TestIsolationStatusUsesCallerTenantOnly(t *testing.T) {
 		BusNamespace: "t-acme",
 		ObjectPrefix: "silo/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
 		Residency:    "eu",
+		StorePlacement: map[string]string{"clickhouse": "pinned", "objects": "pinned",
+			"postgres": "in_region", "bus": "in_region", "metrics": "unaccounted"},
 	}}
 	tenancy.SetRouter(router)
 	defer tenancy.SetRouter(nil)
@@ -92,6 +94,11 @@ func TestIsolationStatusUsesCallerTenantOnly(t *testing.T) {
 	}
 	if !got.SiloRouting.Enabled || !got.SiloRouting.ClickHouseResidencyPlaneConfigured {
 		t.Fatalf("silo routing = %+v", got.SiloRouting)
+	}
+	// FX-48 (F34): the tenant sees where each store holding its data sits.
+	if got.SiloRouting.StorePlacement["objects"] != "pinned" || got.SiloRouting.StorePlacement["metrics"] != "unaccounted" ||
+		len(got.SiloRouting.StorePlacement) != 5 {
+		t.Fatalf("store placement = %v", got.SiloRouting.StorePlacement)
 	}
 	if strings.Contains(rec.Body.String(), "ch-eu.internal") {
 		t.Fatalf("status leaked internal data-plane URL:\n%s", rec.Body.String())

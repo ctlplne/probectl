@@ -40698,6 +40698,18 @@
           "object_prefix": {
             "type": "string"
           },
+          "store_placement": {
+            "type": "object",
+            "description": "For a tenant pinned to a residency plane: where each store holding its data sits (clickhouse, postgres, objects, bus, metrics). pinned = on the plane's own service; in_region = the deployment's shared service, declared by the operator as running in the plane's region; unaccounted = neither, which quarantines the tenant.",
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "pinned",
+                "in_region",
+                "unaccounted"
+              ]
+            }
+          },
           "error": {
             "type": "string",
             "description": "Sanitized routing error for this tenant only."

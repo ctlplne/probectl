@@ -52,7 +52,11 @@ type isolationRoutingStatus struct {
 	ClickHouseDatabase                 string `json:"clickhouse_database,omitempty"`
 	ClickHouseResidencyPlaneConfigured bool   `json:"clickhouse_residency_plane_configured"`
 	ObjectPrefix                       string `json:"object_prefix,omitempty"`
-	Error                              string `json:"error,omitempty"`
+	// StorePlacement says, for a pinned tenant, where each store holding its
+	// data sits: pinned to its plane, declared in-region, or unaccounted
+	// (FX-48, F34). An unaccounted store quarantines the tenant.
+	StorePlacement map[string]string `json:"store_placement,omitempty"`
+	Error          string            `json:"error,omitempty"`
 }
 
 // handleIsolationStatus reports only the caller tenant's effective isolation
@@ -97,6 +101,7 @@ func (s *Server) buildIsolationStatus(ctx context.Context, tenantID, registryMod
 		ClickHouseDatabase:                 targets.CHDatabase,
 		ClickHouseResidencyPlaneConfigured: targets.CHBaseURL != "",
 		ObjectPrefix:                       targets.ObjectPrefix,
+		StorePlacement:                     targets.StorePlacement,
 	}
 	if routeErr != nil {
 		routing.Error = "isolation router could not resolve this tenant"

@@ -79,6 +79,9 @@ const maxNoticeAttempts = 20
 // TenantChecks is what the supervisor re-runs per tenant — the Provisioner.
 type TenantChecks interface {
 	ValidResidency(name string) bool
+	// ResidencyGaps lists the stores the named plane leaves outside its
+	// region (FX-48, F34).
+	ResidencyGaps(name string) []string
 	CatchUp(ctx context.Context, tenantID string) error
 	// CatchUpSchema is the schema-only catch-up an offboarding silo gets
 	// (D-71): empty tables and columns, no row changed.
@@ -378,6 +381,13 @@ func (s *QuarantineSupervisor) evaluate(ctx context.Context, t IsolatedTenant, d
 			"the tenant is pinned to data plane %q, which PROBECTL_DATAPLANES does not name (configured: %s); routing it would send its telemetry to the default plane (DPR-324)",
 			t.Residency, planeList(s.planes)), "")
 	}
+	if t.Residency != "" {
+		if gaps := s.checks.ResidencyGaps(t.Residency); len(gaps) > 0 {
+			return entry(tenancy.QuarantineResidencyUnaccounted, fmt.Sprintf(
+				"the tenant is pinned to data plane %q, which neither pins nor declares in-region its %s; serving it would keep that data outside its residency (F34)",
+				t.Residency, strings.Join(gaps, ", ")), "")
+		}
+	}
 	if repair && siloCaughtUp(t) {
 		catchUp := s.checks.CatchUp
 		if t.Status == "offboarding" {
@@ -528,6 +538,8 @@ func quarantineRemedy(reason tenancy.QuarantineReason, plane string) string {
 		return fmt.Sprintf("add %s=/abs/path/reader-credential.json (the reader login's credential on that plane) to PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES and roll the control plane (a configuration fault clears only with a rolling restart, D-66; DPR-327)", plane)
 	case tenancy.QuarantineReaderScopeUnproven:
 		return fmt.Sprintf("on %s's ClickHouse grant the control login SELECT ON *.* WITH GRANT OPTION and keep the reader a SQL-created, SELECT-only login (docs/lifecycle.md, 0.6.6); the supervisor re-installs and re-proves the scope and releases the tenant without a restart", planeLabel(plane))
+	case tenancy.QuarantineResidencyUnaccounted:
+		return fmt.Sprintf("pin the store to %s (PROBECTL_DATAPLANE_OBJECTSTORE_DIRS for objects) or, if the deployment's shared service runs in that plane's region, declare it in PROBECTL_DATAPLANE_IN_REGION (for example %s=postgres,bus,metrics), then roll the control plane (a configuration fault clears only with a rolling restart, D-66)", planeLabel(plane), plane)
 	case tenancy.QuarantineSchemaCatchUpFailed:
 		return "fix the precondition the catch-up statement names (usually PROBECTL_MIGRATE_DATABASE_URL, the migration login's privileges, or a hand-edited or missing silo schema); the supervisor retries the catch-up and releases the tenant without a restart"
 	default:

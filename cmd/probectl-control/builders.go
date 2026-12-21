@@ -511,14 +511,14 @@ func openObjectStore(cfg *config.Config, log *slog.Logger) (objectstore.Store, e
 			return nil, fmt.Errorf("object store: %w", err)
 		}
 		log.Info("tenant object store enabled", "mode", "s3", "bucket", cfg.ObjectStoreS3Bucket)
-		return store, nil
+		return objectstore.Routed(store), nil
 	case cfg.ObjectStoreDir != "":
 		store, err := objectstore.NewFS(cfg.ObjectStoreDir)
 		if err != nil {
 			return nil, fmt.Errorf("object store: %w", err)
 		}
 		log.Info("tenant object store enabled", "mode", "filesystem", "dir", cfg.ObjectStoreDir)
-		return store, nil
+		return objectstore.Routed(store), nil
 	}
 	return nil, nil
 }

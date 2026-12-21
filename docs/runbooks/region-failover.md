@@ -236,8 +236,12 @@ Before audit pruning resumes, verify the audit log: `GET /v1/audit/verify`, or
   that it can learn the new epoch from the replica
   ([Split-brain fencing](../multi-region.md#the-three-things-that-mark-a-node-stale-or-read-only)).
 - **Residency.** Do not fail a residency-restricted tenant's data into a region its
-  policy forbids. The Postgres replica holds the whole writer database, and
-  siloed isolation pins only a tenant's [ClickHouse](../glossary.md#clickhouse) data
+  policy forbids. The Postgres replica holds the whole writer database. A plane
+  pins a tenant's [ClickHouse](../glossary.md#clickhouse) data and, optionally,
+  its objects; Postgres, the bus and metrics are only declared in-region
+  ([Residency](../isolation.md#residency)). After a failover to another region,
+  remove those declarations for planes the new region does not serve, so their
+  pinned tenants are quarantined rather than served from the wrong region
   ([Multi-region](../multi-region.md#per-region-data-residency)).
 - **Telemetry is not covered by this runbook.** ClickHouse does not replicate
   across regions by default. Its recovery is a restore from your off-region

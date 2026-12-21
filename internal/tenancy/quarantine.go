@@ -67,6 +67,10 @@ const (
 	// proven, or never created — so that table would resolve to the pooled
 	// public one.
 	QuarantineSchemaIncomplete QuarantineReason = "silo_schema_incomplete"
+	// QuarantineResidencyUnaccounted: the tenant's plane neither pins nor
+	// declares in-region one of the stores that hold its data (FX-48, F34),
+	// so serving it would keep that data outside its residency.
+	QuarantineResidencyUnaccounted QuarantineReason = "residency_store_unaccounted"
 )
 
 // QuarantineReasons lists every reason (stable order) — the metric's label set.
@@ -78,6 +82,7 @@ func QuarantineReasons() []QuarantineReason {
 		QuarantineReaderScopeUnproven,
 		QuarantineSchemaCatchUpFailed,
 		QuarantineSchemaIncomplete,
+		QuarantineResidencyUnaccounted,
 	}
 }
 
@@ -136,6 +141,8 @@ func (e *QuarantinedError) TenantMessage() string {
 		what = "its isolated database schema could not be brought up to date"
 	case QuarantineSchemaIncomplete:
 		what = "its isolated database schema is missing part of its data"
+	case QuarantineResidencyUnaccounted:
+		what = fmt.Sprintf("a store that holds its data is not confirmed to stay in its residency data plane %q", plane)
 	default:
 		what = "an isolation precondition failed"
 	}

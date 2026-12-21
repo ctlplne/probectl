@@ -28,6 +28,7 @@ import (
 type hostPlane struct{ ok bool }
 
 func (p hostPlane) ValidResidency(string) bool                             { return p.ok }
+func (hostPlane) ResidencyGaps(string) []string                            { return nil }
 func (hostPlane) CatchUp(context.Context, string) error                    { return nil }
 func (hostPlane) CatchUpSchema(context.Context, string) error              { return nil }
 func (hostPlane) CatchUpReaderScope(context.Context, string, string) error { return nil }

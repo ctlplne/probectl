@@ -160,6 +160,15 @@ func (p *Provisioner) WithEndpointRetentionDays(days int) *Provisioner {
 
 // ValidResidency reports whether a residency name is provisionable ("" =
 // the default plane, always valid).
+// ResidencyGaps lists the stores the named plane leaves outside its region
+// ("" or an unknown plane reports none; ValidResidency covers those).
+func (p *Provisioner) ResidencyGaps(name string) []string {
+	if plane, ok := p.planes[name]; ok && name != "" {
+		return plane.Unaccounted()
+	}
+	return nil
+}
+
 func (p *Provisioner) ValidResidency(name string) bool {
 	if name == "" {
 		return true

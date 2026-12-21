@@ -1006,6 +1006,13 @@ type Config struct {
 	// Residency pins a tenant's ClickHouse data plane; see docs/isolation.md
 	// for exactly what is and is not pinned in this release.
 	DataPlanes string
+	// DataPlaneObjectStoreDirs pins each residency plane's tenant objects to
+	// its own directory ("plane=/abs/dir[;...]"); DataPlaneInRegion declares
+	// which shared services run in each plane's region
+	// ("plane=postgres,objects,bus,metrics[;...]"). A pinned tenant's plane
+	// must account for every store or the tenant is quarantined (FX-48, F34).
+	DataPlaneObjectStoreDirs string
+	DataPlaneInRegion        string
 	// DataPlaneBasicAuthFiles (DPR-044) pins one owner-only credential file
 	// to each named data plane ("name=/abs/file[;name=/abs/file...]") so a
 	// siloed or residency-pinned tenant's ClickHouse is reached with THAT
@@ -1631,6 +1638,11 @@ func loadOpsEditionConfig(l *loader, cfg *Config) {
 	cfg.ProviderBootstrapToken = l.str("PROBECTL_PROVIDER_BOOTSTRAP_TOKEN", "")
 	cfg.ProviderBreakGlassMaxTTLMinutes = l.intRange("PROBECTL_PROVIDER_BREAKGLASS_MAX_TTL_MINUTES", 240, 5, 1440)
 	cfg.DataPlanes = l.str("PROBECTL_DATAPLANES", "")
+	cfg.DataPlaneObjectStoreDirs = l.str("PROBECTL_DATAPLANE_OBJECTSTORE_DIRS", "")
+	cfg.DataPlaneInRegion = l.str("PROBECTL_DATAPLANE_IN_REGION", "")
+	if cfg.DataPlanes == "" && (cfg.DataPlaneObjectStoreDirs != "" || cfg.DataPlaneInRegion != "") {
+		l.errf("PROBECTL_DATAPLANE_OBJECTSTORE_DIRS and PROBECTL_DATAPLANE_IN_REGION need PROBECTL_DATAPLANES")
+	}
 	cfg.DataPlaneBasicAuthFiles = parseNamedValues(l.str("PROBECTL_DATAPLANE_BASIC_AUTH_FILES", ""))
 	cfg.DataPlaneReaderBasicAuthFiles = parseNamedValues(l.str("PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES", ""))
 	cfg.SiloFailureMode = l.enum("PROBECTL_SILO_FAILURE_MODE", DefaultSiloFailureMode, SiloFailureStop, SiloFailureQuarantine)

@@ -410,10 +410,13 @@ copied to `topology.residency` on `/readyz` and to the configuration summary
 ([`cluster.go`](../internal/cluster/cluster.go), [`config.go`](../internal/config/config.go));
 it does not move or block data.
 
-What actually pins data is a siloed or hybrid tenant's residency plane, a named
-ClickHouse server. That pin covers the tenant's ClickHouse database only.
-Postgres, the metrics store, the object store and the bus stay on the
-deployment's shared services ([Isolation](isolation.md#residency)).
+What actually pins data is a siloed or hybrid tenant's residency plane. The
+plane pins the tenant's ClickHouse database and, with
+`PROBECTL_DATAPLANE_OBJECTSTORE_DIRS`, its objects. Postgres, the metrics store
+and the bus stay on the deployment's shared services. The plane must declare
+them in-region (`PROBECTL_DATAPLANE_IN_REGION`), or its pinned tenants are
+quarantined rather than served from a region their residency does not allow
+([Isolation](isolation.md#residency)).
 
 The consequence for a strict tenant is that the Postgres replica in another
 region receives the writer database, and the repository documents no mechanism

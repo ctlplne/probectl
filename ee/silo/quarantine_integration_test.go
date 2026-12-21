@@ -116,6 +116,7 @@ func TestQuarantineSupervisorOnRealPostgres(t *testing.T) {
 type planeCheck struct{ valid func(string) bool }
 
 func (p *planeCheck) ValidResidency(name string) bool                        { return p.valid(name) }
+func (*planeCheck) ResidencyGaps(string) []string                            { return nil }
 func (*planeCheck) CatchUp(context.Context, string) error                    { return nil }
 func (*planeCheck) CatchUpReaderScope(context.Context, string, string) error { return nil }
 func (*planeCheck) MissingSiloTables(context.Context, []string) (map[string][]string, error) {
@@ -187,7 +188,8 @@ func TestMissingSiloSchemaNeverFallsThroughToPublic(t *testing.T) {
 
 type missingSilo struct{}
 
-func (missingSilo) ValidResidency(string) bool { return true }
+func (missingSilo) ValidResidency(string) bool    { return true }
+func (missingSilo) ResidencyGaps(string) []string { return nil }
 func (missingSilo) CatchUp(context.Context, string) error {
 	return errors.New(`ERROR: schema "t_x" does not exist (SQLSTATE 3F000)`)
 }
