@@ -39,8 +39,14 @@
   min-width: 0;
 }
 
+/* The page scrolls here, never the document. Positioned, the pane is the
+ * containing block of its absolutely positioned content (screen-reader
+ * captions and labels are absolute): without it they sit against the
+ * document and stretch it past the 100vh shell, so scrolling past the pane's
+ * end moved the whole console, the top bar and tenant indicator too. */
 .main {
   grid-area: main;
+  position: relative;
   overflow-y: auto;
   outline: none;
 }

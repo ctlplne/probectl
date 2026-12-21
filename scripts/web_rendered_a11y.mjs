@@ -1657,6 +1657,33 @@ async function horizontalOverflowCheck(page) {
   });
 }
 
+// The console scrolls inside its shell's main pane, never the document. A
+// document taller than the viewport lets a scroll past the pane's end move
+// the whole console, the top bar and tenant indicator with it. The usual
+// culprit is absolutely positioned content (a screen-reader caption) placed
+// against the document instead of the pane; the lowest ones are named.
+async function verticalDocumentScrollCheck(page) {
+  return page.evaluate(() => {
+    const doc = document.documentElement;
+    if (!document.querySelector("main#main-content") || doc.scrollHeight <= doc.clientHeight + 1) return [];
+    const offenders = [];
+    document.querySelectorAll("body *").forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom - doc.clientHeight > 1 && getComputedStyle(el).position === "absolute") {
+        offenders.push({
+          bottom: rect.bottom,
+          name: `${el.tagName.toLowerCase()}${el.className ? `.${String(el.className).split(" ")[0]}` : ""} bottom=${Math.round(rect.bottom)}`,
+        });
+      }
+    });
+    offenders.sort((a, b) => b.bottom - a.bottom);
+    return [
+      `document scrolls vertically: scrollHeight ${doc.scrollHeight} > viewport ${doc.clientHeight}` +
+        (offenders.length > 0 ? `; lowest: ${offenders.slice(0, 4).map((o) => o.name).join(", ")}` : ""),
+    ];
+  });
+}
+
 // A hidden-overflow component can clip a control without widening the
 // document. The control remains in the accessibility tree, so axe and the
 // document-level overflow check both stay green even though a user cannot see
@@ -3987,6 +4014,7 @@ async function main() {
             axe: [],
             custom: [],
             overflow: [],
+            documentScroll: [],
             clippedControls: [],
             cardHeader: [],
             dashboard: [],
@@ -4074,6 +4102,12 @@ async function main() {
             if (record.overflow.length > 0) {
               failures.push(
                 `${viewport.name} ${theme} ${route}: horizontal overflow\n  ${record.overflow.join("\n  ")}`,
+              );
+            }
+            record.documentScroll = await verticalDocumentScrollCheck(page);
+            if (record.documentScroll.length > 0) {
+              failures.push(
+                `${viewport.name} ${theme} ${route}: document scroll\n  ${record.documentScroll.join("\n  ")}`,
               );
             }
             record.clippedControls = await interactiveClippingCheck(page);
@@ -4252,6 +4286,7 @@ async function main() {
             record.axe.length === 0 &&
             record.custom.length === 0 &&
             record.overflow.length === 0 &&
+            record.documentScroll.length === 0 &&
             record.clippedControls.length === 0 &&
             record.cardHeader.length === 0 &&
             record.dashboard.length === 0 &&
@@ -4562,6 +4597,7 @@ export {
   blockingAxeResults,
   targetAndTabChecks,
   horizontalOverflowCheck,
+  verticalDocumentScrollCheck,
   interactiveClippingCheck,
   selfCheck,
 };
