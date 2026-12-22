@@ -143,58 +143,24 @@ func (h *Handler) handlePutGovernance(w http.ResponseWriter, r *http.Request, op
 	if err := h.svc.CheckWritable(); err != nil {
 		return err // the read-only license degrade blocks policy writes too
 	}
-	var in struct {
-		Overrides    map[string]string `json:"classifications"`
-		RedactFrom   string            `json:"redact_from"`
-		RedactExport bool              `json:"redact_export"`
-		// AUD-11: ai_remote_egress is the TENANT's consent to send its telemetry
-		// to remote AI models. A provider/MSP operator must NOT set or weaken it
-		// from this console (that would exfiltrate a tenant's telemetry without
-		// the tenant's consent); only a tenant admin sets it via the tenant-side
-		// /v1/governance/policy route. A *bool lets us tell "omitted" (preserve
-		// the tenant's value) apart from an explicit change attempt (refused).
-		AIRemoteEgress *bool `json:"ai_remote_egress"`
-		// Strategies sets how each class is masked (FX-48, F34); omitted
-		// keeps the tenant's current strategies.
-		Strategies map[string]string `json:"strategies"`
-	}
+	var in govern.PolicyEdit
 	if err := decode(r, &in); err != nil {
 		return err
-	}
-	pol := govern.Policy{RedactExport: in.RedactExport, RedactFrom: govern.ParseClass(in.RedactFrom)}
-	if in.RedactFrom != "" && pol.RedactFrom == govern.ClassUnset {
-		return errBadJSON{strErr("redact_from must be one of: public, internal, confidential, pii, restricted")}
-	}
-	strategies, err := govern.ParseStrategies(in.Strategies)
-	if err != nil {
-		return errBadJSON{strErr(err.Error())}
-	}
-	pol.Strategies = strategies
-	if in.Overrides != nil {
-		pol.Overrides = map[govern.Category]govern.Class{}
-		for cat, cls := range in.Overrides {
-			c := govern.ParseClass(cls)
-			if c == govern.ClassUnset {
-				return errBadJSON{strErr("invalid class for category " + cat)}
-			}
-			pol.Overrides[govern.Category(cat)] = c
-		}
 	}
 	tenantID := r.PathValue("id")
 	if err := h.governance.Store.ChangeAudited(r.Context(), tenantID, op.Email,
 		func(prior govern.Policy) (govern.Policy, error) {
-			// AUD-11: only the tenant can change its AI egress consent. Use
-			// the locked current value so a concurrent revocation survives.
+			// AUD-11: ai_remote_egress is the TENANT's consent to send its
+			// telemetry to remote AI models. A provider operator must not set or
+			// weaken it from this console; only a tenant admin does, through
+			// /v1. An edit that leaves it out keeps the locked current value,
+			// so a concurrent revocation survives.
 			if in.AIRemoteEgress != nil && *in.AIRemoteEgress != prior.AIRemoteEgress {
 				return govern.Policy{}, errForbiddenConsent
 			}
-			next := pol
-			next.AIRemoteEgress = prior.AIRemoteEgress
-			if in.Overrides == nil {
-				next.Overrides = prior.Overrides
-			}
-			if in.Strategies == nil {
-				next.Strategies = prior.Strategies
+			next, err := in.Apply(prior)
+			if err != nil {
+				return govern.Policy{}, errBadJSON{strErr(err.Error())}
 			}
 			return next, nil
 		},

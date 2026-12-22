@@ -22,18 +22,21 @@ import (
 func consentCapturedReportMCP(t *testing.T, f *tagImportSubjectFixture, proof *reportDownloadProof) {
 	t.Helper()
 	store := govern.NewPolicyStore(f.db.Pool())
-	policy, found, err := store.TenantPolicy(t.Context(), proof.tenant)
-	if err != nil || policy.AIRemoteEgress {
+	before, _, err := store.TenantPolicy(t.Context(), proof.tenant)
+	if err != nil || before.AIRemoteEgress {
 		t.Fatal("report MCP fixture requires its original unconsented tenant:", err)
 	}
-	policy.AIRemoteEgress, policy.RedactExport = true, true
+	allow := func(policy govern.Policy) (govern.Policy, error) {
+		policy.AIRemoteEgress, policy.RedactExport = true, true
+		return policy, nil
+	}
 	actor := "core-operator:" + proof.user
 	var receipt audit.Event
-	err = store.SetTenantPolicy(t.Context(), proof.tenant, policy, actor, func(ctx context.Context, sc tenancy.Scope) error {
+	err = store.ChangeTenantPolicy(t.Context(), proof.tenant, actor, allow, func(ctx context.Context, sc tenancy.Scope, change govern.PolicyChange) error {
 		var appendErr error
 		receipt, appendErr = audit.TenantAppend(ctx, sc, actor, "governance.policy_set", proof.tenant, map[string]any{
 			"ai_remote_egress": true, "redact_export": true,
-			"prior_ai_remote_egress": false, "prior_policy_existed": found,
+			"prior_ai_remote_egress": false, "prior_policy_existed": change.PriorFound,
 			"fixture": "documented-core-operator",
 		})
 		return appendErr

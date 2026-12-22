@@ -217,13 +217,13 @@ func TestNewPolicyStore(t *testing.T) {
 	}
 }
 
-func TestSetTenantPolicyRequiresAuditReceipt(t *testing.T) {
+func TestChangeTenantPolicyRequiresAuditReceipt(t *testing.T) {
 	// A governance/consent change must never persist unaudited (G7-7): a nil
 	// audit-receipt callback fails closed before any store work, so this needs
 	// no database.
 	s := NewPolicyStore(nil)
-	err := s.SetTenantPolicy(context.Background(), "tenant-a", Policy{}, "admin", nil)
+	err := s.ChangeTenantPolicy(context.Background(), "tenant-a", "admin", func(p Policy) (Policy, error) { return p, nil }, nil)
 	if !errors.Is(err, ErrAuditReceiptRequired) {
-		t.Fatalf("SetTenantPolicy(nil auditTx) = %v, want ErrAuditReceiptRequired", err)
+		t.Fatalf("ChangeTenantPolicy(nil auditTx) = %v, want ErrAuditReceiptRequired", err)
 	}
 }

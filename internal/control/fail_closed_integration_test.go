@@ -261,8 +261,9 @@ func TestFailClosedSignatureTenantBindingCredentialLicenseRealStack(t *testing.T
 		}
 
 		// Tenant A had consented to remote-AI egress before the license lapsed.
-		if err := govern.NewPolicyStore(st.db.Pool()).SetTenantPolicy(ctx, st.tenantA, govern.Policy{AIRemoteEgress: true}, "fc-seed",
-			func(ctx context.Context, sc tenancy.Scope) error {
+		if err := govern.NewPolicyStore(st.db.Pool()).ChangeTenantPolicy(ctx, st.tenantA, "fc-seed",
+			func(govern.Policy) (govern.Policy, error) { return govern.Policy{AIRemoteEgress: true}, nil },
+			func(ctx context.Context, sc tenancy.Scope, _ govern.PolicyChange) error {
 				_, err := audit.TenantAppend(ctx, sc, "fc-seed", "governance.policy_set", st.tenantA, map[string]any{"ai_remote_egress": true})
 				return err
 			}); err != nil {

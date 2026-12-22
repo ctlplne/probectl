@@ -24,9 +24,13 @@ func (s *policyStoreSpy) TenantPolicy(context.Context, string) (Policy, bool, er
 	return s.stored, true, nil
 }
 
-func (s *policyStoreSpy) SetTenantPolicy(_ context.Context, _ string, pol Policy, _ string, _ func(context.Context, tenancy.Scope) error) error {
+func (s *policyStoreSpy) ChangeTenantPolicy(_ context.Context, _, _ string, change func(Policy) (Policy, error), _ func(context.Context, tenancy.Scope, PolicyChange) error) error {
+	next, err := change(s.stored)
+	if err != nil {
+		return err
+	}
 	s.sets++
-	s.stored = pol
+	s.stored = next
 	return nil
 }
 
@@ -62,7 +66,8 @@ func TestGatePolicyWritesDegradesClosedOnAReadOnlyLicense(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			spy := &policyStoreSpy{stored: tc.prior}
 			gate := GatePolicyWrites(spy, func() bool { return tc.writable })
-			err := gate.SetTenantPolicy(context.Background(), "t1", tc.next, "admin", func(context.Context, tenancy.Scope) error { return nil })
+			err := gate.ChangeTenantPolicy(context.Background(), "t1", "admin", func(Policy) (Policy, error) { return tc.next, nil },
+				func(context.Context, tenancy.Scope, PolicyChange) error { return nil })
 			if tc.allowed {
 				if err != nil || spy.sets != 1 {
 					t.Fatalf("allowed edit: err=%v sets=%d, want it to reach the store", err, spy.sets)

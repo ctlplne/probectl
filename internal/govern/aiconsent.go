@@ -20,7 +20,7 @@ import (
 // setting: the AI egress gate asks for it on every edition, so every edition
 // needs a way to give it and to take it back. The full governance policy, with
 // its classification and masking rules, stays the Enterprise surface
-// (SetTenantPolicy). Both write tenant_governance.ai_remote_egress; this path
+// (ChangeTenantPolicy). Both write tenant_governance.ai_remote_egress; this path
 // touches no other column.
 
 // TenantAIConsent reports whether the tenant has agreed to send its data to an

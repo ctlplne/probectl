@@ -60,14 +60,13 @@ func newClientReportNativeProof(t *testing.T, f *roleExplanationAPIFixture, rest
 			return (store.Roles{}).AddPermission(ctx, sc, f.roles[tenant], permAIQuery)
 		})
 		policies := govern.NewPolicyStore(f.pool)
-		policy, found, err := policies.TenantPolicy(t.Context(), tenant)
-		if err != nil {
-			t.Fatal(err)
+		allow := func(policy govern.Policy) (govern.Policy, error) {
+			policy.AIRemoteEgress, policy.RedactExport = true, true
+			return policy, nil
 		}
-		policy.AIRemoteEgress, policy.RedactExport = true, true
 		actor := "core-operator:" + f.users[tenant]
-		if err := policies.SetTenantPolicy(t.Context(), tenant, policy, actor, func(ctx context.Context, sc tenancy.Scope) error {
-			_, err := audit.TenantAppend(ctx, sc, actor, "governance.policy_set", tenant, map[string]any{"ai_remote_egress": true, "redact_export": true, "prior_policy_existed": found, "fixture": "documented-core-operator"})
+		if err := policies.ChangeTenantPolicy(t.Context(), tenant, actor, allow, func(ctx context.Context, sc tenancy.Scope, change govern.PolicyChange) error {
+			_, err := audit.TenantAppend(ctx, sc, actor, "governance.policy_set", tenant, map[string]any{"ai_remote_egress": true, "redact_export": true, "prior_policy_existed": change.PriorFound, "fixture": "documented-core-operator"})
 			return err
 		}); err != nil {
 			t.Fatal(err)

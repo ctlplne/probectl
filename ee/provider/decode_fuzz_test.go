@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/fairness"
+	"github.com/ctlplne/probectl/internal/govern"
 )
 
 func FuzzProviderDecode(f *testing.F) {
@@ -59,7 +60,7 @@ func providerDecodeTarget(family string) any {
 	case "erase":
 		return &providerEraseInput{}
 	case "governance":
-		return &providerGovernanceInput{}
+		return &govern.PolicyEdit{}
 	case "quota":
 		return &providerQuotaInput{}
 	case "fairness":
@@ -164,13 +165,6 @@ type providerConsentInput struct {
 
 type providerEraseInput struct {
 	Confirm string `json:"confirm"`
-}
-
-type providerGovernanceInput struct {
-	Overrides      map[string]string `json:"classifications"`
-	RedactFrom     string            `json:"redact_from"`
-	RedactExport   bool              `json:"redact_export"`
-	AIRemoteEgress bool              `json:"ai_remote_egress"`
 }
 
 type providerQuotaInput struct {

@@ -66,7 +66,7 @@ func ScanPolicy(row pgx.Row) (Policy, bool, error) {
 // UpsertPolicyTx writes a tenant's governance policy row through q. It is
 // parameterized on a tenancy.Querier so it runs in whatever transaction the
 // caller opened — the provider-role transaction (ee/governance, cross-tenant)
-// or the tenant-GUC-scoped maintenance transaction (PolicyStore.SetTenantPolicy).
+// or the tenant-GUC-scoped maintenance transaction (PolicyStore.ChangeTenantPolicy).
 // tenant_id is always the caller-supplied scope identity, never a request body
 // value (docs/guardrails.md G7-1).
 //
@@ -275,7 +275,7 @@ func (s *PolicyStore) TenantPolicy(ctx context.Context, tenantID string) (Policy
 	return pol, found, err
 }
 
-// SetTenantPolicy upserts the calling tenant's governance policy and appends the
+// ChangeTenantPolicy edits the calling tenant's governance policy and appends the
 // tamper-evident tenant audit receipt in ONE transaction. The policy row is a
 // provider-OWNED config table the tenant app role is deliberately write-fenced
 // off (migration 0111 + the boot posture check), so the row is written under the
@@ -285,13 +285,16 @@ func (s *PolicyStore) TenantPolicy(ctx context.Context, tenantID string) (Policy
 // and the receipt must be the tenant's own. tenant_id is the caller scope,
 // never a request body value (docs/guardrails.md G7-1); a missing receipt fails
 // the whole write closed (G7-7).
-func (s *PolicyStore) SetTenantPolicy(ctx context.Context, tenantID string, pol Policy, by string, auditTx func(context.Context, tenancy.Scope) error) error {
+func (s *PolicyStore) ChangeTenantPolicy(ctx context.Context, tenantID, by string, change func(Policy) (Policy, error), auditTx func(context.Context, tenancy.Scope, PolicyChange) error) error {
 	if auditTx == nil {
 		return ErrAuditReceiptRequired
 	}
+	var done PolicyChange
 	return s.auditedWrite(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
-		return UpsertPolicyTx(ctx, q, tenantID, pol, by)
-	}, auditTx)
+		var err error
+		done, err = ChangePolicyTx(ctx, q, tenantID, by, change)
+		return err
+	}, func(ctx context.Context, sc tenancy.Scope) error { return auditTx(ctx, sc, done) })
 }
 
 // auditedWrite runs one change to the tenant's governance row and appends its

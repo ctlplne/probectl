@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -35,13 +36,17 @@ func (f *fakeGovStore) TenantPolicy(_ context.Context, tenantID string) (govern.
 	return p, ok, nil
 }
 
-func (f *fakeGovStore) SetTenantPolicy(_ context.Context, tenantID string, pol govern.Policy, _ string, auditTx func(context.Context, tenancy.Scope) error) error {
+func (f *fakeGovStore) ChangeTenantPolicy(_ context.Context, tenantID, _ string, change func(govern.Policy) (govern.Policy, error), auditTx func(context.Context, tenancy.Scope, govern.PolicyChange) error) error {
 	// Mirror the real store's fail-closed contract: a governance policy change
 	// must carry a tenant audit receipt (G7-7). If the handler ever stopped
 	// wiring one, the write is refused here — which is what the audit-wiring
 	// assertion below depends on.
 	if auditTx == nil {
 		return govern.ErrAuditReceiptRequired
+	}
+	pol, err := change(f.policies[tenantID])
+	if err != nil {
+		return err
 	}
 	f.auditProvided = true
 	f.lastSetTenant = tenantID
@@ -136,6 +141,62 @@ func TestGovernancePolicyTenantScopedReadWrite(t *testing.T) {
 	}
 	if got := getEgress(t, srv, otherTenantID); !got {
 		t.Fatalf("other tenant policy changed under a default-tenant PUT (isolation)")
+	}
+}
+
+// An edit changes what it names. Turning AI on used to turn export redaction
+// off, because the body replaced the whole policy, and sending back what GET
+// returned pinned every category at today's built-in class.
+func TestGovernancePolicyEditKeepsWhatItLeavesOut(t *testing.T) {
+	tenant := tenancy.DefaultTenantID.String()
+	fake := &fakeGovStore{policies: map[string]govern.Policy{tenant: {
+		RedactExport: true, RedactFrom: govern.ClassConfidential,
+		Overrides:  map[govern.Category]govern.Class{govern.CatHostname: govern.ClassPII},
+		Strategies: map[govern.Class]govern.Strategy{govern.ClassPII: govern.StrategyHash},
+	}}}
+	srv := testServer(nil)
+	srv.WithGovernance(fake)
+	call := func(method, body string) (int, string) {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "/v1/governance/policy", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Probectl-Tenant", tenant)
+		srv.Handler().ServeHTTP(rr, req)
+		return rr.Code, rr.Body.String()
+	}
+	want := fake.policies[tenant]
+	expect := func(step string) {
+		t.Helper()
+		if got := fake.policies[tenant]; !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: %+v, want %+v", step, got, want)
+		}
+	}
+
+	if code, body := call(http.MethodPut, `{"ai_remote_egress":true}`); code != http.StatusOK || !strings.Contains(body, `"redact_export":true`) {
+		t.Fatalf("allow AI = %d %s", code, body)
+	}
+	want.AIRemoteEgress = true
+	expect("allow AI and nothing else")
+
+	_, read := call(http.MethodGet, "")
+	if code, body := call(http.MethodPut, read); code != http.StatusOK || body != read {
+		t.Fatalf("sending back what was read = %d %s", code, body)
+	}
+	expect("send back what was read")
+
+	if code, _ := call(http.MethodPut, `{"classifications":{},"strategies":{},"redact_from":""}`); code != http.StatusOK {
+		t.Fatalf("clear = %d", code)
+	}
+	want.Overrides, want.Strategies, want.RedactFrom = nil, nil, govern.ClassUnset
+	expect("clear three fields")
+
+	for _, body := range []string{`{"classifications":{"ip_adress":"public"}}`, `{"classifications":{"hostname":"secret"}}`,
+		`{"redact_from":"sometimes"}`, `{"strategies":{"pii":"none"}}`} {
+		if code, answer := call(http.MethodPut, body); code != http.StatusUnprocessableEntity {
+			t.Fatalf("PUT %s = %d %s, want 422", body, code, answer)
+		}
+		expect("a refused edit")
 	}
 }
 

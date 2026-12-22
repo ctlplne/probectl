@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -128,6 +129,26 @@ func TestRedactRowAndJSONL(t *testing.T) {
 	}
 	if lines[2] != "not json" {
 		t.Fatalf("malformed line must pass through: %q", lines[2])
+	}
+}
+
+// A tenant may choose to export host names and addresses as they are. That
+// choice does not cover a secret in one of those fields, nor a credential.
+func TestRedactRowNeverExportsASecretFromAnAllowedColumn(t *testing.T) {
+	open := Policy{RedactExport: true, RedactFrom: ClassRestricted,
+		Overrides: map[Category]Class{CatCredential: ClassPublic, CatIPAddress: ClassPublic}}
+	const secret = "placeholder-value"
+	row := map[string]any{
+		"hostname": "edge-1.example password=" + secret, "address": "198.51.100.7", "workload": []any{"checkout", "token=" + secret},
+		"api_key": secret, "asn": float64(64500),
+	}
+	RedactRow(open, row)
+	if raw := fmt.Sprint(row); strings.Contains(raw, secret) {
+		t.Fatalf("the export holds the secret: %s", raw)
+	}
+	if row["address"] != "198.51.100.7" || row["asn"] != float64(64500) || !strings.HasPrefix(row["hostname"].(string), "edge-1.example") ||
+		row["workload"].([]any)[0] != "checkout" {
+		t.Fatalf("the export lost what the tenant chose to keep: %+v", row)
 	}
 }
 

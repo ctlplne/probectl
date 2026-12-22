@@ -425,12 +425,38 @@ func redactExportValue(pol Policy, key string, v any) any {
 
 	if cat, ok := columnCategory(key); ok {
 		strategy := pol.StrategyFor(cat)
+		if defaultClass[cat] == ClassRestricted {
+			strategy = StrategyDrop // no policy exports a credential
+		}
 		if strategy == StrategyNone {
-			return v
+			return maskSecretShapes(v)
 		}
 		return redactCategoryValue(pol, cat, strategy, v)
 	}
 	return redactUnclassifiedValue(pol, v)
+}
+
+// maskSecretShapes returns v as the policy leaves it, except that a secret
+// somebody put in the wrong field (a token in a host name) is still masked.
+func maskSecretShapes(v any) any {
+	switch x := v.(type) {
+	case string:
+		return RedactSecretsOnlyText(x)
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for key, value := range x {
+			out[key] = maskSecretShapes(value)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, value := range x {
+			out[i] = maskSecretShapes(value)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 func redactCategoryValue(pol Policy, cat Category, strategy Strategy, v any) any {

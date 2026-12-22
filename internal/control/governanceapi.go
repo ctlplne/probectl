@@ -37,7 +37,7 @@ import (
 // the handler unit tests). Reads and writes are confined to the tenant in ctx.
 type governancePolicyStore interface {
 	TenantPolicy(ctx context.Context, tenantID string) (govern.Policy, bool, error)
-	SetTenantPolicy(ctx context.Context, tenantID string, pol govern.Policy, by string, auditTx func(context.Context, tenancy.Scope) error) error
+	ChangeTenantPolicy(ctx context.Context, tenantID, by string, change func(govern.Policy) (govern.Policy, error), auditTx func(context.Context, tenancy.Scope, govern.PolicyChange) error) error
 }
 
 // governancePolicyAuditAction is the tenant-chain audit action for a tenant
@@ -115,63 +115,42 @@ func (s *Server) handleGovernancePolicyPut(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return err
 	}
-	var in struct {
-		Overrides      map[string]string `json:"classifications"`
-		RedactFrom     string            `json:"redact_from"`
-		RedactExport   bool              `json:"redact_export"`
-		AIRemoteEgress bool              `json:"ai_remote_egress"`
-		// Strategies sets how each class is masked (FX-48, F34): partial,
-		// hash (a keyed pseudonym) or drop.
-		Strategies map[string]string `json:"strategies"`
-	}
-	if err := decodeJSON(r, &in); err != nil {
+	var edit govern.PolicyEdit
+	if err := decodeJSON(r, &edit); err != nil {
 		return err
 	}
-	pol := govern.Policy{RedactExport: in.RedactExport, RedactFrom: govern.ParseClass(in.RedactFrom), AIRemoteEgress: in.AIRemoteEgress}
-	if in.RedactFrom != "" && pol.RedactFrom == govern.ClassUnset {
-		return apierror.Validation("redact_from must be one of: public, internal, confidential, pii, restricted")
-	}
-	strategies, err := govern.ParseStrategies(in.Strategies)
-	if err != nil {
-		return apierror.Validation(err.Error())
-	}
-	pol.Strategies = strategies
-	if len(in.Overrides) > 0 {
-		pol.Overrides = map[govern.Category]govern.Class{}
-		for cat, cls := range in.Overrides {
-			c := govern.ParseClass(cls)
-			if c == govern.ClassUnset {
-				return apierror.Validation("invalid class for category " + cat)
-			}
-			pol.Overrides[govern.Category(cat)] = c
-		}
-	}
-	// Read the prior policy so the audit receipt records the consent OLD/NEW.
-	// The read is tenant-scoped (store confines it to tid), so it cannot leak
-	// another tenant's policy.
-	prior, priorFound, err := store.TenantPolicy(r.Context(), tid)
-	if err != nil {
-		return apierror.Internal("governance policy read failed").Wrap(err)
-	}
 	actor := auditActor(r)
-	// The TENANT audit receipt (G7-7), appended in the SAME transaction as the
-	// policy write by the store (a failing append rolls the change back). It
-	// records who changed the consent, the OLD/NEW ai_remote_egress, and the
-	// "from where" request context — never another tenant's data.
-	auditTx := func(ctx context.Context, sc tenancy.Scope) error {
-		data := s.withRequestContext(r, map[string]any{
-			"ai_remote_egress":       pol.AIRemoteEgress,
-			"prior_ai_remote_egress": prior.AIRemoteEgress,
-			"prior_policy_existed":   priorFound,
-			"redact_export":          pol.RedactExport,
-			"redact_from":            effectiveRedactFrom(pol),
-			"strategies":             pol.StrategyStrings(),
-			"prior_strategies":       prior.StrategyStrings(),
-		}, "success")
-		_, e := audit.TenantAppend(ctx, sc, actor, governancePolicyAuditAction, tid, data)
-		return e
-	}
-	if err := store.SetTenantPolicy(r.Context(), tid, pol, actor, auditTx); err != nil {
+	var pol govern.Policy
+	if err := store.ChangeTenantPolicy(r.Context(), tid, actor, func(prior govern.Policy) (govern.Policy, error) {
+		next, err := edit.Apply(prior)
+		if err != nil {
+			return govern.Policy{}, apierror.Validation(err.Error())
+		}
+		pol = next
+		return next, nil
+	},
+		// The TENANT audit receipt (G7-7), appended in the SAME transaction as the
+		// policy write by the store (a failing append rolls the change back). It
+		// records who changed the policy, the OLD/NEW ai_remote_egress, and the
+		// "from where" request context — never another tenant's data.
+		func(ctx context.Context, sc tenancy.Scope, change govern.PolicyChange) error {
+			data := s.withRequestContext(r, map[string]any{
+				"ai_remote_egress":       change.Next.AIRemoteEgress,
+				"prior_ai_remote_egress": change.Prior.AIRemoteEgress,
+				"prior_policy_existed":   change.PriorFound,
+				"redact_export":          change.Next.RedactExport,
+				"prior_redact_export":    change.Prior.RedactExport,
+				"redact_from":            effectiveRedactFrom(change.Next),
+				"prior_redact_from":      effectiveRedactFrom(change.Prior),
+				"strategies":             change.Next.StrategyStrings(),
+				"prior_strategies":       change.Prior.StrategyStrings(),
+			}, "success")
+			_, e := audit.TenantAppend(ctx, sc, actor, governancePolicyAuditAction, tid, data)
+			return e
+		}); err != nil {
+		if _, typed := apierror.As(err); typed {
+			return err
+		}
 		if errors.Is(err, license.ErrReadOnly) {
 			// The read-only license degrade (govern.GatePolicyWrites): the
 			// policy stays readable and the consent can still be withdrawn.

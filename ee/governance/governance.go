@@ -15,7 +15,6 @@ package governance
 import (
 	"context"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ctlplne/probectl/internal/govern"
@@ -64,34 +63,10 @@ func (s *Store) ChangeAudited(ctx context.Context, tenantID, by string,
 		return govern.ErrAuditReceiptRequired
 	}
 	return tenancy.InProvider(ctx, s.pool, func(ctx context.Context, q tenancy.Querier) error {
-		// A first edit must also serialize with a tenant's first policy
-		// write. A provisional default row is invisible until commit.
-		result, err := q.Exec(ctx, `
-			INSERT INTO tenant_governance (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING`, tenantID)
+		done, err := govern.ChangePolicyTx(ctx, q, tenantID, by, change)
 		if err != nil {
 			return err
 		}
-		var prior govern.Policy
-		priorFound := result.RowsAffected() == 0
-		if priorFound {
-			var exists bool
-			prior, exists, err = govern.ScanPolicy(q.QueryRow(ctx, `
-				SELECT `+govern.PolicyColumns+`
-				  FROM tenant_governance WHERE tenant_id = $1 FOR UPDATE`, tenantID))
-			if err != nil {
-				return err
-			}
-			if !exists {
-				return pgx.ErrNoRows
-			}
-		}
-		next, err := change(prior)
-		if err != nil {
-			return err
-		}
-		if err := govern.UpsertPolicyTx(ctx, q, tenantID, next, by); err != nil {
-			return err
-		}
-		return auditTx(ctx, q, prior, priorFound, next)
+		return auditTx(ctx, q, done.Prior, done.PriorFound, done.Next)
 	})
 }

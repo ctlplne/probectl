@@ -170,8 +170,9 @@ func TestProviderGovernanceEditUsesTheCommittedTenantPolicy(t *testing.T) {
 			release := make(chan struct{})
 			tenantDone := make(chan error, 1)
 			go func() {
-				tenantDone <- tenantStore.SetTenantPolicy(ctx, owner, current, "tenant-admin",
-					func(ctx context.Context, sc tenancy.Scope) error {
+				tenantDone <- tenantStore.ChangeTenantPolicy(ctx, owner, "tenant-admin",
+					func(govern.Policy) (govern.Policy, error) { return current, nil },
+					func(ctx context.Context, sc tenancy.Scope, _ govern.PolicyChange) error {
 						var id int32
 						if err := sc.Q.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&id); err != nil {
 							return err

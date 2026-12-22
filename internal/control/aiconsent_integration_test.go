@@ -66,7 +66,8 @@ func TestAIConsentOpensMCPForOneTenantInTheFreeEdition(t *testing.T) {
 	// The tenant already has a policy of its own, which the switch must not touch.
 	seeded := govern.Policy{RedactFrom: govern.ClassConfidential, RedactExport: true}
 	policies := govern.NewPolicyStore(db.Pool())
-	if err := policies.SetTenantPolicy(t.Context(), tenantA, seeded, "seed", func(context.Context, tenancy.Scope) error { return nil }); err != nil {
+	if err := policies.ChangeTenantPolicy(t.Context(), tenantA, "seed", func(govern.Policy) (govern.Policy, error) { return seeded, nil },
+		func(context.Context, tenancy.Scope, govern.PolicyChange) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 

@@ -17,12 +17,12 @@ import (
 // governance routes; *PolicyStore implements it.
 type TenantPolicyStore interface {
 	TenantPolicy(ctx context.Context, tenantID string) (Policy, bool, error)
-	SetTenantPolicy(ctx context.Context, tenantID string, pol Policy, by string, auditTx func(context.Context, tenancy.Scope) error) error
+	ChangeTenantPolicy(ctx context.Context, tenantID, by string, change func(Policy) (Policy, error), auditTx func(context.Context, tenancy.Scope, PolicyChange) error) error
 }
 
 // GatePolicyWrites keeps a tenant's governance policy readable but refuses to
 // change it once the license is read-only (past its grace period: "no new
-// tenants or config", docs/editions.md), before the change reaches the store.
+// tenants or config", docs/editions.md), before the store writes anything.
 // One change is always allowed: withdrawing the remote-AI egress consent with
 // nothing else changed. Refusing that would keep the tenant's telemetry
 // flowing to a remote model it no longer consents to, which is the open
@@ -43,17 +43,17 @@ func (g writeGatedPolicyStore) TenantPolicy(ctx context.Context, tenantID string
 	return g.delegate.TenantPolicy(ctx, tenantID)
 }
 
-func (g writeGatedPolicyStore) SetTenantPolicy(ctx context.Context, tenantID string, pol Policy, by string, auditTx func(context.Context, tenancy.Scope) error) error {
-	if !g.writes.Enabled() {
-		prior, _, err := g.delegate.TenantPolicy(ctx, tenantID)
-		if err != nil {
-			return err
-		}
-		if !closesOnly(prior, pol) {
-			return license.ErrReadOnly
-		}
+func (g writeGatedPolicyStore) ChangeTenantPolicy(ctx context.Context, tenantID, by string, change func(Policy) (Policy, error), auditTx func(context.Context, tenancy.Scope, PolicyChange) error) error {
+	if g.writes.Enabled() {
+		return g.delegate.ChangeTenantPolicy(ctx, tenantID, by, change, auditTx)
 	}
-	return g.delegate.SetTenantPolicy(ctx, tenantID, pol, by, auditTx)
+	return g.delegate.ChangeTenantPolicy(ctx, tenantID, by, func(prior Policy) (Policy, error) {
+		next, err := change(prior)
+		if err == nil && !closesOnly(prior, next) {
+			err = license.ErrReadOnly
+		}
+		return next, err
+	}, auditTx)
 }
 
 // closesOnly reports whether next differs from prior only in the closed
