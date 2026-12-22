@@ -195,6 +195,7 @@ func (s *Server) auditorRetentionSection(ctx context.Context, tid string) compli
 	if err != nil {
 		return unavailable(compliance.SectionRetention, "retention read failed: "+err.Error())
 	}
+	policy.TenantID = "" // the bundle names its tenant by digest only
 	status, err := s.lifecycleStatusForPolicy(ctx, tid, policy)
 	if err != nil {
 		return unavailable(compliance.SectionRetention, "retention status failed: "+err.Error())

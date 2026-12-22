@@ -8,6 +8,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -49,6 +50,83 @@ func writeBundle(t *testing.T, sections []compliance.SectionInput) (string, stri
 		t.Fatalf("write: %v", err)
 	}
 	return path, pkg.Signing.Fingerprint
+}
+
+// A bundle can be genuine and still report a control that failed. Neither the
+// verdict line nor the exit code may read as a clean pass then.
+func TestVerifyBundleNamesAFailedSection(t *testing.T) {
+	sections := allVerified()
+	sections[0] = compliance.SectionInput{Kind: compliance.SectionIsolation, Status: compliance.StatusFailed,
+		Reason: "a table has no row policy", Content: map[string]any{"ok": false}}
+	path, fp := writeBundle(t, sections)
+	var out, errb bytes.Buffer
+	if code := cmdVerifyBundle(Config{}, []string{"--expected-fingerprint", fp, path}, &out, &errb); code != 4 {
+		t.Fatalf("exit %d, want 4: %s", code, errb.String())
+	}
+	if verdict := strings.SplitN(out.String(), "\n", 2)[0]; !strings.HasPrefix(verdict, "VERIFIED, 1 FAILED") {
+		t.Errorf("verdict line %q does not name the failure", verdict)
+	}
+	out.Reset()
+	if code := cmdVerifyBundle(Config{JSON: true}, []string{"--expected-fingerprint", fp, path}, &out, &errb); code != 4 ||
+		!strings.Contains(out.String(), compliance.SectionIsolation) {
+		t.Errorf("JSON exit %d: %s", code, out.String())
+	}
+}
+
+// The segmentation evidence export is signed with the same key; the command
+// checks it the same way, offline.
+func TestVerifyBundleReadsAnEvidenceExport(t *testing.T) {
+	policy, err := compliance.ParsePolicy([]byte(`
+name: segments
+zones:
+  - name: office
+    cidrs: ["10.20.0.0/16"]
+  - name: cards
+    cidrs: ["10.10.0.0/16"]
+rules:
+  - id: office-to-cards
+    from: office
+    to: cards
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := compliance.NewEngine([]compliance.Policy{policy})
+	engine.Observe("t1", compliance.FlowObs{Src: "10.20.1.5", Dst: "10.10.2.9", DstPort: 443, Source: "flow", At: time.Now()})
+	evidence, err := engine.Export("t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, public, err := crypto.GenerateEd25519KeyPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := compliance.SignEvidence(evidence, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "evidence.json")
+	write := func(raw []byte) {
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(raw)
+	fp := "sha256:" + hex.EncodeToString(crypto.Hash(public))
+	var out, errb bytes.Buffer
+	if code := cmdVerifyBundle(Config{}, []string{path}, &out, &errb); code != 3 {
+		t.Errorf("without a pin: exit %d, want 3", code)
+	}
+	out.Reset()
+	if code := cmdVerifyBundle(Config{}, []string{"--expected-fingerprint", fp, path}, &out, &errb); code != 4 ||
+		!strings.HasPrefix(out.String(), "VERIFIED, 1 FAILED  "+compliance.SignedEvidenceContract) ||
+		!strings.Contains(out.String(), "violated        segments/office-to-cards") {
+		t.Errorf("a genuine export with one violation: exit %d\n%s", code, out.String())
+	}
+	write(bytes.Replace(raw, []byte(`"violations":1`), []byte(`"violations":0`), 1))
+	if code := cmdVerifyBundle(Config{}, []string{"--expected-fingerprint", fp, path}, &out, &errb); code != 1 {
+		t.Errorf("an edited export: exit %d, want 1", code)
+	}
 }
 
 func allVerified() []compliance.SectionInput {

@@ -179,7 +179,7 @@ Commands:
   dnstap listen --help           send a resolver's live dnstap minutes over mTLS
   vantage deploy --dir ROOT      plan a tenant-owned cloud vantage (add --apply to deploy)
   install plan --file INTENT      create a staged, signed-package site deployment
-  verify-bundle <file>           verify a signed auditor bundle offline (no network)
+  verify-bundle <file>           verify a signed auditor bundle or evidence export offline
   Resource groups (generated from the served API surface):
 {surface_commands}
   version                        print the CLI version
@@ -248,7 +248,7 @@ Comandos:
   dnstap listen --help           envia minutos DNS en vivo de un resolvedor mediante mTLS
   vantage deploy --dir ROOT      planea una sonda en la nube del tenant (--apply para desplegar)
   install plan --file INTENT      crea un despliegue por etapas de sitios
-  verify-bundle <file>           verifica un paquete de auditor firmado sin conexion
+  verify-bundle <file>           verifica sin conexion un paquete o evidencia firmada
   Grupos de recursos (generados desde la superficie API servida):
 {surface_commands}
   version                        imprime la version de la CLI

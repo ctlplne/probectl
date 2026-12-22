@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,7 @@ import (
 	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/tenantlife"
 )
 
 func TestAuditorBundleAuditChainStatesTheVerifiedTenantSuffix(t *testing.T) {
@@ -56,7 +58,7 @@ func TestAuditorBundleAuditChainStatesTheVerifiedTenantSuffix(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer clear(private)
-	f.server.WithEvidenceSigningKey(private)
+	f.server.WithEvidenceSigningKey(private).WithTenantLife(tenantlife.New(f.pool, nil, nil, nil, nil, "", slog.New(slog.DiscardHandler)))
 	socket := httptest.NewTLSServer(f.server.Handler())
 	t.Cleanup(socket.Close)
 	for _, tc := range []struct {
@@ -84,6 +86,11 @@ func TestAuditorBundleAuditChainStatesTheVerifiedTenantSuffix(t *testing.T) {
 			var bundle compliance.AuditorPackage
 			if err := json.Unmarshal(raw, &bundle); err != nil {
 				t.Fatal(err)
+			}
+			for _, section := range manifest.Sections {
+				if section.Kind == compliance.SectionRetention && section.Status != compliance.StatusVerified {
+					t.Fatalf("the retention section was not gathered, so its fields were not checked: %+v", section)
+				}
 			}
 			for _, section := range manifest.Sections {
 				if section.Kind == compliance.SectionAuditChain {

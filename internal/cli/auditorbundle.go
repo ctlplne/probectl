@@ -59,17 +59,27 @@ func cmdVerifyBundle(cfg Config, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "verify-bundle: file larger than %d bytes\n", maxAuditorBundleBytes)
 		return 1
 	}
-	m, err := compliance.VerifyEvidenceBundle(raw)
+	// Every contract carries its signer in the same place. The evidence export of
+	// GET /v1/compliance/evidence names its contract at the top.
+	var pkg struct {
+		Contract string                    `json:"contract"`
+		Signing  compliance.AuditorSigning `json:"signing"`
+	}
+	_ = json.Unmarshal(raw, &pkg)
+	var m compliance.AuditorManifest
+	var ev compliance.Evidence
+	evidence := pkg.Contract == compliance.SignedEvidenceContract
+	if evidence {
+		ev, err = compliance.VerifySignedEvidence(raw)
+	} else {
+		m, err = compliance.VerifyEvidenceBundle(raw)
+	}
 	if err != nil {
 		// A failed verification is the finding, so it is loud and it is an error
 		// exit — a script must not be able to treat it as a pass.
 		fmt.Fprintf(stderr, "verify-bundle: NOT VERIFIED: %v\n", err)
 		return 1
 	}
-	// VerifyEvidenceBundle already proved the bundle parses; re-read the signer
-	// fingerprint so it can be pinned and shown.
-	var pkg compliance.AuditorPackage
-	_ = json.Unmarshal(raw, &pkg)
 	signer := pkg.Signing.Fingerprint
 	authenticated := false
 	if *expected != "" {
@@ -79,22 +89,52 @@ func cmdVerifyBundle(cfg Config, args []string, stdout, stderr io.Writer) int {
 		}
 		authenticated = true
 	}
-	if cfg.JSON {
-		code := 0
-		if !authenticated {
-			code = 3
+	// Verified says who signed it, not that every control passed. A section or
+	// rule that failed is named beside the verdict and has its own exit code, so
+	// a script cannot read one for the other.
+	failed := []string{}
+	for _, s := range m.Sections {
+		if s.Status == compliance.StatusFailed {
+			failed = append(failed, s.Kind)
 		}
-		_ = printJSON(stdout, map[string]any{
+	}
+	for _, rec := range ev.Records {
+		if rec.Result.Violations > 0 {
+			failed = append(failed, rec.Result.Policy+"/"+rec.Result.RuleID)
+		}
+	}
+	code := 0
+	switch {
+	case !authenticated:
+		code = 3
+	case len(failed) > 0:
+		code = 4
+	}
+	if cfg.JSON {
+		out := map[string]any{
 			"authenticated": authenticated,
 			"signer":        signer,
 			"verdict":       map[bool]string{true: "verified", false: "integrity-only"}[authenticated],
-			"manifest":      m,
-		})
+			"failed":        failed,
+		}
+		if evidence {
+			out["evidence"] = ev
+		} else {
+			out["manifest"] = m
+		}
+		_ = printJSON(stdout, out)
 		return code
 	}
 	verdict := "INTEGRITY-ONLY"
 	if authenticated {
 		verdict = "VERIFIED"
+	}
+	if len(failed) > 0 {
+		verdict += fmt.Sprintf(", %d FAILED", len(failed))
+	}
+	if evidence {
+		printEvidence(stdout, verdict, signer, ev, failed)
+		return signerNote(stdout, authenticated, code)
 	}
 	fmt.Fprintf(stdout, "%s  %s\n", verdict, m.Contract)
 	fmt.Fprintf(stdout, "  signer          %s\n", signer)
@@ -118,12 +158,36 @@ func cmdVerifyBundle(cfg Config, args []string, stdout, stderr io.Writer) int {
 	for _, c := range m.Caveats {
 		fmt.Fprintln(stdout, "    - "+c)
 	}
+	return signerNote(stdout, authenticated, code)
+}
+
+func signerNote(stdout io.Writer, authenticated bool, code int) int {
 	if !authenticated {
 		fmt.Fprintln(stdout, "  SIGNER NOT AUTHENTICATED — re-run with --expected-fingerprint <sha256:...> "+
 			"(published by the operator out of band) to prove who signed this bundle")
-		return 3
 	}
-	return 0
+	return code
+}
+
+// printEvidence shows a segmentation evidence export: what was checked, on how
+// much traffic, and which rules were violated.
+func printEvidence(stdout io.Writer, verdict, signer string, ev compliance.Evidence, failed []string) {
+	fmt.Fprintf(stdout, "%s  %s\n", verdict, compliance.SignedEvidenceContract)
+	fmt.Fprintf(stdout, "  signer          %s\n", signer)
+	fmt.Fprintf(stdout, "  tenant          %s\n", ev.Tenant)
+	fmt.Fprintf(stdout, "  generated       %s\n", ev.GeneratedAt.Format("2006-01-02 15:04:05 MST"))
+	fmt.Fprintf(stdout, "  policies        %s\n", strings.Join(ev.Policies, ", "))
+	fmt.Fprintf(stdout, "  rules checked   %d\n", len(ev.Records))
+	fmt.Fprintf(stdout, "  observed        %d flows, %d of %d zones\n", ev.Coverage.Observations, ev.Coverage.ZonesSeen, ev.Coverage.ZonesTotal)
+	for _, name := range failed {
+		fmt.Fprintf(stdout, "  violated        %s\n", name)
+	}
+	if len(ev.Coverage.Notes) > 0 {
+		fmt.Fprintln(stdout, "  read this before relying on it")
+	}
+	for _, note := range ev.Coverage.Notes {
+		fmt.Fprintln(stdout, "    - "+note)
+	}
 }
 
 func printControlEvidenceScope(stdout io.Writer, scope *compliance.ControlEvidenceScope) {

@@ -26,17 +26,21 @@ func cmdAudit(
 	stdin io.Reader,
 	stdout, stderr io.Writer,
 ) int {
-	if len(args) == 0 || args[0] == "help" {
-		printSurfaceUsage(stderr, surfaceCommands["audit"])
+	if asked := len(args) > 0 && (args[0] == "-h" || args[0] == "--help"); asked || len(args) == 0 || args[0] == "help" {
+		out, code := stderr, 2
+		if asked { // as every other command: usage on stdout, exit 0
+			out, code = stdout, 0
+		}
+		printSurfaceUsage(out, surfaceCommands["audit"])
 		fmt.Fprintln(
-			stderr,
+			out,
 			"  ir-keygen <tenant-id>         mint a tenant's IR wrapping-key pair offline (public half for the break-glass keyring)",
 		)
 		fmt.Fprintln(
-			stderr,
+			out,
 			"  seal-private-key <tenant-id>  create one offline encrypted IR private-key artifact",
 		)
-		return 2
+		return code
 	}
 	if args[0] == "ir-keygen" {
 		return cmdIRKeygen(args[1:], stdout, stderr)

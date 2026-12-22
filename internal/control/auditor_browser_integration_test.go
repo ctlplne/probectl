@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -153,16 +154,22 @@ func verifiedAuditorBundleFile(t *testing.T, filename, pin, tenant string) (comp
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	args := []string{"--json", "verify-bundle", "--expected-fingerprint", pin, filename}
-	if code := cli.RunWithStdin(args, func(string) string { return "" }, nil, &stdout, &stderr); code != 0 {
-		t.Fatal("download failed pinned offline verification", code, stderr.String())
-	}
+	code := cli.RunWithStdin(args, func(string) string { return "" }, nil, &stdout, &stderr)
 	var verification struct {
 		Authenticated bool                       `json:"authenticated"`
+		Failed        []string                   `json:"failed"`
 		Manifest      compliance.AuditorManifest `json:"manifest"`
 	}
+	_ = json.Unmarshal(stdout.Bytes(), &verification)
+	// A test binary carries no commit, so its bundle rightly reports that one
+	// section failed, and the command says so with exit 4.
+	unbuilt := code == 4 && slices.Equal(verification.Failed, []string{compliance.SectionProvenance})
+	if code != 0 && !unbuilt {
+		t.Fatal("download failed pinned offline verification", code, verification.Failed, stderr.String())
+	}
 	scope := hex.EncodeToString(crypto.Hash([]byte("probectl-auditor-scope/v1|" + tenant)))
-	if err := json.Unmarshal(stdout.Bytes(), &verification); err != nil || !verification.Authenticated || verification.Manifest.TenantScopeDigest != scope {
-		t.Fatal("verified download lost the signer or requested tenant scope", err)
+	if !verification.Authenticated || verification.Manifest.TenantScopeDigest != scope {
+		t.Fatal("verified download lost the signer or requested tenant scope")
 	}
 	raw, err := os.ReadFile(filename)
 	if err != nil {

@@ -282,3 +282,21 @@ func TestRemediationApprovalRequiresInteractiveSession(t *testing.T) {
 		t.Fatalf("bearer-only approval sent a request: count=%d", requests.Load())
 	}
 }
+
+// The two offline key commands are not API routes, so only cmdAudit knows them.
+func TestAuditHelpListsTheOfflineCommands(t *testing.T) {
+	for _, tc := range []struct {
+		arg  string
+		code int
+	}{{"-h", 0}, {"--help", 0}, {"help", 2}} {
+		var out, errb bytes.Buffer
+		code := cmdAudit(Config{}, []string{tc.arg}, strings.NewReader(""), &out, &errb)
+		text := out.String()
+		if tc.code != 0 {
+			text = errb.String()
+		}
+		if code != tc.code || !strings.Contains(text, "ir-keygen") || !strings.Contains(text, "seal-private-key") {
+			t.Errorf("audit %s: exit %d, want %d, and both offline commands listed:\n%s", tc.arg, code, tc.code, text)
+		}
+	}
+}

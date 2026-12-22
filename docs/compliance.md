@@ -343,13 +343,9 @@ Obtain the signer fingerprint from the operator through a separate trusted
 channel. The verifier's source cites [guardrail G7-7](guardrails.md#g7-7--audit-everything)
 for this rule ([`auditorbundle.go:34-37`](../internal/cli/auditorbundle.go)).
 
-There is also a gap in tooling. `probectl verify-bundle` accepts only the
-auditor bundle and the control evidence package
-([`auditor.go:337`](../internal/compliance/auditor.go), in `VerifyEvidenceBundle`, lines 326-338). It does not accept
-the standalone evidence envelope. The only verifier for that envelope is the Go
-function `VerifySignedEvidence`, which no command calls. To verify offline with
-a command, fetch the auditor bundle: it carries the same evidence as its
-`segmentation-evidence` attachment.
+Check a saved export offline with `probectl verify-bundle`, the same command and
+the same exit codes as [for the auditor bundle](#the-auditor-bundle-one-signed-document-instead-of-seven-downloads). It
+lists the rules that were violated.
 
 ## The auditor bundle: one signed document instead of seven downloads
 
@@ -436,9 +432,8 @@ probectl verify-bundle --expected-fingerprint 'sha256:<operator-published-finger
 Without `--expected-fingerprint` the command prints `INTEGRITY-ONLY`, says the
 signer is not authenticated, and exits with status 3. With a matching
 fingerprint it prints `VERIFIED` and exits 0. `VERIFIED` means the signer is
-authenticated and the bytes are intact. It does not mean every section passed:
-a bundle with `failed` sections still prints `VERIFIED`, so read the section
-lines it prints
+authenticated and the bytes are intact. When a section reports `failed`, the
+first line says how many, as in `VERIFIED, 1 FAILED`, and the command exits 4
 ([`auditorbundle.go:95-99,109-116`](../internal/cli/auditorbundle.go)). A mismatch or a failed check
 prints `NOT VERIFIED` and exits 1
 ([`auditorbundle.go:62-126`](../internal/cli/auditorbundle.go)).
@@ -446,11 +441,9 @@ prints `NOT VERIFIED` and exits 1
 The bundle binds the tenant by digest in the manifest, and no configured secret
 or private key travels in it
 ([`TestAuditorBundleCarriesNoConfiguredSecret`](../internal/control/auditorapi_test.go)).
-That test runs on a server with no database, so it does not cover sections that
-read the database. The `retention-receipts` attachment does include a
-`tenant_id` field when it is gathered
-([`tenantlife.go:1349-1364`](../internal/tenantlife/tenantlife.go)). Do not
-assume the tenant identifier is absent from a bundle that has live sections.
+That test runs on a server with no database.
+`TestAuditorBundleAuditChainStatesTheVerifiedTenantSuffix` reads a bundle with
+live sections and finds no tenant identifier in it.
 
 ### Scheduled CMMC audit evidence
 
@@ -655,6 +648,7 @@ Each key's default and detail are in [Configuration](configuration.md).
 | HTTP 409 on the evidence or bundle route | No evidence signing key | Configure the key |
 | A bundle section is `unavailable` | The reason string says why | Treat it as not verified |
 | `INTEGRITY-ONLY` and exit 3 from `verify-bundle` | No `--expected-fingerprint` | Pass the fingerprint the operator published |
+| `VERIFIED, N FAILED` and exit 4 from `verify-bundle` | The document is genuine, and it reports a control that failed or a rule that was violated | Read the lines it prints below. `build-provenance` fails for a binary built from a modified tree |
 
 Other limits:
 
