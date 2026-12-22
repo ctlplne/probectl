@@ -30,7 +30,6 @@
     "docs/ai-rca.md",
     "docs/auth/self-hosted-idp.md",
     "docs/browser-synthetic.md",
-    "docs/build/toolchain.md",
     "docs/compliance/control-evidence.md",
     "docs/configuration.md",
     "docs/dependency-policy.md",
@@ -668,6 +667,9 @@
     "internal/audit/worm.go"
    ],
    "proof": [
+    "test:internal/audit/audit_integration_test.go#TestTenantAuditTamperDetection",
+    "test:internal/audit/audit_integration_test.go#TestProviderAuditTamperDetection",
+    "test:internal/audit/worm_test.go#TestWormTamperedSegmentFailsVerification",
     "make:audit-verify-gate"
    ]
   },
@@ -696,7 +698,7 @@
   {
    "id": "CLM-VERDICT-COVERAGE",
    "kind": "capability",
-   "statement": "Every surface that reports what probectl observed also reports what was observing. Each one carries a provenance declaration \u2014 whether the producer behind it exists and is running for this tenant (collector_running, ingest_running, correlation_running, change_ingest_configured, agent_transport_running, coverage, methodology, measurement_fidelity, silent_planes, freshness) \u2014 and, where it applies a bound, a completeness declaration (effective_limit, truncated, next_cursor). An empty answer therefore never has to be read as good news: the reader is told whether nothing was wrong or nothing was measuring. Surfaces that return rows the caller created declare nothing, because an empty list there is unambiguous. The web UI turns those fields into what a person sees, and a producer that is not running is shown as blocked rather than as a zero-valued chart.",
+   "statement": "Every surface that reports what probectl observed also reports what was observing. Each one carries a provenance declaration (a *_running flag, coverage, methodology, measurement_fidelity or partial_reasons) and, where it applies a bound, a completeness declaration (effective_limit, truncated, next_cursor). Most flags say whether the producer runs in this deployment; some answer for the calling tenant, and docs/verdict-coverage.md says which. An empty answer therefore never has to be read as good news: the reader is told whether nothing was wrong or nothing was measuring. Surfaces that return rows the caller created declare nothing, because an empty list there is unambiguous. The web UI turns those fields into what a person sees, and a producer that is not running is shown as blocked rather than as a zero-valued chart.",
    "pattern": "verdict coverage|nothing was measuring|was observing|producer that is not running",
    "surfaces": [
     "docs/verdict-coverage.md"

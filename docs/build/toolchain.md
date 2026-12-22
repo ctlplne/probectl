@@ -63,7 +63,7 @@ commit qualifies it (see [CI qualification](ci-qualification.md)).
    distribution build (`make build-fips`, [`Makefile`](../../Makefile)), the
    main image builder ([`Dockerfile`](../../deploy/docker/Dockerfile)), the
    `codeql.yml` analysis and `scripts/kyverno_admission_smoke.sh` all use it.
-   An offline or air-gapped build works the same way: with no network there is
+   An offline build works the same way: with no network there is
    no toolchain download, so the local Go must already satisfy the floor or the
    build refuses.
 

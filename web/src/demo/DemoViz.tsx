@@ -154,7 +154,7 @@ const DEMO_PATH: Path = {
 // 09:30–09:45 UTC, one point per minute; checkout steps at 09:37.
 const SERIES_START_UNIX = Date.parse('2026-07-24T09:30:00Z') / 1000
 const SERIES_TIMESTAMPS = Array.from({ length: 16 }, (_, i) => SERIES_START_UNIX + i * 60)
-const SERIES_CHECKOUT = [42, 43, 42, 44, 43, 42, 43, 58, 74, 88, 91, 90, 91, 89, 90, 91]
+const SERIES_CHECKOUT = [42, 43, 42, 44, 43, 42, 43, 58, 74, 91, 90, 90, 91, 89, 90, 91]
 const SERIES_PAYMENTS = [44, 43, 45, 44, 43, 44, 45, 44, 43, 44, 45, 44, 44, 43, 44, 44]
 
 export default function DemoViz({ spec }: { spec: DemoVizSpec }) {

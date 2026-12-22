@@ -135,6 +135,16 @@ if SCOPE in {"all", "backup"}:
                     fail(f"backup row has no artifact at all: {artifact_bytes} bytes")
                 if restore_secs < 0:
                     fail("backup large row restore_secs is negative")
+            # The live drill stops at its budget. A row typed in later has to
+            # meet it too. A marker run has none (0).
+            for r in rows:
+                try:
+                    budget, took = int(r.get("rto_budget_seconds") or 0), int(r.get("restore_secs") or -1)
+                except ValueError:
+                    fail(f"backup row {r.get('run_at')}: non-numeric restore time or budget")
+                    continue
+                if budget > 0 and took > budget:
+                    fail(f"backup row {r.get('run_at')}: the restore took {took}s, over its budget of {budget}s")
 
 
 if SCOPE in {"all", "failover"}:

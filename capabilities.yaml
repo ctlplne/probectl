@@ -14,6 +14,12 @@ source_catalog: docs/claims/release-catalog.json
 # evidence, a governed none-by-design disposition, or an acknowledged not-done
 # gap on a row whose evidence_status is partial. Gaps never count as coverage.
 # The gate resolves references offline.
+#
+# A row's status says that its cells are wired. It does not say how much of the
+# feature a customer can rely on: docs/contract/product-contract.json does, and
+# it may call a feature partial that is delivered here (F18, F33 and F34, for
+# example, until a vendor import, a region sign-off or a residency plane is
+# proven). Where the two differ, the contract is the answer.
 capabilities:
   - id: F1
     name: Canary agent

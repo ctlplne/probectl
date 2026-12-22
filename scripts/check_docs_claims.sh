@@ -13,7 +13,8 @@
 #     and new claim families are always caught), and a declared claim whose
 #     bound code path, proof, surface, or phrasing stops existing fails
 #     (REG-STALE-CODE / REG-BAD-PROOF / REG-STALE-SURFACE /
-#     REG-STALE-PATTERN). The claim grammar may only be extended
+#     REG-STALE-PATTERN), and so does a register that is itself broken
+#     (REG-BAD-REGISTER). The claim grammar may only be extended
 #     (REG-GRAMMAR-FLOOR).
 #
 #  2. PROPERTIES (migrated, not deleted): the DOCS-S01..S19 + SEC-004
@@ -619,6 +620,26 @@ EOF
       # deliberately) must fail until it is consciously registered.
       echo 'This build adds phone-home telemetry to the collector.' > "$d/docs/new-page.md"
       ;;
+    REG-STALE-SURFACE)
+      python3 - "$d" <<'PYEOF'
+import json, sys
+p = f"{sys.argv[1]}/docs/claims/register.json"
+r = json.load(open(p))
+for c in r["claims"]:
+    if c["id"] == "CLM-NOT-AN-IPS":
+        c["surfaces"] = ["docs/limitations.md", "docs/gone.md"]
+json.dump(r, open(p, "w"))
+PYEOF
+      ;;
+    REG-BAD-REGISTER)
+      python3 - "$d" <<'PYEOF'
+import json, sys
+p = f"{sys.argv[1]}/docs/claims/register.json"
+r = json.load(open(p))
+r["claims"].append(dict(r["claims"][0]))  # the same id twice
+json.dump(r, open(p, "w"))
+PYEOF
+      ;;
     REG-STALE-CODE)
       python3 - "$d" <<'PYEOF'
 import json, sys
@@ -733,7 +754,7 @@ if [ "${1:-}" = "SELFTEST" ]; then
   # truth): dropping a migrated property from the register drops its
   # planted-failure proof and this selftest with it — visibly.
   legacy_labels="$(python3 scripts/claims_register_check.py --list-legacy)"
-  reg_labels="REG-UNCOVERED REG-STALE-CODE REG-STALE-PATTERN REG-BAD-PROOF REG-GRAMMAR-FLOOR"
+  reg_labels="REG-UNCOVERED REG-STALE-CODE REG-STALE-PATTERN REG-STALE-SURFACE REG-BAD-PROOF REG-BAD-REGISTER REG-GRAMMAR-FLOOR"
   labels="${2:-$legacy_labels $reg_labels}"
   for label in $labels; do
     expect_label_failure "$label"

@@ -164,4 +164,5 @@ Both are prerequisites of `make lint` and `make journey-e2e`. Read the recipes i
 - The gates run only `selftest` and the catalog check. Nothing in the repository calls `seal`, so the repository produces no release receipt, and it holds no sealed `probectl.evidence-receipt/v1` file.
 - `receipts/` is git-ignored ([`.gitignore`](../.gitignore)), so a clone does not have it. Continuous integration (CI) writes files there, such as `receipts/web-ux/rendered-a11y.json`, and uploads them. `evidence_receipt.py` did not seal those files.
 - A receipt proves that artifacts and a commit match. It does not prove the artifacts are true. A reader still opens the artifact.
+- The hash is not a signature. It is a plain SHA-256 without a key, so whoever can change a receipt and its artifacts can compute a new one that verifies. A receipt does not say who made it.
 - `verify` exits non-zero for a stale, dirty or failed receipt by default. `--inspect` exits zero after printing those statuses; do not use it as a release gate.

@@ -30,7 +30,7 @@ report the drift.
 
 ## Built, not yet served edges
 
-These rows are the state-two edges. They concern the chaos injector's [API](glossary.md#api), [eBPF](glossary.md#ebpf) capture, [TLS](glossary.md#tls) posture and the Zabbix import path. Feature pages may state a local caveat, but they
+These rows are the state-two edges. They concern the chaos injector's [API](glossary.md#api), [eBPF](glossary.md#ebpf) capture and [TLS](glossary.md#tls) posture. Feature pages may state a local caveat, but they
 link here, so this table is the one list to check before a rollout.
 
 | Edge | What exists | What is not served yet | Live-safe behavior |
