@@ -7,6 +7,7 @@
 package flow
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -182,6 +183,101 @@ func TestCollectorQualitySetIsBoundedAndCountersSaturate(t *testing.T) {
 	}
 	if got := saturatingQualityAdd(MaxQualityCounter-1, 10); got != MaxQualityCounter {
 		t.Fatalf("saturating counter=%d", got)
+	}
+}
+
+// A sender in no allowed_sources is refused before decoding, and named, so the
+// operator can see which router to add.
+func TestRefusedSendersAreNamedAndBounded(t *testing.T) {
+	var logged bytes.Buffer
+	emitter := &qualityCaptureEmitter{}
+	c, err := New(testConfig(), emitter, slog.New(slog.NewTextHandler(&logged, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	c.observeQualityPacket("192.0.2.10", ProtoNetFlow9, now, []Record{{SamplingRate: 1}}, 0, false)
+	for range 3 {
+		c.observeRefusedSender("192.0.2.77", "netflow", now)
+	}
+	c.observeRefusedSender("2001:db8::7", "ipfix", now)
+	c.emitQualityReceipts(context.Background(), now.Add(time.Minute))
+
+	if len(emitter.receipts) != 3 {
+		t.Fatalf("receipts = %+v", emitter.receipts)
+	}
+	refused := emitter.receipts[0] // in a batch of their own, before the exporters
+	if refused.ExporterAddress != "192.0.2.77" || refused.Protocol != "netflow" || refused.PacketsReceived != 3 ||
+		refused.State != QualityStateRefused || refused.Reason != QualityReasonSenderNotAllowed || refused.NextAction != QualityActionAllowSender {
+		t.Fatalf("refused sender = %+v", refused)
+	}
+	if last := emitter.receipts[2]; last.State != QualityStateHealthy || last.ExporterAddress != "192.0.2.10" {
+		t.Fatalf("the accepted exporter = %+v", last)
+	}
+	for range 2 { // said once, not at every report
+		c.observeRefusedSender("192.0.2.77", "netflow", now.Add(time.Minute))
+		c.observeRefusedSender("2001:db8::7", "ipfix", now.Add(time.Minute))
+		c.emitQualityReceipts(context.Background(), now.Add(2*time.Minute))
+	}
+	if got := strings.Count(logged.String(), "192.0.2.77"); got != 1 || !strings.Contains(logged.String(), "allowed_sources") {
+		t.Fatalf("the log names the sender %d times:\n%s", got, logged.String())
+	}
+
+	// Anyone can make up addresses: only a few are kept.
+	emitter.receipts = nil
+	for i := range 10 * MaxRefusedSendersPerWindow {
+		c.observeRefusedSender(fmt.Sprintf("198.51.%d.%d", i/250, i%250+1), "sflow", now)
+	}
+	c.emitQualityReceipts(context.Background(), now.Add(3*time.Minute))
+	refusedCount := 0
+	for _, r := range emitter.receipts {
+		if r.State == QualityStateRefused {
+			refusedCount++
+		}
+	}
+	if refusedCount != MaxRefusedSendersPerWindow {
+		t.Fatalf("%d refused senders reported, want %d", refusedCount, MaxRefusedSendersPerWindow)
+	}
+
+	// A refused receipt claims nothing but its packets.
+	bad := refused
+	bad.RecordsDecoded = 1
+	if _, err := ValidateQualityReceipt(bad); err == nil {
+		t.Fatal("a refused sender with decoded records was accepted")
+	}
+}
+
+func TestRefusedSendersLeaveTheListOnceTheyAreQuiet(t *testing.T) {
+	store := NewMemoryQualityStore()
+	at := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	refused := EvaluateQualityState(QualityReceipt{
+		TenantID: "tenant-a", AgentID: "flow-agent-1", ExporterAddress: "192.0.2.77", Protocol: "netflow",
+		WindowStartedAt: at.Add(-time.Minute), WindowEndedAt: at, LastPacketAt: at, PacketsReceived: 4,
+		TemplateState: QualityTemplateUnknown, SamplingState: QualitySamplingUnknown, State: QualityStateRefused,
+	}, at)
+	if err := store.UpsertQualityReceipt(context.Background(), "tenant-a", refused); err != nil {
+		t.Fatal(err)
+	}
+	list := func(asOf time.Time) int {
+		rows, _, err := store.ListQualityReceipts(context.Background(), "tenant-a", QualityFilter{AsOf: asOf})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rows)
+	}
+	if now, later := list(at.Add(QualityStaleAfter)), list(at.Add(QualityStaleAfter+time.Second)); now != 1 || later != 0 {
+		t.Fatalf("listed %d while refused and %d after", now, later)
+	}
+	newer := validQualityReceipt()
+	newer.WindowEndedAt = at.Add(RefusedSenderRetention + time.Minute)
+	newer.WindowStartedAt = newer.WindowEndedAt.Add(-time.Minute)
+	last := newer.WindowEndedAt.Add(-time.Second)
+	newer.LastPacketAt, newer.LastValidRecordAt = last, &last
+	if err := store.UpsertQualityReceipt(context.Background(), "tenant-a", newer); err != nil {
+		t.Fatal(err)
+	}
+	if rows := store.rows["tenant-a"]; len(rows) != 1 {
+		t.Fatalf("%d rows kept, want the exporter only", len(rows))
 	}
 }
 

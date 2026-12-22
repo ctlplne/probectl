@@ -139,6 +139,34 @@ describe('plane workspaces', () => {
     expect(mobile).toMatch(/\.explain\s*\{\s*order:\s*2;\s*\}/)
   })
 
+  test('names a refused flow sender and what to do about it', async () => {
+    const base = defaultFetch()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await base(input, init)
+      if (pathOf(input) !== '/v1/flows/ingest-quality') return res
+      const body = (await res.json()) as { items: Record<string, unknown>[] }
+      return jsonResponse({
+        ...body,
+        items: [
+          {
+            ...body.items[0],
+            exporter_address: '192.0.2.77',
+            protocol: 'netflow',
+            state: 'refused',
+            reason: 'sender_not_allowed',
+            next_action: 'add_sender_to_allowed_sources',
+          },
+        ],
+      })
+    })
+    renderApp('/planes/flow')
+    const receipts = await screen.findByRole('list', {
+      name: /per-exporter flow ingest quality receipts/i,
+    })
+    expect(within(receipts).getByText('Refused')).toBeInTheDocument()
+    expect(within(receipts).getByText(/add 192\.0\.2\.77 to allowed_sources/i)).toBeInTheDocument()
+  })
+
   test('renders native BGP, flow, device, and eBPF tabs', async () => {
     renderApp('/planes')
 

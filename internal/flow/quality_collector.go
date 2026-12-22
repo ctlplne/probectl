@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"net/netip"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -150,6 +151,75 @@ func (c *Collector) observeQualityPacket(
 	return key
 }
 
+// observeRefusedSender remembers who was turned away, so the operator can see
+// which address to allow. The table is small and cleared at every report: a
+// flood of made-up addresses costs nothing and hides nothing for long.
+func (c *Collector) observeRefusedSender(exporter, listener string, at time.Time) {
+	key := qualityKey{exporter: exporter, protocol: qualityProtocol(listener, nil)}
+	c.qualityMu.Lock()
+	defer c.qualityMu.Unlock()
+	row := c.refused[key]
+	if row == nil {
+		if len(c.refused) >= MaxRefusedSendersPerWindow {
+			return
+		}
+		row = &qualityWindow{
+			windowStartedAt: at,
+			templateState:   templateStateForProtocol(key.protocol),
+			samplingState:   QualitySamplingUnknown,
+		}
+		c.refused[key] = row
+	}
+	row.lastPacketAt = at
+	row.packetsReceived = saturatingQualityAdd(row.packetsReceived, 1)
+}
+
+func (c *Collector) drainRefusedSenders(at time.Time) []QualityReceipt {
+	c.qualityMu.Lock()
+	defer c.qualityMu.Unlock()
+	out := make([]QualityReceipt, 0, len(c.refused))
+	for key, row := range c.refused {
+		receipt := receiptFromQualityWindow(c, key, row, at)
+		receipt.State = QualityStateRefused
+		out = append(out, EvaluateQualityState(receipt, at))
+	}
+	clear(c.refused)
+	sort.Slice(out, func(i, j int) bool { return qualityReceiptKey(out[i]) < qualityReceiptKey(out[j]) })
+	return out
+}
+
+// reportRefusedSenders names the senders this collector turned away since the
+// last report: to the console in a batch of their own, which a control plane
+// from before this state drops without touching the exporters' receipts, and
+// in the local log when the set changes.
+func (c *Collector) reportRefusedSenders(ctx context.Context, emitter QualityEmitter, at time.Time) {
+	refused := c.drainRefusedSenders(at)
+	valid := refused[:0]
+	names := make([]string, 0, len(refused))
+	for _, receipt := range refused {
+		normalized, err := ValidateQualityReceipt(receipt)
+		if err != nil {
+			c.stats.QualityInvalidReceipts.Add(1)
+			continue
+		}
+		valid = append(valid, normalized)
+		names = append(names, normalized.ExporterAddress+" ("+normalized.Protocol+")")
+	}
+	if len(valid) == 0 {
+		c.refusedLogged = ""
+		return
+	}
+	if set := strings.Join(names, ", "); set != c.refusedLogged {
+		c.refusedLogged = set
+		c.log.Warn("flow: refused senders that are in no allowed_sources; to accept one, add its address to that listener's allowed_sources",
+			"senders", names)
+	}
+	if err := emitter.EmitQuality(ctx, valid); err != nil {
+		c.stats.QualityEmitErrors.Add(1)
+		c.log.Error("flow: refused-sender report failed", "senders", len(valid), "error", err.Error())
+	}
+}
+
 func (c *Collector) observeQualityQueueDrop(key qualityKey) {
 	c.qualityMu.Lock()
 	defer c.qualityMu.Unlock()
@@ -256,6 +326,7 @@ func (c *Collector) emitQualityReceipts(ctx context.Context, at time.Time) {
 	if !ok {
 		return
 	}
+	c.reportRefusedSenders(ctx, emitter, at)
 	receipts := c.drainQuality(at)
 	if len(receipts) == 0 {
 		return

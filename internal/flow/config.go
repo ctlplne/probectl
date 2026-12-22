@@ -136,7 +136,6 @@ func Default() *Config {
 	host, _ := os.Hostname()
 	return &Config{
 		AgentID:         host,
-		Bus:             BusConfig{Mode: "memory"},
 		NetFlow:         ListenerConfig{Enabled: true, Listen: "127.0.0.1:2055"},
 		IPFIX:           ListenerConfig{Enabled: true, Listen: "127.0.0.1:4739"},
 		SFlow:           ListenerConfig{Enabled: true, Listen: "127.0.0.1:6343"},

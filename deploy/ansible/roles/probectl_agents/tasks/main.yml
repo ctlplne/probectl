@@ -59,6 +59,20 @@
       flow-agent requires at least one listener or a complete local cloud-import
       provider/path. Empty collectors fail closed before install.
 
+- name: Assert every flow listener names its exporters
+  when: probectl_agent_type == 'flow-agent'
+  ansible.builtin.assert:
+    that:
+      - not (probectl_flow_netflow_enabled | bool) or probectl_flow_netflow_allowed_sources | length > 0
+      - not (probectl_flow_ipfix_enabled | bool) or probectl_flow_ipfix_allowed_sources | length > 0
+      - not (probectl_flow_sflow_enabled | bool) or probectl_flow_sflow_allowed_sources | length > 0
+    fail_msg: >-
+      Name the routers and switches that may send flow to this collector:
+      set probectl_flow_netflow_allowed_sources, probectl_flow_ipfix_allowed_sources
+      and probectl_flow_sflow_allowed_sources (IPs or CIDRs), or disable the
+      listeners you do not use. The role no longer accepts every private address
+      by default. Nothing on this host was changed.
+
 - name: Assert device collector config inputs
   when: probectl_agent_type == 'device-agent'
   ansible.builtin.assert:

@@ -644,7 +644,7 @@ const en = {
   'planes.flow.summary.interface': 'Interface',
   'flow.quality.title': 'Flow ingest quality',
   'flow.quality.description':
-    'Bounded, secret-free receipts from each ACL-approved exporter and protocol. They distinguish silence, decoder trouble, local loss, and healthy records.',
+    'What each collector received from each exporter: healthy records, silence, decoder trouble, local loss, and senders it refused.',
   'flow.quality.caption': 'Per-exporter flow ingest quality receipts',
   'flow.quality.loading': 'Loading flow ingest quality...',
   'flow.quality.error': 'Could not load flow ingest quality receipts.',
@@ -668,6 +668,7 @@ const en = {
   'flow.quality.state.healthy': 'Healthy',
   'flow.quality.state.degraded': 'Degraded',
   'flow.quality.state.stale': 'Stale',
+  'flow.quality.state.refused': 'Refused',
   'flow.quality.reason.receiving': 'Valid records are arriving without observed local loss.',
   'flow.quality.reason.waitingTemplates': 'Packets arrived while the decoder waits for templates.',
   'flow.quality.reason.templateMissing': 'One or more required templates were unavailable.',
@@ -676,18 +677,22 @@ const en = {
   'flow.quality.reason.emitLoss': 'Decoded records could not be delivered to the local bus.',
   'flow.quality.reason.noValidRecords': 'Packets arrived, but no valid records were decoded.',
   'flow.quality.reason.noRecentPackets': 'No accepted packet arrived inside the freshness window.',
+  'flow.quality.reason.notAllowed':
+    'This sender is in no allowed_sources, so its packets are refused.',
   'flow.quality.action.monitor': 'Continue monitoring; no change is recommended.',
   'flow.quality.action.templates': 'Verify template export on this configured exporter.',
   'flow.quality.action.protocol': 'Verify the configured exporter protocol and version.',
   'flow.quality.action.pressure': 'Reduce local ingest pressure or increase local queue capacity.',
   'flow.quality.action.bus': 'Verify local bus availability and tenant-scoped delivery.',
   'flow.quality.action.delivery': 'Verify that this configured exporter is still sending here.',
+  'flow.quality.action.allow':
+    'If it is yours, add {address} to allowed_sources on this collector and restart it.',
   'flow.quality.unavailable.title': 'Flow ingest quality unavailable',
   'flow.quality.unavailable.description':
     'The control plane has no receipt store wired. No ingest health is inferred.',
   'flow.quality.empty.title': 'No flow ingest receipts yet',
   'flow.quality.empty.description':
-    'Receipts appear only after an ACL-approved exporter sends a packet; rejected source addresses are never retained.',
+    'A row appears when an exporter sends its first packet here, or when a collector refuses a sender that is not in its allowed_sources.',
   'planes.device.column.device': 'Device',
   'planes.device.column.graphId': 'Graph ID',
   'planes.device.column.endpointAgent': 'Endpoint agent',
@@ -2642,6 +2647,7 @@ const es: Record<MessageKey, string> = {
   'flow.quality.state.healthy': 'Correcto',
   'flow.quality.state.degraded': 'Degradado',
   'flow.quality.state.stale': 'Obsoleto',
+  'flow.quality.state.refused': 'Rechazado',
   'flow.quality.reason.receiving': 'Llegan registros válidos sin pérdida local observada.',
   'flow.quality.reason.waitingTemplates':
     'Llegaron paquetes mientras el decodificador espera plantillas.',
@@ -2653,6 +2659,8 @@ const es: Record<MessageKey, string> = {
     'Llegaron paquetes, pero no se decodificó ningún registro válido.',
   'flow.quality.reason.noRecentPackets':
     'No llegó ningún paquete aceptado dentro de la ventana de vigencia.',
+  'flow.quality.reason.notAllowed':
+    'Este emisor no está en allowed_sources; sus paquetes se rechazan.',
   'flow.quality.action.monitor': 'Continúe observando; no se recomienda ningún cambio.',
   'flow.quality.action.templates': 'Verifique la exportación de plantillas en este exportador.',
   'flow.quality.action.protocol': 'Verifique el protocolo y la versión del exportador.',
@@ -2660,6 +2668,8 @@ const es: Record<MessageKey, string> = {
     'Reduzca la presión de ingesta local o aumente la capacidad de la cola.',
   'flow.quality.action.bus': 'Verifique el bus local y la entrega acotada al tenant.',
   'flow.quality.action.delivery': 'Verifique que este exportador siga enviando a este destino.',
+  'flow.quality.action.allow':
+    'Si es suyo, agregue {address} a allowed_sources en este colector y reinícielo.',
   'flow.quality.unavailable.title': 'Calidad de ingesta no disponible',
   'flow.quality.unavailable.description':
     'El plano de control no tiene un almacén de comprobantes conectado. No se infiere el estado de la ingesta.',
@@ -4594,6 +4604,7 @@ const ar: Record<MessageKey, string> = {
   'flow.quality.state.healthy': 'سليم',
   'flow.quality.state.degraded': 'متدهور',
   'flow.quality.state.stale': 'قديم',
+  'flow.quality.state.refused': 'مرفوض',
   'flow.quality.reason.receiving': 'تصل سجلات صالحة دون فقد محلي مرصود.',
   'flow.quality.reason.waitingTemplates': 'وصلت حزم بينما ينتظر مفكك الترميز القوالب.',
   'flow.quality.reason.templateMissing': 'قالب مطلوب واحد أو أكثر غير متاح.',
@@ -4602,12 +4613,15 @@ const ar: Record<MessageKey, string> = {
   'flow.quality.reason.emitLoss': 'تعذر تسليم سجلات مفكوكة إلى الناقل المحلي.',
   'flow.quality.reason.noValidRecords': 'وصلت حزم، لكن لم يُفك أي سجل صالح.',
   'flow.quality.reason.noRecentPackets': 'لم تصل حزمة مقبولة ضمن نافذة الحداثة.',
+  'flow.quality.reason.notAllowed': 'هذا المرسل غير مدرج في allowed_sources، لذلك تُرفض حزمه.',
   'flow.quality.action.monitor': 'واصل المراقبة؛ لا يوصى بأي تغيير.',
   'flow.quality.action.templates': 'تحقق من تصدير القوالب على هذا المصدر المهيأ.',
   'flow.quality.action.protocol': 'تحقق من بروتوكول المصدر وإصداره المهيأين.',
   'flow.quality.action.pressure': 'خفف ضغط الاستيعاب المحلي أو زد سعة قائمة الانتظار.',
   'flow.quality.action.bus': 'تحقق من الناقل المحلي والتسليم المقيد بالمستأجر.',
   'flow.quality.action.delivery': 'تحقق من أن هذا المصدر المهيأ ما زال يرسل إلى هنا.',
+  'flow.quality.action.allow':
+    'إذا كان لك، أضف {address} إلى allowed_sources في هذا المجمّع وأعد تشغيله.',
   'flow.quality.unavailable.title': 'جودة استيعاب التدفق غير متاحة',
   'flow.quality.unavailable.description':
     'لا يوجد مخزن إيصالات موصول بمستوى التحكم. لا تُستنتج صحة الاستيعاب.',

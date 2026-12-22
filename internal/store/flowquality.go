@@ -101,6 +101,16 @@ func (s *FlowQualityReceipts) UpsertQualityReceipt(ctx context.Context, tenant s
 			sc.Tenant.String(), int64(flow.QualityReceiptRetention/time.Second)); err != nil {
 			return err
 		}
+		// Refused senders are forgotten soon: whoever reaches the listener picks
+		// the address, and they must not crowd out the exporters' own receipts.
+		if _, err := sc.Q.Exec(ctx, `
+			DELETE FROM flow_ingest_quality_receipts
+			 WHERE tenant_id = $1 AND state = 'refused'
+			   AND window_ended_at
+			       < clock_timestamp() - ($2 * interval '1 second')`,
+			sc.Tenant.String(), int64(flow.RefusedSenderRetention/time.Second)); err != nil {
+			return err
+		}
 		_, err := sc.Q.Exec(ctx, `
 			DELETE FROM flow_ingest_quality_receipts
 			 WHERE tenant_id = $1
@@ -196,7 +206,7 @@ func (s *FlowQualityReceipts) ListQualityReceipts(ctx context.Context, tenant st
 				return err
 			}
 			row = flow.EvaluateQualityState(row, asOf)
-			if filter.State == "" || row.State == filter.State {
+			if !row.NoLongerRefused(asOf) && (filter.State == "" || row.State == filter.State) {
 				out = append(out, row)
 			}
 		}

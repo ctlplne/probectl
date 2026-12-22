@@ -448,10 +448,11 @@ func (x *FlowBatch) GetAgentVersion() string {
 }
 
 // FlowIngestQualityReceipt is a bounded, secret-free current summary for one
-// ACL-accepted exporter/protocol pair. It deliberately excludes raw datagrams,
-// decoded flow fields, credentials, rejected-source addresses, and free-form
-// errors. Stable allowlisted state/reason/action strings keep the payload safe
-// for persistence and support-bundle summarization.
+// exporter/protocol pair. It deliberately excludes raw datagrams, decoded flow
+// fields, credentials, and free-form errors. A sender in no allowed_sources is
+// reported with state "refused": its address, the listener and a packet count.
+// Stable allowlisted state/reason/action strings keep the payload safe for
+// persistence and support-bundle summarization.
 type FlowIngestQualityReceipt struct {
 	state                     protoimpl.MessageState `protogen:"open.v1"`
 	TenantId                  string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`

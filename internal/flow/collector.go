@@ -104,6 +104,8 @@ type Collector struct {
 
 	qualityMu             sync.Mutex
 	quality               map[qualityKey]*qualityWindow
+	refused               map[qualityKey]*qualityWindow // senders in no allowed_sources, since the last report
+	refusedLogged         string                        // the set last logged; only the report loop reads it
 	qualityEvictedAt      time.Time
 	qualityInterval       time.Duration
 	evidence              EvidenceEmitter
@@ -171,6 +173,7 @@ func New(cfg *Config, em Emitter, log *slog.Logger) (*Collector, error) {
 		done:            make(chan struct{}),
 		clock:           time.Now,
 		quality:         make(map[qualityKey]*qualityWindow),
+		refused:         make(map[qualityKey]*qualityWindow),
 		qualityInterval: time.Minute,
 	}
 	c.sleep = c.defaultSleep
@@ -311,9 +314,8 @@ func (c *Collector) readLoop(ctx context.Context, name string, conn net.PacketCo
 		exporter := exporterHost(addr)
 		if !c.sourceAllowed(name, addr) {
 			c.stats.SourceDrops.Add(1)
-			// A rejected source never enters receipts or retained logs. Only
-			// the normalized listener and counter are observable.
-			c.log.Debug("flow: datagram rejected by source ACL", "listener", name)
+			// Never decoded. Only its address and a count are reported.
+			c.observeRefusedSender(exporter, name, c.now())
 			continue
 		}
 		receivedAt := c.now()

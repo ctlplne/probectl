@@ -251,7 +251,10 @@ func TestCollectorRejectsUnlistedSource(t *testing.T) {
 		t.Fatalf("unlisted source emitted records: %+v", got)
 	}
 	if got := c.qualitySnapshot(time.Now().UTC()); len(got) != 0 {
-		t.Fatalf("unlisted source was retained in quality receipts: %+v", got)
+		t.Fatalf("unlisted source was counted as an exporter: %+v", got)
+	}
+	if got := c.drainRefusedSenders(time.Now().UTC()); len(got) != 1 || got[0].ExporterAddress != "127.0.0.1" || got[0].State != QualityStateRefused {
+		t.Fatalf("unlisted source reported as %+v", got)
 	}
 }
 

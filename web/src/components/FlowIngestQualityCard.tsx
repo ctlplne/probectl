@@ -22,6 +22,7 @@ const stateLabels: Record<FlowIngestQualityState, MessageKey> = {
   healthy: 'flow.quality.state.healthy',
   degraded: 'flow.quality.state.degraded',
   stale: 'flow.quality.state.stale',
+  refused: 'flow.quality.state.refused',
 }
 
 const reasonLabels: Record<FlowIngestQualityReceipt['reason'], MessageKey> = {
@@ -33,6 +34,7 @@ const reasonLabels: Record<FlowIngestQualityReceipt['reason'], MessageKey> = {
   emit_loss: 'flow.quality.reason.emitLoss',
   no_valid_records: 'flow.quality.reason.noValidRecords',
   no_recent_packets: 'flow.quality.reason.noRecentPackets',
+  sender_not_allowed: 'flow.quality.reason.notAllowed',
 }
 
 const actionLabels: Record<FlowIngestQualityReceipt['next_action'], MessageKey> = {
@@ -42,11 +44,12 @@ const actionLabels: Record<FlowIngestQualityReceipt['next_action'], MessageKey> 
   reduce_local_ingest_pressure: 'flow.quality.action.pressure',
   verify_local_bus_delivery: 'flow.quality.action.bus',
   verify_exporter_delivery: 'flow.quality.action.delivery',
+  add_sender_to_allowed_sources: 'flow.quality.action.allow',
 }
 
 function stateTone(state: FlowIngestQualityState): BadgeTone {
   if (state === 'healthy') return 'success'
-  if (state === 'degraded') return 'warning'
+  if (state === 'degraded' || state === 'refused') return 'warning'
   return 'danger'
 }
 
@@ -177,7 +180,7 @@ export function FlowIngestQualityCard() {
                     data-action-tone={row.state}
                   >
                     <dt>{t('flow.quality.column.nextAction')}</dt>
-                    <dd>{t(actionLabels[row.next_action])}</dd>
+                    <dd>{t(actionLabels[row.next_action], { address: row.exporter_address })}</dd>
                   </div>
                 </dl>
               </li>

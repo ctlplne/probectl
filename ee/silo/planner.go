@@ -116,6 +116,7 @@ func ProvisionPlan(schema string, tenantTables []string) []string {
 	plan = append(plan, deviceConfigStoragePlan(schema, tenantTables)...)
 	plan = append(plan, kubernetesInventoryStoragePlan(schema, tenantTables)...)
 	plan = append(plan, nmsImportPRTGLivePlan(schema, tenantTables)...)
+	plan = append(plan, flowRefusedSendersPlan(schema, tenantTables)...)
 	return plan
 }
 
@@ -720,6 +721,7 @@ func CatchUpPlan(schema string, cat Catalog) []string {
 	plan = append(plan, deviceConfigStoragePlan(schema, cat.TenantTables)...)
 	plan = append(plan, kubernetesInventoryStoragePlan(schema, cat.TenantTables)...)
 	plan = append(plan, nmsImportPRTGLivePlan(schema, cat.TenantTables)...)
+	plan = append(plan, flowRefusedSendersPlan(schema, cat.TenantTables)...)
 	return plan
 }
 

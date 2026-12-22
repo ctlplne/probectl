@@ -90,6 +90,47 @@ func TestFlowQualityReceiptStorageIsForcedRLSTenantIsolatedAndSecretFree(t *test
 		t.Fatalf("stale boundary rows=%+v err=%v", stale, err)
 	}
 
+	// Senders tenant B's collector refused: shown to tenant B only, one row per
+	// address and listener, and accepted once the operator allows them.
+	refused := func(protocol, template string, packets uint64) flow.QualityReceipt {
+		return flow.EvaluateQualityState(flow.QualityReceipt{
+			TenantID: tenantB.ID, AgentID: "agent-b", ExporterAddress: "198.51.100.77", Protocol: protocol,
+			WindowStartedAt: now.Add(-time.Minute), WindowEndedAt: now, LastPacketAt: now, PacketsReceived: packets,
+			TemplateState: template, SamplingState: flow.QualitySamplingUnknown, State: flow.QualityStateRefused,
+		}, now)
+	}
+	for _, r := range []flow.QualityReceipt{
+		refused("netflow", flow.QualityTemplateUnknown, 3), refused("netflow", flow.QualityTemplateUnknown, 9),
+		refused(flow.ProtoIPFIX, flow.QualityTemplateLearning, 1), refused(flow.ProtoSFlow5, flow.QualityTemplateNotApplicable, 1),
+	} {
+		if err := repo.UpsertQualityReceipt(ctx, tenantB.ID, r); err != nil {
+			t.Fatalf("store a refused sender: %v", err)
+		}
+	}
+	onlyRefused := flow.QualityFilter{State: flow.QualityStateRefused, AsOf: now}
+	rowsB, _, err = repo.ListQualityReceipts(ctx, tenantB.ID, onlyRefused)
+	if err != nil || len(rowsB) != 3 {
+		t.Fatalf("tenant B refused senders = %+v, %v", rowsB, err)
+	}
+	for _, row := range rowsB {
+		if row.Protocol == "netflow" && row.PacketsReceived != 9 || row.NextAction != flow.QualityActionAllowSender {
+			t.Fatalf("refused sender = %+v", row)
+		}
+	}
+	if rows, _, err := repo.ListQualityReceipts(ctx, tenantA.ID, onlyRefused); err != nil || len(rows) != 0 {
+		t.Fatalf("tenant A sees tenant B's refused senders: %+v, %v", rows, err)
+	}
+	if rows, _, err := repo.ListQualityReceipts(ctx, tenantB.ID, flow.QualityFilter{
+		State: flow.QualityStateRefused, AsOf: now.Add(flow.QualityStaleAfter + time.Second),
+	}); err != nil || len(rows) != 0 {
+		t.Fatalf("a sender that went quiet is still listed: %+v, %v", rows, err)
+	}
+	write(tenantB.ID, "agent-b", "198.51.100.77", now.Add(time.Second)) // allowed now
+	if rows, _, err := repo.ListQualityReceipts(ctx, tenantB.ID, flow.QualityFilter{Exporter: "198.51.100.77", Protocol: flow.ProtoIPFIX}); err != nil ||
+		len(rows) != 1 || rows[0].State != flow.QualityStateHealthy {
+		t.Fatalf("an allowed sender = %+v, %v", rows, err)
+	}
+
 	err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantA.ID)), pool,
 		func(ctx context.Context, sc tenancy.Scope) error {
 			var count int

@@ -24,6 +24,9 @@ const (
 	QualityStateHealthy  = "healthy"
 	QualityStateDegraded = "degraded"
 	QualityStateStale    = "stale"
+	// QualityStateRefused is a sender the collector turned away because its
+	// address is in none of the listener's allowed_sources.
+	QualityStateRefused = "refused"
 
 	QualityReasonReceivingValidRecords = "receiving_valid_records"
 	QualityReasonWaitingForTemplates   = "waiting_for_templates"
@@ -33,6 +36,7 @@ const (
 	QualityReasonEmitLoss              = "emit_loss"
 	QualityReasonNoValidRecords        = "no_valid_records"
 	QualityReasonNoRecentPackets       = "no_recent_packets"
+	QualityReasonSenderNotAllowed      = "sender_not_allowed"
 
 	QualityActionContinueMonitoring = "continue_monitoring"
 	QualityActionVerifyTemplates    = "verify_exporter_templates"
@@ -40,6 +44,7 @@ const (
 	QualityActionReducePressure     = "reduce_local_ingest_pressure"
 	QualityActionVerifyBusDelivery  = "verify_local_bus_delivery"
 	QualityActionVerifyExporter     = "verify_exporter_delivery"
+	QualityActionAllowSender        = "add_sender_to_allowed_sources"
 
 	QualityTemplateNotApplicable = "not_applicable"
 	QualityTemplateUnknown       = "unknown"
@@ -59,11 +64,17 @@ const (
 	MaxQualityCounter           uint64 = 1<<63 - 1
 	QualityReceiptRetention            = 30 * 24 * time.Hour
 	QualityStaleAfter                  = 3 * time.Minute
+	// Anyone who can reach the listener chooses the address a refused datagram
+	// carries, so a collector names only a few and a store forgets them soon.
+	MaxRefusedSendersPerWindow = 32
+	RefusedSenderRetention     = 10 * time.Minute
 )
 
 // QualityReceipt is one bounded, current ingest-health summary for an
-// ACL-accepted exporter/protocol pair. It contains no raw datagram, decoded
-// flow field, credential, rejected source, or free-form error text.
+// exporter/protocol pair. It contains no raw datagram, decoded flow field,
+// credential, or free-form error text. A sender the collector refused has one
+// too, holding only its address, the listener and a packet count, so an
+// operator can see which address to allow.
 type QualityReceipt struct {
 	TenantID          string     `json:"-"`
 	AgentID           string     `json:"agent_id"`
@@ -119,7 +130,7 @@ var (
 		QualitySamplingSampled: {}, QualitySamplingMixed: {},
 	}
 	qualityStates = map[string]struct{}{
-		QualityStateHealthy: {}, QualityStateDegraded: {}, QualityStateStale: {},
+		QualityStateHealthy: {}, QualityStateDegraded: {}, QualityStateStale: {}, QualityStateRefused: {},
 	}
 )
 
@@ -127,6 +138,8 @@ var (
 // API callers re-run it so a receipt becomes stale even if its agent stopped.
 func EvaluateQualityState(in QualityReceipt, asOf time.Time) QualityReceipt {
 	switch {
+	case in.State == QualityStateRefused:
+		in.Reason, in.NextAction = QualityReasonSenderNotAllowed, QualityActionAllowSender
 	case asOf.Sub(in.LastPacketAt) > QualityStaleAfter:
 		in.State, in.Reason, in.NextAction = QualityStateStale, QualityReasonNoRecentPackets, QualityActionVerifyExporter
 	case in.EmitDroppedRecords > 0:
@@ -207,6 +220,10 @@ func ValidateQualityReceipt(in QualityReceipt) (QualityReceipt, error) {
 	if in.RecordsDecoded > 0 && in.LastValidRecordAt == nil {
 		return QualityReceipt{}, errors.New("flow quality receipt: decoded records require last_valid_record_at")
 	}
+	if in.State == QualityStateRefused && (in.PacketsReceived == 0 || in.RecordsDecoded != 0 || in.DecodeErrorPackets != 0 ||
+		in.TemplateMisses != 0 || in.QueueDroppedRecords != 0 || in.EmitDroppedRecords != 0) {
+		return QualityReceipt{}, errors.New("flow quality receipt: a refused sender has packets and nothing else")
+	}
 	switch in.Protocol {
 	case ProtoNetFlow5, ProtoSFlow5:
 		if in.TemplateState != QualityTemplateNotApplicable {
@@ -222,6 +239,12 @@ func ValidateQualityReceipt(in QualityReceipt) (QualityReceipt, error) {
 		return QualityReceipt{}, errors.New("flow quality receipt: state, reason, and next_action are inconsistent")
 	}
 	return in, nil
+}
+
+// NoLongerRefused reports a refused sender that stopped being refused: it was
+// allowed, or it went away. Either way there is nothing left to act on.
+func (r QualityReceipt) NoLongerRefused(asOf time.Time) bool {
+	return r.State == QualityStateRefused && asOf.Sub(r.LastPacketAt) > QualityStaleAfter
 }
 
 // ValidQualityState reports whether state is a stable wire value.
@@ -316,6 +339,11 @@ func (m *MemoryQualityStore) UpsertQualityReceipt(_ context.Context, tenant stri
 		return nil
 	}
 	m.rows[tenant][key] = valid
+	for rowKey, row := range m.rows[tenant] {
+		if row.State == QualityStateRefused && valid.WindowEndedAt.Sub(row.WindowEndedAt) > RefusedSenderRetention {
+			delete(m.rows[tenant], rowKey)
+		}
+	}
 	type keyed struct {
 		key string
 		row QualityReceipt
@@ -380,7 +408,7 @@ func (m *MemoryQualityStore) ListQualityReceipts(_ context.Context, tenant strin
 			continue
 		}
 		row = EvaluateQualityState(row, asOf)
-		if filter.AgentID != "" && row.AgentID != filter.AgentID ||
+		if row.NoLongerRefused(asOf) || filter.AgentID != "" && row.AgentID != filter.AgentID ||
 			filter.Exporter != "" && row.ExporterAddress != filter.Exporter ||
 			filter.Protocol != "" && row.Protocol != filter.Protocol ||
 			filter.State != "" && row.State != filter.State {

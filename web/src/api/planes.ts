@@ -102,7 +102,7 @@ export interface FlowAnomalyResponse {
   items: FlowAnomaly[]
 }
 
-export type FlowIngestQualityState = 'healthy' | 'degraded' | 'stale'
+export type FlowIngestQualityState = 'healthy' | 'degraded' | 'stale' | 'refused'
 
 export interface FlowIngestQualityReceipt {
   agent_id: string
@@ -130,6 +130,7 @@ export interface FlowIngestQualityReceipt {
     | 'emit_loss'
     | 'no_valid_records'
     | 'no_recent_packets'
+    | 'sender_not_allowed'
   next_action:
     | 'continue_monitoring'
     | 'verify_exporter_templates'
@@ -137,6 +138,7 @@ export interface FlowIngestQualityReceipt {
     | 'reduce_local_ingest_pressure'
     | 'verify_local_bus_delivery'
     | 'verify_exporter_delivery'
+    | 'add_sender_to_allowed_sources'
 }
 
 export interface FlowIngestQualityResponse {

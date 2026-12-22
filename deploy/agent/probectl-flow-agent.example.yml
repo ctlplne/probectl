@@ -2,8 +2,10 @@
 # Every key has a PROBECTL_FLOW_* environment override — see docs/configuration.md.
 # Deploy the collector adjacent to its exporters: flow export protocols are
 # plaintext UDP by design, so datagrams should never cross untrusted segments.
-# Every enabled wildcard/non-loopback listener must name exporter source CIDRs;
-# replace the example RFC1918 ranges with the exact device/exporter subnets.
+# Every enabled wildcard/non-loopback listener must name the routers and switches
+# that may send to it: replace the example address 192.0.2.10 with yours. A
+# sender you have not listed shows up under Planes > Flow as Refused, and in the
+# collector's log, with the address to add.
 
 apiVersion: probectl.io/flow-agent/v1
 tenant_id: "00000000-0000-0000-0000-000000000001" # REQUIRED — every record is tenant-bound (F50)
@@ -23,22 +25,22 @@ agent_id: "" # default: OS hostname
 #   exporters: ["192.0.2.7"]
 
 bus:
-  mode: memory # memory | kafka
-  brokers: []  # kafka mode, e.g. ["kafka-1:9092", "kafka-2:9092"]
+  mode: kafka                  # kafka | nats (memory tries the collector out and sends nothing)
+  brokers: ["BROKER-HOST:9093"]
 
 # NetFlow v5 AND v9 share one socket (version-sniffed).
 netflow:
   enabled: true
   listen: ":2055"
-  allowed_sources: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+  allowed_sources: ["192.0.2.10/32"]
 ipfix:
   enabled: true
   listen: ":4739"
-  allowed_sources: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+  allowed_sources: ["192.0.2.10/32"]
 sflow:
   enabled: true
   listen: ":6343"
-  allowed_sources: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+  allowed_sources: ["192.0.2.10/32"]
 
 # Batching: a flush goes out at batch_size records or flush_interval, whichever
 # comes first.

@@ -11,17 +11,20 @@ bus:
   brokers: ["BROKER-HOST:9093"]
   namespace: ""               # siloed bus lane for this tenant; empty = pooled
 # Exporter listeners — enable the protocols your network devices send. Bind
-# addresses use their IANA defaults; ensure the host firewall allows them and
-# narrow allowed_sources to the exact exporter/source subnets.
+# addresses use their IANA defaults; ensure the host firewall allows them.
+# allowed_sources names the routers and switches that may send here: replace the
+# example address 192.0.2.10 with yours. Flow export has no sign-in, so nobody
+# else is accepted. A sender you have not listed shows up under Planes > Flow
+# as Refused, and in this collector's log, with the address to add.
 netflow:
   enabled: true
   listen: ":2055"
-  allowed_sources: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+  allowed_sources: ["192.0.2.10/32"]
 ipfix:
   enabled: true
   listen: ":4739"
-  allowed_sources: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+  allowed_sources: ["192.0.2.10/32"]
 sflow:
   enabled: true
   listen: ":6343"
-  allowed_sources: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+  allowed_sources: ["192.0.2.10/32"]
