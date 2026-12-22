@@ -43,7 +43,7 @@ func TestKubernetesRolloutEvidenceTakesTheClustersWordAndEveryPodsProof(t *testi
 	redCluster, blueCluster := testsupport.NewPodIssuer(t), testsupport.NewPodIssuer(t)
 	approved, old := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("0", 64)
 
-	dial := func(tenant, agentID, spiffe string) agentv1.AgentServiceClient {
+	dial := func(agentID, spiffe string) agentv1.AgentServiceClient {
 		t.Helper()
 		cert, key, err := server.ca.IssueClientCert(agentID, spiffe, time.Hour)
 		if err != nil {
@@ -63,10 +63,10 @@ func TestKubernetesRolloutEvidenceTakesTheClustersWordAndEveryPodsProof(t *testi
 		return agentv1.NewAgentServiceClient(conn)
 	}
 	node, other, blueNode := newUUID(t), newUUID(t), newUUID(t)
-	agentClient := dial(red.tenant, node, crypto.EBPFSPIFFEID(red.tenant, node))
-	blueClient := dial(blue.tenant, blueNode, crypto.EBPFSPIFFEID(blue.tenant, blueNode))
+	agentClient := dial(node, crypto.EBPFSPIFFEID(red.tenant, node))
+	blueClient := dial(blueNode, crypto.EBPFSPIFFEID(blue.tenant, blueNode))
 
-	present := func(client agentv1.AgentServiceClient, token, want string) {
+	present := func(t *testing.T, client agentv1.AgentServiceClient, token, want string) {
 		t.Helper()
 		answer, err := client.PresentKubernetesPod(ctx, &agentv1.PresentKubernetesPodRequest{Token: token})
 		if err != nil {
@@ -108,12 +108,12 @@ func TestKubernetesRolloutEvidenceTakesTheClustersWordAndEveryPodsProof(t *testi
 		}
 	}
 
-	present(agentClient, token(redCluster, "one"), "no_cluster_report")
+	present(t, agentClient, token(redCluster, "one"), "no_cluster_report")
 	report(red, redCluster, pod("one", node, approved, true), pod("two", node, approved, true), pod("else", other, approved, true))
 	report(blue, blueCluster, pod("one", blueNode, old, true))
 	expect("before any proof", nil, "agent-one has not proved itself")
 
-	present(agentClient, token(redCluster, "one"), "")
+	present(t, agentClient, token(redCluster, "one"), "")
 	expect("one Pod of two proved", nil, "agent-two has not proved itself")
 	for name, tc := range map[string]struct{ token, want string }{
 		"a forged token for the same Pod": {token(blueCluster, "two"), "token_refused"},
@@ -125,15 +125,15 @@ func TestKubernetesRolloutEvidenceTakesTheClustersWordAndEveryPodsProof(t *testi
 			c["aud"] = []string{testsupport.KubernetesIssuer}
 		}), "token_refused"},
 	} {
-		t.Run(name, func(t *testing.T) { present(agentClient, tc.token, tc.want) })
+		t.Run(name, func(t *testing.T) { present(t, agentClient, tc.token, tc.want) })
 	}
 	expect("after six refused tokens", nil, "agent-two has not proved itself")
-	present(agentClient, token(redCluster, "two"), "")
+	present(t, agentClient, token(redCluster, "two"), "")
 	expect("every Pod proved", []string{approved}, "")
 
 	// The other tenant's cluster has the same names and other keys.
-	present(blueClient, token(redCluster, "one"), "token_refused")
-	present(blueClient, token(blueCluster, "one"), "")
+	present(t, blueClient, token(redCluster, "one"), "token_refused")
+	present(t, blueClient, token(blueCluster, "one"), "")
 	if got := images(blue.tenant); len(got) != 1 || !slices.Equal(got[blueNode].Digests, []string{old}) {
 		t.Errorf("blue sees %+v, want only its own Pod on its own image", got)
 	}
@@ -150,7 +150,7 @@ func TestKubernetesRolloutEvidenceTakesTheClustersWordAndEveryPodsProof(t *testi
 		t.Errorf("a collector vouched for its own identity: %v", err)
 	}
 	for plane, spiffe := range map[string]string{"canary agent": crypto.AgentSPIFFEID(red.tenant, node), "evidence collector": crypto.EntitySPIFFEID(red.tenant, node)} {
-		if _, err := dial(red.tenant, node, spiffe).PresentKubernetesPod(ctx, &agentv1.PresentKubernetesPodRequest{Token: token(redCluster, "one")}); status.Code(err) != codes.Unauthenticated {
+		if _, err := dial(node, spiffe).PresentKubernetesPod(ctx, &agentv1.PresentKubernetesPodRequest{Token: token(redCluster, "one")}); status.Code(err) != codes.Unauthenticated {
 			t.Errorf("a %s certificate presented a Pod: %v", plane, err)
 		}
 	}
@@ -159,7 +159,7 @@ func TestKubernetesRolloutEvidenceTakesTheClustersWordAndEveryPodsProof(t *testi
 	// the agent back; so does anything that has gone stale.
 	report(red, redCluster, pod("one", node, approved, true), pod("three", node, old, true))
 	expect("a replaced Pod", nil, "agent-three has not proved itself")
-	present(agentClient, token(redCluster, "three"), "")
+	present(t, agentClient, token(redCluster, "three"), "")
 	expect("a Pod on another image", []string{approved, old}, "")
 	report(red, redCluster, pod("one", node, approved, true), pod("three", node, approved, false))
 	expect("a Pod that is not ready", nil, "agent-three is not ready")
@@ -175,7 +175,7 @@ func TestKubernetesRolloutEvidenceTakesTheClustersWordAndEveryPodsProof(t *testi
 	}
 	age(`UPDATE kubernetes_pod_proofs SET proved_at=proved_at-interval '6 minutes' WHERE tenant_id=$1`)
 	expect("a stale proof", nil, "agent-one has not proved itself")
-	present(agentClient, token(redCluster, "one"), "")
+	present(t, agentClient, token(redCluster, "one"), "")
 	expect("proved again", []string{approved}, "")
 	age(`UPDATE kubernetes_rollout_reports SET observed_at=observed_at-interval '6 minutes' WHERE tenant_id=$1`)
 	if got := images(red.tenant); len(got) != 0 {
