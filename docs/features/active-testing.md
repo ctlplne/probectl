@@ -99,6 +99,14 @@ Central tests have these fields. `probectl test create`, `POST /v1/tests` and
 | `params` | String-to-string map of per-type parameters. |
 | `enabled` | Default true. A disabled test is left out of the bundle, so sensors stop it. |
 
+**Which agents run it.** Every agent of the tenant, those you add later included,
+unless the test names some: **Run it on** in the form, or `params.run_on_agents`
+with agent IDs separated by commas (at most 100). An agent that a test does not
+name leaves it alone and does not report it as refused
+([`run_on.go`](../../internal/testspec/run_on.go)). An agent older than v0.7.11
+does not know the setting and runs the test anyway. An agent-to-agent test names
+its agents itself.
+
 Four rules decide what happens next:
 
 - The API checks the common fields, the path-change parameters, the browser

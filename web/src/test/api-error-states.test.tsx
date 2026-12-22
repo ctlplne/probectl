@@ -82,7 +82,7 @@ describe('API failures stay distinct from empty or unavailable states', () => {
     expect(
       await screen.findByText(/onboarding progress unavailable/i, undefined, ERROR_WAIT),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /mint enrollment token/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /make the install command/i })).toBeEnabled()
   })
 
   test('saved-view failure does not hide the live endpoint fleet', async () => {

@@ -339,6 +339,29 @@ func TestEveryRefusalReasonIsCounted(t *testing.T) {
 
 // Diff apply: an unchanged test keeps its goroutine; a changed test restarts;
 // a removed test stops (no further results carry its id); a new test starts.
+// A test that names its agents runs on those alone. The others neither run it
+// nor report it as refused: nothing is wrong with it.
+func TestTestSyncRunsOnlyTheTestsMeantForThisAgent(t *testing.T) {
+	const me, other = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	f := newSyncFixture(t)
+	f.host.agentID = me
+	limited := func(id, agents string) testsync.Test {
+		test := noopTest(id)
+		test.Params = map[string]string{testspec.RunOnAgentsParam: agents}
+		return test
+	}
+	tests := []testsync.Test{noopTest("everywhere"), limited("here", me), limited("both", other+","+me), limited("elsewhere", other), limited("broken", "branch office")}
+	if err := f.sync.accept(f.sign(testsync.Bundle{TenantID: syncTenant, Epoch: 1, Tests: tests}), false); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.host.centralIDs(); !slices.Equal(got, []string{"both", "everywhere", "here"}) {
+		t.Fatalf("this agent runs %v", got)
+	}
+	if refused := f.sync.refusalReport().GetRefusals(); len(refused) != 1 || refused[0].GetTestId() != "broken" || refused[0].GetReason() != "invalid_test" {
+		t.Fatalf("refused = %v, want only the broken one", refused)
+	}
+}
+
 func TestTestSyncDiffApplyStartsAndStopsTheRightTests(t *testing.T) {
 	f := newSyncFixture(t, func(c *TestSyncConfig) { c.MinInterval = Duration(time.Millisecond) })
 	fast := func(id, target string) testsync.Test {

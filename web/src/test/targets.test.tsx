@@ -583,10 +583,10 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
     const dialog = await screen.findByRole('dialog', { name: /create test/i })
     await user.type(within(dialog).getByLabelText('Name'), 'my-test')
     expect(
-      within(dialog).getByRole('option', { name: 'HTTP transaction (no rendering)' }),
+      within(dialog).getByRole('option', { name: /several web requests in a row/i }),
     ).toBeInTheDocument()
     expect(
-      within(dialog).getByRole('option', { name: 'Rendered browser (Playwright)' }),
+      within(dialog).getByRole('option', { name: /open a page in a real browser/i }),
     ).toBeInTheDocument()
     await user.selectOptions(within(dialog).getByLabelText('Type'), 'browser-rendered')
     await user.type(within(dialog).getByLabelText('Target'), 'https://shop.example/login')
@@ -612,6 +612,10 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
       'goto',
       'assert_status',
     ])
+
+    // Its results open by themselves, so that the first one can be watched.
+    const results = await screen.findByRole('dialog', { name: /my-test — latest results/ })
+    await user.click(within(results).getByRole('button', { name: /close/i }))
 
     await user.click(within(testTable).getByRole('button', { name: /actions for my-test/i }))
     await user.click(within(testTable).getByRole('menuitem', { name: /delete my-test/i }))

@@ -7,6 +7,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { RowActionsMenu } from '../components/RowActionsMenu'
 import { TestLatency, TestLoss, TestStatus } from '../routes/TestHealthCells'
 import type { Test } from '../api/tests'
@@ -27,7 +28,7 @@ const base: Test = {
 }
 
 function wrap(node: React.ReactNode) {
-  return <>{node}</>
+  return <MemoryRouter>{node}</MemoryRouter>
 }
 
 function cell(node: React.ReactNode) {
@@ -54,40 +55,47 @@ describe('test health cells', () => {
   })
 
   test('a test some agents refuse still shows how it does where it runs', () => {
-    const refused = {
+    const refusedFor = (reason: string) => ({
       state: 'refused' as const,
-      reason: 'needs_browser',
-      detail: 'use the browser agent image',
+      reason,
+      detail: 'what to do about it',
       refusing_agents: [
-        { agent_id: 'a1', agent_name: 'branch', reason: 'needs_browser' },
-        { agent_id: 'a2', agent_name: 'hq', reason: 'needs_browser' },
+        { agent_id: 'a1', agent_name: 'branch', reason },
+        { agent_id: 'a2', agent_name: 'hq', reason },
       ],
+    })
+    const passing = {
+      state: 'passing' as const,
+      agents_reporting: 1,
+      agents_failing: 0,
+      recent: [],
     }
-    const { rerender } = cell(
-      <TestStatus
-        test={{
-          ...base,
-          run_check: refused,
-          health: { state: 'passing', agents_reporting: 1, agents_failing: 0, recent: [] },
-        }}
-      />,
+    const nowhere = {
+      state: 'no_data' as const,
+      agents_reporting: 0,
+      agents_failing: 0,
+      recent: [],
+    }
+    const show = (reason: string, health: typeof passing | typeof nowhere) => (
+      <TestStatus test={{ ...base, run_check: refusedFor(reason), health }} />
     )
+    const { rerender } = cell(show('private_target', passing))
     expect(screen.getByText('Passing')).toBeInTheDocument()
-    expect(screen.getByText('Not run by 2 agents: needs browser')).toBeInTheDocument()
+    expect(screen.getByText('Not run by 2 agents: private target')).toBeInTheDocument()
     expect(screen.queryByText('Refused by agents')).not.toBeInTheDocument()
 
-    rerender(
-      wrap(
-        <TestStatus
-          test={{
-            ...base,
-            run_check: refused,
-            health: { state: 'no_data', agents_reporting: 0, agents_failing: 0, recent: [] },
-          }}
-        />,
-      ),
-    )
+    rerender(wrap(show('private_target', nowhere)))
     expect(screen.getByText('Refused by agents')).toBeInTheDocument()
+
+    // A page test runs on the agents that have a browser, and that is no fault of
+    // the others. Where none has one, the way to get one is a click away.
+    rerender(wrap(show('needs_browser', passing)))
+    expect(screen.queryByText(/not run by/i)).not.toBeInTheDocument()
+    rerender(wrap(show('needs_browser', nowhere)))
+    expect(screen.getByRole('link', { name: 'Add an agent with a browser' })).toHaveAttribute(
+      'href',
+      '/admin?section=fleet&add_agent=browser',
+    )
   })
 
   test('failing shows the agents and the error; passing and no data are distinct', () => {

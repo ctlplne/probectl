@@ -273,10 +273,14 @@ describe('J1-J6 keyboard-only completion', () => {
     })
     expect(await screen.findByText(/0 of 4 readiness steps/i)).toBeInTheDocument()
 
-    await activate(user, screen.getByRole('button', { name: /mint enrollment token/i }))
+    const server = screen.getByLabelText<HTMLInputElement>('Address of this server')
+    server.focus()
+    server.setSelectionRange(0, server.value.length)
+    await user.keyboard('https://control.example:8443')
+    await activate(user, screen.getByRole('button', { name: /make the install command/i }))
     expect(await screen.findByText(/0 of 4 readiness steps/i)).toBeInTheDocument()
-    const agentCard = screen.getByRole('heading', { name: /enroll an agent/i }).closest('section')!
-    await activate(user, within(agentCard).getByRole('button', { name: /copy command/i }))
+    const agentCard = screen.getByRole('heading', { name: /add a test agent/i }).closest('section')!
+    await activate(user, await within(agentCard).findByRole('button', { name: 'Copy' }))
     const testCard = screen
       .getByRole('heading', { name: /create the first test/i })
       .closest('section')!

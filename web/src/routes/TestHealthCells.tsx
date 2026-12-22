@@ -4,6 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
+import { Link } from 'react-router-dom'
 import { Sparkline, StatusDot } from '../components'
 import type { Test } from '../api/tests'
 import { useTime } from '../time/useTime'
@@ -26,16 +27,24 @@ export function TestStatus({ test }: { test: Test }) {
           tone="warning"
           label={check.state === 'will_not_run' ? "Won't run" : 'Refused by agents'}
         />
-        <small className={styles.reason}>{reason}</small>
+        {check.reason === 'needs_browser' ? (
+          <Link className={styles.reason} to="/admin?section=fleet&add_agent=browser">
+            Add an agent with a browser
+          </Link>
+        ) : (
+          <small className={styles.reason}>{reason}</small>
+        )}
       </span>
     )
   }
   const refusing = check?.refusing_agents?.length ?? 0
-  const note = check ? (
-    <small className={styles.reason} title={check.detail}>
-      {`Not run by ${refusing} ${refusing === 1 ? 'agent' : 'agents'}: ${reason}`}
-    </small>
-  ) : null
+  // Of a page test it is expected that only the agents with a browser run it.
+  const note =
+    check && check.reason !== 'needs_browser' ? (
+      <small className={styles.reason} title={check.detail}>
+        {`Not run by ${refusing} ${refusing === 1 ? 'agent' : 'agents'}: ${reason}`}
+      </small>
+    ) : null
   switch (health?.state) {
     case 'failing':
       return (

@@ -1429,6 +1429,10 @@ const en = {
   'addAgent.host.docker': 'Any Linux computer with Docker',
   'addAgent.host.deb': 'Debian or Ubuntu',
   'addAgent.host.rpm': 'Red Hat, Rocky, Alma, Fedora or Amazon Linux',
+  'addAgent.host.browser': 'Any Linux computer with Docker, with a browser for page tests (4 GB)',
+  'addAgent.run.browser': 'Run this on that computer',
+  'addAgent.stuck.browser':
+    'The image is large, so the first start can take minutes. The agent says what it is doing: docker logs probectl-browser-agent',
   'addAgent.host.installed': 'A computer that has the probectl-agent package already',
   'addAgent.server': 'Address of this server',
   'addAgent.serverHint':
@@ -3486,6 +3490,11 @@ const es: Record<MessageKey, string> = {
   'addAgent.host.docker': 'Cualquier equipo Linux con Docker',
   'addAgent.host.deb': 'Debian o Ubuntu',
   'addAgent.host.rpm': 'Red Hat, Rocky, Alma, Fedora o Amazon Linux',
+  'addAgent.host.browser':
+    'Cualquier equipo Linux con Docker, con un navegador para pruebas de página (4 GB)',
+  'addAgent.run.browser': 'Ejecute esto en ese equipo',
+  'addAgent.stuck.browser':
+    'La imagen es grande, así que el primer arranque puede tardar minutos. El agente dice qué está haciendo: docker logs probectl-browser-agent',
   'addAgent.host.installed': 'Un equipo que ya tiene el paquete probectl-agent',
   'addAgent.server': 'Dirección de este servidor',
   'addAgent.serverHint':
@@ -5478,6 +5487,10 @@ const ar: Record<MessageKey, string> = {
   'addAgent.host.docker': 'أي جهاز Linux عليه Docker',
   'addAgent.host.deb': 'Debian أو Ubuntu',
   'addAgent.host.rpm': 'Red Hat أو Rocky أو Alma أو Fedora أو Amazon Linux',
+  'addAgent.host.browser': 'أي جهاز Linux عليه Docker، مع متصفح لاختبارات الصفحات (4 غيغابايت)',
+  'addAgent.run.browser': 'شغّل هذا على ذلك الجهاز',
+  'addAgent.stuck.browser':
+    'الصورة كبيرة، لذا قد يستغرق التشغيل الأول دقائق. يذكر الوكيل ما يفعله: docker logs probectl-browser-agent',
   'addAgent.host.installed': 'جهاز مثبتة عليه حزمة probectl-agent مسبقاً',
   'addAgent.server': 'عنوان هذا الخادم',
   'addAgent.serverHint':

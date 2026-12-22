@@ -124,6 +124,9 @@ func validateFields(s Spec) error {
 	if _, err := PathDSCP(s.Params); err != nil {
 		return err
 	}
+	if _, err := ParseRunOnAgents(s.Type, s.Params); err != nil {
+		return err
+	}
 	if s.Type == AgentType {
 		if _, err := ParseAgentTest(s.Target, s.Params); err != nil {
 			return err

@@ -7,6 +7,7 @@
 package canary
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -57,6 +58,7 @@ type httpCanary struct {
 	follow   bool
 	caFile   string
 	maxBody  int64
+	contains string // text that the page must have
 	timeout  time.Duration
 }
 
@@ -144,6 +146,9 @@ func NewHTTP(cfg Config) (Canary, error) {
 		return nil, err
 	}
 	c.expect = expect
+	if c.contains = p["expect_text"]; len(c.contains) > maxExpectText {
+		return nil, fmt.Errorf("http: expect_text is longer than %d bytes", maxExpectText)
+	}
 	return c, nil
 }
 
@@ -260,7 +265,8 @@ func (c *httpCanary) Run(ctx context.Context) (Result, error) {
 		}
 	}
 
-	n, bodyErr := drainHTTPBody(resp.Body, c.maxBody)
+	page := &textFinder{want: c.contains}
+	n, bodyErr := drainHTTPBody(io.TeeReader(resp.Body, page), c.maxBody)
 	total := time.Since(start)
 
 	res.Metrics["http.status"] = float64(resp.StatusCode)
@@ -281,8 +287,32 @@ func (c *httpCanary) Run(ctx context.Context) (Result, error) {
 		// its declared length, the timeout) is a failed transfer, not a success.
 		res.Success = false
 		res.Error = fmt.Sprintf("response body ended early after %d bytes: %v", n, bodyErr)
+	} else if !page.found() {
+		res.Success = false
+		res.Error = fmt.Sprintf("the page does not contain %q (%d bytes read)", c.contains, n)
 	}
 	return res, nil
+}
+
+const maxExpectText = 1024
+
+// textFinder looks for a text in what is written to it, across the pieces it
+// comes in, and keeps no more of it than the text is long.
+type textFinder struct {
+	want string
+	tail []byte
+	seen bool
+}
+
+func (f *textFinder) found() bool { return f.want == "" || f.seen }
+
+func (f *textFinder) Write(piece []byte) (int, error) {
+	if !f.found() {
+		f.tail = append(f.tail, piece...)
+		f.seen = bytes.Contains(f.tail, []byte(f.want))
+		f.tail = append(f.tail[:0], f.tail[max(0, len(f.tail)-len(f.want)+1):]...)
+	}
+	return len(piece), nil
 }
 
 type httpProbeRoundTripper func(*http.Request) (*http.Response, error)

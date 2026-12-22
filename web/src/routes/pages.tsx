@@ -23,11 +23,10 @@ import {
   Modal,
   Select,
   Table,
-  TextArea,
   useToast,
 } from '../components'
 import { classifySurfaceTruth } from '../components'
-import { useCreateTest, useDeleteTest, useTest, useTests, type Test } from '../api/tests'
+import { useDeleteTest, useTest, useTests, type Test } from '../api/tests'
 import { AuthoringPanel } from './AuthoringPanel'
 import { CoveragePanel } from './CoveragePanel'
 import { ResultDetail } from './ResultDetail'
@@ -38,45 +37,20 @@ import { testAsCode } from './codeExport'
 import { Page } from './RoutePage'
 import { useI18n } from '../i18n/useI18n'
 import { useAuth } from '../auth/useAuth'
-import { ApiError } from '../api/client'
 import { canRunInstantTest } from '../api/instantTests'
 import { InstantTestRunDialog } from './InstantTestRunDialog'
 import { RowActionsMenu } from '../components/RowActionsMenu'
 import { TestLastRun, TestLatency, TestLoss, TestStatus } from './TestHealthCells'
-import { AgentTestFields } from './AgentTestFields'
-import {
-  agentTestParams,
-  agentTestProblem,
-  agentTestSummary,
-  emptyAgentTest,
-  useAgentList,
-  type AgentTestChoice,
-} from './agentTests'
+import { agentTestSummary, useAgentList } from './agentTests'
+import { CreateTestModal } from './CreateTest'
 
 // --- Targets & Tests (live /v1/tests CRUD) ---
 
 const TEST_TYPES = ['icmp', 'tcp', 'udp', 'dns', 'http', 'browser', 'voice', 'agent', 'a2a', 'noop']
-// a2a is never created: the control plane refuses it, and brokered sessions
-// replace it. agent is a scheduled test between two of the tenant's agents.
-const CREATE_TEST_TYPES = [
-  ...TEST_TYPES.filter((type) => type !== 'browser' && type !== 'a2a' && type !== 'agent').map(
-    (type) => ({ value: type, label: type }),
-  ),
-  { value: 'agent', label: 'Agent to agent' },
-  { value: 'browser-http', label: 'HTTP transaction (no rendering)' },
-  { value: 'browser-api', label: 'API transaction' },
-  { value: 'browser-rendered', label: 'Rendered browser (Playwright)' },
-]
-
-function browserDriver(selection: string): 'http' | 'browser' | null {
-  if (selection === 'browser-http' || selection === 'browser-api') return 'http'
-  if (selection === 'browser-rendered') return 'browser'
-  return null
-}
 
 function testTypeLabel(test: Test): string {
   if (test.type !== 'browser') return test.type
-  if (test.params?.browser_driver === 'browser') return 'Rendered browser'
+  if (test.params?.browser_driver === 'browser') return 'Page load'
   try {
     const script: unknown = JSON.parse(test.params?.script || '{}')
     if (script && typeof script === 'object' && 'steps' in script && Array.isArray(script.steps)) {
@@ -93,225 +67,6 @@ function testTypeLabel(test: Test): string {
     return 'HTTP transaction'
   }
   return 'HTTP transaction'
-}
-
-function defaultBrowserScript(name: string, target: string): string {
-  return JSON.stringify({
-    name: name || 'browser',
-    start_url: target,
-    steps: [
-      { name: 'open', action: 'goto' },
-      { name: 'status', action: 'assert_status', status: 200 },
-    ],
-  })
-}
-
-const DEFAULT_API_STEPS = JSON.stringify(
-  [
-    { name: 'Request', action: 'request', request: { method: 'GET' } },
-    { name: 'Check status', action: 'assert_status', status: 200 },
-  ],
-  null,
-  2,
-)
-
-function CreateTestModal({
-  open,
-  onClose,
-  canCreate,
-  canAllowPrivate,
-}: {
-  open: boolean
-  onClose: () => void
-  canCreate: boolean
-  canAllowPrivate: boolean
-}) {
-  const { push } = useToast()
-  const { t } = useI18n()
-  const create = useCreateTest()
-  const [name, setName] = useState('')
-  const [type, setType] = useState('icmp')
-  const [target, setTarget] = useState('')
-  const [apiSteps, setAPISteps] = useState(DEFAULT_API_STEPS)
-  const [apiStepError, setAPIStepError] = useState('')
-  const [interval, setInterval] = useState(60)
-  // The SSRF guard refuses private, loopback and link-local targets unless the
-  // test carries the audited allow_private_targets override (test.allow_private).
-  // Off by default: an operator opts one test in, as in onboarding.
-  const [allowPrivate, setAllowPrivate] = useState(false)
-  const [agentTest, setAgentTest] = useState<AgentTestChoice>(emptyAgentTest)
-  const isAgentTest = type === 'agent'
-
-  function reset() {
-    setName('')
-    setType('icmp')
-    setTarget('')
-    setAgentTest(emptyAgentTest)
-    setAPISteps(DEFAULT_API_STEPS)
-    setAPIStepError('')
-    setInterval(60)
-    setAllowPrivate(false)
-  }
-
-  function submit() {
-    if (!canCreate) return
-    const driver = browserDriver(type)
-    const privateParam =
-      canAllowPrivate && allowPrivate ? { allow_private_targets: 'true' } : undefined
-    let script = driver ? defaultBrowserScript(name, target) : undefined
-    if (type === 'browser-api') {
-      try {
-        const steps: unknown = JSON.parse(apiSteps)
-        if (!Array.isArray(steps) || steps.length === 0) {
-          setAPIStepError('Enter a JSON array with at least one step.')
-          return
-        }
-        script = `{"name":${JSON.stringify(name)},"start_url":${JSON.stringify(target)},"steps":${apiSteps.trim()}}`
-      } catch {
-        setAPIStepError('Enter a valid JSON array of steps.')
-        return
-      }
-    }
-    const params = isAgentTest
-      ? { ...agentTestParams(agentTest), ...privateParam }
-      : driver && script
-        ? { script, browser_driver: driver, ...privateParam }
-        : privateParam
-    create.mutate(
-      {
-        name,
-        type: driver ? 'browser' : type,
-        target: isAgentTest ? agentTest.target : target,
-        interval_seconds: interval,
-        timeout_seconds: driver ? 60 : 3,
-        params,
-        enabled: true,
-      },
-      {
-        onSuccess: () => {
-          push({ tone: 'success', title: 'Test created', message: name })
-          reset()
-          onClose()
-        },
-        onError: (e) => {
-          if (!isTargetError(e)) {
-            push({ tone: 'danger', title: 'Create failed', message: e.message })
-          }
-        },
-      },
-    )
-  }
-
-  // The server's reason for refusing a target stays beside the field until the
-  // target changes.
-  const targetError =
-    isTargetError(create.error) && create.variables?.target === target
-      ? create.error.message
-      : undefined
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Create test"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            onClick={submit}
-            disabled={
-              create.isPending ||
-              !name ||
-              !canCreate ||
-              (isAgentTest && agentTestProblem(agentTest) !== '')
-            }
-          >
-            {create.isPending ? 'Creating…' : 'Create'}
-          </Button>
-        </>
-      }
-    >
-      <div className={styles.form}>
-        <Field
-          label="Name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="edge-dns"
-        />
-        <Select
-          label="Type"
-          value={type}
-          onChange={(e) => setType(e.target.value)}
-          options={CREATE_TEST_TYPES}
-        />
-        {isAgentTest ? (
-          <AgentTestFields value={agentTest} onChange={setAgentTest} />
-        ) : (
-          <Field
-            label="Target"
-            value={target}
-            error={targetError}
-            onChange={(e) => setTarget(e.target.value)}
-            placeholder={
-              browserDriver(type)
-                ? 'https://app.example/login'
-                : type === 'tcp' || type === 'udp' || type === 'voice'
-                  ? 'host:port'
-                  : '1.1.1.1'
-            }
-            hint={
-              type === 'noop'
-                ? 'Not required for noop.'
-                : type === 'browser-http'
-                  ? 'Runs a multi-step HTTP transaction without rendering a DOM.'
-                  : type === 'browser-rendered'
-                    ? 'Requires a browser-configured agent and runs the transaction in Chromium.'
-                    : undefined
-            }
-          />
-        )}
-        {type === 'browser-api' && (
-          <TextArea
-            label="API steps"
-            hint="Edit the JSON array. Use agent-configured aliases for credentials."
-            value={apiSteps}
-            rows={8}
-            error={apiStepError || undefined}
-            onChange={(event) => {
-              setAPISteps(event.target.value)
-              setAPIStepError('')
-            }}
-          />
-        )}
-        <Field
-          label="Interval (seconds)"
-          type="number"
-          value={interval}
-          onChange={(e) => setInterval(Number(e.target.value))}
-        />
-        {canAllowPrivate && type !== 'noop' ? (
-          <div>
-            <label className={styles.checkboxLabel}>
-              <input
-                type="checkbox"
-                checked={allowPrivate}
-                onChange={(e) => setAllowPrivate(e.target.checked)}
-              />
-              <span>{t('onboarding.test.allowPrivate')}</span>
-            </label>
-            <p className={styles.fieldHint}>{t('targets.create.allowPrivateHint')}</p>
-          </div>
-        ) : null}
-      </div>
-    </Modal>
-  )
-}
-
-function isTargetError(error: unknown): error is ApiError {
-  return error instanceof ApiError && error.status === 422 && /\btarget\b/i.test(error.message)
 }
 
 export function TargetsPage() {
@@ -658,6 +413,7 @@ export function TargetsPage() {
       <CreateTestModal
         open={creating && canCreateTest}
         onClose={() => setCreating(false)}
+        onCreated={setResultsFor}
         canCreate={canCreateTest}
         canAllowPrivate={permissions.includes('test.allow_private')}
       />

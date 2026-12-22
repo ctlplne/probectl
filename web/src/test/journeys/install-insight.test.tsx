@@ -126,10 +126,14 @@ describe('J1 install to first real insight', () => {
     expect(await screen.findByText(/0 of 4 readiness steps/i)).toBeInTheDocument()
     expect(screen.getByText(/waiting for the enrolled producer to connect/i)).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /mint enrollment token/i }))
+    // Over HTTPS this holds the address of the page; the test page has none to offer.
+    const server = screen.getByLabelText('Address of this server')
+    await user.clear(server)
+    await user.type(server, 'https://control.example:8443')
+    await user.click(screen.getByRole('button', { name: /make the install command/i }))
     expect(await screen.findByText(/0 of 4 readiness steps/i)).toBeInTheDocument()
-    const agentCard = screen.getByRole('heading', { name: /enroll an agent/i }).closest('section')!
-    await user.click(within(agentCard).getByRole('button', { name: /copy command/i }))
+    const agentCard = screen.getByRole('heading', { name: /add a test agent/i }).closest('section')!
+    await user.click(await within(agentCard).findByRole('button', { name: 'Copy' }))
 
     const testCard = screen
       .getByRole('heading', { name: /create the first test/i })
@@ -152,7 +156,7 @@ describe('J1 install to first real insight', () => {
     await user.click(screen.getByRole('button', { name: /view first finding/i }))
     expect(await screen.findByRole('heading', { name: /targets & tests/i })).toBeInTheDocument()
 
-    assertRequestsUseSessionTenant(requests)
+    assertRequestsUseSessionTenant(requests, '00000000-0000-0000-0000-000000000001')
     const measurement = new JourneyRecorder('J1', 'install to first real insight')
       .pointer(4)
       .contextBreak(1)

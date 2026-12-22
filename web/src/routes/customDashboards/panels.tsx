@@ -23,7 +23,7 @@ import { formatDecimal, formatInteger } from '../../i18n/number'
 import { isApiStatus } from '../../api/client'
 import { useActiveAlerts, type ActiveAlert } from '../../api/alerts'
 import { useIncidents } from '../../api/incidents'
-import { flattenAgents, useAgents } from '../../api/agents'
+import { flattenAgents, useAgentNames, useAgents } from '../../api/agents'
 import { useFlowTop, type FlowTopRow } from '../../api/planes'
 import type { Test } from '../../api/tests'
 import { useAllTests } from './useAllTests'
@@ -96,6 +96,8 @@ function TestMetricPanel({
 }) {
   const { t, locale } = useI18n()
   const testIDs = panel.test_ids ?? []
+  // api-error-covered: names — part of the ID stays
+  const names = useAgentNames()
   const results = useQueries({
     queries: testIDs.map((testID) => testMetricSeriesQuery(testID, metric, window)),
   })
@@ -132,7 +134,7 @@ function TestMetricPanel({
         series={series.map((s, i) => ({
           label:
             (agentCounts.get(s.testID) ?? 0) > 1 && s.agentID
-              ? `${testName(s.testID)} · ${s.agentID.slice(0, 8)}`
+              ? `${testName(s.testID)} · ${names.get(s.agentID) ?? s.agentID.slice(0, 8)}`
               : testName(s.testID),
           values: aligned.values[i],
           colorIndex: i,

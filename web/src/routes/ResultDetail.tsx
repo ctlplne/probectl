@@ -21,6 +21,7 @@ import type { Test } from '../api/tests'
 import { DateTime } from '../time/DateTime'
 import { useI18n } from '../i18n/useI18n'
 import { formatCount, formatDecimal, formatPercentValue, formatUnit } from '../i18n/number'
+import { TestHistory } from './TestHistory'
 import { TestResultTagContext } from './TestResultTagContext'
 import { BrowserVitals } from './BrowserVitals'
 import { AgentName } from '../components/AgentName'
@@ -373,6 +374,7 @@ export function ResultDetail({ test, onClose }: { test: Test; onClose: () => voi
 
   return (
     <Modal open onClose={onClose} title={`${test.name} — latest results`}>
+      <TestHistory test={test} />
       <TestResultTagContext results={matches} />
       {latest.isPending ? (
         <LoadingState label="Loading latest results…" />

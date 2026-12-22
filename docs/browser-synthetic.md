@@ -28,7 +28,7 @@ real network or browser activity.
 | Waterfall | one row per request it sent | one row per response the browser received |
 | DOM (Document Object Model, the page's element tree) and paint timings, Web Vitals | none | yes |
 | Failure artifact | the last response body, with the response's own `Content-Type` (`text/html` when the response has none) | a full-page PNG (Portable Network Graphics) screenshot |
-| Create-test option in the web user interface (UI) | "HTTP transaction (no rendering)" and "API transaction" | "Rendered browser (Playwright)" |
+| Create-test option in the web user interface (UI) | "Several web requests in a row" and "API" | "Page load" and "Login or checkout" |
 
 **Playwright** is a browser-automation framework. **Headless** means the browser
 runs without a visible window. The code is in
@@ -111,6 +111,17 @@ Running example for this page: a login on `app.example`, owned by the tenant
   ]
 }
 ```
+
+You need not write a script by hand. In Chrome, open the developer tools, choose
+**Recorder**, click through your page and export the recording as a JSON file. In
+**Targets & Tests → New test**, choose **Login or checkout** and add that file. The
+form shows each step, lets you change what is typed, and names what a test cannot
+repeat. **Words on the last page** make the test fail when the visit ends anywhere
+else ([`chromeRecording.ts`](../web/src/routes/chromeRecording.ts)).
+
+A page test needs an agent with a browser. While you have none, the form and the
+test list lead to **Add an agent with a browser**, one command on a computer with
+Docker ([Agent enrollment](agent/enrollment.md#the-short-way-one-command)).
 
 The `fill` values are stored as written in the test definition. Use a dedicated
 synthetic account, never a real person's credentials. API transactions have their

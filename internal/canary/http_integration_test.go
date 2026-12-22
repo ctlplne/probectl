@@ -11,6 +11,7 @@ package canary_test
 import (
 	"context"
 	"crypto/tls"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -141,6 +142,26 @@ func TestHTTPServerError5xx(t *testing.T) {
 	}
 	if res.Attributes["http.response.status_code"] != "503" {
 		t.Errorf("status_code attr = %q", res.Attributes["http.response.status_code"])
+	}
+}
+
+// A page that answers 200 with an error message is down for its visitors.
+func TestHTTPChecksWhatThePageSays(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for _, piece := range []string{"<h1>We", "lcome ba", "ck</h1>", strings.Repeat(".", 9000)} {
+			_, _ = io.WriteString(w, piece)
+			w.(http.Flusher).Flush()
+		}
+	}))
+	defer srv.Close()
+	for text, want := range map[string]bool{"": true, "Welcome back": true, "Welcome Back": false, "maintenance": false} {
+		res := runHTTP(t, srv.URL, map[string]string{"expect_text": text, "max_body_bytes": "9000"})
+		if res.Success != want || (!want && !strings.Contains(res.Error, "does not contain")) {
+			t.Errorf("looking for %q: success=%v, %q", text, res.Success, res.Error)
+		}
+	}
+	if _, err := canary.NewHTTP(canary.Config{Target: srv.URL, Params: map[string]string{"expect_text": strings.Repeat("x", 1025), canary.AllowPrivateParam: "true"}}); err == nil {
+		t.Error("a text without end was accepted")
 	}
 }
 

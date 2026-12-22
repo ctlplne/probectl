@@ -74,6 +74,7 @@ import { DateTime } from '../../time/DateTime'
 import { formatDuration } from '../../i18n/number'
 import { safeInternalTo } from '../../lib/links'
 import { AddTestAgent } from '../AddTestAgent'
+import type { AgentHost } from '../enrollment'
 import styles from '../pages.module.css'
 import { FilterBar, SavedViews } from '../listControls'
 import { filterValue, filtersForSave, setURLFilters } from '../urlFilters'
@@ -295,11 +296,19 @@ function FleetActionDialog({
 // health (S41, live /v1/secrets/health) ---
 
 /** The key it makes works once, so nothing of it outlives the dialog (WEB-22). */
-function AgentEnrollDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function AgentEnrollDialog({
+  open,
+  host,
+  onClose,
+}: {
+  open: boolean
+  host?: AgentHost
+  onClose: () => void
+}) {
   const { t } = useI18n()
   return (
     <Modal open={open} onClose={onClose} title={t('addAgent.title')}>
-      {open ? <AddTestAgent onDone={onClose} /> : null}
+      {open ? <AddTestAgent initialHost={host} onDone={onClose} /> : null}
     </Modal>
   )
 }
@@ -663,6 +672,8 @@ function TenantAdminPage() {
   const [params, setParams] = useSearchParams()
   const section = adminSection(params.get('section'))
   const collectorPlaneParam = params.get('register_collector')
+  // Another page can lead straight to the dialog: ?add_agent=browser.
+  const addAgentParam = params.get('add_agent')
   const deepLinkedCollectorPlane = isCollectorPlane(collectorPlaneParam)
     ? collectorPlaneParam
     : undefined
@@ -688,6 +699,13 @@ function TenantAdminPage() {
     if (!params.has('register_collector')) return
     const next = new URLSearchParams(params)
     next.delete('register_collector')
+    setParams(next, { replace: true })
+  }
+  function closeEnrollDialog() {
+    setEnrollOpen(false)
+    if (!params.has('add_agent')) return
+    const next = new URLSearchParams(params)
+    next.delete('add_agent')
     setParams(next, { replace: true })
   }
   // UX-004: flatten the cursor-paged result into the rows fetched so far.
@@ -1000,7 +1018,11 @@ function TenantAdminPage() {
               </CardBody>
             </Card>
           ) : null}
-          <AgentEnrollDialog open={enrollOpen} onClose={() => setEnrollOpen(false)} />
+          <AgentEnrollDialog
+            open={enrollOpen || addAgentParam !== null}
+            host={addAgentParam === 'browser' ? 'browser' : undefined}
+            onClose={closeEnrollDialog}
+          />
           <FleetActionDialog
             agent={selectedAgent}
             rolloutsAvailable={fleet.rolloutsAvailable}

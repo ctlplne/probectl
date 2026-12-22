@@ -16,7 +16,7 @@ export function defaultControlPlaneURL(): string {
 const shellQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`
 
 /** Where a test agent is going to run, and so which command installs it. */
-export type AgentHost = 'docker' | 'deb' | 'rpm' | 'installed'
+export type AgentHost = 'docker' | 'deb' | 'rpm' | 'installed' | 'browser'
 
 export interface AgentInstall {
   token: AgentEnrollToken
@@ -37,9 +37,9 @@ export interface AgentInstall {
 export function agentInstallCommand(host: AgentHost, install: AgentInstall): string {
   const { token, server, name, allowPrivateTargets } = install
   const version = /^v?(\d+\.\d+\.\d+)/.exec(install.controlVersion ?? '')?.[1]
-  if (host === 'docker') {
+  if (host === 'docker' || host === 'browser') {
     const settings: [string, string | undefined][] = [
-      ['STATE_DIR', '/state'],
+      ...(host === 'docker' ? ([['STATE_DIR', '/state']] as [string, string][]) : []),
       ['JOIN_TOKEN', undefined], // taken from the shell, so the command does not hold it
       ['ENROLL_SERVER', server],
       ...(token.server_cert_pin
@@ -51,13 +51,21 @@ export function agentInstallCommand(host: AgentHost, install: AgentInstall): str
     ]
     return [
       ` export PROBECTL_AGENT_JOIN_TOKEN=${shellQuote(token.token)}`,
-      'docker run -d --name probectl-agent --restart unless-stopped --network host \\',
-      '  --user 0:0 --cap-drop ALL --cap-add NET_RAW -v probectl-agent:/state \\',
+      ...(host === 'docker'
+        ? [
+            'docker run -d --name probectl-agent --restart unless-stopped --network host \\',
+            '  --user 0:0 --cap-drop ALL --cap-add NET_RAW -v probectl-agent:/state \\',
+          ]
+        : [
+            // Chromium keeps its pages in shared memory, which Docker keeps small.
+            'docker run -d --name probectl-browser-agent --restart unless-stopped --shm-size 1g \\',
+            '  --cap-drop ALL -v probectl-browser-agent:/var/lib/probectl-agent \\',
+          ]),
       ...settings.map(
         ([key, value]) =>
           `  -e PROBECTL_AGENT_${key}${value === undefined ? '' : `=${shellQuote(value)}`} \\`,
       ),
-      `  ghcr.io/ctlplne/probectl-agent:${version ? `v${version}` : 'latest'}`,
+      `  ghcr.io/ctlplne/probectl-${host === 'browser' ? 'browser-' : ''}agent:${version ? `v${version}` : 'latest'}`,
       'unset PROBECTL_AGENT_JOIN_TOKEN',
     ].join('\n')
   }

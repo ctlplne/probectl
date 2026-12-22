@@ -19,7 +19,7 @@ import { useI18n } from '../i18n/useI18n'
 import { DateTime } from '../time/DateTime'
 import { agentInstallCommand, defaultControlPlaneURL, type AgentHost } from './enrollment'
 
-const HOSTS: AgentHost[] = ['docker', 'deb', 'rpm', 'installed']
+const HOSTS: AgentHost[] = ['docker', 'deb', 'rpm', 'browser', 'installed']
 const KEY_LIFE_SECONDS = 3600
 
 const isThisComputer = (server: string) => {
@@ -36,8 +36,10 @@ const isThisComputer = (server: string) => {
  * so it is forgotten as soon as this is closed.
  */
 export function AddTestAgent({
+  initialHost = 'docker',
   onDone,
 }: {
+  initialHost?: AgentHost
   /** Shown as the last button, where this sits in a dialog. */
   onDone?: () => void
 }) {
@@ -53,7 +55,7 @@ export function AddTestAgent({
   const gateway = useAgentGateway()
   const mint = useMintAgentEnrollToken()
   const [name, setName] = useState('')
-  const [host, setHost] = useState<AgentHost>('docker')
+  const [host, setHost] = useState<AgentHost>(initialHost)
   const [server, setServer] = useState(defaultControlPlaneURL)
   const [privateTargets, setPrivateTargets] = useState(true)
   const [made, setMade] = useState<{ token: AgentEnrollToken; agentID: string } | null>(null)
@@ -185,7 +187,13 @@ export function AddTestAgent({
         </p>
         {agent ? null : (
           <p className="text-caption text-muted-foreground">
-            {t(host === 'docker' ? 'addAgent.stuck.docker' : 'addAgent.stuck.package')}
+            {t(
+              host === 'docker'
+                ? 'addAgent.stuck.docker'
+                : host === 'browser'
+                  ? 'addAgent.stuck.browser'
+                  : 'addAgent.stuck.package',
+            )}
           </p>
         )}
       </Step>

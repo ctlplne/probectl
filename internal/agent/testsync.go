@@ -14,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -350,12 +351,13 @@ func (s *testSyncer) admit(tests []testsync.Test, peers map[string]string) ([]ce
 	return defs, refused
 }
 
-// takesPart reports whether this agent runs t. Every agent runs every test
-// except an agent test, which runs only on the agents it names; a malformed
-// agent test is kept so admitOne refuses it and the console shows why.
+// takesPart reports whether this agent runs t. A test runs on the agents it
+// names, or on every agent if it names none, and an agent test on its two ends.
+// A malformed list is kept so admitOne refuses it and the console shows why.
 func (s *testSyncer) takesPart(t testsync.Test) bool {
 	if t.Type != testspec.AgentType {
-		return true
+		only, err := testspec.ParseRunOnAgents(t.Type, t.Params)
+		return err != nil || len(only) == 0 || slices.Contains(only, s.host.agentID)
 	}
 	at, err := testspec.ParseAgentTest(t.Target, t.Params)
 	if err != nil {
@@ -395,6 +397,9 @@ func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool, peers map[s
 	probeType, target, reason := s.probeOf(t, peers)
 	if reason != "" {
 		return reason, centralDef{}
+	}
+	if _, err := testspec.ParseRunOnAgents(t.Type, t.Params); err != nil {
+		return "invalid_test", centralDef{}
 	}
 	if !s.allowed[probeType] {
 		return "type_not_allowed", centralDef{}

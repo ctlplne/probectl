@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useAgentNames } from '../api/agents'
+import {
+  alignSeries,
+  testMetricSeriesQuery,
+  type CustomDashboardWindow,
+  type CustomTestMetric,
+} from '../api/customDashboards'
+import type { Test } from '../api/tests'
+import { LoadingState, Select } from '../components'
+import { TimeSeries } from '../components/TimeSeries'
+import { formatDecimal } from '../i18n/number'
+import { useI18n } from '../i18n/useI18n'
+
+const MEASURES: Record<CustomTestMetric, { label: string; unit: string }> = {
+  latency: { label: 'How long it took', unit: 'ms' },
+  availability: { label: 'How often it worked', unit: '%' },
+  loss: { label: 'Packets lost', unit: '%' },
+  rtt: { label: 'Round trip', unit: 'ms' },
+}
+
+const WINDOWS: { value: CustomDashboardWindow; label: string }[] = [
+  { value: '15m', label: 'Last 15 minutes' },
+  { value: '1h', label: 'Last hour' },
+  { value: '6h', label: 'Last 6 hours' },
+  { value: '24h', label: 'Last 24 hours' },
+]
+
+const SENDS_PACKETS = new Set(['icmp', 'udp', 'tcp', 'voice', 'agent'])
+
+/** One test over time, with a line for each agent that runs it. */
+export function TestHistory({ test }: { test: Test }) {
+  const { locale } = useI18n()
+  const [measure, setMeasure] = useState<CustomTestMetric>('latency')
+  const [window, setWindow] = useState<CustomDashboardWindow>('1h')
+  // api-error-covered: names — the ID stays
+  const names = useAgentNames()
+  const history = useQuery(testMetricSeriesQuery(test.id, measure, window))
+  const series = useMemo(
+    () => (history.data ?? []).filter((one) => one.points.length > 0),
+    [history.data],
+  )
+  const aligned = useMemo(() => alignSeries(series, window), [series, window])
+  const { label, unit } = MEASURES[measure]
+  const measures = (['latency', 'availability', 'loss'] as const).filter(
+    (one) => one !== 'loss' || SENDS_PACKETS.has(test.type),
+  )
+
+  return (
+    <section aria-label={`${test.name} over time`} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <Select
+          label="Show"
+          value={measure}
+          onChange={(event) => setMeasure(event.target.value as CustomTestMetric)}
+          options={measures.map((value) => ({ value, label: MEASURES[value].label }))}
+        />
+        <Select
+          label="Over"
+          value={window}
+          onChange={(event) => setWindow(event.target.value as CustomDashboardWindow)}
+          options={WINDOWS}
+        />
+      </div>
+      {history.isPending ? (
+        <LoadingState label="Loading the history…" />
+      ) : history.isError ? (
+        <p className="text-data text-muted-foreground" role="status">
+          The history cannot be read right now. The latest results below are complete.
+        </p>
+      ) : series.length === 0 ? (
+        <p className="text-data text-muted-foreground" role="status">
+          Nothing in this range yet. The first points show within a minute of the first run.
+        </p>
+      ) : (
+        <TimeSeries
+          label={`${label}: ${test.name}, by agent`}
+          timestamps={aligned.timestamps}
+          series={series.map((one, index) => ({
+            label: names.get(one.agentID) ?? one.agentID,
+            values: aligned.values[index],
+            colorIndex: index,
+          }))}
+          formatValue={(value) =>
+            `${formatDecimal(value, locale, { maximumFractionDigits: 1 })} ${unit}`
+          }
+        />
+      )}
+    </section>
+  )
+}

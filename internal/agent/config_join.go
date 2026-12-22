@@ -47,7 +47,10 @@ func LoadWithoutFile() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return cfg.complete()
+	if cfg, err = cfg.complete(); err == nil && cfg.Browser.Driver == "browser" { // as the browser agent's image sets it
+		cfg.Agent.Capabilities = append(cfg.Agent.Capabilities, "browser")
+	}
+	return cfg, err
 }
 
 func optionalBool(name string) (bool, error) {

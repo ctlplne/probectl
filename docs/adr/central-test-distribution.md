@@ -93,7 +93,8 @@ the shape above:
 - **One bundle, assignment inside the definition.** The bundle stays one signed
   set per tenant. An agent test names its target agent and its source agents,
   and each agent runs it only when the test names it. The other agents neither
-  run nor refuse it. Every other test still runs on every agent.
+  run nor refuse it. Since v0.7.11 any other test can name the agents that run it
+  (`params.run_on_agents`); one that names none still runs on every agent.
 - **Addresses travel beside the definitions.** The bundle carries `peers`: the
   address each agent named by an agent test reported at registration, read in
   the tenant's own scope. The definition names agents, so its hash does not

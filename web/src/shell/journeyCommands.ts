@@ -206,15 +206,15 @@ export const JOURNEY_KEYBOARD_ACTIONS: readonly JourneyKeyboardAction[] = [
   },
   {
     journey: 'J1',
-    action: 'Mint the one-time enrollment token',
-    shortcut: 'Tab to Mint enrollment token → Enter',
-    result: 'A human explicitly creates the short-lived enrollment credential.',
+    action: 'Make the install command of a test agent',
+    shortcut: 'Tab to Make the install command → Enter',
+    result: 'A human explicitly creates a key that works once and expires within the hour.',
   },
   {
     journey: 'J1',
-    action: 'Copy the tenant-bound agent command',
-    shortcut: 'Tab to Copy command → Enter',
-    result: 'The shell command is copied; secrets are not counted or echoed.',
+    action: 'Copy the command',
+    shortcut: 'Tab to Copy → Enter',
+    result: 'The whole command is copied, and the page says when the agent is online.',
   },
   {
     journey: 'J1',
