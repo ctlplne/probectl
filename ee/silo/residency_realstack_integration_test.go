@@ -74,6 +74,9 @@ func TestIndependentClickHouseResidencyRealStack(t *testing.T) {
 			"PROBECTL_DATAPLANE_BASIC_AUTH_FILES":       rtt06Plane + "=" + credential,
 			"PROBECTL_SILO_FAILURE_MODE":                "quarantine",
 			"PROBECTL_SILO_QUARANTINE_RECHECK_INTERVAL": "5s",
+			// ClickHouse is the store under test; the rest is shared and in
+			// the plane's region.
+			"PROBECTL_DATAPLANE_IN_REGION": rtt06Plane + "=postgres,objects,bus,metrics",
 		}})
 	operator := st.OnboardOperator(t, "rtt06-provider@msp.example")
 	opEnv := map[string]string{"PROBECTL_API_TOKEN": operator}

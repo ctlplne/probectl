@@ -2168,6 +2168,11 @@
       "name": "Vault-compatible keys across two tenant sessions",
       "packages": {
         "github.com/ctlplne/probectl/ee/tenantkeys": {
+          "TestHYOKKeysStayInTheCustomersOpenBao": [
+            1,
+            1,
+            0
+          ],
           "TestShippedVaultCompatibleKeysRevokeAndRecoverWithinTenant": [
             1,
             1,

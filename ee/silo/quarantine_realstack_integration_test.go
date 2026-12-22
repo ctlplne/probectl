@@ -88,6 +88,11 @@ func TestTenantQuarantineRealStack(t *testing.T) {
 			"PROBECTL_SILO_FAILURE_MODE":                "quarantine",
 			"PROBECTL_SILO_QUARANTINE_RECHECK_INTERVAL": "5s",
 			"PROBECTL_METRICS_SCRAPE_TOKEN":             scrape,
+			// Only ClickHouse is per plane here. The one local stack stands
+			// for both regions, so its shared stores are declared in each:
+			// a tenant pinned to a plane that leaves a store unaccounted is
+			// quarantined for that instead of for the outage under test.
+			"PROBECTL_DATAPLANE_IN_REGION": "eu=postgres,objects,bus,metrics;us=postgres,objects,bus,metrics",
 		},
 	})
 	op := st.OnboardOperator(t, "root@msp-d62.example")

@@ -148,6 +148,7 @@ func TestBYOKExternalKeyLifecycleRealStack(t *testing.T) {
 		Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: ada.cookie}},
 		Expect:  []string{"Encryption keys", "Tenant key chain", "byok", "Retired (decrypt-only)", "Active"},
 		Steps: []testsupport.RenderStep{
+			{Select: `select:has(option[value="byok"])`, Value: "byok"},
 			{Fill: refField, Value: ref(B, "kek")},
 			{Click: "Activate BYOK", Expect: []string{refused}},
 			{Fill: refField, Value: ref(A, "kek-2")},
