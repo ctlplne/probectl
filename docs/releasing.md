@@ -39,7 +39,7 @@ Pushing a `v*` tag starts `release.yml`. You can also start it by hand with
 ref, because every later job names its artifacts after `github.ref_name`
 ([`release.yml`](../.github/workflows/release.yml) lines 61-68).
 
-The jobs run in three stages. A job in a later stage does not start until the
+The jobs run in four stages. A job in a later stage does not start until the
 jobs it needs have passed.
 
 | Stage | Job | What it does | What it refuses |
@@ -48,18 +48,25 @@ jobs it needs have passed.
 | 1. Gates | `completeness-release-gate` (shown as "capability ledger 100% complete") | Runs [`scripts/release_completeness_verdict.sh`](../scripts/release_completeness_verdict.sh). See [The completeness gate](#the-completeness-gate). | A non-0.x tag with any acknowledged gap, and any tag when the ledger itself is invalid. |
 | 1. Gates | `components-match-makefile` | Compares the Makefile `BINARIES` list plus the analyzer, browser agent and [BMP](glossary.md#bmp) ([BGP](glossary.md#bgp) Monitoring Protocol) listener images against the list this workflow publishes. | A component that the Makefile builds and the workflow does not publish. |
 | 1. Gates | `license-trust-anchor` | Runs `scripts/check_license_trust_anchor.sh --release`. | A tree with no committed license public key and no `PROBECTL_LICENSE_PUBKEYS_B64` repository variable. |
-| 2. Build and sign | `images` (one leg per component) | Builds a two-architecture image, signs its digest, attaches an SBOM attestation. | A pre-release tag that would also receive the `latest` image tag. |
-| 2. Build and sign | `binaries` | Builds the web UI, cross-compiles the binaries, writes `checksums.txt` and the SBOM, signs and re-verifies every file, proves the [eBPF](glossary.md#ebpf) agent, creates the GitHub Release. | A control-plane binary with no license trust anchor, a missing signature, or a failed eBPF integrity check. |
+| 2. Build and sign | `images` (one leg per component) | Builds a two-architecture image, pushes it under its version tag, signs its digest, attaches an SBOM attestation. | A push of the `latest` image tag. |
+| 2. Build and sign | `binaries` | Builds the web UI, cross-compiles the binaries, writes `checksums.txt` and the SBOM, signs and re-verifies every file, proves the [eBPF](glossary.md#ebpf) agent, creates the GitHub Release as a draft. | A control-plane binary with no license trust anchor, a missing signature, or a failed eBPF integrity check. |
 | 3. Publish | `publish-chart` | Packages, signs and pushes the two Helm charts to the GitHub container registry (GHCR) as Open Container Initiative (OCI) artifacts. | A chart whose `appVersion` is not the tag. |
 | 3. Publish | `packages` | Builds and signs `.deb` and `.rpm` packages for five sensor programs on two architectures. | A package input whose signature does not verify, or an eBPF binary built without the `ebpf` tag. |
 | 3. Publish | `airgap-bundle` | Assembles the deployment bundle and the two offline image bundles from the signed inputs, signs the archives, opens the deployment bundle with its own installer. | Any input that does not verify. |
 | 3. Publish | `anonymous-pull-smoke` | With an empty credential store, pulls every image and both charts and verifies each signature. | A package that GHCR holds as private. |
+| 4. Make public | `publish-release` | Runs [`scripts/release_publish.sh`](../scripts/release_publish.sh): makes the draft release public, then moves the `latest` image tag to it. | To start while any other job has not passed. |
+
+**A release is public only when all of it exists.** Until the last job, the
+release page is a draft that only maintainers can see, and `latest` still names
+the previous release. When a job fails, fix the cause and re-run the failed
+jobs: the ones waiting on them follow. The images and charts are already in
+GHCR under their version by then, but nothing points anyone at them.
 
 The job graph is in [`release.yml`](../.github/workflows/release.yml); the
 `needs:` line of each job is the source for the stages above.
 
 The publishing jobs (`images`, `binaries`, `publish-chart`, `packages`,
-`airgap-bundle`) run under the `release` GitHub Environment. The workflow
+`airgap-bundle`, `publish-release`) run under the `release` GitHub Environment. The workflow
 comments say the Environment accepts `v*` tags only and has no required
 reviewer, so **no person approves a release after the tag is pushed**
 ([`release.yml`](../.github/workflows/release.yml) lines 211-216). The
@@ -100,9 +107,7 @@ while any gap remains. The rule that decides this is the `case` on the tag in
 
 A **pre-release** is only a tag with a semver suffix (`-rc.1`, `-beta.2`).
 GitHub flags it a pre-release, it never becomes GitHub's **Latest**, and it
-never moves the `latest` image tag, even when the ledger is complete. The
-`images` job also refuses to push if a pre-release ever computes the `latest`
-tag.
+never moves the `latest` image tag, even when the ledger is complete.
 
 A 0.x release with gaps used to be flagged a pre-release, which kept GitHub's
 **Latest** and the `latest` image tag on an old release while newer ones
@@ -187,8 +192,8 @@ empty and malformed cases against this resolver
 
 `images` builds one image per component for `linux/amd64` and `linux/arm64`,
 pushes it to `ghcr.io/ctlplne/<component>`, and tags it with the version
-without the `v` (`0.7.10`) and with `latest`. `latest` is omitted for a semver
-pre-release tag.
+without the `v` (`0.7.10`). `publish-release` later points `latest` at it, except
+for a semver pre-release tag.
 
 | Component | Dockerfile |
 | --- | --- |
@@ -381,6 +386,7 @@ anchor](#the-license-trust-anchor).
 5. **Watch the run.** The push is the last manual step. A release stops only
    at its own checks: green CI on that commit, the completeness gate, the
    license trust anchor, the signature checks and the eBPF integrity proof.
+   The page is a draft until the last job, `publish-release`, makes it public.
    When it finishes, confirm that the images and their attestations appear
    under the repository's Packages, and that the release assets include the
    `.sig` and `.pem` files. The `anonymous-pull-smoke` job does the pull and
@@ -411,6 +417,7 @@ anchor](#the-license-trust-anchor).
 | `anonymous pull + verify smoke` fails | GitHub created a package as private on its first push. | Make the package public, then re-run the failed job. |
 | `publish-chart` fails on `appVersion` | A chart `appVersion` is not the tag. | Bump the chart before tagging. |
 | A cause outside the repository stopped the jobs (for example an account billing hold) | A tag push fires once. | Dispatch the workflow against the same tag; no need to delete and re-push the tag. |
+| The release page stays a draft | A job before `publish-release` has not passed. | Fix that job and re-run the failed jobs. If the tag has to be given up, delete the draft with `gh release delete vX.Y.Z` and cut the next version; leave the tag. |
 
 A package that GHCR holds as private cannot be pulled without credentials.
 Compose cannot repair that at startup, so the install docs tell a reader to

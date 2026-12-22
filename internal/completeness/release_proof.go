@@ -19,9 +19,10 @@ import (
 // artifacts, and a build from main is never signed. Its ref names a gate
 // script, release:scripts/<name>.sh, and it is accepted only while the release
 // workflow runs that script, unconditionally and blocking, in the job that
-// publishes the GitHub release and before the step that publishes. Delete the
-// step, make it conditional or move it after publication and the proof — and
-// the capability's real_stack_proof cell — is gone.
+// creates the GitHub release and before the step that creates it; the release
+// is a draft until every job has passed. Delete the step, make it conditional
+// or move it after that point and the proof — and the capability's
+// real_stack_proof cell — is gone.
 //
 // What the ledger credits is therefore the wiring: the script runs on every
 // tag and a failing run cannot publish. It first executes on the next tag.

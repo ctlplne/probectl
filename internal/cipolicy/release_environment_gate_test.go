@@ -23,7 +23,7 @@ import (
 // a server-side setting this cannot assert.
 func TestReleasePublishJobsAreEnvironmentGated(t *testing.T) {
 	release := readWorkflow(t, "release.yml")
-	publishers := []string{"images", "binaries", "publish-chart", "packages"}
+	publishers := []string{"images", "binaries", "publish-chart", "packages", "airgap-bundle", "publish-release"}
 	for _, job := range publishers {
 		block := jobBlock(t, release, job)
 		if !strings.Contains(block, "environment: release") {

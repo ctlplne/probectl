@@ -69,8 +69,8 @@ make images
 docker build -f deploy/docker/Dockerfile --build-arg COMPONENT=probectl-control -t probectl-control:dev .
 ```
 
-Images target `linux/amd64` and `linux/arm64` and are tagged `<version>` and
-`latest`. Multi-arch builds use Docker Buildx + QEMU (see `make images` and the
+Images target `linux/amd64` and `linux/arm64` and are tagged `<version>`; the
+release's last job points `latest` at them. Multi-arch builds use Docker Buildx + QEMU (see `make images` and the
 release workflow): Buildx is Docker's multi-platform builder, and QEMU supplies
 CPU emulation for any step that must *execute* foreign-architecture code — the
 Go stage itself cross-compiles natively (`CGO_ENABLED=0`), so the compile never

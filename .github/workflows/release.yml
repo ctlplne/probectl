@@ -270,39 +270,28 @@ jobs:
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{ env.IMAGE_PREFIX }}/${{ matrix.component }}
-          # DPR-257: metadata-action has TWO routes to `latest` and gating one is
-          # not gating it. The `flavor` default is `latest=auto`, which adds it
-          # for any semver tag push regardless of the tags list — so v0.6.5
-          # published `latest` on all eleven components while the raw entry below
-          # correctly rendered `enable=false`. Pinning the flavor off makes the
-          # gated entry the ONLY route, which is the whole point of naming it.
+          # DPR-257: metadata-action adds `latest` for any semver tag unless the
+          # flavor is pinned off, whatever the tags list says. v0.6.5 published
+          # it on all eleven components that way.
           flavor: |
             latest=false
           labels: |
             org.opencontainers.image.licenses=${{ matrix.edition == 'ee' && 'BUSL-1.1 AND LicenseRef-Probectl-Commercial' || 'BUSL-1.1' }}
+          # Only the version tag: `latest` moves in publish-release, once the
+          # whole release exists. v0.7.9 moved it here, then failed.
           tags: |
             type=semver,pattern={{version}}
-            # A pre-release must not become the image everyone pulls by
-            # default. `latest` moves on every release that is not a
-            # vX.Y.Z-suffix tag; since the 2026-12-04 revision of D-15 that
-            # includes a 0.x tag carrying acknowledged gaps, which states them
-            # on its release page. Every tag keeps its immutable {{version}}
-            # tag, so `docs/install.md`'s digest pin works as documented.
-            type=raw,value=latest,enable=${{ needs.completeness-release-gate.outputs.prerelease != 'true' }}
-      # G1/INV-02: the enable expression above is the gate; this step proves it
-      # held for THIS run before anything is pushed. A pre-release (any
-      # vX.Y.Z-suffix tag) must never carry `latest`.
-      - name: Refuse latest on a pre-release
-        if: needs.completeness-release-gate.outputs.prerelease == 'true'
+      # G1/INV-02: prove it for THIS run before anything is pushed.
+      - name: Refuse latest before the release is complete
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           set -euo pipefail
-          if printf '%s\n' "${TAGS}" | grep -qE ':latest$'; then
-            echo "::error::this pre-release computed the latest tag; refusing to push (G1, INV-02)" >&2
+          if grep -qE ':latest$' <<<"${TAGS}"; then
+            echo "::error::the image build computed the latest tag; only publish-release may move it (G1, INV-02)" >&2
             exit 1
           fi
-          echo "pre-release: latest is not among the tags to push"
+          echo "latest is not among the tags to push"
       - id: build
         name: Build multi-arch release archive (with provenance + SBOM)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -370,7 +359,7 @@ jobs:
           }
           archive="$RUNNER_TEMP/release.oci.tar"
           # buildx writes one index.json entry per tag, named by the text after
-          # the tag's last colon (0.7.9, latest). A bare oci-archive:path fails
+          # the tag's last colon (0.7.9). A bare oci-archive:path fails
           # with "more than one image", so name the entry, and require every
           # entry to be the same image index the scans read.
           expected=""
@@ -379,7 +368,7 @@ jobs:
           count=0
           # Read every tag before copying: skopeo runs `docker run -i`, which
           # would swallow the rest of a while-read loop's input and silently
-          # skip `latest`.
+          # skip a tag.
           mapfile -t tags <<< "$TAGS"
           for tag in "${tags[@]}"; do
             [[ -n "$tag" ]] || continue
@@ -699,9 +688,13 @@ jobs:
             echo "- [Reproduce the evaluation](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/docs/releasing.md#root-cause-evaluation)."
           } > release-note.md
           cat release-note.md
+      # A draft: only maintainers see it until publish-release makes it public.
+      # Later jobs attach with `gh release upload`, which finds a draft by its
+      # tag; this action does not, and would create a second one.
       - name: Create GitHub release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          draft: true
           generate_release_notes: true
           previous_tag: ${{ steps.notes.outputs.previous_tag }}
           prerelease: ${{ needs.completeness-release-gate.outputs.prerelease == 'true' }}
@@ -812,13 +805,12 @@ jobs:
             "$agent_ref"
           echo "agent chart package and OCI digest verify"
       - name: Attach signed chart package evidence to the release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          files: |
-            probectl-*.tgz
-            probectl-*.tgz.sig
-            probectl-*.tgz.pem
-            probectl-*.chart-digest.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --clobber \
+            probectl-*.tgz probectl-*.tgz.sig probectl-*.tgz.pem probectl-*.chart-digest.txt
 
   packages:
     name: deb/rpm packages (${{ matrix.agent }}, ${{ matrix.arch }})
@@ -941,13 +933,12 @@ jobs:
           done
           echo "all packages verify"
       - name: Attach to the release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          files: |
-            dist/*.deb
-            dist/*.rpm
-            dist/*.sig
-            dist/*.pem
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --clobber \
+            dist/*.deb dist/*.deb.sig dist/*.deb.pem dist/*.rpm dist/*.rpm.sig dist/*.rpm.pem
 
   airgap-bundle:
     name: verified air-gap bundle
@@ -1046,12 +1037,46 @@ jobs:
           "$proof/probectl-deploy-${version}/probectl" install bundle verify
           "$proof/probectl-deploy-${version}/probectl" install platforms
       - name: Attach the verified offline kit to the release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --clobber \
+            probectl-airgap-*.tar.gz probectl-airgap-*.tar.gz.sig probectl-airgap-*.tar.gz.pem \
+            probectl-deploy-*.tar.gz probectl-deploy-*.tar.gz.sig probectl-deploy-*.tar.gz.pem
+
+  publish-release:
+    name: publish the release
+    # Everything above leaves a draft page and version tags nobody is pointed
+    # at. This job needs all of it, so a release is public only when every part
+    # exists and the anonymous smoke has pulled it. When a job fails, fix the
+    # cause and re-run the failed jobs; this one follows.
+    needs: [completeness-release-gate, images, binaries, publish-chart, packages, airgap-bundle, anonymous-pull-smoke]
+    environment: release # SUP-03: environment-gated publish (see images job)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
-          files: |
-            probectl-airgap-*.tar.gz
-            probectl-airgap-*.tar.gz.sig
-            probectl-airgap-*.tar.gz.pem
-            probectl-deploy-*.tar.gz
-            probectl-deploy-*.tar.gz.sig
-            probectl-deploy-*.tar.gz.pem
+          persist-credentials: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Install crane
+        run: go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Make the release public, then move latest to it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.completeness-release-gate.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          PATH="$PATH:$(go env GOPATH)/bin" bash scripts/release_publish.sh \
+            "ghcr.io/${GITHUB_REPOSITORY_OWNER}" "${GITHUB_REF_NAME}"

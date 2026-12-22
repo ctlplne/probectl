@@ -45,16 +45,6 @@ if [ -z "${COSIGN_VERIFY_FLAGS:-}" ]; then
 fi
 PRIVATE_IMAGES="${PRIVATE_IMAGES:-probectl-control-ee}"
 
-# The images matrix: the plain component list plus every include entry.
-release_images() {
-  sed -n '/^  images:/,/^  [a-z][a-z0-9-]*:$/p' .github/workflows/release.yml |
-    awk '/^ *component:$/ {list=1; next}
-         list && /^ *- [a-z]/ {sub(/^ *- /, ""); print; next}
-         list && !/^ *- / {list=0}
-         /^ *- component: / {sub(/^ *- component: /, ""); print}' |
-    sort -u
-}
-
 anon="$(mktemp -d)"
 trap 'rm -rf "$anon"' EXIT
 mkdir -p "$anon/docker" "$anon/helm"
@@ -63,8 +53,7 @@ export DOCKER_CONFIG="$anon/docker" HELM_REGISTRY_CONFIG="$anon/helm/registry.js
 export HELM_CACHE_HOME="$anon/helm/cache" HELM_CONFIG_HOME="$anon/helm/config"
 unset GITHUB_TOKEN GH_TOKEN
 
-images="$(release_images)"
-[ -n "$images" ] || { echo "::error::could not read the images matrix from release.yml" >&2; exit 1; }
+images="$(bash scripts/release_images.sh)"
 
 fail=0
 checked=0

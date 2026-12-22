@@ -58,13 +58,11 @@ func TestGappedReleasesArePublishedAsPrereleases(t *testing.T) {
 	// without a tag. Since the 2026-12-04 revision of D-15 a pre-release is a
 	// vX.Y.Z-suffix tag only; a gapped 0.x tag is an ordinary release.
 	//
-	// DPR-257: the assertion that used to live here checked only that the gated
-	// `type=raw,value=latest` entry was present, and it PASSED while v0.6.5
-	// published `latest` on all eleven components. docker/metadata-action has two
-	// independent routes to that tag and the tags list is only one of them: the
-	// `flavor` input defaults to `latest=auto`, which adds it for any semver tag
-	// push no matter what the tags list says. So both routes are checked here,
-	// and the flavor one first, because it is the one that fires by default.
+	// DPR-257: docker/metadata-action has two independent routes to that tag: the
+	// tags list, and the `flavor` input, which defaults to `latest=auto` and adds
+	// it for any semver tag push no matter what the list says. The images job
+	// must take neither. Only publish-release moves `latest`, after everything
+	// else exists; release_publish_test.go covers that it skips a pre-release.
 	images := jobBlock(t, release, "images")
 	if !regexp.MustCompile(`(?m)^\s*latest=false\s*$`).MatchString(images) {
 		t.Error("release.yml's images job does not pin `flavor: latest=false`, so metadata-action's " +
@@ -74,26 +72,19 @@ func TestGappedReleasesArePublishedAsPrereleases(t *testing.T) {
 	}
 	for _, line := range strings.Split(images, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "type=") || !strings.Contains(trimmed, "latest") {
-			continue
-		}
-		if !strings.Contains(trimmed, "needs.completeness-release-gate.outputs.prerelease") {
-			t.Errorf("release.yml tags `latest` from an entry that is not gated on the capability "+
-				"ledger: %q (D-15, DPR-257)", trimmed)
+		if strings.HasPrefix(trimmed, "type=") && strings.Contains(trimmed, "latest") {
+			t.Errorf("release.yml's images job tags `latest` before the release is complete: %q (D-15, DPR-257)", trimmed)
 		}
 	}
 
-	// G1/INV-02: the gated entry is the only route to `latest`, and a step
-	// before the push proves it held on the run itself. It must stay ahead of
-	// the push and keyed to the same prerelease output.
-	guard := strings.Index(images, "name: Refuse latest on a pre-release")
+	// G1/INV-02: a step before the push proves it on the run itself, for every
+	// tag.
+	guard := strings.Index(images, "name: Refuse latest before the release is complete")
 	push := strings.Index(images, "id: build")
 	if guard < 0 || push < 0 || guard > push {
-		t.Error("release.yml's images job no longer refuses `latest` on a pre-release before the push " +
-			"(G1, INV-02)")
-	} else if !strings.Contains(images[guard:push], "needs.completeness-release-gate.outputs.prerelease == 'true'") {
-		t.Error("the pre-release latest guard is not keyed to the capability-ledger gate's prerelease output " +
-			"(G1, INV-02)")
+		t.Error("release.yml's images job no longer refuses `latest` before the push (G1, INV-02)")
+	} else if strings.Contains(images[guard:push], "if: needs.") {
+		t.Error("the latest guard in the images job is conditional; it must hold for every tag (G1, INV-02)")
 	}
 
 	binaries := jobBlock(t, release, "binaries")

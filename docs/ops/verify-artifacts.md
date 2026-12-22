@@ -113,12 +113,12 @@ against.
 v0.6.5 through v0.7.4 were published under a rule that flagged any release with
 acknowledged capability gaps as a pre-release. That rule ended on 2026-12-04:
 v0.7.4 and every later release are full releases, the newest (v0.7.10) is
-GitHub's **Latest**, and the older four keep their pre-release flag. The GHCR `:latest` image tag is a separate mutable pointer:
-the release's images job moves it, so it follows the newest tag whose images
-were pushed, even when that tag's release then fails: the v0.7.9 run left it on
-images that belong to no release. Since the v0.7.10 release it points at the
-`0.7.10` images. To install, choose an explicit
-release and verify its signature and checksum below.
+GitHub's **Latest**, and the older four keep their pre-release flag. The GHCR `:latest` image tag is a separate mutable pointer.
+Up to v0.7.10 the images job moved it before the rest of the release existed,
+so the failed v0.7.9 run left it on images that belong to no release for a
+time. From v0.7.11 the release's last job moves it, together with making the
+release page public, and a release that fails leaves both where they were. To
+install, choose an explicit release and verify its signature and checksum below.
 
 **v0.6.5 is a partial release, and the gaps are specific.** Its binaries,
 checksums and SBOM are signed and verifiable exactly as described below. Its
@@ -140,8 +140,8 @@ further things this release does not carry:
 **`latest` moved to v0.6.5 against the rule in force at the time.** A release
 flagged a pre-release was not meant to become the default pull;
 `docker/metadata-action` has two routes to that tag and only one of them was
-gated; that is fixed. If you pull `ghcr.io/ctlplne/probectl-*:latest` today
-you still get v0.6.5, which carries 58 acknowledged evidence gaps. Pin the digest, as the install docs already tell you to.
+gated. That is fixed, and `latest` has moved on since. Pin the digest, as the
+install docs already tell you to.
 
 Treat a missing `.sig` as **"this is not signed"**, never as "the signature is
 somewhere else, proceed anyway".

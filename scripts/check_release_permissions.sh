@@ -9,7 +9,8 @@
 #      default GITHUB_TOKEN every job inherits must be read-only; a job earns
 #      write only by declaring it for itself.
 #   2. In release.yml, job-level write is confined to the publishing/signing
-#      allowlist (images, binaries, publish-chart, packages, airgap-bundle).
+#      allowlist (images, binaries, publish-chart, packages, airgap-bundle,
+#      publish-release).
 #      Any other write-capable release job — a gate job that runs `make`/`go`
 #      against the tagged tree, say — is rejected.
 #
@@ -21,7 +22,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Publishing/signing jobs allowed to hold write in release.yml.
-RELEASE_WRITE_ALLOWLIST="images binaries publish-chart packages airgap-bundle"
+RELEASE_WRITE_ALLOWLIST="images binaries publish-chart packages airgap-bundle publish-release"
 
 in_allowlist() {
   local job="$1" a
@@ -103,7 +104,7 @@ run_all() {
 }
 
 selftest() {
-  local tmp bad
+  local tmp
   tmp="$(mktemp -d)"
   trap 'rm -rf "${tmp:-}"' EXIT
 
