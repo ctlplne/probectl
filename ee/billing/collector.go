@@ -63,10 +63,8 @@ func (c *Collector) Snapshot(ctx context.Context) error {
 	}
 	period := PeriodStart(c.now())
 	for _, id := range ids {
-		if j, ok := c.store.(interface {
-			PruneJournal(ctx context.Context, tenantID string, before time.Time) (int64, error)
-		}); ok {
-			if _, err := j.PruneJournal(ctx, id, c.now().Add(-JournalWindow)); err != nil {
+		if journal, ok := c.store.(*PGStore); ok {
+			if _, err := journal.PruneJournal(ctx, id, c.now().Add(-JournalWindow)); err != nil {
 				c.log.Warn("metering: the usage journal was not pruned", "tenant", id, "error", err.Error())
 			}
 		}
