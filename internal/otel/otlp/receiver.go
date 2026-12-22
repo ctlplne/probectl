@@ -294,7 +294,7 @@ func (s *metricsService) Export(ctx context.Context, req *colmetricspb.ExportMet
 }
 
 // MetricsHTTPHandler is the OTLP/HTTP metrics receiver: POST an
-// ExportMetricsServiceRequest (protobuf), authenticated + tenant-scoped, with a
+// ExportMetricsServiceRequest (protobuf or JSON), authenticated + tenant-scoped, with a
 // bounded body (untrusted input). The caller must serve it over TLS.
 func MetricsHTTPHandler(auth Authenticator, sink Sink, maxBytes int64) http.Handler {
 	return MetricsHTTPHandlerWithFreshness(auth, sink, maxBytes, nil)
@@ -328,7 +328,7 @@ func MetricsHTTPHandlerWithFreshness(auth Authenticator, sink Sink, maxBytes int
 			}
 		}
 		var req colmetricspb.ExportMetricsServiceRequest
-		if err := proto.Unmarshal(body, &req); err != nil {
+		if err := unmarshalOTLP(r, body, &req); err != nil {
 			http.Error(w, "invalid OTLP payload", http.StatusBadRequest)
 			return
 		}
@@ -345,9 +345,7 @@ func MetricsHTTPHandlerWithFreshness(auth Authenticator, sink Sink, maxBytes int
 			http.Error(w, msg, code)
 			return
 		}
-		resp, _ := proto.Marshal(&colmetricspb.ExportMetricsServiceResponse{})
-		w.Header().Set("Content-Type", "application/x-protobuf")
-		_, _ = w.Write(resp)
+		writeOTLPResponse(w, r, &colmetricspb.ExportMetricsServiceResponse{})
 	})
 }
 

@@ -246,7 +246,7 @@ func (s *logsService) Export(ctx context.Context, req *collogspb.ExportLogsServi
 
 // --- HTTP handlers (one generic shape, three signals) ---
 
-// signalHTTPHandler is the shared OTLP/HTTP receiver shape: POST protobuf,
+// signalHTTPHandler is the shared OTLP/HTTP receiver shape: POST protobuf or JSON,
 // authenticate, bound the body, unmarshal, tenant-scope, consume.
 func signalHTTPHandler[Req proto.Message, Resp proto.Message](
 	auth Authenticator, maxBytes int64,
@@ -280,7 +280,7 @@ func signalHTTPHandler[Req proto.Message, Resp proto.Message](
 			}
 		}
 		req := newReq()
-		if err := proto.Unmarshal(body, req); err != nil {
+		if err := unmarshalOTLP(r, body, req); err != nil {
 			http.Error(w, "invalid OTLP payload", http.StatusBadRequest)
 			return
 		}
@@ -293,9 +293,7 @@ func signalHTTPHandler[Req proto.Message, Resp proto.Message](
 			http.Error(w, msg, code)
 			return
 		}
-		resp, _ := proto.Marshal(newResp())
-		w.Header().Set("Content-Type", "application/x-protobuf")
-		_, _ = w.Write(resp)
+		writeOTLPResponse(w, r, newResp())
 	})
 }
 

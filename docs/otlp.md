@@ -44,11 +44,11 @@ a step stops the push there.
    to the same size (`receiver.go:258`).
 4. **Check freshness**, only when the freshness key is set (see
    [Freshness and replay protection](#freshness-and-replay-protection)). On HTTP
-   this runs before the protobuf (a binary message format) is decoded (`receiver.go:319-335`). On gRPC it
+   this runs before the message is decoded (`receiver.go:319-335`). On gRPC it
    runs in the unary interceptor, after the runtime has decoded the message
    (`auth.go:207-227`).
-5. **Decode and scope to the tenant.** The protobuf is decoded (on HTTP here,
-   on gRPC already done), then every resource is checked against the authenticated
+5. **Decode and scope to the tenant.** The protobuf (a binary message format) or
+   JSON is decoded (on HTTP here, on gRPC already done), then every resource is checked against the authenticated
    tenant (`receiver.go:405-423`, `signals.go:166-200`).
 6. **Validate metric kinds.** Metrics of an unsupported kind reject the whole push
    (`receiver.go:360-381`).
@@ -67,7 +67,7 @@ the bus accepted the batch. It does not mean the store write has happened.
 | --- | --- | --- |
 | Address key | `PROBECTL_OTLP_GRPC_ADDR` | `PROBECTL_OTLP_HTTP_ADDR` |
 | Services or paths | `MetricsService`, `TraceService`, `LogsService` (`receiver.go:265-267`) | `POST /v1/metrics`, `/v1/traces`, `/v1/logs` (`server.go:112-114`) |
-| Body format | protobuf | protobuf, optionally gzip (`receiver.go:389-400`) |
+| Body format | protobuf | protobuf, or JSON when `Content-Type` is `application/json`, which OpenTelemetry's JavaScript exporters send by default ([`encoding.go`](../internal/otel/otlp/encoding.go)); either optionally gzip (`receiver.go:389-400`) |
 | Transport | TLS 1.3 minimum, from `crypto.ServerTLSConfig` (`builders.go:1138`, `crypto/tls.go:59-83`) | the same TLS configuration (`server.go:160`) |
 | Client certificate | not requested | not requested |
 | Sender authentication | `authorization: Bearer <token>` metadata (`auth.go:232-246`) | `Authorization: Bearer <token>` header (`receiver.go:314`) |
@@ -307,8 +307,10 @@ This example follows one tenant, `example-tenant`, whose Collector pushes to
    `PROBECTL_OTLP_TLS_CERT_FILE` and `PROBECTL_OTLP_TLS_KEY_FILE`. The receiver
    is off by default. An address without the TLS pair fails config validation
    (`config.go:2161-2163`, `config.go:2516-2519`).
-2. **Mint a token** as an operator of that tenant. The response holds the
-   plaintext token once.
+2. **Mint a token** as an operator of that tenant: in **Admin → Fleet**, the
+   OpenTelemetry card makes one, shows the settings that an OpenTelemetry SDK
+   reads, and lists the newest spans that arrive. The API does the same. Either
+   way the plaintext token shows once.
 
    ```sh
    curl --fail --silent --show-error --cacert "$CA_FILE" \
