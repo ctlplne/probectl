@@ -3246,6 +3246,7 @@ export function fixtureFetch(
         login_url: 'https://probectl.test/auth/saml/00000000-0000-0000-0000-000000000001/login',
       })
     if (path === '/v1/device-discovery/collectors') return jsonResponse({ items: [] })
+    if (path === '/v1/device-discovery/devices') return jsonResponse({ items: [] })
     if (path === '/v1/device-discovery/jobs' && (init?.method ?? 'GET') === 'GET')
       return jsonResponse({ items: [] })
     if (path === '/v1/custom-dashboards' && (init?.method ?? 'GET') === 'GET')

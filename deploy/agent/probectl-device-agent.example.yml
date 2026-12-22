@@ -80,4 +80,5 @@ devices:
 #   api_url: https://probectl.example.com:8443
 #   ca_file: /etc/probectl/control-ca.pem
 #   token_file: /etc/probectl/discovery-token
+#   gnmi_ca_file: /etc/probectl/device-ca.pem   # for streaming turned on in the console
 #   interval: 30s

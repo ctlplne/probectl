@@ -799,7 +799,7 @@ or outbound lookup participates.
 
 **Planes → Device → Discover devices** runs discovery without touching a
 file. An admin (`agent.write`) picks one of the tenant's registered device
-collectors, the ranges, the SNMP credential's *name* on that collector, and
+collectors, the ranges, one of the SNMP credentials that the collector has, and
 whether to repeat the scan (every 6, 12 or 24 hours, or weekly). The
 collector pulls the scan, runs it with the credential only it holds, and
 reports the devices that answered. The scan list shows how many devices
@@ -811,6 +811,11 @@ its `devices:` list. A device that is no longer approved (or whose scan is
 deleted) stops being polled. Devices in the collector's own configuration are
 never touched. The same is on the API (`/v1/device-discovery/...`) and the
 command line (`probectl device-discovery collectors|list|create|get|run|review|delete`).
+
+With each pull a collector says which credentials it has: their names and what each
+can be used for, never a secret ([`creds.go`](../internal/device/creds.go)). The form
+offers those. A collector that has never asked for work is shown with the settings it
+still needs, and the console makes its token.
 
 The safety rules are the ones below: IPv4 that is on nobody's Internet only,
 1,024 hosts at most a scan, credentials by name. The control plane keeps only
@@ -842,6 +847,34 @@ probectl api-tokens create --body '{"name":"branch-collector discovery","scopes"
 The collector re-reads the file on every pull, so you can rotate it in place.
 A collector with discovery on may start with no static devices; each pull marks
 it seen, so it shows online in the fleet before it polls anything.
+
+### Stream a monitored device
+
+Polling asks once a minute. A device that speaks [gNMI](#gnmi-transport-security) can
+send its interface counters by itself, every 30 seconds. In **Planes → Device →
+Devices**, open the menu of a device that was added from a scan and choose **Turn on
+streaming**. Give the credential (a user name and a password on the collector) and the
+gNMI port; the form knows the usual port of the common makes. From its next pull the
+collector subscribes to the interface counters and status besides polling, and each
+interface keeps one row with the newest reading of each value. The same from the
+command line:
+
+```bash
+probectl device-discovery devices
+probectl device-discovery stream JOB_ID --body '{"address":"10.1.0.1","credential":"gnmi-ro","port":57400}'
+probectl device-discovery stream JOB_ID --body '{"address":"10.1.0.1"}'   # stops it
+```
+
+The stream is TLS with a verified certificate, like every gNMI stream. For devices
+whose certificates come from your own authority, name it once on the collector:
+
+```yaml
+discovery:
+  gnmi_ca_file: /etc/probectl/device-ca.pem
+```
+
+Turning it on or off needs `agent.write` and is audited as `device.stream`. A device
+that the collector's own file already streams is left alone.
 
 ### From the command line
 

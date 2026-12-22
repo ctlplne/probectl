@@ -90,8 +90,9 @@ type Runtime struct {
 	outcomeMu          sync.Mutex
 	outcomeLastSuccess map[collectionOutcomeKey]time.Time
 
-	// dialSNMP/gnmiDialOpts are test seams (canned SNMP conns, bufconn gNMI).
+	// dialSNMP and adjustGNMI are test seams (canned SNMP conns, bufconn gNMI).
 	dialSNMP        func(Target, Credential) (snmpConn, error)
+	adjustGNMI      func(*gnmiCollector)
 	discoveryLink   DiscoveryLink
 	discoveryProber DiscoveryProber
 	managed         managedDevices
@@ -196,21 +197,10 @@ func (r *Runtime) Run(ctx context.Context) error {
 		// closed, never a stale credential.
 		credFn := func() (Credential, error) { return r.creds.Resolve(dev.Credential) }
 		wg.Add(1)
-		switch dev.Transport {
-		case TransportGNMI:
-			go func() {
-				defer wg.Done()
-				r.stats.GNMIStreams.Add(1)
-				c := &gnmiCollector{dev: dev, credFn: credFn, tenant: r.cfg.TenantID,
-					agent: r.cfg.AgentID, emit: r.emit, log: r.log}
-				c.run(ctx)
-			}()
-		default: // snmpv2c | snmpv3 (validated)
-			go func() {
-				defer wg.Done()
-				r.pollLoop(ctx, dev, credFn)
-			}()
-		}
+		go func() {
+			defer wg.Done()
+			r.readLoop(ctx, dev, credFn)
+		}()
 	}
 	if r.discoveryLink != nil {
 		wg.Add(1)
@@ -277,6 +267,22 @@ func (r *Runtime) trapReceiver() (*TrapReceiver, error) {
 		Emitter:  trapEmitter,
 		Log:      r.log,
 	}, r.traps)
+}
+
+// readLoop reads one device until ctx ends: it streams a gNMI target and polls an
+// SNMP one (the transport was validated).
+func (r *Runtime) readLoop(ctx context.Context, dev Target, credFn func() (Credential, error)) {
+	if dev.Transport != TransportGNMI {
+		r.pollLoop(ctx, dev, credFn)
+		return
+	}
+	r.stats.GNMIStreams.Add(1)
+	c := &gnmiCollector{dev: dev, credFn: credFn, tenant: r.cfg.TenantID,
+		agent: r.cfg.AgentID, emit: r.emit, log: r.log}
+	if r.adjustGNMI != nil {
+		r.adjustGNMI(c)
+	}
+	c.run(ctx)
 }
 
 // pollLoop polls one SNMP device on its interval: re-resolve credential ->

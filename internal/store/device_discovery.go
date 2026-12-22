@@ -64,6 +64,21 @@ type DeviceDiscoveryResult struct {
 	FirstSeenAt time.Time       `json:"first_seen_at"`
 	LastSeenAt  time.Time       `json:"last_seen_at"`
 	DecidedAt   *time.Time      `json:"decided_at,omitempty"`
+	// Stream is set while the collector streams the device's counters as well.
+	Stream *DeviceStream `json:"stream,omitempty"`
+}
+
+// DeviceStream is how a collector reaches a device's streaming telemetry: the
+// name of a credential it has, never the secret, and the device's gNMI port.
+type DeviceStream struct {
+	Credential string `json:"credential"`
+	Port       uint16 `json:"port"`
+}
+
+// MonitoredDevice is a device added from a scan, and the collector that reads it.
+type MonitoredDevice struct {
+	DeviceDiscoveryResult
+	CollectorID string `json:"collector_id"`
 }
 
 // DeviceDiscoveryFound is what a collector reports for one device.
@@ -154,7 +169,7 @@ func (DeviceDiscovery) GetJob(ctx context.Context, s tenancy.Scope, id string) (
 // Results returns a job's discovered devices, by address.
 func (DeviceDiscovery) Results(ctx context.Context, s tenancy.Scope, jobID string) ([]DeviceDiscoveryResult, error) {
 	rows, err := s.Q.Query(ctx, `
-		SELECT job_id::text, address, device, decision, first_seen_at, last_seen_at, decided_at
+		SELECT job_id::text, address, device, decision, first_seen_at, last_seen_at, decided_at, stream
 		  FROM device_discovery_results
 		 WHERE tenant_id = $1 AND job_id::text = $2
 		 ORDER BY address LIMIT 4096`, s.Tenant.String(), jobID)
@@ -162,12 +177,16 @@ func (DeviceDiscovery) Results(ctx context.Context, s tenancy.Scope, jobID strin
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (DeviceDiscoveryResult, error) {
-		var out DeviceDiscoveryResult
-		var dev []byte
-		err := r.Scan(&out.JobID, &out.Address, &dev, &out.Decision, &out.FirstSeenAt, &out.LastSeenAt, &out.DecidedAt)
-		out.Device = append(json.RawMessage(nil), dev...)
-		return out, err
+		return scanDeviceDiscoveryResult(r)
 	})
+}
+
+func scanDeviceDiscoveryResult(r pgx.CollectableRow, more ...any) (DeviceDiscoveryResult, error) {
+	var out DeviceDiscoveryResult
+	var dev []byte
+	err := r.Scan(append([]any{&out.JobID, &out.Address, &dev, &out.Decision, &out.FirstSeenAt, &out.LastSeenAt, &out.DecidedAt, &out.Stream}, more...)...)
+	out.Device = append(json.RawMessage(nil), dev...)
+	return out, err
 }
 
 // DeleteJob removes a job and its results; devices approved through it are
@@ -259,23 +278,52 @@ func (DeviceDiscovery) Review(ctx context.Context, s tenancy.Scope, jobID string
 	return changed, nil
 }
 
-// ManagedDevices returns the devices approved for a collector across its jobs.
-func (DeviceDiscovery) ManagedDevices(ctx context.Context, s tenancy.Scope, collectorID string) ([]json.RawMessage, error) {
+// Monitored returns the devices added from the tenant's scans, or those of one
+// collector. A device that two scans of a collector found counts once, as the
+// latest found it.
+func (DeviceDiscovery) Monitored(ctx context.Context, s tenancy.Scope, collectorID string) ([]MonitoredDevice, error) {
 	rows, err := s.Q.Query(ctx, `
-		SELECT DISTINCT ON (r.address) r.device
+		SELECT DISTINCT ON (j.collector_id, r.address)
+		       r.job_id::text, r.address, r.device, r.decision, r.first_seen_at, r.last_seen_at, r.decided_at, r.stream, j.collector_id
 		  FROM device_discovery_results r
 		  JOIN device_discovery_jobs j ON j.tenant_id = r.tenant_id AND j.id = r.job_id
-		 WHERE r.tenant_id = $1 AND j.collector_id = $2 AND r.decision = 'approved'
-		 ORDER BY r.address, r.last_seen_at DESC
+		 WHERE r.tenant_id = $1 AND ($2 = '' OR j.collector_id = $2) AND r.decision = 'approved'
+		 ORDER BY j.collector_id, r.address, r.last_seen_at DESC
 		 LIMIT 4096`, s.Tenant.String(), collectorID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (json.RawMessage, error) {
-		var dev []byte
-		err := r.Scan(&dev)
-		return append(json.RawMessage(nil), dev...), err
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (MonitoredDevice, error) {
+		var out MonitoredDevice
+		var err error
+		out.DeviceDiscoveryResult, err = scanDeviceDiscoveryResult(r, &out.CollectorID)
+		return out, err
 	})
+}
+
+// SetStream turns streaming on for a device that was added from a job, or off
+// with nil.
+func (DeviceDiscovery) SetStream(ctx context.Context, s tenancy.Scope, jobID, address string, stream *DeviceStream) error {
+	var raw *string
+	if stream != nil {
+		encoded, err := json.Marshal(stream)
+		if err != nil {
+			return err
+		}
+		text := string(encoded)
+		raw = &text
+	}
+	tag, err := s.Q.Exec(ctx, `
+		UPDATE device_discovery_results SET stream = $4::jsonb
+		 WHERE tenant_id = $1 AND job_id::text = $2 AND address = $3 AND decision = 'approved'`,
+		s.Tenant.String(), jobID, address, raw)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apierror.NotFound("monitored device not found; add it from its scan first")
+	}
+	return nil
 }
 
 // IsDeviceCollector reports whether id is one of the tenant's device collectors.

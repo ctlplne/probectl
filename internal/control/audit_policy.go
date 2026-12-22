@@ -312,6 +312,8 @@ var auditPolicyMatrix = map[string]auditRoutePolicy{
 	"GET /v1/device-discovery/jobs/{id}":                                  auditWrapped(auditFacetSensitiveRead),
 	"POST /v1/device-discovery/jobs/{id}/run":                             auditExplicit(auditFacetMutation, "device.discovery_run"),
 	"POST /v1/device-discovery/jobs/{id}/review":                          auditExplicit(auditFacetMutation, "device.discovery_review"),
+	"GET /v1/device-discovery/devices":                                    auditWrapped(auditFacetSensitiveRead),
+	"POST /v1/device-discovery/jobs/{id}/stream":                          auditExplicit(auditFacetMutation, "device.stream"),
 	"DELETE /v1/device-discovery/jobs/{id}":                               auditExplicit(auditFacetMutation, "device.discovery_delete"),
 	"POST /v1/device-discovery/work":                                      auditExplicit(auditFacetMutation, "device.discovery_claim"),
 	"POST /v1/device-discovery/jobs/{id}/results":                         auditExplicit(auditFacetMutation, "device.discovery_result"),

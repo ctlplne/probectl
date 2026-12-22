@@ -61,7 +61,11 @@ const items = [
   reading('10.0.0.1', 'edge-1', 'if_out_bits_per_second', 770e6, 'unplugged', 10 * minute),
 ]
 
-function openDevicePage(readings: unknown[] = items) {
+function openDevicePage(
+  readings: unknown[] = items,
+  permissions = ['metrics.read'],
+  answer: (path: string, init?: RequestInit) => unknown = () => undefined,
+) {
   const fallback = defaultFetch()
   const ranges: string[] = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -69,6 +73,8 @@ function openDevicePage(readings: unknown[] = items) {
       typeof input === 'string' ? input : input instanceof URL ? input : input.url,
       'https://local.invalid',
     )
+    const own = answer(pathOf(input), init)
+    if (own) return jsonResponse(own)
     if (pathOf(input) === '/v1/device/metrics')
       return jsonResponse({ items: readings, metrics_running: true, effective_limit: 5000 })
     if (pathOf(input) === '/v1/grafana/api/v1/query_range') {
@@ -91,7 +97,7 @@ function openDevicePage(readings: unknown[] = items) {
     }
     return fallback(input, init)
   })
-  renderApp('/planes/device', { me: { permissions: ['metrics.read'] } })
+  renderApp('/planes/device', { me: { permissions } })
   return ranges
 }
 
@@ -159,7 +165,7 @@ test('charts one interface over the last day', async () => {
   await waitFor(() => expect(within(drawer).getAllByText(/Traffic on wan/)[0]).toBeInTheDocument())
   expect(ranges.sort()).toEqual(
     ['errors_increase', 'in_bits_per_second', 'out_bits_per_second'].map(
-      (metric) => `probectl_device_if_${metric}{device="10.0.0.1",if_index="3"}`,
+      (metric) => `probectl_device_if_${metric}{device="10.0.0.1",if_name="wan",if_index=~"3|"}`,
     ),
   )
   expect(drawer).toHaveTextContent('5 Mbps')
@@ -170,4 +176,95 @@ test('without a reading it says how to add a device, once', async () => {
   expect(await screen.findByText('No device telemetry yet')).toBeVisible()
   expect(screen.getAllByText(/Scan your network under Discover devices/)).toHaveLength(1)
   expect(screen.queryByRole('heading', { name: 'Interfaces' })).not.toBeInTheDocument()
+})
+
+test('a device that is polled and streamed has one row for each interface, with the newest reading', async () => {
+  const streamed = (metric: string, value: number, ago: number) => ({
+    ...reading('10.0.0.1', '', metric, value, undefined, ago),
+    source: 'gnmi',
+    if_name: 'wan',
+  })
+  const ranges = openDevicePage([
+    ...items.map((one) => ({ ...one, last_seen: at(50_000) })),
+    streamed('if_out_bits_per_second', 910e6, 5_000),
+    streamed('if_oper_status', 1, 5_000),
+    // Older than what the last poll said, so the poll counts.
+    streamed('if_in_bits_per_second', 1, 70_000),
+  ])
+  const table = await screen.findByRole('table', { name: 'Interface traffic' })
+  const wan = rowOf(table, 'wan')
+  expect(within(table).getAllByText('wan')).toHaveLength(1)
+  expect(wan).toHaveTextContent('910 Mbps')
+  expect(wan).toHaveTextContent('120 Mbps')
+  expect(wan).toHaveTextContent('82%')
+
+  fireEvent.click(within(wan).getByRole('button', { name: /chart/i }))
+  await waitFor(() => expect(ranges.length).toBeGreaterThan(0))
+  // Its chart takes the polled series and the streamed one, which has no number.
+  expect(ranges[0]).toContain('if_name="wan",if_index=~"3|"')
+})
+
+test('streaming is turned on and off where the device is listed', async () => {
+  let stream: { credential: string; port: number } | undefined
+  const asked: Record<string, unknown>[] = []
+  openDevicePage(items, ['metrics.read', 'agent.read', 'agent.write'], (path, init) => {
+    if (path === '/v1/device-discovery/devices')
+      return {
+        items: [
+          {
+            job_id: 'job-1',
+            collector_id: 'collector-1',
+            address: '10.0.0.1',
+            device: { address: '10.0.0.1' },
+            decision: 'approved',
+            first_seen_at: at(0),
+            last_seen_at: at(0),
+            stream,
+          },
+        ],
+      }
+    if (path === '/v1/device-discovery/collectors')
+      return {
+        items: [
+          {
+            id: 'collector-1',
+            name: 'routers',
+            hostname: 'r',
+            credentials: [
+              { name: 'community', transports: ['snmpv2c'] },
+              { name: 'reader', transports: ['gnmi'] },
+            ],
+          },
+        ],
+      }
+    if (path === '/v1/device-discovery/jobs/job-1/stream') {
+      const body = JSON.parse(String(init?.body)) as { credential: string; port: number }
+      asked.push(body)
+      stream = body.credential ? body : undefined
+      return { streaming: Boolean(stream) }
+    }
+    return undefined
+  })
+  const devices = await screen.findByRole('table', { name: 'Device health samples' })
+  // Only a device that was added here can be changed here.
+  expect(within(rowOf(devices, 'edge-2')).queryByRole('button')).not.toBeInTheDocument()
+  fireEvent.click(await within(devices).findByRole('button', { name: 'Actions for edge-1' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Turn on streaming' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Stream telemetry from edge-1' })
+  const credential = await within(dialog).findByLabelText<HTMLSelectElement>('Credential')
+  expect([...credential.options].map((option) => option.text)).toEqual(['reader'])
+  fireEvent.change(within(dialog).getByLabelText('Make of the device'), { target: { value: '3' } })
+  expect(within(dialog).getByLabelText('gNMI port')).toHaveValue(6030)
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Start streaming' }))
+  await waitFor(() =>
+    expect(asked).toEqual([{ address: '10.0.0.1', credential: 'reader', port: 6030 }]),
+  )
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+  await waitFor(() => {
+    fireEvent.click(within(devices).getByRole('button', { name: 'Actions for edge-1' }))
+    expect(screen.getByRole('menuitem', { name: 'Stop streaming' })).toBeVisible()
+  })
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Stop streaming' }))
+  await waitFor(() => expect(asked[1]).toEqual({ address: '10.0.0.1', credential: '' }))
 })

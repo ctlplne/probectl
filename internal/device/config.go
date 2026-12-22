@@ -32,6 +32,9 @@ const (
 	TransportGNMI    = "gnmi"
 )
 
+// DefaultGNMIPort is the port IANA gave gNMI; several vendors use their own.
+const DefaultGNMIPort = 9339
+
 // GNMIConfig is the per-device gNMI subscription configuration.
 type GNMIConfig struct {
 	// Paths are OpenConfig subscription paths. Empty selects the defaults:
@@ -467,7 +470,7 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("device: devices[%d] (%s): gnmi.plaintext is forbidden; verified TLS is required", i, d.Address)
 			}
 			if d.Port == 0 {
-				d.Port = 9339
+				d.Port = DefaultGNMIPort
 			}
 			if d.GNMI.SampleInterval <= 0 {
 				d.GNMI.SampleInterval = 30 * time.Second

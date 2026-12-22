@@ -483,6 +483,20 @@ const en = {
   'customDashboards.builder.tooManyPanels': 'A dashboard holds at most 24 panels.',
   'customDashboards.saved': 'Dashboard saved',
   'customDashboards.saveFailed': 'Could not save the dashboard',
+  'device.stream.title': 'Stream telemetry from {name}',
+  'device.stream.on': 'Turn on streaming',
+  'device.stream.change': 'Change streaming',
+  'device.stream.stop': 'Stop streaming',
+  'device.stream.start': 'Start streaming',
+  'device.stream.what':
+    'The device then sends its interface counters and status every 30 seconds over gNMI. Polling goes on for the rest. The collector subscribes to:',
+  'device.stream.credential': 'Credential name',
+  'device.stream.credentialHint':
+    'This collector has said of none that it holds a user name and a password. Give the name it knows one by.',
+  'device.stream.make': 'Make of the device',
+  'device.stream.port': 'gNMI port',
+  'device.stream.tls':
+    'The device must have gNMI turned on, with a certificate that the collector trusts. Without one the stream does not start.',
   'device.discovery.title': 'Discover devices',
   'device.discovery.subtitle':
     'Scan a private range with one of your device collectors, review what answered, and add devices to monitoring. SNMP credentials never leave the collector.',
@@ -2626,6 +2640,20 @@ const es: Record<MessageKey, string> = {
   'customDashboards.builder.tooManyPanels': 'Un panel admite como máximo 24 bloques.',
   'customDashboards.saved': 'Panel guardado',
   'customDashboards.saveFailed': 'No se pudo guardar el panel',
+  'device.stream.title': 'Telemetría en directo de {name}',
+  'device.stream.on': 'Activar el envío continuo',
+  'device.stream.change': 'Cambiar el envío continuo',
+  'device.stream.stop': 'Detener el envío continuo',
+  'device.stream.start': 'Iniciar el envío continuo',
+  'device.stream.what':
+    'El dispositivo envía entonces los contadores y el estado de sus interfaces cada 30 segundos por gNMI. El sondeo sigue para lo demás. El colector se suscribe a:',
+  'device.stream.credential': 'Nombre de la credencial',
+  'device.stream.credentialHint':
+    'Este colector no ha indicado ninguna con usuario y contraseña. Escriba el nombre con el que conoce una.',
+  'device.stream.make': 'Marca del dispositivo',
+  'device.stream.port': 'Puerto gNMI',
+  'device.stream.tls':
+    'El dispositivo debe tener gNMI activado, con un certificado en el que confíe el colector. Sin él no empieza el envío.',
   'device.discovery.title': 'Descubrir dispositivos',
   'device.discovery.subtitle':
     'Explore un rango privado con uno de sus colectores de dispositivos, revise lo que respondió y añada dispositivos a la supervisión. Las credenciales SNMP nunca salen del colector.',
@@ -4753,6 +4781,20 @@ const ar: Record<MessageKey, string> = {
   'customDashboards.builder.tooManyPanels': 'تتسع اللوحة لـ 24 جزءًا على الأكثر.',
   'customDashboards.saved': 'تم حفظ اللوحة',
   'customDashboards.saveFailed': 'تعذّر حفظ اللوحة',
+  'device.stream.title': 'بث القياسات من {name}',
+  'device.stream.on': 'تفعيل البث',
+  'device.stream.change': 'تغيير البث',
+  'device.stream.stop': 'إيقاف البث',
+  'device.stream.start': 'بدء البث',
+  'device.stream.what':
+    'يرسل الجهاز عندها عدادات واجهاته وحالتها كل 30 ثانية عبر gNMI. ويستمر الاستطلاع لما سواها. يشترك المجمّع في:',
+  'device.stream.credential': 'اسم بيانات الدخول',
+  'device.stream.credentialHint':
+    'لم يذكر هذا المجمّع أي بيانات فيها اسم مستخدم وكلمة مرور. اكتب الاسم الذي يعرفها به.',
+  'device.stream.make': 'نوع الجهاز',
+  'device.stream.port': 'منفذ gNMI',
+  'device.stream.tls':
+    'يجب أن يكون gNMI مفعّلًا على الجهاز بشهادة يثق بها المجمّع. وبدونها لا يبدأ البث.',
   'device.discovery.title': 'اكتشاف الأجهزة',
   'device.discovery.subtitle':
     'افحص نطاقًا خاصًا بأحد مجمّعات الأجهزة لديك، وراجع ما استجاب، وأضف الأجهزة إلى المراقبة. لا تغادر بيانات اعتماد SNMP المجمّع أبدًا.',

@@ -21482,6 +21482,108 @@
         }
       }
     },
+    "/v1/device-discovery/devices": {
+      "get": {
+        "x-required-permission": "agent.read",
+        "operationId": "listMonitoredDevices",
+        "summary": "List the devices added from scans",
+        "description": "Every device that was approved from a scan, with its collector, and with stream set while its counters are streamed. Devices that only a collector's own file names are not here. Requires agent.read.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The monitored devices.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoredDeviceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        },
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "max_items": 4096,
+          "reason": "The list is SQL-limited to 4096 devices per tenant."
+        }
+      }
+    },
+    "/v1/device-discovery/jobs/{id}/stream": {
+      "post": {
+        "x-required-permission": "agent.write",
+        "operationId": "streamDevice",
+        "summary": "Stream a monitored device's counters, or stop",
+        "description": "Turns on streaming telemetry (gNMI) for a device that was added from this scan. From its next pull, within a minute, the collector subscribes to the device's interface counters and status over verified TLS, with a credential it holds itself, besides polling the device. Without a credential the streaming stops. Audited as device.stream. Requires agent.write.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Discovery job id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceStreamRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the device streams now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceStreamState"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/device-discovery/jobs/{id}/review": {
       "post": {
         "x-required-permission": "agent.write",
@@ -34100,6 +34202,91 @@
           }
         }
       },
+      "DeviceStream": {
+        "type": "object",
+        "required": [
+          "credential",
+          "port"
+        ],
+        "properties": {
+          "credential": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The name the collector knows the credential by, never the secret."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          }
+        }
+      },
+      "DeviceStreamState": {
+        "type": "object",
+        "required": [
+          "streaming"
+        ],
+        "properties": {
+          "streaming": {
+            "type": "boolean",
+            "description": "Whether the device's counters are streamed from now on."
+          }
+        }
+      },
+      "DeviceStreamRequest": {
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "credential": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The name of a user name and password on the collector. Empty stops the streaming."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "The device's gNMI port; 0 means 9339."
+          }
+        }
+      },
+      "MonitoredDevice": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DeviceDiscoveryResult"
+          },
+          {
+            "type": "object",
+            "required": [
+              "collector_id"
+            ],
+            "properties": {
+              "collector_id": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "MonitoredDeviceList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoredDevice"
+            }
+          }
+        }
+      },
       "DeviceDiscoveryResult": {
         "type": "object",
         "required": [
@@ -34142,6 +34329,9 @@
           "decided_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "stream": {
+            "$ref": "#/components/schemas/DeviceStream"
           }
         }
       },

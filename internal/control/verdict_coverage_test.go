@@ -109,6 +109,7 @@ var verdictSurfaceKinds = map[string]string{
 	"GET /v1/slos/definitions":                             recordSurface,
 	"GET /v1/compliance/policies":                          recordSurface,
 	"GET /v1/device-discovery/collectors":                  recordSurface,
+	"GET /v1/device-discovery/devices":                     recordSurface,
 	"GET /v1/flow-senders":                                 recordSurface,
 	"GET /v1/custom-dashboards":                            recordSurface,
 	"GET /v1/directory/roles":                              recordSurface,

@@ -259,6 +259,55 @@ func (s *Server) handleReviewDiscoveryJob(w http.ResponseWriter, r *http.Request
 	return nil
 }
 
+// handleListMonitoredDevices lists the devices added from scans.
+func (s *Server) handleListMonitoredDevices(w http.ResponseWriter, r *http.Request) error {
+	items := []store.MonitoredDevice{}
+	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+		found, err := (store.DeviceDiscovery{}).Monitored(ctx, sc, "")
+		items = append(items, found...)
+		return err
+	}); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	return nil
+}
+
+// handleStreamDevice turns streaming telemetry on or off for a monitored device.
+func (s *Server) handleStreamDevice(w http.ResponseWriter, r *http.Request) error {
+	var req struct {
+		Address string `json:"address"`
+		store.DeviceStream
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		return err
+	}
+	req.Address, req.Credential = strings.TrimSpace(req.Address), strings.TrimSpace(req.Credential)
+	var stream *store.DeviceStream
+	if req.Credential != "" {
+		if !discoveryCredentialNameRE.MatchString(req.Credential) {
+			return apierror.Validation("credential: use the name the collector knows it by (letters, digits, . _ / -)")
+		}
+		if req.Port == 0 {
+			req.Port = device.DefaultGNMIPort
+		}
+		stream = &store.DeviceStream{Credential: req.Credential, Port: req.Port}
+	}
+	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+		id := r.PathValue("id")
+		if err := (store.DeviceDiscovery{}).SetStream(ctx, sc, id, req.Address, stream); err != nil {
+			return err
+		}
+		return s.recordAudit(ctx, sc, r, "device.stream", req.Address, map[string]any{
+			"job": id, "streaming": stream != nil, "port": req.Port,
+		})
+	}); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"streaming": stream != nil})
+	return nil
+}
+
 func (s *Server) handleDeleteDiscoveryJob(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
@@ -320,18 +369,23 @@ func (s *Server) handleDiscoveryWork(w http.ResponseWriter, r *http.Request) err
 				return err
 			}
 		}
-		managed, err := (store.DeviceDiscovery{}).ManagedDevices(ctx, sc, collector)
+		monitored, err := (store.DeviceDiscovery{}).Monitored(ctx, sc, collector)
 		if err != nil {
 			return err
 		}
-		for _, raw := range managed {
+		for _, one := range monitored {
 			var d device.DiscoveredDevice
-			if json.Unmarshal(raw, &d) != nil || d.Address == "" {
+			if json.Unmarshal(one.Device, &d) != nil || d.Address == "" {
 				continue
 			}
 			work.Devices = append(work.Devices, device.ManagedDevice{
 				Address: d.Address, Port: d.Port, Transport: d.Transport, Credential: d.Credential,
 			})
+			if one.Stream != nil {
+				work.Devices = append(work.Devices, device.ManagedDevice{
+					Address: d.Address, Port: one.Stream.Port, Transport: device.TransportGNMI, Credential: one.Stream.Credential,
+				})
+			}
 		}
 		return nil
 	}); err != nil {

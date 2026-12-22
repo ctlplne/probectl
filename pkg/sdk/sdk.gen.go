@@ -2213,6 +2213,7 @@ type DeviceDiscoveryResult struct {
 	FirstSeenAt string         `json:"first_seen_at"`
 	JobId       string         `json:"job_id"`
 	LastSeenAt  string         `json:"last_seen_at"`
+	Stream      DeviceStream   `json:"stream,omitzero"`
 }
 
 type DeviceDiscoveryReview struct {
@@ -2420,6 +2421,21 @@ type DevicePhysicalInventoryPage struct {
 	NextIndex     int                           `json:"next_index,omitempty"`
 	ObservationId string                        `json:"observation_id"`
 	ObservedAt    string                        `json:"observed_at"`
+}
+
+type DeviceStream struct {
+	Credential string `json:"credential"`
+	Port       int    `json:"port"`
+}
+
+type DeviceStreamRequest struct {
+	Address    string `json:"address"`
+	Credential string `json:"credential,omitempty"`
+	Port       int    `json:"port,omitempty"`
+}
+
+type DeviceStreamState struct {
+	Streaming bool `json:"streaming"`
 }
 
 type DeviceSyslogEvent struct {
@@ -4453,6 +4469,22 @@ type Me struct {
 	TenantTimeZone   string   `json:"tenant_time_zone,omitempty"`
 	TimeZone         string   `json:"time_zone,omitempty"`
 	UserId           string   `json:"user_id"`
+}
+
+type MonitoredDevice struct {
+	Address     string         `json:"address"`
+	CollectorId string         `json:"collector_id"`
+	DecidedAt   string         `json:"decided_at,omitempty"`
+	Decision    string         `json:"decision"`
+	Device      map[string]any `json:"device"`
+	FirstSeenAt string         `json:"first_seen_at"`
+	JobId       string         `json:"job_id"`
+	LastSeenAt  string         `json:"last_seen_at"`
+	Stream      DeviceStream   `json:"stream,omitzero"`
+}
+
+type MonitoredDeviceList struct {
+	Items []MonitoredDevice `json:"items"`
 }
 
 type NMSImportAlertTargetApplyRequest struct {
@@ -8232,6 +8264,20 @@ func (c *Client) ListDeviceCollectors(ctx context.Context, req ListDeviceCollect
 	return &out, nil
 }
 
+// List the devices added from scans
+type ListMonitoredDevicesRequest struct {
+}
+
+func (c *Client) ListMonitoredDevices(ctx context.Context, req ListMonitoredDevicesRequest) (*MonitoredDeviceList, error) {
+	path := "/v1/device-discovery/devices"
+	query := url.Values{}
+	var out MonitoredDeviceList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // List device discovery jobs
 type ListDeviceDiscoveryJobsRequest struct {
 }
@@ -8349,6 +8395,26 @@ func (c *Client) RunDeviceDiscoveryJob(ctx context.Context, req RunDeviceDiscove
 	query := url.Values{}
 	var out DeviceDiscoveryJob
 	if err := c.doJSON(ctx, http.MethodPost, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Stream a monitored device's counters, or stop
+type StreamDeviceRequest struct {
+	Id   string               `json:"-"`
+	Body *DeviceStreamRequest `json:"-"`
+}
+
+func (c *Client) StreamDevice(ctx context.Context, req StreamDeviceRequest) (*DeviceStreamState, error) {
+	path := "/v1/device-discovery/jobs/{id}/stream"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out DeviceStreamState
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

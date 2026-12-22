@@ -97,12 +97,23 @@ export function deviceReadings(items: DeviceMetricSummary[]): {
 } {
   const devices = new Map<string, DeviceRow>()
   const interfaces = new Map<string, InterfaceRow>()
+  // Streaming names an interface and gives no number; polling gives both. The one
+  // number that a name has on a device joins them.
+  const numbers = new Map<string, Set<string>>()
+  for (const m of items) {
+    if (!m.if_name || !m.if_index) continue
+    const key = `${m.agent_id ?? ''}|${m.device}|${m.if_name}`
+    numbers.set(key, (numbers.get(key) ?? new Set()).add(m.if_index))
+  }
   const components = new Map<string, ComponentRow>()
   const add = (row: DeviceRow, m: DeviceMetricSummary) => {
     const name = m.metric.startsWith(metricPrefix) ? m.metric.slice(metricPrefix.length) : m.metric
     const at = Date.parse(m.last_seen)
-    row.values[name] = m.value
-    row.readAt[name] = at
+    // A device that is polled and streamed gives some readings twice.
+    if (at >= (row.readAt[name] ?? 0)) {
+      row.values[name] = m.value
+      row.readAt[name] = at
+    }
     if (at > Date.parse(row.lastSeen)) row.lastSeen = m.last_seen
     row.deviceName ??= m.device_name || undefined
   }
@@ -128,10 +139,12 @@ export function deviceReadings(items: DeviceMetricSummary[]): {
       add(row, m)
       components.set(key, row)
     } else if (m.if_index || m.if_name) {
-      const key = `${deviceKey}|${m.if_index ?? ''}|${m.if_name ?? ''}`
+      const known = numbers.get(`${deviceKey}|${m.if_name ?? ''}`)
+      const index = m.if_index || (known?.size === 1 ? [...known][0] : '')
+      const key = `${deviceKey}|${index}|${m.if_name ?? ''}`
       const row = interfaces.get(key) ?? {
         ...base(key),
-        ifIndex: Number(m.if_index ?? 0),
+        ifIndex: Number(index || 0),
         ifName: m.if_name ?? '',
       }
       add(row, m)

@@ -2098,6 +2098,7 @@ export interface DeviceDiscoveryResult {
   first_seen_at: string
   job_id: string
   last_seen_at: string
+  stream?: DeviceStream
 }
 
 export interface DeviceDiscoveryReview {
@@ -2303,6 +2304,21 @@ export interface DevicePhysicalInventoryPage {
   next_index?: number
   observation_id: string
   observed_at: string
+}
+
+export interface DeviceStream {
+  credential: string
+  port: number
+}
+
+export interface DeviceStreamRequest {
+  address: string
+  credential?: string
+  port?: number
+}
+
+export interface DeviceStreamState {
+  streaming: boolean
 }
 
 export interface DeviceSyslogEvent {
@@ -4282,6 +4298,22 @@ export interface Me {
   tenant_time_zone?: string
   time_zone?: string
   user_id: string
+}
+
+export interface MonitoredDevice {
+  address: string
+  collector_id: string
+  decided_at?: string
+  decision: "pending" | "approved" | "ignored"
+  device: JsonObject
+  first_seen_at: string
+  job_id: string
+  last_seen_at: string
+  stream?: DeviceStream
+}
+
+export interface MonitoredDeviceList {
+  items: MonitoredDevice[]
 }
 
 export interface NMSImportAlertTargetApplyRequest {
@@ -6633,6 +6665,11 @@ export interface ListDeviceCollectorsRequest {
 
 export type ListDeviceCollectorsResponse = DeviceCollectorList
 
+export interface ListMonitoredDevicesRequest {
+}
+
+export type ListMonitoredDevicesResponse = MonitoredDeviceList
+
 export interface ListDeviceDiscoveryJobsRequest {
 }
 
@@ -6675,6 +6712,13 @@ export interface RunDeviceDiscoveryJobRequest {
 }
 
 export type RunDeviceDiscoveryJobResponse = DeviceDiscoveryJob
+
+export interface StreamDeviceRequest {
+  id: string
+  body: DeviceStreamRequest
+}
+
+export type StreamDeviceResponse = DeviceStreamState
 
 export interface PullDeviceDiscoveryWorkRequest {
   body: JsonObject
@@ -9337,6 +9381,12 @@ export class ProbectlSDKClient {
     return this.requestJSON<ListDeviceCollectorsResponse>("GET", path, query, undefined)
   }
 
+  async listMonitoredDevices(): Promise<ListMonitoredDevicesResponse> {
+    let path = "/v1/device-discovery/devices"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListMonitoredDevicesResponse>("GET", path, query, undefined)
+  }
+
   async listDeviceDiscoveryJobs(): Promise<ListDeviceDiscoveryJobsResponse> {
     let path = "/v1/device-discovery/jobs"
     const query = new URLSearchParams()
@@ -9382,6 +9432,13 @@ export class ProbectlSDKClient {
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
     return this.requestJSON<RunDeviceDiscoveryJobResponse>("POST", path, query, undefined)
+  }
+
+  async streamDevice(request: StreamDeviceRequest): Promise<StreamDeviceResponse> {
+    let path = "/v1/device-discovery/jobs/{id}/stream"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<StreamDeviceResponse>("POST", path, query, request.body)
   }
 
   async pullDeviceDiscoveryWork(request: PullDeviceDiscoveryWorkRequest): Promise<PullDeviceDiscoveryWorkResponse> {

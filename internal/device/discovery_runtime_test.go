@@ -8,12 +8,16 @@ package device
 
 import (
 	"context"
+	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
+
 	"github.com/ctlplne/probectl/internal/collectorlink"
+	gnmipb "github.com/ctlplne/probectl/internal/gen/gnmi"
 )
 
 type fakeDiscoveryLink struct {
@@ -141,4 +145,69 @@ func TestNormalizeTargetsAppliesCollectorDefaults(t *testing.T) {
 			t.Errorf("%s accepted", name)
 		}
 	}
+}
+
+// Streaming that was turned on in the console runs besides the polling, over
+// verified TLS with the collector's own CA, and stops when it is turned off. It
+// also works for a device that the collector's file polls.
+func TestConsoleStreamingRunsBesidesPolling(t *testing.T) {
+	target := &mockGNMI{gotSubs: make(chan *gnmipb.SubscriptionList, 4)}
+	lis, caFile := startTLSGNMITarget(t, target)
+	discovery := discoveryAt("https://probectl.test", "/dev/null", 0)
+	discovery.GNMICAFile = caFile
+	cfg := &Config{TenantID: "t-a", AgentID: "dc-1", Discovery: discovery,
+		Devices: []Target{{Address: "192.0.2.50", Transport: TransportSNMPv2c, Credential: "ro", Interval: time.Hour}}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	emitted := &captureEmitter{}
+	rt, err := New(cfg, emitted, mapCreds{"ro": {Community: "public"}, "stream": {Username: "probe", Password: "pw"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.dialSNMP = stubConnDialer(healthyConn(), nil)
+	rt.adjustGNMI = func(c *gnmiCollector) {
+		if c.dev.Port != 57400 || c.dev.GNMI.CAFile != caFile {
+			t.Errorf("target = %+v", c.dev)
+		}
+		c.targetOverride = "passthrough:///bufnet"
+		c.dialOpts = []grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) })}
+	}
+	polled := ManagedDevice{Address: "192.0.2.50", Transport: TransportSNMPv2c, Credential: "ro"}
+	rt.WithDiscovery(&fakeDiscoveryLink{work: []DiscoveryWork{
+		{Devices: []ManagedDevice{polled, {Address: "192.0.2.50", Port: 57400, Transport: TransportGNMI, Credential: "stream"}}},
+		{Devices: []ManagedDevice{polled}},
+	}}, FixtureDiscoveryProber{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var wg sync.WaitGroup
+	rt.discoveryOnce(ctx, &wg)
+	if got := rt.managedAddresses(); len(got) != 1 || got[0] != "192.0.2.50" {
+		t.Fatalf("managed = %v, want the stream alone: the file polls this device already", got)
+	}
+	select {
+	case <-target.gotSubs:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the device never got a subscription")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		streamed := false
+		for _, m := range emitted.snapshot() {
+			streamed = streamed || (m.Source == SourceGNMI && m.Name == MetricIfInOctets && m.Device == "192.0.2.50")
+		}
+		if streamed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no streamed counter arrived")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	rt.discoveryOnce(ctx, &wg)
+	if got := rt.managedAddresses(); len(got) != 0 {
+		t.Fatalf("still streaming after it was turned off: %v", got)
+	}
+	cancel()
+	wg.Wait()
 }

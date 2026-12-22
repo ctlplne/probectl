@@ -28,6 +28,9 @@ type DiscoveryConfig struct {
 	Enabled bool `yaml:"enabled"`
 	// CollectorID is this collector's registered ID; defaults to agent_id.
 	CollectorID string `yaml:"collector_id"`
+	// GNMICAFile verifies the certificates of devices whose streaming is turned on
+	// in the console; empty uses system roots. Verification is never off.
+	GNMICAFile string `yaml:"gnmi_ca_file"`
 	// The link's token holds only device.discovery.collect.
 	collectorlink.Config `yaml:",inline"`
 }
@@ -149,13 +152,16 @@ func deviceKey(d Target) string {
 // syncManaged starts loops for newly approved devices and stops loops for
 // devices no longer approved; static config devices are never touched.
 func (r *Runtime) syncManaged(ctx context.Context, wg *sync.WaitGroup, targets []Target) {
+	// One way to read a device at a time: polling and streaming go together, but
+	// neither runs twice.
 	static := map[string]bool{}
+	way := func(d Target) string { return fmt.Sprintf("%s|%t", d.Address, d.Transport == TransportGNMI) }
 	for _, d := range r.cfg.Devices {
-		static[d.Address] = true
+		static[way(d)] = true
 	}
 	want := map[string]Target{}
 	for _, d := range targets {
-		if !static[d.Address] {
+		if !static[way(d)] {
 			want[deviceKey(d)] = d
 		}
 	}
@@ -168,7 +174,7 @@ func (r *Runtime) syncManaged(ctx context.Context, wg *sync.WaitGroup, targets [
 		if _, ok := want[key]; !ok {
 			cancel()
 			delete(r.managed.running, key)
-			r.log.Info("discovered device no longer approved; stopped polling", "device", strings.Split(key, "|")[0])
+			r.log.Info("approved device no longer to be read; stopped", "device", strings.Split(key, "|")[0])
 		}
 	}
 	for key, dev := range want {
@@ -191,9 +197,9 @@ func (r *Runtime) syncManaged(ctx context.Context, wg *sync.WaitGroup, targets [
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r.pollLoop(devCtx, dev, credFn)
+			r.readLoop(devCtx, dev, credFn)
 		}()
-		r.log.Info("polling approved device", "device", dev.Address, "transport", dev.Transport)
+		r.log.Info("reading approved device", "device", dev.Address, "transport", dev.Transport)
 	}
 }
 
@@ -233,7 +239,11 @@ func (r *Runtime) discoveryOnce(ctx context.Context, wg *sync.WaitGroup) {
 	}
 	targets := make([]Target, 0, len(work.Devices))
 	for _, d := range work.Devices {
-		targets = append(targets, Target{Address: d.Address, Port: d.Port, Transport: d.Transport, Credential: d.Credential})
+		target := Target{Address: d.Address, Port: d.Port, Transport: d.Transport, Credential: d.Credential}
+		if d.Transport == TransportGNMI {
+			target.GNMI.CAFile = r.cfg.Discovery.GNMICAFile
+		}
+		targets = append(targets, target)
 	}
 	devices, err := r.cfg.NormalizeTargets(targets)
 	if err != nil {

@@ -225,6 +225,45 @@ func TestDeviceDiscoveryScanReviewAddStaysInItsTenant(t *testing.T) {
 		t.Fatalf("approved devices = %+v", work.Devices)
 	}
 
+	// Its counters can be streamed too, by its own tenant, once it is monitored.
+	stream := "/v1/device-discovery/jobs/" + created.ID + "/stream"
+	on := map[string]any{"address": "127.0.0.1", "credential": "gnmi-lab", "port": 57400}
+	if rec := as(cookieB, http.MethodPost, stream, on); rec.Code != http.StatusNotFound {
+		t.Fatalf("tenant B streamed tenant A's device: %d %s", rec.Code, rec.Body)
+	}
+	if rec := as(cookieA, http.MethodPost, stream, map[string]any{"address": "127.0.0.2", "credential": "gnmi-lab"}); rec.Code != http.StatusNotFound {
+		t.Fatalf("an ignored device was streamed: %d %s", rec.Code, rec.Body)
+	}
+	if rec := as(cookieA, http.MethodPost, stream, map[string]any{"address": "127.0.0.1", "credential": "not a name"}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a credential that is no name: %d %s", rec.Code, rec.Body)
+	}
+	if rec := as(cookieA, http.MethodPost, stream, on); rec.Code != http.StatusOK {
+		t.Fatalf("stream = %d %s", rec.Code, rec.Body)
+	}
+	work, _ = pull(tokA, collectorA)
+	if len(work.Devices) != 2 || work.Devices[1] != (device.ManagedDevice{Address: "127.0.0.1", Port: 57400, Transport: "gnmi", Credential: "gnmi-lab"}) {
+		t.Fatalf("work with streaming on = %+v", work.Devices)
+	}
+	monitored := func(c *http.Cookie) (out struct{ Items []store.MonitoredDevice }) {
+		t.Helper()
+		if rec := as(c, http.MethodGet, "/v1/device-discovery/devices", nil); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+			t.Fatalf("monitored devices = %d %s", rec.Code, rec.Body)
+		}
+		return out
+	}
+	if got := monitored(cookieA).Items; len(got) != 1 || got[0].CollectorID != collectorA || got[0].Stream == nil || got[0].Stream.Port != 57400 {
+		t.Fatalf("tenant A's monitored devices = %+v", got)
+	}
+	if got := monitored(cookieB).Items; len(got) != 0 {
+		t.Fatalf("tenant B sees tenant A's devices: %+v", got)
+	}
+	if rec := as(cookieA, http.MethodPost, stream, map[string]any{"address": "127.0.0.1"}); rec.Code != http.StatusOK {
+		t.Fatalf("stop streaming = %d %s", rec.Code, rec.Body)
+	}
+	if work, _ = pull(tokA, collectorA); len(work.Devices) != 1 {
+		t.Fatalf("work with streaming off = %+v", work.Devices)
+	}
+
 	// 6. A rescan keeps the decisions.
 	if rec := as(cookieA, http.MethodPost, "/v1/device-discovery/jobs/"+created.ID+"/run", nil); rec.Code != http.StatusOK {
 		t.Fatalf("run = %d %s", rec.Code, rec.Body)

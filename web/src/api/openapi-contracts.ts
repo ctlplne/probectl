@@ -1242,6 +1242,20 @@ export const API_CALL_CONTRACTS = [
   {
     file: 'api/deviceDiscovery.ts',
     method: 'GET',
+    path: '/device-discovery/devices',
+    response: '{ items: MonitoredDevice[] }',
+    generated: 'ListMonitoredDevicesResponse',
+  },
+  {
+    file: 'api/deviceDiscovery.ts',
+    method: 'POST',
+    path: '`/device-discovery/jobs/${encodeURIComponent(jobID)}/stream`',
+    response: '{ streaming: boolean }',
+    generated: 'StreamDeviceResponse',
+  },
+  {
+    file: 'api/deviceDiscovery.ts',
+    method: 'GET',
     path: '/device-discovery/collectors',
     response: '{ items: DeviceCollector[] }',
     generated: 'ListDeviceCollectorsResponse',

@@ -2187,6 +2187,7 @@ tenant approves ([From the console](device-telemetry.md#from-the-console-scan-re
 | `discovery.token_file` | (none) | API token scoped to `device.discovery.collect` only, re-read on every pull; required when enabled |
 | `discovery.collector_id` | `agent_id` | this collector's registered ID |
 | `discovery.interval` | `30s` | time between pulls, at least `10s` |
+| `discovery.gnmi_ca_file` | (none) | CA bundle that verifies the devices whose streaming is turned on in the console; system roots when empty |
 
 #### Discovery jobs
 

@@ -6,8 +6,10 @@
 
 import { useMemo, useState, type ReactNode } from 'react'
 import { alignSeries, type CustomDashboardWindow } from '../api/customDashboards'
+import { useMonitoredDevices, useStreamDevice } from '../api/deviceDiscovery'
 import { useInterfaceHistory } from '../api/interfaceHistory'
 import { useDeviceMetrics } from '../api/planes'
+import { useAuth } from '../auth/useAuth'
 import { useI18n } from '../i18n/useI18n'
 import {
   formatDuration,
@@ -22,6 +24,7 @@ import { Badge, type BadgeTone } from './Badge'
 import { Button } from './Button'
 import { Card, CardBody, CardHeader } from './Card'
 import { DetailDrawer } from './DetailDrawer'
+import { DeviceStreamingDialog } from './DeviceStreamingDialog'
 import {
   current,
   deviceReadings,
@@ -34,6 +37,7 @@ import {
   type InterfaceRow,
 } from './deviceReadings'
 import { Field } from './Input'
+import { RowActionsMenu } from './RowActionsMenu'
 import { Select } from './Select'
 import { EmptyState, ErrorState, LoadingState } from './States'
 import { Table, type Column } from './Table'
@@ -102,6 +106,15 @@ export function DevicesCard() {
     () => deviceReadings(metrics.data?.items ?? []),
     [metrics.data?.items],
   )
+  const { permissions } = useAuth()
+  const canStream = permissions.includes('agent.write')
+  // api-error-covered: monitored — the streaming switch stays away, the readings do not
+  const monitored = useMonitoredDevices(permissions.includes('agent.read'))
+  const added = new Map(
+    (monitored.data ?? []).map((one) => [`${one.collector_id}|${one.address}`, one]),
+  )
+  const stream = useStreamDevice()
+  const [streaming, setStreaming] = useState<DeviceRow>()
   const now = metrics.dataUpdatedAt
   const states = devices.map((row) => deviceState(row, now))
   const bounded =
@@ -190,6 +203,33 @@ export function DevicesCard() {
         </OneLine>
       ),
     },
+    ...(canStream && added.size > 0
+      ? [
+          {
+            key: 'actions',
+            header: t('router.column.actions'),
+            render: (r: DeviceRow) => {
+              const own = added.get(r.key)
+              if (!own) return null
+              const stop = () =>
+                stream.mutate({ jobID: own.job_id, address: own.address, credential: '' })
+              return (
+                <RowActionsMenu
+                  label={t('router.actionsLabel', { name: r.deviceName || r.device })}
+                  actions={
+                    own.stream
+                      ? [
+                          { label: t('device.stream.change'), onSelect: () => setStreaming(r) },
+                          { label: t('device.stream.stop'), onSelect: stop },
+                        ]
+                      : [{ label: t('device.stream.on'), onSelect: () => setStreaming(r) }]
+                  }
+                />
+              )
+            },
+          },
+        ]
+      : []),
   ]
 
   return (
@@ -239,7 +279,17 @@ export function DevicesCard() {
             empty={t('device.metrics.devices.empty')}
           />
         )}
+        {stream.isError ? (
+          <p role="alert" className="text-caption text-destructive">
+            {stream.error.message}
+          </p>
+        ) : null}
       </CardBody>
+      <DeviceStreamingDialog
+        device={streaming && added.get(streaming.key)}
+        name={streaming?.deviceName || (streaming?.device ?? '')}
+        onClose={() => setStreaming(undefined)}
+      />
     </Card>
   )
 }

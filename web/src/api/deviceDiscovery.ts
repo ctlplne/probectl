@@ -68,6 +68,13 @@ export interface DiscoveryResult {
   first_seen_at: string
   last_seen_at: string
   decided_at?: string
+  /** Set while the collector streams the device's counters besides polling it. */
+  stream?: { credential: string; port: number }
+}
+
+/** A device that was added from a scan, and the collector that reads it. */
+export interface MonitoredDevice extends DiscoveryResult {
+  collector_id: string
 }
 
 export interface DiscoveryJobView {
@@ -160,4 +167,37 @@ export function useDeleteDiscoveryJob() {
       apiFetch<void>(`/device-discovery/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     onSuccess: () => void client.invalidateQueries({ queryKey: key }),
   })
+}
+
+export function useMonitoredDevices(enabled = true) {
+  return useQuery({
+    queryKey: ['device-discovery', 'devices'],
+    enabled,
+    queryFn: () =>
+      apiFetch<{ items: MonitoredDevice[] }>('/device-discovery/devices').then((r) => r.items),
+  })
+}
+
+/** Turns streaming on with a credential, or off without one. */
+export function useStreamDevice() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ jobID, ...body }: StreamDeviceInput) =>
+      apiFetch<{ streaming: boolean }>(
+        `/device-discovery/jobs/${encodeURIComponent(jobID)}/stream`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+      ),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['device-discovery'] }),
+  })
+}
+
+export interface StreamDeviceInput {
+  jobID: string
+  address: string
+  credential: string
+  port?: number
 }

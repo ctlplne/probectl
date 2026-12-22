@@ -370,6 +370,8 @@ func (s *Server) deviceRoutes() []apiRoute {
 		{http.MethodGet, "/v1/device-discovery/jobs/{id}", s.handleGetDiscoveryJob, permAgentRead},
 		{http.MethodPost, "/v1/device-discovery/jobs/{id}/run", s.handleRunDiscoveryJob, permAgentWrite},
 		{http.MethodPost, "/v1/device-discovery/jobs/{id}/review", s.handleReviewDiscoveryJob, permAgentWrite},
+		{http.MethodGet, "/v1/device-discovery/devices", s.handleListMonitoredDevices, permAgentRead},
+		{http.MethodPost, "/v1/device-discovery/jobs/{id}/stream", s.handleStreamDevice, permAgentWrite},
 		{http.MethodDelete, "/v1/device-discovery/jobs/{id}", s.handleDeleteDiscoveryJob, permAgentWrite},
 		{http.MethodPost, "/v1/device-discovery/work", s.handleDiscoveryWork, permDeviceDiscoveryCollect},
 		{http.MethodPost, "/v1/device-discovery/jobs/{id}/results", s.handleDiscoveryResults, permDeviceDiscoveryCollect},
