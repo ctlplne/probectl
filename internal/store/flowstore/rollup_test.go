@@ -136,7 +136,7 @@ func TestFlowRawRetentionLeavesHourlyRollupsQueryableTenantScoped(t *testing.T) 
 	from := now.Add(-2 * time.Hour)
 	var mu sync.Mutex
 	var queries []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		q, _ := url.QueryUnescape(r.URL.RawQuery)
 		mu.Lock()
 		queries = append(queries, q)
@@ -188,7 +188,7 @@ func TestFlowRawRetentionLeavesHourlyRollupsQueryableTenantScoped(t *testing.T) 
 func TestFlowRollupBackfillControlIsRoutedAndBound(t *testing.T) {
 	var mu sync.Mutex
 	var queries []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		q, _ := url.QueryUnescape(r.URL.RawQuery)
 		mu.Lock()
 		queries = append(queries, q)
@@ -237,7 +237,7 @@ func TestFlowClickHouseCountersPreserveUInt64Precision(t *testing.T) {
 		packets = uint64(9007199254740995)
 		flows   = uint64(9007199254740997)
 	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		q, _ := url.QueryUnescape(r.URL.RawQuery)
 		switch {
 		case strings.Contains(q, "FROM probectl_flow_rollups_hour") && strings.Contains(q, "sum(bytes_scaled) AS bytes_scaled"):

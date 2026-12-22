@@ -22,7 +22,7 @@ import (
 // for an 85-line flows.jsonl.
 func TestExportTenantCountsTheStreamedRows(t *testing.T) {
 	const streamed = "{\"tenant_id\":\"tenant-a\"}\n{\"tenant_id\":\"tenant-a\"}\n{\"tenant_id\":\"tenant-a\"}\n"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		q := r.URL.Query().Get("query") + string(body)
 		switch {

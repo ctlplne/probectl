@@ -65,9 +65,9 @@ func TestInsertRoutesPerTarget(t *testing.T) {
 		mu.Unlock()
 		w.WriteHeader(200)
 	}
-	shared := httptest.NewServer(http.HandlerFunc(handler))
+	shared := httptest.NewServer(standIn(handler))
 	defer shared.Close()
-	plane := httptest.NewServer(http.HandlerFunc(handler))
+	plane := httptest.NewServer(standIn(handler))
 	defer plane.Close()
 
 	c, err := NewClickHouse(shared.URL, 0)
@@ -131,7 +131,7 @@ func TestInsertRoutesPerTarget(t *testing.T) {
 func TestInsertChunksLargeBatch(t *testing.T) {
 	var mu sync.Mutex
 	var insertPosts int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("query")
 		// Count only the flow-DATA inserts (JSONEachRow), not migration-ledger
 		// or dedup-migration INSERTs that the first-use schema bootstrap emits.
@@ -171,7 +171,7 @@ func TestInsertChunksLargeBatch(t *testing.T) {
 func TestQueryRoutesToTenantStore(t *testing.T) {
 	var mu sync.Mutex
 	var queries []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		q, _ := url.QueryUnescape(r.URL.RawQuery)
 		queries = append(queries, q)
@@ -228,7 +228,7 @@ func TestEnsureAndDropTenantDatabase(t *testing.T) {
 	var mu sync.Mutex
 	var queries []string
 	var raws []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		q, _ := url.QueryUnescape(r.URL.RawQuery)
 		queries = append(queries, q)
@@ -289,7 +289,7 @@ func TestEnsureTenantDatabaseUpgradesOldTenantLedger(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var hits []hit
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		qv := r.URL.Query()
 		query := qv.Get("query")
 		component := qv.Get("param_component")

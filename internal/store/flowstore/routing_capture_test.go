@@ -44,7 +44,7 @@ func TestFlowRoutingCaptureCHWireRetainsCompleteReferencesAndExpiry(t *testing.T
 	var mu sync.Mutex
 	var statements []string
 	var bodies [][]byte
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			t.Error(err)

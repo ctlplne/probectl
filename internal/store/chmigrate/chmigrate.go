@@ -60,6 +60,10 @@ type Migration struct {
 	Version    int
 	Name       string
 	Statements []string
+	// Finish runs after Statements, for a step static SQL cannot express, such as
+	// moving each partition of a table. It must be safe to run again after a
+	// failure at any point. The gate cannot read it, so it needs a Justification.
+	Finish func(ctx context.Context, db Exec) error
 	// Destructive marks a migration that DROPs or RENAMEs a telemetry table
 	// (SCHEMA-001). The ClickHouse migration-gate (CheckMigrations) FAILS on any
 	// DROP TABLE / RENAME TABLE statement unless this is set AND Justification is
@@ -131,6 +135,11 @@ func Apply(ctx context.Context, db Exec, component string, ms []Migration, log *
 			if err := db.Exec(ctx, stmt, nil); err != nil {
 				return done, fmt.Errorf("chmigrate: %s migration %04d_%s statement %d: %w",
 					component, m.Version, m.Name, i+1, err)
+			}
+		}
+		if m.Finish != nil {
+			if err := m.Finish(ctx, db); err != nil {
+				return done, fmt.Errorf("chmigrate: %s migration %04d_%s: %w", component, m.Version, m.Name, err)
 			}
 		}
 		record := "INSERT INTO " + Ledger +

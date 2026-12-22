@@ -59,6 +59,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{User: user, Query: query, Tenant: q.Get(TenantSetting)})
 	s.mu.Unlock()
+	if strings.Contains(query, "SELECT engine_full FROM system.tables") && !strings.HasSuffix(q.Get("param_name"), "_last") {
+		_, _ = w.Write([]byte(`{"engine_full":"ReplacingMergeTree(first_write)"}` + "\n")) // its tables are up to date
+		return
+	}
 	if strings.Contains(query, "FORMAT JSON") && !strings.Contains(query, "FORMAT JSONEachRow") {
 		_, _ = w.Write([]byte(`{"data":[]}`))
 	}

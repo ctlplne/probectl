@@ -40,7 +40,7 @@ func (zeroReader) Read(p []byte) (int, error) {
 // fails closed. Migration DDL (POST) is answered 200 so NewClickHouse succeeds;
 // only the SELECT read streams the oversized body.
 func TestTopTalkersBoundsResponse(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("query")
 		if r.Method == http.MethodGet && strings.Contains(q, "SELECT") && strings.Contains(q, "sum(bytes_scaled)") {
 			// Stream just over the limit; the bounded reader stops early and the

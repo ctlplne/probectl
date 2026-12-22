@@ -434,6 +434,7 @@ func chMigrationsFor(table string) []chmigrate.Migration {
 		{Version: 11, Name: "flow_clock_basis", Statements: []string{
 			"ALTER TABLE " + table + " ADD COLUMN IF NOT EXISTS clock_basis UInt8 DEFAULT 0",
 		}},
+		firstWriteMigration(table, rollupTable, rollupView),
 	}
 }
 
@@ -465,18 +466,16 @@ func NewClickHouse(rawURL string, retentionDays int) (*ClickHouse, error) {
 // deployment authenticates ClickHouse without URL userinfo.
 func NewClickHouseWithClient(rawURL string, retentionDays int, client *http.Client) (*ClickHouse, error) {
 	c := &ClickHouse{base: strings.TrimRight(rawURL, "/"), conn: chclient.NewWithClient(client)}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	// Long enough for a migration that moves every tenant's day partitions.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	// Versioned, ledger-recorded schema (U-046). The retention TTL below
 	// stays a runtime ALTER: it is per-deployment configuration, not schema.
 	if _, err := chmigrate.Apply(ctx, chExec{c: c}, "flowstore", chMigrations(), nil); err != nil {
 		return nil, fmt.Errorf("flowstore: migrate: %w", err)
 	}
-	if retentionDays > 0 {
-		ttl := fmt.Sprintf("ALTER TABLE %s MODIFY TTL toDateTime(ts) + INTERVAL %d DAY DELETE", sharedFlowsTable, retentionDays)
-		if err := c.exec(ctx, "", ttl, nil, nil); err != nil {
-			return nil, fmt.Errorf("flowstore: apply retention TTL: %w", err)
-		}
+	if err := c.applyRetention(ctx, "", sharedFlowsTable, retentionDays); err != nil {
+		return nil, fmt.Errorf("flowstore: apply retention TTL: %w", err)
 	}
 	if err := c.configureFullRollupRetention(ctx, "", sharedFlowRollupsTable, retentionDays); err != nil {
 		return nil, fmt.Errorf("flowstore: complete-input retention: %w", err)
@@ -519,11 +518,8 @@ func (c *ClickHouse) EnsureTenantDatabase(ctx context.Context, t Target, retenti
 	if _, err := chmigrate.Apply(ctx, chExec{c: c, base: t.BaseURL}, "flowstore:"+t.Database, chMigrationsFor(table), nil); err != nil {
 		return fmt.Errorf("flowstore: migrate tenant database: %w", err)
 	}
-	if retentionDays > 0 {
-		ttl := fmt.Sprintf("ALTER TABLE %s MODIFY TTL toDateTime(ts) + INTERVAL %d DAY DELETE", table, retentionDays)
-		if err := c.exec(ctx, t.BaseURL, ttl, nil, nil); err != nil {
-			return fmt.Errorf("flowstore: tenant retention TTL: %w", err)
-		}
+	if err := c.applyRetention(ctx, t.BaseURL, table, retentionDays); err != nil {
+		return fmt.Errorf("flowstore: tenant retention TTL: %w", err)
 	}
 	rollup, err := rollupTableFor(t)
 	if err != nil {
@@ -551,6 +547,7 @@ type chRow struct {
 	StartStr    string `json:"start_ts"`
 	RowID       string `json:"row_id"` // CORRECT-002 dedup key
 	TimingBasis int32  `json:"clock_basis,omitempty"`
+	FirstWrite  uint64 `json:"first_write"`
 }
 
 // Insert streams rows as JSONEachRow batches — one request per routed target
@@ -588,8 +585,9 @@ func (c *ClickHouse) Insert(ctx context.Context, rows []Row) error {
 			chunk := group[start:end]
 			var buf bytes.Buffer
 			enc := json.NewEncoder(&buf)
+			written := firstWrite(time.Now())
 			for i := range chunk {
-				r := chRow{Row: chunk[i],
+				r := chRow{Row: chunk[i], FirstWrite: written,
 					TSStr:       chunk[i].TS.UTC().Format("2006-01-02 15:04:05.000"),
 					StartStr:    chunk[i].StartTS.UTC().Format("2006-01-02 15:04:05.000"),
 					RowID:       flowRowID(chunk[i]), // CORRECT-002 dedup key
@@ -1105,6 +1103,37 @@ func (c *ClickHouse) Capacity(ctx context.Context, q CapacityQuery) ([]CapacityP
 // attestation reported verified_zero.
 func preDedupName(table string) string { return table + "_pre_dedup" }
 
+// rawTables lists every table that holds raw flows: the live one and the copy
+// the dedup migration left behind.
+func (c *ClickHouse) rawTables(ctx context.Context, base, table string) ([]string, error) {
+	ok, err := c.tableExists(ctx, base, preDedupName(table))
+	if err != nil {
+		return nil, fmt.Errorf("flowstore: pre-dedup probe: %w", err)
+	}
+	if ok {
+		return []string{table, preDedupName(table)}, nil
+	}
+	return []string{table}, nil
+}
+
+// applyRetention sets the deployment's retention on every raw table. Zero days
+// leaves the tables as they are.
+func (c *ClickHouse) applyRetention(ctx context.Context, base, table string, days int) error {
+	if days <= 0 {
+		return nil
+	}
+	tables, err := c.rawTables(ctx, base, table)
+	if err != nil {
+		return err
+	}
+	for _, table := range tables {
+		if err := c.exec(ctx, base, fmt.Sprintf("ALTER TABLE %s MODIFY TTL toDateTime(ts) + INTERVAL %d DAY DELETE", table, days), nil, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // tableExists reports whether table (optionally db-qualified) exists on base.
 // A fresh install that never ran the dedup migration has no _pre_dedup copy,
 // and DELETE on a missing table errors — so erasure probes first.
@@ -1299,9 +1328,18 @@ func (c *ClickHouse) DeleteTenantBefore(ctx context.Context, tenantID string, cu
 	if err := c.expireCompleteRollupInputs(ctx, t, tenantID, cutoff); err != nil {
 		return err
 	}
-	return c.exec(ctx, t.BaseURL,
-		"DELETE FROM "+table+" WHERE tenant_id={tenant:String} AND ts < {cutoff:DateTime64(3)} SETTINGS mutations_sync=2",
-		chParams{"tenant": tenantID, "cutoff": chTimeParam(cutoff)}, nil)
+	tables, err := c.rawTables(ctx, t.BaseURL, table)
+	if err != nil {
+		return err
+	}
+	for _, table := range tables {
+		if err := c.exec(ctx, t.BaseURL,
+			"DELETE FROM "+table+" WHERE tenant_id={tenant:String} AND ts < {cutoff:DateTime64(3)} SETTINGS mutations_sync=2",
+			chParams{"tenant": tenantID, "cutoff": chTimeParam(cutoff)}, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ExportTenant streams one tenant's flows as JSON Lines into w, straight from

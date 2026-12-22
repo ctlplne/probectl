@@ -126,7 +126,7 @@ func TestFlowPlanAnswerIsReadAgainOnlyWhenItsInputMoved(t *testing.T) {
 	var lists, statements int
 	var closings []string
 	var failure int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 			return // schema preparation when the store opens
 		}

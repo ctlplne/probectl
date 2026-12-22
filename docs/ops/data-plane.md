@@ -266,7 +266,7 @@ duplicates at read time, before the `sum()`
 ([`flowstore/clickhouse.go`](../../internal/store/flowstore/clickhouse.go) lines 771-777,
 [`ebpfstore/clickhouse.go`](../../internal/store/ebpfstore/clickhouse.go) line 341).
 A redelivered NetFlow batch is not counted twice in top talkers or capacity
-views. `FINAL` costs more as the number of parts it scans grows. The tables
+views, and the copy that arrived first keeps its labels. `FINAL` costs more as the number of parts it scans grows. The tables
 partition by tenant and day, with `tenant_id` first in the sort key, which keeps
 a windowed query's scan small ([`flowstore/clickhouse.go`](../../internal/store/flowstore/clickhouse.go)
 lines 29-33). Do not remove `FINAL` from these reads to speed a query up: that

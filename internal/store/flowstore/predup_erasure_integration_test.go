@@ -94,3 +94,41 @@ func TestFlowPreDedupErasure(t *testing.T) {
 		}
 	})
 }
+
+// The retained copy ages out like the live table: by the deployment's TTL, and
+// by a tenant's own shorter retention.
+func TestFlowPreDedupCopyFollowsRetention(t *testing.T) {
+	c := explorerIntegrationStore(t)
+	ctx := t.Context()
+	pre := sharedFlowsTable + "_pre_dedup"
+	keep, tenant := fmt.Sprintf("itest-pre-keep-%d", time.Now().UnixNano()), fmt.Sprintf("itest-pre-%d", time.Now().UnixNano())
+	now := time.Now().UTC()
+	for _, id := range []string{keep, tenant} {
+		t.Cleanup(func() { _, _ = c.DeleteTenant(context.Background(), id) })
+		for _, age := range []time.Duration{time.Hour, 72 * time.Hour} {
+			if err := c.exec(ctx, "", "INSERT INTO "+pre+" (tenant_id, ts) VALUES ({tenant:String}, {ts:DateTime64(3)})",
+				chParams{"tenant": id, "ts": chTimeParam(now.Add(-age))}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := c.DeleteTenantBefore(ctx, tenant, now.Add(-24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]uint64{tenant: 1, keep: 2} {
+		rows, err := c.query(ctx, "", "SELECT count() AS n FROM "+pre+" WHERE tenant_id={tenant:String}", chParams{"tenant": id})
+		if err != nil || chToUint64(rows[0]["n"]) != want {
+			t.Errorf("%s keeps %v rows (%v), want %d", id, rows, err, want)
+		}
+	}
+
+	target := Target{Database: fmt.Sprintf("probectl_t_pre%d", now.UnixNano())}
+	t.Cleanup(func() { _ = c.DropTenantDatabase(context.Background(), target) })
+	if err := c.EnsureTenantDatabase(ctx, target, 45); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := c.query(ctx, "", "SELECT name FROM system.tables WHERE database={db:String} AND name IN ('probectl_flows','probectl_flows_pre_dedup') AND engine_full LIKE '%TTL toDateTime(ts) + toIntervalDay(45)%'", chParams{"db": target.Database})
+	if err != nil || len(rows) != 2 {
+		t.Errorf("the deployment's retention is on %v (%v), want both tables", rows, err)
+	}
+}

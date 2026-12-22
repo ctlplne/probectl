@@ -402,6 +402,11 @@ creates idempotently ([`clickhouse.go`](../internal/store/flowstore/clickhouse.g
   ([`clickhouse.go`](../internal/store/flowstore/clickhouse.go)). Think of one
   labeled drawer per tenant and day. A read for one tenant opens only that
   tenant's drawers, so the isolation rule holds below the query layer.
+- **The first copy stays.** The bus can deliver a flow twice. The second copy may
+  know less than the first, for example when the service catalog was not loaded
+  yet, so ClickHouse keeps the first one in the raw and the hourly table
+  ([`first_write.go`](../internal/store/flowstore/first_write.go),
+  `TestReplayedFlowKeepsTheFirstCopysLabels`).
 - **Retention.** `PROBECTL_FLOW_RETENTION_DAYS` sets a ClickHouse delete TTL
   (a time-to-live: ClickHouse deletes expired rows itself). `0` keeps flows
   forever, and the control plane logs a loud warning at boot when you choose

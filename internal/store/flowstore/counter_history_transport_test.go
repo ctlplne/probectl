@@ -27,7 +27,7 @@ func TestCounterHistoryTransportPublishesOnlyCompleteAcknowledgedPollsAndReaderR
 		t.Run(mode, func(t *testing.T) {
 			rows := counterHistoryRows(t, tenant)
 			var markers atomic.Int64
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 				query := r.URL.Query().Get("query")
 				if query == "" {
 					mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))

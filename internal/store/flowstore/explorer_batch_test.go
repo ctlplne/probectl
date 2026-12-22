@@ -138,7 +138,7 @@ func TestExplorerPlanBatchTLSChargesEveryResponseAndRejectsMissingReceipts(t *te
 	summary.Store("")
 	var calls atomic.Int64
 	var querying atomic.Bool
-	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := httptest.NewTLSServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		if !querying.Load() {
 			// Construction issues DDL; only subsequent reads use the batch door.
 			return

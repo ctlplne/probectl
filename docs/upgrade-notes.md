@@ -24,6 +24,7 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.7.11 | [A governance edit keeps what it leaves out](#0711-a-governance-edit-keeps-what-it-leaves-out) | You change the governance policy through the [API](glossary.md#api), the CLI or the provider console's API, and rely on a missing field being reset | [`edit.go`](../internal/govern/edit.go) |
 | v0.7.11 | [A fairness edit keeps what it leaves out](#0711-a-fairness-edit-keeps-what-it-leaves-out) | Your scripts set per-tenant fairness bounds through the provider API and rely on a missing bound being reset | [`fairness.go`](../ee/provider/fairness.go) |
 | v0.7.11 | [Viewer and Editor read the same in every tenant](#0711-viewer-and-editor-read-the-same-in-every-tenant) | You have [tenants](glossary.md#tenant) besides the default one, or people who hold the Viewer or Editor role in them | [`0300`](../migrations/0300_system_roles_match_in_every_tenant.sql) |
+| v0.7.11 | [Flow tables change their engine once](#0711-flow-tables-change-their-engine-once) | You store flows in [ClickHouse](glossary.md#clickhouse) | [`first_write.go`](../internal/store/flowstore/first_write.go) |
 | v0.7.11 | [The audit clean-up login needs one role](#0711-the-audit-clean-up-login-needs-one-role) | You provisioned the `probectl_audit_maintenance` database login yourself, as the [Helm](glossary.md#helm) chart asks | [`0303`](../migrations/0303_audit_maintenance_role_reach.sql) |
 | v0.7.11 | [A detection override keeps what it leaves out](#0711-a-detection-override-keeps-what-it-leaves-out) | You have rule files in `PROBECTL_NDR_RULES_DIR` that change a shipped rule | [`rules.go`](../internal/threat/rules.go) |
 | v0.7.0 | [Historical audit records](#historical-audit-records-during-upgrade) | Upgrading from v0.6.5 | [`audit.go`](../internal/audit/audit.go) |
@@ -86,6 +87,18 @@ Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its 
 **What changed:** the upgrade gives each built-in role the same permissions in every tenant. It takes nothing away and does not touch roles you made yourself. [Admin](admin.md) lists what each role holds.
 
 **Before upgrading:** if someone in another tenant must not use the assistant or the explorer, give them a role of your own instead of Viewer or Editor. Sending data to a remote AI model still needs that tenant's own consent ([AI egress](ai-egress.md)).
+
+### 0.7.11: flow tables change their engine once
+
+**Release:** v0.7.11. Evidence: [`first_write.go`](../internal/store/flowstore/first_write.go) (`keepFirstWrites`).
+
+**Who this affects:** every install that stores flows in ClickHouse.
+
+**What changed:** a flow that is delivered a second time used to replace the stored copy, and could lose the service label the first copy had. The first copy now wins. ClickHouse cannot change a table's engine in place, so the first start of v0.7.11 creates the raw and the hourly table anew and moves each day of each tenant into them. A move copies no data and needs no extra disk.
+
+**What you see:** the first start takes longer, by a few seconds for a small install and up to minutes with thousands of tenant-days. Until the moves are done, flow views show only what arrived since. A start that is interrupted is finished by the next one, and no flow is lost or counted twice.
+
+**Before upgrading:** let one control-plane replica start first, as a rolling upgrade does.
 
 ### 0.7.11: the audit clean-up login needs one role
 

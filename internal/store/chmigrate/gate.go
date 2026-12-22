@@ -55,10 +55,10 @@ func CheckMigrations(component string, ms []Migration) []CHViolation {
 	var out []CHViolation
 	for _, m := range ms {
 		// An annotated-destructive migration MUST carry a justification.
-		if m.Destructive && strings.TrimSpace(m.Justification) == "" {
+		if (m.Destructive || m.Finish != nil) && strings.TrimSpace(m.Justification) == "" {
 			out = append(out, CHViolation{
 				Component: component, Version: m.Version, Name: m.Name,
-				Rule:      "Destructive migration without a Justification",
+				Rule:      "Destructive migration, or one with a Finish step, without a Justification",
 				Statement: "(set chmigrate.Migration.Justification)",
 			})
 			continue

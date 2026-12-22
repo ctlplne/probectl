@@ -82,7 +82,7 @@ func TestExplorerConfiguredSQLAndTLSResponseBudgets(t *testing.T) {
 	}
 
 	const body = "{\"value\":\"own exact result\"}\n"
-	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := httptest.NewTLSServer(standIn(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get(tenantSettingName) == "red" {
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			reader, err := r.MultipartReader()
