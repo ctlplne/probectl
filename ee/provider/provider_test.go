@@ -373,10 +373,10 @@ func TestProviderMutationRollsBackWhenAuditFails(t *testing.T) {
 	); !errors.Is(err, errAuditUnavailable) {
 		t.Fatalf("CreateOperator error = %v, want %v", err, errAuditUnavailable)
 	}
-	if got, err := store.CountOperators(context.Background()); err != nil {
+	if roster, err := store.ListOperators(context.Background()); err != nil {
 		t.Fatal(err)
-	} else if got != 0 {
-		t.Fatalf("operators after failed audit = %d, want 0", got)
+	} else if len(roster) != 0 {
+		t.Fatalf("operators after failed audit = %d, want 0", len(roster))
 	}
 }
 
@@ -479,10 +479,10 @@ func assertBootstrapSerializesInitialOperatorAndRetry(
 	if successes != 1 || conflicts != 1 {
 		t.Fatalf("concurrent bootstrap successes/conflicts = %d/%d, want 1/1", successes, conflicts)
 	}
-	if got, err := store.CountOperators(context.Background()); err != nil {
+	if roster, err := store.ListOperators(context.Background()); err != nil {
 		t.Fatal(err)
-	} else if got != 1 {
-		t.Fatalf("operators after concurrent bootstrap = %d, want 1", got)
+	} else if len(roster) != 1 {
+		t.Fatalf("operators after concurrent bootstrap = %d, want 1", len(roster))
 	}
 	if got := successAuditCount(); got != 1 {
 		t.Fatalf("bootstrap success audits = %d, want 1", got)
@@ -1200,6 +1200,15 @@ func TestFairnessProviderRoundTripDeviceAndOTLPOverrides(t *testing.T) {
 	}
 	if gate.AdmitN(t.Context(), tenantID, fairness.MeterOTLPSeries, 1) {
 		t.Fatal("OTLP override must shed above capacity")
+	}
+
+	// A second edit changes what it names; 0 goes back to the deployment default.
+	rec = f.doAuthed(t, token, http.MethodPut, "/provider/v1/tenants/"+tenantID+"/fairness", map[string]any{
+		"instant_test_agents_per_sec": 7, "burst_seconds": 0,
+	})
+	if got, _, _ := store.PolicyFor(t.Context(), tenantID); rec.Code != http.StatusOK ||
+		got != (fairness.Policy{DeviceMetricsPerSec: 2, OTLPSeriesPerSec: 3, InstantTestAgentsPerSec: 7}) {
+		t.Fatalf("partial fairness edit = %d, stored %+v", rec.Code, got)
 	}
 
 	rec = f.doAuthed(t, token, http.MethodGet, "/provider/v1/fairness", nil)

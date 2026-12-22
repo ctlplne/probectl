@@ -1378,6 +1378,7 @@ function FairnessCard({
   const [flowsSec, setFlowsSec] = useState("");
   const [deviceSec, setDeviceSec] = useState("");
   const [otlpSec, setOtlpSec] = useState("");
+  const [instantSec, setInstantSec] = useState("");
   const [queriesMin, setQueriesMin] = useState("");
   const [queryConc, setQueryConc] = useState("");
   const [error, setError] = useState("");
@@ -1438,6 +1439,8 @@ function FairnessCard({
           parts.push(`${p.device_metrics_per_sec}/s device`);
         if (p.otlp_series_per_sec)
           parts.push(`${p.otlp_series_per_sec}/s OTLP`);
+        if (p.instant_test_agents_per_sec)
+          parts.push(`${p.instant_test_agents_per_sec}/s on-demand tests`);
         if (p.queries_per_min) parts.push(`${p.queries_per_min}/min queries`);
         if (p.query_concurrency)
           parts.push(`${p.query_concurrency} concurrent`);
@@ -1454,14 +1457,20 @@ function FairnessCard({
       await api(
         "PUT",
         `/provider/v1/tenants/${encodeURIComponent(tenant)}/fairness`,
-        {
-          results_per_sec: resultsSec === "" ? 0 : Number(resultsSec),
-          flow_events_per_sec: flowsSec === "" ? 0 : Number(flowsSec),
-          device_metrics_per_sec: deviceSec === "" ? 0 : Number(deviceSec),
-          otlp_series_per_sec: otlpSec === "" ? 0 : Number(otlpSec),
-          queries_per_min: queriesMin === "" ? 0 : Number(queriesMin),
-          query_concurrency: queryConc === "" ? 0 : Number(queryConc),
-        },
+        // A blank box is left out, which keeps the tenant's current bound.
+        Object.fromEntries(
+          Object.entries({
+            results_per_sec: resultsSec,
+            flow_events_per_sec: flowsSec,
+            device_metrics_per_sec: deviceSec,
+            otlp_series_per_sec: otlpSec,
+            instant_test_agents_per_sec: instantSec,
+            queries_per_min: queriesMin,
+            query_concurrency: queryConc,
+          })
+            .filter(([, value]) => value.trim() !== "")
+            .map(([name, value]) => [name, Number(value)]),
+        ),
       );
       setSaved(true);
     } catch (err) {
@@ -1473,7 +1482,7 @@ function FairnessCard({
     <Card>
       <CardHeader
         title="Fairness"
-        description="Noisy-neighbor protection: per-tenant ingest bounds and query-cost guards. 0 or blank inherits the deployment default. Shed work is counted and attributable — never silent. Enforcement is core; tenants see their own view at /v1/fairness."
+        description="Noisy-neighbor protection: per-tenant ingest bounds and query-cost guards. A blank box keeps the current bound; 0 goes back to the deployment default. Shed work is counted and attributable — never silent. Enforcement is core; tenants see their own view at /v1/fairness."
       />
       <CardBody>
         {snaps === null ? (
@@ -1535,6 +1544,13 @@ function FairnessCard({
               inputMode="numeric"
               value={otlpSec}
               onChange={(e) => setOtlpSec(e.target.value)}
+              disabled={readOnly}
+            />
+            <Field
+              label="On-demand test agents/sec"
+              inputMode="numeric"
+              value={instantSec}
+              onChange={(e) => setInstantSec(e.target.value)}
               disabled={readOnly}
             />
             <Field
@@ -1610,6 +1626,19 @@ function OperatorsCard({ readOnly }: { readOnly: boolean }) {
     }
   };
 
+  const reissue = async (id: string) => {
+    setError("");
+    try {
+      const r = await api<{ enroll_token: string }>(
+        "POST",
+        `/provider/v1/operators/${encodeURIComponent(id)}/enrollment`,
+      );
+      setEnrollToken(r.enroll_token);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
   const columns: Column<Operator>[] = [
     { key: "email", header: "Email", render: (o) => o.email },
     {
@@ -1631,6 +1660,27 @@ function OperatorsCard({ readOnly }: { readOnly: boolean }) {
           <StatusDot tone="success" label="Active" />
         ) : (
           <StatusDot tone="danger" label={o.status} />
+        ),
+    },
+    {
+      key: "enroll",
+      header: "Enrollment",
+      render: (o) =>
+        o.enrolled ? (
+          "Done"
+        ) : (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={readOnly}
+            aria-label={`New enrollment token for ${o.email}`}
+            onClick={() => {
+              void reissue(o.id);
+            }}
+          >
+            New token
+          </Button>
         ),
     },
   ];
@@ -1683,8 +1733,9 @@ function OperatorsCard({ readOnly }: { readOnly: boolean }) {
         </form>
         {enrollToken ? (
           <p className={styles.secret}>
-            One-time enrollment token (share it over a secure channel; it is
-            never shown again): <strong>{enrollToken}</strong>{" "}
+            One-time enrollment token (share it over a secure channel; it works
+            for 24 hours and is never shown again):{" "}
+            <strong>{enrollToken}</strong>{" "}
             {/* WEB-22: a one-time secret — let the operator clear it from the DOM. */}
             <Button
               type="button"

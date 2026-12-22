@@ -318,10 +318,10 @@ func TestPGBootstrapConcurrentRequestsSerializeInitialOperatorAndRetry(t *testin
 	if successes != 1 || conflicts != 1 {
 		t.Fatalf("PostgreSQL bootstrap successes/conflicts = %d/%d, want 1/1", successes, conflicts)
 	}
-	if got, err := store.CountOperators(ctx); err != nil {
+	if roster, err := store.ListOperators(ctx); err != nil {
 		t.Fatal(err)
-	} else if got != 1 {
-		t.Fatalf("PostgreSQL operators after concurrent bootstrap = %d, want 1", got)
+	} else if len(roster) != 1 {
+		t.Fatalf("PostgreSQL operators after concurrent bootstrap = %d, want 1", len(roster))
 	}
 
 	countAudits := func() int {
@@ -352,6 +352,54 @@ func TestPGBootstrapConcurrentRequestsSerializeInitialOperatorAndRetry(t *testin
 	}
 	if got := countAudits(); got != 1 {
 		t.Fatalf("PostgreSQL bootstrap success audits after retry = %d, want 1", got)
+	}
+
+	// The winner never enrolled and their token ran out: bootstrap opens again
+	// and replaces them. A second operator who missed their token is reissued one,
+	// even with an authenticator already bound; an enrolled operator is not.
+	expire := func() {
+		t.Helper()
+		if err := tenancy.InProvider(ctx, pool, func(ctx context.Context, q tenancy.Querier) error {
+			_, err := q.Exec(ctx, `UPDATE provider_operators SET enroll_expires_at = now() - interval '1 minute' WHERE password_hash=''`)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expire()
+	if _, _, err := svc.Bootstrap(ctx, bootToken, bootToken, "pg-bootstrap-again@msp.example", "PG Bootstrap Again"); err != nil {
+		t.Fatalf("PostgreSQL bootstrap after an expired first token: %v", err)
+	}
+	late, stale, err := svc.CreateOperator(ctx, "root", "pg-late@msp.example", "Late", RoleOperator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := svc.EnrollStart(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
+	expire()
+	_, fresh, err := svc.ReissueEnrollment(ctx, "root", late.ID)
+	if err != nil {
+		t.Fatalf("PostgreSQL reissue: %v", err)
+	}
+	if _, _, _, err := svc.EnrollStart(ctx, stale); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("the replaced token = %v, want %v", err, ErrForbidden)
+	}
+	if _, _, _, err := svc.EnrollStart(ctx, fresh); err != nil {
+		t.Fatalf("the reissued token: %v", err)
+	}
+	if err := store.ActivateOperator(ctx, late.ID, "test-only"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.ReissueEnrollment(ctx, "root", late.ID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("reissue for an enrolled operator = %v, want %v", err, ErrConflict)
+	}
+	if _, _, err := svc.ReissueEnrollment(ctx, "root", "00000000-0000-0000-0000-000000000000"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("reissue for nobody = %v, want %v", err, ErrNotFound)
+	}
+	roster, err := store.ListOperators(ctx)
+	if err != nil || len(roster) != 2 {
+		t.Fatalf("PostgreSQL operators = %+v, %v; want the new first admin and the late operator", roster, err)
 	}
 }
 

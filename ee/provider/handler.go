@@ -108,6 +108,7 @@ func routes() []RouteDecl {
 		{http.MethodGet, "/provider/v1/operators"},
 		{http.MethodPost, "/provider/v1/operators"},
 		{http.MethodPost, "/provider/v1/operators/{id}/status"},
+		{http.MethodPost, "/provider/v1/operators/{id}/enrollment"},
 		{http.MethodGet, "/provider/v1/tenants"},
 		{http.MethodPost, "/provider/v1/tenants"},
 		{http.MethodPatch, "/provider/v1/tenants/{id}"},
@@ -176,6 +177,7 @@ func NewHandler(svc *Service, sessions *Sessions, tenantAuth TenantAuth, log *sl
 	h.handle("GET /provider/v1/operators", h.asOperator(RoleAdmin, h.handleListOperators))
 	h.handle("POST /provider/v1/operators", h.asOperator(RoleAdmin, h.handleCreateOperator))
 	h.handle("POST /provider/v1/operators/{id}/status", h.asOperator(RoleAdmin, h.handleOperatorStatus))
+	h.handle("POST /provider/v1/operators/{id}/enrollment", h.asOperator(RoleAdmin, h.handleReissueEnrollment))
 	h.handle("GET /provider/v1/tenants", h.asOperator("", h.auditedRead("provider.tenants_read", false, h.handleListTenants)))
 	h.handle("POST /provider/v1/tenants", h.asOperator("", h.handleProvision))
 	h.handle("PATCH /provider/v1/tenants/{id}", h.asOperator("", h.handleConfigure))
@@ -568,6 +570,14 @@ func (h *Handler) handleCreateOperator(w http.ResponseWriter, r *http.Request, a
 		return err
 	}
 	op, enroll, err := h.svc.CreateOperator(r.Context(), actor.Email, in.Email, in.Name, in.Role)
+	if err != nil {
+		return err
+	}
+	return h.writeJSON(w, http.StatusCreated, enrollTokenResponse(op, enroll))
+}
+
+func (h *Handler) handleReissueEnrollment(w http.ResponseWriter, r *http.Request, actor Operator) error {
+	op, enroll, err := h.svc.ReissueEnrollment(r.Context(), actor.Email, r.PathValue("id"))
 	if err != nil {
 		return err
 	}

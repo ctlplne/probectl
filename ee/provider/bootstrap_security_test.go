@@ -30,8 +30,8 @@ func TestBootstrapBlockedWhenReadOnly(t *testing.T) {
 
 	// Read-only: license expired 31 days ago (past the 30-day grace).
 	ro := newFixture(t, licenseManager(t, license.TierMSP, 0, -31*24*time.Hour))
-	if n, err := ro.store.CountOperators(ctx); err != nil || n != 0 {
-		t.Fatalf("precondition: empty roster expected, got %d (err %v)", n, err)
+	if n, err := ro.store.ListOperators(ctx); err != nil || len(n) != 0 {
+		t.Fatalf("precondition: empty roster expected, got %d (err %v)", len(n), err)
 	}
 
 	op, enroll, err := ro.svc.Bootstrap(ctx, bootToken, bootToken, "root@msp.example", "Root")
@@ -41,8 +41,8 @@ func TestBootstrapBlockedWhenReadOnly(t *testing.T) {
 	if (op != Operator{}) || enroll != "" {
 		t.Fatalf("read-only Bootstrap returned a created operator/token (%+v, %q); it must create nothing", op, enroll)
 	}
-	if n, err := ro.store.CountOperators(ctx); err != nil || n != 0 {
-		t.Fatalf("read-only Bootstrap created an operator: roster now %d (err %v), want 0", n, err)
+	if n, err := ro.store.ListOperators(ctx); err != nil || len(n) != 0 {
+		t.Fatalf("read-only Bootstrap created an operator: roster now %d (err %v), want 0", len(n), err)
 	}
 
 	// HTTP surface: the public bootstrap route answers 403 license_read_only.
@@ -61,8 +61,8 @@ func TestBootstrapBlockedWhenReadOnly(t *testing.T) {
 	if op.ID == "" || op.Role != RoleAdmin || enroll == "" {
 		t.Fatalf("active Bootstrap: got op %+v enroll %q, want an admin operator + enroll token", op, enroll)
 	}
-	if n, err := active.store.CountOperators(ctx); err != nil || n != 1 {
-		t.Fatalf("active Bootstrap: roster = %d (err %v), want 1", n, err)
+	if n, err := active.store.ListOperators(ctx); err != nil || len(n) != 1 {
+		t.Fatalf("active Bootstrap: roster = %d (err %v), want 1", len(n), err)
 	}
 }
 

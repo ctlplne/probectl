@@ -33,6 +33,7 @@ var isolationAdminRoutes = []RouteDecl{
 	{http.MethodGet, "/provider/v1/operators"},
 	{http.MethodPost, "/provider/v1/operators"},
 	{http.MethodPost, "/provider/v1/operators/{id}/status"},
+	{http.MethodPost, "/provider/v1/operators/{id}/enrollment"},
 	{http.MethodGet, "/provider/v1/tenants"},
 	{http.MethodPost, "/provider/v1/tenants"},
 	{http.MethodPatch, "/provider/v1/tenants/{id}"},

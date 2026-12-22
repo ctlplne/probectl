@@ -23,6 +23,7 @@ import (
 // surface can list and update.
 type FairnessStore interface {
 	All(ctx context.Context) (map[string]fairness.Policy, error)
+	PolicyFor(ctx context.Context, tenantID string) (fairness.Policy, bool, error)
 	UpsertAudited(ctx context.Context, tenantID string, p fairness.Policy, by string, auditTx func(context.Context, tenancy.Querier) error) error
 }
 
@@ -57,16 +58,20 @@ func (h *Handler) handlePutFairness(w http.ResponseWriter, r *http.Request, op O
 	if err := h.svc.CheckWritable(); err != nil {
 		return err // the read-only license degrade blocks policy writes too
 	}
-	var in fairness.Policy
+	// Decoding over the stored policy keeps every bound the request leaves out.
+	tenantID := r.PathValue("id")
+	in, _, err := h.fairness.Store.PolicyFor(r.Context(), tenantID)
+	if err != nil {
+		return err
+	}
 	if err := decode(r, &in); err != nil {
 		return err
 	}
 	if in.ResultsPerSec < 0 || in.FlowEventsPerSec < 0 || in.IngestBytesPerSec < 0 ||
-		in.DeviceMetricsPerSec < 0 || in.OTLPSeriesPerSec < 0 || in.BurstSeconds < 0 ||
+		in.DeviceMetricsPerSec < 0 || in.OTLPSeriesPerSec < 0 || in.InstantTestAgentsPerSec < 0 || in.BurstSeconds < 0 ||
 		in.QueryConcurrency < 0 || in.QueriesPerMin < 0 || in.Weight < 0 {
 		return errBadJSON{strErr("fairness bounds must be >= 0 (0 inherits the deployment default)")}
 	}
-	tenantID := r.PathValue("id")
 	if err := h.fairness.Store.UpsertAudited(r.Context(), tenantID, in, op.Email, func(ctx context.Context, q tenancy.Querier) error {
 		return h.svc.AppendFairnessAuditTx(ctx, q, op.Email, tenantID, in)
 	}); err != nil {

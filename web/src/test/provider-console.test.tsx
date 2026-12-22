@@ -523,7 +523,7 @@ describe('provider console (S-T1)', () => {
     vi.stubGlobal('fetch', stub)
     renderApp('/provider')
     expect(await screen.findByRole('heading', { name: 'Fairness' })).toBeInTheDocument()
-    expect(screen.getByText(/0 or blank inherits the deployment default/i)).toBeInTheDocument()
+    expect(screen.getByText(/blank box keeps the current bound; 0 goes back/i)).toBeInTheDocument()
     // tn_1 shows shed units + query rejections; tn_2 is unbounded.
     expect(await screen.findByText('40')).toBeInTheDocument()
     expect(screen.getByText('13')).toBeInTheDocument()
@@ -536,7 +536,8 @@ describe('provider console (S-T1)', () => {
     await userEvent.type(screen.getByLabelText(/results\/sec/i), '250')
     await userEvent.type(screen.getByLabelText(/device metrics\/sec/i), '25')
     await userEvent.type(screen.getByLabelText(/OTLP series\/sec/i), '30')
-    await userEvent.type(screen.getByLabelText(/query concurrency/i), '4')
+    await userEvent.type(screen.getByLabelText(/on-demand test agents\/sec/i), '5')
+    await userEvent.type(screen.getByLabelText(/query concurrency/i), '0')
     await userEvent.click(screen.getByRole('button', { name: /save policy/i }))
     expect(await screen.findByText(/fairness policy saved/i)).toBeInTheDocument()
     const put = (stub as unknown as ReturnType<typeof vi.fn>).mock.calls.find(
@@ -544,13 +545,13 @@ describe('provider console (S-T1)', () => {
         String(c[0]).includes('/tenants/tn_1/fairness') && (c[1] as RequestInit)?.method === 'PUT',
     )
     expect(put).toBeTruthy()
+    // Flow events and queries were left blank, so their bounds stay as they are.
     expect(JSON.parse(String((put![1] as RequestInit).body))).toEqual({
       results_per_sec: 250,
-      flow_events_per_sec: 0,
       device_metrics_per_sec: 25,
       otlp_series_per_sec: 30,
-      queries_per_min: 0,
-      query_concurrency: 4,
+      instant_test_agents_per_sec: 5,
+      query_concurrency: 0,
     })
   })
 
@@ -822,6 +823,36 @@ describe('provider console (S-T1)', () => {
     expect(await screen.findByText('op_enroll_tok')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /dismiss/i }))
     expect(screen.queryByText('op_enroll_tok')).not.toBeInTheDocument()
+  })
+
+  test('an operator who missed enrollment can be given a new token', async () => {
+    const fallback = providerStub()
+    const pending = {
+      ...operator,
+      id: 'op_2',
+      email: 'late@msp.example',
+      status: 'disabled',
+      enrolled: false,
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/provider/v1/operators') && (init?.method ?? 'GET') === 'GET')
+          return jsonResponse({ items: [operator, pending] })
+        if (url.endsWith('/provider/v1/operators/op_2/enrollment') && init?.method === 'POST')
+          return jsonResponse({ operator: pending, enroll_token: 'second-token' }, 201)
+        return fallback(input, init)
+      }),
+    )
+    renderApp('/provider')
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'New enrollment token for late@msp.example' }),
+    )
+    expect(await screen.findByText('second-token')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'New enrollment token for root@msp.example' }),
+    ).not.toBeInTheDocument()
   })
 
   test("WEB-23: a non-numeric quota ('1k') blocks submit instead of going unlimited", async () => {

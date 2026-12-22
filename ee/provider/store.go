@@ -140,9 +140,14 @@ func (g Grant) Usable(t time.Time) bool { return g.State(t) == GrantActive }
 // write transaction across unrelated work.
 type MutationStore interface {
 	CreateOperator(ctx context.Context, op Operator, enrollTokenHash []byte) (Operator, error)
-	// BootstrapOperator inserts only when the provider roster is empty. The
-	// production implementation serializes that predicate at the database.
+	// BootstrapOperator inserts the first admin only while bootstrap is open
+	// (see BootstrapClosed). The production implementation serializes that
+	// predicate at the database.
 	BootstrapOperator(ctx context.Context, op Operator, enrollTokenHash []byte) (Operator, error)
+	// ReissueOperatorEnrollment replaces the enrollment token of an operator who
+	// never finished enrolling, and forgets an authenticator bound with the old
+	// one. An enrolled operator is ErrConflict.
+	ReissueOperatorEnrollment(ctx context.Context, id string, enrollTokenHash []byte) (Operator, error)
 	SetOperatorTOTP(ctx context.Context, id string, sealed crypto.Sealed) error
 	ActivateOperator(ctx context.Context, id, passwordHash string) error
 	// Enrollment transitions consume the presented token hash at the database
@@ -229,7 +234,10 @@ type Store interface {
 	OperatorByEmail(ctx context.Context, email string) (*Operator, *Credential, error)
 	OperatorByEnrollHash(ctx context.Context, hash []byte) (*Operator, error)
 	ListOperators(ctx context.Context) ([]Operator, error)
-	CountOperators(ctx context.Context) (int, error)
+	// BootstrapClosed reports whether an operator has enrolled or still holds a
+	// live enrollment token. Until then nobody can sign in, now or later, so
+	// the deployment's bootstrap token still works.
+	BootstrapClosed(ctx context.Context) (bool, error)
 
 	// Tenant lifecycle.
 	ListTenants(ctx context.Context) ([]Tenant, error)
@@ -257,6 +265,8 @@ var ErrNotFound = errors.New("provider: not found")
 
 // ErrConflict marks uniqueness violations (duplicate slug/email).
 var ErrConflict = errors.New("provider: conflict")
+
+var errOperatorEnrolled = fmt.Errorf("%w: this operator has already enrolled", ErrConflict)
 
 var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,62}$`)
 
@@ -384,10 +394,26 @@ func (m *MemStore) CreateOperator(_ context.Context, op Operator, enrollTokenHas
 func (m *MemStore) BootstrapOperator(_ context.Context, op Operator, enrollTokenHash []byte) (Operator, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.operators) != 0 {
+	if m.bootstrapClosedLocked() {
 		return Operator{}, ErrConflict
 	}
+	clear(m.operators)
 	return m.createOperatorLocked(op, enrollTokenHash)
+}
+
+func (m *MemStore) ReissueOperatorEnrollment(_ context.Context, id string, enrollTokenHash []byte) (Operator, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	x, ok := m.operators[id]
+	if !ok {
+		return Operator{}, ErrNotFound
+	}
+	if x.op.Enrolled {
+		return Operator{}, errOperatorEnrolled
+	}
+	x.op.Status, x.cred.TOTP = "disabled", crypto.Sealed{}
+	x.enroll, x.enrollExpires = enrollTokenHash, time.Now().Add(OperatorEnrollTTL)
+	return x.op, nil
 }
 
 func (m *MemStore) createOperatorLocked(op Operator, enrollTokenHash []byte) (Operator, error) {
@@ -509,10 +535,19 @@ func (m *MemStore) ListOperators(_ context.Context) ([]Operator, error) {
 	return out, nil
 }
 
-func (m *MemStore) CountOperators(_ context.Context) (int, error) {
+func (m *MemStore) BootstrapClosed(_ context.Context) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return len(m.operators), nil
+	return m.bootstrapClosedLocked(), nil
+}
+
+func (m *MemStore) bootstrapClosedLocked() bool {
+	for _, x := range m.operators {
+		if x.op.Enrolled || time.Now().Before(x.enrollExpires) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *MemStore) CreateTenant(

@@ -165,17 +165,51 @@ func (s *PGStore) BootstrapOperator(
 			`SELECT pg_advisory_xact_lock(hashtextextended('probectl:provider-bootstrap', 0))`); err != nil {
 			return err
 		}
-		var exists bool
-		if err := q.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM provider_operators)`).Scan(&exists); err != nil {
+		var closed bool
+		if err := q.QueryRow(ctx, bootstrapClosedSQL).Scan(&closed); err != nil {
 			return err
 		}
-		if exists {
+		if closed {
 			return ErrConflict
 		}
+		// Only a first admin whose token ran out can be left here: take their place.
 		var err error
-		out, err = insertOperator(ctx, q, op, enrollTokenHash)
+		out, err = scanOperator(q.QueryRow(ctx,
+			`UPDATE provider_operators
+			    SET email=$1, name=$2, role=$3, status='disabled', enroll_token_hash=$4, enroll_expires_at=now()+$5::interval,
+			        totp_key_id='', totp_wrapped_dek=NULL, totp_ciphertext=NULL, created_at=now(), updated_at=now()
+			  WHERE id=(SELECT id FROM provider_operators WHERE password_hash='' ORDER BY created_at LIMIT 1)
+			  RETURNING `+operatorCols,
+			op.Email, op.Name, op.Role, enrollTokenHash, OperatorEnrollTTL.String()))
+		if errors.Is(err, pgx.ErrNoRows) {
+			out, err = insertOperator(ctx, q, op, enrollTokenHash)
+		}
 		return err
+	})
+	return out, mapPGErr(err)
+}
+
+func (s *PGStore) ReissueOperatorEnrollment(ctx context.Context, id string, enrollTokenHash []byte) (Operator, error) {
+	var out Operator
+	err := s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
+		var err error
+		out, err = scanOperator(q.QueryRow(ctx,
+			`UPDATE provider_operators
+			    SET status='disabled', enroll_token_hash=$2, enroll_expires_at=now()+$3::interval,
+			        totp_key_id='', totp_wrapped_dek=NULL, totp_ciphertext=NULL, updated_at=now()
+			  WHERE id=$1 AND password_hash='' RETURNING `+operatorCols,
+			id, enrollTokenHash, OperatorEnrollTTL.String()))
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		var enrolled bool
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM provider_operators WHERE id=$1)`, id).Scan(&enrolled); err != nil {
+			return err
+		}
+		if enrolled {
+			return errOperatorEnrolled
+		}
+		return ErrNotFound
 	})
 	return out, mapPGErr(err)
 }
@@ -352,12 +386,15 @@ func (s *PGStore) ListOperators(ctx context.Context) ([]Operator, error) {
 	return out, mapPGErr(err)
 }
 
-func (s *PGStore) CountOperators(ctx context.Context) (int, error) {
-	var n int
+const bootstrapClosedSQL = `SELECT EXISTS (SELECT 1 FROM provider_operators
+	WHERE password_hash<>'' OR enroll_expires_at > now())`
+
+func (s *PGStore) BootstrapClosed(ctx context.Context) (bool, error) {
+	var closed bool
 	err := s.in(ctx, func(ctx context.Context, q tenancy.Querier) error {
-		return q.QueryRow(ctx, `SELECT count(*) FROM provider_operators`).Scan(&n)
+		return q.QueryRow(ctx, bootstrapClosedSQL).Scan(&closed)
 	})
-	return n, mapPGErr(err)
+	return closed, mapPGErr(err)
 }
 
 // --- tenants ---

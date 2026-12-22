@@ -408,7 +408,7 @@
             }
           },
           "409": {
-            "description": "Bootstrap was already consumed because a provider operator exists"
+            "description": "Another request bootstrapped the first admin at the same moment"
           }
         }
       }
@@ -545,6 +545,33 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/provider/v1/operators/{id}/enrollment": {
+      "post": {
+        "summary": "Give an operator who never finished enrolling a new one-time enrollment token; the old token and any authenticator bound with it stop working (admin)",
+        "x-probectl-request-body": "none: the operator is named in the path",
+        "responses": {
+          "201": {
+            "description": "A new one-time enrollment token, valid for 24 hours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorEnrollment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a well-formed identifier (validation)"
+          },
+          "404": {
+            "description": "No such operator"
+          },
+          "409": {
+            "description": "The operator has already enrolled"
           }
         }
       }
@@ -1318,7 +1345,7 @@
       "FairnessPolicy": {
         "type": "object",
         "additionalProperties": false,
-        "description": "Per-tenant fairness override. A missing or 0 field inherits the deployment default; persisted override values must be positive.",
+        "description": "Per-tenant fairness override. In a read, a missing field inherits the deployment default. In a write, a missing field keeps its current value and 0 goes back to the deployment default.",
         "properties": {
           "results_per_sec": {
             "type": "number",
@@ -1339,6 +1366,11 @@
           "otlp_series_per_sec": {
             "type": "number",
             "minimum": 0
+          },
+          "instant_test_agents_per_sec": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Agents an on-demand test run may use per second, over the whole run."
           },
           "burst_seconds": {
             "type": "number",

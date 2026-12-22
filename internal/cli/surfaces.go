@@ -559,6 +559,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"operators":                  {Method: http.MethodGet, Path: "/provider/v1/operators"},
 		"create-operator":            {Method: http.MethodPost, Path: "/provider/v1/operators"},
 		"operator-status":            {Method: http.MethodPost, Path: "/provider/v1/operators/{id}/status", ArgName: "id"},
+		"reissue-enrollment":         {Method: http.MethodPost, Path: "/provider/v1/operators/{id}/enrollment", ArgName: "id", Description: "give an operator who never finished enrolling a new one-time token"},
 		"tenants":                    {Method: http.MethodGet, Path: "/provider/v1/tenants"},
 		"brand":                      {Method: http.MethodGet, Path: "/provider/v1/tenants/{id}/brand", ArgName: "id", BrandRevision: true, Description: "read a customer brand and its current revision"},
 		"set-brand":                  {Method: http.MethodPut, Path: "/provider/v1/tenants/{id}/brand", ArgName: "id", BrandRevision: true, Description: "replace a customer brand using the current revision and a complete JSON document"},

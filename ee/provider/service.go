@@ -292,15 +292,16 @@ func classString(pol govern.Policy, found bool) string {
 // transaction. An in-memory store passes nil and appends through its test sink.
 func (s *Service) AppendFairnessAuditTx(ctx context.Context, q tenancy.Querier, actor, tenantID string, p fairness.Policy) error {
 	data := map[string]any{
-		"results_per_sec":        p.ResultsPerSec,
-		"flow_events_per_sec":    p.FlowEventsPerSec,
-		"ingest_bytes_per_sec":   p.IngestBytesPerSec,
-		"device_metrics_per_sec": p.DeviceMetricsPerSec,
-		"otlp_series_per_sec":    p.OTLPSeriesPerSec,
-		"burst_seconds":          p.BurstSeconds,
-		"query_concurrency":      p.QueryConcurrency,
-		"queries_per_min":        p.QueriesPerMin,
-		"weight":                 p.Weight,
+		"results_per_sec":             p.ResultsPerSec,
+		"flow_events_per_sec":         p.FlowEventsPerSec,
+		"ingest_bytes_per_sec":        p.IngestBytesPerSec,
+		"device_metrics_per_sec":      p.DeviceMetricsPerSec,
+		"otlp_series_per_sec":         p.OTLPSeriesPerSec,
+		"instant_test_agents_per_sec": p.InstantTestAgentsPerSec,
+		"burst_seconds":               p.BurstSeconds,
+		"query_concurrency":           p.QueryConcurrency,
+		"queries_per_min":             p.QueriesPerMin,
+		"weight":                      p.Weight,
 	}
 	if q == nil {
 		return s.audit.Append(ctx, actor, "provider.fairness_set", tenantID, data)
@@ -409,8 +410,34 @@ func (s *Service) CreateOperator(ctx context.Context, actor, email, name, role s
 	return op, token, nil
 }
 
-// Bootstrap creates the FIRST admin from the deployment's bootstrap token.
-// It works only while zero operators exist; afterward the token is inert.
+// ReissueEnrollment gives an operator who never finished enrolling a new
+// one-time token, for example because the first one ran out.
+func (s *Service) ReissueEnrollment(ctx context.Context, actor, id string) (Operator, string, error) {
+	if err := s.writable(); err != nil {
+		return Operator{}, "", err
+	}
+	token, err := randomToken()
+	if err != nil {
+		return Operator{}, "", err
+	}
+	var op Operator
+	err = s.store.WithAuditedMutation(ctx, s.audit, func(ctx context.Context, store MutationStore, audit AuditSink) error {
+		var err error
+		op, err = store.ReissueOperatorEnrollment(ctx, id, crypto.Hash([]byte(token)))
+		if err != nil {
+			return err
+		}
+		return audit.Append(ctx, actor, "provider.operator_enrollment_reissue", op.ID, map[string]any{"email": op.Email, "role": op.Role})
+	})
+	if err != nil {
+		return Operator{}, "", err
+	}
+	return op, token, nil
+}
+
+// Bootstrap creates the FIRST admin from the deployment's bootstrap token. It
+// works until an operator has enrolled, except while a first admin still holds
+// a live enrollment token; afterward the bootstrap token is inert.
 func (s *Service) Bootstrap(ctx context.Context, configuredToken, presentedToken, email, name string) (Operator, string, error) {
 	// AUD-14: the read-only ladder (S-T0) blocks creating the first admin too.
 	// The provider handler is mounted whenever lic.Has(FeatureProviderPlane) is
@@ -433,13 +460,13 @@ func (s *Service) Bootstrap(ctx context.Context, configuredToken, presentedToken
 	// when closed. The atomic empty-roster guard in BootstrapOperator remains the
 	// authority for the concurrent race (it still returns ErrConflict to a loser
 	// that observed an empty roster before the winner committed).
-	count, err := s.store.CountOperators(ctx)
+	closed, err := s.store.BootstrapClosed(ctx)
 	if err != nil {
 		return Operator{}, "", err
 	}
 	tokenOK := crypto.ConstantTimeEqual([]byte(configuredToken), []byte(presentedToken))
-	if count > 0 {
-		return Operator{}, "", ErrForbidden // closed: uniform response, no oracle
+	if closed {
+		return Operator{}, "", ErrForbidden // uniform response, no oracle
 	}
 	if !tokenOK {
 		return Operator{}, "", ErrForbidden

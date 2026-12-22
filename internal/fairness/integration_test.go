@@ -77,6 +77,8 @@ func TestPolicyStorePG(t *testing.T) {
 		OTLPSeriesPerSec:    30,
 		BurstSeconds:        1,
 		QueriesPerMin:       120,
+
+		InstantTestAgentsPerSec: 2,
 	}
 	if err := store.Upsert(ctx, tnA, in, "op@msp.example"); err != nil {
 		t.Fatal(err)
@@ -84,7 +86,7 @@ func TestPolicyStorePG(t *testing.T) {
 	got, ok, err := store.PolicyFor(ctx, tnA)
 	if err != nil || !ok || got.ResultsPerSec != 250 || got.DeviceMetricsPerSec != 25 ||
 		got.OTLPSeriesPerSec != 30 || got.BurstSeconds != 1 || got.QueriesPerMin != 120 ||
-		got.FlowEventsPerSec != 0 {
+		got.InstantTestAgentsPerSec != 2 || got.FlowEventsPerSec != 0 {
 		t.Fatalf("round-trip: %+v ok=%v err=%v", got, ok, err)
 	}
 	// Update narrows the bound; All() lists it.
@@ -123,6 +125,9 @@ func TestPolicyStorePG(t *testing.T) {
 	}
 	if g.AdmitN(ctx, tnA, MeterOTLPSeries, 1) {
 		t.Fatal("stored OTLP fairness override must shed while the deficit is unpaid")
+	}
+	if !g.AdmitN(ctx, tnA, MeterInstantTests, 3) || g.AdmitN(ctx, tnA, MeterInstantTests, 1) {
+		t.Fatal("the stored bound of 2 agents a second does not hold for on-demand tests")
 	}
 
 	// Tenant-side RLS: tenant B reads its OWN policy view — A's row is
