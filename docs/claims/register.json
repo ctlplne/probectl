@@ -568,6 +568,7 @@
     "docs/adr/volatile-stores.md",
     "docs/ai-rca.md",
     "docs/architecture.md",
+    "docs/compliance.md",
     "docs/configuration.md",
     "docs/dashboard-reporting.md",
     "docs/device-telemetry.md",
