@@ -308,7 +308,7 @@ func (Agents) Reserve(ctx context.Context, s tenancy.Scope, id, name, hostname, 
 		`INSERT INTO agents (id, tenant_id, name, hostname, agent_version, status, capabilities, spiffe_id, last_seen_at)
 		 VALUES ($1, $2, $3, $4, $5, 'registered', $6::jsonb, $7, NULL)
 		 ON CONFLICT (id) DO UPDATE SET
-		   name = EXCLUDED.name, hostname = EXCLUDED.hostname, agent_version = EXCLUDED.agent_version,
+		   name = `+keepAgentName+`, hostname = EXCLUDED.hostname, agent_version = EXCLUDED.agent_version,
 		   capabilities = EXCLUDED.capabilities, spiffe_id = EXCLUDED.spiffe_id
 		 RETURNING `+agentCols,
 		id, s.Tenant.String(), name, hostname, version, string(caps), spiffeID), &a)
@@ -355,13 +355,44 @@ func (Agents) Register(ctx context.Context, s tenancy.Scope, id, name, hostname,
 // metadata. The authenticated mTLS identity remains authoritative for tenant
 // and agent id; labels can describe a vantage but can never select a tenant.
 func (Agents) RegisterWithLabels(ctx context.Context, s tenancy.Scope, id, name, hostname, version, spiffeID string, capabilities []string, labels map[string]string) (*Agent, error) {
-	return (Agents{}).RegisterEndpointProcess(ctx, s, id, name, hostname, version, spiffeID, capabilities, labels, nil)
+	return registerAgent(ctx, s, "EXCLUDED.name", id, name, hostname, version, spiffeID, capabilities, labels, nil)
 }
 
-// RegisterEndpointProcess binds the process generation in the same update
-// that records the build version. A repeated registration for the same
-// process keeps its latest observation. An ordinary registration clears it.
-func (Agents) RegisterEndpointProcess(ctx context.Context, s tenancy.Scope, id, name, hostname, version, spiffeID string,
+// keepAgentName is the name an agent that connects ends up with: the one it
+// already has, whether enrollment made it unique because another agent shares
+// the hostname, or an operator chose it. A name that is still just the hostname
+// follows the hostname. Taking the hostname every time refused the second of
+// two agents on equally named hosts for good, and undid every rename
+// (DPR-1119, DPR-1120).
+const keepAgentName = `CASE WHEN agents.name = agents.hostname THEN EXCLUDED.name ELSE agents.name END`
+
+// DisambiguateAgentName suffixes a hostname-derived agent name with a short,
+// stable slice of the agent id, so agents on hosts that share a hostname get
+// distinct names (CRY-09). The agent id is unique, so the result cannot collide
+// with another agent's name.
+func DisambiguateAgentName(name, agentID string) string {
+	return name + "-" + agentID[:min(len(agentID), 8)]
+}
+
+// Connect registers an agent that names itself after its host. It keeps the
+// name the agent already has (keepAgentName), and gives it a unique one when
+// another agent holds the hostname. It binds the process generation in the same
+// update that records the build version: a repeated registration for the same
+// process keeps its latest observation, an ordinary registration clears it.
+func (Agents) Connect(ctx context.Context, s tenancy.Scope, id, hostname, version, spiffeID string,
+	capabilities []string, labels map[string]string, endpointProcess *endpointwire.ManagedProcess) (*Agent, error) {
+	name := hostname
+	if name == "" {
+		name = id
+	}
+	a, err := registerAgent(ctx, s, keepAgentName, id, name, hostname, version, spiffeID, capabilities, labels, endpointProcess)
+	if domain, ok := apierror.As(err); ok && domain.Kind == apierror.KindConflict {
+		return registerAgent(ctx, s, keepAgentName, id, DisambiguateAgentName(name, id), hostname, version, spiffeID, capabilities, labels, endpointProcess)
+	}
+	return a, err
+}
+
+func registerAgent(ctx context.Context, s tenancy.Scope, nameSQL, id, name, hostname, version, spiffeID string,
 	capabilities []string, labels map[string]string, endpointProcess *endpointwire.ManagedProcess) (*Agent, error) {
 	var processJSON any
 	if endpointProcess != nil {
@@ -406,7 +437,7 @@ func (Agents) RegisterEndpointProcess(ctx context.Context, s tenancy.Scope, id, 
 		`INSERT INTO agents (id, tenant_id, name, hostname, agent_version, status, capabilities, labels, spiffe_id, last_seen_at, endpoint_process)
 		 VALUES ($1, $2, $3, $4, $5, 'online', $6::jsonb, $7::jsonb, $8, now(), $9::jsonb)
 		 ON CONFLICT (id) DO UPDATE SET
-		   name = EXCLUDED.name, hostname = EXCLUDED.hostname, agent_version = EXCLUDED.agent_version,
+		   name = `+nameSQL+`, hostname = EXCLUDED.hostname, agent_version = EXCLUDED.agent_version,
 		   status = 'online', capabilities = EXCLUDED.capabilities, labels = EXCLUDED.labels,
 		   spiffe_id = EXCLUDED.spiffe_id,
 		   last_seen_at = now(), collector_plane = NULL,

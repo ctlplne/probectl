@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/testspec"
 )
 
 const (
@@ -130,12 +131,15 @@ func (Agents) CoverageCandidates(ctx context.Context, s tenancy.Scope, limit int
 		       COALESCE(NULLIF(a.labels->>'site', ''), 'unlabeled') AS site,
 		       COALESCE(a.status, 'unavailable'),
 		       a.last_seen_at,
-         COALESCE(NOT (jsonb_array_length(a.capabilities) = 0 OR a.capabilities ? t.type), false)
+         COALESCE(t.type <> $4 AND NOT (jsonb_array_length(a.capabilities) = 0 OR a.capabilities ? t.type), false)
 		  FROM tests t
 		  LEFT JOIN agents a
 		    ON a.tenant_id = t.tenant_id
 		   AND a.tenant_id = $1::uuid
-		   AND (
+		   AND CASE WHEN t.type = $4 THEN
+		        a.id::text = ANY(string_to_array(t.params->>$5, ','))
+		        OR (t.params->>$6 = $7 AND a.id::text = t.target)
+		   ELSE
 		        jsonb_array_length(a.capabilities) = 0
 		        OR a.capabilities ? t.type
             OR EXISTS (
@@ -144,11 +148,12 @@ func (Agents) CoverageCandidates(ctx context.Context, s tenancy.Scope, limit int
               WHERE e.test_id = t.id::text AND e.agent_id = a.id::text
                 AND e.probe_family = t.type AND e.target = t.target
             )
-		   )
+		   END
 		 WHERE t.tenant_id = $1::uuid
 		   AND t.enabled = true
 		 ORDER BY t.id, region, site, a.id
-		 LIMIT $2`, s.Tenant.String(), limit, evidenceJSON)
+		 LIMIT $2`, s.Tenant.String(), limit, evidenceJSON,
+		testspec.AgentType, testspec.SourceAgentsParam, testspec.DirectionParam, testspec.DirectionBoth)
 	if err != nil {
 		return nil, err
 	}

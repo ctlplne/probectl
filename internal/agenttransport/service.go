@@ -254,10 +254,6 @@ func (svc *service) Register(ctx context.Context, req *agentv1.RegisterRequest) 
 		svc.log.Warn("rejecting malformed agent advertise address", "tenant", id.TenantID, "agent", id.AgentID)
 		return nil, status.Error(codes.InvalidArgument, "advertise_address must be an IP address or a hostname")
 	}
-	name := req.GetHostname()
-	if name == "" {
-		name = id.AgentID
-	}
 	labels, err := agentlabel.Normalize(req.GetLabels())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
@@ -275,7 +271,7 @@ func (svc *service) Register(ctx context.Context, req *agentv1.RegisterRequest) 
 					return qerr
 				}
 			}
-			a, e := svc.agents.RegisterEndpointProcess(ctx, s, id.AgentID, name, req.GetHostname(),
+			a, e := svc.agents.Connect(ctx, s, id.AgentID, req.GetHostname(),
 				req.GetAgentVersion(), id.String(), req.GetCapabilities(), labels, process)
 			agent = a
 			if e != nil {

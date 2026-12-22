@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/testspec"
 )
 
 const agentCoverageFreshness = 5 * time.Minute
@@ -86,6 +88,31 @@ type coverageGroup struct {
 
 type coverageEvidenceReader interface {
 	Snapshot(context.Context, tenancy.Scope) (store.CoverageEvidenceSnapshot, error)
+}
+
+// readAsDefined shows an agent test's evidence under the test's own
+// definition. The test names agents, while each measurement names what it did:
+// an ICMP echo to the address the peer advertises now. Without this the matrix
+// called a test uncovered that two agents ran every 30 seconds (DPR-1123). Only
+// an agent the test names is a candidate for it, and the result must carry the
+// test's own ID.
+func readAsDefined(candidates []store.CoverageCandidate, results []ResultView) []ResultView {
+	named := map[string]string{} // test ID + agent ID to the test's target
+	for _, c := range candidates {
+		if c.ProbeFamily == testspec.AgentType && c.AgentID != "" {
+			named[c.TestID+"\x00"+c.AgentID] = c.Target
+		}
+	}
+	if len(named) == 0 {
+		return results
+	}
+	out := slices.Clone(results)
+	for i := range out {
+		if target, ok := named[out[i].Attributes[otel.AttrTestID]+"\x00"+out[i].AgentID]; ok {
+			out[i].Type, out[i].Target = testspec.AgentType, target
+		}
+	}
+	return out
 }
 
 func buildCoverageMatrix(
@@ -515,8 +542,8 @@ func (s *Server) handleCoverageMatrix(w http.ResponseWriter, r *http.Request) er
 	now := time.Now().UTC()
 	items := buildCoverageMatrix(
 		candidates,
-		results,
-		recent,
+		readAsDefined(candidates, results),
+		readAsDefined(candidates, recent),
 		recentIncompleteThrough,
 		evidenceRunning,
 		evidenceTruncated,

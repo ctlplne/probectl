@@ -501,7 +501,7 @@ func (s *Server) handleCoverageDebt(w http.ResponseWriter, r *http.Request) erro
 	}
 
 	now := time.Now().UTC()
-	built := buildCoverageDebt(candidates, results, snapshot, coverageDebtBuildOptions{
+	built := buildCoverageDebt(candidates, readAsDefined(candidates, results), snapshot, coverageDebtBuildOptions{
 		now: now, evidenceRunning: evidenceRunning, topologyRunning: topologyRunning,
 		candidatesTruncated: candidatesTruncated, resultsTruncated: resultsTruncated,
 		entityLimit: entityLimit,

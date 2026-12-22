@@ -83,7 +83,7 @@ func TestEndpointPackageAuthorizationUsesTheCertificateTenant(t *testing.T) {
 		digests = append(digests, digest)
 		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
 			process := endpointwire.ManagedProcess{Platform: platform, RunID: uuid(t)}
-			if _, err := (store.Agents{}).RegisterEndpointProcess(ctx, sc, peer.AgentID, "managed-laptop", "managed-laptop",
+			if _, err := (store.Agents{}).Connect(ctx, sc, peer.AgentID, "managed-laptop",
 				"v0.2.0", peer.String(), nil, nil, &process); err != nil {
 				return err
 			}

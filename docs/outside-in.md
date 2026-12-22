@@ -44,16 +44,16 @@ that does it.
 | 1. Declare | You set `agent.labels` (at least `site` and `region`) in the sensor's YAML (YAML Ain't Markup Language, a text config format), or the [Terraform](glossary.md#terraform) module sets them. The sensor sends them on its mTLS registration; the control plane validates and stores them on the agent's row. | [`agent/config.go`](../internal/agent/config.go) line 598, [`agentlabel/labels.go`](../internal/agentlabel/labels.go), [migration 0063](../migrations/0063_agent_coverage_labels.sql) |
 | 2. Define tests | You create tests on the server, or write `canaries:` in the sensor's YAML. | [Active testing](features/active-testing.md#the-test-definition) |
 | 3. Collect evidence | An authenticated, agent-bound result with an exact test ID enters a tenant-RLS [PostgreSQL](glossary.md#postgres) projection: up to 5,000 latest test/agent series and 2,048 recent rounds per tenant. The full-detail latest and history routes still have separate process-memory views. | [`coverage_evidence_consumer.go`](../internal/control/coverage_evidence_consumer.go), [`store/coverage_evidence.go`](../internal/store/coverage_evidence.go) |
-| 4. Join | A read joins every enabled test of the caller's tenant to every agent of that tenant that can run its probe family. | [`store/coverage.go`](../internal/store/coverage.go) lines 116-157 |
+| 4. Join | A read joins every enabled test of the caller's tenant to every agent of that tenant that can run its probe family. | [`store/coverage.go`](../internal/store/coverage.go) lines 117-162 |
 | 5. Classify | The control plane scores each row from the join and durable evidence. | [`coverage.go`](../internal/control/coverage.go) |
 
 The caller's tenant comes from the authenticated principal, never from a
-request field ([`coverage.go`](../internal/control/coverage.go) line 460), and
+request field ([`coverage.go`](../internal/control/coverage.go) line 487), and
 both sides of the join carry an explicit `tenant_id` predicate beside the
 database's own tenant isolation ([`store/coverage.go`](../internal/store/coverage.go)
-lines 110-114, [Isolation](isolation.md)). The read is local. It does no
+lines 111-115, [Isolation](isolation.md)). The read is local. It does no
 geolocation and no network lookup
-([`openapi.json`](../internal/control/openapi.json) line 12334).
+([`openapi.json`](../internal/control/openapi.json) line 12391).
 
 The coverage projection survives a control-plane restart and is shared across
 replicas. The consumer acknowledges a result only after its tenant-scoped
@@ -89,9 +89,9 @@ configs, reports and mesh inputs; probectl stores them but does not score them.
 Limits: at most 32 labels per agent, keys up to 63 bytes (lower-cased), values
 up to 128 bytes ([`labels.go`](../internal/agentlabel/labels.go) lines 19-21).
 An agent with no `site` or `region` label appears under `unlabeled`
-([`store/coverage.go`](../internal/store/coverage.go) lines 129-130), so
+([`store/coverage.go`](../internal/store/coverage.go) lines 130-131), so
 unlabeled sensors collapse into one row group. A test with no compatible agent
-lands under `unlabeled`/`unlabeled` (lines 129-130). probectl never infers a label
+lands under `unlabeled`/`unlabeled` (lines 130-131). probectl never infers a label
 from an [IP](glossary.md#ip) address ([Configuration](configuration.md#probectl-agent)).
 
 **Vantage points in other regions.** probectl runs no global agent fleet of
@@ -118,15 +118,15 @@ A sensor refuses loopback, private, link-local, multicast, unspecified,
 test carries the param `allow_private_targets` with the string value `true`
 ([`ssrf.go`](../internal/canary/ssrf.go) lines 38, 49-51, 57-91). Setting it needs the
 `test.allow_private` permission and is audited
-([`v1.go`](../internal/control/v1.go) line 601, [`auth.go`](../internal/control/auth.go) line 41). A
+([`v1.go`](../internal/control/v1.go) line 636, [`auth.go`](../internal/control/auth.go) line 41). A
 branch probe of an internal service needs that override.
 
 ## Native coverage cockpit
 
 Targets → **Owned-vantage coverage** is the read-only coverage map for owned-vantage monitoring
-([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) line 272). It is
+([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) line 281). It is
 served by `GET /v1/coverage/vantages` (permissions `test.read` and `agent.read`:
-[`v1.go`](../internal/control/v1.go) line 53, [`coverage.go`](../internal/control/coverage.go) line 457)
+[`v1.go`](../internal/control/v1.go) line 53, [`coverage.go`](../internal/control/coverage.go) line 484)
 or by the command below.
 
 ```sh
@@ -134,11 +134,11 @@ probectl coverage vantages --json
 ```
 
 The command is a read-only wrapper over the route
-([`surfaces.go`](../internal/cli/surfaces.go) line 338). I did not run it
+([`surfaces.go`](../internal/cli/surfaces.go) line 340). I did not run it
 against a live control plane for this page, so no output is shown.
 
 Each row is one enabled test at one `region` and `site`
-([`coverage.go`](../internal/control/coverage.go) lines 58-77). A test that no
+([`coverage.go`](../internal/control/coverage.go) lines 60-79). A test that no
 compatible agent can run still gets a row, with `status` `uncovered`. A region
 where you defined no test gets no row, so the [API](glossary.md#api) cannot list the region you
 forgot; the review table below is where you record that gap.
@@ -153,36 +153,36 @@ forgot; the review table below is where you record that gap.
 | `non_redundant` | One fresh independent vantage. | `independent_vantage_count` is 1. |
 | `covered` | Two or more fresh independent vantages. | Each counted agent has its own fresh result. |
 
-Source: [`coverage.go`](../internal/control/coverage.go) lines 115, 153, 185-195.
+Source: [`coverage.go`](../internal/control/coverage.go) lines 142, 180, 212-222.
 Rules that follow from the code:
 
 - `independent_vantage_count` counts only agents whose own newest result is
   fresh. A fresh result from one agent never refreshes another agent's old one.
   `last_evidence_at` keeps the newest historical timestamp even when every
-  vantage is stale (lines 153-159).
+  vantage is stale (lines 180-186).
 - `agent_readiness` is a separate field: `ready` when every counted agent is
   `online` and seen within five minutes, `degraded` when some are, `unavailable`
-  when none are (lines 24, 136-138, 177-184). An online agent cannot make
+  when none are (lines 26, 163-165, 204-211). An online agent cannot make
   missing results look green.
 - `next_action` links to enrollment (`/admin`) when no agent is ready, to the
   filtered test and result view (`/targets?test_id=<id>#tests`) when evidence is missing, unknown or stale,
   or to test authoring (`/targets?create=test`) for one fresh vantage. It never
-  changes the fleet (lines 196-210).
+  changes the fleet (lines 223-237).
 - An agent that changed its advertised capabilities still contributes its exact
   historical results to evidence and cadence. It does not count toward
-  `agent_count` or `ready_agent_count` ([`coverage.go`](../internal/control/coverage.go) lines 134-140,
-  [`store/coverage.go`](../internal/store/coverage.go) lines 138-149).
+  `agent_count` or `ready_agent_count` ([`coverage.go`](../internal/control/coverage.go) lines 161-167,
+  [`store/coverage.go`](../internal/store/coverage.go) lines 139-153).
 - Exact historical results are located by the agent's current registered
   region and site, not by a historical location record
-  ([`store/coverage.go`](../internal/store/coverage.go) lines 129-130). The test and agent must both belong to the
+  ([`store/coverage.go`](../internal/store/coverage.go) lines 130-131). The test and agent must both belong to the
   caller's tenant, and the observed test ID, probe family and target must match
   the enabled definition. A legacy result without a test ID cannot recover an
-  incompatible vantage ([`store/coverage.go`](../internal/store/coverage.go) lines 138-149;
-  [`coverage.go`](../internal/control/coverage.go) lines 142-145). The durable
+  incompatible vantage ([`store/coverage.go`](../internal/store/coverage.go) lines 139-153;
+  [`coverage.go`](../internal/control/coverage.go) lines 169-172). The durable
   projection accepts only exact test IDs; legacy results without them cannot
   establish coverage after a restart.
 - Filters in the panel run in your browser and delete nothing
-  ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) lines 175-185, 377-378).
+  ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) lines 184-194, 386-387).
 
 ### Execution cadence
 
@@ -203,8 +203,8 @@ themselves; for a test in a sensor's local YAML, copy the ID from
 The window is six configured intervals, clamped to between 5 minutes and 24
 hours. A gap counts as missed after a grace of half an interval (at least 5
 seconds). Redelivered results are counted once
-([`coverage.go`](../internal/control/coverage.go) lines 26-31, 233-238, 310-313, 334-337, 405-416).
-`unknown` carries one of these reasons ([`coverage.go`](../internal/control/coverage.go) lines 242, 284-302, 307, 396-412):
+([`coverage.go`](../internal/control/coverage.go) lines 28-33, 260-265, 337-340, 361-364, 432-443).
+`unknown` carries one of these reasons ([`coverage.go`](../internal/control/coverage.go) lines 269, 311-329, 334, 423-439):
 `evidence_unwired`, `future_evidence_timestamp`, `definition_mismatch`,
 `legacy_or_unattributed_evidence`, `history_truncated`,
 `invalid_configured_interval`, `interval_mismatch`, `legacy_schedule_metadata`
@@ -212,17 +212,17 @@ and `insufficient_history`.
 
 The receipt carries the counts (`expected_rounds`, `observed_rounds`,
 `missed_rounds`, `observed_agent_count`), `max_gap_seconds`, `window_seconds` and
-`history_complete` ([`coverage.go`](../internal/control/coverage.go) lines 43-56).
+`history_complete` ([`coverage.go`](../internal/control/coverage.go) lines 45-58).
 
 The receipt always sets `current_assignment_verified: false`
-([`coverage.go`](../internal/control/coverage.go) line 246). probectl does not
+([`coverage.go`](../internal/control/coverage.go) line 273). probectl does not
 read or push a sensor's local YAML. The receipt proves what ran, not what is
 installed now, and nothing here assigns or rebalances work.
 
 ### Cross-plane coverage debt
 
 Targets → **Cross-plane coverage debt** ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx)
-line 623) is served by `GET /v1/coverage/debt` and `probectl coverage debt --json`. It needs
+line 632) is served by `GET /v1/coverage/debt` and `probectl coverage debt --json`. It needs
 `test.read`, `agent.read` and `topology.read`
 ([`coverage_debt.go`](../internal/control/coverage_debt.go) lines 441-446). It
 returns one row per site or topology entity and per plane: `synthetic`, `path`,
@@ -236,10 +236,10 @@ that has no running consumer, stays `unknown`. The response lists every reached 
 ### Limits and truncation
 
 The join reads at most 5,000 agent-by-test rows, or the lower `limit` you pass
-([`coverage.go`](../internal/control/coverage.go) lines 464-467,
-[`store/coverage.go`](../internal/store/coverage.go) line 21). `truncated: true`
+([`coverage.go`](../internal/control/coverage.go) lines 491-494,
+[`store/coverage.go`](../internal/store/coverage.go) line 22). `truncated: true`
 means more rows existed than `candidate_limit`, and the snapshot is not complete
-([`coverage.go`](../internal/control/coverage.go) lines 486-502).
+([`coverage.go`](../internal/control/coverage.go) lines 513-529).
 `evidence_truncated: true` is separate: it means the latest evidence partition
 reached its per-tenant 5,000-series bound. The recent round partition trims its
 oldest 128 rows at the 2,048-row high-water mark and carries the newest evicted
@@ -321,7 +321,7 @@ POST /v1/a2a/mesh
 The mesh needs permission `agent.write`, at least two distinct sites and at most
 64. `mode` is `udp` (default) or `tcp`; `count` defaults to 5. One agent cannot
 stand for two sites ([`mesh.go`](../internal/a2a/mesh.go) lines 32, 126-176,
-[`v1.go`](../internal/control/v1.go) line 253). A sensor takes part only when
+[`v1.go`](../internal/control/v1.go) line 249). A sensor takes part only when
 its config sets `a2a.enabled: true`, which is off by default
 ([Active testing](features/active-testing.md#network-tests-and-agent-to-agent)).
 The tenant is the authenticated caller's tenant, never a body field. The `site`
@@ -347,7 +347,7 @@ canaries:
 
 Your probes show what your users see. Public outage feeds show what public
 observatories see. `GET /v1/outages` (permission `metrics.read`,
-[`v1.go`](../internal/control/v1.go) line 177) joins the two. The response keeps
+[`v1.go`](../internal/control/v1.go) line 175) joins the two. The response keeps
 them apart:
 
 - `vantage_events` are detections from your own tenant's results. A live one can
@@ -423,7 +423,7 @@ Check these before you claim outside-in coverage:
 - Every critical target has at least two fresh owned vantages (`covered`), or the
   review table names the gap.
 - `GET /v1/results/latest` (permission `test.read`) shows fresh results for each
-  probe pack ([`v1.go`](../internal/control/v1.go) line 154).
+  probe pack ([`v1.go`](../internal/control/v1.go) line 152).
 - `POST /v1/a2a/mesh` succeeds for the sites you mesh-test.
 - `GET /v1/outages` returns `coverage_notes`, and you copy them into the review.
 - Public outage feeds are off, or you enabled them after reading each source's

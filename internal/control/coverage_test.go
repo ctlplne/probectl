@@ -7,11 +7,14 @@
 package control
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/testspec"
 	"github.com/ctlplne/probectl/internal/topology"
 )
 
@@ -585,5 +588,56 @@ func TestCoverageRedundancyRequiresIndividuallyFreshTenantEvidence(t *testing.T)
 				t.Fatalf("next action does not match coverage: %+v", got)
 			}
 		})
+	}
+}
+
+// DPR-1123: two agents measured each other every 30 seconds while the matrix
+// called their test uncovered, because each result names the peer's address and
+// the test names the peer.
+func TestCoverageCountsAnAgentTestsOwnMeasurements(t *testing.T) {
+	now := time.Now().UTC()
+	seen := now.Add(-10 * time.Second)
+	candidate := func(agent, site string) store.CoverageCandidate {
+		return store.CoverageCandidate{TestID: "t1", TestName: "Branch to HQ", ProbeFamily: testspec.AgentType, Target: "hq",
+			IntervalSeconds: 30, AgentID: agent, Region: "eu", Site: site, AgentStatus: "online", LastSeenAt: &seen}
+	}
+	candidates := []store.CoverageCandidate{candidate("branch", "branch"), candidate("hq", "hq")}
+	var results, recent []ResultView
+	measure := func(testID, agent, address string, ago time.Duration) {
+		v := ResultView{ResultID: fmt.Sprint(testID, agent, ago), AgentID: agent, Type: "icmp", Target: address, ObservedAt: now.Add(-ago),
+			Attributes: map[string]string{otel.AttrTestID: testID, otel.AttrTestInterval: "30"}}
+		recent = append(recent, v)
+		if ago < 30*time.Second {
+			results = append(results, v)
+		}
+	}
+	for ago := 5 * time.Second; ago < 10*time.Minute; ago += 30 * time.Second {
+		measure("t1", "branch", "198.18.1.10", ago)
+		measure("t1", "hq", "198.18.2.10", ago)
+	}
+	matrix := func(results, recent []ResultView) []coverageMatrixItem {
+		return buildCoverageMatrix(candidates, readAsDefined(candidates, results), readAsDefined(candidates, recent), now.Add(-time.Hour), true, false, now)
+	}
+	items := matrix(results, recent)
+	if len(items) != 2 {
+		t.Fatalf("matrix has %d rows, want one for each site", len(items))
+	}
+	for _, item := range items {
+		if item.Status != "non_redundant" || item.ReadyAgentCount != 1 || item.IndependentVantageCount != 1 || item.ExecutionCadence.State != "on_cadence" {
+			t.Errorf("%s: %+v", item.Site, item)
+		}
+	}
+	if results[0].Type != "icmp" || results[0].Target != "198.18.1.10" {
+		t.Fatal("reading the evidence changed it")
+	}
+
+	// Another test's measurement, or another agent's, is not this test's.
+	results, recent = nil, nil
+	measure("t2", "branch", "198.18.1.10", 5*time.Second)
+	measure("t1", "stranger", "198.18.1.10", 5*time.Second)
+	for _, item := range matrix(results, recent) {
+		if item.Status != "uncovered" {
+			t.Errorf("%s took evidence that is not its own: %+v", item.Site, item)
+		}
 	}
 }

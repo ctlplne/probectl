@@ -11,10 +11,12 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/testspec"
 )
 
 // TestCoverageCandidatesCrossTenantIsolation proves the relational agent×test
@@ -163,4 +165,73 @@ func TestCoverageHistoricalEvidenceCrossTenantIsolation(t *testing.T) {
 			return nil
 		})
 	}
+}
+
+// DPR-1123: an agent test is run by the agents it names and by no other, so
+// they are its vantages, whatever they or anybody else can also do. A name that
+// belongs to another tenant's agent never joins.
+func TestCoverageCandidatesOfAnAgentTestAreItsOwnAgents(t *testing.T) {
+	ctx := context.Background()
+	pool := setup(ctx, t)
+	defer pool.Close()
+	newTenant := func(slug string) string {
+		t.Helper()
+		tn, err := NewTenants(pool).Create(ctx, fmt.Sprintf("%s-%d", slug, time.Now().UnixNano()), slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tn.ID
+	}
+	a, b := newTenant("agent-test-a"), newTenant("agent-test-b")
+	hq, branch, wildcard, foreign := covUUID(t), covUUID(t), covUUID(t), covUUID(t)
+	register := func(tenant, agent, site string, capabilities []string) {
+		t.Helper()
+		inTenant(ctx, t, pool, tenant, func(ctx context.Context, s tenancy.Scope) error {
+			_, err := (Agents{}).RegisterWithLabels(ctx, s, agent, site, site, "0.1.0", "", capabilities, map[string]string{"site": site})
+			return err
+		})
+	}
+	register(a, hq, "hq", []string{"icmp"})
+	register(a, branch, "branch", []string{"http"})
+	register(a, wildcard, "wildcard", nil) // no list means it runs anything
+	register(b, foreign, "foreign", nil)
+
+	inTenant(ctx, t, pool, a, func(ctx context.Context, s tenancy.Scope) error {
+		for name, tc := range map[string]struct {
+			params map[string]string
+			want   []string
+		}{
+			"both ways": {map[string]string{testspec.SourceAgentsParam: branch, testspec.DirectionParam: testspec.DirectionBoth}, []string{branch, hq}},
+			"one way":   {map[string]string{testspec.SourceAgentsParam: branch}, []string{branch}},
+		} {
+			test, err := (Tests{}).Create(ctx, s, TestInput{Name: name, Type: testspec.AgentType, Target: hq, Params: tc.params, IntervalSeconds: 30, TimeoutSeconds: 3, Enabled: true})
+			if err != nil {
+				return err
+			}
+			// The database would refuse this name through the API; prove the read
+			// does not depend on that.
+			if _, err := s.Q.Exec(ctx, `UPDATE tests SET params = jsonb_set(params, '{source_agents}', to_jsonb($2::text)) WHERE id = $1`, test.ID, branch+","+foreign); err != nil {
+				return err
+			}
+			rows, err := (Agents{}).CoverageCandidates(ctx, s, 50)
+			if err != nil {
+				return err
+			}
+			var got []string
+			for _, row := range rows {
+				if row.TestID == test.ID {
+					if row.EvidenceOnly || row.ProbeFamily != testspec.AgentType {
+						t.Errorf("%s: %+v", name, row)
+					}
+					got = append(got, row.AgentID)
+				}
+			}
+			slices.Sort(got)
+			slices.Sort(tc.want)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("%s: vantages %v, want the test's own agents %v", name, got, tc.want)
+			}
+		}
+		return nil
+	})
 }

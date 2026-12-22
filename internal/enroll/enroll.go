@@ -999,7 +999,7 @@ func (s *Service) issue(ctx context.Context, tenantID, agentID, hostname, versio
 					if !ok || domainErr.Kind != apierror.KindConflict {
 						return err
 					}
-					if _, err := (store.Agents{}).Reserve(ctx, sc, agentID, disambiguateAgentName(name, agentID), hostname, version, spiffe, capabilities); err != nil {
+					if _, err := (store.Agents{}).Reserve(ctx, sc, agentID, store.DisambiguateAgentName(name, agentID), hostname, version, spiffe, capabilities); err != nil {
 						return err
 					}
 				}
@@ -1026,18 +1026,6 @@ func (s *Service) issue(ctx context.Context, tenantID, agentID, hostname, versio
 		SPIFFEID: spiffe, TenantID: tenantID, AgentID: agentID,
 		Plane: plane, Serial: serialHex, NotAfter: notAfter,
 	}, nil
-}
-
-// disambiguateAgentName suffixes a hostname-derived agent name with a short,
-// stable slice of the agent id so distinct agents enrolling from hosts that
-// share a hostname get distinct names (CRY-09). The agent id is unique, so the
-// result cannot collide with another agent's name.
-func disambiguateAgentName(name, agentID string) string {
-	short := agentID
-	if len(short) > 8 {
-		short = short[:8]
-	}
-	return name + "-" + short
 }
 
 // Revoke stamps every identity of (tenant, agent) revoked, returns the
