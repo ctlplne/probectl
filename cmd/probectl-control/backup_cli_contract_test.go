@@ -380,6 +380,11 @@ func TestObjectStoreS3ModeUsesLockedEncryptedVerifiedCopies(t *testing.T) {
 printf '%s\n' "$*" >> "$AWS_LOG"
 case " $* " in
   *" s3api get-object-lock-configuration "*) printf '%s\n' "${AWS_LOCK_MODE:-}" ;;
+  *" s3api list-objects-v2 "*) printf 'probectl/20260714T000000Z/tenant/a/one.png\nprobectl/20260714T000000Z/tenant/a/two.png\n' ;;
+  *" s3 cp "*"s3://dr-backups/"*"/one.png - "*) printf 'one' ;;
+  *" s3 cp "*"s3://dr-backups/"*"/two.png - "*) printf 'two' ;;
+  *" s3 cp "*"s3://live-objects/"*"/one.png - "*) printf 'one' ;;
+  *" s3 cp "*"s3://live-objects/"*"/two.png - "*) printf '%s' "${AWS_RESTORED_TWO:-two}" ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(bin, "aws"), []byte(fakeAWS), 0o755); err != nil {
@@ -415,8 +420,20 @@ esac
 
 	restore := exec.Command("bash", filepath.Join(root, "scripts/restore_objectstore.sh"), "s3://dr-backups/probectl/20260714T000000Z", "s3://live-objects/probectl")
 	restore.Env = commandEnv("AWS_LOCK_MODE=COMPLIANCE", "PROBECTL_OBJECTSTORE_RESTORE_ACK=replace-objectstore")
-	if out, err := restore.CombinedOutput(); err != nil {
+	if out, err := restore.CombinedOutput(); err != nil || !strings.Contains(string(out), "2 objects compared by content") {
 		t.Fatalf("locked S3 restore failed: %v\n%s", err, out)
+	}
+	// A sync judges by size and date, so an object with other contents of the
+	// same size got past it.
+	corrupt := exec.Command("bash", filepath.Join(root, "scripts/restore_objectstore.sh"), "s3://dr-backups/probectl/20260714T000000Z", "s3://live-objects/probectl")
+	corrupt.Env = commandEnv("AWS_LOCK_MODE=COMPLIANCE", "PROBECTL_OBJECTSTORE_RESTORE_ACK=replace-objectstore", "AWS_RESTORED_TWO=owt")
+	if out, err := corrupt.CombinedOutput(); err == nil || !strings.Contains(string(out), "tenant/a/two.png differs from its backup") {
+		t.Fatalf("a restored object with other contents passed: %v\n%s", err, out)
+	}
+	listing := exec.Command("bash", filepath.Join(root, "scripts/restore_objectstore.sh"), "s3://dr-backups/probectl/20260714T000000Z", "s3://live-objects/probectl")
+	listing.Env = commandEnv("AWS_LOCK_MODE=COMPLIANCE", "PROBECTL_OBJECTSTORE_RESTORE_ACK=replace-objectstore", "AWS_RESTORED_TWO=owt", "PROBECTL_OBJECTSTORE_S3_VERIFY=listing")
+	if out, err := listing.CombinedOutput(); err != nil || !strings.Contains(string(out), "contents were NOT compared") {
+		t.Fatalf("a listing-only restore has to say what it left out: %v\n%s", err, out)
 	}
 
 	insecure := exec.Command("bash", filepath.Join(root, "scripts/backup_objectstore.sh"), "s3://dr-backups/probectl")

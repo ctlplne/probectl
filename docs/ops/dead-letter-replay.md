@@ -316,8 +316,10 @@ too-old sample, while another permanent 4xx may mean a malformed request or
 authorization problem. For old samples, widen the Prometheus receiver's
 out-of-order window (`tsdb.out_of_order_time_window`) and resend the samples
 from their source. Replay cannot land them until the cause is fixed. The
-repository ships no setting for that window in its Prometheus manifests, so
-configure it on your receiver. The same comment names a VictoriaMetrics flag
+production Compose profile sets the window to 24 hours
+([`prometheus.yml`](../../deploy/compose/prod/prometheus.yml)). Set it yourself on
+any other receiver, to at least the longest outage your agents buffer through. The
+same comment names a VictoriaMetrics flag
 *(unverified: the repository does not show that flag's effect)*.
 
 The device regression checks both pooled and tenant-namespaced lanes and

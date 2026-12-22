@@ -9,8 +9,11 @@
 # Filesystem restore verifies the sealed artifact checksum before decrypting
 # directly into a sibling staging directory (no plaintext tar at rest), then
 # swaps directories while preserving the previous target as *.pre-restore-*.
-# S3/MinIO restore syncs a backup prefix to the target and verifies no dry-run
-# drift remains. Custom endpoints must use verified HTTPS.
+# S3/MinIO restore syncs a backup prefix to the target, verifies no dry-run drift
+# remains, and then reads every object back from both sides and compares its
+# SHA-256: a sync judges by size and date only. For a store too large to read
+# twice, PROBECTL_OBJECTSTORE_S3_VERIFY=listing leaves that step out and says so.
+# Custom endpoints must use verified HTTPS.
 set -euo pipefail
 
 MODE="${PROBECTL_OBJECTSTORE_MODE:-filesystem}"
@@ -85,6 +88,12 @@ case "${MODE}" in
       case "${ENDPOINT}" in https://*) ;; *) fail "custom S3/MinIO endpoint must use verified https://" ;; esac
     fi
     command -v aws >/dev/null 2>&1 || fail "aws CLI is required for S3/MinIO mode"
+    VERIFY="${PROBECTL_OBJECTSTORE_S3_VERIFY:-content}"
+    case "${VERIFY}" in
+      content) command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required" ;;
+      listing) ;;
+      *) fail "PROBECTL_OBJECTSTORE_S3_VERIFY must be content or listing" ;;
+    esac
     aws_args=(aws)
     [ -z "${ENDPOINT}" ] || aws_args+=(--endpoint-url "${ENDPOINT}")
     target_bucket="${TARGET#s3://}"
@@ -117,7 +126,26 @@ case "${MODE}" in
     aws_sync "${BACKUP%/}/" "${TARGET%/}/" --delete --only-show-errors
     drift="$(aws_sync "${BACKUP%/}/" "${TARGET%/}/" --dryrun --delete)"
     [ -z "${drift}" ] || fail "restore verification found backup/target drift: ${drift}"
-    echo "restore_objectstore: restored and verified ${BACKUP%/}/ -> ${TARGET%/}/"
+    if [ "${VERIFY}" = listing ]; then
+      echo "restore_objectstore: restored ${BACKUP%/}/ -> ${TARGET%/}/; names, sizes and dates match, contents were NOT compared"
+      exit 0
+    fi
+    backup_path="${BACKUP#s3://}"
+    backup_path="${backup_path%/}"
+    backup_prefix="${backup_path#*/}/"
+    content_sha() { "${aws_args[@]}" s3 cp --only-show-errors "$1" - | sha256sum | cut -d' ' -f1; }
+    keys="$("${aws_args[@]}" s3api list-objects-v2 --bucket "${backup_path%%/*}" --prefix "${backup_prefix}" \
+      --query 'Contents[].[Key]' --output text)"
+    compared=0
+    while IFS= read -r key; do
+      case "${key}" in "" | None) continue ;; esac
+      name="${key#"${backup_prefix}"}"
+      want="$(content_sha "${BACKUP%/}/${name}" </dev/null)"
+      got="$(content_sha "${TARGET%/}/${name}" </dev/null)"
+      [ "${want}" = "${got}" ] || fail "restored object ${name} differs from its backup (sha256 ${got}, want ${want})"
+      compared=$((compared + 1))
+    done <<<"${keys}"
+    echo "restore_objectstore: restored and verified ${BACKUP%/}/ -> ${TARGET%/}/ (${compared} objects compared by content)"
     ;;
 
   *) fail "PROBECTL_OBJECTSTORE_MODE must be filesystem or s3" ;;

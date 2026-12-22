@@ -329,8 +329,12 @@ record count and a byte count. A long enough outage sheds the newest results
 
 `restore_postgres.sh`, `restore_clickhouse.sh` and `restore_objectstore.sh` in
 `filesystem` mode verify the artifact's `.sha256` before they open, copy, drop or
-restore anything. The `s3` mode of `restore_objectstore.sh` has no checksum step.
-It syncs the backup prefix and then checks for drift (`restore_objectstore.sh:70-121`). **Checksum sidecars are required restore inputs**:
+restore anything. The `s3` mode of `restore_objectstore.sh` has no sidecar to
+check. It syncs the backup prefix, checks for drift, then reads every object back
+from both sides and compares its SHA-256 (`restore_objectstore.sh:70-121`). Set
+`PROBECTL_OBJECTSTORE_S3_VERIFY=listing` to skip that last step on a store too
+large to read twice; the script then says that contents were not compared.
+**Checksum sidecars are required restore inputs**:
 the artifact and its `.sha256` file travel together.
 
 The steps below continue the running example. You need the same KEK as for the

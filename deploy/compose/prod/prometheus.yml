@@ -10,3 +10,10 @@ global:
   evaluation_interval: 30s
 
 scrape_configs: []
+
+# Agents buffer while the control plane is away and then send what they kept, so
+# samples can arrive behind newer ones. Without a window Prometheus refuses them
+# for good.
+storage:
+  tsdb:
+    out_of_order_time_window: 24h

@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -370,6 +371,21 @@ func TestDurableComposeOverlayStaysRendered(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(repoRoot(t), "deploy", "compose", "prod", f)); err != nil {
 			t.Errorf("durable profile file deploy/compose/prod/%s: %v", f, err)
 		}
+	}
+	// Agents send what they buffered during an outage. Without a window
+	// Prometheus refuses those samples for good.
+	var prometheus struct {
+		Storage struct {
+			TSDB struct {
+				Window string `yaml:"out_of_order_time_window"`
+			} `yaml:"tsdb"`
+		} `yaml:"storage"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, "deploy", "compose", "prod", "prometheus.yml")), &prometheus); err != nil {
+		t.Fatal(err)
+	}
+	if window, err := time.ParseDuration(prometheus.Storage.TSDB.Window); err != nil || window < time.Hour {
+		t.Errorf("Prometheus accepts samples up to %q late (%v), want an hour or more", prometheus.Storage.TSDB.Window, err)
 	}
 }
 
