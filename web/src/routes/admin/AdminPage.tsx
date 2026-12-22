@@ -38,7 +38,6 @@ import {
   fleetMetadata,
   flattenAgents,
   type Agent,
-  type AgentEnrollToken,
   type AgentL7CapturePosture,
   type CollectorPlane,
   type CollectorRegistration,
@@ -74,7 +73,7 @@ const BreakGlassConsentCard = lazy(() =>
 import { DateTime } from '../../time/DateTime'
 import { formatDuration } from '../../i18n/number'
 import { safeInternalTo } from '../../lib/links'
-import { agentEnrollCommand, defaultControlPlaneURL } from '../enrollment'
+import { AddTestAgent } from '../AddTestAgent'
 import styles from '../pages.module.css'
 import { FilterBar, SavedViews } from '../listControls'
 import { filterValue, filtersForSave, setURLFilters } from '../urlFilters'
@@ -295,130 +294,12 @@ function FleetActionDialog({
 // --- Admin & Settings: the agent fleet (live /v1/agents) + secret-backend
 // health (S41, live /v1/secrets/health) ---
 
+/** The key it makes works once, so nothing of it outlives the dialog (WEB-22). */
 function AgentEnrollDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { permissions } = useAuth()
-  const canEnroll = permissions.includes('agent.write')
   const { t } = useI18n()
-  const mint = useMintAgentEnrollToken()
-  const [name, setName] = useState('')
-  const [agentID, setAgentID] = useState('')
-  const [ttlMinutes, setTTLMinutes] = useState('60')
-  const [server, setServer] = useState(defaultControlPlaneURL)
-  const [created, setCreated] = useState<AgentEnrollToken | null>(null)
-
-  // WEB-22: the join token is a one-time secret. Clear it whenever the dialog
-  // closes so it never lingers in state/DOM and reopening shows a fresh mint
-  // form rather than the stale token.
-  useEffect(() => {
-    if (!open) setCreated(null)
-  }, [open])
-
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    if (!canEnroll) return
-    const ttl = Number(ttlMinutes)
-    const input = {
-      ...(agentID.trim() ? { agent_id: agentID.trim() } : {}),
-      ...(name.trim() ? { name: name.trim() } : {}),
-      ...(Number.isFinite(ttl) && ttl > 0 ? { ttl_seconds: Math.round(ttl * 60) } : {}),
-    }
-    mint.mutate(input, { onSuccess: setCreated })
-  }
-
-  const command = created
-    ? agentEnrollCommand(created, server.trim() || defaultControlPlaneURL())
-    : ''
-  const expires = created ? new Date(created.expires_at).toISOString() : ''
-
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={created ? t('admin.agentDialog.createdTitle') : t('admin.agentDialog.title')}
-      footer={
-        created ? (
-          <span className={styles.actions}>
-            <Button
-              variant="secondary"
-              onClick={() => void navigator.clipboard?.writeText(command)}
-            >
-              <Icon name="check" /> {t('admin.agentDialog.copyCommand')}
-            </Button>
-            <Button variant="primary" onClick={onClose}>
-              {t('admin.agentDialog.done')}
-            </Button>
-          </span>
-        ) : null
-      }
-    >
-      {created ? (
-        <div className={styles.form}>
-          <p className={styles.editionsLede}>
-            {t('admin.agentDialog.tokenExpires', {
-              id: created.id,
-              expires,
-            })}
-          </p>
-          <Field label={t('admin.agentDialog.token')} value={created.token} readOnly />
-          <Field label={t('admin.agentDialog.command')} value={command} readOnly />
-          <p className={styles.editionsLede}>{t('enrollment.stdinHint')}</p>
-          <p className={styles.editionsLede}>
-            {created.server_cert_pin
-              ? t('admin.agentDialog.pinHint')
-              : t('admin.agentDialog.caHint')}
-          </p>
-        </div>
-      ) : (
-        <form
-          className={styles.form}
-          onSubmit={(e) => {
-            void submit(e)
-          }}
-        >
-          <Field
-            label={t('admin.agentDialog.label')}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="edge-probe-1"
-            hint={t('admin.agentDialog.labelHint')}
-          />
-          <Field
-            label={t('admin.agentDialog.pinnedID')}
-            value={agentID}
-            onChange={(e) => setAgentID(e.target.value)}
-            placeholder={t('admin.agentDialog.pinnedPlaceholder')}
-            hint={t('admin.agentDialog.pinnedHint')}
-          />
-          <Field
-            label={t('admin.agentDialog.ttl')}
-            type="number"
-            min={1}
-            value={ttlMinutes}
-            onChange={(e) => setTTLMinutes(e.target.value)}
-            hint={t('admin.agentDialog.ttlHint')}
-          />
-          <Field
-            label={t('admin.agentDialog.controlURL')}
-            value={server}
-            onChange={(e) => setServer(e.target.value)}
-            hint={t('admin.agentDialog.controlURLHint')}
-          />
-          {mint.isError ? (
-            <p role="alert" className={styles.editionsLede}>
-              {mint.error.message}
-            </p>
-          ) : null}
-          <span className={styles.actions}>
-            <Button type="submit" variant="primary" disabled={!canEnroll || mint.isPending}>
-              <Icon name="admin" />{' '}
-              {mint.isPending ? t('admin.agentDialog.minting') : t('admin.agentDialog.mint')}
-            </Button>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              {t('admin.cancel')}
-            </Button>
-          </span>
-        </form>
-      )}
+    <Modal open={open} onClose={onClose} title={t('addAgent.title')}>
+      {open ? <AddTestAgent onDone={onClose} /> : null}
     </Modal>
   )
 }

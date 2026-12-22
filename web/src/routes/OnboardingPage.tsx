@@ -19,17 +19,11 @@ import {
   Select,
   StatusDot,
 } from '../components'
-import {
-  useMintAgentEnrollToken,
-  useOnboardingProgress,
-  type AgentEnrollToken,
-  type CollectorPlane,
-  type OnboardingReadiness,
-} from '../api/agents'
+import { useOnboardingProgress, type CollectorPlane, type OnboardingReadiness } from '../api/agents'
 import { useCreateScimToken, type CreatedScimToken } from '../api/identity'
 import { useCreateTest, type Test } from '../api/tests'
 import { Page } from './RoutePage'
-import { agentEnrollCommand, defaultControlPlaneURL } from './enrollment'
+import { AddTestAgent } from './AddTestAgent'
 import { agentTestSyncYAML, handoutAllowsPrivateTargets } from './agentTestSync'
 import styles from './onboarding.module.css'
 import { useI18n } from '../i18n/useI18n'
@@ -165,14 +159,8 @@ export function OnboardingPage() {
   const { permissions } = useAuth()
   const canReadProgress = permissions.includes('agent.read')
   const onboardingProgress = useOnboardingProgress({ enabled: canReadProgress })
-  const mintAgent = useMintAgentEnrollToken()
   const createTest = useCreateTest()
   const createInvite = useCreateScimToken()
-
-  const [agentLabel, setAgentLabel] = useState('edge-canary-1')
-  const [agentTTLMinutes, setAgentTTLMinutes] = useState('60')
-  const [controlURL, setControlURL] = useState(defaultControlPlaneURL)
-  const [agentToken, setAgentToken] = useState<AgentEnrollToken | null>(null)
 
   const [testName, setTestName] = useState('first-loopback-check')
   const [testType, setTestType] = useState('icmp')
@@ -186,7 +174,6 @@ export function OnboardingPage() {
 
   const [inviteName, setInviteName] = useState('first-run-teammates')
   const [inviteToken, setInviteToken] = useState<CreatedScimToken | null>(null)
-  const canMintAgent = permissions.includes('agent.write')
   const canCreateTest = permissions.includes('test.write')
   const canInvite = permissions.includes('directory.write')
 
@@ -208,13 +195,9 @@ export function OnboardingPage() {
     : deploymentProfile
       ? 'onboarding.test.privateTargets.hosted'
       : 'onboarding.test.privateTargets.unknown'
-  const command = agentToken
-    ? agentEnrollCommand(agentToken, controlURL.trim() || defaultControlPlaneURL())
-    : ''
 
   const progress = useMemo<ReadinessStep[]>(() => {
-    const tokenCreated =
-      agentToken !== null || Boolean(persistedProgress?.agent_enroll_token_created)
+    const tokenCreated = Boolean(persistedProgress?.agent_enroll_token_created)
     return [
       {
         id: 'credential',
@@ -258,7 +241,6 @@ export function OnboardingPage() {
       },
     ]
   }, [
-    agentToken,
     persistedProgress?.agent_enroll_token_created,
     persistedProgress?.agent_connected,
     persistedProgress?.first_finding_visible,
@@ -279,24 +261,6 @@ export function OnboardingPage() {
   const activeProgressId = progress.find((item) => !item.done)?.id
   // The first answer is on its way; a failed read shows the steps, uncounted.
   const checking = onboardingProgress.isLoading && onboardingProgress.failureCount === 0
-
-  function submitAgent(e: FormEvent) {
-    e.preventDefault()
-    if (!canMintAgent) return
-    const ttl = Number(agentTTLMinutes)
-    mintAgent.mutate(
-      {
-        ...(agentLabel.trim() ? { name: agentLabel.trim() } : {}),
-        ...(Number.isFinite(ttl) && ttl > 0 ? { ttl_seconds: Math.round(ttl * 60) } : {}),
-      },
-      {
-        onSuccess: (token) => {
-          setAgentToken(token)
-          void onboardingProgress.refetch()
-        },
-      },
-    )
-  }
 
   function submitTest(e: FormEvent) {
     e.preventDefault()
@@ -534,62 +498,9 @@ export function OnboardingPage() {
           <CardHeader
             title={t('onboarding.agent.title')}
             description={t('onboarding.agent.description')}
-            actions={
-              agentToken ? <Badge tone="success">{t('onboarding.agent.tokenReady')}</Badge> : null
-            }
           />
           <CardBody>
-            <form className={styles.form} onSubmit={submitAgent}>
-              <Field
-                label={t('onboarding.agent.label')}
-                value={agentLabel}
-                onChange={(e) => setAgentLabel(e.target.value)}
-                placeholder="edge-canary-1"
-              />
-              <Field
-                label={t('onboarding.agent.ttl')}
-                type="number"
-                min={1}
-                value={agentTTLMinutes}
-                onChange={(e) => setAgentTTLMinutes(e.target.value)}
-              />
-              <Field
-                label={t('onboarding.agent.controlURL')}
-                value={controlURL}
-                onChange={(e) => setControlURL(e.target.value)}
-              />
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={mintAgent.isPending || !canMintAgent}
-              >
-                <Icon name="admin" />{' '}
-                {mintAgent.isPending ? t('onboarding.agent.minting') : t('onboarding.agent.mint')}
-              </Button>
-              {!canMintAgent ? (
-                <p className={styles.fieldHint}>
-                  {t('onboarding.permission.required', { permission: 'agent.write' })}
-                </p>
-              ) : null}
-              {mintAgent.isError ? (
-                <p className={styles.error} role="alert">
-                  {mintAgent.error.message}
-                </p>
-              ) : null}
-            </form>
-            {agentToken ? (
-              <div className={styles.receipt}>
-                <Field label={t('onboarding.agent.token')} value={agentToken.token} readOnly />
-                <Field label={t('onboarding.agent.command')} value={command} readOnly />
-                <p className={styles.fieldHint}>{t('enrollment.stdinHint')}</p>
-                <Button
-                  variant="secondary"
-                  onClick={() => void navigator.clipboard?.writeText(command)}
-                >
-                  <Icon name="check" /> {t('onboarding.agent.copyCommand')}
-                </Button>
-              </div>
-            ) : null}
+            <AddTestAgent />
           </CardBody>
         </Card>
 

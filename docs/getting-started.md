@@ -489,6 +489,11 @@ locale and time zone settings, and the sorted list of permission keys
 
 ### Step 3: enroll the first sensor
 
+**The short way:** **Admin & Settings → Agents → Enroll agent** makes one command
+that installs, enrolls and starts a test agent on any Linux host, and says when it
+is online ([Agent enrollment](agent/enrollment.md#the-short-way-one-command)). Then
+go on with step 4. The rest of this step does the same by hand.
+
 Get `probectl-agent` onto the sensor host. The v0.7.10 release carries signed
 binaries (`probectl-agent_v0.7.10_linux_amd64` and `..._arm64`) and `.deb` and
 `.rpm` packages. The [install front door](ops/install-front-door.md#step-1-download-and-verify-the-bundle)

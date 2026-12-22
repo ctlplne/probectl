@@ -218,8 +218,8 @@ func TestMaintainerScriptsBakeInTheAgent(t *testing.T) {
 		}
 	}
 	postinstall := readRepoFile(t, "deploy", "packaging", "scripts", "postinstall.sh")
-	if strings.Contains(postinstall, "--token <token>") || !strings.Contains(postinstall, "--token-stdin") ||
-		!strings.Contains(postinstall, "--expected-tenant") || !strings.Contains(postinstall, "--ca-file") {
+	if strings.Contains(postinstall, "--token <token>") || !strings.Contains(postinstall, "token on standard input") ||
+		!strings.Contains(postinstall, "--expected-tenant") || !strings.Contains(postinstall, "--ca-pin") {
 		t.Error("fresh-install guidance must keep enrollment tokens off process arguments and pin the tenant and server CA")
 	}
 	nfpm := readRepoFile(t, "deploy", "packaging", "nfpm.yaml")

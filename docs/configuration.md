@@ -632,10 +632,14 @@ it is non-empty ([`config.go:412-447`](../internal/agent/config.go)).
 | `PROBECTL_AGENT_BROWSER_WORKER_PATH` | `browser.worker.path` | worker program passed to the command, required only in local-worker mode; a present empty environment value clears the file setting for socket mode |
 | `PROBECTL_AGENT_BROWSER_WORKER_SOCKET` | `browser.worker.socket` | UNIX socket of a browser worker in a separate sidecar container. Socket mode needs no local worker command or path and refuses a combination. The shipped Helm chart sets the socket and explicitly clears command and path; its `extraEnv` cannot override those mode controls. Config loading is tested; a live Kubernetes pod startup remains unverified. |
 | `PROBECTL_AGENT_IDENTITY_SERVER` | `identity.server` | control-plane HTTPS base URL that turns on automatic certificate rotation: the agent rotates its mTLS identity at about two thirds of its lifetime through `/enroll/agent/rotate`. See [Agent enrollment](agent/enrollment.md) |
+| `PROBECTL_AGENT_HOSTNAME` | `agent.hostname` (this host's name) | what the console calls the agent |
+| `PROBECTL_AGENT_STATE_DIR` | — (`/var/lib/probectl-agent`) | only without a configuration file: where the agent keeps its identity and its buffer |
+| `PROBECTL_AGENT_ALLOW_PRIVATE_TARGETS` | — (`false`) | only without a configuration file: `true` sets `test_sync.allow_private_targets` and `a2a.allow_private_targets`, for an operator who runs both ends |
 | `PROBECTL_AGENT_JOIN_TOKEN` | — | a one-time join token for **first-boot enrollment**: with no identity yet, the agent redeems it, writes its identity and then runs. A present identity is never overwritten. See [Agent enrollment](agent/enrollment.md) |
 | `PROBECTL_AGENT_ENROLL_TOKEN_FILE` | `enroll.token_file` | a file that holds the join token (a mounted secret, read once, at most 64 KiB). A larger file is refused without exposing token bytes, and `PROBECTL_AGENT_JOIN_TOKEN` takes precedence |
 | `PROBECTL_AGENT_ENROLL_SERVER` | `enroll.server` | enrollment target for first-boot enrollment; defaults to `identity.server` |
 | `PROBECTL_AGENT_ENROLL_CA_PIN` | `enroll.ca_pin` | optional hex [SHA-256](glossary.md#sha-256) pin of the server certificate for first contact; without it `tls.ca_file` verifies the server |
+| `PROBECTL_AGENT_ENROLL_EXPECTED_TENANT` | `enroll.expected_tenant` | optional tenant UUID: a join token of another tenant is refused before it is spent |
 | — | `enroll.allow_plaintext_loopback` | development and test escape hatch for `http://localhost` enrollment. Default `false`; plaintext to any other host is always refused |
 | `PROBECTL_AGENT_CANARY_CA_DIR` | `tls.canary_ca_dir` | the one directory that a probe's `ca_file` parameter may reference (an allowlist of trust anchors for HTTP and DNS-over-TLS probes). Empty means the `ca_file` parameter is refused |
 | `PROBECTL_AGENT_LOG_LEVEL` | — | `debug`, `info` (default), `warn` or `error` |

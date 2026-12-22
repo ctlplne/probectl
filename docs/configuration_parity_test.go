@@ -23,7 +23,7 @@ var probectlEnvKeyRE = regexp.MustCompile(`PROBECTL_[A-Z0-9_]+`)
 
 var productionConfigGlobs = []string{
 	"../cmd/*/*.go",
-	"../internal/agent/config.go",
+	"../internal/agent/config*.go",
 	"../internal/browsercanary/*.go",
 	"../internal/cli/cli.go",
 	"../internal/cli/install.go",

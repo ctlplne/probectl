@@ -50,6 +50,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "join":
+			if err := runJoin(os.Args[2:], os.Stdin, os.Stdout, packagedHost()); err != nil {
+				fmt.Fprintln(os.Stderr, "probectl-agent:", err)
+				os.Exit(1)
+			}
+			return
 		case "rotate":
 			// Manual rotation uses the same proof-of-possession endpoint as the
 			// automatic ~2/3-lifetime loop. It is useful for an operator drill and
@@ -75,15 +81,15 @@ func main() {
 
 func run() error {
 	fs := flag.NewFlagSet("probectl-agent", flag.ContinueOnError)
-	configPath := fs.String("config", os.Getenv("PROBECTL_AGENT_CONFIG"), "path to the agent YAML config")
+	configPath := fs.String("config", os.Getenv("PROBECTL_AGENT_CONFIG"), "path to the agent YAML config; without one the agent joins the control plane that PROBECTL_AGENT_ENROLL_SERVER names")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		return err
 	}
+	load := func() (*agent.Config, error) { return agent.Load(*configPath) }
 	if *configPath == "" {
-		return fmt.Errorf("a config file is required (-config or PROBECTL_AGENT_CONFIG)")
+		load = agent.LoadWithoutFile
 	}
-
-	cfg, err := agent.Load(*configPath)
+	cfg, err := load()
 	if err != nil {
 		return err
 	}
@@ -131,6 +137,7 @@ func run() error {
 		Version:                version.Get().Version,
 		CAFile:                 cfg.TLS.CAFile,
 		CAPin:                  cfg.Enroll.CAPin,
+		ExpectedTenant:         cfg.Enroll.ExpectedTenant,
 		AllowPlaintextLoopback: cfg.Enroll.AllowPlaintextLoopback,
 	}, log); err != nil {
 		return err

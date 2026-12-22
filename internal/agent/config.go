@@ -151,6 +151,8 @@ type EnrollConfig struct {
 	// CAPin optionally pins the server certificate on first contact (hex
 	// sha256); otherwise tls.ca_file verifies the server.
 	CAPin string `yaml:"ca_pin"`
+	// ExpectedTenant refuses a token of any other tenant before spending it.
+	ExpectedTenant string `yaml:"expected_tenant,omitempty"`
 	// AllowPlaintextLoopback is a dev/test escape hatch for http://localhost
 	// enrollment only. Production bootstrap remains HTTPS-only.
 	AllowPlaintextLoopback bool `yaml:"allow_plaintext_loopback"`
@@ -347,12 +349,16 @@ func Load(path string) (*Config, error) {
 	if err := decodeConfigYAML(raw, &cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
-	cfg.applyEnv()
-	cfg.applyDefaults()
-	if err := cfg.validate(); err != nil {
+	return cfg.complete()
+}
+
+func (c *Config) complete() (*Config, error) {
+	c.applyEnv()
+	c.applyDefaults()
+	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	return &cfg, nil
+	return c, nil
 }
 
 func readConfigFile(path string) ([]byte, error) {
@@ -430,6 +436,7 @@ func (c *Config) applyEnv() {
 		}
 	}
 	override("PROBECTL_AGENT_GRPC_ADDR", &c.ControlPlane.GRPCAddr)
+	override("PROBECTL_AGENT_HOSTNAME", &c.Agent.Hostname)
 	override("PROBECTL_AGENT_TLS_CERT_FILE", &c.TLS.CertFile)
 	override("PROBECTL_AGENT_IDENTITY_SERVER", &c.Identity.Server)
 	override("PROBECTL_AGENT_CANARY_CA_DIR", &c.TLS.CanaryCADir)
@@ -464,6 +471,7 @@ func (c *Config) applyEnv() {
 	override("PROBECTL_AGENT_ENROLL_TOKEN_FILE", &c.Enroll.TokenFile)
 	override("PROBECTL_AGENT_ENROLL_SERVER", &c.Enroll.Server)
 	override("PROBECTL_AGENT_ENROLL_CA_PIN", &c.Enroll.CAPin)
+	override("PROBECTL_AGENT_ENROLL_EXPECTED_TENANT", &c.Enroll.ExpectedTenant)
 }
 
 // DefaultBufferDir is the store-and-forward buffer path when none is configured.

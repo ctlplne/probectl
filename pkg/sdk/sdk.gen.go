@@ -6362,8 +6362,9 @@ func (c *Client) DeletePolicy(ctx context.Context, req DeletePolicyRequest) erro
 
 // List agents
 type ListAgentsRequest struct {
-	After *string `json:"-"`
-	Limit *int    `json:"-"`
+	After *string   `json:"-"`
+	Limit *int      `json:"-"`
+	Id    *[]string `json:"-"`
 }
 
 func (c *Client) ListAgents(ctx context.Context, req ListAgentsRequest) (*AgentList, error) {
@@ -6374,6 +6375,11 @@ func (c *Client) ListAgents(ctx context.Context, req ListAgentsRequest) (*AgentL
 	}
 	if req.Limit != nil {
 		query.Set("limit", formatQueryValue(*req.Limit))
+	}
+	if req.Id != nil {
+		for _, value := range *req.Id {
+			query.Add("id", formatQueryValue(value))
+		}
 	}
 	var out AgentList
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {

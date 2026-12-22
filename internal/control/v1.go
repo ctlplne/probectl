@@ -791,15 +791,29 @@ func (s *Server) handleDeleteTest(w http.ResponseWriter, r *http.Request) error 
 
 // --- agents (registered via mTLS; the API manages their labels + lifecycle) ---
 
+const maxAgentIDs = 100
+
 func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) error {
 	// SCALE-010: cursor pagination (?after=<id>&limit=<n>) keeps a fleet-scale
 	// response bounded instead of loading every agent row.
 	after := r.URL.Query().Get("after")
 	limit := intQuery(r, "limit", store.DefaultAgentPageSize)
+	// ?id=<id>, up to maxAgentIDs times, asks for exactly these. One that has not
+	// joined yet is left out, so waiting for an agent is not an error.
+	ids := r.URL.Query()["id"]
+	if len(ids) > maxAgentIDs {
+		return apierror.Validation(fmt.Sprintf("at most %d agents can be asked for by id", maxAgentIDs))
+	}
 	var agents []store.Agent
 	var testSet *uint64
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		a, e := (store.Agents{}).ListPage(ctx, sc, after, limit)
+		var a []store.Agent
+		var e error
+		if len(ids) > 0 {
+			a, e = (store.Agents{}).ListByID(ctx, sc, ids)
+		} else {
+			a, e = (store.Agents{}).ListPage(ctx, sc, after, limit)
+		}
 		if e != nil {
 			return e
 		}
@@ -860,7 +874,7 @@ func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) error 
 		"rollouts_available":      rolloutsAvailable,
 	}
 	// next_cursor is the last id; absent when the page wasn't full (end of set).
-	if len(agents) == limit && limit > 0 {
+	if len(ids) == 0 && len(agents) == limit && limit > 0 {
 		resp["next_cursor"] = agents[len(agents)-1].ID
 	}
 	writeJSON(w, http.StatusOK, resp)

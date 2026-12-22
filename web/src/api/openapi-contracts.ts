@@ -466,6 +466,20 @@ export const API_CALL_CONTRACTS = [
   },
   {
     file: 'api/agents.ts',
+    method: 'GET',
+    path: '/agents?limit=1',
+    response: 'AgentsPage',
+    generated: 'ListAgentsResponse',
+  },
+  {
+    file: 'api/agents.ts',
+    method: 'GET',
+    path: "`/agents?id=${encodeURIComponent(id ?? '')}`",
+    response: 'AgentsPage',
+    generated: 'ListAgentsResponse',
+  },
+  {
+    file: 'api/agents.ts',
     method: 'POST',
     path: '/agents/enroll-tokens',
     response: 'AgentEnrollToken',

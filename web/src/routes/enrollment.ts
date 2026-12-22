@@ -13,10 +13,69 @@ export function defaultControlPlaneURL(): string {
   return window.location.origin
 }
 
-export function agentEnrollCommand(token: AgentEnrollToken, server: string): string {
-  const shellQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`
-  const trust = token.server_cert_pin
-    ? ` --ca-pin ${shellQuote(token.server_cert_pin)}`
-    : ' --ca-file /etc/probectl/control-plane-ca.crt'
-  return `probectl-agent enroll --server ${shellQuote(server)} --token-stdin --expected-tenant ${shellQuote(token.tenant_id)} --dir /var/lib/probectl-agent/identity${trust}`
+const shellQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`
+
+/** Where a test agent is going to run, and so which command installs it. */
+export type AgentHost = 'docker' | 'deb' | 'rpm' | 'installed'
+
+export interface AgentInstall {
+  token: AgentEnrollToken
+  /** This server as that computer reaches it: https://host:8443. */
+  server: string
+  name: string
+  allowPrivateTargets: boolean
+  /** The version this control plane runs, such as 0.7.11 or v0.7.11-local. */
+  controlVersion?: string
+}
+
+/**
+ * agentInstallCommand is everything between a bare Linux computer and an agent
+ * that is online. The key it holds works once and expires within the hour. The
+ * line with it starts with a space, which keeps it out of most shells' history,
+ * and no process list shows it.
+ */
+export function agentInstallCommand(host: AgentHost, install: AgentInstall): string {
+  const { token, server, name, allowPrivateTargets } = install
+  const version = /^v?(\d+\.\d+\.\d+)/.exec(install.controlVersion ?? '')?.[1]
+  if (host === 'docker') {
+    const settings: [string, string | undefined][] = [
+      ['STATE_DIR', '/state'],
+      ['JOIN_TOKEN', undefined], // taken from the shell, so the command does not hold it
+      ['ENROLL_SERVER', server],
+      ...(token.server_cert_pin
+        ? ([['ENROLL_CA_PIN', token.server_cert_pin]] as [string, string][])
+        : []),
+      ['ENROLL_EXPECTED_TENANT', token.tenant_id],
+      ...(name ? ([['HOSTNAME', name]] as [string, string][]) : []),
+      ...(allowPrivateTargets ? ([['ALLOW_PRIVATE_TARGETS', 'true']] as [string, string][]) : []),
+    ]
+    return [
+      ` export PROBECTL_AGENT_JOIN_TOKEN=${shellQuote(token.token)}`,
+      'docker run -d --name probectl-agent --restart unless-stopped --network host \\',
+      '  --user 0:0 --cap-drop ALL --cap-add NET_RAW -v probectl-agent:/state \\',
+      ...settings.map(
+        ([key, value]) =>
+          `  -e PROBECTL_AGENT_${key}${value === undefined ? '' : `=${shellQuote(value)}`} \\`,
+      ),
+      `  ghcr.io/ctlplne/probectl-agent:${version ? `v${version}` : 'latest'}`,
+      'unset PROBECTL_AGENT_JOIN_TOKEN',
+    ].join('\n')
+  }
+  const join = [
+    ` printf '%s\\n' ${shellQuote(token.token)} | sudo probectl-agent join \\`,
+    `  --server ${shellQuote(server)}${token.server_cert_pin ? ` --ca-pin ${shellQuote(token.server_cert_pin)}` : ''} \\`,
+    `  --expected-tenant ${shellQuote(token.tenant_id)}`,
+  ]
+  if (name) join[2] += ` --name ${shellQuote(name)}`
+  if (allowPrivateTargets) join[2] += ' --allow-private-targets'
+  if (host === 'installed') return join.join('\n')
+  const release = `https://github.com/ctlplne/probectl/releases/download/v${version}`
+  const install_ =
+    host === 'deb'
+      ? [
+          `curl -fLO "${release}/probectl-agent_${version}_$(dpkg --print-architecture).deb"`,
+          `sudo apt-get install -y "./probectl-agent_${version}_$(dpkg --print-architecture).deb"`,
+        ]
+      : [`sudo dnf install -y "${release}/probectl-agent-${version}-1.$(uname -m).rpm"`]
+  return [...install_, ...join].join('\n')
 }

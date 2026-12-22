@@ -5964,6 +5964,7 @@ export type DeletePolicyResponse = void
 export interface ListAgentsRequest {
   after?: string
   limit?: number
+  id?: string[]
 }
 
 export type ListAgentsResponse = AgentList
@@ -8573,6 +8574,7 @@ export class ProbectlSDKClient {
     const query = new URLSearchParams()
     if (request.after !== undefined) query.set("after", String(request.after))
     if (request.limit !== undefined) query.set("limit", String(request.limit))
+    if (request.id !== undefined) for (const value of request.id) query.append("id", String(value))
     return this.requestJSON<ListAgentsResponse>("GET", path, query, undefined)
   }
 

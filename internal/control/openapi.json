@@ -2444,6 +2444,21 @@
               "maximum": 1000,
               "default": 200
             }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "description": "Return exactly these agents (repeat the parameter, at most 100 times). An agent that has not joined yet, or is not the caller tenant's, is left out.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string"
+              }
+            }
           }
         ],
         "responses": {

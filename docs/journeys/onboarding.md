@@ -115,8 +115,9 @@ certificate whose Secure Production Identity Framework for Everyone ([SPIFFE](..
 After that the sensor connects over [mTLS](../glossary.md#mtls) (mutual
 [TLS](../glossary.md#tls)) to the sensor listener.
 
-Mint the token in the web user interface (UI) (First-run setup, **Enroll an agent**, button
-**Mint enrollment token**, permission `agent.write`) or with the command below.
+In the web user interface (UI), First-run setup, **Add a test agent**, makes one
+command that does all of this on the sensor's host (permission `agent.write`).
+For your own tooling, mint the token with the command below.
 The control-host database-direct form and its flags are in
 [Getting started, step 3](../getting-started.md#step-3-enroll-the-first-sensor).
 

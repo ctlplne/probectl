@@ -725,7 +725,16 @@ func (Agents) ListPage(ctx context.Context, s tenancy.Scope, afterID string, lim
 		q = `SELECT ` + agentCols + ` FROM agents ORDER BY id LIMIT $1`
 		args = []any{limit}
 	}
-	rows, err := s.Q.Query(ctx, q, args...)
+	return listAgents(ctx, s, q, args...)
+}
+
+// ListByID returns those of these agents that this tenant has, by ID.
+func (Agents) ListByID(ctx context.Context, s tenancy.Scope, ids []string) ([]Agent, error) {
+	return listAgents(ctx, s, `SELECT `+agentCols+` FROM agents WHERE id::text = ANY($1) ORDER BY id`, ids)
+}
+
+func listAgents(ctx context.Context, s tenancy.Scope, query string, args ...any) ([]Agent, error) {
+	rows, err := s.Q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

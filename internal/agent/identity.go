@@ -656,11 +656,8 @@ func enrollHTTPClientCapturing(caPin, caFile string) (*http.Client, func() []byt
 		}
 	}
 	return hc, func() []byte {
-		if caFile != "" {
-			b, err := os.ReadFile(caFile)
-			if err != nil {
-				return nil
-			}
+		// A file beside a pin can be the one this enrollment is about to write.
+		if b, err := os.ReadFile(caFile); caFile != "" && err == nil {
 			return b
 		}
 		mu.Lock()

@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/useAuth'
 import { apiFetch } from './client'
 
@@ -90,6 +90,7 @@ export interface AgentsPage {
   items: Agent[]
   next_cursor?: string
   control_version?: string
+  agent_transport_running?: boolean
   rollouts_available?: boolean
 }
 
@@ -230,8 +231,49 @@ export function useAgentNames(): ReadonlyMap<string, string> {
   return names.isError ? noNames : (names.data ?? noNames)
 }
 
+/** What an agent has to know of the control plane: its version, and that it listens. */
+export function useAgentGateway(): { version?: string; listening: boolean } {
+  const { tenant } = useAuth()
+  const page = useQuery({
+    queryKey: ['agents', tenant.id, 'gateway'],
+    staleTime: Infinity,
+    retry: false,
+    queryFn: ({ signal }) =>
+      apiFetch<AgentsPage>(`/agents?limit=1`, {
+        signal,
+        headers: { 'X-Probectl-Tenant': tenant.id },
+      }),
+  })
+  // Only a clear no counts as one: without an answer there is nothing to warn of.
+  const answer = page.isError ? undefined : page.data
+  return {
+    version: answer?.control_version,
+    listening: answer?.agent_transport_running !== false,
+  }
+}
+
+/** The agent that a handed-out key was made for, as soon as it has joined. */
+export function useAgentArrival(id: string | undefined) {
+  const { tenant } = useAuth()
+  return useQuery<Agent | null>({
+    queryKey: ['agents', tenant.id, 'arrival', id],
+    enabled: Boolean(id),
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.status === 'online' ? false : 3_000),
+    queryFn: async ({ signal }) => {
+      const page = await apiFetch<AgentsPage>(`/agents?id=${encodeURIComponent(id ?? '')}`, {
+        signal,
+        headers: { 'X-Probectl-Tenant': tenant.id },
+      })
+      return page.items[0] ?? null
+    },
+  })
+}
+
 export function useMintAgentEnrollToken() {
+  const client = useQueryClient()
   return useMutation({
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['onboarding', 'progress'] }),
     mutationFn: (input: MintAgentEnrollTokenInput) =>
       apiFetch<AgentEnrollToken>('/agents/enroll-tokens', {
         method: 'POST',

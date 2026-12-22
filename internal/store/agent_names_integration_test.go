@@ -49,6 +49,18 @@ func TestAgentNamesStayInTheirTenant(t *testing.T) {
 			if want := map[string]string{own.named: fmt.Sprintf("Ada's laptop %d", i), own.unnamed: "laptop-2"}; err == nil && !maps.Equal(got, want) {
 				t.Errorf("tenant %d reads the names %v, want %v", i, got, want)
 			}
+			if err != nil {
+				return err
+			}
+			agents, err := (Agents{}).ListByID(ctx, sc, ask)
+			if len(agents) != 2 {
+				t.Errorf("tenant %d lists %d agents by ID, want its own two", i, len(agents))
+			}
+			for _, agent := range agents {
+				if agent.TenantID != own.tenant || (agent.ID != own.named && agent.ID != own.unnamed) {
+					t.Errorf("tenant %d was given agent %s of tenant %s", i, agent.ID, agent.TenantID)
+				}
+			}
 			return err
 		})
 	}

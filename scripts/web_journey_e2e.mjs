@@ -214,11 +214,15 @@ async function main() {
       await runJourney(browser, baseURL, canonicalJourneys[0], async (page) => {
         await goto(page, baseURL, "/onboarding");
         await expectText(page, "0 of 4 readiness steps");
+        // Over plain http the page cannot know the server's https address.
         await page
-          .getByRole("button", { name: "Mint enrollment token", exact: true })
+          .getByLabel("Address of this server", { exact: true })
+          .fill("https://control.example:8443");
+        await page
+          .getByRole("button", { name: "Make the install command", exact: true })
           .click();
         await page
-          .getByLabel("Enrollment token", { exact: true })
+          .getByLabel("Install command", { exact: true })
           .waitFor({ state: "visible" });
         await page
           .getByRole("button", { name: "Create first test", exact: true })
@@ -325,7 +329,11 @@ async function main() {
         await page
           .getByRole("button", { name: "Provision", exact: true })
           .click();
-        await expectText(page, "silo-co");
+        // The reports card below names the tenant too, once it has loaded.
+        await page
+          .getByLabel("Tenant inventory table region", { exact: true })
+          .getByText("silo-co", { exact: true })
+          .waitFor({ state: "visible" });
         await page
           .getByRole("heading", {
             name: "probectl · PROVIDER PLANE",

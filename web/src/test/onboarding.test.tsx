@@ -148,8 +148,8 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     })
     expect(await screen.findByRole('heading', { name: /first-run setup/i })).toBeInTheDocument()
 
-    const agent = cardByHeading(/enroll an agent/i)
-    expect(within(agent).getByRole('button', { name: /mint enrollment token/i })).toBeDisabled()
+    const agent = cardByHeading(/add a test agent/i)
+    expect(within(agent).getByRole('button', { name: 'Make the install command' })).toBeDisabled()
     expect(within(agent).getByText(/request agent\.write/i)).toBeInTheDocument()
 
     const firstTest = cardByHeading(/create the first test/i)
@@ -176,22 +176,18 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
 
     expect(await screen.findByRole('heading', { name: /first-run setup/i })).toBeInTheDocument()
 
-    const agent = cardByHeading(/enroll an agent/i)
-    await user.clear(within(agent).getByLabelText(/agent label/i))
-    await user.type(within(agent).getByLabelText(/agent label/i), 'edge first')
-    await user.clear(within(agent).getByLabelText(/token ttl minutes/i))
-    await user.type(within(agent).getByLabelText(/token ttl minutes/i), '45')
-    await user.clear(within(agent).getByLabelText(/control plane url/i))
-    await user.type(within(agent).getByLabelText(/control plane url/i), 'https://control.example')
-    await user.click(within(agent).getByRole('button', { name: /mint enrollment token/i }))
+    const agent = cardByHeading(/add a test agent/i)
+    await user.type(within(agent).getByLabelText('Name'), 'edge first')
+    await user.clear(within(agent).getByLabelText('Address of this server'))
+    await user.type(
+      within(agent).getByLabelText('Address of this server'),
+      'https://control.example',
+    )
+    await user.click(within(agent).getByRole('button', { name: 'Make the install command' }))
 
-    expect(await screen.findByDisplayValue('pjt_onboarding_agent')).toBeInTheDocument()
-    expect(screen.getByLabelText<HTMLInputElement>(/enrollment command/i).value).toContain(
-      "probectl-agent enroll --server 'https://control.example' --token-stdin --expected-tenant '00000000-0000-0000-0000-000000000001'",
-    )
-    expect(screen.getByLabelText<HTMLInputElement>(/enrollment command/i).value).not.toContain(
-      'pjt_onboarding_agent',
-    )
+    const command = await within(agent).findByLabelText('Install command')
+    expect(command).toHaveTextContent("PROBECTL_AGENT_ENROLL_SERVER='https://control.example'")
+    expect(command).toHaveTextContent("PROBECTL_AGENT_HOSTNAME='edge first'")
 
     const firstTest = cardByHeading(/create the first test/i)
     expect(
@@ -216,7 +212,8 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     await user.click(within(invite).getByRole('button', { name: /create scim token/i }))
 
     expect(await screen.findByDisplayValue('scim_once_visible')).toBeInTheDocument()
-    expect(capture.enroll).toEqual({ name: 'edge first', ttl_seconds: 2700 })
+    expect(capture.enroll).toMatchObject({ name: 'edge first', ttl_seconds: 3600 })
+    expect(capture.enroll).not.toHaveProperty('tenant_id')
     expect(capture.test).toMatchObject({
       name: 'checkout-health',
       type: 'http',
@@ -282,10 +279,15 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     const firstRender = renderApp('/', { me: onboardingWriter })
     expect(await screen.findByRole('heading', { name: /first-run setup/i })).toBeInTheDocument()
 
-    const agent = cardByHeading(/enroll an agent/i)
-    await user.click(within(agent).getByRole('button', { name: /mint enrollment token/i }))
+    const agent = cardByHeading(/add a test agent/i)
+    await user.clear(within(agent).getByLabelText('Address of this server'))
+    await user.type(
+      within(agent).getByLabelText('Address of this server'),
+      'https://control.example',
+    )
+    await user.click(within(agent).getByRole('button', { name: 'Make the install command' }))
 
-    expect(await screen.findByDisplayValue('pjt_onboarding_agent')).toBeInTheDocument()
+    expect(await screen.findByText(/pjt_onboarding_agent/)).toBeInTheDocument()
     expect(
       screen.getByText(/a token exists; it counts once an agent connects/i),
     ).toBeInTheDocument()
@@ -297,8 +299,8 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     expect(
       await screen.findByText(/a token exists; it counts once an agent connects/i),
     ).toBeInTheDocument()
-    expect(screen.queryByDisplayValue('pjt_onboarding_agent')).not.toBeInTheDocument()
-    expect(capture.enroll).toMatchObject({ name: 'edge-canary-1', ttl_seconds: 3600 })
+    expect(screen.queryByText(/pjt_onboarding_agent/)).not.toBeInTheDocument()
+    expect(capture.enroll).toMatchObject({ ttl_seconds: 3600 })
   })
 
   test('guides every producer plane and routes flow through tenant-scoped collector registration', async () => {

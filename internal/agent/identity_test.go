@@ -218,6 +218,20 @@ func TestEnrollDoesNotForwardTokenOnTrustedHTTPSRedirect(t *testing.T) {
 // because server-ca.pem is loaded as a RootCAs pool to verify the control plane.
 // This drives the capture through the real Enroll entry point against a server
 // that presents a [leaf, CA] chain.
+// A joining agent is told where the server's trust will be kept, and that file
+// does not exist until this very enrollment has written it.
+func TestEnrollWithPinWritesTheTrustFileItWasGiven(t *testing.T) {
+	srv, pin := fakeControl(t)
+	dir := t.TempDir()
+	trust := filepath.Join(dir, IdentityServerCAFile)
+	if _, _, err := Enroll(context.Background(), EnrollOptions{Server: srv.URL, Token: "pjt_good", Dir: dir, Hostname: "h1", CAPin: pin, CAFile: trust}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(trust); err != nil || !strings.Contains(string(raw), "BEGIN CERTIFICATE") {
+		t.Fatalf("the enrolled agent has nothing to verify the control plane with: %v", err)
+	}
+}
+
 func TestEnrollPinCapturesIssuingCANotLeaf(t *testing.T) {
 	ca, err := crypto.GenerateCA("probectl Test CA", time.Hour)
 	if err != nil {

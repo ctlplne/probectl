@@ -1651,6 +1651,7 @@ export function fixtureFetch(
         display_name: 'Test Operator',
         mfa_satisfied: true,
         permissions: [
+          'agent.read',
           'agent.write',
           'test.write',
           'directory.write',

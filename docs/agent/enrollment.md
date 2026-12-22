@@ -187,6 +187,40 @@ directories
 
 ## Enrolling an agent
 
+### The short way: one command
+
+For a test agent, **Admin & Settings → Agents → Enroll agent** makes the whole
+command. Say what the agent is called and where it will run, paste the command
+there, and the dialog says when the agent is online. The token in it works once
+and expires within the hour. Its line starts with a space, which keeps it out of
+the history of most shells, and no process list shows it.
+
+- **With Docker** the command starts the agent's image with environment
+  variables alone. An agent without a configuration file enrolls with the control
+  plane that `PROBECTL_AGENT_ENROLL_SERVER` names, and has the defaults that a test
+  agent needs ([`config_join.go`](../../internal/agent/config_join.go)).
+- **With a package** it installs the package and runs `probectl-agent join`, which
+  you can also run yourself:
+
+  ```sh
+  printf '%s\n' "$TOKEN" | sudo probectl-agent join \
+    --server https://control.example:8443 --ca-pin <hex sha256> \
+    --expected-tenant 11111111-1111-4111-8111-111111111111 --name branch-office
+  ```
+
+  `join` writes `/etc/probectl/agent.yaml` (and keeps the old file beside it), hands
+  the token to the service, starts it and waits until it has joined. It also gives
+  the service the raw-socket permission that tracing the way to a target needs;
+  `--path-tracing=false` leaves that out ([`join.go`](../../cmd/probectl-agent/join.go)).
+  Leave out `--ca-pin` when the host already trusts the certificate.
+
+`--allow-private-targets`, or the check box in the dialog, lets tests from the
+console reach private addresses from that agent. It is off unless you ask for it,
+and the dialog offers it only where one operator owns both ends.
+
+The rest of this section is the same thing step by step, for other sensors and for
+your own tooling.
+
 ### Step 1: mint an enrollment token
 
 Pick one of two ways. They share one code path, `MintToken`.
@@ -396,8 +430,9 @@ On start, the agent looks at the directory of `tls.cert_file`
 
 The environment variable beats `enroll.token_file`. The enrollment target is
 `identity.server` unless `enroll.server` overrides it. The configuration keys
-are in [Configuration](../configuration.md). The boot path does not send an
-expected tenant. The agent never logs the token.
+are in [Configuration](../configuration.md). With `enroll.expected_tenant` a
+token of another tenant is refused before it is spent. The agent never logs the
+token.
 
 First-contact trust still applies. The boot enrollment verifies the server
 with `enroll.ca_pin` if set, else with the file at `tls.ca_file`, else with the
