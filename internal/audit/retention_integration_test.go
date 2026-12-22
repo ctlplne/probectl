@@ -1099,8 +1099,8 @@ func TestAuditRetentionReceiptRollbackPreservesSequenceAnchor(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "injected tenant receipt failure") || n != 0 {
 			t.Fatalf("failed tenant prune = (%d, %v), want rollback error", n, err)
 		}
-		if receiptRole != tenancy.AppRole {
-			t.Fatalf("tenant receipt role = %q, want %q", receiptRole, tenancy.AppRole)
+		if receiptRole != tenancy.AuditMaintenanceRole {
+			t.Fatalf("tenant receipt role = %q, want %q", receiptRole, tenancy.AuditMaintenanceRole)
 		}
 		assertTenantSeqPresent(t, pool, tenant.ID, 1)
 		assertTenantSeqPresent(t, pool, tenant.ID, 2)
@@ -1846,10 +1846,10 @@ func isolatedProviderRetentionPool(t *testing.T, admin *pgxpool.Pool) *pgxpool.P
 			(LIKE public.provider_audit_stream_head INCLUDING ALL)`,
 		`GRANT USAGE ON SCHEMA ` + quoted + ` TO probectl_provider`,
 		`GRANT USAGE ON SCHEMA ` + quoted + ` TO probectl_audit_pruner`,
-		// The production grants after 0272 reserve DELETE for maintenance.
+		// The production grants reserve DELETE for maintenance (0272, 0303).
 		`GRANT SELECT, INSERT ON ` + quoted + `.provider_audit_events TO probectl_provider`,
-		`GRANT SELECT, DELETE ON ` + quoted + `.provider_audit_events TO probectl_audit_pruner`,
-		`GRANT SELECT, INSERT, UPDATE ON ` + quoted + `.provider_audit_stream_head TO probectl_provider`,
+		`GRANT SELECT, INSERT, DELETE ON ` + quoted + `.provider_audit_events TO probectl_audit_pruner`,
+		`GRANT SELECT, INSERT, UPDATE ON ` + quoted + `.provider_audit_stream_head TO probectl_provider, probectl_audit_pruner`,
 	} {
 		if _, err := admin.Exec(ctx, stmt); err != nil {
 			t.Fatalf("prepare isolated provider retention schema: %v", err)

@@ -267,10 +267,10 @@ tenant audit rows are pruned only below the SIEM delivery watermark):
   `values-multitenant.yaml` uses this exact mounted path.
 
 Provision the separate `probectl_audit_maintenance` PostgreSQL LOGIN through
-your database secret manager after migrations 0272/0273. Set
+your database secret manager after migration 0303. Set
 `NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB`; grant it
-`probectl_app`, `probectl_provider` and `probectl_audit_pruner` with
-`INHERIT FALSE, SET TRUE`. Give the API login no pruner membership. Set
+`probectl_audit_pruner` with `INHERIT FALSE, SET TRUE` and no other role. Give
+the API login no pruner membership. Set
 `audit.maintenance.databaseURL` to a **passwordless** `verify-full` URL and
 `audit.maintenance.passwordExistingSecret` to the dedicated Secret. The
 reference `irPublicKeySubPath` mounts only `ir-keys` from the tenant-object

@@ -41,8 +41,12 @@ func AssertIsolationPosture(ctx context.Context, pool *pgxpool.Pool) error {
 
 	// Assume the same restricted role InTenant uses, so the check reflects the
 	// ACTUAL runtime posture, not the connection's login role.
-	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+pgx.Identifier{AppRole}.Sanitize()); err != nil {
-		return fmt.Errorf("isolation posture: cannot assume %s (is the role provisioned? migrations/0007): %w", AppRole, err)
+	role := roleFor(ctx, AppRole)
+	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+pgx.Identifier{role}.Sanitize()); err != nil {
+		return fmt.Errorf("isolation posture: cannot assume %s (is the role provisioned? migrations/0007): %w", role, err)
+	}
+	if role != AppRole {
+		return assertRowSecurityPosture(ctx, tx) // the rest is about what the app role may reach
 	}
 	return AssertPostureTx(ctx, tx)
 }
@@ -65,6 +69,9 @@ func AssertLoginRolePosture(ctx context.Context, pool *pgxpool.Pool, allowSuperu
 		return fmt.Errorf("isolation posture: read login role: %w", err)
 	}
 	if !isSuper && !canBypass {
+		if roleFor(ctx, AppRole) != AppRole {
+			return nil // the audit clean-up login needs neither role
+		}
 		return assertProviderRoleAssumable(ctx, pool, roleName)
 	}
 	if allowSuperuser {
@@ -111,6 +118,33 @@ type postureQuerier interface {
 // querier. AssertIsolationPosture wraps it (begin + SET ROLE); the isolation
 // test suite calls it directly to prove the check is not vacuous.
 func AssertPostureTx(ctx context.Context, q postureQuerier) error {
+	if err := assertRowSecurityPosture(ctx, q); err != nil {
+		return err
+	}
+	if err := assertReportArtifactFormatGuards(ctx, q); err != nil {
+		return err
+	}
+	if err := assertStrictPreTenantPolicies(ctx, q); err != nil {
+		return err
+	}
+	if err := assertProviderPoliciesAreScoped(ctx, q); err != nil {
+		return err
+	}
+	if err := assertAppRoleWriteFence(ctx, q); err != nil {
+		return err
+	}
+	if err := assertKeyTablePosture(ctx, q); err != nil {
+		return err
+	}
+	if err := assertProviderDomainTablesNoAppAccess(ctx, q); err != nil {
+		return err
+	}
+	return assertAppGrantsMatchPolicies(ctx, q)
+}
+
+// assertRowSecurityPosture checks that the effective role is bound by row
+// security, and that every tenant table forces it.
+func assertRowSecurityPosture(ctx context.Context, q postureQuerier) error {
 	// 1. The effective role must be non-super, non-bypassrls. current_user is
 	// the assumed role after SET LOCAL ROLE.
 	var roleName string
@@ -229,28 +263,7 @@ func AssertPostureTx(ctx context.Context, q postureQuerier) error {
 		return fmt.Errorf("isolation posture: %d tenant table(s) without FORCE ROW LEVEL SECURITY: %s (refusing to start)",
 			len(offenders), strings.Join(offenders, ", "))
 	}
-	if err := assertSiloSchemaGuards(ctx, q, siloTables); err != nil {
-		return err
-	}
-	if err := assertReportArtifactFormatGuards(ctx, q); err != nil {
-		return err
-	}
-	if err := assertStrictPreTenantPolicies(ctx, q); err != nil {
-		return err
-	}
-	if err := assertProviderPoliciesAreScoped(ctx, q); err != nil {
-		return err
-	}
-	if err := assertAppRoleWriteFence(ctx, q); err != nil {
-		return err
-	}
-	if err := assertKeyTablePosture(ctx, q); err != nil {
-		return err
-	}
-	if err := assertProviderDomainTablesNoAppAccess(ctx, q); err != nil {
-		return err
-	}
-	return assertAppGrantsMatchPolicies(ctx, q)
+	return assertSiloSchemaGuards(ctx, q, siloTables)
 }
 
 type siloPostureTable struct {

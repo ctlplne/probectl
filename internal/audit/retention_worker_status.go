@@ -24,14 +24,11 @@ const RetentionWorkerMaxAge = 2 * time.Hour
 // successful tick, using the worker-only NOLOGIN prune role. A compromised API
 // login cannot forge this row through its app or provider memberships.
 func RecordRetentionWorkerSuccess(ctx context.Context, pool *pgxpool.Pool, window, floor time.Duration, siemIdentity string, pruneMasked bool) error {
-	tx, err := pool.Begin(ctx)
+	tx, err := tenancy.BeginProvider(tenancy.WithAuditMaintenance(ctx), pool)
 	if err != nil {
-		return err
+		return fmt.Errorf("begin audit retention heartbeat: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `SET LOCAL ROLE probectl_audit_pruner`); err != nil {
-		return fmt.Errorf("assume audit-pruner role for heartbeat: %w", err)
-	}
 	if _, err := tx.Exec(ctx, `INSERT INTO public.audit_retention_worker_status
 		(singleton, last_success_at, window_seconds, floor_seconds, siem_identity, prune_masked)
 		VALUES (true, now(), $1, $2, $3, $4)

@@ -119,7 +119,7 @@ func runAuditMaintenanceCommand(cmd string, getenv func(string) string) error {
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("ping audit maintenance database: %w", err)
 	}
-	if err := auditMaintenanceLoginPosture(ctx, pool); err != nil {
+	if ctx, err = prepareAuditMaintenance(ctx, pool, slog.Default()); err != nil {
 		return err
 	}
 	if cmd == "audit-retention-check" {
@@ -128,7 +128,43 @@ func runAuditMaintenanceCommand(cmd string, getenv func(string) string) error {
 	return runAuditRetention(ctx, cfg, pool, slog.Default())
 }
 
-func auditMaintenanceLoginPosture(ctx context.Context, pool *pgxpool.Pool) error {
+// prepareAuditMaintenance checks the login and returns the context under which
+// every transaction of this process assumes the clean-up role.
+func prepareAuditMaintenance(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) (context.Context, error) {
+	ctx = tenancy.WithAuditMaintenance(ctx)
+	if err := auditMaintenanceLoginPosture(ctx, pool, log); err != nil {
+		return ctx, err
+	}
+	tenancy.SetRouter(auditTenantRouter{pool: pool})
+	tenancy.SetSiloRequiredTables([]string{"audit_events", "siem_delivery"})
+	return ctx, nil
+}
+
+// auditTenantRouter finds the schema that holds a tenant's audit tables. The
+// worker runs without the isolation router of the control plane, and a siloed
+// tenant's records are not in the shared schema.
+type auditTenantRouter struct {
+	tenancy.PooledRouter
+	pool *pgxpool.Pool
+}
+
+func (r auditTenantRouter) TargetsFor(ctx context.Context, tenantID string) (tenancy.Targets, error) {
+	var schema *string
+	err := tenancy.InProvider(tenancy.WithAuditMaintenance(ctx), r.pool, func(ctx context.Context, q tenancy.Querier) error {
+		return q.QueryRow(ctx, `SELECT public.probectl_tenant_audit_schema($1::uuid)`, tenantID).Scan(&schema)
+	})
+	switch {
+	case err != nil:
+		return tenancy.Targets{}, fmt.Errorf("find the tenant's audit schema: %w", err)
+	case schema == nil:
+		return tenancy.Targets{}, fmt.Errorf("tenant %s is not registered", tenantID)
+	case *schema == "public":
+		return tenancy.Targets{Model: tenancy.IsolationPooled}, nil
+	}
+	return tenancy.Targets{Model: tenancy.IsolationSiloed, PGSchema: *schema}, nil
+}
+
+func auditMaintenanceLoginPosture(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) error {
 	if err := tenancy.AssertLoginRolePosture(ctx, pool, false); err != nil {
 		return fmt.Errorf("audit maintenance login posture: %w", err)
 	}
@@ -142,8 +178,11 @@ func auditMaintenanceLoginPosture(ctx context.Context, pool *pgxpool.Pool) error
 	if err != nil {
 		return fmt.Errorf("inspect audit maintenance memberships: %w", err)
 	}
-	if login != "probectl_audit_maintenance" || !app || !provider || !pruner || inherited {
-		return errors.New("audit maintenance login must have assume-only app, provider and pruner roles")
+	if login != "probectl_audit_maintenance" || !pruner || inherited {
+		return errors.New("audit maintenance login must be able to assume probectl_audit_pruner, and must not inherit it")
+	}
+	if app || provider {
+		log.Warn("the audit maintenance login can still assume probectl_app or probectl_provider, which it no longer needs: REVOKE probectl_app, probectl_provider FROM probectl_audit_maintenance")
 	}
 	if err := tenancy.AssertIsolationPosture(ctx, pool); err != nil {
 		return fmt.Errorf("audit maintenance tenant isolation posture: %w", err)
@@ -186,10 +225,9 @@ func runAuditRetention(ctx context.Context, cfg auditMaintenanceConfig, pool *pg
 		if err != nil {
 			return err
 		}
+		// The control plane repairs an unfinished coverage record. Here the proof
+		// taken before each prune holds pruning back until it has.
 		worm.WithIRWORMDurability(sidecar)
-		if err := worm.ReconcileIRWORMDurability(ctx); err != nil {
-			return err
-		}
 	}
 	if err := worm.ReconcileProviderHead(ctx, pool); err != nil {
 		return err

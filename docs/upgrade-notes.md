@@ -24,6 +24,7 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.7.11 | [A governance edit keeps what it leaves out](#0711-a-governance-edit-keeps-what-it-leaves-out) | You change the governance policy through the [API](glossary.md#api), the CLI or the provider console's API, and rely on a missing field being reset | [`edit.go`](../internal/govern/edit.go) |
 | v0.7.11 | [A fairness edit keeps what it leaves out](#0711-a-fairness-edit-keeps-what-it-leaves-out) | Your scripts set per-tenant fairness bounds through the provider API and rely on a missing bound being reset | [`fairness.go`](../ee/provider/fairness.go) |
 | v0.7.11 | [Viewer and Editor read the same in every tenant](#0711-viewer-and-editor-read-the-same-in-every-tenant) | You have [tenants](glossary.md#tenant) besides the default one, or people who hold the Viewer or Editor role in them | [`0300`](../migrations/0300_system_roles_match_in_every_tenant.sql) |
+| v0.7.11 | [The audit clean-up login needs one role](#0711-the-audit-clean-up-login-needs-one-role) | You provisioned the `probectl_audit_maintenance` database login yourself, as the [Helm](glossary.md#helm) chart asks | [`0303`](../migrations/0303_audit_maintenance_role_reach.sql) |
 | v0.7.11 | [A detection override keeps what it leaves out](#0711-a-detection-override-keeps-what-it-leaves-out) | You have rule files in `PROBECTL_NDR_RULES_DIR` that change a shipped rule | [`rules.go`](../internal/threat/rules.go) |
 | v0.7.0 | [Historical audit records](#historical-audit-records-during-upgrade) | Upgrading from v0.6.5 | [`audit.go`](../internal/audit/audit.go) |
 | v0.7.0 | [Per-tenant quarantine by default](#070-per-tenant-quarantine-by-default) | `siloed_isolation` license with a siloed or hybrid [tenant](glossary.md#tenant) | [`config.go`](../internal/config/config.go), [`0130_tenant_quarantine.sql`](../migrations/0130_tenant_quarantine.sql) |
@@ -85,6 +86,20 @@ Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its 
 **What changed:** the upgrade gives each built-in role the same permissions in every tenant. It takes nothing away and does not touch roles you made yourself. [Admin](admin.md) lists what each role holds.
 
 **Before upgrading:** if someone in another tenant must not use the assistant or the explorer, give them a role of your own instead of Viewer or Editor. Sending data to a remote AI model still needs that tenant's own consent ([AI egress](ai-egress.md)).
+
+### 0.7.11: the audit clean-up login needs one role
+
+**Release:** v0.7.11. Evidence: [`0303_audit_maintenance_role_reach.sql`](../migrations/0303_audit_maintenance_role_reach.sql).
+
+**Who this affects:** installs that provisioned the `probectl_audit_maintenance` database login by hand. The production Compose file updates its own login on the next `up`.
+
+**What changed:** the clean-up worker now does everything as `probectl_audit_pruner`, which reaches audit records and nothing else. Its login no longer needs `probectl_app` or `probectl_provider`. The worker also prunes siloed tenants, whose records are in their own schema and were never pruned before.
+
+**After the upgrade**, once every worker runs v0.7.11, take the two extra roles away. Until then the worker runs and logs a warning:
+
+```sql
+REVOKE probectl_app, probectl_provider FROM probectl_audit_maintenance;
+```
 
 ### 0.7.11: a detection override keeps what it leaves out
 

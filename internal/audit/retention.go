@@ -198,6 +198,7 @@ func (r *RetentionRunner) Tick(ctx context.Context) (RetentionSummary, error) {
 	if r == nil || (!r.policy.Enabled() && r.tenantWindow == nil) {
 		return sum, nil
 	}
+	ctx = tenancy.WithAuditMaintenance(ctx)
 	now := r.now()
 	if r.policy.Enabled() {
 		switch {
@@ -461,6 +462,7 @@ func pruneProviderWithProofReceipt(
 	if receipt == nil {
 		return 0, fmt.Errorf("prune provider audit: receipt appender is required")
 	}
+	ctx = tenancy.WithAuditMaintenance(ctx)
 	tx, err := tenancy.BeginProvider(ctx, pool)
 	if err != nil {
 		return 0, fmt.Errorf("begin provider audit prune: %w", err)
@@ -553,9 +555,6 @@ func pruneProviderWithProofReceipt(
 		return 0, fmt.Errorf("verify provider audit before prune: %w", err)
 	}
 
-	if _, err := tx.Exec(ctx, `SET LOCAL ROLE probectl_audit_pruner`); err != nil {
-		return 0, fmt.Errorf("assume audit-pruner role for provider prefix: %w", err)
-	}
 	cutSeq, cutHash, pruned, err := deleteProviderPrefix(
 		ctx,
 		tx,
@@ -564,9 +563,6 @@ func pruneProviderWithProofReceipt(
 	)
 	if err != nil {
 		return 0, err
-	}
-	if _, restoreErr := tx.Exec(ctx, `SET LOCAL ROLE probectl_provider`); restoreErr != nil {
-		return 0, fmt.Errorf("restore provider role after audit prune: %w", restoreErr)
 	}
 	if pruned == 0 {
 		if err := tx.Commit(ctx); err != nil {
@@ -598,13 +594,12 @@ func pruneProviderWithProofReceipt(
 }
 
 // PruneTenant applies the same atomic retention transition to one tenant. The
-// transaction runs as the least-privilege app role: verification reads use the
-// app's GUC-scoped SELECT. The prefix delete temporarily assumes the dedicated
-// audit-pruner role; head/anchor advances use constrained definers that take
-// the tenant id as an argument and enforce prefix-only, monotonic semantics
-// (AUD-04). The maintenance login is an explicitly privileged trust boundary;
-// request-serving roles cannot call the delete definer (docs/guardrails.md
-// G7-1, G7-7).
+// whole transaction runs as tenancy.AuditMaintenanceRole, bound to the tenant:
+// it may read and append the tenant's audit rows under the same row policies as
+// the app role, and delete them only through a definer that takes the tenant id
+// and enforces prefix-only, monotonic semantics (AUD-04). Request-serving
+// logins cannot assume that role or call the definer (docs/guardrails.md G7-1,
+// G7-7).
 func PruneTenant(
 	ctx context.Context,
 	pool *pgxpool.Pool,
@@ -653,7 +648,7 @@ func pruneTenantWithReceipt(
 		return 0, fmt.Errorf("prune tenant audit: receipt appender is required")
 	}
 	var pruned int64
-	tctx := tenancy.WithTenant(tenancy.WithSiloTableLock(ctx), tenancy.ID(tenantID)) // D-73: multi-statement maintenance
+	tctx := tenancy.WithTenant(tenancy.WithSiloTableLock(tenancy.WithAuditMaintenance(ctx)), tenancy.ID(tenantID)) // D-73: multi-statement maintenance
 	err := tenancy.InTenant(
 		tctx,
 		pool,
@@ -661,7 +656,7 @@ func pruneTenantWithReceipt(
 			if err := requireDatabaseRole(
 				ctx,
 				scope.Q,
-				tenancy.AppRole,
+				tenancy.AuditMaintenanceRole,
 			); err != nil {
 				return fmt.Errorf("verify tenant audit maintenance role: %w", err)
 			}
@@ -681,11 +676,6 @@ func pruneTenantWithReceipt(
 				return fmt.Errorf("verify tenant audit before prune: %w", err)
 			}
 
-			// A request-serving login has no membership in this role. Switching
-			// fails closed before any delete without the maintenance credential.
-			if _, err := scope.Q.Exec(ctx, `SET LOCAL ROLE probectl_audit_pruner`); err != nil {
-				return fmt.Errorf("assume audit-pruner role: %w", err)
-			}
 			cutSeq, cutHash, deleted, err := deleteTenantPrefix(
 				ctx,
 				scope.Q,
@@ -695,9 +685,6 @@ func pruneTenantWithReceipt(
 			)
 			if err != nil {
 				return err
-			}
-			if _, restoreErr := scope.Q.Exec(ctx, `SET LOCAL ROLE probectl_app`); restoreErr != nil {
-				return fmt.Errorf("restore tenant app role after audit prune: %w", restoreErr)
 			}
 			if deleted == 0 {
 				return nil
@@ -715,8 +702,7 @@ func pruneTenantWithReceipt(
 
 			// The prefix delete and anchor advance ran through the SECURITY
 			// DEFINER functions; the mandatory receipt is ordinary tenant audit
-			// DML, appended here as the same NOBYPASSRLS app role that owns the
-			// rest of this routed transaction.
+			// DML under the tenant's row policies.
 			if err := receipt(
 				ctx,
 				scope,

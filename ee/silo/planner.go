@@ -87,8 +87,8 @@ func quoteLiteral(s string) string { return `'` + strings.ReplaceAll(s, `'`, `''
 //  5. schema USAGE for the provider plane (for the audit_subject_erasures /
 //     ir_attribution_records capabilities it still holds directly). audit_events
 //     carries NO direct provider grant (AUD-04): retention/erase run through the
-//     public SECURITY DEFINER functions. The app role keeps audit_events
-//     append-only (SELECT/INSERT only).
+//     public SECURITY DEFINER functions. The app role and the audit clean-up
+//     role keep audit_events append-only (SELECT/INSERT only).
 func ProvisionPlan(schema string, tenantTables []string) []string {
 	q := quoteIdent(schema)
 	plan := []string{
@@ -96,6 +96,7 @@ func ProvisionPlan(schema string, tenantTables []string) []string {
 		"GRANT USAGE ON SCHEMA " + q + " TO probectl_app",
 		"GRANT USAGE ON SCHEMA " + q + " TO probectl_provider",
 		"GRANT USAGE ON SCHEMA " + q + " TO probectl_syslog_replay_eraser",
+		"GRANT USAGE ON SCHEMA " + q + " TO probectl_audit_pruner",
 	}
 	for _, t := range TenantOwned(tenantTables) {
 		plan = append(plan, provisionTablePlan(schema, t)...)
@@ -495,6 +496,12 @@ func tableRolePlan(quotedTable, table string) []string {
 			"REVOKE ALL ON " + quotedTable + " FROM probectl_app",
 			"GRANT SELECT, INSERT ON " + quotedTable + " TO probectl_app",
 			"REVOKE ALL ON " + quotedTable + " FROM probectl_provider",
+			"GRANT SELECT, INSERT ON " + quotedTable + " TO probectl_audit_pruner",
+		}
+	case "siem_delivery":
+		return []string{
+			"GRANT SELECT, INSERT, UPDATE, DELETE ON " + quotedTable + " TO probectl_app",
+			"GRANT SELECT ON " + quotedTable + " TO probectl_audit_pruner",
 		}
 	case "audit_subject_erasures":
 		return []string{
@@ -514,6 +521,7 @@ func tableRolePlan(quotedTable, table string) []string {
 			"REVOKE ALL ON " + quotedTable + " FROM probectl_app",
 			"REVOKE ALL ON " + quotedTable + " FROM probectl_provider",
 			"GRANT SELECT, INSERT ON " + quotedTable + " TO probectl_provider",
+			"GRANT SELECT ON " + quotedTable + " TO probectl_audit_pruner",
 		}
 	case "dashboard_report_artifacts", "dashboard_report_artifact_chunks", "bgp_flow_capture_objects", "bgp_flow_capture_receipts", "bgp_flow_capture_payloads", "bgp_flow_capture_intents", "bgp_flow_capture_intent_payloads", "device_counter_captures", "device_counter_capture_sources", "device_config_policy_revisions", "psa_autotask_adjustment_pending", "psa_halo_sync_pending":
 		return []string{
@@ -537,7 +545,7 @@ func auditWriteFencePlan(quotedTable, table string) []string {
 	roles := ""
 	switch table {
 	case "audit_events":
-		roles = "probectl_app"
+		roles = "probectl_app, probectl_audit_pruner"
 	case "audit_subject_erasures":
 		roles = "probectl_app, probectl_provider"
 	default:
@@ -663,7 +671,8 @@ func CatchUpPlan(schema string, cat Catalog) []string {
 		if providerMaintainedTable(t) {
 			// Provider maintenance tables need schema access whether catch-up
 			// creates them or repairs an existing/restored copy.
-			plan = append(plan, "GRANT USAGE ON SCHEMA "+q+" TO probectl_provider")
+			plan = append(plan, "GRANT USAGE ON SCHEMA "+q+" TO probectl_provider",
+				"GRANT USAGE ON SCHEMA "+q+" TO probectl_audit_pruner")
 			break
 		}
 	}

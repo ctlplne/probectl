@@ -448,6 +448,14 @@ clock, `audit_retention_days` and the inventory of what is kept where are in
   removes execute permission from the request-serving app/provider roles.
   Only the separate maintenance login can assume its prune role. The same
   migration removes the provider role's direct `DELETE` on its audit stream.
+- That prune role is all the login has
+  ([`0303`](../migrations/0303_audit_maintenance_role_reach.sql)). It reads and
+  appends audit records under the same row policies as the app role, reads the
+  list of tenants and how long each keeps its records, and can reach no
+  telemetry, user, token or setting. It works for siloed tenants too, whose
+  records are in their own schema
+  (`TestAuditRetentionWorkerNeedsOnlyItsOwnRole` in
+  [`audit_retention_worker_integration_test.go`](../cmd/probectl-control/audit_retention_worker_integration_test.go)).
 - The prefix delete, the prune-anchor move and an append-only
   `audit.retention_prune` receipt (counts and cursors, no deleted payload)
   commit in one database transaction. The tenant chain is verified before the

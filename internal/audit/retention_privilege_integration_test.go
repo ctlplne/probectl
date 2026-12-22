@@ -68,16 +68,14 @@ func TestAuditPruneDefinerOnlyMaintenanceRole(t *testing.T) {
 	if _, err := tx.Exec(ctx, `CREATE ROLE probectl_qa_audit_maintenance NOLOGIN NOSUPERUSER NOBYPASSRLS`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `GRANT probectl_app, probectl_provider, probectl_audit_pruner TO probectl_qa_audit_maintenance`); err != nil {
+	if _, err := tx.Exec(ctx, `GRANT probectl_audit_pruner TO probectl_qa_audit_maintenance`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.Exec(ctx, `SET LOCAL SESSION AUTHORIZATION probectl_qa_audit_maintenance`); err != nil {
 		t.Fatal(err)
 	}
-	for _, role := range []string{"probectl_app", "probectl_provider", "probectl_audit_pruner"} {
-		if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+role); err != nil {
-			t.Fatalf("maintenance session cannot assume %s: %v", role, err)
-		}
+	if _, err := tx.Exec(ctx, "SET LOCAL ROLE probectl_audit_pruner"); err != nil {
+		t.Fatalf("maintenance session cannot assume its role: %v", err)
 	}
 	var allowed bool
 	if err := tx.QueryRow(ctx, `SELECT has_function_privilege(current_user, $1, 'EXECUTE')`, sig).Scan(&allowed); err != nil {

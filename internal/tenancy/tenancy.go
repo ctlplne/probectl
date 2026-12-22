@@ -32,6 +32,28 @@ const DefaultTenantID ID = "00000000-0000-0000-0000-000000000001"
 // transaction so RLS is enforced regardless of the connecting role.
 const AppRole = "probectl_app"
 
+// AuditMaintenanceRole is the role the audit clean-up worker does all its work
+// as. It reaches the audit streams, the list of tenants and how long each keeps
+// its records, and nothing else: no telemetry, no users, no settings.
+const AuditMaintenanceRole = "probectl_audit_pruner"
+
+type auditMaintenanceKey struct{}
+
+// WithAuditMaintenance makes the tenant and provider transactions opened under
+// ctx assume AuditMaintenanceRole in place of AppRole and ProviderRole. Tenant
+// binding, silo routing and the row policies apply as before, so this can only
+// narrow what a transaction reaches.
+func WithAuditMaintenance(ctx context.Context) context.Context {
+	return context.WithValue(ctx, auditMaintenanceKey{}, true)
+}
+
+func roleFor(ctx context.Context, role string) string {
+	if on, _ := ctx.Value(auditMaintenanceKey{}).(bool); on {
+		return AuditMaintenanceRole
+	}
+	return role
+}
+
 // ErrNoTenant is returned (fail closed) when a tenant-scoped operation is
 // attempted without a tenant in context.
 var ErrNoTenant = errors.New("tenancy: no tenant in context")
@@ -102,7 +124,7 @@ func BeginProvider(ctx context.Context, pool *pgxpool.Pool) (pgx.Tx, error) {
 	if err != nil {
 		return nil, fmt.Errorf("begin provider tx: %w", err)
 	}
-	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+pgx.Identifier{ProviderRole}.Sanitize()); err != nil {
+	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+pgx.Identifier{roleFor(ctx, ProviderRole)}.Sanitize()); err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, fmt.Errorf("assume provider role: %w", err)
 	}
@@ -167,7 +189,7 @@ func inTenantTx(ctx context.Context, pool *pgxpool.Pool, options pgx.TxOptions,
 
 	// Drop to the restricted role so RLS applies, then bind the tenant. The role
 	// name is a constant; quote it as an identifier for safety.
-	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+pgx.Identifier{AppRole}.Sanitize()); err != nil {
+	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+pgx.Identifier{roleFor(ctx, AppRole)}.Sanitize()); err != nil {
 		return fmt.Errorf("assume app role: %w", err)
 	}
 	// Siloed tenants (S-T2): route tenant-owned tables to the tenant's own
