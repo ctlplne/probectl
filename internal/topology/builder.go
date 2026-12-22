@@ -7,6 +7,7 @@
 package topology
 
 import (
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -146,6 +147,22 @@ func (g *Graph) ObserveServiceEdge(in ServiceEdgeInput, at time.Time) {
 	g.UpsertEdge(Edge{From: src, To: dst, Kind: EdgeFlow, Label: in.Protocol, Attributes: attrs}, at)
 }
 
+// placedAddresses lists the interface addresses that say where a device is on the
+// network. Every device has 127.0.0.1 or another address that means "this host"
+// or "everybody", so those link it to no hop and tell it from no other device.
+// The address the collector reaches the device by always counts.
+func placedAddresses(in DeviceInput) []string {
+	placed := make([]string, 0, len(in.InterfaceIPs))
+	for _, address := range in.InterfaceIPs {
+		ip, err := netip.ParseAddr(strings.TrimSpace(address))
+		nowhere := err == nil && (ip.Unmap().IsLoopback() || ip.Unmap().IsUnspecified() || ip.Unmap().IsMulticast())
+		if address != "" && (!nowhere || address == in.Address) {
+			placed = append(placed, address)
+		}
+	}
+	return placed
+}
+
 // ObserveDevice folds a managed device into the graph: a device node, and a
 // device→hop edge per interface IP (linking the device plane onto the path
 // plane). Telemetry that exposes no interface IPs still yields the device
@@ -154,6 +171,7 @@ func (g *Graph) ObserveDevice(in DeviceInput, at time.Time) {
 	if in.Address == "" {
 		return
 	}
+	in.InterfaceIPs = placedAddresses(in)
 	// Capture competing source assertions before the graph's display-label
 	// upsert can replace the previous value. This is read-only evidence; it
 	// never chooses a winner or rewrites an entity.
@@ -166,9 +184,6 @@ func (g *Graph) ObserveDevice(in DeviceInput, at time.Time) {
 	g.UpsertNode(Node{ID: dev, Kind: NodeDevice, Label: label,
 		Attributes: map[string]string{"probectl.device.address": in.Address}}, at)
 	for _, ip := range in.InterfaceIPs {
-		if ip == "" {
-			continue
-		}
 		g.UpsertNode(Node{ID: hopID(ip), Kind: NodeHop, Label: ip}, at)
 		g.UpsertEdge(Edge{From: dev, To: hopID(ip), Kind: EdgeDevice}, at)
 	}

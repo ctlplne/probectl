@@ -8,6 +8,7 @@ package topology
 
 import (
 	"encoding/base64"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -260,6 +261,13 @@ func (g *Graph) pruneIdentityClaimsBeforeLocked(cutoff time.Time) int {
 	return deleted
 }
 
+// repeatsByDesign reports whether two devices may hold this address at once: a
+// link-local address is unique on its own link only.
+func repeatsByDesign(address, management string) bool {
+	ip, err := netip.ParseAddr(strings.TrimSpace(address))
+	return err == nil && ip.Unmap().IsLinkLocalUnicast() && address != management
+}
+
 func observeDeviceIdentity(g *Graph, in DeviceInput, at time.Time) {
 	source := strings.TrimSpace(in.Source)
 	if source == "" {
@@ -294,7 +302,7 @@ func observeDeviceIdentity(g *Graph, in DeviceInput, at time.Time) {
 		g.markIdentityClaimsTruncated()
 	}
 	for _, address := range interfaceIPs {
-		if strings.TrimSpace(address) == "" || strings.TrimSpace(in.Address) == "" {
+		if strings.TrimSpace(address) == "" || strings.TrimSpace(in.Address) == "" || repeatsByDesign(address, in.Address) {
 			continue
 		}
 		g.recordIdentityClaim(

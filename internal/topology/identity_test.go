@@ -52,6 +52,51 @@ func TestIdentityConflictsPreserveCompetingClaims(t *testing.T) {
 	}
 }
 
+// Every router answers SNMP with its loopback address. Two healthy ones are no
+// conflict and share no hop; two that claim one real address still are and do.
+func TestAddressesOfEveryHostNameNoDevice(t *testing.T) {
+	g := NewGraph("tenant-a")
+	at := time.Date(2026, 12, 23, 8, 0, 0, 0, time.UTC)
+	everywhere := []string{"127.0.0.1", "127.0.1.1", "::1", "::ffff:127.0.0.1", "0.0.0.0", "::", "224.0.0.1", "ff02::1"}
+	linkLocal := []string{"169.254.10.1", "fe80::1"}
+	for i, device := range []string{"10.0.0.1", "10.0.0.2"} {
+		own := "192.0.2." + strconv.Itoa(i+1)
+		g.ObserveDevice(DeviceInput{Address: device, Name: "router-" + strconv.Itoa(i), Source: "snmp",
+			InterfaceIPs: append(append([]string{device, own, ""}, everywhere...), linkLocal...)}, at)
+	}
+	if got := g.IdentityConflicts(); len(got.Items) != 0 {
+		t.Fatalf("two healthy routers are in conflict: %+v", got.Items)
+	}
+	hops := map[string]bool{}
+	for _, node := range g.SnapshotAt(at).Nodes {
+		if node.Kind == NodeHop {
+			hops[node.Label] = true
+		}
+	}
+	for _, address := range everywhere {
+		if hops[address] {
+			t.Errorf("%s, which every host has, became a hop of the network", address)
+		}
+	}
+	for _, address := range append([]string{"10.0.0.1", "192.0.2.1", "192.0.2.2"}, linkLocal...) {
+		if !hops[address] {
+			t.Errorf("the router's address %s is no hop", address)
+		}
+	}
+
+	g.ObserveDevice(DeviceInput{Address: "10.0.0.2", Name: "router-1", Source: "snmp", InterfaceIPs: []string{"192.0.2.1"}}, at)
+	if got := findIdentityConflict(g.IdentityConflicts().Items, IdentityInterfaceAddress); got == nil || got.Subject != "192.0.2.1" {
+		t.Fatalf("two routers with one real address: conflict = %+v", got)
+	}
+
+	// A collector on the device itself reaches it by its loopback address.
+	local := NewGraph("tenant-a")
+	local.ObserveDevice(DeviceInput{Address: "127.0.0.1", Name: "here", InterfaceIPs: []string{"127.0.0.1", "127.0.0.2"}}, at)
+	if nodes := local.SnapshotAt(at).Nodes; len(nodes) != 2 {
+		t.Fatalf("a device reached by loopback has nodes %+v, want itself and its hop", nodes)
+	}
+}
+
 func TestIdentityConflictsNeedDistinctValues(t *testing.T) {
 	g := NewGraph("tenant-a")
 	at := time.Date(2026, 7, 27, 8, 0, 0, 0, time.UTC)
