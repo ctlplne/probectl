@@ -59,6 +59,7 @@ type gnmiCollector struct {
 	agent  string
 	emit   Emitter
 	log    *slog.Logger
+	rates  interfaceRates
 
 	// dialOpts lets the mock-target test inject a bufconn dialer; production
 	// always builds its own transport credentials. targetOverride replaces the
@@ -157,6 +158,7 @@ func (c *gnmiCollector) streamOnce(ctx context.Context) (bool, error) {
 		received = true
 		if n := resp.GetUpdate(); n != nil {
 			if ms := c.normalize(n); len(ms) > 0 {
+				ms = append(ms, c.rates.derive(ms)...)
 				if err := c.emit.Emit(ctx, ms); err != nil {
 					c.log.Error("gnmi emit failed", "device", c.dev.Address, "error", err.Error())
 				}

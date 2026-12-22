@@ -85,6 +85,7 @@ type Runtime struct {
 	// and lives for the lifetime of the Runtime (one per device loop).
 	counterMu    sync.Mutex
 	counterCache map[counterKey]float64
+	rates        interfaceRates
 
 	outcomeMu          sync.Mutex
 	outcomeLastSuccess map[collectionOutcomeKey]time.Time
@@ -372,8 +373,10 @@ func (r *Runtime) pollOnce(ctx context.Context, dev Target, cred Credential) {
 	// CORRECT-001: preserve the legacy float-series reset/gap policy. A decrease
 	// alone cannot distinguish reset from wrap; exact billing evaluates the
 	// original source/clock/width evidence separately and never guesses one.
+	derived := r.rates.derive(metrics)
 	metrics, increases := r.filterCountersAndErrorIncreases(metrics)
 	metrics = append(metrics, increases...)
+	metrics = append(metrics, derived...)
 	metrics = append(metrics, r.reachabilityMetric(dev, inv.SysName, observedAt, true))
 
 	if err := r.emit.Emit(ctx, metrics); err != nil {

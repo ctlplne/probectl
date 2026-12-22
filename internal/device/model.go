@@ -27,6 +27,12 @@ const (
 	// counted since the previous poll. Derived on the agent from the cumulative
 	// counters; never negative, and absent across a counter reset.
 	MetricIfErrorsIncrease = "probectl.device.if.errors.increase"
+	// How fast an interface is going, and the share of its speed that its busier
+	// direction uses. Derived on the agent from the cumulative byte counters of
+	// two readings (interface_rates.go).
+	MetricIfInBits      = "probectl.device.if.in.bits.per.second"
+	MetricIfOutBits     = "probectl.device.if.out.bits.per.second"
+	MetricIfUtilization = "probectl.device.if.utilization"
 
 	MetricIfOperStatus        = "probectl.device.if.oper.status" // 1 = up, 0 = not up
 	MetricIfSpeedMbps         = "probectl.device.if.speed.mbps"

@@ -34,6 +34,17 @@ export const WATCH_METRICS: WatchMetric[] = [
     label: 'Interface errors since the last poll',
     unit: 'packets',
   },
+  { metric: 'probectl_device_if_utilization', label: 'Interface use', unit: 'percent' },
+  {
+    metric: 'probectl_device_if_in_bits_per_second',
+    label: 'Interface traffic in',
+    unit: 'bits per second',
+  },
+  {
+    metric: 'probectl_device_if_out_bits_per_second',
+    label: 'Interface traffic out',
+    unit: 'bits per second',
+  },
   { metric: 'probectl_device_cpu_utilization', label: 'Device CPU', unit: 'percent' },
   {
     metric: 'probectl_device_sensor_temperature_celsius',
@@ -56,6 +67,7 @@ export type WatchKind =
   | 'device-unreachable'
   | 'interface-down'
   | 'interface-errors'
+  | 'interface-full'
   | 'flow-query'
   | 'path-errors'
   | 'seasonal-flow'
@@ -117,6 +129,12 @@ export const WATCH_OPTIONS: WatchOption[] = [
     kind: 'interface-errors',
     title: 'An interface takes errors',
     description: 'Alert when an interface counts new input or output errors.',
+    subject: 'device',
+  },
+  {
+    kind: 'interface-full',
+    title: 'An interface fills up',
+    description: 'Alert when an interface uses more of its speed than a share you set.',
     subject: 'device',
   },
   {
@@ -277,6 +295,20 @@ export function presetFor(kind: WatchKind, subject: WatchSubject): RulePreset | 
           ? `An interface on ${who} counts new errors`
           : 'Any interface counts new errors',
         thresholdUnit: 'errors per poll',
+      }
+    case 'interface-full':
+      return {
+        name: who ? `${who} interface filling up` : 'Any interface filling up',
+        metric: 'probectl_device_if_utilization',
+        match,
+        comparison: 'gt',
+        threshold: 80,
+        severity: 'warning',
+        forN: 3,
+        watching: who
+          ? `An interface on ${who} uses more of its speed than the threshold`
+          : 'Any interface uses more of its speed than the threshold',
+        thresholdUnit: 'percent of its speed',
       }
     default:
       return null

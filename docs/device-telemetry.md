@@ -233,6 +233,8 @@ fed it. (Source of truth: `internal/device/model.go`.)
 | `probectl.device.if.{in,out}.{errors,discards}` | ifTable | `state/counters/...` | packets |
 | `probectl.device.if.in.{fcs,alignment}.errors` | EtherLike-MIB dot3HCStats / dot3Stats | — | packets (cumulative) |
 | `probectl.device.if.errors.increase` | Derived on the agent: input plus output errors since the previous poll; withheld on a first sample or a counter reset | — | packets |
+| `probectl.device.if.{in,out}.bits.per.second` | Derived on the agent from the byte counters of two readings; withheld on a first reading, on a counter reset, and for an interface that is down and carried nothing | the same | bit/s |
+| `probectl.device.if.utilization` | Derived on the agent: the busier direction as a share of the interface's speed | — (gNMI reports no speed) | percent |
 | `probectl.device.cpu.utilization` | hrProcessorLoad (avg) | — | percent |
 | `probectl.device.memory.{used,total}.bytes` | hrStorageTable (RAM row) | — | bytes |
 | `probectl.device.sensor.temperature.celsius` | ENTITY-SENSOR (opt-in) | — | °C |
