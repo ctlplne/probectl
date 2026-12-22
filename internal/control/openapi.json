@@ -7187,7 +7187,27 @@
             "description": "Feedback recorded."
           },
           "400": {
-            "description": "Invalid feedback.",
+            "description": "The body is not valid JSON, or has a field this route does not know.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This tenant was never given an answer with that answer_id. Checked only while answers are kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "answer_id is missing, rating is not up or down, or the comment is longer than 2000 characters.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11154,7 +11174,7 @@
         "x-required-permission": "flow.read",
         "operationId": "listFlowIngestQuality",
         "summary": "List bounded per-exporter flow ingest quality receipts",
-        "description": "Returns current, secret-free quality receipts only for ACL-accepted exporters in the caller's tenant. Raw datagrams, decoded flow fields, rejected-source addresses, credentials, and free-form errors are never retained by this path.",
+        "description": "Returns current, secret-free quality receipts for the flow exporters of the caller's tenant. A sender whose address is in none of a listener's allowed_sources is refused before decoding and listed with state refused, its address and a packet count, until three minutes after it was last refused. Raw datagrams, decoded flow fields, credentials, and free-form errors are never retained by this path.",
         "tags": [
           "flows"
         ],
@@ -16367,7 +16387,7 @@
       },
       "put": {
         "x-required-permission": "lifecycle.erase",
-        "summary": "Set the tenant's per-plane retention policy (null = deployment default; audited atomically)",
+        "summary": "Set the tenant's per-plane retention clocks, in days. A field you leave out keeps its value and 0 goes back to the deployment default (audited atomically)",
         "requestBody": {
           "required": true,
           "content": {
@@ -16875,7 +16895,7 @@
       },
       "put": {
         "x-required-permission": "governance.write",
-        "summary": "Set the calling tenant's own data-governance policy (AUD-12; Enterprise `governance` feature — 404 when unlicensed): classification overrides, the redaction floor (redact_from), redact_export, and the remote-AI egress consent (ai_remote_egress). Tenant comes from the authenticated principal, never the body; audited atomically in the tenant chain (governance.policy_set); governance.write. A management surface for the existing consent, not a relaxation — the AI egress gate still fails closed and redacts. A license past grace denies edits with license_read_only while the policy stays readable; withdrawing ai_remote_egress (and changing nothing else) is always accepted.",
+        "summary": "Set the calling tenant's own data-governance policy (AUD-12; Enterprise `governance` feature — 404 when unlicensed): classification overrides, the redaction floor (redact_from), redact_export, and the remote-AI egress consent (ai_remote_egress). A field you leave out stays as it is; a field you send replaces that field, and an empty object clears it. A category sent at its built-in class is not an override, so sending back what GET returned changes nothing. Tenant comes from the authenticated principal, never the body; audited atomically in the tenant chain (governance.policy_set); governance.write. A management surface for the existing consent, not a relaxation — the AI egress gate still fails closed and redacts. A license past grace denies edits with license_read_only while the policy stays readable; withdrawing ai_remote_egress (and changing nothing else) is always accepted.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16900,7 +16920,7 @@
                   },
                   "strategies": {
                     "type": "object",
-                    "description": "How each class is masked, by class (public, internal, confidential, pii). hash writes a keyed pseudonym: HMAC-SHA256 under the tenant's own sealed key, the same token for the same value within the tenant and unrelated tokens across tenants. Restricted values are always dropped; none is refused (raise redact_from instead). Omitted or empty keeps the partial default.",
+                    "description": "How each class is masked, by class (public, internal, confidential, pii). hash writes a keyed pseudonym: HMAC-SHA256 under the tenant's own sealed key, the same token for the same value within the tenant and unrelated tokens across tenants. Restricted values are always dropped; none is refused (raise redact_from instead). Omitted keeps the current strategies; an empty object goes back to the partial default.",
                     "additionalProperties": {
                       "type": "string",
                       "enum": ["partial", "hash", "drop"]
@@ -16916,6 +16936,12 @@
             "description": "OK"
           },
           "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
             "$ref": "#/components/responses/ErrorResponse"
           }
         }
@@ -37426,7 +37452,8 @@
             }
           },
           "bgp_running": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when something watches routing for this tenant: a registered BGP or BMP collector, a prefix monitor, or routing signals that already arrived. False with no items means nobody looked."
           },
           "effective_limit": {
             "type": "integer"
@@ -39653,7 +39680,8 @@
             }
           },
           "ebpf_running": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True when an eBPF agent is registered for this tenant or links are in the answer. False with no items means nobody looked."
           },
           "source": {
             "type": "string"
@@ -40168,7 +40196,8 @@
         "enum": [
           "healthy",
           "degraded",
-          "stale"
+          "stale",
+          "refused"
         ]
       },
       "FlowIngestQualityReceipt": {
@@ -40274,7 +40303,8 @@
               "queue_loss",
               "emit_loss",
               "no_valid_records",
-              "no_recent_packets"
+              "no_recent_packets",
+              "sender_not_allowed"
             ]
           },
           "next_action": {
@@ -40285,7 +40315,8 @@
               "verify_exporter_protocol",
               "reduce_local_ingest_pressure",
               "verify_local_bus_delivery",
-              "verify_exporter_delivery"
+              "verify_exporter_delivery",
+              "add_sender_to_allowed_sources"
             ]
           }
         },
@@ -40648,55 +40679,55 @@
               "integer",
               "null"
             ],
-            "minimum": 1,
-            "description": "Per-tenant flow retention in days; null uses the deployment default."
+            "minimum": 0,
+            "description": "Per-tenant flow retention in days. Leave it out to keep the current value; 0 goes back to the deployment default."
           },
           "otel_retention_days": {
             "type": [
               "integer",
               "null"
             ],
-            "minimum": 1,
-            "description": "Per-tenant OTLP trace/log retention in days; null uses the deployment default."
+            "minimum": 0,
+            "description": "Per-tenant OTLP trace/log retention in days. Leave it out to keep the current value; 0 goes back to the deployment default."
           },
           "ebpf_retention_days": {
             "type": [
               "integer",
               "null"
             ],
-            "minimum": 1,
-            "description": "Per-tenant eBPF aggregate retention in days; null uses the deployment default."
+            "minimum": 0,
+            "description": "Per-tenant eBPF aggregate retention in days. Leave it out to keep the current value; 0 goes back to the deployment default."
           },
           "path_retention_days": {
             "type": [
               "integer",
               "null"
             ],
-            "minimum": 1,
-            "description": "Per-tenant raw path/traceroute retention in days where the backend supports pruning; null uses the deployment default."
+            "minimum": 0,
+            "description": "Per-tenant raw path/traceroute retention in days. Leave it out to keep the current value; 0 goes back to the deployment default."
           },
           "audit_retention_days": {
             "type": [
               "integer",
               "null"
             ],
-            "minimum": 1,
-            "description": "Per-tenant local audit retention in days; null inherits the deployment window, and a finite value may only tighten a positive deployment maximum. Pruning still requires the tenant's durable SIEM watermark."
+            "minimum": 0,
+            "description": "Per-tenant local audit retention in days. Leave it out to keep the current value; 0 goes back to the deployment window, and a finite value may only tighten a positive deployment maximum. Pruning still requires the tenant's durable SIEM watermark."
           },
           "ai_answer_retention_days": {
             "type": [
               "integer",
               "null"
             ],
-            "minimum": 1,
-            "description": "Per-tenant persisted AI-answer retention in days; null uses the deployment default."
+            "minimum": 0,
+            "description": "Per-tenant persisted AI-answer retention in days. Leave it out to keep the current value; 0 goes back to the deployment default."
           },
           "object_retention_days": {
             "type": [
               "integer",
               "null"
             ],
-            "minimum": 1,
+            "minimum": 0,
             "description": "Per-tenant object-artifact retention target in days; enforcement may be delegated to the object store lifecycle."
           },
           "derived_identity_retention_days": {
@@ -40704,8 +40735,8 @@
               "integer",
               "null"
             ],
-            "minimum": 1,
-            "description": "Per-tenant topology/endpoint derived identity-cache retention in days; null uses the deployment default."
+            "minimum": 0,
+            "description": "Per-tenant topology/endpoint derived identity-cache retention in days. Leave it out to keep the current value; 0 goes back to the deployment default."
           }
         },
         "additionalProperties": false

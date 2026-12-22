@@ -155,6 +155,12 @@ describe('transport-isolated demo mode', () => {
     renderApp('/targets?demo=1')
     await screen.findByLabelText(/demo mode is active/i)
 
+    // Typing a capital D is not a command.
+    const field = document.body.appendChild(document.createElement('input'))
+    fireEvent.keyDown(field, { key: 'D', shiftKey: true })
+    field.remove()
+    expect(screen.getByLabelText(/demo mode is active/i)).toBeInTheDocument()
+
     fireEvent.keyDown(document, { key: 'D', shiftKey: true })
 
     await waitFor(() => expect(screen.queryByLabelText(/demo mode is active/i)).toBeNull())

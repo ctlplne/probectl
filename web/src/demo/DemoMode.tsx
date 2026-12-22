@@ -56,7 +56,11 @@ export function DemoModeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!active) return
     function onKeyDown(event: KeyboardEvent) {
-      if (event.shiftKey && event.key.toLowerCase() === 'd') {
+      // A capital D in a text field is text, not a command.
+      const typing =
+        event.target instanceof Element &&
+        event.target.closest('input, textarea, select, [contenteditable]')
+      if (event.shiftKey && event.key.toLowerCase() === 'd' && !typing) {
         event.preventDefault()
         exit()
       }

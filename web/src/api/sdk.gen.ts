@@ -3100,11 +3100,11 @@ export interface FlowIngestQualityReceipt {
   exporter_address: string
   last_packet_at: string
   last_valid_record_at: string | null
-  next_action: "continue_monitoring" | "verify_exporter_templates" | "verify_exporter_protocol" | "reduce_local_ingest_pressure" | "verify_local_bus_delivery" | "verify_exporter_delivery"
+  next_action: "continue_monitoring" | "verify_exporter_templates" | "verify_exporter_protocol" | "reduce_local_ingest_pressure" | "verify_local_bus_delivery" | "verify_exporter_delivery" | "add_sender_to_allowed_sources"
   packets_received: number
   protocol: "netflow" | "netflow5" | "netflow9" | "ipfix" | "sflow5"
   queue_dropped_records: number
-  reason: "receiving_valid_records" | "waiting_for_templates" | "template_missing" | "decode_errors" | "queue_loss" | "emit_loss" | "no_valid_records" | "no_recent_packets"
+  reason: "receiving_valid_records" | "waiting_for_templates" | "template_missing" | "decode_errors" | "queue_loss" | "emit_loss" | "no_valid_records" | "no_recent_packets" | "sender_not_allowed"
   records_decoded: number
   sampling_state: "unknown" | "unsampled" | "sampled" | "mixed"
   state: FlowIngestQualityState
@@ -3125,7 +3125,7 @@ export interface FlowIngestQualityResponse {
   truncated: boolean
 }
 
-export type FlowIngestQualityState = "healthy" | "degraded" | "stale"
+export type FlowIngestQualityState = "healthy" | "degraded" | "stale" | "refused"
 
 export interface FlowInterfaceRoleSource {
   context_id: string

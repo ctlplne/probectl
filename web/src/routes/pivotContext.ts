@@ -37,6 +37,9 @@ export type PivotReference =
 
 export interface ParsePivotContextOptions {
   now?: Date
+  /** Drops a reference the page already knows it may not open. Without it the
+   *  page asks the API, which answers 404 for an id outside the caller's tenant
+   *  or rights. */
   authorize?: (reference: PivotReference) => boolean
 }
 
