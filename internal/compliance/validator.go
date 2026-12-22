@@ -97,7 +97,7 @@ type Coverage struct {
 // maxSamples bounds per-rule violation evidence.
 const maxSamples = 20
 
-// reArmInterval is the bounded re-alert (renotify) window for a segmentation
+// reArmInterval is the default re-alert (renotify) window for a segmentation
 // violation. A rule emits at most one signal per interval per tenant: the first
 // violation signals immediately, further violations inside the interval are
 // suppressed (a persistent breach must not spam a fresh alert on every packet),
@@ -116,6 +116,7 @@ type Engine struct {
 	tenantPolicies map[string][]Policy // immutable tenant storage boundary; nil is legacy single-tenant policy mode
 	tenants        map[string]*tenantState
 	clock          func() time.Time
+	reArm          time.Duration // zero = reArmInterval
 	// handover is fixed by EnableRestore (F43): flow-plane observations dated
 	// before it come from the flow store through a restore; later ones, and
 	// every eBPF observation, are counted live.
@@ -129,7 +130,7 @@ type ruleState struct {
 	first, last   time.Time
 	// lastAlert is the observed-traffic time of the most recent violation signal
 	// this rule emitted (zero = never). It latches re-alerts to one per
-	// reArmInterval: a recurrence after the interval re-arms and signals again,
+	// window: a recurrence after the interval re-arms and signals again,
 	// so a breach that returns days later is not silently swallowed by a latch
 	// that previously only re-armed on an engine rebuild.
 	lastAlert time.Time
@@ -158,6 +159,20 @@ func NewEngine(policies []Policy) *Engine {
 	}
 }
 
+// WithReArm sets the re-alert window (PROBECTL_COMPLIANCE_REALERT), the one the
+// gate shared by the replicas uses too. Zero or less keeps the default.
+func (e *Engine) WithReArm(window time.Duration) *Engine {
+	e.reArm = window
+	return e
+}
+
+func (e *Engine) reArmWindow() time.Duration {
+	if e.reArm > 0 {
+		return e.reArm
+	}
+	return reArmInterval
+}
+
 // Policies returns legacy deployment-wide policy names (sorted). Tenant-bound
 // engines expose no global set; their readers use PoliciesFor with a tenant.
 func (e *Engine) Policies() []string {
@@ -179,7 +194,7 @@ func (e *Engine) tenant(id string) *tenantState {
 }
 
 // Observe validates one conversation and returns violation signals (at most one
-// per rule per reArmInterval — the signal carries the triggering evidence; the
+// per rule per re-alert window — the signal carries the triggering evidence; the
 // full sample trail lives in the results/evidence, and a breach that recurs
 // after the interval re-arms the latch and signals again).
 func (e *Engine) Observe(tenant string, f FlowObs) []incident.Signal {
@@ -198,10 +213,10 @@ func (e *Engine) Observe(tenant string, f FlowObs) []incident.Signal {
 	var sigs []incident.Signal
 	for _, hit := range e.apply(e.tenant(tenant), selected, f, 1, f.At, false) {
 		// Re-alert latch (time-based re-arm): signal on the first violation
-		// and again on any violation observed at least reArmInterval after the
+		// and again on any violation observed at least one window after the
 		// last signal; suppress recurrences inside the interval so a sustained
 		// breach doesn't flap. Counts and samples accrue regardless.
-		if hit.st.lastAlert.IsZero() || f.At.Sub(hit.st.lastAlert) >= reArmInterval {
+		if hit.st.lastAlert.IsZero() || f.At.Sub(hit.st.lastAlert) >= e.reArmWindow() {
 			hit.st.lastAlert = f.At
 			sigs = append(sigs, violationSignal(tenant, hit, f))
 		}

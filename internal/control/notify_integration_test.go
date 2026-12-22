@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -253,5 +254,58 @@ func TestInboundTenantIsolation(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatalf("get B incident: %v", err)
+	}
+}
+
+// Only the most recent incidents were compared with their tickets, so one that
+// was resolved while the ticket system was down kept an open ticket for good
+// once enough newer incidents had come in.
+func TestTicketSyncReachesAnOldResolvedIncident(t *testing.T) {
+	db := changeDB(t)
+	tenant, other := freshTenant(t, db, "notify-old-a"), freshTenant(t, db, "notify-old-b")
+	tickets := &captureConnector{name: "servicenow", cap: notify.CapabilityTicket, openRef: "sys-1"}
+	links := pgLinkStore{pool: db.Pool()}
+	d := notify.NewDispatcher(links, logging.New(io.Discard, "error", "json"))
+	d.Register(tenant, tickets)
+	d.Register(other, &captureConnector{name: "servicenow", cap: notify.CapabilityTicket, openRef: "sys-2"})
+	foreign := openIncidentVia(t, db, d, other, "10.9.9.9")
+	stale := openIncidentVia(t, db, d, tenant, "10.0.0.1")
+	openIncidentVia(t, db, d, tenant, "10.0.0.2")
+	newest := openIncidentVia(t, db, d, tenant, "10.0.0.3")
+
+	list := func(tenant string) (ids []string) {
+		t.Helper()
+		if err := tenancy.InTenant(tenancy.WithTenant(context.Background(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+			found, err := (store.Incidents{}).ForTicketSync(ctx, sc, 1)
+			for _, inc := range found {
+				ids = append(ids, inc.ID)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	if got := list(tenant); !slices.Equal(got, []string{newest.ID}) {
+		t.Fatalf("with every ticket in step the sync reads %v, want the newest incident", got)
+	}
+	// Resolved while nobody could tell the ticket system.
+	if err := tenancy.InTenant(tenancy.WithTenant(context.Background(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := (store.Incidents{}).Resolve(ctx, sc, stale.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(tenant); !slices.Equal(got, []string{newest.ID, stale.ID}) {
+		t.Errorf("the sync reads %v, want the newest and the old resolved incident %s", got, stale.ID)
+	}
+	if got := list(other); !slices.Equal(got, []string{foreign.ID}) {
+		t.Errorf("the other tenant's sync reads %v", got)
+	}
+	d.Reconcile(context.Background())
+	drainNotify(t, d, tenant)
+	link, err := links.Get(context.Background(), tenant, stale.ID, "servicenow")
+	if err != nil || link == nil || link.Status != "resolved" || tickets.resolved() != 1 {
+		t.Errorf("after a sync the old ticket is %+v (%v), closed %d times", link, err, tickets.resolved())
 	}
 }

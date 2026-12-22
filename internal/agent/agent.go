@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
 	agentmetrics "github.com/ctlplne/probectl/internal/agent/metrics"
@@ -175,7 +177,15 @@ func (a *Agent) forward(ctx context.Context) error {
 			if a.metrics != nil {
 				a.metrics.Error()
 			}
-			a.log.Warn("control-plane session ended; will reconnect", "error", err.Error())
+			if versionRefused(err) {
+				// Asking again sooner changes nothing; only an upgrade does.
+				backoff = maxBackoff
+				a.metrics.VersionRefused(true)
+				a.log.Error("the control plane refuses this agent version; upgrade the agent. Results are kept in its buffer until then",
+					"agent_version", version.Get().Version, "error", err.Error())
+			} else {
+				a.log.Warn("control-plane session ended; will reconnect", "error", err.Error())
+			}
 		}
 		// SCALE-008: jitter the backoff so a fleet does not reconnect in
 		// lockstep after a control-plane restart (thundering herd). Sleep a
@@ -187,6 +197,14 @@ func (a *Agent) forward(ctx context.Context) error {
 		backoff = min(backoff*2, maxBackoff)
 	}
 	return nil
+}
+
+var errRegister = errors.New("register")
+
+// versionRefused reports that the control plane turned this build away: its
+// version is outside the range that control plane works with.
+func versionRefused(err error) bool {
+	return errors.Is(err, errRegister) && status.Code(err) == codes.FailedPrecondition
 }
 
 // jittered returns d reduced by a random 0–30% (full-jitter-style decorrelation
@@ -215,8 +233,9 @@ func (a *Agent) session(ctx context.Context, client *Client) error {
 	})
 	cancel()
 	if err != nil {
-		return fmt.Errorf("register: %w", err)
+		return fmt.Errorf("%w: %w", errRegister, err)
 	}
+	a.metrics.VersionRefused(false)
 	a.log.Info("registered with control plane", "agent", resp.GetAgentId(), "tenant", resp.GetTenantId())
 
 	instantEnabled := slices.Contains(resp.GetServerCapabilities(), instantTestCapability)

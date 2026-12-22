@@ -959,18 +959,47 @@ func dispatchDBCommand(cmd string, cfg *config.Config, db *store.DB, log *slog.L
 	return false, nil
 }
 
-// setupSecretsAndEnvelope resolves secret-reference config through the
-// configured backends (S41 — fail closed on a partial credential set) and
-// installs the deployment envelope as the at-rest sealer (SEC-002/S-T6/
-// TENANT-106). It returns the resolver (for backend-health + the ee/ attach
-// seam) and whether the envelope key was generated on first boot. Extracted
-// from run() (CODE-005).
-func setupSecretsAndEnvelope(cfg *config.Config) (*secrets.Resolver, bool, error) {
+// loadCommandConfig loads what a command needs. Only serve and the stdio MCP
+// server hold sessions; the others can run without the session key.
+func loadCommandConfig(cmd string, getenv func(string) string) (*config.Config, error) {
+	if cmd == "serve" || cmd == "mcp-stdio" {
+		return config.Load(getenv)
+	}
+	return config.LoadOneShot(getenv)
+}
+
+// setupCommandSecrets is setupSecretsAndEnvelope, less the envelope for the two
+// commands that seal and open nothing: migrate, and the export of the agent
+// CA's public certificates. An operator can run them with a database URL alone.
+func setupCommandSecrets(cmd string, args []string, cfg *config.Config) (*secrets.Resolver, bool, error) {
+	if cmd == "migrate" || cmd == "agent-ca" && len(args) > 1 && args[1] == "export" {
+		resolver, err := resolveSecretRefs(cfg)
+		return resolver, false, err
+	}
+	return setupSecretsAndEnvelope(cfg)
+}
+
+// resolveSecretRefs resolves secret-reference config through the configured
+// backends (S41 — fail closed on a partial credential set).
+func resolveSecretRefs(cfg *config.Config) (*secrets.Resolver, error) {
 	resolver, err := secrets.FromEnv(0)
 	if err != nil {
-		return nil, false, fmt.Errorf("secret backends: %w", err)
+		return nil, fmt.Errorf("secret backends: %w", err)
 	}
 	if err := cfg.ResolveSecretRefs(context.Background(), resolver.Resolve); err != nil {
+		return nil, err
+	}
+	return resolver, nil
+}
+
+// setupSecretsAndEnvelope resolves the secret references and installs the
+// deployment envelope as the at-rest sealer (SEC-002/S-T6/TENANT-106). It
+// returns the resolver (for backend-health + the ee/ attach seam) and whether
+// the envelope key was generated on first boot. Extracted from run()
+// (CODE-005).
+func setupSecretsAndEnvelope(cfg *config.Config) (*secrets.Resolver, bool, error) {
+	resolver, err := resolveSecretRefs(cfg)
+	if err != nil {
 		return nil, false, err
 	}
 	envelopeGenerated := false
@@ -1431,8 +1460,13 @@ func startHAAndTenantLifecycle(
 	if cfg.Region != "" {
 		topo := cluster.Topology{
 			Region: cfg.Region, Regions: cfg.Regions, Residency: cfg.Residency,
-			ReplicationMode: cluster.ReplicationMode(cfg.ReplicationMode),
-			RPOSeconds:      cfg.RPOSeconds, RTOSeconds: cfg.RTOSeconds,
+			ReplicationMode: cluster.ReplicationMode(cfg.ReplicationMode), RTOSeconds: cfg.RTOSeconds,
+		}
+		if cfg.RPOSeconds >= 0 {
+			topo.RPOSeconds = &cfg.RPOSeconds
+		}
+		if cfg.RPOSeconds == 0 && topo.ReplicationMode == cluster.ReplicationAsync {
+			log.Warn("PROBECTL_RPO_SECONDS=0 states no data loss, which asynchronous replication cannot promise; state the loss you accept, or replicate synchronously and set PROBECTL_REPLICATION_MODE=sync")
 		}
 		var readProbe cluster.Prober
 		if db.ReadPool() != db.Pool() {

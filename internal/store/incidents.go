@@ -100,6 +100,20 @@ func (Incidents) List(ctx context.Context, s tenancy.Scope, limit int) ([]incide
 	return rows, false, nil
 }
 
+// ForTicketSync returns the incidents whose tickets may need a change: the limit
+// most recently active ones, and up to limit older ones whose ticket is still
+// open though the incident is resolved, or the other way round.
+func (Incidents) ForTicketSync(ctx context.Context, s tenancy.Scope, limit int) ([]incident.Incident, error) {
+	return queryIncidents(ctx, s, `SELECT `+incidentCols+` FROM incidents
+	  WHERE tenant_id = $1 AND (
+	    id IN (SELECT id FROM incidents WHERE tenant_id = $1 ORDER BY last_seen_at DESC LIMIT $2)
+	    OR id IN (SELECT l.incident_id FROM incident_integrations l
+	                JOIN incidents i ON i.tenant_id = l.tenant_id AND i.id = l.incident_id
+	               WHERE l.tenant_id = $1 AND (i.status = 'resolved') <> (l.status = 'resolved')
+	               ORDER BY l.updated_at LIMIT $2))
+	  ORDER BY last_seen_at DESC`, s.Tenant.String(), limit)
+}
+
 // Matching returns the tenant's incidents that match, most recently active
 // first and at most limit. It reads the list as a stream, so an old match is
 // found however many newer incidents there are.

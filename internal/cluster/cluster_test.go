@@ -21,7 +21,7 @@ func (f *fakeProbe) set(p Probe)                 { f.p = p }
 
 func topo() Topology {
 	return Topology{Region: "us-east", Regions: []string{"us-east", "eu-west"},
-		ReplicationMode: ReplicationSync, RPOSeconds: 0, RTOSeconds: 60}
+		ReplicationMode: ReplicationSync, RPOSeconds: new(float64), RTOSeconds: 60}
 }
 
 // TestRegionFailover is the named failover test (RTO/RPO mechanic): a healthy

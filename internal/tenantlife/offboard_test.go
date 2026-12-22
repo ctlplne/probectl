@@ -247,3 +247,27 @@ func TestPrometheusAdminDisabledRecordsManualStep(t *testing.T) {
 		t.Fatal("an answer that cannot be read counted as proof that nothing is left")
 	}
 }
+
+// stubbornTopology keeps finding a graph, as one would if a writer got past the
+// erasure.
+type stubbornTopology struct{}
+
+func (stubbornTopology) DeleteTenant(string) int { return 1 }
+
+// The graph store reported zero without anyone looking. An erasure that left a
+// graph behind must not be attested as complete.
+func TestEraseDoesNotAttestATopologyThatKeepsComingBack(t *testing.T) {
+	att, err := New(nil, nil, nil, nil, nil, "test backup note", nil).
+		WithTopology(stubbornTopology{}).Erase(context.Background(), "victim", "victim-slug", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if att.Complete {
+		t.Error("the attestation is complete although a graph is still found")
+	}
+	for _, store := range att.Stores {
+		if store.Store == "topology" && store.VerifiedZero {
+			t.Errorf("topology attested as empty: %+v", store)
+		}
+	}
+}

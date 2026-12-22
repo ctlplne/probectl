@@ -101,6 +101,8 @@ type Runtime struct {
 	testSyncFailures *basemetrics.Counter
 	testSyncRefused  map[string]*basemetrics.Counter
 
+	versionRefused atomic.Bool
+
 	bufferDepth atomic.Int64
 	active      atomic.Int64
 	latencyBits atomic.Uint64
@@ -145,6 +147,12 @@ func New(component, version, commit string, cfg Config) (*Runtime, error) {
 	}
 	reg.Gauge("probectl_agent_testsync_version", "Central test-set version this agent verified and applied (0 = none).", func() float64 {
 		return float64(r.testSyncVersion.Load())
+	})
+	reg.Gauge("probectl_agent_version_refused", "1 while the control plane refuses this agent's version and it needs an upgrade.", func() float64 {
+		if r.versionRefused.Load() {
+			return 1
+		}
+		return 0
 	})
 	reg.Gauge("probectl_agent_buffer_depth", "Results currently waiting in this agent process's local buffer or queue.", func() float64 {
 		return float64(r.bufferDepth.Load())
@@ -233,6 +241,13 @@ func (r *Runtime) Collection(n uint64) {
 func (r *Runtime) Error() {
 	if r != nil {
 		r.errors.Inc()
+	}
+}
+
+// VersionRefused records whether the control plane turned this build away.
+func (r *Runtime) VersionRefused(refused bool) {
+	if r != nil {
+		r.versionRefused.Store(refused)
 	}
 }
 

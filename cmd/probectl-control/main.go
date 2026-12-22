@@ -108,7 +108,7 @@ func run(cmd string) error {
 	if cmd == "audit-retention" || cmd == "audit-retention-check" {
 		return runAuditMaintenanceCommand(cmd, os.Getenv)
 	}
-	cfg, err := config.LoadFromEnv()
+	cfg, err := loadCommandConfig(cmd, os.Getenv)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
@@ -135,7 +135,7 @@ func run(cmd string) error {
 
 	// S41/SEC-002/S-T6: resolve secret-reference config and install the at-rest
 	// envelope sealer (extracted to setupSecretsAndEnvelope — CODE-005).
-	secretsResolver, envelopeGenerated, err := setupSecretsAndEnvelope(cfg)
+	secretsResolver, envelopeGenerated, err := setupCommandSecrets(cmd, os.Args[1:], cfg)
 	if err != nil {
 		return err
 	}

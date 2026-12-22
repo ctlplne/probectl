@@ -247,9 +247,9 @@ A `violation` raises a signal with plane `compliance`, kind
 
 A persistent breach must not raise a new [alert](glossary.md#alert) for every packet. The engine
 latches each rule: the first violation signals, further violations inside the
-window do not, and the first violation at least 24 hours after the last signal
-signals again (`reArmInterval`,
-[`validator.go:105`](../internal/compliance/validator.go)). The clock is the
+window do not, and the first violation at least one window after the last signal
+signals again ([`validator.go:105`](../internal/compliance/validator.go)). The
+window is `PROBECTL_COMPLIANCE_REALERT`, 24 hours by default. The clock is the
 observed traffic's own time, not the wall clock. The violation count and the
 samples keep growing either way.
 [`TestSegmentationReAlertAfterQuietWindow`](../internal/compliance/compliance_test.go)
@@ -262,15 +262,11 @@ present. With no database, each replica exports its violations locally
 gate's window is a calendar bucket: the observation time truncated to the
 window length in UTC, not a sliding window
 ([`complianceapi.go:221-229`](../internal/control/complianceapi.go)).
-`PROBECTL_COMPLIANCE_REALERT` sets its length. If the gate's database call
+The same setting gives its length. If the gate's database call
 fails, the replica exports the violation anyway: a duplicate incident is the
 lesser harm ([`complianceapi.go:362-365`](../internal/control/complianceapi.go)).
 The gate's mechanics are in
 [Security and threat](features/security-and-threat.md#segmentation-validation).
-
-Both gates apply. The engine's 24-hour latch is a constant. Setting
-`PROBECTL_COMPLIANCE_REALERT` below 24 hours therefore does not make the signal
-repeat sooner.
 
 ## Coverage: never claim beyond what was observed
 

@@ -229,7 +229,7 @@ commit:
 | Set no config | `probectl-control: PROBECTL_BGP_ANALYZER_CONFIG is required` |
 | Set no source | `probectl-control: PROBECTL_BGP_ANALYZER_SOURCE is required` |
 | Used `PROBECTL_BUS_MODE=memory` | `probectl-control: PROBECTL_BUS_MODE must be kafka or nats for the out-of-process analyzer bridge (got "memory")` |
-| Used Kafka without TLS | `probectl-control: bgp analyzer bus: bus: a networked bus without TLS is refused — enable TLS (BUS_TLS_ENABLED=true, optionally BUS_TLS_CA_FILE / client cert + credentials) or set the explicit dev-only BUS_ALLOW_PLAINTEXT=true flag` |
+| Used Kafka without TLS | `probectl-control: bgp analyzer bus: bus: a networked bus without TLS is refused — enable TLS (PROBECTL_BUS_TLS_ENABLED=true, optionally PROBECTL_BUS_TLS_CA_FILE / client cert + credentials) or set the explicit dev-only PROBECTL_BUS_ALLOW_PLAINTEXT=true flag` |
 | Set the namespace `bad ns` | `probectl-control: PROBECTL_BGP_ANALYZER_BUS_NAMESPACE: bus: invalid topic namespace "bad ns" (must match ^[a-z0-9][a-z0-9-]{0,62}$) — refusing shared-lane fallback` |
 
 **Which lane.** The multi-tenant and regulated profiles turn

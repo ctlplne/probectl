@@ -2192,3 +2192,32 @@ func TestSupportBundleSecretInventoryCoversConfiguredCredentialClasses(t *testin
 		}
 	}
 }
+
+// Asynchronous replication cannot promise that nothing is lost, so no target is
+// reported until the operator states one.
+func TestRPOTargetFollowsTheReplicationMode(t *testing.T) {
+	for _, tc := range []struct {
+		mode, rpo string
+		want      float64
+	}{{"", "", -1}, {"async", "", -1}, {"async", "30", 30}, {"sync", "", 0}, {"sync", "5", 5}} {
+		cfg, err := Load(func(key string) string {
+			switch key {
+			case "PROBECTL_REPLICATION_MODE":
+				return tc.mode
+			case "PROBECTL_RPO_SECONDS":
+				return tc.rpo
+			case "PROBECTL_SESSION_HMAC_KEY":
+				return strings.Repeat("ab", 32)
+			case "PROBECTL_DATABASE_URL":
+				return "postgres://probectl@db.example.test:5432/probectl?sslmode=verify-full"
+			}
+			return ""
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.RPOSeconds != tc.want {
+			t.Errorf("mode %q target %q: %v, want %v", tc.mode, tc.rpo, cfg.RPOSeconds, tc.want)
+		}
+	}
+}

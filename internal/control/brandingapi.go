@@ -98,7 +98,9 @@ func (s *Server) brandLoginTenant(r *http.Request) (string, error) {
 
 // writeCustomerLoginRefusal keeps the public brand on the recovery page when
 // the same customer still owns the verified host. Tenant storage may be held
-// during quarantine, so use only the existing public presentation lookup.
+// during quarantine, so use only the existing public presentation lookup. That
+// lookup shows the brand while tenants.status is active, and a quarantine never
+// changes the status; were it to, the page would fall back to probectl's own.
 func (s *Server) writeCustomerLoginRefusal(w http.ResponseWriter, r *http.Request, mapped string, refusal error) bool {
 	if mapped == "" || s.customerBranding == nil {
 		return false

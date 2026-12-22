@@ -267,6 +267,7 @@ The series below are RED (rate, errors, duration) and USE (utilization, saturati
 | `probectl_agent_collections_total` | counter | probe or collector batches attempted |
 | `probectl_agent_published_total` | counter | results or batches the output transport accepted |
 | `probectl_agent_errors_total` | counter | probe, collection, buffer or publish errors |
+| `probectl_agent_version_refused` | gauge | 1 while the control plane refuses this agent's version: upgrade the agent. Results stay in its buffer meanwhile |
 | `probectl_agent_publish_latency_seconds` | gauge | seconds the most recent publish attempt took (the latest value, not a distribution) |
 | `probectl_agent_buffer_depth` | gauge | results waiting in the local buffer or queue |
 | `probectl_agent_active_sessions` | gauge | inbound collector sessions in progress |

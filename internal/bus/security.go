@@ -28,6 +28,11 @@ import (
 // broker hop requires TLS and a broker identity. The explicit AllowPlaintext
 // flag permits an anonymous plaintext broker only for local development.
 type Security struct {
+	// EnvPrefix is what this program's bus settings start with, so a refusal
+	// names the key its operator has to set. Empty = PROBECTL_BUS, the control
+	// plane's.
+	EnvPrefix string
+
 	// TLSEnabled turns on TLS to the brokers (hardened policy: TLS 1.2+,
 	// AEAD-only, verification always on — internal/crypto).
 	TLSEnabled bool
@@ -58,14 +63,22 @@ type Security struct {
 	Stream StreamPolicy
 }
 
+// key names one bus setting of this program.
+func (s Security) key(suffix string) string {
+	if s.EnvPrefix == "" {
+		return "PROBECTL_BUS_" + suffix
+	}
+	return s.EnvPrefix + "_" + suffix
+}
+
 // Validate enforces the fail-closed policy for every networked bus mode
 // (kafka and nats — the durable lightweight transport is held to the same
 // rule, DPR-119).
 func (s Security) Validate() error {
 	if !s.TLSEnabled && !s.AllowPlaintext {
-		return errors.New("bus: a networked bus without TLS is refused — enable TLS " +
-			"(BUS_TLS_ENABLED=true, optionally BUS_TLS_CA_FILE / client cert + credentials) " +
-			"or set the explicit dev-only BUS_ALLOW_PLAINTEXT=true flag")
+		return fmt.Errorf("bus: a networked bus without TLS is refused — enable TLS "+
+			"(%s=true, optionally %s / client cert + credentials) "+
+			"or set the explicit dev-only %s=true flag", s.key("TLS_ENABLED"), s.key("TLS_CA_FILE"), s.key("ALLOW_PLAINTEXT"))
 	}
 	switch strings.ToLower(s.SASLMechanism) {
 	case "", "plain", "scram-sha-256", "scram-sha-512":
@@ -151,8 +164,8 @@ func (s Security) natsOpts() ([]nats.Option, error) {
 		}
 	default:
 		return nil, fmt.Errorf("bus: nats mode authenticates with a user and password; "+
-			"BUS_SASL_MECHANISM=%q is a Kafka mechanism NATS cannot use — set it to plain (or leave it empty) "+
-			"with BUS_SASL_USER / BUS_SASL_PASSWORD, or use client-certificate authentication", s.SASLMechanism)
+			"%s=%q is a Kafka mechanism NATS cannot use — set it to plain (or leave it empty) "+
+			"with %s / %s, or use client-certificate authentication", s.key("SASL_MECHANISM"), s.SASLMechanism, s.key("SASL_USER"), s.key("SASL_PASSWORD"))
 	}
 	return opts, nil
 }
@@ -199,6 +212,7 @@ func (s Security) saslMechanism() (sasl.Mechanism, error) {
 // prefix; the control plane loads the same fields via internal/config.
 func SecurityFromEnv(getenv func(string) string, prefix string) Security {
 	return Security{
+		EnvPrefix:          prefix,
 		TLSEnabled:         getenv(prefix+"_TLS_ENABLED") == "true",
 		CAFile:             getenv(prefix + "_TLS_CA_FILE"),
 		CertFile:           getenv(prefix + "_TLS_CERT_FILE"),

@@ -71,6 +71,7 @@ func BuildCompliance(cfg *config.Config, log *slog.Logger) (*compliance.Engine, 
 	} else {
 		eng = compliance.NewEngine(policies)
 	}
+	eng.WithReArm(cfg.ComplianceRealert)
 	if log != nil {
 		log.Info("compliance validator enabled", "policies", eng.Policies())
 	}

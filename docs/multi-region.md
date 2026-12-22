@@ -152,7 +152,7 @@ An authenticated call adds a `cluster` object
 | Field under `cluster` | Meaning |
 | --- | --- |
 | `topology.region`, `topology.regions` | this replica's region, and every region |
-| `topology.replication_mode`, `topology.rpo_seconds`, `topology.rto_seconds` | the declared mode and targets, copied from configuration |
+| `topology.replication_mode`, `topology.rpo_seconds`, `topology.rto_seconds` | the declared mode and targets, copied from configuration. `rpo_seconds` is absent with asynchronous replication until you state one |
 | `writer.role` | `writer`, `reader` (a standby), `stale` or `unknown` |
 | `writer.epoch`, `writer.writer_region` | what the writer endpoint's `cluster_state` row says |
 | `reader.lag_seconds`, `reader.in_recovery` | the local replica, present only when `PROBECTL_DATABASE_READ_URL` points at a different database |

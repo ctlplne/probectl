@@ -111,7 +111,7 @@ type Config struct {
 	Regions         []string
 	Residency       string  // default data-residency region, shown by /readyz
 	ReplicationMode string  // sync | async (descriptive; sets achievable RPO)
-	RPOSeconds      float64 // provisional target (human sign-off)
+	RPOSeconds      float64 // provisional target (human sign-off); negative = none stated
 	RTOSeconds      float64 // provisional target (human sign-off)
 	// SingletonLeaseInterval is both the Postgres advisory-lock renewal cadence
 	// and the maximum normal standby acquisition delay for background singletons.
@@ -1194,7 +1194,17 @@ type SyslogSourceConfig struct {
 // LoadFromEnv for the process environment). All validation errors are joined
 // and returned together.
 func Load(getenv func(string) string) (*Config, error) {
-	l := &loader{getenv: getenv}
+	return loadWith(&loader{getenv: getenv})
+}
+
+// LoadOneShot loads the configuration of a command that does its work and
+// exits, such as migrate or agent-ca. It signs no browser in, so it does not
+// ask for the session key.
+func LoadOneShot(getenv func(string) string) (*Config, error) {
+	return loadWith(&loader{getenv: getenv, oneShot: true})
+}
+
+func loadWith(l *loader) (*Config, error) {
 	// TENANT-004: the deployment profile decides whether DB-enforced ClickHouse
 	// tenant isolation is ON by default. multi-tenant/regulated turn it on for
 	// every CH plane (defense-in-depth above app code, guardrail 7.1); single
@@ -1260,7 +1270,9 @@ func loadCoreRuntimeConfig(l *loader, cfg *Config) {
 	cfg.Regions = l.list("PROBECTL_REGIONS")
 	cfg.Residency = l.str("PROBECTL_RESIDENCY", "")
 	cfg.ReplicationMode = l.enum("PROBECTL_REPLICATION_MODE", "async", "async", "sync")
-	cfg.RPOSeconds = l.float("PROBECTL_RPO_SECONDS", 0)
+	// Sync replication promises no loss. With async nobody has promised anything
+	// until the operator states a target.
+	cfg.RPOSeconds = l.float("PROBECTL_RPO_SECONDS", map[string]float64{"sync": 0, "async": -1}[cfg.ReplicationMode])
 	cfg.RTOSeconds = l.float("PROBECTL_RTO_SECONDS", 60)
 	cfg.SingletonLeaseInterval = l.dur("PROBECTL_SINGLETON_LEASE_INTERVAL", 5*time.Second)
 	cfg.DatabaseConnTimeout = l.dur("PROBECTL_DATABASE_CONNECT_TIMEOUT", 5*time.Second)
@@ -1798,7 +1810,7 @@ func validateConfig(l *loader, cfg *Config) {
 	if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
 		l.errf("PROBECTL_TLS_CERT_FILE and PROBECTL_TLS_KEY_FILE must be set together")
 	}
-	if productionSessionCookiesEnabled(cfg) && len(cfg.SessionHMACKey) != crypto.KeySize {
+	if !l.oneShot && productionSessionCookiesEnabled(cfg) && len(cfg.SessionHMACKey) != crypto.KeySize {
 		l.errf("PROBECTL_SESSION_HMAC_KEY is required and must be exactly %d bytes (%d hex chars) for production session-cookie deployments (%s)", crypto.KeySize, crypto.KeySize*2, sessionHMACRequirementReason(cfg))
 	}
 	for _, part := range strings.Split(cfg.AIRedactCustom, ";;") {
@@ -2935,8 +2947,9 @@ func isDatabaseCredentialQueryKey(key string) bool {
 
 // loader reads keys and accumulates validation errors.
 type loader struct {
-	getenv func(string) string
-	errs   []error
+	getenv  func(string) string
+	errs    []error
+	oneShot bool // see LoadOneShot
 }
 
 // isLoopbackOTLPEndpoint reports whether an OTLP export endpoint targets a

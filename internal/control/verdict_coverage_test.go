@@ -135,13 +135,23 @@ var verdictSurfaceKinds = map[string]string{
 }
 
 var (
+	// Names that can only say what was measuring. A bare state, visibility,
+	// degraded or configured is common on rows that say nothing of the kind.
 	provenanceField = regexp.MustCompile(
-		`_running$|_configured$|^coverage$|^measurement_fidelity$|^methodology$|^silent_planes$|^configured$|^degraded$|^freshness$|^partial_reasons$|^state$|^visibility$`)
+		`_running$|^coverage$|^measurement_fidelity$|^methodology$|^partial_reasons$`)
 	completenessField = regexp.MustCompile(
 		`^truncated$|^response_truncated$|^next$|^next_cursor$|^next_index$|^candidates_truncated$|^entities_truncated$`)
 	// A bound the server applies is visible in the spec as one of these.
 	boundField = regexp.MustCompile(`^effective_limit$|^limit$|^next$|^next_cursor$|^next_index$|^truncated$`)
 )
+
+func TestVerdictCoverageIgnoresUnrelatedFields(t *testing.T) {
+	for _, field := range []string{"state", "visibility", "degraded", "configured", "token_configured", "freshness", "running"} {
+		if provenanceField.MatchString(field) {
+			t.Errorf("a response with a %q field would count as declaring what was measuring", field)
+		}
+	}
+}
 
 func TestVerdictCoverageBoundNeedsIndependentCompletenessDeclaration(t *testing.T) {
 	for _, tc := range []struct {
@@ -308,7 +318,7 @@ func TestEveryObservationSurfaceDeclaresItsCoverage(t *testing.T) {
     An empty items array there means both "nothing is wrong" and "nothing was
     measuring", and the reader is handed the reassuring one. Add a producer or
     coverage declaration (a *_running flag, coverage, methodology,
-    measurement_fidelity, silent_planes…). Fields present: %v`, key, fields)
+    measurement_fidelity or partial_reasons). Fields present: %v`, key, fields)
 			}
 			if bounded && !completeness {
 				t.Errorf(`%s applies a bound but never says the list is the first page (DPR-151). Fields present: %v`, key, fields)

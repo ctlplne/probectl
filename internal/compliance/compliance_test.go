@@ -163,6 +163,23 @@ func TestSegmentationReAlertAfterQuietWindow(t *testing.T) {
 	}
 }
 
+// An operator who asks for an hour gets an hour: the engine used to hold every
+// repeat for 24 hours whatever the setting said.
+func TestReAlertWindowIsConfigurable(t *testing.T) {
+	e := testEngine(t).WithReArm(time.Hour)
+	violate := func(at time.Time) int {
+		return len(e.Observe("t1", FlowObs{Src: "10.20.1.5", Dst: "10.10.2.9", DstPort: 443, Source: "flow", At: at}))
+	}
+	for _, step := range []struct {
+		after time.Duration
+		want  int
+	}{{0, 1}, {59 * time.Minute, 0}, {2 * time.Hour, 1}, {2*time.Hour + time.Minute, 0}} {
+		if n := violate(cT.Add(step.after)); n != step.want {
+			t.Errorf("a violation after %s raised %d signals, want %d", step.after, n, step.want)
+		}
+	}
+}
+
 // The sprint's named coverage test: never conclude beyond what's observed.
 func TestCoverageGapReporting(t *testing.T) {
 	e := testEngine(t)

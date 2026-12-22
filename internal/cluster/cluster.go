@@ -64,12 +64,12 @@ const (
 // Topology is this replica's view of the multi-region deployment. It is a
 // deployment property (config), not tenant data.
 type Topology struct {
-	Region          string          `json:"region"`              // this replica's region
-	Regions         []string        `json:"regions"`             // every region in the deployment
-	Residency       string          `json:"residency,omitempty"` // default data-residency region (governance)
-	ReplicationMode ReplicationMode `json:"replication_mode"`    // sync | async
-	RPOSeconds      float64         `json:"rpo_seconds"`         // target (provisional; human sign-off)
-	RTOSeconds      float64         `json:"rto_seconds"`         // target (provisional; human sign-off)
+	Region          string          `json:"region"`                // this replica's region
+	Regions         []string        `json:"regions"`               // every region in the deployment
+	Residency       string          `json:"residency,omitempty"`   // default data-residency region (governance)
+	ReplicationMode ReplicationMode `json:"replication_mode"`      // sync | async
+	RPOSeconds      *float64        `json:"rpo_seconds,omitempty"` // target (provisional; human sign-off); nil = none stated
+	RTOSeconds      float64         `json:"rto_seconds"`           // target (provisional; human sign-off)
 }
 
 // Probe is one observation of a database node: is it in recovery (a standby),

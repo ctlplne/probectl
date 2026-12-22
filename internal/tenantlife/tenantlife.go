@@ -613,7 +613,12 @@ func (e *Engine) erase(ctx context.Context, tenantID, slug, actor string, prospe
 	// 3c) Topology graph — every snapshot/version for the tenant (U-027).
 	if e.topo != nil {
 		n := e.topo.DeleteTenant(tenantID)
-		att.Stores = append(att.Stores, StoreResult{Store: "topology", Deleted: int64(n), VerifiedZero: true})
+		// The store has no count. A second pass that finds nothing is the proof.
+		left := e.topo.DeleteTenant(tenantID)
+		att.Stores = append(att.Stores, StoreResult{Store: "topology", Deleted: int64(n + left), VerifiedZero: left == 0})
+		if left != 0 {
+			att.Complete = false
+		}
 	} else {
 		att.Stores = append(att.Stores, StoreResult{Store: "topology", VerifiedZero: true, Notes: "store not deployed"})
 	}
