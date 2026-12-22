@@ -221,6 +221,9 @@ func inTenantTx(ctx context.Context, pool *pgxpool.Pool, options pgx.TxOptions,
 		if err := runTxGuard(ctx, tx); err != nil {
 			return err
 		}
+		if err := runTenantTxGuard(ctx, Scope{Tenant: id, Q: tx}); err != nil {
+			return err
+		}
 	}
 	if err := fn(ctx, Scope{Tenant: id, Q: tx}); err != nil {
 		return err

@@ -60,6 +60,7 @@ type Server struct {
 	gate               *ai.EgressGate
 	audit              CallAudit
 	policyLoader       PolicyLoader
+	writeFence         WriteFence
 	nativeEnabled      bool
 	nativeRenderBudget NativeFlowRenderBudget
 	httpOrigins        map[string]struct{}
@@ -124,6 +125,17 @@ func WithCallAudit(h CallAudit) Option {
 // tool discovery and invocation. A loader error refuses the request.
 func WithPolicyLoader(load PolicyLoader) Option {
 	return func(s *Server) { s.policyLoader = load }
+}
+
+// WriteFence returns ctx for a tool that writes. Every transaction the tool opens
+// with it must confirm the caller's credential and authority on its own
+// connection, and hold them until it commits.
+type WriteFence func(ctx context.Context, p *auth.Principal) context.Context
+
+// WithWriteFence sets the fence for writing tools. Without it a credential
+// withdrawn while a tool runs is noticed only after the write is saved.
+func WithWriteFence(fence WriteFence) Option {
+	return func(s *Server) { s.writeFence = fence }
 }
 
 // New builds a Server over the backend with the S25 tool catalog.
@@ -481,7 +493,11 @@ func (s *Server) callTool(ctx context.Context, p *auth.Principal, req rpcRequest
 			}
 		}()
 	}
-	out, err := t.Invoke(ctx, p, params.Arguments)
+	invokeCtx := ctx
+	if t.writes() && s.writeFence != nil {
+		invokeCtx = s.writeFence(ctx, p)
+	}
+	out, err := t.Invoke(invokeCtx, p, params.Arguments)
 	return s.finishToolCall(ctx, p, req, t, params.Name, publicationPolicies, out, err, emit)
 }
 
@@ -544,7 +560,11 @@ func (s *Server) finishToolCall(ctx context.Context, p *auth.Principal, req rpcR
 		if auditErr := emit(CallPhaseTerminal, false, "authorization_changed"); auditErr != nil {
 			return auditUnavailable()
 		}
-		return errorResponse(req.ID, codeForbidden, "request authorization is no longer valid")
+		message := "request authorization is no longer valid"
+		if t.writes() {
+			message += "; the change may already be saved"
+		}
+		return errorResponse(req.ID, codeForbidden, message)
 	}
 	if err := reportProgress(ctx, 1); err != nil {
 		if auditErr := emit(CallPhaseTerminal, false, "progress_unavailable"); auditErr != nil {

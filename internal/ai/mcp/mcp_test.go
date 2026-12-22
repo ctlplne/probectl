@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -439,7 +440,6 @@ func TestProposeRemediationToolIsProposalOnly(t *testing.T) {
 	if len(fb2.seen()) != 0 {
 		t.Fatalf("forbidden propose must not reach the backend, got %v", fb2.seen())
 	}
-
 }
 
 // Tools are registered in many files, each when its backend exists, so no one
@@ -452,11 +452,80 @@ func TestNoToolApprovesOrExecutes(t *testing.T) {
 		"nms_import_alert_apply": true, // an alert rule, created disabled
 	}
 	banned := regexp.MustCompile(`^"[a-z0-9_]*(?:approve|execute|apply|remediate_now|enact)[a-z0-9_]*"$`)
+	seen := map[string]bool{}
+	inspectSource(t, func(file string, n ast.Node) {
+		if s, ok := n.(*ast.BasicLit); ok && s.Kind == token.STRING && banned.MatchString(s.Value) {
+			name := strings.Trim(s.Value, `"`)
+			seen[name] = true
+			if !allowed[name] {
+				t.Errorf("%s names a tool %q: the AI may only propose", file, name)
+			}
+		}
+	})
+	for name := range allowed {
+		if !seen[name] {
+			t.Errorf("%s is gone; take it off this list", name)
+		}
+	}
+}
+
+// The fence that stops a write when its credential is withdrawn covers only the
+// tools on this list, so the list must hold every tool the docs mark as writing
+// and every tool whose name says so.
+func TestEveryWritingToolIsFenced(t *testing.T) {
+	inSource := map[string]bool{}
+	verb := regexp.MustCompile(`^"(?:[a-z0-9]+_)+(?:write|set|clear|create|apply|start|delete|save|update|publish|replace|assign|import|favorite|convert)"$`)
+	inspectSource(t, func(file string, n ast.Node) {
+		if s, ok := n.(*ast.BasicLit); ok && s.Kind == token.STRING {
+			name := strings.Trim(s.Value, `"`)
+			inSource[name] = true
+			if verb.MatchString(s.Value) && !writingTools[name] {
+				t.Errorf("%s: %s looks like a write and is not on the list", file, name)
+			}
+		}
+	})
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "mcp.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := regexp.MustCompile("(?m)^\\| ((?:`[a-z0-9_]+`(?:, )?)+) \\|(.*)$")
+	marker := regexp.MustCompile(`(?:\| |\(|^ )W(?: \(([^)]*)\))?(?: \||\))`)
+	name := regexp.MustCompile("`([a-z0-9_]+)`")
+	marked := 0
+	for _, m := range row.FindAllStringSubmatch(string(raw), -1) {
+		w := marker.FindStringSubmatch(m[2])
+		if w == nil {
+			continue
+		}
+		for _, tool := range name.FindAllStringSubmatch(m[1], -1) {
+			writes := w[1] == ""
+			for _, suffix := range name.FindAllStringSubmatch(w[1], -1) {
+				writes = writes || strings.HasSuffix(tool[1], suffix[1])
+			}
+			if writes {
+				marked++
+				if !writingTools[tool[1]] {
+					t.Errorf("docs/mcp.md marks %s as writing; it is not on the list", tool[1])
+				}
+			}
+		}
+	}
+	if marked+4 != len(writingTools) {
+		t.Errorf("docs/mcp.md marks %d tools as writing in its tables and four in its text; the list has %d", marked, len(writingTools))
+	}
+	for tool := range writingTools {
+		if !inSource[tool] {
+			t.Errorf("%s is gone; take it off the list", tool)
+		}
+	}
+}
+
+func inspectSource(t *testing.T, visit func(file string, n ast.Node)) {
+	t.Helper()
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := map[string]bool{}
 	for _, file := range files {
 		if strings.HasSuffix(file, "_test.go") {
 			continue
@@ -465,21 +534,7 @@ func TestNoToolApprovesOrExecutes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ast.Inspect(parsed, func(n ast.Node) bool {
-			if s, ok := n.(*ast.BasicLit); ok && s.Kind == token.STRING && banned.MatchString(s.Value) {
-				name := strings.Trim(s.Value, `"`)
-				seen[name] = true
-				if !allowed[name] {
-					t.Errorf("%s names a tool %q: the AI may only propose", file, name)
-				}
-			}
-			return true
-		})
-	}
-	for name := range allowed {
-		if !seen[name] {
-			t.Errorf("%s is gone; take it off this list", name)
-		}
+		ast.Inspect(parsed, func(n ast.Node) bool { visit(file, n); return true })
 	}
 }
 

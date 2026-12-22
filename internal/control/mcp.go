@@ -108,7 +108,7 @@ func newMCPServer(
 	// AIRCA-001/003: every tool call is consent-gated + redacted by the
 	// caller-provided egress gate and audited to the tenant stream — including
 	// denials. In the HTTP server this is the same pointer RCA and authoring use.
-	options := []mcp.Option{mcp.WithRateLimit(ratePerMin), mcp.WithLogger(log), mcp.WithPolicyLoader(policyLoader), mcp.WithCallAudit(mcpCallAuditor(pool, log))}
+	options := []mcp.Option{mcp.WithRateLimit(ratePerMin), mcp.WithLogger(log), mcp.WithPolicyLoader(policyLoader), mcp.WithCallAudit(mcpCallAuditor(pool, log)), mcp.WithWriteFence(mcpWriteFence)}
 	if cfg != nil {
 		options = append(options, mcp.WithHTTPOrigins(cfg.MCPAllowedOrigins))
 		limits := mcp.DefaultStdioLimits()
@@ -694,7 +694,7 @@ func (a mcpAuthenticator) Authenticate(ctx context.Context, bearer string) (*aut
 	if err != nil {
 		return nil, err
 	}
-	tenantID, userID := res.TenantID, res.UserID
+	tenantID := res.TenantID
 	// D-62: a quarantined tenant's token is refused before any tenant read,
 	// with the actionable cause (the MCP edges map it to 503).
 	if err := tenancy.CheckQuarantine(tenantID); err != nil {
@@ -703,7 +703,18 @@ func (a mcpAuthenticator) Authenticate(ctx context.Context, bearer string) (*aut
 	if err := a.checkTenantPolicy(ctx, tenantID); err != nil {
 		return nil, err
 	}
-	grants, err := permLoader{pool: a.pool}.ForUser(ctx, tenantID, userID)
+	var p *auth.Principal
+	err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), a.pool, func(ctx context.Context, sc tenancy.Scope) error {
+		p, err = readMCPPrincipal(ctx, sc, res)
+		return err
+	})
+	return p, err
+}
+
+// readMCPPrincipal reads what a token may do right now, in the caller's tenant
+// transaction.
+func readMCPPrincipal(ctx context.Context, sc tenancy.Scope, res store.AuthResult) (*auth.Principal, error) {
+	grants, err := (store.Permissions{}).ForSubject(ctx, sc, "user", res.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -711,28 +722,54 @@ func (a mcpAuthenticator) Authenticate(ctx context.Context, bearer string) (*aut
 	if err != nil {
 		return nil, err
 	}
-	var directoryAttributes map[string]string
-	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), a.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		u, err := (store.Users{}).Get(ctx, sc, userID)
+	u, err := (store.Users{}).Get(ctx, sc, res.UserID)
+	if err != nil {
+		return nil, err
+	}
+	// A token for a deprovisioned user is rejected (AUTHZ-02).
+	if u.Status != "active" {
+		return nil, store.ErrInvalidToken
+	}
+	p.Email = u.Email
+	p.DisplayName = u.DisplayName
+	p.Attributes = composeSubjectAttributes(u.Attributes, p.MFASatisfied)
+	// INV-03/RT-02: a scoped token exercises only its permission subset over MCP
+	// too, not the owner's full RBAC.
+	return narrowPrincipalToScopes(p, res.Scopes), nil
+}
+
+// mcpWriteFence makes every write transaction of a tool confirm the token first,
+// in that transaction: it must still be live, and its user must still hold what
+// the call was admitted with. The token row stays locked until the commit, so a
+// revocation that returns has no write of that token behind it.
+//
+// Every transport authenticates with a token, so every one of its callers is
+// fenced. A principal that never came from a token has none to hold.
+func mcpWriteFence(ctx context.Context, p *auth.Principal) context.Context {
+	if p == nil || !p.ViaBearerToken {
+		return ctx
+	}
+	admitted := auth.ClonePrincipal(p)
+	return tenancy.WithTenantTxGuard(ctx, func(ctx context.Context, sc tenancy.Scope) error {
+		if admitted.CredentialID == "" || sc.Tenant.String() != admitted.TenantID {
+			return mcp.ErrForbidden
+		}
+		held, err := (store.MCPTokens{}).HoldScoped(ctx, sc, admitted.CredentialID)
+		if errors.Is(err, store.ErrInvalidToken) {
+			return mcp.ErrForbidden
+		}
 		if err != nil {
 			return err
 		}
-		// A token for a deprovisioned user is rejected (AUTHZ-02).
-		if u.Status != "active" {
-			return store.ErrInvalidToken
+		current, err := readMCPPrincipal(ctx, sc, held)
+		if err != nil {
+			return err
 		}
-		p.Email = u.Email
-		p.DisplayName = u.DisplayName
-		directoryAttributes = u.Attributes
+		if !auth.SamePrincipalAuthority(admitted, current) {
+			return mcp.ErrForbidden
+		}
 		return nil
-	}); err != nil {
-		return nil, err
-	}
-	p.Attributes = composeSubjectAttributes(directoryAttributes, p.MFASatisfied)
-	// INV-03/RT-02: a scoped token exercises only its permission subset over MCP
-	// too, not the owner's full RBAC.
-	p = narrowPrincipalToScopes(p, res.Scopes)
-	return p, nil
+	})
 }
 
 // checkTenantPolicy runs after the credential resolves its own tenant and before
@@ -783,5 +820,7 @@ func (b mcpBackend) ProposeRemediation(ctx context.Context, p *auth.Principal, k
 // Credential verification precedes this projection. Preserve only the current
 // tenant/user and grants; stateless requests create no worker/history origin.
 func principalFromMCPAuthentication(result store.AuthResult, grants []auth.PermissionGrant) (*auth.Principal, error) {
-	return auth.PrincipalWithPermissionGrants(&auth.Principal{TenantID: result.TenantID, UserID: result.UserID, ViaBearerToken: true}, grants), nil
+	return auth.PrincipalWithPermissionGrants(&auth.Principal{
+		TenantID: result.TenantID, UserID: result.UserID, ViaBearerToken: true, CredentialID: result.TokenID,
+	}, grants), nil
 }

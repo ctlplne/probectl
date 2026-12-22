@@ -211,6 +211,26 @@ func (m MCPTokens) RevokeForUser(ctx context.Context, tenantID, userID string) e
 	})
 }
 
+// HoldScoped reads a live token and its active user again inside the caller's
+// transaction and locks both until it ends. A token that was revoked or has
+// expired, or a deactivated user, is ErrInvalidToken; a revocation that arrives
+// later waits for the commit.
+func (m MCPTokens) HoldScoped(ctx context.Context, sc tenancy.Scope, id string) (AuthResult, error) {
+	res := AuthResult{TenantID: sc.Tenant.String(), TokenID: id}
+	err := sc.Q.QueryRow(ctx,
+		`SELECT t.user_id::text, t.scopes FROM mcp_tokens t
+		   JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id
+		  WHERE t.id = $1 AND t.tenant_id = $2 AND t.revoked_at IS NULL
+		    AND (t.expires_at IS NULL OR t.expires_at > now()) AND u.status = 'active'
+		    FOR SHARE OF t, u`,
+		id, res.TenantID,
+	).Scan(&res.UserID, &res.Scopes)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AuthResult{}, ErrInvalidToken
+	}
+	return res, err
+}
+
 // Authenticate resolves a token hash to its (tenant, user), rejecting revoked OR
 // expired tokens. It is the backward-compatible shape; callers that need the
 // token's scopes or first-use flag call AuthenticateFull (INV-03/RT-02).
@@ -254,9 +274,13 @@ func (m MCPTokens) AuthenticateFull(ctx context.Context, tokenHash []byte) (Auth
 			if res.Scopes == nil {
 				res.Scopes = []string{}
 			}
+			// A tool that is writing holds the row (HoldScoped): skip the stamp
+			// rather than wait for it.
 			touchCredential(ctx, sc.Q,
 				`UPDATE mcp_tokens SET last_used_at = now()
-				  WHERE token_hash = $1 AND tenant_id = $2 AND revoked_at IS NULL`,
+				  WHERE id = (SELECT id FROM mcp_tokens
+				    WHERE token_hash = $1 AND tenant_id = $2 AND revoked_at IS NULL
+				    FOR NO KEY UPDATE SKIP LOCKED)`,
 				tokenHash, tenantID)
 			return nil
 		},

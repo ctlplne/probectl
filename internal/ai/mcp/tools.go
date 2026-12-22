@@ -33,6 +33,64 @@ type Tool struct {
 	Invoke           func(ctx context.Context, p *auth.Principal, args json.RawMessage) (any, error)
 }
 
+// writes reports whether the tool changes stored state. Such a tool runs inside
+// the write fence.
+func (t Tool) writes() bool { return writingTools[t.Name] }
+
+// writingTools are the tools marked W in docs/mcp.md, and the four its text
+// marks. The permission does not tell: a personal favorite needs none.
+var writingTools = map[string]bool{
+	"alert_dependency_clear":             true,
+	"alert_dependency_set":               true,
+	"alert_path_health_clear":            true,
+	"alert_path_health_create":           true,
+	"alert_path_health_set":              true,
+	"alert_query_create":                 true,
+	"alert_query_source_clear":           true,
+	"alert_query_source_set":             true,
+	"alert_seasonal_flow_create":         true,
+	"alert_seasonal_source_clear":        true,
+	"alert_seasonal_source_set":          true,
+	"alert_tag_filter_clear":             true,
+	"alert_tag_filter_set":               true,
+	"bgp_routing_bindings_replace":       true,
+	"capacity_agreement_create":          true,
+	"capacity_agreement_delete":          true,
+	"capacity_agreement_update":          true,
+	"device_config_policy_publish":       true,
+	"entity_context_create":              true,
+	"entity_create":                      true,
+	"entity_network_prefix_set":          true,
+	"entity_path_context_assign":         true,
+	"entity_source_assign":               true,
+	"flow_filter_delete":                 true,
+	"flow_filter_save":                   true,
+	"flow_view_delete":                   true,
+	"flow_view_favorite":                 true,
+	"flow_view_save":                     true,
+	"interface_role_override_reset":      true,
+	"interface_role_override_set":        true,
+	"interface_role_policy_set":          true,
+	"nms_import_alert_apply":             true,
+	"nms_import_export_page":             true,
+	"nms_import_export_seal":             true,
+	"nms_import_export_start":            true,
+	"nms_import_inventory_sync":          true,
+	"propose_remediation":                true,
+	"prospect_engagement_convert":        true,
+	"prospect_engagement_revoke_consent": true,
+	"prospect_engagement_start":          true,
+	"report_dashboard_import":            true,
+	"report_dashboard_save":              true,
+	"report_generate":                    true,
+	"report_schedule_create":             true,
+	"report_schedule_update":             true,
+	"tag_assignment_write":               true,
+	"tag_definition_write":               true,
+	"tag_netbox_apply":                   true,
+	"tag_rule_write":                     true,
+}
+
 // Permission keys gating each tool (mirror internal/ai + internal/control). The
 // tenant boundary is enforced before any of these.
 const (

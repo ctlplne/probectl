@@ -74,9 +74,13 @@ Every `tools/call` runs the same steps, in this order, in
 9. **Fairness admission.** Query tools take a lease from the per-tenant query gate. A fairness refusal gives
    `-32003`; any other admission failure gives `-32004` (`server.go:448-470`).
 10. **The tool runs** against tenant-scoped stores and the query engine, which enforce tenant and RBAC again
-    (`server.go:484`; [`control/mcp.go`](../internal/control/mcp.go)).
+    (`server.go:484`; [`control/mcp.go`](../internal/control/mcp.go)). A tool marked W first confirms the token, its
+    user and their grants inside each transaction it writes in, and holds the token until that transaction ends. So a
+    token that is revoked, or whose user loses access, while the tool runs saves nothing more, and a revocation that
+    has returned has no write of that token still to come (`mcpWriteFence`).
 11. **The result is bounded and redacted in the server process** (`server.go:522-537`), then the credential and
-    policies are checked again. A change gives `-32002` "request authorization is no longer valid" (`539-546`).
+    policies are checked again. A change gives `-32002` "request authorization is no longer valid" (`539-546`). For a
+    tool marked W the message adds "the change may already be saved", because it can be.
 12. **Framing-size check.** The server measures the whole response envelope, including the caller's ID. An envelope
     over the budget ends with the audited denial `result_encoding` (`server.go:560-576`).
 13. **Egress receipt and terminal audit.** The server writes the egress receipt and the terminal call-audit row

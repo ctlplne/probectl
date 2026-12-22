@@ -113,6 +113,9 @@ type Principal struct {
 	// stand in for the deliberate human authorizer. It is config-independent
 	// (unlike MFASatisfied, which is off when no IdP MFA is configured).
 	ViaBearerToken bool
+	// CredentialID names the API token behind a bearer principal (its row id,
+	// never the token). Empty for a session.
+	CredentialID   string
 	TimeZone       string
 	Locale         string
 	TenantTimeZone string

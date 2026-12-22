@@ -29,6 +29,23 @@ func WithTxGuard(ctx context.Context, g TxGuard) context.Context {
 	return context.WithValue(ctx, txGuardKey{}, g)
 }
 
+type tenantTxGuardKey struct{}
+
+// WithTenantTxGuard returns a context whose writable tenant transactions run g
+// first, with the tenant already bound. Unlike WithTxGuard it leaves provider
+// transactions alone, and a request can carry both.
+func WithTenantTxGuard(ctx context.Context, g func(context.Context, Scope) error) context.Context {
+	return context.WithValue(ctx, tenantTxGuardKey{}, g)
+}
+
+func runTenantTxGuard(ctx context.Context, sc Scope) error {
+	g, _ := ctx.Value(tenantTxGuardKey{}).(func(context.Context, Scope) error)
+	if g == nil {
+		return nil
+	}
+	return g(ctx, sc)
+}
+
 // runTxGuard invokes the context's guard, if any, on the transaction's querier.
 func runTxGuard(ctx context.Context, q Querier) error {
 	g, _ := ctx.Value(txGuardKey{}).(TxGuard)
