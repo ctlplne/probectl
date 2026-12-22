@@ -128,9 +128,41 @@ export interface PanelSeries {
   points: { ts: number; value: number }[]
 }
 
-/** testMetricSeriesQuery reads one test's measurement over the window from
- * the tenant-scoped metric store, the same series alerts evaluate. The server
+export interface MetricSeries {
+  labels: Record<string, string>
+  points: { ts: number; value: number }[]
+}
+
+/** fetchMetricSeries reads a selector's series over the window from the
+ * tenant-scoped metric store, the same series alerts evaluate. The server
  * forces the caller's tenant onto the selector. */
+export async function fetchMetricSeries(
+  selector: string,
+  window: CustomDashboardWindow,
+  signal: AbortSignal,
+): Promise<MetricSeries[]> {
+  const end = Math.floor(Date.now() / 1000)
+  const params = new URLSearchParams({
+    query: selector,
+    start: String(end - WINDOW_MS[window] / 1000),
+    end: String(end),
+    step: String(WINDOW_STEP_SECONDS[window]),
+  })
+  const body = await apiFetch<PromMatrix>(`/grafana/api/v1/query_range?${params.toString()}`, {
+    signal,
+  })
+  return (body.data?.result ?? []).map((r) => ({
+    labels: r.metric,
+    points: r.values
+      .map(([ts, raw]) => ({ ts: ts * 1000, value: Number(raw) }))
+      .filter((p) => Number.isFinite(p.value)),
+  }))
+}
+
+export const retryMetricSeries = (failureCount: number, error: unknown) =>
+  failureCount < 1 && ![403, 404, 503].some((status) => isApiStatus(error, status))
+
+/** testMetricSeriesQuery reads one test's measurement over the window. */
 export function testMetricSeriesQuery(
   testID: string,
   metric: CustomTestMetric,
@@ -140,33 +172,19 @@ export function testMetricSeriesQuery(
   return {
     queryKey: ['custom-dashboards', 'series', testID, metric, window],
     refetchInterval: 30_000,
-    retry: (failureCount: number, error: unknown) =>
-      failureCount < 1 && ![403, 404, 503].some((status) => isApiStatus(error, status)),
-    queryFn: async ({ signal }: { signal: AbortSignal }): Promise<PanelSeries[]> => {
-      const end = Math.floor(Date.now() / 1000)
-      const params = new URLSearchParams({
-        query: `${series}{test_id="${testID}"}`,
-        start: String(end - WINDOW_MS[window] / 1000),
-        end: String(end),
-        step: String(WINDOW_STEP_SECONDS[window]),
-      })
-      const body = await apiFetch<PromMatrix>(`/grafana/api/v1/query_range?${params.toString()}`, {
-        signal,
-      })
-      return (body.data?.result ?? []).map((r) => ({
+    retry: retryMetricSeries,
+    queryFn: async ({ signal }: { signal: AbortSignal }): Promise<PanelSeries[]> =>
+      (await fetchMetricSeries(`${series}{test_id="${testID}"}`, window, signal)).map((r) => ({
         testID,
-        agentID: r.metric.agent_id ?? '',
-        points: r.values
-          .map(([ts, raw]) => ({ ts: ts * 1000, value: Number(raw) * scale }))
-          .filter((p) => Number.isFinite(p.value)),
-      }))
-    },
+        agentID: r.labels.agent_id ?? '',
+        points: r.points.map((p) => ({ ts: p.ts, value: p.value * scale })),
+      })),
   }
 }
 
 /** alignSeries puts every series on one shared, step-bucketed time axis (the
  * chart needs aligned columns); a bucket keeps its newest sample. */
-export function alignSeries(series: PanelSeries[], window: CustomDashboardWindow) {
+export function alignSeries(series: Pick<MetricSeries, 'points'>[], window: CustomDashboardWindow) {
   const step = WINDOW_STEP_SECONDS[window] * 1000
   const buckets = new Set<number>()
   const perSeries = series.map((s) => {

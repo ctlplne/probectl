@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { expect, test, vi } from 'vitest'
+import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
+import { renderApp } from './renderApp'
+
+const minute = 60_000
+const at = (ago: number) => new Date(Date.now() - ago).toISOString()
+
+function reading(
+  device: string,
+  name: string,
+  metric: string,
+  value: number,
+  port?: string,
+  ago = 0,
+) {
+  return {
+    id: `${device}-${metric}-${port ?? ''}`,
+    device,
+    device_name: name,
+    agent_id: 'collector-1',
+    source: 'snmp',
+    metric: `probectl_device_${metric}`,
+    value,
+    last_seen: at(ago),
+    ...(port ? { if_index: String(port.length), if_name: port } : {}),
+  }
+}
+
+/** Two routers, one of them down, and four ports: busy, failing, idle, and one that went down. */
+const items = [
+  reading('10.0.0.1', 'edge-1', 'reachable', 1),
+  reading('10.0.0.1', 'edge-1', 'uptime_seconds', 90_000),
+  reading('10.0.0.1', 'edge-1', 'cpu_utilization', 93),
+  reading('10.0.0.1', 'edge-1', 'memory_used_bytes', 2 * 1024 ** 3),
+  reading('10.0.0.1', 'edge-1', 'memory_total_bytes', 8 * 1024 ** 3),
+  reading('10.0.0.2', 'edge-2', 'reachable', 0),
+  reading('10.0.0.2', 'edge-2', 'cpu_utilization', 41, undefined, 20 * minute),
+  ...[
+    { port: 'wan', up: 1, use: 82, into: 120e6, out: 820e6, errors: 0 },
+    { port: 'uplink', up: 1, use: 3, into: 30e6, out: 2e6, errors: 14 },
+    { port: 'spare01', up: 1, use: 0, into: 0, out: 0, errors: 0 },
+  ].flatMap(({ port, up, use, into, out, errors }) => [
+    reading('10.0.0.1', 'edge-1', 'if_oper_status', up, port),
+    reading('10.0.0.1', 'edge-1', 'if_speed_mbps', 1000, port),
+    reading('10.0.0.1', 'edge-1', 'if_utilization', use, port),
+    reading('10.0.0.1', 'edge-1', 'if_in_bits_per_second', into, port),
+    reading('10.0.0.1', 'edge-1', 'if_out_bits_per_second', out, port),
+    reading('10.0.0.1', 'edge-1', 'if_errors_increase', errors, port),
+    reading('10.0.0.1', 'edge-1', 'if_in_octets', 123_456, port),
+  ]),
+  // It carried traffic ten minutes ago and has been down since.
+  reading('10.0.0.1', 'edge-1', 'if_oper_status', 0, 'unplugged'),
+  reading('10.0.0.1', 'edge-1', 'if_utilization', 77, 'unplugged', 10 * minute),
+  reading('10.0.0.1', 'edge-1', 'if_out_bits_per_second', 770e6, 'unplugged', 10 * minute),
+]
+
+function openDevicePage(readings: unknown[] = items) {
+  const fallback = defaultFetch()
+  const ranges: string[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(
+      typeof input === 'string' ? input : input instanceof URL ? input : input.url,
+      'https://local.invalid',
+    )
+    if (pathOf(input) === '/v1/device/metrics')
+      return jsonResponse({ items: readings, metrics_running: true, effective_limit: 5000 })
+    if (pathOf(input) === '/v1/grafana/api/v1/query_range') {
+      ranges.push(url.searchParams.get('query') ?? '')
+      const end = Number(url.searchParams.get('end'))
+      return jsonResponse({
+        status: 'success',
+        data: {
+          result: [
+            {
+              metric: {},
+              values: [
+                [end - 1800, '1000000'],
+                [end - 900, '5000000'],
+              ],
+            },
+          ],
+        },
+      })
+    }
+    return fallback(input, init)
+  })
+  renderApp('/planes/device', { me: { permissions: ['metrics.read'] } })
+  return ranges
+}
+
+const rowOf = (table: HTMLElement, text: string) => {
+  const row = within(table).getByText(text).closest('tr')
+  if (!row) throw new Error(`no row for ${text}`)
+  return row
+}
+
+test('says which devices are up and how loaded they are', async () => {
+  openDevicePage()
+  const devices = await screen.findByRole('table', { name: 'Device health samples' })
+  const up = rowOf(devices, 'edge-1')
+  expect(within(up).getByText('Up')).toBeVisible()
+  expect(up).toHaveTextContent('93%')
+  expect(up).toHaveTextContent('25%')
+  expect(up).toHaveTextContent('2 GiB / 8 GiB')
+  expect(up).toHaveTextContent('3 of 4')
+  expect(up).toHaveTextContent('1d 1h')
+  const down = rowOf(devices, 'edge-2')
+  expect(within(down).getByText('Down')).toBeVisible()
+  // Its processor load is from before it stopped answering.
+  expect(down).not.toHaveTextContent('41')
+  expect(screen.getByText('1 up')).toBeVisible()
+  expect(screen.getByText('1 down')).toBeVisible()
+})
+
+test('puts the busiest interface first and keeps idle ones out of the way', async () => {
+  openDevicePage()
+  const table = await screen.findByRole('table', { name: 'Interface traffic' })
+  const ports = () =>
+    within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[1].textContent)
+  expect(ports()).toEqual(['wan', 'uplink'])
+  expect(rowOf(table, 'wan')).toHaveTextContent('82%')
+  expect(rowOf(table, 'wan')).toHaveTextContent('820 Mbps')
+  expect(rowOf(table, 'uplink')).toHaveTextContent('14')
+
+  fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'errors' } })
+  expect(ports()).toEqual(['uplink', 'wan'])
+
+  expect(screen.getByText('Hidden because they are down or carry nothing: 2.')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Show them' }))
+  expect(ports()).toHaveLength(4)
+  // The rate it had before it went down is not what it carries now.
+  expect(rowOf(table, 'unplugged')).not.toHaveTextContent('77')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Hide them' }))
+  fireEvent.change(screen.getByLabelText('Find an interface or a device'), {
+    target: { value: 'spare' },
+  })
+  expect(ports()).toEqual(['spare01'])
+  fireEvent.change(screen.getByLabelText('Find an interface or a device'), {
+    target: { value: 'nothing like it' },
+  })
+  expect(table).toHaveTextContent('No interface or device has that name.')
+})
+
+test('charts one interface over the last day', async () => {
+  const ranges = openDevicePage()
+  fireEvent.click(await screen.findByRole('button', { name: 'Chart of wan on edge-1' }))
+  const drawer = await screen.findByRole('dialog', { name: 'wan on edge-1' })
+  await waitFor(() => expect(within(drawer).getAllByText(/Traffic on wan/)[0]).toBeInTheDocument())
+  expect(ranges.sort()).toEqual(
+    ['errors_increase', 'in_bits_per_second', 'out_bits_per_second'].map(
+      (metric) => `probectl_device_if_${metric}{device="10.0.0.1",if_index="3"}`,
+    ),
+  )
+  expect(drawer).toHaveTextContent('5 Mbps')
+})
+
+test('without a reading it says how to add a device, once', async () => {
+  openDevicePage([])
+  expect(await screen.findByText('No device telemetry yet')).toBeVisible()
+  expect(screen.getAllByText(/Scan your network under Discover devices/)).toHaveLength(1)
+  expect(screen.queryByRole('heading', { name: 'Interfaces' })).not.toBeInTheDocument()
+})

@@ -65,6 +65,7 @@ import { ExplainView } from './ExplainView'
 import { BGPVisibilityPanel } from './BGPVisibilityPanel'
 import { BMPSessionHistory } from './BMPSessionHistory'
 import { IdentityConflictsCard } from './IdentityConflictsCard'
+import { DevicesCard, InterfacesCard } from '../components/DeviceHealthCards'
 import { DeviceMetricsCard } from '../components/DeviceMetricsCard'
 import { DeviceDiscoveryCard } from '../components/DeviceDiscoveryCard'
 import { DeviceSyslogPatternsCard } from '../components/DeviceSyslogPatternsCard'
@@ -1256,6 +1257,14 @@ function DevicePanel({
   ]
   return (
     <section id="plane-panel-device" role="tabpanel" className={styles.panelGrid}>
+      {/* What people open this page for comes first: is everything up, and which
+          interface is busy or failing. The wide tables take the whole width, so
+          a device name or a reading is not squeezed into a column. */}
+      <div className={cn(styles.stack, styles.fullRow)}>
+        <DevicesCard />
+        <InterfacesCard />
+        <DeviceDiscoveryCard />
+      </div>
       <div className={styles.stack}>
         <IdentityConflictsCard surface="device" />
         <DeviceCollectionOutcomesCard />
@@ -1305,10 +1314,7 @@ function DevicePanel({
             : undefined
         }
       />
-      {/* The wide tables take the whole width under the summary, so a
-          device name or a reading is not squeezed into the left column. */}
       <div className={cn(styles.stack, styles.fullRow)}>
-        <DeviceDiscoveryCard />
         <DeviceMetricsCard />
         <DevicePhysicalInventoryCard />
         <DeviceSyslogPatternsCard />

@@ -236,6 +236,7 @@ describe('plane workspaces', () => {
     expect(within(physicalNeighbors).getByText('LLDP')).toBeInTheDocument()
     expect(within(physicalNeighbors).getByText('95%')).toBeInTheDocument()
     // DPR-295: the page shows what the devices report, not only their names.
+    await userEvent.click(await screen.findByRole('button', { name: 'Counters since restart' }))
     const ports = await screen.findByRole('table', { name: /interface counters/i })
     const port = within(ports).getByText('Gi0/1').closest('tr')
     if (!port) throw new Error('missing Gi0/1 row')

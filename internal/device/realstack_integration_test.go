@@ -1017,10 +1017,12 @@ func (tn *deviceTenant) renderPage(t *testing.T, st *shipped.Stack, tenants []*d
 		Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: tn.cookie}},
 		TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile,
 		Expect: []string{tn.sysName, "device:127.0.0.1", tn.neighbor, tn.neighborPort, "LLDP",
-			"Device telemetry", "Device health samples", "Interface counters", "probectl_device_*", "eth0",
+			"Device telemetry", "Interfaces up", "Traffic now", "eth0",
 			// D-60: the Traps card shows the tenant's own stored trap.
 			"SNMP traps", "linkDown", oidLinkDown, tn.collectorID, map[string]string{"snmpv3": "SNMPv3", "snmpv2c": "SNMPv2c"}[tn.transport],
 			fmt.Sprintf("ifIndex.%d = %d", tn.device.eth0, tn.device.eth0)},
+		Steps:          []testsupport.RenderStep{{Click: "Counters since restart", Expect: []string{"Octets out"}}},
+		ScreenshotName: "F18-devices-" + tn.transport,
 	}
 	for _, other := range tenants {
 		if other != tn {
@@ -1048,10 +1050,10 @@ func (tn *deviceTenant) renderPage(t *testing.T, st *shipped.Stack, tenants []*d
 	}
 }
 
-// renderedOutOctets finds eth0's row in the Device telemetry card's
-// interface table, in the page's text: interface, status, speed, octets in,
+// renderedOutOctets finds eth0's row in the Interfaces card's counters table, in
+// the page's text: interface, status, speed, octets in,
 // octets out.
-var renderedOutOctets = regexp.MustCompile(`eth0\s+(?:up|down)\s+(?:[0-9][0-9,]*\s+Mbps|Not reported)\s+(?:[0-9][0-9,]*|Not reported)\s+([0-9][0-9,]*)`)
+var renderedOutOctets = regexp.MustCompile(`eth0\s+(?:up|down)\s+(?:[0-9][0-9.,]*\s+[KMG]?bps|Not reported)\s+(?:[0-9][0-9,]*|Not reported)\s+([0-9][0-9,]*)`)
 
 // --- secrets ---
 

@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { cleanup, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
 import { renderApp } from './renderApp'
@@ -47,7 +47,8 @@ test('paired tenant interface views keep FCS and alignment separate with explici
     renderApp('/planes/device', {
       me: { tenant_id: `tenant-${lane}`, permissions: ['metrics.read'] },
     })
-    const table = await screen.findByRole('table', { name: 'Interface counters' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Counters since restart' }))
+    const table = screen.getByRole('table', { name: 'Interface counters' })
     expect(within(table).getByRole('columnheader', { name: 'FCS errors' })).toBeVisible()
     expect(within(table).getByRole('columnheader', { name: 'Alignment errors' })).toBeVisible()
     const row = within(table).getByText('same-port').closest('tr')
