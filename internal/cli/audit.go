@@ -20,27 +20,27 @@ import (
 
 const maxIRRevealReasonBytes = 512
 
+// printAuditUsage adds the two offline commands, which are no API routes, to the
+// usage of the group.
+func printAuditUsage(w io.Writer) {
+	printSurfaceUsage(w, surfaceCommands["audit"])
+	fmt.Fprintln(w, "  ir-keygen <tenant-id>         mint a tenant's IR wrapping-key pair offline (public half for the break-glass keyring)")
+	fmt.Fprintln(w, "  seal-private-key <tenant-id>  create one offline encrypted IR private-key artifact")
+}
+
 func cmdAudit(
 	cfg Config,
 	args []string,
 	stdin io.Reader,
 	stdout, stderr io.Writer,
 ) int {
-	if asked := len(args) > 0 && (args[0] == "-h" || args[0] == "--help"); asked || len(args) == 0 || args[0] == "help" {
-		out, code := stderr, 2
-		if asked { // as every other command: usage on stdout, exit 0
-			out, code = stdout, 0
-		}
-		printSurfaceUsage(out, surfaceCommands["audit"])
-		fmt.Fprintln(
-			out,
-			"  ir-keygen <tenant-id>         mint a tenant's IR wrapping-key pair offline (public half for the break-glass keyring)",
-		)
-		fmt.Fprintln(
-			out,
-			"  seal-private-key <tenant-id>  create one offline encrypted IR private-key artifact",
-		)
-		return code
+	if len(args) == 0 || args[0] == "help" {
+		printAuditUsage(stderr)
+		return 2
+	}
+	if args[0] == "-h" || args[0] == "--help" {
+		printAuditUsage(stdout)
+		return 0
 	}
 	if args[0] == "ir-keygen" {
 		return cmdIRKeygen(args[1:], stdout, stderr)
