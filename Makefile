@@ -677,6 +677,10 @@ images: ## Build multi-arch images for all components (Buildx).
 e2e: ## U-054/TQ-03 black-box e2e: the release image in session auth (real Dex), two-tenant HTTPS writes/reads, mTLS canary, flow boundary. CI (verify-all) + nightly.
 	@./scripts/with_integration_stack_lock.sh e2e env PROBECTL_E2E=1 $(GO) test -count=1 -v -timeout 30m -run '^TestE2E$$' ./test/...
 
+.PHONY: wifi-receipt
+wifi-receipt: ## F46 on a Mac that is on Wi-Fi: two tenants' endpoint agents read the real wireless link, and a passing run writes its receipt. Needs the services of test-integration.
+	PROBECTL_HARDWARE_RECEIPT=$(CURDIR)/test/hardware-proofs/macos-wifi.json $(GO) test -count=1 -v -tags integration -timeout 15m -run '^TestMacEndpointsReportTheirOwnWiFi$$' ./internal/endpoint
+
 .PHONY: ddos-lab
 ddos-lab: ## FX-45 DDoS lab: replay an attack from IPFIX to a FlowSpec rule in an FRRouting RIB and time each step (docs/ddos-lab.md).
 	./scripts/ddos_lab.sh

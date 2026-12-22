@@ -295,7 +295,7 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
   {
     id: 'F46',
     name: 'Last-mile/WiFi/ISP diagnostics',
-    status: 'partial',
+    status: 'delivered',
     source: 'contract:features',
   },
   {

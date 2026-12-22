@@ -59,6 +59,13 @@
       ]
     },
     {
+      "ref": "test:internal/endpoint/shipped_darwin_integration_test.go#TestMacEndpointsReportTheirOwnWiFi",
+      "profile": "hardware",
+      "capabilities": [
+        "F46"
+      ]
+    },
+    {
       "ref": "test:internal/endpoint/shipped_linux_integration_test.go#TestLinuxEndpointsReachOnlyTheirOwnShippedFleet",
       "profile": "integration",
       "capabilities": [

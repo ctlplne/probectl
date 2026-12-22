@@ -33,9 +33,9 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | [Path discovery and visualization](path-discovery.md) | The path engine that traces hops through [ECMP](glossary.md#ecmp) (equal-cost multipath) paths and reads the label stacks routers report. | F3 delivered |
 | [Voice / RTP tests](voice.md) | The voice [canary](glossary.md#canary) that scores call quality across a path. | F21 delivered |
 | [Browser / transaction synthetic](browser-synthetic.md) | Scripted browser tests that load a page like a user. | F15 delivered |
-| [Digital experience monitoring (from the user's edge)](features/digital-experience.md) | Overview of browser, endpoint, real-user, voice and last-mile views of user experience. | F15, F16, F20, F21 delivered; F46 partial |
+| [Digital experience monitoring (from the user's edge)](features/digital-experience.md) | Overview of browser, endpoint, real-user, voice and last-mile views of user experience. | F15, F16, F20, F21, F46 delivered |
 | [RUM convergence](rum.md) | Real-user monitoring ([RUM](glossary.md#rum) (real user monitoring)): timings from actual visitors' browsers. | F20 delivered |
-| [Endpoint agent — last-mile / WiFi DEM](endpoint-dem.md) | The endpoint agent that measures last-mile, Wi-Fi and [DEM](glossary.md#dem) (digital experience monitoring) from a user's device. | F16 delivered; F46 partial |
+| [Endpoint agent — last-mile / WiFi DEM](endpoint-dem.md) | The endpoint agent that measures last-mile, Wi-Fi and [DEM](glossary.md#dem) (digital experience monitoring) from a user's device. | F16, F46 delivered |
 | [TLS / certificate observability](tls-observability.md) | [TLS](glossary.md#tls) (Transport Layer Security) and certificate observations taken from HTTPS tests. | F36 delivered |
 | [Resolver dnstap coverage and pressure](resolver-dnstap.md) | Reduced dnstap client-response records from an operator-owned [DNS](glossary.md#dns) (Domain Name System) resolver. | no contract row |
 

@@ -360,8 +360,8 @@
         "F46"
       ],
       "name": "Last-mile/WiFi/ISP diagnostics",
-      "status": "partial",
-      "evidence": "`internal/endpoint` + `docs/endpoint-dem.md`"
+      "status": "delivered",
+      "evidence": "`internal/endpoint` + `docs/endpoint-dem.md`. `TestMacEndpointsReportTheirOwnWiFi` runs the shipped endpoint agent for two tenants on a Mac's own wireless link and reads each reading back through the API, CLI and console. No CI machine has a wireless interface, so a person runs it (`make wifi-receipt`) and the passing run is recorded in `test/hardware-proofs/macos-wifi.json` with a digest of every file that reads the radio: a change to one of them withdraws the credit until the test runs again. Linux and Windows read Wi-Fi through parsers tested on recorded output, not on a radio."
     },
     {
       "ids": [

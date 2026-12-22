@@ -193,7 +193,7 @@ func (v *Validator) loadRealStackProofCatalog() error {
 			return fmt.Errorf("decode real-stack proof catalog: duplicate ref %q", ref)
 		}
 		switch proof.Profile {
-		case "integration", "e2e", "ebpf-kernel", "device-live", "nms-vendor-live", releaseProofProfile:
+		case "integration", "e2e", "ebpf-kernel", "device-live", "nms-vendor-live", hardwareProofProfile, releaseProofProfile:
 		default:
 			return fmt.Errorf("decode real-stack proof catalog: ref %q has unsupported profile %q", ref, proof.Profile)
 		}
@@ -229,6 +229,13 @@ func (v *Validator) loadRealStackProofCatalog() error {
 		}
 		if err := v.validateRealStackTestBody(payload); err != nil {
 			return fmt.Errorf("decode real-stack proof catalog: ref %q: %w", ref, err)
+		}
+		if proof.Profile == hardwareProofProfile {
+			if err := v.validateHardwareProof(payload); err != nil {
+				return fmt.Errorf("decode real-stack proof catalog: ref %q: %w", ref, err)
+			}
+			v.proofs[ref] = binding
+			continue
 		}
 		if err := v.validateRealStackProfile(payload, proof.Profile); err != nil {
 			return fmt.Errorf("decode real-stack proof catalog: ref %q: %w", ref, err)

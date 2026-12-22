@@ -443,7 +443,7 @@ the repository proves for each system.
 | Compiles | yes, amd64 and arm64 | yes, amd64 and arm64 | yes, amd64 and arm64 |
 | Compile check in CI | `make endpoint-build` | the same, plus a cgo build on `macos-15` and `macos-15-intel` | the same, plus a build on `windows-2025` |
 | Release artifact | signed binary, `.deb`, `.rpm` and container image | none | none |
-| Tests run on that OS | the integration test below | none | none |
+| Tests run on that OS | the integration test below | the Wi-Fi proof below, which a person runs | none |
 | Installer path | [Ansible](glossary.md#ansible) role and `probectl install` | a package built with stand-in certificates | an MSI built with a self-signed certificate |
 
 Evidence, in order of the rows:
@@ -465,12 +465,21 @@ Evidence, in order of the rows:
 - **Tests on that OS.** The only workflow that uses a macOS or Windows runner
   is `endpoint-package-standins.yml`, and it runs no `go test`. The macOS
   CoreWLAN test (`darwin && cgo`) therefore does not run in CI.
+- **The Wi-Fi proof.** No CI machine has a wireless interface. So a person runs
+  `make wifi-receipt` on a Mac that is on Wi-Fi.
+  [`TestMacEndpointsReportTheirOwnWiFi`](../internal/endpoint/shipped_darwin_integration_test.go)
+  starts the agent for two tenants, reads the real link through CoreWLAN, and
+  checks each reading in the API, the command line and the console. A passing
+  run writes [`macos-wifi.json`](../test/hardware-proofs/macos-wifi.json). That file
+  names what was measured, never a value, a network name or an address. It also
+  holds a digest of every file that reads the radio. Change one of those files,
+  and `make completeness-gate` fails until somebody runs the proof again.
 - **Installer path.** The stand-in workflow signs the macOS package and the
   Windows MSI with a throwaway certificate it creates
   ([`ci_endpoint_package_macos.sh`](../scripts/ci_endpoint_package_macos.sh),
   line 49; [`ci_endpoint_package_windows.ps1`](../scripts/ci_endpoint_package_windows.ps1),
   line 40). [Deploying the endpoint agent](endpoint-deploy.md) has the steps.
-- **The one real-stack proof.** The product contract's row for this agent
+- **The Linux proof.** The product contract's row for this agent
   cites `TestLinuxEndpointsReachOnlyTheirOwnShippedFleet`
   ([`product-contract.json`](contract/product-contract.json), line 124). It
   starts two Linux collectors for two tenants, created with the `hybrid`
@@ -487,9 +496,9 @@ Evidence, in order of the rows:
   ([`product-contract.json`](contract/product-contract.json), line 220).
 
 So: Linux has a released artifact and one real-stack proof, on the direct-bus
-route. macOS and Windows build in CI and have installer stand-ins, but no
-release, no test run on those systems, and no proof on real hardware. The
-project as a whole is labelled alpha ([`README.md`](../README.md)); this page
+route. macOS builds in CI, has an installer stand-in and one proof on real
+Wi-Fi, but no release. Windows builds in CI and has an installer stand-in, but
+no release and no test run on that system. The project as a whole is labelled alpha ([`README.md`](../README.md)); this page
 claims no more than that.
 
 ## Who vouches for the device

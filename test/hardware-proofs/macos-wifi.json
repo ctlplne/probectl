@@ -1,0 +1,19 @@
+{
+  "schema": "probectl.hardware-receipt/v1",
+  "test": "internal/endpoint/shipped_darwin_integration_test.go#TestMacEndpointsReportTheirOwnWiFi",
+  "passed_on": "2026-12-22",
+  "platform": "darwin/arm64",
+  "tenants": 2,
+  "measured": [
+    "band",
+    "channel",
+    "link_rate_mbps",
+    "noise_dbm",
+    "rssi_dbm"
+  ],
+  "sources": {
+    "internal/endpoint/wifi_corewlan.h": "sha256:4e7e65f9237b345b886440946bc352cdd0481b265262368a76cefe0bd798a260",
+    "internal/endpoint/wifi_corewlan_darwin.m": "sha256:fbe708a2e5a553793f68e010a2bb1c3e4ddda38f93ce5ad289445ca679606359",
+    "internal/endpoint/wifi_darwin.go": "sha256:c8142a89c61382afd58db35a050a67cb1403e377ded42ee91a45f0f0f9af93ba"
+  }
+}

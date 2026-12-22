@@ -781,7 +781,6 @@ capabilities:
   - id: F46
     name: Last-mile/WiFi/ISP diagnostics
     status: delivered
-    evidence_status: partial
     owner: incident/API
     engine: {refs: ["file:internal/endpoint"]}
     binary: {refs: ["file:cmd/probectl-endpoint/main.go#func run"]}
@@ -791,7 +790,7 @@ capabilities:
     docs: {refs: ["file:docs/endpoint-dem.md#last-mile / WiFi DEM"]}
     config_keys: {refs: ["config:PROBECTL_ENDPOINT_COLLECT_BSSID", "config:PROBECTL_ENDPOINT_COLLECT_GATEWAY_IP"]}
     telemetry: {refs: ["file:internal/endpoint"]}
-    real_stack_proof: {gap: "No real-stack receipt currently starts the endpoint collector, captures last-mile and WiFi attributes, ingests them tenant-bound, and reads /v1/endpoints."}
+    real_stack_proof: {refs: ["test:internal/endpoint/shipped_darwin_integration_test.go#TestMacEndpointsReportTheirOwnWiFi"]}
     migration: *no_migration
 
   - id: F47
