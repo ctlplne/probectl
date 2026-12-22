@@ -19634,6 +19634,18 @@
                       "items": {
                         "$ref": "#/components/schemas/OTLPTokenInfo"
                       }
+                    },
+                    "receiver": {
+                      "type": "object",
+                      "description": "The server's ports that take OpenTelemetry data; empty when none does.",
+                      "properties": {
+                        "http_port": {
+                          "type": "integer"
+                        },
+                        "grpc_port": {
+                          "type": "integer"
+                        }
+                      }
                     }
                   }
                 }

@@ -44,6 +44,9 @@ func (s *Server) handleOTLPTraces(w http.ResponseWriter, r *http.Request) error 
 		s.log.Warn("otlp trace query failed", "error", err)
 		return apierror.Unavailable("trace store unavailable")
 	}
+	if spans == nil {
+		spans = []otelstore.Span{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"spans": spans})
 	return nil
 }
@@ -77,6 +80,9 @@ func (s *Server) handleOTLPLogs(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		s.log.Warn("otlp log query failed", "error", err)
 		return apierror.Unavailable("log store unavailable")
+	}
+	if recs == nil {
+		recs = []otelstore.LogRecord{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"logs": recs})
 	return nil

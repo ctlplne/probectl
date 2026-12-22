@@ -62,6 +62,7 @@ import { TagSubjectResolutionCard } from './TagSubjectResolutionCard'
 import { NetBoxTagPreviewCard } from './NetBoxTagPreviewCard'
 import { NMSImportCard } from './NMSImportCard'
 import { HierarchyCard } from './HierarchyCard'
+import { OpenTelemetryCard } from './OpenTelemetryCard'
 import { SIEMPostureCard } from './SIEMPostureCard'
 import { RolloutCard } from './RolloutCard'
 
@@ -1134,6 +1135,7 @@ function TenantAdminPage() {
               <RolloutCard available={isPending ? undefined : fleet.rolloutsAvailable} />
               <FlowIngestQualityCard />
               <DeviceCollectionOutcomesCard />
+              <OpenTelemetryCard />
             </>
           ) : null}
           {section === 'identity' ? (

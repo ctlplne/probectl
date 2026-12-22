@@ -1406,6 +1406,39 @@ export const API_CALL_CONTRACTS = [
     generated: 'SetProspectProviderAccessResponse',
   },
   {
+    file: 'api/otlp.ts',
+    method: 'GET',
+    path: '/otlp-tokens',
+    response: 'OTLPTokenList',
+    generated: 'ListOtlpTokensResponse',
+    reason: 'OpenAPI emits JsonObject for this list; OTLPTokenList is the explicit view model.',
+  },
+  {
+    file: 'api/otlp.ts',
+    method: 'GET',
+    path: '/otlp/traces?limit=5',
+    response: '{ spans: OTLPSpan[] }',
+    generated: 'OtlpTracesResponse',
+    reason:
+      'OpenAPI describes a span as an open object; OTLPSpan names the fields this card shows.',
+  },
+  {
+    file: 'api/otlp.ts',
+    method: 'POST',
+    path: '/otlp-tokens',
+    response: 'OTLPTokenCreated',
+    generated: 'CreateOtlpTokenResponse',
+    reason:
+      'OpenAPI emits JsonObject for the new token; OTLPTokenCreated is the explicit view model.',
+  },
+  {
+    file: 'api/otlp.ts',
+    method: 'DELETE',
+    path: '`/otlp-tokens/${encodeURIComponent(id)}`',
+    response: 'void',
+    generated: 'RevokeOtlpTokenResponse',
+  },
+  {
     file: 'api/outages.ts',
     method: 'GET',
     path: '/outages',

@@ -9,7 +9,9 @@ package control
 import (
 	"context"
 	"encoding/hex"
+	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/apierror"
@@ -210,8 +212,25 @@ func (s *Server) handleOTLPTokenList(w http.ResponseWriter, r *http.Request) err
 	if tokens == nil {
 		tokens = []store.OTLPToken{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": tokens})
+	writeJSON(w, http.StatusOK, map[string]any{"items": tokens, "receiver": s.otlpReceiverPorts()})
 	return nil
+}
+
+// otlpReceiverPorts names the ports that take OpenTelemetry data, so that whoever
+// makes a token knows where to send with it, or that nothing listens yet.
+func (s *Server) otlpReceiverPorts() map[string]int {
+	ports := map[string]int{}
+	if s.cfg == nil || !s.cfg.OTLPEnabled() {
+		return ports
+	}
+	for name, addr := range map[string]string{"http_port": s.cfg.OTLPHTTPAddr, "grpc_port": s.cfg.OTLPGRPCAddr} {
+		if _, text, err := net.SplitHostPort(addr); err == nil {
+			if port, err := strconv.Atoi(text); err == nil && port > 0 {
+				ports[name] = port
+			}
+		}
+	}
+	return ports
 }
 
 // compile-time check: DBTokenAuthenticator satisfies OTLPTokenAuthManager.
