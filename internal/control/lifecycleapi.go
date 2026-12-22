@@ -206,7 +206,7 @@ func (s *Server) handleLifecycleRetentionPut(w http.ResponseWriter, r *http.Requ
 	if setDays(in.AuditRetentionDays) && s.cfg != nil && s.cfg.AuditRetentionMin > 0 {
 		floorDays := int((s.cfg.AuditRetentionMin + 24*time.Hour - 1) / (24 * time.Hour))
 		if *in.AuditRetentionDays < floorDays {
-			return apierror.BadRequest(fmt.Sprintf("audit_retention_days cannot be below the deployment floor of %d days", floorDays))
+			return apierror.Validation(fmt.Sprintf("audit_retention_days cannot be below the deployment floor of %d days", floorDays))
 		}
 	}
 	// WEB-08: this is a partial update — a field omitted (JSON null / absent)

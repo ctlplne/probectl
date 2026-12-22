@@ -176,11 +176,11 @@ func alertTestLeaf(t *testing.T, caFile string) *x509.Certificate {
 // client on it, and an unusable bundle turns delivery off rather than falling
 // back to other roots.
 func TestNotifyConnectorsTrustOnlyTheConfiguredCABundle(t *testing.T) {
-	if client, err := notifyHTTPClient(&config.Config{}); err != nil || client != nil {
+	if client, err := NotifyHTTPClient(&config.Config{}); err != nil || client != nil {
 		t.Fatalf("no bundle must select the default client, got %v, %v", client, err)
 	}
 	caFile, _ := alertTestCA(t, "localhost")
-	client, err := notifyHTTPClient(&config.Config{NotifyCAFile: caFile})
+	client, err := NotifyHTTPClient(&config.Config{NotifyCAFile: caFile})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestNotifyConnectorsTrustOnlyTheConfiguredCABundle(t *testing.T) {
 		t.Fatal("the connector client is not anchored on the configured bundle")
 	}
 	missing := filepath.Join(t.TempDir(), "missing.pem")
-	if _, err := notifyHTTPClient(&config.Config{NotifyCAFile: missing}); err == nil {
+	if _, err := NotifyHTTPClient(&config.Config{NotifyCAFile: missing}); err == nil {
 		t.Fatal("an unreadable bundle produced a client")
 	}
 }

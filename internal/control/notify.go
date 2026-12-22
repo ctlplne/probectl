@@ -186,7 +186,7 @@ func BuildDispatcher(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) (
 	if cfg == nil || pool == nil || len(cfg.NotifyConnectors) == 0 {
 		return nil, false
 	}
-	client, err := notifyHTTPClient(cfg)
+	client, err := NotifyHTTPClient(cfg)
 	if err != nil {
 		// Fail closed: without the configured trust anchor no connector may fall
 		// back to different roots (docs/guardrails.md G7-12).
@@ -214,10 +214,10 @@ func BuildDispatcher(cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) (
 // client is injected.
 const notifyConnectorTimeout = 15 * time.Second
 
-// notifyHTTPClient returns the connector HTTP client anchored on
+// NotifyHTTPClient returns the connector HTTP client anchored on
 // PROBECTL_NOTIFY_CA_FILE, or nil (the hardened system-roots default) when no
 // bundle is configured. Certificate validation is never disabled.
-func notifyHTTPClient(cfg *config.Config) (notify.Doer, error) {
+func NotifyHTTPClient(cfg *config.Config) (notify.Doer, error) {
 	if cfg == nil || strings.TrimSpace(cfg.NotifyCAFile) == "" {
 		return nil, nil
 	}

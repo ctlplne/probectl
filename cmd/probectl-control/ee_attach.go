@@ -234,7 +234,11 @@ func attachEE(ctx context.Context, srv *control.Server, cfg *config.Config, log 
 			}
 			*entry.body = body
 		}
-		psa, err := billing.NewPSASync(raw, pool, writeCapability, log, nil)
+		client, err := control.NotifyHTTPClient(cfg) // the ticketing connectors reach the same PSA with it
+		if err != nil {
+			return err
+		}
+		psa, err := billing.NewPSASync(raw, pool, writeCapability, log, client)
 		if err != nil {
 			return err
 		}

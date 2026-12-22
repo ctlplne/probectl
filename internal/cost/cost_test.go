@@ -9,6 +9,7 @@ package cost
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -324,5 +325,32 @@ func TestLoadPriceTableBoundsFile(t *testing.T) {
 				t.Fatalf("LoadPriceTable oversized error = %v, want %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// Past the pair limit every further pair shares one row. That row must not wear
+// the name of whichever pair came first, nor call their sum one chatty pair.
+func TestOverflowingZonePairsShareAnUnnamedRow(t *testing.T) {
+	var zones []string
+	for i := range maxKeys + 3 {
+		zones = append(zones, fmt.Sprintf("10.%d.%d.0/24=az-%d/eu", i/256, i%256, i))
+	}
+	rules, err := ParseZoneRules(strings.Join(zones, ","))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewEngine(NewMapper(rules, nil), nil, nil, time.Now)
+	e.chatty = 100
+	for i := range maxKeys + 2 {
+		e.Observe("t1", FlowSample{Src: fmt.Sprintf("10.%d.%d.9", i/256, i%256), Dst: fmt.Sprintf("10.%d.%d.9", (i+1)/256, (i+1)%256),
+			Bytes: 60, At: time.Now()})
+	}
+	pairs := e.tenants["t1"].pairs
+	other := pairs["(other)"]
+	if len(pairs) != maxKeys+1 || other == nil {
+		t.Fatalf("%d pairs, other row %+v", len(pairs), other)
+	}
+	if other.Bytes != 120 || other.Service != "(other)" || other.SrcZone != "(other)" || other.DstZone != "(other)" || other.Chatty {
+		t.Errorf("the shared row is %+v; it holds two pairs of 60 bytes and has no name of its own", *other)
 	}
 }

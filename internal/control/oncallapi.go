@@ -184,7 +184,7 @@ func (s *Server) handleOncallTest(w http.ResponseWriter, r *http.Request) error 
 	if !ok {
 		return apierror.NotFound("on-call connector is not configured for this tenant")
 	}
-	client, err := notifyHTTPClient(s.cfg)
+	client, err := NotifyHTTPClient(s.cfg)
 	if err != nil {
 		return apierror.Unavailable("on-call test delivery failed").Wrap(err)
 	}

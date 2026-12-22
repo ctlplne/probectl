@@ -240,6 +240,13 @@ func TestCapacityAgreementsPostgresRealRevisionsIsolationRetirementAndAudit(t *t
 	if _, err := service.SaveCapacityAgreement(red, "operator", flow.SaveCapacityAgreement{ID: heads[0].ID, Version: "1", Definition: changed}); !errors.Is(err, flow.ErrCapacityAgreementConflict) {
 		t.Fatal("stale edit rewrote recorded terms", err)
 	}
+	// A version nobody could have read is a bad request, not a lost race.
+	if _, err := service.SaveCapacityAgreement(red, "operator", flow.SaveCapacityAgreement{ID: heads[0].ID, Version: "01", Definition: changed}); !errors.Is(err, flow.ErrCapacityAgreementInvalid) {
+		t.Fatal("a malformed version:", err)
+	}
+	if _, err := service.SaveCapacityAgreement(red, "operator", flow.SaveCapacityAgreement{Version: "1", Definition: changed}); !errors.Is(err, flow.ErrCapacityAgreementInvalid) {
+		t.Fatal("a create that names a version:", err)
+	}
 	if err := tenancy.InTenant(red, pool, func(ctx context.Context, scope tenancy.Scope) error {
 		_, err := scope.Q.Exec(ctx, `UPDATE flow_capacity_agreement_revisions SET definition='{}' WHERE tenant_id=$1`, tenants[0])
 		return err

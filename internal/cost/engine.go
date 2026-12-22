@@ -276,22 +276,30 @@ func (e *Engine) fold(tc *tenantCost, mapper *Mapper, f FlowSample) (usd float64
 		sZone, _, _ := mapper.Zone(f.Src)
 		dZone, _, _ := mapper.Zone(f.Dst)
 		key := service + "|" + sZone + "→" + dZone
+		fresh := &PairFlow{Service: service, SrcZone: sZone, DstZone: dZone, Class: class}
 		p, ok := tc.pairs[key]
 		if !ok {
 			if len(tc.pairs) >= maxKeys {
 				key = "(other)"
+				fresh = &PairFlow{Service: key, SrcZone: key, DstZone: key, Class: ClassUnknown}
 			}
 			if p, ok = tc.pairs[key]; !ok {
-				p = &PairFlow{Service: service, SrcZone: sZone, DstZone: dZone, Class: class}
+				p = fresh
 				tc.pairs[key] = p
 			}
 		}
 		p.Bytes += f.Bytes
 		p.USD += usd
-		p.Chatty = p.Bytes >= e.chatty
+		p.Chatty = e.isChatty(p)
 	}
 	addTrend(tc.trend, f.At.UTC().Truncate(time.Hour), f.Bytes, usd)
 	return usd, service, team
+}
+
+// isChatty judges one zone pair. The overflow row sums unrelated pairs, so its
+// size says nothing about any of them.
+func (e *Engine) isChatty(p *PairFlow) bool {
+	return p.Service != "(other)" && p.Bytes >= e.chatty
 }
 
 // addTrend adds to one hourly bucket, keeping at most trendHours of them.
@@ -486,7 +494,7 @@ func (e *Engine) mergedPairs(parts []*tenantCost) []PairFlow {
 	}
 	out := make([]PairFlow, 0, len(merged))
 	for _, p := range merged {
-		p.Chatty = p.Bytes >= e.chatty
+		p.Chatty = e.isChatty(p)
 		out = append(out, *p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Bytes > out[j].Bytes })

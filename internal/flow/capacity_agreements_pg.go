@@ -103,7 +103,7 @@ func capacityAgreementStorageError(err error) error {
 func capacityAgreementVersion(value string) (int64, error) {
 	version, err := strconv.ParseInt(value, 10, 64)
 	if err != nil || version <= 0 || strconv.FormatInt(version, 10) != value {
-		return 0, ErrCapacityAgreementConflict
+		return 0, ErrCapacityAgreementInvalid
 	}
 	return version, nil
 }
@@ -232,7 +232,7 @@ func (s *PostgresCapacityAgreements) SaveCapacityAgreement(ctx context.Context, 
 			return CapacityAgreement{}, err
 		}
 	} else if input.Version != "" {
-		return CapacityAgreement{}, ErrCapacityAgreementConflict
+		return CapacityAgreement{}, ErrCapacityAgreementInvalid
 	}
 	body, err := json.Marshal(definition)
 	if err != nil {
