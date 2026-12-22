@@ -63,7 +63,7 @@ func TestMacEndpointsReportTheirOwnWiFi(t *testing.T) {
 			URL: stack.BaseURL + "/ui/endpoints", CAFile: stack.CAFile, TrustCertFiles: stack.TrustCerts(),
 			Theme:   []string{"light", "dark"}[i],
 			Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: lane.cookie}},
-			Expect:  []string{lane.agent, view.WiFi.Attributes["wifi.band"], "dBm"}, Absent: []string{sibling.agent, "no WiFi"},
+			Expect:  []string{lane.slug, view.WiFi.Attributes["wifi.band"], "dBm"}, Absent: []string{sibling.slug, sibling.agent, "no WiFi"},
 			ScreenshotName: "F46-wifi-" + []string{"light", "dark"}[i],
 		})
 	}

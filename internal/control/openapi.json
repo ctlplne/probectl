@@ -16424,7 +16424,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Case-insensitive server-side search across endpoint id, summary, and privacy-allowed attributes."
+            "description": "Case-insensitive server-side search across the device's name and id, the summary, and privacy-allowed attributes."
           },
           {
             "name": "cause",
@@ -16462,6 +16462,10 @@
                         "properties": {
                           "agent_id": {
                             "type": "string"
+                          },
+                          "agent_name": {
+                            "type": "string",
+                            "description": "What the device is called: the agent's name, or its host's. Absent when the registry cannot be read."
                           },
                           "last_seen_at": {
                             "type": "string",

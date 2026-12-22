@@ -28,6 +28,7 @@ import {
 } from '../components'
 import { DateTime } from '../time/DateTime'
 import styles from './IdentityConflictsCard.module.css'
+import { AgentName } from '../components/AgentName'
 
 type KindFilter = IdentityConflictKind | 'all'
 type StatusFilter = IdentityConflictStatus | 'all'
@@ -83,7 +84,7 @@ export function IdentityConflictsCard({ surface }: { surface: 'device' | 'topolo
               </span>
               <span className={styles.claimMeta}>
                 <span>{claim.source}</span>
-                {claim.agent_id ? <code>{claim.agent_id}</code> : null}
+                {claim.agent_id ? <AgentName id={claim.agent_id} /> : null}
               </span>
               <span className={styles.muted}>
                 {formatAge(claim.age_seconds)} · {claim.basis}

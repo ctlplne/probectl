@@ -10,6 +10,7 @@ import type {
   PathInterfaceHealth,
 } from '../api/sdk.gen'
 import { Button, Table } from '../components'
+import { AgentName } from '../components/AgentName'
 
 function ratio(numerator?: string, denominator?: string) {
   if (numerator === undefined || denominator === undefined) return 'Unavailable'
@@ -43,10 +44,8 @@ export function PathInterfaceHealthView({
       {health.interface_id ? (
         <p>
           Interface <code>{health.interface_id}</code> · device <code>{health.device_id}</code> ·
-          source{' '}
-          <code>
-            {health.agent_id}/{health.source_ref}
-          </code>
+          source {health.agent_id ? <AgentName id={health.agent_id} /> : null}/
+          <code>{health.source_ref}</code>
         </p>
       ) : null}
       <p>Recent configuration: {health.config_coverage.replace(/_/g, ' ')}.</p>

@@ -531,7 +531,7 @@ describe('synthetic result views (S-FE5)', () => {
     vi.stubGlobal('fetch', fetcher)
     renderApp('/targets')
     const dialog = await openResults('app http')
-    expect(within(dialog).getByText(/a1 ·/)).toBeDefined()
+    expect(within(dialog).getByText('a1')).toBeVisible()
     expect(state.requests.every((r) => !r.includes('tenant'))).toBe(true)
   })
 
@@ -562,7 +562,7 @@ describe('synthetic result views (S-FE5)', () => {
 
     const dialog = await openResults('core ping')
 
-    expect(within(dialog).getByText(/a1 ·/)).toBeDefined()
+    expect(within(dialog).getByText('a1')).toBeVisible()
     expect(within(dialog).queryByText(/belongs to another test/i)).not.toBeInTheDocument()
   })
 

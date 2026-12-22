@@ -13,6 +13,7 @@ import { Button, Card, CardBody, CardHeader, ErrorState } from '../components'
 import { IncidentWindowPicker } from './IncidentWindowPicker'
 import { DateTime } from '../time/DateTime'
 import styles from './flowExplorer.module.css'
+import { AgentName } from '../components/AgentName'
 
 const required = ['incident.read', 'entities.read', 'metrics.read', 'events.read', 'test.read']
 const labels: Record<string, string> = {
@@ -354,7 +355,9 @@ function Citations({ title, values }: { title: string; values: IncidentVerdictCi
                   ) : null}
                   <div>
                     <dt>Agent</dt>
-                    <dd>{value.agent_id}</dd>
+                    <dd>
+                      <AgentName id={value.agent_id} />
+                    </dd>
                   </div>
                   <div>
                     <dt>Document digest</dt>

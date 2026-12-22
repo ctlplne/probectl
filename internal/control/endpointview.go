@@ -21,6 +21,8 @@ import (
 	"github.com/ctlplne/probectl/internal/endpoint"
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
 	"github.com/ctlplne/probectl/internal/pipeline"
+	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // Endpoint DEM read model (S-FE4 surface for S37): a consumer on
@@ -256,6 +258,29 @@ func (s *Server) WithEndpointViews(es endpoint.ViewReader) *Server {
 	return s
 }
 
+// nameEndpoints adds each device's name. Without the registry the fleet still
+// answers, by ID.
+func (s *Server) nameEndpoints(r *http.Request, tenant string, items []endpoint.View) {
+	if s.pool == nil || len(items) == 0 {
+		return
+	}
+	ids := make([]string, len(items))
+	for i := range items {
+		ids[i] = items[i].AgentID
+	}
+	var names map[string]string
+	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) (err error) {
+		names, err = (store.Agents{}).Names(ctx, sc, ids)
+		return err
+	}); err != nil {
+		s.log.Warn("endpoint names are unavailable", "tenant_id", tenant, "error", err)
+		return
+	}
+	for i := range items {
+		items[i].AgentName = names[items[i].AgentID]
+	}
+}
+
 // handleListEndpoints serves GET /v1/endpoints — the tenant's DEM fleet:
 // per-endpoint WiFi/gateway/last-mile health and the slowdown attribution,
 // impaired endpoints first. collector_running=false distinguishes an unwired
@@ -276,11 +301,14 @@ func (s *Server) handleListEndpoints(w http.ResponseWriter, r *http.Request) err
 	if ferr != nil {
 		return apierror.Validation(ferr.Error())
 	}
-	items, ferr := s.endpointViews.ListFilteredContext(r.Context(), tid, filter)
+	// The search also covers the device's name, which only the registry knows.
+	items, ferr := s.endpointViews.ListFilteredContext(r.Context(), tid, endpoint.ListFilter{Cause: filter.Cause})
 	if ferr != nil {
 		s.log.Warn("endpoint durable read failed", "tenant_id", tid, "error", ferr)
 		return apierror.Unavailable("endpoint inventory store unavailable")
 	}
+	s.nameEndpoints(r, tid, items)
+	items = endpoint.FilterViews(items, filter)
 	if items == nil {
 		items = []endpoint.View{}
 	}

@@ -8,6 +8,7 @@ import { useDeviceTraps, type DeviceTrap, type DeviceTrapVarBind } from '../api/
 import { useI18n } from '../i18n/useI18n'
 import { formatInteger } from '../i18n/number'
 import { DateTime } from '../time/DateTime'
+import { AgentName } from './AgentName'
 import { Badge, type BadgeTone } from './Badge'
 import { Card, CardBody, CardHeader } from './Card'
 import { EmptyState, ErrorState, LoadingState } from './States'
@@ -72,7 +73,7 @@ export function DeviceTrapsCard() {
         <span>
           <strong dir="ltr">{r.device_address}</strong>
           <div className="text-caption text-muted-foreground">
-            <code>{r.agent_id}</code>
+            <AgentName id={r.agent_id} />
           </div>
         </span>
       ),

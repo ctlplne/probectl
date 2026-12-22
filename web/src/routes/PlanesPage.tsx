@@ -1119,7 +1119,11 @@ function DevicePanel({
     { key: 'id', header: t('planes.device.column.graphId'), render: (n) => <code>{n.id}</code> },
   ]
   const endpointColumns: Column<EndpointView>[] = [
-    { key: 'agent', header: t('planes.device.column.endpointAgent'), render: (e) => e.agent_id },
+    {
+      key: 'agent',
+      header: t('planes.device.column.endpointAgent'),
+      render: (e) => e.agent_name || e.agent_id,
+    },
     {
       key: 'status',
       header: t('planes.device.column.state'),

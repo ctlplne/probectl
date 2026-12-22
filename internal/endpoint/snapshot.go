@@ -40,7 +40,10 @@ type ResultView struct {
 
 // View is one endpoint's assembled DEM state.
 type View struct {
-	AgentID    string    `json:"agent_id"`
+	AgentID string `json:"agent_id"`
+	// AgentName is what the device is called in the agent registry. The API adds
+	// it; the store holds no names.
+	AgentName  string    `json:"agent_name,omitempty"`
 	LastSeenAt time.Time `json:"last_seen_at"`
 
 	// The attribution headline (from the latest endpoint.attribution result).

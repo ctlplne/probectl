@@ -195,6 +195,41 @@ export function useAgents(enabled = true) {
   })
 }
 
+const NAME_PAGE_SIZE = 1000
+const NAME_PAGES = 10
+const noNames: ReadonlyMap<string, string> = new Map()
+
+/**
+ * What each agent is called, by ID. Telemetry names its agent by ID alone, which
+ * tells nobody whose laptop or which site it came from. Without the right to read
+ * the fleet, or past its first 10,000 agents, a screen falls back to the ID.
+ */
+export function useAgentNames(): ReadonlyMap<string, string> {
+  const { tenant } = useAuth()
+  const names = useQuery({
+    queryKey: ['agents', tenant.id, 'names'],
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const found = new Map<string, string>()
+      let after = ''
+      for (let page = 0; page < NAME_PAGES; page += 1) {
+        const params = new URLSearchParams({ limit: String(NAME_PAGE_SIZE) })
+        if (after) params.set('after', after)
+        const batch = await apiFetch<AgentsPage>(`/agents?${params.toString()}`, {
+          signal,
+          headers: { 'X-Probectl-Tenant': tenant.id },
+        })
+        for (const agent of batch.items) found.set(agent.id, agent.name || agent.hostname)
+        if (!batch.next_cursor) break
+        after = batch.next_cursor
+      }
+      return found
+    },
+  })
+  return names.isError ? noNames : (names.data ?? noNames)
+}
+
 export function useMintAgentEnrollToken() {
   return useMutation({
     mutationFn: (input: MintAgentEnrollTokenInput) =>

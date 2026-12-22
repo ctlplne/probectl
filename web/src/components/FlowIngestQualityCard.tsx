@@ -13,6 +13,7 @@ import { useI18n } from '../i18n/useI18n'
 import type { MessageKey } from '../i18n/messages'
 import { formatInteger } from '../i18n/number'
 import { DateTime } from '../time/DateTime'
+import { AgentName } from './AgentName'
 import { Badge, StatusDot, type BadgeTone } from './Badge'
 import { Card, CardBody, CardHeader } from './Card'
 import { EmptyState, ErrorState, LoadingState } from './States'
@@ -97,7 +98,9 @@ export function FlowIngestQualityCard() {
                   <div className={styles.identity}>
                     <span className={styles.label}>{t('flow.quality.column.exporter')}</span>
                     <strong className={styles.exporter}>{row.exporter_address}</strong>
-                    <code className={styles.agent}>{row.agent_id}</code>
+                    <span className={styles.agent}>
+                      <AgentName id={row.agent_id} />
+                    </span>
                   </div>
                   <div className={styles.protocol}>
                     <span className={styles.label}>{t('flow.quality.column.protocol')}</span>

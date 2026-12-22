@@ -23,6 +23,7 @@ import { useI18n } from '../i18n/useI18n'
 import { formatCount, formatDecimal, formatPercentValue, formatUnit } from '../i18n/number'
 import { TestResultTagContext } from './TestResultTagContext'
 import { BrowserVitals } from './BrowserVitals'
+import { AgentName } from '../components/AgentName'
 
 /** Per-type synthetic result views (S-FE5). One consistent pattern across
  *  types — header kv + a type-specific breakdown — extending the S9 screens
@@ -395,7 +396,7 @@ export function ResultDetail({ test, onClose }: { test: Test; onClose: () => voi
             <dl className={styles.kv}>
               <dt>Agent</dt>
               <dd>
-                {r.agent_id || '—'} ·{' '}
+                {r.agent_id ? <AgentName id={r.agent_id} /> : '—'} ·{' '}
                 <Badge tone={r.success ? 'success' : 'danger'}>{r.success ? 'ok' : 'failed'}</Badge>{' '}
                 · <DateTime value={r.observed_at} />
               </dd>

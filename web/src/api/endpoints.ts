@@ -29,6 +29,8 @@ export type AttributionCause = 'none' | 'wifi' | 'local' | 'isp' | 'network' | '
 
 export interface EndpointView {
   agent_id: string
+  /** What the device is called; absent when the registry cannot be read. */
+  agent_name?: string
   last_seen_at: string
   cause?: string
   summary?: string

@@ -7,6 +7,7 @@
 import type { CarrierSLACreditBand, CarrierSLARule, CarrierSLATerms } from '../api/sdk.gen'
 import { Button, Card, CardBody, CardHeader, Field, Select, Table } from '../components'
 import styles from './flowExplorer.module.css'
+import { AgentName } from '../components/AgentName'
 
 const metricLabels: Record<string, string> = {
   availability: 'Availability ratio',
@@ -393,7 +394,7 @@ export function CapacitySLATermsView({ value }: { value: CarrierSLATerms }) {
         rowKey={(source) => `${source.agent_id}/${source.test_id}`}
         columns={[
           { key: 'test', header: 'Configured test', render: (source) => source.test_id },
-          { key: 'agent', header: 'Agent', render: (source) => source.agent_id },
+          { key: 'agent', header: 'Agent', render: (source) => <AgentName id={source.agent_id} /> },
         ]}
         empty={<p>No circuit probes are linked; measurement coverage is unknown.</p>}
       />

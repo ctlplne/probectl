@@ -22,6 +22,7 @@ import type {
 import { Button, Card, CardBody, CardHeader, ErrorState, Field, Select, Table } from '../components'
 import { DateTime } from '../time/DateTime'
 import styles from './flowExplorer.module.css'
+import { AgentName } from '../components/AgentName'
 
 export function SubscriberUsageCard({
   view,
@@ -440,7 +441,11 @@ function SubscriberLatencyEvidence({ rows }: { rows: SubscriberLatency[] }) {
       columns={[
         { key: 'test', header: 'Test', render: (row) => row.test },
         { key: 'target', header: 'Target', render: (row) => row.target },
-        { key: 'agent', header: 'Measuring agent', render: (row) => row.agent_id },
+        {
+          key: 'agent',
+          header: 'Measuring agent',
+          render: (row) => <AgentName id={row.agent_id} />,
+        },
         { key: 'count', header: 'Replies measured', render: (row) => row.samples ?? '—' },
         { key: 'mean', header: 'Mean RTT (ns)', render: (row) => row.mean_nanos ?? '—' },
         { key: 'min', header: 'Minimum RTT (ns)', render: (row) => row.minimum_nanos ?? '—' },

@@ -741,6 +741,25 @@ func (Agents) ListPage(ctx context.Context, s tenancy.Scope, afterID string, lim
 	return out, rows.Err()
 }
 
+// Names returns what each of these agents is called: its name, or its host's.
+// An agent that is gone, or is not this tenant's, is left out.
+func (Agents) Names(ctx context.Context, s tenancy.Scope, ids []string) (map[string]string, error) {
+	rows, err := s.Q.Query(ctx, `SELECT id::text, COALESCE(NULLIF(name, ''), hostname) FROM agents WHERE id::text = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := make(map[string]string, len(ids))
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		names[id] = name
+	}
+	return names, rows.Err()
+}
+
 // HeartbeatBatchExecutables marks a WINDOW of agents online in one statement
 // (Sprint 14, SCALE-012): the per-RPC UPDATE scaled linearly with fleet size;
 // the transport now coalesces heartbeats and flushes per tenant. Within-window

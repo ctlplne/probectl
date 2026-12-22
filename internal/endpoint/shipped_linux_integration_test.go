@@ -54,7 +54,7 @@ func TestLinuxEndpointsReachOnlyTheirOwnShippedFleet(t *testing.T) {
 			URL: stack.BaseURL + "/ui/endpoints", CAFile: stack.CAFile, TrustCertFiles: stack.TrustCerts(),
 			Theme:   []string{"light", "dark"}[i],
 			Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: lane.cookie}},
-			Expect:  []string{"Endpoints", lane.agent}, Absent: []string{sibling.agent},
+			Expect:  []string{"Endpoints", lane.slug}, Absent: []string{sibling.slug, sibling.agent},
 		})
 	}
 }
@@ -75,7 +75,7 @@ func shippedEndpointSessionReady(fleet shippedEndpointFleet, lane shippedEndpoin
 
 func checkShippedEndpointFleet(t *testing.T, lane shippedEndpointLane, got shippedEndpointFleet) {
 	t.Helper()
-	if len(got.Items) != 1 || got.Items[0].AgentID != lane.agent || got.Items[0].Attribution == nil {
+	if len(got.Items) != 1 || got.Items[0].AgentID != lane.agent || got.Items[0].AgentName != lane.slug || got.Items[0].Attribution == nil {
 		t.Fatalf("expected the owned endpoint and its attribution after restart: %+v", got)
 	}
 	view := got.Items[0]

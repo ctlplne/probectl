@@ -138,7 +138,7 @@ function EndpointDetail({ view, onClose }: { view: EndpointView; onClose: () => 
   const hops = metric(view.last_mile, 'hops')
   const sessions = view.sessions ?? []
   return (
-    <Modal open onClose={onClose} title={view.agent_id}>
+    <Modal open onClose={onClose} title={view.agent_name || view.agent_id}>
       <dl className={styles.kv}>
         <dt>Verdict</dt>
         <dd>
@@ -157,6 +157,10 @@ function EndpointDetail({ view, onClose }: { view: EndpointView; onClose: () => 
             <dd>{attr(view.attribution, 'endpoint.unavailable')}</dd>
           </>
         ) : null}
+        <dt>Agent ID</dt>
+        <dd>
+          <code>{view.agent_id}</code>
+        </dd>
         <dt>Last seen</dt>
         <dd>
           <DateTime value={view.last_seen_at} />
@@ -217,7 +221,7 @@ function EndpointDetail({ view, onClose }: { view: EndpointView; onClose: () => 
         <>
           <h3>Sessions</h3>
           <Table
-            caption={`Sessions for ${view.agent_id}`}
+            caption={`Sessions for ${view.agent_name || view.agent_id}`}
             columns={[
               { key: 'target', header: 'Target', render: (s: DEMResult) => s.target ?? '—' },
               {
@@ -313,7 +317,11 @@ export function EndpointsPage() {
 
   const columns: Column<EndpointView>[] = [
     { key: 'verdict', header: 'Verdict', render: (v) => verdictBadge(v) },
-    { key: 'agent', header: 'Endpoint', render: (v) => v.agent_id },
+    {
+      key: 'agent',
+      header: 'Endpoint',
+      render: (v) => <strong title={v.agent_id}>{v.agent_name || v.agent_id}</strong>,
+    },
     { key: 'wifi', header: 'WiFi', render: (v) => wifiSummary(v, locale) },
     {
       key: 'gateway',

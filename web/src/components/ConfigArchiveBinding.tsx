@@ -6,6 +6,7 @@
 
 import type { DeviceConfigVersion } from '../api/planes'
 import { DateTime } from '../time/DateTime'
+import { AgentName } from './AgentName'
 
 export function ConfigArchiveBinding({ config }: { config: DeviceConfigVersion }) {
   const binding = config.binding
@@ -25,7 +26,7 @@ export function ConfigArchiveBinding({ config }: { config: DeviceConfigVersion }
         </dd>
         <dt>Configured source</dt>
         <dd>
-          {binding.agent_id} · {binding.source_ref}
+          <AgentName id={binding.agent_id} /> · {binding.source_ref}
         </dd>
         <dt>Source assigned</dt>
         <dd>

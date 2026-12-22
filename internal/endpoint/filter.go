@@ -93,7 +93,7 @@ func matchesCause(v View, cause string) bool {
 }
 
 func endpointSearchText(v View) string {
-	parts := []string{v.AgentID, v.Cause, v.Summary}
+	parts := []string{v.AgentID, v.AgentName, v.Cause, v.Summary}
 	addResult := func(r *ResultView) {
 		if r == nil {
 			return

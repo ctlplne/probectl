@@ -422,7 +422,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"filter-delete":    {Method: http.MethodDelete, Path: "/v1/explorer/flow-filters/{id}", ArgName: "id", ExactJSON: true, Description: "delete one observed filter version; --query version=N is required"},
 	}},
 	"endpoint": {Name: "endpoint", Summary: "endpoint/DEM fleet", Ops: map[string]apiOp{
-		"list": {Method: http.MethodGet, Path: "/v1/endpoints", Columns: []string{"agent_id", "summary", "slow", "cause", "confidence", "last_seen_at"}},
+		"list": {Method: http.MethodGet, Path: "/v1/endpoints", Columns: []string{"agent_name", "agent_id", "summary", "slow", "cause", "confidence", "last_seen_at"}},
 	}},
 	"fairness": {Name: "fairness", Summary: "tenant fairness posture", Ops: map[string]apiOp{
 		"status": {Method: http.MethodGet, Path: "/v1/fairness"},

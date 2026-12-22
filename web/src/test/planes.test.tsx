@@ -247,7 +247,7 @@ describe('plane workspaces', () => {
     const health = screen.getByRole('table', { name: /device health samples/i })
     const deviceHealth = within(health).getByText('edge-r1').closest('tr')
     if (!deviceHealth) throw new Error('missing edge-r1 health row')
-    expect(within(deviceHealth).getByText('SNMP')).toBeInTheDocument()
+    expect(within(deviceHealth).getByText(/ · SNMP$/)).toBeInTheDocument()
     expect(within(deviceHealth).queryByText(/93784/)).not.toBeInTheDocument()
     const collectionOutcomes = await screen.findByRole('list', {
       name: /per-target device collection outcome receipts/i,
