@@ -150,6 +150,38 @@ describe('AI assistant surface', () => {
     await screen.findByText(/thanks/i)
   })
 
+  test('a question asked again after its answer got lost keeps its key', async () => {
+    stubAI(answer)
+    const served = globalThis.fetch
+    const keys: (string | null)[] = []
+    let lost = true
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/v1/ai/ask')) {
+        keys.push(new Headers(init?.headers).get('Idempotency-Key'))
+        if (lost) throw new TypeError('the connection was lost')
+      }
+      return served(input, init)
+    })
+    renderApp('/ask')
+    fireEvent.change(await screen.findByLabelText(/your question/i), {
+      target: { value: 'why is checkout slow?' },
+    })
+    const asked = async (times: number) => {
+      const send = screen.getByRole('button', { name: /^ask$/i })
+      await vi.waitFor(() => expect(send).toBeEnabled())
+      fireEvent.click(send)
+      await vi.waitFor(() => expect(keys).toHaveLength(times))
+    }
+    await asked(1)
+    lost = false
+    await asked(2)
+    await screen.findByText(/most likely root cause:/i)
+    await asked(3)
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBe(keys[0])
+    expect(keys[2]).not.toBe(keys[0])
+  })
+
   test('renders a server null collection as honest insufficient evidence instead of crashing', async () => {
     stubAI({
       ...answer,

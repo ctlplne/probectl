@@ -658,13 +658,20 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 
 - **Audit.** The two routes write the audit events `ai.ask` and `ai.feedback` to
   the tenant's tamper-evident audit log ([`audit_policy.go`](../internal/control/audit_policy.go)
-  lines 533-534; [Audit](audit.md)). The `ai.ask` write is best-effort: a failure
-  is logged and the answer still returns, and the write is skipped when the
-  control plane has no database pool ([`ai.go`](../internal/control/ai.go) lines
-  445-453). The row stores the question after redaction and the flag
-  `question_redacted` (lines 508-517). The `ai.feedback` write happens in the
+  lines 533-534; [Audit](audit.md)). The `ai.ask` record is written before the
+  answer leaves: if it cannot be saved, the request gets `503` and no answer. The
+  row stores the question after redaction and the flag
+  `question_redacted` ([`ai.go`](../internal/control/ai.go) `aiAskAuditData`). The `ai.feedback` write happens in the
   same transaction as the feedback row, so a failed audit write fails the request
   ([`ai.go`](../internal/control/ai.go) lines 592-597).
+- **Repeats.** Send an `Idempotency-Key` header with a question to make it safe to
+  send again after a lost response. For ten minutes a repeat of the same request by
+  the same person with the same key returns the first answer, with the header
+  `Idempotent-Replayed: true`, and counts as one question. It is audited again. A
+  repeat while the first is being answered gets `409`, and the key with another
+  question gets `422`. Someone who has lost a right in between is answered anew, as
+  are questions about a path. The answer waits sealed with the tenant's key
+  ([`ai_replay.go`](../internal/control/ai_replay.go)). The console does this for you.
 - **Concurrency.** The process-wide backstop
   [`PROBECTL_AI_MAX_CONCURRENT`](configuration.md#ai-assistant) refuses a request
   beyond its limit with `429`; [AI assistant](features/ai-assistant.md#limits-on-one-answer)

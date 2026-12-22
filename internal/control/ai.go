@@ -404,6 +404,14 @@ func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 		}
 		queryRange = ai.TimeRange{Start: req.Range.Start, End: req.Range.End}
 	}
+	repeat, err := s.claimAIQuestion(r, p, req)
+	if err != nil {
+		return err
+	}
+	if served, err := repeat.replay(w, p, q); served || err != nil {
+		return err
+	}
+	defer repeat.done()
 	configScope := s.configEvidenceForRequest(r, ai.PermEventsRead, "ai.query")
 	analysisCtx := ai.WithCurrentEvidence(configScope.withContext(r.Context()), configScope.check)
 	var prepared *pathHealthRCA
@@ -470,7 +478,7 @@ func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 	}
 	// A completed answer cannot be acknowledged until its tenant usage event
 	// is durable. Failed metering returns a retriable 503 and serves no answer.
-	if err := usage.RecordEvent(r.Context(), p.TenantID, ans.ID,
+	if err := usage.RecordEvent(r.Context(), p.TenantID, repeat.usageID(ans.ID),
 		usage.Delta{Meter: usage.MeterAICalls, Value: 1}); err != nil {
 		s.log.Warn("ai answer usage metering failed", "tenant_id", p.TenantID, "error", err)
 		return apierror.Unavailable("usage metering is temporarily unavailable")
@@ -479,6 +487,7 @@ func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 	// append. Path evidence remains on the live/stateless path.
 	if prepared == nil && len(configScope.selected()) == 0 {
 		s.persistAnswer(r, ans)
+		repeat.keep(ans.ID, body)
 	}
 	writeJSON(w, http.StatusOK, json.RawMessage(body))
 	return nil

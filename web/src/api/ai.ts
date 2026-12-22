@@ -4,6 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
+import { useRef } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { apiFetch } from './client'
 
@@ -112,17 +113,24 @@ export interface AskRequest {
   }
 }
 
-/** useAsk runs an RCA: a natural-language question → a cited, RBAC-scoped answer. */
+/** useAsk runs an RCA: a natural-language question → a cited, RBAC-scoped answer.
+ *  A question sent again after its answer got lost keeps its key, so it returns
+ *  the first answer and counts once. */
 export function useAsk() {
+  const unanswered = useRef<{ body: string; key: string } | null>(null)
   return useMutation({
-    mutationFn: async (req: AskRequest) =>
-      normalizeAnswer(
-        await apiFetch<Answer>('/ai/ask', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(req),
-        }),
-      ),
+    mutationFn: async (req: AskRequest) => {
+      const body = JSON.stringify(req)
+      if (unanswered.current?.body !== body)
+        unanswered.current = { body, key: window.crypto.randomUUID() }
+      const answer = await apiFetch<Answer>('/ai/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': unanswered.current.key },
+        body,
+      })
+      unanswered.current = null
+      return normalizeAnswer(answer)
+    },
   })
 }
 

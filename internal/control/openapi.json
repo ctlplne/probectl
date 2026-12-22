@@ -5632,6 +5632,17 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "A key you choose for this question. A repeat of the same request with the same key within ten minutes, after a lost response for example, returns the first answer with the header Idempotent-Replayed: true and counts once. While the first request is being answered a repeat gets 409, and the key with a different question gets 422. Questions about a path and answers that use configuration evidence are answered anew, and still count once.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
           }
         ],
         "requestBody": {
@@ -5687,6 +5698,16 @@
           },
           "404": {
             "description": "The owned path test is absent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The first request with this Idempotency-Key is still being answered.",
             "content": {
               "application/json": {
                 "schema": {

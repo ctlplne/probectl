@@ -203,6 +203,8 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 		exact:    []string{"id", "name", "hostname", "spiffe_id"},
 		contains: []string{"labels"},
 	},
+	// Sealed copies of answers given in the last ten minutes, for a repeated request.
+	"ai_answer_replays": {plane: "postgres:ai_answer_replays", disposition: subjectTableDiscardStaging},
 	"ai_answers": {
 		plane: "ai_answers", disposition: subjectTableDeleteMatches,
 		contains: []string{"question", "root_cause", "payload"},
@@ -774,7 +776,7 @@ func (e *Engine) exportSubjectPostgres(x *subjectExportContext) error {
 		}
 		if policy.disposition == subjectTableDiscardStaging {
 			x.man.Planes = append(x.man.Planes, SubjectPlaneResult{Plane: policy.plane, Status: SubjectStatusCoveredByPlane,
-				Notes: "unpublished protocol staging is excluded from subject export and purged on subject erasure"})
+				Notes: "short-lived working copies are excluded from subject export and purged on subject erasure"})
 			continue
 		}
 		if policy.disposition == subjectTableRetainEncryptedEvidence {
@@ -1472,17 +1474,17 @@ func eraseSubjectProtocolStaging(ctx context.Context, sc tenancy.Scope, table cl
 	ident := pgIdent(table.name)
 	deleted, err := sc.Q.Exec(ctx, "DELETE FROM "+ident+" WHERE tenant_id=$1", tenantID)
 	if err != nil {
-		return SubjectPlaneResult{}, fmt.Errorf("erase unpublished inventory staging: %w", err)
+		return SubjectPlaneResult{}, fmt.Errorf("erase working copies: %w", err)
 	}
 	var remaining int64
 	if err := sc.Q.QueryRow(ctx, "SELECT count(*) FROM "+ident+" WHERE tenant_id=$1", tenantID).Scan(&remaining); err != nil {
-		return SubjectPlaneResult{}, fmt.Errorf("verify unpublished inventory erasure: %w", err)
+		return SubjectPlaneResult{}, fmt.Errorf("verify the erasure of working copies: %w", err)
 	}
 	if remaining != 0 {
-		return SubjectPlaneResult{}, fmt.Errorf("verify unpublished inventory erasure: %d rows remain", remaining)
+		return SubjectPlaneResult{}, fmt.Errorf("verify the erasure of working copies: %d rows remain", remaining)
 	}
 	return SubjectPlaneResult{Plane: table.policy.plane, Status: SubjectStatusDeleted, Deleted: deleted.RowsAffected(),
-		Notes: "unpublished inventory staging purged under the source erasure fence"}, nil
+		Notes: "working copies purged under the source erasure fence"}, nil
 }
 
 func classifySubjectPostgresTables(tables []string) ([]classifiedSubjectTable, error) {
