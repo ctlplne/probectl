@@ -533,7 +533,7 @@ func TestBGPEventsAPIReadsTenantScopedDurableSignals(t *testing.T) {
 	}
 
 	// The flag says whether anyone looks, whatever the filter finds, and for a
-	// tenant with no routing source it says no even while its neighbours have one.
+	// tenant with no routing source it says no even while its neighbors have one.
 	running := func(tenant, query string) bool {
 		t.Helper()
 		var got struct {

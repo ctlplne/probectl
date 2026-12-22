@@ -191,7 +191,7 @@ func TestGovernancePolicyEditKeepsWhatItLeavesOut(t *testing.T) {
 	want.Overrides, want.Strategies, want.RedactFrom = nil, nil, govern.ClassUnset
 	expect("clear three fields")
 
-	for _, body := range []string{`{"classifications":{"ip_adress":"public"}}`, `{"classifications":{"hostname":"secret"}}`,
+	for _, body := range []string{`{"classifications":{"ip_addr":"public"}}`, `{"classifications":{"hostname":"secret"}}`,
 		`{"redact_from":"sometimes"}`, `{"strategies":{"pii":"none"}}`} {
 		if code, answer := call(http.MethodPut, body); code != http.StatusUnprocessableEntity {
 			t.Fatalf("PUT %s = %d %s, want 422", body, code, answer)

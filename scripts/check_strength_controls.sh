@@ -335,7 +335,9 @@ need_pattern PRODUCT-014 docs/getting-started.md 'evaluation-only|bind loopback 
 # eBPF, fuzzing, keys, supply chain, and ops controls.
 need_pattern EBPF-004 internal/ebpf/observeonly_test.go 'TestBPFProgramsAreObserveOnly'
 need_pattern EBPF-004 internal/ebpf/observeonly_test.go 'tracepoint/|kprobe/|uprobe/|raw_tracepoint/|fentry/|fexit/'
-need_pattern EBPF-004 internal/ebpf/observeonly_test.go 'bpf_redirect|bpf_override_return|bpf_probe_write_user|bpf_setsockopt|bpf_skb_store_bytes|bpf_xdp_adjust_head'
+need_pattern EBPF-004 internal/ebpf/observeonly_test.go 'which is not on the observe-only list'
+need_pattern EBPF-004 internal/ebpf/gendigests/main.go 'observeOnly\('
+need_pattern EBPF-004 internal/ebpf/gendigests/observeonly_test.go 'TestObserveOnlyReadsTheCompiledProgram'
 need_pattern EBPF-004 Makefile 'test:.*Run unit tests across all workspace modules'
 need_pattern EBPF-004 .github/workflows/ci.yml 'make test'
 need_pattern EBPF-004 .github/workflows/ci.yml 'observe-only static gate runs in'

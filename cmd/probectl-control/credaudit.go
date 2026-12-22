@@ -35,11 +35,13 @@ func cliActor() string {
 	return "cli:" + name + "@" + host
 }
 
-// auditCredentialInTenantTx appends both credential receipts inside the same
-// transaction as a tenant-scoped mint. The serving login may assume either
-// restricted role; this helper borrows provider privileges only for the
-// provider audit append, then restores the app role and silo search path.
-// Any failure rolls back the token, registry row, and both receipts together.
+// auditCredentialInTenantTx records a CLI credential mint or revoke in both the
+// tenant's stream and the provider's (AUD-09), inside the same transaction as
+// the change. target is the token or agent id, and data never carries the
+// secret. The serving login may assume either restricted role; this helper
+// borrows provider privileges only for the provider audit append, then restores
+// the app role and silo search path. Any failure rolls back the token, registry
+// row, and both receipts together.
 func auditCredentialInTenantTx(ctx context.Context, sc tenancy.Scope, action, target string, data map[string]any) error {
 	actor := cliActor()
 	if _, err := audit.TenantAppend(ctx, sc, actor, action, target, data); err != nil {
@@ -68,34 +70,6 @@ func auditCredentialInTenantTx(ctx context.Context, sc tenancy.Scope, action, ta
 	}
 	if _, err := sc.Q.Exec(ctx, `SELECT set_config('search_path', $1, true)`, searchPath); err != nil {
 		return fmt.Errorf("restore tenant audit search path: %w", err)
-	}
-	return nil
-}
-
-// auditCredentialOneShot records a CLI credential mint/revoke in BOTH the
-// tenant's hash-chained audit stream and the provider stream (AUD-09). The
-// equivalent /v1 and /provider routes already audit; the one-shot
-// probectl-control commands (scim-token, mcp-token, enroll-token,
-// register-collector, revoke-agent) did not, so a credential could be created
-// or revoked from the control host with no record. target is the token/agent
-// id — never the secret. data must not carry the secret either.
-func auditCredentialOneShot(ctx context.Context, pool *pgxpool.Pool, tenantID, action, target string, data map[string]any) error {
-	if data == nil {
-		data = map[string]any{}
-	}
-	actor := cliActor()
-	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
-		_, e := audit.TenantAppend(ctx, sc, actor, action, target, data)
-		return e
-	}); err != nil {
-		return fmt.Errorf("audit %s: %w", action, err)
-	}
-	pdata := map[string]any{"tenant_id": tenantID}
-	for k, v := range data {
-		pdata[k] = v
-	}
-	if _, err := audit.ProviderAppend(ctx, pool, actor, action, target, pdata); err != nil {
-		return fmt.Errorf("provider audit %s: %w", action, err)
 	}
 	return nil
 }

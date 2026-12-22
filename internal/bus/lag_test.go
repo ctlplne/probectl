@@ -34,7 +34,7 @@ func awaitLag(t *testing.T, b LagReporter, what string, want func(lag int64, ass
 // beside one that is idle. The lag used to be noted when records arrived, and
 // both consumers wrote the same number: the hung one received nothing more, so
 // the backlog behind it was reported as whatever its last batch, or the idle
-// neighbour, had said.
+// neighbor, had said.
 func proveLagShowsAStuckConsumer(t *testing.T, b interface {
 	Bus
 	LagReporter

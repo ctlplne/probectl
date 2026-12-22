@@ -59,19 +59,16 @@ func (c *releaseCoreReportConsent) set(t *testing.T, p *releaseFlowReport, allow
 		t.Fatal("core operator consent fixture requires the actual report tenant and user")
 	}
 	store := govern.NewPolicyStore(c.pool)
-	prior, found, err := store.TenantPolicy(t.Context(), p.tenant)
-	if err != nil {
-		t.Fatal("read prior core report consent:", err)
-	}
-	policy := prior
-	policy.AIRemoteEgress, policy.RedactExport = allowed, true
 	actor := "core-operator:" + me.UserID
 	var receipt audit.Event
-	err = store.SetTenantPolicy(t.Context(), p.tenant, policy, actor, func(ctx context.Context, sc tenancy.Scope) error {
+	err := store.ChangeTenantPolicy(t.Context(), p.tenant, actor, func(prior govern.Policy) (govern.Policy, error) {
+		prior.AIRemoteEgress, prior.RedactExport = allowed, true
+		return prior, nil
+	}, func(ctx context.Context, sc tenancy.Scope, change govern.PolicyChange) error {
 		var appendErr error
 		receipt, appendErr = audit.TenantAppend(ctx, sc, actor, "governance.policy_set", p.tenant, map[string]any{
 			"ai_remote_egress": allowed, "redact_export": true,
-			"prior_ai_remote_egress": prior.AIRemoteEgress, "prior_policy_existed": found,
+			"prior_ai_remote_egress": change.Prior.AIRemoteEgress, "prior_policy_existed": change.PriorFound,
 			"fixture": "documented-core-operator",
 		})
 		return appendErr

@@ -177,7 +177,7 @@ func (s *PolicyStore) TenantL7CaptureRedaction(ctx context.Context, tenantID str
 // transaction (D-43, D-64: a core tenant setting, never license-gated). The
 // row is provider-owned (0111 write fence), so the column is written under the
 // provider role inside a tenant-GUC-bound maintenance transaction and the
-// receipt appended as the tenant app role, exactly like SetTenantPolicy. Only
+// receipt appended as the tenant app role, exactly like ChangeTenantPolicy. Only
 // this column is written; a missing receipt fails the write closed (G7-7).
 //
 // auditTx receives the statement the write replaces, read inside the same

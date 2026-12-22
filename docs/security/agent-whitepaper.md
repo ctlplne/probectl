@@ -164,8 +164,8 @@ iterator in `l4flow.bpf.c`.
 [`gendigests`](../../internal/ebpf/gendigests/observeonly.go), reads every compiled
 instruction. It writes no digest for an object that attaches anywhere but an
 observation hook, calls a helper off the same kind of list, or calls a kernel
-function directly. The agent refuses to load an object without a digest, so such an
-object cannot ship, whatever a macro or a header brought in.
+function directly. The agent loads no object without a digest, so such an object
+cannot ship, whatever a macro or a header brought in.
 
 **Load and attach on real kernels.** The `ebpf-kernel-matrix` job in
 [`ci.yml`](../../.github/workflows/ci.yml) boots QEMU (an emulator that runs a
