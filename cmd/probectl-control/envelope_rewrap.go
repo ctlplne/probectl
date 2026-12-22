@@ -81,6 +81,18 @@ func runEnvelopeRewrap(ctx context.Context, cfg *config.Config, db *store.DB, lo
 		}
 	}
 
+	// The rewrap spans many transactions, so it goes on record before the first
+	// one: if it stops half way, or its closing receipt cannot be written, the
+	// provider stream still says that sealed values changed, and from which key.
+	if !*dryRun {
+		if _, err := audit.ProviderAppend(ctx, db.Pool(), "system", "envelope.rewrap_started", "deployment-envelope", map[string]any{
+			"active_key_id": cfg.EnvelopeKeyID,
+			"from_key_id":   *fromKeyID,
+		}); err != nil {
+			return fmt.Errorf("envelope-rewrap audit: nothing was changed: %w", err)
+		}
+	}
+
 	receipt, err := collectEnvelopeRewrap(ctx, cfg, db, cfg.EnvelopeKeyID, *fromKeyID, *dryRun, verifyOpen)
 	if err != nil {
 		return err

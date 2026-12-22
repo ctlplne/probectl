@@ -396,6 +396,37 @@ func (c *ClickHouse) DeleteTenant(ctx context.Context, tenantID string) (int64, 
 	return int64(num(rows[0]["n"])), nil
 }
 
+// PruneTenantBefore removes one tenant's aggregates older than cutoff, from its
+// own database when it has one: the tenant's own retention clock, which may be
+// tighter than the deployment's table TTL. The count runs as the control login,
+// so a reader policy can never hide rows from it.
+func (c *ClickHouse) PruneTenantBefore(ctx context.Context, tenantID string, cutoff time.Time) (deleted int, err error) {
+	if tenantID == "" {
+		return 0, ErrNoTenant
+	}
+	if cutoff.IsZero() {
+		return 0, nil
+	}
+	t, err := c.route(ctx, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	table, err := tableFor(t)
+	if err != nil {
+		return 0, err
+	}
+	params := url.Values{"param_tenant": {tenantID}, "param_cutoff": {cutoff.UTC().Format("2006-01-02 15:04:05.000")}}
+	const where = " WHERE tenant_id={tenant:String} AND window_start < {cutoff:DateTime64(3)}"
+	rows, err := c.queryAt(ctx, t.BaseURL, "SELECT count() AS n FROM "+table+where+" FORMAT JSONEachRow", params)
+	if err != nil {
+		return 0, err
+	}
+	if err := c.execAt(ctx, t.BaseURL, "ALTER TABLE "+table+" DELETE"+where+" SETTINGS mutations_sync=2", params); err != nil {
+		return 0, err
+	}
+	return chclient.Count(rows), nil
+}
+
 // ExportTenant streams every aggregate the tenant owns as JSON Lines from its
 // routed table (the eBPF plane of the tenant portability bundle). FINAL
 // collapses redelivered windows, so the bundle holds what the tenant's own

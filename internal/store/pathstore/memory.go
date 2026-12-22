@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"slices"
 	"sync"
 	"time"
 
@@ -71,6 +72,26 @@ func (m *Memory) DeleteTenant(_ context.Context, tenantID string) (deleted, rema
 	deleted = len(m.saved[tenantID])
 	delete(m.saved, tenantID)
 	return deleted, 0, nil
+}
+
+// PruneTenantBefore removes one tenant's paths observed before cutoff.
+func (m *Memory) PruneTenantBefore(_ context.Context, tenantID string, cutoff time.Time) (deleted int, err error) {
+	if tenantID == "" {
+		return 0, ErrNoTenant
+	}
+	if cutoff.IsZero() {
+		return 0, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kept := slices.DeleteFunc(m.saved[tenantID], func(s Snapshot) bool { return s.ObservedAt.Before(cutoff) })
+	deleted = len(m.saved[tenantID]) - len(kept)
+	if len(kept) == 0 {
+		delete(m.saved, tenantID)
+	} else {
+		m.saved[tenantID] = kept
+	}
+	return deleted, nil
 }
 
 // ExportTenantHops and ExportTenantLinks write the hop and link rows of every

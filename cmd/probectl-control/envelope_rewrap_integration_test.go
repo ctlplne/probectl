@@ -110,8 +110,27 @@ func TestEnvelopeRewrapWorkflowRetiresOldDeploymentKey(t *testing.T) {
 
 	cfg := &config.Config{EnvelopeKeyID: "new-keys002"}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	events := func() (started, finished int64) {
+		t.Helper()
+		if err := db.Pool().QueryRow(ctx, `SELECT COALESCE(max(seq) FILTER (WHERE action = 'envelope.rewrap_started'), 0),
+			COALESCE(max(seq) FILTER (WHERE action = 'envelope.rewrap'), 0) FROM provider_audit_events`).Scan(&started, &finished); err != nil {
+			t.Fatalf("read provider audit: %v", err)
+		}
+		return started, finished
+	}
+	startedBefore, finishedBefore := events()
+	if err := runEnvelopeRewrap(ctx, cfg, db, log, []string{"--dry-run", "--from-key-id=old-keys002"}); err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if started, finished := events(); started != startedBefore || finished != finishedBefore {
+		t.Fatal("a dry run changed nothing but is on record as a rewrap")
+	}
 	if err := runEnvelopeRewrap(ctx, cfg, db, log, []string{"--from-key-id=old-keys002"}); err != nil {
 		t.Fatalf("execute rewrap: %v", err)
+	}
+	// On record before the first value changes, and again with its totals.
+	if started, finished := events(); started <= startedBefore || finished <= started {
+		t.Fatalf("rewrap events: started at %d (before %d), finished at %d", started, startedBefore, finished)
 	}
 
 	currentOnly, err := tenantcrypto.NewEnvelopeSealer("new-keys002", newKey)

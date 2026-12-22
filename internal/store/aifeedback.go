@@ -8,6 +8,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
@@ -37,4 +38,16 @@ func (AIFeedback) Save(ctx context.Context, s tenancy.Scope, in AIFeedbackInput)
 		return mapWriteErr("ai_feedback", err)
 	}
 	return nil
+}
+
+// PruneOlderThan deletes this tenant's feedback older than the answers'
+// retention window, returning how many rows were removed.
+func (AIFeedback) PruneOlderThan(ctx context.Context, s tenancy.Scope, retention time.Duration) (int64, error) {
+	tag, err := s.Q.Exec(ctx,
+		`DELETE FROM ai_feedback WHERE tenant_id = $1 AND created_at < clock_timestamp() - make_interval(secs => $2)`,
+		s.Tenant.String(), retention.Seconds())
+	if err != nil {
+		return 0, mapWriteErr("ai_feedback", err)
+	}
+	return tag.RowsAffected(), nil
 }

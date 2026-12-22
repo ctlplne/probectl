@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/tenantlife"
 )
 
@@ -141,4 +142,64 @@ func TestLifecycleExportAbortPreservesUnexpectedPanicRecovery(t *testing.T) {
 	if recorder.Code != http.StatusInternalServerError || !strings.Contains(recorder.Body.String(), `"internal"`) {
 		t.Fatal("unexpected panic no longer maps to stable 500", recorder.Code)
 	}
+}
+
+// An export is on record before its first byte leaves. When the record cannot
+// be written, nothing is read and nothing is sent.
+func TestTenantExportIsRecordedBeforeItsFirstByte(t *testing.T) {
+	const tenant = "11111111-1111-4111-8111-111111111111"
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodGet, "/v1/lifecycle/export", ""},
+		{http.MethodPost, "/v1/lifecycle/subjects/export", `{"subject":"person@example.test"}`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			for _, auditUp := range []bool{true, false} {
+				var order []string
+				srv := testServer(nil)
+				srv.tenantLife = &orderedLifecycle{order: &order}
+				srv.routeAudit = func(r *http.Request, action, _ string, data map[string]any) error {
+					if p := auth.PrincipalFrom(r.Context()); p == nil || p.TenantID != tenant || data["facet"] != "export" || action == "" {
+						t.Fatalf("export recorded as %s %v", action, data)
+					}
+					order = append(order, "record")
+					if !auditUp {
+						return errors.New("audit stream is down")
+					}
+					return nil
+				}
+				req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+				req.Header.Set("X-Probectl-Tenant", tenant)
+				rec := httptest.NewRecorder()
+				srv.Handler().ServeHTTP(rec, req)
+				if auditUp {
+					if got := strings.Join(order, ","); got != "record,send" || rec.Code != http.StatusOK || rec.Body.String() != "bundle" {
+						t.Fatalf("order %s, status %d, body %q", got, rec.Code, rec.Body.String())
+					}
+					continue
+				}
+				if len(order) != 1 || rec.Code < 500 || strings.Contains(rec.Body.String(), "bundle") {
+					t.Fatalf("unrecorded export: order %v, status %d, body %q", order, rec.Code, rec.Body.String())
+				}
+			}
+		})
+	}
+}
+
+type orderedLifecycle struct {
+	fakeTenantLifecycle
+	order *[]string
+}
+
+func (f *orderedLifecycle) send(w io.Writer) error {
+	*f.order = append(*f.order, "send")
+	_, err := io.WriteString(w, "bundle")
+	return err
+}
+
+func (f *orderedLifecycle) ExportRedacted(_ context.Context, _ string, w io.Writer, _ bool) (tenantlife.Manifest, error) {
+	return tenantlife.Manifest{}, f.send(w)
+}
+
+func (f *orderedLifecycle) ExportSubject(_ context.Context, _, _ string, w io.Writer, _ bool) (tenantlife.SubjectManifest, error) {
+	return tenantlife.SubjectManifest{}, f.send(w)
 }

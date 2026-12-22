@@ -221,6 +221,7 @@ describe('tenant data lifecycle (S-T5)', () => {
     await waitFor(() => expect((flow as HTMLInputElement).value).toBe('30'))
     await userEvent.clear(flow)
     await userEvent.type(flow, '14')
+    await userEvent.clear(screen.getByLabelText(/ai answers days/i))
     await userEvent.click(screen.getByRole('button', { name: /save retention/i }))
     expect(await screen.findByText(/retention saved/i)).toBeInTheDocument()
     const calls = (stub as unknown as ReturnType<typeof vi.fn>).mock.calls
@@ -232,7 +233,9 @@ describe('tenant data lifecycle (S-T5)', () => {
     const body = JSON.parse(String((put![1] as RequestInit).body))
     expect(body.flow_retention_days).toBe(14)
     expect(body.audit_retention_days).toBe(90)
-    expect(body.ai_answer_retention_days).toBe(7)
+    // Emptied: back to the deployment default. Never set: left out.
+    expect(body.ai_answer_retention_days).toBe(0)
+    expect(body.otel_retention_days).toBeNull()
   })
 
   test('saving retention surfaces structured API errors', async () => {

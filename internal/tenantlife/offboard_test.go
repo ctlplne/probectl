@@ -8,7 +8,6 @@ package tenantlife
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -182,9 +181,8 @@ func TestPrometheusAdminDeleteAutomated(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		case strings.HasPrefix(r.URL.Path, "/api/v1/admin/tsdb/clean_tombstones"):
 			w.WriteHeader(http.StatusNoContent)
-		case strings.HasPrefix(r.URL.Path, "/api/v1/query"):
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"status": "success", "data": map[string]any{"resultType": "vector", "result": []any{}}})
+		case r.URL.Path == "/api/v1/query" && strings.Contains(r.URL.Query().Get("query"), deleteMatch+"[36500d]"):
+			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[]}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -207,10 +205,17 @@ func TestPrometheusAdminDeleteAutomated(t *testing.T) {
 }
 
 // When the admin API is disabled, the attestation records the documented
-// manual step honestly (Complete=false) — never a silent skip.
+// manual step honestly (Complete=false) — never a silent skip. Once the
+// operator has removed the series, the next run sees that and finishes; it used
+// to ask for the same step for ever.
 func TestPrometheusAdminDisabledRecordsManualStep(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNotFound) // admin API off
+	series := `[{"metric":{},"value":[1797900000,"3"]}]`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/query" {
+			w.WriteHeader(http.StatusNotFound) // admin API off
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":` + series + `}}`))
 	}))
 	defer srv.Close()
 
@@ -230,5 +235,15 @@ func TestPrometheusAdminDisabledRecordsManualStep(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("manual step not recorded: %+v", att.Stores)
+	}
+
+	series = `[]`
+	att, err = e.Erase(context.Background(), "t-prom", "slug", "test")
+	if err != nil || !att.Complete {
+		t.Fatalf("erase after the series were removed by hand = %+v, %v; want complete", att, err)
+	}
+	series = `not json`
+	if att, _ = e.Erase(context.Background(), "t-prom", "slug", "test"); att.Complete {
+		t.Fatal("an answer that cannot be read counted as proof that nothing is left")
 	}
 }

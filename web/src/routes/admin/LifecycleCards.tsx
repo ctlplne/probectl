@@ -81,9 +81,9 @@ export function LifecycleCard() {
     e.preventDefault()
     setError('')
     setSaved(false)
-    // WEB-08: a blank field means "unchanged"; a non-blank field must be a whole
-    // number of days (Number('30d') is NaN, which would serialize to null and
-    // silently reset the field).
+    // The form shows the stored values, so an emptied field goes back to the
+    // deployment default (0) and one that was empty stays out of the request. A
+    // filled field must be a whole number of days (WEB-08).
     for (const field of retentionFields) {
       const value = (retentionDays[field.key] ?? '').trim()
       if (value !== '' && !/^\d+$/.test(value)) {
@@ -94,7 +94,7 @@ export function LifecycleCard() {
     try {
       const payload = retentionFields.reduce((acc, field) => {
         const value = (retentionDays[field.key] ?? '').trim()
-        acc[field.key] = value === '' ? null : Number(value)
+        acc[field.key] = value !== '' ? Number(value) : data?.[field.key] != null ? 0 : null
         return acc
       }, {} as LifecycleRetentionInput)
       await saveRetention.mutateAsync(payload)
@@ -170,7 +170,8 @@ export function LifecycleCard() {
               Audit retention defaults to the deployment window. A tenant value can only shorten a
               positive deployment maximum; single deployments may keep provider rows forever while
               still setting a finite tenant window. Tenant pruning always waits for its SIEM export
-              cursor, and provider pruning always waits for WORM evidence.
+              cursor, and provider pruning always waits for WORM evidence. Empty a field to go back
+              to the deployment default.
             </p>
             <form
               className={styles.actions}

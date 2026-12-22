@@ -62,6 +62,45 @@ func TestLoadOrGenerateKeyFileAtRestEncrypts(t *testing.T) {
 	}
 }
 
+// First boot writes the key through a temporary name. Whatever is already
+// there, a link or a file others can read, must not receive the key.
+func TestFirstBootKeyIsNotWrittenThroughAPlantedFile(t *testing.T) {
+	for _, planted := range []string{"link", "open file"} {
+		t.Run(planted, func(t *testing.T) {
+			dir := t.TempDir()
+			path, elsewhere := filepath.Join(dir, "envelope.key"), filepath.Join(dir, "elsewhere")
+			if err := os.WriteFile(elsewhere, []byte("untouched"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, tmp := range []string{path + ".tmp", path + EnvelopeKeyIDSuffix + ".tmp"} {
+				var err error
+				if planted == "link" {
+					err = os.Symlink(elsewhere, tmp)
+				} else {
+					err = os.WriteFile(tmp, nil, 0o644)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, generated, err := LoadOrGenerateKeyFile(path); err != nil || !generated {
+				t.Fatalf("first boot = generated %t, %v", generated, err)
+			}
+			if _, err := LoadOrPersistKeyID(path, "k1"); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(elsewhere); err != nil || string(got) != "untouched" {
+				t.Fatalf("the planted target now holds %d bytes (%v)", len(got), err)
+			}
+			for _, p := range []string{path, path + EnvelopeKeyIDSuffix} {
+				if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 {
+					t.Fatalf("%s is %v (%v), want an owner-only regular file", filepath.Base(p), fi.Mode(), err)
+				}
+			}
+		})
+	}
+}
+
 func TestLoadExistingKeyFileDoesNotGenerate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys", "envelope.key")
 	if _, err := LoadExistingKeyFile(path); err == nil || !errors.Is(err, os.ErrNotExist) {

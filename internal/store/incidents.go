@@ -100,6 +100,28 @@ func (Incidents) List(ctx context.Context, s tenancy.Scope, limit int) ([]incide
 	return rows, false, nil
 }
 
+// Matching returns the tenant's incidents that match, most recently active
+// first and at most limit. It reads the list as a stream, so an old match is
+// found however many newer incidents there are.
+func (Incidents) Matching(ctx context.Context, s tenancy.Scope, limit int, match func(incident.Incident) bool) ([]incident.Incident, error) {
+	rows, err := s.Q.Query(ctx, `SELECT `+incidentCols+` FROM incidents ORDER BY last_seen_at DESC, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []incident.Incident{}
+	for len(out) < limit && rows.Next() {
+		var inc incident.Incident
+		if err := scanIncident(rows, &inc); err != nil {
+			return nil, err
+		}
+		if match(inc) {
+			out = append(out, inc)
+		}
+	}
+	return out, rows.Err()
+}
+
 // ListDiscoveryCandidates returns recent incidents whose target is not an
 // aggregate outage scope. Vantage outage targets are ASN/country/region codes,
 // while external-correlated outage signals still name real test endpoints.

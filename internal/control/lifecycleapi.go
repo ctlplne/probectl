@@ -194,7 +194,7 @@ func (s *Server) handleLifecycleRetentionPut(w http.ResponseWriter, r *http.Requ
 	// even when the operator left PROBECTL_AUDIT_RETENTION_MIN unset (0 disables
 	// the explicit AUD-07 floor, but the profile minimum still holds).
 	// docs/guardrails.md G7-N (tamper-evident audit trail).
-	if in.AuditRetentionDays != nil && s.cfg != nil {
+	if setDays(in.AuditRetentionDays) && s.cfg != nil {
 		if profileFloor := profileAuditRetentionFloorDays(s.cfg.DeploymentProfile); profileFloor > 0 && *in.AuditRetentionDays < profileFloor {
 			return apierror.Validation(fmt.Sprintf(
 				"audit_retention_days cannot be below the %s deployment profile minimum of %d days",
@@ -203,26 +203,30 @@ func (s *Server) handleLifecycleRetentionPut(w http.ResponseWriter, r *http.Requ
 	}
 	// AUD-07: a tenant admin cannot shrink audit retention below the deployment
 	// compliance floor (PROBECTL_AUDIT_RETENTION_MIN).
-	if in.AuditRetentionDays != nil && s.cfg != nil && s.cfg.AuditRetentionMin > 0 {
+	if setDays(in.AuditRetentionDays) && s.cfg != nil && s.cfg.AuditRetentionMin > 0 {
 		floorDays := int((s.cfg.AuditRetentionMin + 24*time.Hour - 1) / (24 * time.Hour))
 		if *in.AuditRetentionDays < floorDays {
 			return apierror.BadRequest(fmt.Sprintf("audit_retention_days cannot be below the deployment floor of %d days", floorDays))
 		}
 	}
 	// WEB-08: this is a partial update — a field omitted (JSON null / absent)
-	// means "leave it unchanged", not "reset to the deployment default". Merge
-	// the submitted fields over the tenant's current policy so saving one knob
-	// never silently clears the others.
+	// means "leave it unchanged", and 0 means "back to the deployment default".
+	// Merge the submitted fields over the tenant's current policy so saving one
+	// knob never silently clears the others.
 	ctx := tenancy.WithTenant(r.Context(), tenancy.ID(tid))
 	current, err := e.RetentionFor(ctx, tid)
 	if err != nil {
 		return apierror.Internal("retention read failed").Wrap(err)
 	}
 	keep := func(set, cur *int) *int {
-		if set != nil {
+		switch {
+		case set == nil:
+			return cur
+		case *set == 0:
+			return nil
+		default:
 			return set
 		}
-		return cur
 	}
 	policy := tenantlife.RetentionPolicy{
 		TenantID:                     tid,
@@ -253,6 +257,10 @@ func (s *Server) handleLifecycleRetentionPut(w http.ResponseWriter, r *http.Requ
 	return nil
 }
 
+// setDays reports whether a retention field names a number of days: absent keeps
+// the clock and 0 goes back to the deployment default.
+func setDays(days *int) bool { return days != nil && *days != 0 }
+
 // profileAuditRetentionFloorDays returns the mandatory audit-retention floor
 // (in days) that a deployment profile imposes on a tenant override, regardless
 // of the operator-set PROBECTL_AUDIT_RETENTION_MIN (AUTHZ-18). The multi-tenant
@@ -282,7 +290,7 @@ func validateLifecycleRetentionPolicy(p tenantlife.RetentionPolicy) error {
 	}
 	for name, days := range fields {
 		if days != nil && *days < 1 {
-			return apierror.Validation(name + " must be >= 1 (null = deployment default)")
+			return apierror.Validation(name + " must be at least 1 (leave it out to keep the current value; 0 goes back to the deployment default)")
 		}
 	}
 	return nil

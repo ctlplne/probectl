@@ -797,6 +797,50 @@ func (c *ClickHouse) EraseTenant(ctx context.Context, tenant string) (deleted, r
 	return deleted, remaining, nil
 }
 
+// PruneTenantBefore removes one tenant's spans and logs older than cutoff, from
+// its own database when it has one: the tenant's own retention clock, which may
+// be tighter than the deployment's table TTL. The count runs as the control
+// login, so a reader policy can never hide rows from it.
+func (c *ClickHouse) PruneTenantBefore(ctx context.Context, tenant string, cutoff time.Time) (deleted int, err error) {
+	if tenant == "" {
+		return 0, ErrNoTenant // TENANT-003: never mutate across all tenants
+	}
+	if cutoff.IsZero() {
+		return 0, nil
+	}
+	t, err := c.route(ctx, tenant)
+	if err != nil {
+		return 0, err
+	}
+	params := chParams{"tenant": tenant, "cutoff": cutoff.UTC().Format("2006-01-02 15:04:05.000000")}
+	for _, plane := range []struct{ table, clock string }{{spansTable, "start"}, {logsTable, "ts"}} {
+		where := " WHERE tenant_id = {tenant:String} AND " + plane.clock + " < {cutoff:DateTime64(6)}"
+		for _, name := range []string{plane.table, preDedupName(plane.table)} {
+			table, err := qualify(t, name)
+			if err != nil {
+				return deleted, err
+			}
+			if name != plane.table {
+				// The copy a dedup migration kept holds the oldest rows of all.
+				if ok, err := c.tableExists(ctx, t.BaseURL, table); err != nil {
+					return deleted, fmt.Errorf("otelstore: prune tenant: pre-dedup probe: %w", err)
+				} else if !ok {
+					continue
+				}
+			}
+			rows, err := c.query(ctx, t.BaseURL, "", "SELECT count() AS n FROM "+table+where, params)
+			if err != nil {
+				return deleted, err
+			}
+			if err := c.execAt(ctx, t.BaseURL, "ALTER TABLE "+table+" DELETE"+where+" SETTINGS mutations_sync = 2", params, nil); err != nil {
+				return deleted, err
+			}
+			deleted += chclient.Count(rows)
+		}
+	}
+	return deleted, nil
+}
+
 // EraseSubject deletes one tenant's OTLP spans/logs that mention subject in
 // query-visible fields, then verifies the same tenant+subject predicate reads
 // zero. Unlike tenant erasure, a siloed tenant keeps its database; only matching

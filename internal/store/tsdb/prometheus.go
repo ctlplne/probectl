@@ -111,9 +111,12 @@ func (p *Prometheus) BreakerStats() breaker.Stats { return p.conn.BreakerFor(p.b
 // step instead (U-027 honest fallback).
 var ErrAdminAPIDisabled = errors.New("tsdb: prometheus admin API unavailable (run with --web.enable-admin-api to automate series deletion)")
 
+var errVerification = errors.New("tsdb: cannot verify that the tenant's series are gone")
+
 // DeleteTenant removes every series labeled with the tenant via the
 // Prometheus/VictoriaMetrics admin API (delete_series + clean_tombstones),
-// then verifies via an instant query that zero series remain. The series
+// then verifies over the store's whole history that none remain. With the
+// admin API off it only verifies. The series
 // count is not reported by the API, so the return is 0 with verification
 // carried by the error result (U-027).
 func (p *Prometheus) DeleteTenant(ctx context.Context, tenantID string) (int, error) {
@@ -136,7 +139,13 @@ func (p *Prometheus) DeleteTenant(ctx context.Context, tenantID string) (int, er
 	switch resp.StatusCode {
 	case http.StatusNoContent, http.StatusOK:
 	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusForbidden, http.StatusUnauthorized:
-		return 0, ErrAdminAPIDisabled
+		// Nothing left to delete is as good as deleting it: the operator removed
+		// the series by hand, or they aged out.
+		remain, err := p.tenantSeriesRemain(ctx, tenantID)
+		if err != nil || remain {
+			return 0, errors.Join(ErrAdminAPIDisabled, err)
+		}
+		return 0, nil
 	default:
 		return 0, fmt.Errorf("tsdb: delete_series returned %d", resp.StatusCode)
 	}
@@ -150,30 +159,49 @@ func (p *Prometheus) DeleteTenant(ctx context.Context, tenantID string) (int, er
 		}
 	}
 
-	// Verify: an instant query for the tenant must return no series.
-	q, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		base+"/api/v1/query?query="+url.QueryEscape(`count({tenant_id="`+tenantID+`"})`), nil)
+	remain, err := p.tenantSeriesRemain(ctx, tenantID)
 	if err != nil {
 		return 0, err
 	}
-	r3, err := p.promDo(q)
-	if err != nil {
-		return 0, fmt.Errorf("tsdb: post-delete verification query: %w", err)
+	if remain {
+		return 0, errors.New("tsdb: series remain after delete_series (verification failed)")
 	}
-	defer r3.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(r3.Body, 1<<20))
+	return 0, nil
+}
+
+// tenantSeriesRemain reports whether the store holds any sample of the tenant,
+// however old. A plain instant query looks back five minutes only, so it would
+// miss a tenant that stopped sending before it was erased; the series listing
+// still names deleted series until the store compacts. This asks for samples
+// over the whole history.
+func (p *Prometheus) tenantSeriesRemain(ctx context.Context, tenantID string) (bool, error) {
+	promql := `count(last_over_time({tenant_id="` + tenantID + `"}[36500d]))`
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		strings.TrimSuffix(p.url, "/api/v1/write")+"/api/v1/query?query="+url.QueryEscape(promql), nil)
+	if err != nil {
+		return false, err
+	}
+	resp, err := p.promDo(req)
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errVerification, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("%w: the query returned %d", errVerification, resp.StatusCode)
+	}
 	var out struct {
-		Data struct {
+		Status string `json:"status"`
+		Data   struct {
 			Result []any `json:"result"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(body, &out); err != nil {
-		return 0, fmt.Errorf("tsdb: verification decode: %w", err)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return false, fmt.Errorf("%w: %w", errVerification, err)
 	}
-	if len(out.Data.Result) != 0 {
-		return 0, fmt.Errorf("tsdb: series remain after delete_series (verification failed)")
+	if out.Status != "success" {
+		return false, fmt.Errorf("%w: the query status is %q", errVerification, out.Status)
 	}
-	return 0, nil
+	return len(out.Data.Result) != 0, nil
 }
 
 // Count runs an instant PromQL query and returns its single scalar/vector

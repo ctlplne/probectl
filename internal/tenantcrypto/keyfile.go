@@ -52,12 +52,8 @@ func LoadOrGenerateKeyFile(path string) (kekB64 string, generated bool, err erro
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return "", false, fmt.Errorf("tenantcrypto: key dir: %w", err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(kek+"\n"), 0o600); err != nil {
+	if err := crypto.WriteFileDurable(path, []byte(kek+"\n")); err != nil {
 		return "", false, fmt.Errorf("tenantcrypto: write key file: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return "", false, fmt.Errorf("tenantcrypto: persist key file: %w", err)
 	}
 	return kek, true, nil
 }
@@ -138,12 +134,8 @@ func LoadOrPersistKeyID(keyFilePath, resolvedID string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(sidecar), 0o700); err != nil {
 		return "", fmt.Errorf("tenantcrypto: key dir: %w", err)
 	}
-	tmp := sidecar + ".tmp"
-	if err := os.WriteFile(tmp, []byte(resolvedID+"\n"), 0o600); err != nil {
+	if err := crypto.WriteFileDurable(sidecar, []byte(resolvedID+"\n")); err != nil {
 		return "", fmt.Errorf("tenantcrypto: write key-id sidecar: %w", err)
-	}
-	if err := os.Rename(tmp, sidecar); err != nil {
-		return "", fmt.Errorf("tenantcrypto: persist key-id sidecar: %w", err)
 	}
 	return resolvedID, nil
 }

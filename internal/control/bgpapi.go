@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/incident"
+	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -62,9 +63,13 @@ func (s *Server) handleListBGPEvents(w http.ResponseWriter, r *http.Request) err
 	prefix := strings.TrimSpace(r.URL.Query().Get("prefix"))
 	asn := normalizeASNFilter(r.URL.Query().Get("asn"))
 	var items []bgpEventItem
+	var running bool
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		var e error
-		items, e = listBGPEventItems(ctx, sc, prefix, asn, limit+1)
+		if items, e = listBGPEventItems(ctx, sc, prefix, asn, limit+1); e != nil {
+			return e
+		}
+		running, e = (store.Agents{}).PlaneMeasured(ctx, sc, "bgp")
 		return e
 	}); err != nil {
 		return err
@@ -75,7 +80,7 @@ func (s *Server) handleListBGPEvents(w http.ResponseWriter, r *http.Request) err
 	items, truncated := trimVerdictItems(items, limit)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":           items,
-		"bgp_running":     true,
+		"bgp_running":     running,
 		"effective_limit": limit,
 		"truncated":       truncated,
 	})

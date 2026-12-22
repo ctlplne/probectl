@@ -766,6 +766,41 @@ func (c *ClickHouse) DeleteTenant(ctx context.Context, tenantID string) (deleted
 	return deleted, remaining, nil
 }
 
+// PruneTenantBefore removes one tenant's raw hop and link rows older than
+// cutoff, from its own database when it has one: the tenant's own retention
+// clock, which may be tighter than the deployment's table TTL. The hourly
+// rollups keep their own, longer clock. The counts run as the control login, so
+// a reader policy can never hide rows from them.
+func (c *ClickHouse) PruneTenantBefore(ctx context.Context, tenantID string, cutoff time.Time) (deleted int, err error) {
+	if tenantID == "" {
+		return 0, ErrNoTenant
+	}
+	if cutoff.IsZero() {
+		return 0, nil
+	}
+	t, err := c.route(ctx, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	params := chParams{"tenant": tenantID, "cutoff": formatCHTime(cutoff)}
+	const where = " WHERE tenant_id={tenant:String} AND ts < {cutoff:DateTime64(3)}"
+	for _, name := range []string{hopsTable, linksTable} {
+		table, err := qualify(t, name)
+		if err != nil {
+			return deleted, err
+		}
+		rows, err := c.queryControl(ctx, t.BaseURL, "SELECT count() AS n FROM "+table+where, params)
+		if err != nil {
+			return deleted, err
+		}
+		if err := c.execAt(ctx, t.BaseURL, "DELETE FROM "+table+where+" SETTINGS mutations_sync=2", params, nil); err != nil {
+			return deleted, err
+		}
+		deleted += chCount(rows)
+	}
+	return deleted, nil
+}
+
 // ExportTenantHops and ExportTenantLinks stream every hop or link row of the
 // tenant's discovery rounds as JSON Lines from its routed table: the path
 // planes of the tenant portability bundle. The hourly rollups are aggregates

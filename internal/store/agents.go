@@ -616,6 +616,21 @@ func (Agents) ProducerReadiness(ctx context.Context, s tenancy.Scope, freshAfter
 	return out, rows.Err()
 }
 
+// PlaneMeasured reports whether anything watches a plane for this tenant: a
+// registered collector of it or, for routing, a prefix monitor or a signal that
+// already arrived. It is what tells "nothing to report" from "nobody looked".
+func (Agents) PlaneMeasured(ctx context.Context, s tenancy.Scope, plane string) (bool, error) {
+	var measured bool
+	err := s.Q.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM agents WHERE tenant_id = $1::uuid
+		                 AND (capabilities ? $2 OR ($2 = 'bgp' AND capabilities ? 'bmp')))
+		    OR ($2 = 'bgp' AND (
+		         EXISTS (SELECT 1 FROM bgp_visibility_monitors WHERE tenant_id = $1::uuid)
+		      OR EXISTS (SELECT 1 FROM incident_signals WHERE tenant_id = $1::uuid AND plane = 'bgp')))`,
+		s.Tenant.String(), plane).Scan(&measured)
+	return measured, err
+}
+
 // Rename updates an agent's display name (the agent's id and tenant remain
 // certificate-derived; only the human label is editable via the API).
 func (Agents) Rename(ctx context.Context, s tenancy.Scope, id, name string) (*Agent, error) {

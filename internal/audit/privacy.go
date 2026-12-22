@@ -229,7 +229,10 @@ func minimizeEventForWORM(ev Event) Event {
 }
 
 // SubjectErasureReceipt is one recorded verifiable deletion, as an auditor reads
-// it: the subject is present only as its salted hash, never as an identifier.
+// it. The subject is present only as a hash of the tenant and the subject. The
+// hash has no secret key, on purpose: whoever knows the subject, such as the
+// person who asked, can match the receipt to it without asking probectl. It also
+// means that whoever holds the receipt can test a guess.
 type SubjectErasureReceipt struct {
 	SubjectHash string    `json:"subject_hash"`
 	RecordedAt  time.Time `json:"recorded_at"`

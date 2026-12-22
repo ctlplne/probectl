@@ -250,4 +250,15 @@ func TestLifecycleRetentionPutMergesOmittedFields(t *testing.T) {
 	if fake.set.FlowRetentionDays == nil || *fake.set.FlowRetentionDays != 7 {
 		t.Fatalf("flow retention not applied: %v", fake.set.FlowRetentionDays)
 	}
+
+	// 0 goes back to the deployment default, the audit clock included: there the
+	// deployment's own floor applies. Nothing else moves.
+	rec = lifecycleReq(t, srv, http.MethodPut, "/v1/lifecycle/retention", map[string]any{"audit_retention_days": 0, "otel_retention_days": nil})
+	if rec.Code != http.StatusOK || fake.set.AuditRetentionDays != nil || fake.set.AIAnswerRetentionDays == nil || *fake.set.AIAnswerRetentionDays != 7 {
+		t.Fatalf("reset = %d %s, stored %+v", rec.Code, rec.Body.String(), fake.set)
+	}
+	if rec = lifecycleReq(t, srv, http.MethodPut, "/v1/lifecycle/retention", map[string]any{"flow_retention_days": -1}); rec.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(rec.Body.String(), "0 goes back to the deployment default") {
+		t.Fatalf("a negative clock = %d %s, want a 422 that says how to reset", rec.Code, rec.Body.String())
+	}
 }

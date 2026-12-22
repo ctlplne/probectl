@@ -1567,7 +1567,7 @@ func validateRetentionPolicy(p RetentionPolicy, auditMaximum time.Duration) erro
 	}
 	for name, days := range fields {
 		if days != nil && *days < 1 {
-			return fmt.Errorf("tenantlife: %s must be >= 1 (null = deployment default)", name)
+			return fmt.Errorf("tenantlife: %s must be at least 1 (unset inherits the deployment default)", name)
 		}
 	}
 	return nil
@@ -1575,7 +1575,7 @@ func validateRetentionPolicy(p RetentionPolicy, auditMaximum time.Duration) erro
 
 func auditRetentionWindow(days int) (time.Duration, error) {
 	if days < 1 {
-		return 0, errors.New("tenantlife: audit_retention_days must be >= 1 (null = deployment default)")
+		return 0, errors.New("tenantlife: audit_retention_days must be at least 1 (unset inherits the deployment default)")
 	}
 	if int64(days) > maxAuditRetentionDays {
 		return 0, fmt.Errorf(
@@ -1889,8 +1889,13 @@ func (e *Engine) sweepAIAnswerRetention(ctx context.Context, p retentionSweepPol
 			tctx := tenancy.WithTenant(ctx, tenancy.ID(p.tenant))
 			var deleted int64
 			err := tenancy.InTenant(tctx, e.pool, func(ctx context.Context, sc tenancy.Scope) error {
-				var err error
-				deleted, err = (store.AIAnswers{}).PruneOlderThan(ctx, sc, time.Duration(days)*24*time.Hour)
+				window := time.Duration(days) * 24 * time.Hour
+				answers, err := (store.AIAnswers{}).PruneOlderThan(ctx, sc, window)
+				if err != nil {
+					return err
+				}
+				feedback, err := (store.AIFeedback{}).PruneOlderThan(ctx, sc, window)
+				deleted = answers + feedback
 				return err
 			})
 			return deleted, err

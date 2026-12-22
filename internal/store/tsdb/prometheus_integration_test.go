@@ -53,6 +53,43 @@ func TestPrometheusRemoteWrite(t *testing.T) {
 	t.Fatalf("sample %v not visible in Prometheus within timeout", want)
 }
 
+// The deletion is checked over the whole history. The check used to look back
+// five minutes, so series of a tenant that had stopped sending could be left
+// behind and still be reported as gone.
+func TestPrometheusDeletesOneTenantsOldSeries(t *testing.T) {
+	base := os.Getenv("PROBECTL_PROM_URL")
+	if base == "" {
+		testsupport.SkipOrFatal(t, "set PROBECTL_PROM_URL to run the Prometheus deletion test")
+	}
+	w := tsdb.NewPrometheus(base)
+	stamp := strconv.FormatInt(time.Now().UnixNano(), 36)
+	gone, kept := "t-gone-"+stamp, "t-kept-"+stamp
+	old := time.Now().Add(-30 * time.Minute)
+	for _, tenant := range []string{gone, kept} {
+		if err := w.Write(t.Context(), []tsdb.Series{{Metric: "probectl_probe_success",
+			Labels: map[string]string{"tenant_id": tenant, "agent_id": "a1"}, Value: 1, TimeMillis: old.UnixMilli()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held := func(tenant string) bool {
+		return prometheusHasSample(base+"/api/v1/query?time="+strconv.FormatInt(old.Unix()+1, 10)+
+			"&query="+url.QueryEscape(`probectl_probe_success{tenant_id="`+tenant+`"}`), 1)
+	}
+	if !held(gone) || !held(kept) {
+		t.Fatal("the old samples were not stored")
+	}
+	if _, err := w.DeleteTenant(t.Context(), gone); err != nil {
+		t.Fatalf("delete one tenant's series: %v", err)
+	}
+	if held(gone) || !held(kept) {
+		t.Fatalf("after the delete, the erased tenant's sample is there: %v; the other's: %v", held(gone), held(kept))
+	}
+	// Nothing is left, so asking again finds nothing and says so.
+	if _, err := w.DeleteTenant(t.Context(), gone); err != nil {
+		t.Fatalf("delete again: %v", err)
+	}
+}
+
 func prometheusHasSample(q string, want float64) bool {
 	resp, err := http.Get(q) //nolint:gosec // localhost test query against a known URL
 	if err != nil {

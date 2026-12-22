@@ -272,9 +272,7 @@ func (m *Memory) EraseTenant(_ context.Context, tenant string) (deleted, remaini
 	return deleted, 0, nil
 }
 
-// PruneTenantBefore removes one tenant's spans/logs older than cutoff. This is
-// the tenant-retention hook for lightweight mode; ClickHouse deployments use
-// their table TTL unless they expose an equivalent per-tenant mutation hook.
+// PruneTenantBefore removes one tenant's spans/logs older than cutoff.
 func (m *Memory) PruneTenantBefore(_ context.Context, tenant string, cutoff time.Time) (deleted int, err error) {
 	if tenant == "" {
 		return 0, ErrNoTenant

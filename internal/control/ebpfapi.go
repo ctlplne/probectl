@@ -7,6 +7,7 @@
 package control
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"strconv"
@@ -14,7 +15,9 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/ebpfstore"
+	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/topology"
 )
 
@@ -80,9 +83,13 @@ func (s *Server) handleEBPFServiceMap(w http.ResponseWriter, r *http.Request) er
 			return apierror.Unavailable("ebpf service-map store unavailable")
 		}
 		edges, truncated := trimVerdictItems(edges, limit)
+		running, err := s.ebpfMeasured(r, len(edges) > 0)
+		if err != nil {
+			return err
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"items":           serviceEdgesFromStore(edges),
-			"ebpf_running":    true,
+			"ebpf_running":    running,
 			"source":          "store",
 			"effective_limit": limit,
 			"truncated":       truncated,
@@ -112,14 +119,31 @@ func (s *Server) handleEBPFServiceMap(w http.ResponseWriter, r *http.Request) er
 	}
 	items := serviceEdgesFromTopology(graph.Latest(), source, limit+1)
 	items, truncated := trimVerdictItems(items, limit)
+	running, err := s.ebpfMeasured(r, len(items) > 0)
+	if err != nil {
+		return err
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":           items,
-		"ebpf_running":    len(items) > 0,
+		"ebpf_running":    running,
 		"source":          "topology",
 		"effective_limit": limit,
 		"truncated":       truncated,
 	})
 	return nil
+}
+
+// ebpfMeasured says whether an eBPF agent watches this tenant's hosts. Links in
+// hand prove it; an empty map needs the registry to tell a quiet fleet from none.
+func (s *Server) ebpfMeasured(r *http.Request, hasLinks bool) (running bool, err error) {
+	if hasLinks || s.pool == nil {
+		return hasLinks, nil
+	}
+	err = s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) (err error) {
+		running, err = (store.Agents{}).PlaneMeasured(ctx, sc, "ebpf")
+		return err
+	})
+	return running, err
 }
 
 func serviceEdgesFromStore(edges []ebpfstore.Edge) []ebpfServiceEdgeItem {

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Rating is a thumbs up/down on an answer — the answer-quality loop (S24).
@@ -44,7 +45,7 @@ func (f Feedback) Validate() error {
 	if strings.TrimSpace(f.AnswerID) == "" || !validRating(f.Rating) {
 		return ErrInvalidFeedback
 	}
-	if len(f.Comment) > 2000 {
+	if utf8.RuneCountInString(f.Comment) > 2000 {
 		return ErrInvalidFeedback
 	}
 	return nil
