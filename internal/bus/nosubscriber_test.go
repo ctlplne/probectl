@@ -62,37 +62,34 @@ func TestMemoryPublishWithoutSubscriberCountsLoss(t *testing.T) {
 	}
 }
 
-// ING-19: a collector started on the volatile in-process memory bus must warn
-// LOUDLY at startup, so a standalone misconfiguration is obvious at boot rather
-// than a silent, total telemetry loss.
-func TestWarnIfInProcessWarnsOnMemoryMode(t *testing.T) {
-	warns := func(t *testing.T, mode string) string {
-		t.Helper()
+// ING-19: a collector nobody gave a bus must not start, and one told to use the
+// in-process memory bus must warn LOUDLY: either way it delivers nothing.
+func TestCheckStandaloneRefusesNoBusAndWarnsOnMemory(t *testing.T) {
+	check := func(mode string) (string, error) {
 		var buf bytes.Buffer
 		log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
-		WarnIfInProcess(log, "probectl-test", mode)
-		return buf.String()
+		err := CheckStandalone(log, "probectl-test", mode)
+		return buf.String(), err
 	}
-
-	for _, mode := range []string{"", "memory"} {
-		out := warns(t, mode)
-		if !strings.Contains(out, "level=WARN") {
-			t.Fatalf("mode %q must emit a WARN; got %q", mode, out)
-		}
-		for _, want := range []string{"finding=ING-19", "bus_mode=memory", "component=probectl-test"} {
-			if !strings.Contains(out, want) {
-				t.Fatalf("mode %q WARN must contain %q; got %q", mode, want, out)
-			}
+	if _, err := check(""); err == nil || !strings.Contains(err.Error(), "probectl-test: no bus is configured") || !strings.Contains(err.Error(), "nats or kafka") {
+		t.Fatalf("a collector without a bus = %v, want a refusal that says what to set", err)
+	}
+	out, err := check("memory")
+	if err != nil {
+		t.Fatalf("memory chosen by name was refused: %v", err)
+	}
+	for _, want := range []string{"level=WARN", "finding=ING-19", "bus_mode=memory", "component=probectl-test"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("the warning must contain %q; got %q", want, out)
 		}
 	}
-
 	for _, mode := range []string{"nats", "kafka"} {
-		if out := warns(t, mode); out != "" {
-			t.Fatalf("durable mode %q must not warn; got %q", mode, out)
+		if out, err := check(mode); out != "" || err != nil {
+			t.Fatalf("durable mode %q = %q, %v; want neither a warning nor a refusal", mode, out, err)
 		}
 	}
-
-	// A nil logger must never panic (the helper is called before every collector
-	// has a logger guaranteed non-nil).
-	WarnIfInProcess(nil, "probectl-test", "memory")
+	// A nil logger must never panic: a collector may check before it has one.
+	if err := CheckStandalone(nil, "probectl-test", "memory"); err != nil {
+		t.Fatal(err)
+	}
 }

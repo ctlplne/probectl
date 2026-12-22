@@ -12,8 +12,8 @@ correlation_retention: 2160h # 90d; 0 disables agent-local sysName/interface cac
 collection_profile: standard # minimal | standard | topology-rich
 
 bus:
-  mode: memory # memory | kafka
-  brokers: []  # kafka mode, e.g. ["kafka-1:9092", "kafka-2:9092"]
+  mode: kafka                  # kafka | nats (memory tries the collector out and sends nothing)
+  brokers: ["BROKER-HOST:9093"]
 
 # Optional D-179 canonical evidence channel over the EXISTING control-plane
 # agent gRPC/mTLS listener. Obtain a one-time token pinned to this agent_id,

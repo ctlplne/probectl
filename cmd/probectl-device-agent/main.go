@@ -139,13 +139,13 @@ func run() error {
 		return err
 	}
 
+	if err := bus.CheckStandalone(log, "probectl-device-agent", cfg.Bus.Mode); err != nil {
+		return err
+	}
 	rawBus, err := bus.NewTenantProducer(cfg.Bus.Mode, cfg.Bus.Brokers, bus.SecurityFromEnv(os.Getenv, "PROBECTL_DEVICE_BUS"), cfg.TenantID, cfg.Bus.Namespace)
 	if err != nil {
 		return err
 	}
-	// ING-19: this is a standalone collector — nothing consumes the bus in this
-	// process. Memory mode would silently drop every batch, so warn loudly.
-	bus.WarnIfInProcess(log, "probectl-device-agent", cfg.Bus.Mode)
 	b := agentmetrics.ObserveBus(rawBus, metricsRuntime)
 	defer func() { _ = b.Close() }()
 

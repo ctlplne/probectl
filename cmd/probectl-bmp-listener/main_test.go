@@ -34,7 +34,7 @@ func TestBMPHelpNamesNATSBusMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(help), "result bus mode: memory|kafka|nats") {
+	if !strings.Contains(string(help), "result bus mode, required: kafka|nats") {
 		t.Fatalf("BMP help omits NATS bus mode: %s", help)
 	}
 }

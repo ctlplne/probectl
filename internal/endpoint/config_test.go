@@ -19,7 +19,7 @@ func TestDefaultConfig(t *testing.T) {
 	// Updated for PLAT-20 / G7-2: the default ships NO probe targets (was
 	// Cloudflare/Google anycast, a default outbound phone-home). The old
 	// assertion required a non-empty target list, which encoded that beacon.
-	if c.Bus.Mode != "memory" || c.Interval <= 0 || len(c.Targets) != 0 {
+	if c.Bus.Mode != "" || c.Interval <= 0 || len(c.Targets) != 0 {
 		t.Fatalf("unexpected defaults (no external probe targets must ship by default, G7-2): %+v", c)
 	}
 	if !c.Privacy.CollectSSID || c.Privacy.CollectBSSID {

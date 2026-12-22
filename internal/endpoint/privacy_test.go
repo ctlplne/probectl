@@ -84,4 +84,10 @@ func TestDisclosure(t *testing.T) {
 	if !strings.Contains(joined, "WiFi network name (SSID): collected") {
 		t.Errorf("default disclosure should state SSID is collected:\n%s", joined)
 	}
+	// A device owner reads this list. It names nothing the agent does not read.
+	for _, absent := range []string{"cellular", "RSRP", "RSRQ", "SINR"} {
+		if strings.Contains(joined, absent) {
+			t.Errorf("the disclosure lists %s, which no reader reports:\n%s", absent, joined)
+		}
+	}
 }

@@ -197,7 +197,7 @@ type ControlPlaneConfig struct {
 
 // BusConfig selects the bus backend for emission.
 type BusConfig struct {
-	Mode    string   `yaml:"mode"`    // memory | nats | kafka
+	Mode    string   `yaml:"mode"`    // nats | kafka, or memory to send nothing; the agent refuses to start without one
 	Brokers []string `yaml:"brokers"` // nats or kafka mode
 	// Namespace routes this tenant's batches onto its SILOED bus lane
 	// (TENANT-107): topics become probectl.<namespace>.<...>. Empty = the
@@ -205,12 +205,11 @@ type BusConfig struct {
 	Namespace string `yaml:"namespace"`
 }
 
-// Default returns the built-in defaults (memory bus, /proc, 10s flush, 16 MiB ring).
+// Default returns the built-in defaults (no bus, /proc, 10s flush, 16 MiB ring).
 func Default() *Config {
 	host, _ := os.Hostname()
 	return &Config{
 		Host:               host,
-		Bus:                BusConfig{Mode: "memory"},
 		ProcRoot:           "/proc",
 		FlushInterval:      10 * time.Second,
 		RingBufferBytes:    1 << 24,
@@ -477,11 +476,11 @@ func (c *Config) validate() error {
 	// Every bus-based agent speaks the same buses: the durable lightweight NATS
 	// bus works here as it does for the flow, device and endpoint agents.
 	switch c.Bus.Mode {
-	case "memory", "nats", "kafka":
+	case "", "memory", "nats", "kafka":
 	default:
 		return fmt.Errorf("ebpf: invalid bus mode %q (memory|nats|kafka)", c.Bus.Mode)
 	}
-	if c.Bus.Mode != "memory" && len(c.Bus.Brokers) == 0 {
+	if c.Bus.Mode != "" && c.Bus.Mode != "memory" && len(c.Bus.Brokers) == 0 {
 		return fmt.Errorf("ebpf: %s bus requires brokers", c.Bus.Mode)
 	}
 	if c.FlushInterval <= 0 {

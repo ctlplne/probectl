@@ -1068,8 +1068,8 @@ func EnsureCHReader(t *testing.T, chURL string) {
 		t.Fatalf("the ClickHouse control database: %v", err)
 	}
 	for _, q := range []string{
-		`CREATE USER IF NOT EXISTS ` + ReaderUser + ` IDENTIFIED WITH sha256_password BY '` + readerPassword + `'`,
-		`ALTER USER ` + ReaderUser + ` IDENTIFIED WITH sha256_password BY '` + readerPassword + `'`,
+		`CREATE USER IF NOT EXISTS ` + ReaderUser + ` IDENTIFIED WITH sha256_password BY '` + readerPassword + `' SETTINGS readonly = 2`,
+		`ALTER USER ` + ReaderUser + ` IDENTIFIED WITH sha256_password BY '` + readerPassword + `' SETTINGS readonly = 2`,
 		`GRANT SELECT ON ` + strings.TrimSpace(db) + `.* TO ` + ReaderUser,
 	} {
 		if _, err := CHQuery(chURL, q); err != nil {

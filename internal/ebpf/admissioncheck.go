@@ -89,7 +89,7 @@ func (c AdmissionCheck) Run(ctx context.Context) ([]string, error) {
 	if cfgName == "" {
 		cfgName = DefaultKyvernoWebhookConfiguration
 	}
-	token, err := os.ReadFile(c.TokenFile)
+	token, err := readTokenFile(c.TokenFile)
 	if err != nil {
 		return nil, fmt.Errorf("admission check: read service-account token: %w", err)
 	}
@@ -116,6 +116,27 @@ func (c AdmissionCheck) Run(ctx context.Context) ([]string, error) {
 		problems = append(problems, fmt.Sprintf("Kyverno's ValidatingWebhookConfiguration %s has no failurePolicy=Fail webhook serving ImageValidatingPolicy %s", cfgName, c.Policy))
 	}
 	return problems, nil
+}
+
+// maxTokenFileBytes is far above any service-account token.
+const maxTokenFileBytes = 64 << 10
+
+// readTokenFile reads the token from a regular file of a sane size, so a wrong
+// path (a pipe, a device, a log) is an error and not a hang.
+func readTokenFile(path string) ([]byte, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxTokenFileBytes {
+		return nil, fmt.Errorf("%s is not a token file of at most %d bytes", path, maxTokenFileBytes)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, maxTokenFileBytes))
 }
 
 // get fetches one object. found=false on 404; any other non-200 is an error.

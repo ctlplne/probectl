@@ -17,8 +17,9 @@ import (
 // PGProber observes a Postgres endpoint: whether it is a read-only standby
 // (pg_is_in_recovery), the current promotion epoch + writer region from the
 // replicated cluster_state row, and — on a standby — the replay lag. None of
-// these need elevated privileges: pg_is_in_recovery() and the lag function are
-// public, and cluster_state is a normal replicated table.
+// these need elevated privileges: pg_is_in_recovery() and the lag functions are
+// public, pg_stat_wal_receiver shows any role whether a receiver runs, and
+// cluster_state is a normal replicated table.
 type PGProber struct{ pool *pgxpool.Pool }
 
 // NewPGProber wraps a pool (the writer or a reader endpoint).
@@ -31,18 +32,20 @@ func (p *PGProber) Probe(ctx context.Context) Probe {
 		return Probe{Err: errors.New("cluster: no database pool")}
 	}
 	var pr Probe
-	// pg_is_in_recovery() + replay lag (NULL on a primary → 0). lag is
-	// seconds since the last replayed transaction's commit timestamp.
-	var lag *float64
+	// The replay lag of a standby: how long ago the last transaction it replayed
+	// was committed. A standby that is connected to its primary and has replayed
+	// all it received is level with it, however long ago anybody wrote: that age
+	// alone grew without end on a quiet primary. A lost connection counts from
+	// the last transaction again, or from the standby's own start if it has not
+	// replayed one.
 	if err := p.pool.QueryRow(ctx, `
 		SELECT pg_is_in_recovery(),
-		       CASE WHEN pg_is_in_recovery()
-		            THEN EXTRACT(EPOCH FROM (now() - pg_last_xact_replay_timestamp()))
-		            ELSE NULL END`).Scan(&pr.InRecovery, &lag); err != nil {
+		       CASE WHEN NOT pg_is_in_recovery() THEN 0
+		            WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn()
+		             AND EXISTS (SELECT 1 FROM pg_stat_wal_receiver) THEN 0
+		            ELSE greatest(0, EXTRACT(EPOCH FROM now() - coalesce(pg_last_xact_replay_timestamp(), pg_postmaster_start_time())))
+		       END::float8`).Scan(&pr.InRecovery, &pr.LagSeconds); err != nil {
 		return Probe{Err: err}
-	}
-	if lag != nil && *lag > 0 {
-		pr.LagSeconds = *lag
 	}
 	// The promotion epoch + writer region (replicated singleton). Absent row
 	// (fresh deploy before the migration seed) is treated as epoch 0.

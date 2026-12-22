@@ -1628,13 +1628,13 @@ func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.
 	// healthy.
 	if lr, ok := resultBus.(bus.LagReporter); ok {
 		m.Gauge("probectl_bus_consumer_lag_max",
-			"Largest number of records not yet consumed across this process's assignments. Alert on this, not on throughput.",
+			"Largest backlog of any consumer in this process, as the broker counts it, so a consumer that hangs shows too. Alert on this, not on throughput.",
 			func() float64 { lag, _, _ := lr.ConsumerLag(); return float64(lag) })
 		m.Gauge("probectl_bus_consumer_lag_assignments",
 			"Assignments the lag number covers. Zero means nothing was measured, so a zero lag says nothing.",
 			func() float64 { _, n, _ := lr.ConsumerLag(); return float64(n) })
 		m.Gauge("probectl_bus_consumer_lag_unavailable",
-			"1 while this transport cannot yet report consumer lag (nothing consumed, or no such capability).",
+			"1 while the broker has not said how far behind one of this process's consumers is.",
 			func() float64 {
 				if _, _, ok := lr.ConsumerLag(); ok {
 					return 0

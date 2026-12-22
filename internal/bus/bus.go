@@ -450,24 +450,26 @@ func NewTenantProducer(mode string, brokers []string, sec Security, tenantID, na
 	return b, nil
 }
 
-// WarnIfInProcess logs a LOUD startup warning when mode selects the VOLATILE
-// in-process memory bus (New's "" / "memory" case), so a standalone collector
-// misconfigured onto it is obvious at boot instead of silently discarding
-// telemetry (ING-19). The memory bus is a LIVE pub/sub with no backlog: it only
-// delivers to a consumer running in the SAME process, which a standalone
-// agent/listener binary does not have, so every published batch is dropped
-// (counted via NoSubscriberReporter). Memory mode stays valid for the embedded
-// single-process/test case — this only warns, it never refuses. component names
-// the binary for the operator; a nil logger and the durable networked modes are
-// no-ops.
-func WarnIfInProcess(log *slog.Logger, component, mode string) {
-	if log == nil || (mode != "" && mode != "memory") {
-		return
+// CheckStandalone checks the bus of a collector that runs on its own. The
+// in-process memory bus delivers only to a consumer in the SAME process, which
+// such a collector does not have, so every batch published to it is dropped
+// (ING-19; counted via NoSubscriberReporter). A collector nobody gave a bus
+// therefore refuses to start: it used to run, report itself ready and deliver
+// nothing. Choosing memory by name still works, to try a collector out, with a
+// LOUD warning. component names the binary for the operator.
+func CheckStandalone(log *slog.Logger, component, mode string) error {
+	switch mode {
+	case "":
+		return fmt.Errorf("%s: no bus is configured, so nothing would be delivered: set bus.mode to nats or kafka and name its brokers (memory tries the collector out and sends nothing)", component)
+	case "memory":
+		if log != nil {
+			log.Warn("bus mode is the VOLATILE in-process memory bus: telemetry is DROPPED unless a consumer runs in THIS process — a standalone collector delivers nothing. Set a durable bus (PROBECTL_*_BUS_MODE=nats|kafka with brokers) for anything but an embedded single-process or test run.",
+				"component", component,
+				"bus_mode", "memory",
+				"finding", "ING-19")
+		}
 	}
-	log.Warn("bus mode is the VOLATILE in-process memory bus: telemetry is DROPPED unless a consumer runs in THIS process — a standalone collector delivers nothing. Set a durable bus (PROBECTL_*_BUS_MODE=nats|kafka with brokers) for anything but an embedded single-process or test run.",
-		"component", component,
-		"bus_mode", "memory",
-		"finding", "ING-19")
+	return nil
 }
 
 // TenantBuckets is the sub-partition fan per tenant (Sprint 15, SCALE-007).

@@ -90,8 +90,12 @@ type Agent struct {
 	publishBatches atomic.Uint64 // flushes that were acknowledged clean
 	publishDegrade atomic.Bool   // the most recent flush did not deliver
 
-	// spool keeps an undelivered shutdown flush for the next start (F11);
-	// nil without spool_dir.
+	// busAway says the last flush found nobody to deliver to. Only the agent
+	// loop reads it.
+	busAway bool
+
+	// spool keeps an undelivered flush until the bus takes it, over a restart
+	// too (F11); nil without spool_dir.
 	spool          *flushSpool
 	spooledFlushes atomic.Uint64
 	spoolReplayed  atomic.Uint64
@@ -597,18 +601,14 @@ func (a *Agent) Run(ctx context.Context) (runErr error) {
 				continue
 			}
 			a.observe(f)
-			if a.agg.PendingFull() {
-				a.flush(ctx)
-			}
+			a.flushIfFull(ctx)
 		case ev, ok := <-l7events:
 			if !ok {
 				l7events = nil
 				continue
 			}
 			a.observeL7(ev)
-			if a.agg.PendingFull() {
-				a.flush(ctx)
-			}
+			a.flushIfFull(ctx)
 		case <-ticker.C:
 			a.flush(ctx)
 		}
@@ -803,13 +803,32 @@ func (a *Agent) flush(ctx context.Context) {
 	a.flushWith(ctx, false)
 }
 
+// flushIfFull flushes ahead of the ticker when no more can be held. While the
+// bus is away it waits for the ticker: every attempt blocks this loop, and
+// attempts back to back would starve the kernel's buffers.
+func (a *Agent) flushIfFull(ctx context.Context) {
+	if a.agg.PendingFull() && !a.busAway {
+		a.flush(ctx)
+	}
+}
+
 // flushFinal is the shutdown flush: every held flow is folded in first.
 func (a *Agent) flushFinal(ctx context.Context) {
 	a.flushWith(ctx, true)
 }
 
+// publishOutcome is what became of one published batch.
+type publishOutcome int
+
+const (
+	publishDelivered publishOutcome = iota
+	publishRejected                 // the bus answered and refused records: sending them again would not help
+	publishBusAway                  // the bus did not answer: the batch is worth keeping
+)
+
 func (a *Agent) flushWith(ctx context.Context, final bool) {
-	a.replaySpool(ctx)
+	outcome := a.replaySpool(ctx)
+	a.busAway = outcome == publishBusAway
 	a.releaseHeldFlows(time.Now(), final)
 	a.pruneL7(time.Now())
 	countersChanged := a.syncDrops()
@@ -822,22 +841,43 @@ func (a *Agent) flushWith(ctx context.Context, final bool) {
 		}
 		return
 	}
+	if !a.busAway { // a saved batch just found the bus away: do not wait for it twice
+		outcome = a.publish(ctx, flows, edges, l7calls)
+		a.busAway = outcome == publishBusAway
+	}
+	if outcome == publishDelivered {
+		a.logFlushStats("ebpf flows emitted", len(flows), len(edges), len(l7calls))
+		return
+	}
+	a.keepUndelivered(outcome, final, flows, edges, l7calls)
+}
+
+func (a *Agent) publish(ctx context.Context, flows []Flow, edges []ServiceEdge, l7calls []L7Record) publishOutcome {
 	if err := a.emitter.Emit(ctx, flows, edges, l7calls); err != nil {
 		a.publishFailed.Add(1)
 		a.publishDegrade.Store(true)
 		a.log.Error("ebpf emit failed", "error", err, "flows", len(flows), "edges", len(edges), "l7_calls", len(l7calls))
-		if final {
-			a.spoolFinalFlush(flows, edges, l7calls)
-		}
-		return
+		return publishBusAway
 	}
-	if !a.verifyPublished(ctx, len(flows), len(edges), len(l7calls)) {
-		if final {
-			a.spoolFinalFlush(flows, edges, l7calls)
+	return a.verifyPublished(ctx, len(flows), len(edges), len(l7calls))
+}
+
+// keepUndelivered holds a batch the bus did not take: on disk when there is a
+// spool, otherwise in memory for the next flush, up to the same bound as new
+// flows. The service map needs no keeping, because each flush sends all of it.
+// Delivery is at-least-once: a batch whose acknowledgement was lost arrives
+// twice.
+func (a *Agent) keepUndelivered(outcome publishOutcome, final bool, flows []Flow, edges []ServiceEdge, l7calls []L7Record) {
+	switch {
+	case a.spool != nil && (final || outcome == publishBusAway):
+		a.spoolFlush(flows, edges, l7calls)
+	case final || outcome == publishRejected:
+		// Counted and logged where it failed.
+	default:
+		if lost := a.agg.Requeue(flows, l7calls); lost > 0 {
+			a.log.Error("the bus is away and memory is full; the newest records are lost", "records_lost", lost)
 		}
-		return
 	}
-	a.logFlushStats("ebpf flows emitted", len(flows), len(edges), len(l7calls))
 }
 
 // verifyPublished turns "accepted by the bus" into "delivered" (DPR-071): it
@@ -846,7 +886,7 @@ func (a *Agent) flushWith(ctx context.Context, final bool) {
 // (e.g. MESSAGE_TOO_LARGE), counted, and marks the agent not-ready; a clean
 // flush clears the degraded state. A bus without the capabilities is
 // synchronous and counts as delivered.
-func (a *Agent) verifyPublished(ctx context.Context, flows, edges, l7calls int) bool {
+func (a *Agent) verifyPublished(ctx context.Context, flows, edges, l7calls int) publishOutcome {
 	if a.flusher != nil {
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.publishTimeout)
 		err := a.flusher.Flush(fctx)
@@ -858,7 +898,7 @@ func (a *Agent) verifyPublished(ctx context.Context, flows, edges, l7calls int) 
 				"error", err, "timeout", a.publishTimeout.String(),
 				"flows", flows, "edges", edges, "l7_calls", l7calls,
 				"publish_failures_total", a.publishFailed.Load())
-			return false
+			return publishBusAway
 		}
 	}
 	if a.failures != nil {
@@ -873,12 +913,12 @@ func (a *Agent) verifyPublished(ctx context.Context, flows, edges, l7calls int) 
 				"flows", flows, "edges", edges, "l7_calls", l7calls,
 				"max_batch_bytes", a.cfg.MaxBatchBytes,
 				"publish_failures_total", a.publishFailed.Load())
-			return false
+			return publishRejected
 		}
 	}
 	a.publishBatches.Add(1)
 	a.publishDegrade.Store(false)
-	return true
+	return publishDelivered
 }
 
 func errString(err error) string {

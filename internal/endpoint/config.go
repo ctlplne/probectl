@@ -70,7 +70,7 @@ type ControlConfig struct {
 
 // BusConfig selects the bus backend for emission.
 type BusConfig struct {
-	Mode    string   `yaml:"mode"`    // memory | nats | kafka
+	Mode    string   `yaml:"mode"`    // nats | kafka, or memory to send nothing; unset with a control channel
 	Brokers []string `yaml:"brokers"` // required for networked modes
 	// Namespace routes this tenant's results onto its SILOED bus lane
 	// (TENANT-107). Empty = shared lane; malformed refuses start (RED-006).
@@ -90,7 +90,6 @@ func Default() *Config {
 	host, _ := os.Hostname()
 	return &Config{
 		AgentID:        host,
-		Bus:            BusConfig{Mode: "memory"},
 		Interval:       60 * time.Second,
 		Targets:        nil,
 		MaxHops:        20,
@@ -212,16 +211,16 @@ func (c *Config) validate() error {
 			(server.Path != "" && server.Path != "/") || server.RawQuery != "" || server.ForceQuery || server.Fragment != "" {
 			return fmt.Errorf("endpoint: control.enrollment_url must be an HTTPS origin")
 		}
-		if strings.TrimSpace(c.Control.IdentityDir) == "" || c.Bus.Mode != "memory" || len(c.Bus.Brokers) != 0 || c.Bus.Namespace != "" {
+		if strings.TrimSpace(c.Control.IdentityDir) == "" || (c.Bus.Mode != "" && c.Bus.Mode != "memory") || len(c.Bus.Brokers) != 0 || c.Bus.Namespace != "" {
 			return fmt.Errorf("endpoint: control transport requires identity_dir and no direct bus configuration")
 		}
 	}
 	switch c.Bus.Mode {
-	case "memory", "nats", "kafka":
+	case "", "memory", "nats", "kafka":
 	default:
 		return fmt.Errorf("endpoint: invalid bus mode %q (memory|nats|kafka)", c.Bus.Mode)
 	}
-	if c.Bus.Mode != "memory" && len(c.Bus.Brokers) == 0 {
+	if c.Bus.Mode != "" && c.Bus.Mode != "memory" && len(c.Bus.Brokers) == 0 {
 		return fmt.Errorf("endpoint: %s bus requires brokers", c.Bus.Mode)
 	}
 	if c.Interval <= 0 {

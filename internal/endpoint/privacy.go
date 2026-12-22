@@ -70,9 +70,9 @@ func (p Privacy) Apply(s *Sample) {
 // for software that runs on user devices).
 func (p Privacy) Disclosure() []string {
 	d := []string{
-		"WiFi/cellular signal quality (RSSI/RSRP/RSRQ/SINR/link-rate) — no identity",
+		"WiFi signal quality (RSSI, signal, noise, link rate, channel) — no identity",
 		"local gateway + last-mile RTT and packet loss per segment — no identity",
-		"browser-session timings (DNS/connect/TLS/TTFB/total) to the configured targets",
+		"browser-session timings (DNS/connect/TLS/TTFB/total) to the configured targets, whose addresses are reported without their query",
 	}
 	d = append(d, fmt.Sprintf("WiFi network name (SSID): %s", collected(p.CollectSSID)))
 	d = append(d, fmt.Sprintf("access-point MAC (BSSID): %s", collected(p.CollectBSSID)))

@@ -7,6 +7,7 @@
 package ebpf
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -122,6 +123,28 @@ func (a *Aggregator) ObserveL7(rec L7Record) {
 	}
 	a.mu.Unlock()
 	a.l7observed.Add(1)
+}
+
+// Requeue puts back records the bus did not take, ahead of what was observed
+// since, and reports how many no longer fit. They were counted and folded into
+// the service map when they were first observed.
+func (a *Aggregator) Requeue(flows []Flow, l7calls []L7Record) (lost int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.pending = append(slices.Clip(flows), a.pending...)
+	if over := len(a.pending) - maxPendingFlows; over > 0 {
+		a.pending = a.pending[:maxPendingFlows]
+		a.dropFlowQueue.Add(uint64(over))
+		lost += over
+	}
+	a.l7pending = append(slices.Clip(l7calls), a.l7pending...)
+	if over := len(a.l7pending) - maxPendingL7; over > 0 {
+		a.l7pending = a.l7pending[:maxPendingL7]
+		a.dropL7Queue.Add(uint64(over))
+		lost += over
+	}
+	a.dropped.Add(uint64(lost))
+	return lost
 }
 
 // PendingFull asks the single-threaded agent loop to emit before another

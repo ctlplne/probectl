@@ -15,8 +15,8 @@ import (
 )
 
 // TestBPFProgramsAreObserveOnly enforces docs/guardrails.md G7-8: the eBPF
-// programs may attach only observation hooks and must call no traffic-altering /
-// enforcing helper. It parses the C sources, so it runs in the default build —
+// programs may attach only observation hooks and may call only helpers that
+// observe. It parses the C sources, so it runs in the default build —
 // no kernel, no clang, no -tags ebpf required — and fails the build if a future
 // edit smuggles in enforcement.
 func TestBPFProgramsAreObserveOnly(t *testing.T) {
@@ -34,28 +34,19 @@ func TestBPFProgramsAreObserveOnly(t *testing.T) {
 	// walks kernel objects (l4flow's seed_listeners reads each task's open
 	// sockets once at start, ING-24) and can only emit to its own seq file.
 	allowed := []string{"tracepoint/", "kprobe/", "kretprobe/", "uprobe/", "uretprobe/", "raw_tracepoint/", "fentry/", "fexit/", "iter/", "license", ".maps"}
-	// Re-audited against bpf-helpers(7) (EBPF-006, Sprint 0): beyond the
-	// redirect/enforce family, every helper that MUTATES state outside the
-	// program — user memory, socket state, packet bytes, or headers — is
-	// forbidden. bpf_probe_write_user is the memory-corrupting one the
-	// original list missed.
-	forbidden := []string{
-		// traffic redirection / steering
-		"bpf_redirect", "bpf_redirect_map", "bpf_clone_redirect", "bpf_redirect_neigh", "bpf_redirect_peer",
-		"bpf_sk_redirect_map", "bpf_sk_redirect_hash", "bpf_msg_redirect", "bpf_msg_redirect_map", "bpf_msg_redirect_hash",
-		"bpf_sk_assign",
-		// process / kernel interference
-		"bpf_override_return", "bpf_send_signal", "bpf_send_signal_thread",
-		// user-memory writes (EBPF-006 — the memory-corrupting helper)
-		"bpf_probe_write_user",
-		// socket-state mutation
-		"bpf_setsockopt", "bpf_sock_ops_cb_flags_set", "bpf_store_hdr_opt",
-		// packet mutation
-		"bpf_skb_store_bytes", "bpf_l3_csum_replace", "bpf_l4_csum_replace",
-		"bpf_skb_change_proto", "bpf_skb_change_type", "bpf_skb_change_head", "bpf_skb_change_tail",
-		"bpf_skb_adjust_room", "bpf_skb_vlan_push", "bpf_skb_vlan_pop",
-		"bpf_xdp_adjust_head", "bpf_xdp_adjust_tail", "bpf_xdp_adjust_meta",
+	// The helpers a program may name. The list is closed: every one of these
+	// reads the kernel or writes the program's own maps and ring buffers, and a
+	// new one fails here until somebody has decided it cannot change traffic, a
+	// process or memory. gendigests applies the same rule to the compiled
+	// objects, where macros and headers cannot hide a call.
+	observers := map[string]bool{
+		"bpf_map_lookup_elem": true, "bpf_map_update_elem": true, "bpf_map_delete_elem": true,
+		"bpf_ringbuf_reserve": true, "bpf_ringbuf_submit": true, "bpf_ringbuf_discard": true,
+		"bpf_get_current_pid_tgid": true, "bpf_get_current_comm": true, "bpf_get_current_cgroup_id": true,
+		"bpf_probe_read_user": true, "bpf_probe_read_kernel": true, "bpf_ktime_get_ns": true,
+		"bpf_sock_from_file": true, "bpf_ntohs": true, "bpf_ntohl": true,
 	}
+	helperRe := regexp.MustCompile(`\b(bpf_[a-z0-9_]+)\s*\(`)
 
 	for _, file := range files {
 		src, err := os.ReadFile(file)
@@ -77,9 +68,9 @@ func TestBPFProgramsAreObserveOnly(t *testing.T) {
 			}
 		}
 
-		for _, h := range forbidden {
-			if regexp.MustCompile(`\b` + regexp.QuoteMeta(h) + `\s*\(`).MatchString(text) {
-				t.Errorf("%s: calls enforcing helper %q — eBPF must be observe-only (docs/guardrails.md G7-8)", file, h)
+		for _, m := range helperRe.FindAllStringSubmatch(text, -1) {
+			if !observers[m[1]] {
+				t.Errorf("%s: calls %s, which is not on the observe-only list (docs/guardrails.md G7-8)", file, m[1])
 			}
 		}
 	}

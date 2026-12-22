@@ -83,7 +83,19 @@ func TestPrometheusRuleCoversRunOpsCriticalFailureModes(t *testing.T) {
 			alert:      "ProbectlWORMSignatureFailures",
 			anchor:     "probectlwormsignaturefailures",
 			thresholds: []string{"wormVerifyFailureWindow", "wormVerifyFailures", "wormVerifyFailureFor"},
-			metrics:    []string{"probectl_audit_worm_signature_failures_total", "probectl_audit_worm_chain_failures_total"},
+			metrics:    []string{"probectl_audit_worm_chain_failures_total"},
+		},
+		{
+			alert:      "ProbectlWORMExportFailures",
+			anchor:     "probectlwormexportfailures",
+			thresholds: []string{"wormExportFailureWindow", "wormExportFailures", "wormExportFailureFor"},
+			metrics:    []string{"probectl_audit_worm_export_failures_total"},
+		},
+		{
+			alert:      "ProbectlBusConsumerLag",
+			anchor:     "probectlbusconsumerlag",
+			thresholds: []string{"busConsumerLagRecords", "busConsumerLagFor"},
+			metrics:    []string{"probectl_bus_consumer_lag_max", "probectl_bus_consumer_lag_unavailable"},
 		},
 		{
 			alert:      "ProbectlTenantQuarantined",
@@ -155,6 +167,8 @@ func TestRunOpsPrometheusRuleMetricsAreRegistered(t *testing.T) {
 		"ProbectlFairnessShedOrRejected",
 		"ProbectlWORMExportGap",
 		"ProbectlWORMSignatureFailures",
+		"ProbectlWORMExportFailures",
+		"ProbectlBusConsumerLag",
 		"ProbectlTenantQuarantined",
 	}
 	checked := 0

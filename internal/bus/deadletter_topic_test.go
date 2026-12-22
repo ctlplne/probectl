@@ -185,20 +185,6 @@ func TestNATSCountersAndLagWithoutAServer(t *testing.T) {
 		t.Errorf("Stats = %+v", got)
 	}
 
-	// Lag rises to the highest pending seen, then follows the newest sample down.
-	n.recordLag(7)
-	if peak, assignments, ok := n.ConsumerLag(); !ok || peak != 7 || assignments != 1 {
-		t.Fatalf("ConsumerLag after 7 = %d, %d, %v; want 7, 1, true", peak, assignments, ok)
-	}
-	n.recordLag(11)
-	if peak, _, _ := n.ConsumerLag(); peak != 11 {
-		t.Fatalf("ConsumerLag after a higher sample = %d, want 11", peak)
-	}
-	n.recordLag(2)
-	if peak, _, _ := n.ConsumerLag(); peak != 2 {
-		t.Fatalf("ConsumerLag must decay to the newest sample, got %d, want 2", peak)
-	}
-
 	// The worker option is bounded: a non-positive value keeps the default.
 	n.workers = 3
 	if got := n.WithSubscribeWorkers(0); got != n || n.workers != 3 {

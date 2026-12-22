@@ -234,6 +234,28 @@ func TestSNMPTrapReceiverRequiresAuthenticatedSources(t *testing.T) {
 	}
 }
 
+// A v2c community crosses the network readable, so each such source is named in
+// the log at start. The community itself never is.
+func TestSNMPTrapReceiverWarnsAboutReadableCommunities(t *testing.T) {
+	var logged bytes.Buffer
+	if _, err := NewTrapReceiver(TrapReceiverConfig{
+		TenantID: "tenant-a", Log: slog.New(slog.NewTextHandler(&logged, nil)),
+		Sources: []TrapSource{
+			{Name: "old-switch", Transport: TransportSNMPv2c, Credential: Credential{Community: "placeholder-community"}},
+			{Name: "core-router", Transport: TransportSNMPv3, Credential: Credential{Username: "u", AuthPass: "placeholder-auth"}},
+		},
+	}, NewMemoryTrapStore(1)); err != nil {
+		t.Fatal(err)
+	}
+	out := logged.String()
+	if strings.Count(out, "level=WARN") != 1 || !strings.Contains(out, "old-switch") || strings.Contains(out, "core-router") {
+		t.Fatalf("warnings:\n%s", out)
+	}
+	if strings.Contains(out, "placeholder-community") {
+		t.Fatal("the log holds the community")
+	}
+}
+
 type trapStoreFunc func(context.Context, TrapEvent, TrapAlert) (TrapEvent, TrapAlert, bool, error)
 
 func (f trapStoreFunc) RecordTrap(ctx context.Context, event TrapEvent, alert TrapAlert) (TrapEvent, TrapAlert, bool, error) {

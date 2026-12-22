@@ -24,13 +24,13 @@ import (
 	ebpfv1 "github.com/ctlplne/probectl/internal/gen/probectl/ebpf/v1"
 )
 
-// Durable final flush (FX-48, F11).
+// Durable flush (FX-48, F11).
 //
-// When the shutdown flush cannot be delivered (the bus is down as the agent
-// stops), the drained flows, service edges and L7 calls used to be counted
-// and lost. With spool_dir set, that batch is written to an owner-only file
-// with an fsync. The next start, and every later flush until it succeeds,
-// re-emits it through the same emitter before new data: the tenant check,
+// When a flush cannot be delivered because the bus is away, or at shutdown for
+// any reason, its flows, service edges and L7 calls used to be counted and
+// lost. With spool_dir set, that batch is written to an owner-only file with
+// an fsync. Every later flush, and the next start, re-emits it through the
+// same emitter before new data until the bus takes it: the tenant check,
 // the record bound and the publish verification apply again, and L7 calls
 // are minimized again under the capture mode current at replay, so a
 // tightened floor still holds. Delivery is at-least-once: a batch whose bus
@@ -45,7 +45,7 @@ const (
 	flushSpoolMaxBytes = 64 << 20
 )
 
-// spooledFlush is one undelivered shutdown batch.
+// spooledFlush is one undelivered batch.
 type spooledFlush struct {
 	Version int             `json:"v"`
 	Tenant  string          `json:"tenant"`
@@ -62,7 +62,9 @@ type spooledL7Call struct {
 	DNS json.RawMessage `json:"DNS,omitempty"`
 }
 
-// flushSpool is the agent's directory of undelivered shutdown batches.
+// flushSpool is the agent's directory of undelivered batches. The file names
+// say "final-flush" because only shutdown batches were kept at first, and an
+// agent must still deliver what the version before it saved.
 type flushSpool struct{ dir string }
 
 // openFlushSpool prepares dir (0700).
@@ -198,32 +200,30 @@ func syncSpoolDir(dir string) error {
 	return handle.Sync()
 }
 
-// spoolFinalFlush keeps an undelivered shutdown batch for the next start.
-func (a *Agent) spoolFinalFlush(flows []Flow, edges []ServiceEdge, l7calls []L7Record) {
-	if a.spool == nil {
-		return
-	}
+// spoolFlush keeps an undelivered batch until the bus takes it.
+func (a *Agent) spoolFlush(flows []Flow, edges []ServiceEdge, l7calls []L7Record) {
 	if err := a.spool.save(a.cfg.TenantID, flows, edges, l7calls); err != nil {
 		a.spoolDropped.Add(1)
-		a.log.Error("undelivered final flush could not be spooled; it is lost",
+		a.log.Error("undelivered flush could not be spooled; it is lost",
 			"error", err, "flows", len(flows), "edges", len(edges), "l7_calls", len(l7calls))
 		return
 	}
 	a.spooledFlushes.Add(1)
-	a.log.Warn("undelivered final flush spooled; the next start delivers it",
+	a.log.Warn("undelivered flush spooled; it goes out before anything new once the bus is back",
 		"dir", a.spool.dir, "flows", len(flows), "edges", len(edges), "l7_calls", len(l7calls))
 }
 
 // replaySpool re-emits saved batches oldest first and stops at the first one
-// the bus does not take. It reports whether the spool is now empty.
-func (a *Agent) replaySpool(ctx context.Context) bool {
+// the bus does not take. It reports how that went, so the flush behind it does
+// not wait for an absent bus a second time.
+func (a *Agent) replaySpool(ctx context.Context) publishOutcome {
 	if a.spool == nil {
-		return true
+		return publishDelivered
 	}
 	paths, err := a.spool.pending()
 	if err != nil {
 		a.log.Error("flush spool unreadable", "error", err)
-		return false
+		return publishDelivered
 	}
 	for _, path := range paths {
 		batch, l7calls, err := a.spool.load(path)
@@ -247,20 +247,20 @@ func (a *Agent) replaySpool(ctx context.Context) bool {
 			a.publishFailed.Add(1)
 			a.publishDegrade.Store(true)
 			a.log.Error("spooled flush not delivered; kept for the next flush", "error", err)
-			return false
+			return publishBusAway
 		}
-		if !a.verifyPublished(ctx, len(flows), len(edges), len(l7calls)) {
-			return false
+		if outcome := a.verifyPublished(ctx, len(flows), len(edges), len(l7calls)); outcome != publishDelivered {
+			return outcome
 		}
 		if err := os.Remove(path); err != nil {
 			a.log.Error("delivered spooled flush could not be removed; it may be delivered again", "error", err)
-			return false
+			return publishDelivered
 		}
 		a.spoolReplayed.Add(1)
 		a.log.Info("spooled flush delivered", "saved", batch.Saved, "flows", len(flows),
 			"edges", len(edges), "l7_calls", len(l7calls))
 	}
-	return true
+	return publishDelivered
 }
 
 // restampSpooled applies observe's identity rule: records carry the running

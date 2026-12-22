@@ -50,11 +50,6 @@ type WiFi struct {
 	NoiseDBm     float64 `json:"noise_dbm,omitempty"`
 	LinkRateMbps float64 `json:"link_rate_mbps,omitempty"`
 
-	// Cellular last-mile (device on WWAN/5G rather than Wi-Fi).
-	RSRPDBm float64 `json:"rsrp_dbm,omitempty"`
-	RSRQDb  float64 `json:"rsrq_db,omitempty"`
-	SINRDb  float64 `json:"sinr_db,omitempty"`
-
 	Have WiFiHave `json:"have"`
 }
 
@@ -64,7 +59,6 @@ type WiFiHave struct {
 	Signal   bool `json:"signal"`
 	LinkRate bool `json:"link_rate"`
 	Noise    bool `json:"noise"`
-	Cellular bool `json:"cellular"`
 }
 
 // Gateway is the default-gateway / local-network health. It is derived from the

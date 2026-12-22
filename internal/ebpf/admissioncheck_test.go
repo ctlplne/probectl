@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -113,6 +114,28 @@ func TestAdmissionCheckRefusesPlaintextAPIServer(t *testing.T) {
 	check := AdmissionCheck{APIServer: "http://10.0.0.1:443", Policy: testPolicy, Client: http.DefaultClient}
 	if _, err := check.Run(context.Background()); err == nil {
 		t.Fatal("a plaintext API server URL was accepted")
+	}
+}
+
+func TestTokenFileMustBeASmallRegularFile(t *testing.T) {
+	dir := t.TempDir()
+	good, big, pipe := filepath.Join(dir, "token"), filepath.Join(dir, "log"), filepath.Join(dir, "pipe")
+	if err := os.WriteFile(good, []byte("placeholder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(big, make([]byte, maxTokenFileBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readTokenFile(good); err != nil || string(got) != "placeholder" {
+		t.Fatalf("token file = %q, %v", got, err)
+	}
+	for _, path := range []string{big, pipe, dir, filepath.Join(dir, "absent")} {
+		if _, err := readTokenFile(path); err == nil { // a pipe used to block here for good
+			t.Errorf("%s was read as a token", filepath.Base(path))
+		}
 	}
 }
 

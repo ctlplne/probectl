@@ -47,3 +47,38 @@ func TestBrowserAgentImageShipsReadableWorkerFiles(t *testing.T) {
 		}
 	}
 }
+
+// Every module the worker imports from its own folder must be in the images
+// that run it, or the worker dies at its first line.
+func TestBrowserImagesShipEveryWorkerModule(t *testing.T) {
+	root := repoRoot(t)
+	read := func(name string) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	local := regexp.MustCompile(`(?m)^import .* from "\./([^"]+)"`)
+	need := map[string]bool{"worker.mjs": true}
+	for queue := []string{"worker.mjs"}; len(queue) > 0; queue = queue[1:] {
+		for _, m := range local.FindAllStringSubmatch(read("browser-worker/"+queue[0]), -1) {
+			if !need[m[1]] {
+				need[m[1]] = true
+				queue = append(queue, m[1])
+			}
+		}
+	}
+	if len(need) < 4 {
+		t.Fatalf("found only %v; the import search is broken", need)
+	}
+	for file, prefix := range map[string]string{"browser-worker/Dockerfile": "", "deploy/docker/Dockerfile.browser-agent": "browser-worker/"} {
+		copies := strings.Join(regexp.MustCompile(`(?m)^COPY .*$`).FindAllString(read(file), -1), "\n")
+		for module := range need {
+			if !regexp.MustCompile(`(^|\s)` + regexp.QuoteMeta(prefix+module) + `(\s|$)`).MatchString(copies) {
+				t.Errorf("%s does not copy %s", file, module)
+			}
+		}
+	}
+}

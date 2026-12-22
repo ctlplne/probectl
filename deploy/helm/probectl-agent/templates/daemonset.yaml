@@ -140,9 +140,10 @@ spec:
             # container that installs it.
             seccompProfile:
               type: RuntimeDefault
+            # Root owns the kubelet's seccomp directory, so writing one file
+            # there needs uid 0 and no capability at all.
             capabilities:
               drop: ["ALL"]
-              add: ["DAC_OVERRIDE", "CHOWN", "FOWNER"] # write under the kubelet dir
           volumeMounts:
             - name: seccomp-profile
               mountPath: /profile

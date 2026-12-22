@@ -58,7 +58,7 @@ func run() error {
 	databaseURL := fs.String("database-url", os.Getenv("PROBECTL_BMP_DATABASE_URL"), "local probectl PostgreSQL URL used to verify registry-issued router identities; required")
 	revocationDatabaseURL := fs.String("revocation-database-url", os.Getenv("PROBECTL_BMP_REVOCATION_DATABASE_URL"), "verify-full PostgreSQL URL for the execute-only BMP revocation snapshot role; required")
 	collector := fs.String("collector", envOr("PROBECTL_BMP_COLLECTOR", "bmp"), "collector id written on BGP events")
-	busMode := fs.String("bus-mode", envOr("PROBECTL_BMP_BUS_MODE", "memory"), "result bus mode: memory|kafka|nats")
+	busMode := fs.String("bus-mode", envOr("PROBECTL_BMP_BUS_MODE", ""), "result bus mode, required: kafka|nats, or memory to try the listener without sending anything")
 	busBrokers := fs.String("bus-brokers", os.Getenv("PROBECTL_BMP_BUS_BROKERS"), "comma-separated Kafka or NATS brokers")
 	agentID := fs.String("agent-id", os.Getenv("PROBECTL_BMP_AGENT_ID"), "this listener's registered collector id (DPR-084): with -tenant-id, the listener heartbeats its own fleet entry so the fleet view can say online/offline about it; empty = no heartbeat")
 	tenantID := fs.String("tenant-id", os.Getenv("PROBECTL_BMP_TENANT_ID"), "the tenant that registered this listener as a collector (DPR-084); required with -agent-id")
@@ -206,13 +206,13 @@ func run() error {
 	}
 	defer func() { _ = ln.Close() }()
 
+	if err := bus.CheckStandalone(log, "probectl-bmp-listener", *busMode); err != nil {
+		return err
+	}
 	rawBus, err := bus.NewTenantProducer(*busMode, splitCSV(*busBrokers), bus.SecurityFromEnv(os.Getenv, "PROBECTL_BMP_BUS"), *tenantID, *busNamespace)
 	if err != nil {
 		return err
 	}
-	// ING-19: this is a standalone listener — nothing consumes the bus in this
-	// process. Memory mode would silently drop every observation, so warn loudly.
-	bus.WarnIfInProcess(log, "probectl-bmp-listener", *busMode)
 	b := agentmetrics.ObserveBus(rawBus, metricsRuntime)
 	defer func() { _ = b.Close() }()
 

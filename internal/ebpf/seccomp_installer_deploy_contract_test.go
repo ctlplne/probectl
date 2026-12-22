@@ -34,12 +34,14 @@ func TestAgentSeccompInstallerRunsTheVerifiedAgentImage(t *testing.T) {
 		"--src=/profile/seccomp.json",
 		"--dest=/host-seccomp/{{ .Values.seccomp.localhostProfile }}",
 		"type: RuntimeDefault",
+		`drop: ["ALL"]`,
 	} {
 		if !strings.Contains(installer, want) {
 			t.Errorf("seccomp installer initContainer missing %q (RTO-12)", want)
 		}
 	}
-	for _, banned := range []string{"/bin/sh", "installerImage", "busybox"} {
+	// Root writes one file into a directory root owns: it needs no capability.
+	for _, banned := range []string{"/bin/sh", "installerImage", "busybox", "add:", "privileged:"} {
 		if strings.Contains(installer, banned) {
 			t.Errorf("seccomp installer initContainer still carries %q (RTO-12)", banned)
 		}

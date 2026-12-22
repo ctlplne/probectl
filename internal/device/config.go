@@ -102,7 +102,8 @@ type TrapConfig struct {
 	Sources []TrapSourceRef `yaml:"sources"`
 }
 
-// BusConfig selects the bus backend for emission (memory | kafka).
+// BusConfig selects the bus backend for emission (nats | kafka, or memory to
+// send nothing). The agent refuses to start without one.
 type BusConfig struct {
 	Mode    string   `yaml:"mode"`
 	Brokers []string `yaml:"brokers"`
@@ -182,7 +183,7 @@ type Config struct {
 // Default returns the built-in defaults (memory bus, hostname agent id).
 func Default() *Config {
 	host, _ := os.Hostname()
-	return &Config{AgentID: host, Bus: BusConfig{Mode: "memory"}, CorrelationRetention: 90 * 24 * time.Hour, CounterMemoryBytes: defaultCounterResourceBytes, CounterWorkUnits: defaultCounterResourceBytes}
+	return &Config{AgentID: host, CorrelationRetention: 90 * 24 * time.Hour, CounterMemoryBytes: defaultCounterResourceBytes, CounterWorkUnits: defaultCounterResourceBytes}
 }
 
 // Load reads the YAML config at path (if non-empty) over the defaults, then

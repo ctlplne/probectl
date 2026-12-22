@@ -80,11 +80,7 @@ type NATS struct {
 	inflight       atomic.Int64
 	lastFailure    atomic.Pointer[produceFailure]
 
-	// DPR-141: this process's consumer backlog, from JetStream's per-message
-	// pending count.
-	lagMax         atomic.Int64
-	lagAssignments atomic.Int64
-	lagSeen        atomic.Bool
+	lagBook // DPR-141: how far behind its subscriptions are
 
 	mu      sync.Mutex
 	streams map[string]struct{} // topics whose stream this process has ensured
@@ -376,33 +372,6 @@ func (n *NATS) PublishFailures() (failed, shed uint64, last error) {
 }
 
 // Stats reports the cumulative producer counters.
-// recordLag keeps the highest pending count seen for this process's consumers.
-// A message's NumPending is that consumer's own backlog at delivery time.
-func (n *NATS) recordLag(pending int64) {
-	n.lagAssignments.Store(1)
-	n.lagSeen.Store(true)
-	for {
-		cur := n.lagMax.Load()
-		if pending <= cur {
-			// Decay toward the latest reading so a single burst does not pin the
-			// gauge high forever; the newest sample always wins downward.
-			n.lagMax.Store(pending)
-			return
-		}
-		if n.lagMax.CompareAndSwap(cur, pending) {
-			return
-		}
-	}
-}
-
-// ConsumerLag implements LagReporter from JetStream's per-message pending count.
-func (n *NATS) ConsumerLag() (int64, int, bool) {
-	if !n.lagSeen.Load() {
-		return 0, 0, false
-	}
-	return n.lagMax.Load(), int(n.lagAssignments.Load()), true
-}
-
 func (n *NATS) Stats() PublishStats {
 	return PublishStats{
 		Produced:       n.produced.Load(),
@@ -460,6 +429,10 @@ func (n *NATS) Subscribe(ctx context.Context, topic, group string, handler Handl
 		return fmt.Errorf("bus: nats consumer %s on %s: %w", group, topic, err)
 	}
 
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	go n.watch(watchCtx, natsLag(cons))
+
 	iter, err := cons.Messages(jetstream.PullMaxMessages(256))
 	if err != nil {
 		return fmt.Errorf("bus: nats messages on %s: %w", topic, err)
@@ -491,15 +464,11 @@ func (n *NATS) Subscribe(ctx context.Context, topic, group string, handler Handl
 // a recoverable infrastructure failure, so its message stays pending with a
 // longer retry delay. A non-positive bound leaves ordinary poison unbounded.
 func (n *NATS) handleMessage(ctx context.Context, msg jetstream.Msg, handler Handler) {
-	// DPR-141: every JetStream message carries the consumer's pending count, so
-	// lag costs nothing to observe here — the same trick as Kafka's high
-	// watermark, and it stays fresh as long as anything is flowing. The delivery
-	// count on the same metadata is what bounds redelivery.
+	// The delivery count is what bounds redelivery.
 	var numDelivered uint64 = 1
 	var streamSeq uint64
 	var deliveryStream string
 	if md, err := msg.Metadata(); err == nil {
-		n.recordLag(int64(md.NumPending))
 		streamSeq = md.Sequence.Stream
 		deliveryStream = md.Stream
 		if md.NumDelivered > 0 {

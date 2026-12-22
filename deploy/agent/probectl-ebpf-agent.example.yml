@@ -23,8 +23,8 @@ tenant_id: "00000000-0000-0000-0000-000000000001"
 # host: defaults to the OS hostname.
 
 bus:
-  mode: memory # memory | kafka
-  # brokers: ["kafka:9092"]    # required for kafka mode
+  mode: kafka                  # kafka | nats (memory tries the agent out and sends nothing)
+  brokers: ["BROKER-HOST:9093"]
   # namespace: t-<tenant-slug> # the tenant's bus lane printed by the registration (DPR-049)
 
 # Replay recorded flows instead of loading eBPF (CI / macOS / unprivileged).

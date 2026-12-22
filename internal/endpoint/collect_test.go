@@ -9,12 +9,14 @@ package endpoint
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type fakeWiFi struct {
@@ -122,6 +124,33 @@ func TestHTTPSessionCollector(t *testing.T) {
 	}
 	if got.Target != srv.URL {
 		t.Errorf("target = %q", got.Target)
+	}
+}
+
+// A target's query may hold a token. The request needs it; what the agent
+// reports about the request does not.
+func TestHTTPSessionReportsNoQuery(t *testing.T) {
+	var asked atomic.Value
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Store(r.URL.RawQuery)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	sc := NewHTTPSessionCollector(time.Second)
+	sc.client = srv.Client()
+	const query = "?key=placeholder-value"
+	up, err := sc.Collect(t.Context(), srv.URL+"/health"+query)
+	if err != nil || !up.Success || up.Target != srv.URL+"/health" || asked.Load() != query[1:] {
+		t.Fatalf("session = %+v (%v), server saw %v", up, err, asked.Load())
+	}
+	srv.Close()
+	down, err := sc.Collect(t.Context(), srv.URL+"/health"+query)
+	if err != nil || down.Success || down.Error == "" {
+		t.Fatalf("a closed server = %+v, %v", down, err)
+	}
+	for _, session := range []Session{up, down} {
+		if raw := fmt.Sprintf("%+v", session); strings.Contains(raw, "placeholder-value") {
+			t.Fatalf("the session reports the query: %s", raw)
+		}
 	}
 }
 

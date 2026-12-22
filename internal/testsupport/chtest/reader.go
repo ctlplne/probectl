@@ -37,7 +37,7 @@ func ProvisionReader(t *testing.T, chURL, prefix string) (string, *http.Client) 
 	}
 	user := fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
 	for _, stmt := range []string{
-		"CREATE USER IF NOT EXISTS " + user + " IDENTIFIED WITH sha256_password BY '" + ReaderPassword + "'",
+		"CREATE USER IF NOT EXISTS " + user + " IDENTIFIED WITH sha256_password BY '" + ReaderPassword + "' SETTINGS readonly = 2",
 		"GRANT SELECT ON " + strings.TrimSpace(db) + ".* TO " + user,
 	} {
 		if _, err := Exec(chURL, stmt); err != nil {

@@ -8,6 +8,7 @@ package endpoint
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -92,7 +93,7 @@ func (c *Collector) Collect(ctx context.Context) Sample {
 		// host. The URL used to be handed over verbatim, so the last-mile trace
 		// never ran with the documented configuration.
 		if lm, err := c.lastmile.Collect(ctx, traceHost(c.target)); err == nil {
-			lm.Target = c.target
+			lm.Target = reportedTarget(c.target)
 			lm.classify()
 			s.LastMile = lm
 			if lm.ISPRTTMs == 0 && lm.ISPLossPct == 0 {
@@ -147,16 +148,33 @@ func NewHTTPSessionCollector(timeout time.Duration) *HTTPSessionCollector {
 	return &HTTPSessionCollector{client: crypto.HardenedHTTPClient(timeout)}
 }
 
+// reportedTarget is a target as results name it: without its query, which may
+// hold a token. The request itself still carries it.
+func reportedTarget(target string) string {
+	base, _, _ := strings.Cut(target, "?")
+	return base
+}
+
+// reportedError is a request's failure without the URL net/http writes in front
+// of it.
+func reportedError(err error) string {
+	var failed *url.Error
+	if errors.As(err, &failed) {
+		err = failed.Err
+	}
+	return err.Error()
+}
+
 // Collect performs one GET and records the DNS/connect/TLS/TTFB/total split.
 func (h *HTTPSessionCollector) Collect(ctx context.Context, target string) (Session, error) {
-	out := Session{Target: target}
+	out := Session{Target: reportedTarget(target)}
 	if err := validateEndpointTarget(target); err != nil {
 		out.Error = err.Error()
 		return out, nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		out.Error = err.Error()
+		out.Error = reportedError(err)
 		return out, nil // a bad target is a failed session, not a collector fault
 	}
 	req.Header.Set("User-Agent", "probectl-endpoint-dem")
@@ -186,7 +204,7 @@ func (h *HTTPSessionCollector) Collect(ctx context.Context, target string) (Sess
 	defer h.client.CloseIdleConnections()
 	resp, err := h.client.Do(req)
 	if err != nil {
-		out.Error = err.Error()
+		out.Error = reportedError(err)
 		out.TotalMs = float64(time.Since(reqStart).Milliseconds())
 		return out, nil
 	}

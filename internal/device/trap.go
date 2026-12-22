@@ -138,6 +138,14 @@ func NewTrapReceiver(cfg TrapReceiverConfig, store TrapStore) (*TrapReceiver, er
 	if len(sources) == 0 {
 		return nil, errors.New("device trap: at least one authenticated source is required")
 	}
+	if cfg.Log != nil {
+		for i := range sources {
+			if sources[i].Transport == TransportSNMPv2c {
+				cfg.Log.Warn("device trap: this source uses SNMPv2c, whose community crosses the network readable; use snmpv3 with authentication and privacy where the device supports it",
+					"source", sources[i].Name)
+			}
+		}
+	}
 	health := ingesthealth.New(cfg.TenantID, SourceSNMPTrap, cfg.Log, cfg.Now)
 	params, err := trapSNMPParams(sources, health)
 	if err != nil {

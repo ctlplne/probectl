@@ -9,15 +9,19 @@
 // ebpf-agent`, right after bpf2go and before `go build -tags ebpf`, so the
 // digests baked into the agent describe exactly the objects baked into the
 // agent — the loaders verify the embedded bytes against this manifest before
-// any kernel load.
+// any kernel load. It writes no manifest for an object that does more than
+// observe.
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	cebpf "github.com/cilium/ebpf"
 
 	"github.com/ctlplne/probectl/internal/ebpf"
 )
@@ -49,6 +53,16 @@ var bpfObjectDigests = map[string]string{
 		raw, err := os.ReadFile(m)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "gendigests: read %s: %v\n", m, err)
+			os.Exit(1)
+		}
+		// An object that could change anything gets no digest, so no loader
+		// will ever accept it (docs/guardrails.md G7-8).
+		spec, err := cebpf.LoadCollectionSpecFromReader(bytes.NewReader(raw))
+		if err == nil {
+			err = observeOnly(spec)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "gendigests: %s is not observe-only: %v\n", m, err)
 			os.Exit(1)
 		}
 		name := strings.TrimSuffix(filepath.Base(m), "_bpfel.o")

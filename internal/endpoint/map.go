@@ -77,9 +77,6 @@ func (s Sample) ToResults() []canary.Result {
 		if s.WiFi.Have.Noise {
 			m["noise_dbm"] = s.WiFi.NoiseDBm
 		}
-		if s.WiFi.Have.Cellular {
-			m["rsrp_dbm"], m["rsrq_db"], m["sinr_db"] = s.WiFi.RSRPDBm, s.WiFi.RSRQDb, s.WiFi.SINRDb
-		}
 		if s.WiFi.Channel > 0 {
 			m["channel"] = float64(s.WiFi.Channel)
 		}
