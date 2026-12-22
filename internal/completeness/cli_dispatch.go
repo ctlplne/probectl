@@ -389,6 +389,47 @@ const runRawOperationWithStdinSpine = `{
 }`
 
 var customCLIHandlerSpines = map[string]string{
+	"cmdCostBillCheck": `{
+	fs := flag.NewFlagSet("cost bill-check", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "usage: probectl cost bill-check <export.csv|export.jsonl|->  (gzip is unpacked)")
+		fmt.Fprintln(stderr, surfaceCommands["cost"].Ops["bill-check"].Description)
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(fs.Args()) != 1 {
+		fs.Usage()
+		return 2
+	}
+	input := stdin
+	if path := fs.Args()[0]; path != "-" {
+		file, err := os.Open(path)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		defer file.Close()
+		input = file
+	}
+	bill, err := readBill(input)
+	if err != nil {
+		return fail(stderr, fmt.Errorf("read the bill (at most 32 MiB; docs/finops.md says how to export its network lines alone): %w", err))
+	}
+	op := surfaceCommands["cost"].Ops["bill-check"]
+	var check cost.BillCheck
+	if err := newClient(cfg).do(op.Method, op.Path, map[string]string{"bill": string(bill)}, &check); err != nil {
+		return fail(stderr, err)
+	}
+	if cfg.JSON {
+		return printJSON(stdout, check)
+	}
+	printBillCheck(stdout, check)
+	return 0
+}`,
 	"cmdIncidentExportWithStdin": `{
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		fmt.Fprintln(stderr, "incident export: missing <incident-id>")
@@ -816,7 +857,7 @@ func cliReturnRoutesOperation(statement *ast.ReturnStmt, group, operation string
 	if !ok || !callable[identifier.Name] || !cliCustomHandlerMatches(identifier.Name, group, operation) {
 		return false
 	}
-	if identifier.Name == "dashboardImport" || identifier.Name == "cmdIncidentExportWithStdin" {
+	if identifier.Name == "dashboardImport" || identifier.Name == "cmdIncidentExportWithStdin" || identifier.Name == "cmdCostBillCheck" {
 		return len(call.Args) == 5 && isIdentifier(call.Args[0], "cfg") && isArgsTail(call.Args[1]) &&
 			isIdentifier(call.Args[2], "stdin") && isIdentifier(call.Args[3], "stdout") && isIdentifier(call.Args[4], "stderr")
 	}

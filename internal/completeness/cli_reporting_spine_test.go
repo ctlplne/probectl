@@ -132,6 +132,48 @@ func TestIncidentExportCLIRequiresCurrentRequestAndOfflineVerification(t *testin
 	}
 }
 
+func TestCostBillCheckCLIRequiresItsRequest(t *testing.T) {
+	source, err := os.ReadFile("../cli/cost.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, old, replacement string }{
+		{name: "shipping bill check"},
+		{"request omitted", "newClient(cfg).do(op.Method, op.Path, map[string]string{\"bill\": string(bill)}, &check)", "error(nil)"},
+		{"bill omitted", "map[string]string{\"bill\": string(bill)}", "map[string]string{}"},
+		{"handler omitted", "return cmdCostBillCheck(cfg, args[1:], stdin, stdout, stderr)", "return 0"},
+		{"caller configuration lost", "return cmdCostBillCheck(cfg, args[1:], stdin, stdout, stderr)", "return cmdCostBillCheck(Config{}, args[1:], stdin, stdout, stderr)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text := string(source)
+			if tc.old != "" {
+				if strings.Count(text, tc.old) != 1 {
+					t.Fatal("bill check mutation seam missing or ambiguous")
+				}
+				text = strings.Replace(text, tc.old, tc.replacement, 1)
+			}
+			root := t.TempDir()
+			dir := filepath.Join(root, "internal", "cli")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "cost.go"), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			inventory, err := canonicalReportingCLIValidator(t, root).loadExplicitCLIOperations(map[string]string{"cost": "cmdCost"}, []string{"probectl cost bill-check", "probectl cost summary"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := inventory["cost"]["bill-check"]; got != (tc.old == "") {
+				t.Fatalf("executable bill check = %v", got)
+			}
+			if !inventory["cost"]["summary"] {
+				t.Fatal("the ordinary cost operations are no longer reachable")
+			}
+		})
+	}
+}
+
 func canonicalReportingCLIValidator(t *testing.T, root string) *Validator {
 	t.Helper()
 	resolved, err := filepath.EvalSymlinks(root)

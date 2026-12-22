@@ -99,6 +99,9 @@ type fakePodPresenter struct {
 }
 
 func (f *fakePodPresenter) PresentKubernetesPod(_ context.Context, req *agentv1.PresentKubernetesPodRequest, _ ...grpc.CallOption) (*agentv1.PresentKubernetesPodResponse, error) {
+	if len(f.answers) == 0 {
+		return nil, context.Canceled // the loop may ask once more before it sees that it is done
+	}
 	f.tokens = append(f.tokens, req.Token)
 	answer := f.answers[0]
 	if f.answers = f.answers[1:]; len(f.answers) == 0 {
