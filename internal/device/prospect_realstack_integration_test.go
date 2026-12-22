@@ -469,7 +469,7 @@ func proveShippedProspectCutoffAndErasure(t *testing.T, st *shipped.Stack, erase
 		if status != http.StatusOK || !bytes.HasPrefix(pdf, []byte("%PDF-")) {
 			t.Fatal("the tenant cannot read its filed PDF", status)
 		}
-		if code, _ := st.Do(t, lanes[1-i].cookie, http.MethodGet, path, nil); code != http.StatusNoContent {
+		if code, _ := st.Do(t, lanes[1-i].cookie, http.MethodGet, path, nil); code != http.StatusNotFound {
 			t.Fatal("the sibling can read a foreign assessment attachment", code)
 		}
 		pdfs[i] = pdf
